@@ -89,8 +89,16 @@ int main(int argc, char** argv) try {
         in >> i >> j >> k >> l >> t;
         f.add_dihedral(i, j, k, l, t);
     }
-    for (int i = 0; i < nv; ++i) // initial velocities [Angstrom/fs]
-        in >> f.span(kAtom_vx)[i] >> f.span(kAtom_vy)[i] >> f.span(kAtom_vz)[i];
+    // The input is eV / Angstrom / e / amu with times in fs: LAMMPS `metal`
+    // apart from its picosecond clock, converted here at the boundary.
+    constexpr double kFsPerPs = 1000.0;
+    for (int i = 0; i < nv; ++i) { // initial velocities [Angstrom/fs]
+        double vx, vy, vz;
+        in >> vx >> vy >> vz;
+        f.span(kAtom_vx)[i] = vx * kFsPerPs;
+        f.span(kAtom_vy)[i] = vy * kFsPerPs;
+        f.span(kAtom_vz)[i] = vz * kFsPerPs;
+    }
     auto bind = [&](auto& sim, auto phase) {
         if (term == "all" || term == "nonbonded") {
             sim.set_neighbor(ATV::cuda::NeighborList{cutoff, 0.08 * cutoff});
@@ -108,6 +116,7 @@ int main(int argc, char** argv) try {
     };
     {
         ATV::cuda::Evaluate eval;
+        eval.set_units("metal");
         bind(eval, evaluate::Phase::evaluate);
         eval.build();
         eval.run(f);
@@ -132,6 +141,7 @@ int main(int argc, char** argv) try {
                        .set_special_bonds_amber()
                        .set_energy_shift(false);
     ATV::cuda::md::MD md;
+    md.set_units("metal");
     if (term == "all" || term == "nonbonded") {
         md.set_neighbor_ref(md_neighbor);
         md.set_evaluator_ref(md_pair);
@@ -146,7 +156,7 @@ int main(int argc, char** argv) try {
         md.set_evaluator(ATV::cuda::DihedralMultiHarmonic{dc});
     if (std::getenv("ATV_BENCH_TIMING"))
         md.enable_timing();
-    md.set_integrator(ATV::cuda::md::VelocityVerlet{dt});
+    md.set_integrator(ATV::cuda::md::VelocityVerlet{dt / kFsPerPs});
     md.build();
     if (drift_every > 0) {
         // NVE energy series from t = 0: "step potential kinetic" [eV].
@@ -158,7 +168,7 @@ int main(int argc, char** argv) try {
         // here from the input velocities (later records come from MD).
         double ke0 = 0;
         for (int i = 0; i < n; ++i)
-            ke0 += 0.5 * units::UnitSystem::lj().kinetic_energy.scale()
+            ke0 += 0.5 * units::from_style("metal").kinetic_energy.scale()
                    * f.span(kAtom_mass)[i]
                    * (f.span(kAtom_vx)[i] * f.span(kAtom_vx)[i]
                       + f.span(kAtom_vy)[i] * f.span(kAtom_vy)[i]

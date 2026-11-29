@@ -1315,8 +1315,12 @@ void MultiGpu::rebuild_bonded_tuples() {
         (void)d_drop; // persistent counter; not freed here
         // Rebuild the LJ special-bonds exclusion CSR from the fresh flat lists
         // (local/ghost indices), so 1-2/1-3/1-4 partners — including cross-GPU
-        // ghosts — are excluded from the pair force this interval.
-        if (special_bonds_ && s < static_cast<int>(pair_.size()) && pair_[s]) {
+        // ghosts — are excluded from the pair force this interval. Before the
+        // first neighbor build there is no published pair list to size the
+        // pair engine from; reneighbor() builds the pair right after that
+        // list, from these same lists.
+        if (special_bonds_ && s < static_cast<int>(pair_.size()) && pair_[s]
+            && nlist_built_[s]) {
             F.n_atoms_ = na;
             cuda::BuildContext bc{ctx_[s], F};
             pair_[s]->build(bc);
