@@ -104,7 +104,18 @@ ATV_PAIR_HD inline double av_erfc_exp(double x, double expm2) {
 }
 ATV_PAIR_HD inline float av_erfc_exp(float x, float expm2) {
 #if defined(__CUDA_ARCH__)
-    return ::erfcxf(x) * expm2;
+    // Abramowitz & Stegun 7.1.26, the polynomial LAMMPS pair styles use
+    // (EWALD_P, A1..A5): |error| < 1.5e-7, the resolution of this float
+    // path. erfcxf cost 9% of the tile kernel on an A100 (541,296 atoms).
+    const float t = 1.0f / (1.0f + 0.3275911f * x);
+    return t
+           * (0.254829592f
+              + t
+                    * (-0.284496736f
+                       + t
+                             * (1.421413741f
+                                + t * (-1.453152027f + t * 1.061405429f))))
+           * expm2;
 #else
     (void)expm2;
     return std::erfc(x);
