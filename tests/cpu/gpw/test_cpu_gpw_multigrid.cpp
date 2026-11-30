@@ -8,6 +8,7 @@
 /// across the level transfer, so a multigrid SCF stays variational/convergent.
 
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <vector>
 
@@ -54,7 +55,7 @@ TEST(GpwMultigrid, IsolatedProductGradientRetainsWrappedDensityTails) {
         std::vector<GridBasisFunction> basis = {s_gauss(alpha, center, 4, 4)};
         basis[0][0].l[0] = angular;
         for (int levels : {1, 2}) {
-            const auto mg = make_multigrid(cell, 100, levels, 20);
+            const auto mg = make_multigrid(cell, 100, levels, 5);
             const auto products =
                 build_products(mg, basis, cell, 20, 1e-12, false);
             const auto& grid = mg.levels[0];
@@ -81,7 +82,7 @@ TEST(GpwMultigrid, IsolatedProductGradientRetainsWrappedDensityTails) {
 TEST(GpwMultigrid, ProductGradientRejectsInvalidShapesAndOwners) {
     using namespace ATV::cpu::gpw;
     const double cell[3] = {8, 8, 8};
-    const auto mg = make_multigrid(cell, 50, 1, 50);
+    const auto mg = make_multigrid(cell, 50, 1);
     const auto products =
         build_products(mg, {s_gauss(0.6, 4, 4, 4)}, cell, 50, 1e-12, false);
     const std::vector<double> potential(mg.levels[0].npts(), 1);
@@ -99,28 +100,34 @@ TEST(GpwMultigrid, ProductGradientRejectsInvalidShapesAndOwners) {
 // ngrids=1 -> a single grid at CUTOFF (the unchanged default path).
 TEST(GpwMultigrid, SingleLevelIsCutoffGrid) {
     const double cell[3] = {10.0, 12.0, 14.0};
-    MultiGrid mg = make_multigrid(cell, 320.0, 1, 50.0);
+    MultiGrid mg = make_multigrid(cell, 320.0, 1);
     ASSERT_EQ(mg.levels.size(), 1u);
     EXPECT_DOUBLE_EQ(mg.level_cutoff_ry[0], 320.0);
 }
 
-// ngrids>1 -> geometric ladder, finest=CUTOFF, coarsest~REL_CUTOFF.
 TEST(GpwMultigrid, GeometricLadder) {
     const double cell[3] = {10.0, 12.0, 14.0};
-    MultiGrid mg = make_multigrid(cell, 320.0, 5, 50.0);
-    ASSERT_EQ(mg.levels.size(), 5u);
-    EXPECT_DOUBLE_EQ(mg.level_cutoff_ry.front(), 320.0); // finest
-    EXPECT_NEAR(mg.level_cutoff_ry.back(), 50.0, 1e-9); // coarsest ~ rel_cutoff
-    for (std::size_t l = 1; l < mg.levels.size(); ++l)  // strictly coarsening
-        EXPECT_LT(mg.level_cutoff_ry[l], mg.level_cutoff_ry[l - 1]);
-    // Coarser levels have fewer points per axis (coarser spacing).
+    const auto mg = make_multigrid(cell, 324.0, 4);
+    EXPECT_EQ(mg.level_cutoff_ry, (std::vector<double>{324, 108, 36, 12}));
+    ASSERT_EQ(mg.levels.size(), 4u);
     EXPECT_LT(mg.levels.back().n[0], mg.levels.front().n[0]);
+    const auto custom = make_multigrid(cell, 320.0, 3, 2.5);
+    EXPECT_EQ(custom.level_cutoff_ry, (std::vector<double>{320, 128, 51.2}));
+}
+
+TEST(GpwMultigrid, RejectsInvalidProgressionFactor) {
+    const double cell[3] = {10.0, 12.0, 14.0};
+    for (double factor :
+         {0.0, 0.5, 1.0, std::numeric_limits<double>::infinity(),
+          std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(make_multigrid(cell, 320.0, 3, factor),
+                     std::invalid_argument);
 }
 
 // Sharp Gaussians need the fine level; diffuse ones go coarse.
 TEST(GpwMultigrid, ExponentLevelAssignment) {
     const double cell[3] = {10.0, 10.0, 10.0};
-    MultiGrid mg = make_multigrid(cell, 320.0, 5, 50.0);
+    MultiGrid mg = make_multigrid(cell, 320.0, 5);
     std::vector<GridBasisFunction> basis = {
         s_gauss(20.0, 5, 5, 5), // sharp -> fine
         s_gauss(0.1, 5, 5, 5),  // diffuse -> coarse
@@ -331,7 +338,7 @@ std::vector<double> cells_rand(std::size_t n, unsigned seed) {
 // basis populates more than the home cell.
 TEST(GpwMultigridCells, ImageCellIndexIsConsistent) {
     const double cell[3] = {6.0, 6.0, 6.0};
-    MultiGrid mg = make_multigrid(cell, 60.0, 2, 12.0);
+    MultiGrid mg = make_multigrid(cell, 60.0, 2, 5.0);
     const auto basis = cells_toy_basis(cell[0]);
     const ProductSet ps =
         build_products(mg, basis, cell, 12.0, 1e-12, /*periodic=*/true);
@@ -354,7 +361,7 @@ TEST(GpwMultigridCells, ImageCellIndexIsConsistent) {
 // shipped single-density collocation and the cell-summed integration exactly.
 TEST(GpwMultigridCells, UniformStackReducesToGamma) {
     const double cell[3] = {6.0, 6.0, 6.0};
-    MultiGrid mg = make_multigrid(cell, 60.0, 2, 12.0);
+    MultiGrid mg = make_multigrid(cell, 60.0, 2, 5.0);
     const auto basis = cells_toy_basis(cell[0]);
     const int nb = static_cast<int>(basis.size());
     const ProductSet ps =
@@ -416,7 +423,7 @@ TEST(GpwMultigridCells, UniformStackReducesToGamma) {
 // variational).
 TEST(GpwMultigridCells, CellsIntegrateIsAdjointOfCellsCollocate) {
     const double cell[3] = {6.0, 6.0, 6.0};
-    MultiGrid mg = make_multigrid(cell, 60.0, 2, 12.0);
+    MultiGrid mg = make_multigrid(cell, 60.0, 2, 5.0);
     const auto basis = cells_toy_basis(cell[0]);
     const int nb = static_cast<int>(basis.size());
     const ProductSet ps =
@@ -482,7 +489,7 @@ TEST(GpwMultigridCells, CenterGradientMatchesDisplacedProductDensity) {
     using namespace ATV::cpu::gpw::internal;
     const double cell[3] = {7, 8, 9};
     constexpr double eps = 1e-12;
-    const auto mg = make_multigrid(cell, 60, 2, 20);
+    const auto mg = make_multigrid(cell, 60, 2);
     const auto& grid = mg.levels.front();
     const std::vector<KPoint> points{{{0.23, 0, 0}, 1.0}};
     using Cplx = std::complex<double>;
@@ -532,7 +539,7 @@ TEST(GpwMultigridCells, MatchesKpointBasisGridPath) {
 
     const double cell[3] = {6.0, 6.0, 6.0};
     // Single level: products and χ^k live on the same grid.
-    MultiGrid mg = make_multigrid(cell, 60.0, 1, 0.0);
+    MultiGrid mg = make_multigrid(cell, 60.0, 1);
     const UniformGrid& grid = mg.levels[0];
     const auto basis = cells_toy_basis(cell[0]);
     const int nb = static_cast<int>(basis.size());
@@ -622,7 +629,7 @@ using ATV::cpu::gpw::multigrid_integrate_veff_cells;
 // (regression against the pre-extract forked loop shape).
 TEST(GpwMultigridMainPath, GammaMatchesManualLevelLoop) {
     const double cell[3] = {6.0, 6.0, 6.0};
-    MultiGrid mg = make_multigrid(cell, 60.0, 2, 12.0);
+    MultiGrid mg = make_multigrid(cell, 60.0, 2, 5.0);
     const auto basis = cells_toy_basis(cell[0]);
     const int nb = static_cast<int>(basis.size());
     const ProductSet ps =
@@ -700,7 +707,7 @@ TEST(GpwMultigridMainPath, IntegrateIsAdjointOfCollocate) {
     GTEST_SKIP() << "FFT required for multi-level spectral transfer";
 #else
     const double cell[3] = {6.0, 6.0, 6.0};
-    MultiGrid mg = make_multigrid(cell, 60.0, 2, 12.0);
+    MultiGrid mg = make_multigrid(cell, 60.0, 2, 5.0);
     const auto basis = cells_toy_basis(cell[0]);
     const int nb = static_cast<int>(basis.size());
     const ProductSet ps =

@@ -247,12 +247,13 @@ int main() {
             const auto element =
                 static_cast<molrs::Element>(frame.span(kAtom_atomic_number)[0]);
             std::string potential, basis;
-            double eps_default, strain_step, rel_cutoff, seed_shift_bohr;
+            double eps_default, strain_step, rel_cutoff, progression_factor,
+                seed_shift_bohr;
             int diis_depth, ngrids, expected_electrons;
             int k_mesh[3];
             std::array<int, 3> first_atom_image{};
             std::cin >> potential >> basis >> eps_default >> diis_depth
-                >> strain_step >> ngrids >> rel_cutoff;
+                >> strain_step >> ngrids >> rel_cutoff >> progression_factor;
             for (int& subdivision : k_mesh)
                 std::cin >> subdivision;
             std::cin >> expected_electrons;
@@ -275,6 +276,7 @@ int main() {
                 method.use_ot = false;
                 method.ngrids = ngrids;
                 method.rel_cutoff = rel_cutoff;
+                method.progression_factor = progression_factor;
                 std::copy_n(k_mesh, 3, method.k_mesh);
                 method.k_time_reversal = false;
                 method.eps_default = eps_default;

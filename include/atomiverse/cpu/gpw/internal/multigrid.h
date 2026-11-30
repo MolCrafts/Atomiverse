@@ -38,21 +38,17 @@ struct MultiGrid {
 };
 
 /// @brief Build `ngrids` geometrically-spaced grid levels for an orthorhombic
-///        cell. Finest cutoff = `cutoff_ry`; each coarser level divides the
-///        cutoff by a fixed ratio so the whole REL_CUTOFF..CUTOFF range is
-///        covered. `ngrids == 1` returns the single CUTOFF grid.
+///        cell. Level i (zero-based) has cutoff_ry / progression_factor^i.
 /// @param cell_abc Box lengths a,b,c [Bohr].
-/// @param cutoff_ry Finest (plane-wave) density cutoff [Ry].
+/// @param cutoff_ry Finest density cutoff [Ry].
 /// @param ngrids Number of grid levels (>= 1).
-/// @param rel_cutoff Reference cutoff [Ry] for the exponent->level mapping; sets
-///        the coarsest level's cutoff ~ rel_cutoff and the geometric ratio.
+/// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1).
+/// @return Grid dimensions and density cutoff for each level, finest first.
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double rel_cutoff);
+                         double progression_factor = 3.0);
 
-/// @brief Assign each basis function to a grid level by its most-diffuse
-///        exponent. A Gaussian of exponent α needs an effective density cutoff
-///        ~ rel_cutoff·(α/α_ref); it goes on the coarsest level whose cutoff
-///        still meets that need (tight α -> fine level 0; diffuse α -> coarse).
+/// @brief Assign each basis function to the coarsest level that resolves its
+///        sharpest primitive using rel_cutoff times the Gaussian exponent.
 /// @return level index per basis function, length basis.size().
 std::vector<int> assign_levels(const MultiGrid& mg,
                                const std::vector<GridBasisFunction>& basis,

@@ -253,8 +253,7 @@ TEST(GpwThreadReproducibility, ProductCollocationIsThreadIndependent) {
     if (!set_width(1))
         GTEST_SKIP() << "no OpenMP in this build";
     const double L[3] = {10.0, 10.0, 10.0};
-    const MultiGrid mg = make_multigrid(L, /*cutoff_ry*/ 60.0, /*ngrids*/ 2,
-                                        /*rel_cutoff*/ 20.0);
+    const MultiGrid mg = make_multigrid(L, /*cutoff_ry*/ 60.0, /*ngrids*/ 2);
     const std::vector<GridBasisFunction> basis = lattice_basis();
     const int nb = static_cast<int>(basis.size());
     const std::vector<double> P = pseudo_density(nb);

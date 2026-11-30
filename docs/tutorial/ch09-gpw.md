@@ -34,7 +34,12 @@ cannot provide absent orbital flexibility; a large basis on a coarse grid
 can instead make forces noisy. Compatible pseudopotentials and valence
 bases remain part of the Hamiltonian definition.
 
-Multigrid techniques distribute products across resolutions. Orbital
+Set `ngrids` to the number of density grids and `rel_cutoff` (Ry) to select
+a grid for each Gaussian product. Successive levels divide the finest density
+cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
+and three levels give 384, 128 and 42⅔ Ry with the default factor of 3.
+
+Orbital
 transformation methods optimize orbitals under overlap constraints rather
 than relying on the same diagonalization at every step. These choices
 change the numerical procedure, not the meaning of an electron density.

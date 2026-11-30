@@ -882,7 +882,8 @@ GpwDft::~GpwDft() {
 GpwDft::GpwDft(GpwDft&& other)
     : cuda::Driver<ATV::gpw::Phase>(std::move(other)),
       kinds(std::move(other.kinds)), cutoff_ry(other.cutoff_ry), xc(other.xc),
-      ngrids(other.ngrids), rel_cutoff(other.rel_cutoff), n_occ(other.n_occ),
+      ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
+      progression_factor(other.progression_factor), n_occ(other.n_occ),
       n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
       tol(other.tol), residual_tol(other.residual_tol),
       eps_default(other.eps_default), mix(other.mix),
@@ -1429,10 +1430,7 @@ void GpwDft::validate_slice_() const {
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: ngrids must be >= 1 (got "
             + std::to_string(ngrids) + ")");
-    // True multigrid product energy requires REL_CUTOFF calibration (CPU twin:
-    // use_mg = ngrids>1 && rel_cutoff>0). ngrids>1 with rel_cutoff<=0 would
-    // silently collapse to a single fine grid in make_multigrid — fail closed.
-    if (ngrids > 1 && !(rel_cutoff > 0.0))
+    if (ngrids > 1 && !(std::isfinite(rel_cutoff) && rel_cutoff > 0.0))
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: multigrid product energy requires "
             "rel_cutoff > 0 when ngrids > 1 (got ngrids="
@@ -1543,7 +1541,8 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
         tables = GpwGridTables::compact_and_products;
     GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]},
                          cutoff_ry, eps_default, !nonperiodic, tables, ngrids,
-                         ngrids == 1 ? cutoff_ry : rel_cutoff);
+                         ngrids == 1 ? cutoff_ry : rel_cutoff,
+                         progression_factor);
     if (kpath)
         geometry.assemble_bloch_grid(
             cpu::gpw::internal::sample_kpoints(k_mesh, k_time_reversal,
@@ -2690,6 +2689,7 @@ cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
         c, {m.cell_[0], m.cell_[1], m.cell_[2]});
     c.ngrids = m.ngrids;
     c.rel_cutoff = m.rel_cutoff;
+    c.progression_factor = m.progression_factor;
     c.n_occ = m.n_occ;
     c.n_alpha = m.n_alpha;
     c.n_beta = m.n_beta;

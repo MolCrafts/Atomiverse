@@ -909,13 +909,13 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                    std::array<double, 3> edges,
                                    double cutoff_ry, double eps, bool periodic,
                                    GpwGridTables tables, int product_levels,
-                                   double rel_cutoff)
+                                   double rel_cutoff, double progression_factor)
     : atoms(std::move(geometry_atoms)), cell(edges),
       ao(atoms, cell.data(), periodic, eps) {
     if (tables == GpwGridTables::products
         || tables == GpwGridTables::compact_and_products) {
-        product_grid =
-            make_multigrid(cell.data(), cutoff_ry, product_levels, rel_cutoff);
+        product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels,
+                                      progression_factor);
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
                                   product_rel_cutoff, eps, periodic);
@@ -5459,6 +5459,11 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
+    if (ngrids < 1)
+        throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
+    if (ngrids > 1 && !(std::isfinite(rel_cutoff) && rel_cutoff > 0.0))
+        throw std::invalid_argument("GpwDft::build: multigrid requires finite "
+                                    "positive rel_cutoff [Ry]");
     if (smearing == electronic::Smearing::gaussian)
         throw std::invalid_argument(
             "GpwDft: gaussian smearing is not implemented");
@@ -5585,9 +5590,6 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
         // collocation (ngrids > 1 && rel_cutoff > 0) is supported for
         // closed-shell multi-k RKS (gpw-multigrid-kpoints) and collinear
         // multi-k UKS (gpw-uks-multigrid-kpoints; per-spin Bloch D/V stacks).
-        if (ngrids > 1 && !(rel_cutoff > 0.0))
-            reject("multigrid (ngrids > 1) without a positive rel_cutoff "
-                   "(set rel_cutoff [Ry], the CP2K REL_CUTOFF)");
         if (nonperiodic)
             reject("nonperiodic (Martyna-Tuckerman) boundaries");
         if (!local_pp_on_grid)
@@ -5667,7 +5669,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
             "GpwDft::run: multi-k UKS density guess requires both "
             "guess_P_k (alpha) and guess_P_k_beta (no partial spin guess)");
     const bool kpath = uses_kpath(*this);
-    const bool multigrid = ngrids > 1 && rel_cutoff > 0;
+    const bool multigrid = ngrids > 1;
     using internal::GpwGridTables;
     auto tables = GpwGridTables::none;
     if (multigrid || nonperiodic)
@@ -5676,7 +5678,8 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
         tables = GpwGridTables::compact;
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
-        multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry);
+        multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
+        progression_factor);
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
@@ -6087,6 +6090,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     p.cell_ = m.cell_;
     p.ngrids = m.ngrids;
     p.rel_cutoff = m.rel_cutoff;
+    p.progression_factor = m.progression_factor;
     p.n_occ = m.n_occ;
     p.n_alpha = m.n_alpha;
     p.n_beta = m.n_beta;

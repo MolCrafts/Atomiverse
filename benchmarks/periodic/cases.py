@@ -67,8 +67,9 @@ def _fixture(
         grid = dict(line.split() for line in mgrid.splitlines() if line.strip())
         grid_controls = {
             "cutoff_ry": float(grid["CUTOFF"]),
-            "ngrids": int(grid["NGRIDS"]),
-            "rel_cutoff": float(grid.get("REL_CUTOFF", "0")),
+            "ngrids": int(grid.get("NGRIDS", "4")),
+            "progression_factor": float(grid.get("PROGRESSION_FACTOR", "3")),
+            "rel_cutoff": float(grid.get("REL_CUTOFF", "40")),
         }
         mesh = re.search(r"^\s*SCHEME MONKHORST-PACK (\d+) (\d+) (\d+)$", deck, re.MULTILINE)
         grid_controls["k_mesh"] = [int(n) for n in mesh.groups()] if mesh else [1, 1, 1]
@@ -131,6 +132,7 @@ def method_spec(method: str) -> Method:
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-default-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
@@ -186,7 +188,9 @@ def method_spec(method: str) -> Method:
                     "first_atom_image": [-1, -1, -1] if boundary else [0, 0, 0],
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
-            system, geometry = _fixture(method, fixture_id, path, spin)
+            # Both grid progressions sample the same H2 multigrid system.
+            system_id = fixture_id.replace("-default-multigrid", "-multigrid")
+            system, geometry = _fixture(method, system_id, path, spin)
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
             checks = [
@@ -217,7 +221,8 @@ def method_spec(method: str) -> Method:
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
-                    label=f"{method.upper()} {system.label} / {xc}",
+                    label=f"{method.upper()} {system.label} / {xc}"
+                    + (f" / grid ratio {geometry['progression_factor']:g}" if multigrid else ""),
                     capability=f"dft.{method}.periodic",
                     task="energy_forces_stress",
                     model={

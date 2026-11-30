@@ -96,6 +96,10 @@ def test_same_grid_displacement_rejects_stale_observables():
 def test_multigrid_h2_reads_controls_from_cp2k_input():
     row = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-multigrid.pbesol")
     assert row.model["ngrids"] == 3
+    default = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-default-multigrid.pbesol")
+    assert default.systems == row.systems
+    assert default.model["progression_factor"] == 3
+    assert row.model["progression_factor"] == 2
     assert row.model["rel_cutoff"] == 96
     assert row.model["cutoff_ry"] == 384
     assert row.model["stress_components"] == ["xx", "yy", "zz"]

@@ -12,7 +12,7 @@ calculation per case.
 | Method | Scope | Energy | Every force component | Stress |
 | --- | --- | ---: | ---: | ---: |
 | PW / QE 7.6 | Six Γ Si₂ RKS and skew H₃ UKS cases, 0.02 Ry Fermi–Dirac, plus skew Γ H₂O at fixed PBE occupations | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
-| GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂, two-k-point Si₄ RKS single-grid and multigrid, and two-k-point H₃ UKS single-grid on CPU and CUDA. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
+| GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and two-k-point H₃ UKS single-grid on CPU and CUDA. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
 
 The original QE decks, GTH files and CP2K decks are under the
 [PW reference](../../regressions/pw/pbe-family/REFERENCE.md) and
@@ -37,7 +37,10 @@ The geometry-reuse case starts with the first H displaced by −0.4 Bohr in
 x. It then restores the reference coordinates on the same method and cell,
 requires a change in each observable, and compares the restored geometry
 with the live CP2K reference.
-The multigrid H₂ case uses three grid levels at the same PBEsol geometry.
+The two multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
+levels and 96 Ry relative cutoff. One specifies a progression factor of 2,
+giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
+384, 128 and 42⅔ Ry.
 The native participant reads the cutoff and level controls from the same
 deck. The CP2K adapter verifies that Gaussian products occupy multiple
 levels before comparing total energy, every force component and the three

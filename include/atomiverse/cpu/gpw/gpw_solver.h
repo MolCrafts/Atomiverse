@@ -292,6 +292,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     // ── Knobs ──────────────────────────────────────────────────────────
     int ngrids = 1;          ///< CP2K multigrid levels.
     double rel_cutoff = 0.0; ///< CP2K REL_CUTOFF [Ry].
+    /// @brief Ratio of successive density grid cutoffs (dimensionless, > 1).
+    double progression_factor = 3.0;
     /// @brief RKS doubly-occupied orbitals. 0 (default) derives
     ///        \(N_{\mathrm{val}}/2\) from the kinds' GTH valence charges at
     ///        `build()` (odd valence count throws — set `n_alpha`/`n_beta`).

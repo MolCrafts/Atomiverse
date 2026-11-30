@@ -33,21 +33,21 @@ namespace cpu {
 namespace gpw {
 
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double rel_cutoff) {
+                         double progression_factor) {
+    if (ngrids < 1)
+        throw std::invalid_argument("GPW ngrids must be at least 1");
+    if (!(std::isfinite(progression_factor) && progression_factor > 1.0))
+        throw std::invalid_argument(
+            "GPW progression_factor must be finite and > 1");
     MultiGrid mg;
-    const int ng = std::max(1, ngrids);
-    if (ng == 1 || rel_cutoff <= 0.0 || rel_cutoff >= cutoff_ry) {
-        mg.levels.push_back(make_uniform_grid(cell_abc, cutoff_ry));
-        mg.level_cutoff_ry.push_back(cutoff_ry);
-        return mg;
-    }
-    // Geometric ladder cutoff_ry = c0 > c1 > ... > c_{ng-1} ~ rel_cutoff.
-    const double ratio = std::pow(cutoff_ry / rel_cutoff, 1.0 / (ng - 1));
-    double c = cutoff_ry;
-    for (int l = 0; l < ng; ++l) {
-        mg.levels.push_back(make_uniform_grid(cell_abc, c));
-        mg.level_cutoff_ry.push_back(c);
-        c /= ratio;
+    double cutoff = cutoff_ry;
+    for (int level = 0; level < ngrids; ++level) {
+        if (!(std::isfinite(cutoff) && cutoff > 0.0))
+            throw std::invalid_argument(
+                "GPW grid cutoff must be finite and positive");
+        mg.levels.push_back(make_uniform_grid(cell_abc, cutoff));
+        mg.level_cutoff_ry.push_back(cutoff);
+        cutoff /= progression_factor;
     }
     return mg;
 }
@@ -59,10 +59,7 @@ std::vector<int> assign_levels(const MultiGrid& mg,
     const int nlev = static_cast<int>(mg.levels.size());
     if (nlev <= 1)
         return level;
-    // A primitive of exponent alpha has density exponent 2*alpha; the plane-wave
-    // cutoff needed to resolve it scales linearly with alpha. Calibrate so the
-    // reference exponent alpha_ref = rel_cutoff (in Ry, as an exponent proxy)
-    // lands a Gaussian at the rel_cutoff level: need_cutoff = rel_cutoff*alpha.
+    // REL_CUTOFF calibrates the required cutoff for unit exponent.
     // A basis function goes on the COARSEST level whose cutoff still meets the
     // need of its SHARPEST primitive (so the function is never under-resolved).
     for (std::size_t u = 0; u < basis.size(); ++u) {
