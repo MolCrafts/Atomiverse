@@ -1433,13 +1433,9 @@ void GpwDft::validate_slice_() const {
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: ngrids must be >= 1 (got "
             + std::to_string(ngrids) + ")");
-    if (ngrids > 1 && !(std::isfinite(rel_cutoff) && rel_cutoff > 0.0))
+    if (ngrids > 1 && !std::isfinite(rel_cutoff))
         throw std::invalid_argument(
-            "cuda::gpw::GpwDft: multigrid product energy requires "
-            "rel_cutoff > 0 when ngrids > 1 (got ngrids="
-            + std::to_string(ngrids)
-            + ", rel_cutoff=" + std::to_string(rel_cutoff)
-            + "). Set rel_cutoff (CP2K REL_CUTOFF [Ry]) or ngrids=1.");
+            "cuda::gpw::GpwDft: multigrid requires finite rel_cutoff [Ry]");
     cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights);
     if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
         throw std::invalid_argument(

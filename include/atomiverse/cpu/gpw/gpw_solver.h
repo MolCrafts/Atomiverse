@@ -292,8 +292,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     const xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
-    int ngrids = 1;           ///< CP2K multigrid levels.
-    double rel_cutoff = 40.0; ///< CP2K REL_CUTOFF [Ry].
+    int ngrids = 1; ///< CP2K multigrid levels.
+    /// @brief CP2K REL_CUTOFF [Ry]. Nonpositive values select the coarsest grid.
+    double rel_cutoff = 40.0;
     /// @brief Ratio of successive cutoffs (dimensionless, > 1 for multiple levels).
     double progression_factor = 3.0;
     /// @brief Use CP2K commensurate FFTSG grids with a cutoff ratio of four.
