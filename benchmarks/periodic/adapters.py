@@ -161,7 +161,9 @@ def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: 
             raise ScientificFailure(f"CP2K cutoff differs on grid {level}")
         if int(count) > 0:
             occupied.add(int(level))
-    if len(occupied) < 2:
+        if rel_cutoff_ry <= 0 and (int(count) > 0) != (int(level) == levels):
+            raise ScientificFailure("Expected CP2K products only on the coarsest grid")
+    if rel_cutoff_ry > 0 and len(occupied) < 2:
         raise ScientificFailure("CP2K multigrid used fewer than two levels")
 
 

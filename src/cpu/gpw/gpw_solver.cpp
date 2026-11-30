@@ -4517,7 +4517,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
     // ── UKS (spin-unrestricted, Γ-point) ────────────────────────────────────
     // Separate Pa/Pb, spin-resolved XC (PADE LSD or pure GGA spin),
-    // dual KS matrices. Multigrid product collocation (ngrids>1 && rel_cutoff>0)
+    // dual KS matrices. Multigrid product collocation (ngrids>1)
     // uses the same product set / prolong_fft / restrict_fft path as RKS;
     // ngrids==1 keeps the CompactBasisGrid single-grid path bit-identical.
     // OT (use_ot) is product for Γ-UKS; DIIS/diagonalization remains default.
@@ -5461,9 +5461,9 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
     if (ngrids < 1)
         throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
-    if (ngrids > 1 && !(std::isfinite(rel_cutoff) && rel_cutoff > 0.0))
+    if (ngrids > 1 && !std::isfinite(rel_cutoff))
         throw std::invalid_argument("GpwDft::build: multigrid requires finite "
-                                    "positive rel_cutoff [Ry]");
+                                    "rel_cutoff [Ry]");
     if (smearing == electronic::Smearing::gaussian)
         throw std::invalid_argument(
             "GpwDft: gaussian smearing is not implemented");
@@ -5587,7 +5587,7 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
         // on DIIS and OT paths (RKS + collinear UKS), for the fixed-P
         // analytic stress, and for analytic ionic forces (occupation-matrix
         // W-fold in gpw_forces.cpp). REL_CUTOFF multigrid product
-        // collocation (ngrids > 1 && rel_cutoff > 0) is supported for
+        // collocation (ngrids > 1) is supported for
         // closed-shell multi-k RKS (gpw-multigrid-kpoints) and collinear
         // multi-k UKS (gpw-uks-multigrid-kpoints; per-spin Bloch D/V stacks).
         if (nonperiodic)

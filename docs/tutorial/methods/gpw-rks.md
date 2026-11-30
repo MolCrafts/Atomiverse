@@ -600,9 +600,10 @@ k-point energy is `gpw-kpoints-si`.
 
 ### Method
 
-**Multigrid (`&MGRID`).** `ngrids` geometrically spaced levels; finest =
-`CUTOFF`; each primitive-pair product goes to the coarsest level that still
-resolves its most-diffuse exponent (governed by `REL_CUTOFF`). Per-level
+**Multigrid (`&MGRID`).** The finest of the `ngrids` geometrically spaced
+levels uses `CUTOFF`. A primitive-pair product goes to the coarsest level
+whose cutoff meets `REL_CUTOFF` times the sum of the two exponents, or to the
+finest level if the required cutoff exceeds it. Per-level
 densities are **prolonged spectrally (FFT)** to the fine grid; Hartree + XC
 run there; the fine potential is **restricted** (exact adjoint) back to each
 level — so the KS matrix stays the gradient of the collocated energy.

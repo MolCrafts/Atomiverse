@@ -69,6 +69,23 @@ def test_cp2k_grid_controls_check_every_report_in_printed_units():
             check_cp2k_grid_levels(incorrect, expected, 96)
 
 
+@pytest.mark.parametrize(("tag", "rel"), [("zero", 0), ("negative", -1)])
+def test_nonpositive_relative_cutoff_requires_only_coarse_products(tag, rel):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{tag}-relative-multigrid.pbesol")
+    assert row.model["rel_cutoff"] == rel
+    output = f""" QS| Number of grid levels: 3
+ QS| Density cutoff [a.u.]: 192.0
+ QS| Relative density cutoff [a.u.]: {rel / 2}
+ count for grid 1: 0 cutoff [a.u.] 192.00
+ count for grid 2: 0 cutoff [a.u.] 96.00
+ count for grid 3: 557 cutoff [a.u.] 48.00
+"""
+    check_cp2k_grid_levels(output, [384, 192, 96], rel)
+    for wrong in [output.replace("1: 0", "1: 1"), output.replace("3: 557", "3: 0")]:
+        with pytest.raises(ScientificFailure, match="coarsest"):
+            check_cp2k_grid_levels(wrong, [384, 192, 96], rel)
+
+
 def test_cp2k_single_grid_checks_the_density_grid_without_assignment_counts():
     output = """ QS| Number of grid levels:       1
  QS| Density cutoff [a.u.]:       40.0

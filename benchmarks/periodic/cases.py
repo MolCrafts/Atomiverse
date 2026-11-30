@@ -136,6 +136,8 @@ def method_spec(method: str) -> Method:
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-zero-relative-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-negative-relative-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
             ("h2-rks-implicit-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
@@ -193,7 +195,7 @@ def method_spec(method: str) -> Method:
                     "first_atom_image": [-1, -1, -1] if boundary else [0, 0, 0],
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
-            system_id = re.sub(r"-(default|implicit)-multigrid$", "-multigrid", fixture_id)
+            system_id = re.sub(r"-(default|implicit|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
             system, geometry = _fixture(method, system_id, path, spin)
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
@@ -227,7 +229,7 @@ def method_spec(method: str) -> Method:
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}"
                     + (" / CP2K MGRID defaults" if fixture_id == "h2-rks-implicit-multigrid" else "")
-                    + (f" / grid ratio {geometry['progression_factor']:g}" if multigrid else ""),
+                    + (f" / grid ratio {geometry['progression_factor']:g}, REL_CUTOFF {geometry['rel_cutoff']:g} Ry" if multigrid else ""),
                     capability=f"dft.{method}.periodic",
                     task="energy_forces_stress",
                     model={
