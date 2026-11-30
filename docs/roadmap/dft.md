@@ -39,6 +39,14 @@ CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Its
 energy, force and stress comparisons are pending.
 [H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
 
+Across the five automatic-grid inputs (three H₂ settings, Si₄ and H₃),
+the CPU grid constructor matched CP2K on all 48 axis lengths across the
+grid levels. The earlier even-length rounding differed on 27 of them.
+For H₂ with an empty MGRID section, the grids run from 64 × 60 × 54 to
+15 × 12 × 12. CPU transfer of the highest sine mode on a 15-point axis
+passed in both directions at an absolute tolerance of 1e−12.
+[Grid and transfer units](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+
 The four inputs with explicit density and relative cutoffs gave the following independent
 CP2K 2026.2 reference values. At fixed 384 Ry cutoff and 96 Ry relative cutoff,
 changing the H₂ progression factor shifted 176 assignments off the coarsest

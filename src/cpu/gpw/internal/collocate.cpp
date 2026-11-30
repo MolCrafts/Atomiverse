@@ -6,7 +6,9 @@
 #include "atomiverse/cpu/device/chunked_range.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include <xsimd/xsimd.hpp>
@@ -31,22 +33,42 @@ void UniformGrid::point(long idx, double r[3]) const {
     r[2] = origin[2] + (L[2] * static_cast<double>(k)) / n[2];
 }
 
+namespace {
+// Default FFTSG lengths from CP2K c92cc08, src/pw/fft/fftsg_lib.F.
+// Copyright 2000-2026 CP2K developers group. SPDX-License-Identifier: GPL-2.0-or-later
+constexpr std::array fft_lengths = {
+    2,   4,   6,   8,   9,   12,  15,  16,  18,  20,   24,  25,  27,  30,
+    32,  36,  40,  45,  48,  54,  60,  64,  72,  75,   80,  81,  90,  96,
+    100, 108, 120, 125, 128, 135, 144, 150, 160, 162,  180, 192, 200, 216,
+    225, 240, 243, 256, 270, 288, 300, 320, 324, 360,  375, 384, 400, 405,
+    432, 450, 480, 486, 500, 512, 540, 576, 600, 625,  640, 648, 675, 720,
+    729, 750, 768, 800, 810, 864, 900, 960, 972, 1000, 1024};
+
+int fft_grid_length(double length, double cutoff_ry) {
+    if (!(std::isfinite(length) && length > 0))
+        throw std::invalid_argument(
+            "GPW grid needs a finite positive cell length");
+    const double minimum =
+        2 * std::floor(std::sqrt(cutoff_ry * (length * length)) / (2 * M_PI))
+        + 1;
+    const auto it =
+        std::lower_bound(fft_lengths.begin(), fft_lengths.end(), minimum);
+    if (it == fft_lengths.end())
+        throw std::invalid_argument("GPW grid exceeds the CP2K FFTSG lengths");
+    return *it;
+}
+} // namespace
+
 UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry) {
-    UniformGrid g;
-    const double gmax =
-        std::sqrt(cutoff_ry); // |G_max| [1/Bohr], E_cut[Ry] = G^2
+    if (!(std::isfinite(cutoff_ry) && cutoff_ry > 0))
+        throw std::invalid_argument(
+            "GPW grid cutoff must be finite and positive");
+    UniformGrid grid;
     for (int d = 0; d < 3; ++d) {
-        g.L[d] = cell_abc[d];
-        g.origin[d] = 0.0;
-        // Nyquist: G_max = pi * n / L  ->  n = L * gmax / pi. Round up to even.
-        int n = static_cast<int>(std::ceil(cell_abc[d] * gmax / M_PI));
-        if (n < 2)
-            n = 2;
-        if (n % 2 != 0)
-            ++n;
-        g.n[d] = n;
+        grid.n[d] = fft_grid_length(cell_abc[d], cutoff_ry);
+        grid.L[d] = cell_abc[d];
     }
-    return g;
+    return grid;
 }
 
 namespace {

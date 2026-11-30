@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -101,12 +103,20 @@ TEST(GpwCollocate, DensityIntegratesToTracePS) {
 TEST(GpwCollocate, GridSizingFromCutoff) {
     const double cell[3] = {10.0, 10.0, 10.0};
     UniformGrid g = make_uniform_grid(cell, 400.0);
-    // n = ceil(L*sqrt(cutoff)/pi) rounded up to even; L=10, sqrt(400)=20.
-    const int expected = 64; // ceil(10*20/pi)=ceil(63.66)=64 (already even)
-    EXPECT_EQ(g.n[0], expected);
-    EXPECT_EQ(g.n[1], expected);
-    EXPECT_EQ(g.n[2], expected);
+    // The cutoff requires 63 points. The next FFTSG length is 64.
+    for (int n : g.n)
+        EXPECT_EQ(n, 64);
     EXPECT_GT(g.weight(), 0.0);
+}
+
+TEST(GpwCollocate, GridSizingRejectsUnsupportedLengthsAndCutoffs) {
+    const double cell[3] = {8, 8, 8};
+    EXPECT_THROW(
+        make_uniform_grid(cell, std::numeric_limits<double>::quiet_NaN()),
+        std::invalid_argument);
+    EXPECT_THROW(make_uniform_grid(cell, 0), std::invalid_argument);
+    const double large[3] = {8, 8, 4096};
+    EXPECT_THROW(make_uniform_grid(large, 1), std::invalid_argument);
 }
 
 // ── Center-derivative reach ────────────────────────────────────────────────
