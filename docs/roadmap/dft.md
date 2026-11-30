@@ -120,9 +120,27 @@ counts on every axis and level. In the default H₂ cell (12 × 11 × 10 Bohr),
 the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
 At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
-and 20 × 18 × 16 in the same cell. The energy, force and stress comparisons for
-the added `COMMENSURATE` inputs are pending.
+and 20 × 18 × 16 in the same cell.
 [Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+
+For the periodic H₂ PBEsol cell of 12 × 11 × 9.4 Bohr, CPU and CUDA
+`GpwDft` with `commensurate = true` use nested grids of 80 × 72 × 60,
+40 × 36 × 30 and 20 × 18 × 15 at 384, 96 and 24 Ry. Job 5956311
+compared cold and warm runs of Atomiverse `63bd02471` with CP2K 2026.2
+(`c92cc08`) on a GH200 node. Maximum absolute differences cover all six
+atomic force components and the xx, yy and zz stress components.
+[CP2K input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h2-rks-commensurate-multigrid-pbesol.inp).
+
+| H₂ comparison | Energy [Ha] | Force [Ha/Bohr] | Diagonal stress [Ha/Bohr³] |
+| --- | ---: | ---: | ---: |
+| AArch64 CPU vs CP2K | 2.27×10⁻¹⁰ | 5.63×10⁻⁸ | 6.75×10⁻¹⁰ |
+| CUDA vs CP2K | 6.61×10⁻¹⁰ | 1.50×10⁻⁸ | 6.83×10⁻¹⁰ |
+| CUDA vs AArch64 CPU | 4.34×10⁻¹⁰ | 7.12×10⁻⁸ | 1.85×10⁻¹¹ |
+
+Across the periodic GPW campaign (`39a16d5eb0804535a92a55bafd60f00a`),
+all 53 required input/program combinations passed in both cold and warm
+runs. These covered 18 inputs on the AArch64 CPU and 17 on CUDA, with
+CP2K references for all 18.
 
 In the automatic MGRID scientific acceptance campaign, job 5952956 ran
 Atomiverse `6fb522714` and CP2K 2026.2 (`c92cc08`) on
