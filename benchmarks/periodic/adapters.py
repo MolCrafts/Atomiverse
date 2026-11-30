@@ -349,7 +349,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             raise ScientificFailure(f"NC asset changed: {name}")
                     tokens.extend((z, kind, name))
             else:
-                tokens.extend((model["ngrids"], model["rel_cutoff"], model["progression_factor"]))
+                defaults = model.get("default_grid_controls", ())
+                tokens.extend((
+                    model["ngrids"],
+                    "default" if "REL_CUTOFF" in defaults else model["rel_cutoff"],
+                    "default" if "PROGRESSION_FACTOR" in defaults else model["progression_factor"],
+                ))
                 subgrids = model["subgrid_cutoffs_ry"]
                 tokens.extend((int(model["commensurate"]), len(subgrids), *subgrids))
                 tokens.extend(model["k_mesh"])

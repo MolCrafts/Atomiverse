@@ -64,13 +64,13 @@ def _fixture(
         assets = []
         masses = {"H": 1.008, "Si": 28.0855}
         potentials = []
-        mgrid = deck.split("&MGRID\n")[1].split("&END MGRID")[0]
+        mgrid = deck.partition("&MGRID\n")[2].partition("&END MGRID")[0]
         grid = {}
         for line in mgrid.splitlines():
             if line.strip():
                 key, *values = line.split()
                 grid[key] = " ".join(values)
-        cutoff = float(grid["CUTOFF"])
+        cutoff = float(grid.get("CUTOFF", "280"))
         ngrids = int(grid.get("NGRIDS", "4"))
         commensurate = grid.get("COMMENSURATE", "F").upper() in {"", "T", "TRUE", ".TRUE."}
         subgrid_cutoffs = []
@@ -91,6 +91,10 @@ def _fixture(
             "cutoff_ry": cutoff,
             "subgrid_cutoffs_ry": subgrid_cutoffs,
             "commensurate": commensurate,
+            "default_grid_controls": [
+                key for key in ("CUTOFF", "NGRIDS", "REL_CUTOFF", "PROGRESSION_FACTOR")
+                if key not in grid
+            ],
             "ngrids": ngrids,
             "progression_factor": float(grid.get("PROGRESSION_FACTOR", "3")),
             "rel_cutoff": float(grid.get("REL_CUTOFF", "40")),
@@ -160,6 +164,7 @@ def method_spec(method: str) -> Method:
             ("h2-rks-commensurate-multigrid", 0, ("PBEsol",)),
             ("h2-rks-manual-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-implicit-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
@@ -216,7 +221,7 @@ def method_spec(method: str) -> Method:
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
             # All cutoff ladders sample the same H2 multigrid system.
-            system_id = re.sub(r"-(default|manual)-multigrid$", "-multigrid", fixture_id)
+            system_id = re.sub(r"-(default|manual|implicit)-multigrid$", "-multigrid", fixture_id)
             system, geometry = _fixture(method, system_id, path, spin)
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
@@ -248,6 +253,8 @@ def method_spec(method: str) -> Method:
             grid_label = ""
             if multigrid and not geometry["commensurate"]:
                 grid_label = " / manual cutoffs" if geometry["subgrid_cutoffs_ry"] else f" / grid ratio {geometry['progression_factor']:g}"
+            if fixture_id == "h2-rks-implicit-multigrid":
+                grid_label = " / CP2K MGRID defaults"
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",

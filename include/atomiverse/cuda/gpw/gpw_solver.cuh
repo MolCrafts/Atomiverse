@@ -84,8 +84,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     const cpu::xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
-    int ngrids = 1;          ///< multigrid levels (≥1; >1 needs rel_cutoff>0).
-    double rel_cutoff = 0.0; ///< CP2K REL_CUTOFF [Ry] (required when ngrids>1).
+    int ngrids = 1;           ///< multigrid levels (≥1; >1 needs rel_cutoff>0).
+    double rel_cutoff = 40.0; ///< CP2K REL_CUTOFF [Ry].
     /// @brief Ratio of successive density grid cutoffs (dimensionless, > 1).
     double progression_factor = 3.0;
     /// @brief Use CP2K commensurate FFTSG grids with a cutoff ratio of four.

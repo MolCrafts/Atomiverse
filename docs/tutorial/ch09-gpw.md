@@ -35,8 +35,10 @@ can instead make forces noisy. Compatible pseudopotentials and valence
 bases remain part of the Hamiltonian definition.
 
 Set `ngrids` to the number of density grids and `rel_cutoff` (Ry) to select
-a grid for each Gaussian product. Successive levels divide the finest density
-cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
+a grid for each Gaussian product. The default relative cutoff is 40 Ry.
+Atomiverse starts with one grid. Set `ngrids = 4` and pass 280 Ry to the
+constructor to use the CP2K 2026.2 default grid hierarchy. Successive levels
+divide the finest density cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
 and three levels give 384, 128 and 42⅔ Ry with the default factor of 3.
 
 To choose each coarser grid explicitly, pass its cutoff in Ry as the fourth
