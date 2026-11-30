@@ -165,6 +165,20 @@ def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: 
         raise ScientificFailure("CP2K multigrid used fewer than two levels")
 
 
+def _check_cp2k_quadrature(output: str, expected: list, inversion_only: bool) -> None:
+    symmetry = "ON" if inversion_only else "OFF"
+    _required(rf"BRILLOUIN\| K-Point point group symmetrization[ \t]+{symmetry}",
+              output, "CP2K symmetry setting")
+    if inversion_only:
+        _required(r"BRILLOUIN\| Restrict symmetry to inversion[ \t]+ON",
+                  output, "CP2K inversion-only reduction")
+    table = re.findall(rf"^ BRILLOUIN\|[ \t]+\d+[ \t]+({NUMBER})[ \t]+{TRIPLE}[ \t]*$",
+                       output, re.MULTILINE)
+    actual = [[_number(value) for value in point] for point in table]
+    if not compare_values(actual, expected, 5e-6, 0)["pass"]:
+        raise ScientificFailure("CP2K fractional k points or weights differ from the reference")
+
+
 def cp2k_observables(
     output: str, system: System, *, stress_kind: str
 ) -> tuple[str, dict]:
@@ -384,6 +398,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.append(model["first_atom_seed_shift_bohr"])
                 if model.get("k_gamma_centered", False):
                     tokens.append("gamma_centered")
+                if quadrature := model.get("reference_quadrature"):
+                    tokens.extend(("inversion" if model["inversion_only"] else "full", len(quadrature)))
+                    tokens.extend(value for point in quadrature for value in point)
             text = " ".join(map(str, tokens)) + "\n"
             output = _run(binary, cwd=scratch, stdin=text, cuda=cuda)
         return {
@@ -465,8 +482,11 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                     r"BRILLOUIN\| List of Kpoints \[2 Pi/Bohr\][ \t]+(\d+)",
                     output, "CP2K k-point count"
                 )
-                if int(count[1]) != nx * ny * nz:
-                    raise ScientificFailure("CP2K did not use the full k-point mesh")
+                quadrature = model.get("reference_quadrature")
+                if int(count[1]) != (len(quadrature) if quadrature else nx * ny * nz):
+                    raise ScientificFailure("CP2K k-point count differs from the requested mesh")
+                if quadrature:
+                    _check_cp2k_quadrature(output, quadrature, model["inversion_only"])
                 if model.get("k_gamma_centered", False):
                     _required(r"BRILLOUIN\| Gamma-centered k-point mesh[ \t]+ON",
                               output, "CP2K Gamma-centered mesh")

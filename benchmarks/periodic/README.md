@@ -5,9 +5,15 @@ required participants are Atomiverse CPU and a live independent executable.
 Both methods define a CUDA participant, required with `--require-cuda`.
 The smoke tier runs the two restricted PBEsol cases. Acceptance adds the
 remaining PBE-family cases, mixed PW H₂O, two GPW H₂ geometry cases, GPW H₂
-multigrid, two GPW Si₄ k-point cases, and two GPW H₃ k-point cases. Each
+multigrid, and GPW Si₄ and H₃ k-point cases. Each
 participant runs one fresh cold calculation and at least one fresh warm
 calculation per case.
+
+The H₃ systems `h3-uks-full-four-kpoints` and `h3-uks-inversion-kpoints`
+use the same Γ-centered 1 × 1 × 4 mesh. The native participant generates the
+mesh with `k_time_reversal` disabled or enabled. Both its forces and stress
+calls must report the fractional coordinates and weights printed by CP2K
+for that setting.
 
 | Method | Scope | Energy | Every force component | Stress |
 | --- | --- | ---: | ---: | ---: |

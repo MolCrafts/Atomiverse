@@ -81,6 +81,14 @@ def _fixture(
         grid_controls["k_gamma_centered"] = bool(
             centered and centered[1].strip().upper() in {"", "T", "TRUE", ".TRUE."}
         )
+        if fixture_id in {"h3-uks-full-four-kpoints", "h3-uks-inversion-kpoints"}:
+            # CP2K 2026.2 BRILLOUIN table: weight and three fractional coordinates.
+            folded = fixture_id == "h3-uks-inversion-kpoints"
+            grid_controls["inversion_only"] = folded
+            quadrature = [[0.5 if folded else 0.25, 0, 0, -0.25], [0.25, 0, 0, 0]]
+            if not folded:
+                quadrature.append([0.25, 0, 0, 0.25])
+            grid_controls["reference_quadrature"] = [*quadrature, [0.25, 0, 0, 0.5]]
         grid_controls["stress_kind"] = re.search(
             r"^\s*STRESS_TENSOR (ANALYTICAL|NUMERICAL)$", deck, re.MULTILINE
         )[1].title()
@@ -102,6 +110,8 @@ def _fixture(
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
             "h2-rks-multigrid": "H₂ RKS Γ, multigrid",
             "h3-uks-ortho": "H₃ UKS Γ",
+            "h3-uks-full-four-kpoints": "H₃ UKS, full Γ-centered four-point mesh",
+            "h3-uks-inversion-kpoints": "H₃ UKS, inversion-reduced Γ-centered four-point mesh",
             "h3-uks-centered-kpoints": "H₃ UKS, Γ-centered two-point mesh",
             "h3-uks-kpoints": "H₃ UKS, two k points",
             "h3-uks-kpoints-multigrid": "H₃ UKS, two k points and three grid levels",
@@ -149,6 +159,8 @@ def method_spec(method: str) -> Method:
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
             ("h3-uks-centered-kpoints", 1, ("PBE",)),
+            ("h3-uks-full-four-kpoints", 1, ("PBE",)),
+            ("h3-uks-inversion-kpoints", 1, ("PBE",)),
             ("h3-uks-kpoints-multigrid", 1, ("PBE",)),
         ]
     )
