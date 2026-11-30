@@ -80,6 +80,14 @@ void expect_frame_entries_rejected(ATV::cuda::gpw::GpwDft& method,
 
 } // namespace
 
+TEST(CudaGpwAdmission, OmittedGridUsesCp2kMultigridDefaults) {
+    ATV::cuda::gpw::GpwDft method{{}, XCType::PBE};
+    EXPECT_DOUBLE_EQ(method.cutoff_ry, 280.0);
+    EXPECT_EQ(method.ngrids, 4);
+    EXPECT_DOUBLE_EQ(method.rel_cutoff, 40.0);
+    EXPECT_DOUBLE_EQ(method.progression_factor, 3.0);
+}
+
 TEST(CudaGpwStress, FrameEntriesRequireBuildWithoutPublishingResults) {
     auto frame = h2_frame();
     auto method = frame_method();

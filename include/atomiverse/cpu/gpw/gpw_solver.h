@@ -453,6 +453,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     ///        `AnisotropicCellRelax` `relax_*` mask in variable-cell runs.
     std::array<bool, 3> stress_axes = {true, true, true};
 
+    /// @brief GPW method with CP2K MGRID defaults (280 Ry and four levels).
+    /// @param kinds One basis and GTH potential per element.
+    /// @param xc Exchange–correlation functional.
+    GpwDft(std::vector<Kind> kinds, xc::XCType xc);
+
     /// @brief GPW Kohn–Sham method.
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].

@@ -44,8 +44,8 @@ requires a change in each observable, and compares the restored geometry
 with the live CP2K reference.
 The [H₂ input with an empty MGRID section](fixtures/h2-rks-implicit-multigrid-pbesol.inp)
 uses the CP2K 2026.2 defaults of 280 Ry, four levels, a progression factor of
-three and a relative cutoff of 40 Ry. The Atomiverse benchmark sets the cutoff
-and level count and uses the method defaults for the other two controls.
+three and a relative cutoff of 40 Ry. This row constructs the Atomiverse
+method as `GpwDft{kinds, xc}` and leaves all four grid controls at their defaults.
 
 The two automatic multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
 levels and 96 Ry relative cutoff. One specifies a progression factor of 2,

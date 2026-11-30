@@ -34,7 +34,8 @@ energy, all forces and diagonal stress.
 With an empty MGRID section, CP2K 2026.2 used four levels starting at
 280 Ry, a progression factor of three and a 40 Ry relative cutoff. The final
 H₂ grid assignment counts were 194, 162, 265 and 8. The converged reference
-energy was −1.136712286026673 Ha. The corresponding Atomiverse CPU and CUDA
+energy was −1.136712286026673 Ha. The H₂ benchmark constructs the CPU and
+CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Its
 energy, force and stress comparisons are pending.
 [H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
 

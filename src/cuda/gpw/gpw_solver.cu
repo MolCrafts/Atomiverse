@@ -875,6 +875,11 @@ GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff,
     this->add_criterion_ref(loop_->criterion);
     cuda::Driver<ATV::gpw::Phase>::build();
 }
+GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, cpu::xc::XCType functional)
+    : GpwDft(std::move(species), 280.0, functional) {
+    ngrids = 4;
+}
+
 GpwDft::~GpwDft() {
     try {
         release_backend_();

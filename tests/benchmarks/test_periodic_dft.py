@@ -164,7 +164,7 @@ def test_empty_cp2k_mgrid_uses_its_release_defaults():
 
 
 @pytest.mark.parametrize(("fixture", "controls"), [
-    ("implicit", ["4", "default", "default"]),
+    ("implicit", ["default", "default"]),
     ("default", ["3", "96.0", "default"]),
     ("explicit", ["3", "96.0", "2.0"]),
 ])
@@ -177,7 +177,8 @@ def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, contr
         tokens = stdin.split()
         assert cuda == tokens[0].endswith(".cuda")
         start = tokens.index(row.model["pseudopotential"]) + 5
-        assert tokens[start:start + 3] == controls
+        assert tokens[2] == ("default" if fixture == "implicit" else "384.0")
+        assert tokens[start:start + len(controls)] == controls
         return "ATV_PERIODIC_RESULT -1 0 0 0 0 0 0 0 0 0"
 
     monkeypatch.setattr(adapters, "_run", capture)

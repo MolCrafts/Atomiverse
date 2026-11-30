@@ -118,6 +118,11 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @brief Per-axis stress mask (x,y,z); masked entries report zero.
     std::array<bool, 3> stress_axes = {true, true, true};
 
+    /// @brief GPW method with CP2K MGRID defaults (280 Ry and four levels).
+    /// @param kinds One basis and GTH potential per element.
+    /// @param xc Exchange–correlation functional.
+    GpwDft(std::vector<cpu::gpw::Kind> kinds, cpu::xc::XCType xc);
+
     /// @brief GPW Kohn–Sham method (same signature as `cpu::gpw::GpwDft`).
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].
