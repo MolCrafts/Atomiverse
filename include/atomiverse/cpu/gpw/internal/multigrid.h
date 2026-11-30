@@ -42,7 +42,7 @@ struct MultiGrid {
 /// @param cell_abc Box lengths a,b,c [Bohr].
 /// @param cutoff_ry Finest density cutoff [Ry].
 /// @param ngrids Number of grid levels (>= 1).
-/// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1).
+/// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1 for multiple levels).
 /// @return Grid dimensions and density cutoff for each level, finest first.
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
                          double progression_factor = 3.0);
