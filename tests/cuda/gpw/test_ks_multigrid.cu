@@ -170,9 +170,10 @@ std::vector<double> fill_rand(long n, unsigned seed) {
 } // namespace
 
 // ── Spectral transfer vs CPU prolong_fft / restrict_fft ───────────────────
-TEST(CudaGpwMultigridTransfer, ProlongRestrictMatchCpu) {
-    const UniformGrid fine = cubic_grid(16, 8.0);
-    const UniformGrid coarse = cubic_grid(8, 8.0);
+namespace {
+void check_grid_transfer(int coarse_size, int fine_size) {
+    const UniformGrid fine = cubic_grid(fine_size, 8.0);
+    const UniformGrid coarse = cubic_grid(coarse_size, 8.0);
     const auto fc = fill_rand(coarse.npts(), 21u);
     const auto vf = fill_rand(fine.npts(), 7u);
 
@@ -213,6 +214,16 @@ TEST(CudaGpwMultigridTransfer, ProlongRestrictMatchCpu) {
         << "prolong";
     EXPECT_LE(max_abs_diff(dev_r, cpu_r), 1e-10 * std::max(1.0, peak_r) + 1e-12)
         << "restrict";
+}
+
+} // namespace
+
+TEST(CudaGpwMultigridTransfer, ProlongRestrictMatchCpu) {
+    check_grid_transfer(8, 16);
+}
+
+TEST(CudaGpwMultigridTransfer, OddGridProlongRestrictMatchCpu) {
+    check_grid_transfer(15, 30);
 }
 
 // ── Two-level product MG chain vs CPU fragment ────────────────────────────

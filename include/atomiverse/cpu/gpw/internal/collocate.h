@@ -50,9 +50,10 @@ struct UniformGrid {
 };
 
 /// @brief Build a uniform grid for an orthorhombic cell from a plane-wave-style
-///        density cutoff. n_i = ceil((L_i/pi) sqrt(cutoff_ry)) rounded up to even.
+///        density cutoff using the CP2K default FFTSG lengths.
 /// @param cell_abc Box lengths a,b,c [Bohr].
 /// @param cutoff_ry Density grid cutoff [Ry].
+/// @return Grid with the selected point count on each axis.
 UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry);
 
 /// @brief Compact (per-grid-point) basis representation for collocation.

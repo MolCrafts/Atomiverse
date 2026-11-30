@@ -115,6 +115,16 @@ TEST(GpwMultigrid, GeometricLadder) {
     EXPECT_EQ(custom.level_cutoff_ry, (std::vector<double>{320, 128, 51.2}));
 }
 
+TEST(GpwMultigrid, DefaultLadderMatchesCp2kFftDimensions) {
+    const double cell[3] = {12, 11, 10};
+    const auto mg = make_multigrid(cell, 384, 3);
+    const int dimensions[][3] = {{75, 72, 64}, {45, 40, 40}, {25, 24, 24}};
+    ASSERT_EQ(mg.levels.size(), 3u);
+    for (int level = 0; level < 3; ++level)
+        for (int d = 0; d < 3; ++d)
+            EXPECT_EQ(mg.levels[level].n[d], dimensions[level][d]);
+}
+
 TEST(GpwMultigrid, RejectsInvalidProgressionFactor) {
     const double cell[3] = {10.0, 12.0, 14.0};
     for (double factor :
@@ -282,6 +292,29 @@ TEST(GpwMultigridFFT, ProlongLowFreqIsExact) {
     EXPECT_LT(max_err, 1e-8)
         << "band-limited field not reproduced at fine points";
 }
+// An odd grid has distinct +m and -m bins at its highest frequency.
+TEST(GpwMultigridFFT, OddCoarseGridRetainsHighestSineMode) {
+    const UniformGrid coarse{{4, 4, 15}, {4, 4, 9.4}};
+    const UniformGrid fine{{8, 8, 30}, {4, 4, 9.4}};
+    const auto sample = [](const UniformGrid& grid) {
+        std::vector<double> values(grid.npts());
+        for (long i = 0; i < grid.npts(); ++i)
+            values[i] = std::sin(2 * M_PI * 7 * (i % grid.n[2]) / grid.n[2]);
+        return values;
+    };
+    const auto coarse_values = sample(coarse);
+    const auto fine_values = sample(fine);
+    const auto up = prolong_fft(coarse, fine, coarse_values, true);
+    const auto down = restrict_fft(fine, coarse, fine_values, true);
+    double up_error = 0.0, down_error = 0.0;
+    for (std::size_t i = 0; i < up.size(); ++i)
+        up_error = std::max(up_error, std::abs(up[i] - fine_values[i]));
+    for (std::size_t i = 0; i < down.size(); ++i)
+        down_error = std::max(down_error, std::abs(down[i] - coarse_values[i]));
+    EXPECT_LT(up_error, 1e-12);
+    EXPECT_LT(down_error, 1e-12);
+}
+
 #endif // ATV_GPW_HAS_FFT
 
 // ── Bloch image-cell product machinery (multi-k multigrid) ──────────────────

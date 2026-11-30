@@ -235,7 +235,7 @@ class KsMultiGridChainDevice {
 
   public:
     /// @brief Allocate fine KS chain + per-level buffers + spectral transfers.
-    /// @param mg Multigrid (finest first; ≥1 level; even n; shared L).
+    /// @param mg Multigrid (finest first; ≥1 level; shared L).
     /// @param stream CUDA stream (default if null).
     explicit KsMultiGridChainDevice(const MultigridDesc& mg,
                                     cudaStream_t stream = nullptr);

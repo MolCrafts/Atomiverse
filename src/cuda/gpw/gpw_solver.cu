@@ -1107,12 +1107,6 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         check_cuda(cudaMalloc(&d_product_h.p, nn * sizeof(double2)),
                    "allocate Bloch product Hamiltonian");
     } else {
-        for (int d = 0; d < 3; ++d)
-            if (grid.n[d] % 2 != 0)
-                throw std::runtime_error("cuda::gpw::GpwDft multi-k: grid axis "
-                                         + std::to_string(d) + " has odd n="
-                                         + std::to_string(grid.n[d])
-                                         + " (device Poisson requires even n)");
         check_cuda(cudaMalloc(&d_rho.p, bytes), "malloc d_rho multi-k");
         if (uks)
             check_cuda(cudaMalloc(&d_rho_beta.p, bytes),
@@ -1792,16 +1786,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
 
     const bool use_mg = ngrids > 1;
     const auto& mg = geometry.product_grid;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l) {
-        const UniformGrid& gl = mg.levels[l];
-        for (int d = 0; d < 3; ++d)
-            if (gl.n[d] % 2 != 0)
-                throw std::runtime_error(
-                    "cuda::gpw::GpwDft::run: multigrid level "
-                    + std::to_string(l) + " axis " + std::to_string(d)
-                    + " has odd n=" + std::to_string(gl.n[d])
-                    + " (device Poisson / spectral transfer require even n)");
-    }
     const auto& grid = geometry.grid;
 
     const std::vector<double> n_ion = ionic_density(grid, atoms, periodic);

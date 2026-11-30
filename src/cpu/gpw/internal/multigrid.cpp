@@ -222,11 +222,11 @@ std::vector<double> inv_dft_real(const std::vector<std::complex<double>>& F,
 // (signed m). At most two destinations: a Nyquist coarse mode (|m| == nc/2)
 // splits half/half between the +nc/2 and -nc/2 fine bins so the interpolant stays
 // real; every other mode maps one-to-one. Writes (fine_index, weight) into out
-// and returns the count (1 or 2). Requires nf >= nc, both even.
+// and returns the count (1 or 2). Requires nf >= nc.
 inline int axis_coarse_to_fine(int ic, int nc, int nf, int dst[2],
                                double wt[2]) {
     const int m = (ic <= nc / 2) ? ic : ic - nc; // signed coarse frequency
-    if (std::abs(m) == nc / 2) {
+    if (nc % 2 == 0 && ic == nc / 2 && nf > nc) {
         // Nyquist of the coarse grid: split into +nc/2 and -nc/2 on the fine grid.
         dst[0] = nc / 2;      // +nc/2 (in [0,nf), since nf>=nc)
         dst[1] = nf - nc / 2; // -nc/2

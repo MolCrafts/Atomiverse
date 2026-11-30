@@ -89,7 +89,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine,
 /// Orthorhombic + periodic only (the production multigrid case). For
 /// `periodic == false` it falls back to `prolong_trilinear`.
 /// @param coarse Source grid.
-/// @param fine Target grid (sizes even, n_fine >= n_coarse per axis, same L).
+/// @param fine Target grid (n_fine >= n_coarse per axis, same L).
 /// @param f_coarse Coarse-grid field, length coarse.npts().
 /// @param periodic When false, defers to `prolong_trilinear`.
 /// @return Fine-grid field, length fine.npts().
@@ -113,7 +113,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse,
 /// Orthorhombic + periodic only. For `periodic == false` it falls back to
 /// `restrict_transpose`.
 /// @param fine Source grid.
-/// @param coarse Target grid (sizes even, n_coarse <= n_fine per axis, same L).
+/// @param coarse Target grid (n_coarse <= n_fine per axis, same L).
 /// @param f_fine Fine-grid field, length fine.npts().
 /// @param periodic When false, defers to `restrict_transpose`.
 /// @return Coarse-grid field, length coarse.npts().
