@@ -411,7 +411,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     bool k_gamma_centered = false;
     /// @brief Explicit fractional k list (CP2K `SCHEME GENERAL`); non-empty
     ///        overrides `k_mesh`. Same length as `k_point_weights`
-    ///        (finite positive weights are normalized to unit sum).
+    ///        (finite weights with a nonzero total are normalized to unit sum).
     std::vector<std::array<double, 3>> k_points;
     std::vector<double>
         k_point_weights; ///< Relative weights for `k_points` [dimensionless].

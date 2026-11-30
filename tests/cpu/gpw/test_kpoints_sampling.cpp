@@ -58,4 +58,23 @@ TEST(GpwKSampling, ExplicitWeightsAreRelativeToTheirTotal) {
                      std::array{std::numeric_limits<double>::infinity(), 1.0}),
                  std::invalid_argument);
 }
+
+TEST(GpwKSampling, ExplicitZeroAndSignedWeightsKeepTheirPoints) {
+    const int mesh[3] = {1, 1, 1};
+    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
+    for (const auto weights : {std::array{0.0, 1.0}, std::array{-1.0, 3.0},
+                               std::array{-2.0, -6.0}}) {
+        const auto sampled = sample_kpoints(mesh, false, points, weights);
+        ASSERT_EQ(sampled.size(), points.size());
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            EXPECT_DOUBLE_EQ(sampled[i].frac[2], points[i][2]);
+            EXPECT_DOUBLE_EQ(sampled[i].weight,
+                             weights[i] / (weights[0] + weights[1]));
+        }
+    }
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.0, 0.0}),
+                 std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{-1.0, 1.0}),
+                 std::invalid_argument);
+}
 } // namespace

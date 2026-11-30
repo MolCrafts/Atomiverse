@@ -50,7 +50,7 @@ TEST(GpwAdmission, BlochSamplingPreservesExplicitOrderAndWeights) {
     }
     EXPECT_EQ(sample_kpoints(mesh, true, {}, {}).size(), 1u);
     EXPECT_EQ(sample_kpoints(mesh, false, {}, {}).size(), 2u);
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.5}),
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.3}),
                  std::invalid_argument);
 }
 

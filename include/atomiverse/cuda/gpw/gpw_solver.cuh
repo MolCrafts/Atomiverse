@@ -107,7 +107,7 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     int k_mesh[3] = {1, 1, 1};
     /// @brief Explicit fractional k list (overrides `k_mesh` when non-empty).
     std::vector<std::array<double, 3>> k_points;
-    /// @brief Relative weights for `k_points` [dimensionless], normalized to unit sum.
+    /// @brief Relative weights for `k_points` [dimensionless], with finite entries and a nonzero sum.
     std::vector<double> k_point_weights;
     /// @brief Time-reversal fold of the Monkhorst–Pack mesh (CPU twin default).
     bool k_time_reversal = true;

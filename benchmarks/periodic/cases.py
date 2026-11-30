@@ -110,7 +110,7 @@ def _fixture(
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
             "h2-rks-multigrid": "H₂ RKS Γ, multigrid",
             "h3-uks-ortho": "H₃ UKS Γ",
-            "h3-uks-weighted-kpoints": "H₃ UKS, two explicit k points with relative weights 1 and 3",
+            "h3-uks-weighted-kpoints": "H₃ UKS, two explicit k points",
             "h3-uks-centered-kpoints": "H₃ UKS, Γ-centered two-point mesh",
             "h3-uks-kpoints": "H₃ UKS, two k points",
             "h3-uks-kpoints-multigrid": "H₃ UKS, two k points and three grid levels",
@@ -158,6 +158,8 @@ def method_spec(method: str) -> Method:
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
             ("h3-uks-weighted-kpoints", 1, ("PBE",)),
+            ("h3-uks-zero-weighted-kpoints", 1, ("PBE",)),
+            ("h3-uks-signed-weighted-kpoints", 1, ("PBE",)),
             ("h3-uks-centered-kpoints", 1, ("PBE",)),
             ("h3-uks-kpoints-multigrid", 1, ("PBE",)),
         ]
@@ -212,6 +214,7 @@ def method_spec(method: str) -> Method:
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
             system_id = re.sub(r"-(default|implicit)-multigrid$", "-multigrid", fixture_id)
+            system_id = re.sub(r"-(zero|signed)-weighted-kpoints$", "-weighted-kpoints", system_id)
             system, geometry = _fixture(method, system_id, path, spin)
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
@@ -240,10 +243,13 @@ def method_spec(method: str) -> Method:
                     check.model_copy(update={"observable": f"translated_{check.observable}"})
                     for check in checks
                 ]
+            weight_label = ""
+            if points := geometry.get("explicit_kpoints"):
+                weight_label = " / relative weights " + ":".join(f"{p[3]:g}" for p in points)
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
-                    label=f"{method.upper()} {system.label} / {xc}"
+                    label=f"{method.upper()} {system.label} / {xc}{weight_label}"
                     + (" / CP2K MGRID defaults" if fixture_id == "h2-rks-implicit-multigrid" else "")
                     + (f" / grid ratio {geometry['progression_factor']:g}" if multigrid else ""),
                     capability=f"dft.{method}.periodic",
