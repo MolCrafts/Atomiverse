@@ -39,6 +39,11 @@ a grid for each Gaussian product. Successive levels divide the finest density
 cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
 and three levels give 384, 128 and 42⅔ Ry with the default factor of 3.
 
+To choose each coarser grid explicitly, pass its cutoff in Ry as the fourth
+constructor argument. For example, `GpwDft{kinds, 384.0, xc, {144.0, 72.0}}`
+creates the levels 384, 144 and 72 Ry. Set `rel_cutoff` to select where Gaussian
+products are evaluated. The density and XC calculations use the 384 Ry grid.
+
 Orbital
 transformation methods optimize orbitals under overlap constraints rather
 than relying on the same diagonalization at every step. These choices

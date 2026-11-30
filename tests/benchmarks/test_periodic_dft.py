@@ -106,6 +106,17 @@ def test_multigrid_h2_reads_controls_from_cp2k_input():
     assert {p.id for p in row.participants} == {"atv.cpu", "atv.cuda", "cp2k.cpu"}
 
 
+def test_manual_multigrid_uses_listed_cutoffs_for_h2():
+    rows = {row.id: row for row in SPEC.rows}
+    manual = rows["gpw.h2-rks-manual-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert manual.systems == automatic.systems
+    assert manual.checks == automatic.checks
+    assert manual.model["cutoff_ry"] == 384
+    assert manual.model["subgrid_cutoffs_ry"] == [144, 72]
+    assert manual.model["ngrids"] == 3
+
+
 def test_si_bloch_row_declares_full_mesh_and_analytical_reference_stress():
     row = next(row for row in SPEC.rows if row.id == "gpw.si4-rks-kpoints.pbe")
     assert row.model["k_mesh"] == [1, 1, 2]

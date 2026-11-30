@@ -33,10 +33,16 @@ namespace cpu {
 namespace gpw {
 
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double progression_factor) {
+                         double progression_factor,
+                         std::span<const double> subgrid_cutoffs_ry) {
     if (ngrids < 1)
         throw std::invalid_argument("GPW ngrids must be at least 1");
-    if (!(std::isfinite(progression_factor) && progression_factor > 1.0))
+    if (!subgrid_cutoffs_ry.empty()
+        && subgrid_cutoffs_ry.size() != static_cast<std::size_t>(ngrids - 1))
+        throw std::invalid_argument(
+            "GPW explicit subgrid cutoffs must supply ngrids - 1 values");
+    if (subgrid_cutoffs_ry.empty()
+        && !(std::isfinite(progression_factor) && progression_factor > 1.0))
         throw std::invalid_argument(
             "GPW progression_factor must be finite and > 1");
     MultiGrid mg;
@@ -45,9 +51,14 @@ MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
         if (!(std::isfinite(cutoff) && cutoff > 0.0))
             throw std::invalid_argument(
                 "GPW grid cutoff must be finite and positive");
+        if (level > 0 && cutoff >= mg.level_cutoff_ry.back())
+            throw std::invalid_argument(
+                "GPW grid cutoffs must be strictly decreasing");
         mg.levels.push_back(make_uniform_grid(cell_abc, cutoff));
         mg.level_cutoff_ry.push_back(cutoff);
-        cutoff /= progression_factor;
+        if (level + 1 < ngrids)
+            cutoff = subgrid_cutoffs_ry.empty() ? cutoff / progression_factor
+                                                : subgrid_cutoffs_ry[level];
     }
     return mg;
 }

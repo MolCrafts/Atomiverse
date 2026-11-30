@@ -909,13 +909,17 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                    std::array<double, 3> edges,
                                    double cutoff_ry, double eps, bool periodic,
                                    GpwGridTables tables, int product_levels,
-                                   double rel_cutoff, double progression_factor)
+                                   double rel_cutoff, double progression_factor,
+                                   std::span<const double> subgrid_cutoffs_ry)
     : atoms(std::move(geometry_atoms)), cell(edges),
       ao(atoms, cell.data(), periodic, eps) {
+    if (!subgrid_cutoffs_ry.empty() && product_levels == 1)
+        throw std::invalid_argument(
+            "GPW explicit subgrid cutoffs require multiple grid levels");
     if (tables == GpwGridTables::products
         || tables == GpwGridTables::compact_and_products) {
         product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels,
-                                      progression_factor);
+                                      progression_factor, subgrid_cutoffs_ry);
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
                                   product_rel_cutoff, eps, periodic);
@@ -5609,8 +5613,11 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     built_ = true;
 }
 
-GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc)
-    : kinds(std::move(kinds)), cutoff_ry(cutoff_ry), xc(xc) {}
+GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
+               std::vector<double> subgrid_cutoffs)
+    : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
+      cutoff_ry(cutoff_ry), xc(xc),
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())) {}
 
 GpwDft::~GpwDft() = default;
 GpwDft::GpwDft(GpwDft&&) = default;
@@ -5679,7 +5686,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
-        progression_factor);
+        progression_factor, subgrid_cutoffs_ry);
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
@@ -6086,7 +6093,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     // method's configuration (reconverged FD oracles and
     // the analytic-force cold solve all go through here, so a new member is
     // added in exactly one place).
-    GpwDft p(m.kinds, m.cutoff_ry, m.xc);
+    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
     p.cell_ = m.cell_;
     p.ngrids = m.ngrids;
     p.rel_cutoff = m.rel_cutoff;

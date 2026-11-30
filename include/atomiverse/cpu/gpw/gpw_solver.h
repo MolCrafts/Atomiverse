@@ -284,6 +284,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     // ── Identity (constructor arguments, fixed after construction) ────
     /// @brief Per-element basis + GTH potential, matched on Z (`kAtom_atomic_number`).
     const std::vector<Kind> kinds;
+    /// @brief Explicit cutoffs below the finest grid [Ry], in descending order.
+    const std::vector<double> subgrid_cutoffs_ry;
     const double cutoff_ry; ///< density grid cutoff [Ry].
     /// @brief LDA (PADE) or GGA (PBE / PBEsol / RevPBE / RPBE / BLYP /
     ///        OptB88VdW) exchange–correlation.
@@ -455,7 +457,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc Exchange–correlation functional.
-    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc);
+    /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
+    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
+           std::vector<double> subgrid_cutoffs_ry = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;

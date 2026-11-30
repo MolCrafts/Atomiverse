@@ -77,6 +77,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @brief Per-element basis + GTH potential. `build(Frame)` / `run(Frame)`
     ///        map `kAtom_atomic_number` (Z) onto these entries.
     const std::vector<cpu::gpw::Kind> kinds;
+    /// @brief Explicit cutoffs below the finest grid [Ry], in descending order.
+    const std::vector<double> subgrid_cutoffs_ry;
     const double cutoff_ry; ///< density grid cutoff [Ry].
     /// @brief RKS/UKS: PADE or PBE/PBEsol/RevPBE/RPBE.
     const cpu::xc::XCType xc;
@@ -120,8 +122,9 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc PADE or PBE/PBEsol/RevPBE/RPBE for either spin mode.
+    /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
     GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry,
-           cpu::xc::XCType xc);
+           cpu::xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;

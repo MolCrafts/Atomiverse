@@ -254,6 +254,15 @@ int main() {
             std::array<int, 3> first_atom_image{};
             std::cin >> potential >> basis >> eps_default >> diis_depth
                 >> strain_step >> ngrids >> rel_cutoff >> progression_factor;
+            int count;
+            if (!(std::cin >> count) || count < 0
+                || (count && count != ngrids - 1))
+                throw std::invalid_argument(
+                    "Invalid number of GPW subgrid cutoffs");
+            std::vector<double> subgrid_cutoffs(count);
+            for (double& cutoff_value : subgrid_cutoffs)
+                if (!(std::cin >> cutoff_value))
+                    throw std::invalid_argument("Missing GPW subgrid cutoff");
             for (int& subdivision : k_mesh)
                 std::cin >> subdivision;
             std::cin >> expected_electrons;
@@ -306,11 +315,13 @@ int main() {
                 }
             };
             if (representation == "gpw") {
-                cpu::gpw::GpwDft method{kinds, cutoff, functional(xc)};
+                cpu::gpw::GpwDft method{kinds, cutoff, functional(xc),
+                                        subgrid_cutoffs};
                 run_gpw(method);
             } else {
 #ifdef ATV_HAS_CUDA
-                cuda::gpw::GpwDft method{kinds, cutoff, functional(xc)};
+                cuda::gpw::GpwDft method{kinds, cutoff, functional(xc),
+                                         subgrid_cutoffs};
                 run_gpw(method);
 #else
                 throw std::invalid_argument("CUDA GPW support was not built");

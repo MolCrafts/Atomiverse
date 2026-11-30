@@ -1228,7 +1228,8 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                                      /*periodic=*/true, tables,
                                      static_cast<int>(hierarchy.size()),
                                      geometry.product_rel_cutoff,
-                                     method.progression_factor);
+                                     method.progression_factor,
+                                     method.subgrid_cutoffs_ry);
                 strained.assemble_bloch_grid(kpts, method.eps_default);
                 return energy_fixed_P_k(strained, method, P_k, W_k, Pa_k_ptr,
                                         Pb_k_ptr, vr_ptr);
@@ -1249,7 +1250,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                     std::move(atoms_at_strain), cell_at_strain,
                     method.cutoff_ry, method.eps_default, !method.nonperiodic,
                     tables, levels, geometry.product_rel_cutoff,
-                    method.progression_factor);
+                    method.progression_factor, method.subgrid_cutoffs_ry);
                 return energy_fixed_P(strained, method, P_gamma, W_gamma,
                                       P_beta_ptr, W_beta_ptr, vr_ptr);
             };

@@ -37,10 +37,12 @@ The geometry-reuse case starts with the first H displaced by −0.4 Bohr in
 x. It then restores the reference coordinates on the same method and cell,
 requires a change in each observable, and compares the restored geometry
 with the live CP2K reference.
-The two multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
+The two automatic multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
 levels and 96 Ry relative cutoff. One specifies a progression factor of 2,
 giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
-384, 128 and 42⅔ Ry.
+384, 128 and 42⅔ Ry. The manual H₂ input specifies 384, 144 and 72 Ry
+with `MULTIGRID_SET`. Its `CUTOFF 500` selects the highest available level,
+384 Ry. The adapter checks the cutoff printed by CP2K for each explicit level.
 The native participant reads the cutoff and level controls from the same
 deck. The CP2K adapter verifies that Gaussian products occupy multiple
 levels before comparing total energy, every force component and the three

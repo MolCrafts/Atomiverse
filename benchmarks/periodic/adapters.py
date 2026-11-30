@@ -321,6 +321,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     tokens.extend((z, kind, name))
             else:
                 tokens.extend((model["ngrids"], model["rel_cutoff"], model["progression_factor"]))
+                subgrids = model["subgrid_cutoffs_ry"]
+                tokens.extend((len(subgrids), *subgrids))
                 tokens.extend(model["k_mesh"])
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
@@ -409,13 +411,19 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 if int(count[1]) != nx * ny * nz:
                     raise ScientificFailure("CP2K did not use the full k-point mesh")
             if model["ngrids"] > 1:
-                active_levels = {
-                    int(level)
-                    for level, count in re.findall(
-                        r"^\s*count for grid\s+(\d+):\s+(\d+)", output, re.MULTILINE
-                    )
-                    if int(count) > 0
-                }
+                reports = re.findall(
+                    rf"^\s*count for grid\s+(\d+):\s+(\d+)\s+cutoff \[a\.u\.\]\s+({NUMBER})",
+                    output, re.MULTILINE,
+                )
+                active_levels = {int(level) for level, count, _ in reports if int(count) > 0}
+                if model["subgrid_cutoffs_ry"]:
+                    expected = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
+                    if {int(level) for level, _, _ in reports} != set(range(1, len(expected) + 1)):
+                        raise ScientificFailure("CP2K did not report every explicit grid level")
+                    for level, _, cutoff_ha in reports:
+                        # The grid summary prints cutoffs to two decimal places in Ha.
+                        if abs(_number(cutoff_ha) - 0.5 * expected[int(level) - 1]) > 0.005000001:
+                            raise ScientificFailure(f"CP2K cutoff differs on explicit grid {level}")
                 if len(active_levels) < 2:
                     raise ScientificFailure("CP2K multigrid used fewer than two levels")
             if any(model["first_atom_image"]):

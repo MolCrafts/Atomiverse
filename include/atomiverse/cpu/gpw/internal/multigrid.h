@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -43,9 +44,11 @@ struct MultiGrid {
 /// @param cutoff_ry Finest density cutoff [Ry].
 /// @param ngrids Number of grid levels (>= 1).
 /// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1).
+/// @param subgrid_cutoffs_ry Explicit cutoffs for levels 1 through ngrids-1 [Ry].
 /// @return Grid dimensions and density cutoff for each level, finest first.
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double progression_factor = 3.0);
+                         double progression_factor = 3.0,
+                         std::span<const double> subgrid_cutoffs_ry = {});
 
 /// @brief Assign each basis function to the coarsest level that resolves its
 ///        sharpest primitive using rel_cutoff times the Gaussian exponent.

@@ -865,8 +865,10 @@ struct GpwLoopState {
 };
 
 GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff,
-               cpu::xc::XCType functional)
-    : kinds(std::move(species)), cutoff_ry(cutoff), xc(functional),
+               cpu::xc::XCType functional, std::vector<double> subgrid_cutoffs)
+    : kinds(std::move(species)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
+      cutoff_ry(cutoff), xc(functional),
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
       loop_(std::make_unique<GpwLoopState>()) {
     this->on(ATV::gpw::Phase::ks_build).add_ref(loop_->ks_stage);
     this->on(ATV::gpw::Phase::diagonalize).add_ref(loop_->eigen_stage);
@@ -881,8 +883,9 @@ GpwDft::~GpwDft() {
 }
 GpwDft::GpwDft(GpwDft&& other)
     : cuda::Driver<ATV::gpw::Phase>(std::move(other)),
-      kinds(std::move(other.kinds)), cutoff_ry(other.cutoff_ry), xc(other.xc),
-      ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
+      kinds(std::move(other.kinds)),
+      subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry),
+      xc(other.xc), ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
       progression_factor(other.progression_factor), n_occ(other.n_occ),
       n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
       tol(other.tol), residual_tol(other.residual_tol),
@@ -1542,7 +1545,7 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
     GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]},
                          cutoff_ry, eps_default, !nonperiodic, tables, ngrids,
                          ngrids == 1 ? cutoff_ry : rel_cutoff,
-                         progression_factor);
+                         progression_factor, subgrid_cutoffs_ry);
     if (kpath)
         geometry.assemble_bloch_grid(
             cpu::gpw::internal::sample_kpoints(k_mesh, k_time_reversal,
@@ -2684,7 +2687,7 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
 
 cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     const auto& m = *this;
-    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc);
+    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
     cpu::gpw::internal::GpwDftAccess::set_cell(
         c, {m.cell_[0], m.cell_[1], m.cell_[2]});
     c.ngrids = m.ngrids;
