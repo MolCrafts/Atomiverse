@@ -337,3 +337,48 @@ def test_h3_bloch_uks_multigrid_keeps_the_single_grid_model():
     assert multi.model["rel_cutoff"] == 96
     assert multi.checks == single.checks
     assert {p.id for p in multi.participants} == {"atv.cpu", "cp2k.cpu"}
+
+
+def test_inversion_quadrature_checks_representatives_and_weights():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h3-uks-inversion-kpoints.pbe")
+    expected = row.model["reference_quadrature"]
+    output = """ BRILLOUIN| K-Point point group symmetrization ON
+ BRILLOUIN| Restrict symmetry to inversion ON
+ BRILLOUIN|     1   0.50000   0.00000   0.00000  -0.25000
+ BRILLOUIN|     2   0.25000   0.00000   0.00000   0.00000
+ BRILLOUIN|     3   0.25000   0.00000   0.00000   0.50000
+"""
+    adapters._check_cp2k_quadrature(output, expected, True)
+    for wrong in (
+        output.replace("1   0.50000", "1   0.25000"),
+        output.replace("-0.25000", "-0.50000"),
+        output.replace("to inversion ON", "to inversion OFF"),
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters._check_cp2k_quadrature(wrong, expected, True)
+
+
+@pytest.mark.parametrize(("system", "mode", "count"), [
+    ("h3-uks-full-four-kpoints", "full", 4),
+    ("h3-uks-inversion-kpoints", "inversion", 3),
+])
+def test_native_generated_mesh_passes_reference_quadrature(monkeypatch, system, mode, count):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.{system}.pbe")
+    assert row.model["k_mesh"] == [1, 1, 4]
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        tokens = stdin.split()
+        assert cuda == tokens[0].endswith(".cuda")
+        start = tokens.index("gamma_centered") + 1
+        assert tokens[start:start + 2] == [mode, str(count)]
+        assert list(map(float, tokens[start + 2:])) == [
+            v for point in row.model["reference_quadrature"] for v in point
+        ]
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()

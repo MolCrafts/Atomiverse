@@ -19,6 +19,7 @@
 #include <iostream>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -55,11 +56,27 @@ void require_close(double value, double expected, double tolerance,
         throw std::runtime_error(message);
 }
 
+template <class Result>
+void check_quadrature(const Result& result,
+                      std::span<const std::array<double, 4>> reference) {
+    if (result.k_weights.size() != reference.size()
+        || result.k_frac.size() != reference.size())
+        throw std::runtime_error("Incomplete GPW k-point quadrature");
+    for (std::size_t k = 0; k < reference.size(); ++k) {
+        require_close(result.k_weights[k], reference[k][0], 1e-12,
+                      "Incorrect GPW quadrature weight");
+        for (int d = 0; d < 3; ++d)
+            require_close(result.k_frac[k][d], reference[k][d + 1], 1e-12,
+                          "Incorrect GPW fractional k point");
+    }
+}
+
 template <class Method, class Energy>
 void measure(Method& method, cpu::Frame& frame, Energy energy,
              double publication_scale, int stress_size, int spin,
              int expected_electrons, const char* record = "ATV_PERIODIC_RESULT",
-             int expected_kpoints = 0) {
+             int expected_kpoints = 0,
+             std::span<const std::array<double, 4>> reference_quadrature = {}) {
     const auto& force_result = method.forces(frame);
     if (!force_result.converged)
         throw std::runtime_error("Force SCF did not converge");
@@ -85,26 +102,31 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
         if (force_result.n_kpts != expected_kpoints
             || force_result.k_weights.size()
                    != static_cast<std::size_t>(expected_kpoints))
-            throw std::runtime_error("GPW did not use the full k-point mesh");
+            throw std::runtime_error(
+                "GPW did not use the requested k-point mesh");
         if (method.k_gamma_centered
             && std::none_of(force_result.k_frac.begin(),
                             force_result.k_frac.end(), [](const auto& k) {
                                 return k[0] == 0 && k[1] == 0 && k[2] == 0;
                             }))
             throw std::runtime_error("GPW Gamma-centered mesh omitted Gamma");
-        const auto& weights = method.k_point_weights;
-        const long double total =
-            std::accumulate(weights.begin(), weights.end(), 0.0L);
-        for (std::size_t k = 0; k < force_result.k_weights.size(); ++k) {
-            const double expected = weights.empty() ? 1.0 / expected_kpoints
-                                                    : weights.at(k) / total;
-            require_close(force_result.k_weights[k], expected, 1e-12,
-                          "Incorrect GPW k-point weight");
-            if (!weights.empty())
-                for (int d = 0; d < 3; ++d)
-                    require_close(force_result.k_frac.at(k)[d],
-                                  method.k_points.at(k)[d], 1e-12,
-                                  "Incorrect explicit GPW k point");
+        if (!reference_quadrature.empty()) {
+            check_quadrature(force_result, reference_quadrature);
+        } else {
+            const auto& weights = method.k_point_weights;
+            const long double total =
+                std::accumulate(weights.begin(), weights.end(), 0.0L);
+            for (std::size_t k = 0; k < force_result.k_weights.size(); ++k) {
+                const double expected = weights.empty() ? 1.0 / expected_kpoints
+                                                        : weights.at(k) / total;
+                require_close(force_result.k_weights[k], expected, 1e-12,
+                              "Incorrect GPW k-point weight");
+                if (!weights.empty())
+                    for (int d = 0; d < 3; ++d)
+                        require_close(force_result.k_frac.at(k)[d],
+                                      method.k_points.at(k)[d], 1e-12,
+                                      "Incorrect explicit GPW k point");
+            }
         }
         require_close(force_result.n_elec_occ, expected_electrons, 1e-8,
                       "Incorrect occupied electron count");
@@ -156,10 +178,12 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     const auto sigma = method.stress(frame);
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
-    if constexpr (requires { method.last_result().n_kpts; }) {
+    if constexpr (requires { method.last_result().k_frac; }) {
         if (expected_kpoints && method.last_result().n_kpts != expected_kpoints)
             throw std::runtime_error(
                 "GPW stress used a different k-point mesh");
+        if (!reference_quadrature.empty())
+            check_quadrature(method.last_result(), reference_quadrature);
     }
     require_close(energy(method.last_result()), e, 1e-8,
                   "Force and stress SCFs disagree on energy");
@@ -299,14 +323,19 @@ int main() {
             for (int& image : first_atom_image)
                 std::cin >> image;
             std::cin >> seed_shift_bohr;
-            std::string mesh_option;
-            if (!std::cin.eof())
-                std::cin >> std::ws;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
-            if (!std::cin.eof()) {
-                std::cin >> mesh_option;
-                if (mesh_option == "general") {
+            bool gamma_centered = false, inversion = false;
+            std::vector<std::array<double, 4>> reference_quadrature;
+            while (!std::cin.eof()) {
+                std::cin >> std::ws;
+                if (std::cin.eof())
+                    break;
+                std::string option;
+                std::cin >> option;
+                if (option == "gamma_centered") {
+                    gamma_centered = true;
+                } else if (option == "general") {
                     int count;
                     std::cin >> count;
                     if (count < 1)
@@ -319,9 +348,20 @@ int main() {
                         points.push_back(point);
                         weights.push_back(weight);
                     }
-                } else if (mesh_option != "gamma_centered") {
+                } else if (option == "inversion" || option == "full") {
+                    int count;
+                    std::cin >> count;
+                    if (count < 1 || !reference_quadrature.empty())
+                        throw std::invalid_argument(
+                            "Invalid GPW reference quadrature");
+                    inversion = option == "inversion";
+                    reference_quadrature.resize(count);
+                    for (auto& point : reference_quadrature)
+                        for (double& value : point)
+                            std::cin >> value;
+                } else {
                     throw std::invalid_argument("Unknown GPW mesh option: "
-                                                + mesh_option);
+                                                + option);
                 }
             }
             const std::vector<cpu::gpw::Kind> kinds{
@@ -351,8 +391,8 @@ int main() {
                     method.progression_factor = std::stod(progression_factor);
                 method.commensurate = commensurate;
                 std::copy_n(k_mesh, 3, method.k_mesh);
-                method.k_time_reversal = false;
-                method.k_gamma_centered = mesh_option == "gamma_centered";
+                method.k_time_reversal = inversion;
+                method.k_gamma_centered = gamma_centered;
                 method.k_points = points;
                 method.k_point_weights = weights;
                 method.eps_default = eps_default;
@@ -368,12 +408,16 @@ int main() {
                             0, "ATV_PERIODIC_INITIAL");
                     first_x = target_x;
                 }
-                const int nk = points.empty()
-                                   ? k_mesh[0] * k_mesh[1] * k_mesh[2]
-                                   : static_cast<int>(points.size());
+                int nk = k_mesh[0] * k_mesh[1] * k_mesh[2];
+                if (!points.empty())
+                    nk = static_cast<int>(points.size());
+                if (!reference_quadrature.empty())
+                    nk = static_cast<int>(reference_quadrature.size());
+                const bool bloch =
+                    nk > 1 || !points.empty() || !reference_quadrature.empty();
                 measure(method, frame, energy, units::kHartreeInEv, 3, spin,
                         expected_electrons, "ATV_PERIODIC_RESULT",
-                        !points.empty() || nk > 1 ? nk : 0);
+                        bloch ? nk : 0, reference_quadrature);
                 if (first_atom_image != std::array<int, 3>{}) {
                     frame.span(kAtom_x)[0] += first_atom_image[0] * cell(0, 0);
                     frame.span(kAtom_y)[0] += first_atom_image[1] * cell(1, 1);

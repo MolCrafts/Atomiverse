@@ -510,6 +510,8 @@ rows = [
     "gpw.h3-uks-zero-weighted-kpoints.pbe",
     "gpw.h3-uks-signed-weighted-kpoints.pbe",
     "gpw.h3-uks-centered-kpoints.pbe",
+    "gpw.h3-uks-full-four-kpoints.pbe",
+    "gpw.h3-uks-inversion-kpoints.pbe",
     "gpw.h3-uks-kpoints-multigrid.pbe",
 ]
 cuda_rows = [
@@ -538,6 +540,8 @@ cuda_rows = [
     "gpw.h3-uks-zero-weighted-kpoints.pbe",
     "gpw.h3-uks-signed-weighted-kpoints.pbe",
     "gpw.h3-uks-centered-kpoints.pbe",
+    "gpw.h3-uks-full-four-kpoints.pbe",
+    "gpw.h3-uks-inversion-kpoints.pbe",
 ]
 cpu = "implemented"
 cuda = "implemented"

@@ -206,6 +206,17 @@ the benchmark input. Commit `54d09744f` fixes the end-of-input check.
 [Centered Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/5c78135f21ffc7683eb4bf9cd1d49473665a98eb/benchmarks/periodic/fixtures/si4-rks-centered-kpoints-pbe.inp)
 · [Centered H₃ input](https://github.com/MolCrafts/Atomiverse/blob/5c78135f21ffc7683eb4bf9cd1d49473665a98eb/benchmarks/periodic/fixtures/h3-uks-centered-kpoints-pbe.inp).
 
+### Inversion reduction on a four-point GPW mesh
+
+For H₃ UKS on a Γ-centered 1 × 1 × 4 mesh, CP2K 2026.2
+(`c92cc08`) gave −1.612321702875144 Ha with both `FULL_GRID T` and
+`INVERSION_SYMMETRY_ONLY T` with `SYMMETRY T` and `FULL_GRID F`.
+The reduced mesh retained z = −¼, 0, ½ with weights ½, ¼, ¼.
+All nine atomic force components and the three diagonal analytical stresses
+agreed at CP2K's printed precision. The Atomiverse comparison is pending
+for the `gpw.h3-uks-full-four-kpoints.pbe` and
+`gpw.h3-uks-inversion-kpoints.pbe` benchmark rows.
+
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
 thread widths), plus the relocated installed XC extension project. Affected
