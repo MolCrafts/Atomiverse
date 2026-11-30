@@ -50,6 +50,19 @@ CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Both
 passed the energy, force and diagonal stress comparisons on GH200.
 [H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
 
+For periodic H₂ PBEsol, CP2K 2026.2 (`c92cc08`) selected 384 Ry for the
+density grid when the input requested 500 Ry and listed 384, 144 and 72 Ry
+at a relative cutoff of 96 Ry. The public CPU and CUDA methods used
+`GpwDft{kinds, 384.0, xc, {144.0, 72.0}}` with `rel_cutoff = 96.0`.
+GH200 job 5956310 at Atomiverse `867b8de04` ran four H₂ grid settings.
+All 24 cold and warm invocations passed. For the explicit list, the largest
+errors against CP2K across both native methods were 6.55×10⁻¹⁰ Ha in
+total energy, 1.20×10⁻⁸ Ha/Bohr across six force components and
+6.45×10⁻¹⁰ Ha/Bohr³ across the three diagonal stresses. CUDA also matched
+the AArch64 CPU in each component within the same tolerances. The campaign
+ID is `46bdd618095344248c34536a6a9cc787`.
+[Manual-grid H₂ input](https://github.com/MolCrafts/Atomiverse/blob/867b8de04e1bfa7a434aad6660a0ce92ea35f316/benchmarks/periodic/fixtures/h2-rks-manual-multigrid-pbesol.inp).
+
 Across the five automatic-grid inputs (three H₂ settings, Si₄ and H₃),
 the CPU grid constructor matched CP2K on all 48 axis lengths across the
 grid levels. The earlier even-length rounding differed on 27 of them.
@@ -88,6 +101,16 @@ level while changing the total energy by only 2.33 × 10⁻¹¹ Ha. The benchmar
 therefore checks every printed level cutoff and the relative cutoff as well as
 the observables.
 
+For the H₂ PBEsol ladder at 384, 192 and 96 Ry, CP2K 2026.2 assigned
+all 557 Gaussian products to the 96 Ry grid when `REL_CUTOFF` was 0,
+−1 or 10⁻⁶ Ry. All three inputs gave −1.136460231705785 Ha in the
+energy-and-force calculation, with identical printed forces and diagonal
+stresses. The native grid-selection unit places every tested product on
+the coarsest grid at zero and negative relative cutoff. The cross-engine
+solver comparison for these three settings is pending.
+[Zero-cutoff H₂ input](https://github.com/MolCrafts/Atomiverse/blob/41a28f0c8/benchmarks/periodic/fixtures/h2-rks-zero-relative-multigrid-pbesol.inp)
+· [Small positive cutoff](https://github.com/MolCrafts/Atomiverse/blob/41a28f0c8/benchmarks/periodic/fixtures/h2-rks-small-relative-multigrid-pbesol.inp).
+
 For the Si₄ and H₃ multigrid inputs, the Atomiverse CPU k-point sampler and
 CP2K both returned (0, 0, −¼) and (0, 0, ¼) with weights of ½. The
 Atomiverse H and Si basis lookups reproduced every exponent and contraction
@@ -101,6 +124,33 @@ nonlocal projector channels.
 | [H₂, default factor 3](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-default-multigrid-pbesol.inp) | 268, 176, 113 | −1.136716862055191 |
 | [Si₄, two k points](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) | 4571, 4948, 26946 | −15.348165487667460 |
 | [H₃ UKS, two k points](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h3-uks-kpoints-multigrid-pbe.inp) | 308, 234, 701 | −1.612321967440717 |
+
+For the four inputs above, the CPU grid constructor reproduced CP2K's point
+counts on every axis and level. In the default H₂ cell (12 × 11 × 10 Bohr),
+the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
+At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
+and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
+and 20 × 18 × 16 in the same cell.
+[Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+
+For the periodic H₂ PBEsol cell of 12 × 11 × 9.4 Bohr, CPU and CUDA
+`GpwDft` with `commensurate = true` use nested grids of 80 × 72 × 60,
+40 × 36 × 30 and 20 × 18 × 15 at 384, 96 and 24 Ry. Job 5956311
+compared cold and warm runs of Atomiverse `63bd02471` with CP2K 2026.2
+(`c92cc08`) on a GH200 node. Maximum absolute differences cover all six
+atomic force components and the xx, yy and zz stress components.
+[CP2K input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h2-rks-commensurate-multigrid-pbesol.inp).
+
+| H₂ comparison | Energy [Ha] | Force [Ha/Bohr] | Diagonal stress [Ha/Bohr³] |
+| --- | ---: | ---: | ---: |
+| AArch64 CPU vs CP2K | 2.27×10⁻¹⁰ | 5.63×10⁻⁸ | 6.75×10⁻¹⁰ |
+| CUDA vs CP2K | 6.61×10⁻¹⁰ | 1.50×10⁻⁸ | 6.83×10⁻¹⁰ |
+| CUDA vs AArch64 CPU | 4.34×10⁻¹⁰ | 7.12×10⁻⁸ | 1.85×10⁻¹¹ |
+
+Across the periodic GPW campaign (`39a16d5eb0804535a92a55bafd60f00a`),
+all 53 required input/program combinations passed in both cold and warm
+runs. These covered 18 inputs on the AArch64 CPU and 17 on CUDA, with
+CP2K references for all 18.
 
 In the automatic MGRID scientific acceptance campaign, job 5952956 ran
 Atomiverse `6fb522714` and CP2K 2026.2 (`c92cc08`) on
@@ -127,6 +177,34 @@ Across all four CUDA inputs, the differences from the corresponding CPU
 samples were at most 7.80×10⁻¹⁰ Ha, 4.01×10⁻⁸ Ha/Bohr and 1.20×10⁻¹¹
 Ha/Bohr³. The independent x86-64 CPU run is pending.
 [Benchmark inputs and reproduction commands](https://github.com/MolCrafts/Atomiverse/blob/6fb522714265fa2ba43193958e979584b7234e17/benchmarks/periodic/README.md).
+
+### Γ-centered two-point GPW sampling
+
+For a full 1 × 1 × 2 mesh, CP2K 2026.2 selects fractional z coordinates
+−¼ and ¼ on the ordinary mesh, and 0 and ½ on the Γ-centered mesh. Each
+point has weight ½. Centering raised the CP2K total energy by 0.0266842733
+Ha for displaced Si₄ RKS and by 5.29×10⁻⁷ Ha for H₃ UKS. For H₃,
+the changes in all forces and diagonal stresses were also below the
+acceptance tolerances. The native sampler has a separate coordinate
+and weight check against the CP2K output.
+
+The table gives maximum absolute differences over the cold and warm runs
+of each centered case on GH200 (job 5957795, `5c78135f2`). Force
+errors include every atom and Cartesian component. Stress errors cover xx,
+yy and zz. The ordinary native cases in this job stopped while reading
+the benchmark input. Commit `54d09744f` fixes the end-of-input check.
+
+| Centered input | Comparison | Energy (Ha) | Force (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | --- | ---: | ---: | ---: |
+| Si₄ RKS | CPU vs CP2K | 1.90×10⁻⁶ | 2.36×10⁻⁷ | 2.94×10⁻⁸ |
+| Si₄ RKS | CUDA vs CP2K | 1.90×10⁻⁶ | 2.36×10⁻⁷ | 2.94×10⁻⁸ |
+| Si₄ RKS | CUDA vs CPU | 1.14×10⁻¹³ | 4.39×10⁻¹⁵ | 1.64×10⁻¹⁴ |
+| H₃ UKS | CPU vs CP2K | 3.86×10⁻⁸ | 1.31×10⁻⁶ | 1.14×10⁻⁹ |
+| H₃ UKS | CUDA vs CP2K | 3.82×10⁻⁸ | 3.15×10⁻⁶ | 2.72×10⁻⁹ |
+| H₃ UKS | CUDA vs CPU | 3.27×10⁻¹⁰ | 1.84×10⁻⁶ | 1.58×10⁻⁹ |
+
+[Centered Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/5c78135f21ffc7683eb4bf9cd1d49473665a98eb/benchmarks/periodic/fixtures/si4-rks-centered-kpoints-pbe.inp)
+· [Centered H₃ input](https://github.com/MolCrafts/Atomiverse/blob/5c78135f21ffc7683eb4bf9cd1d49473665a98eb/benchmarks/periodic/fixtures/h3-uks-centered-kpoints-pbe.inp).
 
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
@@ -264,9 +342,10 @@ Complete-method solves stay outside unit tests: archived cases go to
   coupled-DIIS primitives also pass memcheck with zero errors/leaks. UKS
   forces remain host-assembled; empty-beta parity does not qualify XC floor
   derivatives.
-- [ ] `gpw-cuda-semilocal-depth`: UKS multigrid and multi-k UKS beyond
-  the accepted Gamma single-grid slice; qualify multi-k/MG energy, every force
-  and supported stress on asymmetric multi-atom systems.
+- [ ] `gpw-cuda-semilocal-depth`: extend UKS to multigrid and larger Bloch
+  meshes. Job 5956311 covers the single-grid, two-k-point H₃ PBE case with
+  energy, every force and the three diagonal stresses against CP2K 2026.2.
+  Three-grid H₃ has a CPU result and remains open on CUDA.
 - [ ] `xc-spin-domain-derivatives`: define the admitted spin domain and
   regularization/pullback contract before qualifying negative-spin, floor
   and fully polarized boundaries. The retained negative-beta probe returns
@@ -711,7 +790,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | GPW DFT | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA first product slices |
 | Γ-point RKS | ✓ | ◐ | [gpw/rks][gpw-rks]; CUDA CPU-twin slice |
 | k-point RKS | ✓ | ✓ | [pw/rks][pw-rks] on both; [gpw/rks][gpw-rks] CPU; CUDA GPW remains ◐ |
-| Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset, GPW Γ energy/force slices; GPW multi-k UKS ○ |
+| Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset. GPW covers Γ H₃ and single-grid two-k-point H₃. Multi-k multigrid UKS remains open on CUDA |
 | Periodic LDA / GGA | ✓ | ✓ | Cases above; no periodic hybrid / meta-GGA |
 | Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: Γ/multi-k E/F/σ paths; ATV gross-Mulliken and CP2K net-Mulliken differ, so the recorded loose comparisons do not qualify a matched-model pin |
 | Periodic dispersion | ◐ | ○ | See §3: method-dependent E/F/σ evidence; XDM oracle and public-consumer gaps remain |
@@ -793,9 +872,10 @@ fixed-H optimizers remain internal numerical kernels. Keep
 
 | Capability | Status | Notes |
 | ---------- | :----: | ----- |
-| Γ RKS DIIS energy + F/σ slice | ◐ | [gpw/rks][gpw-rks]: CPU twins; host AO Pulay / stress residual; no independent CP2K qualification |
-| Γ UKS energy / force slice | ◐ | [gpw/uks][gpw-uks]: Padé LSD CPU twins; full F/σ and PBE depth open |
-| Multi-k RKS energy | ◐ | [gpw/rks][gpw-rks]: H₂ foothold + device mid-SCF pieces; setup still hybrid |
+| Γ RKS energy, forces and diagonal stress | ◐ | Job 5956311 compared periodic H₂ PBEsol, revPBE and RPBE with CP2K. The PBEsol cases also covered automatic, explicit and commensurate grid levels. [GPW RKS](../tutorial/methods/gpw-rks.md) |
+| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU. [GPW UKS](../tutorial/methods/gpw-uks.md) |
+| Two-k-point RKS energy, forces and diagonal stress | ◐ | Displaced periodic Si₄ PBE passed with one and three grid levels. [Three-grid Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) |
+| Two-k-point UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE passed against CP2K and the same-node CPU. Three-grid H₃ remains open on CUDA. [Single-grid H₃ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h3-uks-kpoints-pbe.inp) |
 | Full method parity with CPU | ○ | Table stays ◐ until production depth + external pins |
 
 ## 5. Periodic response and analysis

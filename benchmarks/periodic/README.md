@@ -47,14 +47,21 @@ uses the CP2K 2026.2 defaults of 280 Ry, four levels, a progression factor of
 three and a relative cutoff of 40 Ry. This row constructs the Atomiverse
 method as `GpwDft{kinds, xc}` and leaves all four grid controls at their defaults.
 
-The two multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
+The two automatic multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
 levels and 96 Ry relative cutoff. One specifies a progression factor of 2,
 giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
-384, 128 and 42⅔ Ry.
+384, 128 and 42⅔ Ry. The manual H₂ input specifies 384, 144 and 72 Ry
+with `MULTIGRID_SET`. Its `CUTOFF 500` selects the highest available level,
+384 Ry. The adapter checks the cutoff printed by CP2K for each explicit level.
 The native participant reads the cutoff and level controls from the same
 deck. The CP2K adapter checks the printed relative cutoff, every reported
 level cutoff and occupancy of multiple levels before comparing total energy,
 every force component and the three diagonal stresses.
+The [commensurate H₂ input](fixtures/h2-rks-commensurate-multigrid-pbesol.inp)
+uses a 9.4 Bohr third cell edge. CP2K reports 60, 30 and 15 points on that
+axis. The adapter also checks that each dimension halves from one level to
+the next before applying the GPW energy, force and stress tolerances.
+
 The Si₄ cases displace one atom of the diamond BCT cell and use PBE with
 DZVP-MOLOPT-GTH and GTH-PBE-q4. Atomiverse and CP2K use the full
 Monkhorst–Pack 1 × 1 × 2 mesh. CP2K reports analytical stress for both cases.

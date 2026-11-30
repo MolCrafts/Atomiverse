@@ -67,8 +67,15 @@ TEST(GpwAdmission, OmittedGridUsesCp2kMultigridDefaults) {
     auto frame = stress_guard_frame();
     EXPECT_DOUBLE_EQ(method.rel_cutoff, 40.0);
     EXPECT_NO_THROW(method.build(frame));
-    method.rel_cutoff = 0;
-    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    for (double cutoff : {0.0, -1.0}) {
+        method.rel_cutoff = cutoff;
+        EXPECT_NO_THROW(method.build(frame));
+    }
+    for (double cutoff : {std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity()}) {
+        method.rel_cutoff = cutoff;
+        EXPECT_THROW(method.build(frame), std::invalid_argument);
+    }
 }
 
 TEST(GpwAdmission, RejectsInvalidStressStepBeforeEvaluatingFrame) {

@@ -69,6 +69,24 @@ def test_cp2k_grid_controls_check_every_report_in_printed_units():
             check_cp2k_grid_levels(incorrect, expected, 96)
 
 
+@pytest.mark.parametrize(("tag", "rel"), [("zero", 0), ("negative", -1), ("small", 1e-6)])
+def test_coarse_product_fixtures_check_every_grid(tag, rel):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{tag}-relative-multigrid.pbesol")
+    assert row.model["rel_cutoff"] == rel
+    output = f""" QS| Number of grid levels: 3
+ QS| Density cutoff [a.u.]: 192.0
+ QS| Relative density cutoff [a.u.]: {rel / 2}
+ count for grid 1: 0 cutoff [a.u.] 192.00
+ count for grid 2: 0 cutoff [a.u.] 96.00
+ count for grid 3: 557 cutoff [a.u.] 48.00
+"""
+    coarse = row.model.get("coarsest_products_only", False)
+    check_cp2k_grid_levels(output, [384, 192, 96], rel, coarsest_products_only=coarse)
+    for wrong in [output.replace("1: 0", "1: 1"), output.replace("3: 557", "3: 0")]:
+        with pytest.raises(ScientificFailure, match="coarsest"):
+            check_cp2k_grid_levels(wrong, [384, 192, 96], rel, coarsest_products_only=coarse)
+
+
 def test_cp2k_single_grid_checks_the_density_grid_without_assignment_counts():
     output = """ QS| Number of grid levels:       1
  QS| Density cutoff [a.u.]:       40.0
@@ -177,6 +195,31 @@ def test_multigrid_h2_reads_controls_from_cp2k_input():
     assert row.model["cutoff_ry"] == 384
     assert row.model["stress_components"] == ["xx", "yy", "zz"]
     assert {p.id for p in row.participants} == {"atv.cpu", "atv.cuda", "cp2k.cpu"}
+
+
+def test_manual_multigrid_uses_listed_cutoffs_for_h2():
+    rows = {row.id: row for row in SPEC.rows}
+    manual = rows["gpw.h2-rks-manual-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert manual.systems == automatic.systems
+    assert manual.checks == automatic.checks
+    assert manual.model["cutoff_ry"] == 384
+    assert manual.model["subgrid_cutoffs_ry"] == [144, 72]
+    assert manual.model["ngrids"] == 3
+
+
+def test_commensurate_h2_row_uses_its_own_cell_and_standard_observables():
+    rows = {row.id: row for row in SPEC.rows}
+    nested = rows["gpw.h2-rks-commensurate-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert nested.model["commensurate"]
+    assert not automatic.model["commensurate"]
+    assert nested.model["cell_vectors_angstrom"][2][2] == pytest.approx(
+        0.94 * automatic.model["cell_vectors_angstrom"][2][2]
+    )
+    assert nested.systems[0].id != automatic.systems[0].id
+    assert nested.checks == automatic.checks
+    assert nested.participants == automatic.participants
 
 
 def test_empty_cp2k_mgrid_uses_its_release_defaults():

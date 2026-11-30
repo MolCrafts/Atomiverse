@@ -41,6 +41,17 @@ constructor to use the CP2K 2026.2 default grid hierarchy. Successive levels
 divide the finest density cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
 and three levels give 384, 128 and 42⅔ Ry with the default factor of 3.
 
+To choose each coarser grid explicitly, pass its cutoff in Ry as the fourth
+constructor argument. For example, `GpwDft{kinds, 384.0, xc, {144.0, 72.0}}`
+creates the levels 384, 144 and 72 Ry. Set `rel_cutoff` to select where Gaussian
+products are evaluated. The density and XC calculations use the 384 Ry grid.
+
+Set `commensurate = true` to halve the point count on each axis from one
+level to the next. The cutoff ratio is then four. With a 384 Ry cutoff,
+three levels and a 12 × 11 × 9.4 Bohr cell, the default CP2K FFTSG lengths
+give 80 × 72 × 60, 40 × 36 × 30 and 20 × 18 × 15 points.
+Explicit subgrid cutoffs require `commensurate = false`.
+
 Orbital
 transformation methods optimize orbitals under overlap constraints rather
 than relying on the same diagonalization at every step. These choices
