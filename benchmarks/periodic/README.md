@@ -42,9 +42,9 @@ levels and 96 Ry relative cutoff. One specifies a progression factor of 2,
 giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
 384, 128 and 42⅔ Ry.
 The native participant reads the cutoff and level controls from the same
-deck. The CP2K adapter verifies that Gaussian products occupy multiple
-levels before comparing total energy, every force component and the three
-diagonal stresses.
+deck. The CP2K adapter checks the printed relative cutoff, every reported
+level cutoff and occupancy of multiple levels before comparing total energy,
+every force component and the three diagonal stresses.
 The Si₄ cases displace one atom of the diamond BCT cell and use PBE with
 DZVP-MOLOPT-GTH and GTH-PBE-q4. Atomiverse and CP2K use the full
 Monkhorst–Pack 1 × 1 × 2 mesh. CP2K reports analytical stress for both cases.
