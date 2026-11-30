@@ -77,6 +77,10 @@ def _fixture(
         }
         mesh = re.search(r"^\s*SCHEME MONKHORST-PACK (\d+) (\d+) (\d+)$", deck, re.MULTILINE)
         grid_controls["k_mesh"] = [int(n) for n in mesh.groups()] if mesh else [1, 1, 1]
+        centered = re.search(r"^[ \t]*GAMMA_CENTERED\b([^\n]*)$", deck, re.MULTILINE)
+        grid_controls["k_gamma_centered"] = bool(
+            centered and centered[1].strip().upper() in {"", "T", "TRUE", ".TRUE."}
+        )
         grid_controls["stress_kind"] = re.search(
             r"^\s*STRESS_TENSOR (ANALYTICAL|NUMERICAL)$", deck, re.MULTILINE
         )[1].title()
@@ -98,8 +102,10 @@ def _fixture(
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
             "h2-rks-multigrid": "H₂ RKS Γ, multigrid",
             "h3-uks-ortho": "H₃ UKS Γ",
+            "h3-uks-centered-kpoints": "H₃ UKS, Γ-centered two-point mesh",
             "h3-uks-kpoints": "H₃ UKS, two k points",
             "h3-uks-kpoints-multigrid": "H₃ UKS, two k points and three grid levels",
+            "si4-rks-centered-kpoints": "Displaced diamond Si₄ RKS, Γ-centered two-point mesh",
             "si4-rks-kpoints": "Displaced diamond Si₄ RKS, two k points",
             "si4-rks-kpoints-multigrid": "Displaced diamond Si₄ RKS, two k points and three grid levels",
         }[fixture_id],
@@ -139,8 +145,10 @@ def method_spec(method: str) -> Method:
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
             ("h2-rks-implicit-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
+            ("si4-rks-centered-kpoints", 0, ("PBE",)),
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
+            ("h3-uks-centered-kpoints", 1, ("PBE",)),
             ("h3-uks-kpoints-multigrid", 1, ("PBE",)),
         ]
     )

@@ -86,6 +86,12 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
             || force_result.k_weights.size()
                    != static_cast<std::size_t>(expected_kpoints))
             throw std::runtime_error("GPW did not use the full k-point mesh");
+        if (method.k_gamma_centered
+            && std::none_of(force_result.k_frac.begin(),
+                            force_result.k_frac.end(), [](const auto& k) {
+                                return k[0] == 0 && k[1] == 0 && k[2] == 0;
+                            }))
+            throw std::runtime_error("GPW Gamma-centered mesh omitted Gamma");
         for (double weight : force_result.k_weights)
             require_close(weight, 1.0 / expected_kpoints, 1e-12,
                           "Incorrect GPW k-point weight");
@@ -272,6 +278,12 @@ int main() {
             for (int& image : first_atom_image)
                 std::cin >> image;
             std::cin >> seed_shift_bohr;
+            std::string mesh_option;
+            const bool gamma_centered =
+                static_cast<bool>(std::cin >> mesh_option);
+            if (gamma_centered && mesh_option != "gamma_centered")
+                throw std::invalid_argument("Unknown GPW mesh option: "
+                                            + mesh_option);
             const std::vector<cpu::gpw::Kind> kinds{
                 {element, cpu::gpw::GaussianBasis(element, basis),
                  cpu::gpw::GthPotential(element, potential)}};
@@ -299,6 +311,7 @@ int main() {
                     method.progression_factor = std::stod(progression_factor);
                 std::copy_n(k_mesh, 3, method.k_mesh);
                 method.k_time_reversal = false;
+                method.k_gamma_centered = gamma_centered;
                 method.eps_default = eps_default;
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;

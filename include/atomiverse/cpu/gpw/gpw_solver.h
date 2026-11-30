@@ -406,6 +406,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @brief Fold ±k pairs by time reversal (exact for collinear RKS/UKS
     ///        without SOC; weights doubled on the retained partner).
     bool k_time_reversal = true;
+    /// @brief Center generated Monkhorst–Pack meshes on Γ (CP2K GAMMA_CENTERED).
+    /// Use this option with k_mesh only.
+    bool k_gamma_centered = false;
     /// @brief Explicit fractional k list (CP2K `SCHEME GENERAL`); non-empty
     ///        overrides `k_mesh`. Same length as `k_point_weights`
     ///        (weights must sum to 1; no implicit normalization).

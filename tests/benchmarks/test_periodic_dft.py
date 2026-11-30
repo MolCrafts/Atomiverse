@@ -213,6 +213,26 @@ def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, contr
             adapters.atv_adapter(row, row.systems[0], participant, 1)()
 
 
+@pytest.mark.parametrize("fixture", ["si4-rks", "h3-uks"])
+def test_gamma_centered_cases_pass_the_mesh_option_to_both_backends(monkeypatch, fixture):
+    rows = {r.id: r for r in SPEC.rows}
+    row = rows[f"gpw.{fixture}-centered-kpoints.pbe"]
+    assert row.model["k_gamma_centered"]
+    assert not rows[f"gpw.{fixture}-kpoints.pbe"].model["k_gamma_centered"]
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        assert stdin.split()[-1] == "gamma_centered"
+        assert cuda == stdin.split()[0].endswith(".cuda")
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()
+
+
 def test_si_bloch_row_declares_full_mesh_and_analytical_reference_stress():
     row = next(row for row in SPEC.rows if row.id == "gpw.si4-rks-kpoints.pbe")
     assert row.model["k_mesh"] == [1, 1, 2]

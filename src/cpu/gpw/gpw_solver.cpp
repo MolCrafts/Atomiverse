@@ -5553,7 +5553,8 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
             }
         }
     }
-    internal::validate_k_sampling(k_mesh, k_points, k_point_weights);
+    internal::validate_k_sampling(k_mesh, k_points, k_point_weights,
+                                  k_gamma_centered);
     // Match run_gpw_scf_impl: metallic smear always takes the k-point path
     // (including effective Γ via k_mesh = {1,1,1}).
     const bool kpath = !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1
@@ -5688,7 +5689,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
-                                     k_point_weights),
+                                     k_point_weights, k_gamma_centered),
             eps_default);
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, guess_C, guess_P,
@@ -5744,7 +5745,7 @@ GpwDft::overlap_k_atoms_(const std::vector<GpwAtom>& atoms) const {
     internal::build_overlap_kinetic_k(
         setup.basis, setup.radii, cell_.data(), setup.mimg, kBuildScreen,
         internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
-                                 k_point_weights),
+                                 k_point_weights, k_gamma_centered),
         S_k, T_k);
     return S_k;
 }
@@ -6128,6 +6129,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     for (int d = 0; d < 3; ++d)
         p.k_mesh[d] = m.k_mesh[d];
     p.k_time_reversal = m.k_time_reversal;
+    p.k_gamma_centered = m.k_gamma_centered;
     p.k_points = m.k_points;
     p.k_point_weights = m.k_point_weights;
     p.plus_u = m.plus_u;

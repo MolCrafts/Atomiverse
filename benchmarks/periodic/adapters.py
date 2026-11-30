@@ -382,6 +382,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
+                if model.get("k_gamma_centered", False):
+                    tokens.append("gamma_centered")
             text = " ".join(map(str, tokens)) + "\n"
             output = _run(binary, cwd=scratch, stdin=text, cuda=cuda)
         return {
@@ -465,6 +467,9 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 )
                 if int(count[1]) != nx * ny * nz:
                     raise ScientificFailure("CP2K did not use the full k-point mesh")
+                if model.get("k_gamma_centered", False):
+                    _required(r"BRILLOUIN\| Gamma-centered k-point mesh[ \t]+ON",
+                              output, "CP2K Gamma-centered mesh")
             cutoffs_ry = [
                 model["cutoff_ry"] / model["progression_factor"] ** level
                 for level in range(model["ngrids"])

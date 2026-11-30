@@ -111,6 +111,9 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     std::vector<double> k_point_weights;
     /// @brief Time-reversal fold of the Monkhorst–Pack mesh (CPU twin default).
     bool k_time_reversal = true;
+    /// @brief Center generated Monkhorst–Pack meshes on Γ (CP2K GAMMA_CENTERED).
+    /// Use this option with k_mesh only.
+    bool k_gamma_centered = false;
     /// @brief Dimensionless central strain step used by `stress()` (fixed P).
     double stress_strain_h = 2e-3;
     /// @brief Per-axis stress mask (x,y,z); masked entries report zero.

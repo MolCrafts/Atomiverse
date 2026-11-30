@@ -58,18 +58,22 @@ struct KPoint {
 ///        folded. κ canonicalized to (−1/2, 1/2]. Weights sum to 1.
 /// @param mesh Per-axis subdivisions N_d ≥ 1.
 /// @param time_reversal Fold ±κ pairs (keep one, double its weight).
+/// @param gamma_centered Shift even subdivisions so the mesh contains Γ.
+/// @return Fractional reciprocal coordinates with normalized weights.
 /// @throws std::invalid_argument when any N_d < 1.
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal);
+std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal,
+                                   bool gamma_centered = false);
 
 void validate_k_sampling(const int mesh[3],
                          std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights);
+                         std::span<const double> weights,
+                         bool gamma_centered = false);
 
 /// Explicit points keep their order and weights. Otherwise sample the mesh.
 std::vector<KPoint>
 sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,
-               std::span<const double> weights);
+               std::span<const double> weights, bool gamma_centered = false);
 
 /// Energy-weighted density from flattened occupied Bloch orbitals.
 CplxMatrix

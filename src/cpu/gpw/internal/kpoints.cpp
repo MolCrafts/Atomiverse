@@ -62,7 +62,8 @@ struct PhaseTables {
 
 } // namespace
 
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal) {
+std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal,
+                                   bool gamma_centered) {
     for (int d = 0; d < 3; ++d)
         if (mesh[d] < 1)
             throw std::invalid_argument(
@@ -77,8 +78,10 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal) {
                 KPoint kp;
                 const int r[3] = {r0, r1, r2};
                 for (int d = 0; d < 3; ++d) {
-                    // CP2K MONKHORST-PACK: kappa = (2r - N - 1) / (2N).
-                    double f = (2.0 * r[d] - mesh[d] - 1.0)
+                    // Centering adds half a mesh spacing on even axes.
+                    const int shift =
+                        gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
+                    double f = (2.0 * r[d] - mesh[d] - 1.0 + shift)
                                / (2.0 * static_cast<double>(mesh[d]));
                     // Canonicalize to (-1/2, 1/2].
                     f -= std::floor(f + 0.5);
@@ -180,7 +183,10 @@ CplxMatrix energy_weighted_from_frac(const CplxMatrix& C,
 
 void validate_k_sampling(const int mesh[3],
                          std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights) {
+                         std::span<const double> weights, bool gamma_centered) {
+    if (gamma_centered && !points.empty())
+        throw std::invalid_argument(
+            "GPW k_gamma_centered requires a generated k_mesh");
     for (int d = 0; d < 3; ++d)
         if (mesh[d] < 1)
             throw std::invalid_argument(
@@ -206,10 +212,10 @@ void validate_k_sampling(const int mesh[3],
 std::vector<KPoint>
 sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,
-               std::span<const double> weights) {
-    validate_k_sampling(mesh, points, weights);
+               std::span<const double> weights, bool gamma_centered) {
+    validate_k_sampling(mesh, points, weights, gamma_centered);
     if (points.empty())
-        return monkhorst_pack(mesh, time_reversal);
+        return monkhorst_pack(mesh, time_reversal, gamma_centered);
     std::vector<KPoint> sampled;
     sampled.reserve(points.size());
     for (std::size_t i = 0; i < points.size(); ++i)

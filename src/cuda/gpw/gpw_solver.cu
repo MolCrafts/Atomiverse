@@ -899,6 +899,7 @@ GpwDft::GpwDft(GpwDft&& other)
       k_points(std::move(other.k_points)),
       k_point_weights(std::move(other.k_point_weights)),
       k_time_reversal(other.k_time_reversal),
+      k_gamma_centered(other.k_gamma_centered),
       stress_strain_h(other.stress_strain_h), stress_axes(other.stress_axes),
       cell_{other.cell_[0], other.cell_[1], other.cell_[2]},
       result_(std::move(other.result_)), built_(other.built_),
@@ -1436,7 +1437,8 @@ void GpwDft::validate_slice_() const {
             + std::to_string(ngrids)
             + ", rel_cutoff=" + std::to_string(rel_cutoff)
             + "). Set rel_cutoff (CP2K REL_CUTOFF [Ry]) or ngrids=1.");
-    cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights);
+    cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights,
+                                            k_gamma_centered);
     if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: only Padé LDA and the PBE family have "
@@ -1543,10 +1545,10 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
                          ngrids == 1 ? cutoff_ry : rel_cutoff,
                          progression_factor);
     if (kpath)
-        geometry.assemble_bloch_grid(
-            cpu::gpw::internal::sample_kpoints(k_mesh, k_time_reversal,
-                                               k_points, k_point_weights),
-            eps_default);
+        geometry.assemble_bloch_grid(cpu::gpw::internal::sample_kpoints(
+                                         k_mesh, k_time_reversal, k_points,
+                                         k_point_weights, k_gamma_centered),
+                                     eps_default);
     return geometry;
 }
 
@@ -2694,6 +2696,7 @@ cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     c.local_pp_on_grid = m.local_pp_on_grid;
     c.use_ot = m.use_ot;
     c.k_time_reversal = m.k_time_reversal;
+    c.k_gamma_centered = m.k_gamma_centered;
     c.stress_strain_h = m.stress_strain_h;
     c.stress_axes = m.stress_axes;
     c.k_points = m.k_points;
