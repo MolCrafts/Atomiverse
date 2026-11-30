@@ -46,6 +46,13 @@ therefore checks every printed level cutoff and the relative cutoff as well as
 the observables. Atomiverse energy, force and stress errors for this campaign
 await the CPU and GH200 runs.
 
+For the Si₄ and H₃ multigrid inputs, the Atomiverse CPU k-point sampler and
+CP2K both returned (0, 0, −¼) and (0, 0, ¼) with weights of ½. The
+Atomiverse H and Si basis lookups reproduced every exponent and contraction
+coefficient in the corresponding CP2K release entries. The GTH-PBE-q1 and
+GTH-PBE-q4 lookups also matched the valence charges, local parameters and
+nonlocal projector channels.
+
 | CP2K input | Grid assignments, finest first | Total energy [Ha] |
 | --- | --- | ---: |
 | [H₂, factor 2](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-multigrid-pbesol.inp) | 192, 76, 289 | −1.136716862031935 |
