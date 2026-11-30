@@ -46,7 +46,10 @@ print("energy", file=sys.stderr, flush=True)
 
 
 def test_cp2k_grid_controls_check_every_report_in_printed_units():
-    header = " QS| Relative density cutoff [a.u.]:          48.0\n"
+    header = """ QS| Number of grid levels:                   3
+ QS| Density cutoff [a.u.]:                 192.0
+ QS| Relative density cutoff [a.u.]:         48.0
+"""
     report = """ count for grid        1:    7    cutoff [a.u.]    192.00
  count for grid        2:    0    cutoff [a.u.]     64.00
  count for grid        3:    4    cutoff [a.u.]     21.33
@@ -54,6 +57,8 @@ def test_cp2k_grid_controls_check_every_report_in_printed_units():
     expected = [384, 128, 384 / 9]
     check_cp2k_grid_levels(header + 2 * report, expected, 96)
     for incorrect in (
+        header.replace("levels:                   3", "levels:                   1") + report,
+        header.replace("192.0", "191.5") + report,
         header.replace("48.0", "96.0") + report,
         header + report + report.replace("21.33", "21.34"),
         header + report + report.splitlines()[0],
@@ -62,6 +67,16 @@ def test_cp2k_grid_controls_check_every_report_in_printed_units():
     ):
         with pytest.raises(ScientificFailure):
             check_cp2k_grid_levels(incorrect, expected, 96)
+
+
+def test_cp2k_single_grid_checks_the_density_grid_without_assignment_counts():
+    output = """ QS| Number of grid levels:       1
+ QS| Density cutoff [a.u.]:       40.0
+ QS| Relative density cutoff [a.u.]: 20.0
+"""
+    check_cp2k_grid_levels(output, [80], 40)
+    with pytest.raises(ScientificFailure, match="density cutoff"):
+        check_cp2k_grid_levels(output, [60], 40)
 
 
 def test_cp2k_uses_unstrained_energy_and_every_force_row():

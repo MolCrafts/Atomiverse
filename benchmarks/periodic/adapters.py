@@ -128,18 +128,28 @@ def qe_observables(
 
 def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: float) -> None:
     """Check the grid energies and Gaussian assignment cutoff printed in Hartree."""
+    levels = len(cutoffs_ry)
+    count = _required(r"QS\| Number of grid levels:[ \t]+(\d+)", output, "CP2K grid count")
+    if levels < 1 or int(count[1]) != levels:
+        raise ScientificFailure("CP2K grid count differs from the input")
+    density = _required(
+        rf"QS\| Density cutoff \[a\.u\.\]:[ \t]+({NUMBER})", output, "CP2K density cutoff"
+    )
     relative = _required(
         rf"QS\| Relative density cutoff \[a\.u\.\]:[ \t]+({NUMBER})",
         output, "CP2K relative density cutoff",
     )
-    # CP2K prints REL_CUTOFF to one decimal place and the level energies to two.
+    # CP2K prints the two QS cutoffs to one decimal place in Hartree.
+    if abs(_number(density[1]) - cutoffs_ry[0] / 2) > 0.050000001:
+        raise ScientificFailure("CP2K density cutoff differs from the expected grid")
     if abs(_number(relative[1]) - rel_cutoff_ry / 2) > 0.050000001:
         raise ScientificFailure("CP2K relative density cutoff differs from the input")
+    if levels == 1:
+        return  # CP2K only reports Gaussian assignment counts for multigrids.
     reports = re.findall(
         rf"^[ \t]*count for grid[ \t]+(\d+):[ \t]+(\d+)[ \t]+cutoff \[a\.u\.\][ \t]+({NUMBER})",
         output, re.MULTILINE,
     )
-    levels = len(cutoffs_ry)
     if not reports or len(reports) % levels:
         raise ScientificFailure("Missing or incomplete CP2K grid levels")
     occupied = set()
@@ -458,28 +468,27 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 )
                 if int(count[1]) != nx * ny * nz:
                     raise ScientificFailure("CP2K did not use the full k-point mesh")
-            if model["ngrids"] > 1:
-                if model["commensurate"]:
-                    # Read the initial cell, before numerical stress applies strains.
-                    points = re.findall(
-                        r"PW_GRID\|\s+Bounds\s+(\d+)\s+-?\d+\s+-?\d+\s+Points:\s+(\d+)",
-                        output,
-                    )[:3 * model["ngrids"]]
-                    axes = [int(axis) for axis, _ in points]
-                    sizes = [int(n) for _, n in points]
-                    if axes != [1, 2, 3] * model["ngrids"] or any(
-                        fine != 2 * coarse for fine, coarse in zip(sizes, sizes[3:])
-                    ):
-                        raise ScientificFailure("CP2K did not use nested commensurate grids")
-                if model["subgrid_cutoffs_ry"]:
-                    cutoffs_ry = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
-                else:
-                    ratio = 4 if model["commensurate"] else model["progression_factor"]
-                    cutoffs_ry = [
-                        model["cutoff_ry"] / ratio ** level
-                        for level in range(model["ngrids"])
-                    ]
-                check_cp2k_grid_levels(output, cutoffs_ry, model["rel_cutoff"])
+            if model["commensurate"] and model["ngrids"] > 1:
+                # Read the initial cell, before numerical stress applies strains.
+                points = re.findall(
+                    r"PW_GRID\|\s+Bounds\s+(\d+)\s+-?\d+\s+-?\d+\s+Points:\s+(\d+)",
+                    output,
+                )[:3 * model["ngrids"]]
+                axes = [int(axis) for axis, _ in points]
+                sizes = [int(n) for _, n in points]
+                if axes != [1, 2, 3] * model["ngrids"] or any(
+                    fine != 2 * coarse for fine, coarse in zip(sizes, sizes[3:])
+                ):
+                    raise ScientificFailure("CP2K did not use nested commensurate grids")
+            if model["subgrid_cutoffs_ry"]:
+                cutoffs_ry = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
+            else:
+                ratio = 4 if model["commensurate"] else model["progression_factor"]
+                cutoffs_ry = [
+                    model["cutoff_ry"] / ratio ** level
+                    for level in range(model["ngrids"])
+                ]
+            check_cp2k_grid_levels(output, cutoffs_ry, model["rel_cutoff"])
             if any(model["first_atom_image"]):
                 # Both native coordinate representations describe this CP2K cell.
                 observables |= {
