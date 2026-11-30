@@ -171,11 +171,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
 int main() {
     try {
         std::cin.exceptions(std::ios::badbit | std::ios::failbit);
-        std::string representation, xc;
-        double cutoff = 0, tol = 0;
+        std::string representation, xc, cutoff_token;
+        double tol = 0;
         int max_iter = 0, spin = 0, n = 0;
-        std::cin >> representation >> xc >> cutoff >> tol >> max_iter >> spin
-            >> n;
+        std::cin >> representation >> xc >> cutoff_token >> tol >> max_iter
+            >> spin >> n;
         if (n <= 0)
             throw std::invalid_argument("Expected a nonempty periodic Frame");
         cpu::Frame frame(n);
@@ -196,6 +196,7 @@ int main() {
             frame.span(kAtom_z)[i] = z;
         }
         if (representation == "pw" || representation == "pw.cuda") {
+            const double cutoff = std::stod(cutoff_token);
             int expected_electrons = 0, extra_bands = 0;
             int fermi_dirac = 0, n_potentials = 0;
             double degauss = 0, mix_beta = 0;
@@ -256,13 +257,16 @@ int main() {
                 static_cast<molrs::Element>(frame.span(kAtom_atomic_number)[0]);
             std::string potential, basis, rel_cutoff, progression_factor;
             double eps_default, strain_step, seed_shift_bohr;
-            int diis_depth, ngrids, expected_electrons;
+            int diis_depth, ngrids = 0, expected_electrons;
+            const bool default_grid = cutoff_token == "default";
             bool commensurate;
             int k_mesh[3];
             std::array<int, 3> first_atom_image{};
             std::cin >> potential >> basis >> eps_default >> diis_depth
-                >> strain_step >> ngrids >> rel_cutoff >> progression_factor
-                >> commensurate;
+                >> strain_step;
+            if (!default_grid)
+                std::cin >> ngrids;
+            std::cin >> rel_cutoff >> progression_factor >> commensurate;
             int count;
             if (!(std::cin >> count) || count < 0
                 || (count && count != ngrids - 1))
@@ -282,7 +286,12 @@ int main() {
                 {element, cpu::gpw::GaussianBasis(element, basis),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
-            auto run_gpw = [&](auto& method) {
+            auto run_gpw = [&]<class Method>() {
+                const auto xc_type = functional(xc);
+                Method method = default_grid
+                                    ? Method{kinds, xc_type}
+                                    : Method{kinds, std::stod(cutoff_token),
+                                             xc_type, subgrid_cutoffs};
                 if (spin) {
                     method.n_alpha = 2;
                     method.n_beta = 1;
@@ -292,7 +301,8 @@ int main() {
                 method.nonperiodic = false;
                 method.local_pp_on_grid = true;
                 method.use_ot = false;
-                method.ngrids = ngrids;
+                if (!default_grid)
+                    method.ngrids = ngrids;
                 if (rel_cutoff != "default")
                     method.rel_cutoff = std::stod(rel_cutoff);
                 if (progression_factor != "default")
@@ -327,14 +337,10 @@ int main() {
                 }
             };
             if (representation == "gpw") {
-                cpu::gpw::GpwDft method{kinds, cutoff, functional(xc),
-                                        subgrid_cutoffs};
-                run_gpw(method);
+                run_gpw.operator()<cpu::gpw::GpwDft>();
             } else {
 #ifdef ATV_HAS_CUDA
-                cuda::gpw::GpwDft method{kinds, cutoff, functional(xc),
-                                         subgrid_cutoffs};
-                run_gpw(method);
+                run_gpw.operator()<cuda::gpw::GpwDft>();
 #else
                 return cuda_unavailable(representation);
 #endif

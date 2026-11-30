@@ -307,6 +307,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 "max_iter",
             )
         ]
+        defaults = model.get("default_grid_controls", ())
+        default_grid = ("CUTOFF" in defaults and "NGRIDS" in defaults
+                        and not model["subgrid_cutoffs_ry"])
+        if default_grid:
+            header[2] = "default"
         if cuda:
             header[0] += ".cuda"
         controls = (
@@ -352,9 +357,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             raise ScientificFailure(f"NC asset changed: {name}")
                     tokens.extend((z, kind, name))
             else:
-                defaults = model.get("default_grid_controls", ())
+                if not default_grid:
+                    tokens.append(model["ngrids"])
                 tokens.extend((
-                    model["ngrids"],
                     "default" if "REL_CUTOFF" in defaults else model["rel_cutoff"],
                     "default" if "PROGRESSION_FACTOR" in defaults else model["progression_factor"],
                 ))

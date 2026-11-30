@@ -5621,6 +5621,11 @@ GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
       cutoff_ry(cutoff_ry), xc(xc),
       ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())) {}
 
+GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional)
+    : GpwDft(std::move(species), 280.0, functional) {
+    ngrids = 4;
+}
+
 GpwDft::~GpwDft() = default;
 GpwDft::GpwDft(GpwDft&&) = default;
 
