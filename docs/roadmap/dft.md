@@ -35,8 +35,8 @@ With an empty MGRID section, CP2K 2026.2 used four levels starting at
 280 Ry, a progression factor of three and a 40 Ry relative cutoff. The final
 H₂ grid assignment counts were 194, 162, 265 and 8. The converged reference
 energy was −1.136712286026673 Ha. The H₂ benchmark constructs the CPU and
-CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Its
-energy, force and stress comparisons are pending.
+CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Both
+passed the energy, force and diagonal stress comparisons on GH200.
 [H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
 
 Across the five automatic-grid inputs (three H₂ settings, Si₄ and H₃),
@@ -54,7 +54,8 @@ default MGRID settings, the finest x grid grew from 64 to 72 points on
 expansion and stayed at 64 on compression. For the 12 Bohr H₂ cell, CP2K's
 xx stress at the benchmark's relative strain of ±0.002 differed from its
 built-in numerical stress by 5.34×10⁻⁷ Ha/Bohr³. These stress values come
-from CP2K. The native solver stress comparison is pending.
+from CP2K. For the empty MGRID input, the largest diagonal stress error
+against CP2K was 5.34×10⁻⁷ Ha/Bohr³ for both native methods on GH200.
 
 The CPU GGA gradient and divergence now compute wavevectors from the current
 cell during the FFT traversal. On a 75 × 60 × 45 grid, 32 changes of cell
@@ -74,8 +75,7 @@ CP2K 2026.2 reference values. At fixed 384 Ry cutoff and 96 Ry relative cutoff,
 changing the H₂ progression factor shifted 176 assignments off the coarsest
 level while changing the total energy by only 2.33 × 10⁻¹¹ Ha. The benchmark
 therefore checks every printed level cutoff and the relative cutoff as well as
-the observables. Atomiverse energy, force and stress errors for this campaign
-await the CPU and GH200 runs.
+the observables.
 
 For the Si₄ and H₃ multigrid inputs, the Atomiverse CPU k-point sampler and
 CP2K both returned (0, 0, −¼) and (0, 0, ¼) with weights of ½. The
@@ -96,9 +96,35 @@ counts on every axis and level. In the default H₂ cell (12 × 11 × 10 Bohr),
 the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
 At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
-and 20 × 18 × 16 in the same cell. Full energy, force and stress
-comparisons for the revised grid selection are pending.
+and 20 × 18 × 16 in the same cell. The energy, force and stress comparisons for
+the added `COMMENSURATE` inputs are pending.
 [Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+
+In the automatic MGRID scientific acceptance campaign, job 5952956 ran
+Atomiverse `6fb522714` and CP2K 2026.2 (`c92cc08`) on
+the same GH200 node. Campaign `889060dab656436187ac53c82392b5d9` passed
+all 14 required combinations of input and program, with 28 cold and warm
+samples. The AArch64 CPU method covered all five inputs. The CUDA method
+covered the three restricted H₂ inputs and restricted two-k-point Si₄.
+The two-k-point spin-polarized H₃ multigrid calculation ran on the CPU.
+
+The table reports maximum absolute errors against CP2K over both invocations,
+every atomic force component and the xx, yy and zz stresses. The H₂ rows
+also take the maximum over the factor-two, default-factor and empty-MGRID
+inputs. The limits were 5×10⁻⁶ Ha, 5×10⁻⁵ Ha/Bohr and 5×10⁻⁵ Ha/Bohr³.
+
+| Input | Atomiverse method | Energy (Ha) | Force (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | --- | ---: | ---: | ---: |
+| H₂, three grid settings | AArch64 CPU | 2.06×10⁻¹⁰ | 1.05×10⁻⁸ | 5.34×10⁻⁷ |
+| H₂, three grid settings | CUDA | 9.17×10⁻¹⁰ | 4.68×10⁻⁸ | 5.34×10⁻⁷ |
+| Si₄, two k points | AArch64 CPU | 2.05×10⁻⁶ | 4.93×10⁻⁸ | 3.54×10⁻⁸ |
+| Si₄, two k points | CUDA | 2.05×10⁻⁶ | 4.94×10⁻⁸ | 3.54×10⁻⁸ |
+| H₃ UKS, two k points | AArch64 CPU | 3.86×10⁻⁸ | 1.42×10⁻⁶ | 1.54×10⁻⁹ |
+
+Across all four CUDA inputs, the differences from the corresponding CPU
+samples were at most 7.80×10⁻¹⁰ Ha, 4.01×10⁻⁸ Ha/Bohr and 1.20×10⁻¹¹
+Ha/Bohr³. The independent x86-64 CPU run is pending.
+[Benchmark inputs and reproduction commands](https://github.com/MolCrafts/Atomiverse/blob/6fb522714265fa2ba43193958e979584b7234e17/benchmarks/periodic/README.md).
 
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
