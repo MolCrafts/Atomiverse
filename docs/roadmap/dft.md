@@ -47,6 +47,15 @@ For H₂ with an empty MGRID section, the grids run from 64 × 60 × 54 to
 passed in both directions at an absolute tolerance of 1e−12.
 [Grid and transfer units](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
 
+For three H₂ inputs and a fourth cell at an FFT size boundary, the CPU grid
+constructor matched CP2K on all 252 axis and level counts under ±0.001 Bohr
+diagonal cell displacements. At an x edge of 12.015348539025 Bohr with
+default MGRID settings, the finest x grid grew from 64 to 72 points on
+expansion and stayed at 64 on compression. For the 12 Bohr H₂ cell, CP2K's
+xx stress at the benchmark's relative strain of ±0.002 differed from its
+built-in numerical stress by 5.34×10⁻⁷ Ha/Bohr³. These stress values come
+from CP2K. The native solver stress comparison is pending.
+
 For the H₂ ladder at 384, 192 and 96 Ry, CP2K kept 289 assignments on the
 coarsest grid when a primitive pair required 96 Ry plus 1.5×10⁻⁶ Ry.
 At 2.5×10⁻⁶ Ry above the cutoff, 32 of those assignments moved to the
