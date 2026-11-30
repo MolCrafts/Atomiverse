@@ -228,7 +228,8 @@ def _binary(variable: str, default: str) -> Path:
 
 
 def _run(
-    binary: Path, *, cwd: Path, args: tuple[str, ...] = (), stdin: str | None = None
+    binary: Path, *, cwd: Path, args: tuple[str, ...] = (), stdin: str | None = None,
+    cuda: bool = False,
 ) -> str:
     run = subprocess.run(
         [str(binary), *args],
@@ -240,6 +241,8 @@ def _run(
         text=True,
     )
     sys.stderr.write(run.stdout)
+    if cuda and run.returncode == 69:
+        raise BindingMissing(f"{binary.name} was built without CUDA support")
     if run.returncode:
         raise ScientificFailure(
             f"{binary.name} exited {run.returncode}; see engine log"
@@ -360,7 +363,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
             text = " ".join(map(str, tokens)) + "\n"
-            output = _run(binary, cwd=scratch, stdin=text)
+            output = _run(binary, cwd=scratch, stdin=text, cuda=cuda)
         return {
             "observables": atv_observables(output, row, system),
             "metadata": {
