@@ -865,8 +865,10 @@ struct GpwLoopState {
 };
 
 GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff,
-               cpu::xc::XCType functional)
-    : kinds(std::move(species)), cutoff_ry(cutoff), xc(functional),
+               cpu::xc::XCType functional, std::vector<double> subgrid_cutoffs)
+    : kinds(std::move(species)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
+      cutoff_ry(cutoff), xc(functional),
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
       loop_(std::make_unique<GpwLoopState>()) {
     this->on(ATV::gpw::Phase::ks_build).add_ref(loop_->ks_stage);
     this->on(ATV::gpw::Phase::diagonalize).add_ref(loop_->eigen_stage);
@@ -886,9 +888,11 @@ GpwDft::~GpwDft() {
 }
 GpwDft::GpwDft(GpwDft&& other)
     : cuda::Driver<ATV::gpw::Phase>(std::move(other)),
-      kinds(std::move(other.kinds)), cutoff_ry(other.cutoff_ry), xc(other.xc),
-      ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
-      progression_factor(other.progression_factor), n_occ(other.n_occ),
+      kinds(std::move(other.kinds)),
+      subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry),
+      xc(other.xc), ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
+      progression_factor(other.progression_factor),
+      commensurate(other.commensurate), n_occ(other.n_occ),
       n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
       tol(other.tol), residual_tol(other.residual_tol),
       eps_default(other.eps_default), mix(other.mix),
@@ -1430,13 +1434,9 @@ void GpwDft::validate_slice_() const {
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: ngrids must be >= 1 (got "
             + std::to_string(ngrids) + ")");
-    if (ngrids > 1 && !(std::isfinite(rel_cutoff) && rel_cutoff > 0.0))
+    if (ngrids > 1 && !std::isfinite(rel_cutoff))
         throw std::invalid_argument(
-            "cuda::gpw::GpwDft: multigrid product energy requires "
-            "rel_cutoff > 0 when ngrids > 1 (got ngrids="
-            + std::to_string(ngrids)
-            + ", rel_cutoff=" + std::to_string(rel_cutoff)
-            + "). Set rel_cutoff (CP2K REL_CUTOFF [Ry]) or ngrids=1.");
+            "cuda::gpw::GpwDft: multigrid requires finite rel_cutoff [Ry]");
     cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights,
                                             k_gamma_centered);
     if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
@@ -1543,7 +1543,7 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
     GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]},
                          cutoff_ry, eps_default, !nonperiodic, tables, ngrids,
                          ngrids == 1 ? cutoff_ry : rel_cutoff,
-                         progression_factor);
+                         progression_factor, subgrid_cutoffs_ry, commensurate);
     if (kpath)
         geometry.assemble_bloch_grid(cpu::gpw::internal::sample_kpoints(
                                          k_mesh, k_time_reversal, k_points,
@@ -2675,12 +2675,13 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
 
 cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     const auto& m = *this;
-    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc);
+    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
     cpu::gpw::internal::GpwDftAccess::set_cell(
         c, {m.cell_[0], m.cell_[1], m.cell_[2]});
     c.ngrids = m.ngrids;
     c.rel_cutoff = m.rel_cutoff;
     c.progression_factor = m.progression_factor;
+    c.commensurate = m.commensurate;
     c.n_occ = m.n_occ;
     c.n_alpha = m.n_alpha;
     c.n_beta = m.n_beta;

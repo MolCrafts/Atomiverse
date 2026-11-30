@@ -126,7 +126,9 @@ def qe_observables(
     return version, _observables(energy / 2, forces, stress, n, 6)
 
 
-def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: float) -> None:
+def check_cp2k_grid_levels(
+    output: str, cutoffs_ry: list[float], rel_cutoff_ry: float, *, coarsest_products_only: bool = False
+) -> None:
     """Check the grid energies and Gaussian assignment cutoff printed in Hartree."""
     levels = len(cutoffs_ry)
     count = _required(r"QS\| Number of grid levels:[ \t]+(\d+)", output, "CP2K grid count")
@@ -152,6 +154,7 @@ def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: 
     )
     if not reports or len(reports) % levels:
         raise ScientificFailure("Missing or incomplete CP2K grid levels")
+    coarsest_products_only = coarsest_products_only or rel_cutoff_ry <= 0
     occupied = set()
     for index, (level, count, energy) in enumerate(reports):
         expected_index = index % levels
@@ -161,7 +164,9 @@ def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: 
             raise ScientificFailure(f"CP2K cutoff differs on grid {level}")
         if int(count) > 0:
             occupied.add(int(level))
-    if len(occupied) < 2:
+        if coarsest_products_only and (int(count) > 0) != (int(level) == levels):
+            raise ScientificFailure("Expected CP2K products only on the coarsest grid")
+    if not coarsest_products_only and len(occupied) < 2:
         raise ScientificFailure("CP2K multigrid used fewer than two levels")
 
 
@@ -324,7 +329,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             )
         ]
         defaults = model.get("default_grid_controls", ())
-        default_grid = "CUTOFF" in defaults and "NGRIDS" in defaults
+        default_grid = ("CUTOFF" in defaults and "NGRIDS" in defaults
+                        and not model["subgrid_cutoffs_ry"])
         if default_grid:
             header[2] = "default"
         if cuda:
@@ -378,6 +384,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "default" if "REL_CUTOFF" in defaults else model["rel_cutoff"],
                     "default" if "PROGRESSION_FACTOR" in defaults else model["progression_factor"],
                 ))
+                subgrids = model["subgrid_cutoffs_ry"]
+                tokens.extend((int(model["commensurate"]), len(subgrids), *subgrids))
                 tokens.extend(model["k_mesh"])
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
@@ -470,11 +478,30 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 if model.get("k_gamma_centered", False):
                     _required(r"BRILLOUIN\| Gamma-centered k-point mesh[ \t]+ON",
                               output, "CP2K Gamma-centered mesh")
-            cutoffs_ry = [
-                model["cutoff_ry"] / model["progression_factor"] ** level
-                for level in range(model["ngrids"])
-            ]
-            check_cp2k_grid_levels(output, cutoffs_ry, model["rel_cutoff"])
+            if model["commensurate"] and model["ngrids"] > 1:
+                # Read the initial cell, before numerical stress applies strains.
+                points = re.findall(
+                    r"PW_GRID\|\s+Bounds\s+(\d+)\s+-?\d+\s+-?\d+\s+Points:\s+(\d+)",
+                    output,
+                )[:3 * model["ngrids"]]
+                axes = [int(axis) for axis, _ in points]
+                sizes = [int(n) for _, n in points]
+                if axes != [1, 2, 3] * model["ngrids"] or any(
+                    fine != 2 * coarse for fine, coarse in zip(sizes, sizes[3:])
+                ):
+                    raise ScientificFailure("CP2K did not use nested commensurate grids")
+            if model["subgrid_cutoffs_ry"]:
+                cutoffs_ry = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
+            else:
+                ratio = 4 if model["commensurate"] else model["progression_factor"]
+                cutoffs_ry = [
+                    model["cutoff_ry"] / ratio ** level
+                    for level in range(model["ngrids"])
+                ]
+            check_cp2k_grid_levels(
+                output, cutoffs_ry, model["rel_cutoff"],
+                coarsest_products_only=model.get("coarsest_products_only", False),
+            )
             if any(model["first_atom_image"]):
                 # Both native coordinate representations describe this CP2K cell.
                 observables |= {

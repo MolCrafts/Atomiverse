@@ -265,13 +265,23 @@ int main() {
             double eps_default, strain_step, seed_shift_bohr;
             int diis_depth, ngrids = 0, expected_electrons;
             const bool default_grid = cutoff_token == "default";
+            bool commensurate;
             int k_mesh[3];
             std::array<int, 3> first_atom_image{};
             std::cin >> potential >> basis >> eps_default >> diis_depth
                 >> strain_step;
             if (!default_grid)
                 std::cin >> ngrids;
-            std::cin >> rel_cutoff >> progression_factor;
+            std::cin >> rel_cutoff >> progression_factor >> commensurate;
+            int count;
+            if (!(std::cin >> count) || count < 0
+                || (count && count != ngrids - 1))
+                throw std::invalid_argument(
+                    "Invalid number of GPW subgrid cutoffs");
+            std::vector<double> subgrid_cutoffs(count);
+            for (double& cutoff_value : subgrid_cutoffs)
+                if (!(std::cin >> cutoff_value))
+                    throw std::invalid_argument("Missing GPW subgrid cutoff");
             for (int& subdivision : k_mesh)
                 std::cin >> subdivision;
             std::cin >> expected_electrons;
@@ -294,10 +304,10 @@ int main() {
             const auto energy = [](const auto& r) { return r.e_total; };
             auto run_gpw = [&]<class Method>() {
                 const auto xc_type = functional(xc);
-                Method method =
-                    default_grid
-                        ? Method{kinds, xc_type}
-                        : Method{kinds, std::stod(cutoff_token), xc_type};
+                Method method = default_grid
+                                    ? Method{kinds, xc_type}
+                                    : Method{kinds, std::stod(cutoff_token),
+                                             xc_type, subgrid_cutoffs};
                 if (spin) {
                     method.n_alpha = 2;
                     method.n_beta = 1;
@@ -313,6 +323,7 @@ int main() {
                     method.rel_cutoff = std::stod(rel_cutoff);
                 if (progression_factor != "default")
                     method.progression_factor = std::stod(progression_factor);
+                method.commensurate = commensurate;
                 std::copy_n(k_mesh, 3, method.k_mesh);
                 method.k_time_reversal = false;
                 method.k_gamma_centered = gamma_centered;

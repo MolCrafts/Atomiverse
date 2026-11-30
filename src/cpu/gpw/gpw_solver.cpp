@@ -909,13 +909,19 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                    std::array<double, 3> edges,
                                    double cutoff_ry, double eps, bool periodic,
                                    GpwGridTables tables, int product_levels,
-                                   double rel_cutoff, double progression_factor)
+                                   double rel_cutoff, double progression_factor,
+                                   std::span<const double> subgrid_cutoffs_ry,
+                                   bool commensurate)
     : atoms(std::move(geometry_atoms)), cell(edges),
       ao(atoms, cell.data(), periodic, eps) {
+    if (!subgrid_cutoffs_ry.empty() && product_levels == 1)
+        throw std::invalid_argument(
+            "GPW explicit subgrid cutoffs require multiple grid levels");
     if (tables == GpwGridTables::products
         || tables == GpwGridTables::compact_and_products) {
         product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels,
-                                      progression_factor);
+                                      progression_factor, subgrid_cutoffs_ry,
+                                      commensurate);
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
                                   product_rel_cutoff, eps, periodic);
@@ -4517,7 +4523,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
     // ── UKS (spin-unrestricted, Γ-point) ────────────────────────────────────
     // Separate Pa/Pb, spin-resolved XC (PADE LSD or pure GGA spin),
-    // dual KS matrices. Multigrid product collocation (ngrids>1 && rel_cutoff>0)
+    // dual KS matrices. Multigrid product collocation (ngrids>1)
     // uses the same product set / prolong_fft / restrict_fft path as RKS;
     // ngrids==1 keeps the CompactBasisGrid single-grid path bit-identical.
     // OT (use_ot) is product for Γ-UKS; DIIS/diagonalization remains default.
@@ -5461,9 +5467,9 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
     if (ngrids < 1)
         throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
-    if (ngrids > 1 && !(std::isfinite(rel_cutoff) && rel_cutoff > 0.0))
+    if (ngrids > 1 && !std::isfinite(rel_cutoff))
         throw std::invalid_argument("GpwDft::build: multigrid requires finite "
-                                    "positive rel_cutoff [Ry]");
+                                    "rel_cutoff [Ry]");
     if (smearing == electronic::Smearing::gaussian)
         throw std::invalid_argument(
             "GpwDft: gaussian smearing is not implemented");
@@ -5588,7 +5594,7 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
         // on DIIS and OT paths (RKS + collinear UKS), for the fixed-P
         // analytic stress, and for analytic ionic forces (occupation-matrix
         // W-fold in gpw_forces.cpp). REL_CUTOFF multigrid product
-        // collocation (ngrids > 1 && rel_cutoff > 0) is supported for
+        // collocation (ngrids > 1) is supported for
         // closed-shell multi-k RKS (gpw-multigrid-kpoints) and collinear
         // multi-k UKS (gpw-uks-multigrid-kpoints; per-spin Bloch D/V stacks).
         if (nonperiodic)
@@ -5610,8 +5616,11 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     built_ = true;
 }
 
-GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc)
-    : kinds(std::move(kinds)), cutoff_ry(cutoff_ry), xc(xc) {}
+GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
+               std::vector<double> subgrid_cutoffs)
+    : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
+      cutoff_ry(cutoff_ry), xc(xc),
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())) {}
 
 GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional)
     : GpwDft(std::move(species), 280.0, functional) {
@@ -5685,7 +5694,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
-        progression_factor);
+        progression_factor, subgrid_cutoffs_ry, commensurate);
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
@@ -6092,11 +6101,12 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     // method's configuration (reconverged FD oracles and
     // the analytic-force cold solve all go through here, so a new member is
     // added in exactly one place).
-    GpwDft p(m.kinds, m.cutoff_ry, m.xc);
+    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
     p.cell_ = m.cell_;
     p.ngrids = m.ngrids;
     p.rel_cutoff = m.rel_cutoff;
     p.progression_factor = m.progression_factor;
+    p.commensurate = m.commensurate;
     p.n_occ = m.n_occ;
     p.n_alpha = m.n_alpha;
     p.n_beta = m.n_beta;

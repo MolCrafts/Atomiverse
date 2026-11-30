@@ -44,28 +44,41 @@ constexpr std::array fft_lengths = {
     432, 450, 480, 486, 500, 512, 540, 576, 600, 625,  640, 648, 675, 720,
     729, 750, 768, 800, 810, 864, 900, 960, 972, 1000, 1024};
 
-int fft_grid_length(double length, double cutoff_ry) {
+int fft_grid_length(double length, double cutoff_ry, int levels) {
     if (!(std::isfinite(length) && length > 0))
         throw std::invalid_argument(
             "GPW grid needs a finite positive cell length");
     const double minimum =
         2 * std::floor(std::sqrt(cutoff_ry * (length * length)) / (2 * M_PI))
         + 1;
-    const auto it =
-        std::lower_bound(fft_lengths.begin(), fft_lengths.end(), minimum);
-    if (it == fft_lengths.end())
-        throw std::invalid_argument("GPW grid exceeds the CP2K FFTSG lengths");
-    return *it;
+    for (auto it =
+             std::lower_bound(fft_lengths.begin(), fft_lengths.end(), minimum);
+         it != fft_lengths.end(); ++it) {
+        int n = *it, level = 1;
+        while (level < levels && n % 2 == 0
+               && std::binary_search(fft_lengths.begin(), fft_lengths.end(),
+                                     n / 2)) {
+            n /= 2;
+            ++level;
+        }
+        if (level == levels)
+            return *it;
+    }
+    throw std::invalid_argument("GPW grid exceeds the CP2K FFTSG lengths");
 }
 } // namespace
 
-UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry) {
+UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry,
+                              int commensurate_levels) {
     if (!(std::isfinite(cutoff_ry) && cutoff_ry > 0))
         throw std::invalid_argument(
             "GPW grid cutoff must be finite and positive");
+    if (commensurate_levels < 1)
+        throw std::invalid_argument("GPW grid needs at least one level");
     UniformGrid grid;
     for (int d = 0; d < 3; ++d) {
-        grid.n[d] = fft_grid_length(cell_abc[d], cutoff_ry);
+        grid.n[d] =
+            fft_grid_length(cell_abc[d], cutoff_ry, commensurate_levels);
         grid.L[d] = cell_abc[d];
     }
     return grid;

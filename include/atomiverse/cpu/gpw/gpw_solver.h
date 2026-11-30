@@ -284,16 +284,21 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     // ── Identity (constructor arguments, fixed after construction) ────
     /// @brief Per-element basis + GTH potential, matched on Z (`kAtom_atomic_number`).
     const std::vector<Kind> kinds;
+    /// @brief Explicit cutoffs below the finest grid [Ry], in descending order.
+    const std::vector<double> subgrid_cutoffs_ry;
     const double cutoff_ry; ///< density grid cutoff [Ry].
     /// @brief LDA (PADE) or GGA (PBE / PBEsol / RevPBE / RPBE / BLYP /
     ///        OptB88VdW) exchange–correlation.
     const xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
-    int ngrids = 1;           ///< CP2K multigrid levels.
-    double rel_cutoff = 40.0; ///< CP2K REL_CUTOFF [Ry].
+    int ngrids = 1; ///< CP2K multigrid levels.
+    /// @brief CP2K REL_CUTOFF [Ry]. Nonpositive values select the coarsest grid.
+    double rel_cutoff = 40.0;
     /// @brief Ratio of successive cutoffs (dimensionless, > 1 for multiple levels).
     double progression_factor = 3.0;
+    /// @brief Use CP2K commensurate FFTSG grids with a cutoff ratio of four.
+    bool commensurate = false;
     /// @brief RKS doubly-occupied orbitals. 0 (default) derives
     ///        \(N_{\mathrm{val}}/2\) from the kinds' GTH valence charges at
     ///        `build()` (odd valence count throws — set `n_alpha`/`n_beta`).
@@ -463,7 +468,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @param kinds One basis + GTH entry per element in the Frames to solve.
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc Exchange–correlation functional.
-    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc);
+    /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
+    GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
+           std::vector<double> subgrid_cutoffs_ry = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;

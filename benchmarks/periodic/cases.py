@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -64,14 +65,37 @@ def _fixture(
         masses = {"H": 1.008, "Si": 28.0855}
         potentials = []
         mgrid = deck.partition("&MGRID\n")[2].partition("&END MGRID")[0]
-        grid = dict(line.split() for line in mgrid.splitlines() if line.strip())
+        grid = {}
+        for line in mgrid.splitlines():
+            if line.strip():
+                key, *values = line.split()
+                grid[key] = " ".join(values)
+        cutoff = float(grid.get("CUTOFF", "280"))
+        ngrids = int(grid.get("NGRIDS", "4"))
+        commensurate = grid.get("COMMENSURATE", "F").upper() in {"", "T", "TRUE", ".TRUE."}
+        subgrid_cutoffs = []
+        if grid.get("MULTIGRID_SET", "F").upper() in {"", "T", "TRUE", ".TRUE."}:
+            if commensurate:
+                raise ValueError(f"{path}: CP2K forbids manual cutoffs with COMMENSURATE")
+            cutoffs = [float(x) for x in grid["MULTIGRID_CUTOFF"].split()]
+            if len(cutoffs) != ngrids or not cutoffs or any(
+                not math.isfinite(c) or c <= 0 for c in cutoffs
+            ) or any(b >= a for a, b in zip(cutoffs, cutoffs[1:])):
+                raise ValueError(f"{path}: invalid manual MGRID cutoff list")
+            # CP2K chooses the smallest listed cutoff >= CUTOFF, clamped
+            # to the finest level. These GPW decks use that finest density grid.
+            if len(cutoffs) > 1 and cutoff <= cutoffs[1]:
+                raise ValueError(f"{path}: GPW fixture requires the finest density grid")
+            cutoff, *subgrid_cutoffs = cutoffs
         grid_controls = {
-            "cutoff_ry": float(grid.get("CUTOFF", "280")),
+            "cutoff_ry": cutoff,
+            "subgrid_cutoffs_ry": subgrid_cutoffs,
+            "commensurate": commensurate,
             "default_grid_controls": [
                 key for key in ("CUTOFF", "NGRIDS", "REL_CUTOFF", "PROGRESSION_FACTOR")
                 if key not in grid
             ],
-            "ngrids": int(grid.get("NGRIDS", "4")),
+            "ngrids": ngrids,
             "progression_factor": float(grid.get("PROGRESSION_FACTOR", "3")),
             "rel_cutoff": float(grid.get("REL_CUTOFF", "40")),
         }
@@ -100,6 +124,7 @@ def _fixture(
             "h2-rks-ortho": "H₂ RKS Γ",
             "h2-rks-boundary": "H₂ RKS Γ across a periodic boundary",
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
+            "h2-rks-commensurate-multigrid": "H₂ RKS Γ, commensurate multigrid",
             "h2-rks-multigrid": "H₂ RKS Γ, multigrid",
             "h3-uks-ortho": "H₃ UKS Γ",
             "h3-uks-centered-kpoints": "H₃ UKS, Γ-centered two-point mesh",
@@ -142,6 +167,11 @@ def method_spec(method: str) -> Method:
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-commensurate-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-manual-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-small-relative-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-zero-relative-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-negative-relative-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
             ("h2-rks-implicit-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
@@ -201,8 +231,12 @@ def method_spec(method: str) -> Method:
                     "first_atom_image": [-1, -1, -1] if boundary else [0, 0, 0],
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
-            system_id = re.sub(r"-(default|implicit)-multigrid$", "-multigrid", fixture_id)
+            # All cutoff ladders sample the same H2 multigrid system.
+            system_id = re.sub(r"-(default|manual|implicit|small-relative|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
             system, geometry = _fixture(method, system_id, path, spin)
+            if fixture_id == "h2-rks-small-relative-multigrid":
+                # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
+                geometry["coarsest_products_only"] = True
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
             checks = [
@@ -230,12 +264,19 @@ def method_spec(method: str) -> Method:
                     check.model_copy(update={"observable": f"translated_{check.observable}"})
                     for check in checks
                 ]
+            grid_label = ""
+            if multigrid and not geometry["commensurate"]:
+                grid_label = (
+                    " / manual cutoffs" if geometry["subgrid_cutoffs_ry"]
+                    else f" / grid ratio {geometry['progression_factor']:g}"
+                )
+                grid_label += f", REL_CUTOFF {geometry['rel_cutoff']:g} Ry"
+            if fixture_id == "h2-rks-implicit-multigrid":
+                grid_label = " / CP2K MGRID defaults"
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
-                    label=f"{method.upper()} {system.label} / {xc}"
-                    + (" / CP2K MGRID defaults" if fixture_id == "h2-rks-implicit-multigrid" else "")
-                    + (f" / grid ratio {geometry['progression_factor']:g}" if multigrid else ""),
+                    label=f"{method.upper()} {system.label} / {xc}{grid_label}",
                     capability=f"dft.{method}.periodic",
                     task="energy_forces_stress",
                     model={
