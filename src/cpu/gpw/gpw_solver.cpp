@@ -5612,6 +5612,11 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
 GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc)
     : kinds(std::move(kinds)), cutoff_ry(cutoff_ry), xc(xc) {}
 
+GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional)
+    : GpwDft(std::move(species), 280.0, functional) {
+    ngrids = 4;
+}
+
 GpwDft::~GpwDft() = default;
 GpwDft::GpwDft(GpwDft&&) = default;
 

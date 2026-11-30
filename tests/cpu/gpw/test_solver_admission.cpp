@@ -54,14 +54,16 @@ TEST(GpwAdmission, BlochSamplingPreservesExplicitOrderAndWeights) {
                  std::invalid_argument);
 }
 
-TEST(GpwAdmission, MultigridUsesCp2kRelativeCutoffByDefault) {
+TEST(GpwAdmission, OmittedGridUsesCp2kMultigridDefaults) {
     using namespace ATV;
     const cpu::gpw::Kind hydrogen{
         molrs::Element::H,
         cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
         cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
-    cpu::gpw::GpwDft method{{hydrogen}, 280, cpu::xc::XCType::PBE};
-    method.ngrids = 4;
+    cpu::gpw::GpwDft method{{hydrogen}, cpu::xc::XCType::PBE};
+    EXPECT_DOUBLE_EQ(method.cutoff_ry, 280.0);
+    EXPECT_EQ(method.ngrids, 4);
+    EXPECT_DOUBLE_EQ(method.progression_factor, 3.0);
     auto frame = stress_guard_frame();
     EXPECT_DOUBLE_EQ(method.rel_cutoff, 40.0);
     EXPECT_NO_THROW(method.build(frame));
