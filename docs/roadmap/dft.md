@@ -21,6 +21,16 @@ The PW campaign also includes skew H₂O with H GTH and O NC-UPF.
 It compares energy, every force component and six PW or three GPW stress
 components through the public CPU methods at the original tolerances.
 
+For the automatic GPW multigrid ladder, CP2K 2026.2
+(`c92cc08`) printed 162, 54, 18 and 6 Ha at a 324 Ry cutoff with four
+levels and the default progression factor. With a 320 Ry cutoff, three levels
+and a factor of 2.5, it printed 160, 64 and 25.6 Ha. The CPU grid-construction
+unit reproduces both ladders in Ry. The H₂ periodic benchmark varies the
+progression factor at fixed cutoff and relative cutoff to test the effect on
+energy, all forces and diagonal stress.
+[Grid unit](../../tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)
+· [CP2K grid controls](https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html).
+
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
 thread widths), plus the relocated installed XC extension project. Affected
