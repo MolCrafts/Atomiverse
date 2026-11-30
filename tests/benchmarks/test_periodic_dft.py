@@ -115,6 +115,7 @@ def test_same_grid_displacement_rejects_stale_observables():
 def test_multigrid_h2_reads_controls_from_cp2k_input():
     row = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-multigrid.pbesol")
     assert row.model["ngrids"] == 3
+    assert next(p for p in row.participants if p.backend == "cuda").cpu_reference == "atv.cpu"
     default = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-default-multigrid.pbesol")
     assert default.systems == row.systems
     assert default.model["progression_factor"] == 3

@@ -123,11 +123,15 @@ def matrix(bundle: Bundle) -> dict:
                 error_groups = {}
                 for check in cell.checks:
                     if "max_abs_error" in check:
-                        key = check["observable"], check["unit"]
+                        key = check["observable"], check["unit"], check.get("reference", row.reference)
                         error_groups.setdefault(key, []).append(check)
-                errors = [f"{key[0]} Δmax={max(c['max_abs_error'] for c in checks):.3g} "
-                          f"(limit {min(c['max_limit'] for c in checks):.3g}) {key[1]}"
-                          for key, checks in error_groups.items()]
+                multiple_refs = len({key[2] for key in error_groups}) > 1
+                errors = [
+                    f"{observable} Δmax={max(c['max_abs_error'] for c in checks):.3g} "
+                    f"(limit {min(c['max_limit'] for c in checks):.3g}) {unit}"
+                    + (f" vs {ref_id}" if multiple_refs else "")
+                    for (observable, unit, ref_id), checks in error_groups.items()
+                ]
                 text = f"{system.id}: {cell.numerical if cell.status == 'completed' else cell.status}"
                 if time is not None:
                     text += f"; {time:.6g} s [{cell.timing['min_seconds']:.6g}, {cell.timing['max_seconds']:.6g}]"
