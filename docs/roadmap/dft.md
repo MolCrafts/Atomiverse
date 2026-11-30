@@ -304,9 +304,10 @@ Complete-method solves stay outside unit tests: archived cases go to
   coupled-DIIS primitives also pass memcheck with zero errors/leaks. UKS
   forces remain host-assembled; empty-beta parity does not qualify XC floor
   derivatives.
-- [ ] `gpw-cuda-semilocal-depth`: UKS multigrid and multi-k UKS beyond
-  the accepted Gamma single-grid slice; qualify multi-k/MG energy, every force
-  and supported stress on asymmetric multi-atom systems.
+- [ ] `gpw-cuda-semilocal-depth`: extend UKS to multigrid and larger Bloch
+  meshes. Job 5956311 covers the single-grid, two-k-point H₃ PBE case with
+  energy, every force and the three diagonal stresses against CP2K 2026.2.
+  Three-grid H₃ has a CPU result and remains open on CUDA.
 - [ ] `xc-spin-domain-derivatives`: define the admitted spin domain and
   regularization/pullback contract before qualifying negative-spin, floor
   and fully polarized boundaries. The retained negative-beta probe returns
@@ -751,7 +752,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | GPW DFT | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA first product slices |
 | Γ-point RKS | ✓ | ◐ | [gpw/rks][gpw-rks]; CUDA CPU-twin slice |
 | k-point RKS | ✓ | ✓ | [pw/rks][pw-rks] on both; [gpw/rks][gpw-rks] CPU; CUDA GPW remains ◐ |
-| Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset, GPW Γ energy/force slices; GPW multi-k UKS ○ |
+| Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset. GPW covers Γ H₃ and single-grid two-k-point H₃. Multi-k multigrid UKS remains open on CUDA |
 | Periodic LDA / GGA | ✓ | ✓ | Cases above; no periodic hybrid / meta-GGA |
 | Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: Γ/multi-k E/F/σ paths; ATV gross-Mulliken and CP2K net-Mulliken differ, so the recorded loose comparisons do not qualify a matched-model pin |
 | Periodic dispersion | ◐ | ○ | See §3: method-dependent E/F/σ evidence; XDM oracle and public-consumer gaps remain |
@@ -817,9 +818,10 @@ fixed-H optimizers remain internal numerical kernels. Keep
 
 | Capability | Status | Notes |
 | ---------- | :----: | ----- |
-| Γ RKS DIIS energy + F/σ slice | ◐ | [gpw/rks][gpw-rks]: CPU twins; host AO Pulay / stress residual; no independent CP2K qualification |
-| Γ UKS energy / force slice | ◐ | [gpw/uks][gpw-uks]: Padé LSD CPU twins; full F/σ and PBE depth open |
-| Multi-k RKS energy | ◐ | [gpw/rks][gpw-rks]: H₂ foothold + device mid-SCF pieces; setup still hybrid |
+| Γ RKS energy, forces and diagonal stress | ◐ | Job 5956311 compared periodic H₂ PBEsol, revPBE and RPBE with CP2K. The PBEsol cases also covered automatic, explicit and commensurate grid levels. [GPW RKS](../tutorial/methods/gpw-rks.md) |
+| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU. [GPW UKS](../tutorial/methods/gpw-uks.md) |
+| Two-k-point RKS energy, forces and diagonal stress | ◐ | Displaced periodic Si₄ PBE passed with one and three grid levels. [Three-grid Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) |
+| Two-k-point UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE passed against CP2K and the same-node CPU. Three-grid H₃ remains open on CUDA. [Single-grid H₃ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h3-uks-kpoints-pbe.inp) |
 | Full method parity with CPU | ○ | Table stays ◐ until production depth + external pins |
 
 ## 5. Periodic response and analysis
