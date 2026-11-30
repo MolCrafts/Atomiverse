@@ -125,6 +125,35 @@ def qe_observables(
     return version, _observables(energy / 2, forces, stress, n, 6)
 
 
+def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: float) -> None:
+    """Check the grid energies and Gaussian assignment cutoff printed in Hartree."""
+    relative = _required(
+        rf"QS\| Relative density cutoff \[a\.u\.\]:[ \t]+({NUMBER})",
+        output, "CP2K relative density cutoff",
+    )
+    # CP2K prints REL_CUTOFF to one decimal place and the level energies to two.
+    if abs(_number(relative[1]) - rel_cutoff_ry / 2) > 0.050000001:
+        raise ScientificFailure("CP2K relative density cutoff differs from the input")
+    reports = re.findall(
+        rf"^[ \t]*count for grid[ \t]+(\d+):[ \t]+(\d+)[ \t]+cutoff \[a\.u\.\][ \t]+({NUMBER})",
+        output, re.MULTILINE,
+    )
+    levels = len(cutoffs_ry)
+    if not reports or len(reports) % levels:
+        raise ScientificFailure("Missing or incomplete CP2K grid levels")
+    occupied = set()
+    for index, (level, count, energy) in enumerate(reports):
+        expected_index = index % levels
+        if int(level) != expected_index + 1:
+            raise ScientificFailure("CP2K grid levels are missing or out of order")
+        if abs(_number(energy) - cutoffs_ry[expected_index] / 2) > 0.005000001:
+            raise ScientificFailure(f"CP2K cutoff differs on grid {level}")
+        if int(count) > 0:
+            occupied.add(int(level))
+    if len(occupied) < 2:
+        raise ScientificFailure("CP2K multigrid used fewer than two levels")
+
+
 def cp2k_observables(
     output: str, system: System, *, stress_kind: str
 ) -> tuple[str, dict]:
@@ -411,21 +440,14 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 if int(count[1]) != nx * ny * nz:
                     raise ScientificFailure("CP2K did not use the full k-point mesh")
             if model["ngrids"] > 1:
-                reports = re.findall(
-                    rf"^\s*count for grid\s+(\d+):\s+(\d+)\s+cutoff \[a\.u\.\]\s+({NUMBER})",
-                    output, re.MULTILINE,
-                )
-                active_levels = {int(level) for level, count, _ in reports if int(count) > 0}
                 if model["subgrid_cutoffs_ry"]:
-                    expected = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
-                    if {int(level) for level, _, _ in reports} != set(range(1, len(expected) + 1)):
-                        raise ScientificFailure("CP2K did not report every explicit grid level")
-                    for level, _, cutoff_ha in reports:
-                        # The grid summary prints cutoffs to two decimal places in Ha.
-                        if abs(_number(cutoff_ha) - 0.5 * expected[int(level) - 1]) > 0.005000001:
-                            raise ScientificFailure(f"CP2K cutoff differs on explicit grid {level}")
-                if len(active_levels) < 2:
-                    raise ScientificFailure("CP2K multigrid used fewer than two levels")
+                    cutoffs_ry = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
+                else:
+                    cutoffs_ry = [
+                        model["cutoff_ry"] / model["progression_factor"] ** level
+                        for level in range(model["ngrids"])
+                    ]
+                check_cp2k_grid_levels(output, cutoffs_ry, model["rel_cutoff"])
             if any(model["first_atom_image"]):
                 # Both native coordinate representations describe this CP2K cell.
                 observables |= {
