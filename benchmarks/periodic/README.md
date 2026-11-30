@@ -44,9 +44,9 @@ giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
 with `MULTIGRID_SET`. Its `CUTOFF 500` selects the highest available level,
 384 Ry. The adapter checks the cutoff printed by CP2K for each explicit level.
 The native participant reads the cutoff and level controls from the same
-deck. The CP2K adapter verifies that Gaussian products occupy multiple
-levels before comparing total energy, every force component and the three
-diagonal stresses.
+deck. The CP2K adapter checks the printed relative cutoff, every reported
+level cutoff and occupancy of multiple levels before comparing total energy,
+every force component and the three diagonal stresses.
 The [commensurate H₂ input](fixtures/h2-rks-commensurate-multigrid-pbesol.inp)
 uses a 9.4 Bohr third cell edge. CP2K reports 60, 30 and 15 points on that
 axis. The adapter also checks that each dimension halves from one level to

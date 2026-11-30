@@ -2,9 +2,28 @@
 
 import pytest
 
-from benchmarks.periodic.adapters import atv_observables, cp2k_observables
+from benchmarks.periodic.adapters import atv_observables, check_cp2k_grid_levels, cp2k_observables
 from benchmarks.periodic.bench_gpw import SPEC
 from benchmarks.scf.hf import ScientificFailure
+
+
+def test_cp2k_grid_controls_check_every_report_in_printed_units():
+    header = " QS| Relative density cutoff [a.u.]:          48.0\n"
+    report = """ count for grid        1:    7    cutoff [a.u.]    192.00
+ count for grid        2:    0    cutoff [a.u.]     64.00
+ count for grid        3:    4    cutoff [a.u.]     21.33
+"""
+    expected = [384, 128, 384 / 9]
+    check_cp2k_grid_levels(header + 2 * report, expected, 96)
+    for incorrect in (
+        header.replace("48.0", "96.0") + report,
+        header + report + report.replace("21.33", "21.34"),
+        header + report + report.splitlines()[0],
+        header + report.replace("grid        2", "grid        3"),
+        header + report.replace("3:    4", "3:    0"),
+    ):
+        with pytest.raises(ScientificFailure):
+            check_cp2k_grid_levels(incorrect, expected, 96)
 
 
 def test_cp2k_uses_unstrained_energy_and_every_force_row():
