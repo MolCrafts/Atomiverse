@@ -502,7 +502,7 @@ void KpointDiisEigenDevice::diis_extrapolate_() {
     if (mh < 2)
         return; // warm-up: keep latest H
 
-    // B_ij = Σ_k w_k Re Tr(e_i† e_j) = Σ_k w_k Re zdotc(e_i, e_j)
+    // B_ij = Σ_k |w_k| Re Tr(e_i† e_j), including signed quadratures.
     std::vector<double> Bmm(static_cast<size_t>(mh * mh), 0.0);
     for (int i = 0; i < mh; ++i) {
         const int si = (hist_start_ + i) % max_vectors_;
@@ -524,7 +524,8 @@ void KpointDiisEigenDevice::diis_extrapolate_() {
                 check_cublas(cublasZdotc(handle, mm, as_z(d_e_hist_) + bi, 1,
                                          as_z(d_e_hist_) + bj, 1, &zdot),
                              "zdotc e_i e_j");
-                val += weights_[static_cast<size_t>(ik)] * cuCreal(zdot);
+                val +=
+                    std::abs(weights_[static_cast<size_t>(ik)]) * cuCreal(zdot);
             }
             Bmm[static_cast<size_t>(i * mh + j)] = val;
             Bmm[static_cast<size_t>(j * mh + i)] = val;

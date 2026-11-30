@@ -1122,7 +1122,7 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H,
                 const Cplx* pj = ej.data();
                 for (std::size_t t = 0; t < nn; ++t)
                     s += (std::conj(pi[t]) * pj[t]).real();
-                val += weights_[static_cast<std::size_t>(ik)] * s;
+                val += std::abs(weights_[static_cast<std::size_t>(ik)]) * s;
             }
             B(i, j) = val;
             B(j, i) = val;

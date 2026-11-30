@@ -275,9 +275,10 @@ CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P,
 
 /// @brief k-summed Pulay DIIS on the per-k KS matrices.
 ///
-/// One shared extrapolation: B_ij = Σ_k w_k Re Tr(e_i^k† e_j^k) with the
+/// One shared extrapolation: B_ij = Σ_k |w_k| Re Tr(e_i^k† e_j^k) with the
 /// commutator residual e^k = X†(H_k P_k S_k − S_k P_k H_k)X — the standard
-/// k-point generalization of the Γ `linalg::DIISMixer`.
+/// k-point generalization of the Γ `linalg::DIISMixer`. The magnitudes
+/// define a nonnegative residual norm for signed quadrature rules.
 class KDiis {
   public:
     using Reducer = std::function<void(double*, int)>;

@@ -41,7 +41,7 @@ class KpointDiisEigenDevice {
     /// @param max_vectors Pulay history depth (≥ 1; 0 disables DIIS).
     /// @param n_occ       Occupied orbitals for density.
     /// @param occ_factor  Density occupancy (2 closed-shell RKS).
-    /// @param weights     Length-nk k weights (copied; used in B_ij).
+    /// @param weights     Length-nk quadrature weights. B_ij uses their magnitudes.
     void build(cudaStream_t stream, int nk, int n, int max_m, int max_vectors,
                int n_occ, double occ_factor,
                const std::vector<double>& weights);
