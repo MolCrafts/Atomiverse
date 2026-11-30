@@ -18,7 +18,7 @@ for that setting.
 | Method | Scope | Energy | Every force component | Stress |
 | --- | --- | ---: | ---: | ---: |
 | PW / QE 7.6 | Six Γ Si₂ RKS and skew H₃ UKS cases, 0.02 Ry Fermi–Dirac, plus skew Γ H₂O at fixed PBE occupations | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
-| GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and two-k-point H₃ UKS single-grid on CPU and CUDA. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
+| GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and single-grid H₃ UKS with two k points or with the full and inversion-reduced four-point meshes. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
 
 For each implemented GPW CUDA case, every cold and warm sample is compared
 with the CPU result for the same geometry, controls, phase and repeat, as well
@@ -72,8 +72,9 @@ The Si₄ cases displace one atom of the diamond BCT cell and use PBE with
 DZVP-MOLOPT-GTH and GTH-PBE-q4. Atomiverse and CP2K use the full
 Monkhorst–Pack 1 × 1 × 2 mesh. CP2K reports analytical stress for both cases.
 The Si₄ multigrid case requires multiple populated CP2K grid levels.
-The H₃ UKS cases use the same full mesh with two α and one β occupied
-orbital at each k point. The single-grid input sets `PROGRESSION_FACTOR 1`. Its sole cutoff stays
+The ordinary two-point H₃ UKS inputs use the same full mesh. All H₃ UKS
+inputs have two α and one β occupied orbital at each k point. The
+single-grid two-point input sets `PROGRESSION_FACTOR 1`. Its sole cutoff stays
 at 384 Ry. This row compares CPU and CUDA against
 the same live CP2K reference for energy, every force component and xx/yy/zz
 stress.
