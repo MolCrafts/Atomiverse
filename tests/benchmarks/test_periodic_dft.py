@@ -117,6 +117,20 @@ def test_manual_multigrid_uses_listed_cutoffs_for_h2():
     assert manual.model["ngrids"] == 3
 
 
+def test_commensurate_h2_row_uses_its_own_cell_and_standard_observables():
+    rows = {row.id: row for row in SPEC.rows}
+    nested = rows["gpw.h2-rks-commensurate-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert nested.model["commensurate"]
+    assert not automatic.model["commensurate"]
+    assert nested.model["cell_vectors_angstrom"][2][2] == pytest.approx(
+        0.94 * automatic.model["cell_vectors_angstrom"][2][2]
+    )
+    assert nested.systems[0].id != automatic.systems[0].id
+    assert nested.checks == automatic.checks
+    assert nested.participants == automatic.participants
+
+
 def test_si_bloch_row_declares_full_mesh_and_analytical_reference_stress():
     row = next(row for row in SPEC.rows if row.id == "gpw.si4-rks-kpoints.pbe")
     assert row.model["k_mesh"] == [1, 1, 2]

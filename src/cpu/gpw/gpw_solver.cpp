@@ -910,7 +910,8 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                    double cutoff_ry, double eps, bool periodic,
                                    GpwGridTables tables, int product_levels,
                                    double rel_cutoff, double progression_factor,
-                                   std::span<const double> subgrid_cutoffs_ry)
+                                   std::span<const double> subgrid_cutoffs_ry,
+                                   bool commensurate)
     : atoms(std::move(geometry_atoms)), cell(edges),
       ao(atoms, cell.data(), periodic, eps) {
     if (!subgrid_cutoffs_ry.empty() && product_levels == 1)
@@ -919,13 +920,17 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
     if (tables == GpwGridTables::products
         || tables == GpwGridTables::compact_and_products) {
         product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels,
-                                      progression_factor, subgrid_cutoffs_ry);
+                                      progression_factor, subgrid_cutoffs_ry,
+                                      commensurate);
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
                                   product_rel_cutoff, eps, periodic);
         grid = product_grid.levels.front();
     } else {
-        grid = make_uniform_grid(cell.data(), cutoff_ry);
+        grid = commensurate ? make_multigrid(cell.data(), cutoff_ry, 1,
+                                             progression_factor, {}, true)
+                                  .levels.front()
+                            : make_uniform_grid(cell.data(), cutoff_ry);
     }
     if (tables == GpwGridTables::compact
         || tables == GpwGridTables::compact_and_products)
@@ -5686,7 +5691,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
-        progression_factor, subgrid_cutoffs_ry);
+        progression_factor, subgrid_cutoffs_ry, commensurate);
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
@@ -6098,6 +6103,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     p.ngrids = m.ngrids;
     p.rel_cutoff = m.rel_cutoff;
     p.progression_factor = m.progression_factor;
+    p.commensurate = m.commensurate;
     p.n_occ = m.n_occ;
     p.n_alpha = m.n_alpha;
     p.n_beta = m.n_beta;

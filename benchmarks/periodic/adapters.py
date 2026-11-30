@@ -322,7 +322,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             else:
                 tokens.extend((model["ngrids"], model["rel_cutoff"], model["progression_factor"]))
                 subgrids = model["subgrid_cutoffs_ry"]
-                tokens.extend((len(subgrids), *subgrids))
+                tokens.extend((int(model["commensurate"]), len(subgrids), *subgrids))
                 tokens.extend(model["k_mesh"])
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
@@ -416,6 +416,18 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                     output, re.MULTILINE,
                 )
                 active_levels = {int(level) for level, count, _ in reports if int(count) > 0}
+                if model["commensurate"]:
+                    # Read the initial cell, before numerical stress applies strains.
+                    points = re.findall(
+                        r"PW_GRID\|\s+Bounds\s+(\d+)\s+-?\d+\s+-?\d+\s+Points:\s+(\d+)",
+                        output,
+                    )[:3 * model["ngrids"]]
+                    axes = [int(axis) for axis, _ in points]
+                    sizes = [int(n) for _, n in points]
+                    if axes != [1, 2, 3] * model["ngrids"] or any(
+                        fine != 2 * coarse for fine, coarse in zip(sizes, sizes[3:])
+                    ):
+                        raise ScientificFailure("CP2K did not use nested commensurate grids")
                 if model["subgrid_cutoffs_ry"]:
                     expected = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
                     if {int(level) for level, _, _ in reports} != set(range(1, len(expected) + 1)):

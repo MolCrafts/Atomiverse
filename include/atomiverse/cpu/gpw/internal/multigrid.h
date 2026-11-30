@@ -45,10 +45,12 @@ struct MultiGrid {
 /// @param ngrids Number of grid levels (>= 1).
 /// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1).
 /// @param subgrid_cutoffs_ry Explicit cutoffs for levels 1 through ngrids-1 [Ry].
+/// @param commensurate Use CP2K default FFTSG dimensions and halve each axis per level.
 /// @return Grid dimensions and density cutoff for each level, finest first.
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
                          double progression_factor = 3.0,
-                         std::span<const double> subgrid_cutoffs_ry = {});
+                         std::span<const double> subgrid_cutoffs_ry = {},
+                         bool commensurate = false);
 
 /// @brief Assign each basis function to the coarsest level that resolves its
 ///        sharpest primitive using rel_cutoff times the Gaussian exponent.
@@ -92,7 +94,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine,
 /// Orthorhombic + periodic only (the production multigrid case). For
 /// `periodic == false` it falls back to `prolong_trilinear`.
 /// @param coarse Source grid.
-/// @param fine Target grid (sizes even, n_fine >= n_coarse per axis, same L).
+/// @param fine Target grid (n_fine >= n_coarse per axis, same L).
 /// @param f_coarse Coarse-grid field, length coarse.npts().
 /// @param periodic When false, defers to `prolong_trilinear`.
 /// @return Fine-grid field, length fine.npts().
@@ -116,7 +118,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse,
 /// Orthorhombic + periodic only. For `periodic == false` it falls back to
 /// `restrict_transpose`.
 /// @param fine Source grid.
-/// @param coarse Target grid (sizes even, n_coarse <= n_fine per axis, same L).
+/// @param coarse Target grid (n_coarse <= n_fine per axis, same L).
 /// @param f_fine Fine-grid field, length fine.npts().
 /// @param periodic When false, defers to `restrict_transpose`.
 /// @return Coarse-grid field, length coarse.npts().

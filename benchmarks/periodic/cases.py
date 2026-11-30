@@ -72,8 +72,11 @@ def _fixture(
                 grid[key] = " ".join(values)
         cutoff = float(grid["CUTOFF"])
         ngrids = int(grid.get("NGRIDS", "4"))
+        commensurate = grid.get("COMMENSURATE", "F").upper() in {"", "T", "TRUE", ".TRUE."}
         subgrid_cutoffs = []
         if grid.get("MULTIGRID_SET", "F").upper() in {"", "T", "TRUE", ".TRUE."}:
+            if commensurate:
+                raise ValueError(f"{path}: CP2K forbids manual cutoffs with COMMENSURATE")
             cutoffs = [float(x) for x in grid["MULTIGRID_CUTOFF"].split()]
             if len(cutoffs) != ngrids or not cutoffs or any(
                 not math.isfinite(c) or c <= 0 for c in cutoffs
@@ -87,6 +90,7 @@ def _fixture(
         grid_controls = {
             "cutoff_ry": cutoff,
             "subgrid_cutoffs_ry": subgrid_cutoffs,
+            "commensurate": commensurate,
             "ngrids": ngrids,
             "progression_factor": float(grid.get("PROGRESSION_FACTOR", "3")),
             "rel_cutoff": float(grid.get("REL_CUTOFF", "40")),
@@ -112,6 +116,7 @@ def _fixture(
             "h2-rks-ortho": "H₂ RKS Γ",
             "h2-rks-boundary": "H₂ RKS Γ across a periodic boundary",
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
+            "h2-rks-commensurate-multigrid": "H₂ RKS Γ, commensurate multigrid",
             "h2-rks-multigrid": "H₂ RKS Γ, multigrid",
             "h3-uks-ortho": "H₃ UKS Γ",
             "h3-uks-kpoints": "H₃ UKS, two k points",
@@ -152,6 +157,7 @@ def method_spec(method: str) -> Method:
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-commensurate-multigrid", 0, ("PBEsol",)),
             ("h2-rks-manual-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
@@ -240,7 +246,7 @@ def method_spec(method: str) -> Method:
                     for check in checks
                 ]
             grid_label = ""
-            if multigrid:
+            if multigrid and not geometry["commensurate"]:
                 grid_label = " / manual cutoffs" if geometry["subgrid_cutoffs_ry"] else f" / grid ratio {geometry['progression_factor']:g}"
             rows.append(
                 Row(

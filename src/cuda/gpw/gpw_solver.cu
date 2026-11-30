@@ -886,7 +886,8 @@ GpwDft::GpwDft(GpwDft&& other)
       kinds(std::move(other.kinds)),
       subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry),
       xc(other.xc), ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
-      progression_factor(other.progression_factor), n_occ(other.n_occ),
+      progression_factor(other.progression_factor),
+      commensurate(other.commensurate), n_occ(other.n_occ),
       n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
       tol(other.tol), residual_tol(other.residual_tol),
       eps_default(other.eps_default), mix(other.mix),
@@ -1105,12 +1106,6 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         check_cuda(cudaMalloc(&d_product_h.p, nn * sizeof(double2)),
                    "allocate Bloch product Hamiltonian");
     } else {
-        for (int d = 0; d < 3; ++d)
-            if (grid.n[d] % 2 != 0)
-                throw std::runtime_error("cuda::gpw::GpwDft multi-k: grid axis "
-                                         + std::to_string(d) + " has odd n="
-                                         + std::to_string(grid.n[d])
-                                         + " (device Poisson requires even n)");
         check_cuda(cudaMalloc(&d_rho.p, bytes), "malloc d_rho multi-k");
         if (uks)
             check_cuda(cudaMalloc(&d_rho_beta.p, bytes),
@@ -1545,7 +1540,7 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
     GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]},
                          cutoff_ry, eps_default, !nonperiodic, tables, ngrids,
                          ngrids == 1 ? cutoff_ry : rel_cutoff,
-                         progression_factor, subgrid_cutoffs_ry);
+                         progression_factor, subgrid_cutoffs_ry, commensurate);
     if (kpath)
         geometry.assemble_bloch_grid(
             cpu::gpw::internal::sample_kpoints(k_mesh, k_time_reversal,
@@ -1790,16 +1785,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
 
     const bool use_mg = ngrids > 1;
     const auto& mg = geometry.product_grid;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l) {
-        const UniformGrid& gl = mg.levels[l];
-        for (int d = 0; d < 3; ++d)
-            if (gl.n[d] % 2 != 0)
-                throw std::runtime_error(
-                    "cuda::gpw::GpwDft::run: multigrid level "
-                    + std::to_string(l) + " axis " + std::to_string(d)
-                    + " has odd n=" + std::to_string(gl.n[d])
-                    + " (device Poisson / spectral transfer require even n)");
-    }
     const auto& grid = geometry.grid;
 
     const std::vector<double> n_ion = ionic_density(grid, atoms, periodic);
@@ -2693,6 +2678,7 @@ cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     c.ngrids = m.ngrids;
     c.rel_cutoff = m.rel_cutoff;
     c.progression_factor = m.progression_factor;
+    c.commensurate = m.commensurate;
     c.n_occ = m.n_occ;
     c.n_alpha = m.n_alpha;
     c.n_beta = m.n_beta;

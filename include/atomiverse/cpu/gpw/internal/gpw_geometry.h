@@ -39,7 +39,8 @@ struct GpwGeometry {
                 double cutoff_ry, double eps, bool periodic,
                 GpwGridTables tables, int product_levels = 1,
                 double rel_cutoff = 0, double progression_factor = 3.0,
-                std::span<const double> subgrid_cutoffs_ry = {});
+                std::span<const double> subgrid_cutoffs_ry = {},
+                bool commensurate = false);
 
     void assemble_bloch_grid(std::vector<KPoint> sampled, double eps);
 };

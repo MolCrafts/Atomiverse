@@ -250,10 +250,12 @@ int main() {
             double eps_default, strain_step, rel_cutoff, progression_factor,
                 seed_shift_bohr;
             int diis_depth, ngrids, expected_electrons;
+            bool commensurate;
             int k_mesh[3];
             std::array<int, 3> first_atom_image{};
             std::cin >> potential >> basis >> eps_default >> diis_depth
-                >> strain_step >> ngrids >> rel_cutoff >> progression_factor;
+                >> strain_step >> ngrids >> rel_cutoff >> progression_factor
+                >> commensurate;
             int count;
             if (!(std::cin >> count) || count < 0
                 || (count && count != ngrids - 1))
@@ -286,6 +288,7 @@ int main() {
                 method.ngrids = ngrids;
                 method.rel_cutoff = rel_cutoff;
                 method.progression_factor = progression_factor;
+                method.commensurate = commensurate;
                 std::copy_n(k_mesh, 3, method.k_mesh);
                 method.k_time_reversal = false;
                 method.eps_default = eps_default;

@@ -115,6 +115,30 @@ TEST(GpwMultigrid, GeometricLadder) {
     EXPECT_EQ(custom.level_cutoff_ry, (std::vector<double>{320, 128, 51.2}));
 }
 
+TEST(GpwMultigrid, CommensurateCellMatchesCp2kDimensions) {
+    const double cell[3] = {12, 11, 9.4};
+    const auto mg = make_multigrid(cell, 384, 3, 2.5, {}, true);
+    EXPECT_EQ(mg.level_cutoff_ry, (std::vector<double>{384, 96, 24}));
+    const int dimensions[][3] = {{80, 72, 60}, {40, 36, 30}, {20, 18, 15}};
+    ASSERT_EQ(mg.levels.size(), 3u);
+    for (int l = 0; l < 3; ++l)
+        for (int d = 0; d < 3; ++d) {
+            EXPECT_EQ(mg.levels[l].n[d], dimensions[l][d]);
+            EXPECT_EQ(mg.levels[l].L[d], cell[d]);
+        }
+    const auto single = make_multigrid(cell, 384, 1, 3, {}, true);
+    EXPECT_EQ(single.levels.front().n[0], 75);
+}
+
+TEST(GpwMultigrid, RejectsUnavailableCommensurateGrids) {
+    const double cell[3] = {12, 11, 10};
+    const double manual[] = {96, 24};
+    EXPECT_THROW(make_multigrid(cell, 384, 3, 3, manual, true),
+                 std::invalid_argument);
+    EXPECT_THROW(make_multigrid(cell, 384, 11, 3, {}, true),
+                 std::invalid_argument);
+}
+
 TEST(GpwMultigrid, ManualSubgridsKeepEachSpecifiedCutoff) {
     const double cell[3] = {12, 11, 10};
     const double subgrid[] = {144, 72};
@@ -329,6 +353,28 @@ TEST(GpwMultigridFFT, ProlongLowFreqIsExact) {
     }
     EXPECT_LT(max_err, 1e-8)
         << "band-limited field not reproduced at fine points";
+}
+// An odd grid has distinct +m and -m bins at its highest frequency.
+TEST(GpwMultigridFFT, OddCoarseGridRetainsHighestSineMode) {
+    const UniformGrid coarse{{4, 4, 15}, {4, 4, 9.4}};
+    const UniformGrid fine{{8, 8, 30}, {4, 4, 9.4}};
+    const auto sample = [](const UniformGrid& grid) {
+        std::vector<double> values(grid.npts());
+        for (long i = 0; i < grid.npts(); ++i)
+            values[i] = std::sin(2 * M_PI * 7 * (i % grid.n[2]) / grid.n[2]);
+        return values;
+    };
+    const auto coarse_values = sample(coarse);
+    const auto fine_values = sample(fine);
+    const auto up = prolong_fft(coarse, fine, coarse_values, true);
+    const auto down = restrict_fft(fine, coarse, fine_values, true);
+    double up_error = 0.0, down_error = 0.0;
+    for (std::size_t i = 0; i < up.size(); ++i)
+        up_error = std::max(up_error, std::abs(up[i] - fine_values[i]));
+    for (std::size_t i = 0; i < down.size(); ++i)
+        down_error = std::max(down_error, std::abs(down[i] - coarse_values[i]));
+    EXPECT_LT(up_error, 1e-12);
+    EXPECT_LT(down_error, 1e-12);
 }
 #endif // ATV_GPW_HAS_FFT
 

@@ -88,6 +88,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     double rel_cutoff = 0.0; ///< CP2K REL_CUTOFF [Ry] (required when ngrids>1).
     /// @brief Ratio of successive density grid cutoffs (dimensionless, > 1).
     double progression_factor = 3.0;
+    /// @brief Use CP2K commensurate FFTSG grids with a cutoff ratio of four.
+    bool commensurate = false;
     int n_occ = 0;      ///< RKS: doubly-occupied orbitals (N_elec / 2).
     int n_alpha = 0;    ///< UKS α occupations (with `n_beta`; 0 ⇒ RKS).
     int n_beta = 0;     ///< UKS β occupations (with `n_alpha`; 0 ⇒ RKS).

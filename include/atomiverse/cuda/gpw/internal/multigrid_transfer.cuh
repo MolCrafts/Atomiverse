@@ -56,8 +56,8 @@ class MultigridTransferDevice {
 
   public:
     /// @brief Build c2c plans + scratch for a coarse→fine pair (same box L).
-    /// @param coarse Coarse collocate grid (even n, n_coarse ≤ n_fine per axis).
-    /// @param fine   Fine collocate grid (even n).
+    /// @param coarse Coarse collocate grid (n_coarse ≤ n_fine per axis).
+    /// @param fine   Fine collocate grid.
     /// @param stream CUDA stream (default stream if null).
     MultigridTransferDevice(const CollocateGridDesc& coarse,
                             const CollocateGridDesc& fine,

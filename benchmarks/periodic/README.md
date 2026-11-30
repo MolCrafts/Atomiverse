@@ -47,6 +47,11 @@ The native participant reads the cutoff and level controls from the same
 deck. The CP2K adapter verifies that Gaussian products occupy multiple
 levels before comparing total energy, every force component and the three
 diagonal stresses.
+The [commensurate H₂ input](fixtures/h2-rks-commensurate-multigrid-pbesol.inp)
+uses a 9.4 Bohr third cell edge. CP2K reports 60, 30 and 15 points on that
+axis. The adapter also checks that each dimension halves from one level to
+the next before applying the GPW energy, force and stress tolerances.
+
 The Si₄ cases displace one atom of the diamond BCT cell and use PBE with
 DZVP-MOLOPT-GTH and GTH-PBE-q4. Atomiverse and CP2K use the full
 Monkhorst–Pack 1 × 1 × 2 mesh. CP2K reports analytical stress for both cases.
