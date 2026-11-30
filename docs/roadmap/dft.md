@@ -66,8 +66,10 @@ counts on every axis and level. In the default H₂ cell (12 × 11 × 10 Bohr),
 the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
 At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
-and 20 × 18 × 16 in the same cell. Full energy, force and stress comparisons
-for the revised grid selection are pending.
+and 20 × 18 × 16 in the same cell. With all four MGRID controls omitted,
+the four CPU grids match every CP2K axis length from the finest grid
+(64 × 60 × 54) to the coarsest (15 × 12 × 12). Full energy, force and stress
+comparisons for the revised grid selection are pending.
 [Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
 
 Historical CPU validation on 2026-10-25 passed 1785
