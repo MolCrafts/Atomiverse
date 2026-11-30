@@ -45,6 +45,7 @@ class Participant(Contract):
     required: bool = False
     available: bool = True
     unavailable_reason: str | None = None
+    cpu_reference: str | None = None
 
 
 class Check(Contract):
@@ -78,6 +79,15 @@ class Row(Contract):
             raise ValueError("row must name exactly one independent reference")
         if not self.checks or not refs[0].required:
             raise ValueError("checks and a required independent reference are mandatory")
+        participants = {p.id: p for p in self.participants}
+        for p in self.participants:
+            if p.cpu_reference is None:
+                continue
+            twin = participants.get(p.cpu_reference)
+            if (p.role != "atv" or p.backend != "cuda" or twin is None
+                    or twin.role != "atv" or twin.backend != "cpu" or twin.engine != p.engine
+                    or not twin.required or not twin.available):
+                raise ValueError("CUDA cpu_reference must name a required CPU participant from the same engine")
         return self
 
 
