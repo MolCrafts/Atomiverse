@@ -56,6 +56,13 @@ xx stress at the benchmark's relative strain of ±0.002 differed from its
 built-in numerical stress by 5.34×10⁻⁷ Ha/Bohr³. These stress values come
 from CP2K. The native solver stress comparison is pending.
 
+The CPU GGA gradient and divergence now compute wavevectors from the current
+cell during the FFT traversal. On a 75 × 60 × 45 grid, 32 changes of cell
+length raised the old process peak by 73,280 KiB after warmup. The revised
+kernel stayed at its warmup peak when the probe was repeated. For a plane wave on the
+highest odd x and z modes, the largest absolute gradient and Laplacian
+errors were below 1.4×10⁻¹² and 1.9×10⁻¹¹ in atomic units.
+
 For the H₂ ladder at 384, 192 and 96 Ry, CP2K kept 289 assignments on the
 coarsest grid when a primitive pair required 96 Ry plus 1.5×10⁻⁶ Ry.
 At 2.5×10⁻⁶ Ry above the cutoff, 32 of those assignments moved to the
