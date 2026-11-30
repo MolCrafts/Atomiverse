@@ -31,7 +31,14 @@ energy, all forces and diagonal stress.
 [Grid unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)
 · [CP2K grid controls](https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html).
 
-The four automatic-ladder acceptance inputs gave the following independent
+With an empty MGRID section, CP2K 2026.2 used four levels starting at
+280 Ry, a progression factor of three and a 40 Ry relative cutoff. The final
+H₂ grid assignment counts were 194, 162, 265 and 8. The converged reference
+energy was −1.136712286026673 Ha. The corresponding Atomiverse CPU and CUDA
+energy, force and stress comparisons are pending.
+[H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
+
+The four inputs with explicit density and relative cutoffs gave the following independent
 CP2K 2026.2 reference values. At fixed 384 Ry cutoff and 96 Ry relative cutoff,
 changing the H₂ progression factor shifted 176 assignments off the coarsest
 level while changing the total energy by only 2.33 × 10⁻¹¹ Ha. The benchmark
