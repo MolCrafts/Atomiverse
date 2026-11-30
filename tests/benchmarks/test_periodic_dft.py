@@ -1,6 +1,10 @@
 """Parser checks using synthetic output, never scientific acceptance pins."""
 
+from pathlib import Path
+
 import pytest
+
+from benchmarks.periodic import adapters
 
 from benchmarks.periodic.adapters import atv_observables, check_cp2k_grid_levels, cp2k_observables
 from benchmarks.periodic.bench_gpw import SPEC
@@ -124,6 +128,38 @@ def test_multigrid_h2_reads_controls_from_cp2k_input():
     assert row.model["cutoff_ry"] == 384
     assert row.model["stress_components"] == ["xx", "yy", "zz"]
     assert {p.id for p in row.participants} == {"atv.cpu", "atv.cuda", "cp2k.cpu"}
+
+
+def test_empty_cp2k_mgrid_uses_its_release_defaults():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h2-rks-implicit-multigrid.pbesol")
+    assert set(row.model["default_grid_controls"]) == {"CUTOFF", "NGRIDS", "REL_CUTOFF", "PROGRESSION_FACTOR"}
+    assert row.model["cutoff_ry"] == 280
+    assert row.model["ngrids"] == 4
+    assert row.model["rel_cutoff"] == 40
+    assert row.model["progression_factor"] == 3
+    assert row.systems[0].id == "h2-rks-multigrid"
+
+
+@pytest.mark.parametrize(("fixture", "controls"), [
+    ("implicit", ["4", "default", "default"]),
+    ("default", ["3", "96.0", "default"]),
+    ("explicit", ["3", "96.0", "2.0"]),
+])
+def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, controls):
+    tag = "" if fixture == "explicit" else f"{fixture}-"
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{tag}multigrid.pbesol")
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin):
+        tokens = stdin.split()
+        start = tokens.index(row.model["pseudopotential"]) + 5
+        assert tokens[start:start + 3] == controls
+        return "ATV_PERIODIC_RESULT -1 0 0 0 0 0 0 0 0 0"
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            adapters.atv_adapter(row, row.systems[0], participant, 1)()
 
 
 def test_si_bloch_row_declares_full_mesh_and_analytical_reference_stress():

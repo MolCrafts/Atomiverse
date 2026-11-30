@@ -63,10 +63,14 @@ def _fixture(
         assets = []
         masses = {"H": 1.008, "Si": 28.0855}
         potentials = []
-        mgrid = deck.split("&MGRID\n")[1].split("&END MGRID")[0]
+        mgrid = deck.partition("&MGRID\n")[2].partition("&END MGRID")[0]
         grid = dict(line.split() for line in mgrid.splitlines() if line.strip())
         grid_controls = {
-            "cutoff_ry": float(grid["CUTOFF"]),
+            "cutoff_ry": float(grid.get("CUTOFF", "280")),
+            "default_grid_controls": [
+                key for key in ("CUTOFF", "NGRIDS", "REL_CUTOFF", "PROGRESSION_FACTOR")
+                if key not in grid
+            ],
             "ngrids": int(grid.get("NGRIDS", "4")),
             "progression_factor": float(grid.get("PROGRESSION_FACTOR", "3")),
             "rel_cutoff": float(grid.get("REL_CUTOFF", "40")),
@@ -133,6 +137,7 @@ def method_spec(method: str) -> Method:
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-implicit-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
@@ -188,8 +193,7 @@ def method_spec(method: str) -> Method:
                     "first_atom_image": [-1, -1, -1] if boundary else [0, 0, 0],
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
-            # Both grid progressions sample the same H2 multigrid system.
-            system_id = fixture_id.replace("-default-multigrid", "-multigrid")
+            system_id = re.sub(r"-(default|implicit)-multigrid$", "-multigrid", fixture_id)
             system, geometry = _fixture(method, system_id, path, spin)
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
@@ -222,6 +226,7 @@ def method_spec(method: str) -> Method:
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}"
+                    + (" / CP2K MGRID defaults" if fixture_id == "h2-rks-implicit-multigrid" else "")
                     + (f" / grid ratio {geometry['progression_factor']:g}" if multigrid else ""),
                     capability=f"dft.{method}.periodic",
                     task="energy_forces_stress",
