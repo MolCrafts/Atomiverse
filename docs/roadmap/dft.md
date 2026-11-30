@@ -47,6 +47,12 @@ For H₂ with an empty MGRID section, the grids run from 64 × 60 × 54 to
 passed in both directions at an absolute tolerance of 1e−12.
 [Grid and transfer units](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
 
+For the H₂ ladder at 384, 192 and 96 Ry, CP2K kept 289 assignments on the
+coarsest grid when a primitive pair required 96 Ry plus 1.5×10⁻⁶ Ry.
+At 2.5×10⁻⁶ Ry above the cutoff, 32 of those assignments moved to the
+middle grid. The Atomiverse CPU product builder selected the same levels
+for the pair of 0.4852531032 Bohr⁻² Gaussian exponents.
+
 The four inputs with explicit density and relative cutoffs gave the following independent
 CP2K 2026.2 reference values. At fixed 384 Ry cutoff and 96 Ry relative cutoff,
 changing the H₂ progression factor shifted 176 assignments off the coarsest
