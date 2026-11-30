@@ -25,7 +25,11 @@ For the automatic GPW multigrid ladder, CP2K 2026.2
 (`c92cc08`) printed 162, 54, 18 and 6 Ha at a 324 Ry cutoff with four
 levels and the default progression factor. With a 320 Ry cutoff, three levels
 and a factor of 2.5, it printed 160, 64 and 25.6 Ha. The CPU grid-construction
-unit reproduces both ladders in Ry. The H₂ periodic benchmark varies the
+unit reproduces both ladders in Ry. With one 80 Ry grid, CP2K converged
+to −1.158385101259486 Ha for H₂ with the factor omitted or set to 0, 0.5
+or 1. The native grid builder returns the same grid in each case. With two
+levels, both programs reject a factor of 1 because the cutoffs coincide.
+The H₂ periodic benchmark varies the
 progression factor at fixed cutoff and relative cutoff to test the effect on
 energy, all forces and diagonal stress.
 [Grid unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)

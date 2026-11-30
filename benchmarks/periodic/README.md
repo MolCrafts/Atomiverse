@@ -67,7 +67,8 @@ DZVP-MOLOPT-GTH and GTH-PBE-q4. Atomiverse and CP2K use the full
 Monkhorst–Pack 1 × 1 × 2 mesh. CP2K reports analytical stress for both cases.
 The Si₄ multigrid case requires multiple populated CP2K grid levels.
 The H₃ UKS cases use the same full mesh with two α and one β occupied
-orbital at each k point. The single-grid row compares CPU and CUDA against
+orbital at each k point. The single-grid input sets `PROGRESSION_FACTOR 1`. Its sole cutoff stays
+at 384 Ry. This row compares CPU and CUDA against
 the same live CP2K reference for energy, every force component and xx/yy/zz
 stress.
 

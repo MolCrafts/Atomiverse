@@ -174,6 +174,18 @@ TEST(GpwMultigrid, RejectsInvalidManualSubgrids) {
     }
 }
 
+TEST(GpwMultigrid, SingleLevelIgnoresFiniteProgressionFactor) {
+    const double cell[3] = {12.0, 11.0, 10.0};
+    const auto reference = make_multigrid(cell, 80.0, 1);
+    for (double factor : {0.0, 0.5, 1.0}) {
+        const auto grid = make_multigrid(cell, 80.0, 1, factor);
+        ASSERT_EQ(grid.levels.size(), 1u);
+        EXPECT_EQ(grid.level_cutoff_ry, reference.level_cutoff_ry);
+        for (int d = 0; d < 3; ++d)
+            EXPECT_EQ(grid.levels[0].n[d], reference.levels[0].n[d]);
+    }
+}
+
 TEST(GpwMultigrid, RejectsInvalidProgressionFactor) {
     const double cell[3] = {10.0, 12.0, 14.0};
     for (double factor :
