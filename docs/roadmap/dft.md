@@ -50,6 +50,19 @@ CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Both
 passed the energy, force and diagonal stress comparisons on GH200.
 [H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
 
+For periodic H₂ PBEsol, CP2K 2026.2 (`c92cc08`) selected 384 Ry for the
+density grid when the input requested 500 Ry and listed 384, 144 and 72 Ry
+at a relative cutoff of 96 Ry. The public CPU and CUDA methods used
+`GpwDft{kinds, 384.0, xc, {144.0, 72.0}}` with `rel_cutoff = 96.0`.
+GH200 job 5956310 at Atomiverse `867b8de04` ran four H₂ grid settings.
+All 24 cold and warm invocations passed. For the explicit list, the largest
+errors against CP2K across both native methods were 6.55×10⁻¹⁰ Ha in
+total energy, 1.20×10⁻⁸ Ha/Bohr across six force components and
+6.45×10⁻¹⁰ Ha/Bohr³ across the three diagonal stresses. CUDA also matched
+the AArch64 CPU in each component within the same tolerances. The campaign
+ID is `46bdd618095344248c34536a6a9cc787`.
+[Manual-grid H₂ input](https://github.com/MolCrafts/Atomiverse/blob/867b8de04e1bfa7a434aad6660a0ce92ea35f316/benchmarks/periodic/fixtures/h2-rks-manual-multigrid-pbesol.inp).
+
 Across the five automatic-grid inputs (three H₂ settings, Si₄ and H₃),
 the CPU grid constructor matched CP2K on all 48 axis lengths across the
 grid levels. The earlier even-length rounding differed on 27 of them.
