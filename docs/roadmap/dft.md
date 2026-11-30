@@ -764,6 +764,22 @@ of solver, functional, spin, grid, dispersion and k-mesh.
 | BOMD / CPMD / SGCP / XL-BOMD | ✓ | [dynamics/bomd][bomd], [dynamics/car-parrinello][cpmd], [dynamics/second-gen-cpmd][sgcp], [dynamics/xl-bomd][xlbomd]; see [MD § AIMD](molecular-dynamics.md#5-ab-initio-md) |
 | Periodic correlated | ◐ | RI-MP2 / SCS-MP2 at Γ pinned; RPA, GW, UMP2, multi-k not (§4 table) |
 
+For collinear H₃ UKS, CP2K 2026.2 accepts explicit Γ and (0, 0, ½)
+points with relative weights. The 1:3 input and its normalized form
+gave −1.612482992775653 Ha. With weights 0:1, CP2K gave
+−1.612645011789316 Ha, matching the calculation using only (0, 0, ½).
+With weights −1:3, CP2K gave −1.612971017276037 Ha, matching weights
+−0.5:1.5. Within each pair, the nine force components and three diagonal
+stresses also agreed at printed precision.
+
+The shared GPW sampler preserves the signed normalized weights in input
+order. Commit `2f5266c8d` uses their magnitudes to measure the DIIS
+residual. A two-history CPU unit with weights −0.5 and 1.5 reproduced the
+analytic extrapolation coefficient ¼. Full native energy, force and stress
+comparisons for the three H₃ inputs are pending.
+[Signed H₃ reference input](https://github.com/MolCrafts/Atomiverse/blob/2f5266c8d711f0af4245766543ebbbd18764f96f/benchmarks/periodic/fixtures/h3-uks-signed-weighted-kpoints-pbe.inp)
+· [CPU DIIS unit](https://github.com/MolCrafts/Atomiverse/blob/2f5266c8d711f0af4245766543ebbbd18764f96f/tests/cpu/gpw/test_diis.cpp).
+
 **Public shape:** `GpwDft` is a `Driver<gpw::Phase>`, with kinds/cutoff/XC as
 constructor identity and Frame `run` / `forces` / `stress`. Born–Oppenheimer
 work mounts the method directly on the parent Driver; forces/stress follow
