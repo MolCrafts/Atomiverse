@@ -128,6 +128,34 @@ samples were at most 7.80×10⁻¹⁰ Ha, 4.01×10⁻⁸ Ha/Bohr and 1.20×10⁻
 Ha/Bohr³. The independent x86-64 CPU run is pending.
 [Benchmark inputs and reproduction commands](https://github.com/MolCrafts/Atomiverse/blob/6fb522714265fa2ba43193958e979584b7234e17/benchmarks/periodic/README.md).
 
+### Γ-centered two-point GPW sampling
+
+For a full 1 × 1 × 2 mesh, CP2K 2026.2 selects fractional z coordinates
+−¼ and ¼ on the ordinary mesh, and 0 and ½ on the Γ-centered mesh. Each
+point has weight ½. Centering raised the CP2K total energy by 0.0266842733
+Ha for displaced Si₄ RKS and by 5.29×10⁻⁷ Ha for H₃ UKS. For H₃,
+the changes in all forces and diagonal stresses were also below the
+acceptance tolerances. The native sampler has a separate coordinate
+and weight check against the CP2K output.
+
+The table gives maximum absolute differences over the cold and warm runs
+of each centered case on GH200 (job 5957795, `5c78135f2`). Force
+errors include every atom and Cartesian component. Stress errors cover xx,
+yy and zz. The ordinary native cases in this job stopped while reading
+the benchmark input. Commit `54d09744f` fixes the end-of-input check.
+
+| Centered input | Comparison | Energy (Ha) | Force (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | --- | ---: | ---: | ---: |
+| Si₄ RKS | CPU vs CP2K | 1.90×10⁻⁶ | 2.36×10⁻⁷ | 2.94×10⁻⁸ |
+| Si₄ RKS | CUDA vs CP2K | 1.90×10⁻⁶ | 2.36×10⁻⁷ | 2.94×10⁻⁸ |
+| Si₄ RKS | CUDA vs CPU | 1.14×10⁻¹³ | 4.39×10⁻¹⁵ | 1.64×10⁻¹⁴ |
+| H₃ UKS | CPU vs CP2K | 3.86×10⁻⁸ | 1.31×10⁻⁶ | 1.14×10⁻⁹ |
+| H₃ UKS | CUDA vs CP2K | 3.82×10⁻⁸ | 3.15×10⁻⁶ | 2.72×10⁻⁹ |
+| H₃ UKS | CUDA vs CPU | 3.27×10⁻¹⁰ | 1.84×10⁻⁶ | 1.58×10⁻⁹ |
+
+[Centered Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/5c78135f21ffc7683eb4bf9cd1d49473665a98eb/benchmarks/periodic/fixtures/si4-rks-centered-kpoints-pbe.inp)
+· [Centered H₃ input](https://github.com/MolCrafts/Atomiverse/blob/5c78135f21ffc7683eb4bf9cd1d49473665a98eb/benchmarks/periodic/fixtures/h3-uks-centered-kpoints-pbe.inp).
+
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
 thread widths), plus the relocated installed XC extension project. Affected
