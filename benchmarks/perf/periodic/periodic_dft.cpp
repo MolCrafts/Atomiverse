@@ -279,11 +279,15 @@ int main() {
                 std::cin >> image;
             std::cin >> seed_shift_bohr;
             std::string mesh_option;
-            const bool gamma_centered =
-                static_cast<bool>(std::cin >> mesh_option);
-            if (gamma_centered && mesh_option != "gamma_centered")
-                throw std::invalid_argument("Unknown GPW mesh option: "
-                                            + mesh_option);
+            if (!std::cin.eof())
+                std::cin >> std::ws;
+            const bool gamma_centered = !std::cin.eof();
+            if (gamma_centered) {
+                std::cin >> mesh_option;
+                if (mesh_option != "gamma_centered")
+                    throw std::invalid_argument("Unknown GPW mesh option: "
+                                                + mesh_option);
+            }
             const std::vector<cpu::gpw::Kind> kinds{
                 {element, cpu::gpw::GaussianBasis(element, basis),
                  cpu::gpw::GthPotential(element, potential)}};
