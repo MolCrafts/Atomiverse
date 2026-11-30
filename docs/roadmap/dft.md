@@ -10,8 +10,8 @@ The tables retain the historical **`dev`** inventory and its stated scope.
 The [scientific regression runner was removed](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/README.md);
 the linked case sources and reference outputs are now archives, not executable
 checks of the current checkout. Current molecular acceptance runs through
-[`benchmarks/scf/bench_rks.py`](../../benchmarks/scf/bench_rks.py) and
-[`benchmarks/scf/bench_uks.py`](../../benchmarks/scf/bench_uks.py), using live
+[`benchmarks/scf/bench_rks.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_rks.py) and
+[`benchmarks/scf/bench_uks.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_uks.py), using live
 PySCF and the public Python methods. Historical marks below do not substitute
 for current benchmark results.
 
@@ -28,7 +28,7 @@ and a factor of 2.5, it printed 160, 64 and 25.6 Ha. The CPU grid-construction
 unit reproduces both ladders in Ry. The H₂ periodic benchmark varies the
 progression factor at fixed cutoff and relative cutoff to test the effect on
 energy, all forces and diagonal stress.
-[Grid unit](../../tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)
+[Grid unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)
 · [CP2K grid controls](https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html).
 
 The four automatic-ladder acceptance inputs gave the following independent
@@ -41,10 +41,10 @@ await the CPU and GH200 runs.
 
 | CP2K input | Grid assignments, finest first | Total energy [Ha] |
 | --- | --- | ---: |
-| [H₂, factor 2](../../benchmarks/periodic/fixtures/h2-rks-multigrid-pbesol.inp) | 192, 76, 289 | −1.136716862031935 |
-| [H₂, default factor 3](../../benchmarks/periodic/fixtures/h2-rks-default-multigrid-pbesol.inp) | 268, 176, 113 | −1.136716862055191 |
-| [Si₄, two k points](../../benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) | 4571, 4948, 26946 | −15.348165487667460 |
-| [H₃ UKS, two k points](../../benchmarks/periodic/fixtures/h3-uks-kpoints-multigrid-pbe.inp) | 308, 234, 701 | −1.612321967440717 |
+| [H₂, factor 2](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-multigrid-pbesol.inp) | 192, 76, 289 | −1.136716862031935 |
+| [H₂, default factor 3](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-default-multigrid-pbesol.inp) | 268, 176, 113 | −1.136716862055191 |
+| [Si₄, two k points](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) | 4571, 4948, 26946 | −15.348165487667460 |
+| [H₃ UKS, two k points](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h3-uks-kpoints-multigrid-pbe.inp) | 308, 234, 701 | −1.612321967440717 |
 
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
