@@ -147,6 +147,29 @@ TEST(GpwMultigrid, ExponentLevelAssignment) {
     EXPECT_GT(lev[1], lev[0]); // diffuse on a coarser level
 }
 
+TEST(GpwMultigrid, ExponentLevelIncludesCp2kCutoffTolerance) {
+    const double cell[3] = {8, 8, 8};
+    const auto mg = make_multigrid(cell, 96, 2, 2);
+    const double rel = 24;
+    const auto inside = s_gauss((48 + 1.5e-6) / rel, 4, 4, 4);
+    const auto outside = s_gauss((48 + 2.5e-6) / rel, 4, 4, 4);
+    EXPECT_EQ(assign_levels(mg, {inside, outside}, rel),
+              (std::vector<int>{1, 0}));
+}
+
+TEST(GpwMultigrid, ProductLevelIncludesCp2kCutoffTolerance) {
+    const double cell[3] = {8, 8, 8};
+    const auto mg = make_multigrid(cell, 96, 2, 2);
+    const double rel = 24;
+    for (double excess_ry : {1.5e-6, 2.5e-6}) {
+        const auto basis = s_gauss((48 + excess_ry) / (2 * rel), 4, 4, 4);
+        const auto products =
+            build_products(mg, {basis}, cell, rel, 1e-12, false);
+        EXPECT_EQ(products.by_level[0].size(), excess_ry > 2e-6 ? 1u : 0u);
+        EXPECT_EQ(products.by_level[1].size(), excess_ry > 2e-6 ? 0u : 1u);
+    }
+}
+
 // THE property: restrict == transpose of prolong w.r.t. the grid inner products.
 // <V_fine, prolong(g)>_fine == <restrict(V_fine), g>_coarse for random V,g.
 TEST(GpwMultigrid, ProlongRestrictAreAdjoint) {

@@ -52,12 +52,26 @@ MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
     return mg;
 }
 
+namespace {
+int level_for_exponent(const MultiGrid& mg, double rel_cutoff,
+                       double exponent) {
+    // CP2K gaussian_gridlevel adds 1e-6 Hartree to each candidate cutoff.
+    constexpr double cutoff_tolerance_ry = 2e-6;
+    const double need_ry = rel_cutoff * std::abs(exponent);
+    for (int level = static_cast<int>(mg.levels.size()) - 1; level > 0;
+         --level) {
+        if (mg.level_cutoff_ry[level] + cutoff_tolerance_ry >= need_ry)
+            return level;
+    }
+    return 0;
+}
+} // namespace
+
 std::vector<int> assign_levels(const MultiGrid& mg,
                                const std::vector<GridBasisFunction>& basis,
                                double rel_cutoff) {
     std::vector<int> level(basis.size(), 0);
-    const int nlev = static_cast<int>(mg.levels.size());
-    if (nlev <= 1)
+    if (mg.levels.size() <= 1)
         return level;
     // REL_CUTOFF calibrates the required cutoff for unit exponent.
     // A basis function goes on the COARSEST level whose cutoff still meets the
@@ -66,18 +80,7 @@ std::vector<int> assign_levels(const MultiGrid& mg,
         double amax = 0.0;
         for (const auto& p : basis[u])
             amax = std::max(amax, p.alpha);
-        const double need = rel_cutoff * amax; // [Ry] resolution need
-        // Coarsest level whose cutoff still resolves the Gaussian (most
-        // economical). If none does (a very sharp Gaussian needs more than the
-        // finest cutoff), clamp to the finest level (0).
-        int lev = 0;
-        for (int l = nlev - 1; l >= 0; --l) {
-            if (mg.level_cutoff_ry[l] >= need) {
-                lev = l;
-                break;
-            }
-        }
-        level[u] = lev;
+        level[u] = level_for_exponent(mg, rel_cutoff, amax);
     }
     return level;
 }
@@ -365,22 +368,6 @@ std::vector<double> restrict_fft(const UniformGrid& fine,
 
 namespace {
 
-// Coarsest level whose cutoff resolves a Gaussian of (density) exponent need.
-// Mirrors assign_levels: a product Gaussian of combined exponent p needs an
-// effective cutoff rel_cutoff*p; pick the coarsest level meeting it, clamp finest.
-int level_for_exponent(const MultiGrid& mg, double rel_cutoff, double p) {
-    const int nlev = static_cast<int>(mg.levels.size());
-    const double need = rel_cutoff * p;
-    int lev = 0;
-    for (int l = nlev - 1; l >= 0; --l) {
-        if (mg.level_cutoff_ry[static_cast<std::size_t>(l)] >= need) {
-            lev = l;
-            break;
-        }
-    }
-    return lev;
-}
-
 // Derived screen threshold for the PRODUCT path. The caller's eps
 // (eps_default) is a per-point VALUE threshold — the compact single-grid path
 // drops individual grid-point values below it, so its density bias stays
@@ -588,10 +575,6 @@ ProductSet build_products(const MultiGrid& mg,
         geom_max_mc[static_cast<std::size_t>(gi)] = mc;
     }
 
-    // Precompute level ladder cutoffs for O(1)-ish level_for_exponent.
-    // level_for_exponent is already O(nlev) with nlev≤4; hoist need scale only.
-    const double rel = rel_cutoff;
-
     // Compact monom-pair payload for a geometry batch (shared p/ra/rb/pc/k/t).
     // Sorting ~N/〈group〉 batch keys then expanding is far cheaper than sorting
     // every GridProduct (~140 B) through collint_geom_less.
@@ -642,7 +625,7 @@ ProductSet build_products(const MultiGrid& mg,
                         (L[d] > 0.0)
                             ? static_cast<int>(std::ceil(reach / L[d] - 1e-12))
                             : 0;
-            const int lev = level_for_exponent(mg, rel, p);
+            const int lev = level_for_exponent(mg, rel_cutoff, p);
             for (int tx = -m[0]; tx <= m[0]; ++tx)
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
                     for (int tz = -m[2]; tz <= m[2]; ++tz) {
