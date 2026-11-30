@@ -101,6 +101,16 @@ level while changing the total energy by only 2.33 × 10⁻¹¹ Ha. The benchmar
 therefore checks every printed level cutoff and the relative cutoff as well as
 the observables.
 
+For the H₂ PBEsol ladder at 384, 192 and 96 Ry, CP2K 2026.2 assigned
+all 557 Gaussian products to the 96 Ry grid when `REL_CUTOFF` was 0,
+−1 or 10⁻⁶ Ry. All three inputs gave −1.136460231705785 Ha in the
+energy-and-force calculation, with identical printed forces and diagonal
+stresses. The native grid-selection unit places every tested product on
+the coarsest grid at zero and negative relative cutoff. The cross-engine
+solver comparison for these three settings is pending.
+[Zero-cutoff H₂ input](https://github.com/MolCrafts/Atomiverse/blob/41a28f0c8/benchmarks/periodic/fixtures/h2-rks-zero-relative-multigrid-pbesol.inp)
+· [Small positive cutoff](https://github.com/MolCrafts/Atomiverse/blob/41a28f0c8/benchmarks/periodic/fixtures/h2-rks-small-relative-multigrid-pbesol.inp).
+
 For the Si₄ and H₃ multigrid inputs, the Atomiverse CPU k-point sampler and
 CP2K both returned (0, 0, −¼) and (0, 0, ¼) with weights of ½. The
 Atomiverse H and Si basis lookups reproduced every exponent and contraction
