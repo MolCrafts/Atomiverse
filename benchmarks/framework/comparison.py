@@ -38,13 +38,18 @@ def complete_samples(cell: Cell, repeats: int) -> bool:
     return len(identities) == len(expected) and set(identities) == expected
 
 
+def _reference_samples(cell: Cell, repeats: int) -> dict:
+    if not complete_samples(cell, repeats) or any(o.status != "completed" for o in cell.observations):
+        return {}
+    return {(o.phase, o.repeat): o.observables for o in cell.observations}
+
+
 def evaluate(bundle: Bundle) -> Bundle:
     cells = {(c.row_id, c.system_id, c.participant_id): c for c in bundle.cells}
     for row in bundle.rows:
         for system in row.systems:
             ref = cells[row.id, system.id, row.reference]
-            ref_good = complete_samples(ref, bundle.repeats) and all(o.status == "completed" for o in ref.observations)
-            ref_obs = ref.observations[0].observables if ref_good else {}
+            oracle = _reference_samples(ref, bundle.repeats)
             for participant in row.participants:
                 cell: Cell = cells[row.id, system.id, participant.id]
                 cell.numerical = "unverified"
@@ -57,20 +62,31 @@ def evaluate(bundle: Bundle) -> Bundle:
                     cell.reason = "no execution evidence" if participant.available else participant.unavailable_reason
                 if observations and all(o.status == "completed" for o in observations):
                     cell.status = "completed"
-                    if ref_good:
-                        for index, observation in enumerate(observations):
+                    cpu_id = participant.cpu_reference
+                    cpu = (_reference_samples(cells[row.id, system.id, cpu_id], bundle.repeats)
+                           if cpu_id is not None else {})
+                    for index, observation in enumerate(observations):
+                        targets = [(row.reference, oracle["cold", 0])] if oracle else []
+                        sample = observation.phase, observation.repeat
+                        if cpu_id is not None and sample in cpu:
+                            targets.append((cpu_id, cpu[sample]))
+                        for ref_id, values in targets:
                             for check in row.checks:
                                 actual = observation.observables.get(check.observable)
-                                target = ref_obs.get(check.observable)
+                                target = values.get(check.observable)
                                 result = (compare_values(actual, target, check.atol, check.rtol)
                                           if actual is not None and target is not None else
                                           {"pass": False, "reason": "missing required observable"})
                                 cell.checks.append({"observable": check.observable, "unit": check.unit,
-                                                    "observation": index, **result})
-                        cell.numerical = "pass" if all(c["pass"] for c in cell.checks) else "fail"
-                    else:
-                        cell.numerical = "unverified"
+                                                    "reference": ref_id, "observation": index, **result})
+                    if any(not c["pass"] for c in cell.checks):
+                        cell.numerical = "fail"
+                    elif not oracle:
                         cell.reason = "independent reference did not complete"
+                    elif cpu_id is not None and not cpu:
+                        cell.reason = f"CPU reference {cpu_id} did not complete"
+                    else:
+                        cell.numerical = "pass"
                     if not complete_samples(cell, bundle.repeats):
                         cell.status = "incomplete_samples"
                         cell.reason = "missing, duplicated or unexpected cold/warm sample identities"

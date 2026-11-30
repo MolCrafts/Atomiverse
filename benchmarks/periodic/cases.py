@@ -278,6 +278,7 @@ def method_spec(method: str) -> Method:
                                     id="atv.cuda",
                                     engine="atomiverse",
                                     backend="cuda",
+                                    cpu_reference=None if pw else "atv.cpu",
                                     role="atv",
                                     entrypoint="benchmarks.periodic.adapters:atv_adapter",
                                 )
