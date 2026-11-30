@@ -126,7 +126,9 @@ def qe_observables(
     return version, _observables(energy / 2, forces, stress, n, 6)
 
 
-def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: float) -> None:
+def check_cp2k_grid_levels(
+    output: str, cutoffs_ry: list[float], rel_cutoff_ry: float, *, coarsest_products_only: bool = False
+) -> None:
     """Check the grid energies and Gaussian assignment cutoff printed in Hartree."""
     levels = len(cutoffs_ry)
     count = _required(r"QS\| Number of grid levels:[ \t]+(\d+)", output, "CP2K grid count")
@@ -152,6 +154,7 @@ def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: 
     )
     if not reports or len(reports) % levels:
         raise ScientificFailure("Missing or incomplete CP2K grid levels")
+    coarsest_products_only = coarsest_products_only or rel_cutoff_ry <= 0
     occupied = set()
     for index, (level, count, energy) in enumerate(reports):
         expected_index = index % levels
@@ -161,7 +164,9 @@ def check_cp2k_grid_levels(output: str, cutoffs_ry: list[float], rel_cutoff_ry: 
             raise ScientificFailure(f"CP2K cutoff differs on grid {level}")
         if int(count) > 0:
             occupied.add(int(level))
-    if len(occupied) < 2:
+        if coarsest_products_only and (int(count) > 0) != (int(level) == levels):
+            raise ScientificFailure("Expected CP2K products only on the coarsest grid")
+    if not coarsest_products_only and len(occupied) < 2:
         raise ScientificFailure("CP2K multigrid used fewer than two levels")
 
 
@@ -475,7 +480,10 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                     model["cutoff_ry"] / model["progression_factor"] ** level
                     for level in range(model["ngrids"])
                 ]
-            check_cp2k_grid_levels(output, cutoffs_ry, model["rel_cutoff"])
+            check_cp2k_grid_levels(
+                output, cutoffs_ry, model["rel_cutoff"],
+                coarsest_products_only=model.get("coarsest_products_only", False),
+            )
             if any(model["first_atom_image"]):
                 # Both native coordinate representations describe this CP2K cell.
                 observables |= {

@@ -207,6 +207,21 @@ TEST(GpwMultigrid, ProductLevelIncludesCp2kCutoffTolerance) {
     }
 }
 
+TEST(GpwMultigrid, NonpositiveRelativeCutoffPutsAllProductsOnCoarsestGrid) {
+    const double cell[3] = {12, 11, 10};
+    const auto mg = make_multigrid(cell, 384, 3, 2);
+    const std::vector<GridBasisFunction> basis{s_gauss(20, 4, 4, 4),
+                                               s_gauss(0.5, 4, 4, 4)};
+    for (double rel : {0.0, -1.0}) {
+        const auto products =
+            build_products(mg, basis, cell, rel, 1e-12, false);
+        ASSERT_EQ(products.by_level.size(), 3u);
+        EXPECT_TRUE(products.by_level[0].empty());
+        EXPECT_TRUE(products.by_level[1].empty());
+        EXPECT_FALSE(products.by_level[2].empty());
+    }
+}
+
 // THE property: restrict == transpose of prolong w.r.t. the grid inner products.
 // <V_fine, prolong(g)>_fine == <restrict(V_fine), g>_coarse for random V,g.
 TEST(GpwMultigrid, ProlongRestrictAreAdjoint) {

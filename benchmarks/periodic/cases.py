@@ -157,6 +157,9 @@ def method_spec(method: str) -> Method:
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
             ("h2-rks-manual-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-small-relative-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-zero-relative-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-negative-relative-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
             ("h2-rks-implicit-multigrid", 0, ("PBEsol",)),
             ("si4-rks-kpoints", 0, ("PBE",)),
@@ -215,8 +218,11 @@ def method_spec(method: str) -> Method:
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
             # All cutoff ladders sample the same H2 multigrid system.
-            system_id = re.sub(r"-(default|manual|implicit)-multigrid$", "-multigrid", fixture_id)
+            system_id = re.sub(r"-(default|manual|implicit|small-relative|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
             system, geometry = _fixture(method, system_id, path, spin)
+            if fixture_id == "h2-rks-small-relative-multigrid":
+                # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
+                geometry["coarsest_products_only"] = True
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
             checks = [
@@ -246,7 +252,11 @@ def method_spec(method: str) -> Method:
                 ]
             grid_label = ""
             if multigrid:
-                grid_label = " / manual cutoffs" if geometry["subgrid_cutoffs_ry"] else f" / grid ratio {geometry['progression_factor']:g}"
+                grid_label = (
+                    " / manual cutoffs" if geometry["subgrid_cutoffs_ry"]
+                    else f" / grid ratio {geometry['progression_factor']:g}"
+                )
+                grid_label += f", REL_CUTOFF {geometry['rel_cutoff']:g} Ry"
             if fixture_id == "h2-rks-implicit-multigrid":
                 grid_label = " / CP2K MGRID defaults"
             rows.append(
