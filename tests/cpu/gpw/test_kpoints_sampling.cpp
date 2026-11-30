@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -37,6 +38,24 @@ TEST(GpwKSampling, ExplicitPointsRejectMeshCentering) {
     const int mesh[3] = {1, 1, 1};
     const std::array<std::array<double, 3>, 1> points{{{0.25, 0, 0}}};
     EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{1.0}, true),
+                 std::invalid_argument);
+}
+
+TEST(GpwKSampling, ExplicitWeightsAreRelativeToTheirTotal) {
+    const int mesh[3] = {1, 1, 1};
+    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
+    const double large = std::numeric_limits<double>::max();
+    for (const auto weights : {std::array{1.0, 3.0}, std::array{0.25, 0.75},
+                               std::array{large / 3, large}}) {
+        const auto sampled = sample_kpoints(mesh, false, points, weights);
+        ASSERT_EQ(sampled.size(), 2u);
+        EXPECT_DOUBLE_EQ(sampled[0].weight, 0.25);
+        EXPECT_DOUBLE_EQ(sampled[1].weight, 0.75);
+        EXPECT_DOUBLE_EQ(sampled[1].frac[2], 0.5);
+    }
+    EXPECT_THROW(sample_kpoints(
+                     mesh, false, points,
+                     std::array{std::numeric_limits<double>::infinity(), 1.0}),
                  std::invalid_argument);
 }
 } // namespace

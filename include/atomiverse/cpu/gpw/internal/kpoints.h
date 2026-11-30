@@ -69,7 +69,7 @@ void validate_k_sampling(const int mesh[3],
                          std::span<const double> weights,
                          bool gamma_centered = false);
 
-/// Explicit points keep their order and weights. Otherwise sample the mesh.
+/// Explicit points retain their order and their weights are normalized to unity.
 std::vector<KPoint>
 sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,

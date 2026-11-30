@@ -145,7 +145,7 @@ const cpu::gpw::Kind si{molrs::Element::Si,
 \(\kappa_d = (2r - N_d - 1)/(2 N_d)\), \(r = 1,\ldots,N_d\), so even \(N_d\) is a
 Γ-avoiding shifted mesh. `k_time_reversal = true` (product default) folds
 \(\pm\mathbf{k}\) pairs and doubles the retained weight; explicit fractional
-lists (`k_points` + `k_point_weights` summing to 1) override `k_mesh`. Matrices
+lists (`k_points` with finite positive relative `k_point_weights`) override `k_mesh`. Matrices
 are complex and Bloch-phased (phased lattice sums, Kleinman–Bylander nonlocal,
 per-k DIIS); \(E = \sum_{\mathbf{k}} w_{\mathbf{k}} E_{\mathbf{k}}\). The multi-k
 `build()` rejects nonperiodic MT, OT and DFT+U.

@@ -382,7 +382,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
-                if model.get("k_gamma_centered", False):
+                if points := model.get("explicit_kpoints"):
+                    tokens.extend(("general", len(points)))
+                    tokens.extend(value for point in points for value in point)
+                elif model.get("k_gamma_centered", False):
                     tokens.append("gamma_centered")
             text = " ".join(map(str, tokens)) + "\n"
             output = _run(binary, cwd=scratch, stdin=text, cuda=cuda)
@@ -460,13 +463,28 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 output, system, stress_kind=model["stress_kind"]
             )
             nx, ny, nz = model["k_mesh"]
-            if nx * ny * nz > 1:
+            points = model.get("explicit_kpoints", [])
+            expected_count = len(points) if points else nx * ny * nz
+            if points or expected_count > 1:
                 count = _required(
                     r"BRILLOUIN\| List of Kpoints \[2 Pi/Bohr\][ \t]+(\d+)",
                     output, "CP2K k-point count"
                 )
-                if int(count[1]) != nx * ny * nz:
+                if int(count[1]) != expected_count:
                     raise ScientificFailure("CP2K did not use the full k-point mesh")
+                if points:
+                    _required(r"BRILLOUIN\| K-point scheme[ \t]+General", output,
+                              "CP2K explicit k-point scheme")
+                    rows = re.findall(rf"BRILLOUIN\|[ \t]+\d+[ \t]+({NUMBER})[ \t]+{TRIPLE}",
+                                      output)[:expected_count]
+                    total = sum(point[3] for point in points)
+                    expected = [[w / total, x, y, z] for x, y, z, w in points]
+                    if len(rows) != expected_count or any(
+                        abs(_number(actual) - target) > 5.1e-6
+                        for row, values in zip(rows, expected)
+                        for actual, target in zip(row, values)
+                    ):
+                        raise ScientificFailure("CP2K explicit k points or weights differ")
                 if model.get("k_gamma_centered", False):
                     _required(r"BRILLOUIN\| Gamma-centered k-point mesh[ \t]+ON",
                               output, "CP2K Gamma-centered mesh")

@@ -81,6 +81,14 @@ def _fixture(
         grid_controls["k_gamma_centered"] = bool(
             centered and centered[1].strip().upper() in {"", "T", "TRUE", ".TRUE."}
         )
+        if re.search(r"^\s*SCHEME GENERAL\s*$", deck, re.MULTILINE):
+            points = [
+                list(map(float, item.split()))
+                for item in re.findall(r"^[ \t]*KPOINT[ \t]+([^\n]+)$", deck, re.MULTILINE)
+            ]
+            if not points or any(len(point) != 4 for point in points):
+                raise ValueError(f"{path}: expected GENERAL points with three coordinates and a weight")
+            grid_controls["explicit_kpoints"] = points
         grid_controls["stress_kind"] = re.search(
             r"^\s*STRESS_TENSOR (ANALYTICAL|NUMERICAL)$", deck, re.MULTILINE
         )[1].title()
@@ -102,6 +110,7 @@ def _fixture(
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
             "h2-rks-multigrid": "H₂ RKS Γ, multigrid",
             "h3-uks-ortho": "H₃ UKS Γ",
+            "h3-uks-weighted-kpoints": "H₃ UKS, two explicit k points with relative weights 1 and 3",
             "h3-uks-centered-kpoints": "H₃ UKS, Γ-centered two-point mesh",
             "h3-uks-kpoints": "H₃ UKS, two k points",
             "h3-uks-kpoints-multigrid": "H₃ UKS, two k points and three grid levels",
@@ -148,6 +157,7 @@ def method_spec(method: str) -> Method:
             ("si4-rks-centered-kpoints", 0, ("PBE",)),
             ("si4-rks-kpoints-multigrid", 0, ("PBE",)),
             ("h3-uks-kpoints", 1, ("PBE",)),
+            ("h3-uks-weighted-kpoints", 1, ("PBE",)),
             ("h3-uks-centered-kpoints", 1, ("PBE",)),
             ("h3-uks-kpoints-multigrid", 1, ("PBE",)),
         ]

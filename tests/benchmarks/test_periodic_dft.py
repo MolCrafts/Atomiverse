@@ -213,6 +213,23 @@ def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, contr
             adapters.atv_adapter(row, row.systems[0], participant, 1)()
 
 
+def test_general_kpoints_pass_relative_weights_to_both_backends(monkeypatch):
+    row = next(r for r in SPEC.rows if r.id == "gpw.h3-uks-weighted-kpoints.pbe")
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        assert stdin.split()[-10:] == [
+            "general", "2", "0.0", "0.0", "0.0", "1.0", "0.0", "0.0", "0.5", "3.0"
+        ]
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()
+
+
 @pytest.mark.parametrize("fixture", ["si4-rks", "h3-uks"])
 def test_gamma_centered_cases_pass_the_mesh_option_to_both_backends(monkeypatch, fixture):
     rows = {r.id: r for r in SPEC.rows}

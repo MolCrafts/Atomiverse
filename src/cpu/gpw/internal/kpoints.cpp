@@ -194,19 +194,14 @@ void validate_k_sampling(const int mesh[3],
     if (points.size() != weights.size())
         throw std::invalid_argument(
             "GPW: k_points and k_point_weights must have the same length");
-    double sum = 0;
     for (std::size_t i = 0; i < points.size(); ++i) {
         for (double coordinate : points[i])
             if (!std::isfinite(coordinate))
                 throw std::invalid_argument("GPW: k_points must be finite");
-        if (!(weights[i] > 0))
+        if (!(weights[i] > 0) || !std::isfinite(weights[i]))
             throw std::invalid_argument(
-                "GPW: explicit k-point weights must be > 0");
-        sum += weights[i];
+                "GPW: explicit k-point weights must be finite and positive");
     }
-    if (!points.empty() && std::abs(sum - 1.0) > 1e-8)
-        throw std::invalid_argument(
-            "GPW: explicit k-point weights must sum to 1");
 }
 
 std::vector<KPoint>
@@ -216,11 +211,16 @@ sample_kpoints(const int mesh[3], bool time_reversal,
     validate_k_sampling(mesh, points, weights, gamma_centered);
     if (points.empty())
         return monkhorst_pack(mesh, time_reversal, gamma_centered);
+    // Ratios stay finite even when the sum of input weights would overflow.
+    const double scale = *std::max_element(weights.begin(), weights.end());
+    double total = 0;
+    for (double weight : weights)
+        total += weight / scale;
     std::vector<KPoint> sampled;
     sampled.reserve(points.size());
     for (std::size_t i = 0; i < points.size(); ++i)
-        sampled.push_back(
-            {{points[i][0], points[i][1], points[i][2]}, weights[i]});
+        sampled.push_back({{points[i][0], points[i][1], points[i][2]},
+                           (weights[i] / scale) / total});
     return sampled;
 }
 
