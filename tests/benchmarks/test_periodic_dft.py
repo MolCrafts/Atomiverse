@@ -1,5 +1,6 @@
 """Parser checks using synthetic output, never scientific acceptance pins."""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,18 @@ from benchmarks.periodic import adapters
 
 from benchmarks.periodic.adapters import atv_observables, check_cp2k_grid_levels, cp2k_observables
 from benchmarks.periodic.bench_gpw import SPEC
-from benchmarks.scf.hf import ScientificFailure
+from benchmarks.scf.hf import BindingMissing, ScientificFailure
+
+
+@pytest.mark.parametrize(("cuda", "exit_code", "error"), [
+    (True, 69, BindingMissing),
+    (True, 1, ScientificFailure),
+    (False, 69, ScientificFailure),
+])
+def test_periodic_process_classifies_cuda_build_absence(tmp_path, cuda, exit_code, error):
+    with pytest.raises(error):
+        adapters._run(Path(sys.executable), cwd=tmp_path,
+                      args=("-c", f"raise SystemExit({exit_code})"), cuda=cuda)
 
 
 def test_cp2k_grid_controls_check_every_report_in_printed_units():
@@ -161,8 +173,9 @@ def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, contr
     row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{tag}multigrid.pbesol")
     monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
 
-    def capture(binary, *, cwd, stdin):
+    def capture(binary, *, cwd, stdin, cuda):
         tokens = stdin.split()
+        assert cuda == tokens[0].endswith(".cuda")
         start = tokens.index(row.model["pseudopotential"]) + 5
         assert tokens[start:start + 3] == controls
         return "ATV_PERIODIC_RESULT -1 0 0 0 0 0 0 0 0 0"

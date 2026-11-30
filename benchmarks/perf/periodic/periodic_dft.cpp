@@ -29,6 +29,14 @@ namespace {
 using namespace ATV;
 using cpu::xc::XCType;
 
+#ifndef ATV_HAS_CUDA
+int cuda_unavailable(const std::string& representation) {
+    std::cerr << representation
+              << " requires a CUDA-enabled benchmark binary\n";
+    return 69; // EX_UNAVAILABLE, distinguished from solver errors by the adapter.
+}
+#endif
+
 XCType functional(const std::string& name) {
     if (name == "PBE")
         return XCType::PBE;
@@ -239,7 +247,7 @@ int main() {
                                     functional(xc)};
                 run_pw(method);
 #else
-                throw std::invalid_argument("CUDA PW support was not built");
+                return cuda_unavailable(representation);
 #endif
             }
 #ifdef ATV_HAS_GPW
@@ -325,7 +333,7 @@ int main() {
                                          subgrid_cutoffs};
                 run_gpw(method);
 #else
-                throw std::invalid_argument("CUDA GPW support was not built");
+                return cuda_unavailable(representation);
 #endif
             }
 #endif
