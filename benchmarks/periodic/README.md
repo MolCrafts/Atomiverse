@@ -114,8 +114,10 @@ python -m benchmarks run --method gpw --tier acceptance --require-cuda \
   --out build/periodic-gpw-cuda
 ```
 
-Use a fresh output directory for another run. The framework keeps engine logs,
-observations, component comparisons and the report in that directory.
+Use a fresh output directory for another run. Each worker writes complete engine
+output lines to its log under `artifacts/` as they arrive. If a sample times out,
+the log retains the lines already received. The campaign directory also holds
+observations, component comparisons and the report.
 The observations record executable and input hashes, and hashes for the
 pseudopotential and basis data. Missing executables, failed SCFs and incomplete
 outputs fail required cells. Raw timing is reported without speedup ratios
