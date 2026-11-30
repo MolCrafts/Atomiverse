@@ -39,6 +39,14 @@ CUDA methods with `GpwDft{kinds, xc}` to exercise all four defaults. Its
 energy, force and stress comparisons are pending.
 [H₂ input with default grid controls](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h2-rks-implicit-multigrid-pbesol.inp).
 
+Across the five automatic-grid inputs (three H₂ settings, Si₄ and H₃),
+the CPU grid constructor matched CP2K on all 48 axis lengths across the
+grid levels. The earlier even-length rounding differed on 27 of them.
+For H₂ with an empty MGRID section, the grids run from 64 × 60 × 54 to
+15 × 12 × 12. CPU transfer of the highest sine mode on a 15-point axis
+passed in both directions at an absolute tolerance of 1e−12.
+[Grid and transfer units](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+
 The four inputs with explicit density and relative cutoffs gave the following independent
 CP2K 2026.2 reference values. At fixed 384 Ry cutoff and 96 Ry relative cutoff,
 changing the H₂ progression factor shifted 176 assignments off the coarsest
@@ -66,9 +74,7 @@ counts on every axis and level. In the default H₂ cell (12 × 11 × 10 Bohr),
 the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
 At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
-and 20 × 18 × 16 in the same cell. With all four MGRID controls omitted,
-the four CPU grids match every CP2K axis length from the finest grid
-(64 × 60 × 54) to the coarsest (15 × 12 × 12). Full energy, force and stress
+and 20 × 18 × 16 in the same cell. Full energy, force and stress
 comparisons for the revised grid selection are pending.
 [Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
 
