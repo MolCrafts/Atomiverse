@@ -136,6 +136,7 @@ def method_spec(method: str) -> Method:
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
+            ("h2-rks-small-relative-multigrid", 0, ("PBEsol",)),
             ("h2-rks-zero-relative-multigrid", 0, ("PBEsol",)),
             ("h2-rks-negative-relative-multigrid", 0, ("PBEsol",)),
             ("h2-rks-default-multigrid", 0, ("PBEsol",)),
@@ -195,8 +196,11 @@ def method_spec(method: str) -> Method:
                     "first_atom_image": [-1, -1, -1] if boundary else [0, 0, 0],
                     "first_atom_seed_shift_bohr": -0.4 if moved else 0.0,
                 }
-            system_id = re.sub(r"-(default|implicit|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
+            system_id = re.sub(r"-(default|implicit|small-relative|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
             system, geometry = _fixture(method, system_id, path, spin)
+            if fixture_id == "h2-rks-small-relative-multigrid":
+                # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
+                geometry["coarsest_products_only"] = True
             if boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
             checks = [
