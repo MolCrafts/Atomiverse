@@ -29,8 +29,15 @@ unit reproduces both ladders in Ry. With one 80 Ry grid, CP2K converged
 to −1.158385101259486 Ha for H₂ with the factor omitted or set to 0, 0.5
 or 1. The native grid builder returns the same grid in each case. With two
 levels, both programs reject a factor of 1 because the cutoffs coincide.
-The H₂ periodic benchmark varies the
-progression factor at fixed cutoff and relative cutoff to test the effect on
+With one 384 Ry grid and an explicit factor of 1, the public CPU and CUDA
+methods also passed the two-k-point UKS H₃ comparison. Across both methods
+and their cold and warm runs, the maximum errors against CP2K were
+3.86×10⁻⁸ Ha in energy, 1.74×10⁻⁶ Ha/Bohr across nine force components,
+and 1.54×10⁻⁹ Ha/Bohr³ across the three diagonal stresses (GH200 job
+5955909, Atomiverse `ad618aa4c`, campaign `f570bcc3b1974c3b9a6616b426ad4b3e`).
+[Single-grid H₃ input](https://github.com/MolCrafts/Atomiverse/blob/ad618aa4c58a9af1768de1f84f2388d570ba9f12/benchmarks/periodic/fixtures/h3-uks-kpoints-pbe.inp).
+
+The H₂ periodic benchmark varies the progression factor at fixed cutoff and relative cutoff to test the effect on
 energy, all forces and diagonal stress.
 [Grid unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp)
 · [CP2K grid controls](https://manual.cp2k.org/cp2k-2026_2-branch/CP2K_INPUT/FORCE_EVAL/DFT/MGRID.html).
