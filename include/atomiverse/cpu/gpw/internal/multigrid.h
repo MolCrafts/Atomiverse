@@ -45,7 +45,7 @@ struct MultiGrid {
 /// @param ngrids Number of grid levels (>= 1).
 /// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1).
 /// @param subgrid_cutoffs_ry Explicit cutoffs for levels 1 through ngrids-1 [Ry].
-/// @param commensurate Use CP2K default FFTSG dimensions and halve each axis per level.
+/// @param commensurate Halve each axis per level. Otherwise select FFTSG lengths at each cutoff.
 /// @return Grid dimensions and density cutoff for each level, finest first.
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
                          double progression_factor = 3.0,

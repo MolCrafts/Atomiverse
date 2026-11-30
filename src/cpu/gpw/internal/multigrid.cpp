@@ -32,41 +32,6 @@ namespace ATV {
 namespace cpu {
 namespace gpw {
 
-namespace {
-// Default FFTSG lengths from CP2K c92cc08, src/pw/fft/fftsg_lib.F.
-// Copyright 2000-2026 CP2K developers group. SPDX-License-Identifier: GPL-2.0-or-later
-constexpr std::array fft_lengths = {
-    2,   4,   6,   8,   9,   12,  15,  16,  18,  20,   24,  25,  27,  30,
-    32,  36,  40,  45,  48,  54,  60,  64,  72,  75,   80,  81,  90,  96,
-    100, 108, 120, 125, 128, 135, 144, 150, 160, 162,  180, 192, 200, 216,
-    225, 240, 243, 256, 270, 288, 300, 320, 324, 360,  375, 384, 400, 405,
-    432, 450, 480, 486, 500, 512, 540, 576, 600, 625,  640, 648, 675, 720,
-    729, 750, 768, 800, 810, 864, 900, 960, 972, 1000, 1024};
-
-int commensurate_length(double length, double cutoff_ry, int levels) {
-    if (!(std::isfinite(length) && length > 0))
-        throw std::invalid_argument(
-            "GPW commensurate grid needs a finite positive cell length");
-    const double minimum =
-        2 * std::floor(length * std::sqrt(cutoff_ry) / (2 * M_PI)) + 1;
-    for (auto it =
-             std::lower_bound(fft_lengths.begin(), fft_lengths.end(), minimum);
-         it != fft_lengths.end(); ++it) {
-        int n = *it, level = 1;
-        while (level < levels && n % 2 == 0
-               && std::binary_search(fft_lengths.begin(), fft_lengths.end(),
-                                     n / 2)) {
-            n /= 2;
-            ++level;
-        }
-        if (level == levels)
-            return *it;
-    }
-    throw std::invalid_argument(
-        "GPW commensurate grid exceeds the CP2K FFTSG lengths");
-}
-} // namespace
-
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
                          double progression_factor,
                          std::span<const double> subgrid_cutoffs_ry,
@@ -77,14 +42,7 @@ MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
         if (!subgrid_cutoffs_ry.empty())
             throw std::invalid_argument(
                 "GPW commensurate grids cannot have explicit cutoffs");
-        if (!(std::isfinite(cutoff_ry) && cutoff_ry > 0))
-            throw std::invalid_argument(
-                "GPW grid cutoff must be finite and positive");
-        UniformGrid grid;
-        for (int d = 0; d < 3; ++d) {
-            grid.n[d] = commensurate_length(cell_abc[d], cutoff_ry, ngrids);
-            grid.L[d] = cell_abc[d];
-        }
+        auto grid = make_uniform_grid(cell_abc, cutoff_ry, ngrids);
         MultiGrid mg;
         for (int level = 0; level < ngrids; ++level) {
             mg.levels.push_back(grid);

@@ -46,6 +46,15 @@ await the CPU and GH200 runs.
 | [Si₄, two k points](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) | 4571, 4948, 26946 | −15.348165487667460 |
 | [H₃ UKS, two k points](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/periodic/fixtures/h3-uks-kpoints-multigrid-pbe.inp) | 308, 234, 701 | −1.612321967440717 |
 
+For the four inputs above, the CPU grid constructor reproduced CP2K's point
+counts on every axis and level. In the default H₂ cell (12 × 11 × 10 Bohr),
+the three FFT grids are 75 × 72 × 64, 45 × 40 × 40 and 25 × 24 × 24.
+At a cutoff ratio of four the ordinary grids are 75 × 72 × 64, 40 × 36 × 32
+and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
+and 20 × 18 × 16 in the same cell. Full energy, force and stress comparisons
+for the revised grid selection are pending.
+[Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
+
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
 thread widths), plus the relocated installed XC extension project. Affected

@@ -927,10 +927,7 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                   product_rel_cutoff, eps, periodic);
         grid = product_grid.levels.front();
     } else {
-        grid = commensurate ? make_multigrid(cell.data(), cutoff_ry, 1,
-                                             progression_factor, {}, true)
-                                  .levels.front()
-                            : make_uniform_grid(cell.data(), cutoff_ry);
+        grid = make_uniform_grid(cell.data(), cutoff_ry);
     }
     if (tables == GpwGridTables::compact
         || tables == GpwGridTables::compact_and_products)

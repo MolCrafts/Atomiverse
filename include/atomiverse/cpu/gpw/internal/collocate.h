@@ -50,10 +50,13 @@ struct UniformGrid {
 };
 
 /// @brief Build a uniform grid for an orthorhombic cell from a plane-wave-style
-///        density cutoff. n_i = ceil((L_i/pi) sqrt(cutoff_ry)) rounded up to even.
+///        density cutoff using the CP2K default FFTSG lengths.
 /// @param cell_abc Box lengths a,b,c [Bohr].
 /// @param cutoff_ry Density grid cutoff [Ry].
-UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry);
+/// @param commensurate_levels Number of grids that must fit by successive halving.
+/// @return The finest grid of the requested hierarchy.
+UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry,
+                              int commensurate_levels = 1);
 
 /// @brief Compact (per-grid-point) basis representation for collocation.
 ///

@@ -115,6 +115,16 @@ TEST(GpwMultigrid, GeometricLadder) {
     EXPECT_EQ(custom.level_cutoff_ry, (std::vector<double>{320, 128, 51.2}));
 }
 
+TEST(GpwMultigrid, DefaultLadderMatchesCp2kFftDimensions) {
+    const double cell[3] = {12, 11, 10};
+    const auto mg = make_multigrid(cell, 384, 3);
+    const int dimensions[][3] = {{75, 72, 64}, {45, 40, 40}, {25, 24, 24}};
+    ASSERT_EQ(mg.levels.size(), 3u);
+    for (int level = 0; level < 3; ++level)
+        for (int d = 0; d < 3; ++d)
+            EXPECT_EQ(mg.levels[level].n[d], dimensions[level][d]);
+}
+
 TEST(GpwMultigrid, CommensurateCellMatchesCp2kDimensions) {
     const double cell[3] = {12, 11, 9.4};
     const auto mg = make_multigrid(cell, 384, 3, 2.5, {}, true);
