@@ -42,9 +42,10 @@ MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
         throw std::invalid_argument(
             "GPW explicit subgrid cutoffs must supply ngrids - 1 values");
     if (subgrid_cutoffs_ry.empty()
-        && !(std::isfinite(progression_factor) && progression_factor > 1.0))
-        throw std::invalid_argument(
-            "GPW progression_factor must be finite and > 1");
+        && (!std::isfinite(progression_factor)
+            || (ngrids > 1 && progression_factor <= 1.0)))
+        throw std::invalid_argument("GPW progression_factor must be finite and "
+                                    "exceed 1 for multiple levels");
     MultiGrid mg;
     double cutoff = cutoff_ry;
     for (int level = 0; level < ngrids; ++level) {
