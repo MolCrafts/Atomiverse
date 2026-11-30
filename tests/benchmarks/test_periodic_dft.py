@@ -1,6 +1,7 @@
 """Parser checks using synthetic output, never scientific acceptance pins."""
 
 import sys
+from contextlib import redirect_stderr
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,27 @@ def test_periodic_process_classifies_cuda_build_absence(tmp_path, cuda, exit_cod
     with pytest.raises(error):
         adapters._run(Path(sys.executable), cwd=tmp_path,
                       args=("-c", f"raise SystemExit({exit_code})"), cuda=cuda)
+
+
+def test_periodic_engine_log_is_visible_before_exit(tmp_path):
+    command = """
+import sys
+import time
+from pathlib import Path
+
+print("iteration " + sys.stdin.read().strip(), flush=True)
+deadline = time.monotonic() + 3
+while "iteration 7" not in Path("worker.log").read_text():
+    if time.monotonic() > deadline:
+        sys.exit(1)
+    time.sleep(0.01)
+print("energy", file=sys.stderr, flush=True)
+"""
+    log_path = tmp_path / "worker.log"
+    with log_path.open("w") as log, redirect_stderr(log):
+        output = adapters._run(Path(sys.executable), cwd=tmp_path,
+                               args=("-c", command), stdin="7\n")
+    assert output == log_path.read_text() == "iteration 7\nenergy\n"
 
 
 def test_cp2k_grid_controls_check_every_report_in_printed_units():
