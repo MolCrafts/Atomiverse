@@ -42,6 +42,11 @@ The geometry-reuse case starts with the first H displaced by −0.4 Bohr in
 x. It then restores the reference coordinates on the same method and cell,
 requires a change in each observable, and compares the restored geometry
 with the live CP2K reference.
+The [H₂ input with an empty MGRID section](fixtures/h2-rks-implicit-multigrid-pbesol.inp)
+uses the CP2K 2026.2 defaults of 280 Ry, four levels, a progression factor of
+three and a relative cutoff of 40 Ry. The Atomiverse benchmark sets the cutoff
+and level count and uses the method defaults for the other two controls.
+
 The two automatic multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
 levels and 96 Ry relative cutoff. One specifies a progression factor of 2,
 giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
