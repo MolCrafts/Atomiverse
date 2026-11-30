@@ -9,8 +9,9 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 
 from benchmarks.framework.comparison import compare_values
 from benchmarks.framework.provenance import file_hash
@@ -231,23 +232,28 @@ def _run(
     binary: Path, *, cwd: Path, args: tuple[str, ...] = (), stdin: str | None = None,
     cuda: bool = False,
 ) -> str:
-    run = subprocess.run(
-        [str(binary), *args],
-        check=False,
-        cwd=cwd,
-        input=stdin,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    sys.stderr.write(run.stdout)
+    # Stage input so writing a deck cannot block the reader of engine output.
+    with (TemporaryFile(mode="w+", dir=cwd) if stdin is not None else nullcontext()) as source:
+        if source is not None:
+            source.write(stdin)
+            source.seek(0)
+        lines = []
+        with subprocess.Popen(
+            [str(binary), *args], cwd=cwd, stdin=source, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True,
+        ) as run:
+            assert run.stdout is not None
+            for line in run.stdout:
+                sys.stderr.write(line)
+                sys.stderr.flush()
+                lines.append(line)
     if cuda and run.returncode == 69:
         raise BindingMissing(f"{binary.name} was built without CUDA support")
     if run.returncode:
         raise ScientificFailure(
             f"{binary.name} exited {run.returncode}; see engine log"
         )
-    return run.stdout
+    return "".join(lines)
 
 
 def atv_observables(output: str, row: Row, system: System) -> dict:
