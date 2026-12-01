@@ -1,4 +1,4 @@
-/// @file tests/cpu/dynamics/test_lammps_units_parity.cpp
+/// @file benchmarks/compare/lammps-units/lammps_units.cpp
 /// @brief Classical MD in LAMMPS `units lj|real|metal|si|electron` against
 ///        stock LAMMPS on the same input decks (tests/data/lammps_units).
 ///
@@ -55,11 +55,7 @@ using namespace ATV;
 namespace {
 
 std::filesystem::path data_dir(const std::string& style) {
-    return std::filesystem::path(__FILE__)
-               .parent_path()
-               .parent_path()
-               .parent_path()
-           / "data" / "lammps_units" / style;
+    return std::filesystem::path(ATV_LAMMPS_UNITS_DATA) / style;
 }
 
 /// The tokens of the first deck line whose first token is `cmd` (and, when
