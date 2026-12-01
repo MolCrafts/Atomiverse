@@ -137,8 +137,10 @@ inputs. The limits were 5×10⁻⁶ Ha, 5×10⁻⁵ Ha/Bohr and 5×10⁻⁵ Ha/B
 
 Across all four CUDA inputs, the differences from the corresponding CPU
 samples were at most 7.80×10⁻¹⁰ Ha, 4.01×10⁻⁸ Ha/Bohr and 1.20×10⁻¹¹
-Ha/Bohr³. The independent x86-64 CPU run is pending.
+Ha/Bohr³. Independent x86-64 measurements are recorded below.
 [Benchmark inputs and reproduction commands](https://github.com/MolCrafts/Atomiverse/blob/6fb522714265fa2ba43193958e979584b7234e17/benchmarks/periodic/README.md).
+
+For the automatic GPW benchmark, x86-64 job 5980843 at `03edf6817` completed all 32 cold and warm CPU and CP2K calculations. Maximum CPU errors against CP2K 2026.2 were 2.04e-06 Ha in energy, 5.89e-06 Ha/Bohr in a force component and 5.34e-07 Ha/Bohr³ in diagonal stress.
 
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
