@@ -109,5 +109,8 @@ TEST(UnitQuantity, StaticUnitsConversionChecksTypesBeforeRuntime) {
     constexpr auto target = metal.energy();
     static_assert(noexcept(units::convert<source, target>(1.)));
     static_assert(units::convert<target, target>(.03) == .03);
-    EXPECT_NEAR((units::convert<source, target>(23.060547830619)), 1., 1e-12);
+    static_assert(units::convert<source, target>(1.)
+                  == units::convert(1., source, target));
+    volatile double kcal_per_mol = 23.060547830619;
+    EXPECT_NEAR((units::convert<source, target>(kcal_per_mol)), 1., 1e-12);
 }
