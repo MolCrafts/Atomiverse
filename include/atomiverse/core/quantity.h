@@ -57,7 +57,8 @@ constexpr double convert(double value) noexcept {
     static_assert(From.dimension == To.dimension,
                   "units: incompatible dimensions");
     static_assert(From.domain == To.domain, "units: incompatible domains");
-    return value * (From.scale / To.scale);
+    constexpr double factor = From.scale / To.scale;
+    return value * factor;
 }
 /// A prepared linear conversion: exactly one scalar, no runtime unit tags.
 class Conversion {
