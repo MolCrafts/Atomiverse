@@ -135,6 +135,27 @@ and 20 × 18 × 15. Enabling `COMMENSURATE` gives 80 × 72 × 64, 40 × 36 × 32
 and 20 × 18 × 16 in the same cell.
 [Grid construction unit](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/gpw/test_cpu_gpw_multigrid.cpp).
 
+The x86 CPU grid initializer (`c1444406f`) matched CP2K 2026.2
+(`c92cc08`) on 5,632 orthorhombic inputs. The comparison called CP2K's
+installed `pw_grid_init_setup` and covered three-level ordinary grids and
+one to ten commensurate levels. Every one of the 89,088 axis dimensions
+matched, including all 81 default FFTSG lengths from 2 to 1024. At 4 Ry,
+changing one cell length from 25.13274122871834 to 25.13274122871835 Bohr
+changed that axis from 15 to 18 points in both programs.
+[CP2K grid initializer](https://github.com/cp2k/cp2k/blob/c92cc08/src/pw/pw_grid_info.F)
+
+The independent x86 CTest run passed all 25 multigrid units on the automatic
+branch (`a4ed93a9f`), all 27 on the manual branch (`99d1e8dae`), and all 29
+on the commensurate branch (`c1444406f`). Each build included the FFT unit cases.
+
+GH200 jobs 5952956 (automatic), 5956310 (manual) and 5956311
+(commensurate) also repeated shared inputs. Pairing the same program,
+physical settings and cold or warm phase gave 70 comparisons, including
+the CP2K repeats. Across the Atomiverse AArch64 CPU and CUDA comparisons,
+the largest changes between builds were at most 7.11×10⁻¹³ Ha in energy,
+2.70×10⁻⁷ Ha/Bohr in any atomic force component and 5.72×10⁻¹¹ Ha/Bohr³
+in any diagonal stress component.
+
 For the periodic H₂ PBEsol cell of 12 × 11 × 9.4 Bohr, CPU and CUDA
 `GpwDft` with `commensurate = true` use nested grids of 80 × 72 × 60,
 40 × 36 × 30 and 20 × 18 × 15 at 384, 96 and 24 Ry. Job 5956311
