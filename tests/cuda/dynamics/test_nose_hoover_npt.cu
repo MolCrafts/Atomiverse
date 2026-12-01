@@ -46,3 +46,37 @@ TEST(NoseHooverNPT, LaunchCanBeCapturedWithoutHostReadback) {
     ATV::cuda::destroy(device);
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }
+
+TEST(NoseHooverNPT, InitialBoxRemapUsesAtomCountWithConstrainedDof) {
+    using namespace ATV;
+    constexpr int n = 2;
+    constexpr double dt = 0.2, kT = 2.0;
+    cpu::Frame host(n);
+    host.box = cpu::Box::cubic(10.0);
+    for (int i = 0; i < n; ++i) {
+        host.span(kAtom_mass)[i] = 1.0;
+        host.span(kAtom_y)[i] = 2.0 + i;
+        host.span(kAtom_vy)[i] = i ? -1.0 : 1.0;
+    }
+    host.meta.get(kKinetic) = 1.0;
+    auto device = cpu::to_cuda(host);
+    ATV::cuda::Context context{};
+    context.md.n_dof_global = md::degrees_of_freedom(n, 2);
+    ATV::cuda::md::NoseHooverNPT npt{kT, 1, 0, 1, dt, 0, 1, 0};
+    npt.build({context, device});
+    npt.initialize_forces(
+        {context, device, slot_of(md::Phase::end_of_step), 0, true});
+    npt.launch({context, device, slot_of(md::Phase::initial_integrate), 0});
+    ATV::cuda::to_cpu(device, host);
+    // FixNH::nh_omega_dot at the initial temperature: V*P = 2*KE/3.
+    const double mass = (n + 1) * kT;
+    const double omega_dot = (2.0 / 3.0 + 2.0 / (3.0 * n)) / mass * dt / 2.0;
+    const double half = std::exp(0.5 * dt * omega_dot);
+    const double tol =
+        sizeof(ATV::cuda::mixed_t) == sizeof(float) ? 2e-6 : 1e-13;
+    EXPECT_NEAR(host.box.length(1), 10.0 * half * half, 10.0 * tol);
+    EXPECT_NEAR(host.span(kAtom_y)[0],
+                (2.0 * half + host.span(kAtom_vy)[0] * dt) * half, tol);
+    npt.destroy({context, device});
+    ATV::cuda::destroy(device);
+}
