@@ -163,9 +163,10 @@ For H₃ UKS on a Γ-centered 1 × 1 × 4 mesh, CP2K 2026.2
 `INVERSION_SYMMETRY_ONLY T` with `SYMMETRY T` and `FULL_GRID F`.
 The reduced mesh retained z = −¼, 0, ½ with weights ½, ¼, ¼.
 All nine atomic force components and the three diagonal analytical stresses
-agreed at CP2K's printed precision. The Atomiverse comparison is pending
-for the `gpw.h3-uks-full-four-kpoints.pbe` and
-`gpw.h3-uks-inversion-kpoints.pbe` benchmark rows.
+agreed at CP2K's printed precision. GH200 job 5961822 (`8a8424d7c`) completed all 12 cold and warm
+calculations for the full and reduced meshes. Across AArch64 CPU and CUDA,
+the largest errors against CP2K were 3.86×10⁻⁸ Ha in energy,
+3.01×10⁻⁶ Ha/Bohr in force and 2.57×10⁻⁹ Ha/Bohr³ in diagonal stress.
 
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
