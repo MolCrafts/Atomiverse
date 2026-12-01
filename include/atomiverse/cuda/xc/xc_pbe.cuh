@@ -53,10 +53,9 @@ void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r,
                  double* d_gy_r, double* d_gz_r, double* d_vxc_r,
                  double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
-/// Density preparation is part of each electronic grid's functional contract.
-/// PW differentiates the positive part of each spin density; GPW evaluates its
-/// raw spin fields, including the empty-spin local derivative returned by its
-/// CPU point functional. Neither policy changes the shared PBE point formula.
+/// PW differentiates the positive part of each spin density. RawFunctional
+/// evaluates the supplied densities directly and returns both local derivatives.
+/// GPW supplies CP2K-prepared point densities and gradients of the physical fields.
 enum class SpinDensityPolicy { PositivePart, RawFunctional };
 
 /// @brief Collinear spin-GGA PBE family on ρ_α(r), ρ_β(r) and spectral ∇ρ_σ.
@@ -69,12 +68,8 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// caller subtracts ∇·flux_σ after its own FFT pass. The default PositivePart
 /// policy floors each spin density to 0 (PW FFT ringing), masks the local
 /// derivative at nonpositive raw spins, and retains raw-gradient fluxes.
-/// RawFunctional is the GPW CPU point contract: raw spin densities and
-/// unmasked local derivatives, including the empty-spin correlation term.
+/// RawFunctional uses its inputs as supplied with unmasked local derivatives.
 /// Both policies zero all outputs when their total density is below 1e-12.
-/// The raw signed-density extension and the regulated empty-spin derivative
-/// are CPU contracts, not a claim of verified variational endpoint limits.
-///
 /// @param type PBE, PBEsol, RevPBE or RPBE, checked before device work.
 /// @param d_rho_a   Real-space α density [electrons/Bohr³].
 /// @param d_rho_b   Real-space β density [electrons/Bohr³].
