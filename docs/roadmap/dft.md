@@ -216,6 +216,10 @@ of each centered case on GH200 (job 5957795, `5c78135f2`). Force
 errors include every atom and Cartesian component. Stress errors cover xx,
 yy and zz. The ordinary native cases in this job stopped while reading
 the benchmark input. Commit `54d09744f` fixes the end-of-input check.
+The rerun at `647de20b3` (job 5959146) completed all 24 cold and warm
+calculations on ordinary and centered meshes. Across AArch64 CPU and CUDA,
+the maximum errors against CP2K were 1.91×10⁻⁶ Ha in energy,
+3.16×10⁻⁶ Ha/Bohr in force and 3.08×10⁻⁸ Ha/Bohr³ in diagonal stress.
 
 | Centered input | Comparison | Energy (Ha) | Force (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
 | --- | --- | ---: | ---: | ---: |
