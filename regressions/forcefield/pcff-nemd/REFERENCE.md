@@ -1,0 +1,145 @@
+# PCFF+ system 27589, pair-only CPU single point
+
+Input is `htpmd-clean/nemd/all-50ns/inputs/27589/initial.data`, SHA-256 `4e681c05ca8bb38a18dbb32e7a9eaded6abf000f0ee289ce8fc1b789a31900b4`. All 5,196 atoms and the original topology participate. Each bonded energy is zero. The label log `all-50ns/runs/27589/E0.03/log-1796129696.lammps` prints a 12-bit Coulomb table, α = 0.27389933 Å⁻¹, grid 20 × 20 × 20 and order 5.
+
+## Reproduce the reference
+
+LAMMPS 22 Jul 2025 Update 4, plain CLASS2 and PPPM styles, x86_64, one MPICH rank and one OpenMP thread. Atomiverse used double storage and work precision, one CPU thread, CLASS2 and KSPACE, and molpy `49a97c82`. Both engines used real units, a periodic cell and special LJ/Coulomb factors (0, 0, 1).
+
+```sh
+lmp_mpi -in pair.in -var data "$DATA" -var case full12 -var pair lj/class2/coul/long \
+  -var cut 9.5 -var tail yes -var table 12 -var longrange 1
+```
+
+| Case | pair | cut (Å) | tail | table | longrange |
+| --- | --- | ---: | --- | ---: | ---: |
+| full12 | lj/class2/coul/long | 9.5 | yes | 12 | 1 |
+| full0 | lj/class2/coul/long | 9.5 | yes | 0 | 1 |
+| recip | lj/class2/coul/long | 0.1 | no | 0 | 1 |
+| lj | lj/class2 | 9.5 | no | 0 | 0 |
+| ljtail | lj/class2 | 9.5 | yes | 0 | 0 |
+
+`pair.in` reads the original pair parameters and replaces the four bonded styles with `zero`. It emits ID-sorted Cartesian forces and extensive energy. Pressure is configurational only, converted to extensive virial with V / 68568.415. In the reciprocal replay, LAMMPS prints zero for both real-space terms.
+
+The archived Atomiverse case is `pair_27589.single_point(pathlib.Path(data), ...)`. The full branch uses its defaults. The other three calls use `tail=False`, then also `zero_epsilon=True`, then also `cutoff=0.1`. Each call fixes the same mesh, order and α. Subtracting these replays gives the tail, bare LJ and screened Coulomb independently. Forces are matched by file tag for all 15,588 Cartesian components.
+
+## LAMMPS thermodynamic output
+
+Each line gives step, volume, evdwl (including tail), etail, ecoul, elong, pe and the six configurational pressure components in atm, ordered xx yy zz xy xz yz.
+
+```text
+full12  0  56316.78269316574 -1356.1972773360917 -372.41121757490453 16653.383798466453 -68329.877570946759 -53032.691049816392 -6645.4760642143337 -4540.295971159986 -7332.740822238693 -1284.2776413159092 1392.261130578182 -430.74013621115859
+full0  0  56316.78269316574 -1356.1972773360917 -372.41121757490453 16653.380913719931 -68329.877570946759 -53032.693934562922 -6645.4780284621802 -4540.2976725563376 -7332.7426318778535 -1284.2778290673032 1392.2607372154048 -430.74034702064387
+recip  0  56316.78269316574 0 0 0 -68329.877570946759 -68329.877570946759 -232.54033626541272 -229.14138108675999 -244.260920086917 3.8695896744497493 1.8171132506658176 -13.462018550875307
+lj  0  56316.78269316574 -983.78605976118718 0 0 0 -983.78605976118718 15079.860296885514 16426.333306829009 15582.843780407464 -262.275496734017 515.55587841506747 -211.43628568677588
+ljtail  0  56316.78269316574 -1356.1972773360917 -372.41121757490453 0 0 -1356.1972773360917 14182.475577729841 15528.948587673338 14685.459061251793 -262.275496734017 515.55587841506747 -211.43628568677588
+```
+
+## Error budget
+
+Each gate uses an absolute floor plus a relative factor times the reference norm. Floors for energy, force and virial are 10⁻⁷ kcal/mol, 10⁻⁷ kcal/mol/Å and 10⁻⁶ kcal/mol. Relative factors are 10⁻⁹ for bare LJ and tail, 10⁻⁷ for PPPM, 3×10⁻⁵ for screened Coulomb and total with table 12, and 3×10⁻⁶ for their table-off diagnostic. Each force RMS uses the RMS of all components. Each virial gate uses the largest reference component magnitude for that term.
+
+All 90 comparisons passed. Switching the LAMMPS table from 12 to 0 changed ecoul by −0.00288475 kcal/mol. Atomiverse evaluates analytic erfc and uses its physical unit-system Coulomb constant. The LAMMPS table-off path still uses its erfc polynomial. The reciprocal-only energy difference is 0.000678930 kcal/mol and the maximum force difference is 7.02484×10⁻⁸ kcal/mol/Å.
+
+## Table 12
+
+
+| Observable | ATV | LAMMPS | Absolute error | Gate | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| bare LJ E | -983.786059761 | -983.786059761 | 2.47269e-10 | 1.08379e-06 | pass |
+| bare LJ F max (worst tag 2774, z) | 35.2502886109 | 35.2502886109 | 1.0747e-13 | 1.3525e-07 | pass |
+| bare LJ F RMS | 3.52342011638 | 3.52342011638 | 8.54451e-15 | 1.03523e-07 | pass |
+| bare LJ Wxx | 12385.4287048 | 12385.4287048 | 8.0945e-10 | 1.44913e-05 | pass |
+| bare LJ Wyy | 13491.3172965 | 13491.3172965 | 3.31056e-10 | 1.44913e-05 | pass |
+| bare LJ Wzz | 12798.5403618 | 12798.5403618 | 4.09273e-10 | 1.44913e-05 | pass |
+| bare LJ Wxy | -215.412769207 | -215.412769207 | 9.33369e-11 | 1.44913e-05 | pass |
+| bare LJ Wxz | 423.437647945 | 423.437647945 | 5.07043e-11 | 1.44913e-05 | pass |
+| bare LJ Wyz | -173.657380799 | -173.657380799 | 5.22959e-12 | 1.44913e-05 | pass |
+| tail E | -372.411217575 | -372.411217575 | 1.25056e-12 | 4.72411e-07 | pass |
+| tail F max (worst tag 1, x) | 0 | 0 | 0 | 1e-07 | pass |
+| tail F RMS | 0 | 0 | 0 | 1e-07 | pass |
+| tail Wxx | -737.042269693 | -737.042269693 | 9.09495e-13 | 1.73704e-06 | pass |
+| tail Wyy | -737.042269693 | -737.042269693 | 2.27374e-12 | 1.73704e-06 | pass |
+| tail Wzz | -737.042269693 | -737.042269693 | 2.72848e-12 | 1.73704e-06 | pass |
+| tail Wxy | 0 | 0 | 0 | 1.73704e-06 | pass |
+| tail Wxz | 0 | 0 | 0 | 1.73704e-06 | pass |
+| tail Wyz | 0 | 0 | 0 | 1.73704e-06 | pass |
+| real Coul E | 16653.4000615 | 16653.3837985 | 0.0162631 | 0.499602 | pass |
+| real Coul F max (worst tag 1313, x) | 63.8164868067 | 63.8164821092 | 3.52156e-05 | 0.00191459 | pass |
+| real Coul F RMS | 9.56736348608 | 9.56736229798 | 5.76112e-06 | 0.000287121 | pass |
+| real Coul Wxx | -16915.4699534 | -16915.4749016 | 0.00494826 | 0.536504 | pass |
+| real Coul Wyy | -16295.1188168 | -16295.1233344 | 0.00451764 | 0.536504 | pass |
+| real Coul Wzz | -17883.4215093 | -17883.4261952 | 0.00468593 | 0.536504 | pass |
+| real Coul Wxy | -842.571081616 | -842.571547398 | 0.000465782 | 0.536504 | pass |
+| real Coul Wxz | 718.564988608 | 718.565321948 | 0.00033334 | 0.536504 | pass |
+| real Coul Wyz | -169.062811236 | -169.062530035 | 0.000281201 | 0.536504 | pass |
+| kspace E | -68329.8782499 | -68329.8775709 | 0.00067893 | 0.00683309 | pass |
+| kspace F max (worst tag 3164, z) | 6.33873347586 | 6.33873340561 | 7.02484e-08 | 7.33873e-07 | pass |
+| kspace F RMS | 0.822072636152 | 0.822072627042 | 9.11054e-09 | 1.82207e-07 | pass |
+| kspace Wxx | -190.990614702 | -190.990612585 | 2.11664e-06 | 2.10617e-05 | pass |
+| kspace Wyy | -188.198976273 | -188.198974188 | 2.0857e-06 | 2.10617e-05 | pass |
+| kspace Wzz | -200.616994128 | -200.616991905 | 2.22332e-06 | 2.10617e-05 | pass |
+| kspace Wxy | 3.17818113811 | 3.17818110288 | 3.52221e-08 | 2.10617e-05 | pass |
+| kspace Wxz | 1.49243603197 | 1.49243601543 | 1.65399e-08 | 2.10617e-05 | pass |
+| kspace Wyz | -11.0566589842 | -11.0566588617 | 1.22534e-07 | 2.10617e-05 | pass |
+| total E | -53032.6754657 | -53032.6910498 | 0.0155841 | 1.59098 | pass |
+| total F max (worst tag 1313, x) | 73.7500572286 | 73.7500380654 | 3.52157e-05 | 0.0022126 | pass |
+| total F RMS | 10.3364895587 | 10.3364884155 | 5.75989e-06 | 0.000310195 | pass |
+| total Wxx | -5458.07413299 | -5458.07907914 | 0.00494615 | 0.180677 | pass |
+| total Wyy | -3729.04276621 | -3729.04728176 | 0.00451555 | 0.180677 | pass |
+| total Wzz | -6022.54041131 | -6022.54509502 | 0.00468371 | 0.180677 | pass |
+| total Wxy | -1054.80566969 | -1054.8061355 | 0.000465817 | 0.180677 | pass |
+| total Wxz | 1143.49507258 | 1143.49540591 | 0.000333324 | 0.180677 | pass |
+| total Wyz | -353.77685102 | -353.776569697 | 0.000281323 | 0.180677 | pass |
+
+## Table off
+
+| Observable | ATV | LAMMPS | Absolute error | Gate | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| bare LJ E | -983.786059761 | -983.786059761 | 2.47269e-10 | 1.08379e-06 | pass |
+| bare LJ F max (worst tag 2774, z) | 35.2502886109 | 35.2502886109 | 1.0747e-13 | 1.3525e-07 | pass |
+| bare LJ F RMS | 3.52342011638 | 3.52342011638 | 8.54451e-15 | 1.03523e-07 | pass |
+| bare LJ Wxx | 12385.4287048 | 12385.4287048 | 8.0945e-10 | 1.44913e-05 | pass |
+| bare LJ Wyy | 13491.3172965 | 13491.3172965 | 3.31056e-10 | 1.44913e-05 | pass |
+| bare LJ Wzz | 12798.5403618 | 12798.5403618 | 4.09273e-10 | 1.44913e-05 | pass |
+| bare LJ Wxy | -215.412769207 | -215.412769207 | 9.33369e-11 | 1.44913e-05 | pass |
+| bare LJ Wxz | 423.437647945 | 423.437647945 | 5.07043e-11 | 1.44913e-05 | pass |
+| bare LJ Wyz | -173.657380799 | -173.657380799 | 5.22959e-12 | 1.44913e-05 | pass |
+| tail E | -372.411217575 | -372.411217575 | 1.25056e-12 | 4.72411e-07 | pass |
+| tail F max (worst tag 1, x) | 0 | 0 | 0 | 1e-07 | pass |
+| tail F RMS | 0 | 0 | 0 | 1e-07 | pass |
+| tail Wxx | -737.042269693 | -737.042269693 | 9.09495e-13 | 1.73704e-06 | pass |
+| tail Wyy | -737.042269693 | -737.042269693 | 2.27374e-12 | 1.73704e-06 | pass |
+| tail Wzz | -737.042269693 | -737.042269693 | 2.72848e-12 | 1.73704e-06 | pass |
+| tail Wxy | 0 | 0 | 0 | 1.73704e-06 | pass |
+| tail Wxz | 0 | 0 | 0 | 1.73704e-06 | pass |
+| tail Wyz | 0 | 0 | 0 | 1.73704e-06 | pass |
+| real Coul E | 16653.4000615 | 16653.3809137 | 0.0191478 | 0.0499602 | pass |
+| real Coul F max (worst tag 2726, y) | 63.8164868067 | 63.8164663686 | 2.89884e-05 | 0.000191549 | pass |
+| real Coul F RMS | 9.56736348608 | 9.56736202049 | 6.27089e-06 | 2.88021e-05 | pass |
+| real Coul Wxx | -16915.4699534 | -16915.4765149 | 0.00656154 | 0.0536513 | pass |
+| real Coul Wyy | -16295.1188168 | -16295.1247318 | 0.00591503 | 0.0536513 | pass |
+| real Coul Wzz | -17883.4215093 | -17883.4276815 | 0.00617223 | 0.0536513 | pass |
+| real Coul Wxy | -842.571081616 | -842.571701602 | 0.000619986 | 0.0536513 | pass |
+| real Coul Wxz | 718.564988608 | 718.564998871 | 1.02626e-05 | 0.0536513 | pass |
+| real Coul Wyz | -169.062811236 | -169.062703178 | 0.000108058 | 0.0536513 | pass |
+| kspace E | -68329.8782499 | -68329.8775709 | 0.00067893 | 0.00683309 | pass |
+| kspace F max (worst tag 3164, z) | 6.33873347586 | 6.33873340561 | 7.02484e-08 | 7.33873e-07 | pass |
+| kspace F RMS | 0.822072636152 | 0.822072627042 | 9.11054e-09 | 1.82207e-07 | pass |
+| kspace Wxx | -190.990614702 | -190.990612585 | 2.11664e-06 | 2.10617e-05 | pass |
+| kspace Wyy | -188.198976273 | -188.198974188 | 2.0857e-06 | 2.10617e-05 | pass |
+| kspace Wzz | -200.616994128 | -200.616991905 | 2.22332e-06 | 2.10617e-05 | pass |
+| kspace Wxy | 3.17818113811 | 3.17818110288 | 3.52221e-08 | 2.10617e-05 | pass |
+| kspace Wxz | 1.49243603197 | 1.49243601543 | 1.65399e-08 | 2.10617e-05 | pass |
+| kspace Wyz | -11.0566589842 | -11.0566588617 | 1.22534e-07 | 2.10617e-05 | pass |
+| total E | -53032.6754657 | -53032.6939346 | 0.0184689 | 0.159098 | pass |
+| total F max (worst tag 2726, y) | 73.7500572286 | 73.750045917 | 2.89648e-05 | 0.00022135 | pass |
+| total F RMS | 10.3364895587 | 10.3364884424 | 6.26995e-06 | 3.11095e-05 | pass |
+| total Wxx | -5458.07413299 | -5458.08069242 | 0.00655943 | 0.0180686 | pass |
+| total Wyy | -3729.04276621 | -3729.04867916 | 0.00591294 | 0.0180686 | pass |
+| total Wzz | -6022.54041131 | -6022.54658131 | 0.00617 | 0.0180686 | pass |
+| total Wxy | -1054.80566969 | -1054.80628971 | 0.000620022 | 0.0180686 | pass |
+| total Wxz | 1143.49507258 | 1143.49508283 | 1.0246e-05 | 0.0180686 | pass |
+| total Wyz | -353.77685102 | -353.776742839 | 0.000108181 | 0.0180686 | pass |
+
+The force error columns give norms of the componentwise differences. The engine columns give the corresponding norms of each force array.

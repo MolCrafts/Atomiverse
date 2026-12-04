@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -110,67 +111,58 @@ int LJTypeTable::named_types() const {
         top = std::max({top, c.type_i, c.type_j});
     for (const R4TypeCoeff& r : r4_)
         top = std::max({top, r.type_i, r.type_j});
+    if (top == std::numeric_limits<int>::max())
+        throw std::invalid_argument(
+            "LJ type table: type count exceeds the integer range");
     return top + 1;
 }
 
 void LJTypeTable::build(int n_types, bool shift) {
-    const int n = std::max(n_types, named_types());
-    const std::size_t n2 = static_cast<std::size_t>(n) * n;
-    // LAMMPS coeff(): an explicit row sets epsilon, sigma and cut_lj
-    // (cut_lj_global when the fifth argument is absent) and setflag.
-    std::vector<double> eps(n2, 0.0), sig(n2, 0.0), cut(n2, 0.0);
-    std::vector<char> set(n2, 0);
-    auto at = [n](int a, int b) { return static_cast<std::size_t>(a) * n + b; };
-    for (const LJTypeCoeff& c : rows_) {
-        const double rc = c.cutoff.value_or(cutoff_);
-        for (const std::size_t ab :
-             {at(c.type_i, c.type_j), at(c.type_j, c.type_i)}) {
-            eps[ab] = c.epsilon;
-            sig[ab] = c.sigma;
-            cut[ab] = rc;
-            set[ab] = 1;
-        }
-    }
+    resolve(
+        n_types, shift,
+        [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
+            p.epsilon = std::sqrt(a.epsilon * b.epsilon);
+            p.sigma = 0.5 * (a.sigma + b.sigma);
+            p.cut_lj = 0.5 * (a.cut_lj + b.cut_lj);
+        },
+        [](LJPairCoeff& p, bool shifted) {
+            const double s6 = std::pow(p.sigma, 6);
+            const double e = p.epsilon;
+            p.lj1 = 48 * e * (s6 * s6);
+            p.lj2 = 24 * e * s6;
+            p.lj3 = 4 * e * (s6 * s6);
+            p.lj4 = 4 * e * s6;
+            if (shifted) {
+                const double r = p.sigma / p.cut_lj;
+                p.offset = 4 * e * (std::pow(r, 12) - std::pow(r, 6));
+            }
+        });
+}
 
-    pairs_.assign(n2, LJPairCoeff{});
+void LJTypeTable::resolve(int n_types, bool shift, Mix mix, Finish finish) {
+    const int n = std::max(n_types, named_types());
+    auto at = [n](int a, int b) { return static_cast<std::size_t>(a) * n + b; };
+    pairs_.assign(static_cast<std::size_t>(n) * n, {});
+    for (const auto& c : rows_) {
+        LJPairCoeff p{};
+        p.epsilon = c.epsilon;
+        p.sigma = c.sigma;
+        p.cut_lj = c.cutoff.value_or(cutoff_);
+        pairs_[at(c.type_i, c.type_j)] = pairs_[at(c.type_j, c.type_i)] = p;
+    }
     for (int a = 0; a < n; ++a)
-        for (int b = 0; b < n; ++b) {
-            const std::size_t ab = at(a, b);
-            double e = eps[ab], s = sig[ab], rc = cut[ab];
-            if (!set[ab]) {
-                const std::size_t aa = at(a, a), bb = at(b, b);
-                if (set[aa] && set[bb]) {
-                    // init_one with mix arithmetic: mix_energy is the
-                    // geometric mean, mix_distance the arithmetic mean of
-                    // sigma and of the diagonal cutoffs.
-                    e = std::sqrt(eps[aa] * eps[bb]);
-                    s = 0.5 * (sig[aa] + sig[bb]);
-                    rc = 0.5 * (cut[aa] + cut[bb]);
-                } else {
-                    // No diagonal to mix from: no LJ site on this pair.
-                    e = 0.0;
-                    s = 0.0;
-                    rc = 0.0;
-                }
+        for (int b = a; b < n; ++b) {
+            auto& p = pairs_[at(a, b)];
+            if (!p.cut_lj) {
+                const auto& aa = pairs_[at(a, a)];
+                const auto& bb = pairs_[at(b, b)];
+                if (!aa.cut_lj || !bb.cut_lj)
+                    continue;
+                mix(aa, bb, p);
             }
-            LJPairCoeff& p = pairs_[ab];
-            p.epsilon = e;
-            p.sigma = s;
-            p.cut_lj = rc;
-            const double s6 = std::pow(s, 6.0);
-            const double s12 = s6 * s6;
-            p.lj1 = 48.0 * e * s12;
-            p.lj2 = 24.0 * e * s6;
-            p.lj3 = 4.0 * e * s12;
-            p.lj4 = 4.0 * e * s6;
-            p.cut_ljsq = rc * rc;
-            if (shift && rc > 0.0) {
-                const double ratio = s / rc;
-                p.offset =
-                    4.0 * e * (std::pow(ratio, 12.0) - std::pow(ratio, 6.0));
-            } else {
-                p.offset = 0.0;
-            }
+            p.cut_ljsq = p.cut_lj * p.cut_lj;
+            finish(p, shift);
+            pairs_[at(b, a)] = p;
         }
 
     for (const R4TypeCoeff& r : r4_) {
@@ -225,6 +217,11 @@ LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i,
 }
 
 LJTail LJTypeTable::tail(const std::vector<double>& counts) const {
+    return sum_tail(counts, lj_tail_pair);
+}
+
+LJTail LJTypeTable::sum_tail(const std::vector<double>& counts,
+                             Tail term) const {
     if (counts.size() < static_cast<std::size_t>(n_types_))
         throw std::invalid_argument(
             "LJ type table: tail needs one count per table type");
@@ -234,9 +231,9 @@ LJTail LJTypeTable::tail(const std::vector<double>& counts) const {
     for (int a = 0; a < n_types_; ++a)
         for (int b = 0; b < n_types_; ++b) {
             const LJPairCoeff& c = (*this)(a, b);
-            const LJTail t = lj_tail_pair(c.epsilon, c.sigma, c.cut_lj,
-                                          counts[static_cast<std::size_t>(a)],
-                                          counts[static_cast<std::size_t>(b)]);
+            const LJTail t = term(c.epsilon, c.sigma, c.cut_lj,
+                                  counts[static_cast<std::size_t>(a)],
+                                  counts[static_cast<std::size_t>(b)]);
             total.energy += t.energy;
             total.virial += t.virial;
         }

@@ -129,7 +129,7 @@ def config_cmd(
         None,
         help=(
             "product modules to enable: md, minimize, mc, evaluate, vib, path, "
-            "hf, pw, gpw, am1, cuda, kspace, potentials, neighbor"
+            "hf, pw, gpw, am1, cuda, kspace, class2, potentials, neighbor"
         ),
         metavar="MODULE",
     ),

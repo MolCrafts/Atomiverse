@@ -168,3 +168,7 @@ __all__ = [
     "WCA",
     "Dpd",
 ]
+
+if hasattr(_cpp, "PairLJClass2CoulLong"):
+    LJClass2CoulLong = _cpp.PairLJClass2CoulLong
+    __all__.append("LJClass2CoulLong")

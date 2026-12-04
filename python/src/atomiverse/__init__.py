@@ -256,6 +256,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
     "NeighborList": ("atomiverse.neighbor", "NeighborList"),
     "PairLJCut": ("atomiverse.potentials.pair", "LJCut"),
+    "PairLJClass2CoulLong": ("atomiverse.potentials.pair", "LJClass2CoulLong"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
@@ -354,6 +355,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "PairLJClass2CoulLong": "class2",
     "KSpacePME": "kspace",
     "KSpacePPPM": "kspace",
 }
@@ -390,6 +392,7 @@ _PUBLIC: tuple[str, ...] = (
     "StressConverged",
     "MinimizeResult",
     "PairLJCut",
+    "PairLJClass2CoulLong",
     "PairLJCutCoulLong",
     "LJTypeCoeff",
     "R4TypeCoeff",

@@ -20,6 +20,9 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "units_binding.h"
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -77,6 +80,14 @@ void bind_potentials(nb::module_& m) {
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+#ifdef ATV_HAS_CLASS2
+    nb::class_<cpu::PairLJClass2CoulLong, cpu::Component>(
+        m, "PairLJClass2CoulLong")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double,
+                      std::array<double, 3>, std::array<double, 3>, bool>(),
+             nb::arg("rows"), nb::arg("alpha"), nb::arg("cutoff"),
+             nb::arg("lj_weights"), nb::arg("coul_weights"), nb::arg("tail"));
+#endif
     nb::class_<cpu::task::PairLJCutParams>(m, "PairLJCut",
                                            "Lennard-Jones 12-6 pair potential.")
         .def(

@@ -47,6 +47,9 @@ function(atv_install_headers target)
         list(APPEND excluded "^(cpu|cuda)/gpw/" "^cpu/xc/"
             "^cpu/electronic/(car_parrinello|second_gen_cp|xl_bomd_force)\\.h$")
     endif()
+    if(NOT ATV_BUILD_CLASS2)
+        list(APPEND excluded "^(cpu|cuda)/potentials/class2/")
+    endif()
     if(NOT ATV_BUILD_KSPACE)
         # Direct Ewald/FMM and common operator contracts are always compiled.
         list(APPEND excluded "^cpu/longrange/(pme[^/]*|pppm[^/]*)\\.h$"

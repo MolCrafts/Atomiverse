@@ -30,9 +30,11 @@ namespace ATV {
 
 /// @brief Resolved coefficients of one ordered type pair (i, j).
 ///
-/// LJ follows LAMMPS: with r6inv = r⁻⁶,
+/// The default 12-6 table follows LAMMPS: with r6inv = r⁻⁶,
 /// F·r̂/r = r⁻² r6inv (lj1 r6inv − lj2) and
 /// E = r6inv (lj3 r6inv − lj4) − offset, both for r² < cut_ljsq.
+/// Class2 uses inverse ninth powers for the repulsive terms and the 9-6
+/// prefactors (18, 18, 2, 3) in place of (48, 24, 4, 4).
 /// The r⁻⁴ term is evaluated by `r4_attraction` for r² < r4_cutsq.
 struct LJPairCoeff {
     double epsilon = 0.0;   ///< Resolved well depth ε_ij [eV].
@@ -205,6 +207,14 @@ class LJTypeTable {
     ///        n_types() [dimensionless]; types past the table have no LJ.
     /// @return Energy and virial prefactors [eV·Å³].
     LJTail tail(const std::vector<double>& counts) const;
+
+  protected:
+    // The row inventory and ordered-pair traversal are common to LJ forms.
+    using Mix = void (*)(const LJPairCoeff&, const LJPairCoeff&, LJPairCoeff&);
+    using Finish = void (*)(LJPairCoeff&, bool);
+    using Tail = LJTail (*)(double, double, double, double, double);
+    void resolve(int n_types, bool shift, Mix mix, Finish finish);
+    LJTail sum_tail(const std::vector<double>& counts, Tail term) const;
 
   private:
     std::vector<LJTypeCoeff> rows_;

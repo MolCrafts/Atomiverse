@@ -1,0 +1,29 @@
+# System 27589 pair-only single point. See REFERENCE.md for -var settings.
+units real
+atom_style full
+boundary p p p
+pair_style ${pair} ${cut}
+bond_style class2
+angle_style class2
+dihedral_style class2
+improper_style class2
+read_data ${data}
+bond_style zero
+angle_style zero
+dihedral_style zero
+improper_style zero
+bond_coeff *
+angle_coeff *
+dihedral_coeff *
+improper_coeff *
+special_bonds lj/coul 0 0 1
+pair_modify mix sixthpower tail ${tail} table ${table}
+if ${longrange} then &
+   "kspace_style pppm 1e-4" &
+   "kspace_modify order 5 mesh 20 20 20 gewald 0.27389933"
+compute p all pressure NULL virial
+thermo_style custom step vol evdwl etail ecoul elong pe c_p[1] c_p[2] c_p[3] c_p[4] c_p[5] c_p[6]
+thermo_modify norm no format float %.17g
+dump forces all custom 1 ${case}.force id fx fy fz
+dump_modify forces sort id format float %.17g
+run 0

@@ -140,6 +140,7 @@ DOMAINS: dict[str, tuple[str, str]] = {
     "am1": ("ATV_BUILD_SEMIEMPIRICAL", "AM1"),
     "hf": ("ATV_BUILD_HF", "RHF"),
     "pw": ("ATV_BUILD_PW", "PW"),
+    "class2": ("ATV_BUILD_CLASS2", "PairLJClass2CoulLong"),
     "kspace": ("ATV_BUILD_KSPACE", "KSpacePME"),
 }
 

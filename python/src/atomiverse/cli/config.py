@@ -29,6 +29,7 @@ MODULE_TO_DEFINE: Dict[str, str] = {
     "gpw": "ATV_BUILD_GPW",
     "am1": "ATV_BUILD_SEMIEMPIRICAL",
     "cuda": "ATV_BUILD_CUDA",
+    "class2": "ATV_BUILD_CLASS2",
     "kspace": "ATV_BUILD_KSPACE",
     "potentials": "ATV_BUILD_POTENTIALS",
     "neighbor": "ATV_BUILD_NEIGHBOR",
@@ -41,13 +42,14 @@ PRODUCT_MODULES: tuple[str, ...] = tuple(MODULE_TO_DEFINE.keys())
 # Auto-enable closure — same one-way DAG as cmake/AtvProductModules.cmake:
 #   MD, MC, MINIMIZER → POTENTIALS + NEIGHBOR
 #   PATH → MINIMIZER  (then inherits minimizer → potentials+neighbor)
-#   KSPACE → POTENTIALS
+#   CLASS2, KSPACE → POTENTIALS
 # HF has no product-module edge (its only dependency, MOLPY, is derived).
 AUTO_ENABLE: Dict[str, tuple[str, ...]] = {
     "md": ("potentials", "neighbor"),
     "mc": ("potentials", "neighbor"),
     "minimize": ("potentials", "neighbor"),
     "path": ("minimize",),
+    "class2": ("potentials",),
     "kspace": ("potentials",),
 }
 

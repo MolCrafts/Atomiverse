@@ -16,7 +16,7 @@
 # Auto-enable DAG (one-way, no cycles):
 #   MD, MC, MINIMIZER → POTENTIALS + NEIGHBOR
 #   PATH → MINIMIZER  (then inherits minimizer → potentials+neighbor)
-#   KSPACE → POTENTIALS
+#   CLASS2, KSPACE → POTENTIALS
 #   PYTHON → IO (exchange for nanobind)
 #   ANALYSIS | IO | PYTHON | GPW | HF | PW | SEMIEMPIRICAL → MOLPY (derived)
 # GPW → HF ∧ PW, LAUNCHER → MPI∧PYTHON remain FATAL elsewhere.
@@ -27,6 +27,7 @@ option(ATV_BUILD_MINIMIZER "Build geometry optimization (cpu/minimizer, cuda/min
 option(ATV_BUILD_VIB "Build vibrational analysis (cpu/vibration)" ON)
 option(ATV_BUILD_PATH "Build path methods + replica + bias (cpu/path, replica, bias)" ON)
 option(ATV_BUILD_SEMIEMPIRICAL "Build NDDO/AM1/RM1/DFTB semiempirical domain" ON)
+option(ATV_BUILD_CLASS2 "Build class2 force-field components" OFF)
 option(ATV_BUILD_POTENTIALS "Build real-space force-field potentials" ON)
 option(ATV_BUILD_NEIGHBOR "Build neighbor-list infrastructure" ON)
 option(ATV_BUILD_EVALUATE "Advertise Evaluate product surface (ATV_HAS_EVALUATE)" ON)
@@ -60,6 +61,9 @@ if(ATV_BUILD_PATH)
     # PATH → MINIMIZER may have just flipped minimizer; re-apply minimizer edges.
     atv_force_on(ATV_BUILD_POTENTIALS "ATV_BUILD_PATH→MINIMIZER")
     atv_force_on(ATV_BUILD_NEIGHBOR "ATV_BUILD_PATH→MINIMIZER")
+endif()
+if(ATV_BUILD_CLASS2)
+    atv_force_on(ATV_BUILD_POTENTIALS "ATV_BUILD_CLASS2")
 endif()
 if(ATV_BUILD_KSPACE)
     atv_force_on(ATV_BUILD_POTENTIALS "ATV_BUILD_KSPACE")
@@ -116,6 +120,9 @@ endif()
 # ── Public compile definitions helper ───────────────────────────────────────
 # Call after add_library(atomiverse): atv_apply_product_module_defs(atomiverse)
 function(atv_apply_product_module_defs _target)
+    if(ATV_BUILD_CLASS2)
+        target_compile_definitions(${_target} PUBLIC ATV_HAS_CLASS2)
+    endif()
     if(ATV_BUILD_MD)
         target_compile_definitions(${_target} PUBLIC ATV_HAS_MD)
     endif()
@@ -157,6 +164,6 @@ endfunction()
 message(STATUS "ATV product modules: "
     "MD=${ATV_BUILD_MD} MC=${ATV_BUILD_MC} MINIMIZER=${ATV_BUILD_MINIMIZER} "
     "VIB=${ATV_BUILD_VIB} PATH=${ATV_BUILD_PATH} SE=${ATV_BUILD_SEMIEMPIRICAL} "
-    "POTENTIALS=${ATV_BUILD_POTENTIALS} NEIGHBOR=${ATV_BUILD_NEIGHBOR} "
+    "POTENTIALS=${ATV_BUILD_POTENTIALS} CLASS2=${ATV_BUILD_CLASS2} NEIGHBOR=${ATV_BUILD_NEIGHBOR} "
     "EVALUATE=${ATV_BUILD_EVALUATE} ANALYSIS=${ATV_BUILD_ANALYSIS} "
     "IO=${ATV_BUILD_IO} MOLPY=${ATV_BUILD_MOLPY}")

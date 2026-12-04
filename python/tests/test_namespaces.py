@@ -343,6 +343,7 @@ _DOMAIN_NAMES: dict[str, str] = {
     "RHF": "ATV_BUILD_HF",
     "PW": "ATV_BUILD_PW",
     "KSpacePME": "ATV_BUILD_KSPACE",
+    "PairLJClass2CoulLong": "ATV_BUILD_CLASS2",
 }
 
 

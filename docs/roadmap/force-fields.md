@@ -14,8 +14,8 @@ A molpy GAFF/GAFF2 force field runs from Python through
 `atomiverse.forcefield.compile` — one molpy style to one evaluator: `lj/cut` →
 per-type `PairLJCut`, `coul/cut` → `PairCoulCut` (special weights, stated
 Coulomb constant), harmonic bond/angle, periodic / charmm torsions as
-`DihedralCharmm` rows, `ImproperCvff` / `ImproperHarmonic`; CPU. Ewald styles
-are not translated.
+`DihedralCharmm` rows, `ImproperCvff` / `ImproperHarmonic`; CPU. The PCFF+ compiler pairs `lj/class2` and `coul/long/pme` with explicit
+PPPM accuracy and order.
 
 Molecular GAFF/GAFF2 parameterization has a separate
 [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/forcefield/README.md), using native
@@ -46,7 +46,7 @@ includes `MolpyExchange.NoncontiguousTagEndpoints`,
 and `test_numeric_lammps_types_without_species`. For system 27589, CPU and
 GH200 import reproduced all 5,089 bonds, 8,061 angles, 9,495 dihedrals and
 3,677 impropers by ordered file ID. Spatially partitioned CUDA runs refuse
-improper topology. Class2 energy and force components are planned separately.
+improper topology. Class2 bonded components and the CUDA class2 pair remain planned.
 
 ## 1. Bonded
 
@@ -74,6 +74,7 @@ stack, which reduces the total only.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
+| PCFF+ LJ 9-6 / long-range Coulomb | ✓ | ○ | `ATV_BUILD_CLASS2` enables `PairLJClass2CoulLong`. Sixthpower mixing, explicit IJ overrides, separate LJ and Coulomb special weights and volume-dependent LJ tails. Python couples the pair to PPPM with `ATV_BUILD_KSPACE`. [27589 pair-only LAMMPS reference](../../regressions/forcefield/pcff-nemd/REFERENCE.md) |
 | LJ 12-6 | ⚡ | ⚡ | ⚡ = the single-type path. Per-type table on both backends (`PairLJCut(std::vector<LJTypeCoeff>, cutoff)`): LAMMPS `init_one` completion in `core/lj_type_table.h` (geometric ε, arithmetic σ and cutoff, explicit rows override, per-pair cutoffs, shifted at each pair's cutoff, type without diagonal = no LJ site); CPU scalar loop, CUDA device-table tile; evidence is analytic unit tests plus the LAMMPS single point `regressions/forcefield/cg-electrolyte`. `set_type_coeff` (add/override one row) and `set_tail_correction` (LAMMPS `pair_modify tail yes`, each pair at its own cutoff; CUDA: counts at build, volume read on the device, single GPU) on both backends. Special bonds: fractional 1-2/1-3/1-4 scales on both backends (CUDA: weights ≠ 1 leave the tiles, a sparse exception pass applies w · (LJ − offset + r⁻⁴) inside the pair cutoffs; fractional weights need a single GPU). Kokkos ◐: `ATV::kokkos::PairLJCut` on `Kokkos::Serial` only — not multi-type, not special_bonds, not an MD step |
 | r⁻⁴ attraction (force-shifted) | ◐ | ◐ | ATV-native term `set_r4_attraction(std::vector<R4TypeCoeff>)` on `PairLJCut` (per-type) and `PairLJCutCoulLong`: U = −S[(σ/r)⁴ − (σ/r_c)⁴ + 4(σ/r_c)⁴(r/r_c − 1)], same table walk as LJ, scaled by the LJ special weight, energy + virial. Analytic unit tests; no LAMMPS style exists, but `regressions/forcefield/cg-electrolyte` evaluates the same closed form through LAMMPS `pair_style table` (agreement limited by the table's linear interpolation, 3e-10 at 2·10⁵ points, 4e-12 at 2·10⁶) |
 | Buckingham / Morse / Born (Fumi–Tosi) | ✓ | ◐ | `PairBorn`: `set_energy_shift` (LAMMPS `pair_modify shift`, default on) and `set_tail_correction` (`pair_modify tail yes`, analytic homogeneous tail energy and pressure per ordered type pair); unit test: tail equals the numerical integral of the potential. Python `Born(..., energy_shift=True).set_tail_correction(on)`, wire flags on `PairBornParams`. Supplies its curvature (configurational temperature). CUDA: `cuda::PairBorn` only (shift, tail, curvature; cluster-tile engine), energy, forces, virial and curvature against the CPU to 1e-9 on a jittered NaCl melt (`test_cuda_nacl_terms`) |
