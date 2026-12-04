@@ -38,6 +38,16 @@ the force-field type `kAtom_type` (molpy `atoms.type_id`, LAMMPS data
 every element lookup. Coarse-grained models carry types only; no table keys
 on Z. See `docs/developer/frame-architecture.md` §1.
 
+The PCFF+ identity bridge preserves the ordered endpoints of all four topology
+kinds and the three bond-graph shells on CPU and single-GPU CUDA. Numeric
+LAMMPS atom types and file IDs survive import without species. Unit coverage
+includes `MolpyExchange.NoncontiguousTagEndpoints`,
+`MolpyExchange.UnresolvedEndpointThrows`, `CudaTransfer.OrderedImproperRows`
+and `test_numeric_lammps_types_without_species`. For system 27589, CPU and
+GH200 import reproduced all 5,089 bonds, 8,061 angles, 9,495 dihedrals and
+3,677 impropers by ordered file ID. Spatially partitioned CUDA runs refuse
+improper topology. Class2 energy and force components are planned separately.
+
 ## 1. Bonded
 
 | Capability | CPU | CUDA | Notes |

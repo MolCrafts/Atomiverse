@@ -374,11 +374,11 @@ TEST(Frame, CopyRowCopiesExtensionColumn) {
 
 TEST(Frame, CopyRowCopiesTopology) {
     cpu::Frame frame(4);
-    // Tags are identity by construction; bond 3-0 is owned by atom 0
-    // (smaller tag), angle 0-3-2 by its center atom 3.
+    // Tags are identity by construction; bond 0-3 is owned by atom 0
+    // (first endpoint), angle 0-3-2 by its center atom 3.
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, 4);
-    frame.add_bond(/*ti=*/3, /*tj=*/0, /*type=*/7);
+    frame.add_bond(/*ti=*/0, /*tj=*/3, /*type=*/7);
     frame.add_angle(/*ti=*/0, /*tj=*/3, /*tk=*/2, /*type=*/5);
 
     frame.copy_row(1, 3);
@@ -606,4 +606,24 @@ TEST(Frame, ValidateGhostsReportsEveryProblemAtOnce) {
     };
     const GhostContract c = folded(table);
     EXPECT_EQ(cpu::validate_ghosts(c, f).size(), 3u);
+}
+
+TEST(Frame, AddBondRejectsUnknownEndpoint) {
+    cpu::Frame f(4);
+    EXPECT_THROW(f.add_bond(0, 99, 1), std::runtime_error);
+}
+
+TEST(Frame, AddAngleRejectsUnknownEndpoint) {
+    cpu::Frame f(4);
+    EXPECT_THROW(f.add_angle(0, 99, 2, 1), std::runtime_error);
+}
+
+TEST(Frame, AddDihedralRejectsUnknownEndpoint) {
+    cpu::Frame f(4);
+    EXPECT_THROW(f.add_dihedral(99, 1, 2, 3, 1), std::runtime_error);
+}
+
+TEST(Frame, AddImproperRejectsUnknownEndpoint) {
+    cpu::Frame f(4);
+    EXPECT_THROW(f.add_improper(0, 1, 2, 99, 1), std::runtime_error);
 }

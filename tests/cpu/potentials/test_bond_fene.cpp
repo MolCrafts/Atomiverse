@@ -66,7 +66,9 @@ TEST(BondFene, LaunchThrowsAtOrBeyondR0) {
 
 TEST(BondFene, LaunchRejectsMissingPartnerBeforePartialEvaluation) {
     auto f = dimer_with_bond(1.0);
-    f.add_bond(0, 999, 0);
+    f.add_bond(0, 1, 0);
+    // Simulate a missing halo partner after the valid topology was built.
+    f.span(kAtom_bond_atom)(0, 1) = 999;
     cpu::Context ctx;
     cpu::BondFene bond({30.0}, {1.5});
     bond.build({ctx, f});

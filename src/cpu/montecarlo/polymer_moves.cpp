@@ -522,20 +522,22 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     const auto tags = frame.span(kAtom_tag);
     const TagInt donor_tag = tags[donor];
     const TagInt recipient_tag = tags[recipient];
-    const bool donor_owns = donor_tag < tags[previous];
-    const int owner = donor_owns ? donor : previous;
-    const TagInt partner = donor_owns ? tags[previous] : donor_tag;
     auto counts = frame.span(kAtom_num_bond);
     auto partners = frame.span(kAtom_bond_atom);
     auto types = frame.span(kAtom_bond_type);
-    for (int i = 0; i < counts[owner]; ++i) {
-        if (partners(owner, i) != partner)
-            continue;
-        --counts[owner];
-        partners(owner, i) = partners(owner, counts[owner]);
-        types(owner, i) = types(owner, counts[owner]);
-        break;
-    }
+    auto remove = [&](int owner, TagInt partner) {
+        for (int i = 0; i < counts[owner]; ++i) {
+            if (partners(owner, i) == partner) {
+                --counts[owner];
+                partners(owner, i) = partners(owner, counts[owner]);
+                types(owner, i) = types(owner, counts[owner]);
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!remove(donor, tags[previous]) && !remove(previous, donor_tag))
+        throw std::runtime_error("Polymer move: selected bond is missing");
 
     auto images = frame.span(kAtom_image);
     const auto recipient_image = std::array{

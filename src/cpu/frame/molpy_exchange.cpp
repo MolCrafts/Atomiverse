@@ -115,7 +115,7 @@ bool copy_identity(const molrs::FrameRef& src, const char* key,
     if (!has_column(src, "atoms", key))
         return false;
     auto values = molrs::frame_column_u64(src, "atoms", key);
-    if (static_cast<int>(values.size()) != n)
+    if (values.size() != static_cast<std::size_t>(n))
         throw std::runtime_error("cpu::from_molpy: field 'atoms."
                                  + std::string(key)
                                  + "' has the wrong dtype or row count");
@@ -137,7 +137,7 @@ void copy_optional_f64(const molrs::FrameRef& src, const char* key,
     if (!has_column(src, "atoms", key))
         return;
     auto values = molrs::frame_column_f64(src, "atoms", key);
-    if (static_cast<int>(values.size()) != n)
+    if (values.size() != static_cast<std::size_t>(n))
         throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
                                  + std::string(key)
                                  + "' has the wrong dtype or row count");
@@ -146,43 +146,45 @@ void copy_optional_f64(const molrs::FrameRef& src, const char* key,
         out[i] = static_cast<T>(values[i]);
 }
 
-/// @brief Read one integer topology column (`atomi`/`atomj`/... or `type_id`).
-///
-/// molpy binds a key's dtype globally: `type` is String everywhere, `type_id`
-/// is UInt. Atomiverse's topology kinds are integers, so they travel as
-/// `type_id`; the connectivity indices stay signed and are read as i32.
-std::vector<int> topology_kind_column(const molrs::FrameRef& src,
-                                      const char* block, int n) {
-    auto values = molrs::frame_column_u64(src, block, "type_id");
-    if (static_cast<int>(values.size()) != n)
-        throw std::runtime_error(
-            "cpu::from_molpy: topology field '" + std::string(block)
-            + ".type_id' is missing or has the wrong dtype/row count");
-    std::vector<int> out(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        out[static_cast<std::size_t>(i)] = static_cast<int>(values[i]);
-    return out;
+int checked_int(std::uint64_t value, std::string_view field) {
+    if (value > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        throw std::runtime_error("cpu::from_molpy: " + std::string(field)
+                                 + " does not fit an int");
+    return static_cast<int>(value);
 }
 
-/// @brief Read one topology connectivity column (`atomi`/`atomj`/`atomk`/
-///        `atoml`).
-///
-/// molpy declares every identifier key UInt (u64 `Idx` since 0.14), so the
-/// endpoint indices are unsigned — they are row numbers into the target node
-/// block and are never negative.
-/// Kinds travel separately as `type_id` (`topology_kind_column`); `type` is a
-/// String force-field label this boundary does not import.
-std::vector<int> topology_column(const molrs::FrameRef& src, const char* block,
-                                 const char* key, int n) {
+int topology_rows(const molrs::FrameRef& src, const char* block) {
+    return molrs::frame_has_block(src, block)
+               ? checked_int(molrs::frame_block_n_rows(src, block), block)
+               : 0;
+}
+
+rust::Vec<std::uint64_t> topology_column(const molrs::FrameRef& src,
+                                         const char* block, const char* key,
+                                         int n) {
     auto values = molrs::frame_column_u64(src, block, key);
-    if (static_cast<int>(values.size()) != n)
+    if (values.size() != static_cast<std::size_t>(n))
         throw std::runtime_error(
             "cpu::from_molpy: topology field '" + std::string(block) + "." + key
             + "' is missing or has the wrong dtype/row count");
-    std::vector<int> out(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        out[static_cast<std::size_t>(i)] = static_cast<int>(values[i]);
-    return out;
+    return values;
+}
+
+std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
+                                  const char* key, int n,
+                                  const std::vector<TagInt>& tags) {
+    const auto rows = topology_column(src, block, key, n);
+    std::vector<TagInt> result;
+    result.reserve(rows.size());
+    for (auto row : rows) {
+        if (row >= tags.size())
+            throw std::runtime_error(
+                "cpu::from_molpy: " + std::string(block) + "." + key
+                + " atom row " + std::to_string(row)
+                + " is outside the atoms block; supply zero-based atom rows");
+        result.push_back(tags[row]);
+    }
+    return result;
 }
 
 template <typename T>
@@ -202,8 +204,8 @@ Frame materialize(const molrs::FrameRef& src) {
     auto x = require_f64(src, "atoms", "x");
     auto y = require_f64(src, "atoms", "y");
     auto z = require_f64(src, "atoms", "z");
-    const int n = static_cast<int>(x.size());
-    if (static_cast<int>(y.size()) != n || static_cast<int>(z.size()) != n)
+    const int n = checked_int(x.size(), "atom count");
+    if (y.size() != x.size() || z.size() != x.size())
         throw std::runtime_error(
             "cpu::from_molpy: required atom columns have inconsistent rows");
 
@@ -244,7 +246,7 @@ Frame materialize(const molrs::FrameRef& src) {
 
     if (has_column(src, "atoms", "tag")) {
         auto tags = molrs::frame_column_i32(src, "atoms", "tag");
-        if (static_cast<int>(tags.size()) != n)
+        if (tags.size() != static_cast<std::size_t>(n))
             throw std::runtime_error(
                 "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
                 "dtype or row count");
@@ -264,7 +266,7 @@ Frame materialize(const molrs::FrameRef& src) {
         if (!has_column(src, "atoms", axes[d]))
             continue;
         auto values = molrs::frame_column_i32(src, "atoms", axes[d]);
-        if (static_cast<int>(values.size()) != n)
+        if (values.size() != static_cast<std::size_t>(n))
             throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
                                      + std::string(axes[d])
                                      + "' has the wrong dtype or row count");
@@ -274,54 +276,51 @@ Frame materialize(const molrs::FrameRef& src) {
 
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, n);
-    const int nb =
-        (molrs::frame_has_block(src, "bonds")
-             ? static_cast<int>(molrs::frame_block_n_rows(src, "bonds"))
-             : 0);
+    if (frame.meta.get(kTagIndex).size() != x.size())
+        throw std::runtime_error(
+            "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
+    const TagInt* atom_tags = frame.span(kAtom_tag).data();
+    const std::vector<TagInt> tags(atom_tags, atom_tags + n);
+    const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
-        auto atomi = topology_column(src, "bonds", "atomi", nb);
-        auto atomj = topology_column(src, "bonds", "atomj", nb);
-        auto kind = topology_kind_column(src, "bonds", nb);
+        auto atomi = endpoint_tags(src, "bonds", "atomi", nb, tags);
+        auto atomj = endpoint_tags(src, "bonds", "atomj", nb, tags);
+        auto kind = topology_column(src, "bonds", "type_id", nb);
         for (int k = 0; k < nb; ++k)
-            frame.add_bond(atomi[k], atomj[k], kind[k]);
+            frame.add_bond(atomi[k], atomj[k],
+                           checked_int(kind[k], "topology type_id"));
     }
-    const int na =
-        (molrs::frame_has_block(src, "angles")
-             ? static_cast<int>(molrs::frame_block_n_rows(src, "angles"))
-             : 0);
+    const int na = topology_rows(src, "angles");
     if (na > 0) {
-        auto atomi = topology_column(src, "angles", "atomi", na);
-        auto atomj = topology_column(src, "angles", "atomj", na);
-        auto atomk = topology_column(src, "angles", "atomk", na);
-        auto kind = topology_kind_column(src, "angles", na);
+        auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
+        auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
+        auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
+        auto kind = topology_column(src, "angles", "type_id", na);
         for (int k = 0; k < na; ++k)
-            frame.add_angle(atomi[k], atomj[k], atomk[k], kind[k]);
+            frame.add_angle(atomi[k], atomj[k], atomk[k],
+                            checked_int(kind[k], "topology type_id"));
     }
-    const int nd =
-        (molrs::frame_has_block(src, "dihedrals")
-             ? static_cast<int>(molrs::frame_block_n_rows(src, "dihedrals"))
-             : 0);
+    const int nd = topology_rows(src, "dihedrals");
     if (nd > 0) {
-        auto atomi = topology_column(src, "dihedrals", "atomi", nd);
-        auto atomj = topology_column(src, "dihedrals", "atomj", nd);
-        auto atomk = topology_column(src, "dihedrals", "atomk", nd);
-        auto atoml = topology_column(src, "dihedrals", "atoml", nd);
-        auto kind = topology_kind_column(src, "dihedrals", nd);
+        auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
+        auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
+        auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
+        auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
+        auto kind = topology_column(src, "dihedrals", "type_id", nd);
         for (int k = 0; k < nd; ++k)
-            frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k], kind[k]);
+            frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k],
+                               checked_int(kind[k], "topology type_id"));
     }
-    const int ni =
-        (molrs::frame_has_block(src, "impropers")
-             ? static_cast<int>(molrs::frame_block_n_rows(src, "impropers"))
-             : 0);
+    const int ni = topology_rows(src, "impropers");
     if (ni > 0) {
-        auto atomi = topology_column(src, "impropers", "atomi", ni);
-        auto atomj = topology_column(src, "impropers", "atomj", ni);
-        auto atomk = topology_column(src, "impropers", "atomk", ni);
-        auto atoml = topology_column(src, "impropers", "atoml", ni);
-        auto kind = topology_kind_column(src, "impropers", ni);
+        auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
+        auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
+        auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
+        auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
+        auto kind = topology_column(src, "impropers", "type_id", ni);
         for (int k = 0; k < ni; ++k)
-            frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k], kind[k]);
+            frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
+                               checked_int(kind[k], "topology type_id"));
     }
     frame.build_special_list();
 

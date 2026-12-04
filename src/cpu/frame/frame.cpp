@@ -887,33 +887,39 @@ void Frame::rebuild_tag_index(int begin, int end) {
         index.emplace(tags[i], i);
 }
 
-void Frame::add_bond(TagInt ti, TagInt tj, int type_value) {
-    ensure_bonded_storage();
-    const TagInt owner_tag = std::min(ti, tj);
-    const TagInt partner_tag = std::max(ti, tj);
-    const auto& index = meta.get(kTagIndex);
-    auto it = index.find(owner_tag);
+namespace {
+int bonded_row(const TagIndex& index, TagInt tag) {
+    const auto it = index.find(tag);
     if (it == index.end())
-        return;
-    const int row = it->second;
+        throw std::runtime_error(
+            "Frame: unresolved bonded atom tag " + std::to_string(tag)
+            + "; provide every endpoint and rebuild the tag index");
+    return it->second;
+}
+} // namespace
+
+void Frame::add_bond(TagInt ti, TagInt tj, int type_value) {
+    const auto& index = meta.get(kTagIndex);
+    const int row = bonded_row(index, ti);
+    bonded_row(index, tj);
+    ensure_bonded_storage();
     const int slot = span(kAtom_num_bond)[static_cast<std::size_t>(row)];
     grow_bond_per_atom(slot + 1);
     auto num = span(kAtom_num_bond);
     auto partner = span(kAtom_bond_atom);
     auto kind = span(kAtom_bond_type);
-    partner(row, slot) = partner_tag;
+    partner(row, slot) = tj;
     kind(row, slot) = type_value;
     num[static_cast<std::size_t>(row)] = slot + 1;
     atoms_block_().bump_generation_();
 }
 
 void Frame::add_angle(TagInt ti, TagInt tj, TagInt tk, int type_value) {
-    ensure_bonded_storage();
     const auto& index = meta.get(kTagIndex);
-    auto it = index.find(tj);
-    if (it == index.end())
-        return;
-    const int row = it->second;
+    const int row = bonded_row(index, tj);
+    bonded_row(index, ti);
+    bonded_row(index, tk);
+    ensure_bonded_storage();
     const int slot = span(kAtom_num_angle)[static_cast<std::size_t>(row)];
     grow_angle_per_atom(slot + 1);
     auto num = span(kAtom_num_angle);
@@ -928,12 +934,12 @@ void Frame::add_angle(TagInt ti, TagInt tj, TagInt tk, int type_value) {
 
 void Frame::add_dihedral(TagInt ti, TagInt tj, TagInt tk, TagInt tl,
                          int type_value) {
-    ensure_bonded_storage();
     const auto& index = meta.get(kTagIndex);
-    auto it = index.find(tj);
-    if (it == index.end())
-        return;
-    const int row = it->second;
+    const int row = bonded_row(index, tj);
+    bonded_row(index, ti);
+    bonded_row(index, tk);
+    bonded_row(index, tl);
+    ensure_bonded_storage();
     const int slot = span(kAtom_num_dihedral)[static_cast<std::size_t>(row)];
     grow_dihedral_per_atom(slot + 1);
     auto num = span(kAtom_num_dihedral);
@@ -949,12 +955,12 @@ void Frame::add_dihedral(TagInt ti, TagInt tj, TagInt tk, TagInt tl,
 
 void Frame::add_improper(TagInt ti, TagInt tj, TagInt tk, TagInt tl,
                          int type_value) {
-    ensure_bonded_storage();
     const auto& index = meta.get(kTagIndex);
-    auto it = index.find(tj);
-    if (it == index.end())
-        return;
-    const int row = it->second;
+    const int row = bonded_row(index, tj);
+    bonded_row(index, ti);
+    bonded_row(index, tk);
+    bonded_row(index, tl);
+    ensure_bonded_storage();
     const int slot = span(kAtom_num_improper)[static_cast<std::size_t>(row)];
     grow_improper_per_atom(slot + 1);
     auto num = span(kAtom_num_improper);
@@ -982,7 +988,11 @@ void Frame::build_special_list() {
         for (int b = 0; b < num_bond[row]; ++b) {
             auto it = index.find(bonds(row, b));
             if (it == index.end() || it->second >= n)
-                continue;
+                throw std::runtime_error(
+                    "Frame::build_special_list: missing owned bond endpoint "
+                    + std::to_string(bonds(row, b))
+                    + "; build shells on the complete graph before "
+                      "distribution");
             adjacency[static_cast<std::size_t>(row)].push_back(it->second);
             adjacency[static_cast<std::size_t>(it->second)].push_back(row);
         }

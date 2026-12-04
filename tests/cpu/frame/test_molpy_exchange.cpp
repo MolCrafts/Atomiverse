@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -31,6 +32,108 @@ using ATV::cpu::from_molpy;
 using ATV::cpu::to_molpy;
 
 namespace {
+// A molpy endpoint is a zero-based atom row even when tags are sparse.
+auto tagged_chain() {
+    auto fr = molrs::frame_new();
+    const double zeros[4]{};
+    for (auto axis : {"x", "y", "z"})
+        molrs::frame_set_column_f64(*fr, "atoms", axis, {zeros, 4});
+    const std::int32_t tags[]{80, 4, 91, 17};
+    molrs::frame_set_column_i32(*fr, "atoms", "tag", {tags, 4});
+    molrs::KeyedMetaValue units{};
+    units.key = "units_style";
+    units.dtype = molrs::MetaType::String;
+    units.string_value = "real";
+    molrs::frame_set_meta(*fr, std::move(units));
+    return fr;
+}
+
+void column(molrs::FrameRef& fr, const char* block, const char* key,
+            std::initializer_list<std::uint64_t> rows) {
+    molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "bonds", "atomi", {0, 1, 2});
+    column(*fr, "bonds", "atomj", {1, 2, 3});
+    column(*fr, "bonds", "type_id", {5, 6, 7});
+    for (auto block : {"angles", "dihedrals", "impropers"}) {
+        column(*fr, block, "atomi", {3});
+        column(*fr, block, "atomj", {1});
+        column(*fr, block, "atomk", {0});
+        if (std::string_view(block) != "angles")
+            column(*fr, block, "atoml", {2});
+        column(*fr, block, "type_id", {9});
+    }
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_TRUE(f.has_bonded());
+    const std::array<TagInt, 4> tags{80, 4, 91, 17};
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(f.span(kAtom_tag)[i], tags[i]);
+        ASSERT_EQ(f.span(kAtom_num_bond)[i], i < 3 ? 1 : 0);
+        if (i < 3) {
+            EXPECT_EQ(f.span(kAtom_bond_atom)(i, 0), tags[i + 1]);
+            EXPECT_EQ(f.span(kAtom_bond_type)(i, 0), i + 5);
+        }
+        EXPECT_EQ(f.span(kAtom_num_angle)[i], i == 1);
+        EXPECT_EQ(f.span(kAtom_num_dihedral)[i], i == 1);
+        EXPECT_EQ(f.span(kAtom_num_improper)[i], i == 1);
+        int begin = 0;
+        for (int depth = 1; depth <= 3; ++depth) {
+            std::set<TagInt> expected;
+            for (int j = 0; j < 4; ++j)
+                if (std::abs(i - j) == depth)
+                    expected.insert(tags[j]);
+            const int end = f.span(kAtom_nspecial)(i, depth - 1);
+            ASSERT_EQ(end - begin, expected.size());
+            for (; begin < end; ++begin)
+                EXPECT_EQ(expected.erase(f.span(kAtom_special)(i, begin)), 1u);
+        }
+    }
+    EXPECT_EQ(f.span(kAtom_angle_atom)(1, 0), 17);
+    EXPECT_EQ(f.span(kAtom_angle_atom)(1, 1), 80);
+    for (auto key : {kAtom_dihedral_atom, kAtom_improper_atom}) {
+        EXPECT_EQ(f.span(key)(1, 0), 17);
+        EXPECT_EQ(f.span(key)(1, 1), 80);
+        EXPECT_EQ(f.span(key)(1, 2), 91);
+    }
+    for (auto key :
+         {kAtom_angle_type, kAtom_dihedral_type, kAtom_improper_type})
+        EXPECT_EQ(f.span(key)(1, 0), 9);
+}
+
+TEST(MolpyExchange, FromMolpyRejectsInvalidTopology) {
+    using namespace ATV;
+    for (auto block : {"bonds", "angles", "dihedrals", "impropers"}) {
+        SCOPED_TRACE(block);
+        const int arity = std::string_view(block) == "bonds"    ? 2
+                          : std::string_view(block) == "angles" ? 3
+                                                                : 4;
+        const char* keys[]{"atomi", "atomj", "atomk", "atoml"};
+        for (int missing = 0; missing < arity; ++missing) {
+            auto fr = tagged_chain();
+            for (int k = 0; k < arity; ++k)
+                column(*fr, block, keys[k],
+                       {k == missing ? (1ULL << 32) : std::uint64_t(k)});
+            column(*fr, block, "type_id", {1});
+            EXPECT_THROW(cpu::from_molpy(*fr), std::runtime_error);
+        }
+    }
+    auto fr = tagged_chain();
+    column(*fr, "bonds", "atomi", {0});
+    column(*fr, "bonds", "atomj", {4});
+    column(*fr, "bonds", "type_id", {1});
+    EXPECT_THROW(cpu::from_molpy(*fr), std::runtime_error);
+    column(*fr, "bonds", "atomj", {1});
+    column(*fr, "bonds", "type_id", {1ULL << 32});
+    EXPECT_THROW(cpu::from_molpy(*fr), std::runtime_error);
+    auto dup = tagged_chain();
+    const std::int32_t tags[]{80, 4, 91, 4};
+    molrs::frame_set_column_i32(*dup, "atoms", "tag", {tags, 4});
+    EXPECT_THROW(cpu::from_molpy(*dup), std::runtime_error);
+}
 
 /// @brief Two hydrogen atoms in a 20 Å cubic box; `declared` adds the
 ///        `units_style = electronic` annotation.
@@ -129,10 +232,8 @@ namespace {
         *fr, "atoms", "tag",
         ::rust::Slice<const std::int32_t>(tag.data(), tag.size()));
 
-    // Topology: one bond, one angle, one dihedral. molpy topology columns
-    // reference atoms by tag (materialize scatters them via the tag->local
-    // map), so use the atom tags {10,11,12} above -- not row indices.
-    const std::vector<std::uint64_t> bi = {10}, bj = {11}, bt = {1};
+    // molpy endpoints are zero-based rows into atoms, whose tags are 10, 11, 12.
+    const std::vector<std::uint64_t> bi = {0}, bj = {1}, bt = {1};
     molrs::frame_set_column_u64(
         *fr, "bonds", "atomi",
         ::rust::Slice<const std::uint64_t>(bi.data(), bi.size()));
@@ -143,7 +244,7 @@ namespace {
         *fr, "bonds", "type_id",
         ::rust::Slice<const std::uint64_t>(bt.data(), bt.size()));
 
-    const std::vector<std::uint64_t> ai = {10}, aj = {11}, ak = {12}, at = {1};
+    const std::vector<std::uint64_t> ai = {0}, aj = {1}, ak = {2}, at = {1};
     molrs::frame_set_column_u64(
         *fr, "angles", "atomi",
         ::rust::Slice<const std::uint64_t>(ai.data(), ai.size()));
@@ -157,7 +258,7 @@ namespace {
         *fr, "angles", "type_id",
         ::rust::Slice<const std::uint64_t>(at.data(), at.size()));
 
-    const std::vector<std::uint64_t> di = {10}, dj = {11}, dk = {12}, dl = {12},
+    const std::vector<std::uint64_t> di = {0}, dj = {1}, dk = {2}, dl = {2},
                                      dt = {1};
     molrs::frame_set_column_u64(
         *fr, "dihedrals", "atomi",
@@ -352,7 +453,7 @@ TEST(MolpyExchange, FromMolpyScattersTopologyByTagAndReadsBox) {
     ASSERT_EQ(n_dihedral, 1);
 
     // cpu side: topology scattered into the per-atom layout, keyed by tag.
-    // bond (tags 10-11): smaller tag 10 -> row 0 owns; partner tag 11.
+    // bond (tags 10-11): first endpoint 10 -> row 0 owns; partner tag 11.
     ASSERT_EQ(cf.span(ATV::kAtom_num_bond)[0], 1);
     EXPECT_EQ(cf.span(ATV::kAtom_bond_atom)(0, 0), 11);
     EXPECT_EQ(cf.span(ATV::kAtom_bond_type)(0, 0), 1);
@@ -836,15 +937,15 @@ TEST(MolpyExchange, ToMolpyLeavesNonContractFieldsUntouched) {
     auto bj = molrs::frame_column_u64(*fr, "bonds", "atomj");
     auto bt = molrs::frame_column_u64(*fr, "bonds", "type_id");
     ASSERT_EQ(bi.size(), 1u);
-    EXPECT_EQ(bi[0], 10);
-    EXPECT_EQ(bj[0], 11);
+    EXPECT_EQ(bi[0], 0);
+    EXPECT_EQ(bj[0], 1);
     EXPECT_EQ(bt[0], 1);
     auto ak = molrs::frame_column_u64(*fr, "angles", "atomk");
     ASSERT_EQ(ak.size(), 1u);
-    EXPECT_EQ(ak[0], 12);
+    EXPECT_EQ(ak[0], 2);
     auto dl = molrs::frame_column_u64(*fr, "dihedrals", "atoml");
     ASSERT_EQ(dl.size(), 1u);
-    EXPECT_EQ(dl[0], 12);
+    EXPECT_EQ(dl[0], 2);
 }
 
 // py-md-npt ac-002: a barostatted cell is an OUTPUT of a run, so a Box

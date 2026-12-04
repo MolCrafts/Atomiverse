@@ -109,9 +109,9 @@ def compile(forcefield: Any, frame: Any, units: str | None = None, *, reference:
     forcefield : molpy.ff.forcefield.ForceField
         The force field the frame was typed against.
     frame : molpy.Frame
-        The typed system: ``atoms`` with ``x``/``y``/``z``, ``atomic_number``,
-        ``type`` (force-field atom types), ``charge`` [e] when a Coulomb style
-        is present, and a box; topology blocks with their ``type`` labels, as
+        The typed system: ``atoms`` with ``x``/``y``/``z``, optional
+        ``atomic_number``, force-field labels (``type``) or numeric ``type_id``,
+        ``charge`` [e] when a Coulomb style is present, and a box; topology blocks with their ``type`` labels, as
         ``Atomistic.to_frame()`` writes a typed molecule. It is not modified.
     units : str, optional
         LAMMPS ``units`` style of the run the evaluators are for; default
@@ -153,6 +153,24 @@ def compile(forcefield: Any, frame: Any, units: str | None = None, *, reference:
         )
 
     work = frame.copy()
+    atoms = work["atoms"]
+    if "type" not in atoms:
+        if "type_id" not in atoms:
+            raise ForceFieldError("provide atoms.type labels or numeric atoms.type_id")
+        # Numeric LAMMPS type names are also the lookup names for molpy's
+        # materialize_params. Add labels only to this private copy.
+        atoms.insert("type", np.asarray(atoms["type_id"]).astype(str))
+    labels = [str(t) for t in np.asarray(atoms["type"])]
+    if "type_id" in atoms:
+        indices = np.asarray(atoms["type_id"])
+        if np.any(indices > np.iinfo(np.int32).max):
+            raise ForceFieldError("atoms.type_id exceeds the engine integer range")
+        pairs = set(zip(labels, map(int, indices), strict=True))
+        atom_types = dict(pairs)
+        if len(pairs) != len(atom_types) or len(pairs) != len(set(atom_types.values())):
+            raise ForceFieldError("each atoms.type label must correspond to exactly one type_id and vice versa")
+    else:
+        atom_types = {name: i for i, name in enumerate(sorted(set(labels)))}
     ff = forcefield
     if any(s.category == "improper" and s.name == "periodic" for s in styles):
         ff = forcefield.to_form("improper", "cvff")
@@ -171,7 +189,6 @@ def compile(forcefield: Any, frame: Any, units: str | None = None, *, reference:
     reference = reference or _reference(frame)
     reference_args = reference._args() if reference else (None, "")
     conv = _Converter(specs, forcefield.units, run_units, reference_args)
-    atom_types = sorted({str(t) for t in np.asarray(work["atoms"]["type"])})
     if "units_style" not in frame.meta:
         raise ForceFieldError("the Frame declares no units_style; annotate its source units first")
     source_units = str(frame.meta["units_style"])
@@ -315,31 +332,44 @@ def _kinds(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return table, index.astype(np.uint64).reshape(-1)
 
 
-def _driver_frame(work: Any, atom_types: list[str]) -> Any:
+def _driver_frame(work: Any, atom_types: dict[str, int]) -> Any:
     """Atoms (positions, mass, charge, Z, integer type) and the box."""
     import molpy
 
     atoms = work["atoms"]
-    index = {name: i for i, name in enumerate(atom_types)}
     block = molpy.Block()
     for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
-        if key not in atoms.keys():
+        if key not in atoms:
             continue
         block.insert(key, _column(atoms, key).astype(np.float64))
-    if "charge" in atoms.keys():
+    if "charge" in atoms:
         block.insert("charge", _column(atoms, "charge").astype(np.float64))
-    mass = _column(atoms, "mass") if "mass" in atoms.keys() else _dense(atoms, _PREFIX + "mass", "atoms")
+    mass = _column(atoms, "mass") if "mass" in atoms else _dense(atoms, _PREFIX + "mass", "atoms")
     block.insert("mass", np.asarray(mass, dtype=np.float64))
-    block.insert("atomic_number", _column(atoms, "atomic_number").astype(np.uint64))
-    block.insert(
-        "type_id",
-        np.array([index[str(t)] for t in _column(atoms, "type")], dtype=np.uint64),
-    )
+    if "atomic_number" in atoms:
+        block.insert("atomic_number", _column(atoms, "atomic_number").astype(np.uint64))
+    for key in ("tag", "ix", "iy", "iz"):
+        if key in atoms:
+            block.insert(key, _column(atoms, key))
+    if "id" in atoms:
+        ids = _column(atoms, "id")
+        if np.any(ids > np.iinfo(np.int32).max):
+            raise ForceFieldError("atoms.id exceeds the i32 tag range")
+        if "tag" in atoms and not np.array_equal(ids, _column(atoms, "tag")):
+            raise ForceFieldError("atoms.id and atoms.tag disagree")
+        block.insert("tag", ids.astype(np.int32))
+    if "type_id" in atoms:
+        block.insert("type_id", _column(atoms, "type_id"))
+    else:
+        block.insert("type_id", np.array([atom_types[str(t)] for t in _column(atoms, "type")], dtype=np.uint64))
     out = molpy.Frame()
     out["atoms"] = block
     out.box = work.box
     for key in work.meta.keys():
-        out.meta[key] = work.meta[key]
+        # LAMMPS reader metadata includes coefficient text and mass/label
+        # documents. The source Frame retains them for the force-field reader.
+        if not key.startswith("lammps_"):
+            out.meta[key] = work.meta[key]
     return out
 
 
@@ -357,7 +387,7 @@ def _mix(rule: str, ei: float, si: float, ej: float, sj: float) -> tuple[float, 
     raise ForceFieldError(f"pair lj/cut: unknown mixing rule {rule!r}")
 
 
-def _lj_cut(style: Any, conv: _Converter, atom_types: list[str], special: tuple) -> tuple[Any, float]:
+def _lj_cut(style: Any, conv: _Converter, atom_types: dict[str, int], special: tuple) -> tuple[Any, float]:
     """``pair lj/cut`` → per-type ``PairLJCut`` over the frame's atom types."""
     params = style.params
     if float(params.get("n", 12.0)) != 12.0 or float(params.get("m", 6.0)) != 6.0:
@@ -381,13 +411,13 @@ def _lj_cut(style: Any, conv: _Converter, atom_types: list[str], special: tuple)
         raise ForceFieldError(f"pair lj/cut: no like-pair row for atom type(s) {missing}")
 
     rows = []
-    for a, name_a in enumerate(atom_types):
-        for b in range(a, len(atom_types)):
-            name_b = atom_types[b]
+    names = sorted(atom_types, key=atom_types.__getitem__)
+    for i, name_a in enumerate(names):
+        for name_b in names[i:]:
             row = cross.get(frozenset((name_a, name_b)))
             if row is None:
-                row = diag[name_a] if a == b else _mix(rule, *diag[name_a], *diag[name_b])
-            rows.append(_cpp.LJTypeCoeff(a, b, row[0], row[1]))
+                row = diag[name_a] if name_a == name_b else _mix(rule, *diag[name_a], *diag[name_b])
+            rows.append(_cpp.LJTypeCoeff(atom_types[name_a], atom_types[name_b], row[0], row[1]))
     term = _cpp.PairLJCut(rows, cutoff, *special, energy_shift=shift)
     return term, cutoff
 

@@ -128,7 +128,7 @@ DistanceConstraints::discover_local_(const cpu::Context& ctx,
     const auto tag = frame.span(kAtom_tag);
 
     // Only OWNED rows are scanned, and that is exactly right: LAMMPS bond ownership
-    // gives every bond to its smaller-tag atom, and every angle to its centre atom, so
+    // gives every bond to its first endpoint, and every angle to its centre atom, so
     // summing the per-rank discoveries over all ranks yields each constraint exactly
     // once — no double counting, nothing missed.
     for (int i = 0; i < n_own; ++i) {

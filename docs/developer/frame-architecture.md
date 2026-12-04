@@ -212,8 +212,12 @@ key/value metadata, and no legacy decoder.
 
 The division of labour:
 
-- molpy flat bonds / angles / dihedrals become CPU per-row global-tag topology
-  during `from_molpy`;
+- molpy bond, angle, dihedral and improper endpoints are zero-based atom rows.
+  Import maps them to global tags. The first bond endpoint and the second
+  angle, dihedral or improper endpoint own each ordered tuple. Build the three
+  special-neighbor shells from the complete bond graph before distribution.
+  Single-GPU upload maps each ordered endpoint back to a device row once.
+  Duplicate atom tags and unresolved endpoints raise errors.
 - element identity has exactly one public owner, `molrs::Element`. Atomiverse
   declares no alias, no second enum and no implicit conversion. The ExtXYZ
   entry point consumes the `species` column that format prescribes, produces

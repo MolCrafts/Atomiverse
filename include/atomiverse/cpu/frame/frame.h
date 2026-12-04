@@ -118,6 +118,7 @@ class Frame {
     void release_tag_index();
     void rebuild_tag_index(int begin, int end);
 
+    /// @brief Store an ordered bond once, on its first endpoint. Both tags must resolve.
     void add_bond(TagInt ti, TagInt tj, int type);
     void add_angle(TagInt ti, TagInt tj, TagInt tk, int type);
     void add_dihedral(TagInt ti, TagInt tj, TagInt tk, TagInt tl, int type);

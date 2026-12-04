@@ -309,3 +309,40 @@ def test_an_ewald_style_is_refused_by_name():
     frame = _frame([(0, 0, 0), (4.0, 0, 0)], ["a", "a"], [0.0, 0.0])
     with pytest.raises(ForceFieldError, match="coul/long/pme"):
         avff.compile(ff, frame, units="real")
+
+
+def test_numeric_lammps_types_without_species():
+    frame = molpy.io.read_lammps_data(b"""Two lithium sites
+
+2 atoms
+90 atom types
+
+0 40 xlo xhi
+0 40 ylo yhi
+0 40 zlo zhi
+
+Masses
+
+90 6.94
+
+Atoms # full
+
+712 1 90 0.7 1 1 1 -1 0 0
+35 1 90 0.7 5 1 1 2 0 0
+""")
+    frame.meta["units_style"] = "real"
+    ff = molpy.ff.forcefield.ForceField("numeric", units="real")
+    li = ff.def_style("atom", "full").def_type("90", mass=6.94)
+    ff.def_style("pair", "lj/cut", {"cutoff": CUTOFF, "mixing": "arithmetic"}).def_type(
+        "li-li", li, li, epsilon=0.1, sigma=3.0
+    )
+    system = avff.compile(ff, frame, units="real")
+    out = system.frame["atoms"]
+    np.testing.assert_array_equal(out["type_id"], [90, 90])
+    np.testing.assert_array_equal(out["tag"], [712, 35])
+    np.testing.assert_array_equal(out["ix"], [-1, 2])
+    assert "atomic_number" not in out.keys()
+    assert _energy(system) == pytest.approx(4 * 0.1 * ((3 / 4) ** 12 - (3 / 4) ** 6))
+    frame["atoms"].insert("id", np.array([2**32 + 712, 35], dtype=np.uint64))
+    with pytest.raises(ForceFieldError, match="i32 tag range"):
+        avff.compile(ff, frame, units="real")

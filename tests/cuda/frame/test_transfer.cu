@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <type_traits>
 #include <vector>
 
@@ -150,4 +152,28 @@ TEST(Transfer, ToCudaFlattensTopologyIntoDeviceTables) {
     EXPECT_NE(d_frame.scalars, nullptr);
 
     cuda::destroy(d_frame);
+}
+
+TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
+    cpu::Frame host(4);
+    const std::array<TagInt, 4> tags{80, 4, 91, 17};
+    std::copy(tags.begin(), tags.end(), host.span(kAtom_tag).data());
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, 4);
+    host.add_improper(17, 4, 80, 91, 63);
+    auto device = cpu::to_cuda(host);
+    EXPECT_EQ(device.n_impropers(), 1);
+    auto read = [](const int* column) {
+        int value = -1;
+        EXPECT_EQ(
+            cudaMemcpy(&value, column, sizeof(value), cudaMemcpyDeviceToHost),
+            cudaSuccess);
+        return value;
+    };
+    EXPECT_EQ(read(device.impropers.atomi), 3);
+    EXPECT_EQ(read(device.impropers.atomj), 1);
+    EXPECT_EQ(read(device.impropers.atomk), 0);
+    EXPECT_EQ(read(device.impropers.atoml), 2);
+    EXPECT_EQ(read(device.impropers.type), 63);
+    cuda::destroy(device);
 }
