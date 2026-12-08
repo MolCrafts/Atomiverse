@@ -7,7 +7,9 @@
 /// mixer keeps that history vector and nothing else.
 #pragma once
 
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 #include "atomiverse/cuda/frame/types.cuh"
 

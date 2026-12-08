@@ -10,7 +10,7 @@
 
 #include "atomiverse/core/precision.h"
 #include <cstdint>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <map>
 #include <vector>
 
@@ -251,6 +251,9 @@ class Backend {
     std::vector<SegmentMemo> segment_memo_;   ///< Indexed by segment ordinal.
     std::vector<EvaluationDemand> demands_;   ///< MD plans only.
     bool gate_evaluation_ = false;
+#ifdef ATV_GPU_HIP
+    bool hip_md_graphs_ = false;
+#endif
     bool virial_demanded_ = false;
     /// A loaded component `tilts_box()`: kernels must take the general-cell
     /// specialization even while the published cell is still orthorhombic,

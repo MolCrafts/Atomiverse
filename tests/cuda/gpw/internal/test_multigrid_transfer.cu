@@ -8,8 +8,8 @@
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <utility>
 #include <vector>

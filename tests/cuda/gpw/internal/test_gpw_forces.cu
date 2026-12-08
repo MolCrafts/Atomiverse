@@ -16,7 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>

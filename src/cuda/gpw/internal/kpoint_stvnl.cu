@@ -11,7 +11,7 @@
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 
 #include <cmath>
-#include <cuComplex.h>
+#include <atomiverse/cuda/device/compat/cuComplex.h>
 #include <stdexcept>
 #include <string>
 #include <vector>

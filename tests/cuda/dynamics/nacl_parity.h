@@ -15,7 +15,7 @@
 #include <type_traits>
 #include <vector>
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"

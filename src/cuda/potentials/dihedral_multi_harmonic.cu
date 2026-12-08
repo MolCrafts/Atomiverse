@@ -9,7 +9,7 @@
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "internal/topology_types.cuh"
 #include <cmath>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {

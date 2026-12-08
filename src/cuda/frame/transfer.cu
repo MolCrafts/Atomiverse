@@ -31,7 +31,7 @@
 #include <string>
 #include <type_traits>
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <vector>
 
 namespace ATV {

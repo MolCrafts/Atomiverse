@@ -8,15 +8,15 @@
 #include "atomiverse/cuda/dynamics/init.cuh"
 #include "atomiverse/cuda/dynamics/kinetic_energy.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <cstdint>
-#include <cublas_v2.h>
 #include <memory>
 #include <random>
 #include <type_traits>
 #include <vector>
 
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 

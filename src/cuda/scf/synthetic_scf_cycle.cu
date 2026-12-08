@@ -3,7 +3,7 @@
 
 #include "atomiverse/cuda/scf/internal/synthetic_scf_cycle.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/cuda/frame/types.cuh"
 

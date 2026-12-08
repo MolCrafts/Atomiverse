@@ -5,11 +5,11 @@
 
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 
-#include <cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <limits>
 #include <stdexcept>
-#include <thrust/iterator/counting_iterator.h>
-#include <thrust/iterator/transform_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -128,7 +128,7 @@ void one_center_fock(int n_atoms, int n, const NDDOAtom* atoms,
         ATV_CUDA_CHECK(cudaMemcpyAsync(
             fock, hcore, static_cast<std::size_t>(nn) * sizeof(double),
             cudaMemcpyDeviceToDevice, stream));
-    fock_kernel<<<n_atoms, kWarpSize, 0, stream>>>(
+    fock_kernel<<<n_atoms, warp::kSubgroupSize, 0, stream>>>(
         n, atoms, density, spin_density, fock, spin_scale);
     ATV_CUDA_CHECK(cudaGetLastError());
 }

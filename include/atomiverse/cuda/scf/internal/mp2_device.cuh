@@ -3,8 +3,8 @@
 #pragma once
 
 #include <cstddef>
-#include <cublas_v2.h>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cuda/frame/frame.cuh"

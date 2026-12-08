@@ -50,8 +50,8 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/planewave/internal/fft.cuh"
 #include <complex>
-#include <cublas_v2.h>
-#include <cufft.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 #include <stdexcept>
 #include <vector>
 

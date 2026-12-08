@@ -3,7 +3,7 @@
 ///        engine (`internal/cluster_tile.cuh`, term `tile::Coulomb` =
 ///        `potentials::CoulKernel`). Must share α with KSpacePME /
 ///        KSpaceEwald.
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <stdexcept>
 #include <type_traits>
 

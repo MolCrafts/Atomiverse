@@ -30,6 +30,7 @@ MODULE_TO_DEFINE: Dict[str, str] = {
     "am1": "ATV_BUILD_SEMIEMPIRICAL",
     "cuda": "ATV_BUILD_CUDA",
     "class2": "ATV_BUILD_CLASS2",
+    "hip": "ATV_BUILD_HIP",
     "kspace": "ATV_BUILD_KSPACE",
     "potentials": "ATV_BUILD_POTENTIALS",
     "neighbor": "ATV_BUILD_NEIGHBOR",

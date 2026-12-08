@@ -2,7 +2,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include <cstddef>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 namespace ATV::cuda {
 // ── Zero initializers ────────────────────────────────────────────────
 

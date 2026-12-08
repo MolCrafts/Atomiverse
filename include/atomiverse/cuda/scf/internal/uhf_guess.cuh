@@ -5,9 +5,9 @@
 #include "atomiverse/cuda/scf/internal/uhf_guess_data.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-#include <cublas_v2.h>
-#include <cuda_runtime.h>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 namespace ATV::cuda::scf::internal {
 

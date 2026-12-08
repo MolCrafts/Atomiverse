@@ -60,7 +60,7 @@ struct R4Term {
     T fpair;  ///< −(dU/dr)/r [eV/Å²]: F_i = fpair · (x_i − x_j).
 };
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_LJ_TABLE_HD __host__ __device__
 #else
 #define ATV_LJ_TABLE_HD
@@ -83,7 +83,7 @@ struct R4Term {
 template <typename T>
 ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0) {
     const T r2inv = T(1) / r2;
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     const T rinv = rsqrt(r2);
 #else
     const T rinv = T(1) / std::sqrt(r2);

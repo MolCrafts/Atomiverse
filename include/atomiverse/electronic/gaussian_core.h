@@ -24,7 +24,7 @@ struct PairValue {
     double energy;       // Hartree.
     double force_over_r; // Ha/Bohr^2; F_a = this * displacement is Ha/Bohr.
 };
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline PairValue evaluate_pair(const Pair& pair) {

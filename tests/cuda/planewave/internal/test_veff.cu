@@ -8,7 +8,7 @@
 /// test cannot detect a launcher that drops the imaginary part.
 #include "atomiverse/cuda/planewave/internal/veff.cuh"
 #include <cmath>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

@@ -8,6 +8,7 @@
 /// CSR entry). See cuda-openmm-md chain / docs/developer/project-contract.md OpenMM engine rule.
 
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 #include <cstddef>
@@ -17,8 +18,9 @@ namespace ATV::cuda::md::nlist {
 
 /// @brief Atoms per cluster (OpenMM Eastman–Pande tile width).
 /// Locked equal to public `cuda::kOpenmmClusterSize`.
-inline constexpr int kClusterSize = 32;
-static_assert(kClusterSize == 32, "OpenMM cluster size is 32");
+inline constexpr int kClusterSize = kOpenmmClusterSize;
+static_assert(kClusterSize == warp::kSubgroupSize,
+              "One GPU subgroup processes each OpenMM cluster");
 
 /// @brief uint64 words of interaction mask per CSR cluster-pair.
 ///

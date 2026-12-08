@@ -4,8 +4,8 @@
 ///        the LAMMPS `pair_modify tail` correction and the curvature walk
 ///        of the configurational temperature. Mirrors `cpu::PairBorn`.
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
 #include <type_traits>

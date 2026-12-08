@@ -8,10 +8,10 @@
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
-#include <cub/block/block_radix_sort.cuh>
-#include <cub/block/block_reduce.cuh>
-#include <cuda/functional>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cub/block/block_radix_sort.cuh>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 #include <cmath>
 #include <limits>

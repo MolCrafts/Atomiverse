@@ -27,7 +27,7 @@
 
 #include <cmath>
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_PAIR_HD __host__ __device__
 #else
 #define ATV_PAIR_HD
@@ -49,42 +49,42 @@ struct PairContribution {
 // __CUDA_ARCH__). Batch overloads are added below, only in non-CUDA TUs.
 
 ATV_PAIR_HD inline double av_sqrt(double x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::sqrt(x);
 #else
     return std::sqrt(x);
 #endif
 }
 ATV_PAIR_HD inline float av_sqrt(float x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::sqrtf(x);
 #else
     return std::sqrt(x);
 #endif
 }
 ATV_PAIR_HD inline double av_exp(double x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::exp(x);
 #else
     return std::exp(x);
 #endif
 }
 ATV_PAIR_HD inline float av_exp(float x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::expf(x);
 #else
     return std::exp(x);
 #endif
 }
 ATV_PAIR_HD inline double av_erfc(double x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::erfc(x);
 #else
     return std::erfc(x);
 #endif
 }
 ATV_PAIR_HD inline float av_erfc(float x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::erfcf(x);
 #else
     return std::erfc(x);
@@ -95,7 +95,7 @@ ATV_PAIR_HD inline float av_erfc(float x) {
 /// `erfcx(x)·exp(-x²)` reuses that exponential (erfc would evaluate its
 /// own); on the host plain erfc.
 ATV_PAIR_HD inline double av_erfc_exp(double x, double expm2) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::erfcx(x) * expm2;
 #else
     (void)expm2;
@@ -103,7 +103,18 @@ ATV_PAIR_HD inline double av_erfc_exp(double x, double expm2) {
 #endif
 }
 ATV_PAIR_HD inline float av_erfc_exp(float x, float expm2) {
-#if defined(__CUDA_ARCH__)
+#if defined(ATV_GPU_HIP) && defined(__HIP_DEVICE_COMPILE__)
+    // Evaluate the same polynomial with wider intermediates on AMD to
+    // avoid losing several float ulps to cancellation near the origin.
+    const double t = 1.0 / (1.0 + 0.3275911 * double(x));
+    return static_cast<float>(
+        t
+        * (0.254829592
+           + t
+                 * (-0.284496736
+                    + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+        * double(expm2));
+#elif defined(__CUDA_ARCH__)
     // Abramowitz & Stegun 7.1.26, the polynomial LAMMPS pair styles use
     // (EWALD_P, A1..A5): |error| < 1.5e-7, the resolution of this float
     // path. erfcxf cost 9% of the tile kernel on an A100 (541,296 atoms).
@@ -130,7 +141,7 @@ ATV_PAIR_HD inline float pair_inside(float r2, float rc2) {
     return r2 < rc2 ? 1.0f : 0.0f;
 }
 
-#if !defined(__CUDACC__)
+#if !defined(__CUDACC__) && !defined(__HIPCC__)
 // SIMD batch overloads (CPU only). erfc/exp/sqrt/select are xsimd primitives.
 inline xsimd::batch<double> av_sqrt(xsimd::batch<double> x) {
     return xsimd::sqrt(x);
@@ -208,7 +219,7 @@ struct CoulKernel {
 
     template <class T>
     ATV_PAIR_HD PairContribution<T> raw(T r2, T qi, T qj) const {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         // One reciprocal square root instead of a square root and two
         // divisions; a combined tile term shares it with its LJ part.
         const T inv_r = ::rsqrt(r2);

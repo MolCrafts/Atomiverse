@@ -7,7 +7,7 @@
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
 
 #include <cmath>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <vector>
 

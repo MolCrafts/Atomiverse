@@ -40,7 +40,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <map>
 #include <set>
 #include <stdexcept>

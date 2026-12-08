@@ -15,7 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
-#include <thrust/device_vector.h>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
 namespace ATV::cuda::md {
 namespace {

@@ -5,9 +5,9 @@
 
 #include "atomiverse/cuda/scf/mp2.cuh"
 
-#include <cub/device/device_reduce.cuh>
-#include <thrust/iterator/counting_iterator.h>
-#include <thrust/iterator/transform_iterator.h>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
 
 #include <cmath>
 #include <exception>

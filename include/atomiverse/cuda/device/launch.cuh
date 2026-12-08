@@ -2,10 +2,11 @@
 /// @brief Launch geometry and component-wise reduction operator for CUB.
 #pragma once
 
-#include <cub/block/block_reduce.cuh>
-#include <cuda/functional>
-#include <cuda/std/array>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
+#include <atomiverse/cuda/device/compat/cuda/std/array.h>
+#include "atomiverse/cuda/device/warp.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/cuda/frame/types.cuh"
 
@@ -17,17 +18,6 @@ namespace ATV::cuda {
 /// Volta / Ampere / Ada / Hopper architectures. Changing this single
 /// constant rescales every kernel in the codebase.
 inline constexpr int kDefaultBlock = 256;
-
-/// @brief CUDA warp size — fixed at 32 for every NVIDIA GPU generation
-///        through Hopper. Named so kernel-launch sites don't have to
-///        spell `>> 5` or `/ 32` repeatedly when sizing per-warp
-///        scratch.
-inline constexpr int kWarpSize = 32;
-
-/// @brief Number of warps per thread block (ceil division).
-__host__ __device__ inline int warps_per_block(int block = kDefaultBlock) {
-    return (block + kWarpSize - 1) / kWarpSize;
-}
 
 /// @brief Compute 1D grid dimension for @p n_elements.
 /// @return At least 1 block, even when @p n_elements is 0.

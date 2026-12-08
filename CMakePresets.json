@@ -35,6 +35,31 @@
       "description": "Default local configure. Product modules follow AtvProductModules defaults. Enable HF/PW/\u2026 only when testing them."
     },
     {
+      "name": "hip-unit",
+      "inherits": "cpu-unit-base",
+      "displayName": "HIP unit (classical, gfx90a)",
+      "binaryDir": "${sourceDir}/build-hip",
+      "cacheVariables": {
+        "ATV_BUILD_HIP": "ON",
+        "ATV_BUILD_SEMIEMPIRICAL": "OFF",
+        "CMAKE_HIP_ARCHITECTURES": "gfx90a"
+      }
+    },
+    {
+      "name": "hip-unit-all",
+      "inherits": "hip-unit",
+      "displayName": "HIP unit + all GPU modules",
+      "binaryDir": "${sourceDir}/build-hip/all",
+      "cacheVariables": {
+        "ATV_BUILD_HF": "ON",
+        "ATV_BUILD_PW": "ON",
+        "ATV_BUILD_GPW": "ON",
+        "ATV_BUILD_KSPACE": "ON",
+        "ATV_BUILD_SEMIEMPIRICAL": "ON",
+        "ATV_BUILD_PYTHON": "ON"
+      }
+    },
+    {
       "name": "cpu-unit-hf",
       "inherits": "cpu-unit-base",
       "displayName": "CPU unit + HF",
@@ -82,6 +107,18 @@
     }
   ],
   "buildPresets": [
+    {
+      "name": "hip-unit",
+      "configurePreset": "hip-unit",
+      "targets": ["test_cuda_md_primitives", "atv_tests_cuda", "test_cuda_atom_cell_sort"],
+      "jobs": 16
+    },
+    {
+      "name": "hip-unit-all",
+      "configurePreset": "hip-unit-all",
+      "targets": ["_atomiverse", "atv_hip_tests"],
+      "jobs": 16
+    },
     {
       "name": "cpu-unit",
       "configurePreset": "cpu-unit",

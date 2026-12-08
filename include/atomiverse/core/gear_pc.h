@@ -30,7 +30,7 @@
 /// leaves a start-up offset of lower order (see `GearPC`).
 #pragma once
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_MD_HD __host__ __device__
 #else
 #define ATV_MD_HD

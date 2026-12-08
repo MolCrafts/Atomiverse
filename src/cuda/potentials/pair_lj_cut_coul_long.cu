@@ -44,7 +44,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <map>
 #include <optional>
 #include <stdexcept>

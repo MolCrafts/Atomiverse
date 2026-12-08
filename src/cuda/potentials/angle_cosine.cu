@@ -16,7 +16,7 @@
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 
 #include <cmath>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <stdexcept>
 #include <string>
 

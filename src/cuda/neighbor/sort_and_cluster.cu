@@ -2,13 +2,14 @@
 /// @brief Hilbert-key sorting and cluster grouping kernels.
 #include "hilbert.cuh"
 #include "nlist_impl.cuh"
+#ifdef ATV_GPU_HIP
+#include <hipcub/block/block_radix_sort.hpp>
+#endif
 #include "triclinic.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cooperative_groups.h>
-#include <cooperative_groups/reduce.h>
-#include <cub/cub.cuh>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -26,7 +27,8 @@ __global__ void compute_spatial_keys(
     const pos_t* __restrict__ pos_x, const pos_t* __restrict__ pos_y,
     const pos_t* __restrict__ pos_z, int num_atoms,
     const force_t* __restrict__ inv_cell, bool periodic,
-    uint32_t* __restrict__ spatial_keys, int* __restrict__ atom_indices) {
+    uint32_t* __restrict__ spatial_keys, int* __restrict__ atom_indices ATV_REBUILD_GATE_PARAM) {
+    ATV_REBUILD_GATE_RETURN;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= num_atoms)
         return;
@@ -56,14 +58,14 @@ void launch_compute_spatial_keys(const pos_t* pos_x, const pos_t* pos_y,
                                  const pos_t* pos_z, int num_atoms,
                                  const force_t* inv_cell, bool periodic,
                                  uint32_t* spatial_keys, int* atom_indices,
-                                 cudaStream_t stream) {
+                                 cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_atoms == 0)
         return;
     int block = ATV::cuda::kDefaultBlock;
     int grid = (num_atoms + block - 1) / block;
     compute_spatial_keys<T>
         <<<grid, block, 0, stream>>>(pos_x, pos_y, pos_z, num_atoms, inv_cell,
-                                     periodic, spatial_keys, atom_indices);
+                                     periodic, spatial_keys, atom_indices ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -86,9 +88,101 @@ void launch_exclusive_sum(const int* input, int* output, int num_items,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+#ifdef ATV_GPU_HIP
+namespace {
+constexpr int kSortBlock = kDefaultBlock;
+constexpr int kSortItems = 4;
+constexpr int kSortTile = kSortBlock * kSortItems;
+
+__global__ void sort_spatial_tiles(const uint32_t* keys, const int* values,
+                                   uint32_t* sorted_keys, int* sorted_values,
+                                   int count ATV_REBUILD_GATE_PARAM) {
+    ATV_REBUILD_GATE_RETURN;
+    using Sort = hipcub::BlockRadixSort<uint32_t, kSortBlock, kSortItems, int>;
+    __shared__ Sort::TempStorage storage;
+    uint32_t local_keys[kSortItems];
+    int local_values[kSortItems];
+    const int base = blockIdx.x * kSortTile + threadIdx.x * kSortItems;
+    for (int j = 0; j < kSortItems; ++j) {
+        const int i = base + j;
+        local_keys[j] = i < count ? keys[i] : UINT32_MAX;
+        local_values[j] = i < count ? values[i] : -1;
+    }
+    Sort(storage).Sort(local_keys, local_values);
+    for (int j = 0; j < kSortItems; ++j) {
+        const int i = base + j;
+        if (i < count) {
+            sorted_keys[i] = local_keys[j];
+            sorted_values[i] = local_values[j];
+        }
+    }
+}
+
+__global__ void merge_spatial_tiles(const uint32_t* keys, const int* values,
+                                    uint32_t* merged_keys, int* merged_values,
+                                    int count, long long width ATV_REBUILD_GATE_PARAM) {
+    ATV_REBUILD_GATE_RETURN;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= count)
+        return;
+    const long long base = (i / (2 * width)) * (2 * width);
+    const int middle = static_cast<int>(min(base + width, static_cast<long long>(count)));
+    const int end = static_cast<int>(min(base + 2 * width, static_cast<long long>(count)));
+    const bool left = i < middle;
+    const int other = left ? middle : static_cast<int>(base);
+    int lo = other;
+    int hi = left ? end : middle;
+    const auto key = keys[i];
+    // Lower bound on the right, upper bound on the left. Equal keys
+    // retain input order just as in DeviceRadixSort::SortPairs.
+    while (lo < hi) {
+        const int mid = lo + (hi - lo) / 2;
+        if (keys[mid] < key || (!left && keys[mid] == key))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    const int rank = i - (left ? static_cast<int>(base) : middle);
+    const int output = static_cast<int>(base) + rank + lo - other;
+    merged_keys[output] = key;
+    merged_values[output] = values[i];
+}
+} // namespace
+#endif
+
 void launch_radix_sort(uint32_t* keys_in, uint32_t* keys_out, int* values_in,
                        int* values_out, int num_items, DeviceVector<char>& temp,
-                       cudaStream_t stream) {
+                       cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
+#ifdef ATV_GPU_HIP
+    if (rebuild_gate != nullptr) {
+        if (num_items == 0)
+            return;
+        // The block sort must read from the original arrays. Start in the
+        // output arrays, ping-pong between merges, and copy back only if needed.
+        sort_spatial_tiles<<<grid_size(num_items, kSortTile), kSortBlock, 0, stream>>>(
+            keys_in, values_in, keys_out, values_out, num_items, rebuild_gate);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        auto* keys = keys_out;
+        auto* values = values_out;
+        auto* next_keys = keys_in;
+        auto* next_values = values_in;
+        const int grid = grid_size(num_items, kSortBlock);
+        for (long long width = kSortTile; width < num_items; width *= 2) {
+            merge_spatial_tiles<<<grid, kSortBlock, 0, stream>>>(
+                keys, values, next_keys, next_values, num_items, width, rebuild_gate);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            std::swap(keys, next_keys);
+            std::swap(values, next_values);
+        }
+        if (values != values_out) {
+            // A merge with a run covering the whole range is a straight copy.
+            merge_spatial_tiles<<<grid, kSortBlock, 0, stream>>>(
+                keys, values, keys_out, values_out, num_items, num_items, rebuild_gate);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
+        return;
+    }
+#endif
     // Query required temp size
     size_t needed = 0;
     cub::DeviceRadixSort::SortPairs(nullptr, needed, keys_in, keys_out,
@@ -149,7 +243,8 @@ __global__ void scatter_and_aabb(
     int* __restrict__ original_index, int* __restrict__ cluster_count,
     force_t* __restrict__ min_x, force_t* __restrict__ min_y,
     force_t* __restrict__ min_z, force_t* __restrict__ max_x,
-    force_t* __restrict__ max_y, force_t* __restrict__ max_z) {
+    force_t* __restrict__ max_y, force_t* __restrict__ max_z ATV_REBUILD_GATE_PARAM) {
+    ATV_REBUILD_GATE_RETURN;
 
     int tid = blockIdx.x * blockDim.x + threadIdx.x;
     int lane = tid % kClusterSize;
@@ -194,8 +289,6 @@ __global__ void scatter_and_aabb(
     }
 
     // Phase 2: AABB via Cooperative Groups warp reductions.
-    // CS=32 ⇒ one cluster per full warp (mask 0xffffffff). Sub-warp grouping
-    // is only needed if kClusterSize < 32 (historical CS=8).
     T lo_x = valid ? vx : huge;
     T lo_y = valid ? vy : huge;
     T lo_z = valid ? vz : huge;
@@ -203,19 +296,13 @@ __global__ void scatter_and_aabb(
     T hi_y = valid ? vy : -huge;
     T hi_z = valid ? vz : -huge;
 
-    static_assert(kClusterSize == 32 || (32 % kClusterSize) == 0,
-                  "kClusterSize must divide 32 for sub-warp AABB");
-    // OpenMM CS=32: one cluster = full warp. (If CS is ever <32, use a
-    // dedicated sub-warp mask path — do not `1u << kClusterSize` when CS==32.)
-    static_assert(kClusterSize == 32, "AABB reduction assumes OpenMM CS=32");
-    namespace cg = cooperative_groups;
-    auto warp = cg::tiled_partition<32>(cg::this_thread_block());
-    lo_x = cg::reduce(warp, lo_x, cg::less<T>{});
-    hi_x = cg::reduce(warp, hi_x, cg::greater<T>{});
-    lo_y = cg::reduce(warp, lo_y, cg::less<T>{});
-    hi_y = cg::reduce(warp, hi_y, cg::greater<T>{});
-    lo_z = cg::reduce(warp, lo_z, cg::less<T>{});
-    hi_z = cg::reduce(warp, hi_z, cg::greater<T>{});
+    auto subgroup = warp::subgroup();
+    lo_x = warp::reduce(subgroup, lo_x, warp::Min<T>{});
+    hi_x = warp::reduce(subgroup, hi_x, warp::Max<T>{});
+    lo_y = warp::reduce(subgroup, lo_y, warp::Min<T>{});
+    hi_y = warp::reduce(subgroup, hi_y, warp::Max<T>{});
+    lo_z = warp::reduce(subgroup, lo_z, warp::Min<T>{});
+    hi_z = warp::reduce(subgroup, hi_z, warp::Max<T>{});
 
     if (lane == 0) {
         min_x[ci] = lo_x;
@@ -236,7 +323,7 @@ void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x,
                              force_t* aabb_min_x, force_t* aabb_min_y,
                              force_t* aabb_min_z, force_t* aabb_max_x,
                              force_t* aabb_max_y, force_t* aabb_max_z,
-                             cudaStream_t stream) {
+                             cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_clusters == 0)
         return;
     int threads_needed = num_clusters * kClusterSize;
@@ -245,7 +332,7 @@ void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x,
     scatter_and_aabb<T><<<grid, block, 0, stream>>>(
         sorted_indices, pos_x, pos_y, pos_z, num_atoms, num_clusters, cluster_x,
         cluster_y, cluster_z, original_index, cluster_count, aabb_min_x,
-        aabb_min_y, aabb_min_z, aabb_max_x, aabb_max_y, aabb_max_z);
+        aabb_min_y, aabb_min_z, aabb_max_x, aabb_max_y, aabb_max_z ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -255,9 +342,9 @@ void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x,
 // template, so the compiler-deduced signature is instantiated without
 // a hand-written parameter list that could drift out of sync.
 namespace {
-[[maybe_unused]] const void* _inst_launch_compute_spatial_keys =
+ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_compute_spatial_keys =
     reinterpret_cast<const void*>(&launch_compute_spatial_keys<force_t>);
-[[maybe_unused]] const void* _inst_launch_scatter_and_aabb =
+ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_scatter_and_aabb =
     reinterpret_cast<const void*>(&launch_scatter_and_aabb<force_t>);
 } // namespace
 

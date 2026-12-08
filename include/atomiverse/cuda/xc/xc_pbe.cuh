@@ -4,7 +4,7 @@
 #pragma once
 
 #include "atomiverse/cpu/xc/xc_functional.h"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {

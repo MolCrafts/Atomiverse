@@ -22,7 +22,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cuda_profiler_api.h>
+#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
 #include <fstream>
 #include <iostream>
 #include <random>

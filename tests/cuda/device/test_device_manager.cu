@@ -1,12 +1,13 @@
 /// @file tests/cuda/device/test_device_manager.cu
 /// @brief cuda::DeviceManager — enumeration, per-device streams, P2P enable.
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 
 #include <cstddef>
 #include <vector>
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/cuda/device/device_manager.cuh"
 

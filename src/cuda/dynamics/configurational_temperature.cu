@@ -3,8 +3,8 @@
 ///        header).
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <utility>
 

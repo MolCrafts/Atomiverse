@@ -79,15 +79,15 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
-#if __has_include(<cuda_profiler_api.h>)
-#include <cuda_profiler_api.h>
+#if defined(ATV_GPU_HIP) || __has_include(<cuda_profiler_api.h>)
+#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
 #else
 // Minimal CUDA runtime packages omit the optional profiler header. These
 // stable C runtime entry points are exported by the already-linked cudart.
 extern "C" cudaError_t CUDARTAPI cudaProfilerStart(void);
 extern "C" cudaError_t CUDARTAPI cudaProfilerStop(void);
 #endif
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <exception>
 #include <functional>
 #include <limits>

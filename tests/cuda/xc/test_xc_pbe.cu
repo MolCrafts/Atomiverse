@@ -18,8 +18,8 @@
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <vector>

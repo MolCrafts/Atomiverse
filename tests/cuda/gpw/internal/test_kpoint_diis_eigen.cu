@@ -16,9 +16,9 @@
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <complex>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>

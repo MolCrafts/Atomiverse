@@ -13,6 +13,7 @@
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "nlist_impl.cuh"
+#include "rebuild_scan.cuh"
 
 #include <algorithm>
 #include <cmath>
@@ -23,7 +24,7 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 using namespace ATV::cuda::md::nlist;
 
@@ -34,7 +35,8 @@ namespace {
 // Reference cell for the next skin gate and the narrowed inverse cell for the
 // Hilbert keys, in one launch at the head of every rebuild.
 __global__ void begin_rebuild_k(Box box, Box* reference, const geom_t* cell,
-                                force_t* inverse) {
+                                force_t* inverse ATV_REBUILD_GATE_PARAM) {
+    ATV_REBUILD_GATE_RETURN;
     *reference = box.current();
     geom_t inv[9];
     invert_3x3(cell, inv);
@@ -92,6 +94,7 @@ struct NeighborList::State {
     GraphKey key;
     bool exclusions_baked = false;
 
+
     // Build-time measurement and the multi-GPU host-cadence rebuild only.
     int* h_cluster_pair_count = nullptr;
 
@@ -120,8 +123,10 @@ void NeighborList::build(const BuildContext& ctx) {
     state_ = std::make_unique<State>();
     auto& s = *state_;
     ATV_CUDA_CHECK(cudaMallocHost(&s.h_cluster_pair_count, sizeof(int)));
+#ifndef ATV_GPU_HIP
     ATV_CUDA_CHECK(
         cudaStreamCreateWithFlags(&s.capture_stream, cudaStreamNonBlocking));
+#endif
     ATV_CUDA_CHECK(cudaMemset(s.control.data(), 0, sizeof(Control)));
     ATV_CUDA_CHECK(cudaMemset(s.reference_box.data(), 0, sizeof(Box)));
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -338,43 +343,57 @@ ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff) {
 }
 
 void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx,
-                       cudaStream_t stream) {
+                       cudaStream_t stream ATV_REBUILD_GATE_DEFAULT) {
     auto& b = *a.buf;
     auto& frame = ctx.frame;
     begin_rebuild_k<<<1, 1, 0, stream>>>(ctx.runtime.host_box, a.reference_box,
-                                         frame.box, a.inv_cell);
+                                         frame.box, a.inv_cell
+                                             ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
     launch_compute_spatial_keys<force_t>(
         frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.inv_cell,
-        a.periodic, b.spatial_keys.data(), b.atom_indices.data(), stream);
+        a.periodic, b.spatial_keys.data(), b.atom_indices.data(),
+        stream ATV_REBUILD_GATE_ARG);
     launch_radix_sort(b.spatial_keys.data(), b.spatial_sorted.data(),
                       b.atom_indices.data(), b.indices_sorted.data(), a.n,
-                      b.sort_temp, stream);
+                      b.sort_temp, stream ATV_REBUILD_GATE_ARG);
     launch_scatter_and_aabb<force_t>(
         b.indices_sorted.data(), frame.atoms.x, frame.atoms.y, frame.atoms.z,
         a.n, a.nc, b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
         b.original_index.data(), b.cluster_count.data(), b.aabb_min_x.data(),
         b.aabb_min_y.data(), b.aabb_min_z.data(), b.aabb_max_x.data(),
-        b.aabb_max_y.data(), b.aabb_max_z.data(), stream);
+        b.aabb_max_y.data(), b.aabb_max_z.data(), stream ATV_REBUILD_GATE_ARG);
     // The new layout's cluster images (the gate computed the old one's).
     launch_refresh_clusters<force_t>(
         cluster_slots(b, a.nc, a.cutoff), frame.atoms.x, frame.atoms.y,
-        frame.atoms.z, ctx.runtime.host_box, stream);
+        frame.atoms.z, ctx.runtime.host_box, stream ATV_REBUILD_GATE_ARG);
     ClusterBounds bounds{b.aabb_min_x.data(), b.aabb_min_y.data(),
                          b.aabb_min_z.data(), b.aabb_max_x.data(),
                          b.aabb_max_y.data(), b.aabb_max_z.data()};
-    launch_large_cluster_bounds(bounds, a.nc, b.large_bounds.data(), stream);
+    launch_large_cluster_bounds(bounds, a.nc, b.large_bounds.data(),
+                                 stream ATV_REBUILD_GATE_ARG);
     launch_count_cluster_pairs<force_t>(
         bounds, b.large_bounds.data(), a.nc, a.periodic, a.cut_skin_sq,
-        ctx.runtime.host_box, b.pair_counts.data(), stream);
-    launch_exclusive_sum(b.pair_counts.data(), b.row_ptr.data(), a.nc,
-                         b.prefix_temp, stream);
+        ctx.runtime.host_box, b.pair_counts.data(), stream ATV_REBUILD_GATE_ARG);
+#ifdef ATV_GPU_HIP
+    if (rebuild_gate != nullptr) {
+        gated_exclusive_sum<kDefaultBlock><<<1, kDefaultBlock, 0, stream>>>(
+            b.pair_counts.data(), b.row_ptr.data(), a.nc, rebuild_gate);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    } else {
+#endif
+        launch_exclusive_sum(b.pair_counts.data(), b.row_ptr.data(), a.nc,
+                             b.prefix_temp, stream);
+#ifdef ATV_GPU_HIP
+    }
+#endif
     launch_close_csr(b.row_ptr.data(), b.pair_counts.data(), a.nc, a.capacity,
-                     &a.control->overflow, frame.force_fault, stream);
+                     &a.control->overflow, frame.force_fault,
+                     stream ATV_REBUILD_GATE_ARG);
 }
 
 bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
-                 cudaStream_t stream) {
+                 cudaStream_t stream ATV_REBUILD_GATE_DEFAULT) {
     auto& b = *a.buf;
     ClusterBounds bounds{b.aabb_min_x.data(), b.aabb_min_y.data(),
                          b.aabb_min_z.data(), b.aabb_max_x.data(),
@@ -382,25 +401,26 @@ bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
     launch_fill_cluster_pairs<force_t>(
         bounds, b.large_bounds.data(), a.nc, a.periodic, a.cut_skin_sq,
         ctx.runtime.host_box, b.row_ptr.data(), b.col_idx.data(),
-        &a.control->overflow, stream);
+        &a.control->overflow, stream ATV_REBUILD_GATE_ARG);
     launch_compute_csr_masks<force_t>(
         b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
         b.row_ptr.data(), b.col_idx.data(), a.nc, a.capacity, a.cut_skin_sq,
-        ctx.runtime.host_box, b.interaction_mask.data(), stream);
+        ctx.runtime.host_box, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
     const bool baked = launch_bake_csr_exclusions(
         b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), a.nc,
         ctx.runtime.md.excl_offsets, ctx.runtime.md.excl_partners,
-        ctx.runtime.md.s_excl, b.interaction_mask.data(), stream);
+        ctx.runtime.md.s_excl, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
     launch_snapshot_ref_slots(b.cluster_x.data(), b.cluster_y.data(),
                               b.cluster_z.data(), b.ref_x.data(),
                               b.ref_y.data(), b.ref_z.data(),
-                              a.nc * kClusterSize, stream);
+                              a.nc * kClusterSize, stream ATV_REBUILD_GATE_ARG);
     return baked;
 }
 
-void run_hooks(const RebuildHooks& hooks, cudaStream_t stream) {
+void run_hooks(const RebuildHooks& hooks,
+               cudaStream_t stream ATV_REBUILD_GATE_DEFAULT) {
     for (const auto& hook : hooks.list)
-        hook.enqueue(stream);
+        hook.enqueue(stream ATV_REBUILD_GATE_ARG);
 }
 
 void check_graph(cudaError_t e, const char* what) {
@@ -465,6 +485,21 @@ void NeighborList::launch(const LaunchContext& ctx) {
                            s.periodic,
                            s.cut_skin_sq,
                            cutoff_};
+#ifdef ATV_GPU_HIP
+    if (s.first_launch)
+        ATV_CUDA_CHECK(cudaMemsetAsync(&s.control.data()->force, 1,
+                                       sizeof(int), stream));
+    launch_hip_skin_gate(
+        cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y,
+        frame.atoms.z, skin_, ctx.runtime.host_box, s.reference_box.data(),
+        s.control.data(), stream);
+    const int* rebuild_gate = &s.control.data()->rebuilt;
+    enqueue_hierarchy(args, ctx, stream, rebuild_gate);
+    s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);
+    run_hooks(hooks_, stream, rebuild_gate);
+    s.first_launch = false;
+    ctx.runtime.md.exclusions_baked = s.exclusions_baked;
+#else
     // Inside a step segment the gate and the conditional rebuild join the
     // step graph: one launch for the whole step instead of a graph of our
     // own (each separately launched conditional graph costs ~16 us of idle
@@ -586,6 +621,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     s.first_launch = false;
     ATV_CUDA_CHECK(s.step_graph.launch(stream));
     ctx.runtime.md.exclusions_baked = s.exclusions_baked;
+#endif
 }
 
 // ============================================================================

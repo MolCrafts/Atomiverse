@@ -19,8 +19,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cuda_profiler_api.h>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>

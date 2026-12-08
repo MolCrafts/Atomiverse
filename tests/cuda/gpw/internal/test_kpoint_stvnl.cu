@@ -16,7 +16,7 @@
 
 #include <cmath>
 #include <complex>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>

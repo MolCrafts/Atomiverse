@@ -20,7 +20,7 @@
 /// helpers (GPW isolation). Public method surface stays `GpwDft`.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {

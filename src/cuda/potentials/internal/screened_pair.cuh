@@ -28,7 +28,7 @@
 #include "atomiverse/cuda/potentials/pair_kernel.cuh"
 #include "cluster_tile.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <algorithm>
 #include <cstddef>

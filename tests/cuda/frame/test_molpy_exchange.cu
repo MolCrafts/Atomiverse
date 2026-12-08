@@ -15,7 +15,7 @@
 /// work; that is pinned by the CPU tests.
 
 #include <array>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>

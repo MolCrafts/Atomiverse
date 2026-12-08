@@ -14,8 +14,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/frame/types.cuh"
 
-#include <cublas_v2.h>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {

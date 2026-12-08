@@ -2,7 +2,7 @@
 /// @brief Read-only device Bloch AO values for one GPW assembly.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cpu::gpw::internal {
 struct KpointBasisGrid;

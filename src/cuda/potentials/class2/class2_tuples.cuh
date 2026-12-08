@@ -17,9 +17,9 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/potentials/class2/terms.h"
 
-#include <cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cuda/std/array>
-#include <cuda_runtime.h>
 
 #include <algorithm>
 #include <stdexcept>

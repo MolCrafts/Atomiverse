@@ -25,6 +25,7 @@ Requires **C++20** and **CMake ≥ 3.18**.
 | `ATV_BUILD_PW` | Plane-wave DFT (needs FFTW3) |
 | `ATV_BUILD_GPW` | GPW DFT (needs RHF + PW) |
 | `ATV_BUILD_CUDA` | CUDA backend |
+| `ATV_BUILD_HIP` | HIP backend (requires ROCm and CMake ≥ 3.25) |
 | `ATV_BUILD_EXAMPLES` | example programs under `examples/` |
 | `ATV_BUILD_TESTS` | unit test suite |
 
@@ -58,6 +59,18 @@ cmake --build build --target 01_rhf -j
 ```
 
 Add `-DATV_BUILD_PW=ON` for plane-wave, `-DATV_BUILD_TESTS=ON` for tests.
+
+For a HIP build, load your ROCm toolchain and set the target architecture
+(`gfx90a` for MI250X):
+
+```bash
+cmake -B build-hip -DCMAKE_BUILD_TYPE=Release -DATV_BUILD_HIP=ON \
+      -DCMAKE_HIP_ARCHITECTURES=gfx90a
+cmake --build build-hip -j
+```
+
+HIP MD uses eager submission by default. Start the process with
+`ATV_HIP_MD_GRAPHS=1` to opt in to step-graph replay.
 
 > **molpy source:** configure against the local MolCrafts/molpy checkout
 > with `ATV_MOLPY_PATH` (environment variable or CMake option).

@@ -9,7 +9,7 @@
 #pragma once
 
 #include <complex>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/gpw_solver.h" // GpwAtom, GridBasisFunction

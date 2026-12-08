@@ -25,8 +25,8 @@
 /// keeps the one-sided Essmann stencil.
 #include <cmath>
 #include <cstdio>
-#include <cuda_runtime.h>
-#include <cufft.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -793,7 +793,7 @@ void KSpacePME::build(const BuildContext& ctx) {
     if (cufftPlan3d(&forward, K_[0], K_[1], K_[2], forward_type)
         != CUFFT_SUCCESS)
         throw std::runtime_error("KSpacePME: forward cufftPlan3d failed");
-    forward_plan_ = static_cast<int>(forward);
+    forward_plan_ = static_cast<FftPlan>(forward);
     if (pppm) {
         int n[3] = {K_[0], K_[1], K_[2]};
         int inembed[3] = {K_[0], K_[1], half_z};
@@ -807,7 +807,7 @@ void KSpacePME::build(const BuildContext& ctx) {
                != CUFFT_SUCCESS) {
         throw std::runtime_error("KSpacePME: inverse cufftPlan3d failed");
     }
-    inverse_plan_ = static_cast<int>(inverse);
+    inverse_plan_ = static_cast<FftPlan>(inverse);
     if (built_atoms_ == 0)
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -872,7 +872,11 @@ void KSpacePME::compute(const LaunchContext& ctx) {
         graph_capture::splice(stream,
                               static_cast<cudaGraph_t>(graphs_[variant]));
     else
+#ifdef ATV_GPU_HIP
+        enqueue_(ctx, ctx.energy_requested, ctx.stress_requested);
+#else
         ATV_CUDA_CHECK(graph_exec_[variant].launch(stream));
+#endif
 }
 
 void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
@@ -1016,13 +1020,13 @@ void KSpacePME::destroy(const DestroyContext& ctx) {
             graph = nullptr;
         }
     built_atoms_ = 0;
-    if (forward_plan_ >= 0) {
+    if (valid_plan(forward_plan_)) {
         cufftDestroy(static_cast<cufftHandle>(forward_plan_));
-        forward_plan_ = -1;
+        forward_plan_ = kInvalidPlan;
     }
-    if (inverse_plan_ >= 0) {
+    if (valid_plan(inverse_plan_)) {
         cufftDestroy(static_cast<cufftHandle>(inverse_plan_));
-        inverse_plan_ = -1;
+        inverse_plan_ = kInvalidPlan;
     }
     cudaFree(d_tables_);
     d_tables_ = nullptr;

@@ -16,7 +16,7 @@
 #include "atomiverse/electronic/gaussian_core.h"
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <memory>
 #include <vector>
 

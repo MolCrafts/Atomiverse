@@ -30,7 +30,7 @@
 #include <cmath>
 #include <vector>
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_MD_HD __host__ __device__
 #else
 #define ATV_MD_HD
@@ -88,7 +88,7 @@ struct NvtSllodSpec {
 
 template <typename T>
 ATV_MD_HD inline T sllod_exp(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::exp(x);
 #else
     return std::exp(x);
@@ -97,7 +97,7 @@ ATV_MD_HD inline T sllod_exp(T x) {
 
 template <typename T>
 ATV_MD_HD inline T sllod_fabs(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::fabs(x);
 #else
     return std::fabs(x);
@@ -106,7 +106,7 @@ ATV_MD_HD inline T sllod_fabs(T x) {
 
 template <typename T>
 ATV_MD_HD inline T sllod_floor(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return ::floor(x);
 #else
     return std::floor(x);

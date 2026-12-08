@@ -8,9 +8,9 @@
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstdio>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>

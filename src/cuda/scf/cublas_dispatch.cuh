@@ -4,8 +4,8 @@
 /// Avoids if-constexpr-in-non-template issues: only the matching overload compiles.
 #pragma once
 
-#include <cublas_v2.h>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 namespace ATV {
 namespace cuda {

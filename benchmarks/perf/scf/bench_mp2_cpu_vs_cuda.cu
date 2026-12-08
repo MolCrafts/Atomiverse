@@ -12,7 +12,7 @@
 /// the timer. Device-free-memory snapshots are neither allocation peaks nor
 /// evidence of device residency. No force calculation is requested.
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <algorithm>
 #include <chrono>

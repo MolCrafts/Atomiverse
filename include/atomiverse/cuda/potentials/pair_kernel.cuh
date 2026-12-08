@@ -25,13 +25,12 @@
 
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/pair_kernel.h"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV::cuda::tile {
 
 using Contribution = potentials::PairContribution<force_t>;
-
-inline constexpr unsigned kFullWarp = 0xffffffffu;
 
 /// @brief Radial derivatives of one pair energy U(r) for the curvature
 ///        (configurational-temperature) walk: `d1` = U′ [eV/Å], `d2` = U″
@@ -107,7 +106,7 @@ struct TypedLJForm {
     };
     __device__ Param param(int row) const { return {type[row]}; }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.type, lane)};
+        return {warp::shuffle_converged(p.type, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
         return typed_lj<Repulsion>(
@@ -132,8 +131,8 @@ struct LorentzBerthelotLJ {
         return {sigma_half[row], epsilon_root[row]};
     }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.sigma_half, lane),
-                __shfl_sync(kFullWarp, p.epsilon_root, lane)};
+        return {warp::shuffle_converged(p.sigma_half, lane),
+                warp::shuffle_converged(p.epsilon_root, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
         const force_t sig = a.sigma_half + b.sigma_half;
@@ -161,7 +160,7 @@ struct Coulomb {
     };
     __device__ Param param(int row) const { return {charge[row]}; }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.q, lane)};
+        return {warp::shuffle_converged(p.q, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
         if (masked && !(r2 < force_t(kernel.cutoff_sq)))
@@ -210,7 +209,7 @@ struct TypedBorn {
     };
     __device__ Param param(int row) const { return {type[row]}; }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.type, lane)};
+        return {warp::shuffle_converged(p.type, lane)};
     }
     __device__ const BornPairCoeff* coeff(Param a, Param b) const {
         return table + static_cast<std::size_t>(a.type) * n_types + b.type;

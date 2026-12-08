@@ -10,13 +10,13 @@
 
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cub/cub.cuh>
-#include <cuda_runtime.h>
-#include <thrust/execution_policy.h>
-#include <thrust/gather.h>
-#include <thrust/iterator/counting_iterator.h>
-#include <thrust/iterator/transform_iterator.h>
-#include <thrust/scatter.h>
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
+#include <atomiverse/cuda/device/compat/thrust/gather.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/scatter.h>
 
 #include <algorithm>
 #include <cstddef>

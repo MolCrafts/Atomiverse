@@ -7,7 +7,7 @@
 #include "atomiverse/cpu/record/pressure_series.h"
 #include "atomiverse/cuda/device/error.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <fstream>
 #include <stdexcept>

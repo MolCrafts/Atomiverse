@@ -34,7 +34,7 @@ struct AngleCosineTerm {
     T f3[3];  ///< Force on the third end atom [eV/Å]; centre gets −(f1+f3).
 };
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_ANGLE_COSINE_HD __host__ __device__
 #else
 #define ATV_ANGLE_COSINE_HD
@@ -50,7 +50,7 @@ ATV_ANGLE_COSINE_HD inline AngleCosineTerm<T>
 angle_cosine_term(T K, const T d1[3], const T d2[3]) {
     const T rsq1 = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
     const T rsq2 = d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     const T r1 = sqrt(rsq1);
     const T r2 = sqrt(rsq2);
 #else

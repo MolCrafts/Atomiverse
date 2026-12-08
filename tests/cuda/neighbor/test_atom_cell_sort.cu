@@ -31,7 +31,7 @@
 
 #include "atom_cell_sort.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 using namespace ATV;
 using ATV::cuda::md::nlist::apply_permutation_owned;

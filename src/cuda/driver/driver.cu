@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#ifdef ATV_GPU_HIP
+#include <cstdlib>
+#include <string_view>
+#endif
 #include <exception>
 #include <map>
 #include <stdexcept>
@@ -237,6 +241,10 @@ void Backend::load(const Plan<Component>& plan) {
     // Integrate::ev_setup). Other plans keep their inherited requests.
     demands_.clear();
     gate_evaluation_ = plan.kind == PhaseKind::MD;
+#ifdef ATV_GPU_HIP
+    const char* graphs = std::getenv("ATV_HIP_MD_GRAPHS");
+    hip_md_graphs_ = graphs && std::string_view(graphs) == "1";
+#endif
     virial_demanded_ = false;
     general_cell_ = false;
     for (auto* component : plan.components())
@@ -466,11 +474,16 @@ void Backend::step(BigInt step_idx) {
     EvaluationTransaction::Scope evaluation(evaluation_);
     prepare_run(step_idx);
     sync_device_step_(step_idx);
-    // MD steps replay captured segments; a profiled step stays eager so the
+    // Graph replay is optional on HIP. A profiled step stays eager so the
     // timer brackets every component.
+    const bool graphed = gate_evaluation_ && !timer_
+#ifdef ATV_GPU_HIP
+                         && hip_md_graphs_
+#endif
+        ;
     if (!respa_events_.empty()) {
-        execute_step_respa_(step_idx, gate_evaluation_ && !timer_);
-    } else if (gate_evaluation_ && !timer_) {
+        execute_step_respa_(step_idx, graphed);
+    } else if (graphed) {
         execute_step_graphed_(step_idx);
     } else {
         execute_phases(step_idx, 0, static_cast<int>(plan_->slots.size()));

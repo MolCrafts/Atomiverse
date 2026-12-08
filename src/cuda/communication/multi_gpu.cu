@@ -18,17 +18,17 @@
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/thrust/binary_search.h>
+#include <atomiverse/cuda/device/compat/thrust/copy.h>
+#include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
+#include <atomiverse/cuda/device/compat/thrust/gather.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/zip_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/sequence.h>
 #include <climits>
-#include <cub/cub.cuh>
-#include <cuda_runtime.h>
-#include <thrust/binary_search.h>
-#include <thrust/copy.h>
-#include <thrust/execution_policy.h>
-#include <thrust/gather.h>
-#include <thrust/iterator/counting_iterator.h>
-#include <thrust/iterator/transform_iterator.h>
-#include <thrust/iterator/zip_iterator.h>
-#include <thrust/sequence.h>
 
 #include <algorithm>
 #include <cstdint>

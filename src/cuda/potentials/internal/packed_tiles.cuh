@@ -2,9 +2,11 @@
 /// @brief Private, caller-preallocated packing of baked cluster masks.
 #pragma once
 
+#include "../../neighbor/rebuild_gate.cuh"
+
 #include <cstddef>
 #include <cstdint>
-#include <cuda_runtime_api.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime_api.h>
 
 namespace ATV::cuda {
 struct PairList;
@@ -37,7 +39,7 @@ std::size_t packed_tiles_scan_bytes(int num_clusters);
 // (null: ignored). Graph-capturable; no allocation, geometric
 // approximations, or per-atom fallback.
 void pack_tiles(const PairList& source, const PackedTileWorkspace& work,
-                ForceFault* fault, cudaStream_t stream);
+                ForceFault* fault, cudaStream_t stream ATV_REBUILD_GATE_DEFAULT);
 
 } // namespace internal
 } // namespace ATV::cuda

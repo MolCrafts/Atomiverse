@@ -27,7 +27,7 @@
 #include <cmath>
 #include <complex>
 #include <cstring>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <vector>
 

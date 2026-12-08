@@ -4,16 +4,24 @@
 /// @brief Internal implementation class bridging public API and CUDA kernels.
 
 #include "nlist_data.cuh"
+#include "rebuild_gate.cuh"
 #include "nlist_memory.cuh"
 #include "triclinic.cuh"
 
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <cstddef>
 #include <cstdint>
+
+// Keep address-taken launcher instantiations in the HIP host object.
+#ifdef ATV_GPU_HIP
+#define ATV_NLIST_KEEP_INSTANTIATION [[gnu::used]]
+#else
+#define ATV_NLIST_KEEP_INSTANTIATION
+#endif
 
 namespace ATV::cuda::md::nlist {
 
@@ -83,7 +91,7 @@ struct NListBuffers {
         aabb_max_x.resize(n_clusters);
         aabb_max_y.resize(n_clusters);
         aabb_max_z.resize(n_clusters);
-        large_bounds.resize(6 * ((n_clusters + 31) / 32));
+        large_bounds.resize(6 * ((n_clusters + kClusterSize - 1) / kClusterSize));
 
         pair_counts.resize(n_clusters);
         row_ptr.resize(n_clusters + 1);
@@ -121,7 +129,7 @@ void launch_compute_spatial_keys(const pos_t* pos_x, const pos_t* pos_y,
                                  const pos_t* pos_z, int num_atoms,
                                  const force_t* inv_cell, bool periodic,
                                  uint32_t* spatial_keys, int* atom_indices,
-                                 cudaStream_t stream = 0);
+                                 cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 struct ClusterBounds {
     const force_t* min_x;
@@ -136,11 +144,11 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
                                 const int* original_index, int num_clusters,
                                 const int* excl_offsets,
                                 const int* excl_partners, double special_scale,
-                                uint64_t* masks, cudaStream_t stream = 0);
+                                uint64_t* masks, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 void launch_large_cluster_bounds(ClusterBounds bounds, int num_clusters,
                                  force_t* large_bounds,
-                                 cudaStream_t stream = 0);
+                                 cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 /// Fills each CSR row. When `overflow` is set the CSR is emptied instead
 /// (every row offset zero), so no consumer reads past the reserve.
@@ -149,25 +157,25 @@ void launch_fill_cluster_pairs(ClusterBounds bounds,
                                const force_t* large_bounds, int num_clusters,
                                bool periodic, T cutoff_plus_skin_sq,
                                ATV::cuda::Box box, int* row_ptr, int* col_idx,
-                               const int* overflow, cudaStream_t stream = 0);
+                               const int* overflow, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 template <typename T>
 void launch_count_cluster_pairs(ClusterBounds bounds,
                                 const force_t* large_bounds, int num_clusters,
                                 bool periodic, T cutoff_plus_skin_sq,
                                 ATV::cuda::Box box, int* pair_counts,
-                                cudaStream_t stream = 0);
+                                cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 /// Writes the CSR sentinel row_ptr[num_clusters] and the capacity verdict:
 /// `*overflow = total > capacity`, raising `ForceFault::kCapacity` with the
 /// needed entry count. `fault` may be null (build-time measurement).
 void launch_close_csr(int* row_ptr, const int* pair_counts, int num_clusters,
                       int capacity, int* overflow, ForceFault* fault,
-                      cudaStream_t stream = 0);
+                      cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 void launch_radix_sort(uint32_t* keys_in, uint32_t* keys_out, int* values_in,
                        int* values_out, int num_items, DeviceVector<char>& temp,
-                       cudaStream_t stream = 0);
+                       cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 void launch_exclusive_sum(const int* input, int* output, int num_items,
                           DeviceVector<char>& temp, cudaStream_t stream = 0);
@@ -197,7 +205,7 @@ void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x,
                              force_t* aabb_min_x, force_t* aabb_min_y,
                              force_t* aabb_min_z, force_t* aabb_max_x,
                              force_t* aabb_max_y, force_t* aabb_max_z,
-                             cudaStream_t stream = 0);
+                             cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 /// Slot-ordered live state of the cluster list: what the skin gate reads
 /// (the slot map, the slot-ordered reference positions of the last rebuild)
@@ -224,19 +232,28 @@ struct ClusterSlots {
 /// folds in the forced flag, publishes `control->rebuilt`, advances the
 /// rebuild count and mask generation, and sets the conditional rebuild
 /// handle. Must run inside the graph that owns `handle`.
+#ifdef ATV_GPU_HIP
+void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x,
+                          const pos_t* y, const pos_t* z, double skin, Box box,
+                          const Box* reference_box, Control* control,
+                          cudaStream_t stream);
+#endif
+
+#ifndef ATV_GPU_HIP
 template <typename T>
 void launch_skin_gate(const ClusterSlots& slots, const pos_t* pos_x,
                       const pos_t* pos_y, const pos_t* pos_z, double skin,
                       Box box, const Box* reference_box, Control* control,
                       cudaGraphConditionalHandle handle,
                       cudaStream_t stream = 0);
+#endif
 /// The gate's publication without the gate: live slot positions and
 /// cluster images (after a rebuild's scatter, and every step of a
 /// driver-cadence list).
 template <typename T>
 void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x,
                              const pos_t* pos_y, const pos_t* pos_z, Box box,
-                             cudaStream_t stream = 0);
+                             cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 /// Advances the mask generation without a skin gate (multi-GPU rebuild).
 void launch_publish_generation(Control* control, cudaStream_t stream = 0);
 
@@ -244,7 +261,7 @@ void launch_publish_generation(Control* control, cudaStream_t stream = 0);
 void launch_snapshot_ref_slots(const pos_t* pos_x, const pos_t* pos_y,
                                const pos_t* pos_z, pos_t* ref_x, pos_t* ref_y,
                                pos_t* ref_z, int num_atoms,
-                               cudaStream_t stream = 0);
+                               cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 /// Interaction masks at the search radius for every CSR entry. The entry
 /// count is read on the device (`row_ptr[num_clusters]`); the grid is sized
@@ -255,6 +272,6 @@ void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y,
                               const int* col_idx, int num_clusters,
                               int pair_capacity, T search_sq,
                               ATV::cuda::Box box, uint64_t* masks,
-                              cudaStream_t stream = 0);
+                              cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 } // namespace ATV::cuda::md::nlist

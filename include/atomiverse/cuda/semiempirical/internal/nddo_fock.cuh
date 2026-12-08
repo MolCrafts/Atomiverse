@@ -3,7 +3,7 @@
 #pragma once
 
 #include <cstddef>
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cuda::semiempirical::internal {
 

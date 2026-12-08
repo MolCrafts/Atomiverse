@@ -71,13 +71,18 @@ struct ClusterImage {
 };
 
 struct RebuildHooks {
+#ifdef ATV_GPU_HIP
+    using Enqueue = std::function<void(void*, const int*)>;
+#else
+    using Enqueue = std::function<void(void*)>;
+#endif
     struct Hook {
         const void* owner;
-        std::function<void(void* stream)> enqueue;
+        Enqueue enqueue;
     };
     std::vector<Hook> list;
     std::uint64_t version = 0; ///< Bumped on every change (recapture).
-    void add(const void* owner, std::function<void(void*)> enqueue) {
+    void add(const void* owner, Enqueue enqueue) {
         list.push_back({owner, std::move(enqueue)});
         ++version;
     }

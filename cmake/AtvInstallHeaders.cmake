@@ -5,7 +5,7 @@
 function(atv_install_headers target)
     set(header_root "${CMAKE_SOURCE_DIR}/include/atomiverse")
     set(excluded)
-    if(NOT ATV_BUILD_CUDA)
+    if(NOT ATV_BUILD_GPU)
         list(APPEND excluded "^cuda/" "^cpu/frame/transfer\\.h$")
     endif()
     if(NOT ATV_BUILD_KOKKOS)
@@ -101,8 +101,8 @@ function(atv_install_headers target)
     if(ATV_BUILD_PW)
         list(APPEND shared "^cpu/xc/xc_functional\\.h$")
     endif()
-    if(ATV_BUILD_CUDA)
-        # The synthetic SCF kernels are in the always-on CUDA source set.
+    if(ATV_BUILD_GPU)
+        # The synthetic SCF kernels are in the always-on GPU source set.
         list(APPEND shared
             "^cuda/scf/(scf_workspace|internal/(synthetic_scf_cycle|convergence_check|density_builder|eigen_solver|hamiltonian|solver_context))\\.cuh$")
     endif()

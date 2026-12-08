@@ -3,8 +3,8 @@
 ///        FFT, the CUDA mirror of cpu::pw::internal::FFTPlan3D.
 #pragma once
 
-#include <cuda_runtime.h>
-#include <cufft.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 
 namespace ATV {
 namespace cuda {

@@ -20,8 +20,8 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <cmath>
 #include <cstdio>
-#include <cuda_runtime.h>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <limits>
 #include <stdexcept>
 #include <string>

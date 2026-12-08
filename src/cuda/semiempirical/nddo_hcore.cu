@@ -121,7 +121,7 @@ void hcore(int n_atoms, int n, const NDDOAtom* atoms, const double* x,
     const int pairs =
         static_cast<int>(static_cast<long long>(n_atoms) * (n_atoms - 1) / 2);
     if (pairs > 0) {
-        hcore_pairs<<<pairs, kWarpSize, 0, stream>>>(n, atoms, x, y, z, matrix,
+        hcore_pairs<<<pairs, warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, matrix,
                                                      core_energy, status);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
