@@ -70,8 +70,6 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
-#include "atomiverse/cpu/device/fftw_threads.h"
-
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -3904,9 +3902,6 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                   const std::vector<linalg::CplxMatrix>* guess_P_k,
                   const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
     const GpwDft& cfg = *this;
-    // Every FFT plan created downstream (Poisson, GGA grad/div, MT) runs on
-    // the OpenMP team; the density-grid FFTs dominate GPW's wall time.
-    device::ensure_fftw_threads();
     const bool periodic = !cfg.nonperiodic;
     const double eps_default = cfg.eps_default;
     const auto& atoms = geometry.atoms;
