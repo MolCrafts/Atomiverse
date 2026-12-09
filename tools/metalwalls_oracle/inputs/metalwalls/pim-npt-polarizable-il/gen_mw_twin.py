@@ -98,7 +98,7 @@ def write_runtime(path, box_bohr, counts, polarizable, rcut_bohr,
     lines.append("box")
     lines.append("  length %.15E %.15E %.15E" % (box_bohr, box_bohr, box_bohr))
     if npt_steps > 0:
-        # ATV leg 3: NoseHooverNPT{T=800 K, tau_T=100 fs, P=0, tau_P=500 fs}
+        # ATV leg 3: NoseHooverNH{T=800 K, tau_T=100 fs, P=0, tau_P=500 fs}
         # 100 fs = 4134.1 a.u.; 500 fs = 20670.5 a.u.
         lines.append("")
         lines.append("thermostat")

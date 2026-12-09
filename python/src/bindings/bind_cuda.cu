@@ -37,7 +37,7 @@
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
@@ -268,7 +268,7 @@ struct CudaMdHandle {
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
     bool written_back_valid = false;      ///< only when its units differ
     std::optional<cuda::md::FixLangevin> langevin;
-    std::optional<cuda::md::NoseHooverNPT> npt;
+    std::optional<cuda::md::NoseHooverNH> npt;
 #ifdef ATV_HAS_IO
     // Borrowed by the driver (declared before it, so it outlives the
     // borrow) so run() can flush it: after run() returns the store holds
@@ -569,10 +569,10 @@ void bind_cuda(nb::module_& m) {
             nb::arg("integrator"))
         .def(
             "set_integrator",
-            [](CudaMdHandle& self, const cpu::task::NoseHooverNptParams& p) {
+            [](CudaMdHandle& self, const cpu::task::NoseHooverNhParams& p) {
                 self.require_configurable();
                 // Same ten constructor arguments as the CPU handle
-                // (`cpu::md::NoseHooverNPT`); orthorhombic cells only,
+                // (`cpu::md::NoseHooverNH`); orthorhombic cells only,
                 // refused with a how-to at build. The CPU-only
                 // `set_couple_xy` / `set_surface_tension` are not bound on
                 // either backend. A second NPT replaces the first in place
@@ -592,7 +592,7 @@ void bind_cuda(nb::module_& m) {
                 }
             },
             nb::arg("integrator"),
-            "MTK NoseHooverNPT (LAMMPS `fix npt`): integrator + thermostat + "
+            "MTK NoseHooverNH (LAMMPS `fix npt`): integrator + thermostat + "
             "barostat in one Trotter step; replaces VelocityVerlet.")
         .def(
             "set_integrator",
@@ -687,7 +687,7 @@ void bind_cuda(nb::module_& m) {
                 if (!self.langevin && !self.npt)
                     throw std::runtime_error(
                         "set_run_span requires a Langevin thermostat or a "
-                        "NoseHooverNPT integrator");
+                        "NoseHooverNH integrator");
                 if (nlast <= nfirst)
                     throw std::invalid_argument(
                         "run span nlast must be greater than nfirst");

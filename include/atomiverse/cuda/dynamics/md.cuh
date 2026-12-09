@@ -138,7 +138,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///     Gaussian impulse sequence repeats with period `n_steps`, breaking
     ///     equipartition (T_eq diverges to ~3.5× target observed in the `Thermalises`
     ///     test).
-    ///   - `NoseHoover`/`NoseHooverNPT` extended variables persist.
+    ///   - `NoseHoover`/`NoseHooverNH` extended variables persist.
     ///   - Recorder cadence keys (modulo `frequency`) stay continuous, and a
     ///     recorder's step axis continues: each run first writes the current
     ///     state (LAMMPS `Output::setup`) unless that step was already
@@ -283,7 +283,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
 
     /// @brief Borrow the time integrator (same singular slot as
     ///        `set_integrator`). The Python CUDA driver keeps a
-    ///        `NoseHooverNPT` so it can set the temperature-ramp span.
+    ///        `NoseHooverNH` so it can set the temperature-ramp span.
     /// @param integ Integrator; must outlive this driver.
     template <typename I>
     MD& set_integrator_ref(I& integ) {

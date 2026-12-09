@@ -416,9 +416,8 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/velocity_verlet.cpp
         src/cpu/dynamics/nve_limit.cpp
         src/cpu/dynamics/nose_hoover.cpp
-        src/cpu/dynamics/nose_hoover_npt.cpp
+        src/cpu/dynamics/nose_hoover_nh.cpp
         src/cpu/dynamics/parrinello_rahman_npt.cpp
-        src/cpu/dynamics/nph_integrator.cpp
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
@@ -607,7 +606,7 @@ if(ATV_BUILD_CUDA)
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
-            src/cuda/dynamics/nose_hoover_npt.cu
+            src/cuda/dynamics/nose_hoover_nh.cu
             src/cuda/dynamics/init.cu
             src/cuda/dynamics/kinetic_energy.cu
             src/cuda/dynamics/nose_hoover.cu

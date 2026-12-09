@@ -33,7 +33,7 @@ void ZeroStress::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     // Without this clear, force kernels (LJ + bond/angle/dihedral)
-    // accumulate virial across steps and `NoseHooverNPT` reads runaway
+    // accumulate virial across steps and `NoseHooverNH` reads runaway
     // pressure.
     cudaMemsetAsync(&frame.scalars->stress[0], 0, 6 * sizeof(double), stream);
 }

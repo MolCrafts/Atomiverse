@@ -5,7 +5,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -42,7 +42,7 @@ int run() {
     cpu::md::MD sim;
     sim.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
     sim.set_evaluator(cpu::PairLJCut{1.0, 1.0, 2.5});
-    sim.set_integrator(cpu::md::NoseHooverNPT{1.0, 0.1, 0.0, 1.0, 0.005});
+    sim.set_integrator(cpu::md::NoseHooverNH{1.0, 0.1, 0.0, 1.0, 0.005});
     sim.enable_timing(false);
     sim.build();
     sim.run(frame, 80);
@@ -55,7 +55,7 @@ int run() {
         std::fprintf(stderr, "FAIL: non-finite H or V\n");
         return 1;
     }
-    std::printf("PASS: npt_lj MTK NoseHooverNPT\n");
+    std::printf("PASS: npt_lj MTK NoseHooverNH\n");
     return 0;
 }
 

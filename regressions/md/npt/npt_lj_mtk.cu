@@ -14,12 +14,12 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cuda/dynamics/md.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -113,7 +113,7 @@ Out run_on_device(Device dev, int steps = 80, bool projected = false) {
         const double T =
             projected ? 1.0
                       : 1.0 / units::UnitSystem::lj().boltzmann_constant();
-        sim.set_integrator(cpu::md::NoseHooverNPT{T, 0.1, 0.0, 1.0, kDt});
+        sim.set_integrator(cpu::md::NoseHooverNH{T, 0.1, 0.0, 1.0, kDt});
         sim.enable_timing(false);
         sim.build();
         sim.run(frame, steps);
@@ -124,7 +124,7 @@ Out run_on_device(Device dev, int steps = 80, bool projected = false) {
         const double T =
             projected ? 1.0
                       : 1.0 / units::UnitSystem::lj().boltzmann_constant();
-        sim.set_integrator(cuda::md::NoseHooverNPT{T, 0.1, 0.0, 1.0, kDt});
+        sim.set_integrator(cuda::md::NoseHooverNH{T, 0.1, 0.0, 1.0, kDt});
         sim.build();
         sim.run(frame, steps);
     }
@@ -189,7 +189,7 @@ int run(int argc, char** argv) {
                 return 1;
             }
         }
-    std::printf("PASS: npt_lj MTK NoseHooverNPT\n");
+    std::printf("PASS: npt_lj MTK NoseHooverNH\n");
     return 0;
 }
 

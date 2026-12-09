@@ -51,7 +51,7 @@
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -96,7 +96,7 @@ struct MdHandle {
     // path gets it from the task materializer. Declared BEFORE `driver`:
     // members are destroyed in reverse declaration order, so a borrowed
     // component outlives the driver that references it.
-    std::optional<cpu::md::NoseHooverNPT> npt_owned;
+    std::optional<cpu::md::NoseHooverNH> npt_owned;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned;
 #ifdef ATV_HAS_IO
     // Borrowed by the driver so `run()` can commit them: after a run returns
@@ -237,7 +237,7 @@ struct MdHandle {
                                P, cpu::task::ParrinelloRahmanNptParams>)
             // Neither carries a temperature ramp — no span to install.
             driver.set_integrator(std::move(comp));
-        else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNptParams>) {
+        else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNhParams>) {
             // Borrowed, not transferred: `run()` re-installs the `[0,
             // n_steps]` span before every launch. A second NPT replaces the
             // first in place (setters are refused once the driver has run,
@@ -373,7 +373,7 @@ struct MdHandle {
         require_configurable_("set_run_span");
         if (!npt_owned && langevin_owned.empty())
             throw std::runtime_error("set_run_span requires a Langevin "
-                                     "thermostat or a NoseHooverNPT "
+                                     "thermostat or a NoseHooverNH "
                                      "integrator");
         if (nlast <= nfirst)
             throw std::invalid_argument(
@@ -845,10 +845,14 @@ void bind_md(nb::module_& m) {
             return std::string(p.bias == 0 ? "none" : "com");
         });
 
-    nb::class_<cpu::task::NoseHooverNptParams>(
-        m, "NoseHooverNPT",
-        "Martyna-Tobias-Klein (MTK) Nose-Hoover NPT integrator (LAMMPS "
-        "`fix npt`).\n\n"
+    nb::class_<cpu::task::NoseHooverNhParams>(
+        m, "NoseHooverNH",
+        "LAMMPS FixNH with a barostat: `fix npt` (tau_T > 0) or `fix nph` "
+        "(tau_T = 0, no atom thermostat).\n\n"
+        "With tau_T = 0 the barostat and its chain run as in LAMMPS `fix "
+        "nph`; their masses use the reference temperature T_target when "
+        "positive (LAMMPS `ptemp`), otherwise the temperature at the first "
+        "run, and T_stop must stay unset.\n\n"
         "NPT is the constant particle-number / pressure / temperature "
         "ensemble: the cell volume is a dynamical variable driven towards "
         "P_target while a Nose-Hoover chain (a chain of thermostat "
@@ -862,11 +866,11 @@ void bind_md(nb::module_& m) {
         "stay at their defaults here.")
         .def(
             "__init__",
-            [](cpu::task::NoseHooverNptParams* p, double T_target, double tau_T,
+            [](cpu::task::NoseHooverNhParams* p, double T_target, double tau_T,
                double P_target, double tau_P, double dt, double drag,
                int mtchain, int mpchain, std::array<bool, 3> couple_axis,
                double T_stop) {
-                new (p) cpu::task::NoseHooverNptParams{
+                new (p) cpu::task::NoseHooverNhParams{
                     T_target, tau_T,   P_target, tau_P,       dt,
                     drag,     mtchain, mpchain,  couple_axis, T_stop};
             },
@@ -877,7 +881,8 @@ void bind_md(nb::module_& m) {
             nb::arg("T_stop") = double(-1),
             "Construct with target temperature T_target [temperature], "
             "thermostat "
-            "coupling time tau_T [time] (LAMMPS `Tdamp`), target pressure "
+            "coupling time tau_T [time] (LAMMPS `Tdamp`; 0 for `fix nph`), "
+            "target pressure "
             "P_target [pressure] (LAMMPS sign, positive compressive; in the "
             "run's "
             "pressure unit: metal bar, real atm), barostat coupling time tau_P "
@@ -906,12 +911,12 @@ void bind_md(nb::module_& m) {
         m, "ParrinelloRahmanNPT",
         "Martyna-Tobias-Klein NPT integrator with full cell-matrix degrees "
         "of freedom (Parrinello-Rahman dynamics).\n\n"
-        "Same NPT ensemble as NoseHooverNPT, but the cell is driven by a "
+        "Same NPT ensemble as NoseHooverNH, but the cell is driven by a "
         "symmetric strain-rate tensor with six independent components "
         "(xx, yy, zz, xy, xz, yz) instead of three diagonal ones: the tilt "
         "factors evolve, so the cell can shear and not just breathe. That "
         "is what you want for a solid under a structural transition; for a "
-        "liquid or an isotropic solid the diagonal NoseHooverNPT is "
+        "liquid or an isotropic solid the diagonal NoseHooverNH is "
         "cheaper and equivalent on average. It likewise REPLACES the time "
         "integrator — install via set_integrator, not alongside "
         "VelocityVerlet.\n\n"
@@ -934,8 +939,8 @@ void bind_md(nb::module_& m) {
             "tau_P [time] (LAMMPS `Pdamp`), and timestep dt [time].\n\n"
             "Mind the order: it is (T_target, P_target, tau_T, tau_P, dt) — "
             "both setpoints first, then both coupling times — whereas "
-            "NoseHooverNPT pairs each setpoint with its own coupling time "
-            "(T_target, tau_T, P_target, tau_P, dt). Passing NoseHooverNPT's "
+            "NoseHooverNH pairs each setpoint with its own coupling time "
+            "(T_target, tau_T, P_target, tau_P, dt). Passing NoseHooverNH's "
             "order here silently swaps P_target with tau_T.");
 
     nb::class_<cpu::task::BerendsenBarostatParams>(
@@ -946,7 +951,7 @@ void bind_md(nb::module_& m) {
         "by one common factor, nudging the pressure towards P_target. "
         "Being a plain relaxation it is robust and cheap, but it does NOT "
         "sample a rigorous NPT distribution — use it to equilibrate a box, "
-        "and NoseHooverNPT (or ParrinelloRahmanNPT) to produce production "
+        "and NoseHooverNH (or ParrinelloRahmanNPT) to produce production "
         "NPT statistics.\n\n"
         "It rides ALONGSIDE the integrator: install it with set_barostat "
         "together with VelocityVerlet and a thermostat, unlike the NPT "
@@ -1128,15 +1133,15 @@ void bind_md(nb::module_& m) {
             nb::arg("comp"), "LAMMPS-style set_integrator (VelocityVerlet).")
         .def(
             "set_integrator",
-            [](MdHandle& self, const cpu::task::NoseHooverNptParams& p) {
+            [](MdHandle& self, const cpu::task::NoseHooverNhParams& p) {
                 self.set_categorical(
                     "set_integrator", p,
-                    cpu::md::NoseHooverNPT{p.T_target, p.tau_T, p.P_target,
-                                           p.tau_P, p.dt, p.drag, p.mtchain,
-                                           p.mpchain, p.couple_axis, p.T_stop});
+                    cpu::md::NoseHooverNH{p.T_target, p.tau_T, p.P_target,
+                                          p.tau_P, p.dt, p.drag, p.mtchain,
+                                          p.mpchain, p.couple_axis, p.T_stop});
             },
             nb::arg("comp"),
-            "LAMMPS-style set_integrator. NoseHooverNPT (LAMMPS `fix npt`) "
+            "LAMMPS-style set_integrator. NoseHooverNH (LAMMPS `fix npt`) "
             "is integrator + thermostat + barostat in one Trotter step, so "
             "it takes the integrator slot and no separate thermostat or "
             "barostat is added with it.")
@@ -1342,7 +1347,7 @@ void bind_md(nb::module_& m) {
             "Compile the execution plan.")
         .def("set_run_span", &MdHandle::set_run_span, nb::arg("nfirst"),
              nb::arg("nlast"),
-             "Fix the Langevin / NoseHooverNPT T_stop ramp to [nfirst, "
+             "Fix the Langevin / NoseHooverNH T_stop ramp to [nfirst, "
              "nlast] completed steps for a trajectory of several run() "
              "calls.")
         .def("run", &MdHandle::run, nb::arg("frame"), nb::arg("n_steps"),

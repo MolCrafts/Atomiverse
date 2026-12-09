@@ -138,7 +138,7 @@ struct DynamicsServices {
     /// **The single owner.** Published by `Driver::setup_pass()` after the frame
     /// is bound and BEFORE any component builds, because thermostats cache it in
     /// their own `build()`. Every consumer of Ndof reads it from here — Thermo,
-    /// InitVelocity, NoseHoover, NoseHooverNPT, FixCSVR — instead of each
+    /// InitVelocity, NoseHoover, NoseHooverNH, FixCSVR — instead of each
     /// recomputing `3N - 3` for itself, which is what they all did until constraints
     /// arrived and made that formula wrong.
     ///

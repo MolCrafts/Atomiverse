@@ -56,7 +56,7 @@ namespace md {
 /// pressures in eV/Å³, where it meant ~1.6 Mbar; read in bar or atm it made
 /// the dilation ~10⁶ times more aggressive than intended.
 ///
-/// Sign-convention note: this `P = +trace/(3V)` matches `NoseHooverNPT`
+/// Sign-convention note: this `P = +trace/(3V)` matches `NoseHooverNH`
 /// and LAMMPS `compute pressure`. The link `lammps-api-align-04` flipped
 /// the previous `P = −trace/(3V)` here; because the dilation argument was
 /// re-derived together with the sign (`(P_target − P)` instead of

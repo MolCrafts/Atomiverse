@@ -206,7 +206,7 @@ structural `role()`:
 | `FixLangevin` | Thermostat | stochastic friction + random kick (also writes Force) |
 | `FixCSVR` | Thermostat | Bussi stochastic velocity rescaling (canonical, with a conserved quantity) |
 | `Barostat` | Barostat | Berendsen isotropic pressure coupling |
-| `NoseHooverNPT` | Integrator | MTK integrator that *is* thermostat + barostat + integration in one |
+| `NoseHooverNH` | Integrator | MTK integrator that *is* thermostat + barostat + integration in one |
 
 The role tag is what the driver validates against: `cpu::md::MD` requires
 *something* that produces forces and *an* integrator, and it schedules each
@@ -218,7 +218,7 @@ the driver sequences it.
 One consequence worth stating up front: **most thermostats need a separate
 integrator.** `NoseHoover`, `FixLangevin`, and `FixCSVR` each thermostat an
 existing NVE trajectory, so you pair them with `VelocityVerlet`.
-`NoseHooverNPT` is the exception — it subsumes integration, thermostat, and
+`NoseHooverNH` is the exception — it subsumes integration, thermostat, and
 barostat into one Trotter splitting, so it *replaces* `VelocityVerlet` and is
 registered as the integrator.
 
@@ -372,7 +372,7 @@ statistics, prefer the MTK integrator below.
 
 ### Extended-system NPT
 
-`NoseHooverNPT` is a Martyna-Tobias-Klein integrator that fuses velocity
+`NoseHooverNH` is a Martyna-Tobias-Klein integrator that fuses velocity
 integration, an M-chain Nosé-Hoover thermostat, and an NHC barostat into one
 symplectic Trotter step. It **replaces** `VelocityVerlet` / `NoseHoover` /
 `Barostat` and is set as the *integrator*. Its parameters are plain
@@ -382,7 +382,7 @@ constructor arguments — there is no `Config` bag:
 sim.set_units("real");                    // kcal/mol, Å, fs, K, atm
 sim.set_evaluator(cpu::PairLJCut{0.2381, 3.4, 6.8});
 sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
-sim.set_integrator(cpu::md::NoseHooverNPT{
+sim.set_integrator(cpu::md::NoseHooverNH{
     /*T_target*/ 100.0,
     /*tau_T*/ 200.0,
     /*P_target*/ 1.0, // atm
@@ -497,7 +497,7 @@ MTK NPT), `pr_npt_lj`
 setter wiring in
 [`tests/cpu/dynamics/test_md_set_api.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/dynamics/test_md_set_api.cpp).
 Multi-rank NPT correctness (box consistency across ranks) is covered by
-[`tests/mpi/test_nose_hoover_npt_multirank.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/mpi/test_nose_hoover_npt_multirank.cpp).
+[`tests/mpi/test_nose_hoover_nh_multirank.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/mpi/test_nose_hoover_nh_multirank.cpp).
 The ensemble-means-vs-LAMMPS comparison is the designated external validation
 case; the LJ comparison lives in
 [`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps).

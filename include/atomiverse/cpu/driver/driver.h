@@ -1404,7 +1404,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// by exactly the components that most need it.
     ///
     /// Until constraints arrived, five separate sites each hardcoded `3N - 3`
-    /// (Thermo, InitVelocity, NoseHoover, NoseHooverNPT, FixCSVR). That formula is
+    /// (Thermo, InitVelocity, NoseHoover, NoseHooverNH, FixCSVR). That formula is
     /// simply wrong once anything is constrained, and the failure is silent: rigid
     /// water reports T ~33 % low and every thermostat drives to the wrong setpoint.
     /// @param frame The frame whose atom count sets `3N`.

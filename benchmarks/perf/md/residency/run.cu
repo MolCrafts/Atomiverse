@@ -42,7 +42,7 @@
 #include "atomiverse/cuda/dynamics/fix_settle.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nve_limit.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
@@ -399,8 +399,8 @@ int main(int argc, char** argv) try {
     if (water || ethane) {
         // Integrator and constraints are mounted with the force field above.
     } else if (name == "lj-npt") {
-        sim.set_integrator(cuda::md::NoseHooverNPT{kTemperature, 100 * kDt,
-                                                   kPressure, 1000 * kDt, kDt});
+        sim.set_integrator(cuda::md::NoseHooverNH{kTemperature, 100 * kDt,
+                                                  kPressure, 1000 * kDt, kDt});
     } else if (name == "lj-brownian") {
         sim.set_integrator(cuda::md::Brownian{kDt, 1.0, kTemperature, 5});
     } else if (name == "lj-nvelimit") {

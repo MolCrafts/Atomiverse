@@ -270,7 +270,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     // forces): W = ½ Σ_{i≠j} r_ij ⊗ f_ij, accumulated in Voigt order
     // xx yy zz xy xz yz [eV] into frame.meta kStress — LAMMPS sign
     // (positive trace ⇔ compressive), same convention as PairCoulCut/EAM.
-    // Barostats (NoseHooverNPT, PR-NPT, Berendsen, NPH) read this trace,
+    // Barostats (NoseHooverNH, PR-NPT, Berendsen, NPH) read this trace,
     // so PIM under NPT barostats on the full polarization pressure.
     double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
     for (int i = 0; i < n; ++i) {

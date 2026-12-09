@@ -1,0 +1,20 @@
+# LAMMPS twin of nph_lj.cpp (fix nph iso, units metal); see REFERENCE.md "nph_lj".
+units metal
+atom_style atomic
+lattice fcc 5.2
+region box block 0 3 0 3 0 3
+create_box 1 box
+create_atoms 1 box
+mass 1 39.948
+pair_style lj/cut 6.8
+pair_coeff 1 1 0.0104 3.4
+neighbor 0.5 bin
+neigh_modify every 1 delay 0 check yes
+velocity all create 100.0 99 mom yes
+timestep 0.001
+fix 1 all nph iso 0.0 0.0 1.0
+thermo_style custom step temp pe ke press vol econserve
+thermo_modify norm no format float %.10g
+thermo 30
+run 100
+run 600

@@ -21,7 +21,7 @@ namespace {
 /// thread 0 adds the block's results to the global accumulators.
 ///
 /// Stress writes Σ m·vα·vβ (mvv2e folded in, NO volume division);
-/// the consumer (`cuda::md::NoseHooverNPT::update_eps_dot_` /
+/// the consumer (`cuda::md::NoseHooverNH::update_eps_dot_` /
 /// pressure observers) divides by V.
 __global__
 __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_stress(

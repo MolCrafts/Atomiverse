@@ -107,7 +107,7 @@ of \(E_{\mathrm{cons}}\): bound at `md::Phase::end_of_step` order −90 (after
 `Conserved` column reports CP drift instead of a nuclear-only quantity — and it
 throws (naming the missing key) rather than substituting 0 when no CPMD
 evaluator ran. Do **not** combine it with another `kConserved` owner
-(`NoseHooverNPT`, `NphIntegrator`, `ParrinelloRahmanNPT`, `FixCSVR`): two
+(`NoseHooverNH`, `ParrinelloRahmanNPT`, `FixCSVR`): two
 components would fight over one channel, and CPMD is an NVE-nuclei path.
 
 Because the value lives on the frame, a drift watchdog is ordinary user code —

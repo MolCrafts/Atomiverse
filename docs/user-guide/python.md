@@ -151,7 +151,7 @@ and writes positions / velocities / forces / energy back into the same
 Current surface:
 
 - **MD** — the `MD` driver and its components under the canonical C++
-  (LAMMPS-style) names: `VelocityVerlet`, `NoseHooverNPT`,
+  (LAMMPS-style) names: `VelocityVerlet`, `NoseHooverNH`,
   `ParrinelloRahmanNPT`, `InitVelocity`, `NoseHoover`, `Langevin`, `CSVR`,
   `BerendsenBarostat`, `NeighborList`, `Thermo`, `XYZ`, `MrecRecorder`.
 - **Real-space force field** — the plural `set_evaluator` menu. Pair styles
@@ -1216,7 +1216,7 @@ own.
 | Setter | Component | Description |
 |--------|-----------|-------------|
 | `set_integrator` | `VelocityVerlet(dt)` | Symplectic integrator |
-| `set_integrator` | `NoseHooverNPT(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
+| `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
@@ -1321,15 +1321,15 @@ pressure unit.
 Berendsen relaxes pressure smoothly and is a good equilibration tool, but it
 does not sample a rigorous NPT distribution.
 
-**MTK — an NPT integrator in place of the plain one.** `NoseHooverNPT` and
+**MTK — an NPT integrator in place of the plain one.** `NoseHooverNH` and
 `ParrinelloRahmanNPT` are Martyna-Tobias-Klein integrators: the position and
 velocity update, a Nose-Hoover thermostat and a barostat are fused into a
 single time step. They therefore *replace* `VelocityVerlet` and go in through
 `set_integrator` — do not also install a plain integrator, a separate
-thermostat, or a barostat. `NoseHooverNPT` keeps the cell axis-aligned (only
+thermostat, or a barostat. `NoseHooverNH` keeps the cell axis-aligned (only
 the edge lengths move); `ParrinelloRahmanNPT` propagates the full cell matrix,
 so the off-diagonal tilt factors move too — the choice when the *shape* of the
-cell, not just its size, has to relax. Mind the argument order: `NoseHooverNPT`
+cell, not just its size, has to relax. Mind the argument order: `NoseHooverNH`
 pairs each setpoint with its own coupling time, `ParrinelloRahmanNPT` takes
 both setpoints first. Keyword names are `T_target` / `P_target` (the table
 above abbreviates them).
@@ -1337,7 +1337,7 @@ above abbreviates them).
 ```python
 # units real (sim = av.MD(units="real")): K, fs, atm
 # Rigorous NPT — one component covers integration, thermostat and barostat
-sim.set_integrator(av.NoseHooverNPT(
+sim.set_integrator(av.NoseHooverNH(
     300.0,        # T_target [K]
     100.0,        # tau_T    [fs]
     1.0,          # P_target [atm]
@@ -1355,7 +1355,7 @@ sim.set_thermostat(av.NoseHoover(300.0, 100.0, 0.5))
 sim.set_barostat(av.BerendsenBarostat(1.0, 1000.0, 0.5))
 ```
 
-`NoseHooverNPT` additionally exposes the LAMMPS `fix npt` knob tail, each
+`NoseHooverNH` additionally exposes the LAMMPS `fix npt` knob tail, each
 argument optional and already at its C++ default:
 
 - `drag` — empirical extra damping on the Nose-Hoover chains; `0` disables it.

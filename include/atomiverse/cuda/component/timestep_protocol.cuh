@@ -16,7 +16,7 @@ namespace cuda {
 /// @brief Supply side: a component that owns the MD integration step.
 ///
 /// Implemented by the CUDA integrators (`VelocityVerlet`, `NVELimit`,
-/// `NoseHooverNPT`, `NvtSllod`, `Brownian`).
+/// `NoseHooverNH`, `NvtSllod`, `Brownian`).
 class TimestepProvider {
   public:
     virtual ~TimestepProvider() = default;

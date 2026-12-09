@@ -9,7 +9,7 @@ top-level convenience name ``atomiverse.BerendsenBarostat`` is the same
 class.
 
 Install via ``MD.set_barostat(BerendsenBarostat(P_target, tau_P, dt))``,
-alongside an integrator and a thermostat — unlike ``NoseHooverNPT`` /
+alongside an integrator and a thermostat — unlike ``NoseHooverNH`` /
 ``ParrinelloRahmanNPT``, which replace the integrator instead.
 
 Pressure is in the run's LAMMPS pressure unit (metal: bar, real: atm)

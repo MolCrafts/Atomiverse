@@ -150,7 +150,7 @@ No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 ### 3. No public Config bags, no factories
 
 - Parameters are **constructor arguments** (`RHF{BasisSet::STO3G, charge, tol}`,
-  `NoseHooverNPT(T, tau_T, P, tau_P, dt)`) or public members.
+  `NoseHooverNH(T, tau_T, P, tau_P, dt)`) or public members.
 - Forbidden as public API: `*Config` / nested `::Config` / any bag stuffed into
   a constructor; `obj.param = …` after default construction as the parameter
   story; `make_*` / `build_*` / `create_*` / `*_config()` returning objects.

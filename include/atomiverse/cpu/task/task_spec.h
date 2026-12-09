@@ -327,10 +327,10 @@ inline ATV::md::TemperatureBias csvr_bias(std::uint8_t value) {
     return static_cast<ATV::md::TemperatureBias>(value);
 }
 
-/// @brief Wire mirror of the ten-argument `cpu::md::NoseHooverNPT`
+/// @brief Wire mirror of the ten-argument `cpu::md::NoseHooverNH`
 ///        constructor, argument for argument.
 ///
-/// `NoseHooverNPT` is the Martyna-Tobias-Klein (MTK) integrator for the NPT
+/// `NoseHooverNH` is the Martyna-Tobias-Klein (MTK) integrator for the NPT
 /// ensemble — constant particle number N, pressure P and temperature T — so
 /// it propagates the simulation cell as well as the atoms. Field order here
 /// is exactly the constructor order (`T_target, tau_T, P_target, tau_P, dt,
@@ -339,12 +339,12 @@ inline ATV::md::TemperatureBias csvr_bias(std::uint8_t value) {
 /// layout.
 ///
 /// Not mirrored — a launcher-dispatched NPT run gets the C++ defaults for
-/// `NoseHooverNPT::set_couple_xy` (lockstep x/y cell edges) and
+/// `NoseHooverNH::set_couple_xy` (lockstep x/y cell edges) and
 /// `set_surface_tension` (constant-surface-tension target). The ramp span
 /// `set_run_span` is absent for a different reason: it is derived, not
 /// chosen, and `TaskMaterializer` installs `[0, n_steps]` from the owning
 /// `MDTask`.
-struct NoseHooverNptParams {
+struct NoseHooverNhParams {
     /// Thermostat setpoint, and the start value of the optional ramp [temperature].
     double T_target;
     /// Thermostat coupling time [time] (LAMMPS `Tdamp`) — the timescale on
@@ -373,8 +373,8 @@ struct NoseHooverNptParams {
     /// folds to `T_target` in the constructor, i.e. no ramp.
     double T_stop;
 };
-inline bool operator==(const NoseHooverNptParams& a,
-                       const NoseHooverNptParams& b) {
+inline bool operator==(const NoseHooverNhParams& a,
+                       const NoseHooverNhParams& b) {
     return a.T_target == b.T_target && a.tau_T == b.tau_T
            && a.P_target == b.P_target && a.tau_P == b.tau_P && a.dt == b.dt
            && a.drag == b.drag && a.mtchain == b.mtchain
@@ -385,12 +385,12 @@ inline bool operator==(const NoseHooverNptParams& a,
 /// @brief Wire mirror of the five leading `cpu::md::ParrinelloRahmanNPT`
 ///        constructor arguments.
 ///
-/// `ParrinelloRahmanNPT` is the same MTK NPT scheme as `NoseHooverNPT` but
+/// `ParrinelloRahmanNPT` is the same MTK NPT scheme as `NoseHooverNH` but
 /// with a full cell matrix: all six independent strain-rate components
 /// (xx, yy, zz, xy, xz, yz) evolve, so the cell can shear, not just breathe.
 ///
 /// Watch the argument order — both setpoints first, then both coupling times
-/// (`T_target, P_target, tau_T, tau_P, dt`) — where `NoseHooverNptParams`
+/// (`T_target, P_target, tau_T, tau_P, dt`) — where `NoseHooverNhParams`
 /// pairs each setpoint with its own coupling time. The codec writes the
 /// fields in this declaration order.
 ///
@@ -1393,7 +1393,7 @@ enum class ComponentId : std::uint16_t {
     LBFGS = 10,
     FixLangevin = 11,
     FixCSVR = 12,
-    NoseHooverNPT = 13,
+    NoseHooverNH = 13,
     ParrinelloRahmanNPT = 14,
     BerendsenBarostat = 15,
     // Electrostatics. `PairCoulCut` is a complete model on its own;
@@ -1488,8 +1488,8 @@ inline const char* component_name(ComponentId id) noexcept {
         return "FixLangevin";
     case ComponentId::FixCSVR:
         return "FixCSVR";
-    case ComponentId::NoseHooverNPT:
-        return "NoseHooverNPT";
+    case ComponentId::NoseHooverNH:
+        return "NoseHooverNH";
     case ComponentId::ParrinelloRahmanNPT:
         return "ParrinelloRahmanNPT";
     case ComponentId::BerendsenBarostat:
@@ -1583,7 +1583,7 @@ using MDComponentParams = std::variant<
     PairLJCutParams, NeighborListParams, BondHarmonicParams,
     AngleHarmonicParams, DihedralMultiHarmonicParams, VelocityVerletParams,
     InitVelocityParams, NoseHooverParams, ThermoParams, AM1Params,
-    FixLangevinParams, FixCsvrParams, NoseHooverNptParams,
+    FixLangevinParams, FixCsvrParams, NoseHooverNhParams,
     ParrinelloRahmanNptParams, BerendsenBarostatParams, PairCoulCutParams,
     CoulLongParams, KSpacePmeParams, XyzRecorderParams, PWParams,
     PairMorseParams, PairBuckParams, PairBornParams, PairYukawaParams,
@@ -1637,8 +1637,8 @@ inline ComponentId component_id(const MDComponentParams& params) noexcept {
                 return ComponentId::FixLangevin;
             else if constexpr (std::is_same_v<P, FixCsvrParams>)
                 return ComponentId::FixCSVR;
-            else if constexpr (std::is_same_v<P, NoseHooverNptParams>)
-                return ComponentId::NoseHooverNPT;
+            else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
+                return ComponentId::NoseHooverNH;
             else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
                 return ComponentId::ParrinelloRahmanNPT;
             else if constexpr (std::is_same_v<P, BerendsenBarostatParams>)

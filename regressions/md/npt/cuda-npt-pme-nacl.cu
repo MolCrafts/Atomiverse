@@ -9,7 +9,7 @@
 ///      KSpacePME must reproduce both within the PME accuracy (3e-3).
 ///   B. MTK NPT with PME, CPU twin: same Joung–Cheatham NaCl crystal, same
 ///      deterministic velocities, cpu:: and cuda:: PairLJCutCoulLong +
-///      KSpacePME + NoseHooverNPT. Step-0 virial, 100-step volume and the
+///      KSpacePME + NoseHooverNH. Step-0 virial, 100-step volume and the
 ///      conserved quantity must agree; the CUDA conserved quantity must not
 ///      drift.
 ///   C. Fixed mesh under box change: the mesh chosen at build is kept while
@@ -28,14 +28,14 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/pme.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
 #include "atomiverse/cuda/dynamics/md.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
@@ -172,8 +172,7 @@ NptOut npt_cpu(int steps) {
     sim.set_neighbor(cpu::md::NeighborList<>{kCut, 1.0});
     sim.set_evaluator(cpu::PairLJCutCoulLong{lb_coeffs(), kAlpha, kCut});
     sim.on(md::Phase::force).add(cpu::KSpacePME{kAlpha, kSpacing, kOrder}, 100);
-    sim.set_integrator(
-        cpu::md::NoseHooverNPT{kT, kTauT, kPressure, kTauP, kDt});
+    sim.set_integrator(cpu::md::NoseHooverNH{kT, kTauT, kPressure, kTauP, kDt});
     sim.enable_timing(false);
     sim.build();
     sim.run(g, 1);
@@ -208,7 +207,7 @@ NptOut npt_cuda(int steps) {
     sim.on(md::Phase::force)
         .add(cuda::KSpacePME{kAlpha, kSpacing, kOrder}, 100);
     sim.set_integrator(
-        cuda::md::NoseHooverNPT{kT, kTauT, kPressure, kTauP, kDt});
+        cuda::md::NoseHooverNH{kT, kTauT, kPressure, kTauP, kDt});
     sim.build();
     sim.run(g, 1);
     out.H0 = g.meta.get(kConserved);

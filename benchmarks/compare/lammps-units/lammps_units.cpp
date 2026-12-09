@@ -8,7 +8,7 @@
 /// thermo/dump references written by make_refs.sh:
 ///   - single: `run 0` forces, energy terms, kinetic energy, temperature,
 ///     pressure tensor;
-///   - nve / langevin (T = 0, deterministic drag) / npt / nvt: the state
+///   - nve / langevin (T = 0, deterministic drag) / npt / nph / nvt: the state
 ///     after 100 steps (positions, velocities, forces, pe, ke, pressure,
 ///     volume);
 ///   - efield_single / efield: `fix efield Ex Ey Ez` + `fix_modify energy
@@ -34,7 +34,7 @@
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/io/lammps_coeffs.h"
@@ -224,9 +224,14 @@ cpu::Frame run_case(System& s, const std::string& name, int steps) {
     const auto nvt = deck_line(deck, "fix", "1");
     if (name.rfind("npt", 0) == 0) {
         // fix npt temp T T Tdamp iso P P Pdamp (tchain 3, pchain 3, mtk)
-        md.set_integrator(cpu::md::NoseHooverNPT{
-            after(nvt, "temp"), after(nvt, "temp", 3), after(nvt, "iso"),
-            after(nvt, "iso", 3), dt});
+        md.set_integrator(
+            cpu::md::NoseHooverNH{after(nvt, "temp"), after(nvt, "temp", 3),
+                                  after(nvt, "iso"), after(nvt, "iso", 3), dt});
+    } else if (name == "nph") {
+        // fix nph iso P P Pdamp: FixNH without the atom thermostat; the
+        // barostat masses use the starting temperature (tau_T = 0, T = 0).
+        md.set_integrator(cpu::md::NoseHooverNH{0.0, 0.0, after(nvt, "iso"),
+                                                after(nvt, "iso", 3), dt});
     } else {
         md.set_integrator(cpu::md::VelocityVerlet{dt});
         if (name == "nvt")
@@ -540,6 +545,10 @@ TEST_P(LammpsUnitsThermostats, LangevinDragMatchesLammpsAtZeroTemperature) {
 
 TEST_P(LammpsUnitsThermostats, NptMatchesLammpsFixNpt) {
     expect_trajectory(GetParam(), "npt", {5e-6, 1e-6, 1e-5, 1e-5});
+}
+
+TEST_P(LammpsUnitsThermostats, NphMatchesLammpsFixNph) {
+    expect_trajectory(GetParam(), "nph", {5e-6, 1e-6, 1e-5, 1e-5});
 }
 
 TEST_P(LammpsUnitsThermostats, NoseHooverTracksLammpsFixNvt) {

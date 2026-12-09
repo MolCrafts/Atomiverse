@@ -1,4 +1,4 @@
-/// @file cuda/dynamics/nose_hoover_npt.cu
+/// @file cuda/dynamics/nose_hoover_nh.cu
 /// @brief Device-resident MTK NPT. Scalar NHC laws are shared with CPU.
 /// Ported from LAMMPS src/KOKKOS/fix_nh_kokkos.cpp and src/fix_nh.cpp,
 /// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
@@ -8,7 +8,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include <algorithm>
 #include <cmath>
@@ -370,7 +370,7 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
 }
 } // namespace
 
-struct NoseHooverNPT::State {
+struct NoseHooverNH::State {
     thrust::device_vector<double> chain;
     thrust::device_vector<double> ke;
     thrust::device_vector<NptHistory> history;
@@ -378,11 +378,10 @@ struct NoseHooverNPT::State {
     NptParameters parameters{};
 };
 
-NoseHooverNPT::NoseHooverNPT(double temperature, double tau_t, double pressure,
-                             double tau_p, double dt, double drag,
-                             int atom_chain, int barostat_chain,
-                             std::array<bool, 3> coupled,
-                             double stop_temperature)
+NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure,
+                           double tau_p, double dt, double drag, int atom_chain,
+                           int barostat_chain, std::array<bool, 3> coupled,
+                           double stop_temperature)
     : T_target_(temperature),
       T_stop_(stop_temperature < 0 ? temperature : stop_temperature),
       tau_T_(tau_t), P_target_(pressure), tau_P_(tau_p), dt_(dt), drag_(drag),
@@ -390,21 +389,21 @@ NoseHooverNPT::NoseHooverNPT(double temperature, double tau_t, double pressure,
       T_live_(temperature) {
     if (!(temperature > 0) || !(tau_t > 0) || !(tau_p > 0) || !(dt >= 0)
         || atom_chain < 1 || barostat_chain < 0)
-        throw std::invalid_argument("NoseHooverNPT requires positive "
+        throw std::invalid_argument("NoseHooverNH requires positive "
                                     "T/tau/chain lengths and nonnegative dt");
     pdim_ = int(coupled[0]) + int(coupled[1]) + int(coupled[2]);
 }
-NoseHooverNPT::~NoseHooverNPT() = default;
-NoseHooverNPT::NoseHooverNPT(NoseHooverNPT&&) noexcept = default;
-NoseHooverNPT& NoseHooverNPT::operator=(NoseHooverNPT&&) noexcept = default;
+NoseHooverNH::~NoseHooverNH() = default;
+NoseHooverNH::NoseHooverNH(NoseHooverNH&&) noexcept = default;
+NoseHooverNH& NoseHooverNH::operator=(NoseHooverNH&&) noexcept = default;
 
-void NoseHooverNPT::build(const BuildContext& ctx) {
+void NoseHooverNH::build(const BuildContext& ctx) {
     if (!ctx.runtime.host_box.ortho)
         throw std::runtime_error(
-            "cuda::md::NoseHooverNPT: triclinic cells are not supported — "
+            "cuda::md::NoseHooverNH: triclinic cells are not supported — "
             "the CUDA MTK barostat scales the three diagonal cell edges only. "
             "Use an orthorhombic cell (zero tilts), or run the triclinic NPT "
-            "on the CPU backend (NoseHooverNPT / ParrinelloRahmanNPT)");
+            "on the CPU backend (NoseHooverNH / ParrinelloRahmanNPT)");
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.parameters = {T_target_,
@@ -448,7 +447,7 @@ void NoseHooverNPT::build(const BuildContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void NoseHooverNPT::initialize_forces(const LaunchContext& ctx) {
+void NoseHooverNH::initialize_forces(const LaunchContext& ctx) {
     if (ctx.at(ATV::md::Phase::end_of_step)) {
         seed_kinetic<<<1, 1, 0,
                        static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
@@ -458,7 +457,7 @@ void NoseHooverNPT::initialize_forces(const LaunchContext& ctx) {
     }
 }
 
-void NoseHooverNPT::before_launch(const LaunchContext& ctx) {
+void NoseHooverNH::before_launch(const LaunchContext& ctx) {
     // Host mirror of the device ramp for T_target(); no device work.
     if (ctx.at(ATV::md::Phase::initial_integrate))
         T_live_ = ATV::md::ramp_target(
@@ -468,7 +467,7 @@ void NoseHooverNPT::before_launch(const LaunchContext& ctx) {
 
 // Five launches per stage (two single-thread scalar kernels between three
 // grid passes), every one reading the step from the device: capturable.
-void NoseHooverNPT::launch(const LaunchContext& ctx) {
+void NoseHooverNH::launch(const LaunchContext& ctx) {
     auto& s = *state_;
     auto& f = ctx.frame;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -514,5 +513,5 @@ void NoseHooverNPT::launch(const LaunchContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void NoseHooverNPT::destroy(const DestroyContext&) { state_.reset(); }
+void NoseHooverNH::destroy(const DestroyContext&) { state_.reset(); }
 } // namespace ATV::cuda::md

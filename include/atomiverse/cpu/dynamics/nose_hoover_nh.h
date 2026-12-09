@@ -1,7 +1,7 @@
-/// @file cpu/dynamics/nose_hoover_npt.h
-/// @brief CPU MTK Nose-Hoover NPT integrator — isotropic *or* anisotropic
-///        per-axis barostat, with an optional continuous temperature ramp.
-///        LAMMPS-equivalent `fix npt iso` / `fix npt x .. y .. z ..`.
+/// @file cpu/dynamics/nose_hoover_nh.h
+/// @brief CPU port of LAMMPS FixNH with a barostat: `fix npt` (atom
+///        thermostat on, optional temperature ramp) or `fix nph` (atom
+///        thermostat off), isotropic or per-axis.
 #pragma once
 
 #include <array>
@@ -18,10 +18,17 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief Martyna-Tobias-Klein isotropic NPT integrator with M-chain NHC.
+/// @brief LAMMPS FixNH (Martyna-Tobias-Klein) with Nosé-Hoover chains.
 ///
-/// Mirrors LAMMPS `fix npt temp T_target T_target tau_T iso P_target
-/// P_target tau_P mtk`. Each of the two NHC objects (one for the atom
+/// With `tau_T > 0` mirrors LAMMPS `fix npt temp T_target T_stop tau_T iso
+/// P_target P_target tau_P`. With `tau_T == 0` there is no atom thermostat
+/// and it mirrors `fix nph iso P_target P_target tau_P` (FixNH with
+/// `tstat_flag = 0`): the barostat and its chain run unchanged, and their
+/// masses use the reference temperature t0 — `T_target` when positive
+/// (LAMMPS `ptemp`), otherwise the temperature at the first build (LAMMPS
+/// default). t0 is fixed at the first build and kept across runs, as in
+/// `FixNH::setup`; without a thermostat `T_stop` must stay unset.
+/// Each of the two NHC objects (one for the atom
 /// KE, one for the barostat KE) is a **Nosé-Hoover chain of length M**
 /// (default `M = 3`, matching LAMMPS `mtchain`/`mpchain`). The chain
 /// provides natural damping of the innermost thermostat-momentum
@@ -108,7 +115,7 @@ namespace md {
 ///   | `mpchain`        | `mpchain N` (barostat NHC length)   | aligned |
 ///   | `couple_axis`    | `x`/`y`/`z` per-axis `p_flag[]`     | aligned |
 ///
-/// Pressure-sign verdict: `NoseHooverNPT` already uses the LAMMPS
+/// Pressure-sign verdict: `NoseHooverNH` already uses the LAMMPS
 /// `compute pressure` convention `P = +trace(σ)/(3V)`, positive ⇔
 /// compressive — no change. This is the reference sign for the whole
 /// `lammps-api-align-04` link. **Audit only — no code change here;**
@@ -160,11 +167,14 @@ namespace md {
 /// and `Barostat`. Compatible with `KineticEnergy` -- this component
 /// rewrites `frame.kinetic` after the second NHC update so any thermo
 /// output bound at `end_of_step @ > -40` reads the post-NPT value.
-class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
+class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
   public:
-    /// @brief Construct MTK NPT integrator (parameters assigned immediately).
-    /// @param T_target Target temperature [K] (also ramp start).
-    /// @param tau_T Thermostat coupling time [fs] (LAMMPS Tdamp).
+    /// @brief Construct the FixNH integrator (parameters assigned immediately).
+    /// @param T_target Target temperature [K] (also ramp start). With
+    ///                 `tau_T == 0`: the barostat reference temperature
+    ///                 (LAMMPS `ptemp`); <= 0 takes the starting temperature.
+    /// @param tau_T Thermostat coupling time [fs] (LAMMPS Tdamp); 0 turns
+    ///              the atom thermostat off (`fix nph`).
     /// @param P_target Target pressure [style pressure] (LAMMPS sign, positive compressive).
     /// @param tau_P Barostat coupling time [fs] (LAMMPS Pdamp).
     /// @param dt Timestep [fs].
@@ -173,11 +183,10 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param mpchain Baro-NHC chain length (default 3).
     /// @param couple_axis Per-axis barostat enable {x,y,z}.
     /// @param T_stop Ramp end T [K]; <0 folds to T_target (no ramp).
-    NoseHooverNPT(double T_target, double tau_T, double P_target, double tau_P,
-                  double dt, double drag = 0.0, int mtchain = 3,
-                  int mpchain = 3,
-                  std::array<bool, 3> couple_axis = {true, true, true},
-                  double T_stop = -1.0);
+    NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P,
+                 double dt, double drag = 0.0, int mtchain = 3, int mpchain = 3,
+                 std::array<bool, 3> couple_axis = {true, true, true},
+                 double T_stop = -1.0);
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]` (in MD
     ///        step indices), mirroring LAMMPS `update->beginstep` /
@@ -192,7 +201,7 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param nfirst First MD step index of the run.
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, so the call can chain before `set_integrator`.
-    NoseHooverNPT& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
         nfirst_ = nfirst;
         nlast_ = nlast;
         return *this;
@@ -202,7 +211,7 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param on When true, average lateral pressures and force
     ///           \(\dot\varepsilon_x=\dot\varepsilon_y\).
     /// @return `*this` for chaining.
-    NoseHooverNPT& set_couple_xy(bool on = true) {
+    NoseHooverNH& set_couple_xy(bool on = true) {
         couple_xy_ = on;
         return *this;
     }
@@ -213,7 +222,7 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     ///              P_n/nktv2p in energy/volume.
     /// @param n_surfaces Number of interfaces (default 2 for a PBC slab).
     /// @return `*this` for chaining.
-    NoseHooverNPT& set_surface_tension(double gamma, int n_surfaces = 2) {
+    NoseHooverNH& set_surface_tension(double gamma, int n_surfaces = 2) {
         gamma_ = gamma;
         n_surfaces_ = n_surfaces > 0 ? n_surfaces : 2;
         couple_xy_ = true;
@@ -228,7 +237,12 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     int n_surfaces() const { return n_surfaces_; }
 
     bool requires_system_stress() const override { return true; }
-    std::string name() const override { return "nose_hoover_npt"; }
+    std::string name() const override { return "nose_hoover_nh"; }
+    /// @brief Whether the atom thermostat runs (`tau_T > 0`, `fix npt`).
+    bool thermostat() const { return thermostat_; }
+    /// @brief Reference temperature [K]: the live setpoint with a
+    ///        thermostat, else the barostat t0 (0 before the first build).
+    double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
     const cpu::TimestepProvider* as_timestep_provider() const override {
         return this;
     }
@@ -263,6 +277,10 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     double T_target_; ///< Ramp start temperature [K] (LAMMPS `t_start`).
     double T_stop_;   ///< Ramp end temperature [K] (LAMMPS `t_stop`).
     double tau_T_;
+    /// @brief LAMMPS `tstat_flag`: false for `tau_T == 0` (`fix nph`).
+    bool thermostat_;
+    /// @brief LAMMPS `t0` [K] without a thermostat; 0 until the first build.
+    double t0_ = 0.0;
     double P_target_;
     double tau_P_;
     double dt_;
@@ -318,7 +336,8 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     double KE_global_ = 0.0; ///< 0.5 · Σ m·v² (global, eV)
 
     // Helpers --------------------------------------------------------
-    double compute_global_KE(const cpu::LaunchContext& ctx) const;
+    double compute_global_KE(cpu::Context& runtime, const cpu::Frame& f,
+                             int n) const;
     /// @brief Per-axis kinetic energy `{KE_x, KE_y, KE_z}` [eV] from
     ///        the current velocities (MPI-reduced). Each `KE_α =
     ///        ½·Σ m·v_α²`; the trace `KE_x+KE_y+KE_z` equals the global

@@ -12,7 +12,7 @@ CODATA constants and the style's definition, not read back from the engine:
 * ``InitVelocity``: Σ m v² mvv2e / (N_f boltz) is the requested temperature;
 * CSVR (global and ``types`` + ``bias="com"``), Langevin and Nosé–Hoover hold
   an LJ liquid at the setpoint, measured from the velocities;
-* ``NoseHooverNPT`` on an ideal gas settles at ⟨V⟩ = N boltz T nktv2p / P
+* ``NoseHooverNH`` on an ideal gas settles at ⟨V⟩ = N boltz T nktv2p / P
   with P in atm (real) or bar (metal);
 * the same molecular system — fused LJ + PPPM, harmonic bonds and angles,
   multi-harmonic dihedrals, SHAKE, a field, every thermostat and the NPT
@@ -35,7 +35,7 @@ skip_module_unless("ATV_BUILD_MD")
 
 import atomiverse as av
 from atomiverse.md import MD, FixEfield, FixShake, InitVelocity
-from atomiverse.md.integrator import NoseHooverNPT, VelocityVerlet
+from atomiverse.md.integrator import NoseHooverNH, VelocityVerlet
 from atomiverse.md.thermostat import CSVR, Langevin, NoseHoover
 from atomiverse.neighbor import NeighborList
 
@@ -366,7 +366,7 @@ def test_thermostat_holds_the_setpoint(device: str, style: str, kind: str) -> No
             assert abs(g / 120.0 - 1.0) < 0.05, g
 
 
-# ── NoseHooverNPT: target pressure in atm (real) / bar (metal) ───────────
+# ── NoseHooverNH: target pressure in atm (real) / bar (metal) ───────────
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -388,7 +388,7 @@ def test_npt_ideal_gas_volume_follows_the_target_pressure(device: str, style: st
     sim.set_neighbor(NeighborList(2.0, 1.0))
     sim.set_evaluator(av.PairLJCut(0.0, 1.0, 2.0))  # no interactions
     dt = 5.0 * s["time"]
-    sim.set_integrator(NoseHooverNPT(T, 100.0 * s["time"], p_target, 1000.0 * s["time"], dt))
+    sim.set_integrator(NoseHooverNH(T, 100.0 * s["time"], p_target, 1000.0 * s["time"], dt))
     sim.set_observer(InitVelocity(T, 7))
     sim.run(frame, 2000)
     vols = []
@@ -500,7 +500,7 @@ def _molecular_md(device: str, style: str, kind: str) -> MD:
     sim.set_observer(shake)
     if kind == "npt":
         sim.set_integrator(
-            NoseHooverNPT(300.0, 50.0 * t, 3000.0 * s["pressure"], 200.0 * t, dt)
+            NoseHooverNH(300.0, 50.0 * t, 3000.0 * s["pressure"], 200.0 * t, dt)
         )
     else:
         sim.set_integrator(VelocityVerlet(dt))

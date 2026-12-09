@@ -317,7 +317,7 @@ void ParrinelloRahmanNPT::update_eps_dot(const cpu::LaunchContext& ctx,
 
     // Hydrostatic couple on the diagonal (isotropic target): average the
     // three diagonal pressures so the cubic path collapses to one volume DOF
-    // like NoseHooverNPT pdim==3 / LAMMPS couple().
+    // like NoseHooverNH pdim==3 / LAMMPS couple().
     {
         const double ave = (1.0 / 3.0)
                            * (static_cast<double>(P_tens(0, 0))
@@ -333,7 +333,7 @@ void ParrinelloRahmanNPT::update_eps_dot(const cpu::LaunchContext& ctx,
     const double mtk_term =
         (N_atoms > 0) ? 2.0 * KE / static_cast<double>(N_atoms) : 0.0;
 
-    // Per-component force. Diagonal: match NoseHooverNPT G_ε = [3V(P−P_t)+mtk]/W
+    // Per-component force. Diagonal: match NoseHooverNH G_ε = [3V(P−P_t)+mtk]/W
     // which is (W_axis = W/3) · dε̇ = V(P−P_t) + mtk/3  →  same after *3.
     // Shear: W_axis · dε̇_ij = V · P_ij  (target shear = 0).
     const double W_axis = W_ / 3.0;
@@ -385,7 +385,7 @@ void ParrinelloRahmanNPT::scale_v_by_baro(const cpu::LaunchContext& ctx,
     StorageReal* __restrict sp_vz = f.span(kAtom_vz);
 
     if (shear < 1e-14) {
-        // Exact per-axis exp scale — matches NoseHooverNPT isotropic path.
+        // Exact per-axis exp scale — matches NoseHooverNH isotropic path.
         const double sx = std::exp(
             -(static_cast<double>(eps_dot_(0, 0)) + mtk_term2) * half_dt);
         const double sy = std::exp(
@@ -462,7 +462,7 @@ void ParrinelloRahmanNPT::propagate_x_and_box(const cpu::LaunchContext& ctx) {
     const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
     const StorageReal* __restrict sp_vz = f.span(kAtom_vz);
 
-    // Diagonal MTK update (exact NoseHooverNPT path) for atom coords and
+    // Diagonal MTK update (exact NoseHooverNH path) for atom coords and
     // cell edge lengths. Shear rates update the full cell matrix separately
     // so hydrostatic cubic runs stay stable while still coupling tilt DOFs.
     double eps_dt[3];

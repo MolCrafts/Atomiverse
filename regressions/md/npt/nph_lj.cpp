@@ -1,5 +1,6 @@
 /// @file regressions/md/nph_lj/reg_nph_lj.cpp
-/// @brief END-TO-END: isotropic NPH on LJ argon — relative drift of H.
+/// @brief END-TO-END: isotropic NPH (LAMMPS fix nph) on LJ argon — relative
+///        drift of the FixNH conserved energy.
 ///
 /// See REFERENCE.md. Out-of-library consumer; exits non-zero on failure.
 
@@ -9,7 +10,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/nph_integrator.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -60,7 +61,9 @@ int run() {
     sim.set_units("metal");
     sim.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
     sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
-    sim.set_integrator(cpu::md::NphIntegrator{P_target, tau_P, dt});
+    // LAMMPS fix nph iso: FixNH without the atom thermostat (tau_T = 0);
+    // the barostat masses use the starting temperature (T_target = 0).
+    sim.set_integrator(cpu::md::NoseHooverNH{0.0, 0.0, P_target, tau_P, dt});
     sim.set_observer(cpu::md::InitVelocity{T_init, 99u});
     sim.enable_timing(false);
     sim.build();

@@ -1,10 +1,10 @@
-/// @file cpu/dynamics/nose_hoover_npt.cpp
-/// @brief Diagonal Martyna–Tobias–Klein NPT with Nosé–Hoover chains.
+/// @file cpu/dynamics/nose_hoover_nh.cpp
+/// @brief LAMMPS FixNH with a barostat: fix npt (thermostat on) or fix nph.
 /// Initial kinetic-energy setup follows LAMMPS src/fix_nh.cpp,
 /// e8c4c278a8599165a0321ebfcb4e4046ef79ad79 (setup, initial_integrate, remap).
 /// Copyright (2003) Sandia Corporation. GPL-2.0-only.
 
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/frame_schema.h"
@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <stdexcept>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -28,10 +29,10 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-NoseHooverNPT::NoseHooverNPT(double T_target, double tau_T, double P_target,
-                             double tau_P, double dt, double drag, int mtchain,
-                             int mpchain, std::array<bool, 3> couple_axis,
-                             double T_stop)
+NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
+                           double tau_P, double dt, double drag, int mtchain,
+                           int mpchain, std::array<bool, 3> couple_axis,
+                           double T_stop)
     : T_target_(T_target),
       // `T_stop` defaults to the -1 sentinel meaning "no ramp" — fold it
       // to `T_target` so `compute_temp_target` sees `T_start == T_stop`
@@ -39,21 +40,31 @@ NoseHooverNPT::NoseHooverNPT(double T_target, double tau_T, double P_target,
       // setpoint. This mirrors LAMMPS `fix_nh.cpp` ctor line
       // `t_target = t_start` when only one temperature is given.
       T_stop_(T_stop < 0.0 ? T_target : T_stop), tau_T_(tau_T),
-      P_target_(P_target), tau_P_(tau_P), dt_(dt), drag_(drag),
-      mtchain_(mtchain), mpchain_(mpchain), couple_axis_(couple_axis) {
+      thermostat_(tau_T > 0.0), P_target_(P_target), tau_P_(tau_P), dt_(dt),
+      drag_(drag), mtchain_(mtchain), mpchain_(mpchain),
+      couple_axis_(couple_axis) {
     // `pdim` = number of barostatted axes (LAMMPS `fix_nh.cpp`
     // `pdim = p_flag[0] + p_flag[1] + p_flag[2]`).
     pdim_ = (couple_axis_[0] ? 1 : 0) + (couple_axis_[1] ? 1 : 0)
             + (couple_axis_[2] ? 1 : 0);
     if (mtchain_ < 1 || mpchain_ < 0)
         throw std::invalid_argument("NPT requires tchain >= 1 and pchain >= 0");
+    if (tau_T_ < 0.0)
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_T must be positive (fix npt) or 0 (fix nph)");
+    if (!thermostat_ && T_stop >= 0.0)
+        throw std::invalid_argument(
+            "NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
+            "(tau_T > 0)");
+    if (tau_P_ <= 0.0)
+        throw std::invalid_argument("NoseHooverNH: tau_P must be positive");
     T_live_ = T_target_;
 }
 
 /// @see LAMMPS `FixNH::setup()` (`src/fix_nh.cpp`) — the barostat /
 ///      thermostat mass initialisation (`eta_mass`, `omega_mass`,
 ///      `etap_mass`).
-void NoseHooverNPT::build(const cpu::BuildContext& ctx) {
+void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     // Driver publishes the constraint-aware global DOF count before build.
     n_dof_ = ctx.runtime.md.n_dof_global;
     // MTK denominators use the global atom count, independent of
@@ -72,7 +83,22 @@ void NoseHooverNPT::build(const cpu::BuildContext& ctx) {
     reference_volume_ = ctx.frame.box.volume();
     boltz_ = ctx.runtime.units.boltzmann_constant();
     nktv2p_ = ctx.runtime.units.pressure.scale();
-    kT_ = boltz_ * T_target_;
+    // FixNH::setup: without a thermostat the masses use t0, set once from
+    // ptemp or the current temperature and kept across runs.
+    if (!thermostat_ && t0_ == 0.0) {
+        t0_ = T_target_;
+        if (t0_ <= 0.0) {
+            t0_ = 2.0
+                  * compute_global_KE(ctx.runtime, ctx.frame, owned_count(ctx))
+                  / (static_cast<double>(n_dof_) * boltz_);
+            if (!(t0_ >= 1e-6))
+                throw std::runtime_error(
+                    "NoseHooverNH: current temperature too close to zero; "
+                    "give T_target as the barostat reference temperature "
+                    "(LAMMPS ptemp)");
+        }
+    }
+    kT_ = boltz_ * (thermostat_ ? T_target_ : t0_);
 
     // Standard MTK masses (Tuckerman 2006 §III).
     //   Q_t[0] = N_f kT tau_T^2 drives the full KE reservoir;
@@ -89,7 +115,7 @@ void NoseHooverNPT::build(const cpu::BuildContext& ctx) {
     Q_t_[0] = static_cast<double>(n_dof_) * kT_ * tau_T2;
     for (int k = 1; k < mtchain_; ++k)
         Q_t_[static_cast<std::size_t>(k)] = kT_ * tau_T2;
-    eta_t_dotdot_.assign(mtchain_, -1.0 / tau_T2);
+    eta_t_dotdot_.assign(mtchain_, thermostat_ ? -1.0 / tau_T2 : 0.0);
     eta_b_dotdot_.assign(mpchain_, -1.0 / tau_P2);
     eps_dot_.fill(0.0);
     if (mpchain_ > 0)
@@ -114,7 +140,7 @@ void NoseHooverNPT::build(const cpu::BuildContext& ctx) {
     // magnitude) and let chain oscillations ring on stiff-bond systems
     // (amorphous PE Stage 2) until atoms overlapped. LAMMPS's per-link
     // drag kills that mode.
-    tdrag_factor_ = 1.0 - drag_ * dt_ / tau_T_;
+    tdrag_factor_ = thermostat_ ? 1.0 - drag_ * dt_ / tau_T_ : 1.0;
     pdrag_factor_ = 1.0 - drag_ * dt_ / tau_P_;
 
     // Initial KE at equipartition — used in step 0's first NHC update
@@ -136,16 +162,13 @@ void NoseHooverNPT::build(const cpu::BuildContext& ctx) {
 /// setpoint at `T_stop_` instead of extrapolating. With the default
 /// span (`nlast_ <= nfirst_`) or `T_stop_ == T_target_`, the live
 /// setpoint stays at `T_target_` — the no-ramp default.
-void NoseHooverNPT::compute_temp_target(BigInt step) {
+void NoseHooverNH::compute_temp_target(BigInt step) {
     T_live_ = ATV::md::ramp_target(T_target_, T_stop_, step, nfirst_, nlast_);
     kT_ = boltz_ * T_live_;
 }
 
-double NoseHooverNPT::compute_global_KE(const cpu::LaunchContext& ctx) const {
-    // `ctx.frame` is a reference member, so it stays mutable through a
-    // const `ctx` -- bind non-const to call the (non-const) `span()`.
-    const auto& f = ctx.frame;
-    const int n = owned_count(ctx);
+double NoseHooverNH::compute_global_KE(cpu::Context& runtime,
+                                       const cpu::Frame& f, int n) const {
     const StorageReal* __restrict sp_mass = f.span(kAtom_mass);
     const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
     const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
@@ -157,14 +180,14 @@ double NoseHooverNPT::compute_global_KE(const cpu::LaunchContext& ctx) const {
             sp_vx[i] * sp_vx[i] + sp_vy[i] * sp_vy[i] + sp_vz[i] * sp_vz[i];
         ke_local += sp_mass[i] * v2;
     }
-    ke_local = .5 * ctx.runtime.units.kinetic_energy(ke_local);
+    ke_local = .5 * runtime.units.kinetic_energy(ke_local);
 
     double ke = ke_local;
 #ifdef ATV_HAS_MPI
-    if (ctx.runtime.mpi_size > 1 && ctx.runtime.md.dd
-        && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL) {
+    if (runtime.mpi_size > 1 && runtime.md.dd
+        && runtime.md.dd->cart_comm != MPI_COMM_NULL) {
         MPI_Allreduce(&ke_local, &ke, 1, MPI_DOUBLE, MPI_SUM,
-                      ctx.runtime.md.dd->cart_comm);
+                      runtime.md.dd->cart_comm);
     }
 #endif
     return ke;
@@ -173,7 +196,7 @@ double NoseHooverNPT::compute_global_KE(const cpu::LaunchContext& ctx) const {
 /// @see The per-axis analogue of `compute_global_KE` — `KE_α = ½Σ m·v_α²`
 ///      for the anisotropic barostat's per-axis driving pressure.
 std::array<double, 3>
-NoseHooverNPT::compute_axis_KE(const cpu::LaunchContext& ctx) const {
+NoseHooverNH::compute_axis_KE(const cpu::LaunchContext& ctx) const {
     // `ctx.frame` is a reference member, so it stays mutable through a
     // const `ctx` -- bind non-const to call the (non-const) `span()`.
     const auto& f = ctx.frame;
@@ -205,8 +228,8 @@ NoseHooverNPT::compute_axis_KE(const cpu::LaunchContext& ctx) const {
 }
 
 /// @see LAMMPS `FixNH::nhc_temp_integrate()` (`src/fix_nh.cpp`).
-void NoseHooverNPT::nhc_atoms_half(const cpu::LaunchContext& ctx,
-                                   double half_dt) {
+void NoseHooverNH::nhc_atoms_half(const cpu::LaunchContext& ctx,
+                                  double half_dt) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double scale = ATV::md::nhc_half_step(
@@ -230,7 +253,7 @@ void NoseHooverNPT::nhc_atoms_half(const cpu::LaunchContext& ctx,
 ///      innermost-link force `(W·ε̇² - kT)/Q_b[0]` matches LAMMPS's
 ///      `(kecurrent - lkt_press)/etap_mass[0]` with `lkt_press = kt`
 ///      for `pstyle == ISO`.
-void NoseHooverNPT::nhc_baro_half(double half_dt) {
+void NoseHooverNH::nhc_baro_half(double half_dt) {
     if (mpchain_ == 0)
         return;
     double kinetic = 0;
@@ -267,8 +290,8 @@ void NoseHooverNPT::nhc_baro_half(double half_dt) {
 ///
 /// The MTK correction is twice the kinetic energy of the active axes
 /// divided by the product of the number of active axes and the atom count.
-void NoseHooverNPT::update_eps_dot(const cpu::LaunchContext& ctx,
-                                   double half_dt) {
+void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx,
+                                  double half_dt) {
     const auto& f = ctx.frame;
     const double V = f.box.volume();
     if (V <= 0.0)
@@ -379,8 +402,8 @@ void NoseHooverNPT::update_eps_dot(const cpu::LaunchContext& ctx,
 /// factor matches the legacy `exp(-(1+3/N_dof)·ε̇·dt/2)` at
 /// equipartition. For `pdim<3` it follows LAMMPS exactly, restoring
 /// anisotropic-NPT alignment under partial coupling.
-void NoseHooverNPT::scale_v_by_baro(const cpu::LaunchContext& ctx,
-                                    double half_dt) {
+void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx,
+                                   double half_dt) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
@@ -424,14 +447,14 @@ void NoseHooverNPT::scale_v_by_baro(const cpu::LaunchContext& ctx,
     if (sx == sy && sy == sz) {
         KE_global_ *= (sx * sx) * (sx * sx);
     } else {
-        KE_global_ = compute_global_KE(ctx);
+        KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
     }
 }
 
 /// @see LAMMPS `FixNH::nve_v()` (`src/fix_nh.cpp`) — the half-step
 ///      velocity kick `v += dtf·f/m` with `dtf = 0.5·dt·ftm2v`.
-void NoseHooverNPT::kick_v_by_force(const cpu::LaunchContext& ctx,
-                                    double half_dt) {
+void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
+                                   double half_dt) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double dtf = ctx.runtime.units.velocity_impulse(half_dt);
@@ -455,7 +478,7 @@ void NoseHooverNPT::kick_v_by_force(const cpu::LaunchContext& ctx,
 
 /// @see LAMMPS FixNH::initial_integrate: remap, nve_x, remap.
 /// Frame positions are relative to the lower bounds of the changing cell.
-void NoseHooverNPT::propagate_x_and_box(const cpu::LaunchContext& ctx) {
+void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double ax = std::exp(0.5 * dt_ * eps_dot_[0]);
@@ -544,8 +567,7 @@ void NoseHooverNPT::propagate_x_and_box(const cpu::LaunchContext& ctx) {
 /// @see LAMMPS `FixNH::compute_scalar()` (`src/fix_nh.cpp`) — the same
 ///      thermostat+barostat energy LAMMPS adds to PE+KE for its
 ///      `econserve` thermo keyword.
-double
-NoseHooverNPT::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
+double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
     const auto& f = ctx.frame;
     // Atom kinetic + potential energy.
     double H = f.meta.get(kKinetic) + f.meta.get(kEnergy);
@@ -563,10 +585,13 @@ NoseHooverNPT::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
     }
     // Chain potential energies. The atom chain's innermost link
     // thermostats all N_dof atomic DOFs (potential N_dof·kT·η_t[0]);
-    // every other atom-chain link contributes kT·η.
-    H += static_cast<double>(n_dof_) * kT_ * eta_t_[0];
-    for (int k = 1; k < mtchain_; ++k)
-        H += kT_ * eta_t_[static_cast<std::size_t>(k)];
+    // every other atom-chain link contributes kT·η. Without a thermostat
+    // the atom chain stays at rest and contributes nothing.
+    if (thermostat_) {
+        H += static_cast<double>(n_dof_) * kT_ * eta_t_[0];
+        for (int k = 1; k < mtchain_; ++k)
+            H += kT_ * eta_t_[static_cast<std::size_t>(k)];
+    }
     // FixNH::compute_scalar counts each active pressure axis in lkt_press.
     if (mpchain_ > 0)
         H += pdim_ * kT_ * eta_b_[0];
@@ -582,16 +607,17 @@ NoseHooverNPT::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
 ///      Atomiverse splits LAMMPS's `final_integrate()` across the MD
 ///      `final_integrate` phase (P7) and `end_of_step` (P8-P11) so the
 ///      `Reduce` MPI all-reduce can run in between.
-void NoseHooverNPT::launch(const cpu::LaunchContext& ctx) {
+void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     if (n_dof_ != ctx.runtime.md.n_dof_global) {
         n_dof_ = ctx.runtime.md.n_dof_global;
         Q_t_[0] = static_cast<double>(n_dof_) * kT_ * tau_T_ * tau_T_;
     }
+    const int n = owned_count(ctx);
     const double half_dt = 0.5 * dt_;
 
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // Read actual velocities, including changes between run segments.
-        KE_global_ = compute_global_KE(ctx);
+        KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
         // Interpolate the live thermostat setpoint for this step before
         // the chain integrates, mirroring LAMMPS `FixNH::initial_integrate`
         // calling `compute_temp_target()` ahead of `nhc_temp_integrate()`.
@@ -602,11 +628,13 @@ void NoseHooverNPT::launch(const cpu::LaunchContext& ctx) {
         // (no ramp) `kT_` is constant ⇒ `Q_t_` is recomputed to
         // identical values, so the no-ramp path stays bit-stable.
         nhc_baro_half(half_dt);
-        compute_temp_target(ctx.step < nlast_ ? ctx.step + 1 : ctx.step);
-        const double tau_T2 = tau_T_ * tau_T_;
-        Q_t_[0] = static_cast<double>(n_dof_) * kT_ * tau_T2;
-        for (int k = 1; k < mtchain_; ++k)
-            Q_t_[static_cast<std::size_t>(k)] = kT_ * tau_T2;
+        if (thermostat_) {
+            compute_temp_target(ctx.step < nlast_ ? ctx.step + 1 : ctx.step);
+            const double tau_T2 = tau_T_ * tau_T_;
+            Q_t_[0] = static_cast<double>(n_dof_) * kT_ * tau_T2;
+            for (int k = 1; k < mtchain_; ++k)
+                Q_t_[static_cast<std::size_t>(k)] = kT_ * tau_T2;
+        }
 
         // First half of Trotter (P1 -- P6). Outer-NHC order matches
         // LAMMPS `FixNH::initial_integrate` — `nhc_press_integrate()`
@@ -617,8 +645,9 @@ void NoseHooverNPT::launch(const cpu::LaunchContext& ctx) {
         // Trotter symmetry with `end_of_step` and pumps a sustained
         // positive drift into `eps_dot` (~3e-4 /fs) that inflates the
         // box without bound (see spec nose-hoover-npt-trotter-fix.md).
-        nhc_atoms_half(ctx, half_dt); // P2
-        update_eps_dot(ctx, half_dt); // uses prev step's reduced stress
+        if (thermostat_)
+            nhc_atoms_half(ctx, half_dt); // P2
+        update_eps_dot(ctx, half_dt);     // uses prev step's reduced stress
         scale_v_by_baro(ctx, half_dt);
         kick_v_by_force(ctx, half_dt);
         propagate_x_and_box(ctx);
@@ -630,7 +659,7 @@ void NoseHooverNPT::launch(const cpu::LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::end_of_step)) {
         // Reduce has run (frame.meta.get(kStress) globally reduced).
         // Recompute KE_global_ from CURRENT v before pressure step.
-        KE_global_ = compute_global_KE(ctx);
+        KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
 
         scale_v_by_baro(ctx, half_dt); // P8
         update_eps_dot(ctx, half_dt);  // P9 -- new pressure
@@ -638,8 +667,9 @@ void NoseHooverNPT::launch(const cpu::LaunchContext& ctx) {
         // to keep the full step symmetric Trotter. Matches LAMMPS
         // `FixNH::final_integrate` — `nhc_temp_integrate()` then
         // `nhc_press_integrate()`.
-        nhc_atoms_half(ctx, half_dt); // P10
-        nhc_baro_half(half_dt);       // P11
+        if (thermostat_)
+            nhc_atoms_half(ctx, half_dt); // P10
+        nhc_baro_half(half_dt);           // P11
 
         // Rewrite frame.meta.get(kKinetic) so observers bound at end_of_step @ > -40
         // see the post-NPT kinetic energy.

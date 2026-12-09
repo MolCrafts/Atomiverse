@@ -50,7 +50,7 @@
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -533,8 +533,8 @@ int main(int argc, char** argv) {
     install(sim);
     if (args.npt) {
         // units real: the target is in atm, as LAMMPS takes it.
-        sim.set_integrator(cpu::md::NoseHooverNPT{
-            args.T, args.tau_T, args.P_atm, args.tau_P, args.dt});
+        sim.set_integrator(cpu::md::NoseHooverNH{args.T, args.tau_T, args.P_atm,
+                                                 args.tau_P, args.dt});
     } else {
         sim.set_integrator(cpu::md::VelocityVerlet{args.dt});
         if (!args.nve)

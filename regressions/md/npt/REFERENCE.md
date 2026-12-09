@@ -3,12 +3,12 @@
 One case; every section below is run by `atv_regressions --case md/npt` and keeps its own oracle record.
 
 
-## npt_lj — MTK NoseHooverNPT on a 64-atom LJ liquid
+## npt_lj — MTK NoseHooverNH on a 64-atom LJ liquid
 
 **One case, multi-device:** `reg_npt_lj_mtk --device=cpu|cuda|both`.
 Named `npt_lj_mtk` so the binary does not collide with `mc/npt_lj`.
 
-Public API only: `MD` + `NoseHooverNPT{T, tau_T, P, tau_P, dt}` + `PairLJCut`
+Public API only: `MD` + `NoseHooverNH{T, tau_T, P, tau_P, dt}` + `PairLJCut`
 + `NeighborList`. No per-atom Verlet on CUDA.
 
 | Field | Value |
@@ -36,11 +36,12 @@ Martyna, Tobias and Klein, JCP 101, 4177 (1994), doi:10.1063/1.467468.
 
 ### What is checked
 
-Public thermostat-free `cpu::md::NphIntegrator` (isotropic NPH):
+`cpu::md::NoseHooverNH` without the atom thermostat (`tau_T = 0`, LAMMPS
+`fix nph iso`; the barostat chain runs at the starting temperature):
 
-1. Extended enthalpy
-   \(H = E_\mathrm{kin}+E_\mathrm{pot}+P V+\tfrac12 W\dot\varepsilon^2\)
-   written to `kConserved` stays within a relative drift gate over production.
+1. The FixNH conserved energy (LAMMPS `econserve`: kinetic + potential +
+   \(P(V-V_0)\) + barostat and barostat-chain energy) written to
+   `kConserved` stays within a relative drift gate over production.
 2. Volume remains positive and non-runaway.
 
 ### Physical setup
@@ -64,7 +65,9 @@ Public thermostat-free `cpu::md::NphIntegrator` (isotropic NPH):
 ### Literature
 
 Martyna, Tobias, Klein, *J. Chem. Phys.* **101**, 4177 (1994) — MTK barostat;
-NPH is the thermostat-free subset (conserved extended enthalpy).
+NPH is the thermostat-free subset (conserved extended enthalpy). Step-by-step
+agreement with LAMMPS `fix nph` is tested in
+`tests/cpu/dynamics/test_lammps_units_parity.cpp` (`NphMatchesLammpsFixNph`).
 
 ### Re-run (2026-11-15)
 
@@ -72,6 +75,19 @@ The case now runs `units metal` (times passed in ps); before, it ran the
 default `lj` style with eV/Å/fs inputs and failed its volume gate. Compiled
 on its own as described under *npt_pme_nacl — Re-measurement*: PASS,
 max |ΔH|/max(1,|H₀|) = 5.3×10⁻⁶ (H₀ = −5.673 eV), V 3796 → 4559 Å³.
+
+### Re-run on FixNH (2026-12-09)
+
+`NphIntegrator` (a simplified NPH with no barostat chain and a fixed 300 K
+mass) was replaced by `NoseHooverNH` with `tau_T = 0`, the LAMMPS `fix nph`
+algorithm. Compiled on its own the same way: PASS, max |ΔH|/max(1,|H₀|) =
+6.8×10⁻³ (H₀ = −5.672 eV), V 3796 → 4324 Å³. The LAMMPS twin
+[nph_lj.in](nph_lj.in) (22 Jul 2025 update 4, its own velocity seed) drifts
+5.5×10⁻² on its `econserve` over the same 600 steps, with V → 4312 Å³. The
+larger drift than the old integrator's is FixNH NPH on this expanding,
+truncated-LJ cell, not a porting error: the step-by-step agreement with
+LAMMPS `fix nph` is `NphMatchesLammpsFixNph` in
+`tests/cpu/dynamics/test_lammps_units_parity.cpp`.
 
 
 ## pr_npt_lj — Parrinello–Rahman NPT on compressed LJ argon
@@ -255,7 +271,7 @@ through the three points puts its static zero-pressure spacing at
 
 #### 5. NPT at `P_target = 0`
 
-`NoseHooverNPT` — Martyna–Tobias–Klein isotropic barostat with Nosé–Hoover
+`NoseHooverNH` — Martyna–Tobias–Klein isotropic barostat with Nosé–Hoover
 chains (Martyna, Tobias, Klein, *J. Chem. Phys.* **101**, 4177 (1994); Shinoda
 et al., *Phys. Rev. B* **69**, 134103 (2004)). `T = 300 K`, `τ_T = 100 fs`,
 `τ_P = 500 fs`, `dt = 0.5 fs` (passed in ps: the case runs `units metal`),

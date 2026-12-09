@@ -410,7 +410,7 @@ $$
 That plus sign matters: it is LAMMPS's `compute pressure` convention, in
 which a positive $P$ is a system pushing outwards on its box, so holding it
 requires compression. Every pressure quantity in Atomiverse — `kStressKinetic`,
-`Barostat`, `NoseHooverNPT` — uses this one convention, and a `P_target`
+`Barostat`, `NoseHooverNH` — uses this one convention, and a `P_target`
 you pass anywhere carries the same sign.
 
 The box edges and every atom position (owned rows *and* their ghost copies,
@@ -447,14 +447,14 @@ whole cell matrix, so the cell keeps its shape and only changes size. It is
 also not a rigorous NPT method — it relaxes the pressure towards the target
 without sampling the correct constant-pressure distribution, which makes it
 a good equilibrator and a poor production ensemble. The CPU backend does
-have the rigorous alternatives: `cpu::md::NoseHooverNPT`
-(`nose_hoover_npt.h`), which can also
+have the rigorous alternatives: `cpu::md::NoseHooverNH`
+(`nose_hoover_nh.h`), which can also
 barostat individual axes, and `cpu::md::ParrinelloRahmanNPT`
 (`parrinello_rahman_npt.h`), whose full
 cell matrix lets the box shear as well as breathe. Both are integrators
 that *replace* `VelocityVerlet` + thermostat + barostat rather than joining
 them. [Statistical Ensembles](ch11-ensembles.md) is where the NPT ensemble is worked
-through properly — when Berendsen is enough, how `NoseHooverNPT` is
+through properly — when Berendsen is enough, how `NoseHooverNH` is
 configured, and the conserved-quantity trace that tells you an NPT run is
 actually correct; `ParrinelloRahmanNPT` takes the same arguments in the
 order `(T_target, P_target, tau_T, tau_P, dt)` and is documented in its
@@ -632,9 +632,9 @@ discussed in detail here:
 
 - **`Deform`** — affine box deformation for NVT-deformation studies.
   Implemented in `cpu/dynamics/deform.h`.
-- **`NoseHooverNPT`** — a single integrator that does both thermostat
+- **`NoseHooverNH`** — a single integrator that does both thermostat
   and barostat work, implemented as a Martyna–Tobias–Klein chain. Used
-  by `tests/cpu/dynamics/test_md.cpp::NoseHooverNPT`. Prefer it over the
+  by `tests/cpu/dynamics/test_md.cpp::NoseHooverNH`. Prefer it over the
   Berendsen barostat when you need rigorous NPT statistics.
 - **MPI sub-namespace under `cpu::md::mpi`** — domain decomposition,
   halo exchange, atom migration. Single-rank runs ship every MPI

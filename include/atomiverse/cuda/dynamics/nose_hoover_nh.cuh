@@ -1,8 +1,8 @@
-/// @file cuda/dynamics/nose_hoover_npt.cuh
+/// @file cuda/dynamics/nose_hoover_nh.cuh
 /// @brief CUDA Martyna-Tobias-Klein NPT integrator (LAMMPS-equivalent
 ///        `fix npt`).
 ///
-/// CUDA sibling of `cpu::md::NoseHooverNPT`. Same algorithm (Tuckerman
+/// CUDA sibling of `cpu::md::NoseHooverNH`. Same algorithm (Tuckerman
 /// 2006 / Shinoda 2004 MTK) and Trotter ordering (P1–P11), same
 /// LAMMPS-aligned `mtk_term1` / `mtk_term2`. The barostat is a single
 /// chain over the active `ε̇_α` set with per-axis `couple_axis[]`
@@ -20,7 +20,7 @@
 ///
 /// Single-GPU scope (`msu-pe-validation` fixed-scope #1). Pressure-sign
 /// is LAMMPS-standard (same as `frame.scalars->stress` and Berendsen). Trotter ordering across the three
-/// MD phases mirrors `cpu::md::NoseHooverNPT::launch`:
+/// MD phases mirrors `cpu::md::NoseHooverNH::launch`:
 ///
 /// - `initial_integrate` (P1–P6): nhc_baro_half → nhc_atoms_half →
 ///   update_eps_dot → scale_v_by_baro → kick_v_by_force → propagate_x.
@@ -29,7 +29,7 @@
 ///   scale_v_by_baro → update_eps_dot → nhc_atoms_half (reversed
 ///   atoms-then-baro) → nhc_baro_half → write kinetic + conserved.
 ///
-/// @see cpu::md::NoseHooverNPT for the CPU reference + full algorithm
+/// @see cpu::md::NoseHooverNH for the CPU reference + full algorithm
 ///      documentation block.
 /// @see LAMMPS `fix_nh.cpp` lines 2541-2569 (`mtk_term1` / `mtk_term2`).
 #pragma once
@@ -51,8 +51,8 @@ namespace cuda {
 namespace md {
 
 /// @brief CUDA MTK NPT integrator. Same API surface and Trotter ordering
-///        as `cpu::md::NoseHooverNPT`.
-class NoseHooverNPT : public cuda::Integrator, public cuda::TimestepProvider {
+///        as `cpu::md::NoseHooverNH`.
+class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
     const cuda::TimestepProvider* as_timestep_provider() const override {
@@ -60,16 +60,15 @@ class NoseHooverNPT : public cuda::Integrator, public cuda::TimestepProvider {
     }
     /// @return The constructor `dt` [fs].
     double timestep() const override { return dt_; }
-    /// @brief Construct MTK NPT (mirror of cpu::md::NoseHooverNPT; no Config bag).
-    NoseHooverNPT(double T_target, double tau_T, double P_target, double tau_P,
-                  double dt, double drag = 0.0, int mtchain = 3,
-                  int mpchain = 3,
-                  std::array<bool, 3> couple_axis = {true, true, true},
-                  double T_stop = -1.0);
+    /// @brief Construct MTK NPT (mirror of cpu::md::NoseHooverNH; no Config bag).
+    NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P,
+                 double dt, double drag = 0.0, int mtchain = 3, int mpchain = 3,
+                 std::array<bool, 3> couple_axis = {true, true, true},
+                 double T_stop = -1.0);
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]`.
     /// @return `*this`, chainable.
-    NoseHooverNPT& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
+    NoseHooverNH& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
         nfirst_ = nfirst;
         nlast_ = nlast;
         ++epoch_;
@@ -82,7 +81,7 @@ class NoseHooverNPT : public cuda::Integrator, public cuda::TimestepProvider {
     bool changes_box(int stage) const override {
         return stage == slot_of(ATV::md::Phase::initial_integrate);
     }
-    std::string name() const override { return "nose_hoover_npt"; }
+    std::string name() const override { return "nose_hoover_nh"; }
     /// @brief Pair/bonded virial must be on — otherwise P = 2KE/V only
     ///        and the cell explodes (GH200 1335298, +28% in 80 steps).
     bool requires_system_stress() const override { return true; }
@@ -96,9 +95,9 @@ class NoseHooverNPT : public cuda::Integrator, public cuda::TimestepProvider {
                 ATV::make_binding(ATV::md::Phase::end_of_step, -40)};
     }
 
-    ~NoseHooverNPT() override;
-    NoseHooverNPT(NoseHooverNPT&&) noexcept;
-    NoseHooverNPT& operator=(NoseHooverNPT&&) noexcept;
+    ~NoseHooverNH() override;
+    NoseHooverNH(NoseHooverNH&&) noexcept;
+    NoseHooverNH& operator=(NoseHooverNH&&) noexcept;
     /// @brief Every kernel reads the device step; the run span is a kernel
     ///        argument (part of the graph epoch).
     bool graph_capturable() const override { return true; }

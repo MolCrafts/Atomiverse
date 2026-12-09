@@ -26,7 +26,7 @@ namespace md {
 /// otherwise lets the COM walk away.
 ///
 /// Auto-binds to `end_of_step @ +25` (same slot as the CPU sibling, so
-/// it runs after `KineticEnergy(-100)`, `NoseHooverNPT(-40)`, the
+/// it runs after `KineticEnergy(-100)`, `NoseHooverNH(-40)`, the
 /// integrator's `end_of_step`, and the recorder/thermo writers at
 /// `+20`, but before any user-added end_of_step observer that needs to
 /// see drift-corrected velocities).

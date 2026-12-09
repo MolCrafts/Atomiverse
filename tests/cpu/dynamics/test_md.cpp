@@ -26,7 +26,7 @@
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -280,25 +280,25 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath) {
                       << render(sr);
 }
 
-TEST(MD, SetIntegratorBindsNoseHooverNPTLikeRawAddPath) {
+TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath) {
     using namespace ATV;
 
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
     via_setters.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
     via_setters.set_integrator(
-        cpu::md::NoseHooverNPT{300.0, 100.0, 0.0, 1000.0, kDt});
+        cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, kDt});
     via_setters.build();
 
     // The multi-phase component is declared before the driver that
     // borrows it.
-    cpu::md::NoseHooverNPT npt{300.0, 100.0, 0.0, 1000.0, kDt};
+    cpu::md::NoseHooverNH npt{300.0, 100.0, 0.0, 1000.0, kDt};
 
     cpu::md::MD via_raw;
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     via_raw.on(md::Phase::neighbor)
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
-    // NoseHooverNPT::default_bindings() = {initial_integrate @ 0,
+    // NoseHooverNH::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0, end_of_step @ -40} — the MTK half-steps plus the
     // chain/barostat bookkeeping. All three, one instance.
     via_raw.on(md::Phase::initial_integrate).add_ref(npt, 0);
@@ -372,7 +372,7 @@ TEST(MD, SetIntegratorRejectsDifferentTypeAfterFirst) {
     ATV::cpu::md::MD sim;
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
     EXPECT_THROW(sim.set_integrator(
-                     ATV::cpu::md::NoseHooverNPT{kT, 100.0, kP, 1000.0, kDt}),
+                     ATV::cpu::md::NoseHooverNH{kT, 100.0, kP, 1000.0, kDt}),
                  std::invalid_argument);
 }
 

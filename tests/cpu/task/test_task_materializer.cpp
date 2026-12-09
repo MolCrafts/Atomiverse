@@ -41,7 +41,7 @@
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -351,16 +351,16 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForNoseHooverNptDefaults) {
     // T_stop to 0.0, neither of which is the hand-built twin's behaviour).
     // T_stop < 0 folds to T_target, so the materializer's set_run_span is
     // inert here and the twin needs none.
-    entries.push_back(MDComponentEntry{NoseHooverNptParams{kTinit,
-                                                           100.0,
-                                                           0.0,
-                                                           1000.0,
-                                                           kDt,
-                                                           0.0,
-                                                           3,
-                                                           3,
-                                                           {true, true, true},
-                                                           -1.0},
+    entries.push_back(MDComponentEntry{NoseHooverNhParams{kTinit,
+                                                          100.0,
+                                                          0.0,
+                                                          1000.0,
+                                                          kDt,
+                                                          0.0,
+                                                          3,
+                                                          3,
+                                                          {true, true, true},
+                                                          -1.0},
                                        std::nullopt});
     const TaskSpec spec(MDTask{std::move(entries), kNSteps});
 
@@ -374,7 +374,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForNoseHooverNptDefaults) {
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
-    sim.set_integrator(cpu::md::NoseHooverNPT{kTinit, 100.0, 0.0, 1000.0, kDt});
+    sim.set_integrator(cpu::md::NoseHooverNH{kTinit, 100.0, 0.0, 1000.0, kDt});
     sim.build();
     sim.run(direct_frame, kNSteps);
 
@@ -393,16 +393,16 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForNoseHooverNptKnobs) {
                                        MDBinding{ATV::md::Phase::force, 0}});
     entries.push_back(
         MDComponentEntry{InitVelocityParams{kTinit, kSeed}, std::nullopt});
-    entries.push_back(MDComponentEntry{NoseHooverNptParams{kTinit,
-                                                           100.0,
-                                                           0.0,
-                                                           1000.0,
-                                                           kDt,
-                                                           0.5,
-                                                           4,
-                                                           4,
-                                                           {true, true, false},
-                                                           50.0},
+    entries.push_back(MDComponentEntry{NoseHooverNhParams{kTinit,
+                                                          100.0,
+                                                          0.0,
+                                                          1000.0,
+                                                          kDt,
+                                                          0.5,
+                                                          4,
+                                                          4,
+                                                          {true, true, false},
+                                                          50.0},
                                        std::nullopt});
     const TaskSpec spec(MDTask{std::move(entries), kNSteps});
 
@@ -416,7 +416,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForNoseHooverNptKnobs) {
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
-    cpu::md::NoseHooverNPT nh{
+    cpu::md::NoseHooverNH nh{
         kTinit, 100.0, 0.0, 1000.0, kDt, 0.5, 4, 4, {true, true, false}, 50.0};
     nh.set_run_span(0, kNSteps);
     sim.set_integrator(std::move(nh));
@@ -430,8 +430,8 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForNoseHooverNptKnobs) {
 }
 
 // ParrinelloRahmanNPT is an Integrator (it replaces VelocityVerlet, like
-// NoseHooverNPT). Note the constructor order T, P, tau_T, tau_P, dt — it
-// differs from NoseHooverNPT's T, tau_T, P, tau_P, dt. Check that the
+// NoseHooverNH). Note the constructor order T, P, tau_T, tau_P, dt — it
+// differs from NoseHooverNH's T, tau_T, P, tau_P, dt. Check that the
 // materialized plan binds PR-NPT in the same phases as the direct driver.
 TEST(TaskMaterializer, PlanMatchesHandBuiltMdForParrinelloRahmanNpt) {
     std::vector<MDComponentEntry> entries;

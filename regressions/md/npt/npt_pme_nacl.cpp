@@ -28,7 +28,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/pme.h"
@@ -246,7 +246,7 @@ int run() {
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_observer(cpu::md::InitVelocity{T, /*seed=*/42u});
-    sim.set_integrator(cpu::md::NoseHooverNPT{T, tau_T, 0.0, tau_P, dt});
+    sim.set_integrator(cpu::md::NoseHooverNH{T, tau_T, 0.0, tau_P, dt});
     sim.set_neighbor(cpu::md::NeighborList<>{kCut, /*skin=*/0.5});
     sim.set_evaluator(cpu::PairBorn{tosi_fumi_nacl(), kCut});
     sim.set_evaluator(cpu::CoulLong{kAlpha, kCut});

@@ -122,7 +122,7 @@ class MD:
         pair, FENE and harmonic bond, harmonic and cosine angle,
         multi-harmonic and CHARMM dihedral, Coulomb/PME/PPPM, uniform
         electric field (``FixEfield``), neighbor list, Langevin,
-        NoseHoover, Berendsen and NoseHooverNPT (orthorhombic cells)
+        NoseHoover, Berendsen and NoseHooverNH (orthorhombic cells)
         parameter objects as the CPU driver, plus AM1/RM1/MNDO/PM3. One
         angle style per CUDA run (singular slot). Continuation stays on one
         molpy.Frame; another frame starts an independent simulation (both
@@ -209,7 +209,7 @@ class MD:
         ``VelocityVerlet`` covers NVE (fixed particle number, volume and
         energy) and, with a thermostat added, NVT (fixed temperature
         instead of energy). For NPT (fixed pressure instead of volume),
-        ``NoseHooverNPT`` (LAMMPS ``fix npt``) and ``ParrinelloRahmanNPT``
+        ``NoseHooverNH`` (LAMMPS ``fix npt``) and ``ParrinelloRahmanNPT``
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
@@ -226,7 +226,7 @@ class MD:
         be this driver's. The MPI launcher cannot carry it.
 
         On ``device="cuda"`` the integrators are ``VelocityVerlet``,
-        ``NvtSllod``, ``NoseHooverNPT`` (the same constructor arguments
+        ``NvtSllod``, ``NoseHooverNH`` (the same constructor arguments
         as on CPU; the cell must be orthorhombic, a triclinic cell is
         refused when the run is built) and ``GearPC(..., device="cuda")``.
         ``ParrinelloRahmanNPT`` is CPU only.
@@ -236,12 +236,12 @@ class MD:
         gear_pc = type(component) in _GEAR_PC_TYPES
         if not gear_pc and type(component) not in (
             _cpp.VelocityVerlet,
-            _cpp.NoseHooverNPT,
+            _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
         ):
             raise TypeError(
-                f"set_integrator expects VelocityVerlet, NoseHooverNPT, "
+                f"set_integrator expects VelocityVerlet, NoseHooverNH, "
                 f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
                 f"{type(component).__name__}"
             )
@@ -250,7 +250,7 @@ class MD:
         if self.device == "cuda" and type(component) is _cpp.ParrinelloRahmanNPT:
             raise ValueError(
                 "CUDA MD has no ParrinelloRahmanNPT (full-cell MTK). Use "
-                "NoseHooverNPT on an orthorhombic cell with device='cuda', or "
+                "NoseHooverNH on an orthorhombic cell with device='cuda', or "
                 "run ParrinelloRahmanNPT with device='cpu'"
             )
         if type(component) is _cpp.NvtSllod and getattr(self, "_thermostatted", False):
@@ -262,7 +262,7 @@ class MD:
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
             )
-        npt = type(component) in (_cpp.NoseHooverNPT, _cpp.ParrinelloRahmanNPT)
+        npt = type(component) in (_cpp.NoseHooverNH, _cpp.ParrinelloRahmanNPT)
         if npt and (
             getattr(self, "_thermostatted", False)
             or getattr(self, "_barostatted", False)
@@ -331,7 +331,7 @@ class MD:
     def set_run_span(self, nfirst: int, nlast: int) -> MD:
         """Fix the temperature ramp to ``[nfirst, nlast]`` before the first chunk.
 
-        Applies to the ``Langevin`` thermostat and the ``NoseHooverNPT``
+        Applies to the ``Langevin`` thermostat and the ``NoseHooverNH``
         ``T_stop`` ramp. Continuation keeps the step counter (both
         devices), so one cool is many ``run(chunk)`` calls on one driver and
         the span is the whole cool. Without it the first ``run(n)`` sets
@@ -351,7 +351,7 @@ class MD:
         integrator and a thermostat, so a Berendsen NPT run is
         ``set_integrator(VelocityVerlet(dt))`` +
         ``set_thermostat(...)`` + ``set_barostat(BerendsenBarostat(...))``.
-        The NPT integrators (``NoseHooverNPT``, ``ParrinelloRahmanNPT``)
+        The NPT integrators (``NoseHooverNH``, ``ParrinelloRahmanNPT``)
         replace the integrator instead and take no separate barostat.
 
         Pressure targets are in the run's LAMMPS pressure unit (metal: bar,

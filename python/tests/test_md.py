@@ -48,7 +48,7 @@ skip_module_unless("ATV_BUILD_MD")
 import atomiverse as av
 from atomiverse.md import MD, InitVelocity
 from atomiverse.md.barostat import BerendsenBarostat
-from atomiverse.md.integrator import NoseHooverNPT, ParrinelloRahmanNPT, VelocityVerlet
+from atomiverse.md.integrator import NoseHooverNH, ParrinelloRahmanNPT, VelocityVerlet
 from atomiverse.md.thermostat import CSVR, Langevin, NoseHoover
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
@@ -484,7 +484,7 @@ class TestThermostatsAndNpt:
     def physical_units(self, argon_frame):
         argon_frame.meta["units_style"] = "metal"
 
-    """NVT via Langevin/CSVR and NPT via NoseHooverNPT (LAMMPS `fix npt`).
+    """NVT via Langevin/CSVR and NPT via NoseHooverNH (LAMMPS `fix npt`).
 
     The argon recipe is in LAMMPS ``units metal``: temperatures in K,
     pressures in bar, times in ps (``_FS`` per fs).
@@ -534,7 +534,7 @@ class TestThermostatsAndNpt:
     def test_npt_smoke(self, argon_frame):
         cutoff = 8.5
         sim = MD(units="metal")
-        sim.set_integrator(NoseHooverNPT(10.0, 100.0 * _FS, 0.0, 1000.0 * _FS, 0.001 * _FS))
+        sim.set_integrator(NoseHooverNH(10.0, 100.0 * _FS, 0.0, 1000.0 * _FS, 0.001 * _FS))
         sim.set_observer(InitVelocity(10.0, 42))
         sim.set_neighbor(NeighborList(cutoff))
         sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
@@ -548,9 +548,9 @@ class TestThermostatsAndNpt:
 
     def test_set_integrator_accepts_npt(self):
         sim = MD(units="metal")
-        sim.set_integrator(NoseHooverNPT(300.0, 100.0 * _FS, 0.0, 1000.0 * _FS, 0.5 * _FS))
+        sim.set_integrator(NoseHooverNH(300.0, 100.0 * _FS, 0.0, 1000.0 * _FS, 0.5 * _FS))
 
-    # ── py-md-npt: PR-NPT, Berendsen, and the NoseHooverNPT knob tail ──
+    # ── py-md-npt: PR-NPT, Berendsen, and the NoseHooverNH knob tail ──
 
     def test_pr_npt_smoke(self, argon_frame):
         """Parrinello-Rahman NPT: finite energy and a cell that responds.
@@ -561,7 +561,7 @@ class TestThermostatsAndNpt:
         """
         volume_before = argon_frame.box.volume()
         sim = self._lj_no_integrator()
-        # ctor order is T, P_target, tau_T, tau_P, dt — NOT NoseHooverNPT's
+        # ctor order is T, P_target, tau_T, tau_P, dt — NOT NoseHooverNH's
         # T, tau_T, P_target, tau_P, dt.
         sim.set_integrator(ParrinelloRahmanNPT(
                 10.0, 0.0, 100.0 * _FS, 1000.0 * _FS, self._DT
@@ -609,7 +609,7 @@ class TestThermostatsAndNpt:
         lengths_before = np.asarray(argon_frame.box.lengths, dtype=np.float64).copy()
         sim = self._lj_no_integrator()
         sim.set_integrator(
-            NoseHooverNPT(
+            NoseHooverNH(
                 10.0,
                 100.0 * _FS,
                 0.0,
@@ -648,7 +648,7 @@ class TestThermostatsAndNpt:
 
         flat = self._lj_no_integrator()
         flat.set_integrator(
-            NoseHooverNPT(
+            NoseHooverNH(
                 10.0, 60.0 * _FS, 0.0, 1.0e5 * _FS, self._DT, T_stop=10.0
             )
         )
@@ -656,7 +656,7 @@ class TestThermostatsAndNpt:
 
         ramped = self._lj_no_integrator()
         ramped.set_integrator(
-            NoseHooverNPT(
+            NoseHooverNH(
                 10.0, 60.0 * _FS, 0.0, 1.0e5 * _FS, self._DT, T_stop=1000.0
             )
         )
@@ -675,7 +675,7 @@ class TestThermostatsAndNpt:
         """drag / mtchain / mpchain reach the C++ ctor and still integrate."""
         sim = self._lj_no_integrator()
         sim.set_integrator(
-            NoseHooverNPT(
+            NoseHooverNH(
                 10.0,
                 100.0 * _FS,
                 0.0,
