@@ -25,6 +25,7 @@
 #include <type_traits>
 
 #include "atomiverse/core/iteration_status.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 
@@ -132,6 +133,17 @@ struct DynamicsServices {
     /// brick, LAMMPS `Grid3d::set_distance`) must allow for. 0 without a
     /// provider: every step then reneighbours and exchanges.
     double neighbor_skin = 0.0;
+
+    /// @brief The run's rRESPA schedule (LAMMPS `run_style respa`), null
+    ///        for velocity Verlet. Published by the Runtime before any
+    ///        component builds.
+    const ATV::md::Respa* respa = nullptr;
+    /// @brief 0-based level the Runtime is stepping (LAMMPS `ilevel` of the
+    ///        `*_respa` hooks); -1 outside a RESPA step.
+    int respa_level = -1;
+    /// @brief Iteration of `respa_level` within the next level out (LAMMPS
+    ///        `iloop`); -1 outside a RESPA step.
+    int respa_loop = -1;
 
     /// @brief Global degrees of freedom, `3N - 3 - n_constraints`.
     ///

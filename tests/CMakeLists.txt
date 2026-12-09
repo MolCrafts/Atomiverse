@@ -129,6 +129,7 @@ function(atv_unit_test file)
 endfunction()
 
 # ── core ──────────────────────────────────────────────────────────────
+atv_unit_test(core/test_respa.cpp)
 atv_unit_test(core/test_binding.cpp)
 atv_unit_test(core/test_csvr.cpp)
 atv_unit_test(core/test_driver_template.cpp REQUIRES EVALUATE)

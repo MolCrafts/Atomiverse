@@ -238,6 +238,9 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
 
     bool requires_system_stress() const override { return true; }
     std::string name() const override { return "nose_hoover_nh"; }
+    /// @brief LAMMPS FixNH rRESPA hooks (chains and barostat outermost,
+    ///        kicks on every level, remap and drift innermost).
+    bool supports_respa() const override { return true; }
     /// @brief Whether the atom thermostat runs (`tau_T > 0`, `fix npt`).
     bool thermostat() const { return thermostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
@@ -354,7 +357,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     void update_eps_dot(const cpu::LaunchContext& ctx, double half_dt);
     void scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt);
     void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt);
-    void propagate_x_and_box(const cpu::LaunchContext& ctx);
+    /// @param dt Drift step: the run step, or the innermost rRESPA step.
+    void propagate_x_and_box(const cpu::LaunchContext& ctx, double dt);
     /// @brief The conserved MTK extended Hamiltonian — written to
     /// `frame.conserved` each step so `Thermo` can log it and a flat
     /// trace can confirm the integrator is symplectic.

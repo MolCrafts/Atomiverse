@@ -30,14 +30,19 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
     const AccReal* __restrict sp_fx = f.span(kAtom_fx);
     const AccReal* __restrict sp_fy = f.span(kAtom_fy);
     const AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    const double dt = dt_;
+    // LAMMPS FixNVE::initial_integrate_respa / final_integrate_respa: each
+    // level kicks with its own step; only the innermost level drifts.
+    const int level = ctx.runtime.md.respa_level;
+    const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
+    const double dt = respa ? respa->step(level, dt_) : dt_;
     const double dtf = ctx.runtime.units.velocity_impulse(0.5 * dt);
+    const bool drift = !respa || level == 0;
     // The team only once two workers each get enough owned rows to
     // amortize its overhead (`device::team_for`).
     constexpr int kRowsPerThread = 4096;
     [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
 
-    if (ctx.at(ATV::md::Phase::initial_integrate)) {
+    if (ctx.at(ATV::md::Phase::initial_integrate) && drift) {
         StorageReal* __restrict sp_x = f.span(kAtom_x);
         StorageReal* __restrict sp_y = f.span(kAtom_y);
         StorageReal* __restrict sp_z = f.span(kAtom_z);
@@ -53,8 +58,8 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
             sp_y[i] += dt * sp_vy[i];
             sp_z[i] += dt * sp_vz[i];
         }
-
-    } else if (ctx.at(ATV::md::Phase::final_integrate)) {
+    } else if (ctx.at(ATV::md::Phase::initial_integrate)
+               || ctx.at(ATV::md::Phase::final_integrate)) {
 #pragma omp parallel for simd schedule(static)                                 \
     num_threads(team) if (parallel : team > 1)
         for (int i = 0; i < n; ++i) {

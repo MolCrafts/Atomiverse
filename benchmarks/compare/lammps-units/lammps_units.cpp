@@ -22,6 +22,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -222,19 +223,36 @@ cpu::Frame run_case(System& s, const std::string& name, int steps) {
     mount_forces(md, s, deck);
     const double dt = std::stod(deck_line(deck, "timestep").at(1));
     const auto nvt = deck_line(deck, "fix", "1");
-    if (name.rfind("npt", 0) == 0) {
+    // run_style respa N n1 .. n(N-1) [term level]...
+    if (const auto respa = deck_line(deck, "run_style");
+        respa.size() > 1 && respa[1] == "respa") {
+        const int nlevel = std::stoi(respa.at(2));
+        std::vector<int> loop;
+        for (int k = 0; k < nlevel - 1; ++k)
+            loop.push_back(std::stoi(respa.at(3 + k)));
+        md.set_respa(loop);
+        using T = ATV::md::RespaTerm;
+        const std::map<std::string, T> terms{
+            {"bond", T::bond},         {"angle", T::angle},
+            {"dihedral", T::dihedral}, {"improper", T::improper},
+            {"pair", T::pair},         {"kspace", T::kspace}};
+        for (std::size_t k = 2 + nlevel; k + 1 < respa.size(); k += 2)
+            md.set_respa_level(terms.at(respa[k]), std::stoi(respa[k + 1]));
+    }
+    const std::string fix_style = nvt.size() > 3 ? nvt[3] : "";
+    if (fix_style == "npt") {
         // fix npt temp T T Tdamp iso P P Pdamp (tchain 3, pchain 3, mtk)
         md.set_integrator(
             cpu::md::NoseHooverNH{after(nvt, "temp"), after(nvt, "temp", 3),
                                   after(nvt, "iso"), after(nvt, "iso", 3), dt});
-    } else if (name == "nph") {
+    } else if (fix_style == "nph") {
         // fix nph iso P P Pdamp: FixNH without the atom thermostat; the
         // barostat masses use the starting temperature (tau_T = 0, T = 0).
         md.set_integrator(cpu::md::NoseHooverNH{0.0, 0.0, after(nvt, "iso"),
                                                 after(nvt, "iso", 3), dt});
     } else {
         md.set_integrator(cpu::md::VelocityVerlet{dt});
-        if (name == "nvt")
+        if (fix_style == "nvt")
             md.set_thermostat(cpu::md::NoseHoover{after(nvt, "temp"),
                                                   after(nvt, "temp", 3), dt});
         if (name == "langevin") {
@@ -573,5 +591,91 @@ TEST_P(LammpsUnitsPressureTarget, VolumeResponseToTheTargetMatchesLammps) {
 INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsPressureTarget,
                          testing::Values("real", "metal"),
                          [](const auto& info) { return info.param; });
+
+/// LAMMPS `run_style respa 2 4 dihedral 2`: bonds and angles on the inner
+/// 0.5 fs level, the rest on the outer 2 fs level.
+class LammpsUnitsRespa : public testing::TestWithParam<std::string> {};
+
+TEST_P(LammpsUnitsRespa, MatchesLammpsRespa) {
+    expect_trajectory("real", GetParam(), {5e-6, 1e-6, 1e-5, 1e-5});
+}
+
+INSTANTIATE_TEST_SUITE_P(Integrators, LammpsUnitsRespa,
+                         testing::Values("respa_nve", "respa_nph"),
+                         [](const auto& info) { return info.param; });
+
+/// Build and run one step of the real-units deck `in.respa_nve.lmp` under
+/// `respa`, with `extra` mounted on top.
+template <typename Extra>
+void run_respa_deck(const std::function<void(cpu::md::MD&)>& respa,
+                    Extra extra) {
+    System s = load("real");
+    const auto deck = data_dir("real") / "in.respa_nve.lmp";
+    cpu::md::MD md;
+    md.set_units("real");
+    md.set_threads(1);
+    mount_forces(md, s, deck);
+    md.set_integrator(cpu::md::VelocityVerlet{2.0});
+    respa(md);
+    extra(md);
+    md.build();
+    cpu::Frame f = s.frame;
+    md.run(f, 1);
+}
+
+TEST(LammpsUnitsRespaRules, CharmmDihedralMustShareThePairLevel) {
+    // LAMMPS DihedralCharmm::init_style; the default puts the dihedral with
+    // the bond on level 1 and the pair on level 2.
+#ifndef ATV_HAS_KSPACE
+    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
+#endif
+    EXPECT_THROW(run_respa_deck([](cpu::md::MD& md) { md.set_respa({4}); },
+                                [](cpu::md::MD&) {}),
+                 std::invalid_argument);
+}
+
+TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
+    // fix langevin has no post_force_respa here: refused, never run on the
+    // wrong level.
+#ifndef ATV_HAS_KSPACE
+    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
+#endif
+    try {
+        run_respa_deck(
+            [](cpu::md::MD& md) {
+                md.set_respa({4}).set_respa_level(ATV::md::RespaTerm::dihedral,
+                                                  2);
+            },
+            [](cpu::md::MD& md) {
+                md.set_thermostat(
+                    cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+            });
+        FAIL() << "fix langevin ran under run_style respa";
+    } catch (const std::runtime_error& e) {
+        EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
+TEST(LammpsUnitsRespaRules, TheScheduleIsFixedOnceTheRunStarts) {
+#ifndef ATV_HAS_KSPACE
+    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
+#endif
+    System s = load("real");
+    const auto deck = data_dir("real") / "in.respa_nve.lmp";
+    cpu::md::MD md;
+    md.set_units("real");
+    md.set_threads(1);
+    EXPECT_THROW(md.set_respa_level(ATV::md::RespaTerm::pair, 2),
+                 std::logic_error);
+    mount_forces(md, s, deck);
+    md.set_integrator(cpu::md::VelocityVerlet{2.0});
+    md.set_respa({4}).set_respa_level(ATV::md::RespaTerm::dihedral, 2);
+    md.build();
+    cpu::Frame f = s.frame;
+    md.run(f, 1);
+    EXPECT_THROW(md.set_respa({2}), std::logic_error);
+}
 
 } // namespace

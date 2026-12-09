@@ -11,10 +11,24 @@
 
 #include <string>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/component.h"
 
 namespace ATV {
 namespace cpu {
+
+/// @brief Every potential-energy accumulator a force evaluation adds to:
+///        the total and its per-term shares. `ZeroEnergy` clears them and a
+///        rRESPA step stores and sums them per level.
+inline constexpr const MetaKey<double>* kEnergyAccumulators[] = {
+    &kEnergy,
+    &kEnergyPair,
+    &kEnergyBond,
+    &kEnergyAngle,
+    &kEnergyDihedral,
+    &kEnergyImproper,
+    &kEnergyChargingWork,
+    &kEnergyElectronic};
 
 /// @brief Zero all owned-row forces. Phase-agnostic — driver binds to its
 /// own phase. Ghost rows are zeroed by `CommBrick` when it (re)populates them.

@@ -343,6 +343,24 @@ class MD:
         self._cpp.set_run_span(int(nfirst), int(nlast))
         return self
 
+    def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
+        """LAMMPS ``run_style respa N n1 ... n(N-1) [term level ...]`` (CPU).
+
+        ``loop`` is ``[n1, ..., n(N-1)]``: level k runs ``loop[k-1]`` times
+        per step of level k+1, and the outermost level steps with ``dt``.
+        ``levels`` maps ``bond``, ``angle``, ``dihedral``, ``improper``,
+        ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
+        terms follow LAMMPS: bond innermost, angle with bond, dihedral with
+        angle, improper with dihedral, pair outermost, kspace with pair.
+        Single rank. A fix without rRESPA support raises at the first
+        ``run``, as LAMMPS refuses it.
+        """
+        if self.device == "cuda":
+            raise NotImplementedError("run_style respa runs on the CPU driver only")
+        self._cpp.set_respa([int(n) for n in loop], {k: int(v) for k, v in (levels or {}).items()})
+        self._built = False
+        return self
+
     def set_barostat(self, component: object) -> MD:
         """Install a barostat (``cpu::md::MD::set_barostat``).
 

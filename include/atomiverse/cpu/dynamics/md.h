@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/communication/reduce.h"
@@ -254,6 +256,34 @@ class MD : public Driver<ATV::md::Phase> {
     /// NoseHoover thermostat or barostat is active — those integrate the global
     /// temperature/pressure every step. Set N to align with the thermo /
     /// recorder sampling stride so sampled steps see globally-reduced scalars.
+    /// @brief LAMMPS `run_style respa N n1 ... n(N-1)`: integrate with the
+    ///        multiple-timestep rRESPA scheme instead of velocity Verlet.
+    ///
+    /// The integrator's timestep is the outermost level's; level k runs
+    /// `loop[k-1]` steps per step of level k+1. Bonded terms default to the
+    /// innermost level, pair and kspace to the outermost, as in LAMMPS; move
+    /// them with `set_respa_level`. Single rank only. Components that cannot
+    /// take part (see `Component::supports_respa`) are refused at build.
+    /// @param loop `n1 ... n(N-1)`; N = `loop.size() + 1` levels.
+    /// @return `*this`.
+    MD& set_respa(std::vector<int> loop) {
+        require_unbuilt_respa_();
+        respa_.emplace(std::move(loop));
+        return *this;
+    }
+    /// @brief LAMMPS `run_style respa` keyword `bond|angle|dihedral|improper|
+    ///        pair|kspace level` (levels counted from 1, innermost).
+    /// @return `*this`.
+    MD& set_respa_level(ATV::md::RespaTerm term, int level) {
+        require_unbuilt_respa_();
+        if (!respa_)
+            throw std::logic_error("set_respa_level: call set_respa first");
+        respa_->set_level(term, level);
+        return *this;
+    }
+    /// @return The rRESPA schedule, or null for velocity Verlet.
+    const ATV::md::Respa* respa() const { return respa_ ? &*respa_ : nullptr; }
+
     MD& set_scalar_reduce_every(int every) {
         scalar_reduce_every_ = every < 1 ? 1 : every;
         return *this;
@@ -350,6 +380,16 @@ class MD : public Driver<ATV::md::Phase> {
         this->require_force();
     }
 
+    void publish_schedule_(cpu::Context& context) override {
+        if (respa_) {
+            respa_->check();
+            if (context.mpi_size > 1)
+                throw std::runtime_error(
+                    "run_style respa runs on a single rank only");
+        }
+        context.md.respa = respa_ ? &*respa_ : nullptr;
+    }
+
     void install_defaults() override {
         const auto s = this->scan_pending_infra_();
 
@@ -379,6 +419,13 @@ class MD : public Driver<ATV::md::Phase> {
   private:
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
+    std::optional<ATV::md::Respa> respa_;
+
+    void require_unbuilt_respa_() const {
+        if (this->live_)
+            throw std::logic_error(
+                "run_style respa must be chosen before the first run()");
+    }
 };
 
 } // namespace md

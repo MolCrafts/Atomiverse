@@ -405,6 +405,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// toward validation.
     virtual bool uses_electronic_frame() const { return false; }
     virtual void install_defaults() {}
+    /// @brief Subclass hook — publish the run's integration schedule (MD:
+    /// `run_style respa`) on the Context before any component builds.
+    virtual void publish_schedule_(cpu::Context&) {}
 
     /// @brief Subclass hook — validate the component set and throw on
     /// missing roles / capabilities. Called *before* the Plan is built,
@@ -594,6 +597,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
             // stop its parent.
             this->backend_->context().loop.status = &status_;
             this->backend_->context().loop.metrics = &metrics_;
+            publish_schedule_(this->backend_->context());
             this->backend_->build_components();
             this->mutation_lock_ = &this->backend_->dispatch_active();
             status_.reset();

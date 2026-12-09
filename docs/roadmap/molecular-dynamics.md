@@ -23,6 +23,7 @@ NaN) stops integration and is reported with atom tag and step.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Velocity Verlet | ✓ | ✓ | |
+| rRESPA (LAMMPS `run_style respa`) | ◐ | ○ | `MD::set_respa({n1, ...})` + `set_respa_level(term, level)` (Python `MD.set_respa(loop, levels)`): LAMMPS `Respa` levels and defaults, per-level forces, energy and virial. Single rank. `VelocityVerlet` (`fix nve`) and `NoseHooverNH` (`fix npt`/`nph`) step on every level; any other fix is refused at the first run. Matches LAMMPS `run_style respa 2 4 dihedral 2` NVE and NPH in real units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
 | Langevin (Schneider–Stoll) | ✓ | ✓ | Not BAOAB/GJF |
 | Brownian dynamics | ✓ | ◐ | CUDA: device kernel; CPU-only build throws `brownian_integrate`. Einstein ⟨r²⟩=6Dt pin stays the CPU regression |
 | Nosé–Hoover (single chain) | ✓ | ✓ | Standalone NVT |

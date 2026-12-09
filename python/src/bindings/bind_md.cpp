@@ -23,6 +23,7 @@
 #include "molpy_frame_bridge.h"
 
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -30,6 +31,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -158,6 +160,30 @@ struct MdHandle {
             unmirrored_coulomb_ = true;
         unmirrored_.push_back(name);
         driver.set_evaluator(std::move(comp));
+    }
+
+    /// @brief LAMMPS `run_style respa`; single rank, so not mirrored into
+    ///        the MPI task payload.
+    void set_respa_(std::vector<int> loop,
+                    const std::map<std::string, int>& levels) {
+        require_configurable_("set_respa");
+        using T = ATV::md::RespaTerm;
+        static const std::pair<const char*, T> kTerms[] = {
+            {"bond", T::bond},         {"angle", T::angle},
+            {"dihedral", T::dihedral}, {"improper", T::improper},
+            {"pair", T::pair},         {"kspace", T::kspace}};
+        driver.set_respa(std::move(loop));
+        for (const auto& [name, level] : levels) {
+            const auto* term =
+                std::find_if(std::begin(kTerms), std::end(kTerms),
+                             [&](const auto& t) { return name == t.first; });
+            if (term == std::end(kTerms))
+                throw std::invalid_argument(
+                    "set_respa: unknown term '" + name
+                    + "' (bond, angle, dihedral, improper, pair, kspace)");
+            driver.set_respa_level(term->second, level);
+        }
+        unmirrored_.push_back("respa");
     }
 
     void set_nvt_sllod_(cpu::md::NvtSllod integrator) {
@@ -1124,6 +1150,20 @@ void bind_md(nb::module_& m) {
                 return capture_stats_dict(self.driver.capture_stats());
             },
             "Capture-buffer accounting of the driver's last run.")
+        .def(
+            "set_respa",
+            [](MdHandle& self, std::vector<int> loop,
+               const std::map<std::string, int>& levels) {
+                self.set_respa_(std::move(loop), levels);
+            },
+            nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
+            "LAMMPS `run_style respa N n1 ... n(N-1) [term level ...]`: "
+            "``loop`` is ``[n1, ..., n(N-1)]``; ``levels`` maps bond, angle, "
+            "dihedral, improper, pair or kspace to a level counted from 1 "
+            "(innermost). Unset terms follow LAMMPS: bond innermost, angle "
+            "with bond, dihedral with angle, improper with dihedral, pair "
+            "outermost, kspace with pair. Single rank; a fix without rRESPA "
+            "support raises at the first run().")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::VelocityVerletParams& p) {

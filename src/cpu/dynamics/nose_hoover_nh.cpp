@@ -478,12 +478,14 @@ void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
 
 /// @see LAMMPS FixNH::initial_integrate: remap, nve_x, remap.
 /// Frame positions are relative to the lower bounds of the changing cell.
-void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx) {
+void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
+                                       double dt) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const double ax = std::exp(0.5 * dt_ * eps_dot_[0]);
-    const double ay = std::exp(0.5 * dt_ * eps_dot_[1]);
-    const double az = std::exp(0.5 * dt_ * eps_dot_[2]);
+    // LAMMPS remap: exp(dto * omega_dot) with dto = dt/2 of this level.
+    const double ax = std::exp(0.5 * dt * eps_dot_[0]);
+    const double ay = std::exp(0.5 * dt * eps_dot_[1]);
+    const double az = std::exp(0.5 * dt * eps_dot_[2]);
 
     // Hoisted once for both the owned drift loop and the ghost rescale
     // loop below.
@@ -506,9 +508,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx) {
     if (f.box.is_orthorhombic() || (ax == ay && ay == az)) {
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = (sp_x[i] * ax + sp_vx[i] * dt_) * ax;
-            sp_y[i] = (sp_y[i] * ay + sp_vy[i] * dt_) * ay;
-            sp_z[i] = (sp_z[i] * az + sp_vz[i] * dt_) * az;
+            sp_x[i] = (sp_x[i] * ax + sp_vx[i] * dt) * ax;
+            sp_y[i] = (sp_y[i] * ay + sp_vy[i] * dt) * ay;
+            sp_z[i] = (sp_z[i] * az + sp_vz[i] * dt) * az;
         }
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)
@@ -525,7 +527,7 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx) {
         for (int i = 0; i < total; ++i) {
             Vec3 r = remap * Vec3{sp_x[i], sp_y[i], sp_z[i]};
             if (i < n)
-                r = r + Vec3{sp_vx[i], sp_vy[i], sp_vz[i]} * dt_;
+                r = r + Vec3{sp_vx[i], sp_vy[i], sp_vz[i]} * dt;
             r = remap * r;
             sp_x[i] = r[0];
             sp_y[i] = r[1];
@@ -614,8 +616,21 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     }
     const int n = owned_count(ctx);
     const double half_dt = 0.5 * dt_;
+    // LAMMPS FixNH::initial_integrate_respa / final_integrate_respa: the
+    // chains, barostat and nh_v_press run on the outermost level only; every
+    // level kicks with its own step; the innermost level remaps and drifts
+    // with its own step. Under Verlet the one level is both.
+    const int level = ctx.runtime.md.respa_level;
+    const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
+    const bool outermost = !respa || level == respa->outermost();
+    const bool innermost = !respa || level == 0;
+    const double step = respa ? respa->step(level, dt_) : dt_;
 
-    if (ctx.at(ATV::md::Phase::initial_integrate)) {
+    if (ctx.at(ATV::md::Phase::initial_integrate) && !outermost) {
+        kick_v_by_force(ctx, 0.5 * step);
+        if (innermost)
+            propagate_x_and_box(ctx, step);
+    } else if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // Read actual velocities, including changes between run segments.
         KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
         // Interpolate the live thermostat setpoint for this step before
@@ -649,12 +664,13 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
             nhc_atoms_half(ctx, half_dt); // P2
         update_eps_dot(ctx, half_dt);     // uses prev step's reduced stress
         scale_v_by_baro(ctx, half_dt);
-        kick_v_by_force(ctx, half_dt);
-        propagate_x_and_box(ctx);
+        kick_v_by_force(ctx, 0.5 * step);
+        if (innermost)
+            propagate_x_and_box(ctx, step);
 
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
         // Force has been recomputed; second half-kick (P7).
-        kick_v_by_force(ctx, half_dt);
+        kick_v_by_force(ctx, 0.5 * step);
 
     } else if (ctx.at(ATV::md::Phase::end_of_step)) {
         // Reduce has run (frame.meta.get(kStress) globally reduced).
