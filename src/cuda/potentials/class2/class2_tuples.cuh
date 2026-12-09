@@ -18,8 +18,8 @@
 #include "atomiverse/potentials/class2/terms.h"
 
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda/std/array.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
-#include <cuda/std/array>
 
 #include <algorithm>
 #include <stdexcept>
