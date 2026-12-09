@@ -110,6 +110,19 @@ struct PackPlan {
     void unpack(Frame& frame, int n, int first, const std::byte* data,
                 std::size_t size) const;
 
+    /// @brief A self swap's `pack` + `unpack` without the wire (LAMMPS
+    ///        `CommBrick::forward_comm` packing straight into
+    ///        `x[firstrecv]`): rows `rows[k]` land on rows `first + k`.
+    /// @param frame Frame this plan was compiled from; must be writable.
+    /// @param rows Source rows, `n` entries, none in `[first, first + n)`.
+    /// @param n Row count.
+    /// @param first First destination row.
+    /// @param shift Periodic image displacement per axis [Angstrom].
+    /// @return False, copying nothing, when a field has several columns;
+    ///         that plan goes through `pack` and `unpack`.
+    bool copy_rows(Frame& frame, const int* rows, int n, int first,
+                   const double shift[3]) const;
+
     // ── reverse wire: contiguous source, scattered destination ────────
 
     /// @brief Pack `count` contiguous ghost rows' accumulators.
@@ -123,6 +136,14 @@ struct PackPlan {
     /// @param in Payload from the matching `pack_rows`.
     void accumulate(const std::vector<int>& rows,
                     const std::vector<std::byte>& in) const;
+
+    /// @brief A self swap's `pack_rows` + `accumulate` without the wire:
+    ///        ghost row `first + k` is added onto `rows[k]`.
+    /// @param first First ghost row, outside `rows`.
+    /// @param rows Owner row indices, one per ghost row.
+    /// @return False, folding nothing, unless this is the fx/fy/fz wire;
+    ///         another plan goes through `pack_rows` and `accumulate`.
+    bool fold_rows(int first, const std::vector<int>& rows) const;
 
     // ── exchange wire: one variable-length row at a time ──────────────
 

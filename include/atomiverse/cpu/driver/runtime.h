@@ -378,6 +378,7 @@ class Runtime {
     int comm_handle_exch_ = -1;
     int comm_handle_bord_ = -1;
     int comm_handle_rev_ = -1;
+    int flush_handle_ = -1;
 
     VerletComm verlet_{};
     bool verlet_setup_done_ = false;

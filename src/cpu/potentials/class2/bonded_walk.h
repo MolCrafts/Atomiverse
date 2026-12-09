@@ -5,6 +5,7 @@
 #include "atomiverse/potentials/class2/terms.h"
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace ATV::cpu::internal {
 inline void reserve_bonded_forces(const BuildContext& ctx) {
@@ -28,6 +29,7 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache,
     long long error[2] = {0, valid};
     if (stale) {
         cache.flat.clear();
+        cache.rows = 0;
         const md::ResolveView view(ctx);
         for (int owner = 0; owner < view.n_local(); ++owner)
             for (int m = 0; m < counts[owner]; ++m) {
@@ -44,6 +46,8 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache,
                     continue;
                 }
                 cache.flat.insert(cache.flat.end(), atoms.begin(), atoms.end());
+                cache.rows =
+                    std::max(cache.rows, *std::ranges::max_element(atoms) + 1);
                 cache.flat.push_back(static_cast<int>(row - rows.begin()));
             }
     }
@@ -96,7 +100,20 @@ inline void tally_leg(const LaunchContext& ctx, md::ForceRows rows,
         virial.add_pair(d.x, d.y, d.z, f.x, f.y, f.z);
 }
 
-// Each chunk owns its partial forces, energy and virial, as in the other CPU bonded styles.
+// Tuples that repay a thread. ForcePass::kMinTermsPerThread suits a ~10 ns
+// term; one class2 tuple costs about 9 (bond), 40 (angle), 160 (dihedral)
+// and 80 ns (improper) on one EPYC 9255 core.
+template <class Row>
+inline constexpr int kTermsPerThread = md::ForcePass::kMinTermsPerThread;
+template <>
+inline constexpr int kTermsPerThread<AngleClass2Coeff> = 512;
+template <>
+inline constexpr int kTermsPerThread<DihedralClass2Coeff> = 128;
+template <>
+inline constexpr int kTermsPerThread<ImproperClass2Coeff> = 256;
+
+// Each chunk owns its partial forces, energy and virial, as in the other CPU
+// bonded styles, over the rows the tuples touch.
 template <int Stride, class EnergyKey, class Row, class Term>
 void evaluate_bonded(const LaunchContext& ctx,
                      const md::BondedTupleCache& cache, EnergyKey parent,
@@ -104,8 +121,21 @@ void evaluate_bonded(const LaunchContext& ctx,
                      Term term) {
     md::ForcePass pass(ctx);
     const int count = static_cast<int>(cache.flat.size() / Stride);
+    // A chunk's tuples are owners in row order, so their atoms span a band.
+    auto window = [&](int begin, int end) {
+        std::pair<int, int> span{cache.rows, 0};
+        for (int t = begin; t < end; ++t) {
+            const int* tuple = cache.flat.data() + size_t(t) * Stride;
+            for (int k = 0; k < Stride - 1; ++k) {
+                span.first = std::min(span.first, tuple[k]);
+                span.second = std::max(span.second, tuple[k] + 1);
+            }
+        }
+        return span.first < span.second ? span : std::pair<int, int>{0, 0};
+    };
     pass.for_each_chunk(
-        count, [&](int chunk, int begin, int end, md::ForceRows force) {
+        count, cache.rows, kTermsPerThread<Row>, window,
+        [&](int chunk, int begin, int end, md::ForceRows force) {
             md::Voigt6 virial;
             double energy = 0;
             int tuple = -1;

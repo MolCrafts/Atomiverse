@@ -43,6 +43,12 @@ struct BondedTupleCache {
     /// @brief Flattened resolved tuples (local row indices + type).
     std::vector<int> flat;
 
+    /// @brief Force rows the tuples write, 1 + their largest atom row. A
+    ///        kernel that records it zeroes and reduces only these rows of
+    ///        its chunk buffers (one rank resolves to owned rows, not the
+    ///        ghost shell).
+    int rows = 0;
+
     /// @brief Tuples dropped at the last rebuild (partner outside halo).
     std::uint64_t dropped_at_build = 0;
 
@@ -83,6 +89,7 @@ struct BondedTupleCache {
     void clear() {
         flat.clear();
         flat.shrink_to_fit();
+        rows = 0;
         dropped_at_build = 0;
         built_ = false;
         frame_ = nullptr;

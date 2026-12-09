@@ -819,6 +819,12 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
             continue;
         auto& rbuf = bufs.recv_pos[0];
         if (swap.sendself) {
+            double shift[3];
+            swap.pbc_shift(frame.box, shift);
+            if (forward_plan.copy_rows(frame, swap.sendlist.data(),
+                                       static_cast<int>(swap.sendlist.size()),
+                                       swap.firstrecv, shift))
+                continue;
             pack_forward_for_swap(frame, swap, forward_plan, rbuf);
             forward_plan.unpack(frame, swap.nrecv, swap.firstrecv, rbuf.data(),
                                 rbuf.size());
@@ -914,6 +920,8 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
             continue;
         auto& rbuf = bufs.recv_pos[0];
         if (swap.sendself) {
+            if (reverse_plan.fold_rows(swap.firstrecv, swap.sendlist))
+                continue;
             reverse_plan.pack_rows(swap.firstrecv, swap.nrecv, rbuf);
             reverse_plan.accumulate(swap.sendlist, rbuf);
             continue;

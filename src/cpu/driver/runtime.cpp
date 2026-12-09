@@ -141,11 +141,6 @@ void Runtime::init() {
     context_.md.chunk_forces = chunk_forces_.get();
 }
 
-void Runtime::flush_chunk_forces_() {
-    if (chunk_forces_) // null in a moved-from Runtime
-        chunk_forces_->flush();
-}
-
 void Runtime::set_frame(cpu::Frame& frame) {
     bool needs_tag_index = false;
     if (plan_) {
@@ -332,6 +327,9 @@ void Runtime::refresh_plan_(BigInt step_idx) {
         timing.register_op(TimerKey{"comm_borders", -1, comm_cat, ""});
     comm_handle_rev_ =
         timing.register_op(TimerKey{"comm_reverse", -1, comm_cat, ""});
+    // The threaded force kernels' chunk buffers, reduced after each slot.
+    flush_handle_ = timing.register_op(TimerKey{
+        "flush_forces", -1, static_cast<int>(md::StepTiming::Other), ""});
     cache_verlet_comm_();
     compile_respa_();
     // The fold changed: CommBrick compiled its border/forward/reverse wires
@@ -612,9 +610,10 @@ class SuspendTiming {
     bool enabled_;
 };
 
-/// @brief Time one Runtime-level comm call into its registered handle.
+/// @brief Time one Runtime-level call (comm, force flush) into its
+///        registered handle.
 template <typename Fn>
-inline void timed_comm(TimerRegistry& reg, int handle, Fn&& fn) {
+inline void timed(TimerRegistry& reg, int handle, Fn&& fn) {
     if (!reg.enabled() || handle < 0) {
         fn();
         return;
@@ -627,6 +626,11 @@ inline void timed_comm(TimerRegistry& reg, int handle, Fn&& fn) {
 
 } // namespace
 
+void Runtime::flush_chunk_forces_() {
+    if (chunk_forces_) // null in a moved-from Runtime
+        timed(device_.timing(), flush_handle_, [&] { chunk_forces_->flush(); });
+}
+
 void Runtime::comm_refresh_(int slot, int step) {
     apply_ghost_cutoff_();
     cpu::Comm* comm = context_.md.comm;
@@ -634,8 +638,8 @@ void Runtime::comm_refresh_(int slot, int step) {
         return;
     LaunchContext comm_ctx{context_, *frame_, slot, step,
                            /*forces_requested=*/true};
-    timed_comm(device_.timing(), comm_handle_fwd_,
-               [&] { comm->forward_comm(comm_ctx); });
+    timed(device_.timing(), comm_handle_fwd_,
+          [&] { comm->forward_comm(comm_ctx); });
 }
 
 void Runtime::decide_neighbor_() {
@@ -687,7 +691,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
         comm_contract_stale_ = false;
     }
     if (comm)
-        timed_comm(reg, comm_handle_exch_, [&] { comm->exchange(comm_ctx); });
+        timed(reg, comm_handle_exch_, [&] { comm->exchange(comm_ctx); });
     // LAMMPS Verlet::run: exchange -> atom->sort -> borders -> neighbor.
     // Sorting owns no communication policy; every rank count follows this
     // one boundary, before borders replaces all row-indexed send lists.
@@ -703,7 +707,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
     }
     comm_ctx.stage = borders_slot;
     if (comm)
-        timed_comm(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
+        timed(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
 }
 
 void Runtime::comm_before_force_(int slot, BigInt step_idx) {
@@ -730,7 +734,7 @@ void Runtime::comm_after_force_(int slot, BigInt step_idx) {
     TimerRegistry& reg = device_.timing();
     LaunchContext comm_ctx{context_, *frame_, slot, step_idx,
                            /*forces_requested=*/true};
-    timed_comm(reg, comm_handle_rev_, [&] { comm->reverse_comm(comm_ctx); });
+    timed(reg, comm_handle_rev_, [&] { comm->reverse_comm(comm_ctx); });
 }
 
 void Runtime::setup_verlet_comm_(BigInt step_idx) {
@@ -823,8 +827,8 @@ void Runtime::step_verlet_(BigInt step_idx) {
         LaunchContext comm_ctx{context_, *frame_, ATV::slot_of(P::post_force),
                                step_idx,
                                /*forces_requested=*/true};
-        timed_comm(device_.timing(), comm_handle_rev_,
-                   [&] { comm->reverse_comm(comm_ctx); });
+        timed(device_.timing(), comm_handle_rev_,
+              [&] { comm->reverse_comm(comm_ctx); });
     }
     walk_slot_(ATV::slot_of(P::post_force), step_idx, true);
     walk_slot_(ATV::slot_of(P::final_integrate), step_idx, true);
@@ -1557,6 +1561,9 @@ void Runtime::respa_store_(int level) {
     const AccReal* fx = f.span(kAtom_fx).data();
     const AccReal* fy = f.span(kAtom_fy).data();
     const AccReal* fz = f.span(kAtom_fz).data();
+    // On the team, split as the integrator splits the owned rows: each
+    // thread copies the force rows it last reduced and kicks with next.
+#pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
         out[3 * i] = fx[i];
         out[3 * i + 1] = fy[i];
@@ -1579,6 +1586,7 @@ void Runtime::respa_load_(int level) {
     AccReal* fx = f.span(kAtom_fx).data();
     AccReal* fy = f.span(kAtom_fy).data();
     AccReal* fz = f.span(kAtom_fz).data();
+#pragma omp parallel for schedule(static) // as respa_store_
     for (int i = 0; i < n; ++i) {
         fx[i] = in[3 * i];
         fy[i] = in[3 * i + 1];
@@ -1598,6 +1606,7 @@ void Runtime::respa_sum_() {
     for (std::size_t level = 1; level < respa_force_keys_.size(); ++level) {
         const AccReal* in =
             f.block("atoms").span(respa_key(respa_force_keys_[level])).data();
+#pragma omp parallel for schedule(static) // as respa_store_
         for (int i = 0; i < n; ++i) {
             fx[i] += in[3 * i];
             fy[i] += in[3 * i + 1];
