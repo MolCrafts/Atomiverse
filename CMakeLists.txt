@@ -553,6 +553,7 @@ if(ATV_BUILD_POTENTIALS)
         list(APPEND CPU_POTENTIALS_SRCS
             src/cpu/potentials/class2/bond_class2.cpp
             src/cpu/potentials/class2/angle_class2.cpp
+            src/cpu/potentials/class2/dihedral_class2.cpp
             src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp)
     endif()
     list(APPEND ATOMIVERSE_SRCS ${CPU_POTENTIALS_SRCS})

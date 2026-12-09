@@ -23,6 +23,7 @@
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
+#include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -115,6 +116,39 @@ void bind_potentials(nb::module_& m) {
         .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
     nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
         .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"));
+    using Harmonics = std::array<double, 3>;
+    nb::class_<DihedralClass2Coeff>(m, "DihedralClass2Coeff")
+        .def(nb::init<int, Harmonics, Harmonics, Harmonics, double, Harmonics,
+                      Harmonics, double, double, Harmonics, Harmonics, double,
+                      double, double, double, double, double, double, double>(),
+             nb::arg("type_id"), nb::arg("k"), nb::arg("phase"),
+             nb::arg("mbt_a"), nb::arg("mbt_r2"), nb::arg("ebt_b"),
+             nb::arg("ebt_c"), nb::arg("ebt_r1"), nb::arg("ebt_r3"),
+             nb::arg("at_d"), nb::arg("at_e"), nb::arg("at_theta1"),
+             nb::arg("at_theta2"), nb::arg("aat_m"), nb::arg("aat_theta1"),
+             nb::arg("aat_theta2"), nb::arg("bb13_n"), nb::arg("bb13_r1"),
+             nb::arg("bb13_r3"))
+        .def_ro("type_id", &DihedralClass2Coeff::type_id)
+        .def_ro("k", &DihedralClass2Coeff::k)
+        .def_ro("phase", &DihedralClass2Coeff::phase)
+        .def_ro("mbt_a", &DihedralClass2Coeff::mbt_a)
+        .def_ro("mbt_r2", &DihedralClass2Coeff::mbt_r2)
+        .def_ro("ebt_b", &DihedralClass2Coeff::ebt_b)
+        .def_ro("ebt_c", &DihedralClass2Coeff::ebt_c)
+        .def_ro("ebt_r1", &DihedralClass2Coeff::ebt_r1)
+        .def_ro("ebt_r3", &DihedralClass2Coeff::ebt_r3)
+        .def_ro("at_d", &DihedralClass2Coeff::at_d)
+        .def_ro("at_e", &DihedralClass2Coeff::at_e)
+        .def_ro("at_theta1", &DihedralClass2Coeff::at_theta1)
+        .def_ro("at_theta2", &DihedralClass2Coeff::at_theta2)
+        .def_ro("aat_m", &DihedralClass2Coeff::aat_m)
+        .def_ro("aat_theta1", &DihedralClass2Coeff::aat_theta1)
+        .def_ro("aat_theta2", &DihedralClass2Coeff::aat_theta2)
+        .def_ro("bb13_n", &DihedralClass2Coeff::bb13_n)
+        .def_ro("bb13_r1", &DihedralClass2Coeff::bb13_r1)
+        .def_ro("bb13_r3", &DihedralClass2Coeff::bb13_r3);
+    nb::class_<cpu::DihedralClass2, cpu::Component>(m, "DihedralClass2")
+        .def(nb::init<std::vector<DihedralClass2Coeff>>(), nb::arg("rows"));
     nb::class_<cpu::PairLJClass2CoulLong, cpu::Component>(
         m, "PairLJClass2CoulLong")
         .def(nb::init<std::vector<LJTypeCoeff>, double, double,

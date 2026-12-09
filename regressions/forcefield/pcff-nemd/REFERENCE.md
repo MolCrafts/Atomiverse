@@ -171,3 +171,19 @@ ba  0  56316.78269316574 223.84730437296867 0 223.84730437296867 655.68598300829
 quartic_bb  0  56316.78269316574 5872.9234392344242 0 5872.9234392344242 2608.1660252467727 579.42914163886599 1785.299370669248 461.38183581428348 30.541664078744972 463.40372930963599
 quartic_ba  0  56316.78269316574 6112.81756402882 0 6112.81756402882 1650.3258732551833 -398.4366044787721 1308.5861809525613 736.24355087495326 -779.98787962097879 101.5360525200572
 ```
+
+## Dihedral single points
+
+System 27589 has 9,495 ordered torsions, 5,196 atoms and 100 zero BondBond13 amplitudes. Seven x86 LAMMPS `run 0` evaluations cover the full dihedral, primary torsion, and the five individual cross groups. The [four-atom pin](bb13-pin.data) adds unequal end stretches, signed phase offsets and a BondBond13 coefficient of −4.25 kcal/(mol Å²) with equilibrium lengths 1.12 and 1.86 Å. It runs twice, once with all amplitudes and once with BondBond13 alone. Both engines use real units and one MPI rank.
+
+```sh
+# Run in a scratch directory with CASE_DIR pointing to this regression directory.
+term=mbt  # full, primary, mbt, ebt, at, aat, bb13
+python "$CASE_DIR/dihedral_subset.py" "$term" > "$term.inc"
+lmp_mpi -in "$CASE_DIR/dihedral.in" -var data "$DATA" -var case "$term" -var subset "$term.inc"
+# For the four-atom pin, set DATA="$CASE_DIR/bb13-pin.data" and use full or bb13.
+```
+
+[Atomiverse input](dihedral_27589.py) uses `single_point(pathlib.Path(data), term)`. It reads M1 coefficients, zeros the other amplitudes by name, compiles by source type ID and runs only the CPU dihedral evaluator. The LAMMPS deck uses the source coefficients and independent positional `dihedral_coeff` overrides. Its thermo columns are step, volume, total energy, dihedral energy and six configurational pressure components. Multiplying pressure by volume and dividing by 68568.415 converts atm to extensive virial in kcal/mol for these boxes.
+
+All [81 comparisons](dihedral-comparison.md) passed with both one and four Atomiverse OpenMP threads. Each case checks total against parent energy, compares Cartesian forces by file ID (15,588 components for 27589, 12 for the pin) and checks each virial component. The gates use the relative factor 10⁻⁹ and the bonded floors above. The isolated four-atom BondBond13 energy is −0.0221208439211 kcal/mol and the maximum force magnitude by component is 0.875397631141 kcal/mol/Å.

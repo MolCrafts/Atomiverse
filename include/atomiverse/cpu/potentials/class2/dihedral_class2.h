@@ -1,0 +1,21 @@
+#pragma once
+#include "atomiverse/core/class2/dihedral_coeff.h"
+#include "atomiverse/cpu/potentials/bonded_cache.h"
+#include "atomiverse/cpu/potentials/dihedral.h"
+
+namespace ATV::cpu {
+/// @brief LAMMPS class2 dihedral with per-type physical coefficients.
+class DihedralClass2 final : public Dihedral {
+  public:
+    /// @param rows Coefficients in run units keyed by original topology type ID.
+    explicit DihedralClass2(std::vector<DihedralClass2Coeff> rows);
+    std::string name() const override { return "dihedral/class2"; }
+    void build(const BuildContext& ctx) override;
+    void destroy(const DestroyContext&) override { cache_.clear(); }
+
+  private:
+    void compute(const LaunchContext& ctx) override;
+    std::vector<DihedralClass2Coeff> rows_;
+    md::BondedTupleCache cache_;
+};
+} // namespace ATV::cpu

@@ -21,6 +21,7 @@ molpy style                 Atomiverse evaluator
 ``pair coul/long/pme``       ``KSpacePPPM`` when paired with ``lj/class2``
 ``bond class2``              ``BondClass2`` (numeric source type IDs)
 ``angle class2``             ``AngleClass2`` (quartic, BondBond and BondAngle)
+``dihedral class2``          ``DihedralClass2`` (signed torsion and five cross groups)
 ``bond harmonic``           ``BondHarmonic``
 ``angle harmonic``          ``AngleHarmonic``
 ``dihedral periodic``       ``DihedralCharmm`` (one row per nonzero term)
@@ -152,7 +153,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
     pair_styles = {s.name: s for s in styles if s.category == "pair"}
     class2_pair = "lj/class2" in pair_styles
-    class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in ("bond", "angle")}
+    class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in ("bond", "angle", "dihedral")}
     if class2_bonded:
         require_domain("class2 bonded coefficients", "class2")
     if class2_pair or class2_bonded:
@@ -297,6 +298,7 @@ _ARMS = {
     ("pair", "coul/cut"),
     ("bond", "class2"),
     ("angle", "class2"),
+    ("dihedral", "class2"),
     ("bond", "harmonic"),
     ("angle", "harmonic"),
     ("dihedral", "periodic"),
@@ -617,16 +619,34 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
     if style.category == "bond":
         row_class, component = _cpp.BondClass2Coeff, _cpp.BondClass2
         fields = ("r0", "k2", "k3", "k4")
-    else:
+    elif style.category == "angle":
         row_class, component = _cpp.AngleClass2Coeff, _cpp.AngleClass2
         fields = ("theta0", "k2", "k3", "k4", "bb_m", "bb_r1", "bb_r2",
                   "ba_n1", "ba_n2", "ba_r1", "ba_r2")
+    else:
+        row_class, component = _cpp.DihedralClass2Coeff, _cpp.DihedralClass2
+        fields = (
+            ("k1", "k2", "k3"), ("phi1", "phi2", "phi3"),
+            ("mbt_a1", "mbt_a2", "mbt_a3"), "mbt_r2",
+            ("ebt_b1", "ebt_b2", "ebt_b3"), ("ebt_c1", "ebt_c2", "ebt_c3"),
+            "ebt_r1", "ebt_r3",
+            ("at_d1", "at_d2", "at_d3"), ("at_e1", "at_e2", "at_e3"),
+            "at_theta1", "at_theta2", "aat_m", "aat_theta1", "aat_theta2",
+            "bb13_n", "bb13_r1", "bb13_r3",
+        )
     dims = conv.dims(style.category, "class2")
-    # molpy exposes the class2 codec's cross fields in row.params and the
-    # primary fields in the style registry. Only theta0 is stored in degrees.
+    # molpy exposes the cross fields on the numeric row. Equilibrium angles
+    # and phases are in degrees. Coefficients already use inverse radians.
     dims.update(bb_m="E/L^2", bb_r1="L", bb_r2="L", ba_n1="E/L/A",
-                ba_n2="E/L/A", ba_r1="L", ba_r2="L")
-    scales = [conv.factor(dims[key]) for key in fields]
+                ba_n2="E/L/A", ba_r1="L", ba_r2="L",
+                mbt_r2="L", ebt_r1="L", ebt_r3="L", at_theta1="A", at_theta2="A",
+                aat_m="E/A^2", aat_theta1="A", aat_theta2="A",
+                bb13_n="E/L^2", bb13_r1="L", bb13_r3="L")
+    for prefix, dimension in (("mbt_a", "E/L"), ("ebt_b", "E/L"), ("ebt_c", "E/L"),
+                              ("at_d", "E/A"), ("at_e", "E/A")):
+        dims.update({f"{prefix}{n}": dimension for n in (1, 2, 3)})
+    scales = {key: conv.factor(dims[key]) for field in fields
+              for key in ((field,) if isinstance(field, str) else field)}
     rows = []
     ids = set()
     for row in style.get_types():
@@ -638,7 +658,11 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
             raise ForceFieldError(f"{block_name}: duplicate coefficient ID {key:g}")
         ids.add(int(key))
         try:
-            values = [params[field] * scale for field, scale in zip(fields, scales, strict=True)]
+            values = [
+                params[field] * scales[field] if isinstance(field, str)
+                else tuple(params[key] * scales[key] for key in field)
+                for field in fields
+            ]
         except KeyError as error:
             raise ForceFieldError(f"{block_name}: class2 type {key:g} lacks {error.args[0]}") from error
         rows.append(row_class(int(key), *values))
