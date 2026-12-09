@@ -10,6 +10,8 @@ class AngleClass2 final : public Angle {
     /// @param rows Coefficients in run units keyed by original topology type ID.
     explicit AngleClass2(std::vector<AngleClass2Coeff> rows);
     std::string name() const override { return "angle/class2"; }
+    /// @brief Validated rows sorted by topology type ID.
+    const std::vector<AngleClass2Coeff>& rows() const { return rows_; }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { cache_.clear(); }
 

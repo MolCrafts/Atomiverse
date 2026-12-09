@@ -16,16 +16,8 @@
 
 namespace ATV::cpu {
 ImproperClass2::ImproperClass2(std::vector<ImproperClass2Coeff> rows)
-    : rows_(std::move(rows)) {
-    internal::prepare_class2_rows(rows_, [](const ImproperClass2Coeff& c) {
-        for (double x : {c.k, c.chi0, c.aa_k1, c.aa_k2, c.aa_k3, c.aa_theta1,
-                         c.aa_theta2, c.aa_theta3})
-            if (!std::isfinite(x))
-                throw std::invalid_argument(
-                    "ImproperClass2: supply finite coefficients for type "
-                    + std::to_string(c.type_id));
-    });
-}
+    : rows_(potentials::class2::prepare_rows(std::move(rows),
+                                             "ImproperClass2")) {}
 void ImproperClass2::build(const BuildContext& ctx) {
     internal::reserve_bonded_forces(ctx);
 }
@@ -39,21 +31,6 @@ void ImproperClass2::compute(const LaunchContext& ctx) {
                               v.resolve(partner(owner, 3 * slot + 1)),
                               v.resolve(partner(owner, 3 * slot + 2))};
         });
-    const internal::BondedPositions pos{ctx.frame};
-    internal::evaluate_bonded<5>(
-        ctx, cache_, kEnergyImproper, name(), rows_,
-        [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
-            const int outer[3] = {t[0], t[2], t[3]};
-            potentials::class2::Vec leg[3];
-            for (int i = 0; i < 3; ++i)
-                leg[i] = pos.displacement(outer[i], t[1]);
-            const auto term = potentials::class2::improper(rows_[t[4]], leg);
-            if (!potentials::class2::finite(term.energy))
-                return term.energy;
-            for (int i = 0; i < 3; ++i)
-                internal::tally_leg(ctx, forces, virial, outer[i], t[1], leg[i],
-                                    term.f[i]);
-            return term.energy;
-        });
+    internal::evaluate_class2(ctx, cache_, kEnergyImproper, name(), rows_);
 }
 } // namespace ATV::cpu

@@ -15,15 +15,7 @@
 
 namespace ATV::cpu {
 BondClass2::BondClass2(std::vector<BondClass2Coeff> rows)
-    : rows_(std::move(rows)) {
-    internal::prepare_class2_rows(rows_, [](const BondClass2Coeff& c) {
-        for (double value : {c.r0, c.k2, c.k3, c.k4})
-            if (!std::isfinite(value))
-                throw std::invalid_argument(
-                    "BondClass2: supply finite coefficients for type "
-                    + std::to_string(c.type_id));
-    });
-}
+    : rows_(potentials::class2::prepare_rows(std::move(rows), "BondClass2")) {}
 void BondClass2::build(const BuildContext& ctx) {
     internal::reserve_bonded_forces(ctx);
 }
@@ -35,14 +27,6 @@ void BondClass2::compute(const LaunchContext& ctx) {
         [&](const md::ResolveView& v, int owner, int slot) {
             return std::array{owner, v.resolve(partner(owner, slot))};
         });
-    const internal::BondedPositions pos{ctx.frame};
-    internal::evaluate_bonded<3>(
-        ctx, cache_, kEnergyBond, name(), rows_,
-        [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
-            const auto d = pos.displacement(t[0], t[1]);
-            const auto term = potentials::class2::bond(rows_[t[2]], d);
-            internal::tally_leg(ctx, forces, virial, t[0], t[1], d, term.f);
-            return term.energy;
-        });
+    internal::evaluate_class2(ctx, cache_, kEnergyBond, name(), rows_);
 }
 } // namespace ATV::cpu

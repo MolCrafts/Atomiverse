@@ -210,3 +210,14 @@ cuda_pair_27589 27589.mrec "$DATA" "$LAMMPS_DIR"
 ```
 
 With charges set to zero, the CUDA and CPU styles each run against LAMMPS `lj/class2` 9.5 without and with the tail (relative gate 10⁻⁹). With charges, CUDA runs against the CPU style with Ewald at α = 0.27389933 Å⁻¹ and accuracy 10⁻⁸ on both (relative gate 10⁻⁷, the Ewald parity of `test_energy_terms`). All [15 comparisons](cuda-pair-comparison.md) pass on one GH200: CUDA agrees with LAMMPS to 5×10⁻¹² kcal/mol in energy, 2×10⁻¹² kcal/mol/Å in force and 4×10⁻¹¹ kcal/mol in virial. The charged CUDA and CPU runs agree to 6×10⁻¹⁰ kcal/mol.
+
+## CUDA bonded terms
+
+`cuda::BondClass2`, `AngleClass2`, `DihedralClass2` and `ImproperClass2` run one kernel template over `potentials::class2::Tuple<Row>`, the same legs and laws the CPU styles use. [cuda_bonded_27589.cpp](cuda_bonded_27589.cpp) reads the frame from [export_mrec.py](export_mrec.py), the compiled M1 rows from [export_class2_rows.py](export_class2_rows.py) and the `full` LAMMPS output of `full.in`.
+
+```sh
+python export_class2_rows.py "$DATA" rows.txt
+cuda_bonded_27589 27589.mrec rows.txt full.stdout
+```
+
+Each style runs alone on CUDA and on the CPU with the same rows. All [16 comparisons](cuda-bonded-comparison.md) pass on one GH200 at the bonded gates (relative 10⁻⁹). CUDA agrees with the CPU to 1×10⁻¹¹ kcal/mol in energy, 2×10⁻¹² kcal/mol/Å in force (all 15,588 components, matched by tag) and 2×10⁻¹¹ kcal/mol in virial. Each CUDA term energy agrees with the LAMMPS label single point to 4×10⁻¹¹ kcal/mol. The CPU forces were already matched against LAMMPS term by term, so the CUDA forces inherit that check. LAMMPS warns about torsions with a projected cos φ beyond 1.05; the CPU style repeats that warning, and the CUDA style clamps without warning.

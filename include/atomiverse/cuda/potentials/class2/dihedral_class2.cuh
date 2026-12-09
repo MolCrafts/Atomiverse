@@ -1,0 +1,39 @@
+/// @file cuda/potentials/class2/dihedral_class2.cuh
+/// @brief LAMMPS `dihedral_style class2` on CUDA (single GPU): the law of
+///        `potentials/class2/terms.h`, one thread per tuple.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "atomiverse/cuda/potentials/dihedral.cuh"
+#include "atomiverse/potentials/class2/coefficients.h"
+
+namespace ATV::cuda {
+
+class DihedralClass2 final : public Dihedral {
+  public:
+    /// @param rows Coefficients in run units keyed by the original topology
+    ///        type ID (the CPU `DihedralClass2` rows).
+    explicit DihedralClass2(std::vector<DihedralClass2Coeff> rows);
+    ~DihedralClass2() override;
+    DihedralClass2(DihedralClass2&&) noexcept;
+    DihedralClass2& operator=(DihedralClass2&&) noexcept;
+
+    std::string name() const override { return "dihedral/class2"; }
+    bool graph_capturable() const override { return true; }
+
+    void build(const BuildContext& ctx) override;
+    void destroy(const DestroyContext& ctx) override;
+
+  protected:
+    void compute(const LaunchContext& ctx) override;
+
+  private:
+    std::vector<DihedralClass2Coeff> rows_;
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+} // namespace ATV::cuda

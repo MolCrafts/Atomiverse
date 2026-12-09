@@ -95,7 +95,8 @@ void bind_potentials(nb::module_& m) {
         .def_ro("k3", &BondClass2Coeff::k3)
         .def_ro("k4", &BondClass2Coeff::k4);
     nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
-        .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"));
+        .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::BondClass2::rows);
     nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
         .def(nb::init<int, double, double, double, double, double, double,
                       double, double, double, double, double>(),
@@ -116,7 +117,8 @@ void bind_potentials(nb::module_& m) {
         .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
         .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
     nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
-        .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"));
+        .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::AngleClass2::rows);
     using Harmonics = std::array<double, 3>;
     nb::class_<DihedralClass2Coeff>(m, "DihedralClass2Coeff")
         .def(nb::init<int, Harmonics, Harmonics, Harmonics, double, Harmonics,
@@ -149,7 +151,8 @@ void bind_potentials(nb::module_& m) {
         .def_ro("bb13_r1", &DihedralClass2Coeff::bb13_r1)
         .def_ro("bb13_r3", &DihedralClass2Coeff::bb13_r3);
     nb::class_<cpu::DihedralClass2, cpu::Component>(m, "DihedralClass2")
-        .def(nb::init<std::vector<DihedralClass2Coeff>>(), nb::arg("rows"));
+        .def(nb::init<std::vector<DihedralClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::DihedralClass2::rows);
     nb::class_<ImproperClass2Coeff>(m, "ImproperClass2Coeff")
         .def(nb::init<int, double, double, double, double, double, double,
                       double, double>(),
@@ -166,7 +169,8 @@ void bind_potentials(nb::module_& m) {
         .def_ro("aa_theta2", &ImproperClass2Coeff::aa_theta2)
         .def_ro("aa_theta3", &ImproperClass2Coeff::aa_theta3);
     nb::class_<cpu::ImproperClass2, cpu::Component>(m, "ImproperClass2")
-        .def(nb::init<std::vector<ImproperClass2Coeff>>(), nb::arg("rows"));
+        .def(nb::init<std::vector<ImproperClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::ImproperClass2::rows);
     nb::class_<cpu::PairLJClass2CoulLong, cpu::Component>(
         m, "PairLJClass2CoulLong")
         .def(nb::init<std::vector<LJTypeCoeff>, double, double,

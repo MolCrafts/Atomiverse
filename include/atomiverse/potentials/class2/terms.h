@@ -89,28 +89,34 @@ ATV_CLASS2_HD inline double quartic_slope(double d, double k2, double k3,
 
 constexpr double kNaN = __builtin_nan("");
 
-/// @brief One bond: leg d = x_1 − x_2, force f on atom 1.
-struct BondTerm {
+/// @brief Energy of one tuple and the force on the far atom of each of its
+///        L legs. `projected` is the unclamped cos φ of a torsion (0
+///        otherwise).
+template <int L>
+struct TupleTerm {
     double energy;
-    Vec f;
+    Vec f[L];
+    double projected = 0;
 };
-ATV_CLASS2_HD inline BondTerm bond(const BondClass2Coeff& c, Vec d) {
+
+/// @brief One bond: leg = x_1 − x_2, force on atom 1.
+ATV_CLASS2_HD inline TupleTerm<1> bond(const BondClass2Coeff& c,
+                                       const Vec (&leg)[1]) {
+    const Vec d = leg[0];
     const double r = norm(d), dr = r - c.r0;
     const double slope = quartic_slope(dr, c.k2, c.k3, c.k4);
-    return {quartic_energy(dr, c.k2, c.k3, c.k4), d * (r > 0 ? -slope / r : 0)};
+    return {quartic_energy(dr, c.k2, c.k3, c.k4),
+            {d * (r > 0 ? -slope / r : 0)}};
 }
 
-/// @brief One angle 1-2-3: legs d1 = x_1 − x_2, d3 = x_3 − x_2; forces on
-///        atoms 1 and 3.
-struct AngleTerm {
-    double energy;
-    Vec f1, f3;
-};
-ATV_CLASS2_HD inline AngleTerm angle(const AngleClass2Coeff& c, Vec d1,
-                                     Vec d3) {
+/// @brief One angle 1-2-3: legs x_1 − x_2 and x_3 − x_2; forces on atoms 1
+///        and 3.
+ATV_CLASS2_HD inline TupleTerm<2> angle(const AngleClass2Coeff& c,
+                                        const Vec (&leg)[2]) {
+    const Vec d1 = leg[0], d3 = leg[1];
     const double r1 = norm(d1), r2 = norm(d3);
     if (r1 == 0 || r2 == 0)
-        return {kNaN, {}, {}};
+        return {kNaN, {}};
     const Vec u1 = d1 / r1, u2 = d3 / r2;
     const double cosine = clamp_unit(dot(u1, u2));
     const double sine = fmax(0.001, sqrt(1 - cosine * cosine)); // SMALL
@@ -120,27 +126,22 @@ ATV_CLASS2_HD inline AngleTerm angle(const AngleClass2Coeff& c, Vec d1,
     // Project the three internal-coordinate derivatives onto the legs.
     const double angular = (quartic_slope(dt, c.k2, c.k3, c.k4) + ba) / sine;
     return {quartic_energy(dt, c.k2, c.k3, c.k4) + c.bb_m * dr1 * dr2 + dt * ba,
-            (u2 - u1 * cosine) * (angular / r1)
-                - u1 * (c.bb_m * dr2 + c.ba_n1 * dt),
-            (u1 - u2 * cosine) * (angular / r2)
-                - u2 * (c.bb_m * dr1 + c.ba_n2 * dt)};
+            {(u2 - u1 * cosine) * (angular / r1)
+                 - u1 * (c.bb_m * dr2 + c.ba_n1 * dt),
+             (u1 - u2 * cosine) * (angular / r2)
+                 - u2 * (c.bb_m * dr1 + c.ba_n2 * dt)}};
 }
 
 /// @brief One torsion 1-2-3-4 with its five cross terms. Legs (LAMMPS vb1,
-///        vb2, vb3): b1 = x_1 − x_2 (force f1 on 1), b2 = x_3 − x_2 (f2 on
-///        3), b3 = x_4 − x_3 (f3 on 4). `projected` is the unclamped cos φ;
-///        LAMMPS warns beyond 1.05 and clamps.
-struct DihedralTerm {
-    double energy;
-    Vec f1, f2, f3;
-    double projected;
-};
-ATV_CLASS2_HD inline DihedralTerm dihedral(const DihedralClass2Coeff& c, Vec b1,
-                                           Vec b2, Vec b3) {
+///        vb2, vb3): x_1 − x_2 (force on 1), x_3 − x_2 (on 3), x_4 − x_3 (on
+///        4). LAMMPS warns when `projected` exceeds 1.05 and clamps.
+ATV_CLASS2_HD inline TupleTerm<3> dihedral(const DihedralClass2Coeff& c,
+                                           const Vec (&leg)[3]) {
     constexpr double small = 1e-7; // SMALL in DihedralClass2::compute
+    const Vec b1 = leg[0], b2 = leg[1], b3 = leg[2];
     const double r1 = norm(b1), r2 = norm(b2), r3 = norm(b3);
     if (r1 == 0 || r2 == 0 || r3 == 0)
-        return {kNaN, {}, {}, {}, 0};
+        return {kNaN, {}};
     const double i1 = 1 / r1, i2 = 1 / r2, i3 = 1 / r3;
     const double c12 = clamp_unit(dot(b1, b2) * (i1 * i2)),
                  c23 = clamp_unit(-dot(b2, b3) * (i2 * i3)),
@@ -199,29 +200,25 @@ ATV_CLASS2_HD inline DihedralTerm dihedral(const DihedralClass2Coeff& c, Vec b1,
     const Vec u1 = b1 * i1, u2 = b2 * i2, u3 = b3 * i3;
     const double torsion = dE_dphi / sp;
     return {energy,
-            (b1 * a11 + b2 * a12 + b3 * a13) * torsion - u1 * dE_dr1
-                + (u2 - u1 * c12) * (dE_dtheta1 * s1 * i1),
-            (b1 * a12 + b2 * a22 + b3 * a23) * torsion - u2 * dE_dr2
-                + (u1 - u2 * c12) * (dE_dtheta1 * s1 * i2)
-                - (u3 + u2 * c23) * (dE_dtheta2 * s2 * i2),
-            (b1 * a13 + b2 * a23 + b3 * a33) * torsion - u3 * dE_dr3
-                - (u2 + u3 * c23) * (dE_dtheta2 * s2 * i3),
+            {(b1 * a11 + b2 * a12 + b3 * a13) * torsion - u1 * dE_dr1
+                 + (u2 - u1 * c12) * (dE_dtheta1 * s1 * i1),
+             (b1 * a12 + b2 * a22 + b3 * a23) * torsion - u2 * dE_dr2
+                 + (u1 - u2 * c12) * (dE_dtheta1 * s1 * i2)
+                 - (u3 + u2 * c23) * (dE_dtheta2 * s2 * i2),
+             (b1 * a13 + b2 * a23 + b3 * a33) * torsion - u3 * dE_dr3
+                 - (u2 + u3 * c23) * (dE_dtheta2 * s2 * i3)},
             projected};
 }
 
 /// @brief One Wilson improper A-B-C-D (B central) with AngleAngle. Legs
 ///        leg[i] = x_outer[i] − x_B over outer = (A, C, D); f[i] is the force
 ///        on outer atom i.
-struct ImproperTerm {
-    double energy;
-    Vec f[3];
-};
-ATV_CLASS2_HD inline ImproperTerm improper(const ImproperClass2Coeff& c,
+ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c,
                                            const Vec (&leg)[3]) {
-    ImproperTerm out{0, {}};
+    TupleTerm<3> out{0, {}};
     if (c.k == 0 && c.aa_k1 == 0 && c.aa_k2 == 0 && c.aa_k3 == 0)
         return out;
-    const ImproperTerm invalid{kNaN, {}};
+    const TupleTerm<3> invalid{kNaN, {}};
     Vec u[3];
     double length[3], cosine[3], theta[3], sine[3];
     for (int i = 0; i < 3; ++i) {
@@ -289,6 +286,58 @@ ATV_CLASS2_HD inline ImproperTerm improper(const ImproperClass2Coeff& c,
     }
     return out;
 }
+
+/// @brief How one class2 style's tuple maps onto its law: `kAtoms` ordered
+///        atoms (LAMMPS order, the coefficient row index after them in a
+///        CPU tuple), `kLegs` legs x_end(l) − x_near(l), and `eval`. The
+///        force on leg l acts on atom end(l) and its opposite on near(l);
+///        the leg adds leg ⊗ force to the virial.
+template <class Row>
+struct Tuple;
+
+template <>
+struct Tuple<BondClass2Coeff> {
+    static constexpr int kAtoms = 2, kLegs = 1;
+    ATV_CLASS2_HD static constexpr int end(int) { return 0; }
+    ATV_CLASS2_HD static constexpr int near(int) { return 1; }
+    ATV_CLASS2_HD static TupleTerm<1> eval(const BondClass2Coeff& c,
+                                           const Vec (&leg)[1]) {
+        return bond(c, leg);
+    }
+};
+
+template <>
+struct Tuple<AngleClass2Coeff> {
+    static constexpr int kAtoms = 3, kLegs = 2;
+    ATV_CLASS2_HD static constexpr int end(int l) { return l == 0 ? 0 : 2; }
+    ATV_CLASS2_HD static constexpr int near(int) { return 1; }
+    ATV_CLASS2_HD static TupleTerm<2> eval(const AngleClass2Coeff& c,
+                                           const Vec (&leg)[2]) {
+        return angle(c, leg);
+    }
+};
+
+template <>
+struct Tuple<DihedralClass2Coeff> {
+    static constexpr int kAtoms = 4, kLegs = 3;
+    ATV_CLASS2_HD static constexpr int end(int l) { return l == 0 ? 0 : l + 1; }
+    ATV_CLASS2_HD static constexpr int near(int l) { return l < 2 ? 1 : 2; }
+    ATV_CLASS2_HD static TupleTerm<3> eval(const DihedralClass2Coeff& c,
+                                           const Vec (&leg)[3]) {
+        return dihedral(c, leg);
+    }
+};
+
+template <>
+struct Tuple<ImproperClass2Coeff> {
+    static constexpr int kAtoms = 4, kLegs = 3;
+    ATV_CLASS2_HD static constexpr int end(int l) { return l == 0 ? 0 : l + 1; }
+    ATV_CLASS2_HD static constexpr int near(int) { return 1; }
+    ATV_CLASS2_HD static TupleTerm<3> eval(const ImproperClass2Coeff& c,
+                                           const Vec (&leg)[3]) {
+        return improper(c, leg);
+    }
+};
 
 } // namespace ATV::potentials::class2
 

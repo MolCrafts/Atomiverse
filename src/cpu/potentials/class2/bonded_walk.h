@@ -7,19 +7,6 @@
 #include <limits>
 
 namespace ATV::cpu::internal {
-template <class Row, class Validate>
-void prepare_class2_rows(std::vector<Row>& rows, Validate validate) {
-    std::ranges::sort(rows, {}, &Row::type_id);
-    int previous = -1;
-    for (const auto& row : rows) {
-        if (row.type_id < 0 || row.type_id == previous)
-            throw std::invalid_argument("class2: provide a unique nonnegative "
-                                        "topology type ID for each row");
-        validate(row);
-        previous = row.type_id;
-    }
-}
-
 inline void reserve_bonded_forces(const BuildContext& ctx) {
     if (auto* arena = ctx.runtime.md.chunk_forces) {
         int threads = 1;
@@ -182,5 +169,36 @@ void evaluate_bonded(const LaunchContext& ctx,
     ctx.frame.meta.get(kEnergy) += energy;
     if (ctx.stress_requested)
         pass.virial().flush_to(ctx.frame.meta.get(kStress));
+}
+
+struct NoTermHook {
+    template <class Term>
+    void operator()(const int*, const Term&) const {}
+};
+
+// One class2 style over its resolved tuples: legs, law and leg tally from
+// potentials::class2::Tuple<Row>; `on_term` sees each finite tuple result.
+template <class EnergyKey, class Row, class OnTerm = NoTermHook>
+void evaluate_class2(const LaunchContext& ctx,
+                     const md::BondedTupleCache& cache, EnergyKey parent,
+                     const std::string& style, const std::vector<Row>& rows,
+                     OnTerm on_term = {}) {
+    using T = potentials::class2::Tuple<Row>;
+    const BondedPositions pos{ctx.frame};
+    evaluate_bonded<T::kAtoms + 1>(
+        ctx, cache, parent, style, rows,
+        [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
+            potentials::class2::Vec leg[T::kLegs];
+            for (int l = 0; l < T::kLegs; ++l)
+                leg[l] = pos.displacement(t[T::end(l)], t[T::near(l)]);
+            const auto term = T::eval(rows[t[T::kAtoms]], leg);
+            if (!potentials::class2::finite(term.energy))
+                return term.energy;
+            on_term(t, term);
+            for (int l = 0; l < T::kLegs; ++l)
+                tally_leg(ctx, forces, virial, t[T::end(l)], t[T::near(l)],
+                          leg[l], term.f[l]);
+            return term.energy;
+        });
 }
 } // namespace ATV::cpu::internal

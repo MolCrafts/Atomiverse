@@ -10,6 +10,8 @@ class BondClass2 final : public Bond {
     /// @param rows Coefficients in run units keyed by original topology type ID.
     explicit BondClass2(std::vector<BondClass2Coeff> rows);
     std::string name() const override { return "bond/class2"; }
+    /// @brief Validated rows sorted by topology type ID.
+    const std::vector<BondClass2Coeff>& rows() const { return rows_; }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { cache_.clear(); }
 

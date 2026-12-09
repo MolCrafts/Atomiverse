@@ -658,7 +658,11 @@ if(ATV_BUILD_CUDA)
         )
         if(ATV_BUILD_CLASS2)
             set(ATV_CUDA_CLASS2_SRCS
-                src/cuda/potentials/class2/pair_lj_class2_coul_long.cu)
+                src/cuda/potentials/class2/pair_lj_class2_coul_long.cu
+                src/cuda/potentials/class2/bond_class2.cu
+                src/cuda/potentials/class2/angle_class2.cu
+                src/cuda/potentials/class2/dihedral_class2.cu
+                src/cuda/potentials/class2/improper_class2.cu)
             # potentials/class2/terms.h reads std::array coefficient rows
             # in device code.
             set_source_files_properties(${ATV_CUDA_CLASS2_SRCS} PROPERTIES

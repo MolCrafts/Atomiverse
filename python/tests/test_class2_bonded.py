@@ -97,6 +97,8 @@ def test_compile_class2_bond_angle_source_ids(units):
     assert {type(term) for term in result.evaluators} == {BondClass2, AngleClass2}
     assert list(result.frame["bonds"]["type_id"]) == [17, 3]
     assert list(result.frame["angles"]["type_id"]) == [23]
+    bonds = next(t for t in result.evaluators if isinstance(t, BondClass2))
+    assert [row.type_id for row in bonds.rows] == [3, 17]
     md = MD(units=units)
     md.set_integrator(VelocityVerlet(1.0))
     md.set_neighbor(NeighborList(3.0, 0.5))

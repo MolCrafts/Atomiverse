@@ -10,6 +10,8 @@ class DihedralClass2 final : public Dihedral {
     /// @param rows Coefficients in run units keyed by original topology type ID.
     explicit DihedralClass2(std::vector<DihedralClass2Coeff> rows);
     std::string name() const override { return "dihedral/class2"; }
+    /// @brief Validated rows sorted by topology type ID.
+    const std::vector<DihedralClass2Coeff>& rows() const { return rows_; }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { cache_.clear(); }
 
