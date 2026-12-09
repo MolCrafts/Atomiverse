@@ -48,9 +48,18 @@ struct TypedPairCoeff {
     force_t r4_a, r4_cutsq, r4_rc5inv, r4_e0;
 };
 
+/// @brief The repulsive power of a typed LJ form over the r⁻⁶ factor:
+///        LAMMPS lj/cut 12-6 is r⁻⁶ again; `potentials::class2::Repulsion`
+///        gives the lj/class2 9-6 (r⁻³).
+struct Repulsion126 {
+    __device__ force_t operator()(force_t r6inv) const { return r6inv; }
+};
+
 /// @brief Typed LJ + r⁻⁴ of one record, scaled by `scale`: LAMMPS
-///        forcelj·r2inv and evdwl − offset inside cut_ljsq, the r⁻⁴ term
-///        inside its own cutoff. Shared with the special-bond passes.
+///        forcelj = r6inv (lj1 rep − lj2) and evdwl = r6inv (lj3 rep − lj4)
+///        − offset inside cut_ljsq, the r⁻⁴ term inside its own cutoff.
+///        Shared with the special-bond passes.
+template <class Repulsion = Repulsion126>
 __device__ __forceinline__ Contribution typed_lj(const TypedPairCoeff* c,
                                                  force_t r2, force_t scale) {
     Contribution out{0, 0};
@@ -58,10 +67,11 @@ __device__ __forceinline__ Contribution typed_lj(const TypedPairCoeff* c,
     const force_t inv = rsqrt(r2), inv2 = inv * inv;
     if (r2 < __ldg(&c->cut_ljsq)) {
         const force_t r6inv = inv2 * inv2 * inv2;
+        const force_t rep = Repulsion{}(r6inv);
         out.fpair =
-            scale * inv2 * r6inv * (__ldg(&c->lj1) * r6inv - __ldg(&c->lj2));
+            scale * inv2 * r6inv * (__ldg(&c->lj1) * rep - __ldg(&c->lj2));
         out.energy = scale
-                     * (r6inv * (__ldg(&c->lj3) * r6inv - __ldg(&c->lj4))
+                     * (r6inv * (__ldg(&c->lj3) * rep - __ldg(&c->lj4))
                         - __ldg(&c->offset));
     }
     if (r2 < __ldg(&c->r4_cutsq)) {
@@ -85,8 +95,10 @@ struct LJ {
     }
 };
 
-/// @brief Per-type LJ table (+ r⁻⁴), each pair inside its own cut_ljsq.
-struct TypedLJ {
+/// @brief Per-type LJ table (+ r⁻⁴), each pair inside its own cut_ljsq;
+///        `Repulsion` selects the LJ form (`typed_lj`).
+template <class Repulsion>
+struct TypedLJForm {
     const TypedPairCoeff* table = nullptr;
     int n_types = 0;
     const int* type = nullptr; ///< Frame type column (rebuild gather).
@@ -98,11 +110,12 @@ struct TypedLJ {
         return {__shfl_sync(kFullWarp, p.type, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
-        return typed_lj(table + static_cast<std::size_t>(a.type) * n_types
-                            + b.type,
-                        r2, force_t(1));
+        return typed_lj<Repulsion>(
+            table + static_cast<std::size_t>(a.type) * n_types + b.type, r2,
+            force_t(1));
     }
 };
+using TypedLJ = TypedLJForm<Repulsion126>;
 
 /// @brief Lorentz–Berthelot LJ from per-atom halves at one cutoff (the
 ///        OpenMM-benchmarked parameter fusion): σ_ij = σ_i/2 + σ_j/2,

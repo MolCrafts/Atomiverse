@@ -555,7 +555,8 @@ if(ATV_BUILD_POTENTIALS)
             src/cpu/potentials/class2/angle_class2.cpp
             src/cpu/potentials/class2/dihedral_class2.cpp
             src/cpu/potentials/class2/improper_class2.cpp
-            src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp)
+            src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
+            src/potentials/class2/lj_class2_table.cpp)
     endif()
     list(APPEND ATOMIVERSE_SRCS ${CPU_POTENTIALS_SRCS})
 endif()
@@ -655,6 +656,15 @@ if(ATV_BUILD_CUDA)
         file(GLOB CUDA_POTENTIALS_SRCS CONFIGURE_DEPENDS
             "${CMAKE_SOURCE_DIR}/src/cuda/potentials/*.cu"
         )
+        if(ATV_BUILD_CLASS2)
+            set(ATV_CUDA_CLASS2_SRCS
+                src/cuda/potentials/class2/pair_lj_class2_coul_long.cu)
+            # potentials/class2/terms.h reads std::array coefficient rows
+            # in device code.
+            set_source_files_properties(${ATV_CUDA_CLASS2_SRCS} PROPERTIES
+                COMPILE_OPTIONS "--expt-relaxed-constexpr")
+            list(APPEND CUDA_POTENTIALS_SRCS ${ATV_CUDA_CLASS2_SRCS})
+        endif()
         list(APPEND ATOMIVERSE_SRCS ${CUDA_POTENTIALS_SRCS})
     endif()
     if(ATV_BUILD_KSPACE)

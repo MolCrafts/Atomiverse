@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/component/long_range_protocol.h"
 #include "atomiverse/cpu/potentials/internal/screened_lj_walk.h"
 #include "atomiverse/cpu/potentials/pair.h"
+#include "atomiverse/potentials/class2/lj_class2_table.h"
 namespace ATV::cpu {
 class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
   public:
@@ -31,19 +32,26 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
     LongRangeContract long_range_contract() const override {
         return {LongRangeRole::RealSpace, alpha_, AccReal(coul_cutoff_), 0};
     }
+    /// @brief Constructor rows, as given [energy, length].
+    const std::vector<LJTypeCoeff>& rows() const { return rows_; }
+    /// @brief Ewald splitting parameter [inverse length].
+    double alpha() const { return alpha_; }
+    /// @brief Coulomb and default LJ cutoff [length].
+    double coulomb_cutoff() const { return coul_cutoff_; }
+    /// @brief LJ weights of 1-2, 1-3 and 1-4 neighbors.
+    const std::array<double, 3>& lj_weights() const { return lj_weights_; }
+    /// @brief Coulomb weights of 1-2, 1-3 and 1-4 neighbors.
+    const std::array<double, 3>& coul_weights() const { return coul_weights_; }
+    /// @brief Whether the LJ tail energy and virial are included.
+    bool tail() const { return tail_; }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { walk_.destroy(); }
     std::size_t memory_bytes() const override { return walk_.memory_bytes(); }
 
   private:
-    class Table : public LJTypeTable {
-      public:
-        using LJTypeTable::LJTypeTable;
-        void build();
-        LJTail tail(const std::vector<double>& counts) const;
-    };
     void compute(const LaunchContext& ctx) override;
-    Table table_;
+    std::vector<LJTypeCoeff> rows_;
+    LJClass2TypeTable table_;
     double alpha_, coul_cutoff_;
     std::array<double, 3> lj_weights_, coul_weights_;
     bool tail_;

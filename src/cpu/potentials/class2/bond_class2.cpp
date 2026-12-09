@@ -39,13 +39,10 @@ void BondClass2::compute(const LaunchContext& ctx) {
     internal::evaluate_bonded<3>(
         ctx, cache_, kEnergyBond, name(), rows_,
         [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
-            const auto& c = rows_[t[2]];
-            const Vec3 d = pos.displacement(t[0], t[1]);
-            const double r = d.norm(), dr = r - c.r0;
-            const double slope = internal::quartic_slope(dr, c.k2, c.k3, c.k4);
-            internal::tally_leg(ctx, forces, virial, t[0], t[1], d,
-                                d * (r > 0 ? -slope / r : 0));
-            return internal::quartic_energy(dr, c.k2, c.k3, c.k4);
+            const auto d = pos.displacement(t[0], t[1]);
+            const auto term = potentials::class2::bond(rows_[t[2]], d);
+            internal::tally_leg(ctx, forces, virial, t[0], t[1], d, term.f);
+            return term.energy;
         });
 }
 } // namespace ATV::cpu

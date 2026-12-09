@@ -632,6 +632,7 @@ atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES HF)
 atv_unit_test(cpu/xc/test_xc_internal.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────
+atv_unit_test(cuda/potentials/class2/test_pair_lj_class2_coul_long.cu REQUIRES CLASS2 EVALUATE)
 atv_unit_test(cuda/asynchronous/test_capture_buffer.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 
 # ── cuda/communication ────────────────────────────────────────────────

@@ -1,8 +1,8 @@
 #pragma once
-#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
+#include "atomiverse/potentials/class2/terms.h"
 #include <algorithm>
 #include <limits>
 
@@ -85,33 +85,28 @@ struct BondedPositions {
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
 
-    Vec3 displacement(int i, int j) const {
-        Vec3 d{double(x[i]) - x[j], double(y[i]) - y[j], double(z[i]) - z[j]};
-        frame.box.min_image(d.x(), d.y(), d.z());
+    potentials::class2::Vec displacement(int i, int j) const {
+        potentials::class2::Vec d{double(x[i]) - x[j], double(y[i]) - y[j],
+                                  double(z[i]) - z[j]};
+        frame.box.min_image(d.x, d.y, d.z);
         return d;
     }
 };
 
-inline double quartic_energy(double d, double k2, double k3, double k4) {
-    return d * d * (k2 + d * (k3 + d * k4));
-}
-inline double quartic_slope(double d, double k2, double k3, double k4) {
-    return d * (2 * k2 + d * (3 * k3 + 4 * d * k4));
-}
-
 inline void tally_leg(const LaunchContext& ctx, md::ForceRows rows,
-                      md::Voigt6& virial, int end, int center, const Vec3& d,
-                      const Vec3& f) {
+                      md::Voigt6& virial, int end, int center,
+                      const potentials::class2::Vec& d,
+                      const potentials::class2::Vec& f) {
     if (ctx.forces_requested) {
-        rows.fx[end] += f.x();
-        rows.fy[end] += f.y();
-        rows.fz[end] += f.z();
-        rows.fx[center] -= f.x();
-        rows.fy[center] -= f.y();
-        rows.fz[center] -= f.z();
+        rows.fx[end] += f.x;
+        rows.fy[end] += f.y;
+        rows.fz[end] += f.z;
+        rows.fx[center] -= f.x;
+        rows.fy[center] -= f.y;
+        rows.fz[center] -= f.z;
     }
     if (ctx.stress_requested)
-        virial.add_pair(d.x(), d.y(), d.z(), f.x(), f.y(), f.z());
+        virial.add_pair(d.x, d.y, d.z, f.x, f.y, f.z);
 }
 
 // Each chunk owns its partial forces, energy and virial, as in the other CPU bonded styles.

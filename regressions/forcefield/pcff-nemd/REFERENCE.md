@@ -1,4 +1,4 @@
-# PCFF+ system 27589, CPU single points
+# PCFF+ system 27589, CPU and CUDA single points
 
 Input is `htpmd-clean/nemd/all-50ns/inputs/27589/initial.data`, SHA-256 `4e681c05ca8bb38a18dbb32e7a9eaded6abf000f0ee289ce8fc1b789a31900b4`. All 5,196 atoms and the original topology participate. The pair replay sets each bonded energy to zero. The label log `all-50ns/runs/27589/E0.03/log-1796129696.lammps` prints a 12-bit Coulomb table, α = 0.27389933 Å⁻¹, grid 20 × 20 × 20 and order 5.
 
@@ -199,3 +199,14 @@ lmp_mpi -in "$CASE_DIR/full.in" -var data "$DATA" -var case "$c"   # c = full, i
 [Atomiverse input](full_27589.py) uses `single_point(pathlib.Path(data), case)`: it reads the M1 coefficients, zeros the same amplitudes by name, compiles all six evaluators and runs the requested ones through public CPU MD.
 
 All [41 comparisons](improper-full-comparison.md) pass. The improper cases use the bonded gates (relative 10⁻⁹); energies agree to 5×10⁻¹³ kcal/mol and forces to 4×10⁻¹³ kcal/mol/Å. In the full case each bonded term keeps the 10⁻⁹ gate and agrees to 2×10⁻¹¹ kcal/mol. Pair, total, force and virial use the table-12 gate (relative 3×10⁻⁵). Total potential energy is −59501.7795 (Atomiverse) vs −59501.7951 kcal/mol (LAMMPS), worst force component 3.5×10⁻⁵ kcal/mol/Å (tag 1313 x), worst virial component 0.005 kcal/mol, all from the Coulomb table difference attributed in the pair section.
+
+## CUDA pair
+
+`cuda::PairLJClass2CoulLong` evaluates the same table, special weights and tail as the CPU style through the shared laws in `include/atomiverse/potentials/class2/`. [cuda_pair_27589.cpp](cuda_pair_27589.cpp) is an out-of-library driver built against a CUDA + CLASS2 library (double storage and work precision). It reads the frame written by [export_mrec.py](export_mrec.py), the `Pair Coeffs` of the data file and the `lj` / `ljtail` LAMMPS outputs of `pair.in` (`lmp_mpi -in pair.in ... -var case lj > lj.stdout`).
+
+```sh
+python export_mrec.py "$DATA" 27589.mrec
+cuda_pair_27589 27589.mrec "$DATA" "$LAMMPS_DIR"
+```
+
+With charges set to zero, the CUDA and CPU styles each run against LAMMPS `lj/class2` 9.5 without and with the tail (relative gate 10⁻⁹). With charges, CUDA runs against the CPU style with Ewald at α = 0.27389933 Å⁻¹ and accuracy 10⁻⁸ on both (relative gate 10⁻⁷, the Ewald parity of `test_energy_terms`). All [15 comparisons](cuda-pair-comparison.md) pass on one GH200: CUDA agrees with LAMMPS to 5×10⁻¹² kcal/mol in energy, 2×10⁻¹² kcal/mol/Å in force and 4×10⁻¹¹ kcal/mol in virial. The charged CUDA and CPU runs agree to 6×10⁻¹⁰ kcal/mol.

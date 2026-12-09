@@ -275,6 +275,12 @@ feature lives in the same directory on every backend.
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.
+- Physics both backends share lives once, in a backend-neutral domain tree
+  `include/atomiverse/<domain>/` + `src/<domain>/` (`electronic/`,
+  `semiempirical/`, `potentials/`): coefficient rows, init_one tables and the
+  per-pair / per-tuple laws as `__host__ __device__` functions. A backend
+  style owns only its parallel walk and calls those laws; CUDA never inherits
+  from or copies a CPU style.
 - Electrostatics splits LAMMPS-style: real-space pair styles in `potentials/`;
   reciprocal solvers **and their math** in each backend's `longrange/`.
 - `core/` holds only scalar laws both backends call: `longrange_math.h` (Ewald

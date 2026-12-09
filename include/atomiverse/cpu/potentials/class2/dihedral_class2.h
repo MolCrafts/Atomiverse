@@ -1,7 +1,7 @@
 #pragma once
-#include "atomiverse/core/class2/dihedral_coeff.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/dihedral.h"
+#include "atomiverse/potentials/class2/coefficients.h"
 
 namespace ATV::cpu {
 /// @brief LAMMPS class2 dihedral with per-type physical coefficients.
