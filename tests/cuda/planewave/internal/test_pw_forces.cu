@@ -11,10 +11,10 @@
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 
 #include <algorithm>
-#include <cmath>
-#include <complex>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
+#include <cmath>
+#include <complex>
 #include <gtest/gtest.h>
 #include <vector>
 

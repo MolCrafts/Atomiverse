@@ -7,8 +7,8 @@
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
 #include <algorithm>
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

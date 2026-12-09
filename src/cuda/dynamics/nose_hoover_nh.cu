@@ -12,10 +12,10 @@
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
-#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
 namespace ATV::cuda::md {
 namespace {

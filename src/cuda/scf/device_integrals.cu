@@ -15,8 +15,8 @@
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -841,10 +841,9 @@ void launch_normalize_minao_sp(const double* alpha, double* coefficient,
                                const int* offset, const int* angular,
                                int n_contractions, int* bad, void* stream) {
     constexpr int threads = 128;
-    const int blocks = cuda::grid_size(n_contractions,
-                                       threads / warp::kSubgroupSize);
-    normalize_minao_sp_kernel<<<blocks,
-                                threads, 0,
+    const int blocks =
+        cuda::grid_size(n_contractions, threads / warp::kSubgroupSize);
+    normalize_minao_sp_kernel<<<blocks, threads, 0,
                                 static_cast<cudaStream_t>(stream)>>>(
         alpha, coefficient, offset, angular, n_contractions, bad);
 }

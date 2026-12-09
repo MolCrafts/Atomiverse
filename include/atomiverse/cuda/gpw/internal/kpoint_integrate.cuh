@@ -9,8 +9,8 @@
 /// `cuda::gpw::internal`.
 #pragma once
 
-#include <complex>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <complex>
 #include <vector>
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"

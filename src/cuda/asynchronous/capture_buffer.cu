@@ -185,7 +185,8 @@ __global__ void payload_k(const Control* __restrict__ c,
 __global__ void publish_k(const Control* c, u64* word) {
     __threadfence_system();
 #ifdef ATV_GPU_HIP
-    __hip_atomic_store(word, c->captures, __ATOMIC_RELEASE, __HIP_MEMORY_SCOPE_SYSTEM);
+    __hip_atomic_store(word, c->captures, __ATOMIC_RELEASE,
+                       __HIP_MEMORY_SCOPE_SYSTEM);
 #else
     ::cuda::atomic_ref<u64, ::cuda::thread_scope_system> w(*word);
     w.store(c->captures, ::cuda::memory_order_release);
@@ -340,15 +341,14 @@ void CaptureBuffer::ensure(const BuildContext& ctx) {
 #endif
         // The whole buffer, once: pinned host memory the device writes
         // directly, so a captured frame has exactly one copy in flight.
-        ATV_CUDA_CHECK(
-            cudaHostAlloc(reinterpret_cast<void**>(&s.buffer),
-                          static_cast<std::size_t>(capacity) * layout.bytes,
-                          mapped));
+        ATV_CUDA_CHECK(cudaHostAlloc(
+            reinterpret_cast<void**>(&s.buffer),
+            static_cast<std::size_t>(capacity) * layout.bytes, mapped));
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(
             reinterpret_cast<void**>(&s.buffer_dev), s.buffer, 0));
-        ATV_CUDA_CHECK(cudaHostAlloc(
-            reinterpret_cast<void**>(&s.words),
-            CaptureLedger::kMaxConsumers * sizeof(Word), mapped));
+        ATV_CUDA_CHECK(
+            cudaHostAlloc(reinterpret_cast<void**>(&s.words),
+                          CaptureLedger::kMaxConsumers * sizeof(Word), mapped));
         for (int k = 0; k < CaptureLedger::kMaxConsumers; ++k)
             s.words[k] = Word{};
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(

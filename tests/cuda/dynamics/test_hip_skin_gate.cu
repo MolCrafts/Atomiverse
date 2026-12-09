@@ -2,10 +2,10 @@
 
 #include <vector>
 
+#include "../../../src/cuda/neighbor/nlist_impl.cuh"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
-#include "../../../src/cuda/neighbor/nlist_impl.cuh"
 
 namespace {
 thread_local int* forbidden_calls = nullptr;
@@ -41,9 +41,10 @@ extern "C" hipError_t __wrap_hipDeviceSynchronize() {
     return __real_hipDeviceSynchronize();
 }
 
-extern "C" hipError_t __real_hipMemcpy(void*, const void*, size_t, hipMemcpyKind);
+extern "C" hipError_t __real_hipMemcpy(void*, const void*, size_t,
+                                       hipMemcpyKind);
 extern "C" hipError_t __wrap_hipMemcpy(void* dst, const void* src, size_t bytes,
-                                      hipMemcpyKind kind) {
+                                       hipMemcpyKind kind) {
     record_sync();
     return __real_hipMemcpy(dst, src, bytes, kind);
 }
@@ -59,7 +60,8 @@ std::vector<T> read_device(const T* data, std::size_t count) {
     return host;
 }
 
-TEST(HipSkinGateTest, ClearGatePreservesListAndSetGateRebuildsInSameEvaluation) {
+TEST(HipSkinGateTest,
+     ClearGatePreservesListAndSetGateRebuildsInSameEvaluation) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10.0);
     frame.span(kAtom_x)[1] = 3.5;
@@ -83,7 +85,8 @@ TEST(HipSkinGateTest, ClearGatePreservesListAndSetGateRebuildsInSameEvaluation) 
     const auto rows = read_device(pairs.cl_row_ptr, pairs.num_clusters + 1);
     const auto cols = read_device(pairs.cl_col_idx, rows.back());
     const auto masks = read_device(pairs.cl_mask, rows.back() * kMaskWords);
-    const auto ids = read_device(pairs.cl_orig_index, pairs.num_clusters * kClusterSize);
+    const auto ids =
+        read_device(pairs.cl_orig_index, pairs.num_clusters * kClusterSize);
     const auto generation = read_device(pairs.generation, 1);
 
     frame.span(kAtom_x)[1] += 0.3;
@@ -125,18 +128,21 @@ TEST(HipSkinGateTest, GatedSpatialSortPreservesTieOrderAcrossTiles) {
     DeviceVector<std::uint32_t> keys_in(count), keys_out(count);
     DeviceVector<int> values_in(count), values_out(count), gate(1);
     DeviceVector<char> library_temp;
-    ATV_CUDA_CHECK(cudaMemcpy(keys_in.data(), keys.data(), count * sizeof(keys[0]),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(values_in.data(), values.data(), count * sizeof(int),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(keys_in.data(), keys.data(),
+                              count * sizeof(keys[0]), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(values_in.data(), values.data(),
+                              count * sizeof(int), cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(cudaMemset(values_out.data(), 0xff, count * sizeof(int)));
     ATV_CUDA_CHECK(cudaMemset(gate.data(), 0, sizeof(int)));
     launch_radix_sort(keys_in.data(), keys_out.data(), values_in.data(),
-                      values_out.data(), count, library_temp, nullptr, gate.data());
-    EXPECT_EQ(read_device(values_out.data(), count), std::vector<int>(count, -1));
+                      values_out.data(), count, library_temp, nullptr,
+                      gate.data());
+    EXPECT_EQ(read_device(values_out.data(), count),
+              std::vector<int>(count, -1));
     ATV_CUDA_CHECK(cudaMemset(gate.data(), 1, sizeof(int)));
     launch_radix_sort(keys_in.data(), keys_out.data(), values_in.data(),
-                      values_out.data(), count, library_temp, nullptr, gate.data());
+                      values_out.data(), count, library_temp, nullptr,
+                      gate.data());
     EXPECT_EQ(read_device(values_out.data(), count), expected);
 }
 

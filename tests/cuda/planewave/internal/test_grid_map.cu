@@ -3,8 +3,8 @@
 ///        G-vector list and the dense Hermitian half-complex FFT grid against
 ///        an identical host fold (the CPU PW_LDA / PW_Veff pad arithmetic).
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

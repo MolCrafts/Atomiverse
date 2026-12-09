@@ -9,8 +9,8 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
-#include <cstdint>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cstdint>
 #include <map>
 #include <vector>
 

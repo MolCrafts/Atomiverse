@@ -2,8 +2,8 @@
 /// @brief Private s/p NDDO device matrix primitives; no runtime or allocation.
 #pragma once
 
-#include <cstddef>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cstddef>
 
 namespace ATV::cuda::semiempirical::internal {
 

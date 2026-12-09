@@ -8,8 +8,8 @@
 /// local to `cuda::gpw::internal`.
 #pragma once
 
-#include <complex>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <complex>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/gpw_solver.h" // GpwAtom, GridBasisFunction

@@ -8,10 +8,10 @@
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cmath>
-#include <cstdint>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/curand_kernel.h>
+#include <cmath>
+#include <cstdint>
 
 namespace ATV {
 

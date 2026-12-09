@@ -15,8 +15,8 @@
 
 #include "atomiverse/cuda/frame/types.cuh"
 
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>

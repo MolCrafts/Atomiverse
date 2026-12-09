@@ -94,7 +94,6 @@ struct NeighborList::State {
     GraphKey key;
     bool exclusions_baked = false;
 
-
     // Build-time measurement and the multi-GPU host-cadence rebuild only.
     int* h_cluster_pair_count = nullptr;
 
@@ -347,8 +346,8 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx,
     auto& b = *a.buf;
     auto& frame = ctx.frame;
     begin_rebuild_k<<<1, 1, 0, stream>>>(ctx.runtime.host_box, a.reference_box,
-                                         frame.box, a.inv_cell
-                                             ATV_REBUILD_GATE_ARG);
+                                         frame.box,
+                                         a.inv_cell ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
     launch_compute_spatial_keys<force_t>(
         frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.inv_cell,
@@ -371,10 +370,11 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx,
                          b.aabb_min_z.data(), b.aabb_max_x.data(),
                          b.aabb_max_y.data(), b.aabb_max_z.data()};
     launch_large_cluster_bounds(bounds, a.nc, b.large_bounds.data(),
-                                 stream ATV_REBUILD_GATE_ARG);
+                                stream ATV_REBUILD_GATE_ARG);
     launch_count_cluster_pairs<force_t>(
         bounds, b.large_bounds.data(), a.nc, a.periodic, a.cut_skin_sq,
-        ctx.runtime.host_box, b.pair_counts.data(), stream ATV_REBUILD_GATE_ARG);
+        ctx.runtime.host_box, b.pair_counts.data(),
+        stream ATV_REBUILD_GATE_ARG);
 #ifdef ATV_GPU_HIP
     if (rebuild_gate != nullptr) {
         gated_exclusive_sum<kDefaultBlock><<<1, kDefaultBlock, 0, stream>>>(
@@ -405,11 +405,13 @@ bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
     launch_compute_csr_masks<force_t>(
         b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
         b.row_ptr.data(), b.col_idx.data(), a.nc, a.capacity, a.cut_skin_sq,
-        ctx.runtime.host_box, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
+        ctx.runtime.host_box, b.interaction_mask.data(),
+        stream ATV_REBUILD_GATE_ARG);
     const bool baked = launch_bake_csr_exclusions(
         b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), a.nc,
         ctx.runtime.md.excl_offsets, ctx.runtime.md.excl_partners,
-        ctx.runtime.md.s_excl, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
+        ctx.runtime.md.s_excl, b.interaction_mask.data(),
+        stream ATV_REBUILD_GATE_ARG);
     launch_snapshot_ref_slots(b.cluster_x.data(), b.cluster_y.data(),
                               b.cluster_z.data(), b.ref_x.data(),
                               b.ref_y.data(), b.ref_z.data(),
@@ -487,12 +489,12 @@ void NeighborList::launch(const LaunchContext& ctx) {
                            cutoff_};
 #ifdef ATV_GPU_HIP
     if (s.first_launch)
-        ATV_CUDA_CHECK(cudaMemsetAsync(&s.control.data()->force, 1,
-                                       sizeof(int), stream));
-    launch_hip_skin_gate(
-        cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y,
-        frame.atoms.z, skin_, ctx.runtime.host_box, s.reference_box.data(),
-        s.control.data(), stream);
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(&s.control.data()->force, 1, sizeof(int), stream));
+    launch_hip_skin_gate(cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
+                         frame.atoms.y, frame.atoms.z, skin_,
+                         ctx.runtime.host_box, s.reference_box.data(),
+                         s.control.data(), stream);
     const int* rebuild_gate = &s.control.data()->rebuilt;
     enqueue_hierarchy(args, ctx, stream, rebuild_gate);
     s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);

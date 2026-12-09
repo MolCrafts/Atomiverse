@@ -7,9 +7,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>

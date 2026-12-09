@@ -176,8 +176,8 @@ void pair_forces(int na, int n, const NDDOAtom* atoms, const double* x,
         na, n, atoms, x, y, z, density, status);
     ATV_CUDA_CHECK(cudaGetLastError());
     if (pairs > 0) {
-        force_pairs<<<static_cast<int>(pairs), warp::kSubgroupSize, 0, stream>>>(
-            n, atoms, x, y, z, density, forces, status);
+        force_pairs<<<static_cast<int>(pairs), warp::kSubgroupSize, 0,
+                      stream>>>(n, atoms, x, y, z, density, forces, status);
         ATV_CUDA_CHECK(cudaGetLastError());
         validate_force_output<<<grid_size(3 * na), kDefaultBlock, 0, stream>>>(
             3 * na, forces, status);

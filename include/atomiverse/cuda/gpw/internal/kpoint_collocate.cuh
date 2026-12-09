@@ -10,8 +10,8 @@
 /// Domain-local to `cuda::gpw::internal` — not a public method API.
 #pragma once
 
-#include <complex>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <complex>
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 

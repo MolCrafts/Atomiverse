@@ -18,8 +18,8 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include <algorithm>
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <stdexcept>
 
 namespace ATV {
@@ -531,9 +531,10 @@ void LBFGS::build(const BuildContext& ctx) {
     cudaMalloc(&d_line_state_, sizeof(LineState));
     cudaMemset(d_line_state_, 0, sizeof(LineState));
     ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_verdict_),
-                                 sizeof(int), cudaHostAllocMapped
+                                 sizeof(int),
+                                 cudaHostAllocMapped
 #ifdef ATV_GPU_HIP
-                                 | hipHostMallocCoherent
+                                     | hipHostMallocCoherent
 #endif
                                  ));
     *h_verdict_ = kSearching;

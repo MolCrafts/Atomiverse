@@ -11,7 +11,7 @@ namespace ATV::cuda::md::nlist {
 // chunks. The two callers scan cluster counts, not per-atom data.
 template <int Block>
 __global__ void gated_exclusive_sum(const int* counts, int* offsets, int count,
-                                     const int* rebuild_gate) {
+                                    const int* rebuild_gate) {
     ATV_REBUILD_GATE_RETURN;
     using Scan = hipcub::BlockScan<int, Block>;
     __shared__ typename Scan::TempStorage storage;

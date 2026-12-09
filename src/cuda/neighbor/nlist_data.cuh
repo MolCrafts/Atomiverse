@@ -8,8 +8,8 @@
 /// CSR entry). See cuda-openmm-md chain / docs/developer/project-contract.md OpenMM engine rule.
 
 #include "atomiverse/cuda/device/launch.cuh"
-#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 
 #include <cstddef>
 #include <cstdint>

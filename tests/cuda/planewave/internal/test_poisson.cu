@@ -2,9 +2,9 @@
 /// @brief Verifies cuda::pw::internal::poisson_hartree against the closed-form
 ///        CPU formula V_H(G) = 4π ρ(G)/|G|² (PW_Poisson::launch).
 #include "atomiverse/cuda/planewave/internal/poisson.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <complex>
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

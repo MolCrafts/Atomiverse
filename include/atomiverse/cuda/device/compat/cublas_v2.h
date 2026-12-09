@@ -1,8 +1,8 @@
 #pragma once
 
 #ifdef ATV_GPU_HIP
-#include <hipblas/hipblas.h>
 #include <atomiverse/cuda/device/compat/cuComplex.h>
+#include <hipblas/hipblas.h>
 
 #define CUBLAS_FILL_MODE_LOWER HIPBLAS_FILL_MODE_LOWER
 #define CUBLAS_FILL_MODE_UPPER HIPBLAS_FILL_MODE_UPPER

@@ -8,8 +8,8 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "internal/topology_types.cuh"
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 
 namespace ATV {
 

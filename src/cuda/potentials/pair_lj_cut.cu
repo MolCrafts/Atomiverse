@@ -37,10 +37,10 @@
 #include "internal/cluster_tile.cuh"
 #include "internal/lj_tail.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <map>
 #include <set>
 #include <stdexcept>

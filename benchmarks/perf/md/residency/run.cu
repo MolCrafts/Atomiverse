@@ -19,10 +19,10 @@
 /// potential and kinetic energy as hexadecimal floats (exact comparison).
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
 #include <fstream>
 #include <iostream>
 #include <random>

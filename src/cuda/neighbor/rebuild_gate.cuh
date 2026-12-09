@@ -7,11 +7,10 @@
 #define ATV_REBUILD_GATE_ARG , rebuild_gate
 #define ATV_REBUILD_GATE_RETURN                                                \
     if (rebuild_gate != nullptr && *rebuild_gate == 0)                         \
-        return
+    return
 #else
 #define ATV_REBUILD_GATE_PARAM
 #define ATV_REBUILD_GATE_DEFAULT
 #define ATV_REBUILD_GATE_ARG
 #define ATV_REBUILD_GATE_RETURN
 #endif
-

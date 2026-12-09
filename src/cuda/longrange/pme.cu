@@ -23,10 +23,10 @@
 /// `make_rho` / `fieldforce_ik` at checkout e8c4c278a8 (Copyright (2003)
 /// Sandia Corporation, GPL-2.0-only), through `core/pppm_ik.h`; smooth PME
 /// keeps the one-sided Essmann stencil.
-#include <cmath>
-#include <cstdio>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
+#include <cmath>
+#include <cstdio>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>

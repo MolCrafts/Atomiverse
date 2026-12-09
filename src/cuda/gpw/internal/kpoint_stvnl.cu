@@ -10,8 +10,8 @@
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuComplex.h>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>

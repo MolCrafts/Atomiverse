@@ -6,9 +6,9 @@
 
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda/std/limits.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 
 namespace ATV::cuda::md::nlist {
 
@@ -63,8 +63,9 @@ __device__ T min_aabb_dist_sq(T ci_min_x, T ci_min_y, T ci_min_z, T ci_max_x,
 // A centroid grid with an atom-cutoff stencil is not conservative: a cluster
 // can extend outside its center's cell by arbitrarily many bins.
 
-__global__ void large_cluster_bounds_k(ClusterBounds b, int num_clusters,
-                                       force_t* __restrict__ large_bounds ATV_REBUILD_GATE_PARAM) {
+__global__ void large_cluster_bounds_k(
+    ClusterBounds b, int num_clusters,
+    force_t* __restrict__ large_bounds ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     int lane = threadIdx.x % kClusterSize;
     int group = (blockIdx.x * blockDim.x + threadIdx.x) / kClusterSize;
@@ -97,7 +98,8 @@ __global__ void large_cluster_bounds_k(ClusterBounds b, int num_clusters,
 }
 
 void launch_large_cluster_bounds(ClusterBounds bounds, int num_clusters,
-                                 force_t* large_bounds, cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
+                                 force_t* large_bounds,
+                                 cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_clusters <= 0)
         return;
     int num_groups = (num_clusters + (kClusterSize - 1)) / kClusterSize;
@@ -213,7 +215,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void fill_pairs(
     ClusterBounds bounds, const force_t* __restrict__ large_bounds,
     int num_clusters, bool periodic, T cutoff_plus_skin_sq, cuda::Box box_arg,
     int* __restrict__ row_ptr, int* __restrict__ col_idx,
-    int* __restrict__ pair_counts, const int* __restrict__ overflow ATV_REBUILD_GATE_PARAM) {
+    int* __restrict__ pair_counts,
+    const int* __restrict__ overflow ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const auto box = box_arg.current().as<T>();
     int ci = (blockIdx.x * blockDim.x + threadIdx.x) / kClusterSize;
@@ -260,7 +263,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void fill_pairs(
             int batch_count = warp::popcount(accepted);
             if constexpr (!CountOnly) {
                 if (passes) {
-                    int prefix = warp::popcount(accepted & ((warp::lane_bit(lane)) - 1));
+                    int prefix =
+                        warp::popcount(accepted & ((warp::lane_bit(lane)) - 1));
                     col_idx[write_offset + prefix] = cj;
                 }
                 write_offset += batch_count;
@@ -279,7 +283,8 @@ void launch_fill_cluster_pairs(ClusterBounds bounds,
                                const force_t* large_bounds, int num_clusters,
                                bool periodic, T cutoff_plus_skin_sq,
                                cuda::Box box, int* row_ptr, int* col_idx,
-                               const int* overflow, cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
+                               const int* overflow,
+                               cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_clusters <= 0)
         return;
     int grid = ATV::cuda::grid_size(num_clusters * kClusterSize);
@@ -321,7 +326,8 @@ void launch_count_cluster_pairs(ClusterBounds bounds,
 __global__ void close_csr_k(int* __restrict__ row_ptr,
                             const int* __restrict__ pair_counts,
                             int num_clusters, int capacity,
-                            int* __restrict__ overflow, ForceFault* fault ATV_REBUILD_GATE_PARAM) {
+                            int* __restrict__ overflow,
+                            ForceFault* fault ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const int total = num_clusters > 0 ? row_ptr[num_clusters - 1]
                                              + pair_counts[num_clusters - 1]
@@ -337,14 +343,17 @@ void launch_close_csr(int* row_ptr, const int* pair_counts, int num_clusters,
                       int capacity, int* overflow, ForceFault* fault,
                       cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     close_csr_k<<<1, 1, 0, stream>>>(row_ptr, pair_counts, num_clusters,
-                                     capacity, overflow, fault ATV_REBUILD_GATE_ARG);
+                                     capacity, overflow,
+                                     fault ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 namespace {
-ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_fill_cluster_pairs =
+ATV_NLIST_KEEP_INSTANTIATION
+[[maybe_unused]] const void* _inst_launch_fill_cluster_pairs =
     reinterpret_cast<const void*>(&launch_fill_cluster_pairs<force_t>);
-ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_count_cluster_pairs =
+ATV_NLIST_KEEP_INSTANTIATION
+[[maybe_unused]] const void* _inst_launch_count_cluster_pairs =
     reinterpret_cast<const void*>(&launch_count_cluster_pairs<force_t>);
 } // namespace
 

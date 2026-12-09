@@ -9,8 +9,8 @@
 #include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <stdexcept>
 
 namespace ATV {

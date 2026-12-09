@@ -15,8 +15,8 @@
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 
 #include <algorithm>
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>

@@ -9,14 +9,14 @@
 #include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
 
 #include <array>
+#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <fstream>
 #include <iomanip>
 #include <memory>

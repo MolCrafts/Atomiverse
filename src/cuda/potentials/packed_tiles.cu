@@ -4,12 +4,12 @@
 /// Algorithm reference: OpenMM findInteractingBlocks.cu, commit
 /// 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e; implementation ATV-native.
 
-#include <cstddef>
 #include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cstddef>
 
-#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -34,13 +34,17 @@ __device__ unsigned upper_mask(const PairList& source, int p, int ci,
     if (cj < ci)
         return 0;
     if (cj == ci)
-        bits &= lane == (kClusterSize - 1) ? 0u : (warp::kFullSubgroup << (lane + 1));
+        bits &= lane == (kClusterSize - 1)
+                    ? 0u
+                    : (warp::kFullSubgroup << (lane + 1));
     return bits;
 }
 
-__global__ void count_packed_tiles(PairList source, int* counts, int* valid ATV_REBUILD_GATE_PARAM) {
+__global__ void count_packed_tiles(PairList source, int* counts,
+                                   int* valid ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
-    const int ci = blockIdx.x * (blockDim.x / kClusterSize) + threadIdx.x / kClusterSize;
+    const int ci =
+        blockIdx.x * (blockDim.x / kClusterSize) + threadIdx.x / kClusterSize;
     const int lane = threadIdx.x % kClusterSize;
     if (ci > source.num_clusters)
         return;
@@ -49,8 +53,9 @@ __global__ void count_packed_tiles(PairList source, int* counts, int* valid ATV_
     if (ci < source.num_clusters)
         for (int p = source.cl_row_ptr[ci]; p < source.cl_row_ptr[ci + 1];
              ++p) {
-            const unsigned used = warp::reduce(
-                subgroup, upper_mask(source, p, ci, lane), warp::BitOr<unsigned>{});
+            const unsigned used =
+                warp::reduce(subgroup, upper_mask(source, p, ci, lane),
+                             warp::BitOr<unsigned>{});
             columns += warp::popcount(used);
             entries += used != 0;
         }
@@ -65,7 +70,8 @@ __global__ void fill_packed_tiles(PairList source,
                                   internal::PackedTileWorkspace out,
                                   ForceFault* fault ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
-    const int ci = blockIdx.x * (blockDim.x / kClusterSize) + threadIdx.x / kClusterSize;
+    const int ci =
+        blockIdx.x * (blockDim.x / kClusterSize) + threadIdx.x / kClusterSize;
     const int lane = threadIdx.x % kClusterSize;
     if (ci >= source.num_clusters)
         return;
@@ -92,8 +98,8 @@ __global__ void fill_packed_tiles(PairList source,
                 out.j[static_cast<std::size_t>(tile) * kClusterSize + lane] =
                     source.cl_col_idx[p] * kClusterSize + j;
             if (++column == kClusterSize) {
-                out.masks[static_cast<std::size_t>(tile) * kClusterSize + lane] =
-                    packed_bits;
+                out.masks[static_cast<std::size_t>(tile) * kClusterSize
+                          + lane] = packed_bits;
                 if (lane == 0)
                     out.ci[tile] = ci;
                 ++tile;
@@ -103,7 +109,8 @@ __global__ void fill_packed_tiles(PairList source,
         }
     }
     if (column) {
-        const std::size_t slot = static_cast<std::size_t>(tile) * kClusterSize + lane;
+        const std::size_t slot =
+            static_cast<std::size_t>(tile) * kClusterSize + lane;
         if (lane >= column)
             out.j[slot] = -1;
         out.masks[slot] = packed_bits;
@@ -148,8 +155,10 @@ void internal::pack_tiles(const PairList& source,
     ATV_CUDA_CHECK(cudaGetLastError());
 #ifdef ATV_GPU_HIP
     if (rebuild_gate != nullptr) {
-        md::nlist::gated_exclusive_sum<kDefaultBlock><<<1, kDefaultBlock, 0, stream>>>(
-            work.counts, work.offsets, source.num_clusters + 1, rebuild_gate);
+        md::nlist::gated_exclusive_sum<kDefaultBlock>
+            <<<1, kDefaultBlock, 0, stream>>>(work.counts, work.offsets,
+                                              source.num_clusters + 1,
+                                              rebuild_gate);
         ATV_CUDA_CHECK(cudaGetLastError());
     } else {
 #endif

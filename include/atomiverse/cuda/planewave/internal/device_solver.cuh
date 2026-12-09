@@ -27,11 +27,11 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include <complex>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
-#include <atomiverse/cuda/device/compat/cufft.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
+#include <complex>
 #include <span>
 #include <vector>
 

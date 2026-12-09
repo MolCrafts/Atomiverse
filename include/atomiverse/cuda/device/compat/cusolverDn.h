@@ -1,9 +1,9 @@
 #pragma once
 
 #ifdef ATV_GPU_HIP
-#include <hipsolver/hipsolver.h>
-#include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuComplex.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <hipsolver/hipsolver.h>
 
 #define CUSOLVER_EIG_MODE_VECTOR HIPSOLVER_EIG_MODE_VECTOR
 #define CUSOLVER_STATUS_SUCCESS HIPSOLVER_STATUS_SUCCESS

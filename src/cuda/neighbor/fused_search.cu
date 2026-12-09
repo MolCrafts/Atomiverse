@@ -30,13 +30,11 @@ __device__ unsigned long long g_mask_generation = 0;
 // Geometry assigns one warp per CSR tile; exclusion baking then clears
 // exception bits in the existing multi-word masks.
 // ---------------------------------------------------------------------------
-__global__ void bake_csr_exclusions_k(const int* __restrict__ row_ptr,
-                                      const int* __restrict__ col_idx,
-                                      const int* __restrict__ original_index,
-                                      int num_clusters,
-                                      const int* __restrict__ offsets,
-                                      const int* __restrict__ partners,
-                                      uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM) {
+__global__ void bake_csr_exclusions_k(
+    const int* __restrict__ row_ptr, const int* __restrict__ col_idx,
+    const int* __restrict__ original_index, int num_clusters,
+    const int* __restrict__ offsets, const int* __restrict__ partners,
+    uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const int slot = blockIdx.x * blockDim.x + threadIdx.x;
     const int ci = slot / kClusterSize, si = slot % kClusterSize;
@@ -68,7 +66,8 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
                                 const int* original_index, int num_clusters,
                                 const int* excl_offsets,
                                 const int* excl_partners, double special_scale,
-                                uint64_t* masks, cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
+                                uint64_t* masks,
+                                cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (excl_offsets == nullptr || special_scale != 0.0)
         return false;
     if (num_clusters > 0) {
@@ -148,7 +147,8 @@ void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y,
                               const pos_t* cluster_z, const int* row_ptr,
                               const int* col_idx, int num_clusters,
                               int pair_capacity, T search_sq, cuda::Box box,
-                              uint64_t* masks, cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
+                              uint64_t* masks,
+                              cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_clusters <= 0 || pair_capacity <= 0)
         return;
     constexpr int threads = 128;
@@ -214,10 +214,10 @@ publish_cluster_image(bool live, T x, T y, T z, const BoxGeometry<T>& box,
         bool single = true;
 #pragma unroll
         for (int d = 0; d < 3; ++d) {
-            const T lo =
-                warp::reduce(subgroup, live ? position[d] : inf, warp::Min<T>{});
-            const T hi =
-                warp::reduce(subgroup, live ? position[d] : -inf, warp::Max<T>{});
+            const T lo = warp::reduce(subgroup, live ? position[d] : inf,
+                                      warp::Min<T>{});
+            const T hi = warp::reduce(subgroup, live ? position[d] : -inf,
+                                      warp::Max<T>{});
             const T length = T(box.cell[4 * d]);
             const T halfwidth = (hi - lo) * T(0.5);
             const T margin =
@@ -332,7 +332,8 @@ void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x,
     skin_gate_k<force_t, true><<<grid, block, 0, stream>>>(
         slots.orig_index, slots.num_slots, x, y, z, slots.ref_x, slots.ref_y,
         slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
-        force_t(slots.image_cut), skin, box, reference_box, control, {}, nullptr);
+        force_t(slots.image_cut), skin, box, reference_box, control, {},
+        nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -363,7 +364,8 @@ void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x,
     skin_gate_k<T, false><<<grid, 256, 0, stream>>>(
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, nullptr,
         nullptr, nullptr, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
-        T(slots.image_cut), 0.0, box, nullptr, nullptr, {} ATV_REBUILD_GATE_ARG);
+        T(slots.image_cut), 0.0, box, nullptr, nullptr,
+        {} ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -385,7 +387,8 @@ void launch_publish_generation(Control* control, cudaStream_t stream) {
 #ifdef ATV_GPU_HIP
 __global__ void snapshot_ref_slots_k(const pos_t* x, const pos_t* y,
                                      const pos_t* z, pos_t* ref_x, pos_t* ref_y,
-                                     pos_t* ref_z, int count ATV_REBUILD_GATE_PARAM) {
+                                     pos_t* ref_z,
+                                     int count ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < count) {
@@ -404,7 +407,8 @@ void launch_snapshot_ref_slots(const pos_t* pos_x, const pos_t* pos_y,
         return;
 #ifdef ATV_GPU_HIP
     snapshot_ref_slots_k<<<grid_size(num_atoms), kDefaultBlock, 0, stream>>>(
-        pos_x, pos_y, pos_z, ref_x, ref_y, ref_z, num_atoms ATV_REBUILD_GATE_ARG);
+        pos_x, pos_y, pos_z, ref_x, ref_y, ref_z,
+        num_atoms ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 #else
     const std::size_t bytes =
@@ -424,13 +428,16 @@ void launch_snapshot_ref_slots(const pos_t* pos_x, const pos_t* pos_y,
 // template, so the compiler-deduced signature is instantiated without
 // a hand-written parameter list that could drift out of sync.
 namespace {
-ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_compute_csr_masks =
+ATV_NLIST_KEEP_INSTANTIATION
+[[maybe_unused]] const void* _inst_launch_compute_csr_masks =
     reinterpret_cast<const void*>(&launch_compute_csr_masks<force_t>);
 #ifndef ATV_GPU_HIP
-ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_skin_gate =
+ATV_NLIST_KEEP_INSTANTIATION
+[[maybe_unused]] const void* _inst_launch_skin_gate =
     reinterpret_cast<const void*>(&launch_skin_gate<force_t>);
 #endif
-ATV_NLIST_KEEP_INSTANTIATION [[maybe_unused]] const void* _inst_launch_refresh_clusters =
+ATV_NLIST_KEEP_INSTANTIATION
+[[maybe_unused]] const void* _inst_launch_refresh_clusters =
     reinterpret_cast<const void*>(&launch_refresh_clusters<force_t>);
 } // namespace
 

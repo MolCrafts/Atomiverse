@@ -42,9 +42,9 @@
 #include "internal/lj_tail.cuh"
 #include "internal/screened_pair.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstddef>
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <map>
 #include <optional>
 #include <stdexcept>

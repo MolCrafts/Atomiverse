@@ -3,9 +3,9 @@
 #pragma once
 
 #include <array>
-#include <cstddef>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
+#include <cstddef>
 #include <vector>
 
 #include "atomiverse/cuda/component/criterion.cuh"

@@ -3,8 +3,8 @@
 ///        and match.
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 
-#include <gtest/gtest.h>
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <gtest/gtest.h>
 #include <vector>
 
 namespace {

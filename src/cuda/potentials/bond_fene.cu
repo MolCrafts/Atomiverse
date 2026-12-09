@@ -9,8 +9,8 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 
-#include <cmath>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <stdexcept>
 
 namespace ATV {

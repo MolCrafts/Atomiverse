@@ -26,11 +26,11 @@
 #include "../../neighbor/rebuild_gate.cuh"
 
 #include <algorithm>
-#include <cstddef>
-#include <cstdint>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cuda/std/array.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 
 #include "atomiverse/cuda/component/component.cuh"
@@ -42,8 +42,8 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_kernel.cuh"
-#include "packed_tiles.cuh"
 #include "nlist_data.cuh"
+#include "packed_tiles.cuh"
 
 namespace ATV::cuda::internal {
 namespace {
@@ -65,9 +65,9 @@ __device__ __forceinline__ void wrap_to(force_t& x, force_t& y, force_t& z,
 }
 
 template <class Term>
-__global__ void gather_tile_params(Term term, const int* __restrict__ index,
-                                   int slots,
-                                   typename Term::Param* __restrict__ out ATV_REBUILD_GATE_PARAM) {
+__global__ void gather_tile_params(
+    Term term, const int* __restrict__ index, int slots,
+    typename Term::Param* __restrict__ out ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const int s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= slots)
@@ -167,7 +167,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     if (p < num_pairs) {
         const int ci = packed_ci[p];
         const int si = ci * kClusterSize + lane;
-        const std::size_t slot = static_cast<std::size_t>(p) * kClusterSize + lane;
+        const std::size_t slot =
+            static_cast<std::size_t>(p) * kClusterSize + lane;
         const int sj = packed_j[slot];
         const int ai = index[si], bj = sj >= 0 ? index[sj] : -1;
         force_t ax = cx[si], ay = cy[si], az = cz[si];
@@ -211,8 +212,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 }
                 const force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
-                if (ai >= 0 && aj >= 0 && ai != aj && (mask & (warp::lane_bit(jlane)))
-                    && r2 > 0 && r2 < cut2) {
+                if (ai >= 0 && aj >= 0 && ai != aj
+                    && (mask & (warp::lane_bit(jlane))) && r2 > 0
+                    && r2 < cut2) {
                     const tile::Contribution c = term.pair(r2, pa, pj);
                     const force_t fr = c.fpair;
                     contribution[0] = fr * dx;
@@ -410,7 +412,8 @@ class ClusterTileEngine {
         list_ = list;
         term_ = term;
         fault_ = ctx.frame.force_fault;
-        slots_ = ((ctx.frame.capacity() + (kClusterSize - 1)) / kClusterSize) * kClusterSize;
+        slots_ = ((ctx.frame.capacity() + (kClusterSize - 1)) / kClusterSize)
+                 * kClusterSize;
         const int max_clusters = slots_ / kClusterSize;
         if (slots_)
             ATV_CUDA_CHECK(cudaMalloc(
@@ -434,13 +437,15 @@ class ClusterTileEngine {
         if (packed_.capacity) {
             const std::size_t cap = static_cast<std::size_t>(packed_.capacity);
             ATV_CUDA_CHECK(cudaMalloc(&packed_.ci, cap * sizeof(int)));
-            ATV_CUDA_CHECK(cudaMalloc(&packed_.j, cap * kClusterSize * sizeof(int)));
             ATV_CUDA_CHECK(
-                cudaMalloc(&packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
+                cudaMalloc(&packed_.j, cap * kClusterSize * sizeof(int)));
+            ATV_CUDA_CHECK(cudaMalloc(
+                &packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
         }
-        tile_slots_ = static_cast<int>((static_cast<long long>(packed_.capacity)
-                                        + warp::subgroups_per_block(kTileBlock) - 1)
-                                       / warp::subgroups_per_block(kTileBlock));
+        tile_slots_ =
+            static_cast<int>((static_cast<long long>(packed_.capacity)
+                              + warp::subgroups_per_block(kTileBlock) - 1)
+                             / warp::subgroups_per_block(kTileBlock));
         // One block per reserved chunk; blocks past the live (device) count
         // exit. A resident striding grid measured 15% slower on GH200.
         tile_grid_ = std::max(1, tile_slots_);
@@ -465,7 +470,8 @@ class ClusterTileEngine {
             return;
         gather_tile_params<Term>
             <<<grid_size(slots), kDefaultBlock, 0, stream>>>(
-                term_, list_->cl_orig_index, slots, params_ ATV_REBUILD_GATE_ARG);
+                term_, list_->cl_orig_index, slots,
+                params_ ATV_REBUILD_GATE_ARG);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 

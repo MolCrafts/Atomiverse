@@ -93,8 +93,8 @@ __device__ __forceinline__ bool any(bool predicate) {
 }
 
 __device__ __forceinline__ SubgroupMask ballot(bool predicate) {
-    return static_cast<SubgroupMask>(
-        __ballot_sync(subgroup_mask(), predicate) >> subgroup_offset());
+    return static_cast<SubgroupMask>(__ballot_sync(subgroup_mask(), predicate)
+                                     >> subgroup_offset());
 }
 
 __device__ __forceinline__ int popcount(SubgroupMask mask) {
@@ -106,19 +106,25 @@ __device__ __forceinline__ int first_set(SubgroupMask mask) {
 }
 
 #ifdef ATV_GPU_HIP
-template <class T> struct Min {
+template <class T>
+struct Min {
     __device__ T operator()(T a, T b) const { return b < a ? b : a; }
 };
-template <class T> struct Max {
+template <class T>
+struct Max {
     __device__ T operator()(T a, T b) const { return a < b ? b : a; }
 };
-template <class T> struct BitOr {
+template <class T>
+struct BitOr {
     __device__ T operator()(T a, T b) const { return a | b; }
 };
 #else
-template <class T> using Min = cooperative_groups::less<T>;
-template <class T> using Max = cooperative_groups::greater<T>;
-template <class T> using BitOr = cooperative_groups::bit_or<T>;
+template <class T>
+using Min = cooperative_groups::less<T>;
+template <class T>
+using Max = cooperative_groups::greater<T>;
+template <class T>
+using BitOr = cooperative_groups::bit_or<T>;
 #endif
 
 template <class Group, class T, class Op>

@@ -2,10 +2,10 @@
 /// @brief Launch geometry and component-wise reduction operator for CUB.
 #pragma once
 
+#include "atomiverse/cuda/device/warp.cuh"
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <atomiverse/cuda/device/compat/cuda/std/array.h>
-#include "atomiverse/cuda/device/warp.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/cuda/frame/types.cuh"
