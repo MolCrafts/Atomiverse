@@ -37,7 +37,7 @@ void BondClass2::compute(const LaunchContext& ctx) {
         });
     const internal::BondedPositions pos{ctx.frame};
     internal::evaluate_bonded<3>(
-        ctx, cache_, kEnergyBond,
+        ctx, cache_, kEnergyBond, name(), rows_,
         [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
             const auto& c = rows_[t[2]];
             const Vec3 d = pos.displacement(t[0], t[1]);

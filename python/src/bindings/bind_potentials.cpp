@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
 #include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
+#include "atomiverse/cpu/potentials/class2/improper_class2.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -149,6 +150,23 @@ void bind_potentials(nb::module_& m) {
         .def_ro("bb13_r3", &DihedralClass2Coeff::bb13_r3);
     nb::class_<cpu::DihedralClass2, cpu::Component>(m, "DihedralClass2")
         .def(nb::init<std::vector<DihedralClass2Coeff>>(), nb::arg("rows"));
+    nb::class_<ImproperClass2Coeff>(m, "ImproperClass2Coeff")
+        .def(nb::init<int, double, double, double, double, double, double,
+                      double, double>(),
+             nb::arg("type_id"), nb::arg("k"), nb::arg("chi0"),
+             nb::arg("aa_k1"), nb::arg("aa_k2"), nb::arg("aa_k3"),
+             nb::arg("aa_theta1"), nb::arg("aa_theta2"), nb::arg("aa_theta3"))
+        .def_ro("type_id", &ImproperClass2Coeff::type_id)
+        .def_ro("k", &ImproperClass2Coeff::k)
+        .def_ro("chi0", &ImproperClass2Coeff::chi0)
+        .def_ro("aa_k1", &ImproperClass2Coeff::aa_k1)
+        .def_ro("aa_k2", &ImproperClass2Coeff::aa_k2)
+        .def_ro("aa_k3", &ImproperClass2Coeff::aa_k3)
+        .def_ro("aa_theta1", &ImproperClass2Coeff::aa_theta1)
+        .def_ro("aa_theta2", &ImproperClass2Coeff::aa_theta2)
+        .def_ro("aa_theta3", &ImproperClass2Coeff::aa_theta3);
+    nb::class_<cpu::ImproperClass2, cpu::Component>(m, "ImproperClass2")
+        .def(nb::init<std::vector<ImproperClass2Coeff>>(), nb::arg("rows"));
     nb::class_<cpu::PairLJClass2CoulLong, cpu::Component>(
         m, "PairLJClass2CoulLong")
         .def(nb::init<std::vector<LJTypeCoeff>, double, double,

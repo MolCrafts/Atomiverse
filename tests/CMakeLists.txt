@@ -188,6 +188,7 @@ atv_unit_test(app/test_interpreter_locator.cpp
     INCLUDES ${CMAKE_SOURCE_DIR}/app/atomiverse)
 
 # ── cpu/asynchronous ──────────────────────────────────────────────────
+atv_unit_test(cpu/potentials/class2/test_improper_class2.cpp REQUIRES CLASS2)
 atv_unit_test(cpu/potentials/class2/test_dihedral_class2.cpp REQUIRES CLASS2)
 atv_unit_test(cpu/potentials/class2/test_bond_angle_class2.cpp REQUIRES CLASS2)
 atv_unit_test(cpu/potentials/class2/test_pair_lj_class2_coul_long.cpp REQUIRES CLASS2 EVALUATE)

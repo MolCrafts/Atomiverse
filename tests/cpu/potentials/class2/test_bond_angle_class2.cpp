@@ -112,7 +112,15 @@ TEST(AngleClass2, ZeroLengthLegThrowsBeforeForceTally) {
     cpu::AngleClass2 angle({{8, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1}});
     cpu::Context runtime;
     angle.build({runtime, frame});
-    EXPECT_THROW(angle.launch({runtime, frame, 0, 0}), std::runtime_error);
+    try {
+        angle.launch({runtime, frame, 0, 0});
+        FAIL() << "expected a tuple diagnostic";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what())
+                      .find("angle/class2: nonfinite energy at ordered atom "
+                            "tags [91, 17, 48], type ID 8"),
+                  std::string::npos);
+    }
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (int i = 0; i < 3; ++i)
             EXPECT_EQ(frame.span(key)[i], 0);

@@ -61,7 +61,7 @@ void DihedralClass2::compute(const LaunchContext& ctx) {
         });
     const internal::BondedPositions pos{ctx.frame};
     internal::evaluate_bonded<5>(
-        ctx, cache_, kEnergyDihedral,
+        ctx, cache_, kEnergyDihedral, name(), rows_,
         [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
             const auto& c = rows_[t[4]];
             // LAMMPS vb1, vb2, vb3 point from 2→1, 2→3 and 3→4.

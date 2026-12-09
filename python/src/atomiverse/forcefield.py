@@ -22,6 +22,7 @@ molpy style                 Atomiverse evaluator
 ``bond class2``              ``BondClass2`` (numeric source type IDs)
 ``angle class2``             ``AngleClass2`` (quartic, BondBond and BondAngle)
 ``dihedral class2``          ``DihedralClass2`` (signed torsion and five cross groups)
+``improper class2``          ``ImproperClass2`` (Wilson inversion and angle-angle coupling)
 ``bond harmonic``           ``BondHarmonic``
 ``angle harmonic``          ``AngleHarmonic``
 ``dihedral periodic``       ``DihedralCharmm`` (one row per nonzero term)
@@ -153,7 +154,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
     pair_styles = {s.name: s for s in styles if s.category == "pair"}
     class2_pair = "lj/class2" in pair_styles
-    class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in ("bond", "angle", "dihedral")}
+    class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in _BLOCKS}
     if class2_bonded:
         require_domain("class2 bonded coefficients", "class2")
     if class2_pair or class2_bonded:
@@ -254,7 +255,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         cutoff = conv.style_param(coul, "cutoff")
         if cutoff != conv.style_param(lj, "cutoff"):
             raise ForceFieldError("class2 requires a common LJ and Coulomb style cutoff")
-        if lj.params.get("mixing", "sixthpower") != "sixthpower":
+        if lj.params.get("mixing") != "sixthpower":
             raise ForceFieldError("lj/class2 requires sixthpower mixing")
         if special is None:
             raise ForceFieldError("class2 requires explicit special_bonds weights")
@@ -263,7 +264,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
             kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh,
         )
         rows, neighbor_cut = _class2_rows(lj, conv, atom_types, cutoff)
-        tail = lj.params.get("tail", 0)
+        tail = lj.params.get("tail")
         if tail not in (0, 1):
             raise ForceFieldError("lj/class2 tail must be 0 or 1")
         pair = _cpp.PairLJClass2CoulLong(
@@ -299,6 +300,7 @@ _ARMS = {
     ("bond", "class2"),
     ("angle", "class2"),
     ("dihedral", "class2"),
+    ("improper", "class2"),
     ("bond", "harmonic"),
     ("angle", "harmonic"),
     ("dihedral", "periodic"),
@@ -623,6 +625,9 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         row_class, component = _cpp.AngleClass2Coeff, _cpp.AngleClass2
         fields = ("theta0", "k2", "k3", "k4", "bb_m", "bb_r1", "bb_r2",
                   "ba_n1", "ba_n2", "ba_r1", "ba_r2")
+    elif style.category == "improper":
+        row_class, component = _cpp.ImproperClass2Coeff, _cpp.ImproperClass2
+        fields = ("k", "chi0", "aa_k1", "aa_k2", "aa_k3", "aa_theta1", "aa_theta2", "aa_theta3")
     else:
         row_class, component = _cpp.DihedralClass2Coeff, _cpp.DihedralClass2
         fields = (
@@ -641,7 +646,8 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
                 ba_n2="E/L/A", ba_r1="L", ba_r2="L",
                 mbt_r2="L", ebt_r1="L", ebt_r3="L", at_theta1="A", at_theta2="A",
                 aat_m="E/A^2", aat_theta1="A", aat_theta2="A",
-                bb13_n="E/L^2", bb13_r1="L", bb13_r3="L")
+                bb13_n="E/L^2", bb13_r1="L", bb13_r3="L", aa_k1="E/A^2", aa_k2="E/A^2",
+                aa_k3="E/A^2", aa_theta1="A", aa_theta2="A", aa_theta3="A")
     for prefix, dimension in (("mbt_a", "E/L"), ("ebt_b", "E/L"), ("ebt_c", "E/L"),
                               ("at_d", "E/A"), ("at_e", "E/A")):
         dims.update({f"{prefix}{n}": dimension for n in (1, 2, 3)})

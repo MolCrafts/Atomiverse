@@ -39,7 +39,7 @@ void AngleClass2::compute(const LaunchContext& ctx) {
         });
     const internal::BondedPositions pos{ctx.frame};
     internal::evaluate_bonded<4>(
-        ctx, cache_, kEnergyAngle,
+        ctx, cache_, kEnergyAngle, name(), rows_,
         [&](const int* t, md::ForceRows forces, md::Voigt6& virial) {
             const auto& c = rows_[t[3]];
             const Vec3 d1 = pos.displacement(t[0], t[1]),

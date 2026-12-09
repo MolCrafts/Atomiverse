@@ -348,7 +348,9 @@ _DOMAIN_NAMES: dict[str, str] = {
     "AngleClass2": "ATV_BUILD_CLASS2",
     "AngleClass2Coeff": "ATV_BUILD_CLASS2",
     "DihedralClass2": "ATV_BUILD_CLASS2",
+    "ImproperClass2": "ATV_BUILD_CLASS2",
     "DihedralClass2Coeff": "ATV_BUILD_CLASS2",
+    "ImproperClass2Coeff": "ATV_BUILD_CLASS2",
     "PairLJClass2CoulLong": "ATV_BUILD_CLASS2",
 }
 

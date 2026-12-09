@@ -25,3 +25,8 @@ Harmonic = _cpp.ImproperHarmonic
 Cvff = _cpp.ImproperCvff
 
 __all__ = ["Harmonic", "Cvff"]
+
+if hasattr(_cpp, "ImproperClass2"):
+    Class2 = _cpp.ImproperClass2
+    Class2Coeff = _cpp.ImproperClass2Coeff
+    __all__ += ["Class2", "Class2Coeff"]

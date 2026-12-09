@@ -46,7 +46,7 @@ includes `MolpyExchange.NoncontiguousTagEndpoints`,
 and `test_numeric_lammps_types_without_species`. For system 27589, CPU and
 GH200 import reproduced all 5,089 bonds, 8,061 angles, 9,495 dihedrals and
 3,677 impropers by ordered file ID. Spatially partitioned CUDA runs refuse
-improper topology. The CPU class2 bond, angle and dihedral retain the original numeric topology type IDs.
+improper topology. The CPU class2 bond, angle, dihedral and improper retain the original numeric topology type IDs.
 
 ## 1. Bonded
 
@@ -62,7 +62,8 @@ improper topology. The CPU class2 bond, angle and dihedral retain the original n
 | CVFF improper (Amber/GAFF) | ✓ | ○ | `ImproperCvff`; LAMMPS `improper_style cvff` pin; Python `potentials.improper.Cvff` (local runs) |
 | Class2 quartic bond and angle, BondBond and BondAngle | ✓ | ○ | `ATV_BUILD_CLASS2` enables `BondClass2` and `AngleClass2`. Each cross term has its own pair of reference lengths and contributes to the angle energy and virial. [27589 isolated terms](../../regressions/forcefield/pcff-nemd/REFERENCE.md#bond-and-angle-single-points) |
 | Class2 dihedral with all five cross groups | ✓ | ○ | `DihedralClass2` uses signed phases and ordered end references. All terms contribute to `energy_dihedral`. [27589 and the four-atom BondBond13 pin](../../regressions/forcefield/pcff-nemd/REFERENCE.md#dihedral-single-points) |
-| OPLS / CMAP / Class2 improper | ○ | ○ | |
+| Class2 improper with AngleAngle | ✓ | ○ | `ImproperClass2` averages the three Wilson out-of-plane angles (central atom second) and adds the AngleAngle coupling; rows with only AngleAngle evaluate. The complete CPU PCFF+ single point on 27589 matches LAMMPS term by term. [27589 improper and full single point](../../regressions/forcefield/pcff-nemd/REFERENCE.md#improper-and-complete-single-points) |
+| OPLS / CMAP improper | ○ | ○ | |
 
 Per-term energies: every force-field style adds its energy to the total and
 to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,

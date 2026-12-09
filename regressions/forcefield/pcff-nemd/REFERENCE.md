@@ -187,3 +187,15 @@ lmp_mpi -in "$CASE_DIR/dihedral.in" -var data "$DATA" -var case "$term" -var sub
 [Atomiverse input](dihedral_27589.py) uses `single_point(pathlib.Path(data), term)`. It reads M1 coefficients, zeros the other amplitudes by name, compiles by source type ID and runs only the CPU dihedral evaluator. The LAMMPS deck uses the source coefficients and independent positional `dihedral_coeff` overrides. Its thermo columns are step, volume, total energy, dihedral energy and six configurational pressure components. Multiplying pressure by volume and dividing by 68568.415 converts atm to extensive virial in kcal/mol for these boxes.
 
 All [81 comparisons](dihedral-comparison.md) passed with both one and four Atomiverse OpenMP threads. Each case checks total against parent energy, compares Cartesian forces by file ID (15,588 components for 27589, 12 for the pin) and checks each virial component. The gates use the relative factor 10⁻⁹ and the bonded floors above. The isolated four-atom BondBond13 energy is −0.0221208439211 kcal/mol and the maximum force magnitude by component is 0.875397631141 kcal/mol/Å.
+
+## Improper and complete single points
+
+System 27589 has 3,677 ordered impropers (central atom second, as in LAMMPS). [full.in](full.in) runs four x86 LAMMPS `run 0` cases from the source coefficients: `improper` (Wilson + AngleAngle), `wilson` (AngleAngle amplitudes zeroed), `aa` (Wilson `K` zeroed), with all other styles set to `zero`, and `full`, every term at the label settings (12-bit Coulomb table, PPPM order 5, mesh 20³, α = 0.27389933 Å⁻¹, tail on).
+
+```sh
+lmp_mpi -in "$CASE_DIR/full.in" -var data "$DATA" -var case "$c"   # c = full, improper, wilson, aa
+```
+
+[Atomiverse input](full_27589.py) uses `single_point(pathlib.Path(data), case)`: it reads the M1 coefficients, zeros the same amplitudes by name, compiles all six evaluators and runs the requested ones through public CPU MD.
+
+All [41 comparisons](improper-full-comparison.md) pass. The improper cases use the bonded gates (relative 10⁻⁹); energies agree to 5×10⁻¹³ kcal/mol and forces to 4×10⁻¹³ kcal/mol/Å. In the full case each bonded term keeps the 10⁻⁹ gate and agrees to 2×10⁻¹¹ kcal/mol. Pair, total, force and virial use the table-12 gate (relative 3×10⁻⁵). Total potential energy is −59501.7795 (Atomiverse) vs −59501.7951 kcal/mol (LAMMPS), worst force component 3.5×10⁻⁵ kcal/mol/Å (tag 1313 x), worst virial component 0.005 kcal/mol, all from the Coulomb table difference attributed in the pair section.

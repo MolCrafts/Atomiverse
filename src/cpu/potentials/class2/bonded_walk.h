@@ -115,9 +115,10 @@ inline void tally_leg(const LaunchContext& ctx, md::ForceRows rows,
 }
 
 // Each chunk owns its partial forces, energy and virial, as in the other CPU bonded styles.
-template <int Stride, class EnergyKey, class Term>
+template <int Stride, class EnergyKey, class Row, class Term>
 void evaluate_bonded(const LaunchContext& ctx,
                      const md::BondedTupleCache& cache, EnergyKey parent,
+                     const std::string& style, const std::vector<Row>& rows,
                      Term term) {
     md::ForcePass pass(ctx);
     const int count = static_cast<int>(cache.flat.size() / Stride);
@@ -125,21 +126,63 @@ void evaluate_bonded(const LaunchContext& ctx,
         count, [&](int chunk, int begin, int end, md::ForceRows force) {
             md::Voigt6 virial;
             double energy = 0;
-            for (int t = begin; t < end; ++t)
+            int tuple = -1;
+            for (int t = begin; t < end; ++t) {
                 energy +=
                     term(cache.flat.data() + size_t(t) * Stride, force, virial);
-            pass.store(chunk, energy, virial);
+                if (!std::isfinite(energy)) {
+                    tuple = t;
+                    break;
+                }
+            }
+            pass.store(chunk, energy, virial, tuple);
         });
     const double energy = pass.energy();
+    std::array<long long, Stride> identity{};
     int invalid = !std::isfinite(energy);
+    if (invalid) {
+        double sum = 0;
+        for (int c = 0; c < pass.chunks(); ++c) {
+            sum += pass.sums(c)[md::ForcePass::kEnergy];
+            if (std::isfinite(sum))
+                continue;
+            int t = static_cast<int>(pass.sums(c)[md::ForcePass::kExtra]);
+            // If finite chunk totals overflow only on reduction, name the
+            // last tuple included in the overflowing partial sum.
+            if (t < 0)
+                t = static_cast<int>(static_cast<long long>(count) * (c + 1)
+                                     / pass.chunks())
+                    - 1;
+            const int* tuple = cache.flat.data() + size_t(t) * Stride;
+            const auto tags = ctx.frame.span(kAtom_tag);
+            for (int i = 0; i < Stride - 1; ++i)
+                identity[i] = tags[tuple[i]];
+            identity.back() = rows[tuple[Stride - 1]].type_id;
+            break;
+        }
+    }
 #ifdef ATV_HAS_MPI
-    if (multi_rank_dd(ctx.runtime))
-        MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX,
-                      ctx.runtime.md.dd->cart_comm);
+    if (multi_rank_dd(ctx.runtime)) {
+        auto comm = ctx.runtime.md.dd->cart_comm;
+        int rank;
+        MPI_Comm_rank(comm, &rank);
+        int reporter = invalid ? rank : -1;
+        MPI_Allreduce(MPI_IN_PLACE, &reporter, 1, MPI_INT, MPI_MAX, comm);
+        invalid = reporter >= 0;
+        if (invalid)
+            MPI_Bcast(identity.data(), Stride, MPI_LONG_LONG_INT, reporter,
+                      comm);
+    }
 #endif
-    if (invalid)
-        throw std::runtime_error("class2 bonded energy is nonfinite: check "
-                                 "coordinates and zero-length angle legs");
+    if (invalid) {
+        std::string tags;
+        for (int i = 0; i < Stride - 1; ++i)
+            tags += (i ? ", " : "") + std::to_string(identity[i]);
+        throw std::runtime_error(
+            style + ": nonfinite energy at ordered atom tags [" + tags
+            + "], type ID " + std::to_string(identity.back())
+            + "; check coordinates and degenerate bonded geometry");
+    }
     ctx.frame.meta.get(parent) += energy;
     ctx.frame.meta.get(kEnergy) += energy;
     if (ctx.stress_requested)
