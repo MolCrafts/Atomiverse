@@ -72,7 +72,15 @@ ATV_CLASS2_HD inline Vec cross(Vec a, Vec b) {
             a.x * b.y - a.y * b.x};
 }
 ATV_CLASS2_HD inline double norm(Vec a) { return sqrt(dot(a, a)); }
-ATV_CLASS2_HD inline bool finite(double x) { return x - x == 0; }
+ATV_CLASS2_HD inline bool finite(double x) {
+    // Not x - x == 0: ROCm 6.3 amdclang folds that to false in the class2
+    // bond kernel.
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
+    return isfinite(x);
+#else
+    return std::isfinite(x);
+#endif
+}
 ATV_CLASS2_HD inline double clamp_unit(double x) {
     return x < -1 ? -1. : (x > 1 ? 1. : x);
 }
