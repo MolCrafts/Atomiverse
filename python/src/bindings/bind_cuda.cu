@@ -46,6 +46,18 @@
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/angle_class2.h"
+#include "atomiverse/cpu/potentials/class2/bond_class2.h"
+#include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
+#include "atomiverse/cpu/potentials/class2/improper_class2.h"
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#include "atomiverse/cuda/potentials/class2/angle_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/bond_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/dihedral_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/improper_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/pair_lj_class2_coul_long.cuh"
+#endif
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -213,6 +225,48 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             else
                 self.driver.set_evaluator(
                     cuda::KSpacePPPM{p.alpha, p.grid_spacing, p.order});
+        },
+        nb::arg("evaluator"));
+#endif
+#ifdef ATV_HAS_CLASS2
+    // PCFF / class2: the CPU objects (what atomiverse.forcefield.compile
+    // returns) carry the coefficient rows; the device twin is built from
+    // the same rows.
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::BondClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::BondClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::AngleClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::AngleClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::DihedralClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::DihedralClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::ImproperClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::ImproperClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::PairLJClass2CoulLong& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::PairLJClass2CoulLong{
+                p.rows(), p.alpha(), p.coulomb_cutoff(), p.lj_weights(),
+                p.coul_weights(), p.tail()});
         },
         nb::arg("evaluator"));
 #endif
