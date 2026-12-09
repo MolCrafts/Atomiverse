@@ -679,9 +679,10 @@ if(ATV_BUILD_GPU)
                 src/cuda/potentials/class2/dihedral_class2.cu
                 src/cuda/potentials/class2/improper_class2.cu)
             # potentials/class2/terms.h reads std::array coefficient rows
-            # in device code.
+            # in device code. nvcc needs the flag; HIP clang treats
+            # constexpr functions as host and device already.
             set_source_files_properties(${ATV_CUDA_CLASS2_SRCS} PROPERTIES
-                COMPILE_OPTIONS "--expt-relaxed-constexpr")
+                COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
             list(APPEND CUDA_POTENTIALS_SRCS ${ATV_CUDA_CLASS2_SRCS})
         endif()
         list(APPEND ATOMIVERSE_SRCS ${CUDA_POTENTIALS_SRCS})

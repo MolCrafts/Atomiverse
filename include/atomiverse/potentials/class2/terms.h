@@ -10,7 +10,7 @@
 /// force and the leg contributes d ⊗ f to the virial. A NaN energy marks a
 /// degenerate geometry the caller reports.
 ///
-/// Coefficient rows hold std::array members: a device translation unit that
+/// Coefficient rows hold std::array members: an nvcc translation unit that
 /// calls these laws compiles with `--expt-relaxed-constexpr`.
 /* ----------------------------------------------------------------------
    LAMMPS - Large-scale Atomic/Molecular Massively Parallel Simulator
@@ -30,7 +30,7 @@
 
 #include <cmath>
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_CLASS2_HD __host__ __device__
 #else
 #define ATV_CLASS2_HD
