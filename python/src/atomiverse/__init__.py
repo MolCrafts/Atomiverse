@@ -256,6 +256,10 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
     "NeighborList": ("atomiverse.neighbor", "NeighborList"),
     "PairLJCut": ("atomiverse.potentials.pair", "LJCut"),
+    "BondClass2": ("atomiverse.potentials.bond", "Class2"),
+    "BondClass2Coeff": ("atomiverse.potentials.bond", "Class2Coeff"),
+    "AngleClass2": ("atomiverse.potentials.angle", "Class2"),
+    "AngleClass2Coeff": ("atomiverse.potentials.angle", "Class2Coeff"),
     "PairLJClass2CoulLong": ("atomiverse.potentials.pair", "LJClass2CoulLong"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
@@ -355,6 +359,10 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "BondClass2": "class2",
+    "BondClass2Coeff": "class2",
+    "AngleClass2": "class2",
+    "AngleClass2Coeff": "class2",
     "PairLJClass2CoulLong": "class2",
     "KSpacePME": "kspace",
     "KSpacePPPM": "kspace",
@@ -392,6 +400,10 @@ _PUBLIC: tuple[str, ...] = (
     "StressConverged",
     "MinimizeResult",
     "PairLJCut",
+    "BondClass2",
+    "BondClass2Coeff",
+    "AngleClass2",
+    "AngleClass2Coeff",
     "PairLJClass2CoulLong",
     "PairLJCutCoulLong",
     "LJTypeCoeff",

@@ -48,7 +48,7 @@ function(atv_install_headers target)
             "^cpu/electronic/(car_parrinello|second_gen_cp|xl_bomd_force)\\.h$")
     endif()
     if(NOT ATV_BUILD_CLASS2)
-        list(APPEND excluded "^(cpu|cuda)/potentials/class2/")
+        list(APPEND excluded "^(cpu|cuda)/potentials/class2/" "^core/class2/")
     endif()
     if(NOT ATV_BUILD_KSPACE)
         # Direct Ewald/FMM and common operator contracts are always compiled.

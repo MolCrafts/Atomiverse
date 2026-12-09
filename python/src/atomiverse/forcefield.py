@@ -19,6 +19,8 @@ molpy style                 Atomiverse evaluator
                             style's ``cutoff``, ``coulomb`` / ``dielectric``
 ``pair lj/class2``           ``PairLJClass2CoulLong`` with the real-space Ewald term
 ``pair coul/long/pme``       ``KSpacePPPM`` when paired with ``lj/class2``
+``bond class2``              ``BondClass2`` (numeric source type IDs)
+``angle class2``             ``AngleClass2`` (quartic, BondBond and BondAngle)
 ``bond harmonic``           ``BondHarmonic``
 ``angle harmonic``          ``AngleHarmonic``
 ``dihedral periodic``       ``DihedralCharmm`` (one row per nonzero term)
@@ -149,13 +151,16 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     specs = {(s.category, s.name): s for s in style_registry.GlobalRegistry().styles()}
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
     pair_styles = {s.name: s for s in styles if s.category == "pair"}
-    class2 = "lj/class2" in pair_styles
-    if class2:
-        # molpy declares empty default bonded styles when a data import contains
-        # only pair coefficients. Its topology still supplies the special shells.
-        styles = [s for s in styles if s.category not in _BLOCKS or s.get_types()]
+    class2_pair = "lj/class2" in pair_styles
+    class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in ("bond", "angle")}
+    if class2_bonded:
+        require_domain("class2 bonded coefficients", "class2")
+    if class2_pair or class2_bonded:
+        # molpy declares empty default bonded styles when a data import has
+        # no coefficients for that category. Keep its topology for specials.
+        styles = [s for s in styles if s.category not in _BLOCKS or s.name == "class2" or s.get_types()]
     _check_styles(styles)
-    if class2 or "coul/long/pme" in pair_styles:
+    if class2_pair or "coul/long/pme" in pair_styles:
         if set(pair_styles) != {"lj/class2", "coul/long/pme"}:
             raise ForceFieldError("provide lj/class2 and coul/long/pme together as the pair styles")
         require_domain("lj/class2/coul/long", "class2")
@@ -166,7 +171,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         raise ForceFieldError("kspace settings require a reciprocal pair style")
     if frame.box is None:
         raise KeyError("the frame has no box; the neighbor list needs one")
-    if (class2 or "coul/cut" in pair_styles) and "charge" not in frame["atoms"].keys():
+    if (class2_pair or "coul/cut" in pair_styles) and "charge" not in frame["atoms"].keys():
         raise KeyError(
             "atoms.charge is missing: assign partial charges (e.g. "
             "molpy.ff.charge.GasteigerModel or atomiverse.AM1BCCCharges) first"
@@ -195,7 +200,21 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if any(s.category == "improper" and s.name == "periodic" for s in styles):
         ff = forcefield.to_form("improper", "cvff")
     try:
-        if not class2 or "mass" not in atoms or any(s.category in _BLOCKS for s in styles):
+        if class2_pair or class2_bonded:
+            # Numeric class2 rows go straight into coefficient tables. Materialize
+            # only the masses and label-based bonded styles that need columns.
+            label_blocks = [_BLOCKS[s.category][0] for s in styles
+                             if s.category in _BLOCKS and s.category not in class2_bonded]
+            if "mass" not in atoms or label_blocks:
+                target = molpy.Frame()
+                target["atoms"] = atoms
+                for block in label_blocks:
+                    if block in work.keys():
+                        target[block] = work[block]
+                ff.materialize_params(target, prefix=_PREFIX)
+                for block in target.keys():
+                    work[block] = target[block]
+        else:
             ff.materialize_params(work, prefix=_PREFIX)
     except ValueError as error:  # molpy's refusal: a row with no type
         raise ForceFieldError(str(error)) from error
@@ -218,7 +237,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         mass_scale = _cpp._unit_scales(forcefield.units, source_units, *reference_args)[3]
         work["atoms"].insert("mass", _dense(work["atoms"], _PREFIX + "mass", "atoms") * mass_scale)
     out = _driver_frame(work, atom_types)
-    if class2:
+    if class2_pair:
         # Even with zero bonded evaluators, PPPM exceptions need the bond graph.
         for category, (block, ends) in _BLOCKS.items():
             if block in work.keys() and not any(s.category == category for s in styles):
@@ -228,7 +247,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         _cpp._convert_frame_units(out, run_units, *reference_args)
     evaluators: list[Any] = []
     cutoffs: list[float] = []
-    if class2:
+    if class2_pair:
         lj = pair_styles["lj/class2"]
         coul = pair_styles["coul/long/pme"]
         cutoff = conv.style_param(coul, "cutoff")
@@ -253,7 +272,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         cutoffs.append(neighbor_cut)
     for style in styles:
         key = (style.category, style.name)
-        if key == ("atom", "full") or (class2 and style.category == "pair"):
+        if key == ("atom", "full") or (class2_pair and style.category == "pair"):
             continue
         if key == ("pair", "lj/cut"):
             term, rc = _lj_cut(style, conv, atom_types, special_lj)
@@ -276,6 +295,8 @@ _ARMS = {
     ("pair", "coul/long/pme"),
     ("pair", "lj/cut"),
     ("pair", "coul/cut"),
+    ("bond", "class2"),
+    ("angle", "class2"),
     ("bond", "harmonic"),
     ("angle", "harmonic"),
     ("dihedral", "periodic"),
@@ -584,6 +605,50 @@ def _topology(block: Any, ends: tuple[str, ...], kinds: np.ndarray, rows: np.nda
     return out
 
 
+def _class2_bonded(style, conv, block, block_name, ends, out):
+    if "type_id" not in block:
+        raise ForceFieldError(f"{block_name}: supply numeric topology type_id for class2")
+    valid = block.validity("type_id")
+    if valid is not None and not all(valid):
+        raise ForceFieldError(f"{block_name}: every class2 tuple needs a numeric type_id")
+    kinds = _column(block, "type_id")
+    if kinds.dtype.kind not in "iu" or np.any(kinds < 0) or np.any(kinds > np.iinfo(np.int32).max):
+        raise ForceFieldError(f"{block_name}: supply nonnegative integer type IDs in the engine range")
+    if style.category == "bond":
+        row_class, component = _cpp.BondClass2Coeff, _cpp.BondClass2
+        fields = ("r0", "k2", "k3", "k4")
+    else:
+        row_class, component = _cpp.AngleClass2Coeff, _cpp.AngleClass2
+        fields = ("theta0", "k2", "k3", "k4", "bb_m", "bb_r1", "bb_r2",
+                  "ba_n1", "ba_n2", "ba_r1", "ba_r2")
+    dims = conv.dims(style.category, "class2")
+    # molpy exposes the class2 codec's cross fields in row.params and the
+    # primary fields in the style registry. Only theta0 is stored in degrees.
+    dims.update(bb_m="E/L^2", bb_r1="L", bb_r2="L", ba_n1="E/L/A",
+                ba_n2="E/L/A", ba_r1="L", ba_r2="L")
+    scales = [conv.factor(dims[key]) for key in fields]
+    rows = []
+    ids = set()
+    for row in style.get_types():
+        params = row.params
+        key = params.get("lammps_type_id")
+        if key is None or not 0 <= key <= np.iinfo(np.int32).max or int(key) != key:
+            raise ForceFieldError(f"{block_name}: {row.name} needs a valid lammps_type_id")
+        if key in ids:
+            raise ForceFieldError(f"{block_name}: duplicate coefficient ID {key:g}")
+        ids.add(int(key))
+        try:
+            values = [params[field] * scale for field, scale in zip(fields, scales, strict=True)]
+        except KeyError as error:
+            raise ForceFieldError(f"{block_name}: class2 type {key:g} lacks {error.args[0]}") from error
+        rows.append(row_class(int(key), *values))
+    missing = set(map(int, np.unique(kinds))) - ids
+    if missing:
+        raise ForceFieldError(f"{block_name}: missing class2 coefficients for type IDs {sorted(missing)}")
+    out[block_name] = _topology(block, ends, kinds.astype(np.uint64))
+    return component(rows)
+
+
 def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
     """One bonded style → one evaluator over its topology block (or ``None``
     when the frame has no terms of that category)."""
@@ -591,6 +656,8 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
     if block_name not in work.keys() or not work[block_name].n_rows:
         return None
     block = work[block_name]
+    if style.name == "class2":
+        return _class2_bonded(style, conv, block, block_name, ends, out)
     name = "cvff" if (style.category, style.name) == ("improper", "periodic") else style.name
     specs = conv.params(style.category, name)
     dims = {k: s.dim for k, s in specs.items()}

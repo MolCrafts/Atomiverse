@@ -550,7 +550,10 @@ if(ATV_BUILD_POTENTIALS)
         list(FILTER CPU_POTENTIALS_SRCS EXCLUDE REGEX ".*/sw\\.cpp$")
     endif()
     if(ATV_BUILD_CLASS2)
-        list(APPEND CPU_POTENTIALS_SRCS src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp)
+        list(APPEND CPU_POTENTIALS_SRCS
+            src/cpu/potentials/class2/bond_class2.cpp
+            src/cpu/potentials/class2/angle_class2.cpp
+            src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp)
     endif()
     list(APPEND ATOMIVERSE_SRCS ${CPU_POTENTIALS_SRCS})
 endif()

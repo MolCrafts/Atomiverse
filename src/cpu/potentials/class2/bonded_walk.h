@@ -1,0 +1,148 @@
+#pragma once
+#include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/potentials/bonded_cache.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/resolve_view.h"
+#include <algorithm>
+#include <limits>
+
+namespace ATV::cpu::internal {
+template <class Row, class Validate>
+void prepare_class2_rows(std::vector<Row>& rows, Validate validate) {
+    std::ranges::sort(rows, {}, &Row::type_id);
+    int previous = -1;
+    for (const auto& row : rows) {
+        if (row.type_id < 0 || row.type_id == previous)
+            throw std::invalid_argument("class2: provide a unique nonnegative "
+                                        "topology type ID for each row");
+        validate(row);
+        previous = row.type_id;
+    }
+}
+
+inline void reserve_bonded_forces(const BuildContext& ctx) {
+    if (auto* arena = ctx.runtime.md.chunk_forces) {
+        int threads = 1;
+#ifdef _OPENMP
+        threads = omp_get_max_threads();
+#endif
+        arena->reserve(threads, ctx.frame.capacity());
+    }
+}
+
+// Store ordered local atom indices and a compact coefficient row per tuple.
+// A sparse file ID is resolved only on a topology change.
+template <class Row, class Counts, class Types, class Endpoints>
+void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache,
+                    const std::vector<Row>& rows, Counts counts, Types types,
+                    Endpoints endpoints) {
+    const bool stale = cache.stale(ctx);
+    constexpr long long valid = std::numeric_limits<long long>::min();
+    long long error[2] = {0, valid};
+    if (stale) {
+        cache.flat.clear();
+        const md::ResolveView view(ctx);
+        for (int owner = 0; owner < view.n_local(); ++owner)
+            for (int m = 0; m < counts[owner]; ++m) {
+                const auto atoms = endpoints(view, owner, m);
+                const int id = types(owner, m);
+                const auto row =
+                    std::ranges::lower_bound(rows, id, {}, &Row::type_id);
+                if (row == rows.end() || row->type_id != id) {
+                    error[1] = std::max(error[1], static_cast<long long>(id));
+                    continue;
+                }
+                if (std::ranges::find(atoms, -1) != atoms.end()) {
+                    error[0] = 1;
+                    continue;
+                }
+                cache.flat.insert(cache.flat.end(), atoms.begin(), atoms.end());
+                cache.flat.push_back(static_cast<int>(row - rows.begin()));
+            }
+    }
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, error, 2, MPI_LONG_LONG_INT, MPI_MAX,
+                      ctx.runtime.md.dd->cart_comm);
+#endif
+    if (error[0] || error[1] != valid)
+        cache
+            .clear(); // A failed rebuild must invalidate the previous Frame identity.
+    if (error[0])
+        throw std::runtime_error("class2 bonded endpoint missing: check atom "
+                                 "tags and communication halo");
+    if (error[1] != valid)
+        throw std::invalid_argument(
+            "class2: supply coefficients for topology type "
+            + std::to_string(error[1]));
+    if (stale)
+        cache.mark_built(ctx);
+}
+
+struct BondedPositions {
+    const Frame& frame;
+    const StorageReal* x = frame.span(kAtom_x);
+    const StorageReal* y = frame.span(kAtom_y);
+    const StorageReal* z = frame.span(kAtom_z);
+
+    Vec3 displacement(int i, int j) const {
+        Vec3 d{double(x[i]) - x[j], double(y[i]) - y[j], double(z[i]) - z[j]};
+        frame.box.min_image(d.x(), d.y(), d.z());
+        return d;
+    }
+};
+
+inline double quartic_energy(double d, double k2, double k3, double k4) {
+    return d * d * (k2 + d * (k3 + d * k4));
+}
+inline double quartic_slope(double d, double k2, double k3, double k4) {
+    return d * (2 * k2 + d * (3 * k3 + 4 * d * k4));
+}
+
+inline void tally_leg(const LaunchContext& ctx, md::ForceRows rows,
+                      md::Voigt6& virial, int end, int center, const Vec3& d,
+                      const Vec3& f) {
+    if (ctx.forces_requested) {
+        rows.fx[end] += f.x();
+        rows.fy[end] += f.y();
+        rows.fz[end] += f.z();
+        rows.fx[center] -= f.x();
+        rows.fy[center] -= f.y();
+        rows.fz[center] -= f.z();
+    }
+    if (ctx.stress_requested)
+        virial.add_pair(d.x(), d.y(), d.z(), f.x(), f.y(), f.z());
+}
+
+// Each chunk owns its partial forces, energy and virial, as in the other CPU bonded styles.
+template <int Stride, class EnergyKey, class Term>
+void evaluate_bonded(const LaunchContext& ctx,
+                     const md::BondedTupleCache& cache, EnergyKey parent,
+                     Term term) {
+    md::ForcePass pass(ctx);
+    const int count = static_cast<int>(cache.flat.size() / Stride);
+    pass.for_each_chunk(
+        count, [&](int chunk, int begin, int end, md::ForceRows force) {
+            md::Voigt6 virial;
+            double energy = 0;
+            for (int t = begin; t < end; ++t)
+                energy +=
+                    term(cache.flat.data() + size_t(t) * Stride, force, virial);
+            pass.store(chunk, energy, virial);
+        });
+    const double energy = pass.energy();
+    int invalid = !std::isfinite(energy);
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX,
+                      ctx.runtime.md.dd->cart_comm);
+#endif
+    if (invalid)
+        throw std::runtime_error("class2 bonded energy is nonfinite: check "
+                                 "coordinates and zero-length angle legs");
+    ctx.frame.meta.get(parent) += energy;
+    ctx.frame.meta.get(kEnergy) += energy;
+    if (ctx.stress_requested)
+        pass.virial().flush_to(ctx.frame.meta.get(kStress));
+}
+} // namespace ATV::cpu::internal

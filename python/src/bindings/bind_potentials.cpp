@@ -21,6 +21,8 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/angle_class2.h"
+#include "atomiverse/cpu/potentials/class2/bond_class2.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -81,6 +83,38 @@ void bind_potentials(nb::module_& m) {
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
 #ifdef ATV_HAS_CLASS2
+    nb::class_<BondClass2Coeff>(m, "BondClass2Coeff")
+        .def(nb::init<int, double, double, double, double>(),
+             nb::arg("type_id"), nb::arg("r0"), nb::arg("k2"), nb::arg("k3"),
+             nb::arg("k4"))
+        .def_ro("type_id", &BondClass2Coeff::type_id)
+        .def_ro("r0", &BondClass2Coeff::r0)
+        .def_ro("k2", &BondClass2Coeff::k2)
+        .def_ro("k3", &BondClass2Coeff::k3)
+        .def_ro("k4", &BondClass2Coeff::k4);
+    nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
+        .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"));
+    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
+        .def(nb::init<int, double, double, double, double, double, double,
+                      double, double, double, double, double>(),
+             nb::arg("type_id"), nb::arg("theta0"), nb::arg("k2"),
+             nb::arg("k3"), nb::arg("k4"), nb::arg("bb_m"), nb::arg("bb_r1"),
+             nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"),
+             nb::arg("ba_r1"), nb::arg("ba_r2"))
+        .def_ro("type_id", &AngleClass2Coeff::type_id)
+        .def_ro("theta0", &AngleClass2Coeff::theta0)
+        .def_ro("k2", &AngleClass2Coeff::k2)
+        .def_ro("k3", &AngleClass2Coeff::k3)
+        .def_ro("k4", &AngleClass2Coeff::k4)
+        .def_ro("bb_m", &AngleClass2Coeff::bb_m)
+        .def_ro("bb_r1", &AngleClass2Coeff::bb_r1)
+        .def_ro("bb_r2", &AngleClass2Coeff::bb_r2)
+        .def_ro("ba_n1", &AngleClass2Coeff::ba_n1)
+        .def_ro("ba_n2", &AngleClass2Coeff::ba_n2)
+        .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
+        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
+    nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
+        .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"));
     nb::class_<cpu::PairLJClass2CoulLong, cpu::Component>(
         m, "PairLJClass2CoulLong")
         .def(nb::init<std::vector<LJTypeCoeff>, double, double,

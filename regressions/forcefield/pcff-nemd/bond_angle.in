@@ -1,0 +1,22 @@
+# Read the original coefficients, then enable the requested bonded subset.
+units real
+atom_style full
+pair_style lj/class2/coul/long 9.5
+bond_style class2
+angle_style class2
+dihedral_style class2
+improper_style class2
+read_data ${data}
+pair_style zero 9.5
+pair_coeff * *
+dihedral_style zero
+dihedral_coeff *
+improper_style zero
+improper_coeff *
+include ${subset}
+compute w all pressure NULL virial
+thermo_style custom step vol pe ebond eangle c_w[1] c_w[2] c_w[3] c_w[4] c_w[5] c_w[6]
+thermo_modify norm no format float %.17g
+dump forces all custom 1 ${case}.force id fx fy fz
+dump_modify forces sort id format float %.17g
+run 0

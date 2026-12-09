@@ -1,0 +1,21 @@
+#pragma once
+#include "atomiverse/core/class2/bond_angle_coeff.h"
+#include "atomiverse/cpu/potentials/angle.h"
+#include "atomiverse/cpu/potentials/bonded_cache.h"
+
+namespace ATV::cpu {
+/// @brief LAMMPS class2 angle with per-type physical coefficients.
+class AngleClass2 final : public Angle {
+  public:
+    /// @param rows Coefficients in run units keyed by original topology type ID.
+    explicit AngleClass2(std::vector<AngleClass2Coeff> rows);
+    std::string name() const override { return "angle/class2"; }
+    void build(const BuildContext& ctx) override;
+    void destroy(const DestroyContext&) override { cache_.clear(); }
+
+  private:
+    void compute(const LaunchContext& ctx) override;
+    std::vector<AngleClass2Coeff> rows_;
+    md::BondedTupleCache cache_;
+};
+} // namespace ATV::cpu

@@ -11,3 +11,8 @@ Harmonic = _cpp.AngleHarmonic
 Cosine = _cpp.AngleCosine
 
 __all__ = ["Harmonic", "Cosine"]
+
+if hasattr(_cpp, "AngleClass2"):
+    Class2 = _cpp.AngleClass2
+    Class2Coeff = _cpp.AngleClass2Coeff
+    __all__ += ["Class2", "Class2Coeff"]

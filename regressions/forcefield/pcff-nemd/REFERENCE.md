@@ -1,6 +1,6 @@
-# PCFF+ system 27589, pair-only CPU single point
+# PCFF+ system 27589, CPU single points
 
-Input is `htpmd-clean/nemd/all-50ns/inputs/27589/initial.data`, SHA-256 `4e681c05ca8bb38a18dbb32e7a9eaded6abf000f0ee289ce8fc1b789a31900b4`. All 5,196 atoms and the original topology participate. Each bonded energy is zero. The label log `all-50ns/runs/27589/E0.03/log-1796129696.lammps` prints a 12-bit Coulomb table, α = 0.27389933 Å⁻¹, grid 20 × 20 × 20 and order 5.
+Input is `htpmd-clean/nemd/all-50ns/inputs/27589/initial.data`, SHA-256 `4e681c05ca8bb38a18dbb32e7a9eaded6abf000f0ee289ce8fc1b789a31900b4`. All 5,196 atoms and the original topology participate. The pair replay sets each bonded energy to zero. The label log `all-50ns/runs/27589/E0.03/log-1796129696.lammps` prints a 12-bit Coulomb table, α = 0.27389933 Å⁻¹, grid 20 × 20 × 20 and order 5.
 
 ## Reproduce the reference
 
@@ -39,7 +39,9 @@ ljtail  0  56316.78269316574 -1356.1972773360917 -372.41121757490453 0 0 -1356.1
 
 Each gate uses an absolute floor plus a relative factor times the reference norm. Floors for energy, force and virial are 10⁻⁷ kcal/mol, 10⁻⁷ kcal/mol/Å and 10⁻⁶ kcal/mol. Relative factors are 10⁻⁹ for bare LJ and tail, 10⁻⁷ for PPPM, 3×10⁻⁵ for screened Coulomb and total with table 12, and 3×10⁻⁶ for their table-off diagnostic. Each force RMS uses the RMS of all components. Each virial gate uses the largest reference component magnitude for that term.
 
-All 90 comparisons passed. Switching the LAMMPS table from 12 to 0 changed ecoul by −0.00288475 kcal/mol. Atomiverse evaluates analytic erfc and uses its physical unit-system Coulomb constant. The LAMMPS table-off path still uses its erfc polynomial. The reciprocal-only energy difference is 0.000678930 kcal/mol and the maximum force difference is 7.02484×10⁻⁸ kcal/mol/Å.
+All 90 comparisons passed. Switching the LAMMPS table from 12 to 0 changed ecoul by −0.00288475 kcal/mol. Atomiverse evaluates analytic erfc and uses its physical unit-system Coulomb constant. The reciprocal-only energy difference is 0.000678930 kcal/mol and the maximum force difference is 7.02484×10⁻⁸ kcal/mol/Å.
+The table-off real-space force residual (2.9×10⁻⁵ kcal/mol/Å, about 10⁻⁶ relative) comes from LAMMPS’s EWALD_P polynomial erfc at `src/CLASS2/pair_lj_class2_coul_long.cpp:135` (e8c4c278a8) versus Atomiverse’s fdlibm erfc.
+
 
 ## Table 12
 
@@ -143,3 +145,29 @@ All 90 comparisons passed. Switching the LAMMPS table from 12 to 0 changed ecoul
 | total Wyz | -353.77685102 | -353.776742839 | 0.000108181 | 0.0180686 | pass |
 
 The force error columns give norms of the componentwise differences. The engine columns give the corresponding norms of each force array.
+
+## Bond and angle single points
+
+Seven x86 CPU LAMMPS 22 Jul 2025 Update 4 replays isolate the bond, full angle, quartic angle, BondBond (bb), BondAngle (ba), quartic + bb and quartic + ba. All use the same source data, one rank and real units. Each angle keeps its original equilibrium angle and the active groups’ reference lengths. The 5,089 bonds and 8,061 ordered angles use source type IDs. All pair, reciprocal, dihedral and improper forces are zero.
+
+```sh
+case=ba  # bond, angle, quartic, bb, ba, quartic_bb, quartic_ba
+python bond_angle_subset.py "$DATA" "$case" > "$case.inc"
+lmp_mpi -in bond_angle.in -var data "$DATA" -var case "$case" -var subset "$case.inc"
+```
+
+The Atomiverse replay is `bond_angle_27589.single_point(pathlib.Path(data), case)`. It reads the molpy M1 pair, bond and angle coefficients, compiles all three styles, and registers the selected bonded evaluator for CPU MD run 0. The total potential equals its parent energy in every replay.
+
+The [63 measured comparisons](bond-angle-comparison.md) cover energy, maximum and RMS force errors over all 15,588 tag-matched components and all six extensive virial components. The relative factor is 10⁻⁹ with the energy, force and virial floors listed above. Largest absolute errors were 2.73e-11 kcal/mol, 3e-12 kcal/mol/Å (bond, atom 2179, z), and 2.09e-11 kcal/mol in virial. All 63 gates also passed with four Atomiverse OpenMP threads.
+
+LAMMPS output columns are step, volume, pe, ebond, eangle and the six configurational pressure components in atm.
+
+```text
+bond  0  56316.78269316574 2392.2774970580285 2392.2774970580285 0 851.95258577308698 333.16706943971775 4084.1369591982466 1216.7827388128132 -369.53847089470997 144.91275139361514
+angle  0  56316.78269316574 6096.7707436073506 0 6096.7707436073506 3263.8520082550822 1300.9271211956475 2968.5908578331473 606.8503818363846 -643.18083426960618 65.214274626979943
+quartic  0  56316.78269316574 5888.9702596558554 0 5888.9702596558554 994.63989024688601 -1119.9345840355516 125.29469378866165 590.77500485285248 -106.26538127262776 499.72550720271175
+bb  0  56316.78269316574 -16.046820421435275 0 -16.046820421435275 1613.526134999885 1699.3637256744184 1660.0046768805857 -129.39316903856752 136.80704535137397 -36.321777893078654
+ba  0  56316.78269316574 223.84730437296867 0 223.84730437296867 655.6859830082916 721.49797955677911 1183.2914871639005 145.46854602209811 -673.72249834834724 -398.18945468265537
+quartic_bb  0  56316.78269316574 5872.9234392344242 0 5872.9234392344242 2608.1660252467727 579.42914163886599 1785.299370669248 461.38183581428348 30.541664078744972 463.40372930963599
+quartic_ba  0  56316.78269316574 6112.81756402882 0 6112.81756402882 1650.3258732551833 -398.4366044787721 1308.5861809525613 736.24355087495326 -779.98787962097879 101.5360525200572
+```

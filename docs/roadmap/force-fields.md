@@ -46,7 +46,7 @@ includes `MolpyExchange.NoncontiguousTagEndpoints`,
 and `test_numeric_lammps_types_without_species`. For system 27589, CPU and
 GH200 import reproduced all 5,089 bonds, 8,061 angles, 9,495 dihedrals and
 3,677 impropers by ordered file ID. Spatially partitioned CUDA runs refuse
-improper topology. Class2 bonded components and the CUDA class2 pair remain planned.
+improper topology. The CPU class2 bond and angle retain the original numeric topology type IDs.
 
 ## 1. Bonded
 
@@ -60,7 +60,8 @@ improper topology. Class2 bonded components and the CUDA class2 pair remain plan
 | Fourier torsion (Amber/GAFF multi-term) | ✓ | ○ | `DihedralFourier`; LAMMPS `dihedral_style fourier` pin |
 | Harmonic improper | ✓ | ○ | First-class topology |
 | CVFF improper (Amber/GAFF) | ✓ | ○ | `ImproperCvff`; LAMMPS `improper_style cvff` pin; Python `potentials.improper.Cvff` (local runs) |
-| OPLS / CMAP / Class-II cross | ○ | ○ | |
+| Class2 quartic bond and angle, BondBond and BondAngle | ✓ | ○ | `ATV_BUILD_CLASS2` enables `BondClass2` and `AngleClass2`. Each cross term has its own pair of reference lengths and contributes to the angle energy and virial. [27589 isolated terms](../../regressions/forcefield/pcff-nemd/REFERENCE.md#bond-and-angle-single-points) |
+| OPLS / CMAP / Class2 dihedral and improper | ○ | ○ | |
 
 Per-term energies: every force-field style adds its energy to the total and
 to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
