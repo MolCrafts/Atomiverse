@@ -251,6 +251,12 @@ cpu::Frame run_case(System& s, const std::string& name, int steps) {
         // barostat masses use the starting temperature (tau_T = 0, T = 0).
         md.set_integrator(cpu::md::NoseHooverNH{0.0, 0.0, after(nvt, "iso"),
                                                 after(nvt, "iso", 3), dt});
+    } else if (fix_style == "nvt" && name != "nvt") {
+        // fix nvt temp T T Tdamp: FixNH without the barostat (tau_P = 0),
+        // the LAMMPS default chain of 3. Case `nvt` keeps the single-chain
+        // NoseHoover below.
+        md.set_integrator(cpu::md::NoseHooverNH{
+            after(nvt, "temp"), after(nvt, "temp", 3), 0.0, 0.0, dt});
     } else {
         md.set_integrator(cpu::md::VelocityVerlet{dt});
         if (fix_style == "nvt")
@@ -570,6 +576,10 @@ TEST_P(LammpsUnitsThermostats, NphMatchesLammpsFixNph) {
     expect_trajectory(GetParam(), "nph", {5e-6, 1e-6, 1e-5, 1e-5});
 }
 
+TEST_P(LammpsUnitsThermostats, NvtMatchesLammpsFixNvt) {
+    expect_trajectory(GetParam(), "nvt_chain", {5e-6, 1e-6, 1e-5, 1e-5});
+}
+
 TEST_P(LammpsUnitsThermostats, NoseHooverTracksLammpsFixNvt) {
     // NoseHoover updates xi once per half step where fix nvt (tchain 1)
     // splits it into dt/4 kicks around the velocity scaling: the two agree
@@ -595,7 +605,8 @@ INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsPressureTarget,
 
 /// LAMMPS `run_style respa 2 4 dihedral 2`: bonds and angles on the inner
 /// 0.5 fs level, the rest on the outer 2 fs level; `fix efield` on the
-/// outer level (LAMMPS default `ilevel_respa`).
+/// outer level (LAMMPS default `ilevel_respa`). `respa_nvt` is the HTP-MD
+/// production integrator (`fix nvt` under `run_style respa 2 4`).
 class LammpsUnitsRespa : public testing::TestWithParam<std::string> {};
 
 TEST_P(LammpsUnitsRespa, MatchesLammpsRespa) {
@@ -603,7 +614,7 @@ TEST_P(LammpsUnitsRespa, MatchesLammpsRespa) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Integrators, LammpsUnitsRespa,
-                         testing::Values("respa_nve", "respa_nph",
+                         testing::Values("respa_nve", "respa_nvt", "respa_nph",
                                          "respa_nph_efield"),
                          [](const auto& info) { return info.param; });
 

@@ -158,9 +158,22 @@ TEST(NptScalars, NphRejectsRampsColdStartsAndNegativeDamping) {
     EXPECT_THROW(NoseHooverNH(1, -1, 0, 1, 0.2), std::invalid_argument);
     EXPECT_THROW(NoseHooverNH(1, 0, 0, 1, 0.2, 0, 3, 3, {true, true, true}, 2),
                  std::invalid_argument);
-    EXPECT_THROW(NoseHooverNH(1, 1, 0, 0, 0.2), std::invalid_argument);
+    EXPECT_THROW(NoseHooverNH(1, 1, 0, -1, 0.2), std::invalid_argument);
+    // tau_T = tau_P = 0 is fix nve.
+    EXPECT_THROW(NoseHooverNH(1, 0, 0, 0, 0.2), std::invalid_argument);
     ATV::cpu::Context context;
     ATV::cpu::Frame frame = moving_pair(context, 0);
     NoseHooverNH nph(0, 0, 0, 1, 0.2);
     EXPECT_THROW(nph.build({context, frame}), std::runtime_error);
+}
+
+TEST(NptScalars, NvtIsFixNhWithoutTheBarostat) {
+    // LAMMPS fix nvt: FixNH with pstat_flag = 0 reads no virial.
+    ATV::cpu::md::NoseHooverNH nvt(1, 1, 0, 0, 0.2);
+    EXPECT_TRUE(nvt.thermostat());
+    EXPECT_FALSE(nvt.barostat());
+    EXPECT_FALSE(nvt.requires_system_stress());
+    ATV::cpu::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
+    EXPECT_TRUE(npt.barostat());
+    EXPECT_TRUE(npt.requires_system_stress());
 }

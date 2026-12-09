@@ -148,7 +148,9 @@ TEST(NoseHooverNH, NphRejectsRampsColdStartsAndNegativeDamping) {
     EXPECT_THROW(NoseHooverNH(1, -1, 0, 1, 0.2), std::invalid_argument);
     EXPECT_THROW(NoseHooverNH(1, 0, 0, 1, 0.2, 0, 3, 3, {true, true, true}, 2),
                  std::invalid_argument);
-    EXPECT_THROW(NoseHooverNH(1, 1, 0, 0, 0.2), std::invalid_argument);
+    EXPECT_THROW(NoseHooverNH(1, 1, 0, -1, 0.2), std::invalid_argument);
+    // tau_T = tau_P = 0 is fix nve.
+    EXPECT_THROW(NoseHooverNH(1, 0, 0, 0, 0.2), std::invalid_argument);
     ATV::cpu::Frame host = moving_pair(0.0);
     auto device = ATV::cpu::to_cuda(host);
     ATV::cuda::Context context{};
@@ -189,4 +191,17 @@ TEST(NoseHooverNH, NphLaunchCanBeCapturedWithoutHostReadback) {
     ATV_CUDA_CHECK(cudaGraphDestroy(graph));
     ATV::cuda::destroy(device);
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
+}
+
+TEST(NoseHooverNH, NvtIsFixNhWithoutTheBarostat) {
+    // LAMMPS fix nvt: FixNH with pstat_flag = 0 reads no virial.
+    ATV::cuda::md::NoseHooverNH nvt(1, 1, 0, 0, 0.2);
+    EXPECT_TRUE(nvt.thermostat());
+    EXPECT_FALSE(nvt.barostat());
+    EXPECT_FALSE(nvt.requires_system_stress());
+    EXPECT_FALSE(
+        nvt.changes_box(ATV::slot_of(ATV::md::Phase::initial_integrate)));
+    ATV::cuda::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
+    EXPECT_TRUE(npt.barostat());
+    EXPECT_TRUE(npt.requires_system_stress());
 }

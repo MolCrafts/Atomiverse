@@ -45,8 +45,10 @@ __global__ void initialize_history(NptHistory* history, NptParameters p,
     auto& h = *history;
     h.reference_volume = cell[0] * cell[4] * cell[8];
     h.kt = p.boltz * p.temperature;
-    h.mass =
-        ((double(p.atoms) + 1.0) * h.kt) / ((1.0 / p.tau_p) * (1.0 / p.tau_p));
+    // fix nvt (tau_P = 0) has no barostat mass.
+    h.mass = p.tau_p > 0 ? ((double(p.atoms) + 1.0) * h.kt)
+                               / ((1.0 / p.tau_p) * (1.0 / p.tau_p))
+                         : 0.0;
     if (p.thermostat) {
         for (int k = 0; k < p.atom_chain; ++k)
             h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
@@ -405,20 +407,34 @@ NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure,
     : T_target_(temperature),
       T_stop_(stop_temperature < 0 ? temperature : stop_temperature),
       tau_T_(tau_t), P_target_(pressure), tau_P_(tau_p), dt_(dt), drag_(drag),
-      thermostat_(tau_t > 0), mtchain_(atom_chain), mpchain_(barostat_chain),
-      couple_axis_(coupled), T_live_(temperature) {
+      thermostat_(tau_t > 0), barostat_(tau_p > 0), mtchain_(atom_chain),
+      mpchain_(barostat_chain), couple_axis_(coupled), T_live_(temperature) {
     if (!(tau_t >= 0))
         throw std::invalid_argument(
-            "NoseHooverNH: tau_T must be positive (fix npt) or 0 (fix nph)");
+            "NoseHooverNH: tau_T must be positive (fix npt, fix nvt) or 0 "
+            "(fix nph)");
+    if (!(tau_p >= 0))
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_P must be positive (fix npt, fix nph) or 0 "
+            "(fix nvt)");
+    if (!thermostat_ && !barostat_)
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_T = tau_P = 0 is fix nve; use VelocityVerlet");
+    // LAMMPS `fix nvt` is FixNH with `pstat_flag = 0`: no barostat axis and
+    // no barostat chain.
+    if (!barostat_) {
+        couple_axis_ = {false, false, false};
+        mpchain_ = 0;
+    }
     if (!thermostat_ && stop_temperature >= 0)
         throw std::invalid_argument(
             "NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
             "(tau_T > 0)");
-    if ((thermostat_ && !(temperature > 0)) || !(tau_p > 0) || !(dt >= 0)
-        || atom_chain < 1 || barostat_chain < 0)
+    if ((thermostat_ && !(temperature > 0)) || !(dt >= 0) || atom_chain < 1
+        || barostat_chain < 0)
         throw std::invalid_argument("NoseHooverNH requires positive "
                                     "T/tau/chain lengths and nonnegative dt");
-    pdim_ = int(coupled[0]) + int(coupled[1]) + int(coupled[2]);
+    pdim_ = int(couple_axis_[0]) + int(couple_axis_[1]) + int(couple_axis_[2]);
 }
 NoseHooverNH::~NoseHooverNH() = default;
 NoseHooverNH::NoseHooverNH(NoseHooverNH&&) noexcept = default;
@@ -554,19 +570,35 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
         if (outermost) {
             initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr,
                                                 step); // P1-2
-            // fix nph: no atom chain, so P2 leaves the velocities unscaled.
-            if (thermostat_)
-                scale_reduce<true, true><<<blocks, kDefaultBlock, 0, stream>>>(
+            if (!barostat_) {
+                // fix nvt: P2 scales the velocities; no pressure, so no
+                // kinetic reduction and no P3-4.
+                scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
                     a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
-            else
-                scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
-                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
-            initial_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars,
-                                                  f.box); // P3-4
-            scale_kick<true><<<blocks, kDefaultBlock, 0, stream>>>(
-                a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
-                f.force_fault, a.tag, step_ptr, step, mixed_t(0.5 * level_dt),
-                mixed_t(p.ftm2v), n); // P4-5
+                scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                    f.force_fault, a.tag, step_ptr, step,
+                    mixed_t(0.5 * level_dt), mixed_t(p.ftm2v), n); // P5
+            } else {
+                // fix nph: no atom chain, so P2 leaves the velocities
+                // unscaled.
+                if (thermostat_)
+                    scale_reduce<true, true>
+                        <<<blocks, kDefaultBlock, 0, stream>>>(
+                            a.vx, a.vy, a.vz, a.mass, history, ke, n,
+                            f.force_fault);
+                else
+                    scale_reduce<false, true>
+                        <<<blocks, kDefaultBlock, 0, stream>>>(
+                            a.vx, a.vy, a.vz, a.mass, history, ke, n,
+                            f.force_fault);
+                initial_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars,
+                                                      f.box); // P3-4
+                scale_kick<true><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                    f.force_fault, a.tag, step_ptr, step,
+                    mixed_t(0.5 * level_dt), mixed_t(p.ftm2v), n); // P4-5
+            }
         } else {
             scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
                 a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
@@ -590,9 +622,12 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::end_of_step)) {
         scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
             a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+        // fix nvt: P8 only publishes the kinetic energy (unit scale).
         final_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars); // P8
-        scale_reduce<true, true, true><<<blocks, kDefaultBlock, 0, stream>>>(
-            a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+        if (barostat_)
+            scale_reduce<true, true, true>
+                <<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
         final_chains<<<1, 1, 0, stream>>>(history, p, ke, f.scalars, f.box,
                                           step_ptr, step); // P9-11
         if (thermostat_)

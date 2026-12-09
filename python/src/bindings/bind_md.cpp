@@ -899,7 +899,8 @@ void bind_md(nb::module_& m) {
             "run's "
             "pressure unit: metal bar, real atm), barostat coupling time tau_P "
             "[time] (LAMMPS "
-            "`Pdamp`), and timestep dt [time]. A coupling time is the "
+            "`Pdamp`; 0 for `fix nvt`, P_target is then unused), and timestep "
+            "dt [time]. A coupling time is the "
             "timescale on which that setpoint is enforced; both are usually "
             "tens (tau_T) to hundreds (tau_P) of timesteps.\n\n"
             "Optional LAMMPS `fix npt` knobs, all defaulted to the C++ "
@@ -919,7 +920,9 @@ void bind_md(nb::module_& m) {
             "window, else the first run()'s [0, n_steps]; continued run() "
             "calls continue it.")
         .def_ro("tau_T", &cpu::task::NoseHooverNhParams::tau_T,
-                "Atom-thermostat damping [time]; 0 is LAMMPS `fix nph`.");
+                "Atom-thermostat damping [time]; 0 is LAMMPS `fix nph`.")
+        .def_ro("tau_P", &cpu::task::NoseHooverNhParams::tau_P,
+                "Barostat damping [time]; 0 is LAMMPS `fix nvt`.");
 
     nb::class_<cpu::task::ParrinelloRahmanNptParams>(
         m, "ParrinelloRahmanNPT",

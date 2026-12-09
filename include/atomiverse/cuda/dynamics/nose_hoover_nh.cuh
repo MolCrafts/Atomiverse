@@ -1,6 +1,6 @@
 /// @file cuda/dynamics/nose_hoover_nh.cuh
-/// @brief CUDA port of LAMMPS FixNH with a barostat: `fix npt` (atom
-///        thermostat on) or `fix nph` (`tau_T == 0`, thermostat off).
+/// @brief CUDA port of LAMMPS FixNH: `fix npt`, `fix nph` (`tau_T == 0`,
+///        thermostat off) or `fix nvt` (`tau_P == 0`, barostat off).
 ///
 /// CUDA sibling of `cpu::md::NoseHooverNH`. Same algorithm (Tuckerman
 /// 2006 / Shinoda 2004 MTK) and Trotter ordering (P1–P11), same
@@ -78,8 +78,10 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
 
     /// @return Live thermostat setpoint [K] — for observers.
     double T_target() const noexcept { return T_live_; }
-    /// @brief Whether the atom thermostat runs (`tau_T > 0`, `fix npt`).
+    /// @brief Whether the atom thermostat runs (`tau_T > 0`).
     bool thermostat() const noexcept { return thermostat_; }
+    /// @brief Whether the barostat runs (`tau_P > 0`; 0 is `fix nvt`).
+    bool barostat() const noexcept { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
     double reference_temperature() const noexcept {
@@ -87,15 +89,16 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     }
 
     bool changes_box(int stage) const override {
-        return stage == slot_of(ATV::md::Phase::initial_integrate);
+        return barostat_ && stage == slot_of(ATV::md::Phase::initial_integrate);
     }
     std::string name() const override { return "nose_hoover_nh"; }
     /// @brief LAMMPS FixNH rRESPA hooks (chains and barostat outermost,
     ///        kicks on every level, remap and drift innermost).
     bool supports_respa() const override { return true; }
-    /// @brief Pair/bonded virial must be on — otherwise P = 2KE/V only
-    ///        and the cell explodes (GH200 1335298, +28% in 80 steps).
-    bool requires_system_stress() const override { return true; }
+    /// @brief Pair/bonded virial must be on for the barostat — otherwise
+    ///        P = 2KE/V only and the cell explodes (GH200 1335298, +28% in
+    ///        80 steps). `fix nvt` does not read it.
+    bool requires_system_stress() const override { return barostat_; }
     /* role via Integrator base */
     /// @brief Write-set: MTK: propagates x and v, and scales the cell.
     /// @brief Reads — consumes `Stress` to drive ε̇ via `update_eps_dot_`.
@@ -126,6 +129,8 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     double tau_T_, P_target_, tau_P_, dt_, drag_;
     /// @brief LAMMPS `tstat_flag`: false for `tau_T == 0` (`fix nph`).
     bool thermostat_;
+    /// @brief LAMMPS `pstat_flag`: false for `tau_P == 0` (`fix nvt`).
+    bool barostat_;
     /// @brief LAMMPS `t0` [K] without a thermostat; 0 until the first build.
     double t0_ = 0;
     int mtchain_, mpchain_, pdim_ = 3;

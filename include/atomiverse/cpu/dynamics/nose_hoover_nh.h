@@ -1,7 +1,7 @@
 /// @file cpu/dynamics/nose_hoover_nh.h
-/// @brief CPU port of LAMMPS FixNH with a barostat: `fix npt` (atom
-///        thermostat on, optional temperature ramp) or `fix nph` (atom
-///        thermostat off), isotropic or per-axis.
+/// @brief CPU port of LAMMPS FixNH: `fix npt` (thermostat and barostat,
+///        optional temperature ramp), `fix nph` (barostat only) or
+///        `fix nvt` (thermostat only); the barostat isotropic or per-axis.
 #pragma once
 
 #include <array>
@@ -27,7 +27,11 @@ namespace md {
 /// masses use the reference temperature t0 — `T_target` when positive
 /// (LAMMPS `ptemp`), otherwise the temperature at the first build (LAMMPS
 /// default). t0 is fixed at the first build and kept across runs, as in
-/// `FixNH::setup`; without a thermostat `T_stop` must stay unset.
+/// `FixNH::setup`; without a thermostat `T_stop` must stay unset. With
+/// `tau_P == 0` there is no barostat and it mirrors `fix nvt temp T_target
+/// T_stop tau_T` (FixNH with `pstat_flag = 0`): the atom chain, kicks and
+/// drift run unchanged; the box, the barostat chain and the virial are not
+/// touched.
 /// Each of the two NHC objects (one for the atom
 /// KE, one for the barostat KE) is a **Nosé-Hoover chain of length M**
 /// (default `M = 3`, matching LAMMPS `mtchain`/`mpchain`). The chain
@@ -176,7 +180,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @param tau_T Thermostat coupling time [fs] (LAMMPS Tdamp); 0 turns
     ///              the atom thermostat off (`fix nph`).
     /// @param P_target Target pressure [style pressure] (LAMMPS sign, positive compressive).
-    /// @param tau_P Barostat coupling time [fs] (LAMMPS Pdamp).
+    /// @param tau_P Barostat coupling time [fs] (LAMMPS Pdamp); 0 turns
+    ///              the barostat off (`fix nvt`).
     /// @param dt Timestep [fs].
     /// @param drag Empirical NHC drag (LAMMPS drag); 0 disables.
     /// @param mtchain Atom-NHC chain length (default 3).
@@ -236,13 +241,16 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     /// @brief Number of planar interfaces in the surface-tension formula.
     int n_surfaces() const { return n_surfaces_; }
 
-    bool requires_system_stress() const override { return true; }
+    /// @brief The barostat reads the virial; `fix nvt` does not.
+    bool requires_system_stress() const override { return barostat_; }
     std::string name() const override { return "nose_hoover_nh"; }
     /// @brief LAMMPS FixNH rRESPA hooks (chains and barostat outermost,
     ///        kicks on every level, remap and drift innermost).
     bool supports_respa() const override { return true; }
-    /// @brief Whether the atom thermostat runs (`tau_T > 0`, `fix npt`).
+    /// @brief Whether the atom thermostat runs (`tau_T > 0`).
     bool thermostat() const { return thermostat_; }
+    /// @brief Whether the barostat runs (`tau_P > 0`).
+    bool barostat() const { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
     double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
@@ -282,6 +290,8 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     double tau_T_;
     /// @brief LAMMPS `tstat_flag`: false for `tau_T == 0` (`fix nph`).
     bool thermostat_;
+    /// @brief LAMMPS `pstat_flag`: false for `tau_P == 0` (`fix nvt`).
+    bool barostat_;
     /// @brief LAMMPS `t0` [K] without a thermostat; 0 until the first build.
     double t0_ = 0.0;
     double P_target_;

@@ -798,3 +798,25 @@ class TestCudaRefusals:
         sim.set_integrator(VelocityVerlet(0.002))
         with pytest.raises(ValueError, match="set_integrator already configured"):
             sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+class TestNvtTakesAnOutsideBarostat:
+    """LAMMPS `fix nvt` (NoseHooverNH, tau_P = 0) thermostats only."""
+
+    def test_thermostat_after_nvt(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+        with pytest.raises(ValueError, match="already thermostats"):
+            sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+
+    def test_nvt_after_thermostat(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+        with pytest.raises(ValueError, match="thermostats"):
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+
+    def test_barostat_beside_nvt(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))

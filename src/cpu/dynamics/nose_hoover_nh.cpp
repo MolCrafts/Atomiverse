@@ -40,9 +40,15 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
       // setpoint. This mirrors LAMMPS `fix_nh.cpp` ctor line
       // `t_target = t_start` when only one temperature is given.
       T_stop_(T_stop < 0.0 ? T_target : T_stop), tau_T_(tau_T),
-      thermostat_(tau_T > 0.0), P_target_(P_target), tau_P_(tau_P), dt_(dt),
-      drag_(drag), mtchain_(mtchain), mpchain_(mpchain),
+      thermostat_(tau_T > 0.0), barostat_(tau_P > 0.0), P_target_(P_target),
+      tau_P_(tau_P), dt_(dt), drag_(drag), mtchain_(mtchain), mpchain_(mpchain),
       couple_axis_(couple_axis) {
+    // LAMMPS `fix nvt` is FixNH with `pstat_flag = 0`: no barostat axis and
+    // no barostat chain.
+    if (!barostat_) {
+        couple_axis_ = {false, false, false};
+        mpchain_ = 0;
+    }
     // `pdim` = number of barostatted axes (LAMMPS `fix_nh.cpp`
     // `pdim = p_flag[0] + p_flag[1] + p_flag[2]`).
     pdim_ = (couple_axis_[0] ? 1 : 0) + (couple_axis_[1] ? 1 : 0)
@@ -51,13 +57,19 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
         throw std::invalid_argument("NPT requires tchain >= 1 and pchain >= 0");
     if (tau_T_ < 0.0)
         throw std::invalid_argument(
-            "NoseHooverNH: tau_T must be positive (fix npt) or 0 (fix nph)");
+            "NoseHooverNH: tau_T must be positive (fix npt, fix nvt) or 0 "
+            "(fix nph)");
+    if (tau_P_ < 0.0)
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_P must be positive (fix npt, fix nph) or 0 "
+            "(fix nvt)");
+    if (!thermostat_ && !barostat_)
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_T = tau_P = 0 is fix nve; use VelocityVerlet");
     if (!thermostat_ && T_stop >= 0.0)
         throw std::invalid_argument(
             "NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
             "(tau_T > 0)");
-    if (tau_P_ <= 0.0)
-        throw std::invalid_argument("NoseHooverNH: tau_P must be positive");
     T_live_ = T_target_;
 }
 
@@ -116,7 +128,7 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     for (int k = 1; k < mtchain_; ++k)
         Q_t_[static_cast<std::size_t>(k)] = kT_ * tau_T2;
     eta_t_dotdot_.assign(mtchain_, thermostat_ ? -1.0 / tau_T2 : 0.0);
-    eta_b_dotdot_.assign(mpchain_, -1.0 / tau_P2);
+    eta_b_dotdot_.assign(mpchain_, barostat_ ? -1.0 / tau_P2 : 0.0);
     eps_dot_.fill(0.0);
     if (mpchain_ > 0)
         Q_b_[0] = kT_ * tau_P2; // baro-NHC driven by eps_dot KE
@@ -124,8 +136,9 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
         Q_b_[static_cast<std::size_t>(k)] = kT_ * tau_P2;
 
     // FixNH::setup assigns (natoms + 1) kT / p_freq² to each axis.
-    axis_mass_ = ((static_cast<double>(N) + 1.0) * kT_)
-                 / ((1.0 / tau_P_) * (1.0 / tau_P_));
+    axis_mass_ = barostat_ ? ((static_cast<double>(N) + 1.0) * kT_)
+                                 / ((1.0 / tau_P_) * (1.0 / tau_P_))
+                           : 0.0;
 
     // LAMMPS-style empirical drag on *every* chain link of the backward
     // sweep. Matches `FixNH::nhc_temp_integrate` (`src/fix_nh.cpp`):
@@ -141,7 +154,7 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
     // (amorphous PE Stage 2) until atoms overlapped. LAMMPS's per-link
     // drag kills that mode.
     tdrag_factor_ = thermostat_ ? 1.0 - drag_ * dt_ / tau_T_ : 1.0;
-    pdrag_factor_ = 1.0 - drag_ * dt_ / tau_P_;
+    pdrag_factor_ = barostat_ ? 1.0 - drag_ * dt_ / tau_P_ : 1.0;
 
     // Initial KE at equipartition — used in step 0's first NHC update
     // before any velocity update has produced a real KE_global_.
@@ -662,8 +675,10 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
         // box without bound (see spec nose-hoover-npt-trotter-fix.md).
         if (thermostat_)
             nhc_atoms_half(ctx, half_dt); // P2
-        update_eps_dot(ctx, half_dt);     // uses prev step's reduced stress
-        scale_v_by_baro(ctx, half_dt);
+        if (barostat_) {
+            update_eps_dot(ctx, half_dt); // uses prev step's reduced stress
+            scale_v_by_baro(ctx, half_dt);
+        }
         kick_v_by_force(ctx, 0.5 * step);
         if (innermost)
             propagate_x_and_box(ctx, step);
@@ -677,8 +692,10 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
         // Recompute KE_global_ from CURRENT v before pressure step.
         KE_global_ = compute_global_KE(ctx.runtime, ctx.frame, n);
 
-        scale_v_by_baro(ctx, half_dt); // P8
-        update_eps_dot(ctx, half_dt);  // P9 -- new pressure
+        if (barostat_) {
+            scale_v_by_baro(ctx, half_dt); // P8
+            update_eps_dot(ctx, half_dt);  // P9 -- new pressure
+        }
         // Outer-NHC order reverses to atoms-then-baro on the back-half
         // to keep the full step symmetric Trotter. Matches LAMMPS
         // `FixNH::final_integrate` — `nhc_temp_integrate()` then
