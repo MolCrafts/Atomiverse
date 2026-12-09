@@ -728,6 +728,27 @@ class TestNptRefusesASecondThermostatOrBarostat:
         with pytest.raises(ValueError, match="barostat"):
             sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
 
+
+@pytest.mark.parametrize("device", _DEVICES)
+class TestNphTakesAnOutsideThermostat:
+    """LAMMPS `fix nph` + `fix temp/csvr`: tau_T = 0 barostats only."""
+
+    def test_thermostat_after_nph(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+
+    def test_nph_after_thermostat(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+
+    def test_barostat_after_nph(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+        with pytest.raises(ValueError, match="already barostats"):
+            sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))
+
     def test_nose_hoover_beside_nvt_sllod(self, device: str) -> None:
         sim = _lj_md(device)
         sim.set_integrator(NvtSllod(50.0, 0.1, 0.002, 0.001, 0))

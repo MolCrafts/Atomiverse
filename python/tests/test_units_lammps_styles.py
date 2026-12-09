@@ -514,10 +514,11 @@ def _molecular_md(device: str, style: str, kind: str) -> MD:
     return sim
 
 
-def _respa_md(respa: list[int] | None, thermostat: bool = False) -> MD:
-    """The molecular system in real units, without SHAKE and the field,
-    under velocity Verlet or ``run_style respa`` with the LAMMPS defaults
-    (bonded terms inner, pair and kspace outer)."""
+def _respa_md(respa: list[int] | None, thermostat: bool = False, nemd: bool = False) -> MD:
+    """The molecular system in real units, without SHAKE, under velocity
+    Verlet or ``run_style respa`` with the LAMMPS defaults (bonded terms
+    inner, pair and kspace outer). ``nemd``: the NEMD stack instead of
+    ``fix nve`` (``fix nph`` + ``fix temp/csvr`` + ``fix efield``)."""
     sim = MD(units="real")
     sim.set_neighbor(NeighborList(_CUTOFF, 2.0))
     lj = [
@@ -531,7 +532,12 @@ def _respa_md(respa: list[int] | None, thermostat: bool = False) -> MD:
     sim.set_evaluator(av.BondHarmonic([0.0, 300.0, 340.0], [1.0, 1.53, _DIMER_R0]))
     sim.set_evaluator(av.AngleHarmonic([0.0, 60.0], [1.0, math.radians(112.0)]))
     sim.set_evaluator(av.DihedralMultiHarmonic([[0.0] * 5, [1.4, -2.8, 0.7, 3.4, -0.5]]))
-    sim.set_integrator(VelocityVerlet(1.0))
+    if nemd:
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 1.0, 1000.0, 1.0))
+        sim.set_thermostat(CSVR(300.0, 100.0, 1.0, 7))
+        sim.set_evaluator(FixEfield(0.2, -0.1, 0.15))
+    else:
+        sim.set_integrator(VelocityVerlet(1.0))
     if thermostat:
         sim.set_thermostat(Langevin(300.0, 300.0, 20.0, 1.0, 23))
     if respa is not None:
@@ -548,6 +554,19 @@ def test_respa_with_one_inner_step_is_velocity_verlet() -> None:
     for respa in (None, [1]):
         frame = _molecules()
         _respa_md(respa).run(frame, 100)
+        out.append(_cols(frame, ("x", "y", "z", "vx", "vy", "vz")))
+    np.testing.assert_allclose(out[1], out[0], rtol=0, atol=1e-9)
+
+
+@needs_kspace
+def test_respa_nemd_stack_with_one_inner_step_is_velocity_verlet() -> None:
+    """``fix nph`` + ``fix temp/csvr`` + ``fix efield`` under RESPA: the
+    barostat and its chain on the outer level, the field on the outer
+    level, CSVR once per step on the summed forces."""
+    out = []
+    for respa in (None, [1]):
+        frame = _molecules()
+        _respa_md(respa, nemd=True).run(frame, 100)
         out.append(_cols(frame, ("x", "y", "z", "vx", "vy", "vz")))
     np.testing.assert_allclose(out[1], out[0], rtol=0, atol=1e-9)
 

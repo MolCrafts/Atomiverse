@@ -263,19 +263,24 @@ class MD:
                 "ConfigurationalThermostat); do not also set a thermostat"
             )
         npt = type(component) in (_cpp.NoseHooverNH, _cpp.ParrinelloRahmanNPT)
+        # LAMMPS `fix nph` (NoseHooverNH, tau_T = 0) barostats only and takes
+        # an outside thermostat (`fix temp/csvr`, `fix langevin`).
+        nph = type(component) is _cpp.NoseHooverNH and component.tau_T == 0
         if npt and (
-            getattr(self, "_thermostatted", False)
+            (getattr(self, "_thermostatted", False) and not nph)
             or getattr(self, "_barostatted", False)
         ):
             raise ValueError(
                 f"{type(component).__name__} integrates, thermostats and "
                 "barostats in one step; do not also set a thermostat or "
                 "barostat. Use VelocityVerlet + set_thermostat + "
-                "set_barostat(BerendsenBarostat) for the split recipe"
+                "set_barostat(BerendsenBarostat) for the split recipe, or "
+                "NoseHooverNH with tau_T = 0 (fix nph) + set_thermostat"
             )
         # Flags change only once the native slot accepted the integrator.
         self._cpp.set_integrator(component)
-        self._npt = npt
+        self._npt = npt and not nph
+        self._nph = nph
         self._nvt_sllod = type(component) is _cpp.NvtSllod
         self._gear_pc = gear_pc
         self._built = False
@@ -380,7 +385,7 @@ class MD:
                 f"set_barostat expects BerendsenBarostat, got "
                 f"{type(component).__name__}"
             )
-        if getattr(self, "_npt", False):
+        if getattr(self, "_npt", False) or getattr(self, "_nph", False):
             raise ValueError(
                 "the NPT integrator already barostats; do not also set a "
                 "barostat (use VelocityVerlet + set_thermostat + "

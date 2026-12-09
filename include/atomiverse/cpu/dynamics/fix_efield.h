@@ -70,6 +70,9 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive {
     double Ez = 0.0;
 
     std::string name() const override { return "fix_efield"; }
+    /// @brief LAMMPS `FixEfield::post_force_respa`: the field force is
+    ///        added on the outermost rRESPA level only.
+    bool supports_respa() const override { return true; }
 
     std::vector<DefaultBinding> default_bindings() const override {
         // After physical forces; before final velocity half-kick.

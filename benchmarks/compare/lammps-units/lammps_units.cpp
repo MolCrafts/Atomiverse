@@ -593,7 +593,8 @@ INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsPressureTarget,
                          [](const auto& info) { return info.param; });
 
 /// LAMMPS `run_style respa 2 4 dihedral 2`: bonds and angles on the inner
-/// 0.5 fs level, the rest on the outer 2 fs level.
+/// 0.5 fs level, the rest on the outer 2 fs level; `fix efield` on the
+/// outer level (LAMMPS default `ilevel_respa`).
 class LammpsUnitsRespa : public testing::TestWithParam<std::string> {};
 
 TEST_P(LammpsUnitsRespa, MatchesLammpsRespa) {
@@ -601,7 +602,8 @@ TEST_P(LammpsUnitsRespa, MatchesLammpsRespa) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Integrators, LammpsUnitsRespa,
-                         testing::Values("respa_nve", "respa_nph"),
+                         testing::Values("respa_nve", "respa_nph",
+                                         "respa_nph_efield"),
                          [](const auto& info) { return info.param; });
 
 /// Build and run one step of the real-units deck `in.respa_nve.lmp` under

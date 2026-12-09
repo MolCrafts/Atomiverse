@@ -931,7 +931,9 @@ void bind_md(nb::module_& m) {
             "the ramp end (equal to T_target means a constant setpoint); "
             "< 0 folds to T_target. The run span is MD.set_run_span's "
             "window, else the first run()'s [0, n_steps]; continued run() "
-            "calls continue it.");
+            "calls continue it.")
+        .def_ro("tau_T", &cpu::task::NoseHooverNhParams::tau_T,
+                "Atom-thermostat damping [time]; 0 is LAMMPS `fix nph`.");
 
     nb::class_<cpu::task::ParrinelloRahmanNptParams>(
         m, "ParrinelloRahmanNPT",

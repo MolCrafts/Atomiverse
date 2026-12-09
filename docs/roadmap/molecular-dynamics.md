@@ -23,7 +23,7 @@ NaN) stops integration and is reported with atom tag and step.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Velocity Verlet | ✓ | ✓ | |
-| rRESPA (LAMMPS `run_style respa`) | ◐ | ○ | `MD::set_respa({n1, ...})` + `set_respa_level(term, level)` (Python `MD.set_respa(loop, levels)`): LAMMPS `Respa` levels and defaults, per-level forces, energy and virial. Single rank. `VelocityVerlet` (`fix nve`) and `NoseHooverNH` (`fix npt`/`nph`) step on every level; any other fix is refused at the first run. Matches LAMMPS `run_style respa 2 4 dihedral 2` NVE and NPH in real units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
+| rRESPA (LAMMPS `run_style respa`) | ◐ | ○ | `MD::set_respa({n1, ...})` + `set_respa_level(term, level)` (Python `MD.set_respa(loop, levels)`): LAMMPS `Respa` levels and defaults, per-level forces, energy and virial. Single rank. `VelocityVerlet` (`fix nve`) and `NoseHooverNH` (`fix npt`/`nph`) step on every level, `FixEfield` acts on the outermost level, end-of-step thermostats (`FixCSVR`) act once per step on the summed forces; any other integrate- or force-phase fix is refused at the first run. Matches LAMMPS `run_style respa 2 4 dihedral 2` NVE, NPH and NPH + `fix efield` in real units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
 | Langevin (Schneider–Stoll) | ✓ | ✓ | Not BAOAB/GJF |
 | Brownian dynamics | ✓ | ◐ | CUDA: device kernel; CPU-only build throws `brownian_integrate`. Einstein ⟨r²⟩=6Dt pin stays the CPU regression |
 | Nosé–Hoover (single chain) | ✓ | ✓ | Standalone NVT |
@@ -40,7 +40,7 @@ NaN) stops integration and is reported with atom tag and step.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | NVE / NVT / NPT | ✓ | ✓ | |
-| NPH (LAMMPS `fix nph`) | ✓ | ✓ | `NoseHooverNH` with `tau_T = 0` (CUDA: orthorhombic; t0 read once at build, then graph-capturable): FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
+| NPH (LAMMPS `fix nph`) | ✓ | ✓ | `NoseHooverNH` with `tau_T = 0` (CUDA: orthorhombic; t0 read once at build, then graph-capturable): FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`); takes an outside thermostat (`fix nph` + `fix temp/csvr`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
 | MTK NPT (diagonal) | ✓ | ✓ | `NoseHooverNH` (LAMMPS `fix npt`); CUDA orthorhombic, with PME or Ewald reciprocal virial |
 | Parrinello–Rahman NPT (full cell) | ✓ | ○ | CPU full-cell LJ regression; general-cell neighbor lists and spatial decomposition |
 | Surface-tension NPT | ✓ | ○ | Semi-isotropic |
