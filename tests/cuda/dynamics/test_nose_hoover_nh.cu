@@ -11,6 +11,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <stdexcept>
 
 #include "cuda/dynamics/md_parity_helpers.h"
 
@@ -93,4 +94,99 @@ TEST(NoseHooverNH, LaunchRemapsInitialBoxWithAtomCountUnderConstrainedDof) {
                 (2.0 * half + host.span(kAtom_vy)[0] * dt) * half, tol);
     npt.destroy({context, device});
     ATV::cuda::destroy(device);
+}
+
+namespace {
+
+/// Two unit masses moving apart along y at unit speed `v`.
+ATV::cpu::Frame moving_pair(double v) {
+    ATV::cpu::Frame host(2);
+    host.box = ATV::cpu::Box::cubic(10);
+    for (int i = 0; i < 2; ++i) {
+        host.span(ATV::kAtom_mass)[i] = 1;
+        host.span(ATV::kAtom_y)[i] = 2.0 + i;
+        host.span(ATV::kAtom_vy)[i] = i ? -v : v;
+    }
+    return host;
+}
+
+} // namespace
+
+TEST(NoseHooverNH, NphTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
+    using namespace ATV;
+    cpu::Frame host = moving_pair(1.0);
+    auto device = cpu::to_cuda(host);
+    ATV::cuda::Context context{};
+    context.md.n_dof_global = md::degrees_of_freedom(2);
+    const double T0 =
+        context.units.kinetic_energy.scale() * 2.0
+        / (context.md.n_dof_global * context.units.boltzmann_constant());
+    ATV::cuda::md::NoseHooverNH nph{0, 0, 0, 1, 0.2, 0, 1, 1};
+    EXPECT_FALSE(nph.thermostat());
+    nph.build({context, device});
+    EXPECT_NEAR(nph.reference_temperature(), T0, 1e-12 * T0);
+    nph.destroy({context, device});
+    ATV::cuda::destroy(device);
+
+    host = moving_pair(2.0);
+    device = cpu::to_cuda(host);
+    nph.build({context, device});
+    EXPECT_NEAR(nph.reference_temperature(), T0, 1e-12 * T0);
+    nph.destroy({context, device});
+    ATV::cuda::destroy(device);
+
+    ATV::cuda::md::NoseHooverNH ptemp{1.5, 0, 0, 1, 0.2};
+    device = cpu::to_cuda(host);
+    ptemp.build({context, device});
+    EXPECT_DOUBLE_EQ(ptemp.reference_temperature(), 1.5);
+    ptemp.destroy({context, device});
+    ATV::cuda::destroy(device);
+}
+
+TEST(NoseHooverNH, NphRejectsRampsColdStartsAndNegativeDamping) {
+    using ATV::cuda::md::NoseHooverNH;
+    EXPECT_THROW(NoseHooverNH(1, -1, 0, 1, 0.2), std::invalid_argument);
+    EXPECT_THROW(NoseHooverNH(1, 0, 0, 1, 0.2, 0, 3, 3, {true, true, true}, 2),
+                 std::invalid_argument);
+    EXPECT_THROW(NoseHooverNH(1, 1, 0, 0, 0.2), std::invalid_argument);
+    ATV::cpu::Frame host = moving_pair(0.0);
+    auto device = ATV::cpu::to_cuda(host);
+    ATV::cuda::Context context{};
+    context.md.n_dof_global = ATV::md::degrees_of_freedom(2);
+    NoseHooverNH nph(0, 0, 0, 1, 0.2);
+    EXPECT_THROW(nph.build({context, device}), std::runtime_error);
+    ATV::cuda::destroy(device);
+}
+
+TEST(NoseHooverNH, NphLaunchCanBeCapturedWithoutHostReadback) {
+    ATV::cpu::Frame host = moving_pair(1.0);
+    auto device = ATV::cpu::to_cuda(host);
+    cudaStream_t stream;
+    ATV_CUDA_CHECK(cudaStreamCreate(&stream));
+    ATV::cuda::Context context{};
+    context.stream = stream;
+    context.md.n_dof_global = ATV::md::degrees_of_freedom(2);
+    ATV::cuda::md::NoseHooverNH nph{0, 0, 0, 1000, 0.5};
+    nph.build({context, device});
+    nph.initialize_forces(
+        {context, device, ATV::slot_of(ATV::md::Phase::end_of_step), 0, true});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    cudaGraph_t graph;
+    ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
+    for (auto phase :
+         {ATV::md::Phase::initial_integrate, ATV::md::Phase::final_integrate,
+          ATV::md::Phase::end_of_step})
+        nph.launch({context, device, ATV::slot_of(phase), 0});
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+    cudaGraphExec_t executable;
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, graph, 0));
+    ATV_CUDA_CHECK(cudaGraphLaunch(executable, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    ATV::cuda::to_cpu(device, host);
+    EXPECT_TRUE(std::isfinite(host.box.volume()));
+    nph.destroy({context, device});
+    ATV_CUDA_CHECK(cudaGraphExecDestroy(executable));
+    ATV_CUDA_CHECK(cudaGraphDestroy(graph));
+    ATV::cuda::destroy(device);
+    ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }

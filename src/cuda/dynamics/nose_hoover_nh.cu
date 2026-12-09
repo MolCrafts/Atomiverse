@@ -1,5 +1,6 @@
 /// @file cuda/dynamics/nose_hoover_nh.cu
-/// @brief Device-resident MTK NPT. Scalar NHC laws are shared with CPU.
+/// @brief Device-resident FixNH: fix npt, or fix nph without the atom
+///        thermostat. Scalar NHC laws are shared with CPU.
 /// Ported from LAMMPS src/KOKKOS/fix_nh_kokkos.cpp and src/fix_nh.cpp,
 /// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
 /// Under Contract DE-AC04-94AL85000 the U.S. Government retains certain rights.
@@ -27,6 +28,8 @@ struct NptParameters {
     const ForceFault* fault;
     // The run's LAMMPS `units` factors.
     double boltz, mvv2e, ftm2v;
+    // LAMMPS `tstat_flag`; false is `fix nph` (`temperature` is then t0).
+    bool thermostat;
 };
 
 struct NptHistory {
@@ -44,12 +47,14 @@ __global__ void initialize_history(NptHistory* history, NptParameters p,
     h.kt = p.boltz * p.temperature;
     h.mass =
         ((double(p.atoms) + 1.0) * h.kt) / ((1.0 / p.tau_p) * (1.0 / p.tau_p));
-    for (int k = 0; k < p.atom_chain; ++k)
-        h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
+    if (p.thermostat) {
+        for (int k = 0; k < p.atom_chain; ++k)
+            h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
+        for (int k = 1; k < p.atom_chain; ++k)
+            h.dotdot_t[k] = -h.kt / h.qt[k];
+    }
     for (int k = 0; k < p.barostat_chain; ++k)
         h.qb[k] = h.kt * p.tau_p * p.tau_p;
-    for (int k = 1; k < p.atom_chain; ++k)
-        h.dotdot_t[k] = -h.kt / h.qt[k];
     for (int k = 1; k < p.barostat_chain; ++k)
         h.dotdot_b[k] = -h.kt / h.qb[k];
 }
@@ -75,8 +80,11 @@ __device__ void barostat_chain(NptHistory& h, const NptParameters& p) {
 
 __device__ void atom_chain(NptHistory& h, const NptParameters& p,
                            long long step, bool initial) {
-    if (initial) {
+    if (initial)
         barostat_chain(h, p);
+    if (!p.thermostat)
+        return;
+    if (initial) {
         h.kt = p.boltz
                * ATV::md::ramp_target(p.temperature, p.stop_temperature,
                                       step < p.last ? step + 1 : step, p.first,
@@ -164,13 +172,15 @@ __device__ void publish_energy(NptHistory& h, const NptParameters& p,
     for (int a = 0; a < 3; ++a)
         if (p.coupled[a])
             energy += 0.5 * h.mass * h.eps[a] * h.eps[a];
-    for (int k = 0; k < p.atom_chain; ++k)
-        energy += 0.5 * h.qt[k] * h.dot_t[k] * h.dot_t[k];
+    if (p.thermostat) {
+        for (int k = 0; k < p.atom_chain; ++k)
+            energy += 0.5 * h.qt[k] * h.dot_t[k] * h.dot_t[k];
+        energy += double(p.dof) * h.kt * h.eta_t[0];
+        for (int k = 1; k < p.atom_chain; ++k)
+            energy += h.kt * h.eta_t[k];
+    }
     for (int k = 0; k < p.barostat_chain; ++k)
         energy += 0.5 * h.qb[k] * h.dot_b[k] * h.dot_b[k];
-    energy += double(p.dof) * h.kt * h.eta_t[0];
-    for (int k = 1; k < p.atom_chain; ++k)
-        energy += h.kt * h.eta_t[k];
     if (p.barostat_chain)
         energy += p.pressure_dimensions * h.kt * h.eta_b[0];
     for (int k = 1; k < p.barostat_chain; ++k)
@@ -233,9 +243,11 @@ __global__ void final_chains(NptHistory* history, NptParameters p, double* ke,
         return;
     auto& h = *history;
     pressure_update(h, p, ke, scalars, cell);
-    atom_chain(h, p, current_step(step_ptr, step), false);
-    ATV::md::rescale_kinetic_stress(scalars->stress_kinetic, h.scale[0],
-                                    h.scale[1], h.scale[2]);
+    if (p.thermostat) {
+        atom_chain(h, p, current_step(step_ptr, step), false);
+        ATV::md::rescale_kinetic_stress(scalars->stress_kinetic, h.scale[0],
+                                        h.scale[1], h.scale[2]);
+    }
     barostat_chain(h, p);
     publish_energy(h, p, scalars, cell);
     clear_kinetic(ke);
@@ -385,9 +397,16 @@ NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure,
     : T_target_(temperature),
       T_stop_(stop_temperature < 0 ? temperature : stop_temperature),
       tau_T_(tau_t), P_target_(pressure), tau_P_(tau_p), dt_(dt), drag_(drag),
-      mtchain_(atom_chain), mpchain_(barostat_chain), couple_axis_(coupled),
-      T_live_(temperature) {
-    if (!(temperature > 0) || !(tau_t > 0) || !(tau_p > 0) || !(dt >= 0)
+      thermostat_(tau_t > 0), mtchain_(atom_chain), mpchain_(barostat_chain),
+      couple_axis_(coupled), T_live_(temperature) {
+    if (!(tau_t >= 0))
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_T must be positive (fix npt) or 0 (fix nph)");
+    if (!thermostat_ && stop_temperature >= 0)
+        throw std::invalid_argument(
+            "NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
+            "(tau_T > 0)");
+    if ((thermostat_ && !(temperature > 0)) || !(tau_p > 0) || !(dt >= 0)
         || atom_chain < 1 || barostat_chain < 0)
         throw std::invalid_argument("NoseHooverNH requires positive "
                                     "T/tau/chain lengths and nonnegative dt");
@@ -406,7 +425,40 @@ void NoseHooverNH::build(const BuildContext& ctx) {
             "on the CPU backend (NoseHooverNH / ParrinelloRahmanNPT)");
     state_ = std::make_unique<State>();
     auto& s = *state_;
-    s.parameters = {T_target_,
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    const auto& a = ctx.frame.atoms;
+    // FixNH::setup: without a thermostat the masses use t0, set once from
+    // ptemp or the current temperature (one readback, outside the loop).
+    if (!thermostat_ && t0_ == 0) {
+        t0_ = T_target_;
+        if (!(t0_ > 0)) {
+            const int n = ctx.frame.n_atoms();
+            double* ke = thrust::raw_pointer_cast(s.ke.data());
+            scale_reduce<false, true>
+                <<<std::max(1, grid_size(n)), kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass,
+                    thrust::raw_pointer_cast(s.history.data()), ke, n,
+                    ctx.frame.force_fault);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            double mv2 = 0;
+            ATV_CUDA_CHECK(cudaMemcpyAsync(&mv2, ke, sizeof(double),
+                                           cudaMemcpyDeviceToHost, stream));
+            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(ke, 0, s.ke.size() * sizeof(double), stream));
+            t0_ = ctx.runtime.units.kinetic_energy.scale() * mv2
+                  / (double(ctx.runtime.md.n_dof_global)
+                     * ctx.runtime.units.boltzmann_constant());
+            if (!(t0_ >= 1e-6)) {
+                t0_ = 0;
+                throw std::runtime_error(
+                    "cuda::md::NoseHooverNH: current temperature too close "
+                    "to zero; give T_target as the barostat reference "
+                    "temperature (LAMMPS ptemp)");
+            }
+        }
+    }
+    s.parameters = {thermostat_ ? T_target_ : t0_,
                     T_stop_,
                     tau_T_,
                     tau_P_,
@@ -425,7 +477,8 @@ void NoseHooverNH::build(const BuildContext& ctx) {
                     nullptr,
                     ctx.runtime.units.boltzmann_constant(),
                     ctx.runtime.units.kinetic_energy.scale(),
-                    ctx.runtime.units.velocity_impulse.scale()};
+                    ctx.runtime.units.velocity_impulse.scale(),
+                    thermostat_};
     s.chain.resize(4 * (mtchain_ + mpchain_));
     NptHistory h{};
     h.qt = thrust::raw_pointer_cast(s.chain.data());
@@ -436,7 +489,6 @@ void NoseHooverNH::build(const BuildContext& ctx) {
     h.eta_b = h.qb + mpchain_;
     h.dot_b = h.eta_b + mpchain_;
     h.dotdot_b = h.dot_b + mpchain_;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(thrust::raw_pointer_cast(s.chain.data()), 0,
                                    s.chain.size() * sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemcpy(thrust::raw_pointer_cast(s.history.data()), &h,
@@ -459,7 +511,7 @@ void NoseHooverNH::initialize_forces(const LaunchContext& ctx) {
 
 void NoseHooverNH::before_launch(const LaunchContext& ctx) {
     // Host mirror of the device ramp for T_target(); no device work.
-    if (ctx.at(ATV::md::Phase::initial_integrate))
+    if (thermostat_ && ctx.at(ATV::md::Phase::initial_integrate))
         T_live_ = ATV::md::ramp_target(
             T_target_, T_stop_, ctx.step < nlast_ ? ctx.step + 1 : ctx.step,
             nfirst_, nlast_);
@@ -483,8 +535,13 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     const auto& a = f.atoms;
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
         initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr, step); // P1-2
-        scale_reduce<true, true><<<blocks, kDefaultBlock, 0, stream>>>(
-            a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+        // fix nph: no atom chain, so P2 leaves the velocities unscaled.
+        if (thermostat_)
+            scale_reduce<true, true><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+        else
+            scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
         initial_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars, f.box,
                                               ctx.runtime.host_box); // P3-4,6
         scale_kick<true><<<blocks, kDefaultBlock, 0, stream>>>(
@@ -507,8 +564,9 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
             a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
         final_chains<<<1, 1, 0, stream>>>(history, p, ke, f.scalars, f.box,
                                           step_ptr, step); // P9-11
-        scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
-            a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault); // P10
+        if (thermostat_)
+            scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault); // P10
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }

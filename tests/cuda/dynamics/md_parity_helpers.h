@@ -658,6 +658,19 @@ inline std::vector<Case> cases() {
                  u.T(kT), u.time(40.0), u.P(50 * units::bar_to_ev_per_a3),
                  u.time(200.0), u.time(kDt)});
          }});
+    // LAMMPS fix nph: no atom thermostat, barostat chain at the starting
+    // temperature (t0 measured on each backend at build).
+    out.push_back({"NoseHooverNHNph", System::lj,
+                   [](cpu::md::MD& s, const Style& u) {
+                       s.set_integrator(cpu::md::NoseHooverNH{
+                           0.0, 0.0, u.P(50 * units::bar_to_ev_per_a3),
+                           u.time(200.0), u.time(kDt)});
+                   },
+                   [](cuda::md::MD& s, const Style& u) {
+                       s.set_integrator(cuda::md::NoseHooverNH{
+                           0.0, 0.0, u.P(50 * units::bar_to_ev_per_a3),
+                           u.time(200.0), u.time(kDt)});
+                   }});
     // A temperature ramp over the run span (host-side target today).
     out.push_back({"NoseHooverNHRamp", System::lj,
                    [](cpu::md::MD& s, const Style& u) {

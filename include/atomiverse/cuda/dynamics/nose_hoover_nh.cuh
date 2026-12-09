@@ -1,6 +1,6 @@
 /// @file cuda/dynamics/nose_hoover_nh.cuh
-/// @brief CUDA Martyna-Tobias-Klein NPT integrator (LAMMPS-equivalent
-///        `fix npt`).
+/// @brief CUDA port of LAMMPS FixNH with a barostat: `fix npt` (atom
+///        thermostat on) or `fix nph` (`tau_T == 0`, thermostat off).
 ///
 /// CUDA sibling of `cpu::md::NoseHooverNH`. Same algorithm (Tuckerman
 /// 2006 / Shinoda 2004 MTK) and Trotter ordering (P1–P11), same
@@ -50,8 +50,9 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief CUDA MTK NPT integrator. Same API surface and Trotter ordering
-///        as `cpu::md::NoseHooverNH`.
+/// @brief CUDA FixNH integrator. Same parameters, `fix nph` rule (t0 from
+///        `T_target` or the starting temperature, kept across runs) and
+///        Trotter ordering as `cpu::md::NoseHooverNH`.
 class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
@@ -77,6 +78,13 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
 
     /// @return Live thermostat setpoint [K] — for observers.
     double T_target() const noexcept { return T_live_; }
+    /// @brief Whether the atom thermostat runs (`tau_T > 0`, `fix npt`).
+    bool thermostat() const noexcept { return thermostat_; }
+    /// @brief Reference temperature [K]: the live setpoint with a
+    ///        thermostat, else the barostat t0 (0 before the first build).
+    double reference_temperature() const noexcept {
+        return thermostat_ ? T_live_ : t0_;
+    }
 
     bool changes_box(int stage) const override {
         return stage == slot_of(ATV::md::Phase::initial_integrate);
@@ -113,6 +121,10 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     // Configuration
     double T_target_, T_stop_;
     double tau_T_, P_target_, tau_P_, dt_, drag_;
+    /// @brief LAMMPS `tstat_flag`: false for `tau_T == 0` (`fix nph`).
+    bool thermostat_;
+    /// @brief LAMMPS `t0` [K] without a thermostat; 0 until the first build.
+    double t0_ = 0;
     int mtchain_, mpchain_, pdim_ = 3;
     std::array<bool, 3> couple_axis_;
     std::int64_t nfirst_ = 0, nlast_ = 0;

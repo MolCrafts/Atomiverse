@@ -592,8 +592,9 @@ void bind_cuda(nb::module_& m) {
                 }
             },
             nb::arg("integrator"),
-            "MTK NoseHooverNH (LAMMPS `fix npt`): integrator + thermostat + "
-            "barostat in one Trotter step; replaces VelocityVerlet.")
+            "NoseHooverNH (LAMMPS FixNH: `fix npt`, or `fix nph` with tau_T "
+            "= 0): integrator, optional thermostat and barostat in one "
+            "Trotter step; replaces VelocityVerlet.")
         .def(
             "set_integrator",
             [](CudaMdHandle& self, cuda::md::GearPC& integrator) {

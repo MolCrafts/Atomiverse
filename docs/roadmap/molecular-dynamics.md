@@ -39,7 +39,7 @@ NaN) stops integration and is reported with atom tag and step.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | NVE / NVT / NPT | ✓ | ✓ | |
-| NPH (LAMMPS `fix nph`) | ✓ | ○ | `NoseHooverNH` with `tau_T = 0`: FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
+| NPH (LAMMPS `fix nph`) | ✓ | ✓ | `NoseHooverNH` with `tau_T = 0` (CUDA: orthorhombic; t0 read once at build, then graph-capturable): FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](../../tests/cpu/dynamics/test_lammps_units_parity.cpp)) |
 | MTK NPT (diagonal) | ✓ | ✓ | `NoseHooverNH` (LAMMPS `fix npt`); CUDA orthorhombic, with PME or Ewald reciprocal virial |
 | Parrinello–Rahman NPT (full cell) | ✓ | ○ | CPU full-cell LJ regression; general-cell neighbor lists and spatial decomposition |
 | Surface-tension NPT | ✓ | ○ | Semi-isotropic |
