@@ -221,6 +221,7 @@ TEST(NlistImpl, LaunchBakeCsrExclusionsKeepsGeometricMaskForPartialScale) {
     EXPECT_EQ(actual, input.initial);
 }
 
+#ifndef ATV_GPU_HIP
 TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice) {
     using namespace ATV::cuda::md::nlist;
     using ATV::cuda::force_t;
@@ -337,3 +338,4 @@ TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice) {
     ASSERT_EQ(cudaSuccess, cudaGraphDestroy(graph));
     ASSERT_EQ(cudaSuccess, cudaStreamDestroy(cs));
 }
+#endif

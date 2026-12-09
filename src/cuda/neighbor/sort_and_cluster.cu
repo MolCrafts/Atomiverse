@@ -93,6 +93,7 @@ namespace {
 constexpr int kSortBlock = kDefaultBlock;
 constexpr int kSortItems = 4;
 constexpr int kSortTile = kSortBlock * kSortItems;
+constexpr int kMergeFanout = 4;
 
 __global__ void sort_spatial_tiles(const uint32_t* keys, const int* values,
                                    uint32_t* sorted_keys, int* sorted_values,
@@ -125,25 +126,27 @@ __global__ void merge_spatial_tiles(const uint32_t* keys, const int* values,
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count)
         return;
-    const long long base = (i / (2 * width)) * (2 * width);
-    const int middle = static_cast<int>(min(base + width, static_cast<long long>(count)));
-    const int end = static_cast<int>(min(base + 2 * width, static_cast<long long>(count)));
-    const bool left = i < middle;
-    const int other = left ? middle : static_cast<int>(base);
-    int lo = other;
-    int hi = left ? end : middle;
+    const long long base = (i / (kMergeFanout * width)) * (kMergeFanout * width);
+    const int run = (i - base) / width;
     const auto key = keys[i];
-    // Lower bound on the right, upper bound on the left. Equal keys
-    // retain input order just as in DeviceRadixSort::SortPairs.
-    while (lo < hi) {
-        const int mid = lo + (hi - lo) / 2;
-        if (keys[mid] < key || (!left && keys[mid] == key))
-            lo = mid + 1;
-        else
-            hi = mid;
+    int output = i - run * width;
+    // Rank within this group. Runs to the left precede this entry on ties.
+    for (int other = 0; other < kMergeFanout; ++other) {
+        const long long first = base + other * width;
+        if (other == run || first >= count)
+            continue;
+        int lo = static_cast<int>(first);
+        int hi = static_cast<int>(
+            min(first + width, static_cast<long long>(count)));
+        while (lo < hi) {
+            const int mid = lo + (hi - lo) / 2;
+            if (keys[mid] < key || (other < run && keys[mid] == key))
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        output += lo - static_cast<int>(first);
     }
-    const int rank = i - (left ? static_cast<int>(base) : middle);
-    const int output = static_cast<int>(base) + rank + lo - other;
     merged_keys[output] = key;
     merged_values[output] = values[i];
 }
@@ -157,28 +160,26 @@ void launch_radix_sort(uint32_t* keys_in, uint32_t* keys_out, int* values_in,
     if (rebuild_gate != nullptr) {
         if (num_items == 0)
             return;
-        // The block sort must read from the original arrays. Start in the
-        // output arrays, ping-pong between merges, and copy back only if needed.
+        // A block sort reads and writes only its own tile, so it may
+        // sort in place. Choose the first destination so the last merge
+        // writes the output and no gated copy is needed.
+        bool start_in_place = false;
+        for (long long width = kSortTile; width < num_items; width *= kMergeFanout)
+            start_in_place = !start_in_place;
+        auto* keys = start_in_place ? keys_in : keys_out;
+        auto* values = start_in_place ? values_in : values_out;
+        auto* next_keys = start_in_place ? keys_out : keys_in;
+        auto* next_values = start_in_place ? values_out : values_in;
         sort_spatial_tiles<<<grid_size(num_items, kSortTile), kSortBlock, 0, stream>>>(
-            keys_in, values_in, keys_out, values_out, num_items, rebuild_gate);
+            keys_in, values_in, keys, values, num_items, rebuild_gate);
         ATV_CUDA_CHECK(cudaGetLastError());
-        auto* keys = keys_out;
-        auto* values = values_out;
-        auto* next_keys = keys_in;
-        auto* next_values = values_in;
         const int grid = grid_size(num_items, kSortBlock);
-        for (long long width = kSortTile; width < num_items; width *= 2) {
+        for (long long width = kSortTile; width < num_items; width *= kMergeFanout) {
             merge_spatial_tiles<<<grid, kSortBlock, 0, stream>>>(
                 keys, values, next_keys, next_values, num_items, width, rebuild_gate);
             ATV_CUDA_CHECK(cudaGetLastError());
             std::swap(keys, next_keys);
             std::swap(values, next_values);
-        }
-        if (values != values_out) {
-            // A merge with a run covering the whole range is a straight copy.
-            merge_spatial_tiles<<<grid, kSortBlock, 0, stream>>>(
-                keys, values, keys_out, values_out, num_items, num_items, rebuild_gate);
-            ATV_CUDA_CHECK(cudaGetLastError());
         }
         return;
     }
