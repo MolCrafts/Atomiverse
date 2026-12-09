@@ -17,10 +17,12 @@
 
 #include "atomiverse/core/precision.h"
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/types.h"
@@ -259,6 +261,17 @@ class Component {
     /// `runtime.device_step`). The backend captures runs of such components
     /// into one graph per step signature. Default false: launched directly.
     virtual bool graph_capturable() const { return false; }
+
+    /// @brief The force-field term this component computes, which places it
+    ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
+    ///        none for anything else.
+    virtual std::optional<ATV::md::RespaTerm> respa_term() const {
+        return std::nullopt;
+    }
+    /// @brief Whether this component runs correctly under `run_style respa`
+    ///        (LAMMPS `*_respa` hooks). It then reads `ctx.runtime.md.
+    ///        respa_level`; the rule is `ATV::md::respa_op_levels`.
+    virtual bool supports_respa() const { return false; }
 
     /// @brief Changes whenever state baked into a captured launch changes
     ///        (active count, attached hooks). Part of the step-graph key.

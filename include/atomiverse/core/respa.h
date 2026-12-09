@@ -11,15 +11,35 @@
 #pragma once
 
 #include <array>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "atomiverse/core/plan.h"
+#include "atomiverse/core/stage.h"
 
 namespace ATV {
 namespace md {
 
 /// @brief Force kinds a `run_style respa` keyword places on a level.
 enum class RespaTerm : int { bond, angle, dihedral, improper, pair, kspace };
+
+/// @brief One action of a rRESPA step, in LAMMPS `Respa::recurse` order.
+struct RespaEvent {
+    enum class Kind {
+        load,      ///< `copy_flevel_f`: the level's stored forces into f.
+        integrate, ///< `initial_integrate_respa` + `post_integrate_respa`.
+        neighbor,  ///< Outermost level: neighbor decide / rebuild.
+        refresh,   ///< Innermost level: forward comm of the drifted atoms.
+        force,     ///< `force_clear`, the level's forces, `post_force_respa`.
+        final,     ///< `final_integrate_respa`.
+        store,     ///< `copy_f_flevel`: f into the level's store.
+    };
+    Kind kind;
+    int level; ///< 0-based level.
+    int iloop; ///< Pass of this level within one pass of the next level out.
+};
 
 /// @brief `run_style respa N n1 ... n(N-1) [keyword level ...]`.
 ///
@@ -85,7 +105,35 @@ class Respa {
         return dt;
     }
 
+    /// @brief One step as LAMMPS `Respa::run` walks it: `recurse(N-1)`.
+    ///        The caller then sums the levels (`sum_flevel_f`) and runs
+    ///        end_of_step.
+    std::vector<RespaEvent> step_events() const {
+        std::vector<RespaEvent> events;
+        recurse(outermost(), events);
+        return events;
+    }
+
   private:
+    void recurse(int level, std::vector<RespaEvent>& events) const {
+        using K = RespaEvent::Kind;
+        events.push_back({K::load, level, 0});
+        for (int iloop = 0; iloop < loop(level); ++iloop) {
+            events.push_back({K::integrate, level, iloop});
+            // LAMMPS: neighbor decision at the outermost level, forward
+            // comm at the innermost one, nothing in between.
+            if (level == outermost())
+                events.push_back({K::neighbor, level, iloop});
+            else if (level == 0)
+                events.push_back({K::refresh, level, iloop});
+            if (level > 0)
+                recurse(level - 1, events);
+            events.push_back({K::force, level, iloop});
+            events.push_back({K::final, level, iloop});
+        }
+        events.push_back({K::store, level, 0});
+    }
+
     static int index(RespaTerm term) { return static_cast<int>(term); }
 
     // Respa::Respa defaults: angle follows bond, dihedral follows angle,
@@ -103,6 +151,50 @@ class Respa {
     std::vector<int> loop_;
     std::array<int, 6> requested_{};
 };
+
+/// @brief Level of every op of an MD plan under `respa`: -1 runs on every
+///        level, k >= 0 on level k only.
+///
+/// A force-field term (`Component::respa_term()`) computes on its level. A
+/// component that `supports_respa()` steps every level in the integration
+/// and pre-force phases (LAMMPS `*_integrate_respa`, `force_clear`,
+/// `pre_force_respa`) and acts on the outermost level in the force and
+/// post-force phases (the LAMMPS default `ilevel_respa`). Any other
+/// component of those phases is refused: LAMMPS would call none of its
+/// hooks, and it must not run silently on the wrong level. Neighbor and
+/// end-of-step phases run once per step, as under Verlet.
+/// @throws std::invalid_argument naming the first refused component.
+template <class Component>
+std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan,
+                                              const Respa& respa) {
+    std::vector<std::vector<int>> levels(plan.slots.size());
+    for (std::size_t s = 0; s < plan.slots.size(); ++s) {
+        const auto& slot = plan.slots[s];
+        levels[s].assign(slot.ops.size(), -1);
+        const auto phase = static_cast<Phase>(slot.phase);
+        const bool every_level =
+            phase == Phase::initial_integrate || phase == Phase::post_integrate
+            || phase == Phase::pre_force || phase == Phase::final_integrate;
+        const bool one_level =
+            phase == Phase::force || phase == Phase::post_force;
+        if (!every_level && !one_level)
+            continue;
+        for (std::size_t o = 0; o < slot.ops.size(); ++o) {
+            const auto& c = *slot.ops[o].component;
+            const std::optional<RespaTerm> term = c.respa_term();
+            if (one_level && term)
+                levels[s][o] = respa.level(*term);
+            else if (c.supports_respa())
+                levels[s][o] = one_level ? respa.outermost() : -1;
+            else
+                throw std::invalid_argument(
+                    c.name() + " (" + phase_names(Phase{})[s]
+                    + " phase) is not compatible with run_style respa; "
+                      "remove it or run with velocity Verlet");
+        }
+    }
+    return levels;
+}
 
 } // namespace md
 } // namespace ATV

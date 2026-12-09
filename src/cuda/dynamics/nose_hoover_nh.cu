@@ -151,13 +151,13 @@ __device__ void pressure_update(NptHistory& h, const NptParameters& p,
 
 /// The next cell (P6) from the current strain rate. The cell itself is
 /// committed by the position propagation, which reads only `next_box`.
-__device__ void next_cell(NptHistory& h, const NptParameters& p,
-                          const geom_t* cell, Box seed) {
+__device__ void next_cell(NptHistory& h, const geom_t* cell, Box seed,
+                          double dt) {
     geom_t next[9];
     for (int k = 0; k < 9; ++k)
         next[k] = cell[k];
     for (int a = 0; a < 3; ++a) {
-        const double half = exp(0.5 * p.dt * h.eps[a]);
+        const double half = exp(0.5 * dt * h.eps[a]);
         h.half_dilation[a] = half;
         next[4 * a] = cell[4 * a] * half * half;
     }
@@ -206,18 +206,26 @@ __global__ void initial_chains(NptHistory* history, NptParameters p,
     atom_chain(*history, p, current_step(step_ptr, step), true);
 }
 
-/// initial_integrate P3-P4 and the P6 cell: strain rate from the scaled
-/// kinetic tensor, the barostat velocity scale and the next cell.
+/// initial_integrate P3-P4: strain rate from the scaled kinetic tensor and
+/// the barostat velocity scale.
 __global__ void initial_barostat(NptHistory* history, NptParameters p,
                                  double* ke, const SystemScalars* scalars,
-                                 const geom_t* cell, Box seed) {
+                                 const geom_t* cell) {
     if (state_frozen(p.fault))
         return;
     auto& h = *history;
     pressure_update(h, p, ke, scalars, cell);
     barostat_scale(h, p);
-    next_cell(h, p, cell, seed);
     clear_kinetic(ke);
+}
+
+/// The P6 cell of one drift over `dt`: the run step, or the innermost
+/// rRESPA step (LAMMPS `remap` with `dto` = dt/2, before and after `nve_x`).
+__global__ void drift_cell(NptHistory* history, NptParameters p,
+                           const geom_t* cell, Box seed, double dt) {
+    if (state_frozen(p.fault))
+        return;
+    next_cell(*history, cell, seed, dt);
 }
 
 /// end_of_step P8: measured kinetic energy, then the barostat scale.
@@ -533,28 +541,51 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     const long long* step_ptr = ctx.runtime.device_step;
     const long long step = static_cast<long long>(ctx.step);
     const auto& a = f.atoms;
+    // LAMMPS FixNH::initial_integrate_respa / final_integrate_respa: chains
+    // and barostat on the outermost level, a kick with the level's own step
+    // on every level, remap and drift on the innermost level. Under Verlet
+    // the one level is both.
+    const int level = ctx.runtime.md.respa_level;
+    const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
+    const bool outermost = !respa || level == respa->outermost();
+    const bool innermost = !respa || level == 0;
+    const double level_dt = respa ? respa->step(level, dt_) : dt_;
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
-        initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr, step); // P1-2
-        // fix nph: no atom chain, so P2 leaves the velocities unscaled.
-        if (thermostat_)
-            scale_reduce<true, true><<<blocks, kDefaultBlock, 0, stream>>>(
-                a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
-        else
-            scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
-                a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
-        initial_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars, f.box,
-                                              ctx.runtime.host_box); // P3-4,6
-        scale_kick<true><<<blocks, kDefaultBlock, 0, stream>>>(
-            a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history, f.force_fault,
-            a.tag, step_ptr, step, mixed_t(0.5 * dt_), mixed_t(p.ftm2v),
-            n); // P4-5
-        propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
-            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
-            a.image, history, f.box, mixed_t(dt_), n, f.force_fault); // P6
+        if (outermost) {
+            initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr,
+                                                step); // P1-2
+            // fix nph: no atom chain, so P2 leaves the velocities unscaled.
+            if (thermostat_)
+                scale_reduce<true, true><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+            else
+                scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+            initial_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars,
+                                                  f.box); // P3-4
+            scale_kick<true><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                f.force_fault, a.tag, step_ptr, step, mixed_t(0.5 * level_dt),
+                mixed_t(p.ftm2v), n); // P4-5
+        } else {
+            scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                f.force_fault, a.tag, step_ptr, step, mixed_t(0.5 * level_dt),
+                mixed_t(p.ftm2v), n);
+        }
+        if (innermost) {
+            drift_cell<<<1, 1, 0, stream>>>(history, p, f.box,
+                                            ctx.runtime.host_box,
+                                            level_dt); // P6 cell
+            propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
+                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
+                a.image, history, f.box, mixed_t(level_dt), n,
+                f.force_fault); // P6
+        }
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
         scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
             a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history, f.force_fault,
-            a.tag, step_ptr, step, mixed_t(0.5 * dt_), mixed_t(p.ftm2v),
+            a.tag, step_ptr, step, mixed_t(0.5 * level_dt), mixed_t(p.ftm2v),
             n); // P7
     } else if (ctx.at(ATV::md::Phase::end_of_step)) {
         scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(

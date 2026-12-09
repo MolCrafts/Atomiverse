@@ -12,6 +12,10 @@ namespace cpu {
 /// @brief Non-bonded pair Potential (PairLJCut → PairPotential → Component).
 class PairPotential : public Potential, public NeighborConsumer {
   public:
+    /// @brief rRESPA: computes on the `pair` level (LAMMPS `level_pair`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::pair;
+    }
     const NeighborConsumer* as_neighbor_consumer() const override {
         return this;
     }

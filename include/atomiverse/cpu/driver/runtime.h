@@ -288,7 +288,9 @@ class Runtime {
     void step_verlet_(BigInt step_idx);
     /// LAMMPS Verlet::run neighbor block: decide, then forward comm or
     /// exchange + sort + borders + neighbor build. Shared by both styles.
-    void neighbor_pass_(BigInt step_idx);
+    /// @param forward_if_kept Forward comm when the list is kept (Verlet);
+    ///        rRESPA leaves that to its innermost level.
+    void neighbor_pass_(BigInt step_idx, bool forward_if_kept);
 
     // ── rRESPA (LAMMPS src/respa.cpp) ─────────────────────────────────
     /// Level of every op of every slot under `context_.md.respa`: -1 runs
@@ -307,7 +309,6 @@ class Runtime {
     bool respa_columns_ready_() const;
     void respa_add_columns_();
     void step_respa_(BigInt step_idx);
-    void respa_recurse_(int level, BigInt step_idx);
     void respa_store_(int level);
     void respa_load_(int level);
     void respa_sum_();

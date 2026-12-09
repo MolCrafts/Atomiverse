@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
 #include "molpy_frame_bridge.h"
+#include "respa_schedule.h"
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -18,7 +19,9 @@
 #endif
 #include <array>
 #include <memory>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -535,6 +538,17 @@ void bind_cuda(nb::module_& m) {
         [](const CudaMdHandle& h, const char*) { h.require_configurable(); });
     md.def(nb::init<>())
         .def("build", [](CudaMdHandle& self) { self.driver.build(); })
+        .def(
+            "set_respa",
+            [](CudaMdHandle& self, std::vector<int> loop,
+               const std::map<std::string, int>& levels) {
+                self.require_configurable();
+                self.driver.set_respa(
+                    ATV::python::respa_schedule(std::move(loop), levels));
+            },
+            nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
+            "LAMMPS `run_style respa` on one GPU; same arguments and rules "
+            "as the CPU MD.set_respa.")
         .def(
             "set_capture_buffer_bytes",
             [](CudaMdHandle& self, std::uint64_t bytes) {

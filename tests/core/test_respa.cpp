@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 
 #include <stdexcept>
+#include <tuple>
+#include <vector>
 
 #include "atomiverse/core/respa.h"
 
@@ -60,6 +62,39 @@ TEST(Respa, LevelsMustNotDecreaseFromBondToKspace) {
     Respa ok({4});
     ok.set_level(T::pair, 2).set_level(T::bond, 1);
     EXPECT_NO_THROW(ok.check());
+}
+
+TEST(Respa, StepEventsFollowLammpsRecurse) {
+    // run_style respa 2 2: Respa::run -> recurse(1) -> recurse(0) twice.
+    using K = ATV::md::RespaEvent::Kind;
+    const std::vector<std::tuple<K, int, int>> want{
+        {K::load, 1, 0},    {K::integrate, 1, 0}, {K::neighbor, 1, 0},
+        {K::load, 0, 0},    {K::integrate, 0, 0}, {K::refresh, 0, 0},
+        {K::force, 0, 0},   {K::final, 0, 0},     {K::integrate, 0, 1},
+        {K::refresh, 0, 1}, {K::force, 0, 1},     {K::final, 0, 1},
+        {K::store, 0, 0},   {K::force, 1, 0},     {K::final, 1, 0},
+        {K::store, 1, 0}};
+    const auto events = Respa({2}).step_events();
+    ASSERT_EQ(events.size(), want.size());
+    for (std::size_t k = 0; k < want.size(); ++k) {
+        EXPECT_EQ(events[k].kind, std::get<0>(want[k])) << k;
+        EXPECT_EQ(events[k].level, std::get<1>(want[k])) << k;
+        EXPECT_EQ(events[k].iloop, std::get<2>(want[k])) << k;
+    }
+}
+
+TEST(Respa, ThreeLevelsReachTheInnermostLevelLoopProductTimes) {
+    // run_style respa 3 2 3: 2 * 3 = 6 innermost passes per step.
+    using K = ATV::md::RespaEvent::Kind;
+    int inner = 0, middle = 0, neighbor = 0;
+    for (const auto& e : Respa({3, 2}).step_events()) {
+        inner += e.kind == K::integrate && e.level == 0;
+        middle += e.kind == K::integrate && e.level == 1;
+        neighbor += e.kind == K::neighbor;
+    }
+    EXPECT_EQ(inner, 6);
+    EXPECT_EQ(middle, 2);
+    EXPECT_EQ(neighbor, 1);
 }
 
 TEST(Respa, RejectsMalformedSchedules) {

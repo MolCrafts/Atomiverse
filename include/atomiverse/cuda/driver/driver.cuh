@@ -362,6 +362,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @param frame Host-resident system state, transferred to the device.
     virtual bool uses_electronic_frame() const { return false; }
     virtual void prepare_clocks_(const units::UnitSystem&) {}
+    /// @brief Publish the run's integration schedule (rRESPA) on the
+    ///        Context before any component builds; mirrors the CPU hook.
+    virtual void publish_schedule_(cuda::Context&) {}
 
     void setup_pass(cpu::Frame& frame) {
         if (!units::has_frame_units(frame))
@@ -394,6 +397,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         // is what makes a nested loop physically unable to stop its parent.
         this->backend_->context().loop.status = &status_;
         this->backend_->context().loop.metrics = &metrics_;
+        publish_schedule_(this->backend_->context());
         this->backend_->build_components();
         mark_built_from_pending_();
         status_.reset();

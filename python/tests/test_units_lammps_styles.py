@@ -514,12 +514,14 @@ def _molecular_md(device: str, style: str, kind: str) -> MD:
     return sim
 
 
-def _respa_md(respa: list[int] | None, thermostat: bool = False, nemd: bool = False) -> MD:
+def _respa_md(
+    respa: list[int] | None, thermostat: bool = False, nemd: bool = False, device: str = "cpu"
+) -> MD:
     """The molecular system in real units, without SHAKE, under velocity
     Verlet or ``run_style respa`` with the LAMMPS defaults (bonded terms
     inner, pair and kspace outer). ``nemd``: the NEMD stack instead of
     ``fix nve`` (``fix nph`` + ``fix temp/csvr`` + ``fix efield``)."""
-    sim = MD(units="real")
+    sim = MD(device=device, units="real")
     sim.set_neighbor(NeighborList(_CUTOFF, 2.0))
     lj = [
         av.LJTypeCoeff(1, 1, 0.09, 3.6),
@@ -572,6 +574,19 @@ def test_respa_nemd_stack_with_one_inner_step_is_velocity_verlet() -> None:
 
 
 @needs_kspace
+@pytest.mark.parametrize("device", DEVICES[1:])
+def test_respa_nemd_stack_on_cuda_follows_the_cpu(device: str) -> None:
+    """One GPU runs the same rRESPA step as the CPU driver (which matches
+    LAMMPS): 100 steps of the NEMD stack with n1 = 4."""
+    out = {}
+    for dev in ("cpu", device):
+        frame = _molecules()
+        _respa_md([4], nemd=True, device=dev).run(frame, 100)
+        out[dev] = _cols(frame, ("x", "y", "z"))
+    np.testing.assert_allclose(out[device], out["cpu"], rtol=0, atol=1e-6)
+
+
+@needs_kspace
 def test_respa_inner_steps_change_the_trajectory() -> None:
     """n1 = 4 is a different integrator: the run must not silently fall
     back to velocity Verlet."""
@@ -585,7 +600,7 @@ def test_respa_inner_steps_change_the_trajectory() -> None:
 
 @needs_kspace
 def test_respa_refuses_a_fix_without_respa_hooks() -> None:
-    with pytest.raises(RuntimeError, match="run_style respa"):
+    with pytest.raises(ValueError, match="run_style respa"):
         _respa_md([4], thermostat=True).run(_molecules(), 1)
 
 

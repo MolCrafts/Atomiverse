@@ -16,6 +16,10 @@ namespace cuda {
 
 class Dihedral : public cuda::Potential {
   public:
+    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::dihedral;
+    }
     Role role() const override { return 0; }
     ~Dihedral() override = default;
 

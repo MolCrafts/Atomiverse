@@ -4,6 +4,7 @@
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/precision.h"
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <map>
@@ -12,10 +13,12 @@
 #include <vector>
 
 #include "atomiverse/core/driver_template_impl.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/constraint_protocol.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/cuda/device/timer.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
@@ -272,6 +275,7 @@ void Backend::apply_demand_(LaunchContext& ctx, BigInt step) const {
 void Backend::build_components() {
     forget_graphs_(); // captured segments bake component buffers
     build_plan(*plan_);
+    compile_respa_();
     ATV_CUDA_CHECK(
         cudaStreamSynchronize(static_cast<cudaStream_t>(context_.stream)));
     if (timer_)
@@ -308,21 +312,55 @@ void Backend::prepare_run(BigInt step_idx) {
         ~DispatchGuard() { active = saved; }
     } guard{dispatching_, dispatching_};
     dispatching_ = true;
-    plan_->prepare_forces(
-        [](int) {},
-        [&](const auto& slot, const auto& op, bool force_slot) {
-            LaunchContext ctx{context_, frame_, slot.phase, step_idx};
-            ctx.initializing_forces = true;
-            ctx.forces_requested &= slot.forces_requested;
-            // The initial evaluation is what run(frame, 0) reports, and what
-            // a step-0 barostat reads: energy always, virial when demanded.
-            ctx.stress_requested &= slot.stress_requested
-                                    && (!gate_evaluation_ || virial_demanded_);
-            if (force_slot)
-                op.component->launch(ctx);
-            else
-                op.component->initialize_forces(ctx);
-        });
+    auto visit = [&](const auto& slot, const auto& op, bool force_slot) {
+        LaunchContext ctx{context_, frame_, slot.phase, step_idx};
+        ctx.initializing_forces = true;
+        ctx.forces_requested &= slot.forces_requested;
+        // The initial evaluation is what run(frame, 0) reports, and what
+        // a step-0 barostat reads: energy always, virial when demanded.
+        ctx.stress_requested &=
+            slot.stress_requested && (!gate_evaluation_ || virial_demanded_);
+        if (force_slot)
+            op.component->launch(ctx);
+        else
+            op.component->initialize_forces(ctx);
+    };
+    if (respa_events_.empty()) {
+        plan_->prepare_forces([](int) {}, visit);
+    } else {
+        // LAMMPS Respa::setup: every level's forces from a clean start,
+        // stored per level, then summed for the setup consumers.
+        using P = ATV::md::Phase;
+        struct RestoreLevel {
+            DynamicsServices& md;
+            ~RestoreLevel() { md.respa_level = md.respa_loop = -1; }
+        } restore{context_.md};
+        auto setup_phase = [&](P phase, int level) {
+            const int s = slot_of(phase);
+            const auto& slot = plan_->slots[static_cast<std::size_t>(s)];
+            context_.md.respa_level = level;
+            context_.md.respa_loop = level < 0 ? -1 : 0;
+            for (std::size_t o = 0; o < slot.ops.size(); ++o) {
+                const int op_level =
+                    respa_op_level_[static_cast<std::size_t>(s)][o];
+                if (level >= 0 && op_level >= 0 && op_level != level)
+                    continue;
+                visit(slot, slot.ops[o], phase == P::force);
+            }
+        };
+        const auto stream = static_cast<cudaStream_t>(context_.stream);
+        for (P phase :
+             {P::post_integrate, P::pre_exchange, P::pre_neighbor, P::neighbor})
+            setup_phase(phase, -1);
+        for (int level = 0; level < respa_levels_; ++level) {
+            setup_phase(P::pre_force, level);
+            setup_phase(P::force, level);
+            setup_phase(P::post_force, level);
+            run_builtin_(Builtin::respa_store, level, stream);
+        }
+        run_builtin_(Builtin::respa_sum, -1, stream);
+        setup_phase(P::end_of_step, -1);
+    }
     forces_ready_ = true;
 }
 
@@ -385,7 +423,18 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx,
         || end_phase > static_cast<int>(plan.slots.size()))
         throw std::invalid_argument(
             "CUDA Backend phase range is outside the loaded plan");
-    const bool timed = timer_ && !dispatching_;
+    // A nested driver dispatches from inside its parent's launch: keep the
+    // parent's walk state.
+    struct RestoreWalk {
+        Backend& b;
+        bool graphed, timed;
+        ~RestoreWalk() {
+            b.walk_graphed_ = graphed;
+            b.walk_timed_ = timed;
+        }
+    } restore{*this, walk_graphed_, walk_timed_};
+    walk_graphed_ = false;
+    walk_timed_ = timer_ && !dispatching_;
     struct DispatchGuard {
         bool& active;
         bool saved;
@@ -393,51 +442,7 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx,
     } guard{dispatching_, dispatching_};
     dispatching_ = true;
     for (int phase = first_phase; phase < end_phase; ++phase) {
-        auto& slot = plan.slots[static_cast<std::size_t>(phase)];
-        if (slot.ops.empty())
-            continue;
-        for (auto& op : slot.ops) {
-            if (op.frequency > 0
-                && step_idx % op.frequency != op.frequency_phase
-                && !(step_idx == report_step_
-                     && op.component->samples_final_step()))
-                continue;
-            auto stream = static_cast<cudaStream_t>(
-                (op.scheduling == Scheduling::deferrable)
-                    ? context_.defer_stream
-                    : context_.stream);
-            LaunchContext ctx{context_, frame_, slot.phase, step_idx};
-            ctx.forces_requested &= slot.forces_requested;
-            ctx.stress_requested &= slot.stress_requested;
-            apply_demand_(ctx, step_idx);
-            // Host admission (capture-buffer backpressure), before any
-            // device work of this launch is enqueued.
-            op.component->before_launch(ctx);
-            if (timed)
-                timer_->impl()->begin(stream);
-            try {
-                op.component->launch(ctx);
-            } catch (...) {
-                if (timed) {
-                    try {
-                        timer_->impl()->end(stream, slot.phase,
-                                            op.component->name());
-                    } catch (...) {
-                        // Profiling failure must not replace the component error.
-                    }
-                    try {
-                        timer_->impl()->flush();
-                    } catch (...) {
-                        // Consume the pending batch even if recording end failed.
-                    }
-                }
-                throw;
-            }
-            if (op.component->changes_box(slot.phase))
-                publish_box_();
-            if (timed)
-                timer_->impl()->end(stream, slot.phase, op.component->name());
-        }
+        walk_slot_(plan, phase, -1, -1, step_idx);
         // Per-phase syncs intentionally removed
         // (cuda-md-review-cleanup-03-launch-purity ac-005):
         //   - Components within a phase already serialize via CUDA's
@@ -451,8 +456,6 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx,
         //   - End-of-run sync happens in Backend::sync() / retrieve(). No
         //     component waits on the device inside a step (iron law 10);
         //     host-consumed values arrive through async copies.
-        if (timed)
-            timer_->impl()->flush();
     }
 }
 
@@ -465,7 +468,9 @@ void Backend::step(BigInt step_idx) {
     sync_device_step_(step_idx);
     // MD steps replay captured segments; a profiled step stays eager so the
     // timer brackets every component.
-    if (gate_evaluation_ && !timer_) {
+    if (!respa_events_.empty()) {
+        execute_step_respa_(step_idx, gate_evaluation_ && !timer_);
+    } else if (gate_evaluation_ && !timer_) {
         execute_step_graphed_(step_idx);
     } else {
         execute_phases(step_idx, 0, static_cast<int>(plan_->slots.size()));
@@ -507,116 +512,380 @@ void Backend::forget_graphs_() noexcept {
 
 // One MD step as replayed segments: consecutive graph-capturable main-stream
 // components form a segment captured once per signature (components, phase,
-// evaluation flags) and replayed from a GraphRing; any other component is
-// launched directly between segments. The device step advance closes the
-// last segment. Launch order and stream order are those of execute_phases.
+// evaluation flags, rRESPA level, builtins) and replayed from a GraphRing;
+// any other component is launched directly between segments. The device step
+// advance closes the last segment. Launch order and stream order are those
+// of execute_phases.
 void Backend::execute_step_graphed_(BigInt step_idx) {
-    const auto& plan = *plan_;
-    const auto stream = static_cast<cudaStream_t>(context_.stream);
-    auto& segment = segment_;
-    segment.clear();
-    std::size_t ordinal = 0;
-    auto flush = [&] {
-        if (segment.empty())
-            return;
-        auto& key = segment_key_;
-        key.clear();
-        for (const auto& e : segment) {
-            key.push_back(reinterpret_cast<std::uintptr_t>(e.component));
-            key.push_back(e.component ? static_cast<std::uintptr_t>(
-                                            e.component->graph_epoch())
-                                      : 0);
-            key.push_back(static_cast<std::uintptr_t>(e.phase) << 4
-                          | (e.forces ? 1u : 0u) | (e.energy ? 2u : 0u)
-                          | (e.stress ? 4u : 0u) | (e.box ? 8u : 0u));
-        }
-        if (ordinal >= segment_memo_.size())
-            segment_memo_.resize(ordinal + 1);
-        SegmentMemo& memo = segment_memo_[ordinal++];
-        if (memo.ring && memo.key == key) {
-            ATV_CUDA_CHECK(memo.ring->launch(stream));
-            segment.clear();
-            return;
-        }
-        auto found = step_graphs_.find(key);
-        if (found == step_graphs_.end()) {
-            // One capture per ring slot: a spliced conditional node (the
-            // neighbor rebuild) allows a single instantiation per graph.
-            auto capture = [&]() -> cudaGraph_t {
-                cudaGraph_t graph = nullptr;
-                ATV_CUDA_CHECK(cudaStreamBeginCapture(
-                    stream, cudaStreamCaptureModeThreadLocal));
-                try {
-                    for (const auto& e : segment) {
-                        if (!e.component) {
-                            advance_step_k<<<1, 1, 0, stream>>>(device_step_);
-                            continue;
-                        }
-                        LaunchContext ctx{context_, frame_, e.phase, step_idx};
-                        ctx.forces_requested = e.forces;
-                        ctx.energy_requested = e.energy;
-                        ctx.stress_requested = e.stress;
-                        e.component->launch(ctx);
-                        if (e.box)
-                            publish_box_();
-                    }
-                } catch (...) {
-                    cudaStreamEndCapture(stream, &graph);
-                    if (graph)
-                        cudaGraphDestroy(graph);
-                    throw;
-                }
-                ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-                return graph;
-            };
-            GraphRing ring;
-            ring.build(capture);
-            found = step_graphs_.emplace(key, std::move(ring)).first;
-        }
-        memo.key = key;
-        memo.ring = &found->second;
-        ATV_CUDA_CHECK(found->second.launch(stream));
-        segment.clear();
-    };
+    walk_begin_(step_idx, /*graphed=*/true);
     struct DispatchGuard {
         bool& active;
         bool saved;
         ~DispatchGuard() { active = saved; }
     } guard{dispatching_, dispatching_};
     dispatching_ = true;
-    for (const auto& slot : plan.slots) {
-        for (const auto& op : slot.ops) {
-            if (op.frequency > 0
-                && step_idx % op.frequency != op.frequency_phase
-                && !(step_idx == report_step_
-                     && op.component->samples_final_step()))
-                continue;
-            LaunchContext ctx{context_, frame_, slot.phase, step_idx};
-            ctx.forces_requested &= slot.forces_requested;
-            ctx.stress_requested &= slot.stress_requested;
-            apply_demand_(ctx, step_idx);
-            // Host admission once per execution, replayed or not, before the
-            // segment holding this launch is enqueued: the one point where a
-            // full capture buffer may hold the stepping thread (iron law
-            // 10's sanctioned exception), never inside a graph.
-            op.component->before_launch(ctx);
-            const bool box = op.component->changes_box(slot.phase);
-            if (op.scheduling != Scheduling::deferrable
-                && op.component->graph_capturable()) {
-                segment.push_back({op.component, slot.phase,
-                                   ctx.forces_requested, ctx.energy_requested,
-                                   ctx.stress_requested, box});
-                continue;
+    for (const auto& slot : plan_->slots)
+        walk_slot_(*plan_, slot.phase, -1, -1, step_idx);
+    walk_end_(step_idx);
+}
+
+void Backend::walk_begin_(BigInt step_idx, bool graphed) {
+    (void)step_idx;
+    walk_graphed_ = graphed;
+    walk_timed_ = !graphed && timer_ && !dispatching_;
+    walk_ordinal_ = 0;
+    segment_.clear();
+}
+
+void Backend::launch_eager_(const Operation<Component>& op, LaunchContext& ctx,
+                            bool timed) {
+    auto stream = static_cast<cudaStream_t>(
+        (op.scheduling == Scheduling::deferrable) ? context_.defer_stream
+                                                  : context_.stream);
+    if (timed)
+        timer_->impl()->begin(stream);
+    try {
+        op.component->launch(ctx);
+    } catch (...) {
+        if (timed) {
+            try {
+                timer_->impl()->end(stream, ctx.stage, op.component->name());
+            } catch (...) {
+                // Profiling failure must not replace the component error.
             }
-            flush();
-            op.component->launch(ctx);
-            if (box)
-                publish_box_();
+            try {
+                timer_->impl()->flush();
+            } catch (...) {
+                // Consume the pending batch even if recording end failed.
+            }
+        }
+        throw;
+    }
+    if (op.component->changes_box(ctx.stage))
+        publish_box_();
+    if (timed)
+        timer_->impl()->end(stream, ctx.stage, op.component->name());
+}
+
+void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level,
+                         int iloop, BigInt step_idx) {
+    const auto& slot = plan.slots[static_cast<std::size_t>(phase)];
+    if (slot.ops.empty())
+        return;
+    struct RestoreLevel {
+        DynamicsServices& md;
+        int level, iloop;
+        ~RestoreLevel() {
+            md.respa_level = level;
+            md.respa_loop = iloop;
+        }
+    } restore{context_.md, context_.md.respa_level, context_.md.respa_loop};
+    for (std::size_t o = 0; o < slot.ops.size(); ++o) {
+        const auto& op = slot.ops[o];
+        if (level >= 0 && !respa_op_level_.empty()) {
+            const int op_level =
+                respa_op_level_[static_cast<std::size_t>(phase)][o];
+            if (op_level >= 0 && op_level != level)
+                continue;
+        }
+        if (op.frequency > 0 && step_idx % op.frequency != op.frequency_phase
+            && !(step_idx == report_step_
+                 && op.component->samples_final_step()))
+            continue;
+        context_.md.respa_level = level;
+        context_.md.respa_loop = iloop;
+        LaunchContext ctx{context_, frame_, slot.phase, step_idx};
+        ctx.forces_requested &= slot.forces_requested;
+        ctx.stress_requested &= slot.stress_requested;
+        apply_demand_(ctx, step_idx);
+        // Host admission once per execution, replayed or not, before the
+        // segment holding this launch is enqueued: the one point where a
+        // full capture buffer may hold the stepping thread (iron law 10's
+        // sanctioned exception), never inside a graph.
+        op.component->before_launch(ctx);
+        const bool box = op.component->changes_box(slot.phase);
+        if (walk_graphed_ && op.scheduling != Scheduling::deferrable
+            && op.component->graph_capturable()) {
+            segment_.push_back({op.component, slot.phase, ctx.forces_requested,
+                                ctx.energy_requested, ctx.stress_requested, box,
+                                Builtin::none, level, iloop});
+            continue;
+        }
+        flush_segment_(step_idx);
+        launch_eager_(op, ctx, walk_timed_);
+    }
+    if (walk_timed_)
+        timer_->impl()->flush();
+}
+
+void Backend::walk_builtin_(Builtin builtin, int level, BigInt step_idx) {
+    if (walk_graphed_) {
+        segment_.push_back(
+            {nullptr, 0, false, false, false, false, builtin, level, -1});
+        return;
+    }
+    (void)step_idx;
+    run_builtin_(builtin, level, static_cast<cudaStream_t>(context_.stream));
+}
+
+void Backend::walk_end_(BigInt step_idx) {
+    if (!walk_graphed_) {
+        advance_device_step_(static_cast<cudaStream_t>(context_.stream));
+        return;
+    }
+    walk_builtin_(Builtin::advance_step, -1, step_idx);
+    flush_segment_(step_idx);
+    ++device_step_next_;
+}
+
+void Backend::flush_segment_(BigInt step_idx) {
+    if (segment_.empty())
+        return;
+    const auto stream = static_cast<cudaStream_t>(context_.stream);
+    auto& key = segment_key_;
+    key.clear();
+    for (const auto& e : segment_) {
+        key.push_back(reinterpret_cast<std::uintptr_t>(e.component));
+        key.push_back(e.component ? static_cast<std::uintptr_t>(
+                                        e.component->graph_epoch())
+                                  : 0);
+        key.push_back(static_cast<std::uintptr_t>(e.phase) << 4
+                      | (e.forces ? 1u : 0u) | (e.energy ? 2u : 0u)
+                      | (e.stress ? 4u : 0u) | (e.box ? 8u : 0u));
+        key.push_back(static_cast<std::uintptr_t>(e.builtin) << 16
+                      | static_cast<std::uintptr_t>(e.level + 1));
+    }
+    if (walk_ordinal_ >= segment_memo_.size())
+        segment_memo_.resize(walk_ordinal_ + 1);
+    SegmentMemo& memo = segment_memo_[walk_ordinal_++];
+    if (memo.ring && memo.key == key) {
+        ATV_CUDA_CHECK(memo.ring->launch(stream));
+        segment_.clear();
+        return;
+    }
+    auto found = step_graphs_.find(key);
+    if (found == step_graphs_.end()) {
+        // One capture per ring slot: a spliced conditional node (the
+        // neighbor rebuild) allows a single instantiation per graph.
+        auto capture = [&]() -> cudaGraph_t {
+            cudaGraph_t graph = nullptr;
+            ATV_CUDA_CHECK(cudaStreamBeginCapture(
+                stream, cudaStreamCaptureModeThreadLocal));
+            struct RestoreLevel {
+                DynamicsServices& md;
+                int level, iloop;
+                ~RestoreLevel() {
+                    md.respa_level = level;
+                    md.respa_loop = iloop;
+                }
+            } restore{context_.md, context_.md.respa_level,
+                      context_.md.respa_loop};
+            try {
+                for (const auto& e : segment_) {
+                    if (!e.component) {
+                        run_builtin_(e.builtin, e.level, stream);
+                        continue;
+                    }
+                    context_.md.respa_level = e.level;
+                    context_.md.respa_loop = e.iloop;
+                    LaunchContext ctx{context_, frame_, e.phase, step_idx};
+                    ctx.forces_requested = e.forces;
+                    ctx.energy_requested = e.energy;
+                    ctx.stress_requested = e.stress;
+                    e.component->launch(ctx);
+                    if (e.box)
+                        publish_box_();
+                }
+            } catch (...) {
+                cudaStreamEndCapture(stream, &graph);
+                if (graph)
+                    cudaGraphDestroy(graph);
+                throw;
+            }
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+            return graph;
+        };
+        GraphRing ring;
+        ring.build(capture);
+        found = step_graphs_.emplace(key, std::move(ring)).first;
+    }
+    memo.key = key;
+    memo.ring = &found->second;
+    ATV_CUDA_CHECK(found->second.launch(stream));
+    segment_.clear();
+}
+
+// ── rRESPA ──────────────────────────────────────────────────────────────
+//
+// Structural port of LAMMPS src/respa.cpp (Respa::setup, Respa::run,
+// Respa::recurse, copy_flevel_f, copy_f_flevel, sum_flevel_f),
+// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
+// Corporation. GPL-2.0-only. The step's events come from
+// `ATV::md::Respa::step_events`, the op levels from `respa_op_levels`, as on
+// the CPU. Forces are 64-bit fixed point, so the level sum is exact. A level
+// also stores its energy terms and virial: force kernels accumulate into the
+// Frame's scalars, which `force_clear` resets on every level. Single GPU:
+// rows never move and there are no ghost atoms to refresh.
+
+namespace {
+
+/// Number of `SystemScalars` energy terms, `energy` up to `kinetic`.
+constexpr int kRespaEnergyTerms = static_cast<int>(
+    (offsetof(SystemScalars, kinetic) - offsetof(SystemScalars, energy))
+    / sizeof(double));
+constexpr int kRespaScalars = kRespaEnergyTerms + 6;
+
+__global__ void respa_store_scalars_k(const SystemScalars* scalars,
+                                      double* out) {
+    const int t = threadIdx.x;
+    if (t < kRespaEnergyTerms)
+        out[t] = (&scalars->energy)[t];
+    else if (t < kRespaScalars)
+        out[t] = scalars->stress[t - kRespaEnergyTerms];
+}
+
+__global__ void respa_sum_scalars_k(SystemScalars* scalars, const double* in,
+                                    int levels) {
+    const int t = threadIdx.x;
+    if (t >= kRespaScalars)
+        return;
+    double total = 0;
+    for (int k = 0; k < levels; ++k)
+        total += in[k * kRespaScalars + t];
+    if (t < kRespaEnergyTerms)
+        (&scalars->energy)[t] = total;
+    else
+        scalars->stress[t - kRespaEnergyTerms] = total;
+}
+
+__global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in,
+                                   std::size_t rows, int levels) {
+    const std::size_t i =
+        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= rows)
+        return;
+    fixed_t total = in[i];
+    for (int k = 1; k < levels; ++k)
+        total += in[k * rows + i];
+    f[i] = total;
+}
+
+} // namespace
+
+void Backend::compile_respa_() {
+    release_respa_();
+    const auto* respa = context_.md.respa;
+    if (!respa || !plan_ || plan_->kind != PhaseKind::MD)
+        return;
+    respa_op_level_ = ATV::md::respa_op_levels(*plan_, *respa);
+    respa_events_ = respa->step_events();
+    respa_levels_ = respa->levels();
+    respa_rows_ = 3 * static_cast<std::size_t>(frame_.capacity());
+    const std::size_t nf = respa_levels_ * respa_rows_;
+    const std::size_t ne =
+        static_cast<std::size_t>(respa_levels_) * kRespaScalars;
+    ATV_CUDA_CHECK(cudaMalloc(&respa_f_, nf * sizeof(fixed_t)));
+    ATV_CUDA_CHECK(cudaMalloc(&respa_e_, ne * sizeof(double)));
+    const auto stream = static_cast<cudaStream_t>(context_.stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(respa_f_, 0, nf * sizeof(fixed_t), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(respa_e_, 0, ne * sizeof(double), stream));
+}
+
+void Backend::release_respa_() noexcept {
+    if (respa_f_)
+        cudaFree(respa_f_);
+    if (respa_e_)
+        cudaFree(respa_e_);
+    respa_f_ = nullptr;
+    respa_e_ = nullptr;
+    respa_rows_ = 0;
+    respa_levels_ = 0;
+    respa_op_level_.clear();
+    respa_events_.clear();
+}
+
+void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
+    fixed_t* f = frame_.atoms.fx; // fx|fy|fz: one block of 3 * capacity
+    const std::size_t bytes = respa_rows_ * sizeof(fixed_t);
+    switch (builtin) {
+    case Builtin::none:
+        return;
+    case Builtin::advance_step:
+        advance_step_k<<<1, 1, 0, stream>>>(device_step_);
+        break;
+    case Builtin::respa_load:
+        ATV_CUDA_CHECK(cudaMemcpyAsync(f, respa_f_ + level * respa_rows_, bytes,
+                                       cudaMemcpyDeviceToDevice, stream));
+        return;
+    case Builtin::respa_store:
+        ATV_CUDA_CHECK(cudaMemcpyAsync(respa_f_ + level * respa_rows_, f, bytes,
+                                       cudaMemcpyDeviceToDevice, stream));
+        respa_store_scalars_k<<<1, 32, 0, stream>>>(
+            frame_.scalars, respa_e_ + level * kRespaScalars);
+        break;
+    case Builtin::respa_sum:
+        respa_sum_forces_k<<<static_cast<unsigned>(
+                                 (respa_rows_ + kDefaultBlock - 1)
+                                 / kDefaultBlock),
+                             kDefaultBlock, 0, stream>>>(
+            f, respa_f_, respa_rows_, respa_levels_);
+        respa_sum_scalars_k<<<1, 32, 0, stream>>>(frame_.scalars, respa_e_,
+                                                  respa_levels_);
+        break;
+    }
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void Backend::execute_step_respa_(BigInt step_idx, bool graphed) {
+    using P = ATV::md::Phase;
+    using K = ATV::md::RespaEvent::Kind;
+    walk_begin_(step_idx, graphed);
+    struct DispatchGuard {
+        bool& active;
+        bool saved;
+        ~DispatchGuard() { active = saved; }
+    } guard{dispatching_, dispatching_};
+    dispatching_ = true;
+    const auto& plan = *plan_;
+    auto walk = [&](P phase, int level, int iloop) {
+        walk_slot_(plan, slot_of(phase), level, iloop, step_idx);
+    };
+    for (const auto& e : respa_events_) {
+        switch (e.kind) {
+        case K::load:
+            walk_builtin_(Builtin::respa_load, e.level, step_idx);
+            break;
+        case K::integrate:
+            walk(P::initial_integrate, e.level, e.iloop);
+            walk(P::post_integrate, e.level, e.iloop);
+            break;
+        case K::neighbor:
+            walk(P::pre_exchange, -1, -1);
+            walk(P::pre_neighbor, -1, -1);
+            walk(P::neighbor, -1, -1);
+            break;
+        case K::refresh:
+            // LAMMPS comm->forward_comm at level 0: the neighbor list
+            // republishes the drifted positions the pair kernels read.
+            walk(P::neighbor, e.level, e.iloop);
+            break;
+        case K::force:
+            walk(P::pre_force, e.level, e.iloop);
+            walk(P::force, e.level, e.iloop);
+            walk(P::post_force, e.level, e.iloop);
+            break;
+        case K::final:
+            walk(P::final_integrate, e.level, e.iloop);
+            break;
+        case K::store:
+            walk_builtin_(Builtin::respa_store, e.level, step_idx);
+            break;
         }
     }
-    segment.push_back({nullptr, 0, false, false, false, false});
-    flush();
-    ++device_step_next_;
+    // Respa::run: needed in case end_of_step() or output() use total force.
+    walk_builtin_(Builtin::respa_sum, -1, step_idx);
+    walk(P::end_of_step, -1, -1);
+    walk_end_(step_idx);
 }
 
 void Backend::run(int n_steps) {
@@ -626,6 +895,7 @@ void Backend::run(int n_steps) {
 
 void Backend::destroy_components() {
     forget_graphs_();
+    release_respa_();
     // Every captured frame is consumed by live consumers before any of them
     // is destroyed (synchronizes the compute stream — teardown). A consumer
     // failure stays pending for retrieve().
@@ -793,6 +1063,7 @@ void Backend::shutdown() {
     plan_ = nullptr;
     release_fault_ring_();
     forget_graphs_();
+    release_respa_();
     if (device_step_)
         cleanup([&] { ATV_CUDA_CHECK(cudaFree(device_step_)); });
     device_step_ = nullptr;

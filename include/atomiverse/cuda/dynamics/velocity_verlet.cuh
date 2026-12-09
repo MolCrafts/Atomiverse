@@ -54,6 +54,9 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider {
     /// @brief Component name.
     /// @return "velocity_verlet".
     std::string name() const override { return "velocity_verlet"; }
+    /// @brief LAMMPS `fix nve` rRESPA hooks: every level kicks with its own
+    ///        step, the innermost level also drifts.
+    bool supports_respa() const override { return true; }
     bool graph_capturable() const override { return true; }
     Role role() const override { return 0; }
 

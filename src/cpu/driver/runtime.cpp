@@ -15,17 +15,11 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/driver/step_timing.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/frame/pbc.h"
-#include "atomiverse/cpu/longrange/kspace.h"
-#include "atomiverse/cpu/potentials/angle.h"
-#include "atomiverse/cpu/potentials/bond.h"
-#include "atomiverse/cpu/potentials/dihedral.h"
-#include "atomiverse/cpu/potentials/improper.h"
 
 #include <algorithm>
 #include <chrono>
@@ -819,7 +813,7 @@ void Runtime::step_verlet_(BigInt step_idx) {
     walk_slot_(ATV::slot_of(P::initial_integrate), step_idx, true);
     walk_slot_(ATV::slot_of(P::post_integrate), step_idx, true);
 
-    neighbor_pass_(step_idx);
+    neighbor_pass_(step_idx, /*forward_if_kept=*/true);
     cpu::Comm* comm = context_.md.comm;
 
     walk_slot_(ATV::slot_of(P::pre_force), step_idx, true);
@@ -842,13 +836,14 @@ void Runtime::step_verlet_(BigInt step_idx) {
     force_box_revision_ = frame_->box.revision();
 }
 
-void Runtime::neighbor_pass_(BigInt step_idx) {
+void Runtime::neighbor_pass_(BigInt step_idx, bool forward_if_kept) {
     using P = ATV::md::Phase;
     decide_neighbor_();
     const int pre_n = ATV::slot_of(P::pre_neighbor);
     const int neigh = ATV::slot_of(P::neighbor);
     if (!context_.md.reneighbor) {
-        comm_refresh_(pre_n, step_idx);
+        if (forward_if_kept)
+            comm_refresh_(pre_n, step_idx);
         return;
     }
     walk_slot_(ATV::slot_of(P::pre_exchange), step_idx, true);
@@ -1516,81 +1511,12 @@ void Runtime::shutdown() {
 // the style; Atomiverse force components accumulate into the Frame, so a
 // level stores its energy terms and virial next to its forces.
 
-namespace {
-
-/// The level a force component computes on, or -1 if it is not a bonded,
-/// pair or kspace potential.
-int respa_potential_level(const cpu::Component& c, const ATV::md::Respa& r) {
-    using T = ATV::md::RespaTerm;
-    if (dynamic_cast<const cpu::BondPotential*>(&c))
-        return r.level(T::bond);
-    if (dynamic_cast<const cpu::AnglePotential*>(&c))
-        return r.level(T::angle);
-    if (dynamic_cast<const cpu::DihedralPotential*>(&c))
-        return r.level(T::dihedral);
-    if (dynamic_cast<const cpu::ImproperPotential*>(&c))
-        return r.level(T::improper);
-    if (dynamic_cast<const cpu::PairPotential*>(&c))
-        return r.level(T::pair);
-    if (dynamic_cast<const cpu::KSpace*>(&c))
-        return r.level(T::kspace);
-    return -1;
-}
-
-bool is_accumulator_reset(const cpu::Component& c) {
-    return dynamic_cast<const cpu::ZeroForces*>(&c)
-           || dynamic_cast<const cpu::ZeroEnergy*>(&c)
-           || dynamic_cast<const cpu::ZeroStress*>(&c);
-}
-
-[[noreturn]] void refuse_respa(const cpu::Component& c, const char* phase) {
-    throw std::runtime_error(
-        c.name() + " (" + phase
-        + " phase) is not compatible with run_style respa; remove it or run "
-          "with velocity Verlet");
-}
-
-} // namespace
-
 void Runtime::compile_respa_() {
     respa_op_level_.clear();
     const auto* respa = context_.md.respa;
     if (!respa || !plan_ || plan_->kind != PhaseKind::MD)
         return;
-    using P = ATV::md::Phase;
-    const auto names = ATV::md::phase_names(P::force);
-    respa_op_level_.resize(plan_->slots.size());
-    for (std::size_t s = 0; s < plan_->slots.size(); ++s) {
-        const auto& slot = plan_->slots[s];
-        auto& levels = respa_op_level_[s];
-        levels.assign(slot.ops.size(), -1);
-        const int phase = static_cast<int>(s);
-        const char* name = names[s].c_str();
-        for (std::size_t o = 0; o < slot.ops.size(); ++o) {
-            const auto& c = *slot.ops[o].component;
-            if (phase == slot_of(P::initial_integrate)
-                || phase == slot_of(P::post_integrate)
-                || phase == slot_of(P::final_integrate)) {
-                // LAMMPS *_integrate_respa hooks: the component steps every
-                // level itself from ctx.md.respa_level.
-                if (!c.supports_respa())
-                    refuse_respa(c, name);
-            } else if (phase == slot_of(P::pre_force)) {
-                // Respa::force_clear on every level; LAMMPS pre_force_respa.
-                if (!is_accumulator_reset(c) && !c.supports_respa())
-                    refuse_respa(c, name);
-            } else if (phase == slot_of(P::force)
-                       || phase == slot_of(P::post_force)) {
-                const int level = respa_potential_level(c, *respa);
-                if (level >= 0)
-                    levels[o] = level;
-                else if (c.supports_respa())
-                    levels[o] = respa->outermost(); // LAMMPS ilevel_respa
-                else
-                    refuse_respa(c, name);
-            }
-        }
-    }
+    respa_op_level_ = ATV::md::respa_op_levels(*plan_, *respa);
     respa_levels_.assign(static_cast<std::size_t>(respa->levels()), {});
     respa_force_keys_.clear();
     for (int k = 0; k < respa->levels(); ++k)
@@ -1694,41 +1620,44 @@ void Runtime::respa_sum_() {
     }
 }
 
-void Runtime::respa_recurse_(int level, BigInt step_idx) {
-    using P = ATV::md::Phase;
-    const auto& respa = *context_.md.respa;
-    respa_load_(level);
-    for (int iloop = 0; iloop < respa.loop(level); ++iloop) {
-        context_.md.respa_level = level;
-        context_.md.respa_loop = iloop;
-        walk_slot_(slot_of(P::initial_integrate), step_idx, true);
-        walk_slot_(slot_of(P::post_integrate), step_idx, true);
-        // Outermost level: neighbor decision (and its exchange/borders or
-        // forward comm). Innermost level below it: forward comm, so the
-        // ghosts follow every drift.
-        if (level == respa.outermost())
-            neighbor_pass_(step_idx);
-        else if (level == 0)
-            comm_refresh_(slot_of(P::pre_neighbor), static_cast<int>(step_idx));
-        if (level > 0)
-            respa_recurse_(level - 1, step_idx);
-        context_.md.respa_level = level;
-        context_.md.respa_loop = iloop;
-        walk_slot_(slot_of(P::pre_force), step_idx, true, level);
-        walk_slot_(slot_of(P::force), step_idx, true, level);
-        comm_after_force_(slot_of(P::post_force), step_idx);
-        walk_slot_(slot_of(P::post_force), step_idx, true, level);
-        walk_slot_(slot_of(P::final_integrate), step_idx, true);
-    }
-    respa_store_(level);
-}
-
 void Runtime::step_respa_(BigInt step_idx) {
     struct RestoreLevel {
         Context& context;
         ~RestoreLevel() { context.md.respa_level = context.md.respa_loop = -1; }
     } restore_level{context_};
-    respa_recurse_(context_.md.respa->outermost(), step_idx);
+    using P = ATV::md::Phase;
+    using K = ATV::md::RespaEvent::Kind;
+    for (const auto& e : context_.md.respa->step_events()) {
+        context_.md.respa_level = e.level;
+        context_.md.respa_loop = e.iloop;
+        switch (e.kind) {
+        case K::load:
+            respa_load_(e.level);
+            break;
+        case K::integrate:
+            walk_slot_(slot_of(P::initial_integrate), step_idx, true);
+            walk_slot_(slot_of(P::post_integrate), step_idx, true);
+            break;
+        case K::neighbor:
+            neighbor_pass_(step_idx, /*forward_if_kept=*/false);
+            break;
+        case K::refresh:
+            comm_refresh_(slot_of(P::pre_neighbor), static_cast<int>(step_idx));
+            break;
+        case K::force:
+            walk_slot_(slot_of(P::pre_force), step_idx, true, e.level);
+            walk_slot_(slot_of(P::force), step_idx, true, e.level);
+            comm_after_force_(slot_of(P::post_force), step_idx);
+            walk_slot_(slot_of(P::post_force), step_idx, true, e.level);
+            break;
+        case K::final:
+            walk_slot_(slot_of(P::final_integrate), step_idx, true);
+            break;
+        case K::store:
+            respa_store_(e.level);
+            break;
+        }
+    }
     // Respa::run: needed in case end_of_step() or output() use total force.
     respa_sum_();
     context_.md.respa_level = context_.md.respa_loop = -1;

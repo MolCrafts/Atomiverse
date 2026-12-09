@@ -12,6 +12,7 @@
 #include "atomiverse/core/input_change.h"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/types.h"
@@ -203,16 +205,15 @@ class Component {
     /// false, so an unknown component always gets its committed evaluation.
     virtual bool trial_invariant() const { return false; }
 
-    /// @brief Whether this component runs correctly under `run_style respa`.
-    ///
-    /// LAMMPS calls only the `*_respa` hooks of a fix in a rRESPA step, so a
-    /// fix without them would silently do nothing; the Runtime instead
-    /// refuses, at build, every component bound to an integration, pre-force,
-    /// force or post-force phase that neither is a bonded, pair or kspace
-    /// potential (placed on its level by `ctx.md.respa`) nor answers true
-    /// here. A component that answers true reads `ctx.md.respa_level` /
-    /// `respa_loop`; a non-potential force or post-force component runs on
-    /// the outermost level only (the LAMMPS default `ilevel_respa`).
+    /// @brief The force-field term this component computes, which places it
+    ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
+    ///        none for anything else.
+    virtual std::optional<ATV::md::RespaTerm> respa_term() const {
+        return std::nullopt;
+    }
+    /// @brief Whether this component runs correctly under `run_style respa`
+    ///        (LAMMPS `*_respa` hooks). It then reads `ctx.md.respa_level` /
+    ///        `respa_loop`; the rule is `ATV::md::respa_op_levels`.
     virtual bool supports_respa() const { return false; }
 
     virtual Scheduling scheduling() const { return Scheduling::blocking; }

@@ -16,6 +16,10 @@ namespace ATV::cuda {
 
 class ImproperClass2 final : public Dihedral {
   public:
+    /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::improper;
+    }
     /// @param rows Coefficients in run units keyed by the original topology
     ///        type ID (the CPU `ImproperClass2` rows).
     explicit ImproperClass2(std::vector<ImproperClass2Coeff> rows);

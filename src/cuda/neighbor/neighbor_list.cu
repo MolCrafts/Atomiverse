@@ -430,6 +430,16 @@ void NeighborList::launch(const LaunchContext& ctx) {
         throw std::runtime_error(
             "NeighborList: active atoms exceed build capacity");
 
+    // rRESPA level 0 (LAMMPS comm->forward_comm after each innermost drift):
+    // republish the slot positions; the skin decision is the outermost
+    // level's, once per step.
+    if (ctx.runtime.md.respa_level >= 0) {
+        launch_refresh_clusters<force_t>(
+            cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y,
+            frame.atoms.z, ctx.runtime.host_box, stream);
+        return;
+    }
+
     // Multi-GPU owns the cadence: rebuilds are issued explicitly; a launch
     // only republishes (a set_active_count without an issued rebuild still
     // rebuilds once, on that loop's host path).

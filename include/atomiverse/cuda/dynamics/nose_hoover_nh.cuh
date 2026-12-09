@@ -90,6 +90,9 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
         return stage == slot_of(ATV::md::Phase::initial_integrate);
     }
     std::string name() const override { return "nose_hoover_nh"; }
+    /// @brief LAMMPS FixNH rRESPA hooks (chains and barostat outermost,
+    ///        kicks on every level, remap and drift innermost).
+    bool supports_respa() const override { return true; }
     /// @brief Pair/bonded virial must be on — otherwise P = 2KE/V only
     ///        and the cell explodes (GH200 1335298, +28% in 80 steps).
     bool requires_system_stress() const override { return true; }

@@ -230,14 +230,15 @@ cpu::Frame run_case(System& s, const std::string& name, int steps) {
         std::vector<int> loop;
         for (int k = 0; k < nlevel - 1; ++k)
             loop.push_back(std::stoi(respa.at(3 + k)));
-        md.set_respa(loop);
+        ATV::md::Respa schedule(loop);
         using T = ATV::md::RespaTerm;
         const std::map<std::string, T> terms{
             {"bond", T::bond},         {"angle", T::angle},
             {"dihedral", T::dihedral}, {"improper", T::improper},
             {"pair", T::pair},         {"kspace", T::kspace}};
         for (std::size_t k = 2 + nlevel; k + 1 < respa.size(); k += 2)
-            md.set_respa_level(terms.at(respa[k]), std::stoi(respa[k + 1]));
+            schedule.set_level(terms.at(respa[k]), std::stoi(respa[k + 1]));
+        md.set_respa(schedule);
     }
     const std::string fix_style = nvt.size() > 3 ? nvt[3] : "";
     if (fix_style == "npt") {
@@ -631,8 +632,9 @@ TEST(LammpsUnitsRespaRules, CharmmDihedralMustShareThePairLevel) {
 #ifndef ATV_HAS_KSPACE
     GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
 #endif
-    EXPECT_THROW(run_respa_deck([](cpu::md::MD& md) { md.set_respa({4}); },
-                                [](cpu::md::MD&) {}),
+    EXPECT_THROW(run_respa_deck(
+                     [](cpu::md::MD& md) { md.set_respa(ATV::md::Respa({4})); },
+                     [](cpu::md::MD&) {}),
                  std::invalid_argument);
 }
 
@@ -645,15 +647,15 @@ TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
     try {
         run_respa_deck(
             [](cpu::md::MD& md) {
-                md.set_respa({4}).set_respa_level(ATV::md::RespaTerm::dihedral,
-                                                  2);
+                md.set_respa(ATV::md::Respa({4}).set_level(
+                    ATV::md::RespaTerm::dihedral, 2));
             },
             [](cpu::md::MD& md) {
                 md.set_thermostat(
                     cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
             });
         FAIL() << "fix langevin ran under run_style respa";
-    } catch (const std::runtime_error& e) {
+    } catch (const std::invalid_argument& e) {
         EXPECT_NE(std::string(e.what()).find("run_style respa"),
                   std::string::npos)
             << e.what();
@@ -669,15 +671,20 @@ TEST(LammpsUnitsRespaRules, TheScheduleIsFixedOnceTheRunStarts) {
     cpu::md::MD md;
     md.set_units("real");
     md.set_threads(1);
-    EXPECT_THROW(md.set_respa_level(ATV::md::RespaTerm::pair, 2),
-                 std::logic_error);
+    // LAMMPS Respa::init: pair inside bond is refused when the schedule is
+    // set, before anything runs.
+    EXPECT_THROW(md.set_respa(ATV::md::Respa({4})
+                                  .set_level(ATV::md::RespaTerm::bond, 2)
+                                  .set_level(ATV::md::RespaTerm::pair, 1)),
+                 std::invalid_argument);
     mount_forces(md, s, deck);
     md.set_integrator(cpu::md::VelocityVerlet{2.0});
-    md.set_respa({4}).set_respa_level(ATV::md::RespaTerm::dihedral, 2);
+    md.set_respa(
+        ATV::md::Respa({4}).set_level(ATV::md::RespaTerm::dihedral, 2));
     md.build();
     cpu::Frame f = s.frame;
     md.run(f, 1);
-    EXPECT_THROW(md.set_respa({2}), std::logic_error);
+    EXPECT_THROW(md.set_respa(ATV::md::Respa({2})), std::logic_error);
 }
 
 } // namespace

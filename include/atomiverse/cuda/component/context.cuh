@@ -20,6 +20,7 @@
 
 #include "atomiverse/core/evaluation_history.h"
 #include "atomiverse/core/iteration_status.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -93,6 +94,16 @@ struct DynamicsServices {
     /// POSITIONS are always read from the full owned+ghost set regardless.
     int n_force_rows = -1;
     const int* force_rows = nullptr;
+
+    /// @brief rRESPA schedule of the run (LAMMPS `run_style respa`), or
+    ///        null under velocity Verlet. Published by the MD driver before
+    ///        component build; host memory, read on the host only.
+    const ATV::md::Respa* respa = nullptr;
+    /// @brief 0-based level of the launch in flight, -1 outside a level
+    ///        (setup, neighbor and end-of-step phases, Verlet).
+    int respa_level = -1;
+    /// @brief Pass of `respa_level` within one pass of the next level out.
+    int respa_loop = -1;
 };
 
 /// @brief The active loop node's status + metrics (publisher: the running Driver).

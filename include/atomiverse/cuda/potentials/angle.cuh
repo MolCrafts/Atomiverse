@@ -16,6 +16,10 @@ namespace cuda {
 
 class Angle : public cuda::Potential {
   public:
+    /// @brief rRESPA: computes on the `angle` level (LAMMPS `level_angle`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::angle;
+    }
     Role role() const override { return 0; }
     ~Angle() override = default;
 

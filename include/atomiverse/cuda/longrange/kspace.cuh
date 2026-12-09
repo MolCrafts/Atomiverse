@@ -24,6 +24,10 @@ namespace cuda {
 /// @brief Abstract base for reciprocal-space electrostatics styles (CUDA).
 class KSpace : public cuda::Potential, public LongRangeParticipant {
   public:
+    /// @brief rRESPA: computes on the `kspace` level (LAMMPS `level_kspace`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::kspace;
+    }
     ~KSpace() override = default;
 
     /* role via Potential/kind base */

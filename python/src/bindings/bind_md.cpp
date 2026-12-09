@@ -21,6 +21,7 @@
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "respa_schedule.h"
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
@@ -167,22 +168,7 @@ struct MdHandle {
     void set_respa_(std::vector<int> loop,
                     const std::map<std::string, int>& levels) {
         require_configurable_("set_respa");
-        using T = ATV::md::RespaTerm;
-        static const std::pair<const char*, T> kTerms[] = {
-            {"bond", T::bond},         {"angle", T::angle},
-            {"dihedral", T::dihedral}, {"improper", T::improper},
-            {"pair", T::pair},         {"kspace", T::kspace}};
-        driver.set_respa(std::move(loop));
-        for (const auto& [name, level] : levels) {
-            const auto* term =
-                std::find_if(std::begin(kTerms), std::end(kTerms),
-                             [&](const auto& t) { return name == t.first; });
-            if (term == std::end(kTerms))
-                throw std::invalid_argument(
-                    "set_respa: unknown term '" + name
-                    + "' (bond, angle, dihedral, improper, pair, kspace)");
-            driver.set_respa_level(term->second, level);
-        }
+        driver.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
         unmirrored_.push_back("respa");
     }
 
