@@ -465,9 +465,10 @@ void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx,
 }
 
 /// @see LAMMPS `FixNH::nve_v()` (`src/fix_nh.cpp`) — the half-step
-///      velocity kick `v += dtf·f/m` with `dtf = 0.5·dt·ftm2v`.
+///      velocity kick `v += dtf·f/m` with `dtf = 0.5·dt·ftm2v`; with a
+///      `drift` step, `FixNH::nve_x()` in the same sweep.
 void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
-                                   double half_dt) {
+                                   double half_dt, double drift) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double dtf = ctx.runtime.units.velocity_impulse(half_dt);
@@ -479,6 +480,22 @@ void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
     const AccReal* __restrict sp_fx = f.span(kAtom_fx);
     const AccReal* __restrict sp_fy = f.span(kAtom_fy);
     const AccReal* __restrict sp_fz = f.span(kAtom_fz);
+    if (drift > 0.0) {
+        StorageReal* __restrict sp_x = f.span(kAtom_x);
+        StorageReal* __restrict sp_y = f.span(kAtom_y);
+        StorageReal* __restrict sp_z = f.span(kAtom_z);
+#pragma omp parallel for schedule(static)
+        for (int i = 0; i < n; ++i) {
+            const double dtfm = dtf / sp_mass[i];
+            sp_vx[i] += dtfm * sp_fx[i];
+            sp_vy[i] += dtfm * sp_fy[i];
+            sp_vz[i] += dtfm * sp_fz[i];
+            sp_x[i] += drift * sp_vx[i];
+            sp_y[i] += drift * sp_vy[i];
+            sp_z[i] += drift * sp_vz[i];
+        }
+        return;
+    }
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
         const double dtfm = dtf / sp_mass[i];
@@ -638,10 +655,16 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     const bool outermost = !respa || level == respa->outermost();
     const bool innermost = !respa || level == 0;
     const double step = respa ? respa->step(level, dt_) : dt_;
+    // FixNH::initial_integrate without pstat_flag: nve_x right after nve_v
+    // and no remap, so one sweep does both and the box revision stays put
+    // (nothing keyed to the cell, such as the PPPM influence function, is
+    // rebuilt every step).
+    const bool remap = innermost && barostat_;
+    const double drift = innermost && !barostat_ ? step : 0.0;
 
     if (ctx.at(ATV::md::Phase::initial_integrate) && !outermost) {
-        kick_v_by_force(ctx, 0.5 * step);
-        if (innermost)
+        kick_v_by_force(ctx, 0.5 * step, drift);
+        if (remap)
             propagate_x_and_box(ctx, step);
     } else if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // Read actual velocities, including changes between run segments.
@@ -679,8 +702,8 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
             update_eps_dot(ctx, half_dt); // uses prev step's reduced stress
             scale_v_by_baro(ctx, half_dt);
         }
-        kick_v_by_force(ctx, 0.5 * step);
-        if (innermost)
+        kick_v_by_force(ctx, 0.5 * step, drift);
+        if (remap)
             propagate_x_and_box(ctx, step);
 
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {

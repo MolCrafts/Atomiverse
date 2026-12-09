@@ -98,7 +98,7 @@ namespace md {
 ///   | `nhc_baro_half()`              | `FixNH::nhc_press_integrate()`    |
 ///   | `update_eps_dot()`             | `FixNH::nh_omega_dot()`           |
 ///   | `scale_v_by_baro()`            | `FixNH::nh_v_press()`             |
-///   | `kick_v_by_force()`            | `FixNH::nve_v()`                  |
+///   | `kick_v_by_force()`            | `FixNH::nve_v()` (+ `nve_x()`)    |
 ///   | `propagate_x_and_box()`        | `FixNH::nve_x()` + `FixNH::remap()`|
 ///
 /// ── Per-parameter audit (`lammps-api-align-04`) ──────────────────────
@@ -366,7 +366,12 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     void nhc_baro_half(double half_dt);
     void update_eps_dot(const cpu::LaunchContext& ctx, double half_dt);
     void scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt);
-    void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt);
+    /// @param drift With no barostat, the innermost drift step: `nve_x`
+    ///        follows in the same sweep. Zero for the kick alone.
+    void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt,
+                         double drift = 0.0);
+    /// @brief `FixNH::nve_x` inside the two half `remap`s: the barostat's
+    ///        drift (without one, `kick_v_by_force` drifts).
     /// @param dt Drift step: the run step, or the innermost rRESPA step.
     void propagate_x_and_box(const cpu::LaunchContext& ctx, double dt);
     /// @brief The conserved MTK extended Hamiltonian — written to
