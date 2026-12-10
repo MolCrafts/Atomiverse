@@ -56,12 +56,19 @@ function(atv_add_test name)
     endforeach()
 endfunction()
 
-# Thread pins for every single-process unit test. The `;` must reach
-# gtest_discover_tests escaped: an unescaped list splits the PROPERTIES
-# key/value pairs and silently drops OPENBLAS_NUM_THREADS, leaving OpenBLAS
-# on every core in each concurrently running test.
-set(ATV_TEST_ENVIRONMENT
-    "OMP_NUM_THREADS=${ATV_TEST_OMP_THREADS}\\;OPENBLAS_NUM_THREADS=${ATV_TEST_OMP_THREADS}")
+# Separate the thread settings so GoogleTest's property parsing cannot split
+# or over-escape the environment list.
+set(ATV_TEST_ENVIRONMENT "OMP_NUM_THREADS=${ATV_TEST_OMP_THREADS}")
+if(CMAKE_VERSION VERSION_LESS 3.22)
+    # Older CTest lacks ENVIRONMENT_MODIFICATION. The separator needs seven
+    # backslashes to survive the legacy GoogleTest discovery expansions.
+    string(REPEAT "\\" 7 _atv_gtest_escape)
+    string(APPEND ATV_TEST_ENVIRONMENT
+        "${_atv_gtest_escape};OPENBLAS_NUM_THREADS=${ATV_TEST_OMP_THREADS}")
+else()
+    set(ATV_TEST_BLAS_PROPERTY
+        ENVIRONMENT_MODIFICATION "OPENBLAS_NUM_THREADS=set:${ATV_TEST_OMP_THREADS}")
+endif()
 
 # A unit test that needs its own link line or compile definitions (stub
 # libraries, extra sources) keeps a dedicated executable.
@@ -80,7 +87,7 @@ function(atv_add_unit_exe name)
     endforeach()
     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS ${labels}
-                   ENVIRONMENT "${ATV_TEST_ENVIRONMENT}")
+                   ENVIRONMENT "${ATV_TEST_ENVIRONMENT}" ${ATV_TEST_BLAS_PROPERTY})
 endfunction()
 
 # C++ test: compiled as .cpp, no CUDA required.
@@ -1587,14 +1594,14 @@ target_precompile_headers(atv_tests PRIVATE <gtest/gtest.h>
 gtest_discover_tests(atv_tests DISCOVERY_MODE PRE_TEST
     TEST_FILTER "*-PwFrozenFunctionalVirial.*"
     PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-               ENVIRONMENT "${ATV_TEST_ENVIRONMENT}")
+               ENVIRONMENT "${ATV_TEST_ENVIRONMENT}" ${ATV_TEST_BLAS_PROPERTY})
 if(ATV_BUILD_PW)
     # Each affine finite-difference audit fits the unit timeout on its own;
     # concurrent SCF tests otherwise consume its wall-time budget.
     gtest_discover_tests(atv_tests DISCOVERY_MODE PRE_TEST
         TEST_FILTER "PwFrozenFunctionalVirial.*"
         PROPERTIES RUN_SERIAL TRUE TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                   ENVIRONMENT "${ATV_TEST_ENVIRONMENT}")
+                   ENVIRONMENT "${ATV_TEST_ENVIRONMENT}" ${ATV_TEST_BLAS_PROPERTY})
 endif()
 
 get_property(_atv_unit_cuda_sources GLOBAL PROPERTY ATV_UNIT_CUDA_SOURCES)
@@ -1606,7 +1613,7 @@ if(_atv_unit_cuda_sources)
                           CUDA_SEPARABLE_COMPILATION ON)
     gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda
-                   ENVIRONMENT "${ATV_TEST_ENVIRONMENT}")
+                   ENVIRONMENT "${ATV_TEST_ENVIRONMENT}" ${ATV_TEST_BLAS_PROPERTY})
 endif()
 
 get_property(_atv_unit_mpi_sources GLOBAL PROPERTY ATV_UNIT_MPI_SOURCES)
