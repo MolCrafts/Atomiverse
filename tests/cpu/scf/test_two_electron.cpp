@@ -126,7 +126,7 @@ constexpr double kH2O_ERI_2323 = 4.7444446970738241e-02;
 } // namespace
 
 // (a) Block-assembled dense ERI == per-AO scalar reference on a p-shell fixture.
-TEST(TestEriDense, EriDenseMatchesScalarReference) {
+TEST(TwoElectron, EriDenseMatchesScalarReferenceWithPShells) {
     const cpu::Frame frame = make_h2o();
     const cpu::scf::internal::IntegralWorkspace pack{
         frame, cpu::scf::BasisSet::STO3G, 0,
@@ -145,7 +145,7 @@ TEST(TestEriDense, EriDenseMatchesScalarReference) {
 }
 
 // (b) Pure-s fixture (H2/STO-3G) — exercises the eri_blk_ss_ss path.
-TEST(TestEriDense, EriDensePureSFixture) {
+TEST(TwoElectron, EriDenseMatchesScalarReferenceOnPureSPath) {
     const cpu::Frame frame = make_h2(0.74);
     const cpu::scf::internal::IntegralWorkspace pack{
         frame, cpu::scf::BasisSet::STO3G, 0,
@@ -163,7 +163,7 @@ TEST(TestEriDense, EriDensePureSFixture) {
 
 // (c) 8-fold permutation symmetry of the assembled tensor: the disjoint-cell
 //     scatter must fill every mirror of a canonical block identically.
-TEST(TestEriDense, EriDenseSymmetrySpotChecks) {
+TEST(TwoElectron, EriDenseHasEightFoldSymmetry) {
     const cpu::Frame frame = make_h2o();
     const cpu::scf::internal::IntegralWorkspace pack{
         frame, cpu::scf::BasisSet::STO3G, 0,
@@ -198,7 +198,7 @@ TEST(TestEriDense, EriDenseSymmetrySpotChecks) {
 // (d) Hard-coded ERI anchors (H2/STO-3G + one H2O (pp|pp)) — guard both
 //     implementations against same-direction drift the equivalence judge
 //     would miss.
-TEST(TestEriDense, EriDenseAnchorValues) {
+TEST(TwoElectron, EriDenseMatchesAnchorValues) {
     const cpu::scf::internal::IntegralWorkspace h2{make_h2(0.74),
                                                    cpu::scf::BasisSet::STO3G, 0,
                                                    /*compute_eri=*/true};
@@ -214,11 +214,4 @@ TEST(TestEriDense, EriDenseAnchorValues) {
     EXPECT_NEAR(h2o.ERI(2, 3, 2, 3), kH2O_ERI_2323, kEriAnchorTol);
 }
 
-#else // !ATV_HAS_HF
-
-#include <gtest/gtest.h>
-TEST(TestEriDense, Disabled) {
-    GTEST_SKIP() << "eri_dense equivalence tests require -DATV_BUILD_HF=ON";
-}
-
-#endif
+#endif // ATV_HAS_HF

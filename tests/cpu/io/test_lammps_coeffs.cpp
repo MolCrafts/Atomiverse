@@ -1,4 +1,6 @@
 /// @file tests/cpu/io/test_lammps_coeffs.cpp
+/// @brief Unit tests of `cpu::load_lammps_coeffs` (cpu/io/lammps_coeffs.h):
+///        the parsed `cpu::LammpsCoeffs` tables and the rejected inputs.
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -28,7 +30,7 @@ std::string write_tmp(const std::string& text) {
 
 } // namespace
 
-TEST(LammpsCoeffs, PairCoeffCarriesAnOptionalPerPairCutoff) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsReadsOptionalPerPairCutoff) {
     const std::string path = write_tmp("pair_style lj/cut/coul/long 9.0\n"
                                        "pair_coeff 1 1 0.086 3.4\n"
                                        "pair_coeff 1 2 0.05 3.2 7.5\n");
@@ -44,7 +46,7 @@ TEST(LammpsCoeffs, PairCoeffCarriesAnOptionalPerPairCutoff) {
     std::remove(coul.c_str());
 }
 
-TEST(LammpsCoeffs, ParsesHybridGaffFile) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsParsesHybridGaffFile) {
     const std::string path =
         write_tmp("# atom_style full\n"
                   "bond_style harmonic \n"
@@ -106,7 +108,7 @@ TEST(LammpsCoeffs, ParsesHybridGaffFile) {
     EXPECT_TRUE(c.tail_correction);
 }
 
-TEST(LammpsCoeffs, AmberKeywordExpands) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsExpandsAmberSpecialBonds) {
     const std::string path = write_tmp("special_bonds amber\n");
     const LammpsCoeffs c = load_lammps_coeffs(path);
     std::remove(path.c_str());
@@ -115,7 +117,7 @@ TEST(LammpsCoeffs, AmberKeywordExpands) {
     EXPECT_DOUBLE_EQ(c.special_lj[0], 0.0);
 }
 
-TEST(LammpsCoeffs, NonHybridDihedralStyle) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsParsesNonHybridDihedralStyle) {
     const std::string path = write_tmp("dihedral_style charmm\n"
                                        "dihedral_coeff 1 1.1 3 0 0\n");
     const LammpsCoeffs c = load_lammps_coeffs(path);
@@ -126,14 +128,14 @@ TEST(LammpsCoeffs, NonHybridDihedralStyle) {
     EXPECT_EQ(c.dihedral_charmm_n[0], 3);
 }
 
-TEST(LammpsCoeffs, RejectsNonzeroCharmmWeight) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsRejectsNonzeroCharmmWeight) {
     const std::string path = write_tmp("dihedral_style charmm\n"
                                        "dihedral_coeff 1 1.1 3 0 0.5\n");
     EXPECT_THROW(load_lammps_coeffs(path), std::invalid_argument);
     std::remove(path.c_str());
 }
 
-TEST(LammpsCoeffs, RejectsUnsupportedStyles) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsRejectsUnsupportedStyles) {
     const std::string p1 = write_tmp("pair_style eam/alloy\n");
     EXPECT_THROW(load_lammps_coeffs(p1), std::invalid_argument);
     std::remove(p1.c_str());
@@ -145,13 +147,13 @@ TEST(LammpsCoeffs, RejectsUnsupportedStyles) {
     std::remove(p3.c_str());
 }
 
-TEST(LammpsCoeffs, MalformedRowThrows) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsRejectsMalformedRow) {
     const std::string path = write_tmp("bond_coeff 1 abc 1.5\n");
     EXPECT_THROW(load_lammps_coeffs(path), std::runtime_error);
     std::remove(path.c_str());
 }
 
-TEST(LammpsCoeffs, UnknownCommandsCollected) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsCollectsUnknownCommands) {
     const std::string path = write_tmp("group litfsi molecule > 20\n"
                                        "neighbor 2.0 bin\n");
     const LammpsCoeffs c = load_lammps_coeffs(path);
@@ -161,11 +163,11 @@ TEST(LammpsCoeffs, UnknownCommandsCollected) {
     EXPECT_EQ(c.skipped[1], "neighbor");
 }
 
-TEST(LammpsCoeffs, MissingFileThrows) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsRejectsMissingFile) {
     EXPECT_THROW(load_lammps_coeffs("/nonexistent/x.ff"), std::runtime_error);
 }
 
-TEST(LammpsCoeffs, ParsesFourierAndCvff) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsParsesFourierAndCvff) {
     const std::string path =
         write_tmp("dihedral_style fourier\n"
                   "dihedral_coeff 2 2 0.80 1 180.0 0.383 3 0.0\n"
@@ -197,7 +199,7 @@ TEST(LammpsCoeffs, ParsesFourierAndCvff) {
     EXPECT_FALSE(c.tail_correction);
 }
 
-TEST(LammpsCoeffs, HybridFourierLeavesOtherTypesEmpty) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsLeavesNonFourierTypesEmptyInHybrid) {
     const std::string path =
         write_tmp("dihedral_style hybrid charmm fourier\n"
                   "dihedral_coeff 1 charmm 3.625 2 180 0\n"
@@ -209,7 +211,7 @@ TEST(LammpsCoeffs, HybridFourierLeavesOtherTypesEmpty) {
     EXPECT_EQ(c.dihedral_charmm_K[1], 0.0);
 }
 
-TEST(LammpsCoeffs, RejectsMalformedFourierAndCvff) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsRejectsMalformedFourierAndCvff) {
     for (const char* text :
          {"dihedral_style fourier\ndihedral_coeff 1 2 0.8 1 180.0\n",
           "improper_style cvff\nimproper_coeff 1 1.1 0 2\n",
@@ -224,13 +226,14 @@ TEST(LammpsCoeffs, RejectsMalformedFourierAndCvff) {
     std::remove(p.c_str());
 }
 
-TEST(LammpsCoeffs, RejectsNonArithmeticMixing) {
+TEST(LammpsCoeffs, LoadLammpsCoeffsRejectsNonArithmeticMixing) {
     const std::string path = write_tmp("pair_modify mix geometric\n");
     EXPECT_THROW(load_lammps_coeffs(path), std::invalid_argument);
     std::remove(path.c_str());
 }
 
-TEST(LammpsCoeffs, ImportPreparesEveryDimensionalParameterForTheRun) {
+TEST(LammpsCoeffs,
+     LoadLammpsCoeffsConvertsEveryDimensionalParameterToTargetUnits) {
     const auto path = write_tmp(
         "pair_style lj/cut 10.0\npair_coeff 1 1 23.060547830619 3.4 "
         "9.0\nbond_style harmonic\nbond_coeff 1 300.0 1.5\nangle_style "

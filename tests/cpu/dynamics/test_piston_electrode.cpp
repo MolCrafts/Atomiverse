@@ -1,5 +1,7 @@
 /// @file tests/cpu/dynamics/test_piston_electrode.cpp
-/// @brief Unit: PistonElectrode force balance, pressure identity, rigid motion.
+/// @brief Unit tests of `cpu::md::PistonElectrode`
+///        (cpu/dynamics/piston_electrode.h): force balance, pressure identity
+///        and rigid motion of its post-force and final-integrate launches.
 
 #include <cmath>
 #include <gtest/gtest.h>
@@ -52,7 +54,7 @@ cpu::Frame upper_wall_pair() {
 
 } // namespace
 
-TEST(PistonElectrode, PressureIdentityUpper) {
+TEST(PistonElectrode, LaunchPostForceMeasuresUpperWallPressure) {
     auto f = upper_wall_pair();
     // Unequal forces: 1.0 + 3.0 = 4.0 eV/Å → P = 4/100 = 0.04 eV/Å³
     f.span(kAtom_fz)[0] = 1.0;
@@ -72,7 +74,7 @@ TEST(PistonElectrode, PressureIdentityUpper) {
     EXPECT_NEAR(piston.last_F_net(), 4.0, 1e-14);
 }
 
-TEST(PistonElectrode, ExternalForceBalance) {
+TEST(PistonElectrode, LaunchPostForceBalancesExternalPressure) {
     auto f = upper_wall_pair();
     f.span(kAtom_fz)[0] = 2.0;
     f.span(kAtom_fz)[1] = 2.0;    // F_atoms = 4, A=100 → P_atoms=0.04
@@ -92,7 +94,7 @@ TEST(PistonElectrode, ExternalForceBalance) {
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_fz)[2]), 0.0, 1e-14);
 }
 
-TEST(PistonElectrode, MassWeightedShareAndZeroXY) {
+TEST(PistonElectrode, LaunchPostForceSharesNetForceByMassAndZerosXY) {
     auto f = upper_wall_pair();
     f.span(kAtom_fz)[0] = 10.0;
     f.span(kAtom_fz)[1] = 0.0;
@@ -111,7 +113,7 @@ TEST(PistonElectrode, MassWeightedShareAndZeroXY) {
     EXPECT_NEAR(static_cast<double>(f.span(kAtom_fy)[1]), 0.0, 1e-14);
 }
 
-TEST(PistonElectrode, LowerSideSign) {
+TEST(PistonElectrode, LaunchPostForceUsesLowerWallSign) {
     auto f = upper_wall_pair();
     // Reuse geometry as "lower" wall with upward atom force F=4
     f.span(kAtom_fz)[0] = 2.0;
@@ -132,7 +134,7 @@ TEST(PistonElectrode, LowerSideSign) {
     EXPECT_NEAR(piston.last_F_net(), 0.0, 1e-12);
 }
 
-TEST(PistonElectrode, RigidEqualizeVz) {
+TEST(PistonElectrode, LaunchFinalIntegrateEqualizesWallVz) {
     auto f = upper_wall_pair();
     f.span(kAtom_vz)[0] = 0.1;
     f.span(kAtom_vz)[1] = 0.5;

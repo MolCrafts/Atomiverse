@@ -1,24 +1,46 @@
 /// @file tests/cpu/scf/test_rys_eri.cpp
-/// @brief Correctness test for the native Rys-quadrature ERI engine.
+/// @brief Unit tests of the free functions of cpu/scf/rys_eri.h:
+///        `native::rys_eri_block`, `native::rys_eri_block_deriv`,
+///        `native::rys_eri_erf_block` and `native::rys_eri_erf_block_deriv`.
 ///
-/// Strategy: build a real molecular system via the existing native
-/// internal::IntegralWorkspace + ShellBlockPairList, then compute the full
-/// ERI tensor two ways — once through the canonical McMurchie–Davidson
-/// `native::eri_block` and once through `native::rys_eri_block`. The two
-/// must agree (cross-check of the two native engines).
+/// - `rys_eri_block` is cross-checked against the McMurchie–Davidson dense
+///   tensor (`internal::IntegralWorkspace` ERI) and the scalar `native::eri`,
+///   for every shell order (canonicalisation swaps), accumulation into the
+///   output buffer, thread determinism, and l = 4 (g) two- and three-center
+///   blocks against PySCF pins.
+/// - `rys_eri_block_deriv` is finite-differenced against `rys_eri_block` at
+///   shifted shell centres (h = 1e-4) for every l-combination up to (dd|dd)
+///   and every derivative centre, including the non-canonical swap paths.
+/// - `rys_eri_erf_block` / `rys_eri_erf_block_deriv` (range-separated erf
+///   Coulomb) reduce to the bare kernels at omega = 0, match PySCF/libcint
+///   pins, match finite differences and reject invalid parameters.
+///
+/// g-shell normalization note (PySCF pins of the GShell tests): the engine's
+/// shared Cartesian g normalization `phys_norm_g(α) = (2α/π)^{3/4}(4α)²`
+/// differs from PySCF's shared cart norm by the α-INDEPENDENT amplitude ratio
+///   s_g = 8.671834327921664
+/// (derived from mol.intor('int1e_ovlp', cart=True) on a single-primitive
+/// g shell: s_g = phys_norm_g(α) / sqrt(S_xxxx / <x⁴e^{-αr²}|x⁴e^{-αr²}>);
+/// s = 1 for l = 0). The pins are PySCF integrals rescaled once by the
+/// product of the per-shell factors — recorded post-scale, so the tests
+/// compare raw engine output. Pins are checked to 1e-10 relative.
 
 #if defined(ATV_HAS_HF)
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
@@ -169,34 +191,268 @@ void compare_tensors(const xt::xtensor<double, 4>& a,
                       << " b=" << eri_at(b, wi, wj, wk, wl) << ")";
 }
 
+// ── Finite-difference helpers for rys_eri_block_deriv ─────────────────
+
+namespace fdiff {
+
+using namespace ATV::cpu::scf::native;
+
+struct PrimShell {
+    int l;
+    int cart; ///< For l=1, pick one cart component; 0 otherwise.
+    double alpha[3];
+    double coeff[3];
+    int n_prim;
+    double center[3];
+};
+
+/// Convert the plain description into a `ShellBlock` for the Rys engine.
+/// `ShellBlock::coeff` is pointer-into-buffer; we keep the underlying
+/// vectors in the test closure.
+ShellBlock make_shell_block(const PrimShell& s) {
+    ShellBlock b;
+    b.n_prim = s.n_prim;
+    b.alpha = s.alpha;
+    b.coeff = s.coeff;
+    b.center[0] = s.center[0];
+    b.center[1] = s.center[1];
+    b.center[2] = s.center[2];
+    b.l = s.l;
+    b.n_cart = (s.l + 1) * (s.l + 2) / 2;
+    b.ao_start = 0;
+    return b;
+}
+
+/// Compute the full integral block `(A B | C D)` via rys_eri_block.
+std::vector<double> eri_block(const PrimShell& A, const PrimShell& B,
+                              const PrimShell& C, const PrimShell& D) {
+    const auto Ab = make_shell_block(A);
+    const auto Bb = make_shell_block(B);
+    const auto Cb = make_shell_block(C);
+    const auto Db = make_shell_block(D);
+    std::vector<double> out(static_cast<size_t>(Ab.n_cart) * Bb.n_cart
+                                * Cb.n_cart * Db.n_cart,
+                            0.0);
+    rys_eri_block(Ab, Bb, Cb, Db, out.data());
+    return out;
+}
+
+/// Compute the 3-axis derivative block via rys_eri_block_deriv.
+std::vector<double> deriv_block(const PrimShell& A, const PrimShell& B,
+                                const PrimShell& C, const PrimShell& D,
+                                int deriv_center) {
+    const auto Ab = make_shell_block(A);
+    const auto Bb = make_shell_block(B);
+    const auto Cb = make_shell_block(C);
+    const auto Db = make_shell_block(D);
+    const size_t n =
+        static_cast<size_t>(Ab.n_cart) * Bb.n_cart * Cb.n_cart * Db.n_cart;
+    std::vector<double> out(3 * n, 0.0);
+    rys_eri_block_deriv(Ab, Bb, Cb, Db, deriv_center, out.data());
+    return out;
+}
+
+/// Build a test shell with given angular momentum, 2 primitives and a
+/// simple pair of (α, c) coefficients. Numerical values are chosen to
+/// resemble real STO-3G primitives without depending on any particular
+/// element's basis table.
+PrimShell make_shell(int l, const double center[3]) {
+    PrimShell s;
+    s.l = l;
+    s.cart = 0;
+    s.n_prim = 3;
+    s.alpha[0] = 3.0;
+    s.coeff[0] = 0.4;
+    s.alpha[1] = 1.0;
+    s.coeff[1] = 0.5;
+    s.alpha[2] = 0.3;
+    s.coeff[2] = 0.3;
+    s.center[0] = center[0];
+    s.center[1] = center[1];
+    s.center[2] = center[2];
+    return s;
+}
+
+/// Finite-difference derivative of the ERI block w.r.t. one component
+/// of one centre. Returns `(ERI(+h) - ERI(-h)) / (2h)` per integral.
+std::vector<double> fd_deriv_block(PrimShell A, PrimShell B, PrimShell C,
+                                   PrimShell D, int deriv_center, int axis,
+                                   double h) {
+    PrimShell& target = (deriv_center == 0)   ? A
+                        : (deriv_center == 1) ? B
+                        : (deriv_center == 2) ? C
+                                              : D;
+    const double saved = target.center[axis];
+    target.center[axis] = saved + h;
+    auto plus = eri_block(A, B, C, D);
+    target.center[axis] = saved - h;
+    auto minus = eri_block(A, B, C, D);
+    target.center[axis] = saved;
+    std::vector<double> fd(plus.size(), 0.0);
+    for (size_t i = 0; i < plus.size(); ++i)
+        fd[i] = (plus[i] - minus[i]) / (2.0 * h);
+    return fd;
+}
+
+/// Compare analytic deriv to finite difference over all (axis, ia, ib,
+/// ic, id) combinations. Tolerance is the user-provided FD-noise floor.
+::testing::AssertionResult expect_close(const std::vector<double>& analytic,
+                                        const std::vector<double>& fd_x,
+                                        const std::vector<double>& fd_y,
+                                        const std::vector<double>& fd_z,
+                                        size_t n_block, double tol) {
+    double max_diff = 0.0;
+    int worst_axis = -1, worst_idx = -1;
+    for (int axis = 0; axis < 3; ++axis) {
+        const std::vector<double>& fd = (axis == 0)   ? fd_x
+                                        : (axis == 1) ? fd_y
+                                                      : fd_z;
+        for (size_t i = 0; i < n_block; ++i) {
+            const double a = analytic[axis * n_block + i];
+            const double f = fd[i];
+            const double d = std::abs(a - f);
+            if (d > max_diff) {
+                max_diff = d;
+                worst_axis = axis;
+                worst_idx = static_cast<int>(i);
+            }
+        }
+    }
+    if (max_diff < tol)
+        return ::testing::AssertionSuccess();
+    return ::testing::AssertionFailure()
+           << "max |analytic - FD| = " << max_diff << " at axis=" << worst_axis
+           << " idx=" << worst_idx << " (tol=" << tol << ")";
+}
+
+/// Run the analytic-vs-FD comparison for a given shell quartet and
+/// deriv-centre. Covers all 3 Cartesian axes in one call.
+void check_deriv_vs_fd(const PrimShell& A, const PrimShell& B,
+                       const PrimShell& C, const PrimShell& D, int deriv_center,
+                       double tol = 1e-6) {
+    const auto analytic = deriv_block(A, B, C, D, deriv_center);
+    const double h = 1e-4;
+    const auto fd_x = fd_deriv_block(A, B, C, D, deriv_center, 0, h);
+    const auto fd_y = fd_deriv_block(A, B, C, D, deriv_center, 1, h);
+    const auto fd_z = fd_deriv_block(A, B, C, D, deriv_center, 2, h);
+    const size_t n_block = fd_x.size();
+    EXPECT_TRUE(expect_close(analytic, fd_x, fd_y, fd_z, n_block, tol));
+}
+
+// ── Shared centres ───────────────────────────────────────────────────
+
+const double RA[3] = {0.0, 0.0, 0.0};
+const double RB[3] = {0.9, 0.0, 0.0};
+const double RC[3] = {0.3, 0.7, 0.0};
+const double RD[3] = {-0.2, 0.1, 0.5};
+
+} // namespace fdiff
+
+// ── Shell builders for the erf kernels ─────────────────────────────────
+
+native::ShellBlock s_shell(const double* alpha, const double* coeff,
+                           const double* xyz) {
+    native::ShellBlock s{};
+    s.n_prim = 1;
+    s.alpha = alpha;
+    s.coeff = coeff;
+    s.center[0] = xyz[0];
+    s.center[1] = xyz[1];
+    s.center[2] = xyz[2];
+    s.l = 0;
+    s.n_cart = 1;
+    s.ao_start = 0;
+    return s;
+}
+
+native::ShellBlock p_shell(const double* alpha, const double* coeff,
+                           const double* xyz) {
+    native::ShellBlock p = s_shell(alpha, coeff, xyz);
+    p.l = 1;
+    p.n_cart = 3;
+    return p;
+}
+
+// ── Single-primitive blocks for the g-shell PySCF pins ─────────────────
+
+/// Pin comparison: 1e-10 relative for large-magnitude engine-convention
+/// entries, 1e-10 absolute below magnitude 1 (see file header).
+void expect_pin(double got, double want, const char* what) {
+    const double tol = 1e-10 * std::max(1.0, std::fabs(want));
+    EXPECT_NEAR(got, want, tol) << what;
+}
+
+/// Single-primitive Cartesian shell block in the ENGINE normalization
+/// (coeff = raw_coeff × phys_norm_l(α)), mirroring ShellList's emission.
+struct PrimBlock {
+    double alpha_store, coeff_store;
+    native::ShellBlock blk;
+    PrimBlock(int l, double alpha, const double center[3]) {
+        alpha_store = alpha;
+        const double n = (l == 0)   ? native::phys_norm(alpha)
+                         : (l == 3) ? native::phys_norm_f(alpha)
+                         : (l == 4) ? native::phys_norm_g(alpha)
+                                    : native::gto_norm(l, alpha);
+        coeff_store = n;
+        blk.n_prim = 1;
+        blk.alpha = &alpha_store;
+        blk.coeff = &coeff_store;
+        blk.center[0] = center[0];
+        blk.center[1] = center[1];
+        blk.center[2] = center[2];
+        blk.l = l;
+        blk.n_cart = n_cart_of(l);
+        blk.ao_start = 0;
+    }
+};
+
+/// Zero-exponent unit s dummy (the 3c/2c collapse trick).
+struct Dummy {
+    double zero = 0.0, one = 1.0;
+    native::ShellBlock at(const double c[3]) {
+        native::ShellBlock b;
+        b.n_prim = 1;
+        b.alpha = &zero;
+        b.coeff = &one;
+        b.center[0] = c[0];
+        b.center[1] = c[1];
+        b.center[2] = c[2];
+        b.l = 0;
+        b.n_cart = 1;
+        b.ao_start = 0;
+        return b;
+    }
+};
+
 } // namespace
 
-// ── Rys ERI should match the McMurchie-Davidson reference ────────────
+// ── rys_eri_block ──────────────────────────────────────────────────────
 
 // The old McMurchie-Davidson `eri_block` is only accurate to ~1e-7
 // against libcint (documented drift), so its comparison tolerance has
 // to be looser than the direct-vs-libcint test below. This test still
-// catches gross algebraic errors in rys_eri_block.
-TEST(RysEri, MatchesMcMurchieDavidson_H2O) {
-    auto frame = make_water();
-    auto pack = cpu::scf::internal::IntegralWorkspace{
-        frame, cpu::scf::BasisSet::STO3G, 0,
-        /*need_eri=*/true};
-    auto sp = ShellBlockPairList{pack, 1e-14};
+// catches gross algebraic errors in rys_eri_block (H2O and CO, STO-3G).
+TEST(RysEri, RysEriBlockMatchesMcMurchieDavidsonDenseEri) {
+    {
+        auto frame = make_water();
+        auto pack = cpu::scf::internal::IntegralWorkspace{
+            frame, cpu::scf::BasisSet::STO3G, 0,
+            /*need_eri=*/true};
+        auto sp = ShellBlockPairList{pack, 1e-14};
 
-    auto eri_rys = build_eri_via_rys(sp);
-    compare_tensors(pack.ERI, eri_rys, 5e-7, "H2O rys vs native M-D");
-}
+        auto eri_rys = build_eri_via_rys(sp);
+        compare_tensors(pack.ERI, eri_rys, 5e-7, "H2O rys vs native M-D");
+    }
+    {
+        auto frame = make_co();
+        auto pack = cpu::scf::internal::IntegralWorkspace{
+            frame, cpu::scf::BasisSet::STO3G, 0,
+            /*need_eri=*/true};
+        auto sp = ShellBlockPairList{pack, 1e-14};
 
-TEST(RysEri, MatchesMcMurchieDavidson_CO) {
-    auto frame = make_co();
-    auto pack = cpu::scf::internal::IntegralWorkspace{
-        frame, cpu::scf::BasisSet::STO3G, 0,
-        /*need_eri=*/true};
-    auto sp = ShellBlockPairList{pack, 1e-14};
-
-    auto eri_rys = build_eri_via_rys(sp);
-    compare_tensors(pack.ERI, eri_rys, 5e-7, "CO rys vs native M-D");
+        auto eri_rys = build_eri_via_rys(sp);
+        compare_tensors(pack.ERI, eri_rys, 5e-7, "CO rys vs native M-D");
+    }
 }
 
 // ── thread_local ERI-reuse determinism guard (spec scf-review-06, ac-005) ─
@@ -211,7 +467,7 @@ TEST(RysEri, MatchesMcMurchieDavidson_CO) {
 // own local buffers); it stays the guard after the thread_local conversion
 // lands. A d-shell quartet is chosen so the angular-index precompute
 // (`ang_idx`) is non-trivial.
-TEST(RysEri, ThreadLocalReuseDeterminism_DShell) {
+TEST(RysEri, RysEriBlockIsBitwiseIdenticalAcrossThreads) {
     auto frame = make_water();
     // 6-31G* places a Cartesian d-shell on oxygen.
     auto pack = cpu::scf::internal::IntegralWorkspace{
@@ -279,7 +535,7 @@ TEST(RysEri, ThreadLocalReuseDeterminism_DShell) {
 
 // The scalar MD path is independent of the production Rys block dispatcher.
 // Large separations exercise its asymptotic branch and translation stability.
-TEST(RysEri, WidelySeparatedSpQuartetsMatchScalarMD) {
+TEST(RysEri, RysEriBlockMatchesScalarEriForWidelySeparatedQuartets) {
     auto one = make_water();
     cpu::Frame frame(6);
     for (int a = 0; a < 6; ++a) {
@@ -319,7 +575,7 @@ TEST(RysEri, WidelySeparatedSpQuartetsMatchScalarMD) {
         << " Rys=" << got << " MD=" << want;
 }
 
-TEST(RysEri, SinglePAccumulatesInAllShellOrders) {
+TEST(RysEri, RysEriBlockAccumulatesSinglePInAllShellOrders) {
     auto frame = make_water();
     frame.span(kAtom_z)[1] = 0.4;
     frame.span(kAtom_z)[2] = -0.3;
@@ -359,7 +615,7 @@ TEST(RysEri, SinglePAccumulatesInAllShellOrders) {
     }
 }
 
-TEST(RysEri, MixedAngularPairsAccumulateInAllShellOrders) {
+TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders) {
     auto frame = make_water();
     frame.span(kAtom_z)[1] = 0.4;
     frame.span(kAtom_z)[2] = -0.3;
@@ -453,7 +709,7 @@ TEST(RysEri, MixedAngularPairsAccumulateInAllShellOrders) {
     }
 }
 
-TEST(RysEri, UncachedHighAngularOffsetsMatchScalarReference) {
+TEST(RysEri, RysEriBlockMatchesScalarEriForUncachedHighAngularOffsets) {
     const double alpha = 1.2;
     const double coeff = 0.8;
     const native::ShellBlock fa{1, &alpha, &coeff, {0.1, 0.2, -0.3}, 3, 10, 0};
@@ -492,6 +748,321 @@ TEST(RysEri, UncachedHighAngularOffsetsMatchScalarReference) {
                                     0.125 + ref, 2e-11);
                     }
     }
+}
+
+// ── l = 4 (g) 2-center integrals vs pinned PySCF values. ─────────────
+//
+// Oracle command (PySCF 2.14.0):
+//   mol2 = gto.M(atom=[['X1',(0,0,0)],['X2',(0,0,1.2)]],
+//                basis={'X1':[[4,[0.8,1.0]]], 'X2':[[4,[1.1,1.0]]]},
+//                cart=True, unit='Bohr')
+//   V = mol2.intor('int2c2e')
+// then rescaled once to the engine convention with s_g² (cross block)
+// / s_g² (same-center block), s_g = 8.671834327921664 (file header).
+TEST(RysEri, RysEriBlockMatchesPyscfTwoCenterGShell) {
+    const double c0[3] = {0.0, 0.0, 0.0};
+    const double c1[3] = {0.0, 0.0, 1.2}; // Bohr
+    PrimBlock P(4, 0.8, c0);
+    PrimBlock Q(4, 1.1, c1);
+    Dummy d;
+    const auto Pd = d.at(c0);
+    const auto Qd = d.at(c1);
+
+    // Cross-center block (g0.8 @ 0 | g1.1 @ 1.2 z).
+    std::vector<double> buf(15 * 15, 0.0);
+    native::rys_eri_block(P.blk, Pd, Q.blk, Qd, buf.data());
+    expect_pin(buf[0 * 15 + 0], 1206.9512111633148, "(xxxx|xxxx)");
+    expect_pin(buf[0 * 15 + 14], 1061.11117210219, "(xxxx|zzzz)");
+    expect_pin(buf[2 * 15 + 2], 4.713770050017124, "(xxxz|xxxz)");
+    expect_pin(buf[4 * 15 + 4], 0.447490560947105, "(xxyz|xxyz)");
+    expect_pin(buf[14 * 15 + 14], 1213.2978801921795, "(zzzz|zzzz)");
+    expect_pin(buf[5 * 15 + 9], 0.0, "(xxzz|xzzz) odd-x zero");
+    expect_pin(buf[7 * 15 + 11], 0.0, "(xyyz|yyyz) odd-x zero");
+
+    // Same-center block (g0.8 | g0.8).
+    std::vector<double> buf0(15 * 15, 0.0);
+    native::rys_eri_block(P.blk, Pd, P.blk, Pd, buf0.data());
+    expect_pin(buf0[0 * 15 + 0], 1712.7663948071208, "(xxxx|xxxx) 1c");
+    expect_pin(buf0[0 * 15 + 3], 492.93084731325547, "(xxxx|xxyy) 1c");
+    expect_pin(buf0[0 * 15 + 10], 1286.7065911202765, "(xxxx|yyyy) 1c");
+    expect_pin(buf0[4 * 15 + 4], 8.826379360085607, "(xxyz|xxyz) 1c");
+}
+
+// ── l = 4 (g) 3-center integrals (μν|P) vs pinned PySCF values. ──────
+//
+// Oracle command (PySCF 2.14.0):
+//   mol    = gto.M(atom=[['X1',(0,0,0)],['X2',(0,0,1.4)]],
+//                  basis={'X1':[[0,[0.5,1.0]]], 'X2':[[0,[1.3,1.0]]]},
+//                  cart=True, unit='Bohr')
+//   auxmol = gto.M(same atoms,
+//                  basis={'X1':[[4,[0.9,1.0]]], 'X2':[[0,[0.4,1.0]]]},
+//                  cart=True, unit='Bohr')
+//   j3c = df.incore.aux_e2(mol, auxmol, intor='int3c2e', aosym='s1')
+// rescaled once: aux g columns × s_g, everything else × 1 (s shells).
+TEST(RysEri, RysEriBlockMatchesPyscfThreeCenterGShell) {
+    const double c0[3] = {0.0, 0.0, 0.0};
+    const double c1[3] = {0.0, 0.0, 1.4}; // Bohr
+    PrimBlock s1(0, 0.5, c0);
+    PrimBlock s2(0, 1.3, c1);
+    PrimBlock g(4, 0.9, c0);
+    PrimBlock saux(0, 0.4, c1);
+    Dummy d;
+
+    // (s1 s1 | g), (s1 s2 | g), (s2 s2 | g): 1×1×15 buffers each.
+    std::vector<double> b11(15, 0.0), b12(15, 0.0), b22(15, 0.0);
+    native::rys_eri_block(s1.blk, s1.blk, g.blk, d.at(c0), b11.data());
+    native::rys_eri_block(s1.blk, s2.blk, g.blk, d.at(c0), b12.data());
+    native::rys_eri_block(s2.blk, s2.blk, g.blk, d.at(c0), b22.data());
+    expect_pin(b11[0], 28.198750186717568, "(s1 s1|g xxxx)");
+    expect_pin(b12[0], 10.811013211343417, "(s1 s2|g xxxx)");
+    expect_pin(b11[2], 0.0, "(s1 s1|g xxxz) odd-z-free zero");
+    expect_pin(b12[5], 3.9665106086993402, "(s1 s2|g xxzz)");
+    expect_pin(b22[14], 33.85071785368178, "(s2 s2|g zzzz)");
+    expect_pin(b12[9], 0.0, "(s1 s2|g xzzz) odd-x zero");
+
+    // Aux s shell column: (s1 s1 | s_aux), (s1 s2 | s_aux).
+    std::vector<double> a11(1, 0.0), a12(1, 0.0);
+    native::rys_eri_block(s1.blk, s1.blk, saux.blk, d.at(c1), a11.data());
+    native::rys_eri_block(s1.blk, s2.blk, saux.blk, d.at(c1), a12.data());
+    expect_pin(a11[0], 4.0019356243055375, "(s1 s1|s_aux)");
+    expect_pin(a12[0], 2.0932406152946608, "(s1 s2|s_aux)");
+}
+
+// ── Root budget: a 4-center g quartet must throw cleanly (the orbital
+//    basis is capped at f; only 2-/3-center paths carry g). ───────────
+TEST(RysEri, RysEriBlockRejectsFourCenterGQuartet) {
+    const double c0[3] = {0.0, 0.0, 0.0};
+    PrimBlock g(4, 0.9, c0);
+    std::vector<double> buf(15 * 15 * 15 * 15, 0.0);
+    EXPECT_THROW(native::rys_eri_block(g.blk, g.blk, g.blk, g.blk, buf.data()),
+                 std::runtime_error);
+}
+
+// ... while the heaviest supported 3-center case (ff|g·1) runs.
+TEST(RysEri, RysEriBlockAcceptsHeaviestThreeCenterFfG) {
+    const double c0[3] = {0.0, 0.0, 0.0};
+    PrimBlock g(4, 0.9, c0);
+    Dummy d;
+    PrimBlock f1(3, 0.7, c0);
+    std::vector<double> buf3(10 * 10 * 15, 0.0);
+    EXPECT_NO_THROW(
+        native::rys_eri_block(f1.blk, f1.blk, g.blk, d.at(c0), buf3.data()));
+}
+
+// ── rys_eri_block_deriv ────────────────────────────────────────────────
+
+// Analytic derivative vs central finite difference of rys_eri_block for
+// every l-combination reachable from STO-3G and def2-SVP-sized bases and
+// the derivative centres listed per case. Non-canonical bra/ket orders
+// (A.l < B.l, C.l < D.l) exercise the swap paths. DDDD: plain ERI Ltot = 8
+// (5 roots); the derivative enlarges to Ltot = 9 (still 5 roots under the
+// ceil rule) — the tightest root-budget check here.
+TEST(RysEri, RysEriBlockDerivMatchesFiniteDifference) {
+    struct Case {
+        const char* name;
+        std::array<int, 4> l;
+        std::vector<int> centers;
+    };
+    const Case cases[] = {
+        {"ssss", {0, 0, 0, 0}, {0, 1, 2, 3}},
+        {"psss", {1, 0, 0, 0}, {0}},
+        {"spss non-canonical bra", {0, 1, 0, 0}, {0, 1}},
+        {"ppps bra", {1, 1, 1, 0}, {0, 1}},
+        {"ppps ket (non-canonical ket)", {1, 1, 1, 0}, {2, 3}},
+        {"pppp", {1, 1, 1, 1}, {0, 1, 2, 3}},
+        {"spsp both swaps", {0, 1, 0, 1}, {0, 1, 2, 3}},
+        {"dsss", {2, 0, 0, 0}, {0}},
+        {"sdss non-canonical bra", {0, 2, 0, 0}, {0, 1}},
+        {"dpss bra", {2, 1, 0, 0}, {0, 1}},
+        {"ddss bra", {2, 2, 0, 0}, {0, 1}},
+        {"ddpp bra", {2, 2, 1, 1}, {0, 1}},
+        {"ddpp ket", {2, 2, 1, 1}, {2, 3}},
+        {"dddd", {2, 2, 2, 2}, {0, 1, 2, 3}},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.name);
+        const auto A = fdiff::make_shell(c.l[0], fdiff::RA);
+        const auto B = fdiff::make_shell(c.l[1], fdiff::RB);
+        const auto C = fdiff::make_shell(c.l[2], fdiff::RC);
+        const auto D = fdiff::make_shell(c.l[3], fdiff::RD);
+        for (int dc : c.centers) {
+            SCOPED_TRACE(dc);
+            fdiff::check_deriv_vs_fd(A, B, C, D, dc);
+        }
+    }
+}
+
+// ── rys_eri_erf_block ──────────────────────────────────────────────────
+
+TEST(RysEri, RysEriErfBlockMatchesBareAtOmegaZero) {
+    const double alpha = 1.0;
+    const double coeff = native::phys_norm(1.0);
+    const double xyz_a[3] = {0.0, 0.0, 0.0};
+    const double xyz_b[3] = {0.4, 0.1, -0.2};
+    const auto A = s_shell(&alpha, &coeff, xyz_a);
+    const auto B = p_shell(&alpha, &coeff, xyz_b);
+    const auto C = s_shell(&alpha, &coeff, xyz_a);
+    const auto D = p_shell(&alpha, &coeff, xyz_b);
+
+    const int n = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
+    std::vector<double> bare(n, 0.0);
+    std::vector<double> erf0(n, 0.0);
+    native::rys_eri_block(A, B, C, D, bare.data());
+    native::rys_eri_erf_block(A, B, C, D, /*omega=*/0.0, erf0.data());
+
+    double worst = 0.0;
+    for (int i = 0; i < n; ++i)
+        worst = std::max(worst, std::abs(bare[i] - erf0[i]));
+    EXPECT_LE(worst, 1e-12);
+}
+
+TEST(RysEri, RysEriErfBlockMatchesPyscfPins) {
+    // One s primitive, α = 1 Bohr^{-2}, libcint-normalized coeff.
+    // Offline pin: PySCF 2.14.0 `mol.intor('int2e_cart')` with
+    // `mol.omega = 0.33`, atom H at origin, basis [[0, [1.0, 1.0]]],
+    // cart=True, unit=Bohr, 2026-08-17.
+    {
+        const double alpha = 1.0;
+        const double coeff = native::phys_norm(1.0);
+        const double xyz[3] = {0.0, 0.0, 0.0};
+        const auto S = s_shell(&alpha, &coeff, xyz);
+
+        std::vector<double> val(1, 0.0);
+        native::rys_eri_erf_block(S, S, S, S, /*omega=*/0.33, val.data());
+
+        constexpr double kPin = 0.353608590761111; // Ha, PySCF 2.14.0 / libcint
+        EXPECT_NEAR(val[0], kPin, 1e-10);
+    }
+    // PySCF 2.14.0 / libcint, four off-center normalized s primitives
+    // (alpha=1), mol.with_range_coulomb(0.33). Reproduce with
+    // tools/pyscf_oracle/pin_erf.py (prints the full record).
+    {
+        const double alpha = 1.0, coeff = native::phys_norm(alpha);
+        const double xyz[4][3] = {{0.1, -0.2, 0.3},
+                                  {0.8, 0.1, -0.4},
+                                  {-0.2, 0.6, 0.5},
+                                  {0.3, -0.5, 0.9}};
+        const auto A = s_shell(&alpha, &coeff, xyz[0]);
+        const auto B = s_shell(&alpha, &coeff, xyz[1]);
+        const auto C = s_shell(&alpha, &coeff, xyz[2]);
+        const auto D = s_shell(&alpha, &coeff, xyz[3]);
+        double value = 0.0;
+        native::rys_eri_erf_block(A, B, C, D, 0.33, &value);
+        EXPECT_NEAR(value, 0.08996683143489044, 1e-12);
+    }
+}
+
+TEST(RysEri, RysEriErfBlockRejectsNegativeOmega) {
+    const double alpha = 1.0;
+    const double coeff = native::phys_norm(1.0);
+    const double xyz[3] = {0.0, 0.0, 0.0};
+    const auto S = s_shell(&alpha, &coeff, xyz);
+    double out = 0.0;
+    EXPECT_THROW(native::rys_eri_erf_block(S, S, S, S, -0.1, &out),
+                 std::invalid_argument);
+}
+
+// ── rys_eri_erf_block_deriv ────────────────────────────────────────────
+
+// PySCF 2.14.0 / libcint, four normalized s primitives (alpha=1),
+// mol.with_range_coulomb(0.33); negative int2e_ip1_cart is the nuclear
+// derivative on A. Reproduce with tools/pyscf_oracle/pin_erf.py.
+TEST(RysEri, RysEriErfBlockDerivMatchesPyscfPin) {
+    const double alpha = 1.0, coeff = native::phys_norm(alpha);
+    const double xyz[4][3] = {
+        {0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};
+    const auto A = s_shell(&alpha, &coeff, xyz[0]);
+    const auto B = s_shell(&alpha, &coeff, xyz[1]);
+    const auto C = s_shell(&alpha, &coeff, xyz[2]);
+    const auto D = s_shell(&alpha, &coeff, xyz[3]);
+    double deriv[3] = {};
+    native::rys_eri_erf_block_deriv(A, B, C, D, 0, 0.33, deriv);
+    EXPECT_NEAR(deriv[0], 0.06182119282155195, 1e-12);
+    EXPECT_NEAR(deriv[1], 0.02727894672618497, 1e-12);
+    EXPECT_NEAR(deriv[2], -0.06081005228653951, 1e-12);
+}
+
+TEST(RysEri, RysEriErfBlockDerivMatchesBareDerivAtZeroAndLargeOmega) {
+    const double alpha = 0.8;
+    const double coeff = native::phys_norm(alpha);
+    const double a[3] = {0.1, -0.3, 0.2}, b[3] = {0.7, 0.2, -0.4};
+    const auto A = s_shell(&alpha, &coeff, a);
+    const auto B = p_shell(&alpha, &coeff, b);
+    const int n = 3 * A.n_cart * B.n_cart * B.n_cart * A.n_cart;
+    for (int center = 0; center < 4; ++center) {
+        std::vector<double> bare(n), zero(n), large(n);
+        native::rys_eri_block_deriv(A, B, B, A, center, bare.data());
+        native::rys_eri_erf_block_deriv(A, B, B, A, center, 0.0, zero.data());
+        native::rys_eri_erf_block_deriv(A, B, B, A, center, 1e6, large.data());
+        for (int i = 0; i < n; ++i) {
+            EXPECT_DOUBLE_EQ(zero[i], bare[i]);
+            EXPECT_NEAR(large[i], bare[i], 1e-10);
+        }
+    }
+}
+
+TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference) {
+    // Independent finite differences of the value kernel exercise both
+    // canonicalization swaps, angular raising/lowering, all nuclear centers
+    // and contracted primitives. Molecular CAM-B3LYP oracle checks live in
+    // regressions/scf/rks and benchmarks/scf rather than this integral unit test.
+    const double alpha[2] = {0.4, 1.2}, coeff[2] = {0.7, 0.3};
+    const double xyz[4][3] = {
+        {0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};
+    for (const auto angular : {std::array{0, 1, 1, 2}, std::array{2, 1, 0, 1},
+                               std::array{1, 0, 3, 1}}) {
+        std::array<native::ShellBlock, 4> shells;
+        int n = 1;
+        for (int i = 0; i < 4; ++i) {
+            shells[i] = s_shell(alpha, coeff, xyz[i]);
+            shells[i].n_prim = 2;
+            shells[i].l = angular[i];
+            shells[i].n_cart = n_cart_of(angular[i]);
+            n *= shells[i].n_cart;
+        }
+        for (double omega : {0.12, 0.33, 1.1}) {
+            std::vector<double> sum(3 * n);
+            for (int center = 0; center < 4; ++center) {
+                std::vector<double> deriv(3 * n);
+                native::rys_eri_erf_block_deriv(shells[0], shells[1], shells[2],
+                                                shells[3], center, omega,
+                                                deriv.data());
+                for (int i = 0; i < 3 * n; ++i)
+                    sum[i] += deriv[i];
+                for (int axis = 0; axis < 3; ++axis) {
+                    auto plus = shells, minus = shells;
+                    constexpr double h = 1e-5;
+                    plus[center].center[axis] += h;
+                    minus[center].center[axis] -= h;
+                    std::vector<double> vp(n), vm(n);
+                    native::rys_eri_erf_block(plus[0], plus[1], plus[2],
+                                              plus[3], omega, vp.data());
+                    native::rys_eri_erf_block(minus[0], minus[1], minus[2],
+                                              minus[3], omega, vm.data());
+                    for (int i = 0; i < n; ++i)
+                        EXPECT_NEAR(deriv[axis * n + i],
+                                    (vp[i] - vm[i]) / (2 * h), 2e-8);
+                }
+            }
+            for (double value : sum)
+                EXPECT_NEAR(value, 0.0, 1e-11);
+        }
+    }
+}
+
+TEST(RysEri, RysEriErfBlockDerivRejectsInvalidParameters) {
+    const double alpha = 1.0, coeff = 1.0, xyz[3] = {};
+    const auto S = s_shell(&alpha, &coeff, xyz);
+    double result[3] = {};
+    for (double omega : {-0.1, std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(
+            native::rys_eri_erf_block_deriv(S, S, S, S, 0, omega, result),
+            std::invalid_argument);
+    for (int center : {-1, 4})
+        EXPECT_THROW(
+            native::rys_eri_erf_block_deriv(S, S, S, S, center, 0.33, result),
+            std::invalid_argument);
 }
 
 #endif // ATV_HAS_HF

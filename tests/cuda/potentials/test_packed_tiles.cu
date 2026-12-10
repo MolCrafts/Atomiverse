@@ -1,5 +1,7 @@
 /// @file tests/cuda/potentials/test_packed_tiles.cu
-/// @brief Direct baked-mask packing checks; no force evaluation or MD.
+/// @brief Unit tests of `internal::pack_tiles` (src/cuda/potentials/internal/packed_tiles.cuh,
+///        src/cuda/potentials/packed_tiles.cu): direct baked-mask packing
+///        checks; no force evaluation or MD.
 #include "../../../src/cuda/potentials/internal/packed_tiles.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -81,7 +83,7 @@ struct Input {
 };
 } // namespace
 
-TEST(CudaPackedTiles, EmptyRowsBakedExclusionsAndDiagonalLowerBitsStayAbsent) {
+TEST(PackedTiles, PackTilesDropsEmptyRowsExcludedBitsAndLowerDiagonal) {
     Input input({0, 0, 2, 3}, {0, 1, 2});
     std::vector<std::uint32_t> bits(3 * 32, 0);
     for (int lane = 0; lane < 32; ++lane) {
@@ -94,8 +96,7 @@ TEST(CudaPackedTiles, EmptyRowsBakedExclusionsAndDiagonalLowerBitsStayAbsent) {
               (std::vector<int>{0, 0, 0, 0}));
 }
 
-TEST(CudaPackedTiles,
-     PacksAcrossClustersAndPadsPartialTileWithoutRevivingBits) {
+TEST(PackedTiles, PackTilesPadsPartialTileAcrossClustersWithoutRevivingBits) {
     Input input({0, 3, 3, 3}, {0, 1, 2});
     std::vector<std::uint32_t> bits(3 * 32, 0);
     bits[0] = 3;            // Self bit removed; upper-diagonal J=1 is retained.
@@ -130,7 +131,7 @@ TEST(CudaPackedTiles,
     EXPECT_EQ(input.packed_masks.download(32, input.stream), expected_mask);
 }
 
-TEST(CudaPackedTiles, ExactFullTileDoesNotEmitExtraPaddingTile) {
+TEST(PackedTiles, PackTilesEmitsNoPaddingTileForExactFullTile) {
     Input input({0, 1, 1}, {1});
     std::vector<std::uint32_t> bits(32, 0);
     bits[7] = 0xffffffffu;

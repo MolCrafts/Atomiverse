@@ -1,4 +1,5 @@
 /// @file tests/cpu/bias/test_angle_cv.cpp
+/// @brief Unit tests of `cpu::bias::AngleCV` (cpu/bias/angle_cv.h).
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -36,7 +37,7 @@ cpu::Frame right_angle_trimer() {
 
 } // namespace
 
-TEST(AngleCV, RightAngle) {
+TEST(AngleCV, EvaluateReturnsRightAngle) {
     auto f = right_angle_trimer();
     cpu::bias::AngleCV cv(1, 2, 3);
     cv.build(f);
@@ -44,7 +45,7 @@ TEST(AngleCV, RightAngle) {
     EXPECT_NEAR(th, 0.5 * ATV::units::pi, 1e-12);
 }
 
-TEST(AngleCV, GradientFiniteDifference) {
+TEST(AngleCV, EvaluateGradientMatchesFiniteDifference) {
     auto f = right_angle_trimer();
     // Perturb slightly off right angle for nonzero sin.
     f.span(kAtom_x)[2] = 0.1;

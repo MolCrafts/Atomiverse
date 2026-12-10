@@ -1,6 +1,7 @@
 /// @file tests/cuda/dynamics/test_fix_csvr.cu
-/// @brief cuda::md::FixCSVR against cpu::md::FixCSVR: same randoms, same
-///        rescale, same group / COM-bias semantics and bookkeeping.
+/// @brief Unit tests of `cuda::md::FixCSVR` (cuda/dynamics/fix_csvr.cuh)
+///        against cpu::md::FixCSVR: same randoms, same rescale, same group /
+///        COM-bias semantics and bookkeeping; an empty group is refused.
 #include <cmath>
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -125,7 +126,7 @@ void compare(std::vector<cpu::md::FixCSVR> cpu_th,
 
 } // namespace
 
-TEST(CudaFixCsvr, WholeSystemMatchesCpu) {
+TEST(FixCSVR, LaunchMatchesCpuOnWholeSystem) {
     std::vector<cpu::md::FixCSVR> c;
     c.emplace_back(0.6, 2.0, 1.0, 7u);
     std::vector<ATV::cuda::md::FixCSVR> g;
@@ -133,7 +134,7 @@ TEST(CudaFixCsvr, WholeSystemMatchesCpu) {
     compare(std::move(c), std::move(g), {}, 3 * 300 - 3, 25);
 }
 
-TEST(CudaFixCsvr, SpeciesGroupsWithComBiasMatchCpu) {
+TEST(FixCSVR, LaunchMatchesCpuOnSpeciesGroupsWithComBias) {
     // Three instances, one per type, own seeds and setpoints; type 2 owns
     // five constraints (N_f = 3·100 − 3 − 5).
     const std::vector<BigInt> by_type = {0, 0, 5, 0};
@@ -149,7 +150,7 @@ TEST(CudaFixCsvr, SpeciesGroupsWithComBiasMatchCpu) {
     compare(std::move(c), std::move(g), by_type, 3 * 300 - 3 - 5, 25);
 }
 
-TEST(CudaFixCsvr, ComBiasLeavesTheGroupMomentum) {
+TEST(FixCSVR, LaunchWithComBiasKeepsGroupMomentum) {
     cpu::Frame host = mixture();
     DeviceInput input(host);
     input.context.md.n_dof_global = 3 * 300 - 3;
@@ -178,7 +179,7 @@ TEST(CudaFixCsvr, ComBiasLeavesTheGroupMomentum) {
     EXPECT_EQ(other, 0.0);
 }
 
-TEST(CudaFixCsvr, RefusesAGroupThatSelectsNothing) {
+TEST(FixCSVR, BuildRejectsGroupThatSelectsNothing) {
     cpu::Frame host = mixture();
     DeviceInput input(host);
     input.context.md.constraints_by_type_known = true;

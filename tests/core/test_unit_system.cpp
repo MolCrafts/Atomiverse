@@ -1,18 +1,23 @@
 /// @file tests/core/test_unit_system.cpp
-/// @brief LAMMPS `Update::set_units` rows (the run-level `units` table).
+/// @brief Unit tests of core/unit_system.h: the LAMMPS `Update::set_units`
+///        rows built by the free function `from_style` into `UnitSystem`
+///        (reduced coherence, physical registry values, electric-field
+///        conversion, style defaults, `ev_per_cubic_angstrom`, `name`,
+///        `time_from_femtoseconds`, `UnitSystem::electronic`), and the free
+///        functions `resolve_style_default` and `lambda_thermal`.
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 
 #include "atomiverse/core/unit_system.h"
-#include "atomiverse/core/units.h"
 
 using namespace ATV;
 
-TEST(UnitSystem, ReducedUnitsAreCoherent) {
+// ── from_style / UnitSystem ───────────────────────────────────────────────
+
+TEST(UnitSystem, FromStyleLjIsCoherentReducedUnits) {
     constexpr auto lj = units::from_style(units::Style::lj);
     static_assert(lj.kinetic_energy(2.) == 2.);
     static_assert(lj.velocity_impulse(3.) == 3.);
@@ -20,7 +25,8 @@ TEST(UnitSystem, ReducedUnitsAreCoherent) {
     EXPECT_DOUBLE_EQ(lj.coulomb_constant(), 1.);
     EXPECT_DOUBLE_EQ(lj.pressure(1.), 1.);
 }
-TEST(UnitSystem, PhysicalValuesUseTheSingleRegistry) {
+
+TEST(UnitSystem, FromStyleTakesPhysicalValuesFromTheSingleRegistry) {
     const auto real = units::from_style("real");
     const auto metal = units::from_style("metal");
     const auto si = units::from_style("si");
@@ -35,49 +41,13 @@ TEST(UnitSystem, PhysicalValuesUseTheSingleRegistry) {
         const auto run = units::from_style(static_cast<units::Style>(s));
         EXPECT_NEAR(run.velocity_impulse(run.kinetic_energy(3.)), 3., 1e-12);
     }
+}
+
+TEST(UnitSystem, FromStyleRejectsUnknownStyleName) {
     EXPECT_THROW(units::from_style("unknown"), std::invalid_argument);
 }
-TEST(UnitSystem, PressureDefaultsResolveInTheRunUnits) {
-    // 1 eV/Å³ = 160.2176634 GPa.
-    EXPECT_NEAR(units::from_style("metal").ev_per_cubic_angstrom(),
-                1.602176634e6, 1e-3);
-    EXPECT_NEAR(units::from_style("real").ev_per_cubic_angstrom(),
-                1.602176634e11 / 101325., 1e-3);
-    EXPECT_DOUBLE_EQ(units::from_style("lj").ev_per_cubic_angstrom(), 1.);
-    EXPECT_DOUBLE_EQ(units::resolve_style_default(units::kStyleDefault, 7.),
-                     7.);
-    EXPECT_DOUBLE_EQ(units::resolve_style_default(2., 7.), 2.);
-}
-TEST(UnitSystem, StyleDefaultsRemainExplicit) {
-    EXPECT_DOUBLE_EQ(units::from_style("real").dt, 1.);
-    EXPECT_DOUBLE_EQ(units::from_style("metal").dt, .001);
-    EXPECT_DOUBLE_EQ(units::from_style("nano").dt, .00045);
-    EXPECT_DOUBLE_EQ(units::from_style("real").skin, 2.);
-}
 
-#include "atomiverse/core/unit_system.h"
-
-TEST(UnitQuantity, AlgebraAndDimensionChecks) {
-    constexpr auto u = units::UnitContext::from_style("real");
-    constexpr auto charge = u.quantity(2., u.charge());
-    constexpr auto field = u.quantity(.03, u.electric_field());
-    constexpr auto f = charge * field;
-    static_assert(f.unit.dimension == u.force().dimension);
-    EXPECT_NEAR(f.numerical_value_in(u.force()), 1.3836328698371416, 1e-14);
-    EXPECT_THROW(f.numerical_value_in(u.length()), std::invalid_argument);
-    constexpr auto metal = units::UnitContext::from_style("metal");
-    EXPECT_NEAR(f.numerical_value_in(metal.force()), .06, 1e-14);
-    const units::Unit reduced_force{u.force().dimension, 1., 1};
-    EXPECT_THROW(f.numerical_value_in(reduced_force), std::invalid_argument);
-    EXPECT_NEAR((f * u.quantity(3., u.length())).numerical_value_in(u.energy()),
-                4.150898609511425, 1e-13);
-}
-
-TEST(UnitQuantity, ResolvedFieldConversionHasNoWrapperStorageOrRuntimeLookup) {
-    using ElectricFieldConversion = units::Conversion;
-    static_assert(sizeof(ElectricFieldConversion) == sizeof(double));
-    static_assert(std::is_trivially_copyable_v<ElectricFieldConversion>);
-    static_assert(std::is_standard_layout_v<ElectricFieldConversion>);
+TEST(UnitSystem, FromStyleElectricFieldConvertsFieldTimesChargeToRunForce) {
     constexpr auto metal =
         units::from_style(units::Style::metal).electric_field;
     constexpr auto real = units::from_style(units::Style::real).electric_field;
@@ -89,25 +59,59 @@ TEST(UnitQuantity, ResolvedFieldConversionHasNoWrapperStorageOrRuntimeLookup) {
     EXPECT_NEAR(electron(1.), 1.9446903812113616e-10, 1e-23);
 }
 
-#include "atomiverse/core/field_units.h"
-TEST(UnitQuantity, EveryCanonicalAtomColumnHasAnExplicitInterpretation) {
-    const auto u = units::UnitContext::from_style("real");
-    for (unsigned i = 0; i < static_cast<unsigned>(AtomFieldId::COUNT); ++i)
-        EXPECT_NO_THROW(units::field_unit(static_cast<AtomFieldId>(i), u));
-    EXPECT_EQ(units::field_unit(AtomFieldId::fx, u).dimension,
-              u.force().dimension);
-    EXPECT_EQ(units::field_unit(AtomFieldId::image, u).dimension,
-              units::Dimension{});
-    EXPECT_THROW(units::field_unit(AtomFieldId::COUNT, u),
-                 std::invalid_argument);
+TEST(UnitSystem, FromStyleSetsTheStyleTimestepAndSkin) {
+    EXPECT_DOUBLE_EQ(units::from_style("real").dt, 1.);
+    EXPECT_DOUBLE_EQ(units::from_style("metal").dt, .001);
+    EXPECT_DOUBLE_EQ(units::from_style("nano").dt, .00045);
+    EXPECT_DOUBLE_EQ(units::from_style("real").skin, 2.);
 }
 
-TEST(UnitQuantity, StaticUnitsConversionChecksTypesBeforeRuntime) {
-    constexpr auto real = units::UnitContext::from_style(units::Style::real);
-    constexpr auto metal = units::UnitContext::from_style(units::Style::metal);
-    constexpr auto source = real.energy();
-    constexpr auto target = metal.energy();
-    static_assert(noexcept(units::convert<source, target>(1.)));
-    static_assert(units::convert<target, target>(.03) == .03);
-    EXPECT_NEAR((units::convert<source, target>(23.060547830619)), 1., 1e-12);
+TEST(UnitSystem, EvPerCubicAngstromIsInTheRunPressureUnit) {
+    // 1 eV/Å³ = 160.2176634 GPa.
+    EXPECT_NEAR(units::from_style("metal").ev_per_cubic_angstrom(),
+                1.602176634e6, 1e-3);
+    EXPECT_NEAR(units::from_style("real").ev_per_cubic_angstrom(),
+                1.602176634e11 / 101325., 1e-3);
+    EXPECT_DOUBLE_EQ(units::from_style("lj").ev_per_cubic_angstrom(), 1.);
+}
+
+TEST(UnitSystem, NameDistinguishesElectronicProfileFromMetal) {
+    const auto native = units::UnitSystem::electronic();
+    const auto metal = units::from_style(units::Style::metal);
+    EXPECT_STREQ(native.name(), "electronic");
+    EXPECT_STREQ(metal.name(), "metal");
+}
+
+TEST(UnitSystem, TimeFromFemtosecondsUsesTheProfileClock) {
+    const auto native = units::UnitSystem::electronic();
+    const auto metal = units::from_style(units::Style::metal);
+    EXPECT_DOUBLE_EQ(native.time_from_femtoseconds(1.), 1.);
+    EXPECT_DOUBLE_EQ(metal.time_from_femtoseconds(1.), .001);
+}
+
+// ── resolve_style_default ─────────────────────────────────────────────────
+
+TEST(UnitSystem, ResolveStyleDefaultReplacesOnlyTheSentinel) {
+    EXPECT_DOUBLE_EQ(units::resolve_style_default(units::kStyleDefault, 7.),
+                     7.);
+    EXPECT_DOUBLE_EQ(units::resolve_style_default(2., 7.), 2.);
+}
+
+// ── lambda_thermal ────────────────────────────────────────────────────────
+
+TEST(UnitSystem, LambdaThermalUsesTheRunsUnitRow) {
+    // lj: h = k = mvv2e = 1, so Λ = 1/sqrt(2π m T).
+    const auto lj = units::UnitSystem::lj();
+    const double lambda = units::lambda_thermal(1.008, 300.0, lj);
+    const double expect = 1.0 / std::sqrt(2.0 * units::pi * 1.008 * 300.0);
+    EXPECT_NEAR(lambda, expect, 1e-12);
+    // Heavier + hotter shrinks it: Λ ~ 1/sqrt(mT).
+    EXPECT_NEAR(units::lambda_thermal(4.032, 300.0, lj), lambda / 2.0, 1e-12);
+    EXPECT_NEAR(units::lambda_thermal(1.008, 1200.0, lj), lambda / 2.0, 1e-12);
+    // metal: H at 300 K has Λ = h / sqrt(2π m kB T) = 1.00394 Å (CODATA);
+    // LAMMPS's real hplanck (95.306976368) gives 1.00327 Å.
+    EXPECT_NEAR(units::lambda_thermal(1.008, 300.0, units::from_style("metal")),
+                1.003942, 1e-5);
+    EXPECT_NEAR(units::lambda_thermal(1.008, 300.0, units::from_style("real")),
+                1.0039428976952161, 1e-12);
 }

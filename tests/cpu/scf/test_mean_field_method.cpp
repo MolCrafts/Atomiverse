@@ -1,0 +1,427 @@
+/// @file tests/cpu/scf/test_mean_field_method.cpp
+/// @brief Unit tests of `cpu::scf::MeanFieldMethod` (cpu/scf/mean_field_method.h),
+///        exercised through its concrete RHF / UHF / RKS methods: the outer
+///        budget, the XC-provider admission of the Kohn-Sham constructors,
+///        the QM/MM embedding surface (`as_embedding`, `qm_engine_name`,
+///        embedding sites, the CPMD / XL-BOMD refusal of `evaluate`), the
+///        guards `run()` / the nested entry raise before any SCF iteration
+///        (occupation consistency, the per-element ECP <-> x2c
+///        double-counting gate, Car-Parrinello refusing reversible trials,
+///        SOSCF refused for Kohn-Sham), the Hcore initial guess of a
+///        spin-polarized UHF (one iteration), and, when Evaluate is built,
+///        the electronic-energy share and run-unit handling of one
+///        in-plan RHF/STO-3G H2 evaluation.
+
+#ifdef ATV_HAS_HF
+
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+
+#include <gtest/gtest.h>
+
+#include <xtensor-blas/xlinalg.hpp>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/component/hf.h"
+#include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/electronic/aimd_method.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/density_builder.h"
+#include "atomiverse/cpu/scf/internal/eigen_solver.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/scf_guess.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/electronic/xc_functional.h"
+
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#endif
+
+using namespace ATV;
+using namespace ATV::cpu::scf;
+
+namespace {
+
+/// @brief Water (10 electrons), Å.
+cpu::Frame make_water() {
+    cpu::Frame f(3);
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_x)[1] = 0.7572;
+    f.span(kAtom_x)[2] = -0.7572;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_y)[1] = 0.0;
+    f.span(kAtom_y)[2] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_z)[1] = -0.5860;
+    f.span(kAtom_z)[2] = -0.5860;
+    f.span(kAtom_atomic_number)[0] = 8;
+    f.span(kAtom_atomic_number)[1] = 1;
+    f.span(kAtom_atomic_number)[2] = 1;
+    f.span(kAtom_mass)[0] = 15.999;
+    f.span(kAtom_mass)[1] = 1.008;
+    f.span(kAtom_mass)[2] = 1.008;
+    f.box = cpu::Box::cubic(50.0);
+    return f;
+}
+
+/// @brief H2O frame (experimental-ish geometry, Å).
+cpu::Frame make_h2o() {
+    cpu::Frame frame(3);
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_x)[0] = 0.0;
+    frame.span(kAtom_y)[0] = 0.0;
+    frame.span(kAtom_z)[0] = 0.1173;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_x)[1] = 0.0;
+    frame.span(kAtom_y)[1] = 0.7572;
+    frame.span(kAtom_z)[1] = -0.4692;
+    frame.span(kAtom_atomic_number)[2] = 1;
+    frame.span(kAtom_x)[2] = 0.0;
+    frame.span(kAtom_y)[2] = -0.7572;
+    frame.span(kAtom_z)[2] = -0.4692;
+    frame.box = cpu::Box::cubic(100.0);
+    return frame;
+}
+
+/// @brief H2 along z (Z = 1, box 20 Å).
+/// @param bond H–H separation [Å].
+cpu::Frame make_h2_frame(double bond = 0.74) {
+    cpu::Frame f(2);
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_x)[1] = 0.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_y)[1] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_z)[1] = bond;
+    f.span(kAtom_atomic_number)[0] = 1;
+    f.span(kAtom_atomic_number)[1] = 1;
+    f.span(kAtom_mass)[0] = 1.008;
+    f.span(kAtom_mass)[1] = 1.008;
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    f.box = cpu::Box::cubic(20.0);
+    return f;
+}
+
+/// @brief I2 at 2.666 Å (iodine carries a def2-ECP).
+cpu::Frame i2_frame() {
+    cpu::Frame f(2);
+    f.span(kAtom_atomic_number)[0] = 53;
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_atomic_number)[1] = 53;
+    f.span(kAtom_x)[1] = 0.0;
+    f.span(kAtom_y)[1] = 0.0;
+    f.span(kAtom_z)[1] = 2.666;
+    f.box = cpu::Box::cubic(20.0);
+    return f;
+}
+
+/// @brief XC provider that needs the kinetic-energy density τ, which the
+///        molecular grids cannot supply.
+class TauFunctional final : public ATV::electronic::XcFunctional {
+  public:
+    ATV::electronic::XcIngredients ingredients() const noexcept override {
+        return ATV::electronic::XcIngredients::Rho
+               | ATV::electronic::XcIngredients::Tau;
+    }
+    bool supports(ATV::electronic::XcSpin,
+                  ATV::electronic::XcOrder) const noexcept override {
+        return true;
+    }
+
+  protected:
+    void evaluate_batch(const ATV::electronic::XcBatch&,
+                        ATV::electronic::XcOrder,
+                        ATV::electronic::XcOutput&) const override {}
+};
+
+#ifdef ATV_HAS_EVALUATE
+/// @brief H–H separation [Å] — CCCBDB HF/STO-3G r_e at table precision.
+constexpr double kH2Bond = 0.7122;
+
+/// @brief RHF/STO-3G total energy of H₂ at `kH2Bond` [eV].
+///
+/// NIST CCCBDB (NIST Standard Reference Database 101,
+/// <https://cccbdb.nist.gov>), *calculated* HF/STO-3G data for H₂ (¹Σg⁺):
+/// E_total = −1.11751 Hartree; geometry originally W. J. Hehre, R. F. Stewart,
+/// J. A. Pople, *J. Chem. Phys.* **51**, 2657 (1969), DOI 10.1063/1.1672392.
+/// In-tree regressions pin −1.117506 Ha = −30.4088842472 eV.
+/// **Hard-coded golden** — nothing here reads PySCF or any other package.
+constexpr double kRhfH2Energy = -30.408884;
+
+/// @brief Assertion tolerance on energies [eV] — the CCCBDB quote resolution
+///        (5 decimals in Hartree ≈ 1.4 × 10⁻⁴ eV).
+constexpr double kEnergyTol = 1e-4;
+
+/// @brief Energy the classical stub contributes, per launch [eV].
+constexpr double kStubEnergy = 1.5;
+
+/// @brief Classical `+=` energy source, the co-author of the QM term.
+class AccumulatingStub final : public cpu::Potential {
+  public:
+    /// @param e Energy added to `kEnergy` on every launch [eV].
+    explicit AccumulatingStub(double e) : e_(e) {}
+    std::string name() const override { return "accumulating_stub"; }
+    void launch(const cpu::LaunchContext& ctx) override {
+        ++launches;
+        ctx.frame.meta.get(kEnergy) += e_;
+    }
+    int launches = 0; ///< Launch counter — guards against a dead binding.
+  private:
+    double e_; ///< Contribution per launch [eV].
+};
+#endif // ATV_HAS_EVALUATE
+
+} // namespace
+
+TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
+    // HF is a pure tag; a mean-field method is a nestable Driver, not a
+    // Component.
+    static_assert(!std::is_base_of_v<cpu::Component, cpu::HF>);
+    static_assert(std::is_base_of_v<cpu::DriverNode, RHF>);
+    static_assert(std::is_base_of_v<cpu::HF, RHF>);
+    static_assert(!std::is_base_of_v<cpu::Component, RHF>);
+    RHF rhf{BasisSet::STO3G};
+    EXPECT_EQ(rhf.default_budget(), rhf.max_iter);
+}
+
+// A Kohn-Sham constructor admits only rho/sigma providers with energy and
+// first derivatives: a τ-dependent provider and a null provider are refused
+// (exercised through the RKS constructor).
+TEST(MeanFieldMethod, SelectFunctionalRejectsTauOrNullProvider) {
+    EXPECT_THROW((RKS(BasisSet::STO3G, std::make_shared<TauFunctional>())),
+                 std::invalid_argument);
+    EXPECT_THROW((RKS(BasisSet::STO3G,
+                      std::shared_ptr<const ATV::electronic::XcFunctional>{})),
+                 std::invalid_argument);
+}
+
+// ── QM/MM embedding surface ─────────────────────────────────────────
+
+TEST(MeanFieldMethod, AsEmbeddingExposesEmbeddingEngine) {
+    RHF rhf{BasisSet::STO3G};
+    UHF uhf{BasisSet::STO3G, 0, 0};
+    RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    cpu::QmEngine* engines[] = {&rhf, &uhf, &rks};
+    for (cpu::QmEngine* e : engines)
+        EXPECT_NE(e->as_embedding(), nullptr);
+}
+
+TEST(MeanFieldMethod, QmEngineNameIsNotEmpty) {
+    RHF rhf{BasisSet::STO3G};
+    UHF uhf{BasisSet::STO3G, 0, 0};
+    RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    cpu::QmEngine* engines[] = {&rhf, &uhf, &rks};
+    for (cpu::QmEngine* e : engines)
+        EXPECT_FALSE(e->qm_engine_name().empty());
+}
+
+TEST(MeanFieldMethod, SetEmbeddingSitesStoresPointCharges) {
+    RHF rhf{BasisSet::STO3G};
+    cpu::EmbeddingEngine* emb = rhf.as_embedding();
+    ASSERT_NE(emb, nullptr);
+    emb->set_embedding_sites({{0.0, 0.0, 3.0, 0.5}});
+    EXPECT_EQ(rhf.point_charges.size(), 1u);
+}
+
+TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag) {
+    RHF rhf{BasisSet::STO3G};
+    cpu::EmbeddingEngine* emb = rhf.as_embedding();
+    ASSERT_NE(emb, nullptr);
+    emb->set_site_self_energy(false);
+    EXPECT_FALSE(rhf.embed_self_energy);
+}
+
+// Called as a QmEngine under a CPMD or XL-BOMD wrapper, `evaluate()` throws
+// before solving.
+TEST(MeanFieldMethod, EvaluateRejectsCpmdAndXlBomdPropagation) {
+    cpu::Frame frame(0);
+    cpu::Context context;
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    auto expect_refused = [&](RHF& method) {
+        try {
+            method.evaluate(launch);
+            FAIL() << "expected std::runtime_error";
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string(error.what())
+                          .find("QM/MM does not support CPMD or XL-BOMD"),
+                      std::string::npos)
+                << error.what();
+        }
+    };
+    cpu::electronic::CarParrinelloMethod<RHF> cp{RHF{BasisSet::STO3G}, 400.0};
+    expect_refused(cp.method());
+    cpu::electronic::XlBomdMethod<RHF> xl{RHF{BasisSet::STO3G}, 5};
+    expect_refused(xl.method());
+}
+
+// Car-Parrinello propagation cannot score a reversible trial: the nested
+// entry refuses it before the cold seed (no SCF work) and leaves the trial
+// flag of the caller's context untouched.
+TEST(MeanFieldMethod, RunNestedRejectsTrialEvaluationUnderCarParrinello) {
+    cpu::electronic::CarParrinelloMethod<RHF> rhf(RHF{BasisSet::STO3G}, 400.0);
+    cpu::Frame frame(0);
+    cpu::Context ctx;
+    ctx.exec.trial_evaluation = true;
+    EXPECT_THROW(rhf.run_nested_erased(ctx, frame, 1), std::runtime_error);
+    EXPECT_TRUE(ctx.exec.trial_evaluation);
+}
+
+TEST(MeanFieldMethod, RunRejectsOddElectronCountForRestrictedMethod) {
+    auto frame = make_water();
+    RHF rhf{BasisSet::STO3G, /*charge=*/1}; // 9 electrons
+    EXPECT_THROW(rhf.run(frame), std::invalid_argument);
+}
+
+TEST(MeanFieldMethod, RunRejectsOccupationNotSummingToElectronCount) {
+    auto frame = make_water();      // 10 e-
+    UHF uhf{BasisSet::STO3G, 5, 4}; // sum 9
+    EXPECT_THROW(uhf.run(frame), std::invalid_argument);
+}
+
+TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement) {
+    // I2 + x2c + def2-ECP: throws before any SCF work, naming the element.
+    auto frame = i2_frame();
+    RHF rhf{BasisSet::Def2SVP};
+    rhf.ecp = "def2-ECP";
+    rhf.x2c = true;
+    try {
+        rhf.run(frame);
+        FAIL() << "expected std::runtime_error";
+    } catch (const std::runtime_error& e) {
+        const std::string msg = e.what();
+        EXPECT_NE(msg.find("I (Z=53)"), std::string::npos) << msg;
+        EXPECT_NE(msg.find("x2c"), std::string::npos) << msg;
+    }
+}
+
+TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham) {
+    cpu::Frame f = make_h2_frame();
+    RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    rks.soscf = true; // HF-only in this link — no fallback
+    EXPECT_THROW(rks.run(f), std::invalid_argument);
+}
+
+// One iteration from the automatic Hcore guess of an open-shell UHF equals
+// one iteration from the explicit Aufbau density of the Hcore orbitals.
+TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
+    auto frame = make_h2o();
+    constexpr auto basis = BasisSet::STO3G;
+    constexpr int charge = 1, n_alpha = 5, n_beta = 4;
+    const internal::IntegralWorkspace ints{frame, basis, charge, false};
+    const auto orbitals = internal::EigenSolver{}.step(ints.Hcore, ints.S);
+    const internal::DensityBuilder density;
+    SCFInitialGuess guess;
+    guess.P_alpha = density.step(orbitals.second, n_alpha, ints.n_basis);
+    guess.P_beta = density.step(orbitals.second, n_beta, ints.n_basis);
+    guess.has_alpha = guess.has_beta = true;
+
+    UHF explicit_aufbau{basis, n_alpha, n_beta, charge};
+    UHF automatic{basis, n_alpha, n_beta, charge};
+    for (auto* method : {&explicit_aufbau, &automatic}) {
+        method->init_guess = InitGuess::Hcore;
+        method->max_iter = 1;
+        method->set_threads(1);
+    }
+    explicit_aufbau.run(frame, &guess);
+    automatic.run(frame);
+
+    EXPECT_NEAR(automatic.energy(), explicit_aufbau.energy(), 1e-11);
+    for (auto spin :
+         {SlaterDeterminant::Spin::alpha, SlaterDeterminant::Spin::beta}) {
+        EXPECT_LT(
+            xt::amax(xt::abs(automatic.determinant().density(spin)
+                             - explicit_aufbau.determinant().density(spin)))(),
+            1e-11);
+    }
+}
+
+#ifdef ATV_HAS_EVALUATE
+// After a pass co-bound with a classical source, `kEnergy` carries the sum
+// but `kEnergyElectronic` carries the QM share alone. The classical stub
+// deliberately does not touch `kEnergyElectronic`: the electronic term is a
+// measurement, not a copy of `kEnergy`.
+TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
+    cpu::Frame frame = make_h2_frame(kH2Bond);
+
+    AccumulatingStub stub{kStubEnergy};
+    RHF rhf{BasisSet::STO3G};
+    rhf.tol = 1e-10;
+    rhf.with_gradient(false);
+
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(stub, /*order=*/0);
+    eval.on(evaluate::Phase::evaluate).add_ref(rhf, /*order=*/10);
+    eval.set_threads(1);
+    eval.build();
+    eval.run(frame);
+
+    ASSERT_EQ(stub.launches, 1);
+    ASSERT_TRUE(rhf.converged());
+
+    // The total, restated so a partial fix cannot pass while failing it.
+    EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergy)),
+                kStubEnergy + kRhfH2Energy, kEnergyTol)
+        << "kEnergy did not carry both co-bound sources";
+
+    // The attribution.
+    EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergyElectronic)),
+                kRhfH2Energy, kEnergyTol)
+        << "kEnergyElectronic = "
+        << static_cast<double>(frame.meta.get(kEnergyElectronic))
+        << " eV, expected the QM share alone (" << kRhfH2Energy
+        << " eV). A value near " << (kStubEnergy + kRhfH2Energy)
+        << " means the ES source copied the running total instead of writing "
+           "its own term; 0 means it never wrote the term at all";
+}
+
+// An RHF/STO-3G H2 evaluation in each run unit style gives the energy and
+// forces of the native electronic run, written into the frame's own force
+// buffer.
+TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
+    cpu::Frame native(2);
+    units::annotate(native, "electronic");
+    native.span(kAtom_x)[1] = .8;
+    for (int i = 0; i < 2; ++i) {
+        native.span(kAtom_atomic_number)[i] = 1;
+        native.span(kAtom_mass)[i] = 1.008;
+    }
+    native.box = cpu::Box::cubic(20.);
+    RHF reference{BasisSet::STO3G};
+    reference.forces(native);
+    for (const auto* style :
+         {"metal", "real", "si", "electron", "micro", "nano", "cgs"}) {
+        SCOPED_TRACE(style);
+        auto work = units::convert(native, style);
+        auto* const force = work.span(kAtom_fx).data();
+        cpu::Evaluate evaluation;
+        evaluation.set_units(style);
+        RHF method{BasisSet::STO3G};
+        method.set_units(style);
+        evaluation.on(evaluate::Phase::evaluate).add(std::move(method));
+        evaluation.build();
+        evaluation.run(work);
+        EXPECT_EQ(force, work.span(kAtom_fx).data());
+        auto result = units::convert(work, "electronic");
+        EXPECT_NEAR(result.meta.get(kEnergy), native.meta.get(kEnergy), 1.e-9);
+        for (int i = 0; i < 2; ++i)
+            EXPECT_NEAR(result.span(kAtom_fx)[i], native.span(kAtom_fx)[i],
+                        1.e-8);
+    }
+}
+#endif // ATV_HAS_EVALUATE
+
+#endif // ATV_HAS_HF

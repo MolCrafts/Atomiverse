@@ -1,5 +1,7 @@
 /// @file tests/cpu/vibration/test_phonon_dispersion.cpp
-/// @brief Unit tests for cpu::vib::PhononDispersion (Fourier ω(q)).
+/// @brief Unit tests of `cpu::vib::PhononDispersion`
+///        (cpu/vibration/phonon_dispersion.h): q-path set-up, Fourier
+///        force constants C(q) and frequencies ω(q).
 
 #include <cmath>
 #include <complex>
@@ -11,10 +13,8 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
-#include "atomiverse/cpu/vibration/supercell.h"
 
 using namespace ATV;
 using namespace ATV::cpu::vib;
@@ -62,7 +62,7 @@ xt::xtensor<double, 2> nn_spring_hessian_2x1x1(double k) {
 
 } // namespace
 
-TEST(PhononDispersion, DiamondPathLength) {
+TEST(PhononDispersion, SetDiamondPathSamplesEverySegmentFromGamma) {
     PhononDispersion path;
     path.set_diamond_path(3);
     // 5 segments × (3-1) + 1 start = 5*2 + 1 = 11 points
@@ -72,7 +72,7 @@ TEST(PhononDispersion, DiamondPathLength) {
     EXPECT_NEAR(path.qfrac.front()[2], 0.0, 1e-15);
 }
 
-TEST(PhononDispersion, RejectsBadShape) {
+TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell) {
     cpu::Frame unit = mono_cubic(5.0);
     xt::xtensor<double, 2> bad = xt::zeros<double>({3, 3});
     PhononDispersion path;
@@ -80,7 +80,7 @@ TEST(PhononDispersion, RejectsBadShape) {
     EXPECT_THROW(path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
 }
 
-TEST(PhononDispersion, GammaAcousticFromNnSpring) {
+TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary) {
     // 1-atom unit, 2×1×1 supercell, NN springs → acoustic branch at Γ is 0,
     // and finite frequency at the zone-boundary q = (0.5, 0, 0).
     cpu::Frame unit = mono_cubic(4.0);
@@ -104,7 +104,7 @@ TEST(PhononDispersion, GammaAcousticFromNnSpring) {
     EXPECT_NEAR(wX[1], wX[2], 1e-6);
 }
 
-TEST(PhononDispersion, DefaultPathWhenQfracEmpty) {
+TEST(PhononDispersion, ComputeUsesDefaultPathWhenQfracEmpty) {
     cpu::Frame unit = mono_cubic(4.0);
     auto H = nn_spring_hessian_2x1x1(5.0);
     PhononDispersion path; // qfrac empty
@@ -120,32 +120,9 @@ TEST(PhononDispersion, DefaultPathWhenQfracEmpty) {
     }
 }
 
-TEST(PhononDispersion, SupercellReplicatesColumnsOfNonSymmetricCell) {
-    auto unit = mono_cubic(4.0);
-    Mat3 h = Mat3::diagonal(4.0, 5.0, 6.0);
-    h(0, 1) = 1.5;
-    h(2, 0) = 0.8;
-    unit.box.set_cell(h);
-    auto sc = expand_supercell(unit, 2, 3, 1);
-    ASSERT_EQ(sc.nlocal(), 6);
-    const auto& hs = sc.box.cell();
-    for (int d = 0; d < 3; ++d) {
-        EXPECT_DOUBLE_EQ(hs(d, 0), 2 * h(d, 0));
-        EXPECT_DOUBLE_EQ(hs(d, 1), 3 * h(d, 1));
-        EXPECT_DOUBLE_EQ(hs(d, 2), h(d, 2));
-    }
-    // Enumeration order ia/ib/ic: atom 1 is b; atom 3 is a.
-    EXPECT_DOUBLE_EQ(sc.span(kAtom_x)[1], 1.5);
-    EXPECT_DOUBLE_EQ(sc.span(kAtom_y)[1], 5.0);
-    EXPECT_DOUBLE_EQ(sc.span(kAtom_z)[1], 0.0);
-    EXPECT_DOUBLE_EQ(sc.span(kAtom_x)[3], 4.0);
-    EXPECT_DOUBLE_EQ(sc.span(kAtom_y)[3], 0.0);
-    EXPECT_DOUBLE_EQ(sc.span(kAtom_z)[3], 0.8);
-}
-
 // Analytic monatomic nearest-neighbor chain: C(q)=2k[1−cos(2πq)].
 // The raw on-site supercell block is 2k, which is NOT C(X)=4k.
-TEST(PhononDispersion, RawFourierSpringChainMatrixHasTrueQDependence) {
+TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
     const auto unit = mono_cubic(4.0);
     constexpr int cells = 4;
     constexpr double spring = 7.5; // eV/Å²; output must remain unweighted
@@ -177,7 +154,7 @@ TEST(PhononDispersion, RawFourierSpringChainMatrixHasTrueQDependence) {
 // Alternating A/B chain: C_AB(q)=−k(1+exp(−2πiq)),
 // C_BA=conj(C_AB), while C_AA=C_BB=2k. This also checks the imaginary
 // observable, which cannot be obtained from the top-left primitive block.
-TEST(PhononDispersion, RawFourierAlternatingChainRetainsComplexPhase) {
+TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
     cpu::Frame unit(2);
     unit.span(kAtom_atomic_number)[0] = unit.span(kAtom_atomic_number)[1] = 14;
     unit.box = cpu::Box::cubic(4.0);

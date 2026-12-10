@@ -33,6 +33,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
+#include "atomiverse/cuda/asynchronous/capture_buffer.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -208,20 +209,11 @@ std::vector<std::vector<double>> read_xyz_x(const std::string& path) {
 
 } // namespace
 
-// The oracle separates consecutive steps far beyond the tolerances above.
-TEST(CudaCaptureBuffer, OracleSeparatesConsecutiveSteps) {
-    const Positions a = state_after(2), b = state_after(3);
-    double dx = 0.0;
-    for (const auto& [tag, x] : a)
-        dx = std::max(dx, std::abs(x - b.at(tag)));
-    EXPECT_GT(dx, 1e-4);
-}
-
 // Two recorders (`MrecRecorder`, `XyzRecorder`) and one analysis observer on
 // the same cadence share ONE capture per step: a one-frame budget suffices,
 // the buffer accounts one frame per captured step (not three), and each
 // consumer sees the state of an independent run of that many steps.
-TEST(CudaCaptureBuffer, TwoRecordersAndAnObserverCaptureOncePerStep) {
+TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers) {
     constexpr int n = 8, k = 2;
     const std::string xyz = fresh_tmp("atv_cuda_capture_shared.xyz");
     Probe probe{"probe", k};
@@ -329,19 +321,18 @@ void slow_consumer_loses_nothing(std::uint64_t frames) {
 
 } // namespace
 
-TEST(CudaCaptureBuffer,
-     SlowConsumerBehindAOneFrameBudgetBlocksButLosesNothing) {
-    slow_consumer_loses_nothing(1);
-}
-
-TEST(CudaCaptureBuffer,
-     SlowConsumerBehindATwoFrameBudgetBlocksButLosesNothing) {
-    slow_consumer_loses_nothing(2);
+// A slow consumer behind a one- and a two-frame budget: the producer blocks
+// when the buffer is full, but no capture is lost.
+TEST(CaptureBuffer, JoinBlocksAtFullBudgetWithoutLosingCaptures) {
+    for (std::uint64_t frames : {1u, 2u}) {
+        SCOPED_TRACE("budget frames = " + std::to_string(frames));
+        slow_consumer_loses_nothing(frames);
+    }
 }
 
 // Consumers on different cadences share the captures where they coincide
 // and each receives exactly its own steps.
-TEST(CudaCaptureBuffer, DifferentCadencesShareCoincidentCaptures) {
+TEST(CaptureBuffer, JoinSharesCoincidentStepsAcrossCadences) {
     Probe two{"two", 2}, three{"three", 3};
     CaptureStats st;
     {
@@ -365,7 +356,7 @@ TEST(CudaCaptureBuffer, DifferentCadencesShareCoincidentCaptures) {
 
 // Continued runs extend one series: the boundary step is delivered once,
 // and a normal run drains without blocking.
-TEST(CudaCaptureBuffer, ContinuedRunDeliversTheBoundaryStepOnce) {
+TEST(CaptureBuffer, JoinDeliversContinuedRunBoundaryStepOnce) {
     Probe probe{"probe", 2};
     CaptureStats st;
     {
@@ -387,9 +378,15 @@ TEST(CudaCaptureBuffer, ContinuedRunDeliversTheBoundaryStepOnce) {
     expect_oracle_frames(probe);
 }
 
+// A frame of zero atoms has no size: refused before any layout.
+TEST(CaptureBuffer, FrameBytesRejectsZeroAtoms) {
+    EXPECT_THROW(cuda::CaptureBuffer::frame_bytes(0, probe_columns()),
+                 std::invalid_argument);
+}
+
 // A budget below one captured frame is refused when the run starts, naming
 // both sizes.
-TEST(CudaCaptureBuffer, BudgetBelowOneFrameIsRefused) {
+TEST(CaptureBuffer, EnsureRejectsBudgetBelowOneFrame) {
     const std::uint64_t frame =
         cuda::CaptureBuffer::frame_bytes(kN, probe_columns());
     Probe probe{"probe", 1};
@@ -418,7 +415,7 @@ TEST(CudaCaptureBuffer, BudgetBelowOneFrameIsRefused) {
 // A consumer that fails mid-run stops the run promptly with an error naming
 // the consumer, the step and the cause; the producer never waits on space
 // that will not free (one-frame budget). Bounded by a watchdog.
-TEST(CudaCaptureBuffer, ConsumerFailureStopsTheRunPromptly) {
+TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure) {
     Probe failing{"failing_probe", 1, 1ms, /*fail_at=*/3};
     Probe fast{"fast", 1};
     const std::uint64_t frame =

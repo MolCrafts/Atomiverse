@@ -1,5 +1,6 @@
 /// @file tests/cpu/potentials/test_pim_induced_dipole.cpp
-/// @brief Unit tests for cpu::PimInducedDipole (SCC, Thole/TT, FD forces).
+/// @brief Unit tests for cpu::PimInducedDipole (SCC, Thole/TT, FD forces,
+///        virial, the mu_guess warm start).
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -93,7 +94,7 @@ void undamped_two_site(double r, double q0, double q1, double a0, double a1,
 
 } // namespace
 
-TEST(PimInducedDipole, UndampedTwoSiteMatchesClosedForm) {
+TEST(PimInducedDipole, LaunchMatchesUndampedTwoSiteClosedForm) {
     const double r = 3.0, q0 = 1.0, q1 = -1.0, a0 = 1.0, a1 = 1.5;
     double e_ref, mu0, mu1;
     undamped_two_site(r, q0, q1, a0, a1, e_ref, mu0, mu1);
@@ -107,7 +108,7 @@ TEST(PimInducedDipole, UndampedTwoSiteMatchesClosedForm) {
     EXPECT_LT(out.e_pol, 0.0);
 }
 
-TEST(PimInducedDipole, OnePolUndampedAnalyticForce) {
+TEST(PimInducedDipole, LaunchMatchesAnalyticForceForOnePolarizableSite) {
     // Site 0 polarizable, site 1 charge-only: μ0=α E0, E0=1/r² (q=±1),
     // U=-½ k α/r⁴, F0x = 2 k α / r⁵, F1x = −F0x.
     const double r = 3.0, a0 = 1.0;
@@ -120,7 +121,7 @@ TEST(PimInducedDipole, OnePolUndampedAnalyticForce) {
     EXPECT_NEAR(out.fx[1], -F0, 1e-10);
 }
 
-TEST(PimInducedDipole, TholeChangesEnergy) {
+TEST(PimInducedDipole, LaunchWithTholeDampingSoftensEnergy) {
     auto und = run_pim(3.0, 0.0, 0.0, {0.0, 1.0, 1.5});
     auto th = run_pim(3.0, 0.39, 0.0, {0.0, 1.0, 1.5});
     EXPECT_NE(und.e_pol, th.e_pol);
@@ -130,56 +131,47 @@ TEST(PimInducedDipole, TholeChangesEnergy) {
     EXPECT_LT(std::fabs(th.e_pol), std::fabs(und.e_pol));
 }
 
-TEST(PimInducedDipole, TangToenniesPathFinite) {
+TEST(PimInducedDipole, LaunchWithTangToenniesDampingStaysFinite) {
     auto out = run_pim(3.0, /*thole=*/0.0, /*tt_b=*/1.5, {0.0, 1.0, 1.5});
     EXPECT_TRUE(std::isfinite(out.e_pol));
     EXPECT_LT(out.e_pol, 0.0);
     EXPECT_GT(out.iters, 0);
 }
 
-TEST(PimInducedDipole, ZeroAlphaGivesZeroPol) {
+TEST(PimInducedDipole, LaunchWithZeroPolarizabilityGivesZeroEnergyAndForce) {
     auto out = run_pim(3.0, 0.39, 0.0, {0.0, 0.0, 0.0});
     EXPECT_NEAR(out.e_pol, 0.0, 1e-15);
     EXPECT_NEAR(out.fx[0], 0.0, 1e-15);
     EXPECT_NEAR(out.fx[1], 0.0, 1e-15);
 }
 
-TEST(PimInducedDipole, AnalyticForceMatchesFiniteDifferenceUndamped) {
-    // Central FD of E_pol for undamped mutual induction (isolates μ–μ force).
+TEST(PimInducedDipole, LaunchForceMatchesFiniteDifference) {
+    // Central FD of E_pol; undamped mutual induction isolates the μ–μ force,
+    // Thole damping adds the screened tensor.
     const double r0 = 3.0;
     const double h = 1e-5;
     const std::vector<double> alpha = {0.0, 1.0, 1.5};
-
-    auto at = [&](double r) { return run_pim(r, 0.0, 0.0, alpha).e_pol; };
-    const double dEdr = (at(r0 + h) - at(r0 - h)) / (2.0 * h);
-    auto out = run_pim(r0, 0.0, 0.0, alpha);
-    EXPECT_NEAR(out.fx[0], dEdr, 5e-6);
-    EXPECT_NEAR(out.fx[1], -dEdr, 5e-6);
-    EXPECT_NEAR(out.fx[0] + out.fx[1], 0.0, 1e-10);
+    for (const double thole : {0.0, 0.39}) {
+        SCOPED_TRACE(thole);
+        auto at = [&](double r) { return run_pim(r, thole, 0.0, alpha).e_pol; };
+        const double dEdr = (at(r0 + h) - at(r0 - h)) / (2.0 * h);
+        auto out = run_pim(r0, thole, 0.0, alpha);
+        EXPECT_NEAR(out.fx[0], dEdr, 5e-6);
+        EXPECT_NEAR(out.fx[1], -dEdr, 5e-6);
+        if (thole > 0.0) {
+            EXPECT_NEAR(out.fy[0], 0.0, 1e-10);
+            EXPECT_NEAR(out.fz[0], 0.0, 1e-10);
+        }
+        EXPECT_NEAR(out.fx[0] + out.fx[1], 0.0, 1e-10);
+    }
 }
 
-TEST(PimInducedDipole, AnalyticForceMatchesFiniteDifferenceThole) {
-    const double r0 = 3.0;
-    const double h = 1e-5;
-    const std::vector<double> alpha = {0.0, 1.0, 1.5};
-    const double thole = 0.39;
-
-    auto at = [&](double r) { return run_pim(r, thole, 0.0, alpha).e_pol; };
-    const double dEdr = (at(r0 + h) - at(r0 - h)) / (2.0 * h);
-    auto out = run_pim(r0, thole, 0.0, alpha);
-    EXPECT_NEAR(out.fx[0], dEdr, 5e-6);
-    EXPECT_NEAR(out.fx[1], -dEdr, 5e-6);
-    EXPECT_NEAR(out.fy[0], 0.0, 1e-10);
-    EXPECT_NEAR(out.fz[0], 0.0, 1e-10);
-    EXPECT_NEAR(out.fx[0] + out.fx[1], 0.0, 1e-10);
-}
-
-TEST(PimInducedDipole, CtorRejectsBadCutoff) {
+TEST(PimInducedDipole, ConstructorRejectsBadCutoffOrPolarizability) {
     EXPECT_THROW(cpu::PimInducedDipole(-1.0, {1.0}), std::invalid_argument);
     EXPECT_THROW(cpu::PimInducedDipole(1.0, {-0.1}), std::invalid_argument);
 }
 
-TEST(PimInducedDipole, SccThrowsWhenUnconverged) {
+TEST(PimInducedDipole, LaunchThrowsWhenSelfConsistencyUnconverged) {
     auto f = ion_pair(0.8, 1.0, -1.0, 1, 2);
     cpu::Context ctx;
     // Huge α + tight tol + max_iter=1 → throw
@@ -188,7 +180,7 @@ TEST(PimInducedDipole, SccThrowsWhenUnconverged) {
     EXPECT_THROW(pim.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST(PimInducedDipole, VirialDimerMatchesPairForm) {
+TEST(PimInducedDipole, LaunchVirialMatchesDimerPairForm) {
     // Two atoms: W = r_01 ⊗ F_01, so W_xx = (x0−x1)·F0x for the axis-aligned
     // dimer; every other Voigt component vanishes (transverse forces are 0).
     const double r = 3.0;
@@ -208,7 +200,7 @@ TEST(PimInducedDipole, VirialDimerMatchesPairForm) {
         EXPECT_NEAR(f.meta.get(kStress)[c], 0.0, 1e-12) << "Voigt c=" << c;
 }
 
-TEST(PimInducedDipole, VirialTraceMatchesFdScalingUndamped) {
+TEST(PimInducedDipole, LaunchVirialTraceMatchesFiniteDifferenceScaling) {
     // Undamped forces are exact gradients, so trace(W) = −dE/ds under
     // uniform scaling of coordinates AND box (s = 1 ± h). Non-symmetric
     // 4-ion periodic configuration; min-image active (L/2 < spread paths).
@@ -257,7 +249,7 @@ TEST(PimInducedDipole, VirialTraceMatchesFdScalingUndamped) {
     EXPECT_NEAR(trace, -dEds, std::max(1e-8, 1e-5 * std::fabs(trace)));
 }
 
-TEST(PimInducedDipole, VirialUntouchedWhenUnpolarizable) {
+TEST(PimInducedDipole, LaunchLeavesVirialUntouchedWhenUnpolarizable) {
     auto f = ion_pair(3.0, 1.0, -1.0, 1, 2);
     for (int c = 0; c < 6; ++c)
         f.meta.get(kStress)[c] = 0;
@@ -267,4 +259,46 @@ TEST(PimInducedDipole, VirialUntouchedWhenUnpolarizable) {
     pim.launch({ctx, f, 0, 0});
     for (int c = 0; c < 6; ++c)
         EXPECT_EQ(f.meta.get(kStress)[c], 0.0) << "Voigt c=" << c;
+}
+
+TEST(PimInducedDipole, LaunchConsumesMuGuessAndKeepsSolution) {
+    auto fa = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    auto fb = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    cpu::Context ctx;
+    const std::vector<double> alpha{0.0, 1.0, 1.5};
+
+    cpu::PimInducedDipole cold(20.0, alpha, 0.39, 1e-12, 200);
+    cold.build({ctx, fa});
+    cold.launch({ctx, fa, 0, 0});
+
+    cpu::PimInducedDipole warm(20.0, alpha, 0.39, 1e-12, 200);
+    warm.build({ctx, fb});
+    warm.mu_guess = cold.last_mu(); // exact solution as guess
+    warm.launch({ctx, fb, 0, 0});
+
+    EXPECT_TRUE(warm.mu_guess.empty()) << "guess must be consumed";
+    EXPECT_LE(warm.last_pol_iters(), 2);
+    EXPECT_NEAR(warm.last_pol_energy(), cold.last_pol_energy(), 1e-12);
+    ASSERT_EQ(warm.last_mu().size(), cold.last_mu().size());
+    for (std::size_t k = 0; k < cold.last_mu().size(); ++k)
+        EXPECT_NEAR(warm.last_mu()[k], cold.last_mu()[k], 1e-12);
+}
+
+TEST(PimInducedDipole, LaunchIgnoresWrongSizeMuGuess) {
+    auto fa = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    auto fb = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    cpu::Context ctx;
+    const std::vector<double> alpha{0.0, 1.0, 1.5};
+
+    cpu::PimInducedDipole a(20.0, alpha, 0.39, 1e-12, 200);
+    a.build({ctx, fa});
+    a.launch({ctx, fa, 0, 0});
+
+    cpu::PimInducedDipole b(20.0, alpha, 0.39, 1e-12, 200);
+    b.build({ctx, fb});
+    b.mu_guess = {1.0, 2.0}; // wrong size → cold start
+    b.launch({ctx, fb, 0, 0});
+
+    EXPECT_EQ(b.last_pol_iters(), a.last_pol_iters());
+    EXPECT_DOUBLE_EQ(b.last_pol_energy(), a.last_pol_energy());
 }

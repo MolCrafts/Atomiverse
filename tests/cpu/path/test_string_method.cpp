@@ -1,7 +1,9 @@
 /// @file tests/cpu/path/test_string_method.cpp
+/// @brief Unit tests of `cpu::path::StringMethod` (cpu/path/string_method.h).
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -25,7 +27,7 @@ cpu::Frame at(double x, double y) {
 
 } // namespace
 
-TEST(StringMethod, ReparameterizeEqualSpacing) {
+TEST(StringMethod, RunReparameterizesImagesToEqualArcLength) {
     cpu::path::StringMethod sm(/*n_images*/ 5, /*step*/ 1e-9, /*max_iter*/ 1,
                                /*f_tol*/ 1e30);
     sm.use_muller_brown();

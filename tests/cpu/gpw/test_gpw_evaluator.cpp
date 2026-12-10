@@ -1,5 +1,7 @@
 /// @file tests/cpu/gpw/test_gpw_evaluator.cpp
-/// @brief Unit tests for cpu::gpw::GPWEvaluator's cell precondition.
+/// @brief Unit tests of `cpu::gpw::GPWEvaluator` (cpu/gpw/gpw_evaluator.h):
+///        the cell, MPI-replica and trial-evaluation guards of `build()` and
+///        `launch()`.
 ///
 /// GPW carries the cell as three edge lengths and builds its lattice images
 /// from them, so a sheared frame would be solved on `diag(h)` — a different
@@ -8,9 +10,9 @@
 
 #include <gtest/gtest.h>
 
-#include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
@@ -20,15 +22,6 @@
 #include "atomiverse/cpu/electronic/xl_bomd_force.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/gpw_evaluator.h"
-#include "atomiverse/cpu/gpw/internal/collocate.h"
-#include "atomiverse/cpu/gpw/internal/gpw_atom.h"
-#include "atomiverse/cpu/gpw/internal/gpw_forces.h"
-#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
-#include <limits>
-#include <xtensor/generators/xbuilder.hpp>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 using namespace ATV;
 
@@ -66,7 +59,7 @@ cpu::gpw::GPWEvaluator h2_eval(double cutoff_ry = 60.0) {
 
 } // namespace
 
-TEST(GpwEvaluatorCellGuard, BuildAcceptsOrthorhombic) {
+TEST(GPWEvaluator, BuildAcceptsOrthorhombicCell) {
     auto frame = make_h2();
     auto eval = h2_eval();
     cpu::Context rt;
@@ -74,7 +67,7 @@ TEST(GpwEvaluatorCellGuard, BuildAcceptsOrthorhombic) {
     EXPECT_NO_THROW(eval.build(bc));
 }
 
-TEST(GpwEvaluatorCellGuard, BuildRefusesShearedCell) {
+TEST(GPWEvaluator, BuildRejectsShearedCell) {
     auto frame = make_h2();
     Mat3 h = frame.box.cell();
     h(0, 1) = 1.0; // shear the a-vector into y
@@ -93,37 +86,7 @@ TEST(GpwEvaluatorCellGuard, BuildRefusesShearedCell) {
     }
 }
 
-/// The variable-cell path is the reason a build-time-only guard is unsound:
-/// TriclinicCellRelax and ParrinelloRahmanNPT write a general cell matrix back
-/// to the Frame between launches.
-TEST(GpwEvaluatorCellGuard, LaunchRefusesCellShearedAfterBuild) {
-    auto frame = make_h2();
-    auto eval = h2_eval();
-    cpu::Context rt;
-    cpu::BuildContext bc{rt, frame};
-    ASSERT_NO_THROW(eval.build(bc));
-
-    Mat3 h = frame.box.cell();
-    h(1, 2) = 0.5;
-    frame.box.set_cell(h);
-
-    EXPECT_THROW(eval.launch({rt, frame, 0, 0}), std::invalid_argument);
-}
-
-TEST(GpwEvaluatorTrialGuard, PropagatingModesRejectTrialsBeforeColdSeed) {
-    cpu::Frame frame(0); // refusal precedes geometry/SCF construction
-    cpu::Context ctx;
-    ctx.exec.trial_evaluation = true;
-    cpu::electronic::CarParrinello cp(h2_eval(), 400.0);
-    cpu::electronic::SecondGenCp second(h2_eval());
-    cpu::electronic::XlBomdForce shadow(h2_eval(), 5,
-                                        cpu::electronic::XlBomdLinearized{});
-    EXPECT_THROW(cp.launch({ctx, frame, 0, 0}), std::runtime_error);
-    EXPECT_THROW(second.launch({ctx, frame, 0, 0}), std::runtime_error);
-    EXPECT_THROW(shadow.launch({ctx, frame, 0, 0}), std::runtime_error);
-}
-
-TEST(GpwEvaluatorCellGuard, RejectsExplicitIndependentMpiReplicasBeforeBuild) {
+TEST(GPWEvaluator, BuildRejectsIndependentMpiReplicas) {
     cpu::Frame frame; // Guard must precede even method geometry validation.
     auto eval = h2_eval();
     cpu::Context context;
@@ -137,6 +100,42 @@ TEST(GpwEvaluatorCellGuard, RejectsExplicitIndependentMpiReplicasBeforeBuild) {
         EXPECT_NE(std::string(error.what()).find("serial replicas"),
                   std::string::npos);
     }
+}
+
+TEST(GPWEvaluator, BuildAcceptsSerialReplicaOnSingleProcess) {
+    // The explicit replica policy is supported on a single process.
+    auto valid = make_h2();
+    auto configured = h2_eval();
+    cpu::Context context;
+    context.exec.serial_on_replica = true;
+    context.mpi_size = 1;
+    cpu::BuildContext serial{context, valid};
+    EXPECT_NO_THROW(configured.build(serial));
+}
+
+/// The variable-cell path is the reason a build-time-only guard is unsound:
+/// TriclinicCellRelax and ParrinelloRahmanNPT write a general cell matrix back
+/// to the Frame between launches.
+TEST(GPWEvaluator, LaunchRejectsCellShearedAfterBuild) {
+    auto frame = make_h2();
+    auto eval = h2_eval();
+    cpu::Context rt;
+    cpu::BuildContext bc{rt, frame};
+    ASSERT_NO_THROW(eval.build(bc));
+
+    Mat3 h = frame.box.cell();
+    h(1, 2) = 0.5;
+    frame.box.set_cell(h);
+
+    EXPECT_THROW(eval.launch({rt, frame, 0, 0}), std::invalid_argument);
+}
+
+TEST(GPWEvaluator, LaunchRejectsIndependentMpiReplicas) {
+    cpu::Frame frame; // Guard must precede even method geometry validation.
+    auto eval = h2_eval();
+    cpu::Context context;
+    context.exec.serial_on_replica = true;
+    context.mpi_size = 2; // Runtime publishes the actual WORLD size here.
     cpu::LaunchContext launch{context, frame, 0, 0};
     try {
         eval.launch(launch);
@@ -145,69 +144,20 @@ TEST(GpwEvaluatorCellGuard, RejectsExplicitIndependentMpiReplicasBeforeBuild) {
         EXPECT_NE(std::string(error.what()).find("serial replicas"),
                   std::string::npos);
     }
-    // The same explicit replica policy is supported on a single process.
-    auto valid = make_h2();
-    auto configured = h2_eval();
-    context.mpi_size = 1;
-    cpu::BuildContext serial{context, valid};
-    EXPECT_NO_THROW(configured.build(serial));
 }
 
-TEST(GpwEvaluatorForceReuse,
-     GeometryCacheDoesNotReuseAuxiliaryDensityPotentials) {
-    using namespace cpu::gpw;
-    using cpu::linalg::RealMatrix;
-    auto frame = make_h2();
-    // Small direct force-kernel fixture, no SCF.
-    auto eval = h2_eval(/*cutoff_ry=*/5.0);
-    auto& method = eval.method();
-    method.n_alpha = method.n_beta = 1;
-    method.build(frame);
-    const auto atoms = internal::GpwDftAccess::atoms_from_frame(method, frame);
-    const internal::GpwGeometry geometry(
-        atoms, method.cell_bohr(), method.cutoff_ry, method.eps_default,
-        !method.nonperiodic, internal::GpwGridTables::compact);
-    const std::size_t nb = geometry.ao.nb();
-    ASSERT_GT(nb, 1u);
-    RealMatrix c = xt::zeros<double>({nb, std::size_t{1}});
-    RealMatrix h = xt::zeros<double>({nb, nb});
-    c(0, 0) = 1.0;
-    for (std::size_t i = 0; i < nb; ++i)
-        h(i, i) = 0.2;
-    GpwResult cache;
-    cache.P = xt::zeros<double>({nb, nb});
-    cache.P_beta = xt::zeros<double>({nb, nb});
-    cache.P(0, 0) = cache.P_beta(0, 0) = 1.0;
-    // These potentials belong to an auxiliary density, not the shadow.
-    internal::GpwWorkspace workspace;
-    workspace.veff_a.assign(geometry.grid.npts(),
-                            std::numeric_limits<double>::quiet_NaN());
-    workspace.veff_b = workspace.veff_a;
-    workspace.v_es = workspace.veff_a;
-    RealMatrix shadow_a = cache.P, shadow_b = cache.P_beta;
-    shadow_a(0, 0) = 0.6;
-    shadow_a(1, 1) = 0.4;
-    const auto expected = internal::gpw_forces_at_density(
-        geometry, method, shadow_a, c, h, shadow_b, c, h);
-    for (int repeat = 0; repeat < 2; ++repeat) {
-#ifdef _OPENMP
-        const int original_threads = omp_get_max_threads();
-        omp_set_num_threads(8);
-#endif
-        const auto actual = internal::gpw_forces_at_density(
-            geometry, method, shadow_a, c, h, shadow_b, c, h);
-#ifdef _OPENMP
-        omp_set_num_threads(original_threads);
-#endif
-        ASSERT_EQ(actual.size(), expected.size());
-        for (std::size_t a = 0; a < actual.size(); ++a)
-            for (int k = 0; k < 3; ++k) {
-                EXPECT_TRUE(std::isfinite(actual[a][k]));
-                EXPECT_NEAR(actual[a][k], expected[a][k], 1e-12);
-            }
-    }
-    EXPECT_THROW(internal::gpw_forces_at_density(geometry, method, shadow_a, c,
-                                                 h, shadow_b, c, h, &cache,
-                                                 &workspace),
-                 std::invalid_argument);
+/// The refusal lives in `GPWEvaluator::launch`; the three wrappers below are
+/// the only way to switch the propagating / shadow modes on, and each
+/// forwards its `launch()` to the evaluator it owns.
+TEST(GPWEvaluator, LaunchRejectsTrialEvaluationInPropagatingModes) {
+    cpu::Frame frame(0); // refusal precedes geometry/SCF construction
+    cpu::Context ctx;
+    ctx.exec.trial_evaluation = true;
+    cpu::electronic::CarParrinello cp(h2_eval(), 400.0);
+    cpu::electronic::SecondGenCp second(h2_eval());
+    cpu::electronic::XlBomdForce shadow(h2_eval(), 5,
+                                        cpu::electronic::XlBomdLinearized{});
+    EXPECT_THROW(cp.launch({ctx, frame, 0, 0}), std::runtime_error);
+    EXPECT_THROW(second.launch({ctx, frame, 0, 0}), std::runtime_error);
+    EXPECT_THROW(shadow.launch({ctx, frame, 0, 0}), std::runtime_error);
 }

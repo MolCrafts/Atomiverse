@@ -1,0 +1,358 @@
+/// @file tests/cpu/planewave/internal/test_davidson.cpp
+/// @brief Unit tests of cpu/planewave/internal/davidson.h: one fixed Fourier
+///        Hamiltonian eigensolve by `DavidsonSolver::step` (no SCF loop), and
+///        the Hamiltonian application `pw_apply_h` against independent dense
+///        and analytic KB operators.
+#include "atomiverse/cpu/planewave/internal/davidson.h"
+
+#include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/planewave/internal/pw_setup.h"
+
+#include "cpu/planewave/internal/pw_test_helpers.h"
+#include "cpu/planewave/nc_gauge_fixture.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <gtest/gtest.h>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+#include <xtensor/generators/xbuilder.hpp>
+
+using namespace ATV;
+using namespace ATV::cpu::pw::internal;
+
+namespace {
+namespace pwt = atv_test::planewave;
+using Complex = std::complex<AccReal>;
+
+/// Sixteen 1D plane waves at k=.17 in V(x)=-0.2+0.3*cos(x)+0.4*sin(x).
+/// Fills `ws`/`modes` and returns the independent dense Hamiltonian.
+cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
+    constexpr int ng = 16, nx = 32;
+    ws.n_g = ng;
+    ws.nr = ws.fft_nx = nx;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.omega = 2 * std::acos(-1.0);
+    ws.fft = std::make_unique<FFTPlan3D>(nx, 1, 1);
+    ws.gvec = &modes;
+    modes.ekin.resize(ng);
+    ws.V_eff_r = xt::zeros<AccReal>({nx});
+    cpu::linalg::CplxMatrix exact = xt::zeros<std::complex<double>>({ng, ng});
+    for (int i = 0; i < ng; ++i) {
+        const int h = i - ng / 2;
+        modes.h.push_back(h);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(h), 0, 0});
+        modes.ekin[i] = 0.5 * (h + 0.17) * (h + 0.17);
+        exact(i, i) = modes.ekin[i] - 0.2;
+        if (i > 0) {
+            // V(x)=-0.2+0.3*cos(x)+0.4*sin(x); V(+G)=0.15-0.2i.
+            exact(i, i - 1) = {0.15, -0.2};
+            exact(i - 1, i) = {0.15, 0.2};
+        }
+    }
+    for (int x = 0; x < nx; ++x) {
+        const double angle = 2 * std::acos(-1.0) * x / nx;
+        ws.V_eff_r[x] = -0.2 + 0.3 * std::cos(angle) + 0.4 * std::sin(angle);
+    }
+    return exact;
+}
+} // namespace
+
+TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
+    constexpr int ng = 16, bands = 2;
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix eigenvectors;
+    cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
+    DavidsonSolver solver(bands, 1e-3, 40);
+    solver.prepare(ws);
+    for (double tolerance : {1e-3, 1e-8}) {
+        SCOPED_TRACE(tolerance);
+        solver.set_tolerance(tolerance);
+        solver.step(ws);
+        for (int band = 0; band < bands; ++band) {
+            EXPECT_NEAR(ws.eigenvalues[band], reference[band], tolerance);
+            double residual2 = 0;
+            Complex norm{};
+            for (int i = 0; i < ng; ++i) {
+                Complex value{};
+                for (int j = 0; j < ng; ++j)
+                    value += exact(i, j) * ws.wfc(band, j);
+                residual2 +=
+                    std::norm(value - ws.eigenvalues[band] * ws.wfc(band, i));
+                norm += std::conj(ws.wfc(band, i)) * ws.wfc(band, i);
+            }
+            EXPECT_NEAR(norm.real(), 1.0, 1e-12);
+            EXPECT_LE(std::sqrt(residual2), tolerance);
+        }
+        Complex overlap{};
+        for (int i = 0; i < ng; ++i)
+            overlap += std::conj(ws.wfc(0, i)) * ws.wfc(1, i);
+        EXPECT_LT(std::abs(overlap), 1e-12);
+    }
+}
+
+TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
+    // A one-sweep budget returns its Ritz approximation without silently
+    // doing the converged solve. The same independent H measures its residual.
+    constexpr int ng = 16, bands = 2;
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    ws.wfc = xt::xarray<Complex>{};
+    DavidsonSolver limited(bands, 1e-8, 1);
+    limited.prepare(ws);
+    limited.step(ws);
+    double largest_residual2 = 0;
+    for (int band = 0; band < bands; ++band) {
+        double residual2 = 0;
+        for (int i = 0; i < ng; ++i) {
+            Complex value{};
+            for (int j = 0; j < ng; ++j)
+                value += exact(i, j) * ws.wfc(band, j);
+            residual2 +=
+                std::norm(value - ws.eigenvalues[band] * ws.wfc(band, i));
+        }
+        largest_residual2 = std::max(largest_residual2, residual2);
+    }
+    EXPECT_GT(std::sqrt(largest_residual2), 1e-8);
+}
+
+TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
+    constexpr int ng = 3, nx = 8;
+    GVectorList modes;
+    PWWorkspace ws;
+    ws.n_g = ng;
+    ws.nr = ws.fft_nx = nx;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.omega = 2 * std::acos(-1.0);
+    ws.fft = std::make_unique<FFTPlan3D>(nx, 1, 1);
+    ws.gvec = &modes;
+    modes.ekin.resize(ng);
+    ws.V_eff_r = xt::zeros<AccReal>({nx});
+    for (int h = -1; h <= 1; ++h) {
+        modes.h.push_back(h);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(h), 0, 0});
+        modes.ekin[h + 1] = h * h;
+    }
+    DavidsonSolver solver(1, 1e-10, 10);
+    solver.prepare(ws);
+    solver.step(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], 0.0, 1e-12);
+    EXPECT_NEAR(std::abs(ws.wfc(0, 1)), 1.0, 1e-12); // old lowest: G=0
+
+    // Same coefficient shape, but a shifted free-electron dispersion makes
+    // G=-1 the lowest state. The old G=0 vector is still an exact eigenvector
+    // (energy 1, residual 0); a warm-only initial subspace would return it.
+    modes.kvec = {1, 0, 0};
+    modes.ekin[0] = 0;
+    modes.ekin[1] = 1;
+    modes.ekin[2] = 4;
+    solver.step(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], 0.0, 1e-12);
+    EXPECT_NEAR(std::abs(ws.wfc(0, 0)), 1.0, 1e-12);
+    double residual2 = 0;
+    for (int ig = 0; ig < ng; ++ig)
+        residual2 +=
+            std::norm((modes.ekin[ig] - ws.eigenvalues[0]) * ws.wfc(0, ig));
+    EXPECT_LE(std::sqrt(residual2), 1e-10);
+}
+
+TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
+    constexpr int ng = 5, nx = 16;
+    GVectorList modes;
+    PWWorkspace ws;
+    ws.n_g = ng;
+    ws.nr = ws.fft_nx = nx;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.omega = 2 * std::acos(-1.0);
+    ws.fft = std::make_unique<FFTPlan3D>(nx, 1, 1);
+    ws.gvec = &modes;
+    modes.ekin.resize(ng);
+    ws.V_eff_r = xt::zeros<AccReal>({nx});
+    cpu::linalg::CplxMatrix exact = xt::zeros<Complex>({ng, ng});
+    for (int h = 0; h < ng; ++h) {
+        modes.h.push_back(h);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(h), 0, 0});
+        modes.ekin[h] = 0.5 * h * h;
+        exact(h, h) = modes.ekin[h];
+        if (h > 0) {
+            exact(h, h - 1) = {0.15, -0.2};
+            exact(h - 1, h) = {0.15, 0.2};
+        }
+    }
+    for (int x = 0; x < nx; ++x) {
+        const double angle = 2 * std::acos(-1.0) * x / nx;
+        ws.V_eff_r[x] = 0.3 * std::cos(angle) + 0.4 * std::sin(angle);
+    }
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix eigenvectors;
+    cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
+    // One occupied band starts from four kinetic plane waves. The coupled
+    // fifth direction is essential: the four-dimensional Ritz residual is
+    // nonzero, so ng-1 must still be allowed to expand to the full space.
+    DavidsonSolver solver(1, 1e-10, 10);
+    solver.prepare(ws);
+    solver.step(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-10);
+    double residual2 = 0;
+    for (int i = 0; i < ng; ++i) {
+        Complex value{};
+        for (int j = 0; j < ng; ++j)
+            value += exact(i, j) * ws.wfc(0, j);
+        residual2 += std::norm(value - ws.eigenvalues[0] * ws.wfc(0, i));
+    }
+    EXPECT_LE(std::sqrt(residual2), 1e-10);
+}
+
+TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
+    using Cx = std::complex<AccReal>;
+    const auto original = pwt::gaussian_kb();
+    for (int l = 0; l <= 2; ++l) {
+        auto data = original.upf;
+        data.kb.resize(1);
+        data.kb[0].l = l;
+        constexpr double alpha = 0.6, strength = -0.7;
+        for (std::size_t ir = 0; ir < data.r.size(); ++ir)
+            data.kb[0].beta[ir] = std::pow(data.r[ir], l + 1)
+                                  * std::exp(-alpha * data.r[ir] * data.r[ir]);
+        data.d_ij = {strength};
+        GVectorList modes;
+        std::vector<Vec3> positions;
+        KBProjectors projectors;
+        PWWorkspace ws;
+        ws.n_g = 4;
+        ws.nr = 64;
+        ws.fft_nx = ws.fft_ny = 8;
+        ws.fft_nz = 1;
+        ws.fft = std::make_unique<FFTPlan3D>(8, 8, 1);
+        ws.gvec = &modes;
+        modes.h = {0, 1, -1, 0};
+        modes.k = {0, 0, 0, 1};
+        modes.l = {0, 0, 0, 0};
+        ws.V_eff_r = xt::zeros<AccReal>({64});
+        modes.ekin.resize(4);
+        const std::vector<Cx> psi{{.3, -.2}, {.4, .1}, {-.1, .7}, {.2, -.3}};
+        std::vector<Cx> result(4);
+        FFTWBuffer<fftw_complex> work(ws.nr);
+        // Same shapes, different cell metric, Bloch k and atomic geometry.
+        for (int geometry = 0; geometry < 2; ++geometry) {
+            SCOPED_TRACE(l);
+            SCOPED_TRACE(geometry);
+            ws.omega = geometry == 0 ? 64 : 125;
+            const double scale = geometry == 0 ? 1 : .8;
+            modes.g = {{0, 0, 0}, {scale, 0, 0}, {-scale, 0, 0}, {0, scale, 0}};
+            modes.kvec =
+                geometry == 0 ? Vec3{.17, -.1, .07} : Vec3{-.11, .23, .13};
+            positions = geometry == 0
+                            ? std::vector<Vec3>{{.2, -.4, .7}, {1.3, .6, -.2}}
+                            : std::vector<Vec3>{{-.5, .3, 1.1}, {.8, -1.2, .4}};
+            for (int g = 0; g < 4; ++g)
+                modes.ekin[g] = .5 * (modes.g[g] + modes.kvec).norm_squared();
+            setup_kb_projectors(projectors, modes, data, positions, ws.omega);
+            ws.atom_pos_bohr = positions;
+            ws.kb_proj = projectors;
+            for (const auto& atom : ws.kb_proj) {
+                ASSERT_EQ(atom[0].beta_G.dimension(), 2u);
+                EXPECT_EQ(atom[0].beta_G.shape()[0], std::size_t(2 * l + 1));
+                EXPECT_EQ(atom[0].beta_G.shape()[1], 4u);
+            }
+            pw_apply_h(ws, psi.data(), result.data(), work.data());
+            // Independent dense H(G,H) = T + Σ D β(G) conj(β(H));
+            // checks the complex BLAS conjugation/layout at roundoff scale.
+            for (int g = 0; g < 4; ++g) {
+                Cx dense_action{};
+                for (int h = 0; h < 4; ++h) {
+                    Cx matrix_element = g == h ? Cx(modes.ekin[g], 0) : Cx{};
+                    for (const auto& atom : ws.kb_proj)
+                        for (const auto& projector : atom)
+                            for (int m = 0; m < 2 * projector.l + 1; ++m)
+                                matrix_element +=
+                                    projector.d * projector.beta_G(m, g)
+                                    * std::conj(projector.beta_G(m, h));
+                    dense_action += matrix_element * psi[h];
+                }
+                EXPECT_NEAR(result[g].real(), dense_action.real(), 1e-12);
+                EXPECT_NEAR(result[g].imag(), dense_action.imag(), 1e-12);
+            }
+            for (int g = 0; g < 4; ++g) {
+                const Vec3 q = modes.g[g] + modes.kvec;
+                Cx expected = modes.ekin[g] * psi[g];
+                for (int h = 0; h < 4; ++h) {
+                    const Vec3 p = modes.g[h] + modes.kvec;
+                    const double cosine =
+                        (q[0] * p[0] + q[1] * p[1] + q[2] * p[2])
+                        / (q.norm() * p.norm());
+                    const double legendre =
+                        l == 0   ? 1
+                        : l == 1 ? cosine
+                                 : .5 * (3 * cosine * cosine - 1);
+                    const double radial =
+                        strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre
+                        * pwt::gaussian_radial(l, alpha, q.norm())
+                        * pwt::gaussian_radial(l, alpha, p.norm());
+                    for (const auto& position : ws.atom_pos_bohr) {
+                        const Vec3 delta = q - p;
+                        const double phase = delta[0] * position[0]
+                                             + delta[1] * position[1]
+                                             + delta[2] * position[2];
+                        expected += radial
+                                    * Cx(std::cos(phase), -std::sin(phase))
+                                    * psi[h];
+                    }
+                }
+                EXPECT_NEAR(result[g].real(), expected.real(), 2e-6);
+                EXPECT_NEAR(result[g].imag(), expected.imag(), 2e-6);
+            }
+            projectors[0][0].beta_G = xt::xarray<Cx>{};
+            EXPECT_THROW(pw_apply_h(ws, psi.data(), result.data(), work.data()),
+                         std::invalid_argument);
+        }
+    }
+}
+
+TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
+    using namespace nc_gauge_test;
+    for (bool nonzero_k : {false, true}) {
+        const auto g = modes(nonzero_k);
+        const auto c = wave(g);
+        const auto original = potential(1, nonzero_k);
+        PWSetup ref;
+        PWWorkspace ref_ws;
+        prepare(ref, ref_ws, original, g, c);
+        const auto expected = full_d_h(original, ref, c);
+        AccReal nonlocal_norm = 0;
+        for (std::size_t i = 0; i < c.size(); ++i)
+            nonlocal_norm +=
+                std::norm(expected[i] - g.ekin[i % g.count()] * c[i]);
+        ASSERT_GT(nonlocal_norm,
+                  1e-4); // The old screens must be distinguishable.
+        for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "k=" << nonzero_k << " scale=" << scale);
+            const auto d = potential(scale, nonzero_k);
+            PWSetup p;
+            PWWorkspace p_ws;
+            prepare(p, p_ws, d, g, c);
+            std::vector<C> actual(c.size());
+            for (int b = 0; b < 3; ++b)
+                pw_apply_h(p_ws, c.data() + b * g.count(),
+                           actual.data() + b * g.count());
+            for (std::size_t i = 0; i < c.size(); ++i) {
+                const AccReal gate = 1e-8 + 1e-7 * std::abs(expected[i]);
+                EXPECT_LE(std::abs(actual[i] - expected[i]), gate)
+                    << "component " << i;
+            }
+        }
+    }
+}

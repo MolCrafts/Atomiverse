@@ -1,5 +1,6 @@
 /// @file tests/cpu/multiscale/test_qmmm_oniom.cpp
-/// @brief Unit: two-layer subtractive ONIOM energy identity.
+/// @brief Unit tests of `cpu::QmmmOniom` (cpu/multiscale/qmmm_oniom.h):
+///        two-layer subtractive ONIOM energy identity and forces.
 #include <cmath>
 #include <gtest/gtest.h>
 
@@ -13,7 +14,7 @@
 
 using namespace ATV;
 
-TEST(QmmmOniom, EnergyIdentityHighPlusLowRealMinusLowModel) {
+TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy) {
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -65,7 +66,7 @@ TEST(QmmmOniom, EnergyIdentityHighPlusLowRealMinusLowModel) {
         1e-6);
 }
 
-TEST(QmmmOniom, ForcesFiniteWhenRequested) {
+TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;

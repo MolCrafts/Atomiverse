@@ -1,6 +1,8 @@
 /// @file tests/cuda/potentials/test_angle_cosine.cu
-/// @brief cuda::AngleCosine energy, forces and virial against the analytic
-///        energy and the same-settings CPU AngleCosine.
+/// @brief Unit tests of `cuda::AngleCosine` (cuda/potentials/angle_cosine.cuh):
+///        energy, forces and virial against the analytic energy and the
+///        same-settings CPU AngleCosine, the angle energy term, the
+///        energy/virial request gate, and table validation.
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -17,6 +19,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "cuda/potentials/energy_term_helpers.h"
 
 using namespace ATV;
 
@@ -80,7 +83,7 @@ struct DeviceInput {
 
 } // namespace
 
-TEST(CudaAngleCosine, MatchesAnalyticEnergyAndCpuForcesAndVirial) {
+TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndCpuForcesAndVirial) {
     const std::vector<double> K = {0.3, 1.7};
     cpu::Frame cpu_frame = angles_frame();
     cpu::Context cpu_ctx;
@@ -126,7 +129,7 @@ TEST(CudaAngleCosine, MatchesAnalyticEnergyAndCpuForcesAndVirial) {
     EXPECT_GT(std::abs(cpu_frame.meta.get(kStress)[0]), 1e-3);
 }
 
-TEST(CudaAngleCosine, UnrequestedEnergyAndVirialAreNotTouched) {
+TEST(AngleCosine, LaunchWithoutEnergyOrStressRequestLeavesThemUntouched) {
     cpu::Frame host = angles_frame();
     DeviceInput input(host);
     ATV::cuda::AngleCosine angle({0.3, 1.7});
@@ -145,13 +148,22 @@ TEST(CudaAngleCosine, UnrequestedEnergyAndVirialAreNotTouched) {
     EXPECT_GT(std::abs(host.span(kAtom_fy)[0]), 1e-3);
 }
 
-TEST(CudaAngleCosine, BuildRejectsAnAngleTypeOutsideTheTable) {
+TEST(AngleCosine, LaunchReportsEnergyInAngleTermLikeCpu) {
+    const std::vector<double> K = {1.4, 0.8};
+    atv_test::potentials::expect_bonded_term(
+        cpu::AngleCosine(K), ATV::cuda::AngleCosine(K), kEnergyAngle);
+}
+
+TEST(AngleCosine, BuildRejectsAngleTypeOutsideTable) {
     cpu::Frame host = angles_frame();
     DeviceInput input(host);
     ATV::cuda::AngleCosine angle({0.3}); // type 1 is used by two angles
     ATV::cuda::BuildContext build{input.context, input.frame};
     EXPECT_THROW(angle.build(build), std::invalid_argument);
     angle.destroy({input.context, input.frame});
+}
+
+TEST(AngleCosine, ConstructorRejectsEmptyTable) {
     EXPECT_THROW(ATV::cuda::AngleCosine(std::vector<double>{}),
                  std::invalid_argument);
 }

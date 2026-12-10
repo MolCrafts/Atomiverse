@@ -33,7 +33,7 @@ cpu::Frame dimer_with_bond(double r) {
 
 } // namespace
 
-TEST(BondFene, AnalyticEnergy) {
+TEST(BondFene, LaunchMatchesAnalyticEnergyAndAttractiveForce) {
     const double K = 30.0, R0 = 1.5, r = 1.0;
     const double U = -0.5 * K * R0 * R0 * std::log(1.0 - (r / R0) * (r / R0));
 
@@ -54,7 +54,7 @@ TEST(BondFene, AnalyticEnergy) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, ThrowsAtOrBeyondR0) {
+TEST(BondFene, LaunchThrowsAtOrBeyondR0) {
     auto f = dimer_with_bond(1.5);
     f.meta.get(kEnergy) = 0;
     cpu::Context ctx;
@@ -64,7 +64,7 @@ TEST(BondFene, ThrowsAtOrBeyondR0) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, MissingPartnerFailsBeforePartialEvaluation) {
+TEST(BondFene, LaunchRejectsMissingPartnerBeforePartialEvaluation) {
     auto f = dimer_with_bond(1.0);
     f.add_bond(0, 999, 0);
     cpu::Context ctx;
@@ -79,7 +79,7 @@ TEST(BondFene, MissingPartnerFailsBeforePartialEvaluation) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, AddedTopologyInvalidatesCachedTuples) {
+TEST(BondFene, LaunchRefreshesCachedTuplesAfterAddedTopology) {
     auto f = dimer_with_bond(1.0);
     cpu::Context ctx;
     cpu::BondFene bond({30.0}, {1.5});
@@ -94,7 +94,7 @@ TEST(BondFene, AddedTopologyInvalidatesCachedTuples) {
     bond.destroy({ctx, f});
 }
 
-TEST(BondFene, RequestsAreIndependentAndFrameRebindingRefreshesTuples) {
+TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding) {
     auto f = dimer_with_bond(1.0);
     cpu::Context ctx;
     cpu::BondFene bond({30.0}, {1.5});

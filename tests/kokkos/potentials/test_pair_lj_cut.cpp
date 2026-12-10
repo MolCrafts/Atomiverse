@@ -1,11 +1,12 @@
 /// @file tests/kokkos/potentials/test_pair_lj_cut.cpp
-/// @brief Kokkos Serial LJ kernel against the CPU PairLJCut analytic value.
+/// @brief Unit tests of kokkos/potentials/pair_lj_cut.h: the class
+///        `kokkos::PairLJCut` (constructor, `evaluate` over a
+///        `HalfNeighborList`) on the Kokkos Serial backend, against the CPU
+///        PairLJCut analytic value.
 ///
-/// The two-atom r = σ energy is the quantity asserted by
-/// `tests/cpu/dynamics/test_pair_lj_cut.cpp` (`EnergyMatchesAnalyticFormula`):
-/// V = −V_shift. That CPU test allows 1e-6 because one Verlet step moves
-/// the atoms. This call does not integrate, so the same number is matched
-/// much tighter.
+/// The two-atom r = σ energy is the analytic CPU value V = −V_shift (the
+/// shifted LJ of cpu/potentials/pair_lj_cut.h at r = σ). This call does not
+/// integrate, so the number is matched to 1e-12.
 
 #include <cmath>
 #include <stdexcept>
@@ -38,12 +39,12 @@ double fpair_cpu(double eps, double sigma, double r) {
 
 } // namespace
 
-TEST(KokkosPairLJCut, RejectsNonPositiveSize) {
+TEST(PairLJCut, ConstructorRejectsNonPositiveSigmaOrCutoff) {
     EXPECT_THROW(ATV::kokkos::PairLJCut(0.5, 0.0, 8.0), std::invalid_argument);
     EXPECT_THROW(ATV::kokkos::PairLJCut(0.5, 3.0, 0.0), std::invalid_argument);
 }
 
-TEST(KokkosPairLJCut, EnergyAtSigmaMatchesCpuAnalytic) {
+TEST(PairLJCut, EvaluateAtSigmaMatchesCpuAnalyticEnergyAndForce) {
     // Same geometry as test_cpu_md_pair_lj_cut EnergyMatchesAnalyticFormula.
     const double eps = 0.5;
     const double sigma = 3.0;
@@ -74,7 +75,7 @@ TEST(KokkosPairLJCut, EnergyAtSigmaMatchesCpuAnalytic) {
     EXPECT_NEAR(std::fabs(fx[0]), 24.0 * eps / sigma, 1e-12);
 }
 
-TEST(KokkosPairLJCut, HalfListChainsTwoPairs) {
+TEST(PairLJCut, EvaluateSumsEachHalfListPairOnce) {
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
@@ -101,7 +102,7 @@ TEST(KokkosPairLJCut, HalfListChainsTwoPairs) {
     EXPECT_NEAR(fx[2], f, 1e-12);
 }
 
-TEST(KokkosPairLJCut, OutsideCutoffContributesNothing) {
+TEST(PairLJCut, EvaluateZeroesPairsOutsideCutoff) {
     const double eps = 0.5;
     const double sigma = 3.0;
     const double rcut = 8.0;
@@ -126,7 +127,7 @@ TEST(KokkosPairLJCut, OutsideCutoffContributesNothing) {
     EXPECT_DOUBLE_EQ(fz[1], 0.0);
 }
 
-TEST(KokkosPairLJCut, RejectsSelfPair) {
+TEST(PairLJCut, EvaluateRejectsSelfPair) {
     ATV::kokkos::PairLJCut lj(0.5, 3.0, 8.0);
     std::vector<double> x{0.0};
     std::vector<double> y{0.0};

@@ -1,8 +1,18 @@
+/// @file tests/core/test_evaluation_history.cpp
+/// @brief Unit tests of `EvaluationTransaction` (core/evaluation_history.h):
+///        `enlist()` and the commit / discard boundary drawn by its nested
+///        `Scope` (`Scope::accept()` and the `Scope` destructor, both of
+///        which run `EvaluationTransaction::finish_`).
+
+#include <stdexcept>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/evaluation_history.h"
 
 namespace {
+
+/// Participant that counts how often it was committed and discarded.
 struct History final : ATV::EvaluationHistory {
     int accepted = 1, candidate = 2, commits = 0, discards = 0;
     void commit_evaluation() noexcept override {
@@ -11,14 +21,35 @@ struct History final : ATV::EvaluationHistory {
     }
     void discard_evaluation() noexcept override { ++discards; }
 };
+
 } // namespace
 
-TEST(EvaluationHistory, NestedSuccessWaitsForParentAndDeduplicates) {
+TEST(EvaluationTransaction, EnlistRejectsCallOutsideScope) {
+    ATV::EvaluationTransaction transaction;
+    History history;
+    EXPECT_THROW(transaction.enlist(history), std::logic_error);
+    EXPECT_TRUE(transaction.empty());
+}
+
+TEST(EvaluationTransaction, EnlistIgnoresDuplicateParticipant) {
+    ATV::EvaluationTransaction transaction;
+    History history;
+    {
+        ATV::EvaluationTransaction::Scope scope(transaction);
+        transaction.enlist(history);
+        transaction.enlist(history);
+        scope.accept();
+    }
+    EXPECT_EQ(history.accepted, 2);
+    EXPECT_EQ(history.commits, 1);
+    EXPECT_EQ(history.discards, 0);
+}
+
+TEST(EvaluationTransaction, ScopeAcceptOfNestedScopeLeavesCommitToOwner) {
     ATV::EvaluationTransaction transaction;
     History history;
     {
         ATV::EvaluationTransaction::Scope outer(transaction);
-        transaction.enlist(history);
         {
             ATV::EvaluationTransaction::Scope inner(transaction);
             transaction.enlist(history);
@@ -35,7 +66,8 @@ TEST(EvaluationHistory, NestedSuccessWaitsForParentAndDeduplicates) {
     EXPECT_TRUE(transaction.empty());
 }
 
-TEST(EvaluationHistory, UnacceptedParentDiscardsEveryParticipantAndCanRetry) {
+TEST(EvaluationTransaction,
+     ScopeDestructorDiscardsEveryUnacceptedParticipantAndAllowsRetry) {
     ATV::EvaluationTransaction transaction;
     History first, second;
     {
@@ -57,14 +89,7 @@ TEST(EvaluationHistory, UnacceptedParentDiscardsEveryParticipantAndCanRetry) {
     EXPECT_TRUE(transaction.empty());
 }
 
-TEST(EvaluationHistory, RegistrationRequiresPhysicalScope) {
-    ATV::EvaluationTransaction transaction;
-    History history;
-    EXPECT_THROW(transaction.enlist(history), std::logic_error);
-    EXPECT_TRUE(transaction.empty());
-}
-
-TEST(EvaluationHistory, ExceptionDiscardsBeforeParticipantLeavesScope) {
+TEST(EvaluationTransaction, ScopeDestructorDiscardsWhenAnExceptionUnwinds) {
     ATV::EvaluationTransaction transaction;
     History history;
     EXPECT_THROW(

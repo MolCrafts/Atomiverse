@@ -1,6 +1,6 @@
-/// @file tests/cpu/minimizer/test_line_search.cpp
+/// @file tests/cpu/minimize/test_line_search.cpp
 /// @brief Unit tests for the backend-agnostic line-search numerics
-///        (cpu/minimizer/line_search.h) on an analytic convex quadratic.
+///        (cpu/minimize/line_search.h) on an analytic convex quadratic.
 ///
 /// f(x) = 1/2 x^T A x - b^T x,  grad f(x) = A x - b.  A is SPD, so f is
 /// strictly convex with a unique minimizer x* = A^{-1} b. Along a descent
@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cmath>
+#include <string>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/minimize/line_search.h"
@@ -63,47 +65,61 @@ struct Phi {
     }
 };
 
-} // namespace
+// The quadratic at (3, 3, 3) with the search direction pointing UPHILL
+// (p = +g, so phi'(0) > 0).
+struct UphillStart {
+    Vec x0, p;
+    double phi0, dphi0;
+};
 
-// ac-001: strong-Wolfe returns alpha satisfying BOTH 3.7a and 3.7b.
-TEST(LineSearch, StrongWolfeSatisfiesBothConditions) {
+UphillStart uphill_start() {
     const Vec x0 = {{3.0, 3.0, 3.0}};
     const Vec g0 = grad(x0);
-    const Vec p = {{-g0[0], -g0[1], -g0[2]}}; // steepest descent
-    const double phi0 = energy(x0);
-    const double dphi0 = dot(g0, p); // < 0
-    ASSERT_LT(dphi0, 0.0);
-
-    const double c1 = 1e-4, c2 = 0.9;
-    auto r = strong_wolfe(Phi{x0, p}, phi0, dphi0, /*alpha_init=*/1.0, c1, c2,
-                          /*max_evals=*/30, /*alpha_max=*/10.0);
-    ASSERT_TRUE(r.ok);
-    ASSERT_GT(r.alpha, 0.0);
-
-    // Recompute phi and phi' at the accepted step and assert both conditions.
-    const Phi phi{x0, p};
-    const LsSample at = phi(r.alpha, true);
-    EXPECT_LE(at.f, phi0 + c1 * r.alpha * dphi0);              // 3.7a
-    EXPECT_LE(std::abs(at.dphi), c2 * std::abs(dphi0) + 1e-9); // 3.7b
-    EXPECT_GT(r.n_grad_evals, 0);
+    const Vec p = {{g0[0], g0[1], g0[2]}}; // uphill: dphi0 > 0
+    return {x0, p, energy(x0), dot(g0, p)};
 }
 
-// ac-008 numerics: strong-Wolfe with the CG constant c2 = 0.1 also holds.
-TEST(LineSearch, StrongWolfeCGConstant) {
-    const Vec x0 = {{-2.0, 5.0, 1.0}};
-    const Vec g0 = grad(x0);
-    const Vec p = {{-g0[0], -g0[1], -g0[2]}};
-    const double phi0 = energy(x0);
-    const double dphi0 = dot(g0, p);
-    ASSERT_LT(dphi0, 0.0);
+// A line function whose slope at 0 claims descent but whose every trial is
+// higher than phi(0): no step can be accepted.
+LsSample uphill_phi(double alpha, bool) { return LsSample{alpha, -1.0}; }
 
-    const double c1 = 1e-4, c2 = 0.1;
-    auto r = strong_wolfe(Phi{x0, p}, phi0, dphi0, 1.0, c1, c2, 40, 10.0);
-    ASSERT_TRUE(r.ok);
-    const Phi phi{x0, p};
-    const LsSample at = phi(r.alpha, true);
-    EXPECT_LE(at.f, phi0 + c1 * r.alpha * dphi0);
-    EXPECT_LE(std::abs(at.dphi), c2 * std::abs(dphi0) + 1e-9);
+} // namespace
+
+// ── strong_wolfe ──────────────────────────────────────────────────────────
+
+// ac-001 / ac-008 numerics: strong-Wolfe returns alpha satisfying BOTH 3.7a
+// and 3.7b, with the quasi-Newton constant c2 = 0.9 and with the CG constant
+// c2 = 0.1.
+TEST(LineSearch, StrongWolfeSatisfiesBothConditions) {
+    struct Case {
+        Vec x0;
+        double c2;
+        int max_evals;
+    };
+    for (const Case& c : {Case{{{3.0, 3.0, 3.0}}, 0.9, 30},
+                          Case{{{-2.0, 5.0, 1.0}}, 0.1, 40}}) {
+        SCOPED_TRACE("c2 = " + std::to_string(c.c2));
+        const Vec x0 = c.x0;
+        const Vec g0 = grad(x0);
+        const Vec p = {{-g0[0], -g0[1], -g0[2]}}; // steepest descent
+        const double phi0 = energy(x0);
+        const double dphi0 = dot(g0, p); // < 0
+        ASSERT_LT(dphi0, 0.0);
+
+        const double c1 = 1e-4, c2 = c.c2;
+        auto r = strong_wolfe(Phi{x0, p}, phi0, dphi0, /*alpha_init=*/1.0, c1,
+                              c2, c.max_evals, /*alpha_max=*/10.0);
+        ASSERT_TRUE(r.ok);
+        ASSERT_GT(r.alpha, 0.0);
+
+        // Recompute phi and phi' at the accepted step and assert both
+        // conditions.
+        const Phi phi{x0, p};
+        const LsSample at = phi(r.alpha, true);
+        EXPECT_LE(at.f, phi0 + c1 * r.alpha * dphi0);              // 3.7a
+        EXPECT_LE(std::abs(at.dphi), c2 * std::abs(dphi0) + 1e-9); // 3.7b
+        EXPECT_GT(r.n_grad_evals, 0);
+    }
 }
 
 // ac-004: a strong-Wolfe step yields a positive curvature pair yᵀs > 0,
@@ -126,8 +142,40 @@ TEST(LineSearch, StrongWolfeGivesPositiveCurvaturePair) {
     EXPECT_GT(dot(y, s), 0.0);
 }
 
+// Non-descent direction is rejected (ok=false) so the caller can reset p=-g.
+TEST(LineSearch, StrongWolfeRejectsNonDescentDirection) {
+    const UphillStart u = uphill_start();
+    ASSERT_GT(u.dphi0, 0.0);
+    auto rsw =
+        strong_wolfe(Phi{u.x0, u.p}, u.phi0, u.dphi0, 1.0, 1e-4, 0.9, 30, 10.0);
+    EXPECT_FALSE(rsw.ok);
+}
+
+TEST(LineSearch, StrongWolfeReturnsEvaluatedSufficientDecreaseFallbackAtCap) {
+    // Linear descent cannot meet Wolfe curvature, but the evaluated cap is
+    // an admissible Armijo step. A capped optimizer may safely select it.
+    double last = 0;
+    auto phi = [&](double alpha, bool) {
+        last = alpha;
+        return LsSample{-alpha, -1.0};
+    };
+    const auto result = strong_wolfe(phi, 0.0, -1.0, 1.0, 1.e-4, 0.1, 20, 0.2);
+    EXPECT_FALSE(result.ok);
+    EXPECT_TRUE(result.sufficient_decrease);
+    EXPECT_DOUBLE_EQ(result.alpha, last);
+    EXPECT_DOUBLE_EQ(result.alpha, 0.2);
+}
+
+TEST(LineSearch, StrongWolfeExhaustionDoesNotMarkUphillAlphaAcceptable) {
+    const auto wolfe = strong_wolfe(uphill_phi, 0., -1., 1., 1.e-4, .9, 2, 2.);
+    EXPECT_FALSE(wolfe.ok);
+    EXPECT_FALSE(wolfe.sufficient_decrease);
+}
+
+// ── armijo_backtrack ──────────────────────────────────────────────────────
+
 // ac-002: Armijo backtracking returns alpha satisfying 3.6a.
-TEST(LineSearch, ArmijoSatisfiesSufficientDecrease) {
+TEST(LineSearch, ArmijoBacktrackSatisfiesSufficientDecrease) {
     const Vec x0 = {{3.0, 3.0, 3.0}};
     const Vec g0 = grad(x0);
     const Vec p = {{-g0[0], -g0[1], -g0[2]}};
@@ -146,67 +194,17 @@ TEST(LineSearch, ArmijoSatisfiesSufficientDecrease) {
 }
 
 // Non-descent direction is rejected (ok=false) so the caller can reset p=-g.
-TEST(LineSearch, RejectsNonDescentDirection) {
-    const Vec x0 = {{3.0, 3.0, 3.0}};
-    const Vec g0 = grad(x0);
-    const Vec p = {{g0[0], g0[1], g0[2]}}; // uphill: dphi0 > 0
-    const double phi0 = energy(x0);
-    const double dphi0 = dot(g0, p);
-    ASSERT_GT(dphi0, 0.0);
-
-    auto rsw = strong_wolfe(Phi{x0, p}, phi0, dphi0, 1.0, 1e-4, 0.9, 30, 10.0);
-    EXPECT_FALSE(rsw.ok);
-    auto rar =
-        armijo_backtrack(Phi{x0, p}, phi0, dphi0, 1.0, 1e-4, 0.5, 30, 1e-8);
+TEST(LineSearch, ArmijoBacktrackRejectsNonDescentDirection) {
+    const UphillStart u = uphill_start();
+    ASSERT_GT(u.dphi0, 0.0);
+    auto rar = armijo_backtrack(Phi{u.x0, u.p}, u.phi0, u.dphi0, 1.0, 1e-4, 0.5,
+                                30, 1e-8);
     EXPECT_FALSE(rar.ok);
 }
 
-// Full minimization driven by repeated strong-Wolfe steps reaches x* = A^{-1}b.
-TEST(LineSearch, SteepestDescentWithWolfeConverges) {
-    Vec x = {{5.0, -5.0, 5.0}};
-    for (int it = 0; it < 200; ++it) {
-        const Vec g = grad(x);
-        const double gnorm2 = dot(g, g);
-        if (std::sqrt(gnorm2) < 1e-6)
-            break;
-        const Vec p = {{-g[0], -g[1], -g[2]}};
-        const double phi0 = energy(x);
-        const double dphi0 = -gnorm2;
-        auto r = strong_wolfe(Phi{x, p}, phi0, dphi0, 1.0, 1e-4, 0.9, 30, 10.0);
-        // ok=false only when the objective is flat to f64 precision (gradient
-        // already negligible) — a graceful "no further progress" stop, which
-        // a real optimizer reaches well after its force-tolerance convergence.
-        if (!r.ok)
-            break;
-        x = {{x[0] + r.alpha * p[0], x[1] + r.alpha * p[1],
-              x[2] + r.alpha * p[2]}};
-    }
-    const Vec g = grad(x);
-    EXPECT_LT(std::sqrt(dot(g, g)), 1e-6); // converged to the unique minimizer
-}
-
-TEST(LineSearch, CappedWolfeReturnsOnlyEvaluatedSufficientDecreaseFallback) {
-    // Linear descent cannot meet Wolfe curvature, but the evaluated cap is
-    // an admissible Armijo step. A capped optimizer may safely select it.
-    double last = 0;
-    auto phi = [&](double alpha, bool) {
-        last = alpha;
-        return LsSample{-alpha, -1.0};
-    };
-    const auto result = strong_wolfe(phi, 0.0, -1.0, 1.0, 1.e-4, 0.1, 20, 0.2);
-    EXPECT_FALSE(result.ok);
-    EXPECT_TRUE(result.sufficient_decrease);
-    EXPECT_DOUBLE_EQ(result.alpha, last);
-    EXPECT_DOUBLE_EQ(result.alpha, 0.2);
-}
-
-TEST(LineSearch, ExhaustionDoesNotMarkUnevaluatedOrUphillAlphaAcceptable) {
-    auto uphill = [](double alpha, bool) { return LsSample{alpha, -1.0}; };
+TEST(LineSearch, ArmijoBacktrackExhaustionDoesNotMarkUphillAlphaAcceptable) {
     const auto armijo =
-        armijo_backtrack(uphill, 0., -1., 1., 1.e-4, .5, 1, 1.e-10);
+        armijo_backtrack(uphill_phi, 0., -1., 1., 1.e-4, .5, 1, 1.e-10);
     EXPECT_FALSE(armijo.ok);
     EXPECT_FALSE(armijo.sufficient_decrease);
-    const auto wolfe = strong_wolfe(uphill, 0., -1., 1., 1.e-4, .9, 2, 2.);
-    EXPECT_FALSE(wolfe.ok);
-    EXPECT_FALSE(wolfe.sufficient_decrease);
 }

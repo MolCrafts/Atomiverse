@@ -1,0 +1,80 @@
+/// @file tests/cpu/potentials/test_bond_harmonic.cpp
+/// @brief Unit tests of `cpu::BondHarmonic` (cpu/potentials/bond_harmonic.h):
+///        closed-form energy of one stretched bond, the finite-difference
+///        force check (`bonded_fd_helpers.h`) and the bit-reproducibility of
+///        the threaded launch (`force_determinism_helpers.h`) and the per-term
+///        energy bookkeeping (`energy_term_helpers.h`).
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+
+#include "cpu/potentials/alkane_chain_helpers.h"
+#include "cpu/potentials/bonded_fd_helpers.h"
+#include "cpu/potentials/energy_term_helpers.h"
+#include "cpu/potentials/force_determinism_helpers.h"
+
+using namespace ATV;
+
+namespace pot_test = atv_test::potentials;
+
+TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
+    cpu::Frame fresh = pot_test::make_all_trans_alkane(20, 50.0);
+
+    // Move END atom 0 along (atom0 - atom1), the bond extension direction.
+    // Atom 0 only participates in bond 0-1; moving it along this line
+    // preserves angle 0-1-2 (the apex 1→0 direction is unchanged) and
+    // keeps atom 0 inside the 0-1-2 plane (so dihedral 0-1-2-3 is also
+    // preserved). Only the 0-1 bond length changes, by exactly Δr.
+    const double dr = 0.05;
+    const double dx0 = fresh.span(kAtom_x)[0] - fresh.span(kAtom_x)[1];
+    const double dy0 = fresh.span(kAtom_y)[0] - fresh.span(kAtom_y)[1];
+    const double dz0 = fresh.span(kAtom_z)[0] - fresh.span(kAtom_z)[1];
+    const double r0_len = std::sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0);
+    fresh.span(kAtom_x)[0] += dr * dx0 / r0_len;
+    fresh.span(kAtom_y)[0] += dr * dy0 / r0_len;
+    fresh.span(kAtom_z)[0] += dr * dz0 / r0_len;
+
+    cpu::Context ctx;
+    cpu::BuildContext bctx{ctx, fresh};
+    cpu::LaunchContext lctx{ctx, fresh, 0, 0};
+    cpu::BondHarmonic bond_only({pot_test::alkane_bond_K_eV()},
+                                {pot_test::kAlkaneBondR0});
+    bond_only.build(bctx);
+    fresh.meta.get(kEnergy) = 0;
+    bond_only.launch(lctx);
+    bond_only.destroy({ctx, fresh});
+
+    const double v_expected = pot_test::alkane_bond_K_eV() * dr * dr;
+    EXPECT_NEAR(fresh.meta.get(kEnergy), v_expected, 1.0e-9)
+        << "end-atom shifted by " << dr
+        << " Å along bond axis should give K*Δr² = " << v_expected;
+}
+
+TEST(BondHarmonic, LaunchForceMatchesEnergyGradient) {
+    pot_test::expect_force_matches_energy_gradient(
+        "cpu::BondHarmonic", [] { return cpu::BondHarmonic({1.0}, {1.5}); },
+        1e-6);
+}
+
+TEST(BondHarmonic, LaunchIsBitReproduciblePerThreadCount) {
+    // 40,000 bonds: enough to thread (ForcePass::kMinTermsPerThread).
+    constexpr int kAtoms = 40001;
+    cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.0, 500.0);
+    cpu::Context ctx;
+    pot_test::expect_launch_bit_reproducible(
+        [] { return cpu::BondHarmonic({2.5}, {0.9}); }, f, ctx);
+}
+
+TEST(BondHarmonic, LaunchBooksEnergyToItsOwnTerm) {
+    // Constants of the MSU-PE Dreiding-UA set-up, chosen so the style returns
+    // a non-trivial energy on the off-equilibrium fragment.
+    cpu::BondHarmonic c{{350.0 / 23.060547830619026 * 0.5}, {1.54}};
+    pot_test::expect_energy_booked_to_term(c, kEnergyBond);
+}

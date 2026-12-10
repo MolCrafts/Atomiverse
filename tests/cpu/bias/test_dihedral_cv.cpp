@@ -1,4 +1,5 @@
 /// @file tests/cpu/bias/test_dihedral_cv.cpp
+/// @brief Unit tests of `cpu::bias::DihedralCV` (cpu/bias/dihedral_cv.h).
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -40,14 +41,14 @@ cpu::Frame planar_dihedral(double lx, double ly) {
 
 } // namespace
 
-TEST(DihedralCV, TransIsZero) {
+TEST(DihedralCV, EvaluateReturnsZeroForPlanarTrans) {
     auto f = planar_dihedral(1.0, 1.0);
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
     EXPECT_NEAR(cv.evaluate(f, nullptr), 0.0, 1e-12);
 }
 
-TEST(DihedralCV, CisIsPi) {
+TEST(DihedralCV, EvaluateReturnsPiForPlanarCis) {
     auto f = planar_dihedral(-1.0, 1.0);
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
@@ -55,7 +56,7 @@ TEST(DihedralCV, CisIsPi) {
     EXPECT_NEAR(std::fabs(phi), units::pi, 1e-12);
 }
 
-TEST(DihedralCV, GradientFiniteDifference) {
+TEST(DihedralCV, EvaluateGradientMatchesFiniteDifference) {
     auto f = planar_dihedral(0.5, 1.0);
     // Lift l slightly out of plane for nonzero sin.
     f.span(kAtom_z)[3] = 0.3;

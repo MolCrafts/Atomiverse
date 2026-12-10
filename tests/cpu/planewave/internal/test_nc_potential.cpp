@@ -1,0 +1,170 @@
+/// @file tests/cpu/planewave/internal/test_nc_potential.cpp
+/// @brief Unit tests of `cpu::pw::internal::NcPotentialData` (the owning
+///        snapshot of an NC provider and its radial quadrature) and of
+///        `assign_nc_species` (cpu/planewave/internal/nc_potential.h).
+#include "atomiverse/cpu/planewave/internal/nc_potential.h"
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
+
+#include "cpu/planewave/internal/pw_test_helpers.h"
+
+#include <cmath>
+#include <filesystem>
+#include <gtest/gtest.h>
+#include <limits>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <vector>
+
+using namespace ATV;
+using namespace ATV::cpu::pw::internal;
+using atv_test::planewave::SampledNc;
+
+TEST(NcPotentialData, ConstructorSnapshotsRadialDataAndSamplesOneLocalBatch) {
+    SampledNc provider;
+    const NcPotentialData snapshot(provider);
+    EXPECT_EQ(provider.local_calls, 1);
+    EXPECT_EQ(snapshot.atomic_number, 2);
+    EXPECT_EQ(snapshot.z_val, 2);
+    EXPECT_EQ(snapshot.kb[0].radial_points, 3u);
+    EXPECT_DOUBLE_EQ(snapshot.v_loc[0], -2);
+    provider.beta[1] = 200;
+    provider.radius[1] = .25;
+    provider.coupling[0] = 40;
+    EXPECT_DOUBLE_EQ(snapshot.kb[0].beta[1], .5);
+    EXPECT_DOUBLE_EQ(snapshot.r[1], .5);
+    EXPECT_DOUBLE_EQ(snapshot.d_ij[0], .4);
+}
+
+TEST(NcPotentialData, ConstructorSamplesUpfLocalPotentialOnItsOwnMesh) {
+    // tests/cpu/planewave/internal/<this file> -> tests/data/pw/Si_lda_nc.upf
+    const auto path = std::filesystem::path(__FILE__)
+                          .parent_path()
+                          .parent_path()
+                          .parent_path()
+                          .parent_path()
+                      / "data/pw/Si_lda_nc.upf";
+    cpu::pw::UpfPseudopotential potential(path.string());
+    const auto view = potential.projectors();
+    std::vector<AccReal> v(view.radius.size()), dv(v.size());
+    potential.local_r(view.radius, v, dv);
+    // Snapshot is in physical Ha units and owns its data independently.
+    const NcPotentialData snapshot(potential);
+    EXPECT_EQ(snapshot.v_loc, v);
+}
+
+TEST(NcPotentialData, ConstructorRejectsInvalidViewsBeforeLocalCallback) {
+    SampledNc provider;
+    provider.val = 3;
+    EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
+    EXPECT_EQ(provider.local_calls, 0);
+    provider.val = 2;
+    provider.projector[0].l = 3;
+    EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
+    provider.projector[0].l = 0;
+    provider.coupling[0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
+    EXPECT_EQ(provider.local_calls, 0);
+    provider.coupling[0] = .4;
+    provider.incomplete = true;
+    EXPECT_THROW(NcPotentialData{provider}, std::runtime_error);
+    EXPECT_EQ(provider.local_calls, 1);
+}
+
+TEST(NcPotentialData, IntegrateRadialUsesJacobianAndEvenEndpointCorrection) {
+    for (int n : {9, 10}) {
+        NcPotentialData upf;
+        upf.r.resize(n);
+        upf.rab.assign(n, 0.125);
+        std::vector<AccReal> quadratic(n);
+        for (int i = 0; i < n; ++i) {
+            upf.r[i] = 0.125 * i;
+            quadratic[i] = upf.r[i] * upf.r[i];
+        }
+        const double end = upf.r.back();
+        EXPECT_NEAR(upf.integrate_radial(quadratic), end * end * end / 3,
+                    1e-13);
+        // A declared compact projector domain uses its own last-point rule.
+        const double prefix_end = upf.r[n - 2];
+        EXPECT_NEAR(upf.integrate_radial(
+                        std::span<const AccReal>(quadratic).first(n - 1)),
+                    prefix_end * prefix_end * prefix_end / 3, 1e-13);
+    }
+}
+
+TEST(NcPotentialData, IntegrateRadialIsFourthOrderOnLogMesh) {
+    // r=exp(t), r in [1,2]. Integral r^4 dr = 31/5. The mapped
+    // integrand exp(5t) has nonvanishing endpoint derivatives, so the
+    // composite Simpson error is O(dt^4), unlike the old midpoint rule.
+    double errors[3];
+    int index = 0;
+    for (int n : {33, 65, 129}) {
+        NcPotentialData upf;
+        upf.r.resize(n);
+        upf.rab.resize(n);
+        std::vector<AccReal> values(n);
+        const double dt = std::log(2.0) / (n - 1);
+        for (int i = 0; i < n; ++i) {
+            const double r = std::exp(i * dt);
+            upf.r[i] = r;
+            upf.rab[i] = r * dt;
+            values[i] = std::pow(r, 4);
+        }
+        errors[index++] = std::abs(upf.integrate_radial(values) - 31.0 / 5);
+    }
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_GT(errors[i] / errors[i + 1], 12.0);
+        EXPECT_LT(errors[i] / errors[i + 1], 20.0);
+    }
+}
+
+TEST(NcPotentialData, IntegrateRadialRejectsMissingInvalidOrUnorderedData) {
+    NcPotentialData upf;
+    upf.r = {0, 0.5, 1};
+    std::vector<AccReal> values{1, 1, 1};
+    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    upf.rab = {0.5, 0.5, 0.5};
+    EXPECT_THROW(
+        upf.integrate_radial(std::span<const AccReal>(values).first(2)),
+        std::invalid_argument);
+    values[1] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    values[1] = 1;
+    upf.rab[1] = 0;
+    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+    upf.rab[1] = 0.5;
+    upf.r[2] = 0.5;
+    EXPECT_THROW(upf.integrate_radial(values), std::invalid_argument);
+}
+
+TEST(NcPotential, AssignNcSpeciesAssignsChargesByAtomicNumberInFrameOrder) {
+    const auto helium = std::make_shared<SampledNc>();
+    const auto hydrogen = std::make_shared<SampledNc>();
+    hydrogen->z = hydrogen->val = 1;
+    const std::vector<
+        std::shared_ptr<const electronic::NormConservingPotential>>
+        providers{helium, hydrogen};
+    cpu::Frame frame(3);
+    auto z = frame.span(kAtom_atomic_number);
+    z[0] = 1;
+    z[1] = 2;
+    z[2] = 1;
+    const auto assigned = assign_nc_species(frame, providers);
+    EXPECT_EQ(assigned.atom_species, (std::vector<std::size_t>{1, 0, 1}));
+    EXPECT_EQ(assigned.ionic_charges, (std::vector<AccReal>{1, 2, 1}));
+    EXPECT_EQ(assigned.n_elec, 4);
+    EXPECT_THROW(assign_nc_species(frame, NcProviders(providers).first(1)),
+                 std::invalid_argument);
+
+    const std::vector<
+        std::shared_ptr<const electronic::NormConservingPotential>>
+        duplicates{helium, hydrogen, helium};
+    EXPECT_THROW(assign_nc_species(frame, duplicates), std::invalid_argument);
+    const cpu::Frame empty;
+    EXPECT_THROW(assign_nc_species(empty, providers), std::invalid_argument);
+    EXPECT_EQ(helium->local_calls, 0);
+    EXPECT_EQ(hydrogen->local_calls, 0);
+}

@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/test_operators.cpp
-/// @brief Thread-invariant stored-ERI G unit test. Layout mirrors
-///        `cpu/scf/operators.cpp`
-///        (`internal::IntegralWorkspace::coulomb_exchange_fused`); the exact
+/// @brief Unit tests of src/cpu/scf/operators.cpp
+///        (`internal::IntegralView::coulomb_exchange_fused`, reached through
+///        `internal::IntegralWorkspace`): thread-invariant stored-ERI G. The exact
 ///        J/K engine itself is covered by test_exact_jk.cpp.
 
 #ifdef ATV_HAS_HF
@@ -64,12 +64,12 @@ RealMatrix make_density(int n) {
 } // namespace
 
 // ═══════════════════════════════════════════════════════════════════════
-// TestIntegralWorkspace — coulomb_exchange_fused thread-count invariance (ac-004)
+// coulomb_exchange_fused thread-count invariance (ac-004)
 // ═══════════════════════════════════════════════════════════════════════
 
 // Parallel s8 contraction reduces thread-local matrices. Floating-point sum
 // order may differ; validate to 1e-12, below the HF energy/force gates.
-TEST(TestIntegralWorkspace, CoulombExchangeFusedThreadInvariant) {
+TEST(Operators, CoulombExchangeFusedIsThreadCountInvariant) {
     auto frame = make_h2o();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::STO3G, 0,
                                             /*compute_eri=*/true};
@@ -98,14 +98,6 @@ TEST(TestIntegralWorkspace, CoulombExchangeFusedThreadInvariant) {
         EXPECT_NEAR(G1.data()[i], G4.data()[i], 1e-12)
             << "coulomb_exchange_fused element " << i
             << " differs between 1 and 4 threads";
-}
-
-#else
-
-#include <gtest/gtest.h>
-TEST(TestIntegralWorkspace, SkippedNoBuildHF) {
-    GTEST_SKIP()
-        << "ATV_BUILD_HF=OFF — operator tests require -DATV_BUILD_HF=ON";
 }
 
 #endif // ATV_HAS_HF

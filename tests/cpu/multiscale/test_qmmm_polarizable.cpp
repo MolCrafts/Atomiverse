@@ -1,5 +1,6 @@
 /// @file tests/cpu/multiscale/test_qmmm_polarizable.cpp
-/// @brief Unit tests for induced-dipole SCC math.
+/// @brief Unit tests of `cpu::solve_induced_dipoles`, the induced-dipole SCC
+///        solver of cpu/multiscale/qmmm_polarizable.h.
 ///
 /// Full QmmmPolarizable RHF launch energy pin: regressions/multiscale/qmmm
 /// (e2e-in-tests wave-2).
@@ -13,7 +14,7 @@
 
 using namespace ATV;
 
-TEST(InducedDipole, SingleSiteUniformField) {
+TEST(QmmmPolarizable, SolveInducedDipolesMatchesSingleSiteUniformField) {
     const double alpha = 1.5; // Å³
     const double e_perm[3] = {0.2, -0.1, 0.05};
     const double pos[3] = {0, 0, 0};
@@ -32,7 +33,7 @@ TEST(InducedDipole, SingleSiteUniformField) {
     EXPECT_LT(e_pol, 0.0);
 }
 
-TEST(InducedDipole, SccThrowsWhenUnconverged) {
+TEST(QmmmPolarizable, SolveInducedDipolesThrowsWhenUnconverged) {
     const double pos[6] = {0, 0, 0, 0.5, 0, 0};
     const double alpha[2] = {50.0, 50.0};
     const double e_perm[6] = {1, 0, 0, -1, 0, 0};

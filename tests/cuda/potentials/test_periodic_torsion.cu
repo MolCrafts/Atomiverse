@@ -1,0 +1,51 @@
+/// @file tests/cuda/potentials/test_periodic_torsion.cu
+/// @brief Unit tests of the periodic-torsion styles of
+///        cuda/potentials/periodic_torsion.cuh (`DihedralCharmm`,
+///        `DihedralFourier`, `ImproperCvff`): each reports its energy in its
+///        own term exactly as the same-settings CPU style; and the shared
+///        `PeriodicTorsionSet::compute` gives one MD step of bonded chains
+///        that matches the CPU styles in every units style.
+#include <gtest/gtest.h>
+#include <vector>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/dihedral_fourier.h"
+#include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+#include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/potentials/energy_term_helpers.h"
+
+using namespace ATV;
+
+TEST(DihedralCharmm, LaunchReportsEnergyInDihedralTermLikeCpu) {
+    atv_test::potentials::expect_bonded_term(
+        cpu::DihedralCharmm({0.03, 0.012}, {3, 2}, {0.0, 3.14159265358979}),
+        cuda::DihedralCharmm({0.03, 0.012}, {3, 2}, {0.0, 3.14159265358979}),
+        kEnergyDihedral);
+}
+
+TEST(DihedralFourier, LaunchReportsEnergyInDihedralTermLikeCpu) {
+    const std::vector<std::vector<TorsionTerm>> terms = {
+        {{0.02, 1, 0.0}, {0.015, 2, 3.14159265358979}, {0.004, 3, 0.3}},
+        {{0.01, 4, 1.1}, {0.006, 6, -0.4}, {0.003, 0, 0.0}}};
+    atv_test::potentials::expect_bonded_term(cpu::DihedralFourier(terms),
+                                             cuda::DihedralFourier(terms),
+                                             kEnergyDihedral);
+}
+
+TEST(ImproperCvff, LaunchReportsEnergyInImproperTermLikeCpu) {
+    atv_test::potentials::expect_bonded_term(
+        cpu::ImproperCvff({0.05, 0.02}, {-1, 1}, {2, 3}),
+        cuda::ImproperCvff({0.05, 0.02}, {-1, 1}, {2, 3}), kEnergyImproper);
+}
+
+TEST(PeriodicTorsionSet,
+     ComputeFourierDihedralsAndCvffImpropersMatchCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu(
+        "DihedralFourierImproperCvff");
+}
+
+TEST(PeriodicTorsionSet, ComputeCharmmDihedralsMatchCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu("DihedralCharmm");
+}

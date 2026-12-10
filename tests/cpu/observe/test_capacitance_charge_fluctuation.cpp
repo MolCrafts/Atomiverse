@@ -1,5 +1,7 @@
 /// @file tests/cpu/observe/test_capacitance_charge_fluctuation.cpp
-/// @brief Unit: CapacitanceChargeFluctuation moments and C_diff / C_int.
+/// @brief Unit tests of `cpu::CapacitanceChargeFluctuation`
+///        (cpu/observe/capacitance_charge_fluctuation.h): charge moments and
+///        C_diff / C_int.
 
 #include <gtest/gtest.h>
 
@@ -55,7 +57,8 @@ void set_wall_total_Q(cpu::Frame& f, double QL, double QR) {
 
 } // namespace
 
-TEST(CapacitanceChargeFluctuation, KnownSeriesDiffAndIntegral) {
+TEST(CapacitanceChargeFluctuation,
+     LaunchAccumulatesMomentsAndPublishesCapacitances) {
     // Pin series (REFERENCE.md / literature formula):
     // Q_L samples: {0.4, 0.6, 0.4, 0.6} e at T=300 K, ΔΨ=1 V
     // ⟨Q⟩=0.5, Var=0.01, C_diff=0.01/(kB·300), C_int=0.5
@@ -92,7 +95,8 @@ TEST(CapacitanceChargeFluctuation, KnownSeriesDiffAndIntegral) {
     EXPECT_NEAR(obs.total_charge(1), -0.6, 1e-15);
 }
 
-TEST(CapacitanceChargeFluctuation, ZeroDeltaPsiIntegralNaN) {
+TEST(CapacitanceChargeFluctuation,
+     LaunchLeavesIntegralCapacitanceUndefinedForZeroDeltaPsi) {
     auto frame = parallel_plate_shell();
     set_wall_total_Q(frame, 0.5, -0.5);
     CapacitanceChargeFluctuation obs({1, 2}, 300.0, /*delta_psi_V=*/0.0);
@@ -117,12 +121,12 @@ TEST(CapacitanceChargeFluctuation, ResetClearsMoments) {
     EXPECT_NEAR(obs.charge_variance(), 0.0, 1e-15);
 }
 
-TEST(CapacitanceChargeFluctuation, EmptyTypesThrows) {
+TEST(CapacitanceChargeFluctuation, ConstructorRejectsEmptyTypes) {
     EXPECT_THROW(CapacitanceChargeFluctuation(std::vector<int>{}, 300.0),
                  std::invalid_argument);
 }
 
-TEST(CapacitanceChargeFluctuation, NonPositiveTemperatureThrows) {
+TEST(CapacitanceChargeFluctuation, ConstructorRejectsNonPositiveTemperature) {
     EXPECT_THROW(CapacitanceChargeFluctuation({1}, 0.0), std::invalid_argument);
     EXPECT_THROW(CapacitanceChargeFluctuation({1}, -10.0),
                  std::invalid_argument);

@@ -1,6 +1,13 @@
+/// @file tests/cpu/electronic/test_aimd_method.cpp
+/// @brief Unit tests of the AIMD wrappers of cpu/electronic/aimd_method.h:
+///        `CarParrinelloMethod` (constructor validation, method ownership and
+///        the nested-node / nuclear-clock protocols of `internal::MethodNode`)
+///        and `XlBomdMethod` (XL policy on the owned method).
+
+#include <stdexcept>
+
 #include <gtest/gtest.h>
 
-#include "atomiverse/cpu/driver/backend_traits.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 
@@ -29,7 +36,8 @@ struct MethodProbe final {
 };
 } // namespace
 
-TEST(AimdMethod, ComposesOneMethodThroughNodeAndClockProtocols) {
+TEST(CarParrinelloMethod,
+     ConstructorComposesMethodThroughNodeAndClockProtocols) {
     ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> cp{MethodProbe{},
                                                               1000};
     ATV::cpu::DriverNode& node = cp;
@@ -50,57 +58,15 @@ TEST(AimdMethod, ComposesOneMethodThroughNodeAndClockProtocols) {
     EXPECT_EQ(cp.method().destroys, 1);
 }
 
-TEST(AimdMethod, XlPolicyStaysOnTheOwnedMethod) {
-    ATV::cpu::electronic::XlBomdMethod<MethodProbe> xl{MethodProbe{}, 7};
-    EXPECT_TRUE(xl.method().xl_bomd);
-    EXPECT_EQ(xl.method().xl_bomd_k, 7);
-    EXPECT_FALSE(xl.timestep_required());
-}
-
-TEST(AimdMethod, RejectsInvalidElectronicMass) {
+TEST(CarParrinelloMethod, ConstructorRejectsNegativeElectronicMass) {
     EXPECT_THROW((ATV::cpu::electronic::CarParrinelloMethod<MethodProbe>{
                      MethodProbe{}, -1}),
                  std::invalid_argument);
 }
 
-namespace {
-struct ThrowingNode : ATV::cpu::DriverNode {
-    void build_on(ATV::cpu::Runtime&) override {}
-    void destroy_on(ATV::cpu::Runtime&) override {}
-    int run_nested_erased(ATV::cpu::Context&, ATV::cpu::Frame&, int) override {
-        throw std::runtime_error("nested failure");
-    }
-};
-} // namespace
-
-TEST(AimdMethod, NestedFailureRestoresParentForceRequest) {
-    ThrowingNode node;
-    auto slot = ATV::backend_traits<ATV::cpu::device_tag>::nested_slot(
-        std::unique_ptr<ThrowingNode>{}, &node, 1, true, true);
-    ATV::cpu::Context context;
-    ATV::cpu::Frame frame;
-    context.exec.forces_requested = true;
-    const ATV::cpu::LaunchContext launch{
-        context, frame, ATV::slot_of(ATV::evaluate::Phase::evaluate), 0, false};
-    EXPECT_THROW(slot->launch(launch), std::runtime_error);
-    EXPECT_TRUE(context.exec.forces_requested);
-}
-
-namespace {
-struct ClockNode : ThrowingNode, ATV::cpu::TimestepConsumer {
-    double dt = 0;
-    bool timestep_required() const override { return true; }
-    void set_timestep(double value) override { dt = value; }
-};
-} // namespace
-
-TEST(AimdMethod, NestedConcreteNodeDiscoversInheritedClockProtocol) {
-    ClockNode node;
-    auto slot = ATV::backend_traits<ATV::cpu::device_tag>::nested_slot(
-        std::unique_ptr<ClockNode>{}, &node, 1, false, false);
-    auto* clock = slot->as_timestep_consumer();
-    ASSERT_NE(clock, nullptr);
-    EXPECT_TRUE(clock->timestep_required());
-    clock->set_timestep(0.125);
-    EXPECT_DOUBLE_EQ(node.dt, 0.125);
+TEST(XlBomdMethod, ConstructorSetsXlPolicyOnOwnedMethod) {
+    ATV::cpu::electronic::XlBomdMethod<MethodProbe> xl{MethodProbe{}, 7};
+    EXPECT_TRUE(xl.method().xl_bomd);
+    EXPECT_EQ(xl.method().xl_bomd_k, 7);
+    EXPECT_FALSE(xl.timestep_required());
 }

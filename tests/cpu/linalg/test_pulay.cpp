@@ -1,10 +1,15 @@
+/// @file tests/cpu/linalg/test_pulay.cpp
+/// @brief Unit tests of the free functions of cpu/linalg/pulay.h:
+///        `pulay_coefficients` and `diis_error`.
+
 #include "atomiverse/cpu/linalg/pulay.h"
 #include <gtest/gtest.h>
 #include <limits>
+#include <stdexcept>
 
 using namespace ATV::cpu::linalg;
 
-TEST(Pulay, MinimizesResidualWithUnitSum) {
+TEST(Pulay, PulayCoefficientsMinimizeResidualWithUnitSum) {
     const RealMatrix gram = {{4.0, 0.0}, {0.0, 1.0}};
     const auto c = pulay_coefficients(gram);
     ASSERT_EQ(c.size(), 2u);
@@ -15,7 +20,7 @@ TEST(Pulay, MinimizesResidualWithUnitSum) {
     EXPECT_EQ(single(0), 1.0);
 }
 
-TEST(Pulay, RejectsInvalidGramAndSingularHistory) {
+TEST(Pulay, PulayCoefficientsRejectInvalidGramAndSingularHistory) {
     EXPECT_THROW(pulay_coefficients(RealMatrix(xt::zeros<double>({0, 0}))),
                  std::invalid_argument);
     EXPECT_THROW(pulay_coefficients(RealMatrix{{1.0, 2.0}}),
@@ -27,7 +32,7 @@ TEST(Pulay, RejectsInvalidGramAndSingularHistory) {
                  std::runtime_error);
 }
 
-TEST(Pulay, CommutesInTheOrthonormalBasis) {
+TEST(Pulay, DiisErrorIsCommutatorInOrthonormalBasis) {
     const RealMatrix F = {{2.0, 1.0}, {1.0, 3.0}};
     const RealMatrix P = {{1.0, 0.0}, {0.0, 0.0}};
     const RealMatrix S = {{1.0, 0.0}, {0.0, 1.0}};

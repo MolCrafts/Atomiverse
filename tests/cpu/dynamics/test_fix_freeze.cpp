@@ -1,5 +1,7 @@
 /// @file tests/cpu/dynamics/test_fix_freeze.cpp
-/// @brief Unit: FixFreeze zeros force/velocity and restores positions on a type set.
+/// @brief Unit tests of `cpu::md::FixFreeze` (cpu/dynamics/fix_freeze.h): zeros
+///        force / velocity and restores positions on a type set, and counts
+///        its constraints.
 
 #include <cmath>
 #include <gtest/gtest.h>
@@ -66,7 +68,7 @@ TEST(FixFreeze, BuildZerosFrozenVelocityAndForce) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[1], 0.2);
 }
 
-TEST(FixFreeze, PostForceZerosForceOnlyOnType) {
+TEST(FixFreeze, LaunchPostForceZerosForceOnlyOnType) {
     auto f = wall_fluid_pair();
     cpu::md::FixFreeze freeze(2);
     cpu::Context ctx;
@@ -82,7 +84,7 @@ TEST(FixFreeze, PostForceZerosForceOnlyOnType) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 5.0);
 }
 
-TEST(FixFreeze, PostIntegrateRestoresPositionAndZerosVelocity) {
+TEST(FixFreeze, LaunchPostIntegrateRestoresPositionAndZerosVelocity) {
     auto f = wall_fluid_pair();
     cpu::md::FixFreeze freeze(2);
     cpu::Context ctx;
@@ -101,14 +103,14 @@ TEST(FixFreeze, PostIntegrateRestoresPositionAndZerosVelocity) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[1], 9.0);
 }
 
-TEST(FixFreeze, ReportsThreeConstraintsPerFrozenAtom) {
+TEST(FixFreeze, NConstraintsIsThreePerFrozenAtom) {
     auto f = wall_fluid_pair();
     cpu::md::FixFreeze freeze(2);
     cpu::Context ctx;
     EXPECT_EQ(freeze.n_constraints(ctx, f), 3);
 }
 
-TEST(FixFreeze, AttributesItsConstraintsToTheFrozenType) {
+TEST(FixFreeze, CountConstraintsByTypeAttributesToFrozenType) {
     auto f = wall_fluid_pair();
     cpu::md::FixFreeze freeze(2);
     cpu::Context ctx;

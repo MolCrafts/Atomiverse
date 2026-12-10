@@ -1,11 +1,13 @@
 /// @file tests/cuda/device/test_timer.cu
-/// @brief Event-slot reuse must preserve every recorded profiler operation.
+/// @brief cuda::Timer::Impl (timer.cuh): event-slot reuse must preserve every
+///        recorded profiler operation.
 #include "atomiverse/cuda/device/timer.cuh"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <sstream>
+#include <string>
 
-TEST(CudaTimer, BeginReusesBoundedEventsWithoutLosingOperations) {
+TEST(Timer, BeginReusesBoundedEventsWithoutLosingOperations) {
     ATV::cuda::Timer::Impl timer;
     timer.init();
     for (int i = 0; i < 100; ++i) {

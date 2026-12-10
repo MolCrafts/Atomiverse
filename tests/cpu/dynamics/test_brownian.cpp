@@ -1,4 +1,6 @@
-/// @file tests/cpu/md/test_brownian.cpp
+/// @file tests/cpu/dynamics/test_brownian.cpp
+/// @brief Unit tests of `cpu::md::Brownian` (cpu/dynamics/brownian.h):
+///        constructor checks and what one overdamped `launch()` step does.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -13,7 +15,7 @@
 
 using namespace ATV;
 
-TEST(Brownian, FreeParticleStepVariance) {
+TEST(Brownian, LaunchFreeParticleStepVarianceIsTwoDDt) {
     const double D = 0.01; // Å²/fs
     const double dt = 1.0; // fs
     cpu::md::Brownian bd(dt, D, 300.0, /*seed=*/42);
@@ -39,7 +41,7 @@ TEST(Brownian, FreeParticleStepVariance) {
     EXPECT_NEAR(var, expect, 0.08 * expect);
 }
 
-TEST(Brownian, NoiseFollowsTagsAcrossPermutationAndChunks) {
+TEST(Brownian, LaunchNoiseFollowsTagsAcrossPermutationAndChunks) {
     cpu::md::Brownian bd(0.5, 0.01, 300.0, 42);
     cpu::Context context;
     cpu::Frame ordered(3), permuted(3);
@@ -66,7 +68,7 @@ TEST(Brownian, NoiseFollowsTagsAcrossPermutationAndChunks) {
     EXPECT_DOUBLE_EQ(single.span(kAtom_x)[0], ordered.span(kAtom_x)[1]);
 }
 
-TEST(Brownian, NonfiniteForceFailsBeforeMovingAnyAtom) {
+TEST(Brownian, LaunchRejectsNonfiniteForceBeforeMovingAnyAtom) {
     cpu::md::Brownian bd(0.5, 0.01);
     cpu::Frame frame(2);
     cpu::Context context;
@@ -80,7 +82,7 @@ TEST(Brownian, NonfiniteForceFailsBeforeMovingAnyAtom) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[1], 2.0);
 }
 
-TEST(Brownian, InfiniteParametersAreRejected) {
+TEST(Brownian, ConstructorRejectsInfiniteParameters) {
     const double inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW((cpu::md::Brownian{inf, 0.01}), std::invalid_argument);
     EXPECT_THROW((cpu::md::Brownian{0.5, inf}), std::invalid_argument);

@@ -1,8 +1,12 @@
 /// @file tests/cpu/potentials/test_pair_lj_soft.cpp
-/// @brief Unit tests for cpu::PairLJSoft (single-function cases).
+/// @brief Unit tests of `cpu::PairLJSoft` (cpu/potentials/pair_lj_soft.h):
+///        name and defaults, the λ = 1 / λ = 0 limits, the closed form near
+///        contact, the finite-difference force, ∂U/∂λ and its fixed-geometry
+///        Kirkwood TI identity, and the force/stress requests.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "atomiverse/core/frame_schema.h"
@@ -12,7 +16,11 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 
+#include "cpu/potentials/pair_virial_helpers.h"
+
 using namespace ATV;
+
+namespace pot_test = atv_test::potentials;
 
 namespace {
 
@@ -67,16 +75,40 @@ double soft_energy_closed(double eps, double sigma, double rc, double r,
     return lam * (vlj - vshift);
 }
 
+/// Energy of the λ-dependent dimer of the TI tests at `lam`.
+double energy_at_lambda(double lam, cpu::Frame f, cpu::md::PairList& pairs) {
+    f.meta.get(kEnergy) = 0;
+    f.meta.get(kEnergyPair) = 0;
+    for (int i = 0; i < 2; ++i)
+        f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    cpu::PairLJSoft soft(0.5, 3.0, 8.0, 0.5, 1.0);
+    soft.lambda = lam;
+    soft.build({ctx, f});
+    soft.launch({ctx, f, 0, 0});
+    soft.destroy({ctx, f});
+    return f.meta.get(kEnergy);
+}
+
 } // namespace
 
-TEST(PairLJSoft, NameAndDefaults) {
+TEST(PairLJSoft, NameIsLjSoft) {
     cpu::PairLJSoft soft(0.5, 3.0, 8.0);
     EXPECT_EQ(soft.name(), "lj/soft");
+}
+
+TEST(PairLJSoft, ConstructorDefaultsLambdaToOne) {
+    cpu::PairLJSoft soft(0.5, 3.0, 8.0);
     EXPECT_DOUBLE_EQ(soft.lambda, 1.0);
+}
+
+TEST(PairLJSoft, PairCutoffReturnsConstructorCutoff) {
+    cpu::PairLJSoft soft(0.5, 3.0, 8.0);
     EXPECT_DOUBLE_EQ(soft.pair_cutoff(), 8.0);
 }
 
-TEST(PairLJSoft, LambdaOneMatchesPairLJCut) {
+TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut) {
     const double eps = 0.5, sigma = 3.0, rc = 8.0, r = sigma;
     auto pairs = half_list();
 
@@ -104,7 +136,7 @@ TEST(PairLJSoft, LambdaOneMatchesPairLJCut) {
     EXPECT_NEAR(f_soft.span(kAtom_fx)[1], f_hard.span(kAtom_fx)[1], 1e-12);
 }
 
-TEST(PairLJSoft, FiniteEnergyNearContact) {
+TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact) {
     const double eps = 0.5, sigma = 3.0, rc = 8.0;
     const double r = 1e-8, lam = 0.5, alpha = 0.5, p = 1.0;
     auto pairs = half_list();
@@ -125,7 +157,7 @@ TEST(PairLJSoft, FiniteEnergyNearContact) {
     EXPECT_NEAR(E, E_ref, 1e-10);
 }
 
-TEST(PairLJSoft, LambdaZeroIsZero) {
+TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce) {
     const double eps = 0.5, sigma = 3.0, rc = 8.0, r = 3.0;
     auto pairs = half_list();
     auto f = dimer(r);
@@ -144,7 +176,7 @@ TEST(PairLJSoft, LambdaZeroIsZero) {
     EXPECT_NEAR(f.span(kAtom_fx)[1], 0.0, 1e-14);
 }
 
-TEST(PairLJSoft, ForceMatchesFiniteDifference) {
+TEST(PairLJSoft, LaunchForceMatchesFiniteDifference) {
     const double eps = 0.5, sigma = 3.0, rc = 8.0;
     const double r0 = sigma, lam = 0.5, alpha = 0.5, p = 1.0;
     const double h = 1e-5;
@@ -180,4 +212,62 @@ TEST(PairLJSoft, ForceMatchesFiniteDifference) {
     const double f_fd = -(e_p - e_m) / (2.0 * h);
     EXPECT_NEAR(f.span(kAtom_fx)[1], f_fd, 1e-6);
     EXPECT_NEAR(f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1], 0.0, 1e-12);
+}
+
+// ── ∂U/∂λ (fixed-geometry Kirkwood TI) ──────────────────────────────────
+
+TEST(PairLJSoft, DUDlambdaMatchesFiniteDifference) {
+    auto pairs = half_list();
+    auto f = dimer(3.0);
+    f.meta.get(kEnergy) = 0;
+    f.meta.get(kEnergyPair) = 0;
+    for (int i = 0; i < 2; ++i)
+        f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    cpu::PairLJSoft soft(0.5, 3.0, 8.0, 0.5, 1.0);
+    soft.lambda = 0.5;
+    soft.build({ctx, f});
+    soft.launch({ctx, f, 0, 0});
+    const double dU = soft.dU_dlambda();
+    soft.destroy({ctx, f});
+
+    const double h = 1e-6;
+    const double fd = (energy_at_lambda(0.5 + h, dimer(3.0), pairs)
+                       - energy_at_lambda(0.5 - h, dimer(3.0), pairs))
+                      / (2.0 * h);
+    EXPECT_NEAR(dU, fd, 1e-6 * std::max(1.0, std::fabs(fd)));
+}
+
+TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference) {
+    auto pairs = half_list();
+    const double U0 = energy_at_lambda(0.0, dimer(3.0), pairs);
+    const double U1 = energy_at_lambda(1.0, dimer(3.0), pairs);
+    // Composite trapezoid with dense λ grid (Beutler ∂U/∂λ is smooth on (0,1]).
+    const int N = 400;
+    double integral = 0;
+    for (int i = 0; i <= N; ++i) {
+        const double lam = static_cast<double>(i) / N;
+        auto f = dimer(3.0);
+        f.meta.get(kEnergy) = 0;
+        f.meta.get(kEnergyPair) = 0;
+        for (int a = 0; a < 2; ++a)
+            f.span(kAtom_fx)[a] = f.span(kAtom_fy)[a] = f.span(kAtom_fz)[a] = 0;
+        cpu::Context ctx;
+        ctx.md.pair_list = &pairs;
+        cpu::PairLJSoft soft(0.5, 3.0, 8.0, 0.5, 1.0);
+        soft.lambda = lam;
+        soft.build({ctx, f});
+        soft.launch({ctx, f, 0, 0});
+        const double w = (i == 0 || i == N) ? 0.5 : 1.0;
+        integral += w * soft.dU_dlambda();
+        soft.destroy({ctx, f});
+    }
+    integral *= 1.0 / N;
+    EXPECT_NEAR(integral, U1 - U0, 1e-5);
+}
+
+TEST(PairLJSoft, LaunchAppliesForceAndStressRequestsIndependently) {
+    pot_test::expect_force_and_stress_requests_independent(
+        cpu::PairLJSoft{0.01, 1.0, pot_test::kVirialCutoff});
 }

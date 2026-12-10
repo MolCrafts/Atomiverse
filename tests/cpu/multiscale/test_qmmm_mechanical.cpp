@@ -1,4 +1,7 @@
 /// @file tests/cpu/multiscale/test_qmmm_mechanical.cpp
+/// @brief Unit tests of `cpu::QmmmMechanical`
+///        (cpu/multiscale/qmmm_mechanical.h): mechanical-embedding QM/MM with
+///        a DFTB2 engine, one launch on H2 + one MM site.
 #include <cmath>
 #include <stdexcept>
 
@@ -24,7 +27,7 @@ void insert_qm_mask(cpu::Frame& f) {
 
 } // namespace
 
-TEST(QmmmMechanical, RequiresEngine) {
+TEST(QmmmMechanical, BuildRejectsMissingEngine) {
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_type)[0] = 1;
@@ -40,7 +43,7 @@ TEST(QmmmMechanical, RequiresEngine) {
     EXPECT_THROW(m.build({ctx, f}), std::runtime_error);
 }
 
-TEST(QmmmMechanical, H2PlusArWithDftb2) {
+TEST(QmmmMechanical, LaunchAddsQmPlusMmEnergy) {
     cpu::Frame f(3);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = 0.74;
@@ -79,7 +82,7 @@ TEST(QmmmMechanical, H2PlusArWithDftb2) {
                 qmmm.last_qm_energy() + qmmm.last_mm_energy(), 1e-10);
 }
 
-TEST(QmmmMechanical, ClassicalCoulombClosedForm) {
+TEST(QmmmMechanical, LaunchComputesClassicalCoulombOfQmChargesWithMm) {
     // H2 QM (q=0 on both) + MM site at 2 Å with q=-1; put q=1 on first H.
     // Classical coul only from QM charges × MM charge.
     cpu::Frame f(3);

@@ -1,7 +1,11 @@
 /// @file tests/cuda/potentials/test_bond_fene.cu
-/// @brief cuda::BondFene energy, forces and virial against the analytic
-///        Kremer–Grest FENE and the same-settings CPU BondFene; an
-///        overstretched or untyped bond raises the bond force fault.
+/// @brief Unit tests of `cuda::BondFene` (cuda/potentials/bond_fene.cuh):
+///        energy, forces and virial against the analytic Kremer–Grest FENE
+///        and the same-settings CPU BondFene, the bond energy term, the
+///        energy/virial request gate, the bond force fault of an
+///        overstretched or untyped bond, table validation, and one MD step of
+///        bonded chains (with AngleCosine) against the CPU styles in every
+///        units style.
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -18,6 +22,8 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
+#include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/potentials/energy_term_helpers.h"
 
 using namespace ATV;
 
@@ -85,7 +91,7 @@ struct DeviceInput {
 
 } // namespace
 
-TEST(CudaBondFene, MatchesAnalyticEnergyForcesVirialAndCpu) {
+TEST(BondFene, LaunchMatchesAnalyticEnergyForcesVirialAndCpu) {
     // Analytic Kremer–Grest: U = −½ K R0² ln(1 − (r/R0)²); the force on j is
     // fpair · d with fpair = −K / (1 − (r/R0)²); W_ab = Σ d_a F_j,b.
     double energy = 0;
@@ -148,7 +154,7 @@ TEST(CudaBondFene, MatchesAnalyticEnergyForcesVirialAndCpu) {
     EXPECT_GT(std::abs(force[1][0]), 1.0);
 }
 
-TEST(CudaBondFene, UnrequestedEnergyAndVirialAreNotTouched) {
+TEST(BondFene, LaunchWithoutEnergyOrStressRequestLeavesThemUntouched) {
     cpu::Frame host = bonds_frame();
     DeviceInput input(host);
     ATV::cuda::BondFene bond(kK, kR0);
@@ -166,9 +172,17 @@ TEST(CudaBondFene, UnrequestedEnergyAndVirialAreNotTouched) {
     EXPECT_GT(std::abs(host.span(kAtom_fx)[1]), 1.0);
 }
 
+TEST(BondFene, LaunchReportsEnergyInBondTermLikeCpu) {
+    // Bond lengths of the chains frame stay in 1.1–1.8 Å, inside both R0.
+    const std::vector<double> K = {12.0, 7.5};
+    const std::vector<double> R0 = {2.2, 2.6};
+    atv_test::potentials::expect_bonded_term(
+        cpu::BondFene(K, R0), ATV::cuda::BondFene(K, R0), kEnergyBond);
+}
+
 // r ≥ R0 has no finite FENE energy: the kernel raises ForceFault::kBond and
 // the retrieve refuses the faulted Frame instead of returning garbage.
-TEST(CudaBondFene, OverstretchedBondRaisesTheBondFault) {
+TEST(BondFene, LaunchRaisesBondFaultOnOverstretchedBond) {
     // Only bond 0 overstretches: r = 1.51 ≥ R0 = 1.5 (bond 1: 1.584 < 1.6).
     cpu::Frame host = bonds_frame(1.51);
     DeviceInput input(host);
@@ -191,7 +205,7 @@ TEST(CudaBondFene, OverstretchedBondRaisesTheBondFault) {
     bond.destroy({input.context, input.frame});
 }
 
-TEST(CudaBondFene, UntypedBondRaisesTheBondFault) {
+TEST(BondFene, LaunchRaisesBondFaultOnUntypedBond) {
     cpu::Frame host = bonds_frame();
     DeviceInput input(host);
     ATV::cuda::BondFene bond({30.0}, {1.5}); // type 1 has no entry
@@ -206,10 +220,14 @@ TEST(CudaBondFene, UntypedBondRaisesTheBondFault) {
     bond.destroy({input.context, input.frame});
 }
 
-TEST(CudaBondFene, ConstructorRejectsInvalidTables) {
+TEST(BondFene, ConstructorRejectsInvalidTables) {
     EXPECT_THROW(ATV::cuda::BondFene({}, {}), std::invalid_argument);
     EXPECT_THROW(ATV::cuda::BondFene({30.0}, {1.5, 1.6}),
                  std::invalid_argument);
     EXPECT_THROW(ATV::cuda::BondFene({0.0}, {1.5}), std::invalid_argument);
     EXPECT_THROW(ATV::cuda::BondFene({30.0}, {-1.5}), std::invalid_argument);
+}
+
+TEST(BondFene, LaunchWithAngleCosineMatchesCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu("BondFeneAngleCosine");
 }

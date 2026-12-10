@@ -1,13 +1,19 @@
 /// @file tests/cpu/potentials/test_sw.cpp
-/// @brief Unit: Stillinger-Weber — lookup, the angular term, and the FD force
-///        oracle for a genuine three-body force.
+/// @brief Unit tests of cpu/potentials/sw.h: `cpu::SWPotential` (lookup, the
+///        two-body and angular terms) and `cpu::StillingerWeber` (the FD force
+///        oracle for a genuine three-body force, Newton's third law, requests,
+///        thread buffers and triclinic self-images).
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
 
-#include "../dynamics/periodic_neighbor_fixture.h"
+#include "../neighbor/periodic_neighbor_fixture.h"
 #include <gtest/gtest.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -59,7 +65,7 @@ double energy_of(cpu::Frame& f) {
 
 } // namespace
 
-TEST(SW, LookupThrowsOnUnsupported) {
+TEST(SWPotential, ConstructorThrowsOnUnsupportedElementOrParameterization) {
     EXPECT_NO_THROW(cpu::SWPotential(molrs::Element::Si, "stillinger-weber"));
     EXPECT_THROW(cpu::SWPotential(molrs::Element::Si, "nope"),
                  std::out_of_range);
@@ -69,7 +75,7 @@ TEST(SW, LookupThrowsOnUnsupported) {
 
 /// Both terms vanish identically at the cutoff a*sigma — SW has no discontinuity
 /// to shift away, unlike a power-law potential.
-TEST(SW, TermsVanishAtCutoff) {
+TEST(SWPotential, Phi2AndGVanishAtCutoff) {
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double rc = p.cutoff();
     EXPECT_NEAR(rc, 1.80 * 2.0951, 1e-12);
@@ -81,7 +87,7 @@ TEST(SW, TermsVanishAtCutoff) {
     EXPECT_LT(std::fabs(p.g(rc - 1e-3)), 1e-6);
 }
 
-TEST(SW, TwoBodyDerivativeMatchesFD) {
+TEST(SWPotential, Dphi2AndDgMatchFiniteDifference) {
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double h = 1e-7;
     for (double r : {2.0, 2.35, 2.8, 3.2, 3.6}) {
@@ -95,7 +101,7 @@ TEST(SW, TwoBodyDerivativeMatchesFD) {
 /// The angular term is minimized at the tetrahedral angle — this is the physics
 /// SW was built to encode, and it is what makes silicon prefer the diamond
 /// structure over a close-packed one.
-TEST(SW, AngularTermIsMinimizedAtTetrahedralAngle) {
+TEST(SWPotential, CosTheta0IsTetrahedral) {
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double cos0 = p.cos_theta0();
     EXPECT_NEAR(cos0, -1.0 / 3.0, 1e-12);
@@ -114,7 +120,7 @@ TEST(SW, AngularTermIsMinimizedAtTetrahedralAngle) {
 
 /// THE GATE: the three-body force — including the angular derivative, where the
 /// signs are easy to get wrong — is the gradient of the reported energy.
-TEST(SW, AnalyticForceMatchesFiniteDifference) {
+TEST(StillingerWeber, LaunchForceMatchesFiniteDifference) {
     cpu::Frame f = silicon(5.431, 2, /*jitter=*/0.15); // 64 atoms, distorted
     const int n = f.nlocal();
 
@@ -166,7 +172,7 @@ TEST(SW, AnalyticForceMatchesFiniteDifference) {
 
 /// Newton's third law survives the triplet decomposition (the vertex force is
 /// derived from translation invariance, so this also checks the two leg forces).
-TEST(SW, ForcesSumToZero) {
+TEST(StillingerWeber, LaunchForcesSumToZero) {
     cpu::Frame f = silicon(5.431, 2, 0.15);
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     cpu::Evaluate eval;
@@ -187,7 +193,7 @@ TEST(SW, ForcesSumToZero) {
     EXPECT_NEAR(sz, 0.0, 1e-9);
 }
 
-TEST(SW, FullListPairOwnershipPreservesForceAndStressRequests) {
+TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership) {
     const cpu::SWPotential p{molrs::Element::Si, "stillinger-weber"};
     constexpr double r = 2.35;
     constexpr double h = 1e-6;
@@ -247,7 +253,8 @@ TEST(SW, FullListPairOwnershipPreservesForceAndStressRequests) {
 }
 
 #ifdef _OPENMP
-TEST(SW, SerializedNestedTeamDoesNotReuseStaleThreadBuffers) {
+TEST(StillingerWeber,
+     LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers) {
     const int previous_threads = omp_get_max_threads();
     const int previous_dynamic = omp_get_dynamic();
     const int previous_levels = omp_get_max_active_levels();
@@ -342,7 +349,7 @@ TEST(SW, SerializedNestedTeamDoesNotReuseStaleThreadBuffers) {
 }
 #endif
 
-TEST(StillingerWeber, TriclinicSelfImagesKeepAngularLegsAndVirial) {
+TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages) {
     const cpu::SWPotential potential(molrs::Element::Si, "stillinger-weber");
     Mat3 cell = Mat3::diagonal(3.2, 3.3, 3.4);
     cell(0, 1) = 0.4;

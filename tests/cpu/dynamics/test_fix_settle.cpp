@@ -1,4 +1,7 @@
-/// @file tests/cpu/md/test_fix_settle.cpp
+/// @file tests/cpu/dynamics/test_fix_settle.cpp
+/// @brief Unit tests of `cpu::md::FixSettle` (cpu/dynamics/fix_settle.h): the
+///        analytic SETTLE position and velocity stages of its launches, the
+///        build checks, constraint counting and the forward-comm shift.
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -67,7 +70,7 @@ double dist(const cpu::Frame& f, int i, int j) {
 
 } // namespace
 
-TEST(FixSettle, RestoresGeometry) {
+TEST(FixSettle, LaunchPostIntegrateRestoresWaterGeometry) {
     auto f = tip3p_perturbed();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
@@ -80,7 +83,7 @@ TEST(FixSettle, RestoresGeometry) {
     EXPECT_NEAR(dist(f, 1, 2), kDHH, 1e-10);
 }
 
-TEST(FixSettle, VelocityConstraint) {
+TEST(FixSettle, LaunchFinalIntegrateRemovesBondVelocity) {
     auto f = tip3p_perturbed();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
@@ -112,7 +115,7 @@ TEST(FixSettle, VelocityConstraint) {
 /// the reference orientation the reconstruction is free to mirror the
 /// molecule, which is what the pre-2026-07 implementation did — a 1e-4 Å
 /// perturbation teleported a hydrogen 1.8 Å across the molecule.
-TEST(FixSettle, RigidBodyMotionIsUntouched) {
+TEST(FixSettle, LaunchPostIntegrateLeavesRigidBodyMotionUntouched) {
     auto f = tip3p_ideal(5.0, 5.0, 5.0);
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
@@ -150,7 +153,7 @@ TEST(FixSettle, RigidBodyMotionIsUntouched) {
 }
 
 /// The constraint may not move the centre of mass: it is an internal force.
-TEST(FixSettle, PreservesCentreOfMass) {
+TEST(FixSettle, LaunchPostIntegratePreservesCentreOfMass) {
     auto f = tip3p_perturbed();
     const double m[3] = {16.0, 1.0, 1.0};
     const double mass_total = m[0] + m[1] + m[2];
@@ -178,7 +181,7 @@ TEST(FixSettle, PreservesCentreOfMass) {
 /// Rows are a per-rebuild accident (`atom_modify sort` reorders owned atoms);
 /// tags are the identity. A component that caches rows at build() constrains
 /// three unrelated atoms after the first spatial sort.
-TEST(FixSettle, FollowsTagsAcrossAReorder) {
+TEST(FixSettle, LaunchFollowsTagsAcrossRowReorder) {
     auto f = tip3p_perturbed();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
@@ -215,7 +218,7 @@ TEST(FixSettle, FollowsTagsAcrossAReorder) {
 /// Every component resolves its Frame columns once at launch entry and then
 /// iterates raw pointers; resolving inside the per-atom loops blows the
 /// engine's per-launch resolution budget and the driver aborts the run.
-TEST(FixSettle, StaysWithinTheResolutionBudget) {
+TEST(FixSettle, LaunchStaysWithinColumnResolutionBudget) {
     auto f = tip3p_perturbed();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
@@ -231,7 +234,7 @@ TEST(FixSettle, StaysWithinTheResolutionBudget) {
 
 /// SETTLE's closed form assumes an isosceles triangle. An asymmetric triple is
 /// a job for the iterative solver, and saying so beats mis-constraining it.
-TEST(FixSettle, RejectsUnequalHydrogenMasses) {
+TEST(FixSettle, BuildRejectsUnequalHydrogenMasses) {
     auto f = tip3p_ideal();
     f.span(kAtom_mass)[2] = 2.014; // deuterium on one arm only
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
@@ -243,7 +246,7 @@ TEST(FixSettle, RejectsUnequalHydrogenMasses) {
 /// A water that straddles a periodic face must still be constrained: the
 /// integrator wraps coordinates, so the hydrogens can be an image away from
 /// their own oxygen.
-TEST(FixSettle, HandlesAMoleculeAcrossAPeriodicFace) {
+TEST(FixSettle, LaunchPostIntegrateHandlesMoleculeAcrossPeriodicFace) {
     auto f = tip3p_ideal(0.0, 0.0, 0.0);
     const double L = 20.0;
     for (int i = 0; i < 3; ++i) {
@@ -275,7 +278,7 @@ TEST(FixSettle, HandlesAMoleculeAcrossAPeriodicFace) {
 
 /// The analytic velocity stage zeroes all three bond-direction relative
 /// velocities in one solve, for every water of a threaded batch.
-TEST(FixSettle, VelocityStageIsExactForEveryWater) {
+TEST(FixSettle, LaunchFinalIntegrateIsExactForEveryWaterOfBatch) {
     constexpr int kWaters = 64;
     const cpu::Frame one = tip3p_ideal();
     cpu::Frame f(3 * kWaters);
@@ -317,7 +320,7 @@ TEST(FixSettle, VelocityStageIsExactForEveryWater) {
     }
 }
 
-TEST(FixSettle, RejectsAnAtomInTwoWaters) {
+TEST(FixSettle, BuildRejectsAtomInTwoWaters) {
     cpu::Frame f(5);
     for (int i = 0; i < 5; ++i) {
         f.span(kAtom_tag)[i] = i + 1;
@@ -334,7 +337,7 @@ TEST(FixSettle, RejectsAnAtomInTwoWaters) {
 
 /// The forward-comm position shift is the lattice translation H·pbc: in a
 /// tilted cell the image across y also moves by the xy tilt.
-TEST(FixSettle, ForwardShiftFollowsTheTriclinicLattice) {
+TEST(FixSettle, PackForwardCommShiftFollowsTriclinicLattice) {
     auto f = tip3p_ideal(5.0, 5.0, 5.0);
     Mat3 cell = Mat3::cubic(20.0);
     cell(0, 1) = 3.0;  // xy tilt
@@ -365,7 +368,7 @@ TEST(FixSettle, ForwardShiftFollowsTheTriclinicLattice) {
     EXPECT_DOUBLE_EQ(buf[0], f.span(kAtom_x)[0] + 3.0);
 }
 
-TEST(FixSettle, AttributesThreeConstraintsToTheOxygenType) {
+TEST(FixSettle, CountConstraintsByTypeAttributesThreeToOxygenType) {
     auto f = tip3p_ideal();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);

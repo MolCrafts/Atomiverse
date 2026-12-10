@@ -1,6 +1,9 @@
 /// @file tests/cpu/dynamics/test_fix_csvr.cpp
-/// @brief `core/csvr.h` laws and `cpu::md::FixCSVR` group / COM-bias
-///        semantics (LAMMPS `fix temp/csvr` + `compute temp/com`).
+/// @brief Unit tests of `cpu::md::FixCSVR` (cpu/dynamics/fix_csvr.h): group /
+///        COM-bias semantics of one `launch()` (LAMMPS `fix temp/csvr` +
+///        `compute temp/com`), the group dof count of `build()`, and the
+///        constructor and build checks. The `core/csvr.h` laws themselves
+///        are tested in tests/core.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -14,6 +17,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/frame/frame.h"
+
+#include "cpu/dynamics/thermostat_dof_helpers.h"
 
 using namespace ATV;
 using ATV::md::TemperatureBias;
@@ -83,60 +88,7 @@ double peculiar_mvv(const GroupSums& s) {
 
 } // namespace
 
-TEST(CsvrNoise, IsAPureFunctionOfSeedStepAndDof) {
-    const auto a = ATV::md::csvr_noise(7u, 123, 40);
-    const auto b = ATV::md::csvr_noise(7u, 123, 40);
-    EXPECT_EQ(a.r1, b.r1);
-    EXPECT_EQ(a.sum_sq, b.sum_sq);
-    const auto c = ATV::md::csvr_noise(8u, 123, 40);
-    const auto d = ATV::md::csvr_noise(7u, 124, 40);
-    EXPECT_NE(a.r1, c.r1);
-    EXPECT_NE(a.r1, d.r1);
-}
-
-TEST(CsvrNoise, MomentsMatchNormalAndChiSquared) {
-    // N_f − 1 = 1 (one normal²), 2 (even), 3 (odd) and 59 (Γ path).
-    constexpr int kDraws = 40000;
-    for (int n_dof : {2, 3, 4, 60}) {
-        SCOPED_TRACE(n_dof);
-        const double k = n_dof - 1;
-        double s1 = 0, s2 = 0, q1 = 0, q2 = 0;
-        for (int step = 0; step < kDraws; ++step) {
-            const auto z = ATV::md::csvr_noise(1234u, step, n_dof);
-            s1 += z.r1;
-            s2 += z.r1 * z.r1;
-            q1 += z.sum_sq;
-            q2 += z.sum_sq * z.sum_sq;
-        }
-        const double mean_r = s1 / kDraws,
-                     var_r = s2 / kDraws - mean_r * mean_r;
-        const double mean_q = q1 / kDraws,
-                     var_q = q2 / kDraws - mean_q * mean_q;
-        // 5σ bands of the sample mean / variance.
-        EXPECT_NEAR(mean_r, 0.0, 5.0 / std::sqrt(kDraws));
-        EXPECT_NEAR(var_r, 1.0, 5.0 * std::sqrt(2.0 / kDraws));
-        EXPECT_NEAR(mean_q, k, 5.0 * std::sqrt(2.0 * k / kDraws));
-        // Var of the sample variance of χ²(k): (μ4 − σ⁴)/n, μ4 = 12k(k+4).
-        const double sd_var =
-            std::sqrt((12.0 * k * (k + 4.0) - 4.0 * k * k) / kDraws);
-        EXPECT_NEAR(var_q, 2.0 * k, 5.0 * sd_var);
-    }
-}
-
-TEST(CsvrAlpha, LimitsOfTheCouplingTime) {
-    const ATV::md::CsvrNoise z{0.3, 8.5};
-    // τ → ∞: no coupling (c1 = 1, c2 = 0 exactly).
-    EXPECT_DOUBLE_EQ(ATV::md::csvr_alpha2(2.0, 3.0, 10.0, 1.0, 1e300, z), 1.0);
-    // Weak coupling: α² − 1 is dominated by the cross term 2 R₁ √(c1 c2).
-    const double c2 = (1.0 - std::exp(-1e-8)) * 3.0 / 2.0 / 10.0;
-    EXPECT_NEAR(ATV::md::csvr_alpha2(2.0, 3.0, 10.0, 1.0, 1e8, z) - 1.0,
-                2.0 * 0.3 * std::sqrt(c2), 1e-3 * 2.0 * 0.3 * std::sqrt(c2));
-    // τ → 0: K_new = K̄ (R₁² + Σ R²) / N_f.
-    EXPECT_NEAR(ATV::md::csvr_alpha2(2.0, 3.0, 10.0, 1.0, 1e-9, z),
-                3.0 * (0.09 + 8.5) / 10.0 / 2.0, 1e-12);
-}
-
-TEST(FixCsvr, WholeSystemRescalesEveryAtomByTheDrawnFactor) {
+TEST(FixCSVR, LaunchRescalesWholeSystemByDrawnFactorAndBooksEnergy) {
     cpu::Frame f = four_atoms();
     cpu::Frame before = f;
     cpu::Context ctx = make_ctx(9);
@@ -161,7 +113,7 @@ TEST(FixCsvr, WholeSystemRescalesEveryAtomByTheDrawnFactor) {
     EXPECT_NEAR(f.meta.get(kConserved), -1.5 + ke + dk - dk, 1e-13);
 }
 
-TEST(FixCsvr, TypeGroupLeavesOtherAtomsAlone) {
+TEST(FixCSVR, LaunchLeavesAtomsOutsideTypeGroupAlone) {
     cpu::Frame f = four_atoms();
     cpu::Frame before = f;
     cpu::Context ctx = make_ctx(9);
@@ -180,7 +132,7 @@ TEST(FixCsvr, TypeGroupLeavesOtherAtomsAlone) {
     }
 }
 
-TEST(FixCsvr, ComBiasKeepsTheGroupMomentumAndScalesThePeculiarPart) {
+TEST(FixCSVR, LaunchComBiasKeepsGroupMomentumAndScalesPeculiarPart) {
     cpu::Frame f = four_atoms();
     cpu::Frame before = f;
     cpu::Context ctx = make_ctx(9);
@@ -200,7 +152,7 @@ TEST(FixCsvr, ComBiasKeepsTheGroupMomentumAndScalesThePeculiarPart) {
     EXPECT_EQ(o.mvv, ob.mvv);
 }
 
-TEST(FixCsvr, GroupDofSubtractsTheConstraintsItsAtomsOwn) {
+TEST(FixCSVR, BuildSubtractsConstraintsOwnedByGroupAtomsFromDof) {
     cpu::Frame f = four_atoms();
     // One constraint owned by a type-2 atom, two by type 1.
     const std::vector<BigInt> by_type = {0, 2, 1};
@@ -216,7 +168,7 @@ TEST(FixCsvr, GroupDofSubtractsTheConstraintsItsAtomsOwn) {
     EXPECT_EQ(all.n_dof(), ctx.md.n_dof_global);
 }
 
-TEST(FixCsvr, RefusesAGroupItCannotCount) {
+TEST(FixCSVR, BuildRejectsGroupItCannotCount) {
     cpu::Frame f = four_atoms();
     cpu::Context unknown = make_ctx(9, {}, false);
     cpu::md::FixCSVR th(0.8, 5.0, 1.0, 1u, {2}, TemperatureBias::None);
@@ -224,31 +176,17 @@ TEST(FixCsvr, RefusesAGroupItCannotCount) {
     cpu::Context ctx = make_ctx(9);
     cpu::md::FixCSVR empty(0.8, 5.0, 1.0, 1u, {7}, TemperatureBias::None);
     EXPECT_THROW(empty.build({ctx, f}), std::runtime_error);
+}
+
+TEST(FixCSVR, ConstructorRejectsNegativeTypeOrNonPositiveTau) {
     EXPECT_THROW(
         (cpu::md::FixCSVR{0.8, 5.0, 1.0, 1u, {-1}, TemperatureBias::None}),
         std::invalid_argument);
     EXPECT_THROW((cpu::md::FixCSVR{0.8, 0.0, 1.0, 1u}), std::invalid_argument);
 }
 
-TEST(FixCsvr, StrongCouplingSamplesTheCanonicalKineticEnergy) {
-    // τ = dt/10: each step nearly redraws K from its canonical law,
-    // Γ(N_f/2, k_B T): ⟨K⟩ = N_f T/2, Var K = N_f T²/2 (lj units). The COM
-    // bias makes the type-2 peculiar KE the sampled variable (N_f = 3).
-    cpu::Frame f = four_atoms();
-    cpu::Context ctx = make_ctx(9);
-    constexpr double T = 0.8;
-    cpu::md::FixCSVR th(T, 0.1, 1.0, 99u, {2}, TemperatureBias::Com);
-    th.build({ctx, f});
-    constexpr int kSteps = 40000;
-    double k1 = 0, k2 = 0;
-    for (int s = 0; s < kSteps; ++s) {
-        launch(th, ctx, f, s);
-        const double k = 0.5 * peculiar_mvv(sums(f, 2));
-        k1 += k;
-        k2 += k * k;
-    }
-    const double mean = k1 / kSteps, var = k2 / kSteps - mean * mean;
-    const double nf = 3.0;
-    EXPECT_NEAR(mean, 0.5 * nf * T, 0.03 * 0.5 * nf * T);
-    EXPECT_NEAR(var, 0.5 * nf * T * T, 0.08 * 0.5 * nf * T * T);
+TEST(FixCSVR, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
+    atv_test::dynamics::expect_launch_uses_live_dof_count(
+        cpu::md::FixCSVR{300.0, 100.0, 1.0, 7u},
+        cpu::md::FixCSVR{300.0, 100.0, 1.0, 7u}, md::Phase::end_of_step);
 }

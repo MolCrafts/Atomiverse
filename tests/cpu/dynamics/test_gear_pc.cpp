@@ -1,7 +1,8 @@
 /// @file tests/cpu/dynamics/test_gear_pc.cpp
-/// @brief Fifth-order Gear predictor–corrector: the core law converges at
-///        sixth order from an exact start, and `cpu::md::GearPC` integrates
-///        ṙ = v, v̇ = F/m with exactly that law (units, masses, start-up).
+/// @brief Unit tests of `cpu::md::GearPC` (cpu/dynamics/gear_pc.h): its
+///        steps integrate ṙ = v, v̇ = F/m with exactly the fifth-order core
+///        law of core/gear_pc.h (units, masses, start-up) on three tethered
+///        atoms. The core law itself is tested in tests/core.
 #include <array>
 #include <cmath>
 #include <string>
@@ -21,31 +22,6 @@
 using namespace ATV;
 
 namespace {
-
-/// x'' = −ω² x as the first-order system (x, v), integrated with the core
-/// law from the exact Nordsieck vectors of x(t) = cos t (ω = 1). Returns the
-/// position error at t_end.
-double oscillator_error(double h, double t_end) {
-    const int steps = static_cast<int>(std::lround(t_end / h));
-    // d^k cos t / dt^k at 0: 1, 0, −1, 0, 1, 0, −1.
-    const double deriv[7] = {1, 0, -1, 0, 1, 0, -1};
-    double zx[6], zv[6];
-    double scale = 1.0;
-    for (int k = 0; k < 6; ++k) {
-        zx[k] = scale * deriv[k];
-        zv[k] = scale * deriv[k + 1];
-        scale *= h / (k + 1);
-    }
-    for (int s = 0; s < steps; ++s) {
-        md::gear_predict(zx);
-        md::gear_predict(zv);
-        const double rate_x = zv[0];
-        const double rate_v = -zx[0];
-        md::gear_correct(zx, h * rate_x);
-        md::gear_correct(zv, h * rate_v);
-    }
-    return std::fabs(zx[0] - std::cos(steps * h));
-}
 
 constexpr double kSpring = 1.3;  // [eV/Å²]
 constexpr double kCentre = 50.0; // tether point, mid-box [Å]
@@ -106,32 +82,7 @@ std::array<double, 2> reference(double x0, double v0, double w2, double h,
 
 } // namespace
 
-TEST(GearCoreLaw, GlobalErrorFallsAsTheSixthPowerOfTheStep) {
-    const double coarse = oscillator_error(0.05, 10.0);
-    const double fine = oscillator_error(0.025, 10.0);
-    // Sixth order: halving h divides the error by 2⁶ = 64 (56 measured at
-    // these steps, error 3.8e-10). A 2 % error in c0 or c2 lowers the
-    // observed order and more than doubles the error.
-    EXPECT_GT(std::log2(coarse / fine), 5.5)
-        << "coarse " << coarse << " fine " << fine;
-    EXPECT_LT(fine, 5e-10);
-}
-
-TEST(GearCoreLaw, CorrectorIsTheNordsieckFormOfFifthOrderAdamsMoulton) {
-    // Gear's first-order set is Adams–Moulton 5 in Nordsieck form, whose
-    // step matrix (I − c e₁ᵀ)P has eigenvalues 1, 0, 0, 0, 0, 0 with the
-    // zeros nilpotent: for ẏ = 0 any start-up history is gone after five
-    // steps, exactly. Any wrong c1..c5 leaves a non-zero eigenvalue.
-    double z[6] = {1.0, 0.3, -0.2, 0.5, 0.1, -0.4};
-    for (int step = 0; step < 5; ++step) {
-        md::gear_predict(z);
-        md::gear_correct(z, 0.0);
-    }
-    for (int k = 1; k < 6; ++k)
-        EXPECT_NEAR(z[k], 0.0, 1e-14) << "z" << k;
-}
-
-TEST(GearPC, IntegratesTheEquationsOfMotionWithTheCoreLaw) {
+TEST(GearPC, LaunchIntegratesEquationsOfMotionWithCoreLaw) {
     const units::UnitSystem metal = units::from_style(units::Style::metal);
     constexpr double kDt = 0.002; // [ps]
     constexpr int kSteps = 150;

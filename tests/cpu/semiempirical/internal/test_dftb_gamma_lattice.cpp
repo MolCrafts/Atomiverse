@@ -1,0 +1,97 @@
+/// @file tests/cpu/semiempirical/internal/test_dftb_gamma_lattice.cpp
+/// @brief Unit tests of `internal::GammaLattice`
+///        (cpu/semiempirical/internal/dftb_gamma_lattice.h): the periodic γ
+///        must not depend on the Ewald split, and energy and gradient must
+///        follow a rigid rotation of a non-symmetric cell.
+///
+/// The real-space image walk and the reciprocal sum have to describe the same
+/// lattice (lattice vectors = cell columns). If they disagree, γ depends on
+/// the splitting parameter α, which a correct Ewald sum never does.
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "atomiverse/core/mat3.h"
+#include "atomiverse/cpu/frame/box.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
+
+using namespace ATV;
+using ATV::cpu::semiempirical::internal::GammaLattice;
+
+namespace {
+
+/// Two charged sites in a non-symmetric cell and the same pair rigidly
+/// rotated by 0.37 rad about z together with the cell.
+struct RotatedPair {
+    Mat3 rotation;
+    double dq[2] = {0.3, -0.3};
+    GammaLattice a, b;
+
+    static GammaLattice make(const Mat3& h, const Vec3& p0, const Vec3& p1) {
+        const double x[] = {p0[0], p1[0]}, y[] = {p0[1], p1[1]},
+                     z[] = {p0[2], p1[2]};
+        const double u[] = {20, 25};
+        return GammaLattice(2, u, x, y, z, cpu::Box(h), true, 5, 1e-7);
+    }
+    static Mat3 cell() {
+        Mat3 h = Mat3::diagonal(4.0, 5.0, 6.0);
+        h(0, 1) = 1.5;
+        h(1, 2) = 0.8;
+        return h;
+    }
+    static Mat3 rot() {
+        Mat3 r = Mat3::diagonal(1.0, 1.0, 1.0);
+        const double c = std::cos(0.37), s = std::sin(0.37);
+        r(0, 0) = c;
+        r(0, 1) = -s;
+        r(1, 0) = s;
+        r(1, 1) = c;
+        return r;
+    }
+
+    RotatedPair()
+        : rotation(rot()), a(make(cell(), cell() * Vec3{0.1, 0.2, 0.3},
+                                  cell() * Vec3{0.4, 0.7, 0.6})),
+          b(make(rot() * cell(), rot() * (cell() * Vec3{0.1, 0.2, 0.3}),
+                 rot() * (cell() * Vec3{0.4, 0.7, 0.6}))) {}
+};
+
+} // namespace
+
+TEST(GammaLattice, PairIsIndependentOfEwaldSplitOnSkewCell) {
+    Mat3 cell = Mat3::diagonal(7.0, 6.5, 8.0);
+    cell(0, 1) = 2.4;  // xy (LAMMPS-form H: lattice vectors are columns)
+    cell(0, 2) = -1.3; // xz
+    cell(1, 2) = 1.9;  // yz
+    cpu::Box box;
+    box.set_cell(cell);
+    constexpr int n = 4;
+    const double u[n] = {11.0, 9.5, 12.5, 10.0};
+    const double x[n] = {0.3, 2.9, 5.1, 1.7};
+    const double y[n] = {0.4, 1.8, 4.6, 3.9};
+    const double z[n] = {0.2, 3.3, 1.1, 6.4};
+    const GammaLattice short_split(n, u, x, y, z, box, true, 6.0, 1e-10);
+    const GammaLattice long_split(n, u, x, y, z, box, true, 11.0, 1e-10);
+    for (int a = 0; a < n; ++a)
+        for (int b = 0; b < n; ++b)
+            EXPECT_NEAR(short_split.pair(a, b), long_split.pair(a, b), 1e-7)
+                << "gamma(" << a << "," << b << ")";
+}
+
+TEST(GammaLattice, EnergyIsInvariantUnderCellRotation) {
+    const RotatedPair p;
+    EXPECT_NEAR(p.a.energy(p.dq), p.b.energy(p.dq), 1e-10);
+}
+
+TEST(GammaLattice, AddGradientRotatesWithCell) {
+    const RotatedPair p;
+    double fx[2]{}, fy[2]{}, fz[2]{}, gx[2]{}, gy[2]{}, gz[2]{};
+    p.a.add_gradient(p.dq, fx, fy, fz, nullptr);
+    p.b.add_gradient(p.dq, gx, gy, gz, nullptr);
+    for (int i = 0; i < 2; ++i) {
+        const auto expected = p.rotation * Vec3{fx[i], fy[i], fz[i]};
+        EXPECT_NEAR(gx[i], expected[0], 1e-10);
+        EXPECT_NEAR(gy[i], expected[1], 1e-10);
+        EXPECT_NEAR(gz[i], expected[2], 1e-10);
+    }
+}

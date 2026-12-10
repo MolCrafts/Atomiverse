@@ -67,42 +67,36 @@ bool message_mentions(const std::runtime_error& e, const std::string& needle) {
 
 // ── cpu::Metropolis — the canonical (NVT) verb contract ────────────────────
 
-TEST(MetropolisPolicy, VolumeVerbNamesTheNptSetter) {
-    // Reject an NPT trial even when its energy change is downhill.
-    PolicyHarness h;
-    cpu::Metropolis p{300.0, h.rng};
-    h.frame.meta.get(ATV::kEnergy) = 0.0;
-    p.on_start(h.state());
-    h.frame.box.scale_isotropic(1.05); // trial box, as VolumeMove leaves it
-    h.frame.meta.get(ATV::kEnergy) = -1.0;
-    h.stamp(Verb::Box);
-    try {
-        p.after_stages(h.state());
-        FAIL() << "expected throw — NVT Metropolis has no rule for a Box verb";
-    } catch (const std::runtime_error& e) {
-        EXPECT_TRUE(message_mentions(e, "set_npt")) << e.what();
+TEST(Metropolis, AfterStagesRejectsForeignVerbNamingItsPolicy) {
+    // An NPT (Box) or muVT (Insert) trial judged by exp(-beta dE) alone
+    // samples no defined ensemble: reject it even when its energy change is
+    // downhill, and name the setter of the policy that owns the verb.
+    struct Case {
+        Verb verb;
+        const char* setter;
+    };
+    for (const Case c :
+         {Case{Verb::Box, "set_npt"}, Case{Verb::Insert, "set_gcmc"}}) {
+        SCOPED_TRACE(c.setter);
+        PolicyHarness h;
+        cpu::Metropolis p{300.0, h.rng};
+        h.frame.meta.get(ATV::kEnergy) = 0.0;
+        p.on_start(h.state());
+        if (c.verb == Verb::Box) // the trial box, as VolumeMove leaves it
+            h.frame.box.scale_isotropic(1.05);
+        h.frame.meta.get(ATV::kEnergy) = -1.0;
+        h.stamp(c.verb);
+        try {
+            p.after_stages(h.state());
+            FAIL() << "expected throw — NVT Metropolis has no rule for this "
+                      "verb";
+        } catch (const std::runtime_error& e) {
+            EXPECT_TRUE(message_mentions(e, c.setter)) << e.what();
+        }
     }
 }
 
-TEST(MetropolisPolicy, InsertVerbNamesTheGcmcSetter) {
-    // Same defect on the μVT side: an insertion judged without the
-    // V/(Λ³·N) prefactor is not grand-canonical sampling.
-    PolicyHarness h;
-    cpu::Metropolis p{300.0, h.rng};
-    h.frame.meta.get(ATV::kEnergy) = 0.0;
-    p.on_start(h.state());
-    h.frame.meta.get(ATV::kEnergy) = -1.0;
-    h.stamp(Verb::Insert);
-    try {
-        p.after_stages(h.state());
-        FAIL() << "expected throw — NVT Metropolis has no rule for an Insert "
-                  "verb";
-    } catch (const std::runtime_error& e) {
-        EXPECT_TRUE(message_mentions(e, "set_gcmc")) << e.what();
-    }
-}
-
-TEST(MetropolisPolicy, DisplaceVerbIsStillJudgedByBoltzmann) {
+TEST(Metropolis, AfterStagesCommitsDownhillDisplace) {
     // Guard on the fix: the verb check must reject foreign verbs, not every
     // verb. A downhill displacement is a deterministic commit.
     PolicyHarness h;
@@ -115,7 +109,7 @@ TEST(MetropolisPolicy, DisplaceVerbIsStillJudgedByBoltzmann) {
     EXPECT_EQ(p.current_energy(), -1.5);
 }
 
-TEST(MetropolisPolicy, EmptyProposalDoesNotThrow) {
+TEST(Metropolis, AfterStagesDisposesOfEmptyProposal) {
     // The other half of the empty-cell path: a Mover with nothing to propose
     // stamps `Verb::None` (TranslateMove on nlocal() == 0, InsertDeleteMove
     // deleting from N == 0). The canonical policy owns that verb and must
@@ -128,7 +122,7 @@ TEST(MetropolisPolicy, EmptyProposalDoesNotThrow) {
     EXPECT_NO_THROW((void)p.after_stages(h.state()));
 }
 
-TEST(MetropolisPolicy, RequiresProposalRatioAndAppliesBiasCorrection) {
+TEST(Metropolis, AfterStagesRequiresAndAppliesProposalRatio) {
     PolicyHarness h;
     cpu::Metropolis policy{1.0, h.rng};
     h.frame.meta.set(kEnergy, 0.0);

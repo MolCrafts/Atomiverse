@@ -1,7 +1,6 @@
 /// @file tests/cpu/linalg/test_linear_solve.cpp
-/// @brief Unit tests for the NEW shared preconditioned conjugate-gradient
-///        solver `ATV::cpu::linalg::solve_pcg`, added in the NEW header
-///        `atomiverse/cpu/linalg/linear_solve.h` by spec scf-review-01-linalg.
+/// @brief Unit tests of the shared preconditioned conjugate-gradient solver
+///        `ATV::cpu::linalg::solve_pcg` (cpu/linalg/linear_solve.h).
 ///
 /// Pins the current contract of the solver (written RED-first for spec
 /// scf-review-01-linalg; the contract below is the delivered API).
@@ -44,11 +43,9 @@ RealVector apply_a(const RealVector& p) {
 
 } // namespace
 
-// ── TestLinearSolve: solve_pcg ───────────────────────────────────────────
-
 // [Basics] SPD A=[[4,1],[1,3]], b=[1,2] converges within max_iter=50 to the
 // exact hard-coded solution x=[1/11, 7/11] to ≤1e-10.
-TEST(TestLinearSolve, SolvePcgMatchesExactSpdSolution) {
+TEST(LinearSolve, SolvePcgMatchesExactSpdSolution) {
     RealVector diag = {4.0, 3.0}; // Jacobi preconditioner = diagonal of A.
     RealVector b = {1.0, 2.0};
     RealVector x = linalg::solve_pcg(apply_a, diag, b, /*tol=*/1e-12,
@@ -60,7 +57,7 @@ TEST(TestLinearSolve, SolvePcgMatchesExactSpdSolution) {
 
 // [Edge] max_iter too small (1 step on a system that needs 2) must throw
 // std::runtime_error — the CphfPack non-convergence contract, no fallback.
-TEST(TestLinearSolve, SolvePcgThrowsWhenMaxIterTooSmall) {
+TEST(LinearSolve, SolvePcgThrowsWhenMaxIterTooSmall) {
     RealVector diag = {4.0, 3.0};
     RealVector b = {1.0, 2.0};
     EXPECT_THROW((void)linalg::solve_pcg(apply_a, diag, b, /*tol=*/1e-12,
@@ -68,7 +65,9 @@ TEST(TestLinearSolve, SolvePcgThrowsWhenMaxIterTooSmall) {
                  std::runtime_error);
 }
 
-TEST(TestLinearSolve, ZeroRhsReturnsExactZeroWithoutMatvec) {
+// [Edge] b = 0 returns x = 0 exactly without calling matvec, even with a
+// zero iteration budget.
+TEST(LinearSolve, SolvePcgReturnsExactZeroForZeroRhsWithoutMatvec) {
     const RealVector diag = {4.0, 3.0};
     const RealVector b = {0.0, 0.0};
     int calls = 0;
@@ -83,7 +82,9 @@ TEST(TestLinearSolve, ZeroRhsReturnsExactZeroWithoutMatvec) {
     EXPECT_EQ(x(1), 0.0);
 }
 
-TEST(TestLinearSolve, InvalidPreconditionerAndMatvecFailExplicitly) {
+// [Edge] A wrong-length or non-positive diagonal is rejected before
+// iterating; a matvec of the wrong length or a non-SPD operator fails.
+TEST(LinearSolve, SolvePcgRejectsInvalidPreconditionerAndMatvec) {
     const RealVector b = {1.0, 2.0};
     EXPECT_THROW(linalg::solve_pcg(apply_a, RealVector{4}, b, 1e-12, 4),
                  std::invalid_argument);

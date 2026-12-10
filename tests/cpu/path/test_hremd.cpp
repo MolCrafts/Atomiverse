@@ -1,10 +1,13 @@
 /// @file tests/cpu/path/test_hremd.cpp
+/// @brief Unit tests of `cpu::path::HRemd` (cpu/path/hremd.h): the `run()`
+///        thermostat guard and the exchange bookkeeping of a short run on two
+///        soft Lennard-Jones atoms.
 #include <gtest/gtest.h>
 
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -55,28 +58,9 @@ double energy_lj_soft(const cpu::Frame& frame, double lambda, void*) {
     return copy.meta.get(kEnergy);
 }
 
-void build_soft(cpu::md::MD& md, double lambda, void*) {
-    cpu::PairLJSoft soft(0.0104, 3.4, 8.5);
-    soft.lambda = lambda;
-    md.set_evaluator(std::move(soft));
-    // No neighbor for soft all-pairs path? PairLJSoft may need neighbor —
-    // check: if it requires pair_list, set neighbor.
-}
-
-double energy_soft(const cpu::Frame& frame, double lambda, void*) {
-    cpu::Frame f = frame; // copy for evaluate
-    cpu::Evaluate eval;
-    cpu::PairLJSoft soft(0.0104, 3.4, 8.5);
-    soft.lambda = lambda;
-    eval.set_evaluator(std::move(soft));
-    eval.build();
-    eval.run(f);
-    return f.meta.get(kEnergy);
-}
-
 } // namespace
 
-TEST(HRemd, ConstructsAndRunsTwoLambda) {
+TEST(HRemd, RunAttemptsExchangesEachRound) {
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -91,39 +75,16 @@ TEST(HRemd, ConstructsAndRunsTwoLambda) {
     }
     f.box = cpu::Box::cubic(30.0);
 
-    // PairLJSoft may need NeighborList — try without first; if MD validate fails
-    // we'll fix in build.
     cpu::path::HRemd h({0.0, 1.0}, /*T=*/300.0, /*dt=*/1.0, /*steps=*/5,
                        /*seed=*/3);
-    h.set_program_builder(
-        [](cpu::md::MD& md, double lambda, void*) {
-            cpu::PairLJSoft soft(0.0104, 3.4, 8.5);
-            soft.lambda = lambda;
-            md.set_evaluator(std::move(soft));
-            md.set_neighbor(cpu::md::NeighborList<>{8.5, 0.3});
-        },
-        nullptr);
-    h.set_energy_fn(
-        [](const cpu::Frame& fr, double lambda, void*) {
-            cpu::Frame copy = fr;
-            cpu::Evaluate eval;
-            cpu::PairLJSoft soft(0.0104, 3.4, 8.5);
-            soft.lambda = lambda;
-            eval.set_evaluator(std::move(soft));
-            eval.set_neighbor(cpu::md::NeighborList<>{8.5, 0.3});
-            eval.build();
-            eval.run(copy);
-            return copy.meta.get(kEnergy);
-        },
-        nullptr);
+    h.set_program_builder(&build_lj_soft, nullptr);
+    h.set_energy_fn(&energy_lj_soft, nullptr);
     h.run(f, 4);
     EXPECT_GE(h.exchange_attempts(), 2);
     EXPECT_EQ(f.nlocal(), 2);
-    (void)build_soft;
-    (void)energy_soft;
 }
 
-TEST(HRemd, RejectsNonPositiveThermostatTau) {
+TEST(HRemd, RunRejectsNonPositiveThermostatTau) {
     auto make = [](double tau) {
         cpu::path::HRemd h({0.0, 1.0}, /*T=*/300.0, /*dt=*/1.0, /*steps=*/5,
                            /*seed=*/3);
@@ -136,32 +97,4 @@ TEST(HRemd, RejectsNonPositiveThermostatTau) {
     bad.set_program_builder(&build_lj_soft, nullptr);
     bad.set_energy_fn(&energy_lj_soft, nullptr);
     EXPECT_THROW(bad.run(f, 1), std::invalid_argument);
-}
-
-/// The exchange rule is Metropolis between two CANONICAL ensembles at the same
-/// β. Constant-energy replicas do not sample one: each keeps whatever its
-/// velocity draw gave it, and the acceptance ratio stops measuring anything.
-/// Started from a block compressed onto the repulsive wall, an unthermostatted
-/// replica converts that potential energy into heat and comes back far above
-/// the setpoint; a CSVR-coupled one comes back at the setpoint.
-TEST(HRemd, ReplicasAreThermostattedAtTheFixedTemperature) {
-    const double t0 = 300.0;
-    cpu::Frame f = lj_block(4, 3.0); // 64 atoms, 189 DOF, compressed
-    cpu::path::HRemd h({0.0, 1.0}, t0, /*dt=*/1.0,
-                       /*steps_per_exchange=*/1000, /*seed=*/5);
-    h.thermostat_tau = 20.0; // 20 dt — well converged over the run
-    h.set_program_builder(&build_lj_soft, nullptr);
-    h.set_energy_fn(&energy_lj_soft, nullptr);
-    h.run(f, /*n_exchanges=*/1);
-
-    const double ke = f.meta.get(ATV::kKinetic); // [eV], slot 0
-    const double ndof = 3.0 * f.nlocal() - 3.0;
-    const double t_meas =
-        2.0 * ke / (ndof * units::UnitSystem::lj().boltzmann_constant());
-
-    // sqrt(2/Ndof) = 10% instantaneous spread at 189 DOF; 25% is a couple of
-    // those and nowhere near where an unthermostatted replica lands.
-    EXPECT_NEAR(t_meas, t0, 0.25 * t0)
-        << "compressed slot came back at " << t_meas << " K for a " << t0
-        << " K setpoint";
 }

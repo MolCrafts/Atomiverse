@@ -1,7 +1,9 @@
 /// @file tests/cuda/dynamics/test_fix_efield.cu
-/// @brief cuda::md::FixEfield on a charged pair: F = q E qe2f,
-///        U = −Σ q qe2f E·r^u with the triclinic unwrap, against the analytic
-///        values (LAMMPS qe2f per units style) and the CPU class.
+/// @brief Unit tests of `cuda::md::FixEfield` (cuda/dynamics/fix_efield.cuh):
+///        the q E force without virial, the energy from the triclinic
+///        unwrapped position against the CPU class, the force / energy
+///        request gates, the captured-launch key, the units-style qe2f
+///        scaling, and `subtract_drive_force`.
 #include <cmath>
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -81,7 +83,7 @@ constexpr double kEx = 0.1, kEy = -0.2, kEz = 0.05;
 
 } // namespace
 
-TEST(CudaFixEfield, ChargedPairForceIsQTimesE) {
+TEST(FixEfield, LaunchAddsChargeTimesFieldWithoutVirial) {
     cpu::Frame host = charged_pair();
     DeviceInput input(host);
     ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
@@ -99,7 +101,7 @@ TEST(CudaFixEfield, ChargedPairForceIsQTimesE) {
         EXPECT_EQ(host.meta.get(kStress)[c], 0.0);
 }
 
-TEST(CudaFixEfield, EnergyUsesTriclinicUnwrapAndMatchesCpu) {
+TEST(FixEfield, LaunchEnergyUsesTriclinicUnwrapLikeCpu) {
     cpu::Frame host = charged_pair();
     DeviceInput input(host);
     ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
@@ -122,7 +124,7 @@ TEST(CudaFixEfield, EnergyUsesTriclinicUnwrapAndMatchesCpu) {
                 kEnergyTol);
 }
 
-TEST(CudaFixEfield, RequestsGateForceAndEnergyIndependently) {
+TEST(FixEfield, LaunchSkipsUnrequestedForceAndEnergy) {
     cpu::Frame host = charged_pair();
     DeviceInput input(host);
     ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
@@ -134,7 +136,11 @@ TEST(CudaFixEfield, RequestsGateForceAndEnergyIndependently) {
     ATV::cuda::to_cpu(input.frame, host);
     EXPECT_EQ(host.meta.get(kEnergy), 0.0);
     EXPECT_EQ(host.span(kAtom_fx)[0], 0.0);
-    // A field change must change the captured-launch key.
+}
+
+// A field change must change the captured-launch key.
+TEST(FixEfield, GraphEpochChangesWithField) {
+    ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
     const auto epoch = field.graph_epoch();
     field.Ez = 0.06;
     EXPECT_NE(field.graph_epoch(), epoch);
@@ -149,170 +155,83 @@ struct StyleQe2f {
     const char* style;
     double qe2f;
 };
-
-class CudaFixEfieldUnits : public testing::TestWithParam<StyleQe2f> {};
+const StyleQe2f kStyles[] = {
+    {"real", 23.060547830619}, {"metal", 1.0}, {"lj", 1.0}};
 
 } // namespace
 
-TEST_P(CudaFixEfieldUnits, ForceAndEnergyScaleByTheStyleQe2f) {
-    const auto [style, qe2f] = GetParam();
-    cpu::Frame host = charged_pair();
-    DeviceInput input(host);
-    input.context.units = units::from_style(style);
-    ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
-    field.build({input.context, input.frame});
-    field.launch({input.context, input.frame, 0, 0});
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
-    ATV::cuda::to_cpu(input.frame, host);
-    const double q[2] = {1.0, -0.5};
-    for (int i = 0; i < 2; ++i) {
-        EXPECT_NEAR(host.span(kAtom_fx)[i], q[i] * kEx * qe2f, kForceTol)
-            << style;
-        EXPECT_NEAR(host.span(kAtom_fy)[i], q[i] * kEy * qe2f, kForceTol)
-            << style;
-        EXPECT_NEAR(host.span(kAtom_fz)[i], q[i] * kEz * qe2f, kForceTol)
-            << style;
-    }
-    const double u0 = -1.0 * (kEx * 2.0 + kEy * 20.0 + kEz * -15.75);
-    const double u1 = 0.5 * (kEx * 43.0 + kEy * 1.0 + kEz * 2.0);
-    EXPECT_NEAR(host.meta.get(kEnergy), qe2f * (u0 + u1), qe2f * kEnergyTol)
-        << style;
-
-    // The CPU class under the same style.
-    cpu::Frame reference = charged_pair();
-    cpu::Context cpu_ctx;
-    cpu_ctx.units = units::from_style(style);
-    cpu::md::FixEfield cpu_field(kEx, kEy, kEz);
-    cpu_field.build({cpu_ctx, reference});
-    cpu_field.launch({cpu_ctx, reference, 0, 0});
-    EXPECT_NEAR(reference.span(kAtom_fx)[0], kEx * qe2f, 1e-12) << style;
-    EXPECT_NEAR(reference.meta.get(kEnergy), qe2f * (u0 + u1), 1e-11) << style;
-
-    // subtract_drive_force removes exactly the force launch added.
-    double fx[2] = {q[0] * kEx * qe2f, q[1] * kEx * qe2f};
-    double fy[2] = {q[0] * kEy * qe2f, q[1] * kEy * qe2f};
-    double fz[2] = {q[0] * kEz * qe2f, q[1] * kEz * qe2f};
-    double *dx = nullptr, *dy = nullptr, *dz = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&dx, sizeof fx));
-    ATV_CUDA_CHECK(cudaMalloc(&dy, sizeof fy));
-    ATV_CUDA_CHECK(cudaMalloc(&dz, sizeof fz));
-    ATV_CUDA_CHECK(cudaMemcpy(dx, fx, sizeof fx, cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(dy, fy, sizeof fy, cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(dz, fz, sizeof fz, cudaMemcpyHostToDevice));
-    field.subtract_drive_force({input.context, input.frame, 0, 0}, 2, dx, dy,
-                               dz);
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
-    ATV_CUDA_CHECK(cudaMemcpy(fx, dx, sizeof fx, cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(fy, dy, sizeof fy, cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(fz, dz, sizeof fz, cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaFree(dx));
-    ATV_CUDA_CHECK(cudaFree(dy));
-    ATV_CUDA_CHECK(cudaFree(dz));
-    for (int i = 0; i < 2; ++i) {
-        EXPECT_NEAR(fx[i], 0.0, 1e-12) << style;
-        EXPECT_NEAR(fy[i], 0.0, 1e-12) << style;
-        EXPECT_NEAR(fz[i], 0.0, 1e-12) << style;
-    }
-}
-
-INSTANTIATE_TEST_SUITE_P(Styles, CudaFixEfieldUnits,
-                         testing::Values(StyleQe2f{"real", 23.060547830619},
-                                         StyleQe2f{"metal", 1.0},
-                                         StyleQe2f{"lj", 1.0}),
-                         [](const auto& info) {
-                             return std::string(info.param.style);
-                         });
-
-TEST(CudaFixEfield, RealUnitsPrepareFieldBeforeDeviceLaunch) {
-    cpu::Frame host = charged_pair();
-    DeviceInput input(host);
-    input.context.units = units::from_style("real");
-    ATV::cuda::md::FixEfield field(.03, 0., 0.);
-    field.build({input.context, input.frame});
-    field.launch({input.context, input.frame, 0, 0});
-    ATV_CUDA_CHECK(cudaDeviceSynchronize());
-    ATV::cuda::to_cpu(input.frame, host);
-    EXPECT_NEAR(host.span(kAtom_fx)[0], .6918164349185708, kForceTol);
-    EXPECT_NEAR(host.span(kAtom_fx)[1], -.3459082174592854, kForceTol);
-}
-
-#include "atomiverse/cpu/units/frame.h"
-#include "atomiverse/cuda/frame/precision.cuh"
-#include "atomiverse/cuda/units/electronic_frame.cuh"
-namespace {
-__global__ void native_solver_result(cuda::Frame frame) {
-    frame.scalars->energy = 3.;
-    frame.scalars->stress[0] = 4.;
-    cuda::encode_force(2., frame.atoms.fx[0]);
-    frame.atoms.charge[0] = -.25;
-}
-} // namespace
-TEST(CudaUnitBoundary,
-     ElectronicAdapterConvertsOnDeviceAndPreservesParentAllocations) {
-    auto reference = charged_pair();
-    units::annotate(reference, "electronic");
-    for (const auto* style :
-         {"metal", "real", "si", "cgs", "electron", "micro", "nano"}) {
+TEST(FixEfield, LaunchScalesForceAndEnergyByStyleQe2f) {
+    for (const auto& [style, qe2f] : kStyles) {
         SCOPED_TRACE(style);
-        auto source = units::convert(reference, style);
-        DeviceInput input(source);
+        cpu::Frame host = charged_pair();
+        DeviceInput input(host);
         input.context.units = units::from_style(style);
-        auto* const parent_force = input.frame.atoms.fx;
-        cuda::unit_boundary::ElectronicFrame adapter;
-        adapter.configure(input.context, input.frame, true);
-        {
-            cuda::unit_boundary::ElectronicFrame::Scope scope(
-                adapter, input.context, input.frame);
-            auto native = reference;
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
-            cuda::to_cpu(scope.frame(), native);
-            EXPECT_NEAR(native.span(kAtom_x)[0], 1., 1.e-10);
-            EXPECT_NEAR(native.span(kAtom_charge)[0], 1., 1.e-10);
-            EXPECT_NEAR(native.box.cell()(0, 0), 20., 1.e-10);
-            native_solver_result<<<1, 1>>>(scope.frame());
-            scope.publish();
-        }
-        EXPECT_EQ(parent_force, input.frame.atoms.fx);
+        ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
+        field.build({input.context, input.frame});
+        field.launch({input.context, input.frame, 0, 0});
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        cuda::to_cpu(input.frame, source);
-        auto result = units::convert(source, "electronic");
-        EXPECT_NEAR(result.meta.get(kEnergy), 3., 1.e-10);
-        EXPECT_NEAR(result.meta.get(kStress)[0], 4., 1.e-10);
-        EXPECT_NEAR(result.span(kAtom_charge)[0], -.25, 1.e-10);
-        const auto u = units::PhysicalUnits::from_style(style);
-        const auto e = units::PhysicalUnits::from_style("electronic");
-        const double resolution = units::Conversion(u.force(), e.force())(
-            cuda::kForceFixedResolution);
-        EXPECT_NEAR(result.span(kAtom_fx)[0], 2., 2. * resolution + 1.e-9);
+        ATV::cuda::to_cpu(input.frame, host);
+        const double q[2] = {1.0, -0.5};
+        for (int i = 0; i < 2; ++i) {
+            EXPECT_NEAR(host.span(kAtom_fx)[i], q[i] * kEx * qe2f, kForceTol)
+                << style;
+            EXPECT_NEAR(host.span(kAtom_fy)[i], q[i] * kEy * qe2f, kForceTol)
+                << style;
+            EXPECT_NEAR(host.span(kAtom_fz)[i], q[i] * kEz * qe2f, kForceTol)
+                << style;
+        }
+        const double u0 = -1.0 * (kEx * 2.0 + kEy * 20.0 + kEz * -15.75);
+        const double u1 = 0.5 * (kEx * 43.0 + kEy * 1.0 + kEz * 2.0);
+        EXPECT_NEAR(host.meta.get(kEnergy), qe2f * (u0 + u1), qe2f * kEnergyTol)
+            << style;
+
+        // The CPU class under the same style.
+        cpu::Frame reference = charged_pair();
+        cpu::Context cpu_ctx;
+        cpu_ctx.units = units::from_style(style);
+        cpu::md::FixEfield cpu_field(kEx, kEy, kEz);
+        cpu_field.build({cpu_ctx, reference});
+        cpu_field.launch({cpu_ctx, reference, 0, 0});
+        EXPECT_NEAR(reference.span(kAtom_fx)[0], kEx * qe2f, 1e-12) << style;
+        EXPECT_NEAR(reference.meta.get(kEnergy), qe2f * (u0 + u1), 1e-11)
+            << style;
     }
 }
-#ifdef ATV_HAS_HF
-#include "atomiverse/cpu/scf/methods.h"
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
-#include "atomiverse/cuda/scf/rhf.cuh"
-TEST(CudaUnitBoundary, NestedRhfPublishesEnergyAndForcesInRunUnits) {
-    cpu::Frame reference(2);
-    units::annotate(reference, "electronic");
-    reference.span(kAtom_x)[1] = .8;
-    for (int i = 0; i < 2; ++i) {
-        reference.span(kAtom_mass)[i] = 1.008;
-        reference.span(kAtom_atomic_number)[i] = 1;
+
+// subtract_drive_force removes exactly the q E force a launch adds.
+TEST(FixEfield, SubtractDriveForceRemovesLaunchedForce) {
+    for (const auto& [style, qe2f] : kStyles) {
+        SCOPED_TRACE(style);
+        cpu::Frame host = charged_pair();
+        DeviceInput input(host);
+        input.context.units = units::from_style(style);
+        ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
+        field.build({input.context, input.frame});
+        field.launch({input.context, input.frame, 0, 0});
+        const double q[2] = {1.0, -0.5};
+        double fx[2] = {q[0] * kEx * qe2f, q[1] * kEx * qe2f};
+        double fy[2] = {q[0] * kEy * qe2f, q[1] * kEy * qe2f};
+        double fz[2] = {q[0] * kEz * qe2f, q[1] * kEz * qe2f};
+        double *dx = nullptr, *dy = nullptr, *dz = nullptr;
+        ATV_CUDA_CHECK(cudaMalloc(&dx, sizeof fx));
+        ATV_CUDA_CHECK(cudaMalloc(&dy, sizeof fy));
+        ATV_CUDA_CHECK(cudaMalloc(&dz, sizeof fz));
+        ATV_CUDA_CHECK(cudaMemcpy(dx, fx, sizeof fx, cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(dy, fy, sizeof fy, cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(dz, fz, sizeof fz, cudaMemcpyHostToDevice));
+        field.subtract_drive_force({input.context, input.frame, 0, 0}, 2, dx,
+                                   dy, dz);
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
+        ATV_CUDA_CHECK(cudaMemcpy(fx, dx, sizeof fx, cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(fy, dy, sizeof fy, cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(fz, dz, sizeof fz, cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaFree(dx));
+        ATV_CUDA_CHECK(cudaFree(dy));
+        ATV_CUDA_CHECK(cudaFree(dz));
+        for (int i = 0; i < 2; ++i) {
+            EXPECT_NEAR(fx[i], 0.0, 1e-12) << style;
+            EXPECT_NEAR(fy[i], 0.0, 1e-12) << style;
+            EXPECT_NEAR(fz[i], 0.0, 1e-12) << style;
+        }
     }
-    reference.box = cpu::Box::cubic(20.);
-    cpu::scf::RHF cpu_method{cpu::scf::BasisSet::STO3G};
-    cpu_method.forces(reference);
-    auto work = units::convert(reference, "real");
-    cuda::Evaluate evaluation;
-    evaluation.set_units("real");
-    cuda::scf::RHF method{cpu::scf::BasisSet::STO3G};
-    method.set_units("real");
-    evaluation.on(evaluate::Phase::evaluate).add(std::move(method));
-    evaluation.build();
-    evaluation.run(work);
-    auto result = units::convert(work, "electronic");
-    EXPECT_NEAR(result.meta.get(kEnergy), reference.meta.get(kEnergy), 1.e-7);
-    for (int i = 0; i < 2; ++i)
-        EXPECT_NEAR(result.span(kAtom_fx)[i], reference.span(kAtom_fx)[i],
-                    1.e-6);
 }
-#endif

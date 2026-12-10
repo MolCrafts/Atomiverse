@@ -113,7 +113,7 @@ double boys_ref(int m, double x) {
 // check is therefore applied to m <= 2N-4, the range where the identity
 // holds to ~1e-10 for any correct root set. This is a mathematical
 // correctness check independent of any external integral library.
-TEST(RysRoots, IterativeSatisfiesMomentIdentity) {
+TEST(RysRoots, RysRootsSatisfiesMomentIdentityForIterativeOrders) {
     constexpr double kMomentTol = 1e-10;
     for (int nroots = 6; nroots <= 7; ++nroots) {
         for (double x : kIterX) {
@@ -155,14 +155,7 @@ TEST(RysRoots, IterativeSatisfiesMomentIdentity) {
 // These tests are placed LAST in the file deliberately: while the pre-fix
 // abort() is still in place they terminate the whole test binary (RED),
 // and every test above has already run by then.
-TEST(RysRoots, UnsupportedNrootsThrowsInvalidArgument) {
-    double u[8] = {};
-    double w[8] = {};
-    EXPECT_THROW(ATV::cpu::scf::native::rys_roots(8, 1.0, u, w),
-                 std::invalid_argument);
-}
-
-TEST(RysRoots, UnsupportedNrootsMessageNamesNroots) {
+TEST(RysRoots, RysRootsRejectsUnsupportedNrootsNamingNroots) {
     double u[8] = {};
     double w[8] = {};
     try {
@@ -174,7 +167,7 @@ TEST(RysRoots, UnsupportedNrootsMessageNamesNroots) {
     }
 }
 
-TEST(RysRoots, NonPositiveNrootsThrowsInvalidArgument) {
+TEST(RysRoots, RysRootsRejectsNonPositiveNroots) {
     double u[8] = {};
     double w[8] = {};
     EXPECT_THROW(ATV::cpu::scf::native::rys_roots(0, 1.0, u, w),

@@ -1,0 +1,286 @@
+/// @file tests/cpu/montecarlo/test_polymer_moves.cpp
+/// @brief Unit tests of the polymer Movers (cpu/montecarlo/polymer_moves.h),
+///        one `launch()` on a chain of a few beads each: torsion, ConRot,
+///        parallel rotation, (generalized) reptation, atom-identity exchange,
+///        and the extended CBMC move's energy replay and rollback through a
+///        zero/one-sweep `MC::run`.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <numeric>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/montecarlo/mc.h"
+#include "atomiverse/cpu/montecarlo/polymer_moves.h"
+#include "atomiverse/cpu/montecarlo/transaction.h"
+
+using namespace ATV;
+
+namespace {
+Vec3 polymer_point(cpu::Frame& frame, int i) {
+    return {frame.span(kAtom_x)[i], frame.span(kAtom_y)[i],
+            frame.span(kAtom_z)[i]};
+}
+
+void initialize_polymer(cpu::Frame& frame, const std::vector<Vec3>& points) {
+    frame.box = cpu::Box::cubic(30);
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        frame.span(kAtom_tag)[i] = i + 11;
+        frame.span(kAtom_x)[i] = points[i].x();
+        frame.span(kAtom_y)[i] = points[i].y();
+        frame.span(kAtom_z)[i] = points[i].z();
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, frame.nlocal());
+    for (int i = 1; i < frame.nlocal(); ++i)
+        frame.add_bond(i + 10, i + 11, 0);
+    frame.build_special_list();
+}
+
+struct CandidateEnergy : cpu::Potential {
+    std::string name() const override { return "cbmc_candidate_energy"; }
+    int calls = 0;
+    bool fail = false;
+    void launch(const cpu::LaunchContext& ctx) override {
+        ++calls;
+        EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
+        EXPECT_FALSE(ctx.forces_requested);
+        if (fail)
+            throw std::runtime_error("candidate score failed");
+        ctx.frame.meta.get(kEnergy) +=
+            (polymer_point(ctx.frame, 1) - polymer_point(ctx.frame, 0))
+                .norm_squared();
+    }
+};
+} // namespace
+
+TEST(TorsionMove, LaunchPreservesCrossBoundaryBondLengthsAndRollsBack) {
+    cpu::Frame frame(4);
+    initialize_polymer(
+        frame, {{28, 15, 15}, {29.5, 15, 15}, {0.5, 16, 15}, {1.5, 16, 16}});
+    const cpu::Frame before = frame;
+    cpu::Context context;
+    std::mt19937_64 rng(1232);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    cpu::mc::TorsionMove move({{11, 12}}, 1.2);
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    move.launch(launch);
+    ASSERT_EQ(txn.size(), 3u);
+    EXPECT_DOUBLE_EQ(txn.require_log_proposal_ratio(), 0.0);
+    EXPECT_GT(std::abs(frame.span(kAtom_z)[2] - before.span(kAtom_z)[2]), 1e-3);
+    const auto length = [](cpu::Frame& f, int i) {
+        auto v = polymer_point(f, i) - polymer_point(f, i - 1);
+        f.box.min_image(v.x(), v.y(), v.z());
+        return v.norm();
+    };
+    auto before_coords = before;
+    for (int i = 1; i < 4; ++i)
+        EXPECT_NEAR(length(frame, i), length(before_coords, i), 1e-5);
+    txn.rollback(frame);
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        EXPECT_EQ(frame.span(kAtom_z)[i], before.span(kAtom_z)[i]);
+        for (int d = 0; d < 3; ++d)
+            EXPECT_EQ(frame.span(kAtom_image)(i, d),
+                      before.span(kAtom_image)(i, d));
+    }
+}
+
+TEST(ConRotMove, LaunchClosesAnchorsAndPreservesBondsAndAngles) {
+    cpu::Frame frame(8);
+    initialize_polymer(frame, {{3, 6, 10},
+                               {4, 6, 10},
+                               {5, 7, 10},
+                               {6, 7, 12},
+                               {7, 9, 13},
+                               {8, 9, 12},
+                               {9, 9, 13},
+                               {10, 8, 12}});
+    auto before = frame;
+    cpu::Context context;
+    std::mt19937_64 rng(973);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    cpu::mc::ConRotMove move({{11, 12, 13, 14, 15, 16, 17, 18}}, 0.02);
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    move.launch(launch);
+    ASSERT_EQ(txn.size(), 4u);
+    EXPECT_TRUE(std::isfinite(txn.require_log_proposal_ratio()));
+    EXPECT_GT((polymer_point(frame, 2) - polymer_point(before, 2)).norm(),
+              1e-6);
+    for (const int i : {0, 1, 6, 7})
+        EXPECT_DOUBLE_EQ(
+            (polymer_point(frame, i) - polymer_point(before, i)).norm(), 0);
+    for (int i = 1; i < frame.nlocal(); ++i) {
+        const auto b = polymer_point(frame, i) - polymer_point(frame, i - 1);
+        const auto b0 = polymer_point(before, i) - polymer_point(before, i - 1);
+        EXPECT_NEAR(b.norm(), b0.norm(), 1e-5);
+        if (i + 1 < frame.nlocal()) {
+            const auto next =
+                polymer_point(frame, i + 1) - polymer_point(frame, i);
+            const auto next0 =
+                polymer_point(before, i + 1) - polymer_point(before, i);
+            EXPECT_NEAR(b.normalized().dot(next.normalized()),
+                        b0.normalized().dot(next0.normalized()), 1e-5);
+        }
+    }
+}
+
+TEST(ParallelRotationMove, LaunchTranslatesOutgoingChainRigidly) {
+    cpu::Frame frame(7);
+    initialize_polymer(frame, {{3, 6, 10},
+                               {4, 6, 10},
+                               {5, 7, 10},
+                               {6, 7, 12},
+                               {7, 9, 13},
+                               {8, 9, 12},
+                               {9, 9, 13}});
+    auto before = frame;
+    cpu::Context context;
+    std::mt19937_64 rng(973);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    cpu::mc::ParallelRotationMove move({{11, 12, 13, 14, 15, 16}}, 0.02);
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    move.launch(launch);
+    ASSERT_EQ(txn.size(), 5u);
+    const auto shift = polymer_point(frame, 3) - polymer_point(before, 3);
+    EXPECT_GT(shift.norm(), 1e-6);
+    for (int i = 4; i < frame.nlocal(); ++i) {
+        const auto delta = polymer_point(frame, i) - polymer_point(before, i);
+        EXPECT_NEAR((delta - shift).norm(), 0, 1e-5);
+    }
+}
+
+TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
+    cpu::Frame frame(3);
+    initialize_polymer(frame, {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}});
+    const auto start = polymer_point(frame, 1);
+    CandidateEnergy energy;
+    cpu::mc::MC mc(1.0, 975);
+    mc.set_evaluator_ref(energy);
+    mc.set_mover(cpu::mc::ExtendedCBMCMove({{11, 12, 13}}, 3, 0.5, 1.0));
+    mc.build();
+    ASSERT_EQ(mc.run(frame, 0), 0);
+    ASSERT_EQ(energy.calls, 1);
+    energy.fail = true;
+    EXPECT_THROW(mc.run(frame, 1), std::runtime_error);
+    EXPECT_DOUBLE_EQ((polymer_point(frame, 1) - start).norm(), 0);
+    EXPECT_EQ(mc.attempts(), 0);
+    energy.fail = false;
+    EXPECT_EQ(mc.run(frame, 1), 1);
+    EXPECT_GE(energy.calls,
+              9); // bootstrap, failed score, two trial pools, final score
+    const auto energy_ref =
+        (polymer_point(frame, 1) - polymer_point(frame, 0)).norm_squared();
+    EXPECT_NEAR(mc.current_energy(), energy_ref, 1e-10);
+}
+
+TEST(GeneralizedReptationMove, LaunchRestoresBondAndExclusionListsOnRollback) {
+    cpu::Frame frame(6);
+    initialize_polymer(frame, {{3, 6, 10},
+                               {4, 6, 10},
+                               {5, 6, 10},
+                               {6, 9, 12},
+                               {7, 9, 12},
+                               {8, 9, 12}});
+    // Split the chain after row 2. Its bond to row 3 is stored on row 2.
+    frame.span(kAtom_num_bond)[2] = 0;
+    frame.build_special_list();
+
+    cpu::Context context;
+    std::mt19937_64 rng(1934);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    cpu::mc::GeneralizedReptationMove move(0.7);
+    move.build({context, frame});
+    const auto before = frame;
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    for (int i = 0; i < 10 && !txn.connectivity_changed; ++i)
+        move.launch(launch);
+    ASSERT_TRUE(txn.connectivity_changed);
+    EXPECT_EQ(txn.size(), 6u);
+    EXPECT_TRUE(std::isfinite(txn.require_log_proposal_ratio()));
+
+    const auto nspecial = frame.span(kAtom_nspecial);
+    EXPECT_EQ(
+        std::accumulate(frame.span(kAtom_num_bond).data(),
+                        frame.span(kAtom_num_bond).data() + frame.nlocal(), 0),
+        4);
+    int endpoints = 0;
+    for (int i = 0; i < frame.nlocal(); ++i)
+        endpoints += (nspecial(i, 0) == 1);
+    EXPECT_EQ(endpoints, 4);
+
+    txn.rollback(frame);
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        EXPECT_EQ(frame.span(kAtom_x)[i], before.span(kAtom_x)[i]);
+        EXPECT_EQ(frame.span(kAtom_num_bond)[i],
+                  before.span(kAtom_num_bond)[i]);
+        EXPECT_EQ(frame.span(kAtom_bond_atom)(i, 0),
+                  before.span(kAtom_bond_atom)(i, 0));
+        for (int col = 0; col < 3; ++col)
+            EXPECT_EQ(frame.span(kAtom_nspecial)(i, col),
+                      before.span(kAtom_nspecial)(i, col));
+    }
+}
+
+TEST(ReptationMove, LaunchLogProposalRatioAccountsForBothEndpointDensities) {
+    cpu::Frame frame(4);
+    initialize_polymer(frame, {{6, 6, 10}, {7, 6, 10}, {8, 6, 10}, {9, 6, 10}});
+    cpu::Context context;
+    std::mt19937_64 rng(191);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    constexpr double sigma = 0.7;
+    cpu::mc::ReptationMove move({{11, 12, 13, 14}}, sigma);
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    move.launch(launch);
+    ASSERT_EQ(txn.size(), 4u);
+    double sum_squared = 0;
+    for (int i = 1; i < 4; ++i)
+        sum_squared += (polymer_point(frame, i) - polymer_point(frame, i - 1))
+                           .norm_squared();
+    EXPECT_NEAR(txn.require_log_proposal_ratio(),
+                (sum_squared - 3.0) / (2 * sigma * sigma), 1e-5);
+}
+
+TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
+    cpu::Frame frame(2);
+    frame.span(kAtom_tag)[0] = 1;
+    frame.span(kAtom_tag)[1] = 2;
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_mass)[1] = 2;
+    frame.span(kAtom_x)[0] = 3;
+    frame.span(kAtom_x)[1] = 7;
+    frame.span(kAtom_image)(0, 0) = 1;
+    cpu::Context context;
+    std::mt19937_64 rng(33);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    cpu::mc::AtomIdentityExchangeMove move({{1, 2}});
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    move.launch(launch);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 7);
+    EXPECT_EQ(frame.span(kAtom_image)(1, 0), 1);
+    EXPECT_EQ(frame.span(kAtom_mass)[0], 1);
+    EXPECT_EQ(frame.span(kAtom_mass)[1], 2);
+    move.launch(launch);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 3);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), 1);
+}

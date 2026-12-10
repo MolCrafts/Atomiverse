@@ -1,5 +1,6 @@
-/// @file tests/cpu/observer/test_lowdin.cpp
-/// @brief Unit: Löwdin populations on hand-built shells + SlaterDeterminant —
+/// @file tests/cpu/observe/test_lowdin.cpp
+/// @brief Unit tests of `cpu::lowdin_charge` / `cpu::lowdin_spin`
+///        (cpu/observe/lowdin.h): Löwdin populations on hand-built shells + SlaterDeterminant —
 ///        no SCF run anywhere in this file.
 ///
 /// Single-s analytic case: with one normalized s AO the overlap is exactly
@@ -69,7 +70,7 @@ cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos_ang,
 
 /// Single s AO: S = 1 exactly, so q = Z − P_00 to 1e-12. Restricted
 /// determinant with one doubly occupied orbital ⇒ P_00 = 2.
-TEST(Lowdin, SingleSAnalytic) {
+TEST(Lowdin, LowdinChargeIsZMinusP00ForSingleSOrbital) {
     SyntheticSystem sys{{{0.0, 0.0, 0.0}}};
     cpu::linalg::RealMatrix C =
         xt::ones<double>({std::size_t(1), std::size_t(1)});
@@ -85,7 +86,7 @@ TEST(Lowdin, SingleSAnalytic) {
 
 /// Two identical atoms with a symmetric bonding-MO density: equal charges,
 /// and Σq = ΣZ − N_electrons (charge conservation).
-TEST(Lowdin, TwoAtomSymmetricDensity) {
+TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge) {
     const double d_bohr = 1.4;
     SyntheticSystem sys{{{0.0, 0.0, 0.0}, {0.0, 0.0, d_bohr}}};
 
@@ -114,7 +115,7 @@ TEST(Lowdin, TwoAtomSymmetricDensity) {
 
 /// Unrestricted determinant: the α-only electron gives σ_A = 0.5 per atom
 /// (symmetric), and the restricted form gives exact zeros.
-TEST(Lowdin, SpinDensity) {
+TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted) {
     const double d_bohr = 1.4;
     SyntheticSystem sys{{{0.0, 0.0, 0.0}, {0.0, 0.0, d_bohr}}};
     const double s12 = std::exp(-0.5 * d_bohr * d_bohr);
@@ -146,7 +147,7 @@ TEST(Lowdin, SpinDensity) {
 
 /// A shell centered away from every atom position must throw (no silent
 /// mis-assignment), and a not-ready handle throws invalid_argument.
-TEST(Lowdin, UnmatchedShellAndNotReadyThrow) {
+TEST(Lowdin, LowdinChargeRejectsUnmatchedShellAndNotReadyOutputs) {
     SyntheticSystem sys{{{0.0, 0.0, 5.0}}}; // center matches no atom below
     cpu::linalg::RealMatrix C =
         xt::ones<double>({std::size_t(1), std::size_t(1)});

@@ -1,9 +1,51 @@
+/// @file tests/cpu/linalg/internal/test_diis_mixer.cpp
+/// @brief Unit tests of `ATV::cpu::linalg::internal::DIISMixer`
+///        (cpu/linalg/internal/diis_mixer.h).
+
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include <gtest/gtest.h>
+#include <stdexcept>
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::linalg::internal::DIISMixer;
 
-TEST(DIIS, CoupledSpinsUseOneCoefficientVector) {
+TEST(DIISMixer, ConstructorRejectsNonpositiveHistoryDepth) {
+    EXPECT_THROW(DIISMixer(0), std::invalid_argument);
+    EXPECT_THROW(DIISMixer(-1), std::invalid_argument);
+}
+
+// With one stored pair there is nothing to extrapolate: both overloads
+// return their input Fock matrices.
+TEST(DIISMixer, StepReturnsInputFockForFirstEntry) {
+    {
+        DIISMixer diis(6);
+        RealMatrix F = {{1.0, 0.5}, {0.5, 2.0}};
+        RealMatrix e = {{0.01, 0.0}, {0.0, -0.01}};
+        auto result = diis.step(F, e);
+        EXPECT_NEAR(result(0, 0), 1.0, 1e-12);
+        EXPECT_NEAR(result(0, 1), 0.5, 1e-12);
+        EXPECT_NEAR(result(1, 1), 2.0, 1e-12);
+    }
+    {
+        DIISMixer diis(6);
+        RealMatrix Fa = {{1.0}}, Fb = {{2.0}};
+        RealMatrix ea = {{0.01}}, eb = {{0.02}};
+        auto [ra, rb] = diis.step(Fa, ea, Fb, eb);
+        EXPECT_NEAR(ra(0, 0), 1.0, 1e-12);
+        EXPECT_NEAR(rb(0, 0), 2.0, 1e-12);
+    }
+}
+
+TEST(DIISMixer, StepExtrapolatesFromIndependentResiduals) {
+    DIISMixer diis(2);
+    const RealMatrix H1 = {{1.0, 0.0}, {0.0, 2.0}};
+    const RealMatrix H2 = {{3.0, 0.0}, {0.0, 4.0}};
+    diis.step(H1, RealMatrix{{2.0, 0.0}, {0.0, 0.0}});
+    const auto mixed = diis.step(H2, RealMatrix{{0.0, 0.0}, {0.0, 1.0}});
+    EXPECT_NEAR(mixed(0, 0), 2.6, 1e-14);
+    EXPECT_NEAR(mixed(1, 1), 3.6, 1e-14);
+}
+
+TEST(DIISMixer, StepSharesOneCoefficientVectorAcrossSpins) {
     DIISMixer mixer(2);
     const RealMatrix first_a = {{1, 0}, {0, 1}};
     const RealMatrix first_b = {{10, 0}, {0, 10}};
@@ -19,61 +61,21 @@ TEST(DIIS, CoupledSpinsUseOneCoefficientVector) {
     EXPECT_NEAR(b(0, 0), 20, 1e-14);
 }
 
-TEST(DIIS, RejectsNonpositiveHistoryDepth) {
-    EXPECT_THROW(DIISMixer(0), std::invalid_argument);
-    EXPECT_THROW(DIISMixer(-1), std::invalid_argument);
-}
-
-// ── DIIS (linalg::internal::DIISMixer) ───────────────────────────────────────
-
-TEST(DIIS, SingleEntry_ReturnsSameMatrix) {
-    DIISMixer diis(6);
-    RealMatrix F = {{1.0, 0.5}, {0.5, 2.0}};
-    RealMatrix e = {{0.01, 0.0}, {0.0, -0.01}};
-    auto result = diis.step(F, e);
-    EXPECT_NEAR(result(0, 0), 1.0, 1e-12);
-    EXPECT_NEAR(result(0, 1), 0.5, 1e-12);
-    EXPECT_NEAR(result(1, 1), 2.0, 1e-12);
-}
-
-TEST(DIIS, TwoEntries_WeightsSmallError) {
-    DIISMixer diis(6);
-    RealMatrix F1 = {{1.0, 0.0}, {0.0, 2.0}};
-    RealMatrix e1 = {{0.1, 0.0}, {0.0, -0.1}};
-    RealMatrix F2 = {{1.1, 0.0}, {0.0, 1.9}};
-    RealMatrix e2 = {{0.01, 0.0}, {0.0, -0.01}};
-    diis.step(F1, e1);               // push first pair
-    auto result = diis.step(F2, e2); // push second + extrapolate
-    EXPECT_NE(result(0, 0), F1(0, 0));
-    EXPECT_NE(result(0, 0), F2(0, 0));
-}
-
-TEST(DIIS, DualChannel_BothExtracted) {
-    DIISMixer diis(6);
-    RealMatrix Fa = {{1.0}}, Fb = {{2.0}};
-    RealMatrix ea = {{0.01}}, eb = {{0.02}};
-    auto [ra, rb] = diis.step(Fa, ea, Fb, eb);
-    EXPECT_NEAR(ra(0, 0), 1.0, 1e-12);
-    EXPECT_NEAR(rb(0, 0), 2.0, 1e-12);
-}
-
-TEST(DIIS, ResetClearsHistory) {
+// After reset the history is empty and the next step extrapolates from
+// nothing but its own input.
+TEST(DIISMixer, ResetClearsHistory) {
     DIISMixer diis(6);
     RealMatrix F = {{1.0}}, e = {{0.01}};
     diis.step(F, e);
     EXPECT_EQ(diis.size(), 1);
     diis.reset();
     EXPECT_EQ(diis.size(), 0);
-}
 
-TEST(DIIS, ExtrapolatesFromIndependentResiduals) {
-    DIISMixer diis(2);
+    DIISMixer mixer(2);
     const RealMatrix H1 = {{1.0, 0.0}, {0.0, 2.0}};
     const RealMatrix H2 = {{3.0, 0.0}, {0.0, 4.0}};
-    diis.step(H1, RealMatrix{{2.0, 0.0}, {0.0, 0.0}});
-    const auto mixed = diis.step(H2, RealMatrix{{0.0, 0.0}, {0.0, 1.0}});
-    EXPECT_NEAR(mixed(0, 0), 2.6, 1e-14);
-    EXPECT_NEAR(mixed(1, 1), 3.6, 1e-14);
-    diis.reset();
-    EXPECT_EQ(diis.step(H1, H1)(0, 0), H1(0, 0));
+    mixer.step(H1, RealMatrix{{2.0, 0.0}, {0.0, 0.0}});
+    mixer.step(H2, RealMatrix{{0.0, 0.0}, {0.0, 1.0}});
+    mixer.reset();
+    EXPECT_EQ(mixer.step(H1, H1)(0, 0), H1(0, 0));
 }

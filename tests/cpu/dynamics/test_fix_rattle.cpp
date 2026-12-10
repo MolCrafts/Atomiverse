@@ -1,6 +1,12 @@
 /// @file tests/cpu/dynamics/test_fix_rattle.cpp
-/// @brief FixRattle: per-cluster SHAKE position stage and RATTLE velocity
-///        stage on GAFF-style X-H clusters (CH3 groups, an O-H bond).
+/// @brief Unit tests of `cpu::md::FixRattle` (cpu/dynamics/fix_rattle.h):
+///        per-cluster SHAKE position stage and RATTLE velocity stage on
+///        GAFF-style X-H clusters (CH3 groups, an O-H bond), constraint
+///        counting, the reaction virial of `initialize_forces()`, one
+///        constrained rotor step, and the XSHAKE / VP / V forward-comm packs.
+///
+/// The rotor checks shared with `FixShake` and `FixLincs` live in
+/// `constraint_virial_helpers.h`.
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -9,11 +15,16 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "cpu/dynamics/constraint_virial_helpers.h"
+
 using namespace ATV;
+
+namespace dyn_test = atv_test::dynamics;
 
 namespace {
 
@@ -86,16 +97,39 @@ void drift(cpu::Frame& f) {
     }
 }
 
+/// One atom at x = 9 Å moving at vx = 0.4 Å/fs in a 10 Å box (pack goldens:
+/// LAMMPS `fix_rattle.cpp:652-678`, checkout `78a7ddf`).
+cpu::Frame one_atom_box() {
+    cpu::Frame f(1);
+    f.span(kAtom_x)[0] = 9.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_vx)[0] = 0.4;
+    f.span(kAtom_vy)[0] = 0.0;
+    f.span(kAtom_vz)[0] = 0.0;
+    f.span(kAtom_mass)[0] = 1.0;
+    f.span(kAtom_type)[0] = 0;
+    f.box = cpu::Box::cubic(10.0);
+    return f;
+}
+
+void bind_frame(cpu::md::FixRattle& rattle, cpu::Frame& frame,
+                ATV::md::Phase phase) {
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, frame, ATV::slot_of(phase), 0};
+    rattle.launch(lc);
+}
+
 } // namespace
 
-TEST(FixRattle, CountsOneConstraintPerHeldBond) {
+TEST(FixRattle, NConstraintsCountsOneConstraintPerHeldBond) {
     auto f = make_clusters();
     auto rattle = make_rattle();
     cpu::Context ctx;
     EXPECT_EQ(rattle.n_constraints(ctx, f), 7);
 }
 
-TEST(FixRattle, PositionStageRestoresEveryClusterAcrossTheBoundary) {
+TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
     auto f = make_clusters();
     auto rattle = make_rattle();
     cpu::Context ctx;
@@ -112,7 +146,7 @@ TEST(FixRattle, PositionStageRestoresEveryClusterAcrossTheBoundary) {
     EXPECT_GE(rattle.last_position_iters(), 1);
 }
 
-TEST(FixRattle, PositionCorrectionConservesMomentum) {
+TEST(FixRattle, LaunchPostIntegrateConservesMomentum) {
     auto f = make_clusters();
     auto rattle = make_rattle();
     cpu::Context ctx;
@@ -131,7 +165,7 @@ TEST(FixRattle, PositionCorrectionConservesMomentum) {
         EXPECT_NEAR(v, 0.0, 1e-12);
 }
 
-TEST(FixRattle, VelocityStageRemovesBondComponents) {
+TEST(FixRattle, LaunchFinalIntegrateRemovesBondVelocityComponents) {
     auto f = make_clusters();
     auto rattle = make_rattle();
     cpu::Context ctx;
@@ -154,7 +188,7 @@ TEST(FixRattle, VelocityStageRemovesBondComponents) {
     }
 }
 
-TEST(FixRattle, NonConvergenceThrows) {
+TEST(FixRattle, LaunchThrowsOnNonConvergence) {
     auto f = make_clusters();
     cpu::md::FixRattle rattle(2.0, 1e-12, 1);
     rattle.constrain_bond(0, kCH);
@@ -166,7 +200,7 @@ TEST(FixRattle, NonConvergenceThrows) {
                  std::runtime_error);
 }
 
-TEST(FixRattle, AttributesEachConstraintToItsOwnerRowType) {
+TEST(FixRattle, CountConstraintsByTypeAttributesToOwnerRowType) {
     // Methyls typed 3, the hydroxyl O 5 and H 6: the C-H bonds live on the
     // carbons, the O-H bond on the oxygen (the smaller tag owns a bond).
     auto f = make_clusters();
@@ -183,4 +217,92 @@ TEST(FixRattle, AttributesEachConstraintToItsOwnerRowType) {
     ASSERT_EQ(by_type.size(), 6u);
     EXPECT_EQ(by_type[3], 6);
     EXPECT_EQ(by_type[5], 1);
+}
+
+TEST(FixRattle, NameIsRattle) {
+    cpu::md::FixRattle rattle(1);
+    EXPECT_EQ(rattle.name(), "rattle");
+}
+
+TEST(FixRattle, DefaultBindingsHasFourBindings) {
+    cpu::md::FixRattle rattle(1);
+    EXPECT_EQ(rattle.default_bindings().size(), 4u);
+}
+
+TEST(FixRattle, InitializeForcesWritesReactionVirialInEveryUnitStyle) {
+    for (const char* u : {"lj", "real", "metal"})
+        dyn_test::expect_initial_reaction_virial<cpu::md::FixRattle>(u);
+}
+
+TEST(FixRattle, InitializeForcesReactionCancelsPhysicalBondForce) {
+    auto f = dyn_test::rotor(0.0);
+    const ColKey<AccReal> force[3] = {kAtom_fx, kAtom_fy, kAtom_fz};
+    const double r[3] = {1.0 / 3, 2.0 / 3, 2.0 / 3};
+    for (int d = 0; d < 3; ++d) {
+        f.span(force[d])[0] = 1.3 * r[d];
+        f.span(force[d])[1] = -1.3 * r[d];
+    }
+    cpu::Context ctx;
+    ctx.units = units::from_style("real");
+    cpu::md::FixRattle fix(1.0);
+    fix.constrain_bond(0, 1);
+    fix.build({ctx, f});
+    fix.initialize_forces({ctx, f, slot_of(md::Phase::post_force), 0});
+    const auto& w = f.meta.get(kStress);
+    EXPECT_NEAR(w[0] + w[1] + w[2], -1.3, 1e-11);
+    for (int d = 0; d < 3; ++d) {
+        EXPECT_DOUBLE_EQ(f.span(force[d])[0], 1.3 * r[d]);
+        EXPECT_DOUBLE_EQ(f.span(force[d])[1], -1.3 * r[d]);
+    }
+}
+
+TEST(FixRattle, LaunchHoldsRigidRotorWithZeroMolecularPressure) {
+    dyn_test::expect_rigid_rotor_molecular_pressure<cpu::md::FixRattle>();
+}
+
+TEST(FixRattle, PackForwardCommXshakeAppliesBoxPbc) {
+    cpu::md::FixRattle rattle{1.0};
+    cpu::Frame frame = one_atom_box();
+    bind_frame(rattle, frame, ATV::md::Phase::post_integrate);
+    rattle.set_comm_mode(cpu::md::FixRattle::CommMode::XSHAKE);
+    int list[] = {0};
+    int pbc[] = {1, 0, 0};
+    double buf[3] = {};
+    EXPECT_EQ(rattle.comm_forward(), 3);
+    EXPECT_EQ(rattle.pack_forward_comm(1, list, buf, 1, pbc), 3);
+    EXPECT_DOUBLE_EQ(buf[0], 19.0);
+    EXPECT_DOUBLE_EQ(buf[1], 0.0);
+    EXPECT_DOUBLE_EQ(buf[2], 0.0);
+}
+
+TEST(FixRattle, PackForwardCommVpIgnoresPbc) {
+    cpu::md::FixRattle rattle{1.0};
+    cpu::Frame frame = one_atom_box();
+    bind_frame(rattle, frame, ATV::md::Phase::final_integrate);
+    rattle.set_comm_mode(cpu::md::FixRattle::CommMode::VP);
+    int list[] = {0};
+    int pbc[] = {1, 0, 0};
+    double buf[3] = {};
+    EXPECT_EQ(rattle.pack_forward_comm(1, list, buf, 1, pbc), 3);
+    EXPECT_DOUBLE_EQ(buf[0], 0.4);
+    EXPECT_DOUBLE_EQ(buf[1], 0.0);
+    EXPECT_DOUBLE_EQ(buf[2], 0.0);
+}
+
+TEST(FixRattle, PackForwardCommVIgnoresPbc) {
+    cpu::md::FixRattle rattle{1.0};
+    cpu::Frame frame = one_atom_box();
+    bind_frame(rattle, frame, ATV::md::Phase::final_integrate);
+    rattle.set_comm_mode(cpu::md::FixRattle::CommMode::V);
+    int list[] = {0};
+    int pbc[] = {1, 0, 0};
+    double buf[3] = {};
+    EXPECT_EQ(rattle.pack_forward_comm(1, list, buf, 1, pbc), 3);
+    EXPECT_DOUBLE_EQ(buf[0], 0.4);
+}
+
+TEST(FixRattle, AsConstraintReturnsProvider) {
+    cpu::md::FixRattle r{1.0};
+    r.constrain_bond(0, 0.9572);
+    EXPECT_NE(r.as_constraint(), nullptr);
 }

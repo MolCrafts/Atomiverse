@@ -1,5 +1,6 @@
 /// @file tests/cpu/frame/test_pbc.cpp
-/// @brief md::wrap_owned keeps r + H·image invariant (LAMMPS Domain::pbc).
+/// @brief Unit tests of `cpu::md::wrap_owned` (cpu/frame/pbc.h): it keeps
+///        r + H·image invariant (LAMMPS Domain::pbc).
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
@@ -24,7 +25,7 @@ double unwrapped(const cpu::Frame& f, int i, int a) {
 
 } // namespace
 
-TEST(WrapOwned, OrthorhombicWrapCountsImages) {
+TEST(Pbc, WrapOwnedCountsOrthorhombicImages) {
     cpu::Frame f(3);
     f.box = cpu::Box::orthorhombic(10.0, 12.0, 8.0);
     const double x[] = {10.5, -0.25, 3.0};
@@ -54,7 +55,7 @@ TEST(WrapOwned, OrthorhombicWrapCountsImages) {
                 << "row " << i << " axis " << a;
 }
 
-TEST(WrapOwned, TriclinicWrapKeepsUnwrappedPosition) {
+TEST(Pbc, WrapOwnedKeepsTriclinicUnwrappedPosition) {
     cpu::Frame f(2);
     Mat3 cell = Mat3::diagonal(10.0, 9.0, 8.0);
     cell(0, 1) = 2.5;  // xy tilt
@@ -88,7 +89,7 @@ TEST(WrapOwned, TriclinicWrapKeepsUnwrappedPosition) {
 
 // An int8 counter wrapped to -128 here; the int32 ImageInt must count past
 // ±127 crossings exactly (long transport / NEMD-drift runs).
-TEST(WrapOwned, ImageCountsPastTheInt8Range) {
+TEST(Pbc, WrapOwnedCountsImagesPastInt8Range) {
     cpu::Frame f(2);
     f.box = cpu::Box::orthorhombic(10.0, 10.0, 10.0);
     f.span(kAtom_image)(0, 0) = 127;

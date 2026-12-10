@@ -1,4 +1,4 @@
-/// @file test_device_integrals.cu
+/// @file tests/cuda/scf/test_device_integrals.cu
 /// @brief GPU integral kernel validation against CPU native (ground truth: libcint).
 ///
 /// Launches GPU kernels, copies results to host, compares element-by-element
@@ -29,7 +29,7 @@ static constexpr double kA2B = ATV::units::kAngstromInBohr;
 
 // ── Boys function ─────────────────────────────────────────────────────
 
-TEST(DeviceIntegrals, BoysF0) {
+TEST(DeviceIntegrals, LaunchBoysF0TestMatchesCpu) {
     // Generate test values: 0, small, medium, large
     std::vector<double> h_x = {0,           double(1e-15), double(0.01),
                                double(0.1), double(0.5),   double(1),
@@ -147,9 +147,9 @@ struct DeviceBasis {
     }
 };
 
-// ── 1e integrals: overlap ─────────────────────────────────────────────
+// ── 1e integrals: overlap, kinetic, nuclear ───────────────────────
 
-TEST(DeviceIntegrals, Overlap) {
+TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu) {
     DeviceBasis db;
     int nn = db.n_shells * db.n_shells;
 
@@ -163,74 +163,23 @@ TEST(DeviceIntegrals, Overlap) {
                                    db.n_prim, db.natm, nullptr);
     cudaDeviceSynchronize();
 
-    std::vector<double> h_S(nn);
+    std::vector<double> h_S(nn), h_T(nn), h_V(nn);
     cudaMemcpy(h_S.data(), d_S, nn * sizeof(double), cudaMemcpyDeviceToHost);
-
-    for (int i = 0; i < 2; ++i)
-        for (int j = 0; j < 2; ++j)
-            EXPECT_NEAR(static_cast<double>(h_S[i + j * 2]),
-                        static_cast<double>(db.ref.S(i, j)), 5e-7)
-                << "S(" << i << "," << j << ") GPU vs CPU mismatch";
-
-    cudaFree(d_S);
-    cudaFree(d_T);
-    cudaFree(d_V);
-}
-
-// ── 1e integrals: kinetic ─────────────────────────────────────────────
-
-TEST(DeviceIntegrals, Kinetic) {
-    DeviceBasis db;
-    int nn = db.n_shells * db.n_shells;
-
-    double *d_S, *d_T, *d_V;
-    cudaMalloc(&d_S, nn * sizeof(double));
-    cudaMalloc(&d_T, nn * sizeof(double));
-    cudaMalloc(&d_V, nn * sizeof(double));
-
-    cuda::scf::launch_1e_integrals(d_S, d_T, d_V, db.d_alpha, db.d_coeff,
-                                   db.d_centers, db.d_Z, db.d_pos, db.n_shells,
-                                   db.n_prim, db.natm, nullptr);
-    cudaDeviceSynchronize();
-
-    std::vector<double> h_T(nn);
     cudaMemcpy(h_T.data(), d_T, nn * sizeof(double), cudaMemcpyDeviceToHost);
-
-    for (int i = 0; i < 2; ++i)
-        for (int j = 0; j < 2; ++j)
-            EXPECT_NEAR(static_cast<double>(h_T[i + j * 2]),
-                        static_cast<double>(db.ref.T(i, j)), 5e-7)
-                << "T(" << i << "," << j << ") GPU vs CPU mismatch";
-
-    cudaFree(d_S);
-    cudaFree(d_T);
-    cudaFree(d_V);
-}
-
-// ── 1e integrals: nuclear ─────────────────────────────────────────────
-
-TEST(DeviceIntegrals, Nuclear) {
-    DeviceBasis db;
-    int nn = db.n_shells * db.n_shells;
-
-    double *d_S, *d_T, *d_V;
-    cudaMalloc(&d_S, nn * sizeof(double));
-    cudaMalloc(&d_T, nn * sizeof(double));
-    cudaMalloc(&d_V, nn * sizeof(double));
-
-    cuda::scf::launch_1e_integrals(d_S, d_T, d_V, db.d_alpha, db.d_coeff,
-                                   db.d_centers, db.d_Z, db.d_pos, db.n_shells,
-                                   db.n_prim, db.natm, nullptr);
-    cudaDeviceSynchronize();
-
-    std::vector<double> h_V(nn);
     cudaMemcpy(h_V.data(), d_V, nn * sizeof(double), cudaMemcpyDeviceToHost);
 
     for (int i = 0; i < 2; ++i)
-        for (int j = 0; j < 2; ++j)
+        for (int j = 0; j < 2; ++j) {
+            EXPECT_NEAR(static_cast<double>(h_S[i + j * 2]),
+                        static_cast<double>(db.ref.S(i, j)), 5e-7)
+                << "S(" << i << "," << j << ") GPU vs CPU mismatch";
+            EXPECT_NEAR(static_cast<double>(h_T[i + j * 2]),
+                        static_cast<double>(db.ref.T(i, j)), 5e-7)
+                << "T(" << i << "," << j << ") GPU vs CPU mismatch";
             EXPECT_NEAR(static_cast<double>(h_V[i + j * 2]),
                         static_cast<double>(db.ref.V(i, j)), 5e-7)
                 << "V(" << i << "," << j << ") GPU vs CPU mismatch";
+        }
 
     cudaFree(d_S);
     cudaFree(d_T);
@@ -239,7 +188,7 @@ TEST(DeviceIntegrals, Nuclear) {
 
 // ── 2e integrals: ERI ─────────────────────────────────────────────────
 
-TEST(DeviceIntegrals, ERI) {
+TEST(DeviceIntegrals, LaunchEriMatchesCpu) {
     DeviceBasis db;
     int n4 = 16;
 
@@ -350,7 +299,7 @@ struct PrimitiveQuartet {
 
 } // namespace
 
-TEST(DeviceIntegrals, SpPrimitiveHermiteOrdersZeroThroughFour) {
+TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {
         PrimitiveQuartet input(mask);
         cuda::scf::launch_eri_sp(
@@ -393,7 +342,8 @@ TEST(DeviceIntegrals, SpPrimitiveHermiteOrdersZeroThroughFour) {
     }
 }
 
-TEST(DeviceIntegrals, SpExactZeroPrefactorPreservesExceptionalArithmetic) {
+TEST(DeviceIntegrals,
+     LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
     for (double separation : {1e3, 1e200}) {
         SCOPED_TRACE(separation);
         PrimitiveQuartet input(15);
@@ -437,7 +387,7 @@ TEST(DeviceIntegrals, SpExactZeroPrefactorPreservesExceptionalArithmetic) {
     }
 }
 
-TEST(DeviceIntegrals, SpPrimitiveRaisedHermiteOrderFive) {
+TEST(DeviceIntegrals, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive) {
     PrimitiveQuartet input(15);
     const int n = input.n;
     const int component[4] = {0, 1, 2, 0};
@@ -511,11 +461,4 @@ TEST(DeviceIntegrals, SpPrimitiveRaisedHermiteOrderFive) {
                 << "raised p quartet atom=" << a << " axis=" << axis;
 }
 
-#else
-
-#include <gtest/gtest.h>
-TEST(DeviceIntegrals, Disabled) {
-    GTEST_SKIP() << "Device integral tests require -DATV_BUILD_HF=ON";
-}
-
-#endif
+#endif // ATV_HAS_HF

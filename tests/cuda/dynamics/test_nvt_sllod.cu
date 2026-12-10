@@ -1,16 +1,21 @@
 /// @file tests/cuda/dynamics/test_nvt_sllod.cu
-/// @brief cuda::md::NvtSllod against the same-settings CPU class: one step
-///        (positions, velocities, image flags, cell) for an edge and a shear
-///        direction; a tchain = 3 run (chain variables, unwrapped state);
-///        and a shear across the flip threshold (device-decided flip).
+/// @brief Unit tests of `cuda::md::NvtSllod` (cuda/dynamics/nvt_sllod.cuh)
+///        against the same-settings CPU class: one step (positions,
+///        velocities, image flags, cell) for an edge and a shear direction; a
+///        tchain = 3 run (chain variables, unwrapped state); a shear across
+///        the flip threshold (device-decided flip); the general-cell dispatch
+///        a shear direction requests (`tilts_box`); and one MD step through
+///        the driver in every units style.
 #include <cmath>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <string>
 #include <type_traits>
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/plan.h"
 #include "atomiverse/core/sllod_flow.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/context.h"
@@ -19,8 +24,10 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/dynamics/md_parity_helpers.h"
 
 using namespace ATV;
 
@@ -130,70 +137,69 @@ void expect_same_state(const cpu::Frame& device, const cpu::Frame& reference,
                 << "cell(" << a << "," << b << ")";
 }
 
-class CudaNvtSllodStep : public testing::TestWithParam<int> {};
-
 } // namespace
 
-TEST_P(CudaNvtSllodStep, MatchesCpuPositionsVelocitiesImagesAndCell) {
-    const int direction = GetParam();
-    // A large rate so the streaming profile moves rows across faces in one
-    // step (rows 0, 2, 3 and 4 sit within 0.1 Å of a face).
-    const double rate = 0.02;
-    cpu::Frame reference = sheared_input();
-    cpu_run(reference, direction, rate, 1, 1);
-    cpu::Frame device = sheared_input();
-    cuda_run(device, direction, rate, 1, 1);
-
-    int crossings = 0;
-    for (int i = 0; i < kN; ++i) {
-        EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i], kTol)
-            << "row " << i;
-        EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i], kTol)
-            << "row " << i;
-        EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i], kTol)
-            << "row " << i;
-        for (int d = 0; d < 3; ++d)
-            crossings += std::abs(int(reference.span(kAtom_image)(i, d)));
-    }
-    expect_same_state(device, reference, kTol);
-    EXPECT_GT(crossings, 0) << "no row crossed a face; images untested";
-    // The deformed slot actually moved.
-    const int ab[6][2] = {{0, 0}, {1, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}};
-    const double h0[6] = {10.0, 9.0, 8.0, 0.0, 0.0, 0.0};
-    EXPECT_NE(reference.box.cell()(ab[direction][0], ab[direction][1]),
-              h0[direction]);
-}
-
 // x edge (box grows, symmetric origin shift) and xy shear (tilt grows).
-INSTANTIATE_TEST_SUITE_P(EdgeAndShear, CudaNvtSllodStep, testing::Values(0, 5));
+TEST(NvtSllod, LaunchMatchesCpuPositionsVelocitiesImagesAndCell) {
+    for (const int direction : {0, 5}) {
+        SCOPED_TRACE("direction " + std::to_string(direction));
+        // A large rate so the streaming profile moves rows across faces in one
+        // step (rows 0, 2, 3 and 4 sit within 0.1 Å of a face).
+        const double rate = 0.02;
+        cpu::Frame reference = sheared_input();
+        cpu_run(reference, direction, rate, 1, 1);
+        cpu::Frame device = sheared_input();
+        cuda_run(device, direction, rate, 1, 1);
 
-class CudaNvtSllodChain : public testing::TestWithParam<int> {};
-
-TEST_P(CudaNvtSllodChain, ThreeLinkChainMatchesCpuAfterEightSteps) {
-    const int direction = GetParam();
-    const double rate = 0.005;
-    cpu::Frame reference = sheared_input();
-    const auto want = cpu_run(reference, direction, rate, 8, 3);
-    cpu::Frame device = sheared_input();
-    const auto got = cuda_run(device, direction, rate, 8, 3);
-    ASSERT_EQ(got.eta.size(), 3u);
-    ASSERT_EQ(want.eta.size(), 3u);
-    for (int k = 0; k < 3; ++k) {
-        EXPECT_NEAR(got.eta[k], want.eta[k],
-                    1e3 * kTol * (1e-6 + std::abs(want.eta[k])))
-            << "link " << k;
-        EXPECT_NEAR(got.eta_dot[k], want.eta_dot[k],
-                    1e3 * kTol * (1e-9 + std::abs(want.eta_dot[k])))
-            << "link " << k;
+        int crossings = 0;
+        for (int i = 0; i < kN; ++i) {
+            EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i],
+                        kTol)
+                << "row " << i;
+            EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i],
+                        kTol)
+                << "row " << i;
+            EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i],
+                        kTol)
+                << "row " << i;
+            for (int d = 0; d < 3; ++d)
+                crossings += std::abs(int(reference.span(kAtom_image)(i, d)));
+        }
+        expect_same_state(device, reference, kTol);
+        EXPECT_GT(crossings, 0) << "no row crossed a face; images untested";
+        // The deformed slot actually moved.
+        const int ab[6][2] = {{0, 0}, {1, 1}, {2, 2}, {1, 2}, {0, 2}, {0, 1}};
+        const double h0[6] = {10.0, 9.0, 8.0, 0.0, 0.0, 0.0};
+        EXPECT_NE(reference.box.cell()(ab[direction][0], ab[direction][1]),
+                  h0[direction]);
     }
-    EXPECT_NE(want.eta_dot[2], 0.0) << "the outer link must move";
-    expect_same_state(device, reference, 10 * kTol);
 }
 
-INSTANTIATE_TEST_SUITE_P(EdgeAndShear, CudaNvtSllodChain,
-                         testing::Values(0, 3, 5));
+// x edge, yz and xy shear.
+TEST(NvtSllod, LaunchThreeLinkChainMatchesCpuAfterEightSteps) {
+    for (const int direction : {0, 3, 5}) {
+        SCOPED_TRACE("direction " + std::to_string(direction));
+        const double rate = 0.005;
+        cpu::Frame reference = sheared_input();
+        const auto want = cpu_run(reference, direction, rate, 8, 3);
+        cpu::Frame device = sheared_input();
+        const auto got = cuda_run(device, direction, rate, 8, 3);
+        ASSERT_EQ(got.eta.size(), 3u);
+        ASSERT_EQ(want.eta.size(), 3u);
+        for (int k = 0; k < 3; ++k) {
+            EXPECT_NEAR(got.eta[k], want.eta[k],
+                        1e3 * kTol * (1e-6 + std::abs(want.eta[k])))
+                << "link " << k;
+            EXPECT_NEAR(got.eta_dot[k], want.eta_dot[k],
+                        1e3 * kTol * (1e-9 + std::abs(want.eta_dot[k])))
+                << "link " << k;
+        }
+        EXPECT_NE(want.eta_dot[2], 0.0) << "the outer link must move";
+        expect_same_state(device, reference, 10 * kTol);
+    }
+}
 
-TEST(CudaNvtSllod, DeviceDecidedFlipMatchesCpu) {
+TEST(NvtSllod, LaunchFlipsCellAtDeviceDecidedStepLikeCpu) {
     // xy from 4.8 on lx = 10 grows 0.09 per step: decided at the third
     // end_of_step, executed at the fourth pre_exchange on both backends.
     Mat3 cell = Mat3::diagonal(10.0, 9.0, 8.0);
@@ -208,4 +214,32 @@ TEST(CudaNvtSllod, DeviceDecidedFlipMatchesCpu) {
         EXPECT_NEAR(device.box.cell()(0, 1), tilt, 1e-12) << steps;
         expect_same_state(device, reference, 10 * kTol);
     }
+}
+
+TEST(NvtSllod, TiltsBoxKeepsGeneralCellDispatchForShear) {
+    // An orthorhombic cell that an xy SLLOD run will tilt: the host-side
+    // geometry specialization must be the general one from the first step.
+    for (int direction : {0, 5}) {
+        cpu::Frame host(4);
+        for (int i = 0; i < 4; ++i) {
+            host.span(kAtom_x)[i] = 1.0 + i;
+            host.span(kAtom_mass)[i] = 1.0;
+        }
+        host.box = cpu::Box::cubic(10.0);
+        ATV::cuda::md::NvtSllod sllod(300.0, 100.0, 1.0, 1e-5, direction);
+        PlanBuilder<ATV::cuda::Component> builder;
+        builder.add({slot_of(md::Phase::initial_integrate), 0, &sllod});
+        auto plan = builder.build(ATV::slot_count<md::Phase>());
+        ATV::cuda::Backend backend;
+        backend.init();
+        backend.load(plan);
+        backend.materialize(host);
+        EXPECT_EQ(backend.context().host_box.ortho, direction < 3)
+            << "direction " << direction;
+        backend.shutdown();
+    }
+}
+
+TEST(NvtSllod, LaunchMatchesCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu("NvtSllod");
 }

@@ -1,12 +1,15 @@
 /// @file tests/cpu/multiscale/test_qmmm_electrostatic.cpp
-/// @brief Unit: QmmmElectrostatic bind/throw (esmm-qmmm-03).
+/// @brief Unit tests of `cpu::QmmmElectrostatic`
+///        (cpu/multiscale/qmmm_electrostatic.h): build with its engine slot
+///        (esmm-qmmm-03). Engine / mask validation is QmSubsystem's
+///        (internal/test_qm_subsystem.cpp).
 ///
 /// Multi-iter RHF/RKS launch energy/force pins: regressions/multiscale/*
 /// (e2e-in-tests wave-2).
 
 #ifdef ATV_HAS_HF
 
-#include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -17,9 +20,6 @@
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
 #include "atomiverse/cpu/scf/methods.h"
-#ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
-#endif
 
 using namespace ATV;
 
@@ -65,38 +65,9 @@ cpu::Frame make_embed_h2o() {
 
 } // namespace
 
-#ifdef ATV_HAS_SEMIEMPIRICAL
-TEST(QmmmElectrostatic, Am1EngineThrowsNamed) {
-    auto f = make_embed_h2o();
-    cpu::QmmmElectrostatic qmmm{{}, 10.0, 20.0};
-    qmmm.set_engine(cpu::semiempirical::AM1{});
-    cpu::Context ctx;
-    cpu::BuildContext b{ctx, f};
-    EXPECT_THROW(
-        {
-            try {
-                qmmm.build(b);
-            } catch (const std::runtime_error& e) {
-                EXPECT_NE(std::string(e.what()).find("am1"), std::string::npos);
-                throw;
-            }
-        },
-        std::runtime_error);
-}
-
-#endif
-
-TEST(QmmmElectrostatic, RhfBuildSucceedsWithoutLaunch) {
-    auto f = make_embed_h2o();
-    cpu::QmmmElectrostatic qmmm{{}, 10.0, 20.0};
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    qmmm.set_engine(std::move(rhf));
-    cpu::Context ctx;
-    cpu::BuildContext b{ctx, f};
-    EXPECT_NO_THROW(qmmm.build(b));
-}
-
-TEST(QmmmElectrostatic, EngineSwapRhfRksBuildOnly) {
+// Build hands the engine to QmSubsystem with the embed cutoff and rank
+// count of the component; both Gaussian embedding engines are accepted.
+TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines) {
     auto f = make_embed_h2o();
     cpu::Context ctx;
     {
@@ -114,6 +85,4 @@ TEST(QmmmElectrostatic, EngineSwapRhfRksBuildOnly) {
     }
 }
 
-#else
-TEST(QmmmElectrostatic, SkippedWithoutHF) { GTEST_SKIP() << "ATV_HAS_HF off"; }
-#endif
+#endif // ATV_HAS_HF

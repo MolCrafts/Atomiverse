@@ -2,11 +2,11 @@
 /// @brief Unit tests for `cpu::XyzRecorder` — the MD-phase XYZ trajectory sink.
 ///
 /// One concern per test: the
-/// stride gate (cadence), truncate-then-append across recorders, the content
+/// frame counter, the stride gate (cadence), truncate-then-append across recorders, the content
 /// of a written frame, and the LAMMPS step convention (frame `s` is the state
 /// after `s` steps — checked against an independent driver that ran exactly
 /// `s` steps — steps 0, k, …, n, a continued run writing its boundary step
-/// once). The recorder is exercised through a minimal deterministic LJ
+/// once, an early-stopped minimization writing its final state). The recorder is exercised through a minimal deterministic LJ
 /// `cpu::md::MD` run because its hooks read `ctx.step` and `ctx.runtime` —
 /// there is no smaller way to drive it — but nothing here is a physics claim.
 /// Serial, sub-second, no MPI, tmp files only.
@@ -32,6 +32,13 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/record/xyz_recorder.h"
+
+#ifdef ATV_HAS_MINIMIZER
+#include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/minimize/minimize.h"
+
+#include "cpu/minimize/minimize_output_helpers.h"
+#endif
 
 using namespace ATV;
 
@@ -156,7 +163,7 @@ void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps) {
 // whose completed-step count is a multiple of freq writes another, so a
 // 10-step run at freq 5 writes steps 0, 5 and 10 — **3 frames**, the final
 // state included.
-TEST(XyzRecorderTest, StrideGateWritesStepsZeroFiveAndTenOfATenStepRun) {
+TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk) {
     const std::string path = fresh_tmp_path("atv_xyz_recorder_cadence.xyz");
 
     // Borrowed (`set_record_ref`) so `n_frames_written()` is still reachable
@@ -197,7 +204,7 @@ TEST(XyzRecorderTest, StrideGateWritesStepsZeroFiveAndTenOfATenStepRun) {
 // The first launched write truncates, every later write of the SAME recorder
 // appends. A second, fresh recorder on the same path therefore starts the
 // file over — it must not extend the previous run's trajectory.
-TEST(XyzRecorderTest, FreshRecorderOnSamePathTruncatesInsteadOfAppending) {
+TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite) {
     const std::string path = fresh_tmp_path("atv_xyz_recorder_truncate.xyz");
 
     run_lj_md_with_recorder(path, /*freq=*/2, /*n_steps=*/6);
@@ -221,7 +228,7 @@ TEST(XyzRecorderTest, FreshRecorderOnSamePathTruncatesInsteadOfAppending) {
 // count line, comment line carrying the cell and the typed meta the recorder
 // stamps, then `symbol x y z` per atom. The meta ORDER inside the comment is
 // not asserted — molpy iterates a hash map, so only presence is stable.
-TEST(XyzRecorderTest, WrittenFrameCarriesLatticeStepAndFiniteCoordinates) {
+TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates) {
     const std::string path = fresh_tmp_path("atv_xyz_recorder_content.xyz");
 
     run_lj_md_with_recorder(path, /*freq=*/1, /*n_steps=*/1);
@@ -335,8 +342,7 @@ void expect_frame_is(const XyzFrame& f, const cpu::Frame& ref) {
 
 // A fresh 6-step run at freq 3 writes steps 0, 3, 6, each frame the state
 // after exactly that many steps; the last is the state run() handed back.
-TEST(XyzRecorderTest,
-     FreshRunWritesZeroThroughNEachTheStateAfterThatManySteps) {
+TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep) {
     const std::string path = fresh_tmp_path("atv_xyz_recorder_lammps.xyz");
     cpu::Frame frame = make_moving_lj_frame();
     {
@@ -370,7 +376,7 @@ TEST(XyzRecorderTest,
 
 // Continued `run(cpu::Frame&, …)` calls extend one trajectory and write the
 // boundary step once.
-TEST(XyzRecorderTest, ContinuedRunWritesTheBoundaryStepOnce) {
+TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten) {
     const std::string path = fresh_tmp_path("atv_xyz_recorder_continued.xyz");
     {
         cpu::Frame frame = make_moving_lj_frame();
@@ -392,3 +398,34 @@ TEST(XyzRecorderTest, ContinuedRunWritesTheBoundaryStepOnce) {
     std::error_code ec;
     std::filesystem::remove(path, ec);
 }
+
+// ── 5. Early stop in a minimization ─────────────────────────────────────
+//
+// LAMMPS `minimize`: a stop before MAXITER forces a dump of the final state
+// (src/min.cpp Min::run). Fixture and oracle: minimize_output_helpers.h.
+
+#ifdef ATV_HAS_MINIMIZER
+
+TEST(XyzRecorder, FinalOutputWritesEarlyStopState) {
+    namespace mo = atv_test::minimize_output;
+    const std::string path = mo::fresh_tmp("atv_min_xyzrec_stop.xyz");
+    {
+        cpu::Frame frame = mo::make_frame();
+        cpu::minimizer::Minimize opt;
+        mo::mount(opt);
+        opt.add_criterion(mo::StopAfter{5});
+        opt.on(minimizer::Phase::end_of_step)
+            .add(cpu::XyzRecorder{path, 2}, +10);
+        opt.build();
+        opt.run(frame, 50);
+    }
+    const auto frames = mo::read_xyz(path);
+    EXPECT_EQ(mo::steps_of(frames), (std::vector<long long>{0, 2, 4, 5}));
+    for (const auto& f : frames)
+        mo::expect_positions_are(f.pos,
+                                 mo::state_after(static_cast<int>(f.step)));
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+#endif // ATV_HAS_MINIMIZER

@@ -115,12 +115,9 @@ void check_cache_equivalence(ATV::cpu::xc::XCType xc, bool is_gga,
 
 // ── ac-001: cached vs rebuild bitwise equality ─────────────────────────
 
-TEST(TestXcGridEngine, CachedBasisMatchesRebuild_LDA) {
+TEST(XcGridEngine, EvaluateXcBatchedCachedBasisMatchesRebuild) {
     check_cache_equivalence(ATV::cpu::xc::XCType::LSDA, /*is_gga=*/false,
                             "LDA cache vs rebuild");
-}
-
-TEST(TestXcGridEngine, CachedBasisMatchesRebuild_PBE) {
     // GGA path also exercises the cached AO gradient blocks.
     check_cache_equivalence(ATV::cpu::xc::XCType::PBE, /*is_gga=*/true,
                             "PBE cache vs rebuild");
@@ -128,7 +125,7 @@ TEST(TestXcGridEngine, CachedBasisMatchesRebuild_PBE) {
 
 // ── build() latches the built + gga flags ──────────────────────────────
 
-TEST(TestXcGridEngine, BuildSetsBuiltAndGgaFlags) {
+TEST(XCGridBasis, BuildSetsBuiltAndGgaFlags) {
     auto frame = make_h2();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::STO3G};
     const int N = pack.n_ao_cart();
@@ -252,7 +249,7 @@ void expect_near_2d(const xt::xtensor<double, 2>& a,
 
 } // namespace
 
-TEST(TestXcGridEngine, BlockedEngineMatchesPointwiseQuadrature) {
+TEST(XcGridEngine, EvaluateXcBatchedMatchesPointwiseQuadrature) {
     auto frame = make_water();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::Pople631Gs};
     const std::size_t N = pack.n_ao_cart();
@@ -276,7 +273,7 @@ TEST(TestXcGridEngine, BlockedEngineMatchesPointwiseQuadrature) {
     }
 }
 
-TEST(TestXcGridEngine, RestrictedSingleChannelEqualsCollinear) {
+TEST(XcGridEngine, EvaluateXcBatchedRestrictedEqualsCollinear) {
     auto frame = make_water();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::Pople631Gs};
     const std::size_t N = pack.n_ao_cart();
@@ -298,14 +295,6 @@ TEST(TestXcGridEngine, RestrictedSingleChannelEqualsCollinear) {
         EXPECT_NEAR(r.E_xc, c.E_xc, 1e-12);
         EXPECT_EQ(r.n_alpha_integrated, r.n_beta_integrated);
     }
-}
-
-#else
-
-#include <gtest/gtest.h>
-TEST(TestXcGridEngine, SkippedNoBuildHF) {
-    GTEST_SKIP()
-        << "ATV_BUILD_HF=OFF — XC grid engine tests require -DATV_BUILD_HF=ON";
 }
 
 #endif // ATV_HAS_HF

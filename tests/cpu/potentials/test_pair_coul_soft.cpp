@@ -11,7 +11,12 @@
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 
+#include "cpu/potentials/ghost_charge_helpers.h"
+#include "cpu/potentials/pair_virial_helpers.h"
+
 using namespace ATV;
+
+namespace pot_test = atv_test::potentials;
 
 namespace {
 
@@ -54,13 +59,17 @@ void zero_ef(cpu::Frame& f) {
 
 } // namespace
 
-TEST(PairCoulSoft, NameAndDefaults) {
+TEST(PairCoulSoft, NameIsCoulSoft) {
     cpu::PairCoulSoft soft(10.0, 1.0);
     EXPECT_EQ(soft.name(), "coul/soft");
+}
+
+TEST(PairCoulSoft, ConstructorDefaultsLambdaToOne) {
+    cpu::PairCoulSoft soft(10.0, 1.0);
     EXPECT_DOUBLE_EQ(soft.lambda, 1.0);
 }
 
-TEST(PairCoulSoft, LambdaOneMatchesShiftedHardCoulomb) {
+TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb) {
     // PairCoulCut is unshifted; λ=1 soft uses shifted hard Coulomb:
     // V = k qi qj (1/r − 1/rc), F_r = k |qi qj| / r²
     const double r = 3.0, rc = 10.0;
@@ -85,7 +94,7 @@ TEST(PairCoulSoft, LambdaOneMatchesShiftedHardCoulomb) {
     EXPECT_NEAR(std::fabs(f_soft.span(kAtom_fx)[0]), Fr_ref, 1e-12);
 }
 
-TEST(PairCoulSoft, IntermediateLambdaClosedForm) {
+TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm) {
     // Goldens from Beutler map (python3, 2026-07-23).
     const double r = 3.0, rc = 10.0, lam = 0.5, alpha = 0.5, p = 1.0, sc = 1.0;
     // Beutler goldens were evaluated at qqr2e = units::coulomb. The engine
@@ -108,4 +117,14 @@ TEST(PairCoulSoft, IntermediateLambdaClosedForm) {
     EXPECT_NEAR(f.meta.get(kEnergy), E_ref, 1e-10);
     EXPECT_NEAR(std::fabs(f.span(kAtom_fx)[0]), Fr_ref, 1e-10);
     EXPECT_NEAR(f.span(kAtom_fx)[0] + f.span(kAtom_fx)[1], 0.0, 1e-12);
+}
+
+TEST(PairCoulSoft, LaunchAppliesForceAndStressRequestsIndependently) {
+    pot_test::expect_force_and_stress_requests_independent(
+        cpu::PairCoulSoft{pot_test::kVirialCutoff, 1.0});
+}
+
+TEST(PairCoulSoft, DeclareGhostsReadsChargeAtStableFreshness) {
+    const cpu::PairCoulSoft coul_soft{/*cutoff=*/9.0, /*sigma_c=*/3.0};
+    pot_test::expect_declares_ghost_charge_read_at_stable_freshness(coul_soft);
 }

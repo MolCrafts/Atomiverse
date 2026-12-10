@@ -1,5 +1,7 @@
 /// @file tests/cpu/observe/test_species_density_profile.cpp
-/// @brief Unit: SpeciesDensityProfile per-species ρ_s(z) binning + run mean.
+/// @brief Unit tests of `cpu::SpeciesDensityProfile`
+///        (cpu/observe/species_density_profile.h): per-species ρ_s(z)
+///        binning + run mean.
 
 #include <gtest/gtest.h>
 
@@ -37,7 +39,8 @@ cpu::Frame three_ion_slab() {
 
 } // namespace
 
-TEST(SpeciesDensityProfile, InvalidCtorThrows) {
+TEST(SpeciesDensityProfile,
+     ConstructorRejectsNoSpeciesNonPositiveBinsOrEmptyWindow) {
     EXPECT_THROW(SpeciesDensityProfile({}, 10, 0.0, 10.0),
                  std::invalid_argument);
     EXPECT_THROW(SpeciesDensityProfile({1}, 0, 0.0, 10.0),
@@ -50,7 +53,7 @@ TEST(SpeciesDensityProfile, InvalidCtorThrows) {
                  std::invalid_argument);
 }
 
-TEST(SpeciesDensityProfile, InstantaneousBinning) {
+TEST(SpeciesDensityProfile, LaunchBinsInstantaneousDensityPerSpecies) {
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1, 2}, /*n_bins=*/10, /*z_min=*/0.0,
                               /*z_max=*/10.0);
@@ -77,7 +80,7 @@ TEST(SpeciesDensityProfile, InstantaneousBinning) {
     EXPECT_EQ(obs.binned_count(1), 1);
 }
 
-TEST(SpeciesDensityProfile, WindowExcludesOutsideAtoms) {
+TEST(SpeciesDensityProfile, LaunchExcludesAtomsOutsideWindow) {
     auto f = three_ion_slab();
     // Window [3, 8): the z=1.5 cation falls outside.
     SpeciesDensityProfile obs({1, 2}, /*n_bins=*/5, /*z_min=*/3.0,
@@ -93,7 +96,7 @@ TEST(SpeciesDensityProfile, WindowExcludesOutsideAtoms) {
     EXPECT_NEAR(obs.density(1)[2], 0.01, 1e-15);
 }
 
-TEST(SpeciesDensityProfile, MeanAccumulatesOverLaunches) {
+TEST(SpeciesDensityProfile, LaunchAccumulatesRunMeanDensity) {
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1}, /*n_bins=*/10, /*z_min=*/0.0,
                               /*z_max=*/10.0);
@@ -114,6 +117,19 @@ TEST(SpeciesDensityProfile, MeanAccumulatesOverLaunches) {
     EXPECT_NEAR(obs.mean_density(0, 2), 0.005, 1e-15);
     // Bin 5 held one cation both launches → mean 0.01 Å⁻³.
     EXPECT_NEAR(obs.mean_density(0, 5), 0.01, 1e-15);
+}
+
+// Reset clears the run mean; the instantaneous profile of the last launch
+// survives.
+TEST(SpeciesDensityProfile, ResetClearsRunMeanButKeepsInstantaneousDensity) {
+    auto f = three_ion_slab();
+    SpeciesDensityProfile obs({1}, /*n_bins=*/10, /*z_min=*/0.0,
+                              /*z_max=*/10.0);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    obs.launch(lc);
+    f.span(kAtom_z)[0] = 2.5;
+    obs.launch(lc);
 
     obs.reset();
     EXPECT_EQ(obs.n_samples(), 0);
@@ -122,7 +138,7 @@ TEST(SpeciesDensityProfile, MeanAccumulatesOverLaunches) {
     EXPECT_NEAR(obs.density(0)[5], 0.01, 1e-15);
 }
 
-TEST(SpeciesDensityProfile, NormalizationSumsToCountOverVolume) {
+TEST(SpeciesDensityProfile, LaunchNormalizesDensityToBinnedCountOverVolume) {
     auto f = three_ion_slab();
     SpeciesDensityProfile obs({1, 2}, /*n_bins=*/20, /*z_min=*/0.0,
                               /*z_max=*/10.0);

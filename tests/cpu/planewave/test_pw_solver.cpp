@@ -1,0 +1,51 @@
+/// @file tests/cpu/planewave/test_pw_solver.cpp
+/// @brief Unit tests of `cpu::pw::PW` (cpu/planewave/pw_solver.h) as a
+///        Driver node: nested mounting on one Runtime and the quantities it
+///        declares to provide. No SCF is run.
+
+#include <memory>
+#include <stdexcept>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
+
+using ATV::cpu::pw::GthPseudopotential;
+using ATV::cpu::pw::PW;
+
+namespace {
+constexpr double kEcutRy = 30.0; // [Ry]
+constexpr int kKMesh = 4;        // Monkhorst-Pack points per dimension
+
+PW hydrogen_method() {
+    return PW{
+        {std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
+        kEcutRy,
+        kKMesh};
+}
+} // namespace
+
+TEST(PW, BuildOnBindsNestedMethodToOneRuntimeUntilDestroyed) {
+    PW method = hydrogen_method();
+    ATV::cpu::Runtime runtime;
+    ATV::cpu::Runtime other;
+    ATV::cpu::DriverNode& node = method;
+    // A nested PW attaches to its parent Runtime and refuses a second one.
+    EXPECT_NO_THROW(node.build_on(runtime));
+    EXPECT_THROW(node.build_on(other), std::logic_error);
+    node.destroy_on(runtime);
+    EXPECT_NO_THROW(node.build_on(other));
+    node.destroy_on(other);
+}
+
+TEST(PW, ProvidesEnergyIsTrue) {
+    const PW method = hydrogen_method();
+    EXPECT_TRUE(method.provides_energy());
+}
+
+TEST(PW, ProvidesForceIsTrue) {
+    const PW method = hydrogen_method();
+    EXPECT_TRUE(method.provides_force());
+}

@@ -1,3 +1,10 @@
+/// @file tests/cuda/evaluate/test_evaluate.cu
+/// @brief Unit tests of `cuda::Evaluate::run` (cuda/evaluate/evaluate.cuh):
+///        a failed build or launch discards the pass's results, tears the
+///        device state down and leaves the same component retryable; a
+///        failing destroy does not stop the cleanup of the others and does
+///        not mask the launch error.
+
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include <gtest/gtest.h>
@@ -59,9 +66,10 @@ class FailingEvaluator : public cuda::Component {
     std::string label_;
 };
 
-class CudaEvaluateRecovery : public ::testing::TestWithParam<bool> {};
+/// @brief Parameter: true = the build fails, false = the launch fails.
+class Evaluate : public ::testing::TestWithParam<bool> {};
 
-TEST_P(CudaEvaluateRecovery, FailedPassDiscardsResultsAndSameObjectRetries) {
+TEST_P(Evaluate, RunDiscardsFailedPassAndRetriesSameComponent) {
     FailingEvaluator component;
     cuda::Evaluate evaluator;
     evaluator.set_evaluator_ref(component);
@@ -117,11 +125,9 @@ TEST_P(CudaEvaluateRecovery, FailedPassDiscardsResultsAndSameObjectRetries) {
     EXPECT_NE(evaluator.summary().find("failing_evaluator"), std::string::npos);
 }
 
-INSTANTIATE_TEST_SUITE_P(BuildOrLaunch, CudaEvaluateRecovery,
-                         ::testing::Bool());
+INSTANTIATE_TEST_SUITE_P(BuildOrLaunch, Evaluate, ::testing::Bool());
 
-TEST(CudaEvaluateRecovery,
-     DestroyFailureContinuesCleanupAndPreservesLaunchError) {
+TEST(Evaluate, RunContinuesCleanupWhenDestroyFailsAndKeepsLaunchError) {
     FailingEvaluator earlier("earlier"), failing;
     cuda::Evaluate evaluator;
     evaluator.on(evaluate::Phase::evaluate).add_ref(earlier, -1);

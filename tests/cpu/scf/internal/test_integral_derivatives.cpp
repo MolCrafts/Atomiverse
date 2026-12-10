@@ -1,0 +1,92 @@
+/// @file tests/cpu/scf/internal/test_integral_derivatives.cpp
+/// @brief Unit tests of `cpu::scf::IntegralDerivPack`
+///        (cpu/scf/internal/integral_derivatives.h) on a spherical basis
+///        (H2O/def2-SVP): the derivative tensors carry the spherical AO
+///        dimension, and the analytic dS equals the central difference of the
+///        spherical overlap. No SCF.
+
+#include <gtest/gtest.h>
+
+#include <xtensor/views/xview.hpp>
+
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/internal/integral_derivatives.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+
+using namespace ATV;
+using cpu::scf::BasisSet;
+
+namespace {
+
+cpu::Frame water() {
+    cpu::Frame f(3);
+    auto x = f.span(kAtom_x);
+    auto y = f.span(kAtom_y);
+    auto z = f.span(kAtom_z);
+    auto t = f.span(kAtom_atomic_number);
+    t[0] = 8;
+    x[0] = 0.0;
+    y[0] = 0.0;
+    z[0] = 0.1173;
+    t[1] = 1;
+    x[1] = 0.0;
+    y[1] = 0.7572;
+    z[1] = -0.4692;
+    t[2] = 1;
+    x[2] = 0.0;
+    y[2] = -0.7572;
+    z[2] = -0.4692;
+    f.box = cpu::Box::cubic(50.0);
+    return f;
+}
+
+} // namespace
+
+/// ac-002: the spherical derivative pack reports spherical AO dimensions —
+/// dS/dT/dV collapse to n_sph (24 for H2O/def2-SVP), not n_cart (25).
+TEST(IntegralDerivPack, ConstructorUsesSphericalAoDimension) {
+    const auto f = water();
+    const cpu::scf::internal::IntegralWorkspace p{f, BasisSet::Def2SVP};
+    ASSERT_TRUE(p.spherical());
+    const cpu::scf::IntegralDerivPack dp{p};
+    EXPECT_EQ(dp.n_basis, p.n_basis);               // 24, spherical
+    EXPECT_EQ(static_cast<int>(dp.dS.shape(0)), 3); // n_atoms
+    EXPECT_EQ(static_cast<int>(dp.dS.shape(1)), 3); // x,y,z
+    EXPECT_EQ(static_cast<int>(dp.dS.shape(2)), p.n_basis);
+    EXPECT_EQ(static_cast<int>(dp.dT.shape(3)), p.n_basis);
+    EXPECT_EQ(static_cast<int>(dp.dV.shape(3)), p.n_basis);
+}
+
+/// ac-001: the analytic spherical overlap derivative equals the central
+/// difference of the spherical overlap S — i.e. dS is the derivative of the
+/// SAME spherical S the energy path builds (the c2s sandwich is applied
+/// correctly to the derivative). Discriminates a correct sandwich from a
+/// missing/wrong one; no SCF solve, just three integral-pack builds.
+TEST(IntegralDerivPack,
+     ConstructorGivesSphericalOverlapDerivativeMatchingFiniteDifference) {
+    const auto f = water();
+    const cpu::scf::internal::IntegralWorkspace p{f, BasisSet::Def2SVP};
+    const cpu::scf::IntegralDerivPack dp{p};
+
+    // Central difference of S w.r.t. the O atom's z coordinate, in Bohr.
+    // dS is in 1/Bohr; the Frame stores Å, so displace by h_bohr·(Å/Bohr).
+    constexpr int atom = 0; // O
+    constexpr int axis = 2; // z
+    constexpr double h_bohr = 1e-3;
+    const double h_ang = h_bohr * units::kBohrInAngstrom;
+
+    auto perturbed = [&](double dz_ang) {
+        cpu::Frame g = water();
+        g.span(kAtom_z)[atom] += dz_ang;
+        return cpu::scf::internal::IntegralWorkspace{g, BasisSet::Def2SVP}.S;
+    };
+    const auto S_plus = perturbed(+h_ang);
+    const auto S_minus = perturbed(-h_ang);
+    const xt::xtensor<double, 2> fd = (S_plus - S_minus) / (2.0 * h_bohr);
+
+    auto analytic = xt::view(dp.dS, atom, axis, xt::all(), xt::all());
+    double max_err = xt::amax(xt::abs(analytic - fd))();
+    EXPECT_LT(max_err, 1e-6) << "spherical dS vs finite-difference S";
+}

@@ -61,7 +61,7 @@ Vec direction_of(LbfgsHistory& h, const Vec& g) {
 
 } // namespace
 
-TEST(LbfgsHistory, EmptyHistoryIsSteepestDescent) {
+TEST(LbfgsHistory, DirectionIsSteepestDescentWithEmptyHistory) {
     LbfgsHistory h(3, 4, identity);
     const Vec g = {1.5, -2.0, 0.25, 7.0};
     const Vec d = direction_of(h, g);
@@ -69,7 +69,7 @@ TEST(LbfgsHistory, EmptyHistoryIsSteepestDescent) {
         EXPECT_EQ(d[j], -g[j]);
 }
 
-TEST(LbfgsHistory, RejectedPairLeavesAFullHistoryIntact) {
+TEST(LbfgsHistory, PushDropsNegativeCurvaturePairWithoutEvictingStoredPair) {
     // memory = 1: the one slot is full after the first accepted pair. A second
     // pair with negative curvature (yᵀs < 0) must be dropped without touching
     // the stored one.
@@ -91,7 +91,7 @@ TEST(LbfgsHistory, RejectedPairLeavesAFullHistoryIntact) {
         EXPECT_NEAR(d[j], expected[j], 1e-15) << "component " << j;
 }
 
-TEST(LbfgsHistory, TwoLoopMatchesTextbookRecursionOverARollingWindow) {
+TEST(LbfgsHistory, DirectionMatchesTextbookRecursionOverARollingWindow) {
     // Gradient of a convex quadratic, g = A x + b with A SPD, so every pair
     // satisfies the curvature condition. Seven points through memory = 3 roll
     // the ring buffer twice over.

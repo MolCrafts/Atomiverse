@@ -1,5 +1,8 @@
 /// @file tests/cpu/dynamics/test_qeq.cpp
-/// @brief Unit tests for QEq fluctuating-charge equilibration (single methods).
+/// @brief Unit tests of `cpu::md::QEq` (cpu/dynamics/qeq.h): constructor,
+///        `set_type()` and `build()` checks, the accessors other code reads,
+///        and the charges and energy of one `launch()` against the two-atom
+///        closed form.
 
 #include <gtest/gtest.h>
 
@@ -10,6 +13,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 
@@ -39,7 +43,44 @@ void run_once(cpu::md::QEq& qeq, cpu::Frame& f) {
 
 } // namespace
 
-TEST(QEq, TwoAtomClosedForm) {
+TEST(QEq, ConstructorRejectsNegativeCutoff) {
+    EXPECT_THROW(cpu::md::QEq(-1.0), std::invalid_argument);
+}
+
+TEST(QEq, SetTypeRejectsZeroHardness) {
+    cpu::md::QEq qeq(10.0);
+    EXPECT_THROW(qeq.set_type(1, 4.0, 0.0), std::invalid_argument);
+}
+
+TEST(QEq, NameIsQeq) {
+    cpu::md::QEq qeq(10.0);
+    EXPECT_EQ(qeq.name(), "qeq");
+}
+
+TEST(QEq, UpdatesOwnedChargesIsDeclared) {
+    cpu::md::QEq qeq(10.0);
+    EXPECT_TRUE(qeq.updates_owned_charges());
+}
+
+TEST(QEq, DefaultBindingsIsPreForceAtMinusFifty) {
+    cpu::md::QEq qeq(10.0);
+    auto b = qeq.default_bindings();
+    ASSERT_EQ(b.size(), 1u);
+    EXPECT_EQ(b[0].phase, ATV::slot_of(ATV::md::Phase::pre_force));
+    EXPECT_EQ(b[0].order, -50);
+}
+
+TEST(QEq, BuildRejectsUnregisteredAtomType) {
+    auto f = diatomic(1.5);
+    cpu::Context ctx;
+    cpu::md::QEq qeq(10.0);
+    qeq.set_type(1, 4.0, 12.0); // type 2 present in frame, not registered
+    EXPECT_THROW(qeq.build({ctx, f}), std::runtime_error);
+    cpu::md::QEq empty(10.0); // no set_type at all
+    EXPECT_THROW(empty.build({ctx, f}), std::runtime_error);
+}
+
+TEST(QEq, LaunchMatchesTwoAtomClosedFormCharges) {
     // Minimize χ₁q + χ₂(−q) + ½(η₁+η₂)q² − (1/r)q² with q₁=q, q₂=−q:
     //   q = (χ₂−χ₁)/(η₁+η₂−2/r)  — bare-1/r LAMMPS qeq/point kernel.
     const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0, r = 1.5;
@@ -52,7 +93,7 @@ TEST(QEq, TwoAtomClosedForm) {
     EXPECT_NEAR(qeq.charges()[1], -q_expect, 1e-12);
 }
 
-TEST(QEq, ChargesWrittenToFrame) {
+TEST(QEq, LaunchWritesChargesToFrame) {
     auto f = diatomic(1.5);
     cpu::md::QEq qeq(10.0);
     qeq.set_type(1, 4.0, 12.0).set_type(2, 7.0, 14.0);
@@ -63,7 +104,7 @@ TEST(QEq, ChargesWrittenToFrame) {
                      qeq.charges()[1]);
 }
 
-TEST(QEq, NetChargeConservedNonzeroQtot) {
+TEST(QEq, LaunchHoldsPrescribedNetCharge) {
     auto f = diatomic(1.5);
     cpu::md::QEq qeq(10.0);
     qeq.set_type(1, 4.0, 12.0).set_type(2, 7.0, 14.0);
@@ -72,7 +113,7 @@ TEST(QEq, NetChargeConservedNonzeroQtot) {
     EXPECT_NEAR(qeq.net_charge(), -1.0, 1e-12);
 }
 
-TEST(QEq, BeyondCutoffDecouples) {
+TEST(QEq, LaunchDecouplesAtomsBeyondCutoff) {
     // r > cutoff ⇒ J = 0 ⇒ q_i = (λ − χ_i)/η_i with Σq = 0:
     //   q₁ = (χ₂−χ₁)/(η₁+η₂) on atom 1.
     const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0;
@@ -84,7 +125,7 @@ TEST(QEq, BeyondCutoffDecouples) {
     EXPECT_NEAR(qeq.charges()[0], q_expect, 1e-12);
 }
 
-TEST(QEq, EnergyClosedForm) {
+TEST(QEq, QeqEnergyMatchesTwoAtomClosedForm) {
     const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0, r = 1.5;
     auto f = diatomic(r);
     cpu::md::QEq qeq(10.0);
@@ -96,35 +137,7 @@ TEST(QEq, EnergyClosedForm) {
     EXPECT_NEAR(qeq.qeq_energy(), e_expect, 1e-12);
 }
 
-TEST(QEq, ThrowsOnMissingTypeParams) {
-    auto f = diatomic(1.5);
-    cpu::md::QEq qeq(10.0);
-    qeq.set_type(1, 4.0, 12.0); // type 2 present in frame, not registered
-    cpu::Context ctx;
-    EXPECT_THROW(qeq.build({ctx, f}), std::runtime_error);
-}
-
-TEST(QEq, ThrowsOnBadConstruction) {
-    EXPECT_THROW(cpu::md::QEq(-1.0), std::invalid_argument);
-    cpu::md::QEq qeq(10.0);
-    EXPECT_THROW(qeq.set_type(1, 4.0, 0.0), std::invalid_argument);
-    cpu::Context ctx;
-    auto f = diatomic(1.5);
-    cpu::md::QEq empty(10.0); // no set_type at all
-    EXPECT_THROW(empty.build({ctx, f}), std::runtime_error);
-}
-
-TEST(QEq, DefaultBindingPreForce) {
-    cpu::md::QEq qeq(10.0);
-    EXPECT_EQ(qeq.name(), "qeq");
-    auto b = qeq.default_bindings();
-    ASSERT_EQ(b.size(), 1u);
-    EXPECT_EQ(b[0].phase, ATV::slot_of(ATV::md::Phase::pre_force));
-    EXPECT_EQ(b[0].order, -50);
-}
-
-#include "atomiverse/cpu/units/frame.h"
-TEST(QEq, PhysicalChargesAndEnergyAgreeAcrossRunStyles) {
+TEST(QEq, LaunchChargesAgreeAcrossUnitStyles) {
     auto native = diatomic(1.5);
     units::annotate(native, "electronic");
     const auto e = units::PhysicalUnits::from_style("electronic");

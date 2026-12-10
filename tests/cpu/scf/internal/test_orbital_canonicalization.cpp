@@ -1,3 +1,8 @@
+/// @file tests/cpu/scf/internal/test_orbital_canonicalization.cpp
+/// @brief Unit tests of free function `internal::semicanonicalize`
+///        (cpu/scf/internal/orbital_canonicalization.h): density-preserving
+///        rotation of the occupied and virtual subspaces. No SCF.
+
 #include "atomiverse/cpu/scf/internal/orbital_canonicalization.h"
 #include <cmath>
 #include <gtest/gtest.h>
@@ -5,11 +10,11 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace {
 using namespace ATV::cpu::scf;
 using ATV::cpu::scf::internal::semicanonicalize;
 
-TEST(OrbitalCanonicalization, PreservesMetricDensityAndPhysicalPulayWeight) {
+TEST(OrbitalCanonicalization,
+     SemicanonicalizePreservesMetricDensityAndPhysicalPulayWeight) {
     RealMatrix F = {{-1.2, 0.3, 0.08, 0.02},
                     {0.3, -0.7, -0.04, 0.06},
                     {0.08, -0.04, 0.4, 0.2},
@@ -50,7 +55,8 @@ TEST(OrbitalCanonicalization, PreservesMetricDensityAndPhysicalPulayWeight) {
             EXPECT_NEAR(ai(a, i), mo(a + 2, i), 1e-12);
 }
 
-TEST(OrbitalCanonicalization, EmptyOccupiedOrVirtualSpacesAreValid) {
+TEST(OrbitalCanonicalization,
+     SemicanonicalizeAcceptsEmptyOccupiedOrVirtualSpace) {
     const RealMatrix F = {{-0.8, 0.1}, {0.1, 0.5}};
     for (int occupied : {0, 2}) {
         RealMatrix C = xt::eye<double>(2);
@@ -63,7 +69,8 @@ TEST(OrbitalCanonicalization, EmptyOccupiedOrVirtualSpacesAreValid) {
     }
 }
 
-TEST(OrbitalCanonicalization, InvalidOccupationRejectsBeforeChangingOrbitals) {
+TEST(OrbitalCanonicalization,
+     SemicanonicalizeRejectsInvalidOccupationBeforeChangingOrbitals) {
     const RealMatrix F = {{-0.8, 0.1}, {0.1, 0.5}};
     RealMatrix C = xt::eye<double>(2);
     RealVector energies = {42, 43};
@@ -72,4 +79,3 @@ TEST(OrbitalCanonicalization, InvalidOccupationRejectsBeforeChangingOrbitals) {
     EXPECT_EQ(C(0, 1), 0);
     EXPECT_EQ(energies(0), 42);
 }
-} // namespace

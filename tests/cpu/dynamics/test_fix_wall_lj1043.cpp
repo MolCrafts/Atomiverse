@@ -1,5 +1,7 @@
 /// @file tests/cpu/dynamics/test_fix_wall_lj1043.cpp
-/// @brief Unit tests for cpu::md::FixWallLJ1043 (Steele 10-4-3).
+/// @brief Unit tests of `cpu::md::FixWallLJ1043` (cpu/dynamics/fix_wall_lj1043.h,
+///        Steele 10-4-3): constructor checks and the energy and force of one
+///        `launch()`.
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -70,7 +72,7 @@ cpu::Frame one_atom_z(double z) {
 
 } // namespace
 
-TEST(FixWallLJ1043, AnalyticEnergyAndForceAtSeveralR) {
+TEST(FixWallLJ1043, LaunchMatchesAnalyticEnergyAndForceAtSeveralR) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     auto c = make_coeffs(eps, sig, rc);
     cpu::Context ctx;
@@ -92,7 +94,7 @@ TEST(FixWallLJ1043, AnalyticEnergyAndForceAtSeveralR) {
 // third term turns attractive past the pole at r = -(0.61/sqrt2)*sigma. An atom
 // at r <= 0 therefore has no wall energy, and skipping it would delete the wall
 // for that atom permanently (F = 0 => it can never re-enter).
-TEST(FixWallLJ1043, ThrowsOnWallSurface) {
+TEST(FixWallLJ1043, LaunchRejectsAtomOnWallSurface) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(0.0); // exactly on the lo wall => delta == 0
@@ -100,7 +102,7 @@ TEST(FixWallLJ1043, ThrowsOnWallSurface) {
     EXPECT_THROW(wall.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST(FixWallLJ1043, ThrowsBehindLoWallNamingAxisAndCoord) {
+TEST(FixWallLJ1043, LaunchRejectsAtomBehindLoWallNamingAxisAndCoord) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(-0.5);
@@ -115,7 +117,7 @@ TEST(FixWallLJ1043, ThrowsBehindLoWallNamingAxisAndCoord) {
     }
 }
 
-TEST(FixWallLJ1043, ThrowsBehindHiWall) {
+TEST(FixWallLJ1043, LaunchRejectsAtomBehindHiWall) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(26.0);
@@ -124,7 +126,7 @@ TEST(FixWallLJ1043, ThrowsBehindHiWall) {
 }
 
 // The boundary is r > 0 exactly, not "r beyond some tolerance".
-TEST(FixWallLJ1043, StrictlyPositiveSeparationIsLegal) {
+TEST(FixWallLJ1043, LaunchAcceptsStrictlyPositiveSeparation) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(1e-12);
@@ -133,7 +135,7 @@ TEST(FixWallLJ1043, StrictlyPositiveSeparationIsLegal) {
 }
 
 // A configuration with no defined wall energy must not deposit a partial one.
-TEST(FixWallLJ1043, RejectedConfigurationLeavesFrameUntouched) {
+TEST(FixWallLJ1043, LaunchLeavesFrameUntouchedWhenRejecting) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(-0.5);
@@ -143,7 +145,7 @@ TEST(FixWallLJ1043, RejectedConfigurationLeavesFrameUntouched) {
     EXPECT_EQ(f.span(kAtom_fz)[0], 0.0);
 }
 
-TEST(FixWallLJ1043, ZeroBeyondCutoff) {
+TEST(FixWallLJ1043, LaunchIsZeroBeyondCutoff) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     auto f = one_atom_z(rc + 0.1);
     cpu::Context ctx;
@@ -153,7 +155,7 @@ TEST(FixWallLJ1043, ZeroBeyondCutoff) {
     EXPECT_NEAR(f.span(kAtom_fz)[0], 0.0, 1e-15);
 }
 
-TEST(FixWallLJ1043, ZeroAtCutoffAfterShift) {
+TEST(FixWallLJ1043, LaunchShiftsEnergyToZeroAtCutoff) {
     // Just inside cutoff: energy → 0 from the shift.
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     auto c = make_coeffs(eps, sig, rc);
@@ -166,7 +168,7 @@ TEST(FixWallLJ1043, ZeroAtCutoffAfterShift) {
     EXPECT_LT(std::fabs(f.meta.get(kEnergy)), 1e-5);
 }
 
-TEST(FixWallLJ1043, HiWallMirror) {
+TEST(FixWallLJ1043, LaunchMirrorsHiWall) {
     // Wall at z=30 (zhi), atom at z=26 → delta = 4. Same E as lo at r=4.
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     auto c = make_coeffs(eps, sig, rc);
@@ -180,7 +182,7 @@ TEST(FixWallLJ1043, HiWallMirror) {
     EXPECT_NEAR(f.span(kAtom_fz)[0], -F_lo(c, 4.0), 1e-12);
 }
 
-TEST(FixWallLJ1043, RejectsInvalidParams) {
+TEST(FixWallLJ1043, ConstructorRejectsInvalidParameters) {
     EXPECT_THROW(cpu::md::FixWallLJ1043(3, -1, 0.0, 0.01, 3.4, 12.0),
                  std::invalid_argument);
     EXPECT_THROW(cpu::md::FixWallLJ1043(2, 0, 0.0, 0.01, 3.4, 12.0),
@@ -193,7 +195,7 @@ TEST(FixWallLJ1043, RejectsInvalidParams) {
                  std::invalid_argument);
 }
 
-TEST(FixWallLJ1043, Name) {
+TEST(FixWallLJ1043, NameIsFixWallLj1043) {
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, 0.01, 3.4, 12.0);
     EXPECT_EQ(wall.name(), "fix_wall_lj1043");
 }

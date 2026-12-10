@@ -1,5 +1,8 @@
 /// @file tests/cpu/potentials/test_dihedral_charmm.cpp
-/// @brief Unit tests for CHARMM periodic dihedral energy on fixed geometry.
+/// @brief Unit tests of `cpu::DihedralCharmm` (cpu/potentials/dihedral_charmm.h):
+///        closed-form energy, parameter validation, force balance and the
+///        finite-difference force check shared with the other bonded styles
+///        (`bonded_fd_helpers.h`).
 
 #include <gtest/gtest.h>
 
@@ -9,6 +12,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
+
+#include "cpu/potentials/bonded_fd_helpers.h"
 
 using namespace ATV;
 
@@ -58,7 +63,7 @@ double eval_energy(cpu::Frame frame, cpu::DihedralCharmm& pot) {
 
 } // namespace
 
-TEST(DihedralCharmm, RightAngleEnergy) {
+TEST(DihedralCharmm, LaunchMatchesClosedFormEnergyAtRightAngle) {
     // φ = π/2. V = K (1 + cos(n φ − δ)).
     // n=1, δ=0 → V = K (1 + cos(π/2)) = K
     // n=2, δ=0 → V = K (1 + cos(π)) = 0
@@ -77,14 +82,14 @@ TEST(DihedralCharmm, RightAngleEnergy) {
     EXPECT_NEAR(eval_energy(f3, p3), K, 1e-12);
 }
 
-TEST(DihedralCharmm, RejectsBadParams) {
+TEST(DihedralCharmm, ConstructorRejectsBadParams) {
     EXPECT_THROW(cpu::DihedralCharmm({}, {1}, {0.0}), std::invalid_argument);
     EXPECT_THROW(cpu::DihedralCharmm({1.0}, {0}, {0.0}), std::invalid_argument);
     EXPECT_THROW(cpu::DihedralCharmm({1.0}, {1, 2}, {0.0}),
                  std::invalid_argument);
 }
 
-TEST(DihedralCharmm, TranslationalForceBalance) {
+TEST(DihedralCharmm, LaunchForcesSumToZero) {
     auto frame = make_right_angle_dihedral();
     // Displace atom 4 slightly so forces are non-zero.
     frame.span(ATV::kAtom_x)[3] = 1.2;
@@ -113,4 +118,15 @@ TEST(DihedralCharmm, TranslationalForceBalance) {
     EXPECT_NEAR(fy, 0.0, 1e-10);
     EXPECT_NEAR(fz, 0.0, 1e-10);
     EXPECT_GT(std::abs(frame.meta.get(ATV::kEnergy)), 1e-12);
+}
+
+TEST(DihedralCharmm, LaunchForceMatchesEnergyGradient) {
+    // K=0.2 eV, n=2, delta=0 — non-zero gradient on the perturbed butane.
+    atv_test::potentials::expect_force_matches_energy_gradient(
+        "cpu::DihedralCharmm",
+        [] { return cpu::DihedralCharmm({0.2}, {2}, {0.0}); }, 1e-6);
+    atv_test::potentials::expect_force_matches_energy_gradient(
+        "cpu::DihedralCharmm phase=pi",
+        [] { return cpu::DihedralCharmm({0.15}, {1}, {3.141592653589793}); },
+        1e-6);
 }

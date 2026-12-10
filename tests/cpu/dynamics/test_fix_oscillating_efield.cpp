@@ -1,5 +1,8 @@
 /// @file tests/cpu/dynamics/test_fix_oscillating_efield.cpp
-/// @brief Unit tests for cpu::md::FixOscillatingEfield (E(t), F=qE, U).
+/// @brief Unit tests of `cpu::md::FixOscillatingEfield`
+///        (cpu/dynamics/fix_oscillating_efield.h): the schedule E(t) of
+///        `field_z()`, `set_timestep()`, and the force F = qE and energy U
+///        of one `launch()`.
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -8,6 +11,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/frame/frame.h"
+
+#include "cpu/dynamics/timestep_helpers.h"
 
 using namespace ATV;
 
@@ -36,7 +41,7 @@ cpu::Frame two_ions() {
 
 } // namespace
 
-TEST(FixOscillatingEfield, ScheduleCosine) {
+TEST(FixOscillatingEfield, FieldZFollowsCosineSchedule) {
     // T = 1000 fs, dt = 1 fs → period in steps = 1000
     cpu::md::FixOscillatingEfield osc(/*Ex0=*/0.0, /*Ey0=*/0.0, /*Ez0=*/0.2,
                                       /*period=*/1000.0, /*dt=*/1.0);
@@ -49,7 +54,7 @@ TEST(FixOscillatingEfield, ScheduleCosine) {
                 1e-15);
 }
 
-TEST(FixOscillatingEfield, ForceAndEnergyAtStep) {
+TEST(FixOscillatingEfield, LaunchAppliesForceAndEnergyOfStepField) {
     auto f = two_ions();
     // Place charges on z so U is non-trivial with Ez only.
     f.span(kAtom_z)[0] = 2.0;
@@ -74,7 +79,7 @@ TEST(FixOscillatingEfield, ForceAndEnergyAtStep) {
     EXPECT_NEAR(osc.last_energy(), 2.0 * Ez, 1e-15);
 }
 
-TEST(FixOscillatingEfield, PhaseShift) {
+TEST(FixOscillatingEfield, FieldZAppliesPhaseShift) {
     cpu::md::FixOscillatingEfield osc(0.0, 0.0, 1.0, 1000.0, 1.0,
                                       /*phase=*/M_PI / 2.0);
     // cos(0 + π/2) = 0 at step 0
@@ -83,7 +88,8 @@ TEST(FixOscillatingEfield, PhaseShift) {
     EXPECT_NEAR(osc.field_z(250), -1.0, 1e-12);
 }
 
-TEST(FixOscillatingEfield, RealUnitsPrepareAmplitudeButExposeInputField) {
+TEST(FixOscillatingEfield,
+     LaunchPreparesRealUnitAmplitudeButExposesInputField) {
     auto f = two_ions();
     cpu::Context ctx;
     ctx.units = units::from_style("real");
@@ -97,4 +103,12 @@ TEST(FixOscillatingEfield, RealUnitsPrepareAmplitudeButExposeInputField) {
     osc.launch({ctx, f, 0, 50});
     EXPECT_NEAR(osc.last_Ex(), -.06, 1e-14);
     EXPECT_NEAR(osc.last_energy(), -2.767265739674283, 1e-13);
+}
+
+TEST(FixOscillatingEfield, SetTimestepReplacesConstructorTimestep) {
+    atv_test::dynamics::expect_consumer_uses_published_timestep(
+        [](double dt) {
+            return cpu::md::FixOscillatingEfield(1, 2, 3, 10, dt);
+        },
+        md::Phase::post_force);
 }

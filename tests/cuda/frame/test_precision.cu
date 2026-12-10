@@ -1,6 +1,9 @@
 /// @file tests/cuda/frame/test_precision.cu
 /// @brief Unit tests of the CUDA precision contract codecs
-///        (`cuda/frame/precision.cuh`) and of their integrator gate.
+///        (`cuda/frame/precision.cuh`): split / load / store of corrected
+///        positions, fixed-point force encoding and accumulation, and the
+///        device fault record they raise. The suite is `Precision`: the
+///        header declares free functions and constants.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -9,16 +12,14 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <cuda_runtime.h>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
-#include "atomiverse/cuda/component/context.cuh"
-#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 
@@ -75,7 +76,7 @@ __global__ void store_k(cuda::fixed_t* f, cuda::ForceFault* fault, int row,
 
 } // namespace
 
-TEST(CudaPrecision, SplitReconstructsHostCoordinate) {
+TEST(Precision, SplitPositionReconstructsHostCoordinate) {
     std::mt19937_64 rng(7);
     std::uniform_real_distribution<double> value(-1.0e4, 1.0e4);
     for (int k = 0; k < 10000; ++k) {
@@ -91,7 +92,7 @@ TEST(CudaPrecision, SplitReconstructsHostCoordinate) {
     }
 }
 
-TEST(CudaPrecision, SubUlpDisplacementsAccumulate) {
+TEST(Precision, StorePositionAccumulatesSubUlpDisplacements) {
     if constexpr (!kMixedIntegration)
         GTEST_SKIP() << "single mode integrates in FP32 by contract";
     // 1e-6 A is far below half an FP32 ulp at 1000 A (3e-5 A): a coordinate
@@ -111,57 +112,7 @@ TEST(CudaPrecision, SubUlpDisplacementsAccumulate) {
     cuda::destroy(d);
 }
 
-TEST(CudaPrecision, VelocityVerletWrapKeepsSubUlpOffset) {
-    if constexpr (!kMixedIntegration)
-        GTEST_SKIP() << "single mode integrates in FP32 by contract";
-    constexpr double L = 40.0, dt = 1.0, v = 5.0e-7;
-    cpu::Frame host = make_frame(1, L);
-    host.span(kAtom_x)[0] = L - 2.0e-7;
-    host.span(kAtom_vx)[0] = v;
-    cuda::Frame d = cpu::to_cuda(host);
-    cudaStream_t stream;
-    ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
-    cuda::Context ctx{};
-    ctx.stream = stream;
-    cuda::geom_t cell[9] = {L, 0, 0, 0, L, 0, 0, 0, L};
-    ctx.host_box.assign_cell(cell);
-    cuda::md::VelocityVerlet vv(dt);
-    vv.launch({ctx, d, slot_of(md::Phase::initial_integrate), 0});
-    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-    cuda::to_cpu(d, host);
-    // Crossing the face wraps to 3e-7 A; the correction column keeps it.
-    EXPECT_NEAR(host.span(kAtom_x)[0], 3.0e-7, 1.0e-12);
-    EXPECT_EQ(host.span(kAtom_vx)[0], v); // zero force: velocity untouched
-    cudaStreamDestroy(stream);
-    cuda::destroy(d);
-}
-
-TEST(CudaPrecision, VelocityAndMassRoundTripExactly) {
-    if constexpr (!kMixedIntegration)
-        GTEST_SKIP() << "single mode stores integration state in FP32";
-    cpu::Frame host = make_frame(3, 30.0);
-    const double v[3] = {1.0 / 3.0, -2.0e-17 + 1.0e-3, 7.0 / 11.0};
-    const double m[3] = {1.00794, 15.9994 + 1.0e-12, 12.011};
-    for (int i = 0; i < 3; ++i) {
-        host.span(kAtom_vy)[i] = v[i];
-        host.span(kAtom_mass)[i] = m[i];
-    }
-    cuda::Frame d = cpu::to_cuda(host);
-    std::vector<cuda::mixed_t> mass(3);
-    ASSERT_EQ(cudaMemcpy(mass.data(), d.atoms.mass, 3 * sizeof(cuda::mixed_t),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
-    for (int i = 0; i < 3; ++i)
-        host.span(kAtom_vy)[i] = 0;
-    cuda::to_cpu(d, host);
-    for (int i = 0; i < 3; ++i) {
-        EXPECT_EQ(host.span(kAtom_vy)[i], v[i]);
-        EXPECT_EQ(double(mass[i]), m[i]);
-    }
-    cuda::destroy(d);
-}
-
-TEST(CudaPrecision, FixedPointSumSurvivesCancellation) {
+TEST(Precision, AddForceSurvivesCancellation) {
     cpu::Frame host = make_frame(1, 10.0);
     cuda::Frame d = cpu::to_cuda(host);
     // In floating point 1e5 + 1e-6 rounds the small term away before the
@@ -182,7 +133,7 @@ TEST(CudaPrecision, FixedPointSumSurvivesCancellation) {
     cuda::destroy(d);
 }
 
-TEST(CudaPrecision, EncodeRangeAndTruncation) {
+TEST(Precision, EncodeForceRejectsOutOfRangeAndTruncatesTowardZero) {
     const double limit = cuda::kFixedLimit * cuda::kForceFixedResolution;
     // OpenMM's range: 2^63 / 2^32 = 2^31 kJ/mol/nm.
     EXPECT_NEAR(limit, 2147483648.0 / cuda::kKjPerMolNmPerEvPerAngstrom,
@@ -207,7 +158,7 @@ TEST(CudaPrecision, EncodeRangeAndTruncation) {
     EXPECT_GE(1.234567890123, cuda::decode_force<double>(up));
 }
 
-TEST(CudaPrecision, WrappingSumRaisesAccumulationFault) {
+TEST(Precision, AddForceRaisesAccumulationFaultOnWrap) {
     cpu::Frame host = make_frame(2, 10.0);
     cuda::Frame d = cpu::to_cuda(host);
     // Each contribution fits; their sum leaves the signed 64-bit range.
@@ -221,49 +172,11 @@ TEST(CudaPrecision, WrappingSumRaisesAccumulationFault) {
     cuda::destroy(d);
 }
 
-TEST(CudaPrecision, FaultedForcesAreNotIntegratedAndNameTagAndStep) {
-    constexpr double L = 30.0;
-    cpu::Frame host = make_frame(2, L);
-    host.span(kAtom_vx)[0] = 1.0e-3;
+TEST(Precision, StoreForceRaisesConversionFaultOnNan) {
+    cpu::Frame host = make_frame(2, 30.0);
     cuda::Frame d = cpu::to_cuda(host);
     store_k<<<1, 1>>>(d.atoms.fx, d.force_fault, 1, std::nan(""));
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_EQ(read_fault(d).kinds, cuda::ForceFault::kConversion);
-
-    cudaStream_t stream;
-    ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
-    cuda::Context ctx{};
-    ctx.stream = stream;
-    cuda::geom_t cell[9] = {L, 0, 0, 0, L, 0, 0, 0, L};
-    ctx.host_box.assign_cell(cell);
-    cuda::md::VelocityVerlet vv(1.0);
-    vv.launch({ctx, d, slot_of(md::Phase::initial_integrate), 7});
-    vv.launch({ctx, d, slot_of(md::Phase::final_integrate), 7});
-    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-
-    std::vector<cuda::pos_t> x(2);
-    std::vector<cuda::mixed_t> vx(2);
-    ASSERT_EQ(cudaMemcpy(x.data(), d.atoms.x, 2 * sizeof(cuda::pos_t),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
-    ASSERT_EQ(cudaMemcpy(vx.data(), d.atoms.vx, 2 * sizeof(cuda::mixed_t),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
-    EXPECT_EQ(double(x[0]), double(cuda::pos_t(1.0))); // nothing moved
-    EXPECT_EQ(double(vx[0]), double(cuda::mixed_t(1.0e-3)));
-
-    const cuda::ForceFault fault = read_fault(d);
-    EXPECT_EQ(fault.row, 1);
-    EXPECT_EQ(fault.step, 7);
-    EXPECT_EQ(fault.tag, 42);
-    try {
-        cuda::to_cpu(d, host);
-        ADD_FAILURE() << "to_cpu accepted a faulted force";
-    } catch (const std::runtime_error& e) {
-        const std::string what = e.what();
-        EXPECT_NE(what.find("atom tag 42"), std::string::npos) << what;
-        EXPECT_NE(what.find("step 7"), std::string::npos) << what;
-    }
-    cudaStreamDestroy(stream);
     cuda::destroy(d);
 }

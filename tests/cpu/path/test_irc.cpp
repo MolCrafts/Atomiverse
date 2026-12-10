@@ -1,5 +1,10 @@
 /// @file tests/cpu/path/test_irc.cpp
+/// @brief Unit tests of `cpu::path::Irc` (cpu/path/irc.h) on the analytic
+///        Mueller-Brown surface.
 #include <gtest/gtest.h>
+
+#include <cstddef>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -7,7 +12,7 @@
 
 using namespace ATV;
 
-TEST(Irc, EnergyNonIncreasingOnMB) {
+TEST(Irc, RunDescendsFromSaddleIntoBothWells) {
     cpu::Frame saddle(1);
     // Near published MB saddle (−0.822, 0.624)
     saddle.span(kAtom_x)[0] = -0.822;
@@ -23,7 +28,7 @@ TEST(Irc, EnergyNonIncreasingOnMB) {
     irc.run(saddle, 0.0, 1.0);
 
     auto check_mono = [](const std::vector<double>& E) {
-        for (size_t i = 1; i < E.size(); ++i) {
+        for (std::size_t i = 1; i < E.size(); ++i) {
             // Allow small numerical rises of 1.0 energy unit on MB surface.
             EXPECT_LE(E[i], E[i - 1] + 1.0) << "i=" << i;
         }
