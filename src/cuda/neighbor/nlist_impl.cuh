@@ -42,6 +42,7 @@ struct NListBuffers {
     // Cluster SoA
     DeviceVector<pos_t> cluster_x, cluster_y, cluster_z;
     DeviceVector<int> original_index;
+    DeviceVector<int> atom_slot; ///< Inverse of original_index, per atom.
     DeviceVector<int> cluster_count;
 
     // AABB
@@ -83,6 +84,7 @@ struct NListBuffers {
         ref_z.resize(padded);
         images.resize(n_clusters);
         original_index.resize(padded);
+        atom_slot.resize(n);
         cluster_count.resize(n_clusters);
 
         aabb_min_x.resize(n_clusters);
@@ -142,9 +144,9 @@ struct ClusterBounds {
 
 bool launch_bake_csr_exclusions(
     const int* row_ptr, const int* col_idx, const int* original_index,
-    int num_clusters, const int* excl_offsets, const int* excl_partners,
-    double special_scale, uint64_t* masks,
-    cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
+    const int* atom_slot, int num_atoms, int num_clusters,
+    const int* excl_offsets, const int* excl_partners, double special_scale,
+    uint64_t* masks, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 void launch_large_cluster_bounds(
     ClusterBounds bounds, int num_clusters, force_t* large_bounds,
@@ -196,15 +198,13 @@ CubTempBytes query_cub_temp_bytes(int num_atoms, int num_clusters);
 
 // Fused scatter-to-cluster + AABB computation
 template <typename T>
-void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x,
-                             const pos_t* pos_y, const pos_t* pos_z,
-                             int num_atoms, int num_clusters, pos_t* cluster_x,
-                             pos_t* cluster_y, pos_t* cluster_z,
-                             int* original_index, int* cluster_count,
-                             force_t* aabb_min_x, force_t* aabb_min_y,
-                             force_t* aabb_min_z, force_t* aabb_max_x,
-                             force_t* aabb_max_y, force_t* aabb_max_z,
-                             cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
+void launch_scatter_and_aabb(
+    const int* sorted_indices, const pos_t* pos_x, const pos_t* pos_y,
+    const pos_t* pos_z, int num_atoms, int num_clusters, pos_t* cluster_x,
+    pos_t* cluster_y, pos_t* cluster_z, int* original_index, int* atom_slot,
+    int* cluster_count, force_t* aabb_min_x, force_t* aabb_min_y,
+    force_t* aabb_min_z, force_t* aabb_max_x, force_t* aabb_max_y,
+    force_t* aabb_max_z, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 /// Slot-ordered live state of the cluster list: what the skin gate reads
 /// (the slot map, the slot-ordered reference positions of the last rebuild)

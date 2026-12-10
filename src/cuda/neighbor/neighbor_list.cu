@@ -217,10 +217,10 @@ void NeighborList::build(const BuildContext& ctx) {
             frame.atoms.z, initial_atoms, initial_clusters,
             s.buf.cluster_x.data(), s.buf.cluster_y.data(),
             s.buf.cluster_z.data(), s.buf.original_index.data(),
-            s.buf.cluster_count.data(), s.buf.aabb_min_x.data(),
-            s.buf.aabb_min_y.data(), s.buf.aabb_min_z.data(),
-            s.buf.aabb_max_x.data(), s.buf.aabb_max_y.data(),
-            s.buf.aabb_max_z.data(), stream);
+            s.buf.atom_slot.data(), s.buf.cluster_count.data(),
+            s.buf.aabb_min_x.data(), s.buf.aabb_min_y.data(),
+            s.buf.aabb_min_z.data(), s.buf.aabb_max_x.data(),
+            s.buf.aabb_max_y.data(), s.buf.aabb_max_z.data(), stream);
         ClusterBounds bounds{s.buf.aabb_min_x.data(), s.buf.aabb_min_y.data(),
                              s.buf.aabb_min_z.data(), s.buf.aabb_max_x.data(),
                              s.buf.aabb_max_y.data(), s.buf.aabb_max_z.data()};
@@ -359,9 +359,10 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx,
     launch_scatter_and_aabb<force_t>(
         b.indices_sorted.data(), frame.atoms.x, frame.atoms.y, frame.atoms.z,
         a.n, a.nc, b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
-        b.original_index.data(), b.cluster_count.data(), b.aabb_min_x.data(),
-        b.aabb_min_y.data(), b.aabb_min_z.data(), b.aabb_max_x.data(),
-        b.aabb_max_y.data(), b.aabb_max_z.data(), stream ATV_REBUILD_GATE_ARG);
+        b.original_index.data(), b.atom_slot.data(), b.cluster_count.data(),
+        b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
+        b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data(),
+        stream ATV_REBUILD_GATE_ARG);
     // The new layout's cluster images (the gate computed the old one's).
     launch_refresh_clusters<force_t>(
         cluster_slots(b, a.nc, a.cutoff), frame.atoms.x, frame.atoms.y,
@@ -408,10 +409,10 @@ bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
         ctx.runtime.host_box, b.interaction_mask.data(),
         stream ATV_REBUILD_GATE_ARG);
     const bool baked = launch_bake_csr_exclusions(
-        b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), a.nc,
-        ctx.runtime.md.excl_offsets, ctx.runtime.md.excl_partners,
-        ctx.runtime.md.s_excl, b.interaction_mask.data(),
-        stream ATV_REBUILD_GATE_ARG);
+        b.row_ptr.data(), b.col_idx.data(), b.original_index.data(),
+        b.atom_slot.data(), a.n, a.nc, ctx.runtime.md.excl_offsets,
+        ctx.runtime.md.excl_partners, ctx.runtime.md.s_excl,
+        b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
     launch_snapshot_ref_slots(b.cluster_x.data(), b.cluster_y.data(),
                               b.cluster_z.data(), b.ref_x.data(),
                               b.ref_y.data(), b.ref_z.data(),

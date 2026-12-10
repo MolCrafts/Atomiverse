@@ -30,40 +30,50 @@ __device__ unsigned long long g_mask_generation = 0;
 // Geometry assigns one warp per CSR tile; exclusion baking then clears
 // exception bits in the existing multi-word masks.
 // ---------------------------------------------------------------------------
+// One thread per cluster slot owns that slot's mask rows. It looks up the tile
+// and bit of each excluded partner (a CSR row lists its clusters in ascending
+// order), so the cost follows the exclusions rather than the pairs.
 __global__ void bake_csr_exclusions_k(
     const int* __restrict__ row_ptr, const int* __restrict__ col_idx,
-    const int* __restrict__ original_index, int num_clusters,
-    const int* __restrict__ offsets, const int* __restrict__ partners,
+    const int* __restrict__ original_index, const int* __restrict__ atom_slot,
+    int num_atoms, int num_clusters, const int* __restrict__ offsets,
+    const int* __restrict__ partners,
     uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const int slot = blockIdx.x * blockDim.x + threadIdx.x;
     const int ci = slot / kClusterSize, si = slot % kClusterSize;
     if (ci >= num_clusters)
         return;
+    const int begin = row_ptr[ci], end = row_ptr[ci + 1];
     const int ai = original_index[slot];
-    for (int p = row_ptr[ci]; p < row_ptr[ci + 1]; ++p) {
-        std::uint32_t bits = mask_jbits(masks, p, si);
-        std::uint32_t retained = 0;
-        if (ai >= 0) {
-            const int begin = offsets[ai], end = offsets[ai + 1];
-            const int cj = col_idx[p];
-            while (bits) {
-                const int sj = warp::first_set(bits) - 1;
-                bits &= bits - 1;
-                const int aj = original_index[cj * kClusterSize + sj];
-                if (aj < 0)
-                    continue;
-                if (!thrust::binary_search(thrust::seq, partners + begin,
-                                           partners + end, aj))
-                    retained |= (warp::lane_bit(sj));
-            }
-        }
-        mask_set_jbits(masks, p, si, retained);
+    if (ai < 0) {
+        for (int p = begin; p < end; ++p)
+            mask_set_jbits(masks, p, si, 0);
+        return;
+    }
+    auto keep = [&](int p, std::uint32_t bits) {
+        mask_set_jbits(masks, p, si, mask_jbits(masks, p, si) & bits);
+    };
+    // The pad slots are the tail of the last cluster.
+    const int live = num_atoms % kClusterSize;
+    if (live != 0 && end > begin && col_idx[end - 1] == num_clusters - 1)
+        keep(end - 1, warp::lane_bit(live) - 1);
+    for (int e = offsets[ai]; e < offsets[ai + 1]; ++e) {
+        const int aj = partners[e];
+        if (aj < 0 || aj >= num_atoms)
+            continue;
+        const int cj = atom_slot[aj] / kClusterSize;
+        const int p = static_cast<int>(
+            thrust::lower_bound(thrust::seq, col_idx + begin, col_idx + end, cj)
+            - col_idx);
+        if (p < end && col_idx[p] == cj)
+            keep(p, ~warp::lane_bit(atom_slot[aj] % kClusterSize));
     }
 }
 
 bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
-                                const int* original_index, int num_clusters,
+                                const int* original_index, const int* atom_slot,
+                                int num_atoms, int num_clusters,
                                 const int* excl_offsets,
                                 const int* excl_partners, double special_scale,
                                 uint64_t* masks,
@@ -73,8 +83,9 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
     if (num_clusters > 0) {
         const int grid = ATV::cuda::grid_size(num_clusters * kClusterSize);
         bake_csr_exclusions_k<<<grid, ATV::cuda::kDefaultBlock, 0, stream>>>(
-            row_ptr, col_idx, original_index, num_clusters, excl_offsets,
-            excl_partners, masks ATV_REBUILD_GATE_ARG);
+            row_ptr, col_idx, original_index, atom_slot, num_atoms,
+            num_clusters, excl_offsets, excl_partners,
+            masks ATV_REBUILD_GATE_ARG);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     return true;
