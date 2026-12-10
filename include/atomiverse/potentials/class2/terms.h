@@ -159,16 +159,22 @@ ATV_CLASS2_HD inline TupleTerm<3> dihedral(const DihedralClass2Coeff& c,
     const double projected = (c13 + c12 * c23) * s12;
     const double cp = clamp_unit(projected);
     const double sign = dot(cross(b1, b2), b3) > 0 ? -1. : 1.;
-    const double phi = sign * acos(cp),
-                 sp = sign * fmax(small, sqrt(1 - cp * cp));
+    const double sp = sign * fmax(small, sqrt(1 - cp * cp));
     const double theta1 = acos(c12), theta2 = acos(c23);
-    const double harmonics[3] = {cp, cos(2 * phi), cos(3 * phi)};
-    const double slopes[3] = {-sp, -2 * sin(2 * phi), -3 * sin(3 * phi)};
+    // cos nφ and d(cos nφ)/dφ by the multiple-angle formulas.
+    const double harmonics[3] = {cp, 2 * cp * cp - 1, cp * (4 * cp * cp - 3)};
+    const double slopes[3] = {-sp, -4 * sp * cp, -3 * sp * (4 * cp * cp - 1)};
     double energy = 0, dE_dphi = 0;
-    for (int n = 1; n <= 3; ++n) {
-        const double arg = n * phi - c.phase[n - 1];
-        energy += c.k[n - 1] * (1 - cos(arg));
-        dE_dphi += n * c.k[n - 1] * sin(arg);
+    for (int n = 0; n < 3; ++n) {
+        // PCFF's phases are zero; only another phase needs φ itself.
+        if (c.phase[n] == 0) {
+            energy += c.k[n] * (1 - harmonics[n]);
+            dE_dphi -= c.k[n] * slopes[n];
+        } else {
+            const double arg = (n + 1) * sign * acos(cp) - c.phase[n];
+            energy += c.k[n] * (1 - cos(arg));
+            dE_dphi += (n + 1) * c.k[n] * sin(arg);
+        }
     }
     // For a term delta·S(φ): add its energy and torsion derivative, return
     // S, its derivative in the length or angle behind delta.
@@ -255,21 +261,21 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c,
     Vec gradient[3];
     if (c.k != 0) {
         // Wilson's three signed angles share the scalar triple product T of
-        // the unit legs: sin(chi_i) = T / sin(theta_i).
+        // the unit legs: sin(chi_i) = T / sin(theta_i), |chi_i| <= pi/2.
         const Vec normal[3] = {cross(u[1], u[2]), cross(u[2], u[0]),
                                cross(u[0], u[1])};
-        double chi[3], sin_chi[3], sin_theta[3];
+        double chi = 0, sin_chi[3];
         for (int i = 0; i < 3; ++i) {
-            sin_theta[i] = sin(theta[i]);
-            sin_chi[i] = dot(u[i], normal[i]) / sin_theta[i];
-            chi[i] = asin(sin_chi[i]);
+            sin_chi[i] = dot(u[i], normal[i]) / sine[i];
+            chi += asin(sin_chi[i]);
         }
-        const double delta = (chi[0] + chi[1] + chi[2]) / 3 - c.chi0;
+        const double delta = chi / 3 - c.chi0;
         energy += c.k * delta * delta;
         double dE_dtriple = 0;
         for (int i = 0; i < 3; ++i) {
             const double slope =
-                (2 * c.k * delta / 3) / (cos(chi[i]) * sin_theta[i]);
+                (2 * c.k * delta / 3)
+                / (sqrt(1 - sin_chi[i] * sin_chi[i]) * sine[i]);
             dE_dtriple += slope;
             dE_dtheta[i] -= slope * sin_chi[i] * cosine[i];
         }
