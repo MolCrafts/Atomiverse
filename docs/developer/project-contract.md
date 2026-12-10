@@ -50,10 +50,8 @@ so parallel machinery is **ported from LAMMPS, not independently derived**.
 
 ## Build & test
 
-Git hooks and GitHub verification use `molci check` and `molci verify` through
-the pinned shared profile. See [Validation and CI](ci.md) for installation,
-cache rules, platform scope and the separate scientific campaigns. The recipes
-below remain available for interactive builds against a local MolPy checkout.
+There are no git hooks and no CI service: build and test with the recipes
+below against a local MolPy checkout; CUDA and MPI run on the GH200 node.
 
 Run in a **login shell** (`bash -lc`) so Lmod is defined. Nothing auto-loads.
 
@@ -85,14 +83,11 @@ bash -lc '
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`
-  wheel together; no revision pin is imposed on interactive builds. CI validation
-  uses the separate pinned checkout described in [Validation and CI](ci.md).
+  wheel together; no revision pin is imposed on interactive builds.
 - Source transport into a reused build tree must invalidate changed files;
   do not preserve older timestamps over newer compiled objects. After class
   layout changes, rebuild every consuming translation unit, including tests
   and regressions. Mixed-layout binaries are not numerical acceptance evidence.
-- Never kill a `git commit` / `git push` mid-hook (pre-commit restores stashed
-  unstaged changes only on a normal exit).
 - Machines and workbenches: [arrhenius-workbench.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/arrhenius-workbench.md).
   Never set `OMP_PROC_BIND`/`OMP_PLACES` when timing BLAS-bound paths:
   [openblas-thread-binding.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/openblas-thread-binding.md).
@@ -637,7 +632,7 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
   A vectorized reduction lands only with a stated tolerance vs the pins; any
   energy-path change needs fresh force validation; archived cases are reference material. Never put a SIMD reduction
   behind a loop-invariant branch; validate virials at the shipped flags.
-- **Doxygen:** every public symbol has `@brief`, `@param` (with units), `@return`.
+- **API comments:** every public symbol has `@brief`, `@param` (with units), `@return`.
 - **API naming law:** `declare_*` = structure, `require_*` = dependency,
   `on_*` = event; never mix (`on_every_step(field)` is wrong). `on(phase).add`
   is legal — a phase is an event. `declare_*` is a Component-author surface.

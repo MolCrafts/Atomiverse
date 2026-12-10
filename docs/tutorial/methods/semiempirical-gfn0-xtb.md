@@ -209,7 +209,7 @@ eval.run(frame);
 | `gfn0.h` | Public `GFN0` (`charge`, `with_forces`) |
 | `gfn0_tables.h` | Static H/C/N/O GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
-| `tests/cpu/semiempirical/test_xtb_gfn0.cpp` | Unit analytic-vs-FD + net-force invariance |
+| `tests/cpu/semiempirical/test_gfn0.cpp` | Unit analytic-vs-FD + net-force invariance |
 
 ### Validation (xtb)
 
@@ -325,7 +325,7 @@ The section needs `VIB` in addition to `SEMIEMPIRICAL`.
 | `hessian.h` | `cpu::vib::Hessian` FD preset |
 | `hessian_result.h` | `HessianResult` (\(H\), \(\omega\), \(n_{\mathrm{imag}}\)) |
 | `hessian_workspace.h` | \(h=10^{-3}\) Å (`kHessianStepAngstrom`) |
-| `tests/cpu/semiempirical/test_xtb_gfn0_hessian.cpp` | Unit: `Hessian::build` accepts GFN0 force kind (no `run`) |
+| `tests/cpu/semiempirical/test_gfn0_hessian.cpp` | Unit: `Hessian::build` accepts GFN0 force kind (no `run`) |
 
 ### Validation (xtb)
 

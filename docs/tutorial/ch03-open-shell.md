@@ -290,7 +290,7 @@ protect against spin contamination — that diagnostic is the next section.
 
 <!-- Every (charge, M, n_alpha, n_beta) tuple and every rejected combination
      in this section is regression-locked by
-     tests/cpu/scf/test_spin_resolution.cpp (test_cpu_scf_spin_resolution):
+     tests/cpu/scf/test_methods_spin_resolution.cpp (test_cpu_scf_spin_resolution):
      WorkedTableMatchesTutorialCh03, OhMinusChargeFoldsIntoElectronCount,
      RejectsInvalidCombinations, FeedsUhfConfigRawCounts,
      FeedsUksConfigRawCounts. Change one side only in lockstep with the

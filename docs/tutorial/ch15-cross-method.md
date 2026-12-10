@@ -395,7 +395,7 @@ and by the AIMD energy-conservation case
 that one driver shape serves several method kinds is
 `harmonic_driver_matrix`.
 the optimizer hot-swap (LBFGS ↔ CG on one `Minimize` driver) in
-[`tests/cpu/test_minimize_driver_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp).
+[`tests/cpu/minimize/test_minimize_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp).
 The end-to-end golden cross-method run is the designated integration
 validation for the "swap the evaluator" workflow.
 

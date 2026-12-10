@@ -9,7 +9,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "atomiverse"
 # Single source: __version__ in src/atomiverse/__init__.py. A release tag
-# vX.Y.Z must equal it (.github/workflows/release.yml checks).
+# vX.Y.Z must equal it (checked at release time).
 dynamic = ["version"]
 description = "Molecular simulation compute backend (CPU + optional CUDA)"
 readme = "README.md"
@@ -33,7 +33,7 @@ benchmark = ["pyscf>=2.11,<3", "threadpoolctl>=3.5", "pydantic>=2.11"]
 # zensical.toml. Do NOT add molcrafts-molplot here.
 docs     = [
   "zensical>=0.0.45",
-  "molcrafts-zensical-theme>=0.2.3",
+  "molcrafts-zensical-theme>=0.3.0",
 ]
 
 [tool.pytest.ini_options]

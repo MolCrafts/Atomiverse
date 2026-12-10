@@ -221,7 +221,7 @@ but no virial — or the wrong virial — the pressure is systematically wrong,
 nothing about the energy or the forces looks amiss, and the cell walks to a
 volume the Hamiltonian never asked for. Two shipped defects had exactly that
 signature and are pinned here and in
-`tests/cpu/potentials/test_pair_virial.cpp`:
+`tests/cpu/potentials/test_potentials_pair_virial.cpp`:
 
 - `cpu::PairBorn` wrote **no** `kStress` at all;
 - the `cpu::PairLJCut` xsimd ket loop guarded its six batch reduction chains

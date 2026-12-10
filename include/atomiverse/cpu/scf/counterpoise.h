@@ -7,7 +7,7 @@
 /// Plan registration. Ghost markers live on the method (`ghost_atoms`),
 /// never on Frame.
 ///
-/// Sign convention (locked; matches CounterpoiseResult doxygen, unit tests,
+/// Sign convention (locked; matches the CounterpoiseResult comment, unit tests,
 /// and the tutorial BSSE section):
 ///   bsse = (E_A^{AB} − E_A^A) + (E_B^{AB} − E_B^B) ≤ 0
 /// Monomer energy necessarily lowers in the larger dimer basis; |bsse| is

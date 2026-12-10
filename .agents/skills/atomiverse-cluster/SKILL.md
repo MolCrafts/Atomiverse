@@ -28,8 +28,7 @@ rules, `docs/developer/project-contract.md` the full recipe.
    by `ATV_CMAKE_FLAGS`, `ATV_TARGETS` and `ATV_CTEST_RE` (knobs in its
    header); never write a new script per task.
 5. **Run CUDA work on GH200 only.** Use `tools/gpu_job.sh` with the same
-   knobs; it loads `GPU/buildenv-gcccuda/2026.03-cu13.0`. `molci run cuda`
-   is the CUDA unit gate there.
+   knobs; it loads `GPU/buildenv-gcccuda/2026.03-cu13.0`.
 6. **Submit and inspect through `molq`.** Use the public `molq` CLI (see
    `molq --help`) within the authorized budget; reuse a running job and
    never resubmit when unsure whether a submission landed.

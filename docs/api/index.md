@@ -1,16 +1,11 @@
 # API Reference
 
-This page is the front door to the generated API reference. It is not meant to
-duplicate the class and file pages that Doxygen already generates. Its job is to
-help you find the right part of the reference quickly.
+This page maps tasks to the classes and functions that implement them. Each
+link opens the rendered reference of that symbol, generated from its header
+comments (`@brief`, `@param` with units, `@return`) by the C++ handler of
+`molcrafts-zensical-theme`.
 
 All public code examples in Atomiverse assume **C++20 or later**.
-
-## How To Use The Generated Reference
-
-Use the **Classes**, **Namespaces**, and **Files** tabs when you already know the
-name of the type you want. Those pages are the most authoritative source for
-signatures, inheritance, public members, and documented headers.
 
 Use this page when you know the task you want to perform, but not yet the exact
 class or function name.
@@ -21,36 +16,36 @@ class or function name.
 
 Start with these types:
 
-- [`cpu::Frame`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/frame/frame.h)
-- [`Mat3`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/mat3.h)
-- [`StorageReal` / `WorkReal` / `AccReal`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/precision.h)
-- [`LocalInt` / `TagInt` / `ImageInt` / `BigInt`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/precision.h)
+- [`cpu::Frame`](frame.md)
+- [`Mat3`](frame.md)
+- [`StorageReal` / `WorkReal` / `AccReal`](frame.md)
+- [`LocalInt` / `TagInt` / `ImageInt` / `BigInt`](frame.md)
 
 ### Build staged workflows
 
 Start with these headers (`core/` holds the device-independent contracts; the
 CPU loop node lives under `cpu/driver/`):
 
-- [`cpu::Driver<PhaseEnum>` — the loop node every CPU preset derives from](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/driver/driver.h)
-- [`Driver<PhaseEnum, DeviceTag>` — the backend-independent dispatch template](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/driver_template.h)
-- [`Plan`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/plan.h)
-- [`Phase` enums + `slot_of` / `slot_count`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/stage.h)
-- [`Verdict` / `ConvergenceMetrics`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/verdict.h) — the vocabulary termination is decided in
-- [`IterationStatus`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/iteration_status.h) — the per-loop status a driver owns
+- [`cpu::Driver<PhaseEnum>` — the loop node every CPU preset derives from](workflow.md)
+- [`Driver<PhaseEnum, DeviceTag>` — the backend-independent dispatch template](workflow.md)
+- [`Plan`](workflow.md)
+- [`Phase` enums + `slot_of` / `slot_count`](workflow.md)
+- [`Verdict` / `ConvergenceMetrics`](workflow.md) — the vocabulary termination is decided in
+- [`IterationStatus`](workflow.md) — the per-loop status a driver owns
 
 ### Decide when a run stops
 
 The loop node (`cpu::Driver<P>`, which every CPU driver derives from) has two
 policy slots. Both are user-definable from outside the library:
 
-- [`cpu::Criterion`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/component/criterion.h) —
+- [`cpu::Criterion`](workflow.md) —
   *should the loop stop?* A Component the driver polls once per iteration:
   `driver.add_criterion(c)`, plural. Ships `ForceConverged`,
   `AllReplicasConverged`, `StopOnNaN`
-  ([`cpu/driver/criteria.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/driver/criteria.h)).
-- [`cpu::OutcomePolicy`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/driver/outcome_policy.h) —
+  ([`cpu/driver/criteria.h`](workflow.md)).
+- [`cpu::OutcomePolicy`](workflow.md) —
   *does this iteration count?* `driver.set_outcome(p)`, singular. Ships `Metropolis`.
-- [`cpu::DriverNode`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/driver/driver_node.h) —
+- [`cpu::DriverNode`](workflow.md) —
   the erased node interface that lets a Plan slot hold a nested driver instead
   of a component; the child runs on the parent's runtime. There is no separate
   `SubDriver` wrapper: a Driver *is* an executable node.
@@ -60,11 +55,11 @@ policy slots. Both are user-definable from outside the library:
 Start with these CPU driver and component headers (the ones the tutorials
 use; each has a CUDA counterpart under `cuda/` with the same name):
 
-- [`cpu::md::MD`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/dynamics/md.h)
-- [`cpu::md::VelocityVerlet`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/dynamics/velocity_verlet.h)
-- [`cpu::md::NeighborList`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/neighbor/neighbor_list.h)
-- [`cpu::PairLJCut`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/potentials/pair_lj_cut.h)
-- [`cpu::minimizer::Minimize`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/minimize/minimize.h) + `LBFGS` / `CG`
+- [`cpu::md::MD`](dynamics.md)
+- [`cpu::md::VelocityVerlet`](dynamics.md)
+- [`cpu::md::NeighborList`](dynamics.md)
+- [`cpu::PairLJCut`](dynamics.md)
+- [`cpu::minimizer::Minimize`](dynamics.md) + `LBFGS` / `CG`
 
 The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 `cuda::PairLJCut`, `cuda::minimizer::Minimize`, etc. — same API, GPU-resident.
@@ -73,24 +68,24 @@ The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 
 Start with these CPU headers:
 
-- [`methods.h` — RHF / UHF / RKS / UKS (`run(frame)`, `energy()`, `converged()`, `determinant()`)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/methods.h)
-- [`slater_determinant.h` — SlaterDeterminant (per-spin orbitals, `homo()`/`lumo()`, densities, `spin_contamination()`)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/slater_determinant.h)
-- [`scf_enums.h` — SpinType / MeanFieldType / InitGuess](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/scf_enums.h)
-- [`scf_guess.h` — SCFInitialGuess](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/scf_guess.h)
-- [`gradient_result.h` — GradientResult (the `forces()` return)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/gradient_result.h)
-- [`XCType`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/xc_functional.h)
-- [`cpu::pw::PW`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/planewave/pw_solver.h) — plane-wave DFT
-- [`cpu::gpw::GpwDft`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/gpw/gpw_solver.h) — GPW DFT: a `Driver<gpw::Phase>` node with Frame `run` / `forces` / `stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/gpw/gpw_evaluator.h) remains for electronic propagators and unmigrated callers.
-- [`cpu::semiempirical::AM1` / `RM1`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/semiempirical/am1_solver.h) — NDDO
-- [`cpu::semiempirical::DFTB2`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/semiempirical/dftb2.h) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
-- [`cpu::semiempirical::GFN1`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/semiempirical/gfn1.h) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O)
+- [`methods.h` — RHF / UHF / RKS / UKS (`run(frame)`, `energy()`, `converged()`, `determinant()`)](electronic.md)
+- [`slater_determinant.h` — SlaterDeterminant (per-spin orbitals, `homo()`/`lumo()`, densities, `spin_contamination()`)](electronic.md)
+- [`scf_enums.h` — SpinType / MeanFieldType / InitGuess](electronic.md)
+- [`scf_guess.h` — SCFInitialGuess](electronic.md)
+- [`gradient_result.h` — GradientResult (the `forces()` return)](electronic.md)
+- [`XCType`](electronic.md)
+- [`cpu::pw::PW`](electronic.md) — plane-wave DFT
+- [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT: a `Driver<gpw::Phase>` node with Frame `run` / `forces` / `stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) remains for electronic propagators and unmigrated callers.
+- [`cpu::semiempirical::AM1` / `RM1`](electronic.md) — NDDO
+- [`cpu::semiempirical::DFTB2`](electronic.md) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
+- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O)
 
 Gaussian `run(frame)` requests energy and preserves unrequested forces;
 `forces(frame)` explicitly requests the analytic nuclear forces.
 
 ### Extend molecular CPU exchange–correlation
 
-Implement [`electronic::XcFunctional`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/electronic/xc_functional.h)
+Implement [`electronic::XcFunctional`](electronic.md)
 and pass a `shared_ptr<const XcFunctional>` to RKS or UKS. The callback evaluates
 one batch of physical density samples; the existing SCF Driver owns iteration,
 grids and analytic nuclear forces. The checked `evaluate` entry validates
@@ -122,12 +117,12 @@ is no host ERI fill. `cuda::scf::UHF` throws outside STO-3G l ≤ 1
 [Switching backends](../user-guide/backend-switching.md). Start with these
 headers:
 
-- [`cuda::scf::RHF`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/scf/rhf.cuh)
-- [`cuda::scf::UHF`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/scf/uhf.cuh)
-- [`cuda::scf::MP2`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/scf/mp2.cuh)
-- [`cuda::scf::SCFEvaluator`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/scf/scf_evaluator.cuh)
-- [`cuda::Evaluate`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/evaluate/evaluate.cuh)
-- [`cuda::single_point`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cuda/evaluate/single_point.cuh)
+- [`cuda::scf::RHF`](cuda.md)
+- [`cuda::scf::UHF`](cuda.md)
+- [`cuda::scf::MP2`](cuda.md)
+- [`cuda::scf::SCFEvaluator`](cuda.md)
+- [`cuda::Evaluate`](cuda.md)
+- [`cuda::single_point`](cuda.md)
 
 `cuda::scf::MP2{cuda_rhf}.run(frame)` performs canonical closed-shell
 correlation on the live device RHF workspace. Frozen core and OS/SS scaling
@@ -141,16 +136,16 @@ and the `benchmarks/perf/scf/bench_mp2_cpu_vs_cuda.cu` harness.
 
 Start with these types:
 
-- [`cpu::Thermo`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/record/thermo.h)
-- [`cpu::write_xyz_frame` / `cpu::write_mrec_frame` (molpy-backed single-frame writers; the latter writes a `*.mrec` checkpoint)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/io/frame_writer.h)
-- [`cpu::MrecRecorder` (streaming `*.mrec` MD trajectory Recorder — `set_record`, step stride, `time` axis from the integrator; needs molpy's `MrecWriter` bridge)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/record/mrec_recorder.h)
-- [`cpu::MrecWriter` (bare streaming writer beneath the Recorder)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/record/mrec.h)
-- [`ATV::RDF`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/observe/rdf.h)
-- [trajectory analysis (`cpu::compute::*` streaming accumulators — push frame by frame, no batch form)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/observe/trajectory_metrics.h)
-- [`cpu::XyzRecorder` (MD trajectory Recorder — `set_record`, step stride)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/record/xyz_recorder.h)
-- [`cpu::XYZ` (bare XYZ writer beneath the Recorder)](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/record/xyz.h)
-- [`mulliken_charge` and related helpers](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/observe/mulliken.h)
-- [`DensityGrid`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/observe/density.h)
+- [`cpu::Thermo`](output.md)
+- [`cpu::write_xyz_frame` / `cpu::write_mrec_frame` (molpy-backed single-frame writers; the latter writes a `*.mrec` checkpoint)](output.md)
+- [`cpu::MrecRecorder` (streaming `*.mrec` MD trajectory Recorder — `set_record`, step stride, `time` axis from the integrator; needs molpy's `MrecWriter` bridge)](output.md)
+- [`cpu::MrecWriter` (bare streaming writer beneath the Recorder)](output.md)
+- [`ATV::RDF`](output.md)
+- [trajectory analysis (`cpu::compute::*` streaming accumulators — push frame by frame, no batch form)](output.md)
+- [`cpu::XyzRecorder` (MD trajectory Recorder — `set_record`, step stride)](output.md)
+- [`cpu::XYZ` (bare XYZ writer beneath the Recorder)](output.md)
+- [`mulliken_charge` and related helpers](output.md)
+- [`DensityGrid`](output.md)
 
 ## When To Leave The API Reference
 

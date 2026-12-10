@@ -62,7 +62,7 @@ ci = [
 requires-dist = [
     { name = "maturin", marker = "extra == 'native'", specifier = ">=1.0,<2.0" },
     { name = "molcrafts-molpy", git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=2ba2b2d974d036da8823e13f4a6c9236bfe46f3f" },
-    { name = "molcrafts-zensical-theme", marker = "extra == 'docs'", specifier = ">=0.2.3" },
+    { name = "molcrafts-zensical-theme", marker = "extra == 'docs'", specifier = ">=0.3.0" },
     { name = "nanobind", marker = "extra == 'native'", specifier = ">=2.4" },
     { name = "numpy" },
     { name = "numpy", marker = "extra == 'dev'" },

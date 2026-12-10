@@ -14,12 +14,12 @@ from the matching tag. AGENTS.md `## Workflow` owns the procedure,
 1. **Bump the version on `dev`.** Edit `__version__` in
    `python/src/atomiverse/__init__.py`, the single version source, and keep
    `project(Atomiverse VERSION ...)` in `CMakeLists.txt` consistent.
-2. **Verify fully.** Run `molci verify --full` (see `atomiverse-verify`);
-   `molci run package --full` builds the wheel and sdist into `dist/`.
-3. **Rehearse if wanted.** A manual dispatch of `release.yml` is a dry run.
-4. **Merge into `master`.** Merge `dev` into `master`; never commit to
-   `master` directly. Wait for the master-push `test / result` to succeed.
-5. **Tag `master` and push the tag.** After the operator confirms the
+2. **Verify fully.** Build and test with the `cpu-unit-all` preset and the
+   GPU job (`tools/gpu_job.sh`); `python -m build python --outdir dist && twine check --strict dist/*` builds
+   and checks the wheel and sdist.
+3. **Merge into `master`.** Merge `dev` into `master`; never commit to
+   `master` directly.
+4. **Tag `master` and push the tag.** After the operator confirms the
    MolCrafts remote:
 
    ```bash
@@ -27,12 +27,12 @@ from the matching tag. AGENTS.md `## Workflow` owns the procedure,
    git push <molcrafts-remote> vX.Y.Z
    ```
 
-6. **Watch the publish.** `release.yml` checks tag = `__version__`, the
-   commit on `master` and a green `test / result`, then publishes by trusted
-   publishing from the `pypi` environment.
+5. **Publish.** There is no release workflow: build from the tag with
+   `python -m build python --outdir dist && twine check --strict dist/*`, upload the files in `dist/` to PyPI and
+   create the GitHub release for the tag.
 
 ## Done when
 
 - the tag equals `v` + `__version__` and sits on `master`
-- `release.yml` finished green and PyPI shows the version
+- PyPI shows the version
 - `dev` and `master` agree on the released version

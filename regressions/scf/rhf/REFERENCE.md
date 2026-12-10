@@ -1026,7 +1026,7 @@ defined against our own Direct path.
 | Energy | \|E_CFMM − E_Direct\| | ≤ 1e-7 Ha |
 | J matrix (unit test) | max_ij \|J_CFMM − J_direct\| on H2O/STO-3G | ≤ 1e-8 Ha |
 
-The elementwise J hard gate lives in `tests/cpu/scf/test_cfmm_j.cpp`
+The elementwise J hard gate lives in `tests/cpu/scf/internal/test_cfmm_j.cpp`
 (out-of-library regressions cannot reach the private J matrix). This
 regression pins the **converged total energy** dual gate on C10H22.
 

@@ -130,7 +130,7 @@ Twin: `run 0`, `units metal`, `pair_style coul/long 5.9`, `kspace_style ewald
 | mean \(F_z\) (− plane) | hard-coded match | **−2.51351 eV/Å** | \(10^{-3}\) eV/Å | four \(-e\) atoms at \(z=15\) |
 | \(E(f=3)-E(f=0)\) | \(|\Delta E| > 1\) eV | — | guard | no-op slab implementation fails |
 
-Unit tests for `slab_factor` live in `tests/cpu/longrange/test_slab_ewald.cpp`.
+Unit tests for `slab_factor` live in `tests/cpu/longrange/test_slab_corr_ewald.cpp`.
 
 ### Performance
 

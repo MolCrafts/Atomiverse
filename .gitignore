@@ -32,9 +32,6 @@
 *.out
 *.app
 
-# Documentation
-docs/html/
-docs/latex/
 # Staged MolVis / MolPlot web-component bundles (~25MB).
 # Stage from sibling checkouts, e.g.:
 #   rsync -a --delete ../molvis/stage-viewer/dist/ docs/assets/molvis-stage-viewer/

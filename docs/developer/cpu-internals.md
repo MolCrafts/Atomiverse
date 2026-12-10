@@ -483,7 +483,7 @@ plug into them automatically.
 
 ## Things to Read Next
 
-- `tests/cpu/test_minimize_driver_swap_optimizer.cpp` — the
+- `tests/cpu/minimize/test_minimize_swap_optimizer.cpp` — the
   canonical hot-swap test for two `Optimizer`-role components.
 - `h2_rhf_sto3g_aimd` — energy conservation under a
   composed `MD` + Gaussian-SCF run, the end-to-end proof that a method and

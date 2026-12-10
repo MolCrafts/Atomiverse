@@ -61,8 +61,6 @@ Read it before planning work around a method.
 
 ## Quickstart
 
-For development hooks and CI, see [Validation and CI](docs/developer/ci.md).
-
 ```bash
 git clone --recursive <repo-url> && cd Atomiverse
 # Use the local molpy checkout (default ../molpy): export ATV_MOLPY_PATH=/path/to/molpy
@@ -122,15 +120,12 @@ install`) is documented in [`docs/user-guide/python.md`](docs/user-guide/python.
 | [Tutorials](docs/tutorial/index.md) | One method per chapter: the theory, the API that implements it, and the runnable example beside it |
 | [Roadmap](docs/roadmap/index.md) | What is implemented, on which backend, with what still missing |
 | [Developer manual](docs/developer/index.md) | Internals and how to extend the engine |
-| [API reference](docs/api/index.md) | Map into the generated Doxygen reference |
+| [API reference](docs/api/index.md) | Task map into the C++ reference rendered from the headers |
 
-The prose site is built with [Zensical](https://zensical.org) from
-`zensical.toml`; the C++ reference is generated separately by Doxygen and is
-not yet part of it.
+The site is built with [Zensical](https://zensical.org) from `zensical.toml`.
 
 ```bash
 uv run --with zensical --with molcrafts-zensical-theme zensical serve  # live preview
-cmake -B build/docs -DATV_DOCS_ONLY=ON && cmake --build build/docs --target docs
 ```
 
 Project architecture and build conventions: [project contract](docs/developer/project-contract.md).

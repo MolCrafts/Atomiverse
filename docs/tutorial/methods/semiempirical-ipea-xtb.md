@@ -111,7 +111,7 @@ and tables in `basis_data/ipea_tables.h` (tblite `ipea1.f90` / xtb
 | `ipea.h` | Public `IPEA` (`scc_tol`, `max_scc`, `mix_beta`, `charge`, `multiplicity`, `with_forces`, `compute_vip`, `compute_vea`, `last_vip`, `last_vea`) |
 | `ipea_tables.h` | Static IPEA H/C/N/O rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
 | `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ionized ΔSCC + degenerate-shell occ (private) |
-| `tests/cpu/semiempirical/test_xtb_ipea.cpp` | Unit: tables, Z throw, finite H₂O \(E\), analytic-vs-FD (water) + net-force invariance, shift constant, finite CH₄ VIP/VEA, flags-off zeros |
+| `tests/cpu/semiempirical/test_ipea.cpp` | Unit: tables, Z throw, finite H₂O \(E\), analytic-vs-FD (water) + net-force invariance, shift constant, finite CH₄ VIP/VEA, flags-off zeros |
 
 ## Common setup
 
@@ -600,7 +600,7 @@ pin).
 | `hessian.h` | `cpu::vib::Hessian` FD preset |
 | `hessian_result.h` | `HessianResult` (\(H\), \(\omega\), \(n_{\mathrm{imag}}\)) |
 | `hessian_workspace.h` | \(h=10^{-3}\) Å (`kHessianStepAngstrom`) |
-| `tests/cpu/semiempirical/test_xtb_ipea_hessian.cpp` | Unit: `Hessian::build` accepts IPEA force kind (no `run`) |
+| `tests/cpu/semiempirical/test_ipea_hessian.cpp` | Unit: `Hessian::build` accepts IPEA force kind (no `run`) |
 
 ### Validation (xtb)
 

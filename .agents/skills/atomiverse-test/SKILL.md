@@ -13,10 +13,13 @@ be a test, and `## Build and gates` owns presets and domain flags.
 1. **Decide whether it is a unit test.** Check the change against AGENTS.md
    `## Testing`: no full SCF/MD/vib/MC solve, no timing, no external-engine
    comparison, no reading outside the repository, no source-tree scans.
-2. **Place it by the source layout.** C++ tests mirror `src/` under
-   `tests/` (`core/`, `cpu/`, `cuda/`, `mpi/`) and link into `atv_tests`
-   (or `atv_tests_cuda` / `atv_tests_mpi`); Python tests go in
-   `python/tests/`, benchmark-framework units in `tests/benchmarks/`.
+2. **Place it by the source layout.** The test of
+   `include/atomiverse/<path>/<stem>.h` goes in
+   `tests/<path>/test_<stem>.{cpp,cu}` (multi-rank: `tests/mpi/<path>/`),
+   suite = class under test, test name = function + direction; add a test
+   to the existing file instead of a new topic file, and register a new file
+   with one `atv_unit_test(...)` line in `tests/CMakeLists.txt`. Python tests
+   go in `python/tests/`, benchmark-framework units in `tests/benchmarks/`.
 3. **Pick the preset for the domain.** Use `cpu-unit` for classical code,
    `cpu-unit-hf` or `cpu-unit-all` otherwise (`CMakePresets.json`); keep a
    single domain's closure only, the rest OFF.

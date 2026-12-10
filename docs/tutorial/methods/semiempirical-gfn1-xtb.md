@@ -86,7 +86,7 @@ and static H/C/N/O tables (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`) in
 | `gfn1.h` | Public `GFN1` (`charge`, `multiplicity`, `scc_tol`, `with_forces`) |
 | `gfn1_tables.h` | Static GFN1 H/C/N/O rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
-| `tests/cpu/semiempirical/test_xtb_gfn1.cpp` | Unit: tables, Z throw, finite \(E\), analytic-vs-FD + net-force invariance |
+| `tests/cpu/semiempirical/test_gfn1.cpp` | Unit: tables, Z throw, finite \(E\), analytic-vs-FD + net-force invariance |
 
 ## Oracle
 

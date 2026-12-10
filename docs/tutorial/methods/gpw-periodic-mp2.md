@@ -113,7 +113,7 @@ stay eV on `kEnergy`. Kernels are private (`cpu/gpw/internal/mp2_kernels.h`).
 | `cpu/gpw/mp2.h`, `rpa.h`, `g0w0.h` | `Mp2Result`, `RpaResult`, `G0W0Result` value types |
 | `src/cpu/gpw/mp2.cpp`, `rpa.cpp`, `g0w0.cpp` | dispatch (RI vs Poisson, Γ vs multi-k, RKS vs UKS) |
 | `src/cpu/gpw/internal/mp2_kernels.cpp` | MO-on-grid, RI-GPW \((ia|jb)\), doubles sums, plasmon and spectral kernels |
-| `tests/cpu/gpw/test_cpu_gpw_g0w0_kpoints.cpp` | unit tier: multi-k G0W0 kernels invariant under Bloch-MO phases (no full SCF); the MP2 and RPA kernels have no unit test in the tree |
+| `tests/cpu/gpw/internal/test_mp2_kernels_g0w0_kpoints.cpp` | unit tier: multi-k G0W0 kernels invariant under Bloch-MO phases (no full SCF); the MP2 and RPA kernels have no unit test in the tree |
 
 ### Systems
 

@@ -1,6 +1,6 @@
 # Plane-wave smearing: QE routine pins
 
-`capture_qe.py` generates `tests/cpu/planewave/smearing_qe_pins.h`, the
+`capture_qe.py` generates `tests/electronic/smearing_qe_pins.h`, the
 independent reference for the shared CPU/CUDA smearing translation unit
 `src/cpu/planewave/internal/smearing.cpp` (unit target `test_cpu_pw_smearing`).
 It compiles **unmodified Quantum ESPRESSO 7.6 routines**, including the actual
@@ -23,7 +23,7 @@ Atomiverse library is linked. Run from the repository root:
 
 ```sh
 python tools/qe_oracle/inputs/pw-smearing/capture_qe.py --out "$OUT" --header "$OUT/pins.h"
-cmp tests/cpu/planewave/smearing_qe_pins.h "$OUT/pins.h"
+cmp tests/electronic/smearing_qe_pins.h "$OUT/pins.h"
 ```
 
 `$OUT` must not exist. It receives the downloaded sources, the build log, the

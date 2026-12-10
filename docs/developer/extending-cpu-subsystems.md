@@ -391,7 +391,7 @@ matching one of them is usually faster than improvising.
 
 When you ship a new component, update at least three places:
 
-1. The Doxygen `@brief` and `@param` lines on every public method.
+1. The `@brief` and `@param` lines on every public method.
    Per the project iron laws, every public symbol needs `@brief`, `@param` with
    units, and `@return`.
 2. The the project iron laws component table in
@@ -406,6 +406,6 @@ When you ship a new component, update at least three places:
    alternate accelerator.
 
 The tutorial reference is what users see first; the the project iron laws table is
-what AI-driven workflows see; the Doxygen blocks are what API readers
+what AI-driven workflows see; the header comment blocks are what API readers
 see. Skipping any of the three leaves the new component invisible to
 one population of consumers.

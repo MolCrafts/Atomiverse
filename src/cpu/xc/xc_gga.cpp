@@ -20,7 +20,7 @@
 /// (id 131). LYP follows the Miehlich form and its analytic derivatives,
 /// with direct spin fractions that avoid cancellation near full polarization.
 /// The external parity oracle is libxc 7.0.0; libxc 7.1.2 loses precision in
-/// this regime (see tests/cpu/scf/oracle/README.md). B88 uses the
+/// this regime (see tests/cpu/xc/oracle/README.md). B88 uses the
 /// analytic derivatives of the Becke enhancement factor.
 
 #include "atomiverse/core/units.h"

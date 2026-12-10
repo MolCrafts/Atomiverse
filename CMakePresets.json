@@ -72,7 +72,7 @@
       "name": "cpu-unit-all",
       "inherits": "cpu-unit-base",
       "displayName": "CPU unit + all optional modules",
-      "description": "Manual CMake full CPU configuration. Git hooks and CI use molci verify with validated-result caching.",
+      "description": "Full CPU configuration with every optional module.",
       "cacheVariables": {
         "ATV_BUILD_HF": "ON",
         "ATV_BUILD_PW": "ON",
@@ -144,7 +144,7 @@
     {
       "name": "cpu-unit",
       "displayName": "Classical unit configure+build+test",
-      "description": "Manual classical configure, build and test. Git hooks use molci verify for all applicable native gates.",
+      "description": "Classical configure, build and test.",
       "steps": [
         {
           "type": "configure",
