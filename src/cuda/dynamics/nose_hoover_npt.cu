@@ -1,6 +1,9 @@
 /// @file cuda/dynamics/nose_hoover_npt.cu
 /// @brief Device-resident MTK NPT. Scalar NHC laws are shared with CPU.
-/// Martyna et al., JCP 101, 4177 (1994), doi:10.1063/1.467468.
+/// Ported from LAMMPS src/KOKKOS/fix_nh_kokkos.cpp and src/fix_nh.cpp,
+/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
+/// Under Contract DE-AC04-94AL85000 the U.S. Government retains certain rights.
+/// GPL-2.0-only.
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -27,32 +30,42 @@ struct NptParameters {
 };
 
 struct NptHistory {
-    double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b;
-    double kt, mass, kinetic;
-    double eps[3], scale[3], cell_scale[3], drift[3];
+    double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b, *dotdot_t, *dotdot_b;
+    double kt, mass, kinetic, reference_volume;
+    double eps[3], scale[3], half_dilation[3];
     Box next_box;
     bool anisotropic;
 };
 
-__global__ void initialize_history(NptHistory* history, NptParameters p) {
+__global__ void initialize_history(NptHistory* history, NptParameters p,
+                                   const geom_t* cell) {
     auto& h = *history;
+    h.reference_volume = cell[0] * cell[4] * cell[8];
     h.kt = p.boltz * p.temperature;
-    h.mass = (double(p.dof) + 3.0) * h.kt * p.tau_p * p.tau_p;
+    h.mass =
+        ((double(p.atoms) + 1.0) * h.kt) / ((1.0 / p.tau_p) * (1.0 / p.tau_p));
     for (int k = 0; k < p.atom_chain; ++k)
         h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
     for (int k = 0; k < p.barostat_chain; ++k)
         h.qb[k] = h.kt * p.tau_p * p.tau_p;
+    for (int k = 1; k < p.atom_chain; ++k)
+        h.dotdot_t[k] = -h.kt / h.qt[k];
+    for (int k = 1; k < p.barostat_chain; ++k)
+        h.dotdot_b[k] = -h.kt / h.qb[k];
 }
 
 __device__ void barostat_chain(NptHistory& h, const NptParameters& p) {
+    if (!p.barostat_chain)
+        return;
     double ke = 0;
     for (int a = 0; a < 3; ++a)
         if (p.coupled[a])
-            ke += (h.mass / 3.0) * h.eps[a] * h.eps[a];
+            ke += h.mass * h.eps[a] * h.eps[a];
     ke *= 0.5;
     const double scale = ATV::md::nhc_half_step(
-        h.eta_b, h.dot_b, h.qb, p.barostat_chain, ke, h.kt, h.kt, 0.5 * p.dt,
-        1.0 - p.drag * p.dt / p.tau_p);
+        h.eta_b, h.dot_b, h.qb, p.barostat_chain, ke,
+        (p.pressure_dimensions == 3 ? 1 : p.pressure_dimensions) * h.kt, h.kt,
+        0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_p, h.dotdot_b);
     for (int a = 0; a < 3; ++a)
         if (p.coupled[a])
             h.eps[a] *= scale;
@@ -63,16 +76,17 @@ __device__ void barostat_chain(NptHistory& h, const NptParameters& p) {
 __device__ void atom_chain(NptHistory& h, const NptParameters& p,
                            long long step, bool initial) {
     if (initial) {
+        barostat_chain(h, p);
         h.kt = p.boltz
                * ATV::md::ramp_target(p.temperature, p.stop_temperature,
-                                      BigInt(step), p.first, p.last);
+                                      step < p.last ? step + 1 : step, p.first,
+                                      p.last);
         for (int k = 0; k < p.atom_chain; ++k)
             h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
-        barostat_chain(h, p); // P1 precedes atom thermostat P2
     }
     const double scale = ATV::md::nhc_half_step(
         h.eta_t, h.dot_t, h.qt, p.atom_chain, h.kinetic, double(p.dof) * h.kt,
-        h.kt, 0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_t);
+        h.kt, 0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_t, h.dotdot_t);
     h.scale[0] = h.scale[1] = h.scale[2] = scale;
 }
 
@@ -87,10 +101,10 @@ __device__ void barostat_scale(NptHistory& h, const NptParameters& p) {
             ? sum / (double(p.pressure_dimensions) * double(atoms))
             : 0.0;
     for (int a = 0; a < 3; ++a)
-        h.scale[a] = exp(-(h.eps[a] + mtk) * 0.5 * p.dt);
+        h.scale[a] = exp(-(h.eps[a] + mtk) * 0.25 * p.dt);
     h.anisotropic = h.scale[0] != h.scale[1] || h.scale[1] != h.scale[2];
     if (!h.anisotropic)
-        h.kinetic *= h.scale[0] * h.scale[0];
+        h.kinetic *= (h.scale[0] * h.scale[0]) * (h.scale[0] * h.scale[0]);
 }
 
 __device__ void pressure_update(NptHistory& h, const NptParameters& p,
@@ -117,13 +131,14 @@ __device__ void pressure_update(NptHistory& h, const NptParameters& p,
     const BigInt atoms = p.atoms;
     const double mtk =
         p.pressure_dimensions > 0
-            ? 6.0 * active_ke / (double(p.pressure_dimensions) * double(atoms))
+            ? 2.0 * active_ke / (double(p.pressure_dimensions) * double(atoms))
             : 0.0;
     for (int a = 0; a < 3; ++a)
-        if (p.coupled[a])
-            h.eps[a] +=
-                (3.0 * volume * (diagonal[a] / volume - p.pressure) + mtk)
-                / h.mass * (0.5 * p.dt);
+        if (p.coupled[a]) {
+            h.eps[a] += (volume * (diagonal[a] / volume - p.pressure) + mtk)
+                        / h.mass * (0.5 * p.dt);
+            h.eps[a] *= 1.0 - p.drag * p.dt / p.tau_p;
+        }
 }
 
 /// The next cell (P6) from the current strain rate. The cell itself is
@@ -134,24 +149,21 @@ __device__ void next_cell(NptHistory& h, const NptParameters& p,
     for (int k = 0; k < 9; ++k)
         next[k] = cell[k];
     for (int a = 0; a < 3; ++a) {
-        double x = h.eps[a] * p.dt;
-        x = x < -0.005 ? -0.005 : (x > 0.005 ? 0.005 : x);
-        h.cell_scale[a] = exp(x);
-        h.drift[a] = fabs(x) < 1e-4 ? 1.0 + x * (0.5 + x / 6.0) : expm1(x) / x;
-        next[4 * a] *= h.cell_scale[a];
+        const double half = exp(0.5 * p.dt * h.eps[a]);
+        h.half_dilation[a] = half;
+        next[4 * a] = cell[4 * a] * half * half;
     }
     seed.resident = nullptr;
     seed.assign_cell(next);
     h.next_box = seed;
 }
 
-__device__ void finish(NptHistory& h, const NptParameters& p,
-                       SystemScalars* scalars, const geom_t* cell) {
-    barostat_chain(h, p); // P11, after the atom thermostat P10
+__device__ void publish_energy(NptHistory& h, const NptParameters& p,
+                               SystemScalars* scalars, const geom_t* cell) {
     double energy = h.kinetic + scalars->energy;
     for (int a = 0; a < 3; ++a)
         if (p.coupled[a])
-            energy += 0.5 * (h.mass / 3.0) * h.eps[a] * h.eps[a];
+            energy += 0.5 * h.mass * h.eps[a] * h.eps[a];
     for (int k = 0; k < p.atom_chain; ++k)
         energy += 0.5 * h.qt[k] * h.dot_t[k] * h.dot_t[k];
     for (int k = 0; k < p.barostat_chain; ++k)
@@ -159,9 +171,13 @@ __device__ void finish(NptHistory& h, const NptParameters& p,
     energy += double(p.dof) * h.kt * h.eta_t[0];
     for (int k = 1; k < p.atom_chain; ++k)
         energy += h.kt * h.eta_t[k];
-    for (int k = 0; k < p.barostat_chain; ++k)
+    if (p.barostat_chain)
+        energy += p.pressure_dimensions * h.kt * h.eta_b[0];
+    for (int k = 1; k < p.barostat_chain; ++k)
         energy += h.kt * h.eta_b[k];
-    energy += p.pressure * cell[0] * cell[4] * cell[8];
+    if (p.pressure_dimensions)
+        energy +=
+            p.pressure * (cell[0] * cell[4] * cell[8] - h.reference_volume);
     scalars->kinetic = h.kinetic;
     scalars->conserved = energy;
 }
@@ -195,13 +211,16 @@ __global__ void initial_barostat(NptHistory* history, NptParameters p,
 }
 
 /// end_of_step P8: measured kinetic energy, then the barostat scale.
-__global__ void final_barostat(NptHistory* history, NptParameters p,
-                               double* ke) {
+__global__ void final_barostat(NptHistory* history, NptParameters p, double* ke,
+                               SystemScalars* scalars) {
     if (state_frozen(p.fault))
         return;
     auto& h = *history;
     h.kinetic = 0.5 * p.mvv2e * ke[0];
     barostat_scale(h, p);
+    ATV::md::rescale_kinetic_stress(
+        scalars->stress_kinetic, h.scale[0] * h.scale[0],
+        h.scale[1] * h.scale[1], h.scale[2] * h.scale[2]);
     clear_kinetic(ke);
 }
 
@@ -215,7 +234,10 @@ __global__ void final_chains(NptHistory* history, NptParameters p, double* ke,
     auto& h = *history;
     pressure_update(h, p, ke, scalars, cell);
     atom_chain(h, p, current_step(step_ptr, step), false);
-    finish(h, p, scalars, cell);
+    ATV::md::rescale_kinetic_stress(scalars->stress_kinetic, h.scale[0],
+                                    h.scale[1], h.scale[2]);
+    barostat_chain(h, p);
+    publish_energy(h, p, scalars, cell);
     clear_kinetic(ke);
 }
 
@@ -240,7 +262,7 @@ __device__ void accumulate_kinetic(double mx, double my, double mz,
 
 /// Optionally rescale the velocities by the history's scale, then reduce
 /// the kinetic tensor of the result.
-template <bool Scale, bool Reduce>
+template <bool Scale, bool Reduce, bool Barostat = false>
 __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void scale_reduce(
     mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     mixed_t* __restrict__ vz, const mixed_t* __restrict__ mass,
@@ -254,6 +276,11 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void scale_reduce(
             ux *= mixed_t(history->scale[0]);
             uy *= mixed_t(history->scale[1]);
             uz *= mixed_t(history->scale[2]);
+            if constexpr (Barostat) {
+                ux *= mixed_t(history->scale[0]);
+                uy *= mixed_t(history->scale[1]);
+                uz *= mixed_t(history->scale[2]);
+            }
             vx[i] = ux;
             vy[i] = uy;
             vz[i] = uz;
@@ -287,6 +314,9 @@ scale_kick(mixed_t* vx, mixed_t* vy, mixed_t* vz, const fixed_t* fx,
             ux *= mixed_t(history->scale[0]);
             uy *= mixed_t(history->scale[1]);
             uz *= mixed_t(history->scale[2]);
+            ux *= mixed_t(history->scale[0]);
+            uy *= mixed_t(history->scale[1]);
+            uz *= mixed_t(history->scale[2]);
         }
         const mixed_t factor = half_dt * ftm2v / mass[i];
         vx[i] = ux + factor * decode_force<mixed_t>(fx[i]);
@@ -295,9 +325,10 @@ scale_kick(mixed_t* vx, mixed_t* vy, mixed_t* vz, const fixed_t* fx,
     }
 }
 
-__global__ void seed_kinetic(NptHistory* history,
-                             const SystemScalars* scalars) {
+__global__ void seed_kinetic(NptHistory* history, NptParameters p,
+                             SystemScalars* scalars, const geom_t* cell) {
     history->kinetic = scalars->kinetic;
+    publish_energy(*history, p, scalars, cell);
 }
 
 // Coordinates are reconstructed, propagated and wrapped in integration
@@ -318,12 +349,12 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
             cell[4 * a] = h.next_box.cell[4 * a];
     if (i >= n)
         return;
-    mixed_t value[3] = {load_position(x, xc, i) * mixed_t(h.cell_scale[0])
-                            + vx[i] * dt * mixed_t(h.drift[0]),
-                        load_position(y, yc, i) * mixed_t(h.cell_scale[1])
-                            + vy[i] * dt * mixed_t(h.drift[1]),
-                        load_position(z, zc, i) * mixed_t(h.cell_scale[2])
-                            + vz[i] * dt * mixed_t(h.drift[2])};
+    const mixed_t ax = mixed_t(h.half_dilation[0]);
+    const mixed_t ay = mixed_t(h.half_dilation[1]);
+    const mixed_t az = mixed_t(h.half_dilation[2]);
+    mixed_t value[3] = {(load_position(x, xc, i) * ax + vx[i] * dt) * ax,
+                        (load_position(y, yc, i) * ay + vy[i] * dt) * ay,
+                        (load_position(z, zc, i) * az + vz[i] * dt) * az};
     for (int a = 0; a < 3; ++a) {
         const mixed_t shift = floor(value[a] * mixed_t(h.next_box.inv_l[a]));
         value[a] -= mixed_t(h.next_box.cell[4 * a]) * shift;
@@ -358,7 +389,7 @@ NoseHooverNPT::NoseHooverNPT(double temperature, double tau_t, double pressure,
       mtchain_(atom_chain), mpchain_(barostat_chain), couple_axis_(coupled),
       T_live_(temperature) {
     if (!(temperature > 0) || !(tau_t > 0) || !(tau_p > 0) || !(dt >= 0)
-        || atom_chain < 1 || barostat_chain < 1)
+        || atom_chain < 1 || barostat_chain < 0)
         throw std::invalid_argument("NoseHooverNPT requires positive "
                                     "T/tau/chain lengths and nonnegative dt");
     pdim_ = int(coupled[0]) + int(coupled[1]) + int(coupled[2]);
@@ -396,21 +427,24 @@ void NoseHooverNPT::build(const BuildContext& ctx) {
                     ctx.runtime.units.boltzmann_constant(),
                     ctx.runtime.units.kinetic_energy.scale(),
                     ctx.runtime.units.velocity_impulse.scale()};
-    s.chain.resize(3 * (mtchain_ + mpchain_));
+    s.chain.resize(4 * (mtchain_ + mpchain_));
     NptHistory h{};
     h.qt = thrust::raw_pointer_cast(s.chain.data());
     h.eta_t = h.qt + mtchain_;
     h.dot_t = h.eta_t + mtchain_;
-    h.qb = h.dot_t + mtchain_;
+    h.dotdot_t = h.dot_t + mtchain_;
+    h.qb = h.dotdot_t + mtchain_;
     h.eta_b = h.qb + mpchain_;
     h.dot_b = h.eta_b + mpchain_;
+    h.dotdot_b = h.dot_b + mpchain_;
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(thrust::raw_pointer_cast(s.chain.data()), 0,
                                    s.chain.size() * sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemcpy(thrust::raw_pointer_cast(s.history.data()), &h,
                               sizeof(h), cudaMemcpyHostToDevice));
     initialize_history<<<1, 1, 0, stream>>>(
-        thrust::raw_pointer_cast(s.history.data()), s.parameters);
+        thrust::raw_pointer_cast(s.history.data()), s.parameters,
+        ctx.frame.box);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -419,7 +453,7 @@ void NoseHooverNPT::initialize_forces(const LaunchContext& ctx) {
         seed_kinetic<<<1, 1, 0,
                        static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
             thrust::raw_pointer_cast(state_->history.data()),
-            ctx.frame.scalars);
+            state_->parameters, ctx.frame.scalars, ctx.frame.box);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 }
@@ -427,8 +461,9 @@ void NoseHooverNPT::initialize_forces(const LaunchContext& ctx) {
 void NoseHooverNPT::before_launch(const LaunchContext& ctx) {
     // Host mirror of the device ramp for T_target(); no device work.
     if (ctx.at(ATV::md::Phase::initial_integrate))
-        T_live_ =
-            ATV::md::ramp_target(T_target_, T_stop_, ctx.step, nfirst_, nlast_);
+        T_live_ = ATV::md::ramp_target(
+            T_target_, T_stop_, ctx.step < nlast_ ? ctx.step + 1 : ctx.step,
+            nfirst_, nlast_);
 }
 
 // Five launches per stage (two single-thread scalar kernels between three
@@ -468,8 +503,8 @@ void NoseHooverNPT::launch(const LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::end_of_step)) {
         scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
             a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
-        final_barostat<<<1, 1, 0, stream>>>(history, p, ke); // P8
-        scale_reduce<true, true><<<blocks, kDefaultBlock, 0, stream>>>(
+        final_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars); // P8
+        scale_reduce<true, true, true><<<blocks, kDefaultBlock, 0, stream>>>(
             a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
         final_chains<<<1, 1, 0, stream>>>(history, p, ke, f.scalars, f.box,
                                           step_ptr, step); // P9-11

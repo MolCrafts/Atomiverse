@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -223,6 +224,27 @@ TEST(XcGridGga, XcGridBlypSpinCollapsesToClosedShell) {
     auto uni = xc_grid_blyp(grid, rho);
     auto spin = xc_grid_blyp_spin(grid, ra, rb);
     EXPECT_NEAR(uni.e_xc, spin.e_xc, 1e-9 * std::max(1.0, std::abs(uni.e_xc)));
+}
+
+TEST(XcGridGga, XcGridPbeSpinUsesCp2kMinorityFloorAndDensityCutoff) {
+    const double cell[3] = {4, 4, 4};
+    const auto grid = make_uniform_grid(cell, 16);
+    const auto n = static_cast<std::size_t>(grid.npts());
+    constexpr double floor = 1.0e4 * std::numeric_limits<double>::epsilon();
+    const auto ref = ATV::cpu::xc::evaluate_xc(ATV::cpu::xc::XCType::PBE, .2,
+                                               floor, 0, 0, 0);
+    for (double minority : {-0.25, 0.0, floor / 2}) {
+        const auto result = xc_grid_pbe_spin(grid, std::vector<double>(n, .2),
+                                             std::vector<double>(n, minority));
+        EXPECT_NEAR(result.e_xc, 64 * ref.energy_density, 1e-12);
+        EXPECT_NEAR(result.vxc_a[0], ref.vrho_alpha, 1e-12);
+        EXPECT_NEAR(result.vxc_b[0], ref.vrho_beta, 1e-12);
+    }
+    const auto vacuum = xc_grid_pbe_spin(grid, std::vector<double>(n, 1e-10),
+                                         std::vector<double>(n, -.1));
+    EXPECT_DOUBLE_EQ(vacuum.e_xc, 0);
+    EXPECT_DOUBLE_EQ(vacuum.vxc_a[0], 0);
+    EXPECT_DOUBLE_EQ(vacuum.vxc_b[0], 0);
 }
 
 TEST(XcGridGga, XcGridPbeSpinCollapsesToClosedShell) {

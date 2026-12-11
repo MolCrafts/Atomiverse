@@ -570,8 +570,9 @@ void DistanceConstraints::build(const BuildContext& ctx) {
 }
 
 void DistanceConstraints::launch(const LaunchContext& ctx) {
-    if (ctx.at(ATV::md::Phase::post_force) && !velocity_projection_) {
-        solve_shake_forces_(ctx, false);
+    if (!velocity_projection_) {
+        if (ctx.at(ATV::md::Phase::post_force))
+            solve_shake_forces_(ctx, false);
         return;
     }
     const State& s = *state_;
@@ -591,15 +592,13 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
         rattle_positions<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(
             pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref,
-            s.n_clusters, mixed_t(velocity_projection_ ? 1.0 / dt_ : 0.0),
-            mixed_t(tol_), max_iter_, ctx.runtime.host_box, f.force_fault,
-            s.lambda);
+            s.n_clusters, mixed_t(1.0 / dt_), mixed_t(tol_), max_iter_,
+            ctx.runtime.host_box, f.force_fault, s.lambda);
     else if (ctx.at(ATV::md::Phase::post_force) && ctx.stress_requested)
         constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0,
                             stream>>>(
             s.lambda, s.ref, s.n_constraints,
-            (velocity_projection_ ? 2.0 : 1.0)
-                / (dt_ * dt_ * ctx.runtime.units.velocity_impulse.scale()),
+            2.0 / (dt_ * dt_ * ctx.runtime.units.velocity_impulse.scale()),
             f.scalars->stress, f.force_fault);
     else if (ctx.at(ATV::md::Phase::final_integrate))
         rattle_velocities<<<cuda::grid_size(s.n_clusters, block), block, 0,

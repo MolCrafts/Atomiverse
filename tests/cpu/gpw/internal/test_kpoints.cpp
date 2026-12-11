@@ -179,7 +179,77 @@ TEST(Kpoints, SampleKpointsRejectsInvalidExplicitWeights) {
     const int mesh[3] = {1, 1, 2};
     const std::array<std::array<double, 3>, 2> points{
         {{0, 0, 0.25}, {0, 0, -0.25}}};
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, 0.5}),
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.3}),
+                 std::invalid_argument);
+}
+
+TEST(Kpoints, SampleKpointsCentersEvenAxesOnGammaAndKeepsOddAxes) {
+    const int mesh[3] = {2, 1, 3};
+    const auto full = sample_kpoints(mesh, false, {}, {}, true);
+    ASSERT_EQ(full.size(), 6u);
+    for (std::size_t i = 0; i < full.size(); ++i) {
+        EXPECT_DOUBLE_EQ(full[i].frac[0], i < 3 ? 0.0 : 0.5);
+        EXPECT_DOUBLE_EQ(full[i].frac[1], 0);
+        EXPECT_DOUBLE_EQ(full[i].frac[2], (static_cast<int>(i % 3) - 1) / 3.0);
+        EXPECT_DOUBLE_EQ(full[i].weight, 1.0 / 6);
+    }
+    const auto standard = sample_kpoints(mesh, false, {}, {});
+    EXPECT_DOUBLE_EQ(standard.front().frac[0], -0.25);
+    EXPECT_DOUBLE_EQ(standard.back().frac[0], 0.25);
+}
+
+TEST(Kpoints, SampleKpointsKeepsGammaAndZoneBoundaryWeightsUnderTimeReversal) {
+    const int mesh[3] = {1, 1, 4};
+    const auto folded = sample_kpoints(mesh, true, {}, {}, true);
+    ASSERT_EQ(folded.size(), 3u);
+    for (const auto& k : folded)
+        EXPECT_DOUBLE_EQ(k.weight, std::abs(k.frac[2]) == 0.25 ? 0.5 : 0.25);
+    EXPECT_DOUBLE_EQ(folded[0].frac[2], -0.25);
+    EXPECT_DOUBLE_EQ(folded[1].frac[2], 0);
+    EXPECT_DOUBLE_EQ(folded[2].frac[2], 0.5);
+}
+
+TEST(Kpoints, SampleKpointsRejectsCenteringOfExplicitPoints) {
+    const int mesh[3] = {1, 1, 1};
+    const std::array<std::array<double, 3>, 1> points{{{0.25, 0, 0}}};
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{1.0}, true),
+                 std::invalid_argument);
+}
+
+TEST(Kpoints, SampleKpointsNormalizesExplicitWeightsByTheirTotal) {
+    const int mesh[3] = {1, 1, 1};
+    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
+    const double large = std::numeric_limits<double>::max();
+    for (const auto weights : {std::array{1.0, 3.0}, std::array{0.25, 0.75},
+                               std::array{large / 3, large}}) {
+        const auto sampled = sample_kpoints(mesh, false, points, weights);
+        ASSERT_EQ(sampled.size(), 2u);
+        EXPECT_DOUBLE_EQ(sampled[0].weight, 0.25);
+        EXPECT_DOUBLE_EQ(sampled[1].weight, 0.75);
+        EXPECT_DOUBLE_EQ(sampled[1].frac[2], 0.5);
+    }
+    EXPECT_THROW(sample_kpoints(
+                     mesh, false, points,
+                     std::array{std::numeric_limits<double>::infinity(), 1.0}),
+                 std::invalid_argument);
+}
+
+TEST(Kpoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights) {
+    const int mesh[3] = {1, 1, 1};
+    const std::array<std::array<double, 3>, 2> points{{{0, 0, 0}, {0, 0, 0.5}}};
+    for (const auto weights : {std::array{0.0, 1.0}, std::array{-1.0, 3.0},
+                               std::array{-2.0, -6.0}}) {
+        const auto sampled = sample_kpoints(mesh, false, points, weights);
+        ASSERT_EQ(sampled.size(), points.size());
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            EXPECT_DOUBLE_EQ(sampled[i].frac[2], points[i][2]);
+            EXPECT_DOUBLE_EQ(sampled[i].weight,
+                             weights[i] / (weights[0] + weights[1]));
+        }
+    }
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.0, 0.0}),
+                 std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{-1.0, 1.0}),
                  std::invalid_argument);
 }
 
@@ -500,4 +570,17 @@ TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer) {
     EXPECT_EQ(reductions, 1);
     EXPECT_NEAR(a[0](0, 0).real(), 2.6, 1e-14);
     EXPECT_NEAR(b[0](0, 0).real(), 2.0, 1e-14);
+}
+
+TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights) {
+    const CplxMatrix zero = xt::zeros<std::complex<double>>({1, 1});
+    const CplxMatrix one = xt::ones<std::complex<double>>({1, 1});
+    const CplxMatrix four = 4.0 * one;
+    KDiis diis(2, {-0.5, 1.5});
+
+    // Minimize 0.5 c1² + 1.5 c2² with c1+c2=1: c2=1/4.
+    diis.step({zero, zero}, {one, zero});
+    const auto mixed = diis.step({four, four}, {zero, one});
+    for (const auto& h : mixed)
+        EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
 }

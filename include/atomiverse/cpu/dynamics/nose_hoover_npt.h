@@ -41,9 +41,9 @@ namespace md {
 ///     [P1] NHC-baro step       (dt/2)   updates η_b, η̇_b; scales ε̇
 ///     [P2] NHC-atom step       (dt/2)   updates η_t, η̇_t; scales v
 ///     [P3] barostat-momentum   (dt/2)   ε̇ += G_ε · dt/2
-///     [P4] barostat-velocity   (dt/2)   v *= exp(-(1+3/N) · ε̇ · dt/2)
+///     [P4] barostat-velocity   (dt/2)   v *= exp(-(1+1/N) · ε̇ · dt/2)
 ///     [P5] velocity half-kick  (dt/2)   v += (dt/2) · F/m
-///     [P6] position+box update (dt)     x = x · e^{ε̇dt} + v · dt · (e^{ε̇dt}-1)/(ε̇dt);
+///     [P6] position+box update (dt)     remap(dt/2), drift(dt), remap(dt/2);
 ///                                       box *= e^{ε̇dt}
 ///                                  ↓ (force evaluation; pair virial)
 ///     [P7] velocity half-kick  (dt/2)   v += (dt/2) · F/m
@@ -54,7 +54,7 @@ namespace md {
 ///
 /// where the driving force is
 ///
-///     G_ε = [3·V·(P_internal - P_target) + (6/N_dof)·KE] / W
+///     G_ε = [V·(P_internal - P_target) + 2·KE/(3·N_atoms)] / axis_mass
 ///
 /// with `P_internal = (σ_xx + σ_yy + σ_zz) / (3V)` — the LAMMPS-standard
 /// pressure-tensor convention (positive trace ⇔ compressive). `P_target`
@@ -90,12 +90,6 @@ namespace md {
 ///   | `kick_v_by_force()`            | `FixNH::nve_v()`                  |
 ///   | `propagate_x_and_box()`        | `FixNH::nve_x()` + `FixNH::remap()`|
 ///
-/// One deliberate divergence: LAMMPS splits the central box operator
-/// as `remap(dt/2) → nve_x(dt) → remap(dt/2)`; Atomiverse fuses it
-/// into one `propagate_x_and_box()` using the exact analytic drift
-/// factor `(e^{ε̇dt}-1)/(ε̇dt)` — equal to LAMMPS's two-remap result
-/// to O((ε̇dt)²).
-///
 /// ── Per-parameter audit (`lammps-api-align-04`) ──────────────────────
 ///
 /// Every constructor parameter maps to a `fix npt` keyword. Audit verdict —
@@ -128,15 +122,10 @@ namespace md {
 /// `omega_dot[]` and `p_flag[]`. For each active axis α the driving force
 /// is the MTK per-axis form
 ///
-///     G_{ε,α} = [ V·(σ_αα/V − P_target) + (2/N_dof)·KE ] / W
+///     G_{ε,α} = [V·(P_α − P_target) + 2·KE_active/(pdim·N_atoms)] / axis_mass
 ///
-/// (the diagonal LAMMPS `fix_nh.cpp::nh_omega_dot` `f_omega`, scaled by
-/// our `W = 3·omega_mass`). An axis with `couple_axis[α]==false` keeps
-/// `ε̇_α == 0` and its box edge is never rescaled — a rigid (NVT-along-α)
-/// edge, matching LAMMPS `pdim`/`p_flag`. With all three flags `true`
-/// and one shared `P_target`, the per-axis update reduces algebraically
-/// to the isotropic `G_ε = 3·G_{ε,iso}` so the all-axes path is
-/// bit-compatible with the pre-change isotropic integrator.
+/// Each enabled axis uses the corresponding coupled pressure. Disabled
+/// axes keep their initial edge length.
 ///
 /// ── Couple xy + constant surface tension (surface-tension-coupling) ─
 ///
@@ -261,8 +250,10 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
     }
     void build(const cpu::BuildContext& ctx) override;
     void initialize_forces(const cpu::LaunchContext& ctx) override {
-        if (ctx.at(ATV::md::Phase::end_of_step))
+        if (ctx.at(ATV::md::Phase::end_of_step)) {
             KE_global_ = ctx.frame.meta.get(kKinetic);
+            ctx.frame.meta.get(kConserved) = extended_hamiltonian(ctx);
+        }
     }
     void launch(const cpu::LaunchContext& ctx) override;
 
@@ -302,12 +293,15 @@ class NoseHooverNPT : public cpu::Integrator, public cpu::TimestepProvider {
 
     // Derived in build()
     BigInt n_atoms_global_ = 0;
-    int n_dof_ = 0;           ///< 3N - 3 (COM removed)
-    double kT_ = 0.0;         ///< boltz · T_target [energy]
-    double boltz_ = 1.0;      ///< The run's boltz, cached at build().
-    std::vector<double> Q_t_; ///< Atom-NHC masses per chain link [eV·fs²]
-    std::vector<double> Q_b_; ///< Baro-NHC masses per chain link [eV·fs²]
-    double W_ = 0.0;          ///< Barostat mass [eV·fs²]
+    int n_dof_ = 0;                 ///< 3N - 3 (COM removed)
+    double kT_ = 0.0;               ///< boltz · T_target [energy]
+    double boltz_ = 1.0;            ///< The run's boltz, cached at build().
+    std::vector<double> Q_t_;       ///< Atom-NHC masses per chain link [eV·fs²]
+    std::vector<double> Q_b_;       ///< Baro-NHC masses per chain link [eV·fs²]
+    double reference_volume_ = 0.0; ///< FixNH::vol0 at setup.
+    double axis_mass_ = 0.0;        ///< Barostat mass [eV·fs²]
+
+    std::vector<double> eta_t_dotdot_, eta_b_dotdot_;
 
     // Extended-Lagrangian state (per-step)
     std::vector<double> eta_t_dot_; ///< Atom-NHC momenta [1/fs]

@@ -28,6 +28,19 @@ ATV_MD_HD inline T isotropic_pressure(const T* virial, const T* kinetic,
            / (T(3) * volume);
 }
 
+/// Update the kinetic pressure tensor after a diagonal velocity rescaling.
+/// Voigt order is xx, yy, zz, xy, xz, yz.
+template <typename T>
+ATV_MD_HD inline void rescale_kinetic_stress(T* tensor, double x, double y,
+                                             double z) {
+    tensor[0] *= x * x;
+    tensor[1] *= y * y;
+    tensor[2] *= z * z;
+    tensor[3] *= x * y;
+    tensor[4] *= x * z;
+    tensor[5] *= y * z;
+}
+
 /// Berendsen et al., JCP 81, 3684 (1984), doi:10.1063/1.448118.
 /// Bound the volume factor before taking its cube root.
 template <typename T>
@@ -56,23 +69,34 @@ ATV_MD_HD inline T ramp_target(T start, T stop, BigInt step, BigInt first,
     return start + fraction * (stop - start);
 }
 
-/// Symmetric NHC half-step, shared by the atom and barostat thermostats.
+/// LAMMPS src/fix_nh.cpp, nhc_temp_integrate and nhc_press_integrate,
+/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
+/// Under Contract DE-AC04-94AL85000 the U.S. Government retains certain rights.
+/// @param acceleration Outer-link accelerations carried across changes of target
+/// temperature. At constant target their values can be reconstructed.
 /// Martyna et al., JCP 97, 2635 (1992), doi:10.1063/1.463940.
 /// The drag is applied at every backward link, never on the forward sweep.
 ATV_MD_HD inline double nhc_half_step(double* position, double* velocity,
                                       const double* mass, int count,
                                       double& kinetic, double target_twice_ke,
-                                      double kT, double half_dt, double drag) {
+                                      double kT, double half_dt, double drag,
+                                      double* acceleration = nullptr) {
     const double quarter_dt = 0.5 * half_dt;
     const double eighth_dt = 0.5 * quarter_dt;
+    const auto link_force = [&](int k) {
+        if (k == 0) {
+            if (acceleration && mass[0] == 0.0)
+                return 0.0;
+            return (2.0 * kinetic - target_twice_ke) / mass[0];
+        }
+        return (mass[k - 1] * velocity[k - 1] * velocity[k - 1] - kT) / mass[k];
+    };
     for (int k = count - 1; k >= 0; --k) {
         const double factor =
             k + 1 < count ? exp(-velocity[k + 1] * eighth_dt) : 1.0;
         velocity[k] *= factor;
         const double force =
-            k == 0 ? (2.0 * kinetic - target_twice_ke) / mass[0]
-                   : (mass[k - 1] * velocity[k - 1] * velocity[k - 1] - kT)
-                         / mass[k];
+            (acceleration && k > 0) ? acceleration[k] : link_force(k);
         velocity[k] += force * quarter_dt;
         velocity[k] *= drag;
         velocity[k] *= factor;
@@ -85,10 +109,9 @@ ATV_MD_HD inline double nhc_half_step(double* position, double* velocity,
         const double factor =
             k + 1 < count ? exp(-velocity[k + 1] * eighth_dt) : 1.0;
         velocity[k] *= factor;
-        const double force =
-            k == 0 ? (2.0 * kinetic - target_twice_ke) / mass[0]
-                   : (mass[k - 1] * velocity[k - 1] * velocity[k - 1] - kT)
-                         / mass[k];
+        const double force = link_force(k);
+        if (acceleration)
+            acceleration[k] = force;
         velocity[k] += force * quarter_dt;
         velocity[k] *= factor;
     }

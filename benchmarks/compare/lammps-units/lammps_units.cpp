@@ -119,13 +119,21 @@ read_dump(const std::filesystem::path& p) {
     std::ifstream in(p);
     std::string line;
     std::vector<std::string> cols;
-    while (std::getline(in, line))
+    double lower[3]{};
+    while (std::getline(in, line)) {
+        if (line.rfind("ITEM: BOX BOUNDS", 0) == 0) {
+            for (double& lo : lower) {
+                std::getline(in, line);
+                std::istringstream(line) >> lo;
+            }
+        }
         if (line.rfind("ITEM: ATOMS", 0) == 0) {
             std::istringstream iss(line.substr(11));
             for (std::string w; iss >> w;)
                 cols.push_back(w);
             break;
         }
+    }
     std::map<int, std::map<std::string, double>> out;
     while (std::getline(in, line)) {
         std::istringstream iss(line);
@@ -136,8 +144,14 @@ read_dump(const std::filesystem::path& p) {
                 break;
             row[c] = v;
         }
-        if (row.size() == cols.size())
+        if (row.size() == cols.size()) {
+            // Frame coordinates are relative to the moving box lower bounds.
+            const char* coords[] = {"xu", "yu", "zu"};
+            for (int d = 0; d < 3; ++d)
+                if (auto it = row.find(coords[d]); it != row.end())
+                    it->second -= lower[d];
             out[static_cast<int>(row["id"])] = row;
+        }
     }
     return out;
 }
@@ -407,6 +421,9 @@ void expect_trajectory(const std::string& style, const std::string& name,
     EXPECT_LT(rel(press, th.at("Press"), pscale), tol.pressure)
         << style << " " << name;
     if (th.count("Volume")) {
+        EXPECT_LT(rel(f.meta.get(kConserved), th.at("Econserve"), escale),
+                  tol.energy)
+            << style << " " << name << " extended energy";
         // The barostat's response: the volume change of the run.
         const double v0 = thermo.at(0).at("Volume");
         EXPECT_LT(std::fabs((f.box.volume() - v0) - (th.at("Volume") - v0))
@@ -522,10 +539,7 @@ TEST_P(LammpsUnitsThermostats, LangevinDragMatchesLammpsAtZeroTemperature) {
 }
 
 TEST_P(LammpsUnitsThermostats, NptMatchesLammpsFixNpt) {
-    // NoseHooverNPT fuses LAMMPS's box remap into one analytic step and uses
-    // the MTK mass (N_f + 3) kT tau_P^2 where fix npt has (N + 1)·3 kT
-    // tau_P^2: thermodynamics agree, atom trajectories drift apart.
-    expect_trajectory(GetParam(), "npt", {-1, 1e-4, 1e-2, 0.1});
+    expect_trajectory(GetParam(), "npt", {5e-6, 1e-6, 1e-5, 1e-5});
 }
 
 TEST_P(LammpsUnitsThermostats, NoseHooverTracksLammpsFixNvt) {
@@ -544,7 +558,7 @@ INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsThermostats,
 class LammpsUnitsPressureTarget : public testing::TestWithParam<std::string> {};
 
 TEST_P(LammpsUnitsPressureTarget, VolumeResponseToTheTargetMatchesLammps) {
-    expect_trajectory(GetParam(), "npt_hp", {-1, 3e-3, 3e-2, 0.05});
+    expect_trajectory(GetParam(), "npt_hp", {5e-6, 1e-6, 1e-5, 1e-5});
 }
 
 INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsPressureTarget,

@@ -15,7 +15,7 @@ TEST(NoseHooverNPT, LaunchMtkUsesAtomCountIndependentlyOfConstraintDof) {
     for (int constraints : {0, 1, 2}) {
         ATV::cpu::Frame frame(2);
         frame.box = ATV::cpu::Box::cubic(10);
-        constexpr double kinetic = 2, dt = 0.001;
+        constexpr double kinetic = 2, dt = 0.2;
         const double speed = std::sqrt(
             kinetic / ATV::units::UnitSystem::lj().kinetic_energy.scale());
         frame.span(ATV::kAtom_mass)[0] = frame.span(ATV::kAtom_mass)[1] = 1;
@@ -37,9 +37,14 @@ TEST(NoseHooverNPT, LaunchMtkUsesAtomCountIndependentlyOfConstraintDof) {
                     ATV::slot_of(ATV::md::Phase::initial_integrate), 0});
         // At P=0 with initial chain momenta zero and T measured exactly,
         // eps_dot = KE*(1+1/N)*dt/W and ln(V'/V) = 3*eps_dot*dt.
-        const double W = (dof + 3) * kT;
+        const double W = 3 * (frame.nlocal() + 1) * kT;
         const double expected = 3 * kinetic * (1 + 1.0 / 2) * dt * dt / W;
         EXPECT_NEAR(std::log(frame.box.volume() / before), expected, 1e-13)
+            << "constraints=" << constraints;
+        const double half_dilation = std::exp(expected / 6);
+        const double updated_vy = frame.span(ATV::kAtom_vy)[0];
+        EXPECT_NEAR(frame.span(ATV::kAtom_y)[0],
+                    updated_vy * dt * half_dilation, 1e-13)
             << "constraints=" << constraints;
         npt.destroy({context, frame});
     }
@@ -55,4 +60,33 @@ TEST(NoseHooverNPT, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
 TEST(NoseHooverNPT, RequiresSystemStressIsTrue) {
     ATV::cpu::md::NoseHooverNPT npt{300.0, 100.0, 0.0, 1000.0, 1.0};
     EXPECT_TRUE(npt.requires_system_stress());
+}
+
+TEST(NoseHooverNPT, LaunchScalesXyTiltWithYBarostat) {
+    using namespace ATV;
+    cpu::Frame f(2);
+    Mat3 cell = Mat3::cubic(10.0);
+    cell(0, 1) = 2.0;
+    f.box.set_cell(cell);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_mass)[i] = 1.0;
+        f.span(kAtom_x)[i] = 5.0;
+        f.span(kAtom_y)[i] = 3.0;
+        f.span(kAtom_vy)[i] = i ? -1.0 : 1.0;
+    }
+    cpu::Context ctx;
+    cpu::publish_global_dof(ctx, f, 0);
+    constexpr double dt = 0.1, kT = 2.0 / 3.0;
+    cpu::md::NoseHooverNPT npt{kT, 1, 0, 1, dt, 0, 1, 0, {false, true, false}};
+    npt.build({ctx, f});
+    npt.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
+    // V Py = 2 KE_y = 2, MTK adds 2 KE_y / N = 1. LAMMPS scales
+    // both xy and Ly by exp(omega_y * dt), preserving their ratio.
+    const double half = std::exp(0.5 * dt * (0.5 * dt * 3 / (3 * kT)));
+    EXPECT_NEAR(f.box.cell()(0, 1), 2 * half * half, 1e-14);
+    EXPECT_NEAR(f.box.cell()(1, 1), 10 * half * half, 1e-14);
+    const double drift = dt * f.span(kAtom_vy)[0];
+    EXPECT_NEAR(f.span(kAtom_x)[0],
+                5 + 0.2 * (3 * (half * half - 1) + drift * (half - 1)), 1e-14);
+    EXPECT_NEAR(f.span(kAtom_y)[0], (3 * half + drift) * half, 1e-14);
 }

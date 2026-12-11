@@ -139,15 +139,43 @@ struct Solver {
     // PPPM::newton_raphson_f.
     double newton_raphson_f() const { return df_rspace() - df_kspace(); }
 
-    // PPPM::derivf: forward difference with step 1e-6.
-    double derivf() {
-        const double step = 0.000001;
-        const double f1 = newton_raphson_f();
-        const double g_old = g_ewald;
-        g_ewald += step;
-        const double f2 = newton_raphson_f();
-        g_ewald = g_old;
-        return (f2 - f1) / step;
+    // PPPM::derivf uses [f(g + step) - f(g)] / step. Evaluate the
+    // increments before subtracting the real and reciprocal errors: direct
+    // subtraction of rounded errors amplifies cell-rotation roundoff.
+    double derivf() const {
+        constexpr double step = 1e-6;
+        const double upper = g_ewald + step;
+        const double dg = upper - g_ewald;
+        const double real_change =
+            df_rspace() * std::expm1(-dg * (upper + g_ewald) * cutoff * cutoff);
+
+        // Each term of the squared ik error is proportional to g^power,
+        // power = 2*order + 2*m + 1. Its increment is the upper term
+        // times 1 - (g/upper)^power, also for very small relative steps.
+        const double log_ratio = std::log1p(-dg / upper);
+        double square_change = 0.0, upper_square = 0.0;
+        for (int d = 0; d < 3; ++d) {
+            const double x = h[d] * upper;
+            const double prd = box.prd(d);
+            const double weight = std::pow(x, 2 * order) / (prd * prd * prd);
+            for (int m = 0; m < order; ++m) {
+                const double term =
+                    weight * acons(order, m) * std::pow(x, 2 * m);
+                upper_square += term;
+                square_change -=
+                    term * std::expm1((2 * order + 2 * m + 1) * log_ratio);
+            }
+        }
+        // sqrt(A) - sqrt(B) = (A - B) / (sqrt(A) + sqrt(B)).
+        const double prefactor =
+            upper * std::sqrt(2.0 * units::pi) / (3.0 * natoms);
+        const double upper_error = q2 * std::sqrt(prefactor * upper_square);
+        const double sum_error = upper_error + df_kspace();
+        const double mesh_change =
+            sum_error > 0.0
+                ? (q2 * prefactor * square_change) * (q2 / sum_error)
+                : 0.0;
+        return (real_change - mesh_change) / step;
     }
 
     // PPPM::adjust_gewald.

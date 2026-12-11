@@ -53,8 +53,10 @@ struct UniformGrid {
 ///        density cutoff using the CP2K default FFTSG lengths.
 /// @param cell_abc Box lengths a,b,c [Bohr].
 /// @param cutoff_ry Density grid cutoff [Ry].
-/// @return Grid with the selected point count on each axis.
-UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry);
+/// @param commensurate_levels Number of grids that must fit by successive halving.
+/// @return The finest grid of the requested hierarchy.
+UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry,
+                              int commensurate_levels = 1);
 
 /// @brief Compact (per-grid-point) basis representation for collocation.
 ///

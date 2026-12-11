@@ -197,6 +197,31 @@ def test_multigrid_h2_reads_controls_from_cp2k_input():
     assert {p.id for p in row.participants} == {"atv.cpu", "atv.cuda", "cp2k.cpu"}
 
 
+def test_manual_multigrid_uses_listed_cutoffs_for_h2():
+    rows = {row.id: row for row in SPEC.rows}
+    manual = rows["gpw.h2-rks-manual-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert manual.systems == automatic.systems
+    assert manual.checks == automatic.checks
+    assert manual.model["cutoff_ry"] == 384
+    assert manual.model["subgrid_cutoffs_ry"] == [144, 72]
+    assert manual.model["ngrids"] == 3
+
+
+def test_commensurate_h2_row_uses_its_own_cell_and_standard_observables():
+    rows = {row.id: row for row in SPEC.rows}
+    nested = rows["gpw.h2-rks-commensurate-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert nested.model["commensurate"]
+    assert not automatic.model["commensurate"]
+    assert nested.model["cell_vectors_angstrom"][2][2] == pytest.approx(
+        0.94 * automatic.model["cell_vectors_angstrom"][2][2]
+    )
+    assert nested.systems[0].id != automatic.systems[0].id
+    assert nested.checks == automatic.checks
+    assert nested.participants == automatic.participants
+
+
 def test_empty_cp2k_mgrid_uses_its_release_defaults():
     row = next(r for r in SPEC.rows if r.id == "gpw.h2-rks-implicit-multigrid.pbesol")
     assert set(row.model["default_grid_controls"]) == {"CUTOFF", "NGRIDS", "REL_CUTOFF", "PROGRESSION_FACTOR"}
@@ -229,6 +254,47 @@ def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, contr
     for participant in row.participants:
         if participant.role == "atv":
             adapters.atv_adapter(row, row.systems[0], participant, 1)()
+
+
+@pytest.mark.parametrize(("prefix", "first", "second"), [
+    ("", "1.0", "3.0"), ("zero-", "0.0", "1.0"), ("signed-", "-1.0", "3.0"),
+])
+def test_general_kpoints_pass_relative_weights_to_both_backends(monkeypatch, prefix, first, second):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h3-uks-{prefix}weighted-kpoints.pbe")
+    assert row.systems[0].id == "h3-uks-weighted-kpoints"
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        assert stdin.split()[-10:] == [
+            "general", "2", "0.0", "0.0", "0.0", first, "0.0", "0.0", "0.5", second
+        ]
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()
+
+
+@pytest.mark.parametrize("fixture", ["si4-rks", "h3-uks"])
+def test_gamma_centered_cases_pass_the_mesh_option_to_both_backends(monkeypatch, fixture):
+    rows = {r.id: r for r in SPEC.rows}
+    row = rows[f"gpw.{fixture}-centered-kpoints.pbe"]
+    assert row.model["k_gamma_centered"]
+    assert not rows[f"gpw.{fixture}-kpoints.pbe"].model["k_gamma_centered"]
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        assert stdin.split()[-1] == "gamma_centered"
+        assert cuda == stdin.split()[0].endswith(".cuda")
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()
 
 
 def test_si_bloch_row_declares_full_mesh_and_analytical_reference_stress():
@@ -271,3 +337,48 @@ def test_h3_bloch_uks_multigrid_keeps_the_single_grid_model():
     assert multi.model["rel_cutoff"] == 96
     assert multi.checks == single.checks
     assert {p.id for p in multi.participants} == {"atv.cpu", "cp2k.cpu"}
+
+
+def test_inversion_quadrature_checks_representatives_and_weights():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h3-uks-inversion-kpoints.pbe")
+    expected = row.model["reference_quadrature"]
+    output = """ BRILLOUIN| K-Point point group symmetrization ON
+ BRILLOUIN| Restrict symmetry to inversion ON
+ BRILLOUIN|     1   0.50000   0.00000   0.00000  -0.25000
+ BRILLOUIN|     2   0.25000   0.00000   0.00000   0.00000
+ BRILLOUIN|     3   0.25000   0.00000   0.00000   0.50000
+"""
+    adapters._check_cp2k_quadrature(output, expected, True)
+    for wrong in (
+        output.replace("1   0.50000", "1   0.25000"),
+        output.replace("-0.25000", "-0.50000"),
+        output.replace("to inversion ON", "to inversion OFF"),
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters._check_cp2k_quadrature(wrong, expected, True)
+
+
+@pytest.mark.parametrize(("system", "mode", "count"), [
+    ("h3-uks-full-four-kpoints", "full", 4),
+    ("h3-uks-inversion-kpoints", "inversion", 3),
+])
+def test_native_generated_mesh_passes_reference_quadrature(monkeypatch, system, mode, count):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.{system}.pbe")
+    assert row.model["k_mesh"] == [1, 1, 4]
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        tokens = stdin.split()
+        assert cuda == tokens[0].endswith(".cuda")
+        start = tokens.index("gamma_centered") + 1
+        assert tokens[start:start + 2] == [mode, str(count)]
+        assert list(map(float, tokens[start + 2:])) == [
+            v for point in row.model["reference_quadrature"] for v in point
+        ]
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()

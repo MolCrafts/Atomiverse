@@ -170,6 +170,20 @@ def check_cp2k_grid_levels(
         raise ScientificFailure("CP2K multigrid used fewer than two levels")
 
 
+def _check_cp2k_quadrature(output: str, expected: list, inversion_only: bool) -> None:
+    symmetry = "ON" if inversion_only else "OFF"
+    _required(rf"BRILLOUIN\| K-Point point group symmetrization[ \t]+{symmetry}",
+              output, "CP2K symmetry setting")
+    if inversion_only:
+        _required(r"BRILLOUIN\| Restrict symmetry to inversion[ \t]+ON",
+                  output, "CP2K inversion-only reduction")
+    table = re.findall(rf"^ BRILLOUIN\|[ \t]+\d+[ \t]+({NUMBER})[ \t]+{TRIPLE}[ \t]*$",
+                       output, re.MULTILINE)
+    actual = [[_number(value) for value in point] for point in table]
+    if not compare_values(actual, expected, 5e-6, 0)["pass"]:
+        raise ScientificFailure("CP2K fractional k points or weights differ from the reference")
+
+
 def cp2k_observables(
     output: str, system: System, *, stress_kind: str
 ) -> tuple[str, dict]:
@@ -329,7 +343,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             )
         ]
         defaults = model.get("default_grid_controls", ())
-        default_grid = "CUTOFF" in defaults and "NGRIDS" in defaults
+        default_grid = ("CUTOFF" in defaults and "NGRIDS" in defaults
+                        and not model["subgrid_cutoffs_ry"])
         if default_grid:
             header[2] = "default"
         if cuda:
@@ -383,10 +398,20 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "default" if "REL_CUTOFF" in defaults else model["rel_cutoff"],
                     "default" if "PROGRESSION_FACTOR" in defaults else model["progression_factor"],
                 ))
+                subgrids = model["subgrid_cutoffs_ry"]
+                tokens.extend((int(model["commensurate"]), len(subgrids), *subgrids))
                 tokens.extend(model["k_mesh"])
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
+                if points := model.get("explicit_kpoints"):
+                    tokens.extend(("general", len(points)))
+                    tokens.extend(value for point in points for value in point)
+                elif model.get("k_gamma_centered", False):
+                    tokens.append("gamma_centered")
+                if quadrature := model.get("reference_quadrature"):
+                    tokens.extend(("inversion" if model["inversion_only"] else "full", len(quadrature)))
+                    tokens.extend(value for point in quadrature for value in point)
             text = " ".join(map(str, tokens)) + "\n"
             output = _run(binary, cwd=scratch, stdin=text, cuda=cuda)
         return {
@@ -463,17 +488,54 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 output, system, stress_kind=model["stress_kind"]
             )
             nx, ny, nz = model["k_mesh"]
-            if nx * ny * nz > 1:
+            points = model.get("explicit_kpoints", [])
+            expected_count = len(points) if points else nx * ny * nz
+            if points or expected_count > 1:
                 count = _required(
                     r"BRILLOUIN\| List of Kpoints \[2 Pi/Bohr\][ \t]+(\d+)",
                     output, "CP2K k-point count"
                 )
-                if int(count[1]) != nx * ny * nz:
-                    raise ScientificFailure("CP2K did not use the full k-point mesh")
-            cutoffs_ry = [
-                model["cutoff_ry"] / model["progression_factor"] ** level
-                for level in range(model["ngrids"])
-            ]
+                quadrature = model.get("reference_quadrature")
+                if int(count[1]) != (len(quadrature) if quadrature else expected_count):
+                    raise ScientificFailure("CP2K k-point count differs from the requested mesh")
+                if quadrature:
+                    _check_cp2k_quadrature(output, quadrature, model["inversion_only"])
+                if points:
+                    _required(r"BRILLOUIN\| K-point scheme[ \t]+General", output,
+                              "CP2K explicit k-point scheme")
+                    rows = re.findall(rf"BRILLOUIN\|[ \t]+\d+[ \t]+({NUMBER})[ \t]+{TRIPLE}",
+                                      output)[:expected_count]
+                    total = sum(point[3] for point in points)
+                    expected = [[w / total, x, y, z] for x, y, z, w in points]
+                    if len(rows) != expected_count or any(
+                        abs(_number(actual) - target) > 5.1e-6
+                        for row, values in zip(rows, expected)
+                        for actual, target in zip(row, values)
+                    ):
+                        raise ScientificFailure("CP2K explicit k points or weights differ")
+                if model.get("k_gamma_centered", False):
+                    _required(r"BRILLOUIN\| Gamma-centered k-point mesh[ \t]+ON",
+                              output, "CP2K Gamma-centered mesh")
+            if model["commensurate"] and model["ngrids"] > 1:
+                # Read the initial cell, before numerical stress applies strains.
+                points = re.findall(
+                    r"PW_GRID\|\s+Bounds\s+(\d+)\s+-?\d+\s+-?\d+\s+Points:\s+(\d+)",
+                    output,
+                )[:3 * model["ngrids"]]
+                axes = [int(axis) for axis, _ in points]
+                sizes = [int(n) for _, n in points]
+                if axes != [1, 2, 3] * model["ngrids"] or any(
+                    fine != 2 * coarse for fine, coarse in zip(sizes, sizes[3:])
+                ):
+                    raise ScientificFailure("CP2K did not use nested commensurate grids")
+            if model["subgrid_cutoffs_ry"]:
+                cutoffs_ry = [model["cutoff_ry"], *model["subgrid_cutoffs_ry"]]
+            else:
+                ratio = 4 if model["commensurate"] else model["progression_factor"]
+                cutoffs_ry = [
+                    model["cutoff_ry"] / ratio ** level
+                    for level in range(model["ngrids"])
+                ]
             check_cp2k_grid_levels(
                 output, cutoffs_ry, model["rel_cutoff"],
                 coarsest_products_only=model.get("coarsest_products_only", False),

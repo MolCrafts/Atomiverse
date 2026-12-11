@@ -32,12 +32,10 @@ namespace md {
 /// by Gauss–Seidel sweeps in table order, so every cluster takes the CPU's
 /// iterations and arrives at the CPU's answer.
 ///
-/// Bindings and stages are the CPU twin's: `initial_integrate` @ -500
-/// snapshots the reference bond vectors, `post_integrate` @ 0 corrects
-/// positions along them (RATTLE also corrects half-step velocities by Δx/dt).
-/// `post_force` @ +100 predicts SHAKE reaction forces or publishes the cached
-/// RATTLE impulse virial. For RATTLE only,
-/// `final_integrate` @ +200 removes the bond-direction relative velocities.
+/// SHAKE predicts constraint forces at post_force, as in LAMMPS
+/// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).
+/// RATTLE also snapshots the reference bonds before the drift, projects
+/// positions after it and removes bond-direction velocities after the kick.
 /// A cluster that does not converge within `max_iter` sweeps raises
 /// `ForceFault::kConstraint` (the CPU twin throws): the run freezes at that
 /// step and its retrieve throws. Graph-capturable.
@@ -79,14 +77,12 @@ class DistanceConstraints : public cuda::Constraint,
     bool graph_capturable() const override { return true; }
 
     std::vector<DefaultBinding> default_bindings() const override {
-        std::vector<DefaultBinding> bindings = {
-            ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
-            ATV::make_binding(ATV::md::Phase::post_integrate, 0),
-            ATV::make_binding(ATV::md::Phase::post_force, 100)};
-        if (velocity_projection_)
-            bindings.push_back(
-                ATV::make_binding(ATV::md::Phase::final_integrate, 200));
-        return bindings;
+        if (!velocity_projection_)
+            return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
+        return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
+                ATV::make_binding(ATV::md::Phase::post_integrate, 0),
+                ATV::make_binding(ATV::md::Phase::post_force, 100),
+                ATV::make_binding(ATV::md::Phase::final_integrate, 200)};
     }
     void initialize_forces(const LaunchContext& ctx) override;
 
