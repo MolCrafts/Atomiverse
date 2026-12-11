@@ -55,32 +55,40 @@ double analytic_self_energy(double sigma) {
 TEST(GpwMtPoisson, MatchesAnalyticGaussianPotential) {
     const double L = 16.0, sigma = 1.0;
     const double cell[3] = {L, L, L};
-    UniformGrid g = make_uniform_grid(cell, 200.0);
-    const std::vector<double> rho = gaussian_density(g, sigma);
+    // These cutoffs give 72 and 75 points per axis.
+    for (double cutoff : {192.0, 200.0}) {
+        SCOPED_TRACE(cutoff);
+        UniformGrid g = make_uniform_grid(cell, cutoff);
+        const std::vector<double> rho = gaussian_density(g, sigma);
 
-    const PoissonResult mt = solve_poisson_mt(g, rho);
+        const PoissonResult mt = solve_poisson_mt(g, rho);
 
-    // Potential along +x from the center grid point (n/2,n/2,n/2). Compare to the
-    // analytic isolated V(r)=erf(r/(sqrt2 sigma))/r in the smooth region.
-    const int n = g.n[0];
-    const double h = g.L[0] / n;
-    const int half = n / 2;
-    double max_rel = 0.0;
-    for (int di = 2; di < n / 2; ++di) {
-        const double r = di * h;
-        if (r > 0.6 * 0.5 * L)
-            break; // stay well inside the cutoff sphere
-        const long idx = (static_cast<long>(half + di) * n + half) * n + half;
-        const double v_num = mt.v_r[static_cast<std::size_t>(idx)];
-        const double v_ana = std::erf(r / (std::sqrt(2.0) * sigma)) / r;
-        max_rel = std::max(max_rel, std::abs(v_num - v_ana) / std::abs(v_ana));
+        // Sample along x at the grid rows nearest the Gaussian center. An odd
+        // grid has no point exactly at the center of the cell.
+        const int n = g.n[0];
+        const int half = n / 2;
+        double max_rel = 0.0;
+        for (int di = 2; di < n / 2; ++di) {
+            const long idx =
+                (static_cast<long>(half + di) * n + half) * n + half;
+            double point[3];
+            g.point(idx, point);
+            const double r = std::hypot(point[0] - L / 2, point[1] - L / 2,
+                                        point[2] - L / 2);
+            if (r > 0.6 * 0.5 * L)
+                break;
+            const double v_num = mt.v_r[static_cast<std::size_t>(idx)];
+            const double v_ana = std::erf(r / (std::sqrt(2.0) * sigma)) / r;
+            max_rel =
+                std::max(max_rel, std::abs(v_num - v_ana) / std::abs(v_ana));
+        }
+        EXPECT_LT(max_rel, 5e-3) << "max rel potential error = " << max_rel;
+
+        // Self-energy.
+        const double e_ana = analytic_self_energy(sigma);
+        EXPECT_NEAR(mt.e_hartree, e_ana, 5e-3 * e_ana)
+            << "E_mt=" << mt.e_hartree << " analytic=" << e_ana;
     }
-    EXPECT_LT(max_rel, 5e-3) << "max rel potential error = " << max_rel;
-
-    // Self-energy.
-    const double e_ana = analytic_self_energy(sigma);
-    EXPECT_NEAR(mt.e_hartree, e_ana, 5e-3 * e_ana)
-        << "E_mt=" << mt.e_hartree << " analytic=" << e_ana;
 }
 
 TEST(GpwMtPoisson, BoxSizeIndependentUnlikePeriodic) {

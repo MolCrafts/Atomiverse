@@ -9,7 +9,7 @@ import pytest
 
 from benchmarks.framework.comparison import compare_values, evaluate
 from benchmarks.framework.execution import run_sample, worker, write_json
-from benchmarks.framework.reporting import report, roadmap_status
+from benchmarks.framework.reporting import matrix, report, roadmap_status
 from benchmarks.framework.specification import Bundle, Cell, Observation, Participant, Row, System
 
 
@@ -76,6 +76,60 @@ def test_missing_reference_is_not_a_zero_error_or_pass():
     evaluate(data)
     assert all(c.numerical == "unverified" and c.speedup is None for c in data.cells)
     assert data.summary["incomplete"] == 2
+
+
+def test_cuda_agreement_requires_matching_cpu_and_external_observations():
+    data = bundle()
+    declaration = data.rows[0]
+    cpu = data.cells[0]
+    cuda = cpu.model_copy(deep=True, update={"participant_id": "atv.cuda"})
+    participant = declaration.participants[0].model_dump()
+    declaration.participants.append(Participant(**(participant | {
+        "id": "atv.cuda", "backend": "cuda", "cpu_reference": "atv.cpu",
+    })))
+    data.cells.append(cuda)
+    # Both are within 1e-8 Ha of the oracle. Only warm repeat 5 differs
+    # between backends, and the samples arrive in a different order.
+    cpu.observations[-1].observables["energy"] += 8e-9
+    cuda.observations[-1].observables["energy"] -= 8e-9
+    cpu.observations.reverse()
+    evaluate(data)
+    assert cpu.numerical == "pass"
+    assert cuda.numerical == "fail"
+    assert not data.summary["complete"]
+    failures = [check for check in cuda.checks if not check["pass"]]
+    assert len(failures) == 1
+    assert failures[0]["reference"] == "atv.cpu"
+    assert failures[0]["observation"] == 5
+    assert failures[0]["max_abs_error"] == pytest.approx(1.6e-8)
+    rendered = matrix(data)["rows"][0]["values"]["atv.cuda"][0]
+    assert "vs atv.cpu" in rendered and "vs oracle.cpu" in rendered
+
+    cuda.observations[-1].observables["energy"] = cpu.observations[0].observables["energy"]
+    evaluate(data)
+    assert data.summary["complete"]
+    cpu.observations.pop(0)
+    evaluate(data)
+    assert cuda.numerical == "unverified"
+    assert "atv.cpu" in cuda.reason
+
+
+@pytest.mark.parametrize("reference", ["absent.cpu", "oracle.cpu", "atv.cuda"])
+def test_cuda_cpu_reference_must_be_an_atomiverse_cpu_participant(reference):
+    declaration = row().model_dump()
+    declaration["participants"].append(declaration["participants"][0] | {
+        "id": "atv.cuda", "backend": "cuda", "cpu_reference": reference,
+    })
+    with pytest.raises(ValueError, match="CUDA cpu_reference"):
+        Row.model_validate(declaration)
+
+
+def test_oracle_anchor_is_the_cold_sample_when_storage_order_changes():
+    data = bundle()
+    data.cells[0].observations[0].observables["energy"] -= 8e-9
+    data.cells[1].observations[-1].observables["energy"] += 8e-9
+    data.cells[1].observations.reverse()
+    assert evaluate(data).summary["complete"]
 
 
 def test_empty_evidence_cannot_inherit_previously_derived_pass():

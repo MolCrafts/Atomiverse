@@ -86,8 +86,7 @@ TEST(CudaGpwKpointHResidency, IngestResidualMatchesHostDownload) {
     ASSERT_GE(nb, 2);
 
     const double cell[3] = {12.0, 12.0, 12.0};
-    const MultiGrid mg = make_multigrid(cell, /*cutoff_ry=*/80.0, /*nlev=*/1,
-                                        /*rel_cutoff=*/80.0);
+    const MultiGrid mg = make_multigrid(cell, /*cutoff_ry=*/80.0, /*nlev=*/1);
     ASSERT_FALSE(mg.levels.empty());
     const UniformGrid& grid = mg.levels[0];
     const long npts = grid.npts();

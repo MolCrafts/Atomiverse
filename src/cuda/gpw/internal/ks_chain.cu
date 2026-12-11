@@ -8,6 +8,7 @@
 /// `MultigridTransferDevice` (CPU `prolong_fft` / `restrict_fft`).
 
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
+#include "atomiverse/electronic/gpw_pbe_spin_density.h"
 
 #if defined(ATV_HAS_PW)
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
@@ -52,13 +53,19 @@ std::array<double*, N> allocate_fields(std::size_t bytes) {
 /// @brief n[i] = rho[i] − n_ion[i]  (n_ion null ⇒ n = rho).
 __global__ void n_tot_kernel(const double* __restrict__ rho,
                              const double* __restrict__ n_ion,
-                             double* __restrict__ n, long nr) {
+                             double* __restrict__ n, long nr,
+                             double* __restrict__ pbe_density = nullptr) {
     const long i = static_cast<long>(blockIdx.x) * blockDim.x
                    + static_cast<long>(threadIdx.x);
     if (i >= nr)
         return;
     const double ion = (n_ion != nullptr) ? n_ion[i] : 0.0;
     n[i] = rho[i] - ion;
+    if (pbe_density) {
+        double alpha = 0.5 * rho[i], beta = alpha;
+        electronic::prepare_gpw_pbe_spin_density(alpha, beta);
+        pbe_density[i] = alpha + beta;
+    }
 }
 
 /// @brief veff = v_es + vxc [+ v_loc]; optional local e_loc = Σ ρ V_loc (unscaled).
@@ -123,14 +130,21 @@ __global__ void assemble_veff_uks_kernel(
     }
 }
 
-/// @brief out[i] = a[i] + b[i]
-__global__ void add_fields_kernel(const double* __restrict__ a,
-                                  const double* __restrict__ b,
-                                  double* __restrict__ out, long nr) {
-    const long i = static_cast<long>(blockIdx.x) * blockDim.x
-                   + static_cast<long>(threadIdx.x);
-    if (i < nr)
-        out[i] = a[i] + b[i];
+// Keep the signed physical charge for Poisson. For PBE, the effective-potential
+// buffers can hold the XC inputs until the final potential assembly.
+template <bool PreparePbe>
+__global__ void sum_spin_fields(const double* a, const double* b, double* total,
+                                double* xc_a, double* xc_b, long nr) {
+    const long i = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= nr)
+        return;
+    double alpha = a[i], beta = b[i];
+    total[i] = alpha + beta;
+    if constexpr (PreparePbe) {
+        electronic::prepare_gpw_pbe_spin_density(alpha, beta);
+        xc_a[i] = alpha;
+        xc_b[i] = beta;
+    }
 }
 
 /// @brief vxc[i] -= div[i]  (GGA: local v_ρ minus spectral ∇·flux).
@@ -232,8 +246,9 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
     // 2. n = ρ − n_ion
     const int grid_dim =
         static_cast<int>((ntot_ + kBlock - 1) / static_cast<long>(kBlock));
-    n_tot_kernel<<<grid_dim, kBlock, 0, stream_>>>(d_rho_, d_n_ion, d_n_tot_,
-                                                   ntot_);
+    const bool pbe = cpu::xc::is_pbe_family(xc);
+    n_tot_kernel<<<grid_dim, kBlock, 0, stream_>>>(
+        d_rho_, d_n_ion, d_n_tot_, ntot_, pbe ? d_veff_ : nullptr);
 
     // 3. Poisson(n) → V_es, e_hartree
     poisson_.solve(d_n_tot_, d_v_es_);
@@ -244,12 +259,12 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
         ::ATV::cuda::xc::xc_lda_grid(d_rho_, d_vxc_, d_exc_, nr, stream_);
         ::ATV::cuda::xc::xc_energy(d_rho_, d_exc_, nr, weight_, d_e_xc_,
                                    stream_);
-    } else if (cpu::xc::is_pbe_family(xc)) {
+    } else if (pbe) {
 #if defined(ATV_HAS_PW)
         spectral_.gradient(d_rho_, d_gx_, d_gy_, d_gz_);
-        ::ATV::cuda::xc::xc_pbe_grid(xc, d_rho_, d_gx_, d_gy_, d_gz_, d_vxc_,
+        ::ATV::cuda::xc::xc_pbe_grid(xc, d_veff_, d_gx_, d_gy_, d_gz_, d_vxc_,
                                      d_exc_, nr, stream_);
-        ::ATV::cuda::xc::xc_energy(d_rho_, d_exc_, nr, weight_, d_e_xc_,
+        ::ATV::cuda::xc::xc_energy(d_veff_, d_exc_, nr, weight_, d_e_xc_,
                                    stream_);
         spectral_.divergence(d_gx_, d_gy_, d_gz_, d_div_);
         vxc_sub_div_kernel<<<grid_dim, kBlock, 0, stream_>>>(d_vxc_, d_div_,
@@ -399,8 +414,17 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion,
     const int nr = static_cast<int>(ntot_);
 
     // 2. ρ = ρ_α + ρ_β; n = ρ − n_ion
-    add_fields_kernel<<<grid_dim, kBlock, 0, stream_>>>(d_rho_a_, d_rho_b_,
-                                                        d_rho_, ntot_);
+    const double* xc_a = d_rho_a_;
+    const double* xc_b = d_rho_b_;
+    if (cpu::xc::is_pbe_family(xc)) {
+        sum_spin_fields<true><<<grid_dim, kBlock, 0, stream_>>>(
+            d_rho_a_, d_rho_b_, d_rho_, d_veff_, d_veff_b_, ntot_);
+        xc_a = d_veff_;
+        xc_b = d_veff_b_;
+    } else {
+        sum_spin_fields<false><<<grid_dim, kBlock, 0, stream_>>>(
+            d_rho_a_, d_rho_b_, d_rho_, nullptr, nullptr, ntot_);
+    }
     n_tot_kernel<<<grid_dim, kBlock, 0, stream_>>>(d_rho_, d_n_ion, d_n_tot_,
                                                    ntot_);
 
@@ -416,8 +440,8 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion,
         spectral_.gradient(d_rho_a_, d_gx_, d_gy_, d_gz_);
         spectral_.gradient(d_rho_b_, d_gbx_, d_gby_, d_gbz_);
         ::ATV::cuda::xc::xc_pbe_spin_grid(
-            xc, d_rho_a_, d_rho_b_, d_gx_, d_gy_, d_gz_, d_gbx_, d_gby_, d_gbz_,
-            d_vxc_, d_vxc_b_, d_exc_, nr, stream_,
+            xc, xc_a, xc_b, d_gx_, d_gy_, d_gz_, d_gbx_, d_gby_, d_gbz_, d_vxc_,
+            d_vxc_b_, d_exc_, nr, stream_,
             ::ATV::cuda::xc::SpinDensityPolicy::RawFunctional);
         check_cuda(cudaGetLastError(), "spin GGA point functional");
         spectral_.divergence(d_gx_, d_gy_, d_gz_, d_div_);
@@ -430,10 +454,8 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion,
         check_cuda(cudaGetLastError(), "beta spin GGA divergence subtraction");
 #endif
     }
-    // RawFunctional matches GPW's raw-density energy convention. Keep the
-    // unmodified densities; do not use PW's positive-part energy preparation.
-    ::ATV::cuda::xc::xc_energy_lsd(d_rho_a_, d_rho_b_, d_exc_, nr, weight_,
-                                   d_e_xc_, stream_);
+    ::ATV::cuda::xc::xc_energy_lsd(xc_a, xc_b, d_exc_, nr, weight_, d_e_xc_,
+                                   stream_);
 
     // 5. Dual V_eff; optional ∫ρ V_loc on total ρ
     if (d_v_loc != nullptr)

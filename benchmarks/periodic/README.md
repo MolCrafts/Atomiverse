@@ -5,14 +5,25 @@ required participants are Atomiverse CPU and a live independent executable.
 Both methods define a CUDA participant, required with `--require-cuda`.
 The smoke tier runs the two restricted PBEsol cases. Acceptance adds the
 remaining PBE-family cases, mixed PW H₂O, two GPW H₂ geometry cases, GPW H₂
-multigrid, two GPW Si₄ k-point cases, and two GPW H₃ k-point cases. Each
+multigrid, and GPW Si₄ and H₃ k-point cases. Each
 participant runs one fresh cold calculation and at least one fresh warm
 calculation per case.
+
+The H₃ systems `h3-uks-full-four-kpoints` and `h3-uks-inversion-kpoints`
+use the same Γ-centered 1 × 1 × 4 mesh. The native participant generates the
+mesh with `k_time_reversal` disabled or enabled. Both its forces and stress
+calls must report the fractional coordinates and weights printed by CP2K
+for that setting.
 
 | Method | Scope | Energy | Every force component | Stress |
 | --- | --- | ---: | ---: | ---: |
 | PW / QE 7.6 | Six Γ Si₂ RKS and skew H₃ UKS cases, 0.02 Ry Fermi–Dirac, plus skew Γ H₂O at fixed PBE occupations | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
-| GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂, two-k-point Si₄ RKS single-grid and multigrid, and two-k-point H₃ UKS single-grid on CPU and CUDA. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
+| GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and single-grid H₃ UKS with two k points or with the full and inversion-reduced four-point meshes. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
+
+For each implemented GPW CUDA case, every cold and warm sample is compared
+with the CPU result for the same geometry, controls, phase and repeat, as well
+as with CP2K. Both comparisons use the tolerances above. The matrix labels
+each error with its reference.
 
 The original QE decks, GTH files and CP2K decks are under the
 [PW reference](../../regressions/pw/pbe-family/REFERENCE.md) and
@@ -37,17 +48,34 @@ The geometry-reuse case starts with the first H displaced by −0.4 Bohr in
 x. It then restores the reference coordinates on the same method and cell,
 requires a change in each observable, and compares the restored geometry
 with the live CP2K reference.
-The multigrid H₂ case uses three grid levels at the same PBEsol geometry.
+The [H₂ input with an empty MGRID section](fixtures/h2-rks-implicit-multigrid-pbesol.inp)
+uses the CP2K 2026.2 defaults of 280 Ry, four levels, a progression factor of
+three and a relative cutoff of 40 Ry. This row constructs the Atomiverse
+method as `GpwDft{kinds, xc}` and leaves all four grid controls at their defaults.
+
+The two automatic multigrid H₂ inputs share the PBEsol geometry, 384 Ry cutoff, three
+levels and 96 Ry relative cutoff. One specifies a progression factor of 2,
+giving 384, 192 and 96 Ry. The other uses the CP2K default of 3, giving
+384, 128 and 42⅔ Ry. The manual H₂ input specifies 384, 144 and 72 Ry
+with `MULTIGRID_SET`. Its `CUTOFF 500` selects the highest available level,
+384 Ry. The adapter checks the cutoff printed by CP2K for each explicit level.
 The native participant reads the cutoff and level controls from the same
-deck. The CP2K adapter verifies that Gaussian products occupy multiple
-levels before comparing total energy, every force component and the three
-diagonal stresses.
+deck. The CP2K adapter checks the printed relative cutoff, every reported
+level cutoff and occupancy of multiple levels before comparing total energy,
+every force component and the three diagonal stresses.
+The [commensurate H₂ input](fixtures/h2-rks-commensurate-multigrid-pbesol.inp)
+uses a 9.4 Bohr third cell edge. CP2K reports 60, 30 and 15 points on that
+axis. The adapter also checks that each dimension halves from one level to
+the next before applying the GPW energy, force and stress tolerances.
+
 The Si₄ cases displace one atom of the diamond BCT cell and use PBE with
 DZVP-MOLOPT-GTH and GTH-PBE-q4. Atomiverse and CP2K use the full
 Monkhorst–Pack 1 × 1 × 2 mesh. CP2K reports analytical stress for both cases.
 The Si₄ multigrid case requires multiple populated CP2K grid levels.
-The H₃ UKS cases use the same full mesh with two α and one β occupied
-orbital at each k point. The single-grid row compares CPU and CUDA against
+The ordinary two-point H₃ UKS inputs use the same full mesh. All H₃ UKS
+inputs have two α and one β occupied orbital at each k point. The
+single-grid two-point input sets `PROGRESSION_FACTOR 1`. Its sole cutoff stays
+at 384 Ry. This row compares CPU and CUDA against
 the same live CP2K reference for energy, every force component and xx/yy/zz
 stress.
 
@@ -94,8 +122,10 @@ python -m benchmarks run --method gpw --tier acceptance --require-cuda \
   --out build/periodic-gpw-cuda
 ```
 
-Use a fresh output directory for another run. The framework keeps engine logs,
-observations, component comparisons and the report in that directory.
+Use a fresh output directory for another run. Each worker writes complete engine
+output lines to its log under `artifacts/` as they arrive. If a sample times out,
+the log retains the lines already received. The campaign directory also holds
+observations, component comparisons and the report.
 The observations record executable and input hashes, and hashes for the
 pseudopotential and basis data. Missing executables, failed SCFs and incomplete
 outputs fail required cells. Raw timing is reported without speedup ratios

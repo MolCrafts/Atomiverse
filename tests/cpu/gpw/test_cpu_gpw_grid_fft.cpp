@@ -59,6 +59,37 @@ TEST(GpwGridFFT, GradientOfPlaneWave) {
     EXPECT_LT(max_err, 1e-9);
 }
 
+TEST(GpwGridFFT, GradientOfHighestModesInStrainedCell) {
+    UniformGrid grid{};
+    grid.n[0] = 25;
+    grid.n[1] = 24;
+    grid.n[2] = 15;
+    grid.L[1] = 11;
+    grid.L[2] = 10;
+    // Two odd-axis modes and the even y-axis Nyquist mode at fractional points.
+    std::vector<double> f(grid.npts()), cosine(grid.npts());
+    for (int x = 0; x < grid.n[0]; ++x)
+        for (int y = 0; y < grid.n[1]; ++y)
+            for (int z = 0; z < grid.n[2]; ++z) {
+                const int i = (x * grid.n[1] + y) * grid.n[2] + z;
+                const double phase =
+                    2 * M_PI * (12.0 * x / grid.n[0] - 7.0 * z / grid.n[2]);
+                f[i] = std::sin(phase) + (y % 2 ? -1.0 : 1.0);
+                cosine[i] = std::cos(phase);
+            }
+
+    for (double length : {12.0, 12.024, 11.976}) {
+        grid.L[0] = length;
+        const auto grad = gradient(grid, f);
+        for (long i = 0; i < grid.npts(); ++i) {
+            ASSERT_NEAR(grad[0][i], cosine[i] * 2 * M_PI * 12 / length, 1e-11);
+            ASSERT_NEAR(grad[1][i], 0, 1e-11);
+            ASSERT_NEAR(grad[2][i], -cosine[i] * 2 * M_PI * 7 / grid.L[2],
+                        1e-11);
+        }
+    }
+}
+
 // div(grad cos(G.r)) = -|G|^2 cos(G.r) (the Laplacian of the mode).
 TEST(GpwGridFFT, DivGradIsLaplacian) {
     Mode m = build_mode(10.0, 200.0, 1, 2, 1);

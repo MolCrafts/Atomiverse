@@ -7,16 +7,13 @@
 /// odd-order derivative is zeroed so the inverse transform is real.
 ///
 /// GGA residual: one forward + fused howmany=3 multi-out inverse for gradient;
-/// howmany=3 multi-out forward + one inverse for divergence. G-tables are
-/// cached per (shape, L). Input packing uses memcpy (not OMP scatter).
+/// howmany=3 multi-out forward + one inverse for divergence.
 
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 
 #include <cmath>
 #include <cstring>
-#include <map>
 #include <stdexcept>
-#include <tuple>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
@@ -52,52 +49,28 @@ GInfo make_ginfo(const UniformGrid& grid) {
     return g;
 }
 
-// Signed wavevector tables G_d[idx] = m_d * (2 pi / L_d) with Nyquist zeroed.
-// Keyed by shape + box lengths so GGA SCF reuses the same tables every step.
-struct GTables {
-    std::vector<double> gx, gy, gz;
-};
+// An even-axis Nyquist mode is its own conjugate and has zero real derivative.
+double derivative_wavevector(int index, int n, double spacing) {
+    if (2 * index == n)
+        return 0.0;
+    return (index <= n / 2 ? index : index - n) * spacing;
+}
 
-const GTables& g_tables(const GInfo& g) {
-    using Key = std::tuple<int, int, int, double, double, double>;
-    thread_local std::map<Key, GTables> cache;
-    const Key key{g.n0, g.n1, g.n2, g.gu[0], g.gu[1], g.gu[2]};
-    auto it = cache.find(key);
-    if (it != cache.end())
-        return it->second;
-
-    GTables t;
-    t.gx.resize(static_cast<std::size_t>(g.ncplx));
-    t.gy.resize(static_cast<std::size_t>(g.ncplx));
-    t.gz.resize(static_cast<std::size_t>(g.ncplx));
-    const long stride_i0 = static_cast<long>(g.n2c) * g.n1;
-    for (int i0 = 0; i0 < g.n0; ++i0) {
-        int m0 = (i0 <= g.n0 / 2) ? i0 : i0 - g.n0;
-        if (2 * (m0 < 0 ? -m0 : m0) == g.n0)
-            m0 = 0; // Nyquist
-        const double g0 = m0 * g.gu[0];
-        for (int i1 = 0; i1 < g.n1; ++i1) {
-            int m1 = (i1 <= g.n1 / 2) ? i1 : i1 - g.n1;
-            if (2 * (m1 < 0 ? -m1 : m1) == g.n1)
-                m1 = 0;
-            const double g1 = m1 * g.gu[1];
-            const long base = static_cast<long>(i0) * stride_i0
-                              + static_cast<long>(i1) * g.n2c;
-            for (int i2 = 0; i2 < g.n2c; ++i2) {
-                int m2 = i2; // r2c last dim has only m>=0
-                if (2 * m2 == g.n2)
-                    m2 = 0;
-                const double g2 = m2 * g.gu[2];
-                const long idx = base + i2;
-                t.gx[static_cast<std::size_t>(idx)] = g0;
-                t.gy[static_cast<std::size_t>(idx)] = g1;
-                t.gz[static_cast<std::size_t>(idx)] = g2;
+// Both derivatives use the same r2c layout. Only z varies within a row.
+template <typename Operation>
+void for_each_wavevector(const GInfo& g, Operation apply) {
+#pragma omp parallel for collapse(2) schedule(static)
+    for (int x = 0; x < g.n0; ++x) {
+        for (int y = 0; y < g.n1; ++y) {
+            const double gx = derivative_wavevector(x, g.n0, g.gu[0]);
+            const double gy = derivative_wavevector(y, g.n1, g.gu[1]);
+            const long row = (static_cast<long>(x) * g.n1 + y) * g.n2c;
+            for (int z = 0; z < g.n2c; ++z) {
+                const double gz = derivative_wavevector(z, g.n2, g.gu[2]);
+                apply(row + z, gx, gy, gz);
             }
         }
     }
-    auto [ins, ok] = cache.emplace(key, std::move(t));
-    (void)ok;
-    return ins->second;
 }
 
 } // namespace
@@ -110,7 +83,6 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
     fftw_complex* fhat = fft.c();
     fftw_complex* c_many = fft.c_many();
     double* r_many = fft.r_many();
-    const GTables& gt = g_tables(g);
 
     // Contiguous pack — avoid OMP-parallel element scatter on the hot path.
     if (static_cast<long>(f.size()) != g.ntot)
@@ -121,13 +93,9 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
     fft.execute_r2c(); // rbuf -> fhat
 
     // Fuse spectral multiply for all 3 Cartesian derivatives into c_many.
-#pragma omp parallel for schedule(static)
-    for (long idx = 0; idx < g.ncplx; ++idx) {
+    for_each_wavevector(g, [&](long idx, double gx, double gy, double gz) {
         const double re = fhat[idx][0];
         const double im = fhat[idx][1];
-        const double gx = gt.gx[static_cast<std::size_t>(idx)];
-        const double gy = gt.gy[static_cast<std::size_t>(idx)];
-        const double gz = gt.gz[static_cast<std::size_t>(idx)];
         // i*g * (re + i*im) = -g*im + i*g*re
         const long bx = idx;
         const long by = idx + g.ncplx;
@@ -138,7 +106,7 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid,
         c_many[by][1] = gy * re;
         c_many[bz][0] = -gz * im;
         c_many[bz][1] = gz * re;
-    }
+    });
     fft.execute_many_c2r(); // c_many -> r_many (= N * grad_d)
 
     std::array<std::vector<double>, 3> out;
@@ -162,7 +130,6 @@ std::vector<double> divergence(const UniformGrid& grid,
     fftw_complex* c_many = fft.c_many();
     fftw_complex* acc = fft.c2();
     double* rout = fft.r2();
-    const GTables& gt = g_tables(g);
 
     for (int d = 0; d < 3; ++d) {
         if (static_cast<long>(v[d].size()) != g.ntot)
@@ -174,11 +141,7 @@ std::vector<double> divergence(const UniformGrid& grid,
     fft.execute_many_r2c(); // r_many -> c_many
 
     // acc = Σ_d i G_d · vhat_d
-#pragma omp parallel for schedule(static)
-    for (long idx = 0; idx < g.ncplx; ++idx) {
-        const double gx = gt.gx[static_cast<std::size_t>(idx)];
-        const double gy = gt.gy[static_cast<std::size_t>(idx)];
-        const double gz = gt.gz[static_cast<std::size_t>(idx)];
+    for_each_wavevector(g, [&](long idx, double gx, double gy, double gz) {
         const long bx = idx;
         const long by = idx + g.ncplx;
         const long bz = idx + 2 * g.ncplx;
@@ -189,7 +152,7 @@ std::vector<double> divergence(const UniformGrid& grid,
             gx * c_many[bx][0] + gy * c_many[by][0] + gz * c_many[bz][0];
         acc[idx][0] = re;
         acc[idx][1] = im;
-    }
+    });
     fft.execute_c2r_alt(); // acc -> rout (= N * div v)
 
     std::vector<double> out(static_cast<std::size_t>(g.ntot));

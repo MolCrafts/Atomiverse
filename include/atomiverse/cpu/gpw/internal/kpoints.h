@@ -58,18 +58,22 @@ struct KPoint {
 ///        folded. κ canonicalized to (−1/2, 1/2]. Weights sum to 1.
 /// @param mesh Per-axis subdivisions N_d ≥ 1.
 /// @param time_reversal Fold ±κ pairs (keep one, double its weight).
+/// @param gamma_centered Shift even subdivisions so the mesh contains Γ.
+/// @return Fractional reciprocal coordinates with normalized weights.
 /// @throws std::invalid_argument when any N_d < 1.
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal);
+std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal,
+                                   bool gamma_centered = false);
 
 void validate_k_sampling(const int mesh[3],
                          std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights);
+                         std::span<const double> weights,
+                         bool gamma_centered = false);
 
-/// Explicit points keep their order and weights. Otherwise sample the mesh.
+/// Explicit points retain their order and their weights are normalized to unity.
 std::vector<KPoint>
 sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,
-               std::span<const double> weights);
+               std::span<const double> weights, bool gamma_centered = false);
 
 /// Energy-weighted density from flattened occupied Bloch orbitals.
 CplxMatrix
@@ -271,9 +275,10 @@ CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P,
 
 /// @brief k-summed Pulay DIIS on the per-k KS matrices.
 ///
-/// One shared extrapolation: B_ij = Σ_k w_k Re Tr(e_i^k† e_j^k) with the
+/// One shared extrapolation: B_ij = Σ_k |w_k| Re Tr(e_i^k† e_j^k) with the
 /// commutator residual e^k = X†(H_k P_k S_k − S_k P_k H_k)X — the standard
-/// k-point generalization of the Γ `linalg::DIISMixer`.
+/// k-point generalization of the Γ `linalg::DIISMixer`. The magnitudes
+/// define a nonnegative residual norm for signed quadrature rules.
 class KDiis {
   public:
     using Reducer = std::function<void(double*, int)>;

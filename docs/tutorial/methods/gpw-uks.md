@@ -476,15 +476,17 @@ the analytic-only run against an ENERGY_FORCE-class fair twin, with
 This section is the same open-shell physics as
 [gpw-uks-o2-gamma](#gpw-uks-o2-gamma) (PADE LSD, dual-spin DIIS, Löwdin
 \(\langle S^2\rangle\)), but with CP2K-style **multigrid product
-collocation** (`ngrids > 1`, `rel_cutoff > 0`). A single uniform grid forces
+collocation** (`ngrids > 1`). A single uniform grid forces
 every Gaussian onto the finest spacing. Diffuse functions then span huge
 bounding boxes (slow) and leave an O(mHa) residual against CP2K multigrid.
 The CP2K-style mapping is:
 
-1. Build `ngrids` geometrically spaced levels. The finest cutoff is `CUTOFF`
-   and the coarsest is about `REL_CUTOFF`.
-2. Assign each basis function to the **coarsest** level that still resolves
-   its most-diffuse exponent.
+1. Build `ngrids` levels with cutoffs `CUTOFF / PROGRESSION_FACTOR^i`,
+   starting at `i = 0`.
+2. For each pair of primitive Gaussians, multiply the sum of their exponents
+   by `REL_CUTOFF`. Assign the product to the coarsest level whose cutoff
+   meets that value, using the finest level if necessary. A finite
+   `REL_CUTOFF` of zero or less assigns every product to the coarsest grid.
 3. Collocate density contributions per level, with compact support on the
    coarse levels for diffuse Gaussians.
 4. **Prolong** the per-level densities to the fine grid and run the

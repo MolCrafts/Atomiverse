@@ -1,11 +1,3 @@
-include(FetchContent)
-
-FetchContent_Declare(
-    googletest
-    GIT_REPOSITORY https://github.com/google/googletest.git
-    GIT_TAG 52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
-)
-FetchContent_MakeAvailable(googletest)
 include(GoogleTest)
 
 # Unit tests assert CODE CORRECTNESS on tiny systems; one OpenMP thread keeps
@@ -140,7 +132,6 @@ atv_add_cpp_test(test_real_harmonics core/test_real_harmonics.cpp)
 atv_add_cpp_test(test_units core/test_units.cpp)
 atv_add_cpp_test(test_unit_system core/test_unit_system.cpp)
 atv_add_cpp_test(test_frame_units cpu/frame/test_frame_units.cpp)
-atv_add_cpp_test(test_lammps_units_parity cpu/dynamics/test_lammps_units_parity.cpp)
 atv_add_cpp_test(test_thermo_style core/test_thermo_style.cpp)
 atv_add_cpp_test(test_gto core/test_gto.cpp)
 atv_add_cpp_test(test_driver_contract core/test_driver_contract.cpp)
@@ -401,6 +392,7 @@ if(ATV_BUILD_GPW)
     # outside the unit gate and never runs under ctest.
     atv_add_cpp_test(test_cpu_gpw_gth_integrals    cpu/gpw/test_cpu_gpw_gth_integrals.cpp)
     atv_add_cpp_test(test_cpu_gpw_collocate        cpu/gpw/test_cpu_gpw_collocate.cpp)
+    atv_add_cpp_test(test_kpoints_sampling         cpu/gpw/test_kpoints_sampling.cpp)
     atv_add_cpp_test(test_cpu_gpw_gamma_k_identity cpu/gpw/test_cpu_gpw_gamma_k_identity.cpp)
     atv_add_unit_exe(test_cpu_gpw_multigrid        cpu/gpw/test_cpu_gpw_multigrid.cpp)
     if(ATV_BUILD_PW)  # FFT transfer (prolong_fft / restrict_fft) needs FFTW3

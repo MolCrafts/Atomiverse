@@ -617,7 +617,6 @@ inline void collocate_cx_to_grid_lp(int lb, int ub, int cmax, int pol_len,
                                     long base0, long base1, long base2,
                                     long base3, double* grid_io) {
     using batch_t = xsimd::batch<double>;
-    constexpr int Wd = static_cast<int>(batch_t::size);
     for (int istart = lb; istart <= ub;) {
         const int istop = imin(ub, istart + sec0[istart + cmax]);
         const int cube2grid = map0[istart + cmax] - istart;

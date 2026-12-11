@@ -1486,6 +1486,17 @@ if(NOT ATV_DOCS_ONLY)
     # project() cannot rewrite the main library's flags.
     include("${CMAKE_SOURCE_DIR}/cmake/AtvKokkos.cmake")
 
+    if(ATV_BUILD_TESTS OR (ATV_BUILD_BENCHMARKS AND ATV_BUILD_MD AND ATV_BUILD_IO))
+        include(FetchContent)
+
+        FetchContent_Declare(
+            googletest
+            GIT_REPOSITORY https://github.com/google/googletest.git
+            GIT_TAG 52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
+        )
+        FetchContent_MakeAvailable(googletest)
+    endif()
+
     if(ATV_BUILD_TESTS)
         # Surface the build option as a compile definition so library code
         # that wants to enable test-only hooks can compile them in. PUBLIC so
@@ -1495,7 +1506,7 @@ if(NOT ATV_DOCS_ONLY)
     endif()
 
     # Kokkos unit test. Kept out of tests/CMakeLists.txt so an OFF build
-    # adds no Kokkos test target. Requires GTest from add_subdirectory(tests).
+    # adds no Kokkos test target. Uses the same GTest as the CPU units.
     if(ATV_BUILD_TESTS AND ATV_BUILD_KOKKOS)
         add_subdirectory(tests/kokkos)
     endif()
