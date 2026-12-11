@@ -893,8 +893,15 @@ stresses also agreed at printed precision.
 The shared GPW sampler preserves the signed normalized weights in input
 order. Commit `2f5266c8d` uses their magnitudes to measure the DIIS
 residual. A two-history CPU unit with weights −0.5 and 1.5 reproduced the
-analytic extrapolation coefficient ¼. Full native energy, force and stress
-comparisons for the three H₃ inputs are pending.
+analytic extrapolation coefficient ¼. GH200 job 5981412 at `70d568fd9`
+passed 60 CUDA unit cases and all 18 cold and warm calculations for
+the three inputs. Applying the CP2K density cutoff and minority-spin floor
+at the GPW PBE grid points reduced the signed-weight x86 energy error
+from 1.97×10⁻⁵ to 3.84×10⁻⁸ Ha. For the signed case, the largest CUDA
+errors against CP2K were 3.80×10⁻⁸ Ha in energy, 8.13×10⁻⁶ Ha/Bohr in a
+force component and 4.65×10⁻⁸ Ha/Bohr³ in diagonal stress. Against the
+same-host CPU, the CUDA force components differed by at most
+7.98×10⁻⁶ Ha/Bohr.
 [Signed H₃ reference input](https://github.com/MolCrafts/Atomiverse/blob/2f5266c8d711f0af4245766543ebbbd18764f96f/benchmarks/periodic/fixtures/h3-uks-signed-weighted-kpoints-pbe.inp)
 · [CPU DIIS unit](https://github.com/MolCrafts/Atomiverse/blob/2f5266c8d711f0af4245766543ebbbd18764f96f/tests/cpu/gpw/test_diis.cpp).
 
