@@ -245,6 +245,24 @@ calculations for the full and reduced meshes. Across AArch64 CPU and CUDA,
 the largest errors against CP2K were 3.86×10⁻⁸ Ha in energy,
 3.01×10⁻⁶ Ha/Bohr in force and 2.57×10⁻⁹ Ha/Bohr³ in diagonal stress.
 
+### Independent x86-64 CPU acceptance
+
+Each Quickstep GPW feature branch was also run on x86-64 CPU against CP2K
+2026.2 (`c92cc08`). Each run was a cold and a warm calculation of every
+required case on that branch. All samples were within the limits:
+5×10⁻⁶ Ha in energy, 5×10⁻⁵ Ha/Bohr in each force component and
+5×10⁻⁵ Ha/Bohr³ in each diagonal stress. The table gives the largest CPU
+error against CP2K.
+
+| Feature | Job | Commit | Samples | Energy (Ha) | Force (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| automatic MGRID | 5980843 | `03edf6817` | 32 | 2.04×10⁻⁶ | 5.89×10⁻⁶ | 5.34×10⁻⁷ |
+| manual MGRID | 5980846 | `788e185e9` | 28 | 9.98×10⁻⁷ | 5.89×10⁻⁶ | 5.34×10⁻⁷ |
+| COMMENSURATE and full periodic GPW | 5980848 | `1043660a4` | 84 | 2.04×10⁻⁶ | 5.89×10⁻⁶ | 5.34×10⁻⁷ |
+| Γ-centered sampling | 5980850 | `d19fedbec` | 16 | 1.90×10⁻⁶ | 1.41×10⁻⁶ | 3.08×10⁻⁸ |
+| explicit k-point weights | 5981415 | `754324648` | 12 | 3.85×10⁻⁸ | 1.35×10⁻⁶ | 4.41×10⁻⁸ |
+| inversion reduction | 5980859 | `bd6301e49` | 8 | 3.86×10⁻⁸ | 1.16×10⁻⁶ | 1.16×10⁻⁹ |
+
 Historical CPU validation on 2026-10-25 passed 1785
 unit tests and all 68 enabled regression cases (301 sections at their declared
 thread widths), plus the relocated installed XC extension project. Affected
