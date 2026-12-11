@@ -198,7 +198,7 @@ inputs. The limits were 5×10⁻⁶ Ha, 5×10⁻⁵ Ha/Bohr and 5×10⁻⁵ Ha/B
 
 Across all four CUDA inputs, the differences from the corresponding CPU
 samples were at most 7.80×10⁻¹⁰ Ha, 4.01×10⁻⁸ Ha/Bohr and 1.20×10⁻¹¹
-Ha/Bohr³. The independent x86-64 CPU run is pending.
+Ha/Bohr³. Independent x86-64 measurements are recorded below.
 [Benchmark inputs and reproduction commands](https://github.com/MolCrafts/Atomiverse/blob/6fb522714265fa2ba43193958e979584b7234e17/benchmarks/periodic/README.md).
 
 ### Γ-centered two-point GPW sampling
