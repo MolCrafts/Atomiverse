@@ -61,7 +61,7 @@ ci = [
 [package.metadata]
 requires-dist = [
     { name = "maturin", marker = "extra == 'native'", specifier = ">=1.0,<2.0" },
-    { name = "molcrafts-molpy", git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=2ba2b2d974d036da8823e13f4a6c9236bfe46f3f" },
+    { name = "molcrafts-molpy", git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=404c531c60434433801a2fe06dcb04fa9fdee715" },
     { name = "molcrafts-zensical-theme", marker = "extra == 'docs'", specifier = ">=0.3.0" },
     { name = "nanobind", marker = "extra == 'native'", specifier = ">=2.4" },
     { name = "numpy" },
@@ -901,7 +901,7 @@ wheels = [
 [[package]]
 name = "molcrafts-molpy"
 version = "0.20.1"
-source = { git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=2ba2b2d974d036da8823e13f4a6c9236bfe46f3f#2ba2b2d974d036da8823e13f4a6c9236bfe46f3f" }
+source = { git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=404c531c60434433801a2fe06dcb04fa9fdee715#404c531c60434433801a2fe06dcb04fa9fdee715" }
 dependencies = [
     { name = "molcrafts-molcfg" },
     { name = "molcrafts-mollog" },
