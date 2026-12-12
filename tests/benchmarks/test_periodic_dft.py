@@ -1,10 +1,100 @@
 """Parser checks using synthetic output, never scientific acceptance pins."""
 
+import sys
+from contextlib import redirect_stderr
+from pathlib import Path
+
 import pytest
 
-from benchmarks.periodic.adapters import atv_observables, cp2k_observables
+from benchmarks.periodic import adapters
+
+from benchmarks.periodic.adapters import atv_observables, check_cp2k_grid_levels, cp2k_observables
 from benchmarks.periodic.bench_gpw import SPEC
-from benchmarks.scf.hf import ScientificFailure
+from benchmarks.scf.hf import BindingMissing, ScientificFailure
+
+
+@pytest.mark.parametrize(("cuda", "exit_code", "error"), [
+    (True, 69, BindingMissing),
+    (True, 1, ScientificFailure),
+    (False, 69, ScientificFailure),
+])
+def test_periodic_process_classifies_cuda_build_absence(tmp_path, cuda, exit_code, error):
+    with pytest.raises(error):
+        adapters._run(Path(sys.executable), cwd=tmp_path,
+                      args=("-c", f"raise SystemExit({exit_code})"), cuda=cuda)
+
+
+def test_periodic_engine_log_is_visible_before_exit(tmp_path):
+    command = """
+import sys
+import time
+from pathlib import Path
+
+print("iteration " + sys.stdin.read().strip(), flush=True)
+deadline = time.monotonic() + 3
+while "iteration 7" not in Path("worker.log").read_text():
+    if time.monotonic() > deadline:
+        sys.exit(1)
+    time.sleep(0.01)
+print("energy", file=sys.stderr, flush=True)
+"""
+    log_path = tmp_path / "worker.log"
+    with log_path.open("w") as log, redirect_stderr(log):
+        output = adapters._run(Path(sys.executable), cwd=tmp_path,
+                               args=("-c", command), stdin="7\n")
+    assert output == log_path.read_text() == "iteration 7\nenergy\n"
+
+
+def test_cp2k_grid_controls_check_every_report_in_printed_units():
+    header = """ QS| Number of grid levels:                   3
+ QS| Density cutoff [a.u.]:                 192.0
+ QS| Relative density cutoff [a.u.]:         48.0
+"""
+    report = """ count for grid        1:    7    cutoff [a.u.]    192.00
+ count for grid        2:    0    cutoff [a.u.]     64.00
+ count for grid        3:    4    cutoff [a.u.]     21.33
+"""
+    expected = [384, 128, 384 / 9]
+    check_cp2k_grid_levels(header + 2 * report, expected, 96)
+    for incorrect in (
+        header.replace("levels:                   3", "levels:                   1") + report,
+        header.replace("192.0", "191.5") + report,
+        header.replace("48.0", "96.0") + report,
+        header + report + report.replace("21.33", "21.34"),
+        header + report + report.splitlines()[0],
+        header + report.replace("grid        2", "grid        3"),
+        header + report.replace("3:    4", "3:    0"),
+    ):
+        with pytest.raises(ScientificFailure):
+            check_cp2k_grid_levels(incorrect, expected, 96)
+
+
+@pytest.mark.parametrize(("tag", "rel"), [("zero", 0), ("negative", -1), ("small", 1e-6)])
+def test_coarse_product_fixtures_check_every_grid(tag, rel):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{tag}-relative-multigrid.pbesol")
+    assert row.model["rel_cutoff"] == rel
+    output = f""" QS| Number of grid levels: 3
+ QS| Density cutoff [a.u.]: 192.0
+ QS| Relative density cutoff [a.u.]: {rel / 2}
+ count for grid 1: 0 cutoff [a.u.] 192.00
+ count for grid 2: 0 cutoff [a.u.] 96.00
+ count for grid 3: 557 cutoff [a.u.] 48.00
+"""
+    coarse = row.model.get("coarsest_products_only", False)
+    check_cp2k_grid_levels(output, [384, 192, 96], rel, coarsest_products_only=coarse)
+    for wrong in [output.replace("1: 0", "1: 1"), output.replace("3: 557", "3: 0")]:
+        with pytest.raises(ScientificFailure, match="coarsest"):
+            check_cp2k_grid_levels(wrong, [384, 192, 96], rel, coarsest_products_only=coarse)
+
+
+def test_cp2k_single_grid_checks_the_density_grid_without_assignment_counts():
+    output = """ QS| Number of grid levels:       1
+ QS| Density cutoff [a.u.]:       40.0
+ QS| Relative density cutoff [a.u.]: 20.0
+"""
+    check_cp2k_grid_levels(output, [80], 40)
+    with pytest.raises(ScientificFailure, match="density cutoff"):
+        check_cp2k_grid_levels(output, [60], 40)
 
 
 def test_cp2k_uses_unstrained_energy_and_every_force_row():
@@ -96,10 +186,115 @@ def test_same_grid_displacement_rejects_stale_observables():
 def test_multigrid_h2_reads_controls_from_cp2k_input():
     row = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-multigrid.pbesol")
     assert row.model["ngrids"] == 3
+    assert next(p for p in row.participants if p.backend == "cuda").cpu_reference == "atv.cpu"
+    default = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-default-multigrid.pbesol")
+    assert default.systems == row.systems
+    assert default.model["progression_factor"] == 3
+    assert row.model["progression_factor"] == 2
     assert row.model["rel_cutoff"] == 96
     assert row.model["cutoff_ry"] == 384
     assert row.model["stress_components"] == ["xx", "yy", "zz"]
     assert {p.id for p in row.participants} == {"atv.cpu", "atv.cuda", "cp2k.cpu"}
+
+
+def test_manual_multigrid_uses_listed_cutoffs_for_h2():
+    rows = {row.id: row for row in SPEC.rows}
+    manual = rows["gpw.h2-rks-manual-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert manual.systems == automatic.systems
+    assert manual.checks == automatic.checks
+    assert manual.model["cutoff_ry"] == 384
+    assert manual.model["subgrid_cutoffs_ry"] == [144, 72]
+    assert manual.model["ngrids"] == 3
+
+
+def test_commensurate_h2_row_uses_its_own_cell_and_standard_observables():
+    rows = {row.id: row for row in SPEC.rows}
+    nested = rows["gpw.h2-rks-commensurate-multigrid.pbesol"]
+    automatic = rows["gpw.h2-rks-default-multigrid.pbesol"]
+    assert nested.model["commensurate"]
+    assert not automatic.model["commensurate"]
+    assert nested.model["cell_vectors_angstrom"][2][2] == pytest.approx(
+        0.94 * automatic.model["cell_vectors_angstrom"][2][2]
+    )
+    assert nested.systems[0].id != automatic.systems[0].id
+    assert nested.checks == automatic.checks
+    assert nested.participants == automatic.participants
+
+
+def test_empty_cp2k_mgrid_uses_its_release_defaults():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h2-rks-implicit-multigrid.pbesol")
+    assert set(row.model["default_grid_controls"]) == {"CUTOFF", "NGRIDS", "REL_CUTOFF", "PROGRESSION_FACTOR"}
+    assert row.model["cutoff_ry"] == 280
+    assert row.model["ngrids"] == 4
+    assert row.model["rel_cutoff"] == 40
+    assert row.model["progression_factor"] == 3
+    assert row.systems[0].id == "h2-rks-multigrid"
+
+
+@pytest.mark.parametrize(("fixture", "controls"), [
+    ("implicit", ["default", "default"]),
+    ("default", ["3", "96.0", "default"]),
+    ("explicit", ["3", "96.0", "2.0"]),
+])
+def test_native_gpw_input_preserves_omitted_controls(monkeypatch, fixture, controls):
+    tag = "" if fixture == "explicit" else f"{fixture}-"
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{tag}multigrid.pbesol")
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        tokens = stdin.split()
+        assert cuda == tokens[0].endswith(".cuda")
+        start = tokens.index(row.model["pseudopotential"]) + 5
+        assert tokens[2] == ("default" if fixture == "implicit" else "384.0")
+        assert tokens[start:start + len(controls)] == controls
+        return "ATV_PERIODIC_RESULT -1 0 0 0 0 0 0 0 0 0"
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            adapters.atv_adapter(row, row.systems[0], participant, 1)()
+
+
+@pytest.mark.parametrize(("prefix", "first", "second"), [
+    ("", "1.0", "3.0"), ("zero-", "0.0", "1.0"), ("signed-", "-1.0", "3.0"),
+])
+def test_general_kpoints_pass_relative_weights_to_both_backends(monkeypatch, prefix, first, second):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h3-uks-{prefix}weighted-kpoints.pbe")
+    assert row.systems[0].id == "h3-uks-weighted-kpoints"
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        assert stdin.split()[-10:] == [
+            "general", "2", "0.0", "0.0", "0.0", first, "0.0", "0.0", "0.5", second
+        ]
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()
+
+
+@pytest.mark.parametrize("fixture", ["si4-rks", "h3-uks"])
+def test_gamma_centered_cases_pass_the_mesh_option_to_both_backends(monkeypatch, fixture):
+    rows = {r.id: r for r in SPEC.rows}
+    row = rows[f"gpw.{fixture}-centered-kpoints.pbe"]
+    assert row.model["k_gamma_centered"]
+    assert not rows[f"gpw.{fixture}-kpoints.pbe"].model["k_gamma_centered"]
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        assert stdin.split()[-1] == "gamma_centered"
+        assert cuda == stdin.split()[0].endswith(".cuda")
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()
 
 
 def test_si_bloch_row_declares_full_mesh_and_analytical_reference_stress():
@@ -142,3 +337,48 @@ def test_h3_bloch_uks_multigrid_keeps_the_single_grid_model():
     assert multi.model["rel_cutoff"] == 96
     assert multi.checks == single.checks
     assert {p.id for p in multi.participants} == {"atv.cpu", "cp2k.cpu"}
+
+
+def test_inversion_quadrature_checks_representatives_and_weights():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h3-uks-inversion-kpoints.pbe")
+    expected = row.model["reference_quadrature"]
+    output = """ BRILLOUIN| K-Point point group symmetrization ON
+ BRILLOUIN| Restrict symmetry to inversion ON
+ BRILLOUIN|     1   0.50000   0.00000   0.00000  -0.25000
+ BRILLOUIN|     2   0.25000   0.00000   0.00000   0.00000
+ BRILLOUIN|     3   0.25000   0.00000   0.00000   0.50000
+"""
+    adapters._check_cp2k_quadrature(output, expected, True)
+    for wrong in (
+        output.replace("1   0.50000", "1   0.25000"),
+        output.replace("-0.25000", "-0.50000"),
+        output.replace("to inversion ON", "to inversion OFF"),
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters._check_cp2k_quadrature(wrong, expected, True)
+
+
+@pytest.mark.parametrize(("system", "mode", "count"), [
+    ("h3-uks-full-four-kpoints", "full", 4),
+    ("h3-uks-inversion-kpoints", "inversion", 3),
+])
+def test_native_generated_mesh_passes_reference_quadrature(monkeypatch, system, mode, count):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.{system}.pbe")
+    assert row.model["k_mesh"] == [1, 1, 4]
+    monkeypatch.setattr(adapters, "_binary", lambda *_: Path(__file__))
+
+    def capture(binary, *, cwd, stdin, cuda):
+        tokens = stdin.split()
+        assert cuda == tokens[0].endswith(".cuda")
+        start = tokens.index("gamma_centered") + 1
+        assert tokens[start:start + 2] == [mode, str(count)]
+        assert list(map(float, tokens[start + 2:])) == [
+            v for point in row.model["reference_quadrature"] for v in point
+        ]
+        raise InterruptedError
+
+    monkeypatch.setattr(adapters, "_run", capture)
+    for participant in row.participants:
+        if participant.role == "atv":
+            with pytest.raises(InterruptedError):
+                adapters.atv_adapter(row, row.systems[0], participant, 1)()

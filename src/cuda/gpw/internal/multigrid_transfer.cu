@@ -75,8 +75,7 @@ __global__ void zero_cplx_kernel(cufftDoubleComplex* __restrict__ buf, long n) {
 __device__ __forceinline__ int axis_coarse_to_fine(int ic, int nc, int nf,
                                                    int dst[2], double wt[2]) {
     const int m = (ic <= nc / 2) ? ic : ic - nc;
-    const int am = (m < 0) ? -m : m;
-    if (am == nc / 2) {
+    if (nc % 2 == 0 && ic == nc / 2 && nf > nc) {
         dst[0] = nc / 2;
         dst[1] = nf - nc / 2;
         wt[0] = 0.5;
@@ -186,9 +185,6 @@ MultigridTransferDevice::MultigridTransferDevice(
         if (coarse.n[d] <= 0 || fine.n[d] <= 0)
             throw std::invalid_argument(
                 "MultigridTransferDevice: non-positive n");
-        if (coarse.n[d] % 2 != 0 || fine.n[d] % 2 != 0)
-            throw std::invalid_argument(
-                "MultigridTransferDevice: n must be even (FFT Nyquist)");
         if (fine.n[d] < coarse.n[d])
             throw std::invalid_argument(
                 "MultigridTransferDevice: fine n < coarse n on an axis");

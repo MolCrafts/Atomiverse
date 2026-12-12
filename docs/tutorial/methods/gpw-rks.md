@@ -145,7 +145,7 @@ const cpu::gpw::Kind si{molrs::Element::Si,
 \(\kappa_d = (2r - N_d - 1)/(2 N_d)\), \(r = 1,\ldots,N_d\), so even \(N_d\) is a
 Γ-avoiding shifted mesh. `k_time_reversal = true` (product default) folds
 \(\pm\mathbf{k}\) pairs and doubles the retained weight; explicit fractional
-lists (`k_points` + `k_point_weights` summing to 1) override `k_mesh`. Matrices
+lists (`k_points` with finite relative `k_point_weights` with a nonzero sum) override `k_mesh`. Matrices
 are complex and Bloch-phased (phased lattice sums, Kleinman–Bylander nonlocal,
 per-k DIIS); \(E = \sum_{\mathbf{k}} w_{\mathbf{k}} E_{\mathbf{k}}\). The multi-k
 `build()` rejects nonperiodic MT, OT and DFT+U.
@@ -600,9 +600,10 @@ k-point energy is `gpw-kpoints-si`.
 
 ### Method
 
-**Multigrid (`&MGRID`).** `ngrids` geometrically spaced levels; finest =
-`CUTOFF`; each primitive-pair product goes to the coarsest level that still
-resolves its most-diffuse exponent (governed by `REL_CUTOFF`). Per-level
+**Multigrid (`&MGRID`).** The finest of the `ngrids` geometrically spaced
+levels uses `CUTOFF`. A primitive-pair product goes to the coarsest level
+whose cutoff meets `REL_CUTOFF` times the sum of the two exponents, or to the
+finest level if the required cutoff exceeds it. Per-level
 densities are **prolonged spectrally (FFT)** to the fine grid; Hartree + XC
 run there; the fine potential is **restricted** (exact adjoint) back to each
 level — so the KS matrix stays the gradient of the collocated energy.

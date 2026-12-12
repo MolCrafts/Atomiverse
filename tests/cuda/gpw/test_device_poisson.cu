@@ -138,6 +138,23 @@ TEST(CudaGpwDevicePoisson, PlaneWaveMatchesCpu) {
     EXPECT_GT(dev.e_hartree, 0.0);
 }
 
+TEST(CudaGpwDevicePoisson, OddGridResolvesHighestSineMode) {
+    const UniformGrid grid = cubic_grid(15, 9.4);
+    const double g = 2 * M_PI * 7 / grid.L[2];
+    std::vector<double> rho(grid.npts()), potential(grid.npts());
+    for (long i = 0; i < grid.npts(); ++i) {
+        double r[3];
+        grid.point(i, r);
+        potential[i] = std::sin(g * r[2]);
+        rho[i] = g * g * potential[i] / (4 * M_PI);
+    }
+    const auto device = run_device(grid, rho);
+    double error = 0.0;
+    for (std::size_t i = 0; i < potential.size(); ++i)
+        error = std::max(error, std::abs(device.v[i] - potential[i]));
+    EXPECT_LT(error, 1e-12);
+}
+
 // Superposition of two wavevectors (different axes) vs CPU.
 TEST(CudaGpwDevicePoisson, SuperpositionMatchesCpu) {
     UniformGrid grid = cubic_grid(20, 12.0);

@@ -498,8 +498,7 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     double ra = rho_a[i];
     double rb = rho_b[i];
     if constexpr (Policy == SpinDensityPolicy::PositivePart) {
-        // PW step_spin differentiates positive-part spin densities. GPW's
-        // CPU grid point functional instead consumes the raw spin fields.
+        // PW step_spin differentiates positive-part spin densities.
         if (ra < 0.0)
             ra = 0.0;
         if (rb < 0.0)

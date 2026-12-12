@@ -34,3 +34,18 @@ TEST(KDiis, KPointReductionIsExplicitAndChangesCoefficients) {
     EXPECT_NEAR(a[0](0, 0).real(), 2.6, 1e-14);
     EXPECT_NEAR(b[0](0, 0).real(), 2.0, 1e-14);
 }
+
+TEST(KDiis, SignedQuadratureWeightsGiveANonnegativeResidualMetric) {
+    using ATV::cpu::gpw::internal::KDiis;
+    using ATV::cpu::linalg::CplxMatrix;
+    const CplxMatrix zero = xt::zeros<std::complex<double>>({1, 1});
+    const CplxMatrix one = xt::ones<std::complex<double>>({1, 1});
+    const CplxMatrix four = 4.0 * one;
+    KDiis diis(2, {-0.5, 1.5});
+
+    // Minimize 0.5 c1² + 1.5 c2² with c1+c2=1: c2=1/4.
+    diis.step({zero, zero}, {one, zero});
+    const auto mixed = diis.step({four, four}, {zero, one});
+    for (const auto& h : mixed)
+        EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
+}

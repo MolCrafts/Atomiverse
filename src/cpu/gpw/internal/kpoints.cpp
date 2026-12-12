@@ -62,7 +62,8 @@ struct PhaseTables {
 
 } // namespace
 
-std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal) {
+std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal,
+                                   bool gamma_centered) {
     for (int d = 0; d < 3; ++d)
         if (mesh[d] < 1)
             throw std::invalid_argument(
@@ -77,8 +78,10 @@ std::vector<KPoint> monkhorst_pack(const int mesh[3], bool time_reversal) {
                 KPoint kp;
                 const int r[3] = {r0, r1, r2};
                 for (int d = 0; d < 3; ++d) {
-                    // CP2K MONKHORST-PACK: kappa = (2r - N - 1) / (2N).
-                    double f = (2.0 * r[d] - mesh[d] - 1.0)
+                    // Centering adds half a mesh spacing on even axes.
+                    const int shift =
+                        gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
+                    double f = (2.0 * r[d] - mesh[d] - 1.0 + shift)
                                / (2.0 * static_cast<double>(mesh[d]));
                     // Canonicalize to (-1/2, 1/2].
                     f -= std::floor(f + 0.5);
@@ -178,9 +181,19 @@ CplxMatrix energy_weighted_from_frac(const CplxMatrix& C,
     return W;
 }
 
-void validate_k_sampling(const int mesh[3],
-                         std::span<const std::array<double, 3>> points,
-                         std::span<const double> weights) {
+namespace {
+struct WeightSum {
+    double scale;
+    long double scaled_sum;
+};
+
+WeightSum checked_k_sampling(const int mesh[3],
+                             std::span<const std::array<double, 3>> points,
+                             std::span<const double> weights,
+                             bool gamma_centered) {
+    if (gamma_centered && !points.empty())
+        throw std::invalid_argument(
+            "GPW k_gamma_centered requires a generated k_mesh");
     for (int d = 0; d < 3; ++d)
         if (mesh[d] < 1)
             throw std::invalid_argument(
@@ -188,33 +201,53 @@ void validate_k_sampling(const int mesh[3],
     if (points.size() != weights.size())
         throw std::invalid_argument(
             "GPW: k_points and k_point_weights must have the same length");
-    double sum = 0;
+    if (points.empty())
+        return {1, 1};
+    double scale = 0;
     for (std::size_t i = 0; i < points.size(); ++i) {
         for (double coordinate : points[i])
             if (!std::isfinite(coordinate))
                 throw std::invalid_argument("GPW: k_points must be finite");
-        if (!(weights[i] > 0))
+        if (!std::isfinite(weights[i]))
             throw std::invalid_argument(
-                "GPW: explicit k-point weights must be > 0");
-        sum += weights[i];
+                "GPW: explicit k-point weights must be finite");
+        scale = std::max(scale, std::abs(weights[i]));
     }
-    if (!points.empty() && std::abs(sum - 1.0) > 1e-8)
+    long double total = 0;
+    if (scale > 0)
+        for (double weight : weights)
+            total += static_cast<long double>(weight) / scale;
+    if (total == 0)
         throw std::invalid_argument(
-            "GPW: explicit k-point weights must sum to 1");
+            "GPW: explicit k-point weights have zero total");
+    return {scale, total};
+}
+} // namespace
+
+void validate_k_sampling(const int mesh[3],
+                         std::span<const std::array<double, 3>> points,
+                         std::span<const double> weights, bool gamma_centered) {
+    checked_k_sampling(mesh, points, weights, gamma_centered);
 }
 
 std::vector<KPoint>
 sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,
-               std::span<const double> weights) {
-    validate_k_sampling(mesh, points, weights);
+               std::span<const double> weights, bool gamma_centered) {
+    const auto [scale, total] =
+        checked_k_sampling(mesh, points, weights, gamma_centered);
     if (points.empty())
-        return monkhorst_pack(mesh, time_reversal);
+        return monkhorst_pack(mesh, time_reversal, gamma_centered);
     std::vector<KPoint> sampled;
     sampled.reserve(points.size());
-    for (std::size_t i = 0; i < points.size(); ++i)
-        sampled.push_back(
-            {{points[i][0], points[i][1], points[i][2]}, weights[i]});
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const double weight = static_cast<double>(
+            (static_cast<long double>(weights[i]) / scale) / total);
+        if (!std::isfinite(weight))
+            throw std::invalid_argument("GPW: normalized k-point weight "
+                                        "exceeds double precision range");
+        sampled.push_back({{points[i][0], points[i][1], points[i][2]}, weight});
+    }
     return sampled;
 }
 
@@ -1089,7 +1122,7 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H,
                 const Cplx* pj = ej.data();
                 for (std::size_t t = 0; t < nn; ++t)
                     s += (std::conj(pi[t]) * pj[t]).real();
-                val += weights_[static_cast<std::size_t>(ik)] * s;
+                val += std::abs(weights_[static_cast<std::size_t>(ik)]) * s;
             }
             B(i, j) = val;
             B(j, i) = val;

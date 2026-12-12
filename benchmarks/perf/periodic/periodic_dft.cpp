@@ -19,6 +19,7 @@
 #include <iostream>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -28,6 +29,14 @@ namespace {
 
 using namespace ATV;
 using cpu::xc::XCType;
+
+#ifndef ATV_HAS_CUDA
+int cuda_unavailable(const std::string& representation) {
+    std::cerr << representation
+              << " requires a CUDA-enabled benchmark binary\n";
+    return 69; // EX_UNAVAILABLE, distinguished from solver errors by the adapter.
+}
+#endif
 
 XCType functional(const std::string& name) {
     if (name == "PBE")
@@ -47,11 +56,27 @@ void require_close(double value, double expected, double tolerance,
         throw std::runtime_error(message);
 }
 
+template <class Result>
+void check_quadrature(const Result& result,
+                      std::span<const std::array<double, 4>> reference) {
+    if (result.k_weights.size() != reference.size()
+        || result.k_frac.size() != reference.size())
+        throw std::runtime_error("Incomplete GPW k-point quadrature");
+    for (std::size_t k = 0; k < reference.size(); ++k) {
+        require_close(result.k_weights[k], reference[k][0], 1e-12,
+                      "Incorrect GPW quadrature weight");
+        for (int d = 0; d < 3; ++d)
+            require_close(result.k_frac[k][d], reference[k][d + 1], 1e-12,
+                          "Incorrect GPW fractional k point");
+    }
+}
+
 template <class Method, class Energy>
 void measure(Method& method, cpu::Frame& frame, Energy energy,
              double publication_scale, int stress_size, int spin,
              int expected_electrons, const char* record = "ATV_PERIODIC_RESULT",
-             int expected_kpoints = 0) {
+             int expected_kpoints = 0,
+             std::span<const std::array<double, 4>> reference_quadrature = {}) {
     const auto& force_result = method.forces(frame);
     if (!force_result.converged)
         throw std::runtime_error("Force SCF did not converge");
@@ -77,10 +102,32 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
         if (force_result.n_kpts != expected_kpoints
             || force_result.k_weights.size()
                    != static_cast<std::size_t>(expected_kpoints))
-            throw std::runtime_error("GPW did not use the full k-point mesh");
-        for (double weight : force_result.k_weights)
-            require_close(weight, 1.0 / expected_kpoints, 1e-12,
-                          "Incorrect GPW k-point weight");
+            throw std::runtime_error(
+                "GPW did not use the requested k-point mesh");
+        if (method.k_gamma_centered
+            && std::none_of(force_result.k_frac.begin(),
+                            force_result.k_frac.end(), [](const auto& k) {
+                                return k[0] == 0 && k[1] == 0 && k[2] == 0;
+                            }))
+            throw std::runtime_error("GPW Gamma-centered mesh omitted Gamma");
+        if (!reference_quadrature.empty()) {
+            check_quadrature(force_result, reference_quadrature);
+        } else {
+            const auto& weights = method.k_point_weights;
+            const long double total =
+                std::accumulate(weights.begin(), weights.end(), 0.0L);
+            for (std::size_t k = 0; k < force_result.k_weights.size(); ++k) {
+                const double expected = weights.empty() ? 1.0 / expected_kpoints
+                                                        : weights.at(k) / total;
+                require_close(force_result.k_weights[k], expected, 1e-12,
+                              "Incorrect GPW k-point weight");
+                if (!weights.empty())
+                    for (int d = 0; d < 3; ++d)
+                        require_close(force_result.k_frac.at(k)[d],
+                                      method.k_points.at(k)[d], 1e-12,
+                                      "Incorrect explicit GPW k point");
+            }
+        }
         require_close(force_result.n_elec_occ, expected_electrons, 1e-8,
                       "Incorrect occupied electron count");
         if (spin) {
@@ -131,10 +178,12 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     const auto sigma = method.stress(frame);
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
-    if constexpr (requires { method.last_result().n_kpts; }) {
+    if constexpr (requires { method.last_result().k_frac; }) {
         if (expected_kpoints && method.last_result().n_kpts != expected_kpoints)
             throw std::runtime_error(
                 "GPW stress used a different k-point mesh");
+        if (!reference_quadrature.empty())
+            check_quadrature(method.last_result(), reference_quadrature);
     }
     require_close(energy(method.last_result()), e, 1e-8,
                   "Force and stress SCFs disagree on energy");
@@ -163,11 +212,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
 int main() {
     try {
         std::cin.exceptions(std::ios::badbit | std::ios::failbit);
-        std::string representation, xc;
-        double cutoff = 0, tol = 0;
+        std::string representation, xc, cutoff_token;
+        double tol = 0;
         int max_iter = 0, spin = 0, n = 0;
-        std::cin >> representation >> xc >> cutoff >> tol >> max_iter >> spin
-            >> n;
+        std::cin >> representation >> xc >> cutoff_token >> tol >> max_iter
+            >> spin >> n;
         if (n <= 0)
             throw std::invalid_argument("Expected a nonempty periodic Frame");
         cpu::Frame frame(n);
@@ -188,6 +237,7 @@ int main() {
             frame.span(kAtom_z)[i] = z;
         }
         if (representation == "pw" || representation == "pw.cuda") {
+            const double cutoff = std::stod(cutoff_token);
             int expected_electrons = 0, extra_bands = 0;
             int fermi_dirac = 0, n_potentials = 0;
             double degauss = 0, mix_beta = 0;
@@ -239,31 +289,91 @@ int main() {
                                     functional(xc)};
                 run_pw(method);
 #else
-                throw std::invalid_argument("CUDA PW support was not built");
+                return cuda_unavailable(representation);
 #endif
             }
 #ifdef ATV_HAS_GPW
         } else if (representation == "gpw" || representation == "gpw.cuda") {
             const auto element =
                 static_cast<molrs::Element>(frame.span(kAtom_atomic_number)[0]);
-            std::string potential, basis;
-            double eps_default, strain_step, rel_cutoff, seed_shift_bohr;
-            int diis_depth, ngrids, expected_electrons;
+            std::string potential, basis, rel_cutoff, progression_factor;
+            double eps_default, strain_step, seed_shift_bohr;
+            int diis_depth, ngrids = 0, expected_electrons;
+            const bool default_grid = cutoff_token == "default";
+            bool commensurate;
             int k_mesh[3];
             std::array<int, 3> first_atom_image{};
             std::cin >> potential >> basis >> eps_default >> diis_depth
-                >> strain_step >> ngrids >> rel_cutoff;
+                >> strain_step;
+            if (!default_grid)
+                std::cin >> ngrids;
+            std::cin >> rel_cutoff >> progression_factor >> commensurate;
+            int count;
+            if (!(std::cin >> count) || count < 0
+                || (count && count != ngrids - 1))
+                throw std::invalid_argument(
+                    "Invalid number of GPW subgrid cutoffs");
+            std::vector<double> subgrid_cutoffs(count);
+            for (double& cutoff_value : subgrid_cutoffs)
+                if (!(std::cin >> cutoff_value))
+                    throw std::invalid_argument("Missing GPW subgrid cutoff");
             for (int& subdivision : k_mesh)
                 std::cin >> subdivision;
             std::cin >> expected_electrons;
             for (int& image : first_atom_image)
                 std::cin >> image;
             std::cin >> seed_shift_bohr;
+            std::vector<std::array<double, 3>> points;
+            std::vector<double> weights;
+            bool gamma_centered = false, inversion = false;
+            std::vector<std::array<double, 4>> reference_quadrature;
+            while (!std::cin.eof()) {
+                std::cin >> std::ws;
+                if (std::cin.eof())
+                    break;
+                std::string option;
+                std::cin >> option;
+                if (option == "gamma_centered") {
+                    gamma_centered = true;
+                } else if (option == "general") {
+                    int count;
+                    std::cin >> count;
+                    if (count < 1)
+                        throw std::invalid_argument(
+                            "An explicit GPW mesh needs at least one k point");
+                    for (int i = 0; i < count; ++i) {
+                        std::array<double, 3> point;
+                        double weight;
+                        std::cin >> point[0] >> point[1] >> point[2] >> weight;
+                        points.push_back(point);
+                        weights.push_back(weight);
+                    }
+                } else if (option == "inversion" || option == "full") {
+                    int count;
+                    std::cin >> count;
+                    if (count < 1 || !reference_quadrature.empty())
+                        throw std::invalid_argument(
+                            "Invalid GPW reference quadrature");
+                    inversion = option == "inversion";
+                    reference_quadrature.resize(count);
+                    for (auto& point : reference_quadrature)
+                        for (double& value : point)
+                            std::cin >> value;
+                } else {
+                    throw std::invalid_argument("Unknown GPW mesh option: "
+                                                + option);
+                }
+            }
             const std::vector<cpu::gpw::Kind> kinds{
                 {element, cpu::gpw::GaussianBasis(element, basis),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
-            auto run_gpw = [&](auto& method) {
+            auto run_gpw = [&]<class Method>() {
+                const auto xc_type = functional(xc);
+                Method method = default_grid
+                                    ? Method{kinds, xc_type}
+                                    : Method{kinds, std::stod(cutoff_token),
+                                             xc_type, subgrid_cutoffs};
                 if (spin) {
                     method.n_alpha = 2;
                     method.n_beta = 1;
@@ -273,10 +383,18 @@ int main() {
                 method.nonperiodic = false;
                 method.local_pp_on_grid = true;
                 method.use_ot = false;
-                method.ngrids = ngrids;
-                method.rel_cutoff = rel_cutoff;
+                if (!default_grid)
+                    method.ngrids = ngrids;
+                if (rel_cutoff != "default")
+                    method.rel_cutoff = std::stod(rel_cutoff);
+                if (progression_factor != "default")
+                    method.progression_factor = std::stod(progression_factor);
+                method.commensurate = commensurate;
                 std::copy_n(k_mesh, 3, method.k_mesh);
-                method.k_time_reversal = false;
+                method.k_time_reversal = inversion;
+                method.k_gamma_centered = gamma_centered;
+                method.k_points = points;
+                method.k_point_weights = weights;
                 method.eps_default = eps_default;
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;
@@ -290,10 +408,16 @@ int main() {
                             0, "ATV_PERIODIC_INITIAL");
                     first_x = target_x;
                 }
-                const int nk = k_mesh[0] * k_mesh[1] * k_mesh[2];
+                int nk = k_mesh[0] * k_mesh[1] * k_mesh[2];
+                if (!points.empty())
+                    nk = static_cast<int>(points.size());
+                if (!reference_quadrature.empty())
+                    nk = static_cast<int>(reference_quadrature.size());
+                const bool bloch =
+                    nk > 1 || !points.empty() || !reference_quadrature.empty();
                 measure(method, frame, energy, units::kHartreeInEv, 3, spin,
                         expected_electrons, "ATV_PERIODIC_RESULT",
-                        nk > 1 ? nk : 0);
+                        bloch ? nk : 0, reference_quadrature);
                 if (first_atom_image != std::array<int, 3>{}) {
                     frame.span(kAtom_x)[0] += first_atom_image[0] * cell(0, 0);
                     frame.span(kAtom_y)[0] += first_atom_image[1] * cell(1, 1);
@@ -304,14 +428,12 @@ int main() {
                 }
             };
             if (representation == "gpw") {
-                cpu::gpw::GpwDft method{kinds, cutoff, functional(xc)};
-                run_gpw(method);
+                run_gpw.operator()<cpu::gpw::GpwDft>();
             } else {
 #ifdef ATV_HAS_CUDA
-                cuda::gpw::GpwDft method{kinds, cutoff, functional(xc)};
-                run_gpw(method);
+                run_gpw.operator()<cuda::gpw::GpwDft>();
 #else
-                throw std::invalid_argument("CUDA GPW support was not built");
+                return cuda_unavailable(representation);
 #endif
             }
 #endif

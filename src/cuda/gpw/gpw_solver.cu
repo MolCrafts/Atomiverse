@@ -865,14 +865,21 @@ struct GpwLoopState {
 };
 
 GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff,
-               cpu::xc::XCType functional)
-    : kinds(std::move(species)), cutoff_ry(cutoff), xc(functional),
+               cpu::xc::XCType functional, std::vector<double> subgrid_cutoffs)
+    : kinds(std::move(species)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
+      cutoff_ry(cutoff), xc(functional),
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
       loop_(std::make_unique<GpwLoopState>()) {
     this->on(ATV::gpw::Phase::ks_build).add_ref(loop_->ks_stage);
     this->on(ATV::gpw::Phase::diagonalize).add_ref(loop_->eigen_stage);
     this->add_criterion_ref(loop_->criterion);
     cuda::Driver<ATV::gpw::Phase>::build();
 }
+GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, cpu::xc::XCType functional)
+    : GpwDft(std::move(species), 280.0, functional) {
+    ngrids = 4;
+}
+
 GpwDft::~GpwDft() {
     try {
         release_backend_();
@@ -881,8 +888,11 @@ GpwDft::~GpwDft() {
 }
 GpwDft::GpwDft(GpwDft&& other)
     : cuda::Driver<ATV::gpw::Phase>(std::move(other)),
-      kinds(std::move(other.kinds)), cutoff_ry(other.cutoff_ry), xc(other.xc),
-      ngrids(other.ngrids), rel_cutoff(other.rel_cutoff), n_occ(other.n_occ),
+      kinds(std::move(other.kinds)),
+      subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry),
+      xc(other.xc), ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
+      progression_factor(other.progression_factor),
+      commensurate(other.commensurate), n_occ(other.n_occ),
       n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
       tol(other.tol), residual_tol(other.residual_tol),
       eps_default(other.eps_default), mix(other.mix),
@@ -893,6 +903,7 @@ GpwDft::GpwDft(GpwDft&& other)
       k_points(std::move(other.k_points)),
       k_point_weights(std::move(other.k_point_weights)),
       k_time_reversal(other.k_time_reversal),
+      k_gamma_centered(other.k_gamma_centered),
       stress_strain_h(other.stress_strain_h), stress_axes(other.stress_axes),
       cell_{other.cell_[0], other.cell_[1], other.cell_[2]},
       result_(std::move(other.result_)), built_(other.built_),
@@ -1101,12 +1112,6 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         check_cuda(cudaMalloc(&d_product_h.p, nn * sizeof(double2)),
                    "allocate Bloch product Hamiltonian");
     } else {
-        for (int d = 0; d < 3; ++d)
-            if (grid.n[d] % 2 != 0)
-                throw std::runtime_error("cuda::gpw::GpwDft multi-k: grid axis "
-                                         + std::to_string(d) + " has odd n="
-                                         + std::to_string(grid.n[d])
-                                         + " (device Poisson requires even n)");
         check_cuda(cudaMalloc(&d_rho.p, bytes), "malloc d_rho multi-k");
         if (uks)
             check_cuda(cudaMalloc(&d_rho_beta.p, bytes),
@@ -1429,17 +1434,11 @@ void GpwDft::validate_slice_() const {
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: ngrids must be >= 1 (got "
             + std::to_string(ngrids) + ")");
-    // True multigrid product energy requires REL_CUTOFF calibration (CPU twin:
-    // use_mg = ngrids>1 && rel_cutoff>0). ngrids>1 with rel_cutoff<=0 would
-    // silently collapse to a single fine grid in make_multigrid — fail closed.
-    if (ngrids > 1 && !(rel_cutoff > 0.0))
+    if (ngrids > 1 && !std::isfinite(rel_cutoff))
         throw std::invalid_argument(
-            "cuda::gpw::GpwDft: multigrid product energy requires "
-            "rel_cutoff > 0 when ngrids > 1 (got ngrids="
-            + std::to_string(ngrids)
-            + ", rel_cutoff=" + std::to_string(rel_cutoff)
-            + "). Set rel_cutoff (CP2K REL_CUTOFF [Ry]) or ngrids=1.");
-    cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights);
+            "cuda::gpw::GpwDft: multigrid requires finite rel_cutoff [Ry]");
+    cpu::gpw::internal::validate_k_sampling(k_mesh, k_points, k_point_weights,
+                                            k_gamma_centered);
     if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: only Padé LDA and the PBE family have "
@@ -1543,12 +1542,13 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
         tables = GpwGridTables::compact_and_products;
     GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]},
                          cutoff_ry, eps_default, !nonperiodic, tables, ngrids,
-                         ngrids == 1 ? cutoff_ry : rel_cutoff);
+                         ngrids == 1 ? cutoff_ry : rel_cutoff,
+                         progression_factor, subgrid_cutoffs_ry, commensurate);
     if (kpath)
-        geometry.assemble_bloch_grid(
-            cpu::gpw::internal::sample_kpoints(k_mesh, k_time_reversal,
-                                               k_points, k_point_weights),
-            eps_default);
+        geometry.assemble_bloch_grid(cpu::gpw::internal::sample_kpoints(
+                                         k_mesh, k_time_reversal, k_points,
+                                         k_point_weights, k_gamma_centered),
+                                     eps_default);
     return geometry;
 }
 
@@ -1788,16 +1788,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
 
     const bool use_mg = ngrids > 1;
     const auto& mg = geometry.product_grid;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l) {
-        const UniformGrid& gl = mg.levels[l];
-        for (int d = 0; d < 3; ++d)
-            if (gl.n[d] % 2 != 0)
-                throw std::runtime_error(
-                    "cuda::gpw::GpwDft::run: multigrid level "
-                    + std::to_string(l) + " axis " + std::to_string(d)
-                    + " has odd n=" + std::to_string(gl.n[d])
-                    + " (device Poisson / spectral transfer require even n)");
-    }
     const auto& grid = geometry.grid;
 
     const std::vector<double> n_ion = ionic_density(grid, atoms, periodic);
@@ -2685,11 +2675,13 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
 
 cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     const auto& m = *this;
-    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc);
+    cpu::gpw::GpwDft c(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
     cpu::gpw::internal::GpwDftAccess::set_cell(
         c, {m.cell_[0], m.cell_[1], m.cell_[2]});
     c.ngrids = m.ngrids;
     c.rel_cutoff = m.rel_cutoff;
+    c.progression_factor = m.progression_factor;
+    c.commensurate = m.commensurate;
     c.n_occ = m.n_occ;
     c.n_alpha = m.n_alpha;
     c.n_beta = m.n_beta;
@@ -2705,6 +2697,7 @@ cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     c.local_pp_on_grid = m.local_pp_on_grid;
     c.use_ot = m.use_ot;
     c.k_time_reversal = m.k_time_reversal;
+    c.k_gamma_centered = m.k_gamma_centered;
     c.stress_strain_h = m.stress_strain_h;
     c.stress_axes = m.stress_axes;
     c.k_points = m.k_points;

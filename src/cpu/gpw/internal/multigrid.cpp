@@ -33,54 +33,82 @@ namespace cpu {
 namespace gpw {
 
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double rel_cutoff) {
-    MultiGrid mg;
-    const int ng = std::max(1, ngrids);
-    if (ng == 1 || rel_cutoff <= 0.0 || rel_cutoff >= cutoff_ry) {
-        mg.levels.push_back(make_uniform_grid(cell_abc, cutoff_ry));
-        mg.level_cutoff_ry.push_back(cutoff_ry);
+                         double progression_factor,
+                         std::span<const double> subgrid_cutoffs_ry,
+                         bool commensurate) {
+    if (ngrids < 1)
+        throw std::invalid_argument("GPW ngrids must be at least 1");
+    if (commensurate) {
+        if (!subgrid_cutoffs_ry.empty())
+            throw std::invalid_argument(
+                "GPW commensurate grids cannot have explicit cutoffs");
+        auto grid = make_uniform_grid(cell_abc, cutoff_ry, ngrids);
+        MultiGrid mg;
+        for (int level = 0; level < ngrids; ++level) {
+            mg.levels.push_back(grid);
+            mg.level_cutoff_ry.push_back(cutoff_ry);
+            for (int& n : grid.n)
+                n /= 2;
+            cutoff_ry /= 4;
+        }
         return mg;
     }
-    // Geometric ladder cutoff_ry = c0 > c1 > ... > c_{ng-1} ~ rel_cutoff.
-    const double ratio = std::pow(cutoff_ry / rel_cutoff, 1.0 / (ng - 1));
-    double c = cutoff_ry;
-    for (int l = 0; l < ng; ++l) {
-        mg.levels.push_back(make_uniform_grid(cell_abc, c));
-        mg.level_cutoff_ry.push_back(c);
-        c /= ratio;
+    if (!subgrid_cutoffs_ry.empty()
+        && subgrid_cutoffs_ry.size() != static_cast<std::size_t>(ngrids - 1))
+        throw std::invalid_argument(
+            "GPW explicit subgrid cutoffs must supply ngrids - 1 values");
+    if (subgrid_cutoffs_ry.empty()
+        && (!std::isfinite(progression_factor)
+            || (ngrids > 1 && progression_factor <= 1.0)))
+        throw std::invalid_argument("GPW progression_factor must be finite and "
+                                    "exceed 1 for multiple levels");
+    MultiGrid mg;
+    double cutoff = cutoff_ry;
+    for (int level = 0; level < ngrids; ++level) {
+        if (!(std::isfinite(cutoff) && cutoff > 0.0))
+            throw std::invalid_argument(
+                "GPW grid cutoff must be finite and positive");
+        if (level > 0 && cutoff >= mg.level_cutoff_ry.back())
+            throw std::invalid_argument(
+                "GPW grid cutoffs must be strictly decreasing");
+        mg.levels.push_back(make_uniform_grid(cell_abc, cutoff));
+        mg.level_cutoff_ry.push_back(cutoff);
+        if (level + 1 < ngrids)
+            cutoff = subgrid_cutoffs_ry.empty() ? cutoff / progression_factor
+                                                : subgrid_cutoffs_ry[level];
     }
     return mg;
 }
+
+namespace {
+int level_for_exponent(const MultiGrid& mg, double rel_cutoff,
+                       double exponent) {
+    // CP2K gaussian_gridlevel adds 1e-6 Hartree to each candidate cutoff.
+    constexpr double cutoff_tolerance_ry = 2e-6;
+    const double need_ry = rel_cutoff * std::abs(exponent);
+    for (int level = static_cast<int>(mg.levels.size()) - 1; level > 0;
+         --level) {
+        if (mg.level_cutoff_ry[level] + cutoff_tolerance_ry >= need_ry)
+            return level;
+    }
+    return 0;
+}
+} // namespace
 
 std::vector<int> assign_levels(const MultiGrid& mg,
                                const std::vector<GridBasisFunction>& basis,
                                double rel_cutoff) {
     std::vector<int> level(basis.size(), 0);
-    const int nlev = static_cast<int>(mg.levels.size());
-    if (nlev <= 1)
+    if (mg.levels.size() <= 1)
         return level;
-    // A primitive of exponent alpha has density exponent 2*alpha; the plane-wave
-    // cutoff needed to resolve it scales linearly with alpha. Calibrate so the
-    // reference exponent alpha_ref = rel_cutoff (in Ry, as an exponent proxy)
-    // lands a Gaussian at the rel_cutoff level: need_cutoff = rel_cutoff*alpha.
+    // REL_CUTOFF calibrates the required cutoff for unit exponent.
     // A basis function goes on the COARSEST level whose cutoff still meets the
     // need of its SHARPEST primitive (so the function is never under-resolved).
     for (std::size_t u = 0; u < basis.size(); ++u) {
         double amax = 0.0;
         for (const auto& p : basis[u])
             amax = std::max(amax, p.alpha);
-        const double need = rel_cutoff * amax; // [Ry] resolution need
-        // Coarsest level whose cutoff still resolves the Gaussian (most
-        // economical). If none does (a very sharp Gaussian needs more than the
-        // finest cutoff), clamp to the finest level (0).
-        int lev = 0;
-        for (int l = nlev - 1; l >= 0; --l) {
-            if (mg.level_cutoff_ry[l] >= need) {
-                lev = l;
-                break;
-            }
-        }
-        level[u] = lev;
+        level[u] = level_for_exponent(mg, rel_cutoff, amax);
     }
     return level;
 }
@@ -225,11 +253,11 @@ std::vector<double> inv_dft_real(const std::vector<std::complex<double>>& F,
 // (signed m). At most two destinations: a Nyquist coarse mode (|m| == nc/2)
 // splits half/half between the +nc/2 and -nc/2 fine bins so the interpolant stays
 // real; every other mode maps one-to-one. Writes (fine_index, weight) into out
-// and returns the count (1 or 2). Requires nf >= nc, both even.
+// and returns the count (1 or 2). Requires nf >= nc.
 inline int axis_coarse_to_fine(int ic, int nc, int nf, int dst[2],
                                double wt[2]) {
     const int m = (ic <= nc / 2) ? ic : ic - nc; // signed coarse frequency
-    if (std::abs(m) == nc / 2) {
+    if (nc % 2 == 0 && ic == nc / 2 && nf > nc) {
         // Nyquist of the coarse grid: split into +nc/2 and -nc/2 on the fine grid.
         dst[0] = nc / 2;      // +nc/2 (in [0,nf), since nf>=nc)
         dst[1] = nf - nc / 2; // -nc/2
@@ -367,22 +395,6 @@ std::vector<double> restrict_fft(const UniformGrid& fine,
 #endif // ATV_GPW_HAS_FFT
 
 namespace {
-
-// Coarsest level whose cutoff resolves a Gaussian of (density) exponent need.
-// Mirrors assign_levels: a product Gaussian of combined exponent p needs an
-// effective cutoff rel_cutoff*p; pick the coarsest level meeting it, clamp finest.
-int level_for_exponent(const MultiGrid& mg, double rel_cutoff, double p) {
-    const int nlev = static_cast<int>(mg.levels.size());
-    const double need = rel_cutoff * p;
-    int lev = 0;
-    for (int l = nlev - 1; l >= 0; --l) {
-        if (mg.level_cutoff_ry[static_cast<std::size_t>(l)] >= need) {
-            lev = l;
-            break;
-        }
-    }
-    return lev;
-}
 
 // Derived screen threshold for the PRODUCT path. The caller's eps
 // (eps_default) is a per-point VALUE threshold — the compact single-grid path
@@ -591,10 +603,6 @@ ProductSet build_products(const MultiGrid& mg,
         geom_max_mc[static_cast<std::size_t>(gi)] = mc;
     }
 
-    // Precompute level ladder cutoffs for O(1)-ish level_for_exponent.
-    // level_for_exponent is already O(nlev) with nlev≤4; hoist need scale only.
-    const double rel = rel_cutoff;
-
     // Compact monom-pair payload for a geometry batch (shared p/ra/rb/pc/k/t).
     // Sorting ~N/〈group〉 batch keys then expanding is far cheaper than sorting
     // every GridProduct (~140 B) through collint_geom_less.
@@ -645,7 +653,7 @@ ProductSet build_products(const MultiGrid& mg,
                         (L[d] > 0.0)
                             ? static_cast<int>(std::ceil(reach / L[d] - 1e-12))
                             : 0;
-            const int lev = level_for_exponent(mg, rel, p);
+            const int lev = level_for_exponent(mg, rel_cutoff, p);
             for (int tx = -m[0]; tx <= m[0]; ++tx)
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
                     for (int tz = -m[2]; tz <= m[2]; ++tz) {

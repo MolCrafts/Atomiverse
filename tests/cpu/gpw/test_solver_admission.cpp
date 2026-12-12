@@ -50,8 +50,32 @@ TEST(GpwAdmission, BlochSamplingPreservesExplicitOrderAndWeights) {
     }
     EXPECT_EQ(sample_kpoints(mesh, true, {}, {}).size(), 1u);
     EXPECT_EQ(sample_kpoints(mesh, false, {}, {}).size(), 2u);
-    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, 0.5}),
+    EXPECT_THROW(sample_kpoints(mesh, false, points, std::array{0.3, -0.3}),
                  std::invalid_argument);
+}
+
+TEST(GpwAdmission, OmittedGridUsesCp2kMultigridDefaults) {
+    using namespace ATV;
+    const cpu::gpw::Kind hydrogen{
+        molrs::Element::H,
+        cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+        cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
+    cpu::gpw::GpwDft method{{hydrogen}, cpu::xc::XCType::PBE};
+    EXPECT_DOUBLE_EQ(method.cutoff_ry, 280.0);
+    EXPECT_EQ(method.ngrids, 4);
+    EXPECT_DOUBLE_EQ(method.progression_factor, 3.0);
+    auto frame = stress_guard_frame();
+    EXPECT_DOUBLE_EQ(method.rel_cutoff, 40.0);
+    EXPECT_NO_THROW(method.build(frame));
+    for (double cutoff : {0.0, -1.0}) {
+        method.rel_cutoff = cutoff;
+        EXPECT_NO_THROW(method.build(frame));
+    }
+    for (double cutoff : {std::numeric_limits<double>::quiet_NaN(),
+                          std::numeric_limits<double>::infinity()}) {
+        method.rel_cutoff = cutoff;
+        EXPECT_THROW(method.build(frame), std::invalid_argument);
+    }
 }
 
 TEST(GpwAdmission, RejectsInvalidStressStepBeforeEvaluatingFrame) {

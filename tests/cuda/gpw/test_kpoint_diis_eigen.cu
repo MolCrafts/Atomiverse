@@ -166,6 +166,38 @@ TEST(CudaGpwKpointDiisEigen, TwoKSharedDiisAdvances) {
     cudaStreamDestroy(stream);
 }
 
+TEST(CudaGpwKpointDiisEigen, SignedWeightsMinimizeSquaredResiduals) {
+    const CplxMatrix identity = {{1.0, 0.0}, {0.0, 1.0}};
+    const CplxMatrix seed = {{1.0, 0.0}, {0.0, 0.0}};
+    const CplxMatrix diagonal = {{-1.0, 0.0}, {0.0, 1.0}};
+    const CplxMatrix coupled = {{-1.0, 1.0}, {1.0, 1.0}};
+    KpointDiisEigenDevice diis;
+    diis.build(nullptr, 2, 2, 2, 2, 1, 1.0, {-0.5, 1.5});
+    for (int k = 0; k < 2; ++k) {
+        diis.upload_SX_k(k, identity.data(), identity.data(), 2);
+        diis.upload_P_k(k, seed.data());
+    }
+    diis.residual({coupled.data(), diagonal.data()});
+    diis.advance();
+    for (int k = 0; k < 2; ++k)
+        diis.upload_P_k(k, seed.data());
+    diis.residual({diagonal.data(), coupled.data()});
+    diis.advance();
+
+    // The residuals have disjoint support at the two points. The optimal
+    // history coefficients are 3/4 and 1/4. Check the occupied projectors
+    // of the resulting Hamiltonians [-1, t; t, 1] analytically.
+    for (int k = 0; k < 2; ++k) {
+        const double t = k == 0 ? 0.75 : 0.25;
+        const double scale = 0.5 / std::sqrt(1.0 + t * t);
+        const CplxMatrix expected = {{0.5 + scale, -t * scale},
+                                     {-t * scale, 0.5 - scale}};
+        CplxMatrix actual = xt::zeros<Cplx>({2, 2});
+        diis.download_P_k(k, actual.data());
+        EXPECT_LE(max_abs_cplx(actual.data(), expected.data(), 4), 1e-10);
+    }
+}
+
 TEST(CudaGpwKpointDiisEigen, ResidualFromDeviceMatchesHost) {
     // cuda-gpw-kpoint-h-residency: device RM H → ingest → residual_from_device
     // must match host residual(H) path (no full H D2H required in product).

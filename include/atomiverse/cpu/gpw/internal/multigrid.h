@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -38,21 +39,21 @@ struct MultiGrid {
 };
 
 /// @brief Build `ngrids` geometrically-spaced grid levels for an orthorhombic
-///        cell. Finest cutoff = `cutoff_ry`; each coarser level divides the
-///        cutoff by a fixed ratio so the whole REL_CUTOFF..CUTOFF range is
-///        covered. `ngrids == 1` returns the single CUTOFF grid.
+///        cell. Level i (zero-based) has cutoff_ry / progression_factor^i.
 /// @param cell_abc Box lengths a,b,c [Bohr].
-/// @param cutoff_ry Finest (plane-wave) density cutoff [Ry].
+/// @param cutoff_ry Finest density cutoff [Ry].
 /// @param ngrids Number of grid levels (>= 1).
-/// @param rel_cutoff Reference cutoff [Ry] for the exponent->level mapping; sets
-///        the coarsest level's cutoff ~ rel_cutoff and the geometric ratio.
+/// @param progression_factor Ratio of successive cutoffs (dimensionless, > 1 for multiple levels).
+/// @param subgrid_cutoffs_ry Explicit cutoffs for levels 1 through ngrids-1 [Ry].
+/// @param commensurate Halve each axis per level. Otherwise select FFTSG lengths at each cutoff.
+/// @return Grid dimensions and density cutoff for each level, finest first.
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids,
-                         double rel_cutoff);
+                         double progression_factor = 3.0,
+                         std::span<const double> subgrid_cutoffs_ry = {},
+                         bool commensurate = false);
 
-/// @brief Assign each basis function to a grid level by its most-diffuse
-///        exponent. A Gaussian of exponent α needs an effective density cutoff
-///        ~ rel_cutoff·(α/α_ref); it goes on the coarsest level whose cutoff
-///        still meets that need (tight α -> fine level 0; diffuse α -> coarse).
+/// @brief Assign each basis function to the coarsest level that resolves its
+///        sharpest primitive using rel_cutoff times the Gaussian exponent.
 /// @return level index per basis function, length basis.size().
 std::vector<int> assign_levels(const MultiGrid& mg,
                                const std::vector<GridBasisFunction>& basis,
@@ -93,7 +94,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine,
 /// Orthorhombic + periodic only (the production multigrid case). For
 /// `periodic == false` it falls back to `prolong_trilinear`.
 /// @param coarse Source grid.
-/// @param fine Target grid (sizes even, n_fine >= n_coarse per axis, same L).
+/// @param fine Target grid (n_fine >= n_coarse per axis, same L).
 /// @param f_coarse Coarse-grid field, length coarse.npts().
 /// @param periodic When false, defers to `prolong_trilinear`.
 /// @return Fine-grid field, length fine.npts().
@@ -117,7 +118,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse,
 /// Orthorhombic + periodic only. For `periodic == false` it falls back to
 /// `restrict_transpose`.
 /// @param fine Source grid.
-/// @param coarse Target grid (sizes even, n_coarse <= n_fine per axis, same L).
+/// @param coarse Target grid (n_coarse <= n_fine per axis, same L).
 /// @param f_fine Fine-grid field, length fine.npts().
 /// @param periodic When false, defers to `restrict_transpose`.
 /// @return Coarse-grid field, length coarse.npts().
