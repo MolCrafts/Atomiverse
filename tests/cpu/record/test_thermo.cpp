@@ -164,18 +164,16 @@ void expect_lines_are_oracle_states(const std::vector<Line>& lines) {
 
 } // namespace
 
-// The oracle separates consecutive steps at the printed precision, so the
-// checks below pin which step each line reports.
-TEST(CpuThermoTest, OracleSeparatesConsecutiveSteps) {
+// A fresh 6-step run at freq 2: header, then steps 0, 2, 4, 6.
+TEST(Thermo, LaunchPrintsStateAfterEachCompletedCadenceStep) {
+    // Precondition: the oracle separates consecutive steps at the printed
+    // precision, so the checks below pin which step each line reports.
     for (int s = 0; s < 6; ++s) {
         const auto a = energies_after(s), b = energies_after(s + 1);
         EXPECT_GT(std::abs(a.second - b.second), 1e-5 * std::abs(a.second))
             << "ke at steps " << s << " and " << s + 1;
     }
-}
 
-// A fresh 6-step run at freq 2: header, then steps 0, 2, 4, 6.
-TEST(CpuThermoTest, FreshRunPrintsZeroThroughNEachTheStateAfterThatManySteps) {
     int headers = 0;
     const auto lines = thermo_lines(2, {6}, headers);
     std::vector<long long> steps;
@@ -188,7 +186,7 @@ TEST(CpuThermoTest, FreshRunPrintsZeroThroughNEachTheStateAfterThatManySteps) {
 
 // LAMMPS prints the last step of a run whatever the cadence
 // (`next_thermo = MIN(next_thermo, update->laststep)`).
-TEST(CpuThermoTest, LastStepIsPrintedOffCadence) {
+TEST(Thermo, FinalOutputPrintsLastStepOffCadence) {
     int headers = 0;
     const auto lines = thermo_lines(2, {5}, headers);
     std::vector<long long> steps;
@@ -201,7 +199,7 @@ TEST(CpuThermoTest, LastStepIsPrintedOffCadence) {
 // Each continued run opens with LAMMPS's setup output: a new header and the
 // current state (step 4 again — LAMMPS `thermo->compute(0)` runs on every
 // setup), then the loop continues the count.
-TEST(CpuThermoTest, ContinuedRunOpensWithHeaderAndCurrentState) {
+TEST(Thermo, SetupOutputPrintsHeaderAndCurrentStateOnEachRun) {
     int headers = 0;
     const auto lines = thermo_lines(2, {4, 4}, headers);
     std::vector<long long> steps;
@@ -214,7 +212,7 @@ TEST(CpuThermoTest, ContinuedRunOpensWithHeaderAndCurrentState) {
 
 // LAMMPS `thermo 0` (src/output.cpp: `next_thermo = update->laststep` when
 // `thermo_every` is 0): the first and the last step of every run only.
-TEST(CpuThermoTest, CadenceZeroPrintsFirstAndLastStepOfEachRun) {
+TEST(Thermo, LaunchWithZeroFrequencyPrintsOnlyFirstAndLastStepOfEachRun) {
     int headers = 0;
     auto lines = thermo_lines(0, {6}, headers);
     std::vector<long long> steps;

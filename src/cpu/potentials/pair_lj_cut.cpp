@@ -490,7 +490,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 // horizontal reduce, the scalar tail and the flush below — all
                 // of which are outside this innermost loop.
                 //
-                // Pinned by tests/cpu/potentials/test_pair_virial.cpp
+                // Pinned by tests/cpu/potentials/test_potentials_pair_virial.cpp
                 // (`PairLJCut.SimdKetLoopVirialMatchesLatticeSum`), which
                 // compares against an independent brute-force image sum and so
                 // catches the miscompilation whatever produces it.

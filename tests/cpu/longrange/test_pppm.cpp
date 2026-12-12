@@ -1,0 +1,365 @@
+/// @file tests/cpu/longrange/test_pppm.cpp
+/// @brief Unit tests of Hockney–Eastwood PPPM (cpu/longrange/pppm.h):
+///        `cpu::KSpacePPPM`, evaluated with its real-space half `CoulLong`
+///        on small boxes, and the pure mesh-arm selector
+///        `pppm_select_mesh_arm` (no MPI, no FFT, no env). Built only with
+///        ATV_BUILD_KSPACE.
+///
+/// The energy, forces and virial of one launch equal a literal LAMMPS
+/// make_rho / fieldforce_ik reference (tests/core/pppm_lammps_reference.h)
+/// for odd and even orders and meshes: the centred charge-assignment stencil.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "atomiverse/core/longrange_math.h"
+#include "atomiverse/core/mat3.h"
+#include "atomiverse/core/pppm_ik.h"
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/communication/domain.h"
+#include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/component/long_range_protocol.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/longrange/pme.h"
+#include "atomiverse/cpu/longrange/pppm.h"
+#include "atomiverse/cpu/potentials/coul_long.h"
+
+#include "core/pppm_lammps_reference.h"
+#include "cpu/longrange/kspace_test_helpers.h"
+#include "cpu/longrange/periodic_rocksalt.h"
+
+using namespace ATV;
+using ATV::test::electrostatic_energy;
+using ATV::test::make_rocksalt;
+using ATV::test::PeriodicRockSalt;
+using ATV::test::zero_force_energy_stress;
+
+namespace lr_test = atv_test::longrange;
+
+namespace {
+
+// Ten charges at fixed fractional coordinates; ±0.8 e, neutral.
+constexpr int kStencilAtoms = 10;
+std::vector<double> stencil_frac() {
+    std::vector<double> s(3 * kStencilAtoms);
+    for (int i = 0; i < kStencilAtoms; ++i) {
+        s[3 * i + 0] = std::fmod(0.137 + 0.618034 * i, 1.0);
+        s[3 * i + 1] = std::fmod(0.291 + 0.414214 * i, 1.0);
+        s[3 * i + 2] = std::fmod(0.533 + 0.732051 * i, 1.0);
+    }
+    return s;
+}
+std::vector<double> stencil_charge() {
+    std::vector<double> q(kStencilAtoms);
+    for (int i = 0; i < kStencilAtoms; ++i)
+        q[i] = i % 2 ? -0.8 : 0.8;
+    return q;
+}
+
+// cpu::KSpacePPPM against the LAMMPS reference (full complex mesh, real part
+// of each ik transform): energy, forces and the six-component virial. The
+// odd 9×9×15 mesh has no Nyquist planes; the even 8×8×12 one has all three,
+// at a spacing coarse enough (G at the Nyquist index ≈ 1e-2 of the peak) for
+// a wrong Nyquist fold to show at the 1e-3 level.
+void check_stencil_against_lammps(const double* cell, int order, double spacing,
+                                  const int (&K_expect)[3]) {
+    SCOPED_TRACE("order " + std::to_string(order) + ", mesh "
+                 + std::to_string(K_expect[0]) + "x"
+                 + std::to_string(K_expect[1]) + "x"
+                 + std::to_string(K_expect[2]));
+    constexpr double kAlpha = 0.9;
+    const double kSpacing = spacing;
+    const std::vector<double> frac = stencil_frac();
+    const std::vector<double> q = stencil_charge();
+    cpu::Frame f(kStencilAtoms);
+    Mat3 h;
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            h(r, c) = cell[3 * r + c];
+    f.box = cpu::Box(h);
+    const ColKey<StorageReal>* axis[3] = {&kAtom_x, &kAtom_y, &kAtom_z};
+    double qsq = 0.0;
+    for (int i = 0; i < kStencilAtoms; ++i) {
+        for (int r = 0; r < 3; ++r) {
+            double x = 0.0;
+            for (int c = 0; c < 3; ++c)
+                x += cell[3 * r + c] * frac[3 * i + c];
+            f.span(*axis[r])[i] = x;
+        }
+        f.span(kAtom_charge)[i] = q[i];
+        f.span(kAtom_mass)[i] = 1.0;
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_tag)[i] = i + 1;
+        qsq += q[i] * q[i];
+    }
+    int K[3];
+    for (int d = 0; d < 3; ++d)
+        K[d] = longrange::pppm_fft_size(
+            static_cast<int>(std::ceil(f.box.lengths()[d] / kSpacing)));
+    for (int d = 0; d < 3; ++d)
+        ASSERT_EQ(K[d], K_expect[d]);
+
+    cpu::KSpacePPPM solver(kAlpha, kSpacing, order);
+    cpu::Context runtime;
+    solver.build({runtime, f});
+    zero_force_energy_stress(f);
+    solver.launch({runtime, f, 0, 0});
+    const double e_atv = f.meta.get(kEnergy)
+                         - longrange::self_energy_prefactor(kAlpha, 1.0) * qsq;
+    double stress_atv[6];
+    for (int c = 0; c < 6; ++c)
+        stress_atv[c] = f.meta.get(kStress)[c];
+    solver.destroy({runtime, f});
+
+    namespace ref = ATV::test::lammps_pppm;
+    const ref::Result lammps = ref::solve(cell, frac, q, K, kAlpha, order);
+    double fmax = 0.0, dfmax = 0.0;
+    for (int i = 0; i < kStencilAtoms; ++i)
+        for (int r = 0; r < 3; ++r) {
+            const AccReal* fr[3] = {f.span(kAtom_fx), f.span(kAtom_fy),
+                                    f.span(kAtom_fz)};
+            fmax = std::max(fmax, std::abs(lammps.force[3 * i + r]));
+            dfmax =
+                std::max(dfmax, std::abs(fr[r][i] - lammps.force[3 * i + r]));
+        }
+    EXPECT_NEAR(e_atv, lammps.energy, 1e-12 * std::abs(lammps.energy));
+    EXPECT_LT(dfmax, 1e-11 * fmax);
+    double wmax = 0.0, dwmax = 0.0;
+    for (int c = 0; c < 6; ++c) {
+        wmax = std::max(wmax, std::abs(lammps.virial[c]));
+        dwmax = std::max(dwmax, std::abs(stress_atv[c] - lammps.virial[c]));
+    }
+    EXPECT_GT(wmax, 0.0);
+    EXPECT_LT(dwmax, 1e-12 * wmax);
+
+    // The reference separates the stencils: the one-sided smooth-PME
+    // placement (u − order/2) is the same discretization for even orders and
+    // a different one for odd orders.
+    const ref::Result one_sided =
+        ref::solve(cell, frac, q, K, kAlpha, order, 0.5 * order);
+    const double de =
+        std::abs(one_sided.energy - lammps.energy) / std::abs(lammps.energy);
+    if (order % 2)
+        EXPECT_GT(de, 1e-6);
+    else
+        EXPECT_LT(de, 1e-12);
+}
+
+#ifdef ATV_HAS_MPI
+/// Restores the caller's explicit `ATV_PPPM_ALLREDUCE` mesh choice, also on
+/// assertion failure; unset while the test runs.
+struct EnvRestore {
+    bool present = std::getenv("ATV_PPPM_ALLREDUCE") != nullptr;
+    std::string value = present ? std::getenv("ATV_PPPM_ALLREDUCE") : "";
+    EnvRestore() { unsetenv("ATV_PPPM_ALLREDUCE"); }
+    ~EnvRestore() {
+        if (present)
+            setenv("ATV_PPPM_ALLREDUCE", value.c_str(), 1);
+        else
+            unsetenv("ATV_PPPM_ALLREDUCE");
+    }
+};
+
+/// Synthetic published Runtime metadata of a two-rank run whose x axis has
+/// non-uniform cut planes; nothing here calls MPI or FFT.
+struct NonuniformCuts {
+    cpu::md::mpi::DomainDecomposition dd;
+    cpu::Context ctx;
+    NonuniformCuts() {
+        dd.dims[0] = 2;
+        dd.dims[1] = dd.dims[2] = 1;
+        dd.cart_comm = MPI_COMM_WORLD;
+        dd.cuts[0] = {0.0, 0.3, 1.0};
+        ctx.mpi_size = 2;
+        ctx.md.dd = &dd;
+    }
+};
+#endif
+
+} // namespace
+
+// ═════════════════════════════════════════════════════════════════════════
+// KSpacePPPM
+// ═════════════════════════════════════════════════════════════════════════
+
+/// Rock-salt NaCl at moderate α and a fine mesh so the HE G(k) resolves
+/// the lattice: the total energy matches the Madelung constant, direct
+/// Ewald and SPME on the same system.
+TEST(KSpacePPPM, LaunchMatchesNaClMadelungEwaldAndPmeEnergy) {
+    const double d = 2.82;
+    const int n = 4;
+    const double cutoff = 1.9 * d;
+    PeriodicRockSalt rs(d, n, cutoff);
+
+    const double alpha = 3.5 / cutoff;
+    const double e_pppm = electrostatic_energy(
+        rs.frame, rs.context, alpha, cutoff,
+        cpu::KSpacePPPM(alpha, /*spacing=*/0.5, /*order=*/5));
+
+    const double e_expected = lr_test::nacl_madelung_energy(d, n);
+    EXPECT_NEAR(e_pppm / e_expected, 1.0, 1e-3)
+        << "E=" << e_pppm << " expected=" << e_expected;
+
+    const double e_ewald = electrostatic_energy(
+        rs.frame, rs.context, alpha, cutoff, cpu::KSpaceEwald(alpha, 1e-8));
+    EXPECT_NEAR(e_pppm / e_ewald, 1.0, 1e-3)
+        << "ewald=" << e_ewald << " pppm=" << e_pppm;
+
+    const double e_pme = electrostatic_energy(
+        rs.frame, rs.context, alpha, cutoff, cpu::KSpacePME(alpha, 0.5, 6));
+    EXPECT_NEAR(e_pppm / e_pme, 1.0, 2e-3)
+        << "pme=" << e_pme << " pppm=" << e_pppm;
+}
+
+TEST(KSpacePPPM, LaunchTotalEnergyIsIndependentOfAlpha) {
+    const double d = 2.82;
+    const int n = 4;
+    const double cutoff = 1.9 * d;
+    PeriodicRockSalt rs(d, n, cutoff);
+
+    // Fine mesh so both α values are well-resolved.
+    const double e1 =
+        electrostatic_energy(rs.frame, rs.context, 3.0 / cutoff, cutoff,
+                             cpu::KSpacePPPM(3.0 / cutoff, 0.4, 5));
+    const double e2 =
+        electrostatic_energy(rs.frame, rs.context, 5.0 / cutoff, cutoff,
+                             cpu::KSpacePPPM(5.0 / cutoff, 0.4, 5));
+    EXPECT_NEAR(e1, e2, 5e-2 * std::max(1.0, std::fabs(e1)))
+        << "e1=" << e1 << " e2=" << e2;
+}
+
+TEST(KSpacePPPM, LaunchForcesMatchFiniteDifferenceEnergy) {
+    lr_test::expect_forces_match_finite_difference(
+        [] { return cpu::KSpacePPPM(0.45, 0.6, 5); }, 5e-3);
+}
+
+TEST(KSpacePPPM, LaunchHonoursForceAndStressRequestsIndependently) {
+    lr_test::expect_force_and_stress_requests_independent(
+        cpu::KSpacePPPM{0.5, 0.7, 6});
+}
+
+TEST(KSpacePPPM, LaunchVirialTraceIsNegativeAffineEnergyDerivative) {
+    lr_test::expect_virial_trace_is_negative_affine_energy_derivative(
+        [](double s) { return cpu::KSpacePPPM{0.5, 0.7 * s, 6}; });
+}
+
+#ifdef _OPENMP
+/// 512 ions, 48³ mesh: the threaded spread, Green's sum and gather all run
+/// with a full team; the energy / virial sums are folded in a fixed chunk
+/// order.
+TEST(KSpacePPPM, LaunchIsBitReproduciblePerThreadCount) {
+    lr_test::expect_launch_bit_reproducible_per_thread_count(
+        [] { return cpu::KSpacePPPM(0.35, /*spacing=*/0.47, /*order=*/5); });
+}
+#endif
+
+TEST(KSpacePPPM, LaunchMatchesLammpsReferenceOnOrthorhombicOddMesh) {
+    const double cell[9] = {6.3, 0, 0, 0, 6.3, 0, 0, 0, 10.4};
+    for (int order : {3, 4, 5, 6, 7})
+        check_stencil_against_lammps(cell, order, 0.7, {9, 9, 15});
+}
+
+TEST(KSpacePPPM, LaunchMatchesLammpsReferenceOnTriclinicOddMesh) {
+    const double cell[9] = {6.3, 0.7, -0.6, 0, 6.25, 0.9, 0, 0, 10.4};
+    for (int order : {4, 5, 7})
+        check_stencil_against_lammps(cell, order, 0.7, {9, 9, 15});
+}
+
+// Even meshes: LAMMPS's ik derivative along a Nyquist index cancels in the
+// real part of its complex transform; the r2c fold must reproduce that, and
+// the energy and virial of the conjugate pair.
+TEST(KSpacePPPM, LaunchMatchesLammpsReferenceOnEvenMeshNyquistPlanes) {
+    const double cell[9] = {6.4, 0, 0, 0, 6.4, 0, 0, 0, 9.6};
+    for (int order : {3, 4, 5, 6, 7})
+        check_stencil_against_lammps(cell, order, 0.8, {8, 8, 12});
+}
+
+TEST(KSpacePPPM, LaunchMatchesLammpsReferenceOnTriclinicEvenMeshNyquistPlanes) {
+    const double cell[9] = {6.4, 0.7, -0.6, 0, 6.35, 0.9, 0, 0, 9.5};
+    for (int order : {4, 5, 6})
+        check_stencil_against_lammps(cell, order, 0.8, {8, 8, 12});
+}
+
+#ifdef ATV_HAS_MPI
+/// Non-uniform distributed cuts are refused at build, before any collective.
+TEST(KSpacePPPM, BuildRejectsNonuniformDistributedCuts) {
+    EnvRestore restore;
+    auto frame = make_rocksalt(2.8, 2);
+    NonuniformCuts run;
+    cpu::KSpacePPPM mesh(0.3, 0.8, 4);
+    EXPECT_THROW(mesh.build({run.ctx, frame}), std::invalid_argument);
+}
+
+/// A launch on such a run is refused too, and leaves the energy untouched.
+TEST(KSpacePPPM, LaunchRejectsNonuniformDistributedCutsBeforeWriting) {
+    EnvRestore restore;
+    auto frame = make_rocksalt(2.8, 2);
+    NonuniformCuts run;
+    cpu::KSpacePPPM mesh(0.3, 0.8, 4);
+    frame.meta.get(kEnergy) = 17.0;
+    try {
+        mesh.build({run.ctx, frame}); // refused: see the build test
+    } catch (const std::invalid_argument&) {
+    }
+    EXPECT_THROW(mesh.launch({run.ctx, frame, 0, 0}), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 17.0);
+}
+#endif
+
+TEST(KSpacePPPM, AsLongRangeParticipantDeclaresReciprocalRole) {
+    cpu::KSpacePPPM pppm(0.4, 1.0, 5);
+    const auto* lr = pppm.as_long_range_participant();
+    ASSERT_NE(lr, nullptr);
+    EXPECT_EQ(lr->long_range_contract().role,
+              cpu::LongRangeRole::ReciprocalSpace);
+}
+
+/// The solver is selected and reported by this name.
+TEST(KSpacePPPM, NameIsPppm) {
+    cpu::KSpacePPPM pppm(0.4, 1.0, 5);
+    EXPECT_EQ(pppm.name(), "pppm");
+}
+
+// ═════════════════════════════════════════════════════════════════════════
+// pppm_select_mesh_arm
+// ═════════════════════════════════════════════════════════════════════════
+
+TEST(Pppm, PppmSelectMeshArmReplicatesOnSingleRank) {
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 1, 1),
+              cpu::PppmMeshArm::Replicated);
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(31, 1, 1),
+              cpu::PppmMeshArm::Replicated);
+}
+
+TEST(Pppm, PppmSelectMeshArmUsesBrickWorldWhenAllRanksRunFft) {
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 16, 16),
+              cpu::PppmMeshArm::BrickWorld);
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 32, 32),
+              cpu::PppmMeshArm::BrickWorld);
+}
+
+TEST(Pppm, PppmSelectMeshArmUsesBrickSubgroupForFewerFftRanks) {
+    // Falsified-policy pin: the old `mesh <= 64^3 && ranks >= 16 -> replicated`
+    // rule picked Replicated at np=64, contradicted by measurement (brick
+    // 4.78 s vs replicated 5.43 s) — 32 planes on 64 ranks is a subgroup.
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 64, 32),
+              cpu::PppmMeshArm::BrickSubgroup);
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 256, 32),
+              cpu::PppmMeshArm::BrickSubgroup);
+    EXPECT_EQ(cpu::pppm_select_mesh_arm(31, 8, 1),
+              cpu::PppmMeshArm::BrickSubgroup);
+}
+
+TEST(Pppm, PppmSelectMeshArmRejectsMoreFftRanksThanProcesses) {
+    EXPECT_THROW(cpu::pppm_select_mesh_arm(32, 16, 32), std::invalid_argument);
+    EXPECT_THROW(cpu::pppm_select_mesh_arm(32, 4, 8), std::invalid_argument);
+}

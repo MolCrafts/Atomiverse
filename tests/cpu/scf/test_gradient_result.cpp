@@ -36,7 +36,7 @@ namespace {
 
 // (a) Converting ctor: single atom (1x3), sign flip + unit conversion to the
 //     public eV/Angstrom (forces) and eV (energy) currency.
-TEST(TestGradientResult, FromHartreeBohrConvertsAndFlipsSign) {
+TEST(GradientResult, ConstructorFromHartreeBohrConvertsUnitsAndFlipsSign) {
     // grad = dE/dR in Ha/Bohr; the physical force is F = -grad.
     xt::xtensor<double, 2> grad_ha_bohr = {{0.1, -0.2, 0.05}};
     const double energy_ha = -1.5;
@@ -58,7 +58,7 @@ TEST(TestGradientResult, FromHartreeBohrConvertsAndFlipsSign) {
 
 // (b) Default ctor: user-declared ctors remove aggregate init, so the spec
 //     restores GradientResult() = default. Zero energy, empty forces.
-TEST(TestGradientResult, DefaultCtorIsZeroEnergyEmptyForces) {
+TEST(GradientResult, ConstructorDefaultIsZeroEnergyAndEmptyForces) {
     GradientResult g{};
     EXPECT_DOUBLE_EQ(g.energy, 0.0);
     EXPECT_EQ(g.forces.size(), 0u);
@@ -67,7 +67,7 @@ TEST(TestGradientResult, DefaultCtorIsZeroEnergyEmptyForces) {
 // (c) Member-wise eV ctor: the documented brace syntax
 //     GradientResult{forces, energy} (docs/tutorial ccsd-grad) stays
 //     compilable and stores its arguments verbatim (no conversion).
-TEST(TestGradientResult, MemberWiseEvCtorStoresVerbatim) {
+TEST(GradientResult, ConstructorFromEvStoresArgumentsVerbatim) {
     xt::xtensor<double, 2> forces_ev = {{1.0, -2.0, 3.0}, {-4.0, 5.0, -6.0}};
 
     GradientResult g{forces_ev, 2.0}; // eV/Angstrom, eV — verbatim

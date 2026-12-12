@@ -1,4 +1,8 @@
-/// Single-component NPT construction and capture contract.
+/// @file tests/cuda/dynamics/test_nose_hoover_npt.cu
+/// @brief Unit tests of `cuda::md::NoseHooverNPT`
+///        (cuda/dynamics/nose_hoover_npt.cuh): construction, a launch
+///        captured into a CUDA graph without host readback, and one MD step
+///        (fixed and ramped targets) against the CPU class.
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
@@ -8,13 +12,15 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-TEST(NoseHooverNPT, CtorMirrorsCpu) {
+#include "cuda/dynamics/md_parity_helpers.h"
+
+TEST(NoseHooverNPT, ConstructorStoresNameAndTargetTemperature) {
     ATV::cuda::md::NoseHooverNPT npt{300, 100, 0, 1000, 0.5};
     EXPECT_EQ(npt.name(), "nose_hoover_npt");
     EXPECT_DOUBLE_EQ(npt.T_target(), 300);
 }
 
-TEST(NoseHooverNPT, LaunchCanBeCapturedWithoutHostReadback) {
+TEST(NoseHooverNPT, LaunchIsGraphCapturableWithoutHostReadback) {
     ATV::cpu::Frame host(2);
     host.box = ATV::cpu::Box::cubic(10);
     host.span(ATV::kAtom_mass)[0] = host.span(ATV::kAtom_mass)[1] = 1;
@@ -47,7 +53,15 @@ TEST(NoseHooverNPT, LaunchCanBeCapturedWithoutHostReadback) {
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }
 
-TEST(NoseHooverNPT, InitialBoxRemapUsesAtomCountWithConstrainedDof) {
+TEST(NoseHooverNPT, LaunchMatchesCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu("NoseHooverNPT");
+}
+
+TEST(NoseHooverNPT, LaunchWithRampedTargetsMatchesCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu("NoseHooverNPTRamp");
+}
+
+TEST(NoseHooverNPT, LaunchRemapsInitialBoxWithAtomCountUnderConstrainedDof) {
     using namespace ATV;
     constexpr int n = 2;
     constexpr double dt = 0.2, kT = 2.0;

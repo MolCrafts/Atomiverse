@@ -172,7 +172,7 @@ nuclear gradients through the filtered subspace are not yet validated.
      columns, n_mo = 4 of 6, the 1e-6 Ha PySCF agreement, and the pinned
      clean-H2 energy -1.1267339671 Ha) is regression-locked by
      tests/cpu/scf/test_scf_lindep.cpp (test_cpu_scf_lindep) and
-     tests/cpu/linalg/test_canonical_orthogonalization.cpp
+     tests/cpu/linalg/test_eigensolve_canonical_orthogonalization.cpp
      (test_cpu_linalg_canonical_orth). Change one side only in lockstep. -->
 
 ## Convergence diagnostics
@@ -414,7 +414,7 @@ Multiplicity Conventions" gives the full $(N_e, M) \to (n_\alpha, n_\beta)$
 resolution rules.
 
 <!-- Every number and thrown case in this section is regression-locked by
-     tests/cpu/scf/test_spin_resolution.cpp (test_cpu_scf_spin_resolution):
+     tests/cpu/scf/test_methods_spin_resolution.cpp (test_cpu_scf_spin_resolution):
      H2O+ via RHF throws (OddElectronRhfThrows); the neutral-H2O
      baseline pin (1e-8 Ha) is NeutralH2ORhfEnergyMatchesBaseline. Change one
      side only in lockstep with the other. -->

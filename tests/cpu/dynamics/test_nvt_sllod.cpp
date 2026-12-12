@@ -1,7 +1,8 @@
 /// @file tests/cpu/dynamics/test_nvt_sllod.cpp
-/// @brief `cpu::md::NvtSllod`: LAMMPS FixNH chain order with the carried
-///        peculiar temperature and the `flip yes` box flip (component level;
-///        the LJ run across a flip is `test_nvt_sllod_flip_lj.cpp`).
+/// @brief Unit tests of `cpu::md::NvtSllod` (cpu/dynamics/nvt_sllod.h):
+///        constructor check, LAMMPS FixNH chain order with the carried
+///        peculiar temperature, and the `flip yes` box flip of its phase
+///        launches (component level).
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -94,13 +95,13 @@ double unwrapped(const cpu::Frame& f, int i, int a) {
 
 } // namespace
 
-TEST(CpuNvtSllod, RejectsAnEmptyChain) {
+TEST(NvtSllod, ConstructorRejectsEmptyChain) {
     EXPECT_THROW(cpu::md::NvtSllod(300, 100, 1, 0.01, 5, 0),
                  std::invalid_argument);
     EXPECT_NO_THROW(cpu::md::NvtSllod(300, 100, 1, 0.01, 5));
 }
 
-TEST(CpuNvtSllod, ChainFollowsFixNhOrderWithTheCarriedTemperature) {
+TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature) {
     // Edge flow along x, so the end_of_step cell change makes a fresh
     // initial_integrate measurement differ from LAMMPS's carried t_current.
     constexpr int kChain = 3;
@@ -154,7 +155,7 @@ TEST(CpuNvtSllod, ChainFollowsFixNhOrderWithTheCarriedTemperature) {
     EXPECT_NE(chain.eta_dot[2], 0.0);
 }
 
-TEST(CpuNvtSllod, FlipRequestsReneighborAndKeepsUnwrappedState) {
+TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
     // xy shear from 4.8 on lx = 10: tilt + 0.09 per step passes 5 at step 3.
     Mat3 cell = Mat3::diagonal(10.0, 9.0, 8.0);
     cell(0, 1) = 4.8;

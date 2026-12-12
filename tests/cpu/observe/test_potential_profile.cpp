@@ -1,5 +1,6 @@
 /// @file tests/cpu/observe/test_potential_profile.cpp
-/// @brief Unit: PotentialProfile planar Poisson mid-gap E and Ψ(z).
+/// @brief Unit tests of `cpu::PotentialProfile`
+///        (cpu/observe/potential_profile.h): planar Poisson mid-gap E and Ψ(z).
 
 #include <gtest/gtest.h>
 
@@ -42,7 +43,7 @@ cpu::Frame two_sheet_plate(double Q = 1.0) {
 
 } // namespace
 
-TEST(PotentialProfile, ParallelPlateMidGapFieldAndDrop) {
+TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop) {
     // Offline pin (REFERENCE.md): σ = 0.01 e/Å², E = 4π ke σ
     constexpr double ke = units::UnitSystem::lj().coulomb_constant();
     constexpr double four_pi_ke = 4.0 * units::pi * ke;
@@ -79,14 +80,14 @@ TEST(PotentialProfile, ParallelPlateMidGapFieldAndDrop) {
     EXPECT_NEAR(obs.rho()[14], -sigma / obs.dz(), 1e-12);
 }
 
-TEST(PotentialProfile, InvalidCtorThrows) {
+TEST(PotentialProfile, ConstructorRejectsNonPositiveBinsOrEmptyWindow) {
     EXPECT_THROW(PotentialProfile(0, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(-1, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 5.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(10, 5.0, 4.0), std::invalid_argument);
 }
 
-TEST(PotentialProfile, EmptyWindowNoChargeZeroProfile) {
+TEST(PotentialProfile, LaunchGivesZeroProfileWhenNoChargeInWindow) {
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;

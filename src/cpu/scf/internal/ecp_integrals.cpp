@@ -4,7 +4,7 @@
 ///        integrands and per-term Gauss–Legendre radial quadrature.
 ///
 /// Numerical scheme (validated to ~3e-13 absolute against PySCF 2.14.0
-/// `mol.intor('ECPscalar')`, see tests/cpu/scf/test_ecp.cpp):
+/// `mol.intor('ECPscalar')`, see tests/cpu/scf/test_ecp_potential.cpp):
 ///   * All Bessel factors enter as M_l(x) = e^{−x} i_l(x), so every radial
 ///     integrand is r^p · M · M · exp(−α(r−|A'|)² − β(r−|B'|)² − ζr²) with a
 ///     non-positive exponent — no overflow, no cancellation at high l.

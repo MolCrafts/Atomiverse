@@ -1,7 +1,7 @@
 /// @file tests/cuda/record/test_mrec_recorder.cu
 /// @brief Unit tests for `cuda::MrecRecorder` — the CUDA `*.mrec` sink.
 ///
-/// One concern per test: constructor guards; frame count with step / time
+/// One concern per test: constructor guards; captured frame size; frame count with step / time
 /// axis / cell / images on a free-flight trajectory; CPU↔CUDA column parity
 /// of the same two-step LJ run; a held writer never stalls the step loop
 /// while the buffer has room; a run on a closed recorder is refused; the
@@ -206,21 +206,19 @@ bool wait_until(const std::atomic<bool>& flag, std::chrono::seconds limit) {
 
 // ── 1. Constructor guards ────────────────────────────────────────────────
 
-// Same refusals as cpu::MrecRecorder. The frame buffer is the driver's: a
-// zero budget is refused by the driver knob, and the default is the CMake one.
-TEST(CudaMrecRecorderTest, ConstructorRejectsBadArguments) {
+// Same refusals as cpu::MrecRecorder.
+TEST(MrecRecorder, ConstructorRejectsBadArguments) {
     EXPECT_THROW(cuda::MrecRecorder("traj.zarr", 1), std::invalid_argument);
     EXPECT_THROW(cuda::MrecRecorder("traj", 1), std::invalid_argument);
     EXPECT_THROW(cuda::MrecRecorder("", 1), std::invalid_argument);
     EXPECT_THROW(cuda::MrecRecorder("traj.mrec", 0), std::invalid_argument);
     EXPECT_NO_THROW(cuda::MrecRecorder("traj.mrec", 1));
-    cuda::md::MD sim;
-    EXPECT_EQ(sim.capture_buffer_bytes(), ATV::kCaptureBufferBytes);
-    EXPECT_THROW(sim.set_capture_buffer_bytes(0), std::invalid_argument);
-    // A captured frame holds at least the recorder's 11 double columns,
-    // int64 tag and three int32 image flags per atom.
+}
+
+// A captured frame holds at least the recorder's 11 double columns,
+// int64 tag and three int32 image flags per atom.
+TEST(MrecRecorder, CaptureColumnsCoverRecordedColumnsTagAndImages) {
     EXPECT_GE(mrec_frame_bytes(10), 10u * (11 * 8 + 8 + 12));
-    EXPECT_THROW(mrec_frame_bytes(0), std::invalid_argument);
 }
 
 // ── 2. Count, step axis, cell, images ────────────────────────────────────
@@ -230,7 +228,7 @@ TEST(CudaMrecRecorderTest, ConstructorRejectsBadArguments) {
 // frame must give the unwrapped coordinate x + ix·L = x0 + v·step·dt (the
 // state after `step` steps), and the frames after
 // the crossing carry ix = 1 with x back inside the cell.
-TEST(CudaMrecRecorderTest, WritesFramesWithStepCellAndImages) {
+TEST(MrecRecorder, ConsumeWritesFramesWithStepCellAndImages) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_flight.mrec");
     cuda::MrecRecorder rec{path, /*freq=*/2, /*flush_every=*/0,
                            /*durable=*/false};
@@ -286,7 +284,7 @@ TEST(CudaMrecRecorderTest, WritesFramesWithStepCellAndImages) {
 // frames (steps 0, 1, 2):
 // tags, species, mass, charges, images and cell exactly; positions,
 // velocities, forces and energies within the device precision tier.
-TEST(CudaMrecRecorderTest, FramesMatchTheCpuRecorder) {
+TEST(MrecRecorder, ConsumeMatchesCpu) {
     const std::string cpu_path = fresh_tmp_store("atv_mrec_parity_cpu.mrec");
     const std::string gpu_path = fresh_tmp_store("atv_mrec_parity_gpu.mrec");
     {
@@ -357,7 +355,7 @@ TEST(CudaMrecRecorderTest, FramesMatchTheCpuRecorder) {
 // space (zero blocking episodes, the zero-sync fast path); run() returns
 // only after the end-of-run drain, once the gate opens, with every frame
 // appended in step order.
-TEST(CudaMrecRecorderTest, HeldWriterNeverStallsTheLoopWhileTheBufferHasRoom) {
+TEST(MrecRecorder, ConsumeNeverStallsLoopWhileBufferHasRoom) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_held.mrec");
     std::promise<void> open;
     HeldRecorder rec{path, /*freq=*/1, open.get_future().share()};
@@ -399,7 +397,7 @@ TEST(CudaMrecRecorderTest, HeldWriterNeverStallsTheLoopWhileTheBufferHasRoom) {
 
 // Once closed, the recorder has no writer: a further run is refused at its
 // first capture (the setup capture), and the store keeps its three frames.
-TEST(CudaMrecRecorderTest, RunAfterCloseIsRefused) {
+TEST(MrecRecorder, RequireOpenRefusesRunAfterClose) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_closed.mrec");
     cuda::MrecRecorder rec{path, /*freq=*/1, 0, false};
     cpu::Frame frame = make_lj_frame();
@@ -500,15 +498,15 @@ void check_identity_round_trip(Identity which, const char* store) {
 
 } // namespace
 
-TEST(CudaMrecRecorderTest, TypeOnlyFrameWritesTypeIdAndNoSpecies) {
+TEST(MrecRecorder, ConsumeWritesTypeIdAndNoSpeciesForTypeOnlyFrame) {
     check_identity_round_trip(Identity::TypeOnly, "atv_cuda_mrec_type.mrec");
 }
 
-TEST(CudaMrecRecorderTest, SpeciesOnlyFrameWritesAtomicNumberAndNoType) {
+TEST(MrecRecorder, ConsumeWritesAtomicNumberAndNoTypeForSpeciesOnlyFrame) {
     check_identity_round_trip(Identity::SpeciesOnly, "atv_cuda_mrec_z.mrec");
 }
 
-TEST(CudaMrecRecorderTest, FrameWithBothIdentitiesWritesBoth) {
+TEST(MrecRecorder, ConsumeWritesBothIdentitiesWhenFrameHasBoth) {
     check_identity_round_trip(Identity::Both, "atv_cuda_mrec_both.mrec");
 }
 
@@ -604,8 +602,7 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index,
 // A fresh 6-step run at freq 2 records steps 0, 2, 4, 6 — the initial and
 // the final state included — each the state after exactly that many steps,
 // with time = step · dt.
-TEST(CudaMrecRecorderTest,
-     FreshRunRecordsZeroThroughNEachTheStateAfterThatManySteps) {
+TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_lammps.mrec");
     StepLog rec{path, /*freq=*/2};
     cpu::Frame frame = make_moving_lj_frame();
@@ -646,7 +643,7 @@ TEST(CudaMrecRecorderTest,
 // next run's setup (LAMMPS `last_dump`), whether or not the step is on
 // cadence. molpy refuses a non-increasing step, so a duplicate would also
 // fail the worker.
-TEST(CudaMrecRecorderTest, ContinuedRunWritesTheBoundaryStepOnce) {
+TEST(MrecRecorder, ConsumeWritesContinuedRunBoundaryStepOnce) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_continued.mrec");
     StepLog rec{path, /*freq=*/2};
     {
@@ -783,13 +780,11 @@ void check_slow_writer_loses_nothing(std::uint64_t frames, const char* store) {
 
 } // namespace
 
-TEST(CudaMrecRecorderTest,
-     SlowWriterBehindATwoFrameBudgetBlocksButLosesNothing) {
+TEST(MrecRecorder, AppendFrameLosesNothingBehindTwoFrameBudget) {
     check_slow_writer_loses_nothing(2, "atv_cuda_mrec_slow2.mrec");
 }
 
-TEST(CudaMrecRecorderTest,
-     SlowWriterBehindAOneFrameBudgetBlocksButLosesNothing) {
+TEST(MrecRecorder, AppendFrameLosesNothingBehindOneFrameBudget) {
     check_slow_writer_loses_nothing(1, "atv_cuda_mrec_slow1.mrec");
 }
 
@@ -798,7 +793,7 @@ TEST(CudaMrecRecorderTest,
 // > 500 s to finish at 5 ms per frame — with an I/O error naming the store
 // and the cause, not wait for space that will never free; the store keeps
 // the two frames written before the failure and its status says failed.
-TEST(CudaMrecRecorderTest, WriterFailureStopsTheRunPromptly) {
+TEST(MrecRecorder, AppendFrameFailureStopsRunPromptlyAndMarksStatusFailed) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_fail.mrec");
     FailingRecorder rec{path, /*fail_at=*/2};
     {
@@ -845,7 +840,7 @@ TEST(CudaMrecRecorderTest, WriterFailureStopsTheRunPromptly) {
 
 // A run with room to spare drains completely before run() returns, never
 // blocks, and its status records the buffer it used.
-TEST(CudaMrecRecorderTest, NormalRunDrainsWithoutBlocking) {
+TEST(MrecRecorder, CloseWritesSucceededStatusOfDrainedRun) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_ok.mrec");
     cuda::MrecRecorder rec{path, /*freq=*/2, 0, false};
     {
@@ -879,7 +874,7 @@ TEST(CudaMrecRecorderTest, NormalRunDrainsWithoutBlocking) {
 
 // A budget one byte short of a frame cannot hold any frame: the driver
 // refuses it when the run starts, naming both sizes.
-TEST(CudaMrecRecorderTest, BudgetBelowOneFrameIsRefusedAtBuild) {
+TEST(MrecRecorder, OnBuildLeavesNoStoreWhenBudgetIsRefused) {
     const std::string path = fresh_tmp_store("atv_cuda_mrec_tiny.mrec");
     const std::uint64_t frame = mrec_frame_bytes(10);
     cuda::MrecRecorder rec{path, /*freq=*/1, 0, false};

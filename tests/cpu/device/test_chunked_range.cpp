@@ -7,6 +7,7 @@
 /// partial sum is only meaningful if the chunk's extent is the same on one
 /// thread and on sixteen.
 
+#include <algorithm>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -16,7 +17,7 @@
 using ATV::cpu::device::block_reduce_chunks;
 using ATV::cpu::device::ChunkedRange;
 
-TEST(ChunkedRange, ChunksTileTheRangeExactlyOnce) {
+TEST(ChunkedRange, ConstructorTilesTheRangeExactlyOnce) {
     for (long n : {1L, 2L, 7L, 64L, 65L, 1000L, 1'000'001L})
         for (long k : {1L, 2L, 3L, 8L, 64L, 256L}) {
             const ChunkedRange r(n, k);
@@ -30,7 +31,7 @@ TEST(ChunkedRange, ChunksTileTheRangeExactlyOnce) {
         }
 }
 
-TEST(ChunkedRange, ChunkSizesDifferByAtMostOne) {
+TEST(ChunkedRange, ConstructorBalancesChunkSizesWithinOne) {
     const ChunkedRange r(1000, 7);
     long lo = 1000, hi = 0;
     for (long c = 0; c < r.chunks(); ++c) {
@@ -41,14 +42,14 @@ TEST(ChunkedRange, ChunkSizesDifferByAtMostOne) {
     EXPECT_LE(hi - lo, 1);
 }
 
-TEST(ChunkedRange, EmptyRangeHasNoChunks) {
+TEST(ChunkedRange, ChunksIsZeroForEmptyRange) {
     EXPECT_EQ(ChunkedRange(0, 8).chunks(), 0);
     EXPECT_EQ(ChunkedRange(-5, 8).chunks(), 0);
 }
 
 // A range shorter than the requested chunk count degenerates to one index per
 // chunk rather than producing empty chunks.
-TEST(ChunkedRange, ChunkCountNeverExceedsRangeLength) {
+TEST(ChunkedRange, ChunksNeverExceedsRangeLength) {
     const ChunkedRange r(3, 64);
     EXPECT_EQ(r.chunks(), 3);
     for (long c = 0; c < r.chunks(); ++c)

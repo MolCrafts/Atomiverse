@@ -615,7 +615,7 @@ implementation of the same algorithm. They therefore differ in:
 * the 1e-4 `startingwfc` perturbation.
 
 Per-stage agreement against the CPU stage objects is asserted as a **unit**
-test in `tests/cuda/planewave/test_density.cu`; this slug asserts only that the
+test in `tests/cuda/planewave/internal/test_device_density.cu`; this slug asserts only that the
 two converged total energies agree. \(10^{-3}\) Ry is a **design-time** bound
 chosen before any GH200 measurement existed. Re-pin it from the first GH200
 run; do not tighten it at design time.

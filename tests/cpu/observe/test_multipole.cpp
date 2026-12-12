@@ -1,5 +1,6 @@
-/// @file tests/cpu/observer/test_multipole.cpp
-/// @brief Unit: MultipoleObserver on synthetic determinants — no SCF run.
+/// @file tests/cpu/observe/test_multipole.cpp
+/// @brief Unit tests of `cpu::MultipoleObserver` (cpu/observe/multipole.h)
+///        on synthetic determinants — no SCF run.
 ///
 /// The raw translation law μ′ = μ − q_tot·d is pinned at the kernel level
 /// (test_multipole_integrals). Here the observer's convention is pinned:
@@ -74,7 +75,7 @@ cpu::Frame one_atom_frame(double x_ang, double y_ang, double z_ang, int z) {
 
 /// A symmetric one-atom system has zero dipole and zero traceless quadrupole,
 /// the origin is the nuclear position, and the meta keys are written.
-TEST(MultipoleObserver, OneAtomSymmetric) {
+TEST(MultipoleObserver, LaunchPublishesZeroMultipolesForSymmetricAtom) {
     const double c[3] = {0.0, 0.0, 0.0};
     OneAtomSystem sys{c};
     MultipoleObserver obs{sys.handle()};
@@ -99,7 +100,8 @@ TEST(MultipoleObserver, OneAtomSymmetric) {
 /// charge, so the reported dipole is unchanged — even for a net-charged
 /// system (He⁺-like: Z=2, one electron). This is the convention the origin
 /// report exists for.
-TEST(MultipoleObserver, GlobalTranslationInvariance) {
+TEST(MultipoleObserver,
+     LaunchReportsTranslationInvariantDipoleWithCoMovingOrigin) {
     const double shift_ang = 0.7431;
     const double c0[3] = {0.0, 0.0, 0.0};
     const double c1[3] = {shift_ang * units::kAngstromInBohr, 0.0, 0.0};
@@ -122,7 +124,7 @@ TEST(MultipoleObserver, GlobalTranslationInvariance) {
 }
 
 /// Not ready ⇒ no-op (no meta writes, no throw).
-TEST(MultipoleObserver, NotReadyIsNoOp) {
+TEST(MultipoleObserver, LaunchIsNoOpWhenOutputsNotReady) {
     const double c[3] = {0.0, 0.0, 0.0};
     OneAtomSystem sys{c};
     *sys.ready = false;

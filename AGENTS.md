@@ -167,6 +167,23 @@ source layout, linked into one gtest executable `atv_tests` (plus
 that needs its own link line). The suite runs in seconds; presets time out a
 test at 10 s.
 
+- **One test file per source file**: `tests/<path>/test_<stem>.{cpp,cu}` tests
+  `include/atomiverse/<path>/<stem>.*` (or `src/<path>/<stem>.*`);
+  `tests/mpi/<path>/` holds the multi-rank tests of `cpu/<path>/`,
+  `tests/app/` mirrors `app/atomiverse/`. No topic files
+  (`test_<stem>_<topic>`), no module-level files.
+- **One suite per class**: the suite (or fixture) is the name of the class
+  under test; free functions use the CamelCase of the file stem.
+- **One test per function and direction**: the test name starts with the
+  function (`Constructor` for construction and argument checks) and states
+  the behaviour (`StepRejectsUphillTrial`, `ComputeMatchesFiniteDifference`).
+  No two tests check the same function in the same direction.
+- A check shared by sibling classes is written once as a template in a
+  `<topic>_helpers.h` beside the tests, with one short test per class.
+- Each file is one line in the table of `tests/CMakeLists.txt`
+  (`atv_unit_test(<file> [REQUIRES <domain>...] [RANKS <n>...] [SERIAL]
+  [OWN_EXE ...])`).
+
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.
 - **No reading outside the repository** at build or test time. In-tree
@@ -190,27 +207,13 @@ test at 10 s.
 
 ## Build and gates
 
-Hooks and CI run the pinned MolCrafts CI (`molci`, profile `cpp-python`,
-revision in `.github/partners.env`); `.pre-commit-config.yaml` installs the
-pre-commit and pre-push hooks. Commit checks cover clang-format, hygiene,
-workflow policy, dependency locks and release versions. Push checks
-(`molci verify`) build the full CPU product set, all serial CPU units,
-examples and perf harnesses, the native wheel, Python tests, benchmark units,
-strict docs and the pure-Python packages; `--full` reruns every gate.
-Validation uses its own pinned molpy under `build/ci-partners/molpy`, separate
-from `ATV_MOLPY_PATH`. Never kill a `git commit` / `git push` mid-hook.
+There are no commit or push hooks and no CI service. Before handing work
+off, build and test with the CMake presets below; CUDA, MPI and the
+all-module build run on the GH200 node through `tools/gpu_job.sh`. Format C++
+with `clang-format -i` (`.clang-format` pins the style).
 
 ```bash
-CI_REF=$(sed -n 's/^CI_REF=//p' .github/partners.env)
-uv tool install --force "molcrafts-ci @ git+https://github.com/MolCrafts/molcrafts-ci@$CI_REF"
-molci run partners                 # prepare the pinned validation checkout
-molci doctor --install-hooks
-molci check                        # commit gate
-molci verify                       # push gate (--full: rerun all)
-molci run native                   # native build + tests
-molci run cuda                     # CUDA unit gate (aarch64 GH200 only)
-molci run package --full           # pure wheel + sdist into dist/
-cmake --workflow --preset cpu-unit # manual classical configure+build+test
+cmake --workflow --preset cpu-unit # classical configure+build+test
 cmake --preset cpu-unit-hf && cmake --build --preset cpu-unit-hf && ctest --preset cpu-unit-hf
 ```
 
@@ -234,11 +237,8 @@ job, never duplicate an uncertain submission. `tools/gpu_job.sh` /
 `tools/cpu_job.sh` are parameterised templates (`ATV_CMAKE_FLAGS`,
 `ATV_TARGETS`, `ATV_CTEST_RE`), not one script per task.
 
-CI (`.github/workflows/test.yml`): upstream PRs and master pushes run
-independent native validation plus platform lanes (Linux full CPU, macOS
-native, Windows pure-Python); `test / result` must succeed. `nightly.yml`
-runs the HF scientific campaign (`molci run benchmark-hf`); `release.yml`
-publishes on tags. CUDA is never scheduled on GitHub runners.
+The HF scientific campaign runs through `molci run benchmark-hf`
+(see `benchmarks/README.md`).
 
 ## Architecture
 
@@ -294,12 +294,14 @@ Mechanism detail lives in `docs/developer/` (`architecture.md`,
 ## Documentation
 
 The manual is built with Zensical and the shared MolCrafts theme from
-`zensical.toml`; the C++ reference is generated separately by Doxygen
-(`doxygen Doxyfile` → `build/doxygen/html`, mapped by `docs/api/index.md`).
+`zensical.toml`. The C++ API reference is part of the site: pages under `docs/api/` use
+`::: ATV::<qualified name>` blocks, which the `cpp` mkdocstrings handler of
+`molcrafts-zensical-theme` renders from the header comments (it runs the
+`doxygen` executable internally; there is no Doxyfile).
+A new public entry point gets a `:::` line on the matching `docs/api/` page.
 
 ```bash
 uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live preview
-cmake -B build/docs -DATV_DOCS_ONLY=ON && cmake --build build/docs --target docs
 ```
 
 - **Adding a page is two edits**: the markdown under `docs/` and its `nav`
@@ -311,7 +313,7 @@ cmake -B build/docs -DATV_DOCS_ONLY=ON && cmake --build build/docs --target docs
 - **`docs/roadmap/`** is the only place that states what runs on which
   backend; a capability is claimed only with evidence. Read it before
   planning work around a method.
-- **Doxygen**: every public symbol has `@brief`, `@param` (with units) and
+- **API comments**: every public symbol has `@brief`, `@param` (with units) and
   `@return`.
 
 ## Workflow
@@ -327,8 +329,7 @@ Releases ship the pure `atomiverse` wheel + sdist to PyPI; the native
 extension is built on the user's machine from the matching tag. The single
 version source is `__version__` in `python/src/atomiverse/__init__.py`. To
 cut one: bump `__version__` on `dev` (keep the CMake project version
-consistent), run `molci verify --full`, merge `dev` into `master`, then tag
+consistent), build and test it with `cpu-unit-all` and the GPU job, merge `dev` into `master`, then tag
 `master` (`git tag -a vX.Y.Z -m "atomiverse X.Y.Z" master`) and push the tag
-upstream. `release.yml` requires the tag to match `__version__`, the commit to
-be on `master` with a green master-push `test / result`, and publishes by
-trusted publishing from the `pypi` environment. Manual dispatch is a dry run.
+upstream. There is no release workflow in the repository: build the packages
+with `python -m build python --outdir dist && twine check --strict dist/*` and publish them by hand.

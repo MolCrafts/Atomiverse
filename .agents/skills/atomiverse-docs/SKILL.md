@@ -1,12 +1,13 @@
 ---
 name: atomiverse-docs
-description: Writes or updates the Atomiverse Zensical manual, roadmap pages and Doxygen comments and builds them locally. Use when a page under docs/, a backend capability claim or a public C++ symbol's documentation changes.
+description: Writes or updates the Atomiverse Zensical manual, roadmap pages and the API comments of public headers, and builds the manual locally. Use when a page under docs/, a backend capability claim or a public C++ symbol's documentation changes.
 ---
 
 # atomiverse-docs
 
 The manual is Zensical with the shared MolCrafts theme (`zensical.toml`);
-the C++ reference is Doxygen (`Doxyfile`). AGENTS.md `## Documentation` owns
+the C++ reference is rendered from the header comments by the theme's `cpp`
+mkdocstrings handler (`:::` blocks in `docs/api/`; needs `doxygen` on PATH). AGENTS.md `## Documentation` owns
 the rules; mechanism detail lives in `docs/developer/`.
 
 ## Steps
@@ -22,14 +23,11 @@ the rules; mechanism detail lives in `docs/developer/`.
    and `@return` in its header under `include/atomiverse/`.
 5. **Preview the manual.**
    `uv run --with zensical --with molcrafts-zensical-theme zensical serve`.
-6. **Build the API reference.** `doxygen Doxyfile`, or without the C++
-   toolchain `cmake -B build/docs -DATV_DOCS_ONLY=ON` then
-   `cmake --build build/docs --target docs`.
-7. **Check strictly.** Run `molci verify`; its push checks build the docs
-   strictly.
+6. **Build strictly.** `uv run --with zensical --with molcrafts-zensical-theme
+   zensical build --strict` must finish without warnings.
 
 ## Done when
 
 - every new page is in `nav` and renders in the preview
-- Doxygen builds and new public symbols carry `@brief`/`@param`/`@return`
-- `molci verify` passes
+- new public symbols carry `@brief`/`@param`/`@return`
+- the strict build passes

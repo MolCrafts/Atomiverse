@@ -78,7 +78,7 @@ double cos_phi(const cpu::Frame& f) {
 
 } // namespace
 
-TEST(ImproperCvff, EnergyMatchesLammpsForm) {
+TEST(ImproperCvff, LaunchEnergyMatchesLammpsForm) {
     for (int d : {1, -1})
         for (int n : {0, 1, 2, 3}) {
             auto frame = make_improper();
@@ -93,7 +93,7 @@ TEST(ImproperCvff, EnergyMatchesLammpsForm) {
         }
 }
 
-TEST(ImproperCvff, ForcesMatchFiniteDifference) {
+TEST(ImproperCvff, LaunchForceMatchesFiniteDifference) {
     cpu::ImproperCvff pot({0.455}, {-1}, {2});
     auto frame = make_improper();
     eval_torsion(frame, pot);
@@ -118,7 +118,7 @@ TEST(ImproperCvff, ForcesMatchFiniteDifference) {
         EXPECT_NEAR(v, 0.0, 1e-12);
 }
 
-TEST(ImproperCvff, RejectsBadParams) {
+TEST(ImproperCvff, ConstructorRejectsBadParams) {
     EXPECT_THROW(cpu::ImproperCvff({}, {}, {}), std::invalid_argument);
     EXPECT_THROW(cpu::ImproperCvff({1.0}, {0}, {2}), std::invalid_argument);
     EXPECT_THROW(cpu::ImproperCvff({1.0}, {1}, {7}), std::invalid_argument);

@@ -79,7 +79,7 @@ const std::vector<std::vector<cpu::TorsionTerm>> kTerms = {
 
 } // namespace
 
-TEST(DihedralFourier, EnergyIsSumOfTerms) {
+TEST(DihedralFourier, LaunchEnergyIsSumOfTerms) {
     auto frame = make_chain();
     const double phi = dihedral_phi(frame);
     double expect = 0.0;
@@ -90,7 +90,7 @@ TEST(DihedralFourier, EnergyIsSumOfTerms) {
     EXPECT_NEAR(frame.meta.get(kEnergyDihedral), expect, 1e-14);
 }
 
-TEST(DihedralFourier, OneTermEqualsCharmm) {
+TEST(DihedralFourier, LaunchWithOneTermMatchesDihedralCharmm) {
     auto f1 = make_chain();
     auto f2 = make_chain();
     cpu::DihedralFourier fourier({{{0.04, 3, 0.4}}});
@@ -100,7 +100,7 @@ TEST(DihedralFourier, OneTermEqualsCharmm) {
         EXPECT_DOUBLE_EQ(f1.span(kAtom_fx)[i], f2.span(kAtom_fx)[i]);
 }
 
-TEST(DihedralFourier, ForcesMatchFiniteDifference) {
+TEST(DihedralFourier, LaunchForceMatchesFiniteDifference) {
     cpu::DihedralFourier pot(kTerms);
     auto frame = make_chain();
     eval_torsion(frame, pot);
@@ -121,7 +121,7 @@ TEST(DihedralFourier, ForcesMatchFiniteDifference) {
         }
 }
 
-TEST(DihedralFourier, AllZeroTypeContributesNothing) {
+TEST(DihedralFourier, LaunchSkipsAllZeroType) {
     auto frame = make_chain();
     // Name the table. `{{}}` is ambiguous on GCC 11: it also matches the
     // implicit copy and move constructors.
@@ -131,7 +131,7 @@ TEST(DihedralFourier, AllZeroTypeContributesNothing) {
     EXPECT_EQ(frame.span(kAtom_fx)[0], 0.0);
 }
 
-TEST(DihedralFourier, RejectsBadParams) {
+TEST(DihedralFourier, ConstructorRejectsBadParams) {
     EXPECT_THROW(cpu::DihedralFourier({}), std::invalid_argument);
     EXPECT_THROW(cpu::DihedralFourier({{{1.0, 7, 0.0}}}),
                  std::invalid_argument);
@@ -139,7 +139,7 @@ TEST(DihedralFourier, RejectsBadParams) {
                  std::invalid_argument);
 }
 
-TEST(DihedralFourier, MissingTypeThrows) {
+TEST(DihedralFourier, LaunchThrowsOnTypeBeyondTable) {
     auto frame = make_chain();
     frame.span(kAtom_dihedral_type)(1, 0) = 3; // type beyond the table
     cpu::DihedralFourier pot(kTerms);

@@ -1,5 +1,8 @@
 /// @file tests/cpu/potentials/test_improper_harmonic.cpp
-/// @brief Unit tests for harmonic improper energy and force balance.
+/// @brief Unit tests of `cpu::ImproperHarmonic`
+///        (cpu/potentials/improper_harmonic.h): closed-form energy, parameter
+///        validation, force balance and the finite-difference force check
+///        shared with the other bonded styles (`bonded_fd_helpers.h`).
 
 #include <gtest/gtest.h>
 
@@ -9,6 +12,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
+
+#include "cpu/potentials/bonded_fd_helpers.h"
 
 using namespace ATV;
 
@@ -57,7 +62,7 @@ double eval_energy(cpu::Frame& frame, cpu::ImproperHarmonic& pot) {
 
 } // namespace
 
-TEST(ImproperHarmonic, RightAngleEnergy) {
+TEST(ImproperHarmonic, LaunchMatchesClosedFormEnergyAtRightAngle) {
     // χ = π/2. V = K (χ − χ0)²
     // χ0 = π/2 → V = 0
     // χ0 = 0 → V = K (π/2)²
@@ -73,13 +78,13 @@ TEST(ImproperHarmonic, RightAngleEnergy) {
     EXPECT_NEAR(f1.meta.get(ATV::kEnergyImproper), want, 1e-12);
 }
 
-TEST(ImproperHarmonic, RejectsBadParams) {
+TEST(ImproperHarmonic, ConstructorRejectsBadParams) {
     EXPECT_THROW(cpu::ImproperHarmonic({}, {0.0}), std::invalid_argument);
     EXPECT_THROW(cpu::ImproperHarmonic({1.0}, {0.0, 1.0}),
                  std::invalid_argument);
 }
 
-TEST(ImproperHarmonic, TranslationalForceBalance) {
+TEST(ImproperHarmonic, LaunchForcesSumToZero) {
     auto frame = make_right_angle_improper();
     frame.span(ATV::kAtom_x)[3] = 1.15;
     frame.span(ATV::kAtom_y)[3] = 0.85;
@@ -109,9 +114,8 @@ TEST(ImproperHarmonic, TranslationalForceBalance) {
     EXPECT_GT(std::abs(frame.meta.get(ATV::kEnergy)), 1e-12);
 }
 
-TEST(ImproperHarmonic, FrameTopologyIndependentOfDihedral) {
-    auto frame = make_right_angle_improper();
-    frame.add_dihedral(0, 1, 2, 3, 0);
-    EXPECT_EQ(frame.span(kAtom_num_improper)[1], 1);
-    EXPECT_EQ(frame.span(kAtom_num_dihedral)[1], 1);
+TEST(ImproperHarmonic, LaunchForceMatchesEnergyGradient) {
+    atv_test::potentials::expect_force_matches_energy_gradient(
+        "cpu::ImproperHarmonic",
+        [] { return cpu::ImproperHarmonic({0.3}, {0.0}); }, 1e-6);
 }

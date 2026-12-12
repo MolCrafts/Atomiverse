@@ -356,7 +356,7 @@ opt.set_optimizer(cpu::minimizer::CG{/*alpha0=*/0.01});
 ```
 
 The rest of the driver setup is unchanged. The hot-swap is exercised in
-[`tests/cpu/test_minimize_driver_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp),
+[`tests/cpu/minimize/test_minimize_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp),
 which builds the same molecule twice and checks that both optimizers
 converge under the same criterion — the same `ForceConverged` object, not
 two copies of the same five numbers.

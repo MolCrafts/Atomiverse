@@ -1,5 +1,7 @@
 /// @file tests/cpu/dynamics/test_charge_packer.cpp
-/// @brief ChargePacker ignores PBC. q = 0.25 e with pbc = +x packs 0.25 e.
+/// @brief Unit tests of `cpu::ChargePacker` (cpu/dynamics/charge_packer.h):
+///        one double per atom, packing ignores the PBC shift (q = 0.25 e
+///        with pbc = +x packs 0.25 e), unpacking writes the ghost row.
 
 #include <gtest/gtest.h>
 
@@ -9,12 +11,19 @@
 
 using namespace ATV;
 
-TEST(TestChargePacker, IgnoresPbc) {
+TEST(ChargePacker, CommForwardIsOneDoublePerAtom) {
     cpu::Frame frame(1);
     frame.span(kAtom_charge)[0] = 0.25;
     frame.box = cpu::Box::cubic(10.0);
     cpu::ChargePacker packer{frame};
     EXPECT_EQ(packer.comm_forward(), 1);
+}
+
+TEST(ChargePacker, PackForwardCommIgnoresPbcShift) {
+    cpu::Frame frame(1);
+    frame.span(kAtom_charge)[0] = 0.25;
+    frame.box = cpu::Box::cubic(10.0);
+    cpu::ChargePacker packer{frame};
     int list[] = {0};
     int pbc[] = {1, 0, 0};
     double buf[1] = {0.0};
@@ -22,7 +31,7 @@ TEST(TestChargePacker, IgnoresPbc) {
     EXPECT_DOUBLE_EQ(buf[0], 0.25);
 }
 
-TEST(TestChargePacker, UnpackWritesGhostCharge) {
+TEST(ChargePacker, UnpackForwardCommWritesGhostCharge) {
     cpu::Frame frame(2);
     frame.span(kAtom_charge)[0] = 0.25;
     frame.span(kAtom_charge)[1] = 0.0;

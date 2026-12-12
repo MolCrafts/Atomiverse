@@ -115,10 +115,15 @@ nav = [
     "developer/release.md",
     "developer/scientific-benchmarks.md",
     "developer/project-contract.md",
-    { "Validation and CI" = "developer/ci.md" },
   ] },
   { "Reference" = [
     "api/index.md",
+    "api/frame.md",
+    "api/workflow.md",
+    "api/dynamics.md",
+    "api/electronic.md",
+    "api/cuda.md",
+    "api/output.md",
   ] },
 ]
 
@@ -181,6 +186,8 @@ default_handler = "cpp"
 input = ["include"]
 file_patterns = ["*.h", "*.hpp", "*.cuh"]
 build_dir = ".cache/mkdocstrings-cpp"
+# .cuh headers are C++ to Doxygen; the CUDA qualifiers carry no API meaning.
+extra_doxygen = { EXTENSION_MAPPING = "cuh=C++", PREDEFINED = "__host__= __device__= __global__= __forceinline__=inline" }
 
 [project.plugins.mkdocstrings.handlers.cpp.options]
 show_root_heading = true

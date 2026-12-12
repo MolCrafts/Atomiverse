@@ -1,6 +1,7 @@
 /// @file tests/app/test_input_script.cpp
-/// @brief Unit: native input tokenizer/parser (no MD run).
-#include "cli_args.h"
+/// @brief Unit tests of app/atomiverse/input_script.h: the free function
+///        `parse_input_script` (native input tokenizer / parser into
+///        `InputDeck`; no MD run).
 #include "input_script.h"
 
 #include <gtest/gtest.h>
@@ -9,7 +10,9 @@
 #include <string>
 #include <vector>
 
-TEST(InputScript, ParsesLjDeck) {
+#include "atomiverse/core/unit_system.h"
+
+TEST(InputScript, ParseInputScriptReadsLjDeck) {
     std::istringstream in("units metal\n"
                           "atom_style atomic\n"
                           "lattice sc 4.0\n"
@@ -36,43 +39,17 @@ TEST(InputScript, ParsesLjDeck) {
     EXPECT_DOUBLE_EQ(d.velocity_T, 94.4);
 }
 
-TEST(InputScript, RejectsUnknownCommand) {
+TEST(InputScript, ParseInputScriptRejectsPairStyleOtherThanLjCut) {
     std::istringstream in("pair_style eam 1.0\n");
     EXPECT_THROW(ATV::app::parse_input_script(in), std::invalid_argument);
 }
 
-TEST(InputScript, RejectsBadUnits) {
+TEST(InputScript, ParseInputScriptRejectsUnknownUnits) {
     std::istringstream in("units unknown\n");
     EXPECT_THROW(ATV::app::parse_input_script(in), std::invalid_argument);
 }
 
-TEST(CliArgs, InFlag) {
-    char a0[] = "atomiverse";
-    char a1[] = "-in";
-    char a2[] = "in.lj";
-    char* argv[] = {a0, a1, a2};
-    const auto c = ATV::app::parse_cli_args(3, argv);
-    EXPECT_EQ(c.in_path, "in.lj");
-    EXPECT_TRUE(c.py_script.empty());
-}
-
-TEST(CliArgs, PyScript) {
-    char a0[] = "atomiverse";
-    char a1[] = "run.py";
-    char* argv[] = {a0, a1};
-    const auto c = ATV::app::parse_cli_args(2, argv);
-    EXPECT_EQ(c.py_script, "run.py");
-    EXPECT_TRUE(c.in_path.empty());
-}
-
-TEST(CliArgs, Help) {
-    char a0[] = "atomiverse";
-    char a1[] = "-h";
-    char* argv[] = {a0, a1};
-    EXPECT_TRUE(ATV::app::parse_cli_args(2, argv).help);
-}
-
-TEST(InputScript, EveryUnitStyleUsesTheSameRunDefinitions) {
+TEST(InputScript, ParseInputScriptGivesEveryUnitStyleItsRunDefinitions) {
     for (const auto* style : ATV::units::kStyleNames) {
         std::istringstream input(std::string("units ") + style + "\n");
         const auto deck = ATV::app::parse_input_script(input);

@@ -1,0 +1,120 @@
+/// @file tests/cpu/scf/internal/test_gradient.cpp
+/// @brief Unit tests of `cpu::scf::internal::ScfGradient`
+///        (cpu/scf/internal/gradient.h): `compute()` on single-atom packs —
+///        def2-ECP iodine (semi-numerical dU/dR path) and spherical def2-SVP
+///        oxygen (6→5 d sandwich) — where translational invariance forces a
+///        zero gradient for any density, and the generalized-spin input
+///        check. No SCF solve.
+///
+/// The ECP energy path is validated by regressions/scf/relativistic; the
+/// gradient's binding physics bar (I2 vs pinned PySCF) lives in
+/// regressions/scf/ecp_i2_grad.
+
+#include <gtest/gtest.h>
+
+#include <stdexcept>
+
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/internal/gradient.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
+
+using namespace ATV;
+using cpu::scf::BasisSet;
+using cpu::scf::internal::IntegralWorkspace;
+
+namespace {
+
+/// One atom of atomic number `Z` at the origin in a 50 Å box.
+cpu::Frame single_atom(int Z) {
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = Z;
+    f.box = cpu::Box::cubic(50.0);
+    return f;
+}
+
+/// Identity-coefficient determinant with `nocc` occupied orbitals: a garbage
+/// density with the right dimensions (translational invariance → 0).
+cpu::scf::SlaterDeterminant garbage_determinant(int n, int nocc) {
+    cpu::linalg::RealMatrix C = xt::eye<double>(n);
+    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(n)});
+    cpu::linalg::RealVector occ = xt::zeros<double>({std::size_t(n)});
+    for (int i = 0; i < nocc; ++i)
+        occ(i) = 1.0;
+    return cpu::scf::SlaterDeterminant{C, eps, occ, nocc};
+}
+
+cpu::scf::internal::ScfGradient make_grad(cpu::scf::SpinType spin) {
+    return cpu::scf::internal::ScfGradient{cpu::scf::MeanFieldType::HF,
+                                           spin,
+                                           cpu::xc::XCType::LSDA,
+                                           cpu::scf::GridLevel::SG0,
+                                           0,
+                                           0,
+                                           false,
+                                           /*d3bj=*/false,
+                                           /*d4=*/false};
+}
+
+} // namespace
+
+/// I/def2-SVP + def2-ECP (Z_val = 25): the RHF ECP guard is removed (compute
+/// runs) and the single-atom gradient is zero — the FD dU/dR displaces shells
+/// and ECP center together, so dU is exactly zero here.
+TEST(ScfGradient, ComputeGivesZeroForceOnSingleEcpAtom) {
+    const cpu::Frame f = single_atom(53); // I
+    const IntegralWorkspace p{f, BasisSet::Def2SVP, 0, false, "def2-ECP"};
+    ASSERT_TRUE(p.has_ecp);
+    const auto det = garbage_determinant(p.n_basis, 12);
+
+    cpu::scf::GradientResult res;
+    ASSERT_NO_THROW(
+        res =
+            make_grad(cpu::scf::SpinType::Restricted).compute(f, p, det, 0.0));
+    const double fmax = xt::amax(xt::abs(res.forces))();
+    EXPECT_LT(fmax, 1e-8) << "single-atom ECP translational invariance";
+}
+
+/// O/def2-SVP (spherical, d shell exercises the 6→5 sandwich): the RHF
+/// spherical guard is removed (compute runs) and the single-atom gradient is
+/// zero.
+TEST(ScfGradient, ComputeGivesZeroForceOnSingleAtomInSphericalBasis) {
+    const cpu::Frame f = single_atom(8); // O
+    const IntegralWorkspace p{f, BasisSet::Def2SVP};
+    ASSERT_TRUE(p.spherical());
+    const auto det = garbage_determinant(p.n_basis, 4);
+
+    const auto rhf = make_grad(cpu::scf::SpinType::Restricted);
+    cpu::scf::GradientResult res;
+    ASSERT_NO_THROW(res = rhf.compute(f, p, det, 0.0));
+    double fmax = xt::amax(xt::abs(res.forces))();
+    EXPECT_LT(fmax, 1e-8) << "single-atom translational invariance";
+}
+
+/// The Generalized (GHF spinor) gradient path input-validates its
+/// determinant: a non-spinor (collinear restricted) SlaterDeterminant is
+/// rejected with std::invalid_argument, on an ECP pack and on a spherical
+/// pack. GHF spinor forces on spherical packs remain a follow-up (no PySCF
+/// oracle).
+TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin) {
+    {
+        const cpu::Frame f = single_atom(53); // I
+        const IntegralWorkspace p{f, BasisSet::Def2SVP, 0, false, "def2-ECP"};
+        ASSERT_TRUE(p.has_ecp);
+        const auto det = garbage_determinant(p.n_basis, 12);
+        EXPECT_THROW(
+            make_grad(cpu::scf::SpinType::Generalized).compute(f, p, det, 0.0),
+            std::invalid_argument);
+    }
+    {
+        const cpu::Frame f = single_atom(8); // O
+        const IntegralWorkspace p{f, BasisSet::Def2SVP};
+        ASSERT_TRUE(p.spherical());
+        const auto det = garbage_determinant(p.n_basis, 4);
+        EXPECT_THROW(
+            make_grad(cpu::scf::SpinType::Generalized).compute(f, p, det, 0.0),
+            std::invalid_argument);
+    }
+}

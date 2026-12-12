@@ -12,7 +12,7 @@
 ///   M5 absolute e_tot vs the offline CP2K NGRIDS 4 + KPOINTS pin (150 Ry)
 ///   M6 energy and full stress tensor vs CP2K 2026.2 (100 Ry / REL 40, MP1x1x2)
 /// The exactness identities live at unit scale in
-/// tests/cpu/gpw/test_cpu_gpw_multigrid.cpp (GpwMultigridCells.*): Γ-limit
+/// tests/cpu/gpw/internal/test_multigrid.cpp (GpwMultigridCells.*): Γ-limit
 /// (uniform D-stack ≡ Γ product path), D/V_t phase plumbing vs the
 /// independent χ^k machinery, per-cell adjointness, and time-reversal
 /// D-stack folding. Full-SCF TR and Γ-limit twins were measured at bring-up

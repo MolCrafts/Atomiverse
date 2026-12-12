@@ -284,7 +284,7 @@ and, for the range-separated case,
 the double hybrid is
 `b2plyp-h2o`.
 The semi-local XC parts are checked against libxc to 1e-12 in
-[`tests/cpu/scf/test_xc_vs_libxc.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/scf/test_xc_vs_libxc.cpp)
+[`tests/cpu/xc/oracle/test_xc_functional.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/xc/oracle/test_xc_functional.cpp)
 (built only with `ATV_BUILD_XC_ORACLE=ON`; libxc is never a runtime
 dependency).
 

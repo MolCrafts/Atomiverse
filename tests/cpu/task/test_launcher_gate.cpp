@@ -23,21 +23,22 @@
 
 #include "atomiverse/cpu/task/launcher_gate.h"
 
-using ATV::cpu::task::LauncherGate;
+using Gate = ATV::cpu::task::LauncherGate;
 
 namespace {
 
 // The never-throws contract is compile-time-pinnable: construction and the
 // probe are both noexcept.
-static_assert(std::is_nothrow_default_constructible_v<LauncherGate>,
+static_assert(std::is_nothrow_default_constructible_v<Gate>,
               "LauncherGate() must never throw (spec: inconsistency "
               "degrades to inactive)");
-static_assert(noexcept(std::declval<const LauncherGate&>().active()),
+static_assert(noexcept(std::declval<const Gate&>().active()),
               "LauncherGate::active() must be noexcept");
 
 /// @brief Save/restore the ATV_LAUNCHER marker around each test so the
 ///        suite leaves the process environment exactly as it found it.
-class LauncherGateTest : public ::testing::Test {
+///        Named after the class under test; the class itself is `Gate`.
+class LauncherGate : public ::testing::Test {
   protected:
     void SetUp() override {
         const char* prev = std::getenv("ATV_LAUNCHER");
@@ -63,7 +64,7 @@ class LauncherGateTest : public ::testing::Test {
         ::testing::internal::CaptureStderr();
         bool is_active = true;
         EXPECT_NO_THROW({
-            const LauncherGate gate;
+            const Gate gate;
             is_active = gate.active();
         });
         return {is_active, ::testing::internal::GetCapturedStderr()};
@@ -76,7 +77,7 @@ class LauncherGateTest : public ::testing::Test {
 
 // ── No marker: plain `python atv.py` shape ────────────────────────────────
 
-TEST_F(LauncherGateTest, NoMarkerIsInactiveAndSilent) {
+TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentWithoutMarker) {
     const auto [active, err] = probe_with_stderr();
     EXPECT_FALSE(active) << "no ATV_LAUNCHER marker must mean inactive";
     EXPECT_TRUE(err.empty())
@@ -90,7 +91,7 @@ TEST_F(LauncherGateTest, NoMarkerIsInactiveAndSilent) {
 // revision fixes: it must be SILENTLY inactive — no throw, no warning
 // (a multiprocessing pool must not print one warning per worker).
 
-TEST_F(LauncherGateTest, ForeignPidMarkerIsInactiveSilentAndDoesNotThrow) {
+TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForForeignPidMarker) {
     const std::string foreign =
         std::to_string(static_cast<long long>(::getpid()) + 1);
     ASSERT_EQ(::setenv("ATV_LAUNCHER", foreign.c_str(), 1), 0);
@@ -104,7 +105,7 @@ TEST_F(LauncherGateTest, ForeignPidMarkerIsInactiveSilentAndDoesNotThrow) {
 
 // ── Unparseable marker: degrade, never throw ──────────────────────────────
 
-TEST_F(LauncherGateTest, GarbageMarkerIsInactiveSilentAndDoesNotThrow) {
+TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForUnparseableMarker) {
     ASSERT_EQ(::setenv("ATV_LAUNCHER", "not-a-pid", 1), 0);
 
     const auto [active, err] = probe_with_stderr();
@@ -122,7 +123,7 @@ TEST_F(LauncherGateTest, GarbageMarkerIsInactiveSilentAndDoesNotThrow) {
 // live in one test so the exactly-once claim cannot be broken by test
 // ordering.
 
-TEST_F(LauncherGateTest, OwnPidMarkerNoMpiWarnsExactlyOnceAndStaysInactive) {
+TEST_F(LauncherGate, ConstructorWarnsOnceForOwnPidMarkerWithoutMpi) {
     const std::string own = std::to_string(static_cast<long long>(::getpid()));
     ASSERT_EQ(::setenv("ATV_LAUNCHER", own.c_str(), 1), 0);
 

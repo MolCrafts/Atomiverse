@@ -89,7 +89,7 @@ void PairDpd::compute(const LaunchContext& ctx) {
     // instantaneous mechanical (Irving–Kirkwood) stress, which agrees with
     // this one on average and not term by term. The choice here is the one
     // that satisfies tr(σ) = −3V dE/dV for the energy this style writes,
-    // pinned by tests/cpu/potentials/test_pair_virial.cpp
+    // pinned by tests/cpu/potentials/test_potentials_pair_virial.cpp
     // (`PairDpd.VirialExcludesDissipativeAndRandomForces`).
     // The stream index of THIS launch. `LaunchContext::step` is the only step
     // a Component sees once a Driver owns the loop, and nothing in the engine

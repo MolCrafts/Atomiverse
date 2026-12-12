@@ -1,5 +1,6 @@
 /// @file tests/cpu/observe/test_widom.cpp
-/// @brief Unit tests for cpu::Widom (single-function / method cases).
+/// @brief Unit tests of `cpu::Widom` (cpu/observe/widom.h): Widom test-particle
+///        insertion on fixed hosts.
 
 #include <gtest/gtest.h>
 
@@ -35,7 +36,7 @@ cpu::Frame one_atom_at_origin(double L) {
 
 } // namespace
 
-TEST(Widom, IdealGasEmptyHostMuExZero) {
+TEST(Widom, SampleGivesZeroExcessChemicalPotentialForEmptyHost) {
     cpu::Widom w(300.0, 0.5, 3.0, 8.0, /*n_trials=*/2000, /*seed=*/42);
     auto host = empty_box(20.0);
     w.sample(host);
@@ -44,7 +45,7 @@ TEST(Widom, IdealGasEmptyHostMuExZero) {
     EXPECT_NEAR(w.mu_ex(), 0.0, 1e-12);
 }
 
-TEST(Widom, HardSphereFreeVolumeFixedHost) {
+TEST(Widom, SampleMatchesHardSphereFreeVolume) {
     // One sphere of diameter σ at origin; L > 2σ so exclusion ball fits.
     const double sigma = 2.0; // Å
     const double L = 10.0;    // Å
@@ -65,16 +66,7 @@ TEST(Widom, HardSphereFreeVolumeFixedHost) {
     EXPECT_NEAR(w.mu_ex(), mu_ref, 0.002 * kT);
 }
 
-TEST(Widom, AveragesBoltzmannNotMu) {
-    // Jensen check: with varying ΔU, −kT ln⟨e⟩ ≠ ⟨−kT ln e⟩.
-    // Ideal empty host: both are 0 so only assert the API uses boltzmann_avg.
-    cpu::Widom w(200.0, 1.0, 3.0, 8.0, 100, 1);
-    w.sample(empty_box(15.0));
-    const double kT = units::UnitSystem::lj().boltzmann_constant() * 200.0;
-    EXPECT_NEAR(w.mu_ex(), -kT * std::log(w.boltzmann_avg()), 1e-15);
-}
-
-TEST(Widom, AllOverlapsReturnsNaNMu) {
+TEST(Widom, MuExIsNanWhenEveryInsertionOverlaps) {
     // Host fills space: one HS in a box smaller than the exclusion diameter
     // is wrong (PBC self-overlap). Use many host atoms densely instead:
     // tiny box, one HS diameter larger than box diagonal → almost all overlap.
@@ -87,10 +79,4 @@ TEST(Widom, AllOverlapsReturnsNaNMu) {
     w.sample(one_atom_at_origin(L));
     EXPECT_EQ(w.boltzmann_avg(), 0.0);
     EXPECT_TRUE(std::isnan(w.mu_ex()));
-}
-
-TEST(Widom, NameAndObserverKind) {
-    cpu::Widom w;
-    EXPECT_EQ(w.name(), "widom");
-    EXPECT_NE(dynamic_cast<cpu::Observer*>(&w), nullptr);
 }

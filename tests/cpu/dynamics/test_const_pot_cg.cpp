@@ -1,8 +1,11 @@
 /// @file tests/cpu/dynamics/test_const_pot_cg.cpp
-/// @brief Unit tests for ConstPotCG (single methods; no e2e MD).
+/// @brief Unit tests of `cpu::md::ConstPotCG` (cpu/dynamics/const_pot_cg.h):
+///        its accessors and what one `launch()` solves and writes, checked
+///        against a pinned charge and against the dense `ConstPotBO` solve.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -108,14 +111,23 @@ void run_once_bo(cpu::md::ConstPotBO& conp, cpu::Frame& f) {
 
 } // namespace
 
-TEST(ConstPotCG, NameAndNoConfigFactory) {
+TEST(ConstPotCG, NameIsConstPotCg) {
     cpu::md::ConstPotCG conp(2.0);
     EXPECT_EQ(conp.name(), "const_pot_cg");
+}
+
+TEST(ConstPotCG, UpdatesOwnedChargesIsDeclared) {
+    cpu::md::ConstPotCG c(2.0);
+    EXPECT_TRUE(c.updates_owned_charges());
+}
+
+TEST(ConstPotCG, DeltaPsiIsAppliedDifference) {
+    cpu::md::ConstPotCG conp(2.0);
     conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
     EXPECT_DOUBLE_EQ(conp.delta_psi(), 1.0);
 }
 
-TEST(ConstPotCG, MatchesDenseBoMadelungPrimary) {
+TEST(ConstPotCG, LaunchMatchesPrimaryCellPinWithNeutrality) {
     constexpr double kQTopBo = 0.61748665; // lj units (qqrd2e = 1)
     auto f = madelung_primary();
     cpu::md::ConstPotCG conp(2.0);
@@ -131,62 +143,65 @@ TEST(ConstPotCG, MatchesDenseBoMadelungPrimary) {
     EXPECT_GT(conp.cg_iterations(), 0);
 }
 
-TEST(ConstPotCG, MatchesDenseBoSitewise) {
-    auto f_cg = madelung_primary();
-    auto f_bo = madelung_primary();
+TEST(ConstPotCG, LaunchMatchesDenseSolver) {
+    // Four-atom primary cell.
+    {
+        auto f_cg = madelung_primary();
+        auto f_bo = madelung_primary();
 
-    cpu::md::ConstPotCG cg(2.0);
-    cg.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    cg.xy_image_range = 0;
-    cg.cg_tol = 1e-14;
-    run_once_cg(cg, f_cg);
+        cpu::md::ConstPotCG cg(2.0);
+        cg.add_electrode(1, 0.0).add_electrode(2, 1.0);
+        cg.xy_image_range = 0;
+        cg.cg_tol = 1e-14;
+        run_once_cg(cg, f_cg);
 
-    cpu::md::ConstPotBO bo(2.0);
-    bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    bo.xy_image_range = 0;
-    run_once_bo(bo, f_bo);
+        cpu::md::ConstPotBO bo(2.0);
+        bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
+        bo.xy_image_range = 0;
+        run_once_bo(bo, f_bo);
 
-    EXPECT_NEAR(cg.total_charge(0), bo.total_charge(0), 1e-9);
-    EXPECT_NEAR(cg.total_charge(1), bo.total_charge(1), 1e-9);
-    EXPECT_NEAR(static_cast<double>(f_cg.span(kAtom_charge)[0]),
-                static_cast<double>(f_bo.span(kAtom_charge)[0]), 1e-9);
-    EXPECT_NEAR(static_cast<double>(f_cg.span(kAtom_charge)[1]),
-                static_cast<double>(f_bo.span(kAtom_charge)[1]), 1e-9);
-}
-
-TEST(ConstPotCG, LargePlateMatchesDenseBo) {
-    constexpr int nx = 3, ny = 3; // 18 electrode sites
-    auto f_cg = multi_site_plate(nx, ny);
-    auto f_bo = multi_site_plate(nx, ny);
-
-    cpu::md::ConstPotCG cg(2.0);
-    cg.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    cg.xy_image_range = 0;
-    cg.cg_tol = 1e-14;
-    run_once_cg(cg, f_cg);
-
-    cpu::md::ConstPotBO bo(2.0);
-    bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
-    bo.xy_image_range = 0;
-    run_once_bo(bo, f_bo);
-
-    EXPECT_EQ(cg.n_electrode(), 18);
-    EXPECT_LE(cg.neutrality_residual(), 1e-10);
-    EXPECT_NEAR(cg.total_charge(0), bo.total_charge(0), 1e-8);
-    EXPECT_NEAR(cg.total_charge(1), bo.total_charge(1), 1e-8);
-
-    double max_dq = 0.0;
-    const int n_wall = nx * ny;
-    for (int i = 0; i < 2 * n_wall; ++i) {
-        max_dq = std::max(
-            max_dq,
-            std::abs(static_cast<double>(f_cg.span(kAtom_charge)[i])
-                     - static_cast<double>(f_bo.span(kAtom_charge)[i])));
+        EXPECT_NEAR(cg.total_charge(0), bo.total_charge(0), 1e-9);
+        EXPECT_NEAR(cg.total_charge(1), bo.total_charge(1), 1e-9);
+        EXPECT_NEAR(static_cast<double>(f_cg.span(kAtom_charge)[0]),
+                    static_cast<double>(f_bo.span(kAtom_charge)[0]), 1e-9);
+        EXPECT_NEAR(static_cast<double>(f_cg.span(kAtom_charge)[1]),
+                    static_cast<double>(f_bo.span(kAtom_charge)[1]), 1e-9);
     }
-    EXPECT_LE(max_dq, 1e-8);
+    // Two 3x3 plates.
+    {
+        constexpr int nx = 3, ny = 3; // 18 electrode sites
+        auto f_cg = multi_site_plate(nx, ny);
+        auto f_bo = multi_site_plate(nx, ny);
+
+        cpu::md::ConstPotCG cg(2.0);
+        cg.add_electrode(1, 0.0).add_electrode(2, 1.0);
+        cg.xy_image_range = 0;
+        cg.cg_tol = 1e-14;
+        run_once_cg(cg, f_cg);
+
+        cpu::md::ConstPotBO bo(2.0);
+        bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
+        bo.xy_image_range = 0;
+        run_once_bo(bo, f_bo);
+
+        EXPECT_EQ(cg.n_electrode(), 18);
+        EXPECT_LE(cg.neutrality_residual(), 1e-10);
+        EXPECT_NEAR(cg.total_charge(0), bo.total_charge(0), 1e-8);
+        EXPECT_NEAR(cg.total_charge(1), bo.total_charge(1), 1e-8);
+
+        double max_dq = 0.0;
+        const int n_wall = nx * ny;
+        for (int i = 0; i < 2 * n_wall; ++i) {
+            max_dq = std::max(
+                max_dq,
+                std::abs(static_cast<double>(f_cg.span(kAtom_charge)[i])
+                         - static_cast<double>(f_bo.span(kAtom_charge)[i])));
+        }
+        EXPECT_LE(max_dq, 1e-8);
+    }
 }
 
-TEST(ConstPotCG, ElectrolyteChargesUntouched) {
+TEST(ConstPotCG, LaunchLeavesElectrolyteChargesUntouched) {
     auto f = madelung_primary();
     cpu::md::ConstPotCG conp(2.0);
     conp.add_electrode(1, 0.0).add_electrode(2, 1.0);

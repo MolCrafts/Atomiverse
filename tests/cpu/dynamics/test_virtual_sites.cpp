@@ -1,7 +1,8 @@
 /// @file tests/cpu/dynamics/test_virtual_sites.cpp
-/// @brief Unit: multi-topology virtual sites (Weighted3 + OutOfPlane3).
-///
-/// No full MD/SCF e2e — geometry, force partition, tip4p α, tip5p coeffs only.
+/// @brief Unit tests of `cpu::md::VirtualSites` (cpu/dynamics/virtual_sites.h):
+///        the TIP4P α and TIP5P coefficients, `place()` geometry and the
+///        `redistribute()` force partition of Weighted3 and OutOfPlane3
+///        sites. No full MD/SCF e2e.
 
 #include <cmath>
 #include <vector>
@@ -56,14 +57,14 @@ cpu::Frame water_parents(int n_extra = 0) {
 
 } // namespace
 
-TEST(VirtualSites, Tip4pAlpha) {
+TEST(VirtualSites, Tip4pAlphaMatchesQdistOverOhProjection) {
     const double a =
         cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
     const double ref = kQDist / (std::cos(0.5 * theta_hoh()) * kROH);
     EXPECT_NEAR(a, ref, 1e-15);
 }
 
-TEST(VirtualSites, Weighted3PlaceOmEqualsQdist) {
+TEST(VirtualSites, PlaceWeighted3PutsSiteAtQdistFromOxygen) {
     cpu::Frame f = water_parents(1); // site tag 4
     const double alpha =
         cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
@@ -84,7 +85,7 @@ TEST(VirtualSites, Weighted3PlaceOmEqualsQdist) {
     EXPECT_NEAR(om, kQDist, 1e-10);
 }
 
-TEST(VirtualSites, Weighted3ForcePartitionSum) {
+TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights) {
     cpu::Frame f = water_parents(1);
     const double alpha =
         cpu::md::VirtualSites::tip4p_alpha(kQDist, kROH, theta_hoh());
@@ -119,7 +120,7 @@ TEST(VirtualSites, Weighted3ForcePartitionSum) {
     EXPECT_NEAR(f.span(kAtom_fx)[2], wh * Fs[0], 1e-12);
 }
 
-TEST(VirtualSites, Tip5pGeometryAndPartition) {
+TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry) {
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
     double a1, b1, c1, a2, b2, c2;
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(
@@ -150,7 +151,13 @@ TEST(VirtualSites, Tip5pGeometryAndPartition) {
     const double n1 = dist(3), n2 = dist(4);
     const double cosang = (v1x * v2x + v1y * v2y + v1z * v2z) / (n1 * n2);
     EXPECT_NEAR(std::acos(cosang), theta_lol(), 1e-8);
+}
 
+TEST(VirtualSites, RedistributeOutOfPlane3ConservesSiteForce) {
+    cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
+    double a1, b1, c1;
+    cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(
+        kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
     // Force partition identity on L1
     for (int i = 0; i < 5; ++i) {
         f.span(kAtom_fx)[i] = 0;

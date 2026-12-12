@@ -1,5 +1,7 @@
 /// @file tests/cpu/dynamics/test_dipole_electrode_joint.cpp
-/// @brief Unit tests for cpu::md::DipoleElectrodeJoint (E5 joint Q–μ).
+/// @brief Unit tests of `cpu::md::DipoleElectrodeJoint`
+///        (cpu/dynamics/dipole_electrode_joint.h, E5 joint Q–μ): constructor
+///        and build checks and what one `launch()` solves and writes.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -40,7 +42,7 @@ cpu::Frame toy_cell() {
 
 } // namespace
 
-TEST(DipoleElectrodeJoint, AlphaZeroMatchesConstPotBO) {
+TEST(DipoleElectrodeJoint, LaunchMatchesConstPotBOWithoutPolarizability) {
     auto f_joint = toy_cell();
     auto f_bo = toy_cell();
 
@@ -74,7 +76,7 @@ TEST(DipoleElectrodeJoint, AlphaZeroMatchesConstPotBO) {
         EXPECT_NEAR(m, 0.0, 1e-14);
 }
 
-TEST(DipoleElectrodeJoint, PolarizableCouplesAndConverges) {
+TEST(DipoleElectrodeJoint, LaunchConvergesJointChargesAndDipoles) {
     auto f = toy_cell();
     cpu::md::DipoleElectrodeJoint joint(2.0,
                                         /*alpha=*/{0.0, 0.0, 0.0, 1.0, 1.5});
@@ -114,7 +116,7 @@ TEST(DipoleElectrodeJoint, PolarizableCouplesAndConverges) {
     EXPECT_GT(std::fabs(mu[3 * 3 + 2]), 1e-4);
 }
 
-TEST(DipoleElectrodeJoint, CouplingShiftsQRelativeToAlphaZero) {
+TEST(DipoleElectrodeJoint, LaunchPolarizabilityShiftsElectrodeCharge) {
     auto f0 = toy_cell();
     auto f1 = toy_cell();
 
@@ -145,7 +147,7 @@ TEST(DipoleElectrodeJoint, CouplingShiftsQRelativeToAlphaZero) {
     EXPECT_GE(rel, 1e-6);
 }
 
-TEST(DipoleElectrodeJoint, RequiresElectrode) {
+TEST(DipoleElectrodeJoint, BuildRejectsMissingElectrode) {
     EXPECT_THROW(
         {
             cpu::md::DipoleElectrodeJoint j(2.0, {0.0, 1.0});
@@ -156,7 +158,12 @@ TEST(DipoleElectrodeJoint, RequiresElectrode) {
         std::runtime_error);
 }
 
-TEST(DipoleElectrodeJoint, RejectsBadEta) {
+TEST(DipoleElectrodeJoint, ConstructorRejectsNegativeEta) {
     EXPECT_THROW(cpu::md::DipoleElectrodeJoint(-1.0, {0.0}),
                  std::invalid_argument);
+}
+
+TEST(DipoleElectrodeJoint, UpdatesOwnedChargesIsDeclared) {
+    cpu::md::DipoleElectrodeJoint c(2.0, std::vector<double>{0.0, 0.0, 1.0});
+    EXPECT_TRUE(c.updates_owned_charges());
 }

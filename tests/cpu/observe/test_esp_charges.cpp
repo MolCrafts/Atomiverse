@@ -1,5 +1,6 @@
-/// @file tests/cpu/observer/test_esp_charges.cpp
-/// @brief Unit: MK / CHELPG grid generation + constrained ESP fit on
+/// @file tests/cpu/observe/test_esp_charges.cpp
+/// @brief Unit tests of `cpu::MKCharges` and `cpu::ChelpgCharges`
+///        (cpu/observe/esp_charges.h): MK / CHELPG grid generation + constrained ESP fit on
 ///        synthetic point-charge potentials — no SCF run, no determinant.
 ///
 /// The fit path is exercised through the public `fit_potential(V, grid,
@@ -12,11 +13,13 @@
 
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/esp_charges.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 using cpu::ChelpgCharges;
@@ -61,11 +64,22 @@ point_charge_potential(const cpu::Frame& f, const std::vector<double>& q,
 
 const std::vector<double> kTrueQ = {-0.8, 0.4, 0.4}; // O, H, H [e]
 
+/// One Au atom — not in the Bondi table.
+cpu::Frame gold_atom() {
+    cpu::Frame f(1);
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_atomic_number)[0] = 79;
+    f.box = cpu::Box::cubic(50.0);
+    return f;
+}
+
 } // namespace
 
 /// MK grid: exact recovery of the synthetic charges, exact Σq, and
 /// symmetric H equality (the exact model has a unique full-rank minimizer).
-TEST(EspCharges, RecoverPointChargesOnMkGrid) {
+TEST(MKCharges, FitPotentialRecoversPointChargesOnGrid) {
     auto f = h2o_frame();
     MKCharges mk;
     const auto grid = mk.grid(f);
@@ -81,7 +95,7 @@ TEST(EspCharges, RecoverPointChargesOnMkGrid) {
 }
 
 /// CHELPG grid: same recovery contract on the cubic grid.
-TEST(EspCharges, RecoverPointChargesOnChelpgGrid) {
+TEST(ChelpgCharges, FitPotentialRecoversPointChargesOnGrid) {
     auto f = h2o_frame();
     ChelpgCharges chelpg;
     const auto grid = chelpg.grid(f);
@@ -97,7 +111,7 @@ TEST(EspCharges, RecoverPointChargesOnChelpgGrid) {
 }
 
 /// Nonzero total-charge constraint holds exactly through the KKT row.
-TEST(EspCharges, TotalChargeConstraintExact) {
+TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {
     auto f = h2o_frame();
     MKCharges mk;
     const auto grid = mk.grid(f);
@@ -113,7 +127,7 @@ TEST(EspCharges, TotalChargeConstraintExact) {
 /// Buried-atom pathology: two nearly coincident sites make the design
 /// matrix rank-deficient; the SVD minimum-norm branch must return finite
 /// charges that still satisfy the constraint — never NaN/Inf.
-TEST(EspCharges, IllConditionedMinimumNormIsFinite) {
+TEST(ChelpgCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites) {
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -141,20 +155,17 @@ TEST(EspCharges, IllConditionedMinimumNormIsFinite) {
 }
 
 /// Unsupported element: the Bondi lookup throws (no fallback radius).
-TEST(EspCharges, UnsupportedElementThrows) {
-    cpu::Frame f(1);
-    f.span(kAtom_x)[0] = 0.0;
-    f.span(kAtom_y)[0] = 0.0;
-    f.span(kAtom_z)[0] = 0.0;
-    f.span(kAtom_atomic_number)[0] = 79; // Au — not in the Bondi table
-    f.box = cpu::Box::cubic(50.0);
-
-    EXPECT_THROW(MKCharges{}.grid(f), std::invalid_argument);
-    EXPECT_THROW(ChelpgCharges{}.grid(f), std::invalid_argument);
+TEST(MKCharges, GridRejectsElementWithoutBondiRadius) {
+    EXPECT_THROW(MKCharges{}.grid(gold_atom()), std::invalid_argument);
 }
 
-#include "atomiverse/cpu/units/frame.h"
-TEST(EspCharges, DeclaredPotentialGeometryAndChargeUnitsArePreparedTogether) {
+TEST(ChelpgCharges, GridRejectsElementWithoutBondiRadius) {
+    EXPECT_THROW(ChelpgCharges{}.grid(gold_atom()), std::invalid_argument);
+}
+
+/// A potential and grid in any declared unit system (frame annotation or
+/// explicit units) give the charges of the native atomic-unit fit.
+TEST(MKCharges, FitPotentialConvertsDeclaredPotentialGeometryAndChargeUnits) {
     auto native = h2o_frame();
     units::annotate(native, "electronic");
     const auto e = units::PhysicalUnits::from_style("electronic");

@@ -57,7 +57,7 @@ to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
 LJ tail, Ewald/PME/PPPM self, reciprocal and background), `energy_bond`,
 `energy_angle`, `energy_dihedral`, `energy_improper` — so `cuda::to_cpu` and
 the recorders report the CPU breakdown (CUDA `cuda::EnergyTerm`,
-`tests/cuda/potentials/test_energy_terms.cu`). Not on the `cuda::MultiGpu`
+`tests/cuda/potentials/test_potentials_energy_terms.cu`). Not on the `cuda::MultiGpu`
 stack, which reduces the total only.
 
 ## 2. Nonbonded

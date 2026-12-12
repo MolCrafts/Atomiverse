@@ -1,0 +1,147 @@
+/// @file tests/cpu/scf/internal/test_complex_ghf.cpp
+/// @brief Unit tests of the complex spin-orbital free functions of
+///        cpu/scf/internal/complex_ghf.h: the Pauli-block layout of
+///        `sigma_dot`, the scalar part of `int1e_spnucsp` against the
+///        spin-free pVp matrix, and the X2C-1e hcore of `x2c1e_get_hcore`
+///        against pinned PySCF values. No SCF.
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/basis_workspace.h"
+#include "atomiverse/cpu/scf/internal/complex_ghf.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/x2c.h"
+
+using namespace ATV;
+
+namespace {
+
+cpu::Frame h2() {
+    cpu::Frame f(2);
+    f.span(kAtom_atomic_number)[0] = 1;
+    f.span(kAtom_atomic_number)[1] = 1;
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_x)[1] = 0.0;
+    f.span(kAtom_y)[1] = 0.0;
+    f.span(kAtom_z)[1] = 0.74;
+    f.box = cpu::Box::cubic(30.0);
+    return f;
+}
+
+cpu::Frame h2o() {
+    constexpr double kPi = 3.14159265358979323846;
+    const double r_oh = 0.95;
+    const double half = 0.5 * 104.5 * kPi / 180.0;
+    const double hx = r_oh * std::sin(half);
+    const double hz = r_oh * std::cos(half);
+    cpu::Frame f(3);
+    f.span(kAtom_atomic_number)[0] = 8;
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_atomic_number)[1] = 1;
+    f.span(kAtom_x)[1] = hx;
+    f.span(kAtom_y)[1] = 0.0;
+    f.span(kAtom_z)[1] = hz;
+    f.span(kAtom_atomic_number)[2] = 1;
+    f.span(kAtom_x)[2] = -hx;
+    f.span(kAtom_y)[2] = 0.0;
+    f.span(kAtom_z)[2] = hz;
+    f.box = cpu::Box::cubic(30.0);
+    return f;
+}
+
+cpu::scf::internal::ComplexMatrix hcore_x2c(const cpu::Frame& frame) {
+    using namespace cpu::scf;
+    internal::IntegralWorkspace pack{frame,
+                                     BasisSet::STO3G,
+                                     0,
+                                     /*compute_eri=*/false,
+                                     {},
+                                     {},
+                                     /*compute_pvp=*/true};
+    AtomList atoms{frame, 0};
+    ShellList shells{atoms, BasisSet::STO3G};
+    const internal::Spnucsp q = internal::int1e_spnucsp(shells, atoms);
+    const internal::ComplexMatrix t = internal::block_diag_real(pack.T);
+    const internal::ComplexMatrix v = internal::block_diag_real(pack.V);
+    const internal::ComplexMatrix s = internal::block_diag_real(pack.S);
+    const internal::ComplexMatrix w = internal::sigma_dot(q.x, q.y, q.z, q.s);
+    return internal::x2c1e_get_hcore(t, v, w, s, internal::kLightSpeedAU);
+}
+
+} // namespace
+
+TEST(ComplexGhf, SigmaDotPlacesScalarAndVectorPartsInPauliBlocks) {
+    using cpu::scf::internal::sigma_dot;
+    // Antisymmetric vector part: a symmetric 1x1 is not a cross product
+    // and is removed by the Hermitian projection.
+    xt::xtensor<double, 2> z = xt::zeros<double>({2, 2});
+    xt::xtensor<double, 2> s = xt::zeros<double>({2, 2});
+    s(0, 0) = 1.0;
+    s(1, 1) = 2.0;
+    xt::xtensor<double, 2> a = xt::zeros<double>({2, 2});
+    a(0, 1) = 1.0;
+    a(1, 0) = -1.0;
+    const auto Ws = sigma_dot(z, z, z, s);
+    EXPECT_NEAR(Ws(0, 0).real(), 1.0, 0.0);
+    EXPECT_NEAR(Ws(3, 3).real(), 2.0, 0.0);
+    EXPECT_NEAR(std::abs(Ws(0, 2)), 0.0, 0.0);
+    const auto Wz = sigma_dot(z, z, a, z);
+    // α0,α1 = i * a_01 = i ; α1,α0 = conj.
+    EXPECT_NEAR(Wz(0, 1).imag(), 1.0, 1e-15);
+    EXPECT_NEAR(Wz(1, 0).imag(), -1.0, 1e-15);
+    EXPECT_NEAR(Wz(0, 0).imag(), 0.0, 1e-15);
+    const auto Wx = sigma_dot(a, z, z, z);
+    // α0,β1 = i * a_01 = i ; βα partner is the conjugate.
+    EXPECT_NEAR(Wx(0, 3).imag(), 1.0, 1e-15);
+    EXPECT_NEAR(Wx(3, 0).imag(), -1.0, 1e-15);
+    const auto Wy = sigma_dot(z, a, z, z);
+    EXPECT_NEAR(Wy(0, 3).real(), 1.0, 1e-15);
+    EXPECT_NEAR(Wy(3, 0).real(), 1.0, 1e-15);
+}
+
+TEST(ComplexGhf, Int1eSpnucspScalarPartMatchesPvp) {
+    const cpu::Frame frame = h2();
+    cpu::scf::internal::IntegralWorkspace pack{
+        frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {}, true};
+    cpu::scf::AtomList atoms{frame, 0};
+    cpu::scf::ShellList shells{atoms, cpu::scf::BasisSet::STO3G};
+    const auto q = cpu::scf::internal::int1e_spnucsp(shells, atoms);
+    ASSERT_EQ(q.s.shape(0), pack.W.shape(0));
+    double max = 0.0;
+    for (int i = 0; i < static_cast<int>(q.s.shape(0)); ++i)
+        for (int j = 0; j < static_cast<int>(q.s.shape(1)); ++j)
+            max = std::max(max, std::abs(q.s(i, j) - pack.W(i, j)));
+    EXPECT_LT(max, 1e-10);
+}
+
+TEST(ComplexGhf, X2c1eGetHcoreMatchesPyscfForWater) {
+    // PySCF 2.14.0 GHF(mol).x2c1e(); with_x2c.xuncontract = False;
+    // H2O STO-3G, r(OH)=0.95 Å, angle 104.5°.
+    const auto h = hcore_x2c(h2o());
+    constexpr double kH00 = -32.74758842944706;
+    constexpr double kImag = 0.0003786885826683635;
+    constexpr double kFrob = 56.605333666417344;
+    EXPECT_NEAR(h(0, 0).real(), kH00, 2e-6);
+    EXPECT_NEAR(h(0, 0).imag(), 0.0, 1e-12);
+    double imag = 0.0;
+    double frob2 = 0.0;
+    const int n = static_cast<int>(h.shape(0));
+    EXPECT_EQ(n, 14);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            imag = std::max(imag, std::abs(h(i, j).imag()));
+            frob2 += std::norm(h(i, j));
+        }
+    }
+    EXPECT_NEAR(imag, kImag, 1e-8);
+    EXPECT_NEAR(std::sqrt(frob2), kFrob, 2e-6);
+}

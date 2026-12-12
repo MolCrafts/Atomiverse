@@ -11,7 +11,7 @@
 /// `conref_C.F90` `fpcref(1,4)`). Because RM1 rewrites the two-electron
 /// parameters (gss/gsp/gpp/gp2/hsp) as well as uss/upp, none of them can be
 /// obtained by perturbing the AM1 value — each is recomputed here from this
-/// table's own row. `tests/cpu/semiempirical/test_nddo_calpar_derived.cpp`
+/// table's own row. `tests/semiempirical/test_nddo_parameters_calpar_derived.cpp`
 /// re-derives all six for every AM1 and RM1 row and fails if they drift.
 #include "atomiverse/semiempirical/rm1_parameters.h"
 #include "atomiverse/semiempirical/am1_parameters.h"

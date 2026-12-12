@@ -1,3 +1,6 @@
+/// @file tests/cpu/bias/test_metadynamics_1d.cpp
+/// @brief Unit tests of `cpu::bias::Metadynamics1D` (cpu/bias/metadynamics_1d.h).
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
@@ -7,7 +10,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 using namespace ATV;
-TEST(Metadynamics1D, HillsGrow) {
+
+TEST(Metadynamics1D, LaunchDepositsHillsAndAddsBiasEnergy) {
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -32,7 +36,7 @@ TEST(Metadynamics1D, HillsGrow) {
 }
 
 TEST(Metadynamics1D,
-     ForceInitializationPreservesHistoryAndEvaluatesExistingHills) {
+     LaunchEvaluatesExistingHillsWithoutDepositingDuringForceInitialization) {
     cpu::Frame f(2);
     f.span(kAtom_x)[1] = 2.0;
     f.span(kAtom_tag)[0] = 1;

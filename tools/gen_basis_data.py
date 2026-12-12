@@ -97,7 +97,7 @@ SETS = {
     "def2-universal-jkfit": ("def2_jkfit", ["H", "C", "N", "O", "F"] + PERIOD3),
 }
 
-# Extra per-stem Doxygen note lines inserted into the emitted header
+# Extra per-stem note lines inserted into the emitted header
 # (deterministic — part of the byte-reproducible output).
 EXTRA_NOTES = {
     "def2_jkfit": [

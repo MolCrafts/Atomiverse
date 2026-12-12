@@ -18,7 +18,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/coul_long.h"
 
-#include "../dynamics/periodic_neighbor_fixture.h"
+#include "../neighbor/periodic_neighbor_fixture.h"
 
 namespace ATV::test {
 

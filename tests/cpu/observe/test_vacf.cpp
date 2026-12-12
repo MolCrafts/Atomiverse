@@ -1,16 +1,14 @@
 /// @file tests/cpu/observe/test_vacf.cpp
-/// @brief VACF via the molpy FFI bridge (cpu::compute::VACF) and the ATV::VACF
-/// observer that streams snapshots into it.
+/// @brief Unit tests of the `ATV::VACF` observer (cpu/observe/vacf.h):
+///        snapshot packing (blocked vx|vy|vz) into the molpy VACF accumulator
+///        and the curve written at finalize.
 ///
-/// Validates the molpy-first analysis chain: velocity frames pushed one at a
-/// time into the molpy Vacf accumulator -> curve back to C++. molpy owns the
-/// correlator numerics (its own Rust tests); here we assert the FFI round-trip
-/// against a hand-computed curve and the refusal of degenerate input.
+/// The molpy wrapper it streams into (`cpu::compute::VACF`) is tested in
+/// test_trajectory_metrics.cpp.
 
-#include "atomiverse/cpu/observe/trajectory_metrics.h"
 #include "atomiverse/cpu/observe/vacf.h"
 
-#include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
@@ -18,57 +16,11 @@
 
 #include <gtest/gtest.h>
 
-using ATV::cpu::compute::VACF;
-
-// One velocity frame of n_dof = 3. molpy Vacf defaults (module doc table +
-// `Correlator` docs): each DOF mean-subtracted, unbiased 1/(T - t) origin
-// average, mean over DOF.
-//   dof 0 alternates +1/-1 (mean 0)  -> fluctuation ±1
-//   dof 1 alternates  2/ 0 (mean 1)  -> fluctuation ±1
-//   dof 2 stays zero                 -> contributes 0
-// so C(k) = (1 + 1 + 0)/3 · (-1)^k = (2/3)(-1)^k at every lag.
-TEST(CpuVACF, AlternatingSignalMatchesHandComputedCurve) {
-    const int n_frames = 8, max_lag = 4;
-    auto acc = VACF{max_lag}.accumulator();
-    for (int t = 0; t < n_frames; ++t)
-        acc.push({(t % 2 == 0) ? 1.0 : -1.0, (t % 2 == 0) ? 2.0 : 0.0, 0.0},
-                 /*dt=*/1.0);
-    EXPECT_EQ(acc.n_frames(), n_frames);
-    const auto curve = acc.finish();
-    const std::vector<double> vacf = curve.values();
-    ASSERT_EQ(vacf.size(), static_cast<std::size_t>(max_lag + 1));
-    for (int k = 0; k <= max_lag; ++k) {
-        EXPECT_NEAR(vacf[k], (2.0 / 3.0) * ((k % 2 == 0) ? 1.0 : -1.0), 1e-12)
-            << "lag " << k;
-        EXPECT_DOUBLE_EQ(curve.lag_times()[k], static_cast<double>(k));
-    }
-}
-
-TEST(CpuVACF, FewerThanMaxLagPlusOneFramesThrows) {
-    auto one = VACF{1}.accumulator();
-    one.push({1.0, 2.0, 3.0}, 1.0); // 1 frame, 3 dof
-    EXPECT_THROW(one.finish(), std::runtime_error);
-    auto two = VACF{2}.accumulator();
-    two.push({1.0, 2.0, 3.0}, 1.0);
-    two.push({4.0, 5.0, 6.0}, 1.0); // 2 frames
-    EXPECT_THROW(two.finish(), std::runtime_error);
-    EXPECT_THROW(VACF{1}.accumulator().finish(), std::runtime_error);
-}
-
-TEST(CpuVACF, ChangedWidthOrIntervalThrows) {
-    auto acc = VACF{1}.accumulator();
-    acc.push({1.0, 2.0}, 1.0);
-    EXPECT_THROW(acc.push({1.0, 2.0, 3.0}, 1.0), std::runtime_error);
-    EXPECT_THROW(acc.push({1.0, 2.0}, 2.0), std::runtime_error);
-    EXPECT_EQ(acc.n_frames(), 1);
-}
-
-// ── ATV::VACF observer: snapshot packing into the molpy accumulator ────────
-
 // One atom whose vx alternates ±1 and vy alternates 2/0 (vz = 0): packed
-// blocked vx|vy|vz it is the same 3-DOF signal as above, so the streamed
-// curve is (2/3)(-1)^k.
-TEST(CpuVACFObserver, StreamedSnapshotsMatchHandComputedCurve) {
+// blocked vx|vy|vz it is a 3-DOF signal whose mean-subtracted, unbiased
+// autocorrelation is (2/3)(-1)^k (see VACF.AccumulatorComputesUnbiased...
+// in test_trajectory_metrics.cpp).
+TEST(VACF, FinalizeComputesCurveFromStreamedSnapshots) {
     const std::string out =
         (std::filesystem::temp_directory_path() / "atv_test_vacf_observer.dat")
             .string();
@@ -100,7 +52,7 @@ TEST(CpuVACFObserver, StreamedSnapshotsMatchHandComputedCurve) {
     std::filesystem::remove(out);
 }
 
-TEST(CpuVACFObserver, ConstructorRefusesBadArguments) {
+TEST(VACF, ConstructorRejectsNonPositiveDtOrMaxLag) {
     EXPECT_THROW((ATV::VACF{0.0, 4, 0, "unused_vacf.dat"}),
                  std::invalid_argument);
     EXPECT_THROW((ATV::VACF{1.0, 0, 0, "unused_vacf.dat"}),

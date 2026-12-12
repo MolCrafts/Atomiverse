@@ -1,5 +1,6 @@
 /// @file tests/cpu/dynamics/test_fix_efield.cpp
-/// @brief Unit tests for cpu::md::FixEfield (F=qE, U=-qE·r^u).
+/// @brief Unit tests of `cpu::md::FixEfield` (cpu/dynamics/fix_efield.h): one
+///        `launch()` gives F = qE, U = -qE·r^u.
 #include <cmath>
 #include <cstdint>
 
@@ -38,7 +39,7 @@ cpu::Frame two_ions() {
 
 } // namespace
 
-TEST(FixEfield, ForceIsQTimesE) {
+TEST(FixEfield, LaunchForceIsQTimesE) {
     auto f = two_ions();
     const double Ex = 0.25, Ey = -0.1, Ez = 0.5;
     cpu::Context ctx;
@@ -53,7 +54,7 @@ TEST(FixEfield, ForceIsQTimesE) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], -1.0 * Ez, 1e-15);
 }
 
-TEST(FixEfield, EnergyIsMinusQDotE) {
+TEST(FixEfield, LaunchEnergyIsMinusQDotE) {
     auto f = two_ions();
     const double Ex = 0.1, Ey = 0.0, Ez = 0.0;
     // U = -q0*E*x0 - q1*E*x1 = -1*0.1*1 - (-1)*0.1*3 = -0.1 + 0.3 = 0.2
@@ -64,7 +65,7 @@ TEST(FixEfield, EnergyIsMinusQDotE) {
     EXPECT_NEAR(field.last_energy(), 0.2, 1e-15);
 }
 
-TEST(FixEfield, UnwrappedEnergyUsesImage) {
+TEST(FixEfield, LaunchEnergyUsesUnwrappedPosition) {
     auto f = two_ions();
     // Atom 0: image_x = +1 → xu = 1 + 20 = 21
     f.span(kAtom_image)(0, 0) = static_cast<ATV::ImageInt>(1);
@@ -76,7 +77,7 @@ TEST(FixEfield, UnwrappedEnergyUsesImage) {
     EXPECT_NEAR(f.meta.get(kEnergy), -1.8, 1e-12);
 }
 
-TEST(FixEfield, EnergyOnlySkipsForce) {
+TEST(FixEfield, LaunchSkipsForceWhenForcesNotRequested) {
     auto f = two_ions();
     cpu::Context ctx;
     cpu::md::FixEfield field(0.2, 0.0, 0.0);
@@ -87,7 +88,7 @@ TEST(FixEfield, EnergyOnlySkipsForce) {
     EXPECT_NEAR(f.meta.get(kEnergy), -0.2 * 1.0 + 0.2 * 3.0, 1e-15);
 }
 
-TEST(FixEfield, TriclinicUnwrapUsesEveryLatticeVector) {
+TEST(FixEfield, LaunchTriclinicUnwrapUsesEveryLatticeVector) {
     auto f = two_ions();
     // Columns are lattice vectors: a = (20,0,0), b = (3,18,0), c = (2,-1.5,16).
     Mat3 cell = Mat3::diagonal(20.0, 18.0, 16.0);
@@ -112,7 +113,7 @@ TEST(FixEfield, TriclinicUnwrapUsesEveryLatticeVector) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], -Ez, 1e-15);
 }
 
-TEST(FixEfield, EveryRunStyleUsesPreparedForceAndEnergyUnits) {
+TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle) {
     const double expected[] = {1., 23.060547830619026,     1.,    1.,
                                1., 1.9446903812113616e-10, 1000., 160.2176634};
     for (int style = 0; style < units::kStyleCount; ++style) {

@@ -1,6 +1,7 @@
 /// @file tests/cpu/dynamics/test_fix_dfield.cpp
-/// @brief Unit tests for cpu::md::FixDfield — vacuum foothold (E ≡ D) and
-///        Zhang–Sprik constant-D polarization feedback (E_z = D_z − 4πk_e P_z).
+/// @brief Unit tests of `cpu::md::FixDfield` (cpu/dynamics/fix_dfield.h): one
+///        `launch()` in the vacuum foothold (E ≡ D) and with the Zhang–Sprik
+///        constant-D polarization feedback (E_z = D_z − 4πk_e P_z).
 #include <cmath>
 #include <stdexcept>
 
@@ -49,7 +50,7 @@ double launch_once(cpu::md::FixDfield& d, cpu::Frame& f) {
 
 } // namespace
 
-TEST(FixDfield, FootholdForceIsQTimesD) {
+TEST(FixDfield, LaunchFootholdForceIsQTimesD) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.1, -0.05, 0.2);
     launch_once(d, f);
@@ -59,7 +60,7 @@ TEST(FixDfield, FootholdForceIsQTimesD) {
     EXPECT_NEAR(double(f.span(kAtom_fz)[1]), -0.2, 1e-15);
 }
 
-TEST(FixDfield, FootholdEnergyIsMinusQDdotR) {
+TEST(FixDfield, LaunchFootholdEnergyIsMinusQDDotR) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
     const double U = launch_once(d, f);
@@ -68,14 +69,14 @@ TEST(FixDfield, FootholdEnergyIsMinusQDdotR) {
     EXPECT_NEAR(f.meta.get(kEnergy), -1.0, 1e-14);
 }
 
-TEST(FixDfield, FootholdFieldStaysD) {
+TEST(FixDfield, LaunchFootholdKeepsFieldAtD) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
     launch_once(d, f);
     EXPECT_EQ(d.last_Ez(), 0.5);
 }
 
-TEST(FixDfield, FeedbackPolarizationIsQdOverV) {
+TEST(FixDfield, LaunchFeedbackPolarizationIsQdOverV) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
     d.polarization_feedback = true;
@@ -83,7 +84,7 @@ TEST(FixDfield, FeedbackPolarizationIsQdOverV) {
     EXPECT_NEAR(d.last_Pz(), 2.0e-3, 1e-18); // q*d/V = 1*2/1000
 }
 
-TEST(FixDfield, FeedbackFieldIsDMinus4PiKP) {
+TEST(FixDfield, LaunchFeedbackFieldIsDMinusFourPiKP) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
     d.polarization_feedback = true;
@@ -91,7 +92,7 @@ TEST(FixDfield, FeedbackFieldIsDMinus4PiKP) {
     EXPECT_NEAR(d.last_Ez(), 0.5 - kFourPiK * 2.0e-3, 1e-15);
 }
 
-TEST(FixDfield, FeedbackForceIsQTimesE) {
+TEST(FixDfield, LaunchFeedbackForceIsQTimesE) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
     d.polarization_feedback = true;
@@ -102,7 +103,7 @@ TEST(FixDfield, FeedbackForceIsQTimesE) {
     EXPECT_NEAR(double(f.span(kAtom_fx)[0]), 0.0, 1e-15);
 }
 
-TEST(FixDfield, FeedbackEnergyIsElectricEnthalpy) {
+TEST(FixDfield, LaunchFeedbackEnergyIsElectricEnthalpy) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);
     d.polarization_feedback = true;
@@ -114,7 +115,7 @@ TEST(FixDfield, FeedbackEnergyIsElectricEnthalpy) {
     EXPECT_NEAR(U, U_want, 1e-14);
 }
 
-TEST(FixDfield, FeedbackForceIsMinusEnergyGradient) {
+TEST(FixDfield, LaunchFeedbackForceIsMinusEnergyGradient) {
     // Central FD of the reported energy vs the applied force on atom 0.
     const double h = 1e-5;
     auto fp = charge_pair();
@@ -132,7 +133,7 @@ TEST(FixDfield, FeedbackForceIsMinusEnergyGradient) {
     EXPECT_NEAR(double(f0.span(kAtom_fz)[0]), fd, 1e-8);
 }
 
-TEST(FixDfield, FeedbackUsesUnwrappedZ) {
+TEST(FixDfield, LaunchFeedbackUsesUnwrappedZ) {
     auto f = charge_pair();
     f.span(kAtom_image)[3 * 0 + 2] = 1; // +q one box up: z^u = 16
     cpu::md::FixDfield d(0.0, 0.0, 0.0);
@@ -141,7 +142,7 @@ TEST(FixDfield, FeedbackUsesUnwrappedZ) {
     EXPECT_NEAR(d.last_Pz(), (16.0 - 4.0) / 1000.0, 1e-16);
 }
 
-TEST(FixDfield, FeedbackThrowsOnZeroVolume) {
+TEST(FixDfield, LaunchFeedbackRejectsZeroVolume) {
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 0.0;
     f.span(kAtom_charge)[0] = 1.0;

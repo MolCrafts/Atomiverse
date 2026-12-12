@@ -770,7 +770,7 @@ E(MP 2×2×2, 150 Ry, NGRIDS 4) = −15.8024168854 Ha (7 DIIS iters).
 
 Bring-up exactness identities (full-SCF twins measured once here, then kept as
 unit tests — each multigrid SCF costs ~15–39 s and the ≤ 60 s budget goes to
-the pin; mechanisms unit-pinned in `tests/cpu/gpw/test_cpu_gpw_multigrid.cpp`
+the pin; mechanisms unit-pinned in `tests/cpu/gpw/internal/test_multigrid.cpp`
 `GpwMultigridCells.*`):
 
 | Identity | Measured |

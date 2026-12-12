@@ -1,5 +1,7 @@
 /// @file tests/core/test_thermo_style.cpp
-/// @brief `thermo_style custom` parsing, demand and formatting.
+/// @brief Unit tests of core/thermo_style.h: the class `ThermoStyle`
+///        (`thermo_style custom` parsing in the constructor, `needs_energy`,
+///        `needs_virial`, and the formatted `line` of a `ThermoSample`).
 
 #include <cstdio>
 #include <gtest/gtest.h>
@@ -12,7 +14,7 @@
 
 using namespace ATV;
 
-TEST(ThermoStyle, DefaultIsLammpsStepTempPeKeEtotal) {
+TEST(ThermoStyle, ConstructorDefaultsToLammpsStepTempPeKeEtotal) {
     const ThermoStyle style;
     ASSERT_EQ(style.columns().size(), 5u);
     EXPECT_EQ(style.columns()[0], ThermoKeyword::Step);
@@ -21,23 +23,26 @@ TEST(ThermoStyle, DefaultIsLammpsStepTempPeKeEtotal) {
     EXPECT_NE(style.header().find("PotEng"), std::string::npos);
 }
 
-TEST(ThermoStyle, DemandFollowsKeywords) {
+TEST(ThermoStyle, NeedsEnergyFollowsKeywords) {
     EXPECT_FALSE(ThermoStyle({"step", "temp", "ke"}).needs_energy());
-    EXPECT_FALSE(ThermoStyle({"step", "temp", "ke"}).needs_virial());
     EXPECT_TRUE(ThermoStyle({"step", "econserve"}).needs_energy());
-    EXPECT_TRUE(ThermoStyle({"step", "pxy"}).needs_virial());
     EXPECT_FALSE(ThermoStyle({"step", "press"}).needs_energy());
+}
+
+TEST(ThermoStyle, NeedsVirialFollowsKeywords) {
+    EXPECT_FALSE(ThermoStyle({"step", "temp", "ke"}).needs_virial());
+    EXPECT_TRUE(ThermoStyle({"step", "pxy"}).needs_virial());
     EXPECT_TRUE(ThermoStyle({"step", "press"}).needs_virial());
 }
 
-TEST(ThermoStyle, RejectsUnknownRepeatedAndEmptyKeywords) {
+TEST(ThermoStyle, ConstructorRejectsUnknownRepeatedAndEmptyKeywords) {
     EXPECT_THROW(ThermoStyle({"step", "epair"}), std::invalid_argument);
     EXPECT_THROW(ThermoStyle({"pe", "pe"}), std::invalid_argument);
     EXPECT_THROW(ThermoStyle(std::vector<std::string>{}),
                  std::invalid_argument);
 }
 
-TEST(ThermoStyle, PressureIsVirialPlusKineticOverVolumeTimesNktv2p) {
+TEST(ThermoStyle, LinePressureIsVirialPlusKineticOverVolumeTimesNktv2p) {
     // LAMMPS compute pressure: P = (K + W) / V · nktv2p, in the style's own
     // pressure unit (lj: reduced; metal: bar; real: atm).
     const ThermoStyle style({"press", "pxx", "vol"});
@@ -60,7 +65,7 @@ TEST(ThermoStyle, PressureIsVirialPlusKineticOverVolumeTimesNktv2p) {
     }
 }
 
-TEST(ThermoStyle, TemperatureUsesDegreesOfFreedom) {
+TEST(ThermoStyle, LineTemperatureUsesDegreesOfFreedom) {
     const ThermoStyle style({"temp"});
     ThermoSample s;
     const auto real = units::from_style("real");
@@ -72,7 +77,7 @@ TEST(ThermoStyle, TemperatureUsesDegreesOfFreedom) {
     EXPECT_NEAR(temp, 300.0, 1e-4);
 }
 
-TEST(ThermoStyle, RealAndMetalReportKelvinAndAtmOrBarLikeLammps) {
+TEST(ThermoStyle, LineReportsKelvinAndAtmOrBarForRealAndMetalLikeLammps) {
     // Factors at their CODATA 2018 values, written out (not read back from
     // the engine): real 0.00198720426 kcal/mol/K, 68568.4230
     // atm·Å³/(kcal/mol); metal 8.61733326e-5 eV/K, 1.602176634e6 bar·Å³/eV.

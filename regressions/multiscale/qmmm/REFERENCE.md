@@ -192,7 +192,7 @@ NIST CCCBDB (NIST Standard Reference Database 101,
 in W. J. Hehre, R. F. Stewart, J. A. Pople, *J. Chem. Phys.* **51**, 2657
 (1969), DOI 10.1063/1.1672392. The same pin backs
 `regressions/minimizer/geometry`, `regressions/sampling/metadynamics`, and the
-unit test `tests/cpu/evaluate/test_source_cobinding.cpp`.
+unit test `tests/cpu/evaluate/test_evaluate_source_cobinding.cpp`.
 
 Converted with `units::convert`, `−1.11751 Ha = −30.408996243754 eV`. The case
 measures `−1.117505884204 Ha = −30.408884247248 eV`, i.e. **4.1 × 10⁻⁶ Ha from

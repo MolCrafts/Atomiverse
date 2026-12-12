@@ -1,5 +1,6 @@
 /// @file tests/cpu/dynamics/test_fix_addforce.cpp
-/// @brief Unit tests for cpu::md::FixAddForce (constant F, U=-F·r^u, type filter).
+/// @brief Unit tests of `cpu::md::FixAddForce` (cpu/dynamics/fix_addforce.h):
+///        one `launch()` adds a constant F, U = -F·r^u, with a type filter.
 #include <cmath>
 #include <cstdint>
 
@@ -39,7 +40,7 @@ cpu::Frame two_atoms() {
 
 } // namespace
 
-TEST(FixAddForce, AddsForceOnlyToMatchingType) {
+TEST(FixAddForce, LaunchAddsForceOnlyToMatchingType) {
     auto f = two_atoms();
     const double Fz = 0.05;
     cpu::Context ctx;
@@ -54,7 +55,7 @@ TEST(FixAddForce, AddsForceOnlyToMatchingType) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], 0.0, 1e-15);
 }
 
-TEST(FixAddForce, EnergyIsMinusFDotR) {
+TEST(FixAddForce, LaunchEnergyIsMinusFDotR) {
     auto f = two_atoms();
     // U = -Fz * z_ion = -0.05 * 5.0 = -0.25
     cpu::Context ctx;
@@ -64,7 +65,7 @@ TEST(FixAddForce, EnergyIsMinusFDotR) {
     EXPECT_NEAR(pull.last_energy(), -0.25, 1e-15);
 }
 
-TEST(FixAddForce, UnwrappedEnergyUsesImage) {
+TEST(FixAddForce, LaunchEnergyUsesUnwrappedPosition) {
     auto f = two_atoms();
     // Atom 0: image_z = +1 → zu = 5 + 20 = 25
     f.span(kAtom_image)(0, 2) = static_cast<ATV::ImageInt>(1);
@@ -75,7 +76,7 @@ TEST(FixAddForce, UnwrappedEnergyUsesImage) {
     EXPECT_NEAR(f.meta.get(kEnergy), -1.25, 1e-12);
 }
 
-TEST(FixAddForce, EnergyOnlySkipsForce) {
+TEST(FixAddForce, LaunchSkipsForceWhenForcesNotRequested) {
     auto f = two_atoms();
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.0, 0.0, 0.05, 1);
@@ -86,7 +87,7 @@ TEST(FixAddForce, EnergyOnlySkipsForce) {
     EXPECT_NEAR(f.meta.get(kEnergy), -0.25, 1e-15);
 }
 
-TEST(FixAddForce, WrongTypeIsNoOp) {
+TEST(FixAddForce, LaunchIsNoOpForAbsentType) {
     auto f = two_atoms();
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.0, 0.0, 0.05, /*type_id=*/99);

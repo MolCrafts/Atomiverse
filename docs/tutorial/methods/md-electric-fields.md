@@ -397,7 +397,7 @@ The standalone charge/polarization check uses the same composition without
 one-atom `cpu::Evaluate` with `FixEfield{0.0, 0.0, 0.1}` at
 `evaluate::Phase::evaluate` (\(q = +1\) → \(F_z = 0.1\) eV/Å). Headers:
 `const_pot_bo.h`, `fix_efield.h`, `classical_polarization.h`; unit tests in
-`tests/cpu/dynamics/test_const_pot_ffield.cpp`,
+`tests/cpu/dynamics/test_const_pot_bo_ffield.cpp`,
 `tests/cpu/dynamics/test_fix_efield.cpp`,
 `tests/cpu/observe/test_classical_polarization.cpp`.
 

@@ -1,0 +1,26 @@
+# Output and analysis
+
+Thermo output, trajectory and checkpoint writers, and the analysis observers.
+
+Rendered from the header comments by the C++ handler of
+`molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
+
+::: ATV::cpu::Thermo
+
+::: ATV::cpu::write_xyz_frame
+
+::: ATV::cpu::write_mrec_frame
+
+::: ATV::cpu::MrecRecorder
+
+::: ATV::cpu::MrecWriter
+
+::: ATV::cpu::XyzRecorder
+
+::: ATV::cpu::XYZ
+
+::: ATV::RDF
+
+::: ATV::cpu::mulliken_charge
+
+::: ATV::cpu::DensityGrid

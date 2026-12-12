@@ -188,7 +188,7 @@ alone was the entire 0.0076 kcal/mol residual against the CO₂ reference output
 
 The AM1 table satisfies the `calpar` identity exactly for all 42 of its rows,
 which is how the RM1 rows were isolated. Gated from now on by
-`tests/cpu/semiempirical/test_nddo_calpar_derived.cpp`, which re-derives all
+`tests/semiempirical/test_nddo_parameters_calpar_derived.cpp`, which re-derives all
 six columns for **every** AM1 and RM1 row (RED on the pre-fix table, GREEN
 after) and additionally pins that RM1's oxygen `eisol` is not AM1's shifted
 value.

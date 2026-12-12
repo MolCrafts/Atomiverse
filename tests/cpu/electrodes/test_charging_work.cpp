@@ -11,7 +11,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
-#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -47,7 +46,7 @@ cpu::Frame make_parallel_plate() {
 
 } // namespace
 
-TEST(ChargingWork, ParallelPlatePinMinusSumPsiQ) {
+TEST(ChargingWork, LaunchAddsMinusSumPsiQToEnergy) {
     cpu::Frame f = make_parallel_plate();
     cpu::Context ctx;
     f.meta.get(kEnergy) = 0.0;
@@ -64,7 +63,7 @@ TEST(ChargingWork, ParallelPlatePinMinusSumPsiQ) {
     EXPECT_NEAR(work.last_work(), pin, 1e-12);
 }
 
-TEST(ChargingWork, NonElectrodeTypesIgnored) {
+TEST(ChargingWork, LaunchIgnoresNonElectrodeTypes) {
     cpu::Frame f(2);
     f.span(kAtom_type)[0] = 0;
     f.span(kAtom_type)[1] = 0;
@@ -85,42 +84,12 @@ TEST(ChargingWork, NonElectrodeTypesIgnored) {
     EXPECT_NEAR(work.last_work(), 0.0, 1e-15);
 }
 
-TEST(ChargingWork, LengthMismatchThrows) {
+TEST(ChargingWork, ConstructorRejectsLengthMismatch) {
     EXPECT_THROW(cpu::electrodes::ChargingWork({1, 2}, {0.5}),
                  std::invalid_argument);
 }
 
-TEST(ChargingWork, DuplicateTypeThrows) {
+TEST(ChargingWork, ConstructorRejectsDuplicateType) {
     EXPECT_THROW(cpu::electrodes::ChargingWork({1, 1}, {0.5, -0.5}),
                  std::invalid_argument);
-}
-
-TEST(ChargingWork, ZeroEnergyClearsChargingWorkMeta) {
-    cpu::Frame f = make_parallel_plate();
-    cpu::Context ctx;
-    f.meta.get(kEnergy) = 1.0;
-    f.meta.get(kEnergyChargingWork) = 1.0;
-
-    cpu::ZeroEnergy zero;
-    zero.launch({ctx, f, 0, 0});
-    EXPECT_EQ(f.meta.get(kEnergy), 0.0);
-    EXPECT_EQ(f.meta.get(kEnergyChargingWork), 0.0);
-}
-
-TEST(ChargingWork, ScalfiFormQLDeltaPsi) {
-    // Scalfi eq. (12): q^T Ψ = Q_L Δψ with Δψ = Ψ_L − Ψ_R.
-    // E_charge = −q^T Ψ = −Q_L Δψ.
-    cpu::Frame f = make_parallel_plate();
-    const double Q_L = 4 * 0.10;
-    const double delta_psi = 0.5 - (-0.5);
-    const double pin = -Q_L * delta_psi;
-
-    cpu::Context ctx;
-    f.meta.get(kEnergy) = 0.0;
-    f.meta.get(kEnergyChargingWork) = 0.0;
-    cpu::electrodes::ChargingWork work({1, 2}, {0.5, -0.5});
-    work.build({ctx, f});
-    work.launch({ctx, f, 0, 0});
-    EXPECT_NEAR(work.last_work(), pin, 1e-12);
-    EXPECT_NEAR(pin, -0.4, 1e-15);
 }

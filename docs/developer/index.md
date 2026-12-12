@@ -115,8 +115,10 @@ page needs a visual treatment the theme lacks, the fix goes in the theme, not
 here. Per-product brand colour is the one exception, and it is configuration,
 not markup: `[project.extra.molcrafts].accent` in `zensical.toml`.
 
-The generated C++ API reference is still produced by Doxygen (`doxygen Doxyfile`
-→ `build/doxygen/html`) and is not yet part of this site; `docs/api/index.md` is
-the hand-written map into it.
+The C++ API reference is part of the site: pages under `docs/api/` use
+`::: ATV::<qualified name>` blocks, which the `cpp` mkdocstrings handler of
+`molcrafts-zensical-theme` renders from the header comments (it runs the
+`doxygen` executable internally; there is no Doxyfile). `docs/api/index.md`
+is the hand-written task map into those pages.
 
 - [Unit preparation contract](unit-contract.md)

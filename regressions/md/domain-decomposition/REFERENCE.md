@@ -338,7 +338,7 @@ forward at both cadences, reverse exactly once per hop depth, and decomposition
 invariance against the serial control. Out of scope, by spec: the non-uniform
 (RCB) hop chain and the `max_hops > dims − 1` refusal (unit-tested serially in
 `tests/cpu/communication/test_halo_maxneed.cpp`), deeper shells at 8
-ranks (`tests/mpi/test_halo_dual_image_ghosts.cpp` `_n8`), and every
+ranks (`tests/mpi/communication/test_halo_dual_image_ghosts.cpp` `_n8`), and every
 performance number (`comm-topology-03`).
 
 
@@ -493,7 +493,7 @@ So a 2-hop x axis and a 2-hop y axis at `dims_y = 2` cannot coexist by
 construction; **7.0 Å is the narrowest legal y span that still overlaps its own
 two faces**, which is why the box is 24 × 14 × 14 Å. The same argument fixes
 the geometry of the unit-level companion
-(`tests/mpi/test_halo_dual_image_ghosts.cpp`, case
+(`tests/mpi/communication/test_halo_dual_image_ghosts.cpp`, case
 `ProductionGridTwoNarrowAxesMatchBruteForce`).
 
 What this slug adds over `regressions/md/domain-decomposition` (LJ only,
@@ -621,6 +621,6 @@ depth, and decomposition invariance against the serial control. Out of scope,
 by spec: the non-uniform (RCB) hop chain and the `max_hops > dims − 1` refusal
 (unit-tested serially in `tests/cpu/communication/test_halo_maxneed.cpp`),
 deeper shells at 8 ranks on one axis
-(`tests/mpi/test_halo_dual_image_ghosts.cpp` `_n8`), long-range electrostatics
+(`tests/mpi/communication/test_halo_dual_image_ghosts.cpp` `_n8`), long-range electrostatics
 (no PPPM here), the 24k-atom / 256-rank real-machine run
 (`benchmarks/compare/gaff-peo-lammps/widebox_parity.sh`), and every performance number.

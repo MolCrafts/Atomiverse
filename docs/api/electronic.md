@@ -1,0 +1,42 @@
+# Electronic structure on the CPU
+
+Mean-field methods, their results, the plane-wave and GPW solvers, the semiempirical methods, and the extension point for exchange-correlation functionals.
+
+Rendered from the header comments by the C++ handler of
+`molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
+
+::: ATV::cpu::scf::RHF
+
+::: ATV::cpu::scf::UHF
+
+::: ATV::cpu::scf::RKS
+
+::: ATV::cpu::scf::UKS
+
+::: ATV::cpu::scf::SlaterDeterminant
+
+::: ATV::cpu::scf::SpinType
+
+::: ATV::cpu::scf::MeanFieldType
+
+::: ATV::cpu::scf::InitGuess
+
+::: ATV::cpu::scf::SCFInitialGuess
+
+::: ATV::cpu::scf::GradientResult
+
+::: ATV::cpu::xc::XCType
+
+::: ATV::cpu::pw::PW
+
+::: ATV::cpu::gpw::GpwDft
+
+::: ATV::cpu::semiempirical::AM1
+
+::: ATV::cpu::semiempirical::RM1
+
+::: ATV::cpu::semiempirical::DFTB2
+
+::: ATV::cpu::semiempirical::GFN1
+
+::: ATV::electronic::XcFunctional

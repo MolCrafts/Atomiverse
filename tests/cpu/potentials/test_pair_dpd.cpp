@@ -1,18 +1,31 @@
 /// @file tests/cpu/potentials/test_pair_dpd.cpp
+/// @brief Unit tests of `cpu::PairDpd` (cpu/potentials/pair_dpd.h): the
+///        Groot-Warren conservative term, the random and dissipative terms,
+///        the conservative-only virial (`pair_virial_helpers.h`), the
+///        force/stress requests, the bit-reproducibility of the threaded
+///        launch (`force_determinism_helpers.h`) and the ghost contract.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 
+#include "cpu/potentials/force_determinism_helpers.h"
+#include "cpu/potentials/pair_virial_helpers.h"
+
 using namespace ATV;
 
-TEST(PairDpd, SoftConservativeEnergy) {
+namespace pot_test = atv_test::potentials;
+
+TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce) {
     // rc deliberately != 1: the Groot-Warren conservative energy is
     // U = ½ a r_c (1 − r/r_c)², and the shipped kernel dropped the r_c factor
     // for a long time without any gate noticing, because every DPD test and
@@ -125,7 +138,7 @@ std::array<double, 3> dpd_force_at_step(double gamma, int step,
 // temperature. `set_step` is the direct/test entry point and nothing calls it
 // under a Driver, so the step the stream is keyed on has to be the one the
 // launch carries.
-TEST(PairDpd, RandomForcesAdvanceWithDriverStep) {
+TEST(PairDpd, LaunchRedrawsRandomForceAtEachLaunchStep) {
     constexpr double kGamma = 1.0; // [eV·fs/Å²] — σ = √(2γk_BT) ≈ 0.23
     const auto step0 = dpd_force_at_step(kGamma, 0);
     const auto step1 = dpd_force_at_step(kGamma, 1);
@@ -154,7 +167,7 @@ TEST(PairDpd, RandomForcesAdvanceWithDriverStep) {
     EXPECT_GT(std::abs(quiet0[0]), 1e-9);
 }
 
-TEST(PairDpd, SetupNoiseIsDistinctRepeatableAndUsesPreviousCompletedStep) {
+TEST(PairDpd, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
     const auto setup = dpd_force_at_step(1.0, 0, true);
     EXPECT_EQ(setup, dpd_force_at_step(1.0, 0, true));
     EXPECT_NE(setup, dpd_force_at_step(1.0, 0));
@@ -164,7 +177,7 @@ TEST(PairDpd, SetupNoiseIsDistinctRepeatableAndUsesPreviousCompletedStep) {
     EXPECT_EQ(dpd_force_at_step(0.0, 0, true), dpd_force_at_step(0.0, 0));
 }
 
-TEST(PairDpd, DissipativeForceRemovesRelativeKineticEnergy) {
+TEST(PairDpd, LaunchDissipativeForceRemovesRelativeKineticEnergy) {
     auto moving = make_dpd_dimer();
     auto stationary = moving;
     for (int i = 0; i < 2; ++i)
@@ -189,7 +202,7 @@ TEST(PairDpd, DissipativeForceRemovesRelativeKineticEnergy) {
     pair.destroy({ctx, moving});
 }
 
-TEST(PairDpd, RowPermutationAndTimestepConsumerPreservePhysicalIdentity) {
+TEST(PairDpd, LaunchIsRowPermutationInvariantWithConsumerTimestep) {
     auto f = make_dpd_dimer();
     auto reversed = f;
     reversed.copy_row_from(f, 0, 1);
@@ -210,4 +223,121 @@ TEST(PairDpd, RowPermutationAndTimestepConsumerPreservePhysicalIdentity) {
     }
     pair.destroy({ctx, f});
     reference.destroy({ctx, reversed});
+}
+
+// ── Virial and requests ──────────────────────────────────────────────────
+//
+// Only the conservative force has a virial. `F^D` and `F^R` are thermostat
+// forces: both average to zero at equilibrium (`⟨r̂·v_ij⟩ = 0`, `⟨θ⟩ = 0`), the
+// invariant measure of the DPD thermostat is the Gibbs measure of the
+// conservative potential alone, and `F^R ∝ 1/√dt` diverges as the timestep
+// shrinks. Tallying them would put unbounded noise into a barostat and break
+// the only exact statement available here, `tr(σ) = −3V dE/dV` — the style
+// reports the conservative energy and nothing else. Pinned by
+// `LaunchVirialExcludesDissipativeAndRandomForces` below.
+
+namespace {
+constexpr double kDpdA = 25.0;  // [eV/Å]
+constexpr double kDpdRc = 6.0;  // [Å]
+constexpr double kDpdT = 300.0; // [K]
+constexpr double kDpdDt = 1.0;  // [fs]
+
+/// @brief The virial cluster with a deterministic non-zero velocity field.
+cpu::Frame moving_cluster(double lambda) {
+    cpu::Frame f = pot_test::cluster(lambda);
+    for (int i = 0; i < pot_test::kVirialN; ++i) {
+        const double a = 0.9 * i + 0.15;
+        f.span(kAtom_vx)[i] = 0.02 * std::sin(a);
+        f.span(kAtom_vy)[i] = 0.02 * std::cos(1.7 * a);
+        f.span(kAtom_vz)[i] = 0.02 * std::sin(2.3 * a);
+    }
+    return f;
+}
+} // namespace
+
+TEST(PairDpd, LaunchConservativeVirialMatchesPairSum) {
+    cpu::Frame f = pot_test::cluster(1.0);
+    cpu::PairDpd dpd{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
+    pot_test::expect_virial_matches_pair_sum(
+        dpd, f, kDpdRc,
+        [&](int, int, double r2) {
+            const double r = std::sqrt(r2);
+            // F^C = a w r̂, w = 1 − r/r_c ⇒ −U'/r = a w / r
+            return kDpdA * (1.0 - r / kDpdRc) / r;
+        },
+        1.0);
+}
+
+TEST(PairDpd, LaunchVirialTraceIsMinusThreeVdEdV) {
+    pot_test::expect_virial_trace_is_minus_three_v_dedv(
+        [] {
+            return cpu::PairDpd{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
+        },
+        [](double l) { return pot_test::cluster(l); }, 1.0);
+}
+
+TEST(PairDpd, LaunchVirialExcludesDissipativeAndRandomForces) {
+    cpu::Frame f_c = moving_cluster(1.0);
+    cpu::Frame f_dr = moving_cluster(1.0);
+    cpu::PairDpd conservative{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
+    cpu::PairDpd thermostatted{kDpdA, /*gamma=*/2.0, kDpdT, kDpdRc, kDpdDt, 1};
+    double e_c = 0, e_dr = 0;
+    pot_test::Voigt s_c, s_dr;
+    pot_test::run_style(conservative, f_c, e_c, s_c);
+    pot_test::run_style(thermostatted, f_dr, e_dr, s_dr);
+
+    // The thermostat must actually be doing something, or this proves nothing.
+    double max_df = 0.0;
+    for (int i = 0; i < pot_test::kVirialN; ++i)
+        max_df = std::max(
+            max_df, std::fabs(f_dr.span(kAtom_fx)[i] - f_c.span(kAtom_fx)[i]));
+    EXPECT_GT(max_df, 1e-6);
+    EXPECT_GT(std::fabs(s_c.trace()), 1.0);
+
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(s_dr.v[k], s_c.v[k],
+                    1e-12 * std::max(1.0, std::fabs(s_c.v[k])))
+            << "Voigt component " << k;
+    EXPECT_NEAR(e_dr, e_c, 1e-12 * std::max(1.0, std::fabs(e_c)));
+}
+
+TEST(PairDpd, LaunchAppliesForceAndStressRequestsIndependently) {
+    pot_test::expect_force_and_stress_requests_independent(
+        cpu::PairDpd{kDpdA, 1.0, kDpdT, kDpdRc, kDpdDt, 5});
+}
+
+// ── Threading ────────────────────────────────────────────────────────────
+
+TEST(PairDpd, LaunchRandomForcesAreBitReproduciblePerThreadCount) {
+    // F^R is pair-seeded (seed, step, tags): thread order never enters it.
+    constexpr int kAtoms = 900;
+    cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.1, 500.0);
+    for (int i = 0; i < kAtoms; ++i) {
+        f.span(kAtom_vx)[i] = 0.01 * std::sin(1.0 + i);
+        f.span(kAtom_vy)[i] = 0.01 * std::cos(2.0 + i);
+        f.span(kAtom_vz)[i] = 0.01 * std::sin(3.0 * i);
+    }
+    const auto pairs = pot_test::all_pairs_half_list(kAtoms);
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    pot_test::expect_launch_bit_reproducible(
+        [] { return cpu::PairDpd(2.0, 4.5, 1.0, 60.0, 0.01, 7); }, f, ctx);
+}
+
+// ── Ghost contract ───────────────────────────────────────────────────────
+
+/// `pair_dpd` is the only style in the tree that reads a neighbour's velocity
+/// (`v[j] - v[i]`), and what it needs is not "send velocities once per
+/// rebuild" but "\f$v_j\f$ is current when I compute \f$F^D\f$". That is
+/// `step` freshness.
+TEST(PairDpd, DeclareGhostsReadsVelocitiesAtStepFreshness) {
+    cpu::PairDpd dpd{/*a=*/25.0, /*gamma=*/4.5, /*temperature=*/1.0,
+                     /*cutoff=*/1.0, /*seed=*/12345};
+    GhostContract c;
+    c.declare(dpd.declare_ghosts());
+    for (std::string_view v : {"vx", "vy", "vz"}) {
+        ASSERT_TRUE(c.contains(v)) << v;
+        EXPECT_EQ(c.find(v)->freshness, Freshness::step) << v;
+        EXPECT_EQ(c.find(v)->access, GhostAccess::read) << v;
+    }
 }

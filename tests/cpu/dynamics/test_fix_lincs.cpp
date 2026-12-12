@@ -1,7 +1,12 @@
 /// @file tests/cpu/dynamics/test_fix_lincs.cpp
-/// @brief FixLincs: matrix-expansion position and velocity stages on a
-///        methyl group straddling the boundary, a hydroxyl and a rigid
-///        water triangle (constraints sharing atoms at both ends).
+/// @brief Unit tests of `cpu::md::FixLincs` (cpu/dynamics/fix_lincs.h):
+///        matrix-expansion position and velocity stages on a methyl group
+///        straddling the boundary, a hydroxyl and a rigid water triangle
+///        (constraints sharing atoms at both ends), the reaction virial of
+///        `initialize_forces()` and one constrained rotor step.
+///
+/// The rotor checks shared with `FixShake` and `FixRattle` live in
+/// `constraint_virial_helpers.h`.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -14,7 +19,11 @@
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "cpu/dynamics/constraint_virial_helpers.h"
+
 using namespace ATV;
+
+namespace dyn_test = atv_test::dynamics;
 
 namespace {
 
@@ -116,18 +125,28 @@ void kick(cpu::Frame& f) {
 
 } // namespace
 
-TEST(FixLincs, IsADistinctAlgorithmWithRattleBindings) {
-    cpu::md::FixLincs lincs(1.0);
-    EXPECT_EQ(lincs.name(), "lincs");
-    EXPECT_EQ(lincs.default_bindings().size(), 4u);
-    cpu::Context ctx;
-    auto f = make_clusters();
-    EXPECT_EQ(make_lincs().n_constraints(ctx, f), 7);
+TEST(FixLincs, ConstructorRejectsZeroExpansionOrder) {
     EXPECT_THROW((cpu::md::FixLincs{1.0, 1e-10, 500, 0}),
                  std::invalid_argument);
 }
 
-TEST(FixLincs, PositionStageRestoresEveryHeldDistance) {
+TEST(FixLincs, NameIsLincs) {
+    cpu::md::FixLincs lincs(1.0);
+    EXPECT_EQ(lincs.name(), "lincs");
+}
+
+TEST(FixLincs, DefaultBindingsHasFourRattleBindings) {
+    cpu::md::FixLincs lincs(1.0);
+    EXPECT_EQ(lincs.default_bindings().size(), 4u);
+}
+
+TEST(FixLincs, NConstraintsCountsOneConstraintPerHeldDistance) {
+    cpu::Context ctx;
+    auto f = make_clusters();
+    EXPECT_EQ(make_lincs().n_constraints(ctx, f), 7);
+}
+
+TEST(FixLincs, LaunchPostIntegrateRestoresEveryHeldDistance) {
     auto f = make_clusters();
     auto lincs = make_lincs();
     cpu::Context ctx;
@@ -141,7 +160,7 @@ TEST(FixLincs, PositionStageRestoresEveryHeldDistance) {
     EXPECT_GE(lincs.last_position_iters(), 1);
 }
 
-TEST(FixLincs, PositionCorrectionConservesMomentum) {
+TEST(FixLincs, LaunchPostIntegrateConservesMomentum) {
     auto f = make_clusters();
     auto lincs = make_lincs();
     cpu::Context ctx;
@@ -160,7 +179,7 @@ TEST(FixLincs, PositionCorrectionConservesMomentum) {
         EXPECT_NEAR(v, 0.0, 1e-12);
 }
 
-TEST(FixLincs, VelocityStageRemovesBondComponents) {
+TEST(FixLincs, LaunchFinalIntegrateRemovesBondVelocityComponents) {
     auto f = make_clusters();
     auto lincs = make_lincs();
     cpu::Context ctx;
@@ -184,7 +203,7 @@ TEST(FixLincs, VelocityStageRemovesBondComponents) {
 // Both solvers displace along the reference bond vectors until every length
 // is met, so the converged positions, velocities and virial are one
 // solution whatever the linear algebra.
-TEST(FixLincs, ConvergedStagesEqualRattle) {
+TEST(FixLincs, LaunchConvergedStagesEqualRattle) {
     auto a = make_clusters();
     auto b = a;
     auto lincs = constrained(cpu::md::FixLincs(2.0, 1e-13, 500));
@@ -220,7 +239,7 @@ TEST(FixLincs, ConvergedStagesEqualRattle) {
     EXPECT_GT(trace, 1e-6);
 }
 
-TEST(FixLincs, HigherOrderNeedsFewerCorrectionSweeps) {
+TEST(FixLincs, LaunchHigherOrderNeedsFewerCorrectionSweeps) {
     int sweeps[2];
     const int orders[2] = {1, 8};
     for (int n = 0; n < 2; ++n) {
@@ -236,7 +255,7 @@ TEST(FixLincs, HigherOrderNeedsFewerCorrectionSweeps) {
     EXPECT_LT(sweeps[1], sweeps[0]);
 }
 
-TEST(FixLincs, NonConvergenceThrows) {
+TEST(FixLincs, LaunchThrowsOnNonConvergence) {
     auto f = make_clusters();
     auto lincs = constrained(cpu::md::FixLincs(2.0, 1e-12, 1, 1));
     cpu::Context ctx;
@@ -245,4 +264,13 @@ TEST(FixLincs, NonConvergenceThrows) {
     drift(f);
     EXPECT_THROW(lincs.launch({ctx, f, slot_of(md::Phase::post_integrate), 0}),
                  std::runtime_error);
+}
+
+TEST(FixLincs, InitializeForcesWritesReactionVirialInEveryUnitStyle) {
+    for (const char* u : {"lj", "real", "metal"})
+        dyn_test::expect_initial_reaction_virial<cpu::md::FixLincs>(u);
+}
+
+TEST(FixLincs, LaunchHoldsRigidRotorWithZeroMolecularPressure) {
+    dyn_test::expect_rigid_rotor_molecular_pressure<cpu::md::FixLincs>();
 }

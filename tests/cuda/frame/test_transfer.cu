@@ -1,0 +1,153 @@
+/// @file tests/cuda/frame/test_transfer.cu
+/// @brief Unit tests of the host <-> device frame transfer
+///        (cuda/frame/transfer.cuh, cpu/frame/transfer.h; both implemented in
+///        src/cuda/frame/transfer.cu): `cpu::to_cuda` uploads the per-atom
+///        columns and flattens the per-atom topology into device tables,
+///        `cuda::to_cpu` brings positions / velocities (and optionally forces)
+///        back, `cuda::destroy` frees the device frame.
+///
+/// The suite is `Transfer`: the header declares free functions.
+
+#include <gtest/gtest.h>
+
+#include <type_traits>
+#include <vector>
+
+#include <cuda_runtime.h>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/mat3.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
+
+using namespace ATV;
+
+namespace {
+
+constexpr bool kMixedIntegration = !std::is_same_v<cuda::mixed_t, float>;
+
+/// @brief Host frame of `n` atoms in an orthorhombic box of edge `L`.
+cpu::Frame make_frame(int n, double L) {
+    cpu::Frame f(n);
+    f.set_nlocal(n);
+    f.box.set_cell(Mat3::diagonal(L, L, L));
+    for (int i = 0; i < n; ++i) {
+        f.span(kAtom_x)[i] = 1.0 + i;
+        f.span(kAtom_y)[i] = 2.0 + i;
+        f.span(kAtom_z)[i] = 3.0 + i;
+        f.span(kAtom_mass)[i] = 12.0;
+        f.span(kAtom_tag)[i] = 41 + i;
+        f.span(kAtom_type)[i] = 0;
+    }
+    f.rebuild_tag_index(0, n);
+    return f;
+}
+
+} // namespace
+
+TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda) {
+    cpu::Frame frame(4);
+    auto x = frame.span(kAtom_x);
+    auto mass = frame.span(kAtom_mass);
+    x[0] = 1.0;
+    x[1] = 2.0;
+    x[2] = 3.0;
+    x[3] = 4.0;
+    for (int i = 0; i < 4; ++i)
+        mass[i] = 1.0;
+    frame.box = cpu::Box::cubic(10.0);
+
+    auto d_frame = cpu::to_cuda(frame);
+    EXPECT_NE(d_frame.atoms.d_size, nullptr);
+
+    for (int i = 0; i < 4; ++i)
+        x[i] = 0.0;
+    cuda::to_cpu(d_frame, frame);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 1.0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[3], 4.0);
+
+    cuda::destroy(d_frame);
+}
+
+TEST(Transfer, ToCpuWithoutForcesKeepsHostForces) {
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10.0);
+    frame.span(kAtom_mass)[0] = 1.0;
+    frame.span(kAtom_x)[0] = 2.0;
+    frame.span(kAtom_fx)[0] = 1.25;
+    frame.span(kAtom_fy)[0] = -2.5;
+    frame.span(kAtom_fz)[0] = 5.0;
+    auto resident = cpu::to_cuda(frame);
+    frame.span(kAtom_x)[0] = 0.0;
+    cuda::to_cpu(resident, frame, false);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 2.0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 1.25);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], -2.5);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 5.0);
+    cuda::destroy(resident);
+}
+
+TEST(Transfer, ToCudaKeepsVelocityAndMassExactInMixedMode) {
+    if constexpr (!kMixedIntegration)
+        GTEST_SKIP() << "single mode stores integration state in FP32";
+    cpu::Frame host = make_frame(3, 30.0);
+    const double v[3] = {1.0 / 3.0, -2.0e-17 + 1.0e-3, 7.0 / 11.0};
+    const double m[3] = {1.00794, 15.9994 + 1.0e-12, 12.011};
+    for (int i = 0; i < 3; ++i) {
+        host.span(kAtom_vy)[i] = v[i];
+        host.span(kAtom_mass)[i] = m[i];
+    }
+    cuda::Frame d = cpu::to_cuda(host);
+    std::vector<cuda::mixed_t> mass(3);
+    ASSERT_EQ(cudaMemcpy(mass.data(), d.atoms.mass, 3 * sizeof(cuda::mixed_t),
+                         cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    for (int i = 0; i < 3; ++i)
+        host.span(kAtom_vy)[i] = 0;
+    cuda::to_cpu(d, host);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(host.span(kAtom_vy)[i], v[i]);
+        EXPECT_EQ(double(mass[i]), m[i]);
+    }
+    cuda::destroy(d);
+}
+
+TEST(Transfer, ToCudaFlattensTopologyIntoDeviceTables) {
+    cpu::Frame frame(4);
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
+    auto z = frame.span(kAtom_z);
+    auto mass = frame.span(kAtom_mass);
+    for (int i = 0; i < 4; ++i) {
+        x[i] = 1.53 * i;
+        y[i] = 0.0;
+        z[i] = 0.0;
+        mass[i] = 14.0;
+    }
+    frame.box = cpu::Box::cubic(20.0);
+
+    // Per-atom topology (LAMMPS layout): the owner atom holds each
+    // bond/angle/dihedral; cpu::to_cuda() re-flattens to device tables.
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, frame.nlocal());
+    frame.add_bond(0, 1, 0);
+    frame.add_bond(1, 2, 0);
+    frame.add_bond(2, 3, 0);
+    frame.add_angle(0, 1, 2, 0);
+    frame.add_angle(1, 2, 3, 0);
+    frame.add_dihedral(0, 1, 2, 3, 0);
+
+    auto d_frame = cpu::to_cuda(frame);
+
+    EXPECT_NE(d_frame.bonds.atomi, nullptr);
+    EXPECT_NE(d_frame.bonds.n_bonds, nullptr);
+    EXPECT_NE(d_frame.angles.atomi, nullptr);
+    EXPECT_NE(d_frame.angles.n_angles, nullptr);
+    EXPECT_NE(d_frame.dihedrals.atomi, nullptr);
+    EXPECT_NE(d_frame.dihedrals.n_dihedrals, nullptr);
+    EXPECT_NE(d_frame.scalars, nullptr);
+
+    cuda::destroy(d_frame);
+}

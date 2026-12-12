@@ -1,5 +1,6 @@
 /// @file tests/cpu/observe/test_voronoi_volume.cpp
-/// @brief Unit: periodic Voronoi cell volumes (TF site-volume companion).
+/// @brief Unit tests of `cpu::VoronoiVolume` (cpu/observe/voronoi_volume.h):
+///        periodic Voronoi cell volumes (TF site-volume companion).
 
 #include <gtest/gtest.h>
 
@@ -35,14 +36,14 @@ cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos, double Lx,
 
 } // namespace
 
-TEST(VoronoiVolume, SingleAtomGetsFullBox) {
+TEST(VoronoiVolume, VolumesGivesFullBoxToSingleAtom) {
     auto f = frame_at({{1.0, 2.0, 3.0}}, 3.0, 4.0, 5.0);
     const auto v = cpu::VoronoiVolume{}.volumes(f);
     ASSERT_EQ(v.size(), 1u);
     EXPECT_NEAR(v[0], 60.0, 1e-10);
 }
 
-TEST(VoronoiVolume, UnequalOneDimensionalSplit) {
+TEST(VoronoiVolume, VolumesSplitsUnequalOneDimensionalSpacing) {
     // Sites at x = 0, 2, 5 in Lx = 10: periodic 1D widths 3.5 / 2.5 / 4.0.
     auto f = frame_at({{0.0, 2.0, 2.0}, {2.0, 2.0, 2.0}, {5.0, 2.0, 2.0}}, 10.0,
                       4.0, 4.0);
@@ -53,7 +54,7 @@ TEST(VoronoiVolume, UnequalOneDimensionalSplit) {
     EXPECT_NEAR(v[2], 4.0 * 16.0, 1e-9);
 }
 
-TEST(VoronoiVolume, FccQuarterCellVolume) {
+TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc) {
     // FCC conventional cell: 4 sites, each Voronoi cell (rhombic
     // dodecahedron) has volume a0^3/4 exactly.
     const double a0 = 4.07;
@@ -69,7 +70,7 @@ TEST(VoronoiVolume, FccQuarterCellVolume) {
         EXPECT_NEAR(vi, vfcc, vfcc * 1e-9);
 }
 
-TEST(VoronoiVolume, PerturbedLatticeSumsToBoxVolume) {
+TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice) {
     // 2x2x2 simple cubic with deterministic asymmetric perturbations: the
     // tessellation must still tile the box exactly.
     const double a = 4.0;
@@ -94,12 +95,12 @@ TEST(VoronoiVolume, PerturbedLatticeSumsToBoxVolume) {
     EXPECT_NEAR(sum, vbox, vbox * 1e-8);
 }
 
-TEST(VoronoiVolume, ThrowsOnEmptyFrame) {
+TEST(VoronoiVolume, VolumesRejectsEmptyFrame) {
     cpu::Frame f(0);
     EXPECT_THROW(cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
 }
 
-TEST(VoronoiVolume, ThrowsOnTriclinicBox) {
+TEST(VoronoiVolume, VolumesRejectsTriclinicBox) {
     auto f = frame_at({{1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
     Mat3 cell = Mat3::diagonal(10.0, 10.0, 10.0);
     cell(0, 1) = 2.0; // shear -> triclinic
@@ -107,7 +108,7 @@ TEST(VoronoiVolume, ThrowsOnTriclinicBox) {
     EXPECT_THROW(cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
 }
 
-TEST(VoronoiVolume, ThrowsOnCoincidentSites) {
+TEST(VoronoiVolume, VolumesRejectsCoincidentSites) {
     auto f = frame_at({{1.0, 1.0, 1.0}, {1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
     EXPECT_THROW(cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
 }

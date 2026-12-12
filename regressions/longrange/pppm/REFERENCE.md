@@ -232,7 +232,7 @@ single serial FFT, no remap.
   this resolution class cannot flip the case, narrow enough that a wrong
   Hamiltonian (a lost mesh plane costs 1.1e-2, falsification D3) fails it. It
   matches the window the unit-level companion uses on the same crystal
-  (`tests/mpi/test_pppm_brick_parity.cpp:42`).
+  (`tests/mpi/longrange/test_pppm_brick_parity.cpp:42`).
 - **1e-9 relative energy and 1e-9 eV/Å force for every arm-vs-arm and
   np-vs-np row** — reassociation only. Both sides evaluate the same
   Hamiltonian on the same configuration; the only admissible difference is the
@@ -248,7 +248,7 @@ single serial FFT, no remap.
   the mesh contribution cancels to the ULP too. Measured 5e-15 ≈ 216 · ε_mach
   on the force scale.
 - **5e-3 eV/Å for maxᵢ \|Fᵢ\|** — the same rock-salt |F| residual bound the
-  unit-level companion uses (`tests/mpi/test_pppm_brick_parity.cpp:136`), kept
+  unit-level companion uses (`tests/mpi/longrange/test_pppm_brick_parity.cpp:136`), kept
   identical so the two gates are comparable. Measured 2e-15.
 
 The reassociation windows are deliberately stricter than the harness's generic
@@ -289,5 +289,5 @@ Out of scope, by spec: the wall-clock case for the third arm
 (`benchmarks/compare/gaff-peo-lammps/widebox_parity.sh`, ac-010); the pure-function
 behaviour of `pppm_fft_ranks` / `pppm_select_mesh_arm` (unit-tested serially in
 `tests/cpu/longrange/test_pppm_coul.cpp`); the n = 1/2/4 arm gates
-(`tests/mpi/test_pppm_subcomm_parity.cpp`); the Alltoallv shape; migrating the
+(`tests/mpi/longrange/test_pppm_subcomm_parity.cpp`); the Alltoallv shape; migrating the
 subgroup communicator to `DomainRuntime`; and the CUDA backend.

@@ -1,6 +1,9 @@
 /// @file tests/core/test_real_harmonics.cpp
-/// @brief Arbitrary-l real solid (Use A) / normalized real spherical (Use B)
-///        harmonic generators vs the verified l <= 3 closed forms + orthonormality.
+/// @brief Unit tests of the free functions of core/real_harmonics.h:
+///        `real_solid_harmonics` (Use A) and
+///        `real_spherical_harmonics_normalized` (Use B) vs the verified
+///        l <= 3 closed forms and orthonormality, and
+///        `sphere_monomial_integral`.
 
 #include <array>
 #include <cmath>
@@ -77,25 +80,41 @@ bool set_contains_shape(const std::vector<RealHarmonic>& set,
     return n == 1;
 }
 
+// Returns the single-monomial prefactor if `h` is exactly c * (lx,ly,lz).
+double mono_prefactor(const RealHarmonic& h, int lx, int ly, int lz) {
+    if (h.size() != 1u)
+        return 0.0 / 0.0;
+    const auto& t = h[0];
+    if (t.lx != lx || t.ly != ly || t.lz != lz)
+        return 0.0 / 0.0;
+    return t.coeff;
+}
+
+bool has_normalized_single(const std::vector<RealHarmonic>& set, int lx, int ly,
+                           int lz, double expect) {
+    for (const auto& h : set) {
+        const double c = mono_prefactor(h, lx, ly, lz);
+        if (std::isfinite(c) && std::abs(std::abs(c) - std::abs(expect)) < 1e-9)
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 // ---- Use A: unnormalized real solid harmonics reproduce the canonical sets ----
 
-TEST(RealHarmonics, SolidS) {
+TEST(RealHarmonics, RealSolidHarmonicsMatchCanonicalSetsThroughLThree) {
     auto s = real_solid_harmonics(0);
     ASSERT_EQ(s.size(), 1u);
     EXPECT_TRUE(set_contains_shape(s, {{{0, 0, 0}, 1.0}}));
-}
 
-TEST(RealHarmonics, SolidP) {
     auto p = real_solid_harmonics(1);
     ASSERT_EQ(p.size(), 3u);
     EXPECT_TRUE(set_contains_shape(p, {{{1, 0, 0}, 1.0}}));
     EXPECT_TRUE(set_contains_shape(p, {{{0, 1, 0}, 1.0}}));
     EXPECT_TRUE(set_contains_shape(p, {{{0, 0, 1}, 1.0}}));
-}
 
-TEST(RealHarmonics, SolidD) {
     auto d = real_solid_harmonics(2);
     ASSERT_EQ(d.size(), 5u);
     EXPECT_TRUE(set_contains_shape(d, {{{1, 1, 0}, 1.0}})); // xy
@@ -106,9 +125,7 @@ TEST(RealHarmonics, SolidD) {
     EXPECT_TRUE(set_contains_shape(d, {{{0, 0, 2}, 2.0},
                                        {{2, 0, 0}, -1.0},
                                        {{0, 2, 0}, -1.0}})); // 2z^2-x^2-y^2
-}
 
-TEST(RealHarmonics, SolidF) {
     auto f = real_solid_harmonics(3);
     ASSERT_EQ(f.size(), 7u);
     EXPECT_TRUE(set_contains_shape(
@@ -130,27 +147,7 @@ TEST(RealHarmonics, SolidF) {
 
 // ---- Use B: normalized real spherical harmonics — exact prefactors ----
 
-// Returns the single-monomial prefactor if `h` is exactly c * (lx,ly,lz).
-double mono_prefactor(const RealHarmonic& h, int lx, int ly, int lz) {
-    if (h.size() != 1u)
-        return 0.0 / 0.0;
-    const auto& t = h[0];
-    if (t.lx != lx || t.ly != ly || t.lz != lz)
-        return 0.0 / 0.0;
-    return t.coeff;
-}
-
-bool has_normalized_single(const std::vector<RealHarmonic>& set, int lx, int ly,
-                           int lz, double expect) {
-    for (const auto& h : set) {
-        const double c = mono_prefactor(h, lx, ly, lz);
-        if (std::isfinite(c) && std::abs(std::abs(c) - std::abs(expect)) < 1e-9)
-            return true;
-    }
-    return false;
-}
-
-TEST(RealHarmonics, NormalizedSP) {
+TEST(RealHarmonics, RealSphericalHarmonicsNormalizedHasExactPrefactors) {
     auto s = real_spherical_harmonics_normalized(0);
     ASSERT_EQ(s.size(), 1u);
     EXPECT_NEAR(std::abs(s[0][0].coeff), 1.0 / std::sqrt(4.0 * M_PI),
@@ -160,9 +157,7 @@ TEST(RealHarmonics, NormalizedSP) {
     EXPECT_TRUE(has_normalized_single(p, 1, 0, 0, y1)); // x
     EXPECT_TRUE(has_normalized_single(p, 0, 1, 0, y1)); // y
     EXPECT_TRUE(has_normalized_single(p, 0, 0, 1, y1)); // z
-}
 
-TEST(RealHarmonics, NormalizedD_xyPrefactor) {
     // The critical case: d_xy/d_xz/d_yz carry (1/2)sqrt(15/pi), NOT (1/4)sqrt(15/pi).
     auto d = real_spherical_harmonics_normalized(2);
     const double half = 0.5 * std::sqrt(15.0 / M_PI);
@@ -176,7 +171,7 @@ TEST(RealHarmonics, NormalizedD_xyPrefactor) {
 
 // ---- Use B: orthonormality on the sphere for l = 0..4 ----
 
-TEST(RealHarmonics, OrthonormalThroughG) {
+TEST(RealHarmonics, RealSphericalHarmonicsNormalizedIsOrthonormalThroughLFour) {
     for (int l = 0; l <= 4; ++l) {
         auto set = real_spherical_harmonics_normalized(l);
         ASSERT_EQ(set.size(), static_cast<std::size_t>(2 * l + 1));
@@ -191,7 +186,7 @@ TEST(RealHarmonics, OrthonormalThroughG) {
     }
 }
 
-TEST(RealHarmonics, SphereMonomialIntegralKnownValues) {
+TEST(RealHarmonics, SphereMonomialIntegralMatchesKnownValues) {
     EXPECT_NEAR(sphere_monomial_integral(0, 0, 0), 4.0 * M_PI, 1e-12);
     EXPECT_NEAR(sphere_monomial_integral(2, 0, 0), 4.0 * M_PI / 3.0, 1e-12);
     EXPECT_NEAR(sphere_monomial_integral(1, 1, 0), 0.0, 1e-12); // odd

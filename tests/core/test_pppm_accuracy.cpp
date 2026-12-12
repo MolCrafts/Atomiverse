@@ -1,5 +1,7 @@
 /// @file tests/core/test_pppm_accuracy.cpp
-/// @brief `longrange::pppm_from_accuracy` against LAMMPS `PPPM::init`.
+/// @brief Unit tests of the free functions of core/pppm_accuracy.h:
+///        `longrange::pppm_from_accuracy` against LAMMPS `PPPM::init`, and
+///        `longrange::pppm_estimate_ik_error`.
 ///
 /// Expected values are what LAMMPS printed (`G vector`, `grid`, `estimated
 /// absolute RMS force accuracy`) for `units metal`, `atom_style charge`,
@@ -80,7 +82,7 @@ longrange::PppmAccuracyRequest request_for(const Case& c) {
 
 } // namespace
 
-TEST(PppmAccuracy, MeshAndAlphaMatchLammpsInit) {
+TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsInitMeshAndAlpha) {
     for (const Case& c : kCases) {
         SCOPED_TRACE(c.name);
         const auto req = request_for(c);
@@ -101,7 +103,7 @@ TEST(PppmAccuracy, MeshAndAlphaMatchLammpsInit) {
     }
 }
 
-TEST(PppmAccuracy, FinalEstimateMatchesTheCgElectrolyteOracle) {
+TEST(PppmAccuracy, PppmFromAccuracyMatchesCgElectrolyteFinalEstimate) {
     // regressions/forcefield/cg-electrolyte: 360 beads, 144 of them at
     // ±q0, 9 Å cube, kspace_modify gewald 1.1 mesh 32 32 32 order p;
     // lammps_output.txt (GH200 oracle) prints the final estimate per order
@@ -139,7 +141,7 @@ TEST(PppmAccuracy, FinalEstimateMatchesTheCgElectrolyteOracle) {
     }
 }
 
-TEST(PppmAccuracy, RotatedCellGivesTheSameChoice) {
+TEST(PppmAccuracy, PppmFromAccuracyIsInvariantToCellRotation) {
     // The choice depends on the LAMMPS restricted-triclinic box only, not
     // on how the lattice vectors are oriented in space.
     const Case& c = kCases[4];
@@ -160,7 +162,7 @@ TEST(PppmAccuracy, RotatedCellGivesTheSameChoice) {
     EXPECT_NEAR(rotated.alpha, base.alpha, 1e-12 * base.alpha);
 }
 
-TEST(PppmAccuracy, EstimateIkErrorIsTheAconsSeries) {
+TEST(PppmAccuracy, PppmEstimateIkErrorIsTheAconsSeries) {
     // order 3: acons[3] = {1/588, 7/1440, 21/3872}.
     const double h = 0.8, prd = 10.0, q2 = 3.0, alpha = 0.4;
     const long long n = 50;
@@ -176,7 +178,7 @@ TEST(PppmAccuracy, EstimateIkErrorIsTheAconsSeries) {
     EXPECT_EQ(longrange::pppm_estimate_ik_error(h, prd, 0, q2, alpha, 3), 0.0);
 }
 
-TEST(PppmAccuracy, SmallMeshIsRaisedToTheStencilBound) {
+TEST(PppmAccuracy, PppmFromAccuracyRaisesSmallMeshToStencilBound) {
     // LAMMPS would pick a 4-point axis here; the Atomiverse stencil wraps
     // one period, so the axis becomes the smallest 2·3·5 size ≥ order + 1.
     longrange::PppmAccuracyRequest r;
@@ -193,7 +195,7 @@ TEST(PppmAccuracy, SmallMeshIsRaisedToTheStencilBound) {
         EXPECT_GE(got.mesh[d], 8);
 }
 
-TEST(PppmAccuracy, LjUnitChargesKeepTheMetalMesh) {
+TEST(PppmAccuracy, PppmFromAccuracyKeepsMetalMeshForLjUnitCharges) {
     // qelectron = angstrom = 1 in both rows, so two_charge == qqrd2e and
     // the mesh loop is invariant. The final α is not: LAMMPS
     // adjust_gewald stops on the absolute |f| < SMALL, so a row with a
@@ -222,7 +224,7 @@ TEST(PppmAccuracy, LjUnitChargesKeepTheMetalMesh) {
     }
 }
 
-TEST(PppmAccuracy, CgLjMeshMatchesTheLammpsProbe) {
+TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsCgLjProbe) {
     // MIL r=0.90, units lj: N=1368, L=12.027562977106312, 1008 charges at
     // ±√3 (qsqsum=3024), coul cutoff 3, accuracy 1e-4. The GH200 probe
     // (scratch/gpu-bench/mil-r0.90-lmp.kk.log) is order 5 and prints
@@ -270,7 +272,7 @@ TEST(PppmAccuracy, CgLjMeshMatchesTheLammpsProbe) {
     EXPECT_GT(o6.mesh[0], coarse.mesh[0]);
 }
 
-TEST(PppmAccuracy, RejectsInvalidRequests) {
+TEST(PppmAccuracy, PppmFromAccuracyRejectsInvalidRequests) {
     auto ok = request_for(kCases[1]);
     auto bad = ok;
     bad.accuracy = 0.0;

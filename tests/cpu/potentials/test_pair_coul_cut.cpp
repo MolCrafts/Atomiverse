@@ -1,4 +1,9 @@
 /// @file tests/cpu/potentials/test_pair_coul_cut.cpp
+/// @brief Unit tests of `cpu::PairCoulCut` (cpu/potentials/pair_coul_cut.h):
+///        the filtered pair list, the Coulomb energy and force, special
+///        weights (1-4 scaling shared with PairLJCut through
+///        `special_bonds_helpers.h`), the force/stress requests and the
+///        ghost contract.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -9,9 +14,16 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 
+#include "cpu/potentials/force_determinism_helpers.h"
+#include "cpu/potentials/ghost_charge_helpers.h"
+#include "cpu/potentials/pair_virial_helpers.h"
+#include "cpu/potentials/special_bonds_helpers.h"
+
 using namespace ATV;
 
-TEST(PairCoulCut, FilteredListUsesExplicitOwnerIndices) {
+namespace pot_test = atv_test::potentials;
+
+TEST(PairCoulCut, LaunchUsesExplicitOwnerIndicesOfFilteredList) {
     for (bool filtered : {false, true}) {
         cpu::Frame frame(3);
         frame.box = cpu::Box::cubic(20.0);
@@ -45,7 +57,7 @@ TEST(PairCoulCut, FilteredListUsesExplicitOwnerIndices) {
     }
 }
 
-TEST(PairCoulCut, FilteredRowsRetainExplicitImageCoordinates) {
+TEST(PairCoulCut, LaunchKeepsExplicitImageCoordinatesOfFilteredRows) {
     for (bool filtered : {false, true}) {
         for (bool inside : {false, true}) {
             cpu::Frame frame(2);
@@ -83,7 +95,7 @@ TEST(PairCoulCut, FilteredRowsRetainExplicitImageCoordinates) {
     }
 }
 
-TEST(PairCoulCut, FilteredCacheTracksSourceAndBuildLifecycle) {
+TEST(PairCoulCut, LaunchRefreshesFilteredCacheOnSourceAndBuild) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(20.0);
     frame.span(kAtom_x)[1] = 2.0;
@@ -136,7 +148,7 @@ TEST(PairCoulCut, FilteredCacheTracksSourceAndBuildLifecycle) {
     coul.destroy({context, frame});
 }
 
-TEST(PairCoulCut, TwoChargeEnergyAndForce) {
+TEST(PairCoulCut, LaunchMatchesCoulombEnergyAndAttractiveForce) {
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -181,7 +193,7 @@ TEST(PairCoulCut, TwoChargeEnergyAndForce) {
     EXPECT_LT(f.span(kAtom_fx)[1], 0.0);
 }
 
-TEST(PairCoulCut, SpecialBondsExclude12) {
+TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneTwoPair) {
     // Water-like O-H pair: charges + topology, full 1-2 exclusion → E=0.
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -230,7 +242,7 @@ TEST(PairCoulCut, SpecialBondsExclude12) {
     EXPECT_NEAR(f.span(kAtom_fx)[1], 0.0, 1e-14);
 }
 
-TEST(PairCoulCut, SpecialBondsKeepIntermolecular) {
+TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair) {
     // Two O-like charges, no bonds → full Coulomb retained under specials.
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -274,3 +286,56 @@ TEST(PairCoulCut, SpecialBondsKeepIntermolecular) {
         units::UnitSystem::lj().coulomb_constant() * (-0.834) * (-0.834) / r;
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-12);
 }
+
+TEST(PairCoulCut, SetSpecialBondsHalvesOneFourPair) {
+    pot_test::expect_half_one_four_weight_halves_energy_and_force(
+        [] { return cpu::PairCoulCut(20.0); });
+}
+
+TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneFourPair) {
+    auto f = pot_test::four_atom_chain();
+    auto pairs = pot_test::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    pot_test::zero_forces_energy(f);
+
+    cpu::PairCoulCut coul(20.0);
+    coul.set_special_bonds(0.0, 0.0, 0.0);
+    coul.build({ctx, f});
+    coul.launch({ctx, f, 0, 0});
+    coul.destroy({ctx, f});
+
+    EXPECT_NEAR(f.meta.get(kEnergy), 0.0, 1e-15);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 0.0, 1e-15);
+    EXPECT_NEAR(f.span(kAtom_fx)[3], 0.0, 1e-15);
+}
+
+TEST(PairCoulCut, LaunchAppliesForceAndStressRequestsIndependently) {
+    pot_test::expect_force_and_stress_requests_independent(
+        cpu::PairCoulCut{pot_test::kVirialCutoff});
+}
+
+TEST(PairCoulCut, DeclareGhostsReadsChargeAtStableFreshness) {
+    const cpu::PairCoulCut coul_cut{/*cutoff=*/9.0};
+    pot_test::expect_declares_ghost_charge_read_at_stable_freshness(coul_cut);
+}
+
+#ifdef _OPENMP
+TEST(PairCoulCut, LaunchWithSpecialsOnFourThreadsMatchesOneThread) {
+    const int n = pot_test::kThreadedAtoms, ghosts = pot_test::kThreadedGhosts;
+    const auto pairs = pot_test::all_pairs_half_list(n);
+    for (bool specials : {false, true}) {
+        auto make = [specials] {
+            cpu::PairCoulCut c(60.0);
+            if (specials)
+                c.set_special_bonds(0.0, 0.0, 0.8333);
+            return c;
+        };
+        const auto one = pot_test::run_threaded(
+            make, 1, pot_test::threaded_molecule(n, ghosts), pairs);
+        const auto many = pot_test::run_threaded(
+            make, 4, pot_test::threaded_molecule(n, ghosts), pairs);
+        pot_test::expect_threaded_close(many, one);
+    }
+}
+#endif

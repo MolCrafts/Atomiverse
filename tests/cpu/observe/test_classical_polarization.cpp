@@ -1,5 +1,6 @@
 /// @file tests/cpu/observe/test_classical_polarization.cpp
-/// @brief Unit tests for ClassicalPolarization (single methods).
+/// @brief Unit tests of `cpu::md::ClassicalPolarization`
+///        (cpu/observe/classical_polarization.h).
 
 #include <gtest/gtest.h>
 
@@ -10,7 +11,7 @@
 
 using namespace ATV;
 
-TEST(ClassicalPolarization, VacuumDipoleOverVolume) {
+TEST(ClassicalPolarization, LaunchComputesDipoleAndPolarizationOverVolume) {
     // Two opposite charges on z-axis → P_z = (q z_+ + (-q) z_-)/V
     constexpr double q = 1.0;
     constexpr double z_p = 12.0;
@@ -40,9 +41,4 @@ TEST(ClassicalPolarization, VacuumDipoleOverVolume) {
     EXPECT_NEAR(pol.Px(), 0.0, 1e-14);
     EXPECT_NEAR(pol.Py(), 0.0, 1e-14);
     EXPECT_NEAR(pol.dipole()[2], q * z_p - q * z_m, 1e-14);
-}
-
-TEST(ClassicalPolarization, Name) {
-    cpu::md::ClassicalPolarization pol;
-    EXPECT_EQ(pol.name(), "classical_polarization");
 }

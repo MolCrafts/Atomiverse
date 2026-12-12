@@ -1,7 +1,6 @@
 /// @file tests/cpu/scf/test_slater_determinant.cpp
 /// @brief Unit tests for the `cpu::scf::SlaterDeterminant` value type
-///        (spec scf-slater-determinant-01-type). RED-first: the header under
-///        test, `atomiverse/cpu/scf/slater_determinant.h`, does not exist yet.
+///        (cpu/scf/slater_determinant.h; spec scf-slater-determinant-01-type).
 ///
 /// Contract under test (target shape — validating constructors, no factory):
 ///   class SlaterDeterminant {
@@ -130,14 +129,14 @@ SlaterDeterminant make_unrestricted() {
 
 // Basics: a valid restricted (RHF/RKS-shaped) construction succeeds and
 // reports the restricted form.
-TEST(SlaterDeterminantCtor, RestrictedHappyPath) {
+TEST(SlaterDeterminant, RestrictedIsTrueAfterRestrictedConstructor) {
     SlaterDeterminant sd = make_restricted();
     EXPECT_TRUE(sd.restricted());
 }
 
 // Basics: a valid unrestricted (UHF/UKS-shaped) construction succeeds and
 // reports the unrestricted form.
-TEST(SlaterDeterminantCtor, UnrestrictedHappyPath) {
+TEST(SlaterDeterminant, RestrictedIsFalseAfterUnrestrictedConstructor) {
     SlaterDeterminant sd = make_unrestricted();
     EXPECT_FALSE(sd.restricted());
 }
@@ -148,7 +147,7 @@ TEST(SlaterDeterminantCtor, UnrestrictedHappyPath) {
 // sums to N = 1 exactly, so ONLY the negative-occupation invariant fires;
 // the message must carry the offending numeric value (spec: throw with
 // context, no fallback).
-TEST(SlaterDeterminantCtor, NegativeOccupationThrowsWithNumericContext) {
+TEST(SlaterDeterminant, ConstructorRejectsNegativeOccupationNamingValue) {
     try {
         SlaterDeterminant sd(make_c_alpha(), make_eps(),
                              RealVector{1.0, -0.5, 0.5}, 1);
@@ -162,7 +161,7 @@ TEST(SlaterDeterminantCtor, NegativeOccupationThrowsWithNumericContext) {
 
 // Edge case: Pauli upper bound — any f_i > 1 (spin-orbital occupation) is
 // rejected. f = (1.5, 0.5, 0) sums to N = 2, isolating the upper bound.
-TEST(SlaterDeterminantCtor, OccupationAboveOneThrows) {
+TEST(SlaterDeterminant, ConstructorRejectsOccupationAboveOne) {
     EXPECT_THROW(SlaterDeterminant(make_c_alpha(), make_eps(),
                                    RealVector{1.5, 0.5, 0.0}, 2),
                  std::invalid_argument);
@@ -171,7 +170,7 @@ TEST(SlaterDeterminantCtor, OccupationAboveOneThrows) {
 // Edge case: electron-count consistency — |sum f - N| > 1e-12 * max(1, N)
 // is rejected. f = (1,1,1) with N = 2: every f_i is in bounds, only the sum
 // invariant fires.
-TEST(SlaterDeterminantCtor, OccupationSumMismatchThrows) {
+TEST(SlaterDeterminant, ConstructorRejectsOccupationSumMismatch) {
     EXPECT_THROW(SlaterDeterminant(make_c_alpha(), make_eps(),
                                    RealVector{1.0, 1.0, 1.0}, 2),
                  std::invalid_argument);
@@ -179,7 +178,7 @@ TEST(SlaterDeterminantCtor, OccupationSumMismatchThrows) {
 
 // Edge case: dimension consistency — C has 3 columns but eps/f have 2
 // entries.
-TEST(SlaterDeterminantCtor, DimensionMismatchThrows) {
+TEST(SlaterDeterminant, ConstructorRejectsDimensionMismatch) {
     EXPECT_THROW(SlaterDeterminant(make_c_alpha(), RealVector{-1.0, -0.5},
                                    RealVector{1.0, 1.0}, 2),
                  std::invalid_argument);
@@ -187,7 +186,7 @@ TEST(SlaterDeterminantCtor, DimensionMismatchThrows) {
 
 // Edge case: the unrestricted constructor validates the beta channel too
 // (negative beta occupation, alpha channel valid).
-TEST(SlaterDeterminantCtor, UnrestrictedBadBetaChannelThrows) {
+TEST(SlaterDeterminant, ConstructorRejectsInvalidBetaChannel) {
     EXPECT_THROW(SlaterDeterminant(make_c_alpha(), make_eps(), make_f_aufbau(),
                                    2, make_c_beta(), make_eps_beta(),
                                    RealVector{1.0, -0.5, 0.5}, 1),
@@ -199,7 +198,7 @@ TEST(SlaterDeterminantCtor, UnrestrictedBadBetaChannelThrows) {
 // Basics: Aufbau f = (1,1,0) — density(alpha) equals the handwritten
 // C_occ C_occ^T via xt::linalg::dot, elementwise <= 1e-12 (the current
 // build_density_matrix GEMM path).
-TEST(SlaterDeterminantDensity, AlphaMatchesHandwrittenGemmAufbau) {
+TEST(SlaterDeterminant, DensityMatchesHandwrittenGemmForAufbauOccupation) {
     SlaterDeterminant sd = make_restricted();
     RealMatrix c = make_c_alpha();
     auto c_occ = xt::view(c, xt::all(), xt::range(0, 2));
@@ -211,7 +210,7 @@ TEST(SlaterDeterminantDensity, AlphaMatchesHandwrittenGemmAufbau) {
 
 // Non-Aufbau occupation f = (1,0,1) (the DeltaSCF shape) against the manual
 // sum_i f_i c_i c_i^T reference.
-TEST(SlaterDeterminantDensity, NonAufbauMatchesManualSum) {
+TEST(SlaterDeterminant, DensityMatchesManualSumForNonAufbauOccupation) {
     RealVector f = {1.0, 0.0, 1.0};
     SlaterDeterminant sd(make_c_alpha(), make_eps(), f, 2);
     expect_matrix_near(sd.density(Spin::alpha),
@@ -220,7 +219,7 @@ TEST(SlaterDeterminantDensity, NonAufbauMatchesManualSum) {
 
 // Fractional occupation f = (1, 0.5, 0.5) (sqrt(f)-weighted gather path)
 // against the same manual reference.
-TEST(SlaterDeterminantDensity, FractionalMatchesManualSum) {
+TEST(SlaterDeterminant, DensityMatchesManualSumForFractionalOccupation) {
     RealVector f = {1.0, 0.5, 0.5};
     SlaterDeterminant sd(make_c_alpha(), make_eps(), f, 2);
     expect_matrix_near(sd.density(Spin::alpha),
@@ -231,7 +230,7 @@ TEST(SlaterDeterminantDensity, FractionalMatchesManualSum) {
 
 // Restricted: the factor-2 closed-shell total density is DERIVED —
 // density_total() == 2 * density(alpha).
-TEST(SlaterDeterminantDensity, TotalRestrictedIsTwiceAlpha) {
+TEST(SlaterDeterminant, DensityTotalIsTwiceAlphaWhenRestricted) {
     SlaterDeterminant sd = make_restricted();
     RealMatrix twice(2.0 * sd.density(Spin::alpha));
     expect_matrix_near(sd.density_total(), twice, 1e-12);
@@ -239,7 +238,7 @@ TEST(SlaterDeterminantDensity, TotalRestrictedIsTwiceAlpha) {
 
 // Unrestricted (Pople–Nesbet): density_total() == P^alpha + P^beta with
 // genuinely different channels.
-TEST(SlaterDeterminantDensity, TotalUnrestrictedIsAlphaPlusBeta) {
+TEST(SlaterDeterminant, DensityTotalIsAlphaPlusBetaWhenUnrestricted) {
     SlaterDeterminant sd = make_unrestricted();
     RealMatrix sum(sd.density(Spin::alpha) + sd.density(Spin::beta));
     expect_matrix_near(sd.density_total(), sum, 1e-12);
@@ -249,7 +248,7 @@ TEST(SlaterDeterminantDensity, TotalUnrestrictedIsAlphaPlusBeta) {
 
 // Domain validation: <Phi|O|Phi> = Tr(P_total O) for a one-electron operator
 // (Szabo & Ostlund Ch. 3) against a manual trace on a symmetric toy O.
-TEST(SlaterDeterminantExpect, MatchesManualTrace) {
+TEST(SlaterDeterminant, ExpectMatchesManualTrace) {
     SlaterDeterminant sd = make_unrestricted();
     RealMatrix o = xt::zeros<double>({3, 3});
     o(0, 0) = 1.0;
@@ -270,15 +269,19 @@ TEST(SlaterDeterminantExpect, MatchesManualTrace) {
 // Basics: ascending eps = (-1.0, -0.5, 0.3) [Ha], n_occ = 2 (Aufbau) —
 // homo == eps(n_occ - 1) == -0.5, lumo == eps(n_occ) == 0.3 (the
 // orbital_info_observer semantics being absorbed).
-TEST(SlaterDeterminantOrbitals, HomoLumoAufbau) {
+TEST(SlaterDeterminant, HomoReturnsHighestOccupiedEpsilon) {
     SlaterDeterminant sd = make_restricted();
     EXPECT_NEAR(sd.homo(Spin::alpha), -0.5, 1e-15);
+}
+
+TEST(SlaterDeterminant, LumoReturnsLowestVirtualEpsilon) {
+    SlaterDeterminant sd = make_restricted();
     EXPECT_NEAR(sd.lumo(Spin::alpha), 0.3, 1e-15);
 }
 
 // Edge case: no virtual orbitals (f = (1,1,1), N = 3) — lumo() returns
 // homo() (observer:57-59 semantics).
-TEST(SlaterDeterminantOrbitals, LumoEqualsHomoWhenAllOccupied) {
+TEST(SlaterDeterminant, LumoEqualsHomoWhenAllOccupied) {
     SlaterDeterminant sd(make_c_alpha(), make_eps(), RealVector{1.0, 1.0, 1.0},
                          3);
     EXPECT_NEAR(sd.lumo(Spin::alpha), sd.homo(Spin::alpha), 1e-15);
@@ -286,14 +289,14 @@ TEST(SlaterDeterminantOrbitals, LumoEqualsHomoWhenAllOccupied) {
 }
 
 // Basics: orbital_energy(Spin, i) returns eps_i [Ha].
-TEST(SlaterDeterminantOrbitals, OrbitalEnergyReturnsEps) {
+TEST(SlaterDeterminant, OrbitalEnergyReturnsEpsilon) {
     SlaterDeterminant sd = make_restricted();
     EXPECT_NEAR(sd.orbital_energy(Spin::alpha, 0), -1.0, 1e-15);
     EXPECT_NEAR(sd.orbital_energy(Spin::alpha, 2), 0.3, 1e-15);
 }
 
 // Edge case: out-of-range orbital index throws (no fallback).
-TEST(SlaterDeterminantOrbitals, OrbitalEnergyOutOfRangeThrows) {
+TEST(SlaterDeterminant, OrbitalEnergyRejectsOutOfRangeIndex) {
     SlaterDeterminant sd = make_restricted();
     EXPECT_THROW(sd.orbital_energy(Spin::alpha, 3), std::out_of_range);
     EXPECT_THROW(sd.orbital_energy(Spin::alpha, -1), std::out_of_range);
@@ -303,11 +306,23 @@ TEST(SlaterDeterminantOrbitals, OrbitalEnergyOutOfRangeThrows) {
 
 // Restricted form: the beta accessors are a view of the alpha channel —
 // density(beta) == density(alpha), homo/lumo/orbital_energy agree exactly.
-TEST(SlaterDeterminantRestricted, BetaViewMatchesAlpha) {
+TEST(SlaterDeterminant, DensityBetaEqualsAlphaWhenRestricted) {
     SlaterDeterminant sd = make_restricted();
     expect_matrix_near(sd.density(Spin::beta), sd.density(Spin::alpha), 0.0);
+}
+
+TEST(SlaterDeterminant, HomoBetaEqualsAlphaWhenRestricted) {
+    SlaterDeterminant sd = make_restricted();
     EXPECT_EQ(sd.homo(Spin::beta), sd.homo(Spin::alpha));
+}
+
+TEST(SlaterDeterminant, LumoBetaEqualsAlphaWhenRestricted) {
+    SlaterDeterminant sd = make_restricted();
     EXPECT_EQ(sd.lumo(Spin::beta), sd.lumo(Spin::alpha));
+}
+
+TEST(SlaterDeterminant, OrbitalEnergyBetaEqualsAlphaWhenRestricted) {
+    SlaterDeterminant sd = make_restricted();
     EXPECT_EQ(sd.orbital_energy(Spin::beta, 1),
               sd.orbital_energy(Spin::alpha, 1));
 }
@@ -317,7 +332,7 @@ TEST(SlaterDeterminantRestricted, BetaViewMatchesAlpha) {
 // const& path: moving the electron HOMO(1) -> LUMO(2) returns a NEW value
 // with f = (1,0,1) — density and homo reflect it — while the original is
 // unchanged (immutability of the copy path).
-TEST(SlaterDeterminantWithOccupation, CopyPathSwapsAndPreservesOriginal) {
+TEST(SlaterDeterminant, WithOccupationOnLvalueMovesElectronAndKeepsOriginal) {
     SlaterDeterminant sd = make_restricted();
     SlaterDeterminant excited = sd.with_occupation(Spin::alpha, 1, 2);
     // New value carries the non-Aufbau occupation (1,0,1).
@@ -333,7 +348,7 @@ TEST(SlaterDeterminantWithOccupation, CopyPathSwapsAndPreservesOriginal) {
 
 // && path: chaining off a temporary (the with_gradient ref-qualified
 // precedent) — construct, promote in one expression, use the result.
-TEST(SlaterDeterminantWithOccupation, MovePathChainsOnTemporary) {
+TEST(SlaterDeterminant, WithOccupationOnTemporaryMovesElectron) {
     SlaterDeterminant excited =
         SlaterDeterminant(make_c_alpha(), make_eps(), make_f_aufbau(), 2)
             .with_occupation(Spin::alpha, 1, 2);
@@ -343,7 +358,7 @@ TEST(SlaterDeterminantWithOccupation, MovePathChainsOnTemporary) {
 
 // Edge case: the transfer requires f_from == 1 and f_to == 0 — moving FROM
 // an empty orbital, or TO a filled one, throws.
-TEST(SlaterDeterminantWithOccupation, InvalidTransferThrows) {
+TEST(SlaterDeterminant, WithOccupationRejectsInvalidTransfer) {
     SlaterDeterminant sd = make_restricted();
     // from = 2 has f = 0 (not 1).
     EXPECT_THROW(sd.with_occupation(Spin::alpha, 2, 1), std::invalid_argument);
@@ -356,7 +371,7 @@ TEST(SlaterDeterminantWithOccupation, InvalidTransferThrows) {
 // Domain validation: orthonormal toy basis (S = I), integer occupations —
 // Tr(P^s S) = N^s and idempotency P^s S P^s = P^s both hold (single
 // determinant iff f in {0,1}); validate must pass for both channels.
-TEST(SlaterDeterminantValidate, IdentityOverlapIntegerOccupationPasses) {
+TEST(SlaterDeterminant, ValidateAcceptsOrthonormalIntegerOccupation) {
     SlaterDeterminant sd = make_unrestricted();
     RealMatrix s = xt::eye<double>(3);
     EXPECT_NO_THROW(sd.validate(s));
@@ -365,7 +380,7 @@ TEST(SlaterDeterminantValidate, IdentityOverlapIntegerOccupationPasses) {
 // Domain validation: fractional occupation f = (1, 0.5, 0.5) — idempotency
 // does NOT hold (PSP != P for fractional f) and must be SKIPPED; the
 // electron-count invariant Tr(P^s S) = sum f still holds, so validate passes.
-TEST(SlaterDeterminantValidate, FractionalOccupationSkipsIdempotency) {
+TEST(SlaterDeterminant, ValidateSkipsIdempotencyForFractionalOccupation) {
     SlaterDeterminant sd(make_c_alpha(), make_eps(), RealVector{1.0, 0.5, 0.5},
                          2);
     RealMatrix s = xt::eye<double>(3);
@@ -376,7 +391,7 @@ TEST(SlaterDeterminantValidate, FractionalOccupationSkipsIdempotency) {
 // S = I — Tr(PS) = 4 + 1 = 5 != N = 2, so validate throws
 // (std::runtime_error: runtime numerical invariant, CanonicalOrth
 // precedent). The constructor cannot catch this (it has no S).
-TEST(SlaterDeterminantValidate, NonOrthonormalCoefficientsThrow) {
+TEST(SlaterDeterminant, ValidateRejectsNonOrthonormalCoefficients) {
     RealMatrix c = make_c_alpha();
     for (std::size_t mu = 0; mu < 3; ++mu)
         c(mu, 0) *= 2.0;

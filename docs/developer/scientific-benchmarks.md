@@ -585,9 +585,8 @@ compatible campaign/source/protocol identities, detects duplicate conflicting
 cells, and preserves failures; the merge command is not implemented in the HF
 slice. Selective developer runs are marked partial.
 
-The weekly or manual `nightly / HF scientific benchmark` job invokes
-`molci run benchmark-hf` against one resolved dev commit and the MolPy source
-pinned in `.github/partners.env`. It runs the framework/binding tests and selected
+`molci run benchmark-hf` runs the campaign against one dev commit and a
+local MolPy checkout. It runs the framework/binding tests and selected
 CPU tier, validates
 the snapshot through molci, and preserves numerical failures and hardware
 artifacts. It currently submits an **untracked** observation. Source/build and

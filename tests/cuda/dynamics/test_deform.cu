@@ -1,10 +1,12 @@
 /// @file tests/cuda/dynamics/test_deform.cu
-/// @brief cuda::md::Deform against cpu::md::Deform (erate / trate) on a
-///        tilted cell: the cell row and the coordinates scale together, so
-///        fractional coordinates are preserved.
+/// @brief Unit tests of `cuda::md::Deform` (cuda/dynamics/deform.cuh): against
+///        cpu::md::Deform (erate / trate) on a tilted cell the cell row and
+///        the coordinates scale together, so fractional coordinates are
+///        preserved; and one MD step against the CPU class in every units
+///        style.
 #include <cmath>
 #include <gtest/gtest.h>
-#include <tuple>
+#include <string>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
@@ -17,6 +19,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/dynamics/md_parity_helpers.h"
 
 using namespace ATV;
 
@@ -42,69 +45,78 @@ cpu::Frame tilted_input() {
     return f;
 }
 
-class CudaDeform : public testing::TestWithParam<std::tuple<bool, int>> {};
-
 } // namespace
 
-TEST_P(CudaDeform, MatchesCpuCellRowAndCoordinates) {
-    const auto [trate, axis] = GetParam();
-    const double rate = 2e-3, dt = 1.0;
-    const int steps = 3;
+// erate and trate, on the x and the y edge.
+TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
+    for (const bool trate : {false, true})
+        for (const int axis : {0, 1}) {
+            SCOPED_TRACE(std::string(trate ? "trate" : "erate") + " axis "
+                         + std::to_string(axis));
+            const double rate = 2e-3, dt = 1.0;
+            const int steps = 3;
 
-    cpu::Frame reference = tilted_input();
-    const cpu::Frame input = tilted_input();
-    {
-        cpu::Context ctx;
-        cpu::md::Deform deform(trate ? cpu::md::Deform::Mode::trate
-                                     : cpu::md::Deform::Mode::erate,
-                               rate, dt, axis);
-        deform.build({ctx, reference});
-        for (int s = 0; s < steps; ++s)
-            deform.launch(
-                {ctx, reference, slot_of(md::Phase::initial_integrate), s});
-    }
+            cpu::Frame reference = tilted_input();
+            const cpu::Frame input = tilted_input();
+            {
+                cpu::Context ctx;
+                cpu::md::Deform deform(trate ? cpu::md::Deform::Mode::trate
+                                             : cpu::md::Deform::Mode::erate,
+                                       rate, dt, axis);
+                deform.build({ctx, reference});
+                for (int s = 0; s < steps; ++s)
+                    deform.launch({ctx, reference,
+                                   slot_of(md::Phase::initial_integrate), s});
+            }
 
-    cpu::Frame device = tilted_input();
-    {
-        ATV::cuda::Frame frame = cpu::to_cuda(device);
-        ATV::cuda::Context context;
-        ATV::cuda::md::Deform deform(trate ? ATV::cuda::md::Deform::Mode::trate
-                                           : ATV::cuda::md::Deform::Mode::erate,
-                                     rate, dt, axis);
-        deform.build({context, frame});
-        for (int s = 0; s < steps; ++s)
-            deform.launch(
-                {context, frame, slot_of(md::Phase::initial_integrate), s});
-        ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        ATV::cuda::to_cpu(frame, device);
-        deform.destroy({context, frame});
-        ATV::cuda::destroy(frame);
-    }
+            cpu::Frame device = tilted_input();
+            {
+                ATV::cuda::Frame frame = cpu::to_cuda(device);
+                ATV::cuda::Context context;
+                ATV::cuda::md::Deform deform(
+                    trate ? ATV::cuda::md::Deform::Mode::trate
+                          : ATV::cuda::md::Deform::Mode::erate,
+                    rate, dt, axis);
+                deform.build({context, frame});
+                for (int s = 0; s < steps; ++s)
+                    deform.launch({context, frame,
+                                   slot_of(md::Phase::initial_integrate), s});
+                ATV_CUDA_CHECK(cudaDeviceSynchronize());
+                ATV::cuda::to_cpu(frame, device);
+                deform.destroy({context, frame});
+                ATV::cuda::destroy(frame);
+            }
 
-    const double L0 = input.box.cell()(axis, axis);
-    const double t = steps * dt;
-    const double want = trate ? L0 * std::exp(rate * t) : L0 * (1 + rate * t);
-    EXPECT_NEAR(reference.box.cell()(axis, axis), want, 1e-12);
-    for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < 3; ++b)
-            EXPECT_NEAR(device.box.cell()(a, b), reference.box.cell()(a, b),
-                        1e-12)
-                << "cell(" << a << "," << b << ")";
-    for (int i = 0; i < 4; ++i) {
-        const Vec3 r{device.span(kAtom_x)[i], device.span(kAtom_y)[i],
-                     device.span(kAtom_z)[i]};
-        const Vec3 r0{input.span(kAtom_x)[i], input.span(kAtom_y)[i],
-                      input.span(kAtom_z)[i]};
-        const auto s = device.box.to_fractional(r);
-        const auto s0 = input.box.to_fractional(r0);
-        for (int a = 0; a < 3; ++a)
-            EXPECT_NEAR(s[a], s0[a], 1e-10) << "row " << i << " axis " << a;
-        EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i], 1e-10);
-        EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i], 1e-10);
-        EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i], 1e-10);
-    }
+            const double L0 = input.box.cell()(axis, axis);
+            const double t = steps * dt;
+            const double want =
+                trate ? L0 * std::exp(rate * t) : L0 * (1 + rate * t);
+            EXPECT_NEAR(reference.box.cell()(axis, axis), want, 1e-12);
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b)
+                    EXPECT_NEAR(device.box.cell()(a, b),
+                                reference.box.cell()(a, b), 1e-12)
+                        << "cell(" << a << "," << b << ")";
+            for (int i = 0; i < 4; ++i) {
+                const Vec3 r{device.span(kAtom_x)[i], device.span(kAtom_y)[i],
+                             device.span(kAtom_z)[i]};
+                const Vec3 r0{input.span(kAtom_x)[i], input.span(kAtom_y)[i],
+                              input.span(kAtom_z)[i]};
+                const auto s = device.box.to_fractional(r);
+                const auto s0 = input.box.to_fractional(r0);
+                for (int a = 0; a < 3; ++a)
+                    EXPECT_NEAR(s[a], s0[a], 1e-10)
+                        << "row " << i << " axis " << a;
+                EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i],
+                            1e-10);
+                EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i],
+                            1e-10);
+                EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i],
+                            1e-10);
+            }
+        }
 }
 
-INSTANTIATE_TEST_SUITE_P(ErateTrateAxes, CudaDeform,
-                         testing::Combine(testing::Bool(),
-                                          testing::Values(0, 1)));
+TEST(Deform, LaunchMatchesCpuAfterOneMdStep) {
+    atv_test::dynamics::expect_one_step_matches_cpu("Deform");
+}

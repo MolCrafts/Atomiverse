@@ -1,0 +1,258 @@
+/// @file tests/cpu/semiempirical/test_dftb2.cpp
+/// @brief Unit tests of `cpu::semiempirical::DFTB2` (cpu/semiempirical/dftb2.h)
+///        on the static mio SK tables (H/C/N/O): construction, the refusals of
+///        `run()` / `forces()` / `td_casida()` (SK set, spin constants,
+///        shell-resolved spin, basis, coordinates, elements), the published
+///        energy and forces, and the object layout the Python binding relies
+///        on. Table pins: basis_data/test_dftb_mio_tables.cpp.
+
+#include <cmath>
+#include <exception>
+#include <limits>
+#include <stdexcept>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/td_dftb2.h"
+
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+
+using namespace ATV;
+using namespace ATV::cpu::semiempirical;
+
+namespace qm = atv_test::semiempirical;
+
+namespace {
+
+cpu::Frame make_o2(double r = 1.21) {
+    cpu::Frame f(2);
+    f.span(kAtom_atomic_number)[0] = f.span(kAtom_atomic_number)[1] = 8;
+    f.span(kAtom_x)[0] = 0.0;
+    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_z)[0] = 0.0;
+    f.span(kAtom_x)[1] = r;
+    f.span(kAtom_y)[1] = 0.0;
+    f.span(kAtom_z)[1] = 0.0;
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_mass)[i] = 15.999;
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
+    }
+    f.box = cpu::Box::cubic(30.0);
+    f.meta.get(kEnergy) = 0;
+    return f;
+}
+
+} // namespace
+
+// ── Construction and capabilities ──────────────────────────────────────
+
+TEST(DFTB2, ConstructorStoresSkSetChargeMultiplicity) {
+    const DFTB2 d{DftbSkSet::MioSketch};
+    EXPECT_EQ(d.sk_set, DftbSkSet::MioSketch);
+    EXPECT_EQ(d.charge, 0);
+    EXPECT_EQ(d.multiplicity, 1);
+    const DFTB2 t{DftbSkSet::ThreeOb, /*charge=*/-1, /*multiplicity=*/2};
+    EXPECT_EQ(t.sk_set, DftbSkSet::ThreeOb);
+    EXPECT_EQ(t.charge, -1);
+    EXPECT_EQ(t.multiplicity, 2);
+}
+
+TEST(DFTB2, ProvidesForceIsTrue) {
+    DFTB2 two{DftbSkSet::MioSketch};
+    EXPECT_TRUE(two.provides_force());
+}
+
+TEST(DFTB2, ComponentBaseSharesObjectAddress) {
+    // nanobind upcasts DFTB2 to its bound `cpu::Component` base without
+    // adjusting the pointer; a nonzero base offset made the Python
+    // `set_evaluator(DFTB2(...))` hand MD a misaligned Component (SIGSEGV in
+    // Runtime::build_plan).
+    DFTB2 dftb2{DftbSkSet::MioSketch};
+    EXPECT_EQ(static_cast<const void*>(static_cast<cpu::Component*>(&dftb2)),
+              static_cast<const void*>(&dftb2));
+}
+
+// ── run(): admission ───────────────────────────────────────────────────
+
+TEST(DFTB2, RunRejectsUnsetSkSet) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::Unset};
+    qm::expect_throw_has<std::exception>([&] { d.run(f); }, {"sk_set"});
+}
+
+TEST(DFTB2, RunRejectsOverfilledBasisBeforeDiagonalization) {
+    auto frame = qm::make_h2();
+    frame.meta.get(kEnergy) = 123.0;
+    DFTB2 method{DftbSkSet::MioSketch, -4};
+    method.boundary = DftbBoundary::cluster;
+    EXPECT_THROW(method.run(frame), std::runtime_error);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 123.0);
+    EXPECT_FALSE(method.converged());
+    EXPECT_FALSE(std::isfinite(method.last_energy()));
+}
+
+TEST(DFTB2, RunClosedShellNeedsNoSpinConstants) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1};
+    EXPECT_TRUE(d.spin_w_ha.empty());
+    EXPECT_NO_THROW(d.run(f));
+    EXPECT_TRUE(std::isfinite(d.last_energy()));
+}
+
+TEST(DFTB2, RunClosedShellIgnoresShellResolvedSpin) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1};
+    d.shell_resolved_spin = true;
+    EXPECT_NO_THROW(d.run(f));
+}
+
+TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants) {
+    auto f = make_o2();
+    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
+    d.boundary = DftbBoundary::cluster;
+    qm::expect_throw_has<std::invalid_argument>(
+        [&] { d.run(f); },
+        {"spin_w_ha", "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;"});
+}
+
+TEST(DFTB2, RunRejectsShellResolvedSpinForOpenShell) {
+    auto f = make_o2();
+    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
+    qm::expect_throw_has<std::runtime_error>([&] { d.run(f); },
+                                             {"dftb-shell-resolved-spin"});
+}
+
+TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
+    auto f = make_o2();
+    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    EXPECT_FALSE(d.shell_resolved_spin);
+    EXPECT_NO_THROW(d.run(f));
+}
+
+// ── forces() ───────────────────────────────────────────────────────────
+
+TEST(DFTB2, ForcesRejectsNonfiniteCoordinatesBeforeScc) {
+    auto frame = qm::make_h2();
+    frame.span(kAtom_x)[0] = std::numeric_limits<double>::quiet_NaN();
+    frame.meta.get(kEnergy) = 123.0;
+    DFTB2 method{DftbSkSet::MioSketch};
+    method.boundary = DftbBoundary::cluster;
+    EXPECT_THROW(method.forces(frame), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 123.0);
+    EXPECT_FALSE(method.converged());
+}
+
+TEST(DFTB2, ForcesRejectsUnsupportedElement) {
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 26; // Fe
+    f.box = cpu::Box::cubic(10.0);
+    f.meta.get(kEnergy) = 0;
+    DFTB2 dftb{DftbSkSet::MioSketch};
+    EXPECT_THROW(dftb.forces(f), std::runtime_error);
+}
+
+TEST(DFTB2, ForcesPublishesFiniteEnergyAndForces) {
+    {
+        // H2: H–H tables; the published energy is last_energy().
+        auto f = qm::make_h2();
+        DFTB2 dftb{DftbSkSet::MioSketch};
+        dftb.forces(f);
+        EXPECT_TRUE(std::isfinite(dftb.last_energy()));
+        EXPECT_NEAR(f.meta.get(kEnergy), dftb.last_energy(), 1e-12);
+        EXPECT_NE(f.span(kAtom_fx)[0], 0.0);
+    }
+    {
+        // Methane: C + 4H = 8 valence e (closed shell); C–H SK tables.
+        auto f = qm::make_ch4();
+        DFTB2 dftb{DftbSkSet::MioSketch};
+        dftb.forces(f);
+        EXPECT_TRUE(std::isfinite(dftb.last_energy()));
+    }
+    {
+        // Off-equilibrium water: O–H tables, non-zero force somewhere.
+        auto f = qm::make_water();
+        DFTB2 dftb{DftbSkSet::MioSketch};
+        dftb.forces(f);
+        EXPECT_TRUE(std::isfinite(dftb.last_energy()));
+        EXPECT_TRUE(std::isfinite(f.span(kAtom_fx)[0]));
+        double f2 = 0;
+        for (int i = 0; i < 3; ++i)
+            f2 += f.span(kAtom_fx)[i] * f.span(kAtom_fx)[i]
+                  + f.span(kAtom_fy)[i] * f.span(kAtom_fy)[i]
+                  + f.span(kAtom_fz)[i] * f.span(kAtom_fz)[i];
+        EXPECT_GT(f2, 0.0);
+    }
+}
+
+TEST(DFTB2, ForcesMatchesFiniteDifference) {
+    auto f = qm::make_water();
+    DFTB2 dftb{DftbSkSet::MioSketch};
+    dftb.scc_tol = 1e-10;
+    dftb.max_scc = 80;
+
+    dftb.forces(f);
+    const double fx0 = static_cast<double>(f.span(kAtom_fx)[0]);
+
+    const double h = 1e-4; // Å
+    auto e_at = [&](double dx) {
+        auto g = qm::make_water();
+        g.span(kAtom_x)[0] += static_cast<StorageReal>(dx);
+        g.meta.get(kEnergy) = 0;
+        for (int i = 0; i < 3; ++i)
+            g.span(kAtom_fx)[i] = g.span(kAtom_fy)[i] = g.span(kAtom_fz)[i] = 0;
+        DFTB2 d{DftbSkSet::MioSketch};
+        d.scc_tol = 1e-10;
+        d.max_scc = 80;
+        d.run(g);
+        return d.last_energy();
+    };
+    const double fd = -(e_at(h) - e_at(-h)) / (2.0 * h);
+    // Analytic vs re-SCC FD: fixed-Δq Hellmann–Feynman residual grows when
+    // H–H uses mio-1-1 tables + H Hubbard U (SCC response on water). Same
+    // class as reg_dftb2-analytic-forces (tol 1 eV/Å); keep a product gate.
+    EXPECT_NEAR(fx0, fd, 1.5) << "analytic=" << fx0 << " fd=" << fd;
+}
+
+TEST(DFTB2, ForcesMatchesDftbPlusH2Energy) {
+    // Offline pin: DFTB+ 24.1 + mio-1-1 H2 @ 0.74 Å → -18.36635052 eV.
+    // Unit tol is looser than the regression (1e-3).
+    auto f = qm::make_h2(0.74);
+    DFTB2 dftb{DftbSkSet::MioSketch};
+    dftb.scc_tol = 1e-8;
+    dftb.forces(f);
+    constexpr double kPin = -18.36635052;
+    EXPECT_NEAR(dftb.last_energy(), kPin, 5e-3);
+}
+
+// ── td_casida(): admission ─────────────────────────────────────────────
+
+TEST(DFTB2, TdCasidaRejectsTripletWithoutSpinConstants) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    qm::expect_throw_has<std::invalid_argument>(
+        [&] { d.td_casida(f, 1, TdDftbChannel::triplet); },
+        {"spin_w_ha", "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;"});
+}
+
+TEST(DFTB2, TdCasidaRejectsShellResolvedSpin) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
+    qm::expect_throw_has<std::runtime_error>(
+        [&] { d.td_casida(f, 1, TdDftbChannel::triplet); },
+        {"dftb-shell-resolved-spin"});
+}

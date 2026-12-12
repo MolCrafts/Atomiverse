@@ -1,6 +1,8 @@
-/// @file tests/longrange/test_fmm_tree.cpp
-/// @brief Unit tests for adaptive-octree FmmTree vs direct O(N²).
+/// @file tests/cpu/longrange/test_fmm_tree.cpp
+/// @brief Unit tests of the adaptive-octree `FmmTree`
+///        (cpu/longrange/fmm_tree.h) against the direct O(N²) sum.
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <stdexcept>
@@ -44,27 +46,49 @@ void direct_potentials(const std::vector<Vec3>& pos,
         }
 }
 
+constexpr int kRandomOrder = 8; ///< expansion order of the random-cloud tests
+constexpr int kRandomLeaf = 8;  ///< leaf capacity of the random-cloud tests
+
+/// 128 charges in [-1, 1] at positions in the cube [-1, 1]^3, seed 42.
+void random_charges(std::vector<Vec3>& pos, std::vector<AccReal>& q) {
+    const int N = 128;
+    std::mt19937 rng(42);
+    std::uniform_real_distribution<double> U(-1.0, 1.0);
+    pos.assign(static_cast<std::size_t>(N), Vec3::zeros());
+    q.assign(static_cast<std::size_t>(N), 0.0);
+    for (int i = 0; i < N; ++i) {
+        pos[static_cast<std::size_t>(i)] = Vec3{U(rng), U(rng), U(rng)};
+        q[static_cast<std::size_t>(i)] = U(rng);
+    }
+}
+
 } // namespace
 
-TEST(FmmTree, RejectsBadCtorArgs) {
+TEST(FmmTree, ConstructorRejectsNonPositiveArguments) {
     EXPECT_THROW(FmmTree(0, 4), std::invalid_argument);
     EXPECT_THROW(FmmTree(-1, 4), std::invalid_argument);
     EXPECT_THROW(FmmTree(4, 0), std::invalid_argument);
     EXPECT_THROW(FmmTree(4, -2), std::invalid_argument);
 }
 
-TEST(FmmTree, SingleParticleZeroEnergy) {
+TEST(FmmTree, EnergyOfSingleParticleIsZero) {
     FmmTree tree(4, 4);
     std::vector<Vec3> pos = {Vec3{1, 2, 3}};
     std::vector<AccReal> q = {1.0};
     EXPECT_NEAR(tree.energy(pos, q), 0.0, 1e-15);
+}
+
+TEST(FmmTree, PotentialsOfSingleParticleIsZero) {
+    FmmTree tree(4, 4);
+    std::vector<Vec3> pos = {Vec3{1, 2, 3}};
+    std::vector<AccReal> q = {1.0};
     std::vector<AccReal> phi;
     tree.potentials(pos, q, phi);
     ASSERT_EQ(phi.size(), 1u);
     EXPECT_NEAR(phi[0], 0.0, 1e-15);
 }
 
-TEST(FmmTree, TwoParticlesNearField) {
+TEST(FmmTree, EnergyOfTwoNearParticlesMatchesDirectSum) {
     // Two particles always fall into near field of a coarse tree.
     FmmTree tree(6, 8);
     std::vector<Vec3> pos = {Vec3{0, 0, 0}, Vec3{1, 0, 0}};
@@ -73,7 +97,7 @@ TEST(FmmTree, TwoParticlesNearField) {
     EXPECT_NEAR(tree.energy(pos, q), e_ref, 1e-12);
 }
 
-TEST(FmmTree, SingleLeafDegenerate) {
+TEST(FmmTree, EnergyWithUnsplitRootMatchesDirectSum) {
     // max_per_leaf large enough that root never splits → pure direct sum.
     FmmTree tree(4, 100);
     std::vector<Vec3> pos;
@@ -86,26 +110,26 @@ TEST(FmmTree, SingleLeafDegenerate) {
     EXPECT_TRUE(tree.node_is_leaf(0));
 }
 
-TEST(FmmTree, RandomVsDirect) {
-    const int N = 128;
-    const int p = 8;
-    const int leaf = 8;
-    std::mt19937 rng(42);
-    std::uniform_real_distribution<double> U(-1.0, 1.0);
-    std::vector<Vec3> pos(static_cast<std::size_t>(N));
-    std::vector<AccReal> q(static_cast<std::size_t>(N));
-    for (int i = 0; i < N; ++i) {
-        pos[static_cast<std::size_t>(i)] = Vec3{U(rng), U(rng), U(rng)};
-        q[static_cast<std::size_t>(i)] = U(rng);
-    }
+TEST(FmmTree, EnergyOfRandomChargesMatchesDirectSum) {
+    std::vector<Vec3> pos;
+    std::vector<AccReal> q;
+    random_charges(pos, q);
 
-    FmmTree tree(p, leaf);
+    FmmTree tree(kRandomOrder, kRandomLeaf);
     const AccReal e_fmm = tree.energy(pos, q);
     const AccReal e_ref = direct_energy(pos, q);
     const AccReal rel =
         std::abs(e_fmm - e_ref) / std::max(std::abs(e_ref), 1e-30);
     EXPECT_LT(rel, 1e-6) << "e_fmm=" << e_fmm << " e_ref=" << e_ref;
+}
 
+TEST(FmmTree, PotentialsOfRandomChargesMatchDirectSum) {
+    std::vector<Vec3> pos;
+    std::vector<AccReal> q;
+    random_charges(pos, q);
+    const int N = static_cast<int>(pos.size());
+
+    FmmTree tree(kRandomOrder, kRandomLeaf);
     std::vector<AccReal> phi_fmm, phi_ref;
     tree.potentials(pos, q, phi_fmm);
     direct_potentials(pos, q, phi_ref);
@@ -124,7 +148,7 @@ TEST(FmmTree, RandomVsDirect) {
     EXPECT_LT(max_abs, 1e-5) << "max_rel=" << max_rel;
 }
 
-TEST(FmmTree, InteractionListWellSeparated) {
+TEST(FmmTree, InteractionListPairsAreWellSeparated) {
     const int N = 64;
     std::mt19937 rng(7);
     std::uniform_real_distribution<double> U(-1.0, 1.0);
@@ -154,7 +178,7 @@ TEST(FmmTree, InteractionListWellSeparated) {
     }
 }
 
-TEST(FmmTree, LeafCapacityRespected) {
+TEST(FmmTree, EnergyBuildsLeavesWithinCapacity) {
     const int N = 50;
     const int leaf = 3;
     std::vector<Vec3> pos(static_cast<std::size_t>(N));
@@ -171,7 +195,7 @@ TEST(FmmTree, LeafCapacityRespected) {
     }
 }
 
-TEST(FmmTree, CoincidentPopulationStopsAtDirectLeaf) {
+TEST(FmmTree, PotentialsOfCoincidentPopulationUseOneDirectLeaf) {
     FmmTree tree(4, 2);
     std::vector<Vec3> pos(10, Vec3{1, 2, 3});
     std::vector<AccReal> q(10, 1.0);
@@ -183,7 +207,7 @@ TEST(FmmTree, CoincidentPopulationStopsAtDirectLeaf) {
     EXPECT_EQ(phi, std::vector<AccReal>(10, 0.0));
 }
 
-TEST(FmmTree, CoincidentClusterStillInteractsWithOtherParticles) {
+TEST(FmmTree, EnergyOfCoincidentClusterIncludesOtherParticles) {
     FmmTree tree(6, 2);
     std::vector<Vec3> pos(8, Vec3{0, 0, 0});
     pos.push_back(Vec3{2, 0, 0});
@@ -191,7 +215,7 @@ TEST(FmmTree, CoincidentClusterStillInteractsWithOtherParticles) {
     EXPECT_NEAR(tree.energy(pos, q), direct_energy(pos, q), 1e-12);
 }
 
-TEST(FmmTree, RoundedChildCentersTerminateWithoutLosingParticles) {
+TEST(FmmTree, EnergyTerminatesWhenChildCentresRoundTogether) {
     FmmTree tree(4, 1);
     const double x = 1e16;
     std::vector<Vec3> pos = {{x, x, x}, {std::nextafter(x, INFINITY), x, x}};
