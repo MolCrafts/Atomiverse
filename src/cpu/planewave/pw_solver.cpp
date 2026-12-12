@@ -1121,6 +1121,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.
+    // MP1 keeps its signed occupations; qualifies_mp_tensor names the
+    // functionals with QE evidence (regressions/pw/mp1-stress).
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
@@ -1130,8 +1132,7 @@ void PW::electronic_derivatives_(const Frame& frame,
         || smearing == electronic::Smearing::fermi_dirac
         || smearing == electronic::Smearing::gaussian
         || (smearing == electronic::Smearing::methfessel_paxton
-            && internal::qualifies_mp_tensor(xc, spin_polarized, mp_order,
-                                             gamma_only));
+            && internal::qualifies_mp_tensor(xc, mp_order));
     const bool qualified_spin_occupations =
         !spin_polarized || smearing == electronic::Smearing::fermi_dirac
         || (setup_ && setup_->ions.n_elec > multiplicity - 1)

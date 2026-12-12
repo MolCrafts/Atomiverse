@@ -145,7 +145,7 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref,
             p.ions.ew_total,
             kinetic + nonlocal + hartree + local + w.E_xc + p.ions.ew_total};
 }
-void run(bool spin) {
+void run(bool spin, bool mp = false) {
     auto f = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
         molrs::Element::Si, "GTH-PBE-q4");
@@ -156,6 +156,8 @@ void run(bool spin) {
     m.smearing =
         spin ? electronic::Smearing::fermi_dirac : electronic::Smearing::none;
     m.degauss = .08;
+    if (mp)
+        m.smearing = electronic::Smearing::methfessel_paxton;
     m.extra_bands = 2;
     PWSetup p;
     PWWorkspace ws;
@@ -288,7 +290,7 @@ void run(bool spin) {
                 "E_internal_Ha=%.17g max_dW_Ha=%.17g metadata_invariance=1 "
                 "rejects=%d primal_energy_calls=%d SCF_calls=0 band_sweeps=1 "
                 "spin_band_solves=%d\n",
-                spin ? "UKS_FD_PBEsol" : "RKS_fixed_PBEsol",
+                mp ? "UKS_MP1_PBEsol" : spin ? "UKS_FD_PBEsol" : "RKS_fixed_PBEsol",
                 bands.density_mismatch_l2, result.total.energy_ha, maxerr,
                 rejects, energies + 1, bands.local_band_solves);
 }
@@ -300,4 +302,8 @@ TEST(FrozenFunctionalVirial,
 TEST(FrozenFunctionalVirial,
      AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksFermiDiracPbeSol) {
     EXPECT_NO_THROW(run(true));
+}
+TEST(FrozenFunctionalVirial,
+     AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksMp1PbeSol) {
+    EXPECT_NO_THROW(run(true, true));
 }

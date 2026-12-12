@@ -11,9 +11,12 @@ import importlib.metadata
 import json
 import math
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from benchmarks.framework.provenance import file_hash
-from benchmarks.framework.specification import Check, Participant, Row, System
+
+if TYPE_CHECKING:
+    from benchmarks.framework.specification import Participant, Row, System
 
 HARTREE_IN_EV = 27.211386245988
 BOHR_IN_ANGSTROM = 1.0 / 1.8897261245650618
@@ -36,11 +39,15 @@ class ScientificFailure(RuntimeError):
 
 
 def systems(*names: str) -> list[System]:
+    from benchmarks.framework.specification import System
+
     canonical = json.loads((Path(__file__).resolve().parents[1] / "systems/hf.json").read_text())
     return [System.model_validate(canonical[name]) for name in names]
 
 
 def eight_water_chain() -> System:
+    from benchmarks.framework.specification import System
+
     chain = systems("water_chain16")[0]
     return System(id="water_chain8", label="Eight-water chain",
                   tiers=["acceptance", "performance"], atomic_numbers=chain.atomic_numbers[:24],
@@ -48,6 +55,8 @@ def eight_water_chain() -> System:
 
 
 def participants(method: str, basis: str, task: str, guess: str) -> list[Participant]:
+    from benchmarks.framework.specification import Participant
+
     common = dict(entrypoint="benchmarks.scf.hf:atv_adapter", engine="atomiverse", role="atv")
     result = [Participant(id="atv.cpu", backend="cpu", required=True,
                           options={"max_memory_mb": 4000.0}, **common)]
@@ -71,6 +80,8 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
 
 def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
         guess: str = "hcore", energy_atol: float = 1e-8, neel: bool = False) -> Row:
+    from benchmarks.framework.specification import Check, Row
+
     model = dict(method=method, comparison_class="matched_accuracy", basis=basis, cartesian=basis in {"STO-3G", "6-31G", "6-31G*"},
                  init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-8, max_cycle=200,
                  damping=0.7 if method == "GHF" else 0.0,

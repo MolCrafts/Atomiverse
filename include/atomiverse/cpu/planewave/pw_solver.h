@@ -223,11 +223,12 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
-    /// Admitted LSDA/PBE-family RKS/UKS fixed, FD or Gaussian ensembles use
+    /// Admitted LSDA/PBE-family RKS/UKS fixed, FD, Gaussian or MP1 ensembles use
     /// a closed-form six-component orbital-functional virial and one unstrained
-    /// final-band sweep, shared with forces in a combined request. Fixed/Gaussian
+    /// final-band sweep, shared with forces in a combined request. MP1 retains
+    /// signed occupations without adding a separate entropy pressure.
     /// Fixed LSDA UKS at actual Gamma also supports canonical empty beta
-    /// (Na>0, Nb=0); other nominally empty fixed/Gaussian channels retain
+    /// (Na>0, Nb=0); other nominally empty fixed/Gaussian/MP channels retain
     /// the numerical path. Reference SCF
     /// metadata is preserved. The same tensor supports general k meshes with one
     /// distributed sweep. Fixed band-index filling imposes explicit occupations
@@ -386,6 +387,8 @@ pw_forces_fd(const cpu::Frame& frame, const PW& method, double h_ang = 1e-3);
 /// @param frame Geometry [Å]; not mutated.
 /// @param method Plane-wave method members.
 /// @param h Dimensionless strain step (must be > 0).
+/// @return Six compression-positive Voigt components in the frame stress units.
+/// @throws std::runtime_error if a strained SCF fails to converge.
 std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method,
                                    double h = 2e-3);
 

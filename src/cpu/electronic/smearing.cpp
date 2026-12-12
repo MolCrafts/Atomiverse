@@ -22,6 +22,9 @@ constexpr AccReal kFermiDiracEntropyCutoff = AccReal(36);
 // within maxiter = 300 steps.
 constexpr AccReal kFermiCountTolerance = AccReal(1e-10);
 constexpr int kFermiBisectionSteps = 300;
+// Signed MP1 counts can need more damped Newton steps than a nonnegative
+// filling; the cap matches the bisection budget.
+constexpr int kFermiNewtonSteps = 300;
 
 // Gaussian-weighted, coefficient-normalized Hermite recurrence. Keeping
 // A_n H_m exp(-x^2) together avoids factorial/polynomial overflow. At |x|>40
@@ -243,7 +246,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals,
     // accepts an already-correct plateau, then minimizes [N(mu)-Ntarget]^2.
     AccReal mu = bisect(Smearing::gaussian);
     AccReal residual = count(mu, kind) - n_elec;
-    for (int it = 0; it < 100; ++it) {
+    for (int it = 0; it < kFermiNewtonSteps; ++it) {
         if (std::abs(residual) <= count_tol)
             return mu;
         AccReal first = 0, second = 0;

@@ -1,11 +1,12 @@
 """Oracle-output parsing only; these synthetic numbers are not physics pins."""
 
 import importlib
+from types import SimpleNamespace
 
 import pytest
 
 from benchmarks.periodic.adapters import qe_observables
-from benchmarks.periodic.bench_pw import SPEC
+from benchmarks.scf.hf import ScientificFailure
 
 capture = importlib.import_module("tools.qe_oracle.inputs.pw-spin-smear-stress.capture")
 
@@ -39,13 +40,20 @@ def test_verbose_qe_force_components_cannot_be_mistaken_for_total_forces():
     # The Voigt map must take xy,xz,yz, independently of row flattening.
     stress = result["stress_voigt_ev_ang3"]
     assert [v / stress[0] for v in stress] == pytest.approx([1, 2, 3, 4, 5, 6])
-    _, observed = qe_observables(output, SPEC.rows[0].systems[0], fermi_dirac=True)
+    system = SimpleNamespace(atomic_numbers=[14, 14], spin=0)
+    _, observed = qe_observables(output, system, fermi_dirac=True)
     assert observed["energy_hartree"] == -1.25
     assert observed["forces_hartree_per_bohr"] == [
         [0.05, 0.1, 0.15],
         [-0.05, -0.1, -0.15],
     ]
     assert observed["stress"] == pytest.approx(stress)
+    positive = "Methfessel-Paxton smearing\n" + output.replace("-0.004 Ry", "0.004 Ry")
+    _, mp = qe_observables(positive, system, fermi_dirac=False, mp1=True)
+    assert mp["entropy_energy_ry"] == 0.004
+    assert mp["energy_hartree"] == -1.25
+    with pytest.raises(ScientificFailure):
+        qe_observables(positive, system, fermi_dirac=True)
 
 
 def test_unfinished_external_output_cannot_claim_convergence_or_stress():

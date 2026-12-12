@@ -77,9 +77,37 @@ def parse(text):
     return result
 
 
+def capture_mp1(binary, deck, out, timeout):
+    out.mkdir(parents=True)
+    potential = deck.parent / deck.read_text().split('ATOMIC_SPECIES\n')[1].split()[2]
+    shutil.copy2(potential, out)
+    shutil.copy2(deck, out / 'case.in')
+    log = out / 'qe.out'
+    with log.open('w') as stream:
+        subprocess.run([str(binary), '-in', 'case.in'], cwd=out, check=True,
+                       stdout=stream, stderr=subprocess.STDOUT, timeout=timeout)
+    text = log.read_text()
+    data = parse(text)
+    tensor = data['stress_tensor_ry_bohr3']
+    forces = data['forces_ry_bohr']
+    nat = int(re.search(r'\bnat=(\d+)', deck.read_text())[1])
+    if (not re.search(r'Program PWSCF\s+v\.\s*7\.6\s', data['engine'] or '')
+            or 'Methfessel-Paxton smearing' not in text
+            or not data['converged'] or len(forces) != nat or not tensor
+            or any(len(row) != 3 for row in tensor + forces)
+            or not all(value is not None and math.isfinite(value) for value in
+                       [data['energy_ry'], data['entropy_energy_ry'],
+                        *(v for row in tensor + forces for v in row)])):
+        raise ValueError(f'Incomplete QE 7.6 MP1 result: {deck}')
+    data.update(case=deck.stem, input_sha256=sha(deck), output_sha256=sha(log),
+                potential_sha256=sha(potential))
+    print(json.dumps(data, allow_nan=False, sort_keys=True))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument('--mp1-deck', type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--parse-existing", action="store_true")
@@ -94,6 +122,8 @@ def main():
         help="Probe MP1 at 0.04/0.12 Ry with both functionals",
     )
     args = parser.parse_args()
+    if args.mp1_deck:
+        return capture_mp1(args.binary, args.mp1_deck, args.out, args.timeout)
     if args.matrix and args.mp_probe:
         parser.error("--matrix and --mp-probe are separate captures")
     if args.parse_existing:
