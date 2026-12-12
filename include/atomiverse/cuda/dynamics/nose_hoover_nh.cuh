@@ -61,7 +61,17 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     }
     /// @return The constructor `dt` [fs].
     double timestep() const override { return dt_; }
-    /// @brief Construct MTK NPT (mirror of cpu::md::NoseHooverNH; no Config bag).
+    /// @brief Construct the FixNH integrator for temperature or pressure coupling.
+    /// @param T_target Target or barostat reference temperature [run temperature units].
+    /// @param tau_T Thermostat damping time [run time units], zero for NPH.
+    /// @param P_target Target pressure [run pressure units].
+    /// @param tau_P Barostat damping time [run time units], zero for NVT.
+    /// @param dt Outermost timestep [run time units].
+    /// @param drag Dimensionless chain damping factor.
+    /// @param mtchain Number of thermostat chain variables.
+    /// @param mpchain Number of barostat chain variables.
+    /// @param couple_axis Axes whose lengths respond to pressure.
+    /// @param T_stop Final temperature of the ramp [run temperature units].
     NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P,
                  double dt, double drag = 0.0, int mtchain = 3, int mpchain = 3,
                  std::array<bool, 3> couple_axis = {true, true, true},
@@ -79,11 +89,14 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider {
     /// @return Live thermostat setpoint [K] — for observers.
     double T_target() const noexcept { return T_live_; }
     /// @brief Whether the atom thermostat runs (`tau_T > 0`).
+    /// @return True when temperature coupling is enabled.
     bool thermostat() const noexcept { return thermostat_; }
     /// @brief Whether the barostat runs (`tau_P > 0`; 0 is `fix nvt`).
+    /// @return True when pressure coupling is enabled.
     bool barostat() const noexcept { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
+    /// @return Thermostat target or barostat reference temperature [run temperature units].
     double reference_temperature() const noexcept {
         return thermostat_ ? T_live_ : t0_;
     }

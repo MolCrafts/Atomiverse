@@ -34,3 +34,11 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::Metropolis
 
 ::: ATV::cpu::DriverNode
+
+::: ATV::cpu::Component::respa_term
+
+::: ATV::cpu::Component::supports_respa
+
+::: ATV::cuda::Component::respa_term
+
+::: ATV::cuda::Component::supports_respa

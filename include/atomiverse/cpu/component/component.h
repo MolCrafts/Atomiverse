@@ -208,12 +208,14 @@ class Component {
     /// @brief The force-field term this component computes, which places it
     ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
     ///        none for anything else.
+    /// @return Force kind, or an empty optional for a component without a force term.
     virtual std::optional<ATV::md::RespaTerm> respa_term() const {
         return std::nullopt;
     }
     /// @brief Whether this component runs correctly under `run_style respa`
     ///        (LAMMPS `*_respa` hooks). It then reads `ctx.md.respa_level` /
     ///        `respa_loop`; the rule is `ATV::md::respa_op_levels`.
+    /// @return True when the component implements the required level hooks.
     virtual bool supports_respa() const { return false; }
 
     virtual Scheduling scheduling() const { return Scheduling::blocking; }

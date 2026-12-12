@@ -7,10 +7,12 @@ namespace ATV::cpu {
 /// @brief LAMMPS class2 bond with per-type physical coefficients.
 class BondClass2 final : public Bond {
   public:
+    /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by original topology type ID.
     explicit BondClass2(std::vector<BondClass2Coeff> rows);
     std::string name() const override { return "bond/class2"; }
     /// @brief Validated rows sorted by topology type ID.
+    /// @return Validated coefficient rows in run units.
     const std::vector<BondClass2Coeff>& rows() const { return rows_; }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { cache_.clear(); }

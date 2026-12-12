@@ -633,8 +633,7 @@ discussed in detail here:
 - **`Deform`** — affine box deformation for NVT-deformation studies.
   Implemented in `cpu/dynamics/deform.h`.
 - **`NoseHooverNH`** — a single integrator that does both thermostat
-  and barostat work, implemented as a Martyna–Tobias–Klein chain. Used
-  by `tests/cpu/dynamics/test_md.cpp::NoseHooverNH`. Prefer it over the
+  and barostat work, implemented as a Martyna–Tobias–Klein chain. Prefer it over the
   Berendsen barostat when you need rigorous NPT statistics.
 - **MPI sub-namespace under `cpu::md::mpi`** — domain decomposition,
   halo exchange, atom migration. Single-rank runs ship every MPI

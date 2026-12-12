@@ -12,8 +12,10 @@
 
 namespace ATV::cuda {
 
+/// @brief Evaluate the class2 bond energy, forces and virial.
 class BondClass2 final : public Bond {
   public:
+    /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by the original topology
     ///        type ID (the CPU `BondClass2` rows).
     explicit BondClass2(std::vector<BondClass2Coeff> rows);

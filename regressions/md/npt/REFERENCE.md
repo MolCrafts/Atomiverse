@@ -67,7 +67,7 @@ Martyna, Tobias and Klein, JCP 101, 4177 (1994), doi:10.1063/1.467468.
 Martyna, Tobias, Klein, *J. Chem. Phys.* **101**, 4177 (1994) — MTK barostat;
 NPH is the thermostat-free subset (conserved extended enthalpy). Step-by-step
 agreement with LAMMPS `fix nph` is tested in
-`tests/cpu/dynamics/test_lammps_units_parity.cpp` (`NphMatchesLammpsFixNph`).
+`benchmarks/compare/lammps-units/lammps_units.cpp` (`NphMatchesLammpsFixNph`).
 
 ### Re-run (2026-11-15)
 
@@ -87,7 +87,7 @@ algorithm. Compiled on its own the same way: PASS, max |ΔH|/max(1,|H₀|) =
 larger drift than the old integrator's is FixNH NPH on this expanding,
 truncated-LJ cell, not a porting error: the step-by-step agreement with
 LAMMPS `fix nph` is `NphMatchesLammpsFixNph` in
-`tests/cpu/dynamics/test_lammps_units_parity.cpp`.
+`benchmarks/compare/lammps-units/lammps_units.cpp`.
 
 
 ## pr_npt_lj — Parrinello–Rahman NPT on compressed LJ argon

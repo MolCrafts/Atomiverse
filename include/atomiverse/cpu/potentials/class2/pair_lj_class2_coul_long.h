@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/potentials/class2/lj_class2_table.h"
 namespace ATV::cpu {
+/// @brief Evaluate the 9–6 Lennard-Jones and screened Coulomb interaction.
 class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
   public:
     /// @brief Construct a LAMMPS lj/class2/coul/long pair.
@@ -33,16 +34,22 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
         return {LongRangeRole::RealSpace, alpha_, AccReal(coul_cutoff_), 0};
     }
     /// @brief Constructor rows, as given [energy, length].
+    /// @return Validated coefficient rows in run units.
     const std::vector<LJTypeCoeff>& rows() const { return rows_; }
     /// @brief Ewald splitting parameter [inverse length].
+    /// @return Ewald splitting parameter [inverse length].
     double alpha() const { return alpha_; }
     /// @brief Coulomb and default LJ cutoff [length].
+    /// @return Real-space Coulomb cutoff [length].
     double coulomb_cutoff() const { return coul_cutoff_; }
     /// @brief LJ weights of 1-2, 1-3 and 1-4 neighbors.
+    /// @return Lennard-Jones weights at bond distances one through three [dimensionless].
     const std::array<double, 3>& lj_weights() const { return lj_weights_; }
     /// @brief Coulomb weights of 1-2, 1-3 and 1-4 neighbors.
+    /// @return Coulomb weights at bond distances one through three [dimensionless].
     const std::array<double, 3>& coul_weights() const { return coul_weights_; }
     /// @brief Whether the LJ tail energy and virial are included.
+    /// @return True when the homogeneous tail correction is enabled.
     bool tail() const { return tail_; }
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { walk_.destroy(); }

@@ -48,6 +48,7 @@ struct RespaEvent {
 /// 0-based indices for the driver.
 class Respa {
   public:
+    /// @brief Construct the schedule from adjacent-level subdivision counts.
     /// @param loop `n1 ... n(N-1)`: level k+1 runs `loop[k]` times per step
     ///             of level k+2. N = `loop.size() + 1` levels.
     explicit Respa(std::vector<int> loop) : loop_(std::move(loop)) {
@@ -63,6 +64,8 @@ class Respa {
     }
 
     /// @brief LAMMPS keyword `bond|angle|dihedral|improper|pair|kspace L`.
+    /// @param term Force kind to assign.
+    /// @return This schedule.
     /// @param level 1 (innermost) to N (outermost).
     Respa& set_level(RespaTerm term, int level) {
         if (level < 1 || level > levels())
@@ -73,11 +76,16 @@ class Respa {
         return *this;
     }
 
+    /// @brief Read the number of integration levels.
     /// @return N, the number of levels.
     int levels() const { return static_cast<int>(loop_.size()); }
+    /// @brief Read the subdivision count.
+    /// @param level Zero-based level index.
     /// @return Steps of `level` (0-based) per step of the next level out;
     ///         1 for the outermost level.
     int loop(int level) const { return loop_.at(level); }
+    /// @brief Resolve the level assigned to a force kind.
+    /// @param term Force kind to locate.
     /// @return The 0-based level that computes `term`.
     int level(RespaTerm term) const { return resolved()[index(term)]; }
 
@@ -92,13 +100,15 @@ class Respa {
                     "run_style respa: levels must not decrease in the order "
                     "bond, angle, dihedral, improper, pair, kspace");
     }
+    /// @brief Locate the level advanced once per run timestep.
     /// @return 0-based outermost level.
     int outermost() const { return levels() - 1; }
 
     /// @brief Timestep of one level (LAMMPS `Respa::reset_dt`,
     ///        `step_respa[level]`).
     /// @param level 0-based level.
-    /// @param dt The run timestep, which is the outermost level's.
+    /// @param dt Outermost timestep [run time units].
+    /// @return Timestep at the requested level [run time units].
     double step(int level, double dt) const {
         for (int k = levels() - 2; k >= level; --k)
             dt /= loop_[k];
@@ -108,6 +118,7 @@ class Respa {
     /// @brief One step as LAMMPS `Respa::run` walks it: `recurse(N-1)`.
     ///        The caller then sums the levels (`sum_flevel_f`) and runs
     ///        end_of_step.
+    /// @return Ordered operations for one outer timestep.
     std::vector<RespaEvent> step_events() const {
         std::vector<RespaEvent> events;
         recurse(outermost(), events);
@@ -163,6 +174,9 @@ class Respa {
 /// component of those phases is refused: LAMMPS would call none of its
 /// hooks, and it must not run silently on the wrong level. Neighbor and
 /// end-of-step phases run once per step, as under Verlet.
+/// @param plan Compiled MD phases and their mounted components.
+/// @param respa Validated integration schedule.
+/// @return Level indices by phase and operation, with -1 for all levels.
 /// @throws std::invalid_argument naming the first refused component.
 template <class Component>
 std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan,

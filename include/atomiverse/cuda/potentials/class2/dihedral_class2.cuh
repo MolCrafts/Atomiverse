@@ -12,8 +12,10 @@
 
 namespace ATV::cuda {
 
+/// @brief Evaluate the class2 dihedral energy, forces and virial.
 class DihedralClass2 final : public Dihedral {
   public:
+    /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by the original topology
     ///        type ID (the CPU `DihedralClass2` rows).
     explicit DihedralClass2(std::vector<DihedralClass2Coeff> rows);

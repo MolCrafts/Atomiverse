@@ -493,11 +493,8 @@ regressions — `lj_argon` (NVE
 drift), `npt_lj_mtk` (diagonal
 MTK NPT), `pr_npt_lj`
 (full-cell Parrinello-Rahman) and
-`nph_lj` (thermostat-free NPH) and the categorical
-setter wiring in
-[`tests/cpu/dynamics/test_md_set_api.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/dynamics/test_md_set_api.cpp).
-Multi-rank NPT correctness (box consistency across ranks) is covered by
-[`tests/mpi/test_nose_hoover_nh_multirank.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/mpi/test_nose_hoover_nh_multirank.cpp).
+`nph_lj` (thermostat-free NPH).
+The LAMMPS units comparison includes NPH trajectories in real, metal and LJ units.
 The ensemble-means-vs-LAMMPS comparison is the designated external validation
 case; the LJ comparison lives in
 [`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps).

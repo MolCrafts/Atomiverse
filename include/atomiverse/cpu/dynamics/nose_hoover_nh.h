@@ -141,8 +141,8 @@ namespace md {
 /// ── Couple xy + constant surface tension (surface-tension-coupling) ─
 ///
 /// `set_couple_xy(true)` mirrors LAMMPS `fix npt … couple xy`: average
-/// the lateral stresses \((P_{xx}+P_{yy})/2\), keep
-/// \(\dot\varepsilon_x=\dot\varepsilon_y\), and leave \(z\) independent
+/// the lateral stresses \f$(P_{xx}+P_{yy})/2\f$, keep
+/// \f$\dot\varepsilon_x=\dot\varepsilon_y\f$, and leave \f$z\f$ independent
 /// (no full-ISO three-axis pressure average).
 ///
 /// `set_surface_tension(γ, n_surf)` enables couple-xy and the constant
@@ -150,8 +150,8 @@ namespace md {
 ///
 ///     P_⊥(t) = P_target − n_surf · γ / L_z(t),   P_z = P_target
 ///
-/// with \(γ\) in eV/Å² and \(P\) in eV/Å³. Instantaneous planar
-/// \(\gamma_\mathrm{inst} = L_z/2 · (P_{zz} - (P_{xx}+P_{yy})/2)\).
+/// with \f$γ\f$ in eV/Å² and \f$P\f$ in eV/Å³. Instantaneous planar
+/// \f$\gamma_\mathrm{inst} = L_z/2 · (P_{zz} - (P_{xx}+P_{yy})/2)\f$.
 ///
 /// ── Continuous temperature ramp (msu-pe-align-01) ────────────────────
 ///
@@ -174,20 +174,20 @@ namespace md {
 class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
   public:
     /// @brief Construct the FixNH integrator (parameters assigned immediately).
-    /// @param T_target Target temperature [K] (also ramp start). With
+    /// @param T_target Target temperature [run temperature units] (also ramp start). With
     ///                 `tau_T == 0`: the barostat reference temperature
     ///                 (LAMMPS `ptemp`); <= 0 takes the starting temperature.
-    /// @param tau_T Thermostat coupling time [fs] (LAMMPS Tdamp); 0 turns
+    /// @param tau_T Thermostat coupling time [run time units] (LAMMPS Tdamp); 0 turns
     ///              the atom thermostat off (`fix nph`).
     /// @param P_target Target pressure [style pressure] (LAMMPS sign, positive compressive).
-    /// @param tau_P Barostat coupling time [fs] (LAMMPS Pdamp); 0 turns
+    /// @param tau_P Barostat coupling time [run time units] (LAMMPS Pdamp); 0 turns
     ///              the barostat off (`fix nvt`).
-    /// @param dt Timestep [fs].
+    /// @param dt Timestep [run time units].
     /// @param drag Empirical NHC drag (LAMMPS drag); 0 disables.
     /// @param mtchain Atom-NHC chain length (default 3).
     /// @param mpchain Baro-NHC chain length (default 3).
     /// @param couple_axis Per-axis barostat enable {x,y,z}.
-    /// @param T_stop Ramp end T [K]; <0 folds to T_target (no ramp).
+    /// @param T_stop Ramp end T [run temperature units]; <0 folds to T_target (no ramp).
     NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P,
                  double dt, double drag = 0.0, int mtchain = 3, int mpchain = 3,
                  std::array<bool, 3> couple_axis = {true, true, true},
@@ -212,9 +212,9 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
         return *this;
     }
 
-    /// @brief Enable LAMMPS-style `couple xy` (lockstep \(L_x,L_y\)).
+    /// @brief Enable LAMMPS-style `couple xy` (lockstep \f$L_x,L_y\f$).
     /// @param on When true, average lateral pressures and force
-    ///           \(\dot\varepsilon_x=\dot\varepsilon_y\).
+    ///           \f$\dot\varepsilon_x=\dot\varepsilon_y\f$.
     /// @return `*this` for chaining.
     NoseHooverNH& set_couple_xy(bool on = true) {
         couple_xy_ = on;
@@ -222,7 +222,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     }
 
     /// @brief Constant surface-tension target (implies couple xy).
-    /// @param gamma Surface tension \(\gamma\) [energy/length², style units:
+    /// @param gamma Surface tension \f$\gamma\f$ [energy/length², style units:
     ///              eV/Å² metal, kcal/mol/Å² real]; P_⊥ = P_n − n γ/L_z with
     ///              P_n/nktv2p in energy/volume.
     /// @param n_surfaces Number of interfaces (default 2 for a PBC slab).
@@ -236,7 +236,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
 
     /// @brief Whether couple-xy lockstep is active.
     bool couple_xy() const { return couple_xy_; }
-    /// @brief Target surface tension [eV/Å²] (0 ⇒ no \(P_\perp\) offset).
+    /// @brief Target surface tension [eV/Å²] (0 ⇒ no \f$P_\perp\f$ offset).
     double surface_tension() const { return gamma_; }
     /// @brief Number of planar interfaces in the surface-tension formula.
     int n_surfaces() const { return n_surfaces_; }
@@ -248,11 +248,14 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     ///        kicks on every level, remap and drift innermost).
     bool supports_respa() const override { return true; }
     /// @brief Whether the atom thermostat runs (`tau_T > 0`).
+    /// @return True when temperature coupling is enabled.
     bool thermostat() const { return thermostat_; }
     /// @brief Whether the barostat runs (`tau_P > 0`).
+    /// @return True when pressure coupling is enabled.
     bool barostat() const { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
+    /// @return Thermostat target or barostat reference temperature [run temperature units].
     double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
     const cpu::TimestepProvider* as_timestep_provider() const override {
         return this;
@@ -304,11 +307,11 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     std::array<bool, 3> couple_axis_;
     /// @brief Count of `true` entries in `couple_axis_` — LAMMPS `pdim`.
     int pdim_ = 3;
-    /// @brief LAMMPS `couple xy`: lockstep lateral edges + average \(P_{xx},P_{yy}\).
+    /// @brief LAMMPS `couple xy`: lockstep lateral edges + average \f$P_{xx},P_{yy}\f$.
     bool couple_xy_ = false;
-    /// @brief Target surface tension [eV/Å²]; 0 disables the \(P_\perp\) offset.
+    /// @brief Target surface tension [eV/Å²]; 0 disables the \f$P_\perp\f$ offset.
     double gamma_ = 0.0;
-    /// @brief Surfaces in \(\gamma\) formula (default 2 for one slab + PBC).
+    /// @brief Surfaces in \f$\gamma\f$ formula (default 2 for one slab + PBC).
     int n_surfaces_ = 2;
 
     // Temperature-ramp run span (LAMMPS `update->beginstep` / `endstep`).

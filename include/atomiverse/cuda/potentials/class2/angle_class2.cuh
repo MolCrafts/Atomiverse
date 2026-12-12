@@ -12,8 +12,10 @@
 
 namespace ATV::cuda {
 
+/// @brief Evaluate the class2 angle energy, forces and virial.
 class AngleClass2 final : public Angle {
   public:
+    /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by the original topology
     ///        type ID (the CPU `AngleClass2` rows).
     explicit AngleClass2(std::vector<AngleClass2Coeff> rows);

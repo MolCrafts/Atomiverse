@@ -262,6 +262,7 @@ class MD : public Driver<ATV::md::Phase> {
         respa_.emplace(std::move(schedule));
         return *this;
     }
+    /// @brief Inspect this driver’s integration schedule.
     /// @return The rRESPA schedule, or null for velocity Verlet.
     const ATV::md::Respa* respa() const { return respa_ ? &*respa_ : nullptr; }
 
