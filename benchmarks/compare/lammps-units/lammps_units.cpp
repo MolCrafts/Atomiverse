@@ -1,6 +1,6 @@
 /// @file benchmarks/compare/lammps-units/lammps_units.cpp
 /// @brief Classical MD in LAMMPS `units lj|real|metal|si|electron` against
-///        stock LAMMPS on the same input decks (tests/data/lammps_units).
+///        stock LAMMPS on the same input decks (benchmarks/compare/lammps-units/data).
 ///
 /// Each style's system (data.lmp + system.ff, coefficients in that style's
 /// own units, read without any conversion) is run with `Driver::set_units`

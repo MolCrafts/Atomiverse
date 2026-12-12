@@ -16,7 +16,7 @@ namespace {
 using ATV::md::Respa;
 using T = ATV::md::RespaTerm;
 
-TEST(Respa, DefaultsPutBondedTermsInnermostAndPairOutermost) {
+TEST(Respa, ConstructorPutsBondedTermsInnermostAndPairOutermost) {
     // run_style respa 3 2 2: no keywords.
     const Respa r({2, 2});
     EXPECT_EQ(r.levels(), 3);
@@ -29,7 +29,7 @@ TEST(Respa, DefaultsPutBondedTermsInnermostAndPairOutermost) {
     EXPECT_EQ(r.level(T::kspace), 2);
 }
 
-TEST(Respa, UnsetTermsFollowTheTermBefore) {
+TEST(Respa, SetLevelMakesUnsetTermsFollowTheTermBefore) {
     // run_style respa 3 2 2 angle 2: dihedral and improper follow angle.
     Respa r({2, 2});
     r.set_level(T::angle, 2);
@@ -43,7 +43,7 @@ TEST(Respa, UnsetTermsFollowTheTermBefore) {
     EXPECT_NO_THROW(r.check());
 }
 
-TEST(Respa, LevelStepsDivideTheRunStep) {
+TEST(Respa, StepDividesTheRunStep) {
     // run_style respa 3 2 4 with timestep 2.0: 2.0, 1.0, 0.25.
     const Respa r({4, 2});
     EXPECT_EQ(r.loop(0), 4);
@@ -54,7 +54,7 @@ TEST(Respa, LevelStepsDivideTheRunStep) {
     EXPECT_DOUBLE_EQ(r.step(0, 2.0), 0.25);
 }
 
-TEST(Respa, LevelsMustNotDecreaseFromBondToKspace) {
+TEST(Respa, CheckRejectsDecreasingLevelsFromBondToKspace) {
     Respa r({4});
     r.set_level(T::bond, 2).set_level(T::pair, 1);
     EXPECT_THROW(r.check(), std::invalid_argument);
@@ -83,7 +83,7 @@ TEST(Respa, StepEventsFollowLammpsRecurse) {
     }
 }
 
-TEST(Respa, ThreeLevelsReachTheInnermostLevelLoopProductTimes) {
+TEST(Respa, StepEventsReachTheInnermostLevelLoopProductTimes) {
     // run_style respa 3 2 3: 2 * 3 = 6 innermost passes per step.
     using K = ATV::md::RespaEvent::Kind;
     int inner = 0, middle = 0, neighbor = 0;
@@ -97,7 +97,7 @@ TEST(Respa, ThreeLevelsReachTheInnermostLevelLoopProductTimes) {
     EXPECT_EQ(neighbor, 1);
 }
 
-TEST(Respa, RejectsMalformedSchedules) {
+TEST(Respa, ConstructorRejectsMalformedSchedules) {
     EXPECT_THROW(Respa({}), std::invalid_argument);
     EXPECT_THROW(Respa({0}), std::invalid_argument);
     Respa r({4});
@@ -105,4 +105,18 @@ TEST(Respa, RejectsMalformedSchedules) {
     EXPECT_THROW(r.set_level(T::pair, 3), std::invalid_argument);
 }
 
+struct UnsupportedComponent {
+    std::optional<T> respa_term() const { return std::nullopt; }
+    bool supports_respa() const { return false; }
+    std::string name() const { return "unsupported"; }
+};
+
+TEST(Respa, RespaOpLevelsRejectsForceWithoutLevelHooks) {
+    UnsupportedComponent component;
+    ATV::Plan<UnsupportedComponent> plan;
+    plan.slots.push_back(
+        {ATV::slot_of(ATV::md::Phase::post_force), {{&component}}});
+    EXPECT_THROW(ATV::md::respa_op_levels(plan, Respa({4})),
+                 std::invalid_argument);
+}
 } // namespace

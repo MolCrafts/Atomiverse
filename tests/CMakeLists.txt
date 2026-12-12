@@ -59,6 +59,10 @@ function(atv_unit_test file)
         endif()
         set(labels cuda)
     endif()
+    if(file MATCHES "^cuda/potentials/class2/")
+        set_source_files_properties(${file} PROPERTIES COMPILE_OPTIONS
+            "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
+    endif()
     set(path ${CMAKE_CURRENT_SOURCE_DIR}/${file})
     if(NOT EXISTS ${path})
         message(FATAL_ERROR "atv_unit_test: ${file} does not exist")
@@ -136,7 +140,6 @@ function(atv_unit_test file)
 endfunction()
 
 # ── core ──────────────────────────────────────────────────────────────
-atv_unit_test(core/test_respa.cpp)
 atv_unit_test(core/test_binding.cpp)
 atv_unit_test(core/test_csvr.cpp)
 atv_unit_test(core/test_driver_template.cpp REQUIRES EVALUATE)
@@ -159,6 +162,7 @@ atv_unit_test(core/test_pppm_ik.cpp)
 atv_unit_test(core/test_quantity.cpp)
 atv_unit_test(core/test_real_harmonics.cpp)
 atv_unit_test(core/test_report.cpp)
+atv_unit_test(core/test_respa.cpp REQUIRES MD)
 atv_unit_test(core/test_sllod_flow.cpp REQUIRES MD)
 atv_unit_test(core/test_stage.cpp)
 atv_unit_test(core/test_thermo_style.cpp)
@@ -196,10 +200,6 @@ atv_unit_test(app/test_interpreter_locator.cpp
     INCLUDES ${CMAKE_SOURCE_DIR}/app/atomiverse)
 
 # ── cpu/asynchronous ──────────────────────────────────────────────────
-atv_unit_test(cpu/potentials/class2/test_improper_class2.cpp REQUIRES CLASS2)
-atv_unit_test(cpu/potentials/class2/test_dihedral_class2.cpp REQUIRES CLASS2)
-atv_unit_test(cpu/potentials/class2/test_bond_angle_class2.cpp REQUIRES CLASS2)
-atv_unit_test(cpu/potentials/class2/test_pair_lj_class2_coul_long.cpp REQUIRES CLASS2 EVALUATE)
 atv_unit_test(cpu/asynchronous/test_async_consumer.cpp REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/asynchronous/test_capture_buffer.cpp REQUIRES MD NEIGHBOR POTENTIALS)
 
@@ -274,7 +274,6 @@ atv_unit_test(cpu/dynamics/test_gear_pc.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_md.cpp REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/dynamics/test_nose_hoover.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_nose_hoover_nh.cpp REQUIRES MD)
-atv_unit_test(cpu/dynamics/test_nph_integrator.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_nve_limit.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_nvt_sllod.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_parrinello_rahman_npt.cpp REQUIRES MD)
@@ -464,6 +463,11 @@ atv_unit_test(cpu/planewave/stages/test_pw_converged.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/stages/test_veff_stage.cpp REQUIRES PW)
 
 # ── cpu/potentials ────────────────────────────────────────────────────
+atv_unit_test(cpu/potentials/class2/test_angle_class2.cpp REQUIRES CLASS2)
+atv_unit_test(cpu/potentials/class2/test_bond_class2.cpp REQUIRES CLASS2)
+atv_unit_test(cpu/potentials/class2/test_dihedral_class2.cpp REQUIRES CLASS2)
+atv_unit_test(cpu/potentials/class2/test_improper_class2.cpp REQUIRES CLASS2)
+atv_unit_test(cpu/potentials/class2/test_pair_lj_class2_coul_long.cpp REQUIRES CLASS2)
 atv_unit_test(cpu/potentials/test_angle_cosine.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_harmonic.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_fene.cpp REQUIRES POTENTIALS)
@@ -640,8 +644,6 @@ atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES HF)
 atv_unit_test(cpu/xc/test_xc_internal.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────
-atv_unit_test(cuda/potentials/class2/test_bonded_class2.cu REQUIRES CLASS2 EVALUATE)
-atv_unit_test(cuda/potentials/class2/test_pair_lj_class2_coul_long.cu REQUIRES CLASS2 EVALUATE)
 atv_unit_test(cuda/asynchronous/test_capture_buffer.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 
 # ── cuda/communication ────────────────────────────────────────────────
@@ -734,12 +736,7 @@ atv_unit_test(cuda/neighbor/test_atom_cell_sort.cu
     INCLUDES ${CMAKE_SOURCE_DIR}/src/cuda/neighbor)
 atv_unit_test(cuda/neighbor/test_hilbert.cu REQUIRES NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_neighbor_list.cu REQUIRES NEIGHBOR)
-atv_unit_test(cuda/dynamics/test_hip_skin_gate.cu REQUIRES HIP MD NEIGHBOR POTENTIALS OWN_EXE)
-if(TARGET test_cuda_dynamics_hip_skin_gate)
-    target_link_options(test_cuda_dynamics_hip_skin_gate PRIVATE
-        "LINKER:--wrap=hipStreamSynchronize" "LINKER:--wrap=hipEventSynchronize"
-        "LINKER:--wrap=hipDeviceSynchronize" "LINKER:--wrap=hipMemcpy")
-endif()
+atv_unit_test(cuda/neighbor/test_sort_and_cluster.cu REQUIRES HIP NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_nlist_impl.cu REQUIRES NEIGHBOR)
 
 # ── cuda/observe ──────────────────────────────────────────────────────
@@ -765,6 +762,11 @@ atv_unit_test(cuda/planewave/internal/test_veff.cu REQUIRES PW OWN_EXE LINK CUDA
 atv_unit_test(cuda/planewave/internal/test_xc_frozen_virial.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 
 # ── cuda/potentials ───────────────────────────────────────────────────
+atv_unit_test(cuda/potentials/class2/test_angle_class2.cu REQUIRES CLASS2)
+atv_unit_test(cuda/potentials/class2/test_bond_class2.cu REQUIRES CLASS2)
+atv_unit_test(cuda/potentials/class2/test_dihedral_class2.cu REQUIRES CLASS2)
+atv_unit_test(cuda/potentials/class2/test_improper_class2.cu REQUIRES CLASS2)
+atv_unit_test(cuda/potentials/class2/test_pair_lj_class2_coul_long.cu REQUIRES CLASS2 NEIGHBOR)
 atv_unit_test(cuda/potentials/test_angle_cosine.cu REQUIRES POTENTIALS)
 atv_unit_test(cuda/potentials/test_angle_harmonic.cu REQUIRES POTENTIALS)
 atv_unit_test(cuda/potentials/test_bond_fene.cu REQUIRES MD NEIGHBOR POTENTIALS)
@@ -899,6 +901,11 @@ if(_atv_unit_cuda_sources)
         add_custom_target(atv_hip_tests DEPENDS atv_tests_cuda ${_atv_hip_tests})
     endif()
     add_executable(atv_tests_cuda ${_atv_unit_cuda_sources})
+    if(ATV_BUILD_HIP)
+        target_link_options(atv_tests_cuda PRIVATE
+            "LINKER:--wrap=hipStreamSynchronize" "LINKER:--wrap=hipEventSynchronize"
+            "LINKER:--wrap=hipDeviceSynchronize" "LINKER:--wrap=hipMemcpy")
+    endif()
     target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest_main)
     target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20

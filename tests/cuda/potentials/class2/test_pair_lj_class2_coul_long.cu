@@ -10,16 +10,15 @@
 
 #include <gtest/gtest.h>
 
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/lj_type_coeff.h"
-#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
-#include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/class2/pair_lj_class2_coul_long.cuh"
 
@@ -73,25 +72,37 @@ cpu::Frame lattice(double box) {
 }
 
 cpu::Frame run_cpu(cpu::Frame f, bool tail) {
-    cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{kCut, kSkin, 1, 0, true});
-    eval.set_evaluator(
-        cpu::PairLJClass2CoulLong(rows(), kAlpha, kCut, kPcff, kPcff, tail));
-    eval.set_evaluator(cpu::KSpaceEwald(kAlpha, 1e-10));
-    eval.enable_timing(false);
-    eval.build();
-    eval.run(f);
+    cpu::md::NeighborList<> list{kCut, kSkin, 1, 0, true};
+    cpu::PairLJClass2CoulLong pair(rows(), kAlpha, kCut, kPcff, kPcff, tail);
+    test::PeriodicNeighborFixture fixture(f, kCut + kSkin,
+                                          pair.declare_ghosts());
+    auto& runtime = fixture.context;
+    list.build({runtime, f});
+    list.launch({runtime, f, 0, 0});
+    pair.build({runtime, f});
+    pair.launch({runtime, f, 0, 0, true, true});
+    runtime.md.comm->reverse_comm({runtime, f, 0, 0});
+    pair.destroy({runtime, f});
+    list.destroy({runtime, f});
     return f;
 }
 
 cpu::Frame run_cuda(cpu::Frame f, bool tail) {
-    cuda::Evaluate eval;
-    eval.set_neighbor(cuda::NeighborList{kCut, kSkin});
-    eval.set_evaluator(
-        cuda::PairLJClass2CoulLong(rows(), kAlpha, kCut, kPcff, kPcff, tail));
-    eval.set_evaluator(cuda::KSpaceEwald(kAlpha, 1e-10));
-    eval.build();
-    eval.run(f);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(f);
+    auto& runtime = backend.context();
+    auto& frame = backend.frame();
+    cuda::NeighborList list{kCut, kSkin};
+    cuda::PairLJClass2CoulLong pair(rows(), kAlpha, kCut, kPcff, kPcff, tail);
+    list.build({runtime, frame});
+    pair.build({runtime, frame});
+    list.launch({runtime, frame, 0, 0});
+    pair.launch({runtime, frame, 0, 0});
+    backend.retrieve(f);
+    pair.destroy({runtime, frame});
+    list.destroy({runtime, frame});
+    backend.shutdown();
     return f;
 }
 
@@ -131,13 +142,13 @@ void expect_parity(const cpu::Frame& g, const cpu::Frame& c) {
 // Typed table with sixthpower mixing and an explicit IJ row, real-space
 // Ewald, and ring/chain exceptions (1-2 and 1-3 at weight 0, 1-4 in the
 // tiles) all agree with the CPU style.
-TEST(CudaClass2Tile, TypedPairAndRingMask) {
+TEST(PairLJClass2CoulLong, LaunchTypedPairAndRingMask) {
     expect_parity(run_cuda(lattice(kBox), false),
                   run_cpu(lattice(kBox), false));
 }
 
 // The tail is read from the live cell: two volumes, each matching the CPU.
-TEST(CudaClass2Tail, ResidentVolume) {
+TEST(PairLJClass2CoulLong, LaunchResidentVolume) {
     for (double box : {kBox, 1.15 * kBox}) {
         const cpu::Frame c = run_cpu(lattice(box), true);
         const cpu::Frame g = run_cuda(lattice(box), true);
@@ -149,7 +160,7 @@ TEST(CudaClass2Tail, ResidentVolume) {
 }
 
 // A frame type without a diagonal row is refused, as on the CPU.
-TEST(CudaClass2Tile, MissingDiagonalRowThrows) {
+TEST(PairLJClass2CoulLong, BuildRejectsMissingDiagonalRow) {
     cpu::Frame f = lattice(kBox);
     f.span(kAtom_type)[7] = 3;
     EXPECT_THROW(run_cuda(std::move(f), false), std::invalid_argument);

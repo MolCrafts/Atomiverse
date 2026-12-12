@@ -564,3 +564,122 @@ TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
     nl.destroy(dctx);
     backend.shutdown();
 }
+
+#ifdef ATV_GPU_HIP
+#include <gtest/gtest.h>
+
+#include <vector>
+
+#include "../../../src/cuda/neighbor/nlist_impl.cuh"
+#include "atomiverse/core/stage.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/driver/backend.cuh"
+
+namespace {
+thread_local int* forbidden_calls = nullptr;
+
+class SyncAudit {
+  public:
+    SyncAudit() { forbidden_calls = &calls; }
+    ~SyncAudit() { forbidden_calls = nullptr; }
+    int calls = 0;
+};
+
+void record_sync() {
+    if (forbidden_calls)
+        ++*forbidden_calls;
+}
+} // namespace
+
+extern "C" hipError_t __real_hipStreamSynchronize(hipStream_t);
+extern "C" hipError_t __wrap_hipStreamSynchronize(hipStream_t stream) {
+    record_sync();
+    return __real_hipStreamSynchronize(stream);
+}
+
+extern "C" hipError_t __real_hipEventSynchronize(hipEvent_t);
+extern "C" hipError_t __wrap_hipEventSynchronize(hipEvent_t event) {
+    record_sync();
+    return __real_hipEventSynchronize(event);
+}
+
+extern "C" hipError_t __real_hipDeviceSynchronize();
+extern "C" hipError_t __wrap_hipDeviceSynchronize() {
+    record_sync();
+    return __real_hipDeviceSynchronize();
+}
+
+extern "C" hipError_t __real_hipMemcpy(void*, const void*, size_t,
+                                       hipMemcpyKind);
+extern "C" hipError_t __wrap_hipMemcpy(void* dst, const void* src, size_t bytes,
+                                       hipMemcpyKind kind) {
+    record_sync();
+    return __real_hipMemcpy(dst, src, bytes, kind);
+}
+
+namespace ATV::cuda::md::nlist {
+namespace {
+
+template <typename T>
+std::vector<T> read_device(const T* data, std::size_t count) {
+    std::vector<T> host(count);
+    ATV_CUDA_CHECK(cudaMemcpy(host.data(), data, count * sizeof(T),
+                              cudaMemcpyDeviceToHost));
+    return host;
+}
+
+TEST(NeighborList,
+     LaunchWithClearGatePreservesListAndSetGateRebuildsInSameEvaluation) {
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(10.0);
+    frame.span(kAtom_x)[1] = 3.5;
+    Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    NeighborList list{2.8, 1.0};
+    list.build({backend.context(), backend.frame()});
+    const auto launch = [&](int step) {
+        {
+            SyncAudit audit;
+            list.launch({backend.context(), backend.frame(), 0, step});
+            EXPECT_EQ(audit.calls, 0);
+        }
+        backend.sync();
+    };
+
+    launch(0);
+    ASSERT_EQ(list.rebuild_count(), 1);
+    const auto& pairs = list.pairs();
+    const auto rows = read_device(pairs.cl_row_ptr, pairs.num_clusters + 1);
+    const auto cols = read_device(pairs.cl_col_idx, rows.back());
+    const auto masks = read_device(pairs.cl_mask, rows.back() * kMaskWords);
+    const auto ids =
+        read_device(pairs.cl_orig_index, pairs.num_clusters * kClusterSize);
+    const auto generation = read_device(pairs.generation, 1);
+
+    frame.span(kAtom_x)[1] += 0.3;
+    backend.materialize(frame);
+    launch(1);
+    EXPECT_EQ(read_device(pairs.rebuilt, 1).front(), 0);
+    EXPECT_EQ(list.rebuild_count(), 1);
+    EXPECT_EQ(read_device(pairs.cl_row_ptr, rows.size()), rows);
+    EXPECT_EQ(read_device(pairs.cl_col_idx, cols.size()), cols);
+    EXPECT_EQ(read_device(pairs.cl_mask, masks.size()), masks);
+    EXPECT_EQ(read_device(pairs.cl_orig_index, ids.size()), ids);
+    EXPECT_EQ(read_device(pairs.generation, 1), generation);
+
+    frame.span(kAtom_x)[1] += 0.3;
+    backend.materialize(frame);
+    launch(2);
+    EXPECT_EQ(read_device(pairs.rebuilt, 1).front(), 1);
+    EXPECT_EQ(list.rebuild_count(), 2);
+    EXPECT_GT(read_device(pairs.generation, 1).front(), generation.front());
+    ASSERT_EQ(read_device(pairs.cl_row_ptr, rows.size()), rows);
+    EXPECT_NE(read_device(pairs.cl_mask, masks.size()), masks);
+    list.destroy({backend.context(), backend.frame()});
+    backend.shutdown();
+}
+
+} // namespace
+} // namespace ATV::cuda::md::nlist
+#endif

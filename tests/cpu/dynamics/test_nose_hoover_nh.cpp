@@ -56,6 +56,10 @@ TEST(NoseHooverNH, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
         ATV::cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, 1.0},
         ATV::cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, 1.0},
         ATV::md::Phase::initial_integrate);
+    atv_test::dynamics::expect_launch_uses_live_dof_count(
+        ATV::cpu::md::NoseHooverNH{300.0, 0, 0, 1000.0, 1.0},
+        ATV::cpu::md::NoseHooverNH{300.0, 0, 0, 1000.0, 1.0},
+        ATV::md::Phase::initial_integrate);
 }
 
 TEST(NoseHooverNH, RequiresSystemStressIsTrue) {
@@ -111,7 +115,7 @@ ATV::cpu::Frame moving_pair(ATV::cpu::Context& context, double kinetic) {
 
 } // namespace
 
-TEST(NptScalars, NphTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
+TEST(NoseHooverNH, BuildTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
     // LAMMPS fix nph: FixNH::setup sets t0 from the current temperature
     // once; the barostat masses use it and a later run keeps it.
     ATV::cpu::Context context;
@@ -144,7 +148,7 @@ TEST(NptScalars, NphTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
     npt.destroy({context, twin});
 }
 
-TEST(NptScalars, NphTargetTemperatureIsPtemp) {
+TEST(NoseHooverNH, BuildUsesNphTargetTemperatureIsPtemp) {
     ATV::cpu::Context context;
     ATV::cpu::Frame frame = moving_pair(context, 2);
     ATV::cpu::md::NoseHooverNH nph(1.5, 0, 0, 1, 0.2);
@@ -153,7 +157,7 @@ TEST(NptScalars, NphTargetTemperatureIsPtemp) {
     nph.destroy({context, frame});
 }
 
-TEST(NptScalars, NphRejectsRampsColdStartsAndNegativeDamping) {
+TEST(NoseHooverNH, ConstructorRejectsRampsColdStartsAndNegativeDamping) {
     using ATV::cpu::md::NoseHooverNH;
     EXPECT_THROW(NoseHooverNH(1, -1, 0, 1, 0.2), std::invalid_argument);
     EXPECT_THROW(NoseHooverNH(1, 0, 0, 1, 0.2, 0, 3, 3, {true, true, true}, 2),
@@ -167,7 +171,8 @@ TEST(NptScalars, NphRejectsRampsColdStartsAndNegativeDamping) {
     EXPECT_THROW(nph.build({context, frame}), std::runtime_error);
 }
 
-TEST(NptScalars, NvtIsFixNhWithoutTheBarostat) {
+TEST(NoseHooverNH,
+     ConstructorWithZeroPressureDampingIsFixNhWithoutTheBarostat) {
     // LAMMPS fix nvt: FixNH with pstat_flag = 0 reads no virial.
     ATV::cpu::md::NoseHooverNH nvt(1, 1, 0, 0, 0.2);
     EXPECT_TRUE(nvt.thermostat());

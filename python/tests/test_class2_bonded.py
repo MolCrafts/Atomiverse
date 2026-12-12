@@ -1,4 +1,4 @@
-"""Numeric class2 bond, angle and dihedral rows through the public compiler and CPU MD."""
+"""Numeric class2 bond, angle and dihedral rows through the public compiler."""
 
 import math
 
@@ -8,15 +8,12 @@ import pytest
 
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_CLASS2", "ATV_BUILD_MD")
+skip_module_unless("ATV_BUILD_CLASS2")
 
 from atomiverse import (
     AngleClass2,
     BondClass2,
     DihedralClass2,
-    MD,
-    NeighborList,
-    VelocityVerlet,
     forcefield,
 )
 
@@ -99,23 +96,15 @@ def test_compile_class2_bond_angle_source_ids(units):
     assert list(result.frame["angles"]["type_id"]) == [23]
     bonds = next(t for t in result.evaluators if isinstance(t, BondClass2))
     assert [row.type_id for row in bonds.rows] == [3, 17]
-    md = MD(units=units)
-    md.set_integrator(VelocityVerlet(1.0))
-    md.set_neighbor(NeighborList(3.0, 0.5))
-    for evaluator in result.evaluators:
-        md.set_evaluator(evaluator)
-    md.run(result.frame, 0)
-    d = math.radians(20)
-    bond = 0.2**2 - 2 * 0.2**3 + 3 * 0.2**4 + 4 * 0.1**2 - 5 * 0.1**3 + 6 * 0.1**4
-    angle = (
-        2 * d**2 - d**3 + 3 * d**4 - 4 * (-0.1) * 0.6 + d * (1.4 * 0.1 - 2.3 * (-0.2))
-    )
     factor = 1.0 if units == "real" else 1.0 / 23.060547830619
-    assert result.frame.meta["energy_bond"] == pytest.approx(factor * bond, rel=1e-8)
-    assert result.frame.meta["energy_angle"] == pytest.approx(factor * angle, rel=1e-8)
-    assert result.frame.meta["energy"] == pytest.approx(
-        factor * (bond + angle), rel=1e-8
-    )
+    for row, expected in zip(bonds.rows, [(1.6, 4, 5, 6), (1.0, 1, -2, 3)], strict=True):
+        assert row.r0 == expected[0]
+        np.testing.assert_allclose([row.k2, row.k3, row.k4], np.array(expected[1:]) * factor, rtol=1e-8)
+    angle, = next(t for t in result.evaluators if isinstance(t, AngleClass2)).rows
+    assert angle.theta0 == pytest.approx(math.radians(70))
+    assert (angle.bb_r1, angle.bb_r2, angle.ba_r1, angle.ba_r2) == (1.3, 0.9, 1.1, 1.7)
+    np.testing.assert_allclose([angle.k2, angle.k3, angle.k4, angle.bb_m, angle.ba_n1, angle.ba_n2],
+                               np.array([2, -1, 3, -4, 1.4, -2.3]) * factor, rtol=1e-8)
 
 
 def test_compile_class2_missing_bond_type():
@@ -183,17 +172,13 @@ Dihedrals
     (term,) = result.evaluators
     assert isinstance(term, DihedralClass2)
     assert list(result.frame["dihedrals"]["type_id"]) == [18]
-    md = MD(units=units)
-    md.set_integrator(VelocityVerlet(1.0))
-    md.set_neighbor(NeighborList(3.0, 0.5))
-    md.set_evaluator(term)
-    md.run(result.frame, 0)
-    primary = sum(k * (1 - math.cos(math.radians(n*45 - phase)))
-                  for n, k, phase in [(1, 1.5, -30), (2, -2.3, 21), (3, 0.3, -44)])
-    at = (3.1*math.radians(3) - 2.3*math.radians(-13)) * math.cos(math.pi/4)
-    aat = 0.75*math.radians(15)*math.radians(-32)*math.cos(math.pi/4)
-    bb13 = 1.8*(1-1.12)*(math.sqrt(2)-1.56)
+    assert [row.type_id for row in term.rows] == [3, 18]
+    row = term.rows[1]
     factor = 1.0 if units == "real" else 1.0 / 23.060547830619
-    assert result.frame.meta["energy_dihedral"] == pytest.approx(
-        factor * (primary + at + aat + bb13), rel=1e-8
-    )
+    np.testing.assert_allclose(row.k, np.array([1.5, -2.3, 0.3]) * factor, rtol=1e-8)
+    np.testing.assert_allclose(row.phase, np.radians([-30, 21, -44]), atol=1e-15, rtol=0)
+    np.testing.assert_allclose([row.at_d[0], row.at_e[0], row.aat_m, row.bb13_n],
+                               np.array([3.1, -2.3, 0.75, 1.8]) * factor, rtol=1e-8)
+    np.testing.assert_allclose([row.at_theta1, row.at_theta2, row.aat_theta1, row.aat_theta2],
+                               np.radians([87, 103, 75, 122]), atol=1e-15, rtol=0)
+    assert (row.bb13_r1, row.bb13_r3) == (1.12, 1.56)

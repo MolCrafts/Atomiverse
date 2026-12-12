@@ -153,7 +153,7 @@ TEST(MolpyExchange, ToMolpyRoundTripsFromMolpyColumns) {
     }
 
     // System scalars cross the boundary as exact typed meta, never a synthetic
-    // "scalars" block — mirrors tests/cpu/test_materialize.cpp.
+    // "scalars" block — mirrors tests/cpu/frame/test_molpy_exchange.cpp.
     EXPECT_FALSE(molrs::frame_has_block(*fr, "scalars"));
 
     cuda::destroy(d);

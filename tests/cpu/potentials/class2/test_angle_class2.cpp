@@ -1,46 +1,6 @@
-#include "atomiverse/core/vec3.h"
-#include "atomiverse/cpu/potentials/class2/angle_class2.h"
-#include "atomiverse/cpu/potentials/class2/bond_class2.h"
-#include "bonded_derivatives.h"
-#include <gtest/gtest.h>
+#include "bond_angle_helpers.h"
 
-using namespace ATV;
-namespace {
-using Positions = std::array<Vec3, 3>;
-const Positions points{Vec3{-0.7, 0.2, 0.9}, Vec3{0.1, 0.5, -0.2},
-                       Vec3{1.3, 1.1, 0.5}};
-const std::array<TagInt, 3> tags{91, 17, 48};
-
-cpu::Frame molecule() {
-    cpu::Frame f(3);
-    f.box = cpu::Box::cubic(12);
-    for (int i = 0; i < 3; ++i) {
-        f.span(kAtom_tag)[i] = tags[i];
-        // Store the first leg across a periodic boundary.
-        f.span(kAtom_x)[i] = points[i].x() + (i == 0 ? 12 : 0);
-        f.span(kAtom_y)[i] = points[i].y();
-        f.span(kAtom_z)[i] = points[i].z();
-    }
-    f.clear_tag_index();
-    f.rebuild_tag_index(0, 3);
-    return f;
-}
-
-} // namespace
-
-TEST(BondClass2, QuarticDerivative) {
-    auto frame = molecule();
-    frame.add_bond(tags[0], tags[1], 87);
-    cpu::BondClass2 bond({{87, 0.85, 2.4, -1.7, 3.8}, {3, 0, 0, 0, 0}});
-    test::check_derivatives(
-        frame, bond, kEnergyBond, points, [](const Positions& x) {
-            const double dr = (x[1] - x[0]).norm() - 0.85;
-            return 2.4 * std::pow(dr, 2) - 1.7 * std::pow(dr, 3)
-                   + 3.8 * std::pow(dr, 4);
-        });
-}
-
-TEST(AngleClass2, SeparateBBandBAReferences) {
+TEST(AngleClass2, LaunchSeparateBBandBAReferences) {
     // Primary, each coupling alone, and their sum. All four reference lengths differ.
     for (int mask : {1, 2, 4, 7}) {
         SCOPED_TRACE(mask);
@@ -70,7 +30,7 @@ TEST(AngleClass2, SeparateBBandBAReferences) {
             });
     }
 }
-TEST(AngleClass2, NearlyLinearUsesLammpsSineFloor) {
+TEST(AngleClass2, LaunchNearlyLinearUsesLammpsSineFloor) {
     auto frame = molecule();
     constexpr double bend = 1e-4;
     const Positions x{Vec3{1, 0, 0}, Vec3{0, 0, 0},
@@ -90,21 +50,7 @@ TEST(AngleClass2, NearlyLinearUsesLammpsSineFloor) {
                 2 * (theta - 1) * std::sin(bend) / 0.001, 2e-10);
 }
 
-TEST(BondClass2, MissingTypeAfterTopologyChange) {
-    auto frame = molecule();
-    frame.add_bond(tags[0], tags[1], 87);
-    cpu::BondClass2 bond({{87, 1, 2, 3, 4}});
-    cpu::Context runtime;
-    bond.build({runtime, frame});
-    bond.launch({runtime, frame, 0, 0});
-    const double initial = frame.meta.get(kEnergy);
-    frame.add_bond(tags[1], tags[2], 86);
-    EXPECT_THROW(bond.launch({runtime, frame, 0, 1}), std::invalid_argument);
-    EXPECT_EQ(frame.meta.get(kEnergy), initial);
-    EXPECT_THROW(bond.launch({runtime, frame, 0, 1}), std::invalid_argument);
-}
-
-TEST(AngleClass2, ZeroLengthLegThrowsBeforeForceTally) {
+TEST(AngleClass2, LaunchZeroLengthLegThrowsBeforeForceTally) {
     auto frame = molecule();
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         frame.span(key)[0] = frame.span(key)[1];

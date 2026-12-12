@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate every LAMMPS reference of the units-parity data from the decks.
 #
-#   LMP=/path/to/lmp tests/data/lammps_units/make_refs.sh
+#   LMP=/path/to/lmp benchmarks/compare/lammps-units/data/make_refs.sh
 #
 # Serial, one OpenMP thread. Per case writes ref.<case>.dump (LAMMPS dump,
 # %.17g, sorted by id) and ref.<case>.thermo (the thermo table of the run:

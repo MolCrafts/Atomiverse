@@ -534,3 +534,16 @@ TEST(MD, BuildAcceptsNestedRhfMethodDriverAtForcePhase) {
     EXPECT_NO_THROW(sim.build());
 }
 #endif
+
+TEST(MD, SetRespaStoresValidatedLevelSchedule) {
+    ATV::cpu::md::MD driver;
+    EXPECT_EQ(driver.respa(), nullptr);
+    driver.set_respa(ATV::md::Respa({4}));
+    ASSERT_NE(driver.respa(), nullptr);
+    EXPECT_EQ(driver.respa()->loop(0), 4);
+    ATV::md::Respa invalid({4});
+    invalid.set_level(ATV::md::RespaTerm::bond, 2)
+        .set_level(ATV::md::RespaTerm::pair, 1);
+    EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
+    EXPECT_EQ(driver.respa()->loop(0), 4);
+}

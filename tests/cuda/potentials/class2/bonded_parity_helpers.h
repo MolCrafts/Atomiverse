@@ -1,8 +1,4 @@
-/// @file tests/cuda/potentials/class2/test_bonded_class2.cu
-/// @brief Unit: the CUDA class2 bond, angle, dihedral and improper styles
-///        against the same-rows CPU styles (term energy, every force
-///        component, six virial components) on kinked chains, one wrapped
-///        through the periodic boundary, with sparse topology type IDs.
+#pragma once
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
@@ -164,37 +160,3 @@ void expect_parity(CpuStyle cpu_style, CudaStyle cuda_style,
 }
 
 } // namespace
-
-TEST(CudaClass2Bonded, BondMatchesCpu) {
-    expect_parity(cpu::BondClass2(bonds()), cuda::BondClass2(bonds()),
-                  kEnergyBond);
-}
-
-TEST(CudaClass2Bonded, AngleMatchesCpu) {
-    expect_parity(cpu::AngleClass2(angles()), cuda::AngleClass2(angles()),
-                  kEnergyAngle);
-}
-
-TEST(CudaClass2Bonded, DihedralMatchesCpu) {
-    expect_parity(cpu::DihedralClass2(dihedrals()),
-                  cuda::DihedralClass2(dihedrals()), kEnergyDihedral);
-}
-
-TEST(CudaClass2Bonded, ImproperMatchesCpu) {
-    expect_parity(cpu::ImproperClass2(impropers()),
-                  cuda::ImproperClass2(impropers()), kEnergyImproper);
-}
-
-// A tuple type without a row is refused at build, naming the type.
-TEST(CudaClass2Bonded, MissingRowThrows) {
-    cpu::Frame host = chains();
-    DeviceInput input(host);
-    cuda::BondClass2 style({bonds()[0]});
-    try {
-        style.build({input.context, input.frame});
-        FAIL() << "built without a row for type " << kTypeB;
-    } catch (const std::invalid_argument& e) {
-        EXPECT_NE(std::string(e.what()).find("17"), std::string::npos)
-            << e.what();
-    }
-}

@@ -58,15 +58,15 @@ void check(const ImproperClass2Coeff& c) {
 }
 } // namespace
 
-TEST(ImproperClass2, WilsonAverage) {
+TEST(ImproperClass2, LaunchWilsonAverage) {
     check({67, 3.8, -0.34, 0, 0, 0, 0, 0, 0});
 }
 
-TEST(ImproperClass2, AngleAngleOnly) {
+TEST(ImproperClass2, LaunchAngleAngleOnly) {
     check({67, 0, 0.45, -1.7, 3.1, 0.85, 1.6, 1.8, 2.1});
 }
 
-TEST(ImproperClass2, CollinearActiveLegsNameTuple) {
+TEST(ImproperClass2, LaunchCollinearActiveLegsNameTuple) {
     auto x = points;
     x[0] = Vec3{1, 0, 0};
     x[1] = Vec3{0, 0, 0};

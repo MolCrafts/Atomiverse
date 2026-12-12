@@ -38,7 +38,7 @@ struct PairSlot {
     }
 };
 } // namespace
-TEST(Class2Pair, MinimumAndSixthPower) {
+TEST(PairLJClass2CoulLong, LaunchMinimumAndSixthPower) {
     PairSlot s;
     s.frame.span(kAtom_type)[1] = 3;
     const double s6 = (std::pow(2., 6) + std::pow(3., 6)) / 2;
@@ -68,7 +68,7 @@ TEST(Class2Pair, MinimumAndSixthPower) {
         }
     }
 }
-TEST(Class2Pair, ExceptionAtCutoff) {
+TEST(PairLJClass2CoulLong, LaunchExceptionAtCutoff) {
     PairSlot s;
     for (int i = 0; i < 3; ++i)
         s.frame.add_bond(i, i + 1, 1);
@@ -100,7 +100,7 @@ TEST(Class2Pair, ExceptionAtCutoff) {
             }
     }
 }
-TEST(Class2Tail, TwoVolumes) {
+TEST(PairLJClass2CoulLong, LaunchTwoVolumes) {
     PairSlot s;
     cpu::PairLJClass2CoulLong pair({{0, 0, 0.75, 2}}, 0.3, 5, ordinary,
                                    ordinary, true);

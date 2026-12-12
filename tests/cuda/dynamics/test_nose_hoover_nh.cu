@@ -112,7 +112,7 @@ ATV::cpu::Frame moving_pair(double v) {
 
 } // namespace
 
-TEST(NoseHooverNH, NphTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
+TEST(NoseHooverNH, BuildTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
     using namespace ATV;
     cpu::Frame host = moving_pair(1.0);
     auto device = cpu::to_cuda(host);
@@ -143,7 +143,7 @@ TEST(NoseHooverNH, NphTakesItsReferenceTemperatureFromTheStartAndKeepsIt) {
     ATV::cuda::destroy(device);
 }
 
-TEST(NoseHooverNH, NphRejectsRampsColdStartsAndNegativeDamping) {
+TEST(NoseHooverNH, ConstructorRejectsRampsColdStartsAndNegativeDamping) {
     using ATV::cuda::md::NoseHooverNH;
     EXPECT_THROW(NoseHooverNH(1, -1, 0, 1, 0.2), std::invalid_argument);
     EXPECT_THROW(NoseHooverNH(1, 0, 0, 1, 0.2, 0, 3, 3, {true, true, true}, 2),
@@ -160,7 +160,7 @@ TEST(NoseHooverNH, NphRejectsRampsColdStartsAndNegativeDamping) {
     ATV::cuda::destroy(device);
 }
 
-TEST(NoseHooverNH, NphLaunchCanBeCapturedWithoutHostReadback) {
+TEST(NoseHooverNH, LaunchInNphModeCanBeCapturedWithoutHostReadback) {
     ATV::cpu::Frame host = moving_pair(1.0);
     auto device = ATV::cpu::to_cuda(host);
     cudaStream_t stream;
@@ -193,7 +193,8 @@ TEST(NoseHooverNH, NphLaunchCanBeCapturedWithoutHostReadback) {
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }
 
-TEST(NoseHooverNH, NvtIsFixNhWithoutTheBarostat) {
+TEST(NoseHooverNH,
+     ConstructorWithZeroPressureDampingIsFixNhWithoutTheBarostat) {
     // LAMMPS fix nvt: FixNH with pstat_flag = 0 reads no virial.
     ATV::cuda::md::NoseHooverNH nvt(1, 1, 0, 0, 0.2);
     EXPECT_TRUE(nvt.thermostat());

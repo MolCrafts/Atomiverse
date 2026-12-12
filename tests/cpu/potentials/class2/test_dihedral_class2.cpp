@@ -56,7 +56,7 @@ void check(const DihedralClass2Coeff& c, const Positions& x) {
 }
 } // namespace
 
-TEST(DihedralClass2, SignedPhase) {
+TEST(DihedralClass2, LaunchSignedPhase) {
     DihedralClass2Coeff c{};
     c.type_id = 78;
     c.k = {1.7, -2.3, 0.6};
@@ -69,7 +69,7 @@ TEST(DihedralClass2, SignedPhase) {
     check(c, reflected);
 }
 
-TEST(DihedralClass2, FiveCrossDerivatives) {
+TEST(DihedralClass2, LaunchFiveCrossDerivatives) {
     DihedralClass2Coeff c{};
     c.type_id = 78;
     c.mbt_a = {1.3, -1.6, 0.75};
@@ -99,7 +99,7 @@ TEST(DihedralClass2, FiveCrossDerivatives) {
     check(c, points);
 }
 
-TEST(DihedralClass2, NearPlanarSignedSineFloor) {
+TEST(DihedralClass2, LaunchNearPlanarSignedSineFloor) {
     // At |phi|=1e-9 the reference acos rounds to zero but the out-of-plane
     // gradient retains its sign and is divided by the signed floor 1e-7.
     for (double z : {-1e-9, 1e-9}) {
@@ -120,7 +120,7 @@ TEST(DihedralClass2, NearPlanarSignedSineFloor) {
     }
 }
 
-TEST(DihedralClass2, NearlyStraightLegUsesLammpsSineFloor) {
+TEST(DihedralClass2, LaunchNearlyStraightLegUsesLammpsSineFloor) {
     // At theta1=1e-9 the reference floors sin(theta1) to 1e-7.
     const Positions x{Vec3{1, 1e-9, 0}, Vec3{0, 0, 0}, Vec3{1, 0, 0},
                       Vec3{1, 0, 1}};
