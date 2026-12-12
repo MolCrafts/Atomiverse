@@ -140,7 +140,7 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
 
     // FFTW_ESTIMATE, as LAMMPS: a measured plan could differ between ranks
     // and runs and round differently.
-    cpu::device::ensure_fftw_threads();
+    cpu::device::ensure_fftw_threads(static_cast<std::int64_t>(real_size_));
     if (real_size_ > 0) {
         const int lines = static_cast<int>(real_size_ / K2);
         auto* half = reinterpret_cast<fftw_complex*>(half_);

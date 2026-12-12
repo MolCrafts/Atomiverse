@@ -60,8 +60,8 @@ namespace md {
 /// (`add()` uses the default binding above; `on(end_of_step).add(...)` would
 /// bind at order 0 — after `mpi::Reduce @ -50` — defeating the rationale.)
 ///
-/// The extended-system integrators/thermostats `NoseHooverNPT`,
-/// `NphIntegrator`, `ParrinelloRahmanNPT` and `FixCSVR` each own
+/// The extended-system integrators/thermostats `NoseHooverNH`,
+/// `ParrinelloRahmanNPT` and `FixCSVR` each own
 /// `kConserved` themselves; combining one of them with `CpmdConserved`
 /// makes two components fight over the same channel and the last writer
 /// wins. CPMD + NPT is not a product path — run CPMD under NVE nuclei (an

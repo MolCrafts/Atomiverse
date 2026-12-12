@@ -23,7 +23,7 @@
 #include <gtest/gtest.h>
 #include <vector>
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace atv_test::semiempirical {
 

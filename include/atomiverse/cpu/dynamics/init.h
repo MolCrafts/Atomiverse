@@ -51,7 +51,7 @@ class ZeroMomentum : public cpu::Component {
     /// @brief Write-set: subtracts the drift from every velocity.
     std::vector<DefaultBinding> default_bindings() const override {
         // +25 = after KineticEnergy (@-100) / Reduce (@-50) /
-        // NoseHooverNPT (@-40) so we only touch post-integration
+        // NoseHooverNH (@-40) so we only touch post-integration
         // velocities.  ThermoPrinter sits at +20, also behind us.
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +25)};
     }

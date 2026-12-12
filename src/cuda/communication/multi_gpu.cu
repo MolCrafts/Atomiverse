@@ -18,16 +18,17 @@
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
-#include <cub/cub.cuh>
-#include <cuda_runtime.h>
-#include <thrust/binary_search.h>
-#include <thrust/copy.h>
-#include <thrust/execution_policy.h>
-#include <thrust/gather.h>
-#include <thrust/iterator/counting_iterator.h>
-#include <thrust/iterator/transform_iterator.h>
-#include <thrust/iterator/zip_iterator.h>
-#include <thrust/sequence.h>
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/thrust/binary_search.h>
+#include <atomiverse/cuda/device/compat/thrust/copy.h>
+#include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
+#include <atomiverse/cuda/device/compat/thrust/gather.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/iterator/zip_iterator.h>
+#include <atomiverse/cuda/device/compat/thrust/sequence.h>
+#include <climits>
 
 #include <algorithm>
 #include <cstdint>
@@ -237,16 +238,16 @@ __device__ inline int resolve_tag_bsearch(const std::int64_t* __restrict__ st,
     return found != st + n && *found == tag ? si[found - st] : -1;
 }
 
-// One thread per owned atom (the min-tag bond owner). Emit (i_local, j_local,
+// One thread per owned atom (the first bond endpoint). Emit (i_local, j_local,
 // type) into the flat BondList, resolving the partner global tag → local row
-// (owned or ghost). Unresolvable partner (halo too thin) → drop + count.
+// (owned or ghost). A missing partner sets the error bit in the returned tuple count.
 __global__ __launch_bounds__(256, 4) void rematerialize_bonds_k(
     const int* __restrict__ num_bond,
     const std::int64_t* __restrict__ bond_atom,
     const int* __restrict__ bond_type, int MB, int n_local,
     const std::int64_t* __restrict__ st, const int* __restrict__ si, int nmap,
     int* __restrict__ oi, int* __restrict__ oj, int* __restrict__ ot,
-    int* __restrict__ counter, int* __restrict__ dropped) {
+    int* __restrict__ counter) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n_local)
         return;
@@ -254,10 +255,10 @@ __global__ __launch_bounds__(256, 4) void rematerialize_bonds_k(
     for (int m = 0; m < nb; ++m) {
         int j = resolve_tag_bsearch(st, si, nmap, bond_atom[i * MB + m]);
         if (j < 0) {
-            atomicAdd(dropped, 1);
+            atomicOr(counter, INT_MIN);
             continue;
         }
-        int slot = atomicAdd(counter, 1);
+        int slot = atomicAdd(counter, 1) & INT_MAX;
         oi[slot] = i;
         oj[slot] = j;
         ot[slot] = bond_type[i * MB + m];
@@ -272,8 +273,7 @@ __global__ __launch_bounds__(256, 4) void rematerialize_angles_k(
     const int* __restrict__ angle_type, int MA, int n_local,
     const std::int64_t* __restrict__ st, const int* __restrict__ si, int nmap,
     int* __restrict__ oi, int* __restrict__ oj, int* __restrict__ ok,
-    int* __restrict__ ot, int* __restrict__ counter,
-    int* __restrict__ dropped) {
+    int* __restrict__ ot, int* __restrict__ counter) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;
     if (j >= n_local)
         return;
@@ -284,10 +284,10 @@ __global__ __launch_bounds__(256, 4) void rematerialize_angles_k(
         int ak = resolve_tag_bsearch(st, si, nmap,
                                      angle_atom[j * 2 * MA + 2 * m + 1]);
         if (ai < 0 || ak < 0) {
-            atomicAdd(dropped, 1);
+            atomicOr(counter, INT_MIN);
             continue;
         }
-        int slot = atomicAdd(counter, 1);
+        int slot = atomicAdd(counter, 1) & INT_MAX;
         oi[slot] = ai;
         oj[slot] = j;
         ok[slot] = ak;
@@ -306,8 +306,7 @@ __global__ void rematerialize_dihedrals_k(
     const int* __restrict__ dihedral_type, int MD, int n_local,
     const std::int64_t* __restrict__ st, const int* __restrict__ si, int nmap,
     int* __restrict__ oi, int* __restrict__ oj, int* __restrict__ ok,
-    int* __restrict__ ol, int* __restrict__ ot, int* __restrict__ counter,
-    int* __restrict__ dropped) {
+    int* __restrict__ ol, int* __restrict__ ot, int* __restrict__ counter) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;
     if (j >= n_local)
         return;
@@ -320,10 +319,10 @@ __global__ void rematerialize_dihedrals_k(
         int dl = resolve_tag_bsearch(st, si, nmap,
                                      dihedral_atom[j * 3 * MD + 3 * m + 2]);
         if (di < 0 || dk < 0 || dl < 0) {
-            atomicAdd(dropped, 1);
+            atomicOr(counter, INT_MIN);
             continue;
         }
-        int slot = atomicAdd(counter, 1);
+        int slot = atomicAdd(counter, 1) & INT_MAX;
         oi[slot] = di;
         oj[slot] = j;
         ok[slot] = dk;
@@ -738,6 +737,14 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom) {
     bool has_bonded = false;
     int MB = 0, MA = 0, MD = 0, MS = 0;
     if (global.has_bonded()) {
+        if (global.meta.get(kImproperPerAtom) > 0) {
+            const auto count = global.span(kAtom_num_improper);
+            for (int i = 0; i < ng; ++i)
+                if (count[i] != 0)
+                    throw std::runtime_error(
+                        "MultiGpu::partition: improper topology requires "
+                        "single-GPU transfer");
+        }
         MB = static_cast<int>(global.meta.get(kBondPerAtom));
         MA = static_cast<int>(global.meta.get(kAnglePerAtom));
         MD = static_cast<int>(global.meta.get(kDihedralPerAtom));
@@ -770,14 +777,6 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom) {
         // return to the global frame by tag (gather / gather_forces), whose
         // own species column is untouched.
         sub.block("atoms").erase(kAtom_atomic_number.key);
-        // The partition writes the wide bonded arrays directly (not via
-        // add_bond), so explicitly size them on the fresh sub frame to the
-        // global frame's runtime strides — otherwise the lazy
-        // atom_style-molecular storage stays empty (all strides 0) and the
-        // per-atom writes below run out of bounds.
-        if (has_bonded)
-            sub.reserve_topology(MB, MA, MD, MS);
-
         auto sx = sub.span(kAtom_x);
         auto sy = sub.span(kAtom_y);
         auto sz = sub.span(kAtom_z);
@@ -802,9 +801,16 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom) {
             stag[k] = gtag[g];
         }
 
-        // Owner-filtered per-atom bonded topology, partners as GLOBAL TAGS
-        // (resolved to local rows each reneighbor via the tag→local map).
+        // Materialize on this slot's GPU with ghost headroom so the halo can
+        // append ghosts in [n_local, capacity) without reallocation. Floor of
+        // +64 covers tiny subdomains where cnt*headroom rounds to ~0.
+        const int extra = std::max(64, static_cast<int>(cnt * ghost_headroom));
+        dm_.set_device(s);
+        frames_[s] = cpu::to_cuda(sub, cnt + extra);
+        // Upload owner-filtered topology as tags. Cross-partition partners
+        // obtain local rows only once the halo is available.
         if (has_bonded) {
+            sub.reserve_topology(MB, MA, MD, MS);
             const auto gnum_bond = global.span(kAtom_num_bond);
             const auto gbond_atom = global.span(kAtom_bond_atom);
             const auto gbond_type = global.span(kAtom_bond_type);
@@ -859,14 +865,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom) {
             }
         }
 
-        // Materialize on this slot's GPU with ghost headroom so the halo can
-        // append ghosts in [n_local, capacity) without reallocation. Floor of
-        // +64 covers tiny subdomains where cnt*headroom rounds to ~0.
-        const int extra = std::max(64, static_cast<int>(cnt * ghost_headroom));
-        dm_.set_device(s);
-        frames_[s] = cpu::to_cuda(sub, cnt + extra);
-        // Carry owner-filtered per-atom bonded topology onto the device (global
-        // tags); the single-GPU flat lists from to_cuda are unused on this path.
+        // The halo pass resolves cross-partition partners from their global tags.
         if (has_bonded)
             cuda::materialize_per_atom_bonded(frames_[s], sub);
     }
@@ -1204,7 +1203,6 @@ void MultiGpu::build_tag_maps() {
     if (static_cast<int>(tagmap_tag_.size()) != N) {
         tagmap_tag_.assign(N, nullptr);
         tagmap_idx_.assign(N, nullptr);
-        drop_ctr_.assign(N, nullptr);
         tagmap_iota_.assign(N, nullptr);
         tagmap_tmp_.assign(N, nullptr);
         tagmap_tmp_sz_.assign(N, 0);
@@ -1217,8 +1215,6 @@ void MultiGpu::build_tag_maps() {
             CKM(cudaMalloc(&tagmap_tag_[s], cap * sizeof(std::int64_t)));
             CKM(cudaMalloc(&tagmap_idx_[s], cap * sizeof(int)));
             CKM(cudaMalloc(&tagmap_iota_[s], cap * sizeof(int)));
-            CKM(cudaMalloc(&drop_ctr_[s],
-                           sizeof(int))); // persistent, reused each rebuild
             // Size the CUB temp storage once for the full capacity (the query is
             // a no-op that only computes bytes); reuse the blob every reneighbor.
             std::size_t need = 0;
@@ -1270,11 +1266,9 @@ void MultiGpu::rebuild_bonded_tuples() {
         const int MA = a.angle_per_atom;
         const int MD = a.dihedral_per_atom;
         auto& F = frames_[s];
-        int* d_drop = drop_ctr_[s]; // persistent (allocated in build_tag_maps)
-        CKM(cudaMemset(d_drop, 0, sizeof(int)));
         const int block = 256, grid = (nl + block - 1) / block;
-        // Each tuple type's flat arrays + count cell exist only if that subdomain
-        // owns ≥1 such tuple (to_cuda allocates them from the owned count). Guard
+        // Each tuple type with a positive global stride has reserved flat arrays
+        // and a count cell, including slots without an initial owner. Guard
         // on the count pointer; the device count cell doubles as the append
         // counter (memset 0 → atomicAdd in the kernel → host-cached count).
         int nb = 0, nan = 0, nd = 0;
@@ -1283,7 +1277,7 @@ void MultiGpu::rebuild_bonded_tuples() {
             rematerialize_bonds_k<<<grid, block>>>(
                 a.num_bond, a.bond_atom, a.bond_type, MB, nl, tagmap_tag_[s],
                 tagmap_idx_[s], na, F.bonds.atomi, F.bonds.atomj, F.bonds.type,
-                F.bonds.n_bonds, d_drop);
+                F.bonds.n_bonds);
             CKM(cudaGetLastError());
             CKM(cudaMemcpy(&nb, F.bonds.n_bonds, sizeof(int),
                            cudaMemcpyDeviceToHost));
@@ -1293,7 +1287,7 @@ void MultiGpu::rebuild_bonded_tuples() {
             rematerialize_angles_k<<<grid, block>>>(
                 a.num_angle, a.angle_atom, a.angle_type, MA, nl, tagmap_tag_[s],
                 tagmap_idx_[s], na, F.angles.atomi, F.angles.atomj,
-                F.angles.atomk, F.angles.type, F.angles.n_angles, d_drop);
+                F.angles.atomk, F.angles.type, F.angles.n_angles);
             CKM(cudaGetLastError());
             CKM(cudaMemcpy(&nan, F.angles.n_angles, sizeof(int),
                            cudaMemcpyDeviceToHost));
@@ -1304,15 +1298,19 @@ void MultiGpu::rebuild_bonded_tuples() {
                 a.num_dihedral, a.dihedral_atom, a.dihedral_type, MD, nl,
                 tagmap_tag_[s], tagmap_idx_[s], na, F.dihedrals.atomi,
                 F.dihedrals.atomj, F.dihedrals.atomk, F.dihedrals.atoml,
-                F.dihedrals.type, F.dihedrals.n_dihedrals, d_drop);
+                F.dihedrals.type, F.dihedrals.n_dihedrals);
             CKM(cudaGetLastError());
             CKM(cudaMemcpy(&nd, F.dihedrals.n_dihedrals, sizeof(int),
                            cudaMemcpyDeviceToHost));
         }
+        // The kernels set the sign bit on a missing tag. The existing count
+        // downloads report the error without another device-to-host wait.
+        if (nb < 0 || nan < 0 || nd < 0)
+            throw std::runtime_error("MultiGpu: unresolved bonded endpoint; "
+                                     "check the global tags and halo width");
         F.n_bonds_ = nb;
         F.n_angles_ = nan;
         F.n_dihedrals_ = nd;
-        (void)d_drop; // persistent counter; not freed here
         // Rebuild the LJ special-bonds exclusion CSR from the fresh flat lists
         // (local/ghost indices), so 1-2/1-3/1-4 partners — including cross-GPU
         // ghosts — are excluded from the pair force this interval. Before the
@@ -1338,15 +1336,12 @@ void MultiGpu::destroy_tag_maps() {
             cudaFree(tagmap_iota_[s]);
         if (s < tagmap_tmp_.size())
             cudaFree(tagmap_tmp_[s]);
-        if (s < drop_ctr_.size())
-            cudaFree(drop_ctr_[s]);
     }
     tagmap_tag_.clear();
     tagmap_idx_.clear();
     tagmap_iota_.clear();
     tagmap_tmp_.clear();
     tagmap_tmp_sz_.clear();
-    drop_ctr_.clear();
 }
 
 void MultiGpu::setup_bonded(

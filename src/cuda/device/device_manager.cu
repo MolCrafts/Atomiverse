@@ -4,7 +4,7 @@
 
 #include "atomiverse/cuda/device/device_manager.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <stdexcept>
 #include <string>

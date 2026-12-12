@@ -150,7 +150,7 @@ No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
 ### 3. No public Config bags, no factories
 
 - Parameters are **constructor arguments** (`RHF{BasisSet::STO3G, charge, tol}`,
-  `NoseHooverNPT(T, tau_T, P, tau_P, dt)`) or public members.
+  `NoseHooverNH(T, tau_T, P, tau_P, dt)`) or public members.
 - Forbidden as public API: `*Config` / nested `::Config` / any bag stuffed into
   a constructor; `obj.param = …` after default construction as the parameter
   story; `make_*` / `build_*` / `create_*` / `*_config()` returning objects.
@@ -275,6 +275,12 @@ feature lives in the same directory on every backend.
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.
+- Physics both backends share lives once, in a backend-neutral domain tree
+  `include/atomiverse/<domain>/` + `src/<domain>/` (`electronic/`,
+  `semiempirical/`, `potentials/`): coefficient rows, init_one tables and the
+  per-pair / per-tuple laws as `__host__ __device__` functions. A backend
+  style owns only its parallel walk and calls those laws; CUDA never inherits
+  from or copies a CPU style.
 - Electrostatics splits LAMMPS-style: real-space pair styles in `potentials/`;
   reciprocal solvers **and their math** in each backend's `longrange/`.
 - `core/` holds only scalar laws both backends call: `longrange_math.h` (Ewald

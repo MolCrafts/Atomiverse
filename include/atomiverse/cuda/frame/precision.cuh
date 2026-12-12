@@ -18,8 +18,8 @@
 /// Requires nvcc (atomics); host-only conversions are `__host__ __device__`.
 #pragma once
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
-#include <cuda_runtime.h>
 
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/types.cuh"

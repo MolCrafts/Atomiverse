@@ -24,10 +24,10 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <complex>
 #include <cstring>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <vector>
 

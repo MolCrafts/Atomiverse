@@ -44,7 +44,7 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     // Berendsen runs at `end_of_step` @ -45, after `KineticEnergy` (@ -100)
     // wrote the kinetic part from the step's final velocities (LAMMPS fix
     // press/berendsen evaluates compute pressure at end_of_step). This `+trace/(3V)` convention is
-    // identical to `NoseHooverNPT` and LAMMPS — the link
+    // identical to `NoseHooverNH` and LAMMPS — the link
     // `lammps-api-align-04` flipped the previous `−trace/(3V)`.
     // In the run's pressure unit (× nktv2p), like P_target and the bulk
     // modulus (LAMMPS fix press/berendsen works in pressure units).
@@ -92,7 +92,7 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     }
 
     // Keep this rank's slab bounds in lockstep with the rescaled box —
-    // same as NoseHooverNPT. Migration classifies owners against
+    // same as NoseHooverNH. Migration classifies owners against
     // `sublo/subhi` (absolute) while `dest_rank_for` uses box-length
     // fractions, and the subdomain-local cell grid derives its extents
     // from these bounds; letting them go stale degrades both as the box

@@ -8,8 +8,8 @@
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>

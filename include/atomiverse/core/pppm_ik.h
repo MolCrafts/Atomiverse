@@ -48,7 +48,7 @@
 
 #include "atomiverse/core/units.h"
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_PPPM_HD __host__ __device__
 #else
 #define ATV_PPPM_HD

@@ -5,7 +5,7 @@
 function(atv_install_headers target)
     set(header_root "${CMAKE_SOURCE_DIR}/include/atomiverse")
     set(excluded)
-    if(NOT ATV_BUILD_CUDA)
+    if(NOT ATV_BUILD_GPU)
         list(APPEND excluded "^cuda/" "^cpu/frame/transfer\\.h$")
     endif()
     if(NOT ATV_BUILD_KOKKOS)
@@ -47,13 +47,16 @@ function(atv_install_headers target)
         list(APPEND excluded "^(cpu|cuda)/gpw/" "^cpu/xc/"
             "^cpu/electronic/(car_parrinello|second_gen_cp|xl_bomd_force)\\.h$")
     endif()
+    if(NOT ATV_BUILD_CLASS2)
+        list(APPEND excluded "^(cpu/|cuda/)?potentials/class2/")
+    endif()
     if(NOT ATV_BUILD_KSPACE)
         # Direct Ewald/FMM and common operator contracts are always compiled.
         list(APPEND excluded "^cpu/longrange/(pme[^/]*|pppm[^/]*)\\.h$"
             "^cuda/longrange/pme\\.cuh$")
     endif()
     if(NOT ATV_BUILD_POTENTIALS)
-        list(APPEND excluded "^(cpu|cuda)/potentials/"
+        list(APPEND excluded "^(cpu/|cuda/)?potentials/"
             "^cpu/task/internal/potential_builders\\.h$")
     endif()
     if(NOT ATV_BUILD_NEIGHBOR)
@@ -98,8 +101,8 @@ function(atv_install_headers target)
     if(ATV_BUILD_PW)
         list(APPEND shared "^cpu/xc/xc_functional\\.h$")
     endif()
-    if(ATV_BUILD_CUDA)
-        # The synthetic SCF kernels are in the always-on CUDA source set.
+    if(ATV_BUILD_GPU)
+        # The synthetic SCF kernels are in the always-on GPU source set.
         list(APPEND shared
             "^cuda/scf/(scf_workspace|internal/(synthetic_scf_cycle|convergence_check|density_builder|eigen_solver|hamiltonian|solver_context))\\.cuh$")
     endif()

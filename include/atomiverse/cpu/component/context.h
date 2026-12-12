@@ -25,6 +25,7 @@
 #include <type_traits>
 
 #include "atomiverse/core/iteration_status.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 
@@ -133,12 +134,23 @@ struct DynamicsServices {
     /// provider: every step then reneighbours and exchanges.
     double neighbor_skin = 0.0;
 
+    /// @brief The run's rRESPA schedule (LAMMPS `run_style respa`), null
+    ///        for velocity Verlet. Published by the Runtime before any
+    ///        component builds.
+    const ATV::md::Respa* respa = nullptr;
+    /// @brief 0-based level the Runtime is stepping (LAMMPS `ilevel` of the
+    ///        `*_respa` hooks); -1 outside a RESPA step.
+    int respa_level = -1;
+    /// @brief Iteration of `respa_level` within the next level out (LAMMPS
+    ///        `iloop`); -1 outside a RESPA step.
+    int respa_loop = -1;
+
     /// @brief Global degrees of freedom, `3N - 3 - n_constraints`.
     ///
     /// **The single owner.** Published by `Driver::setup_pass()` after the frame
     /// is bound and BEFORE any component builds, because thermostats cache it in
     /// their own `build()`. Every consumer of Ndof reads it from here — Thermo,
-    /// InitVelocity, NoseHoover, NoseHooverNPT, FixCSVR — instead of each
+    /// InitVelocity, NoseHoover, NoseHooverNH, FixCSVR — instead of each
     /// recomputing `3N - 3` for itself, which is what they all did until constraints
     /// arrived and made that formula wrong.
     ///

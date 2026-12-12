@@ -157,7 +157,7 @@ class MultiGpu {
     /// each partner tag → local (owned or ghost) row via a freshly built device
     /// tag→local map over the current owned+ghost set. A reneighbor-cadence
     /// operation (call after `build_halo`); no-op if the system has no bonded
-    /// topology. Unresolvable partners (halo too thin) are dropped and counted.
+    /// topology. An unresolved partner raises an error naming the halo requirement.
     /// Public so multi-GPU bonded force paths and tests can drive it explicitly.
     void rebuild_bonded_tuples();
 
@@ -400,8 +400,6 @@ class MultiGpu {
         tagmap_tag_; // [capacity] sorted global tags, per slot
     std::vector<int*>
         tagmap_idx_; // [capacity] parallel local indices, per slot
-    std::vector<int*>
-        drop_ctr_; // [1] persistent dropped-tuple counter, per slot
     // GPU tag-map sort scratch (CUB DeviceRadixSort SortPairs): per slot, an
     // iota value buffer [capacity] and a persistent CUB temp-storage blob. The
     // sort runs fully on device — no D2H/host-sort/H2D round-trip per reneighbor.

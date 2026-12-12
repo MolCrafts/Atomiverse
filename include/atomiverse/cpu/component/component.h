@@ -12,6 +12,7 @@
 #include "atomiverse/core/input_change.h"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/types.h"
@@ -202,6 +204,19 @@ class Component {
     /// (`OptimizeServices::trial_forces_reusable`). Opt-in: the default is
     /// false, so an unknown component always gets its committed evaluation.
     virtual bool trial_invariant() const { return false; }
+
+    /// @brief The force-field term this component computes, which places it
+    ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
+    ///        none for anything else.
+    /// @return Force kind, or an empty optional for a component without a force term.
+    virtual std::optional<ATV::md::RespaTerm> respa_term() const {
+        return std::nullopt;
+    }
+    /// @brief Whether this component runs correctly under `run_style respa`
+    ///        (LAMMPS `*_respa` hooks). It then reads `ctx.md.respa_level` /
+    ///        `respa_loop`; the rule is `ATV::md::respa_op_levels`.
+    /// @return True when the component implements the required level hooks.
+    virtual bool supports_respa() const { return false; }
 
     virtual Scheduling scheduling() const { return Scheduling::blocking; }
     virtual int frequency() const { return 0; }

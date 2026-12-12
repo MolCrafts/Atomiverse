@@ -70,7 +70,8 @@ struct WideClusterBounds {
 };
 
 struct ExclusionMaskInput {
-    ATV::cuda::md::nlist::DeviceVector<int> rows{2}, columns{1}, index{32};
+    ATV::cuda::md::nlist::DeviceVector<int> rows{2}, columns{1}, index{32},
+        slots{4};
     ATV::cuda::md::nlist::DeviceVector<int> offsets{5}, partners{4};
     ATV::cuda::md::nlist::DeviceVector<std::uint64_t> masks{16};
     std::vector<std::uint32_t> initial = std::vector<std::uint32_t>(32, 15);
@@ -84,8 +85,11 @@ struct ExclusionMaskInput {
         host_index[1] = 0;
         host_index[2] = 3;
         host_index[3] = 1;
+        const int host_slots[] = {1, 3, 0, 2};
         for (int i = 0; i < 4; ++i)
             initial[i] &= ~(1u << i);
+        cudaMemcpy(slots.data(), host_slots, sizeof(host_slots),
+                   cudaMemcpyHostToDevice);
         cudaMemcpy(rows.data(), host_rows, sizeof(host_rows),
                    cudaMemcpyHostToDevice);
         cudaMemcpy(columns.data(), host_columns, sizeof(host_columns),
@@ -195,8 +199,9 @@ TEST(NlistImpl, LaunchFillClusterPairsEmptiesCsrOnOverflow) {
 TEST(NlistImpl, LaunchBakeCsrExclusionsUsesOriginalIndicesAndClearsPadding) {
     ExclusionMaskInput input;
     EXPECT_TRUE(ATV::cuda::md::nlist::launch_bake_csr_exclusions(
-        input.rows.data(), input.columns.data(), input.index.data(), 1,
-        input.offsets.data(), input.partners.data(), 0.0, input.masks.data()));
+        input.rows.data(), input.columns.data(), input.index.data(),
+        input.slots.data(), 4, 1, input.offsets.data(), input.partners.data(),
+        0.0, input.masks.data()));
     std::vector<std::uint32_t> actual(32);
     ASSERT_EQ(cudaSuccess, cudaMemcpy(actual.data(), input.masks.data(),
                                       actual.size() * sizeof(std::uint32_t),
@@ -212,8 +217,9 @@ TEST(NlistImpl, LaunchBakeCsrExclusionsUsesOriginalIndicesAndClearsPadding) {
 TEST(NlistImpl, LaunchBakeCsrExclusionsKeepsGeometricMaskForPartialScale) {
     ExclusionMaskInput input;
     EXPECT_FALSE(ATV::cuda::md::nlist::launch_bake_csr_exclusions(
-        input.rows.data(), input.columns.data(), input.index.data(), 1,
-        input.offsets.data(), input.partners.data(), 0.5, input.masks.data()));
+        input.rows.data(), input.columns.data(), input.index.data(),
+        input.slots.data(), 4, 1, input.offsets.data(), input.partners.data(),
+        0.5, input.masks.data()));
     std::vector<std::uint32_t> actual(32);
     ASSERT_EQ(cudaSuccess, cudaMemcpy(actual.data(), input.masks.data(),
                                       actual.size() * sizeof(std::uint32_t),
@@ -221,6 +227,7 @@ TEST(NlistImpl, LaunchBakeCsrExclusionsKeepsGeometricMaskForPartialScale) {
     EXPECT_EQ(actual, input.initial);
 }
 
+#ifndef ATV_GPU_HIP
 TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice) {
     using namespace ATV::cuda::md::nlist;
     using ATV::cuda::force_t;
@@ -337,3 +344,4 @@ TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice) {
     ASSERT_EQ(cudaSuccess, cudaGraphDestroy(graph));
     ASSERT_EQ(cudaSuccess, cudaStreamDestroy(cs));
 }
+#endif

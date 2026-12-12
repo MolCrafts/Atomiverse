@@ -34,6 +34,10 @@
 #include <array>
 #include <string>
 
+#ifdef ATV_GPU_HIP
+#include <atomiverse/cuda/device/compat/cufft.h>
+#endif
+
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cuda/device/graph_ring.cuh"
@@ -126,8 +130,17 @@ class KSpacePME : public KSpace {
     void* d_grid_ = nullptr; ///< Real mesh. SPME: ntot. PPPM: 3·ntot, batched.
     void* d_spectrum_ =
         nullptr; ///< Half-spectrum. SPME: nhalf. PPPM: 3·nhalf, batched.
-    int forward_plan_ = -1; ///< R2C/D2Z cufftHandle; -1 when uncreated.
-    int inverse_plan_ = -1; ///< C2R/Z2D. PPPM is batch 3; -1 when uncreated.
+#ifdef ATV_GPU_HIP
+    using FftPlan = cufftHandle;
+    static constexpr FftPlan kInvalidPlan = nullptr;
+    static bool valid_plan(FftPlan plan) { return plan != nullptr; }
+#else
+    using FftPlan = int;
+    static constexpr FftPlan kInvalidPlan = -1;
+    static bool valid_plan(FftPlan plan) { return plan >= 0; }
+#endif
+    FftPlan forward_plan_ = kInvalidPlan; ///< R2C/D2Z.
+    FftPlan inverse_plan_ = kInvalidPlan; ///< C2R/Z2D. PPPM is batch 3.
 };
 
 /// @brief Hockney–Eastwood ik PPPM on the shared CUDA mesh path.

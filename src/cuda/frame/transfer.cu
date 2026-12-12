@@ -25,11 +25,13 @@
 #include "atomiverse/core/system_scalars.h"
 
 #include <cstdint>
+#include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <vector>
 
 namespace ATV {
@@ -46,15 +48,32 @@ using cuda::pos_t;
 
 namespace {
 
+// A partition reserves rows before its halo exists; its count stays zero
+// until the device resolves the per-atom tag lists. A whole frame uploads
+// already-resolved rows with count == capacity.
+void reserve_tuples(std::size_t capacity, int count, int*& device_count,
+                    std::initializer_list<int**> columns) {
+    if (!capacity)
+        return;
+    if (capacity > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::overflow_error(
+            "CUDA bonded list exceeds the local row range");
+    ATV_CUDA_CHECK(cudaMalloc(&device_count, sizeof(int)));
+    ATV_CUDA_CHECK(
+        cudaMemcpy(device_count, &count, sizeof(int), cudaMemcpyHostToDevice));
+    for (auto column : columns)
+        ATV_CUDA_CHECK(cudaMalloc(column, capacity * sizeof(int)));
+}
+
 /// @brief Copy a host column (tier H) to a device column of type D.
 template <typename D, typename H>
-void copy_h2d(D* d_dst, const H* h_src, int n) {
+void copy_h2d(D* d_dst, const H* h_src, std::size_t n) {
     if constexpr (std::is_same_v<D, H>) {
         ATV_CUDA_CHECK(
             cudaMemcpy(d_dst, h_src, n * sizeof(D), cudaMemcpyHostToDevice));
     } else {
         std::vector<D> tmp(n);
-        for (int i = 0; i < n; ++i)
+        for (std::size_t i = 0; i < n; ++i)
             tmp[i] = static_cast<D>(h_src[i]);
         ATV_CUDA_CHECK(cudaMemcpy(d_dst, tmp.data(), n * sizeof(D),
                                   cudaMemcpyHostToDevice));
@@ -71,6 +90,13 @@ void copy_d2h(H* h_dst, const D* d_src, int n) {
         std::vector<D> tmp(n);
         ATV_CUDA_CHECK(cudaMemcpy(tmp.data(), d_src, n * sizeof(D),
                                   cudaMemcpyDeviceToHost));
+        if constexpr (std::is_integral_v<H> && sizeof(H) < sizeof(D)) {
+            for (D value : tmp)
+                if (value < std::numeric_limits<H>::min()
+                    || value > std::numeric_limits<H>::max())
+                    throw std::overflow_error(
+                        "cuda::to_cpu: atom tag exceeds host TagInt range");
+        }
         for (int i = 0; i < n; ++i)
             h_dst[i] = static_cast<H>(tmp[i]);
     }
@@ -207,15 +233,23 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
         }
     } allocation{d};
 
-    // Flatten per-atom topology (LAMMPS num_bond[i] / bond_atom[i][m] layout in
-    // the atoms Block) into flat (atomi[k] / atomj[k]) host buffers for the
-    // CUDA-side flat `BondList`. CUDA kernels haven't been ported to per-atom
-    // topology yet (out-of-scope for this refactor); the bridge does the
-    // conversion every transfer. Each per-atom bond appears as one flat row:
-    // (atom-i, partner_tag). Same for angles (i, j, k) and dihedrals
-    // (i, j, k, l). Tags here are global atom IDs (= local-row index in
-    // single-rank, since materialize sets tag[row] = row). A bonded-free frame
-    // has no topology columns; the flat buffers stay empty.
+    // Per-atom topology stores global tags. Flat CUDA topology indexes
+    // these exact uploaded rows; atom order can be unrelated to tag order.
+    TagIndex rows;
+    rows.reserve(n);
+    const auto tags = frame.span(kAtom_tag);
+    for (int i = 0; i < n; ++i)
+        if (!rows.emplace(tags[i], i).second)
+            throw std::runtime_error("cpu::to_cuda: duplicate atom tag "
+                                     + std::to_string(tags[i]));
+    const auto device_row = [&](TagInt tag) {
+        const auto it = rows.find(tag);
+        if (it == rows.end())
+            throw std::runtime_error("cpu::to_cuda: unresolved topology tag "
+                                     + std::to_string(tag)
+                                     + "; upload the complete bonded frame");
+        return it->second;
+    };
     std::vector<int> flat_bond_i, flat_bond_j, flat_bond_t;
     std::vector<int> flat_ang_i, flat_ang_j, flat_ang_k, flat_ang_t;
     std::vector<int> flat_dih_i, flat_dih_j, flat_dih_k, flat_dih_l, flat_dih_t;
@@ -237,27 +271,27 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m) {
                 flat_bond_i.push_back(i);
-                flat_bond_j.push_back(static_cast<int>(bond_atom[i * MB + m]));
+                flat_bond_j.push_back(device_row(bond_atom[i * MB + m]));
                 flat_bond_t.push_back(bond_type[i * MB + m]);
             }
             const int na = num_angle[i];
             for (int m = 0; m < na; ++m) {
                 flat_ang_i.push_back(
-                    static_cast<int>(angle_atom[i * 2 * MA + 2 * m + 0]));
+                    device_row(angle_atom[i * 2 * MA + 2 * m + 0]));
                 flat_ang_j.push_back(i);
                 flat_ang_k.push_back(
-                    static_cast<int>(angle_atom[i * 2 * MA + 2 * m + 1]));
+                    device_row(angle_atom[i * 2 * MA + 2 * m + 1]));
                 flat_ang_t.push_back(angle_type[i * MA + m]);
             }
             const int nd = num_dihedral[i];
             for (int m = 0; m < nd; ++m) {
                 flat_dih_i.push_back(
-                    static_cast<int>(dihedral_atom[i * 3 * MD + 3 * m + 0]));
+                    device_row(dihedral_atom[i * 3 * MD + 3 * m + 0]));
                 flat_dih_j.push_back(i);
                 flat_dih_k.push_back(
-                    static_cast<int>(dihedral_atom[i * 3 * MD + 3 * m + 1]));
+                    device_row(dihedral_atom[i * 3 * MD + 3 * m + 1]));
                 flat_dih_l.push_back(
-                    static_cast<int>(dihedral_atom[i * 3 * MD + 3 * m + 2]));
+                    device_row(dihedral_atom[i * 3 * MD + 3 * m + 2]));
                 flat_dih_t.push_back(dihedral_type[i * MD + m]);
             }
         }
@@ -270,10 +304,10 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
             for (int i = 0; i < n; ++i)
                 for (int m = 0; m < num_improper[i]; ++m) {
                     const auto* row = &improper_atom[i * 3 * MI + 3 * m];
-                    flat_imp_i.push_back(static_cast<int>(row[0]));
+                    flat_imp_i.push_back(device_row(row[0]));
                     flat_imp_j.push_back(i);
-                    flat_imp_k.push_back(static_cast<int>(row[1]));
-                    flat_imp_l.push_back(static_cast<int>(row[2]));
+                    flat_imp_k.push_back(device_row(row[1]));
+                    flat_imp_l.push_back(device_row(row[2]));
                     flat_imp_t.push_back(improper_type[i * MI + m]);
                 }
         }
@@ -357,9 +391,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
         ATV_CUDA_CHECK(cudaMemcpy(d.atoms.atomic_number,
                                   frame.span(kAtom_atomic_number).data(),
                                   n * sizeof(int), cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(d.atoms.tag, frame.span(kAtom_tag).data(),
-                              n * sizeof(std::int64_t),
-                              cudaMemcpyHostToDevice));
+    copy_h2d(d.atoms.tag, tags.data(), n);
     ATV_CUDA_CHECK(cudaMemcpy(d.atoms.image, frame.span(kAtom_image).data(),
                               3 * n * sizeof(ImageInt),
                               cudaMemcpyHostToDevice));
@@ -376,102 +408,41 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     ATV_CUDA_CHECK(cudaMemcpy(d.box, box_data, 9 * sizeof(geom_t),
                               cudaMemcpyHostToDevice));
 
-    // Allocation headroom for the flat bonded arrays. The multi-GPU path
-    // rebuilds these per reneighbor via rematerialize_*_k, whose resolved tuple
-    // count can exceed this partition-time count by a few near subdomain
-    // boundaries (cross-GPU partners resolving against shifting ghosts).
-    // Over-allocating is always safe (n_*_ stays the real count); it prevents
-    // the rematerialize write from overrunning the array. Single-GPU is
-    // unaffected (it reads n_*_, never rewrites these arrays).
-    auto bond_cap = [](int c) { return c + c / 8 + 64; };
+    auto upload = [](int* dst, const std::vector<int>& rows) {
+        if (!rows.empty())
+            copy_h2d(dst, rows.data(), rows.size());
+    };
+    reserve_tuples(flat_bond_t.size(), d.n_bonds_, d.bonds.n_bonds,
+                   {&d.bonds.atomi, &d.bonds.atomj, &d.bonds.type});
+    upload(d.bonds.atomi, flat_bond_i);
+    upload(d.bonds.atomj, flat_bond_j);
+    upload(d.bonds.type, flat_bond_t);
+    reserve_tuples(
+        flat_ang_t.size(), d.n_angles_, d.angles.n_angles,
+        {&d.angles.atomi, &d.angles.atomj, &d.angles.atomk, &d.angles.type});
+    upload(d.angles.atomi, flat_ang_i);
+    upload(d.angles.atomj, flat_ang_j);
+    upload(d.angles.atomk, flat_ang_k);
+    upload(d.angles.type, flat_ang_t);
+    reserve_tuples(flat_dih_t.size(), d.n_dihedrals_, d.dihedrals.n_dihedrals,
+                   {&d.dihedrals.atomi, &d.dihedrals.atomj, &d.dihedrals.atomk,
+                    &d.dihedrals.atoml, &d.dihedrals.type});
+    upload(d.dihedrals.atomi, flat_dih_i);
+    upload(d.dihedrals.atomj, flat_dih_j);
+    upload(d.dihedrals.atomk, flat_dih_k);
+    upload(d.dihedrals.atoml, flat_dih_l);
+    upload(d.dihedrals.type, flat_dih_t);
+    reserve_tuples(flat_imp_t.size(), d.n_impropers_, d.impropers.n_impropers,
+                   {&d.impropers.atomi, &d.impropers.atomj, &d.impropers.atomk,
+                    &d.impropers.atoml, &d.impropers.type});
+    upload(d.impropers.atomi, flat_imp_i);
+    upload(d.impropers.atomj, flat_imp_j);
+    upload(d.impropers.atomk, flat_imp_k);
+    upload(d.impropers.atoml, flat_imp_l);
+    upload(d.impropers.type, flat_imp_t);
 
-    // Bond topology — copy from the flattened host buffers built above.
-    int nb = d.n_bonds_;
-    if (nb > 0) {
-        ATV_CUDA_CHECK(cudaMalloc(&d.bonds.n_bonds, sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.bonds.n_bonds, &nb, sizeof(int),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMalloc(&d.bonds.atomi, bond_cap(nb) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.bonds.atomj, bond_cap(nb) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.bonds.type, bond_cap(nb) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.bonds.atomi, flat_bond_i.data(),
-                                  nb * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.bonds.atomj, flat_bond_j.data(),
-                                  nb * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.bonds.type, flat_bond_t.data(),
-                                  nb * sizeof(int), cudaMemcpyHostToDevice));
-    }
-
-    // Angle topology
-    int na = d.n_angles_;
-    if (na > 0) {
-        ATV_CUDA_CHECK(cudaMalloc(&d.angles.n_angles, sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.angles.n_angles, &na, sizeof(int),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMalloc(&d.angles.atomi, bond_cap(na) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.angles.atomj, bond_cap(na) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.angles.atomk, bond_cap(na) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.angles.type, bond_cap(na) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.angles.atomi, flat_ang_i.data(),
-                                  na * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.angles.atomj, flat_ang_j.data(),
-                                  na * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.angles.atomk, flat_ang_k.data(),
-                                  na * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.angles.type, flat_ang_t.data(),
-                                  na * sizeof(int), cudaMemcpyHostToDevice));
-    }
-
-    // Dihedral topology
-    int nd = d.n_dihedrals_;
-    if (nd > 0) {
-        ATV_CUDA_CHECK(cudaMalloc(&d.dihedrals.n_dihedrals, sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.dihedrals.n_dihedrals, &nd, sizeof(int),
-                                  cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d.dihedrals.atomi, bond_cap(nd) * sizeof(int)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d.dihedrals.atomj, bond_cap(nd) * sizeof(int)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d.dihedrals.atomk, bond_cap(nd) * sizeof(int)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d.dihedrals.atoml, bond_cap(nd) * sizeof(int)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d.dihedrals.type, bond_cap(nd) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.dihedrals.atomi, flat_dih_i.data(),
-                                  nd * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.dihedrals.atomj, flat_dih_j.data(),
-                                  nd * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.dihedrals.atomk, flat_dih_k.data(),
-                                  nd * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.dihedrals.atoml, flat_dih_l.data(),
-                                  nd * sizeof(int), cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMemcpy(d.dihedrals.type, flat_dih_t.data(),
-                                  nd * sizeof(int), cudaMemcpyHostToDevice));
-    }
-
-    // Improper topology
-    if (const int ni = d.n_impropers_; ni > 0) {
-        auto upload = [&](int*& dst, const std::vector<int>& src) {
-            ATV_CUDA_CHECK(cudaMalloc(&dst, bond_cap(ni) * sizeof(int)));
-            ATV_CUDA_CHECK(cudaMemcpy(dst, src.data(), ni * sizeof(int),
-                                      cudaMemcpyHostToDevice));
-        };
-        upload(d.impropers.atomi, flat_imp_i);
-        upload(d.impropers.atomj, flat_imp_j);
-        upload(d.impropers.atomk, flat_imp_k);
-        upload(d.impropers.atoml, flat_imp_l);
-        upload(d.impropers.type, flat_imp_t);
-        ATV_CUDA_CHECK(cudaMalloc(&d.impropers.n_impropers, sizeof(int)));
-        ATV_CUDA_CHECK(cudaMemcpy(d.impropers.n_impropers, &ni, sizeof(int),
-                                  cudaMemcpyHostToDevice));
-    }
-
-    // Single-GPU never calls materialize_per_atom_bonded, so without this
-    // copy the LJ baker cannot see Frame::build_special_list. A 1-4 that
-    // has no dihedral term (PEGM angles stop at 1-3) would stay at full LJ.
-    // Partner entries are tags. Multi-GPU frees these and recopies the
-    // subdomain rows in materialize_per_atom_bonded.
+    // Whole-frame shells are built on the complete bond graph, including
+    // 1-4 paths without a dihedral. Shell partners remain tags.
     if (frame.has_bonded()) {
         const int MS = stride_or_zero(frame, kMaxSpecial);
         d.atoms.maxspecial = MS;
@@ -489,11 +460,8 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
                 cudaMalloc(&d.atoms.special, sp_n * sizeof(std::int64_t)));
             ATV_CUDA_CHECK(
                 cudaMemset(d.atoms.special, 0, sp_n * sizeof(std::int64_t)));
-            ATV_CUDA_CHECK(cudaMemcpy(
-                d.atoms.special, frame.span(kAtom_special).data(),
-                static_cast<std::size_t>(n) * static_cast<std::size_t>(MS)
-                    * sizeof(std::int64_t),
-                cudaMemcpyHostToDevice));
+            copy_h2d(d.atoms.special, frame.span(kAtom_special).data(),
+                     static_cast<std::size_t>(n) * MS);
         }
     }
 
@@ -644,9 +612,7 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
     // by multi-GPU gather/migration to identify atoms after they move between
     // subdomains; previously only copied H2D, leaving stale host tags on D2H).
     if (d.atoms.tag)
-        ATV_CUDA_CHECK(cudaMemcpy(frame.span(kAtom_tag).data(), d.atoms.tag,
-                                  n * sizeof(std::int64_t),
-                                  cudaMemcpyDeviceToHost));
+        copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, n);
 
     // Per-atom partial charge (mutable: charge-equilibration methods)
     if (d.atoms.charge)
@@ -691,6 +657,19 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
     const int MA = stride_or_zero(src, kAnglePerAtom);
     const int MD = stride_or_zero(src, kDihedralPerAtom);
     const int MS = stride_or_zero(src, kMaxSpecial);
+    // A partition may acquire bonds on migration even if it owns none yet.
+    if (!d.bonds.n_bonds)
+        reserve_tuples(static_cast<std::size_t>(cap) * MB, 0, d.bonds.n_bonds,
+                       {&d.bonds.atomi, &d.bonds.atomj, &d.bonds.type});
+    if (!d.angles.n_angles)
+        reserve_tuples(static_cast<std::size_t>(cap) * MA, 0, d.angles.n_angles,
+                       {&d.angles.atomi, &d.angles.atomj, &d.angles.atomk,
+                        &d.angles.type});
+    if (!d.dihedrals.n_dihedrals)
+        reserve_tuples(
+            static_cast<std::size_t>(cap) * MD, 0, d.dihedrals.n_dihedrals,
+            {&d.dihedrals.atomi, &d.dihedrals.atomj, &d.dihedrals.atomk,
+             &d.dihedrals.atoml, &d.dihedrals.type});
     d.atoms.bond_per_atom = MB;
     d.atoms.angle_per_atom = MA;
     d.atoms.dihedral_per_atom = MD;
@@ -742,8 +721,9 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
     auto h2d_i = [](int* dst, const int* s, std::size_t cnt) {
         cudaMemcpy(dst, s, cnt * sizeof(int), cudaMemcpyHostToDevice);
     };
-    auto h2d_t = [](std::int64_t* dst, const std::int64_t* s, std::size_t cnt) {
-        cudaMemcpy(dst, s, cnt * sizeof(std::int64_t), cudaMemcpyHostToDevice);
+    auto h2d_t = [](std::int64_t* dst, const TagInt* s, std::size_t cnt) {
+        if (cnt)
+            copy_h2d(dst, s, cnt);
     };
     h2d_i(d.atoms.num_bond, src.span(kAtom_num_bond).data(), un);
     h2d_i(d.atoms.num_angle, src.span(kAtom_num_angle).data(), un);

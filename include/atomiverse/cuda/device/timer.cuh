@@ -10,7 +10,7 @@
 /// by `Driver::enable_timing()`, results via `Driver::summary()`.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <iomanip>
 #include <map>

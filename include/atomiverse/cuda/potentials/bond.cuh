@@ -20,6 +20,10 @@ namespace cuda {
 
 class Bond : public cuda::Potential {
   public:
+    /// @brief rRESPA: computes on the `bond` level (LAMMPS `level_bond`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::bond;
+    }
     Role role() const override { return 0; }
     ~Bond() override = default;
 

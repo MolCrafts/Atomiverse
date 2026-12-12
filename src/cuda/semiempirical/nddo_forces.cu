@@ -6,7 +6,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "nddo_one_electron.cuh"
-#include <cub/warp/warp_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 #include <limits>
 #include <stdexcept>
 
@@ -43,7 +43,7 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x,
                             double* force, int* status) {
     __shared__ PairDerivative ri[22], axes[9], transform[100], overlap[5], core;
     __shared__ int ai_index, aj_index, invalid;
-    using Reduce = cub::WarpReduce<double>;
+    using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
     __shared__ typename Reduce::TempStorage reduction;
     const int lane = threadIdx.x;
     if (lane == 0) {
@@ -137,7 +137,7 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x,
     double sum[3];
     for (int d = 0; d < 3; ++d) {
         sum[d] = Reduce(reduction).Sum(gradient.gradient[d]);
-        __syncwarp(); // CUB TempStorage is reused only after all lanes finish.
+        warp::sync(); // CUB TempStorage is reused only after all lanes finish.
     }
     if (lane == 0) {
         if (!isfinite(sum[0]) || !isfinite(sum[1]) || !isfinite(sum[2])) {
@@ -176,8 +176,8 @@ void pair_forces(int na, int n, const NDDOAtom* atoms, const double* x,
         na, n, atoms, x, y, z, density, status);
     ATV_CUDA_CHECK(cudaGetLastError());
     if (pairs > 0) {
-        force_pairs<<<static_cast<int>(pairs), kWarpSize, 0, stream>>>(
-            n, atoms, x, y, z, density, forces, status);
+        force_pairs<<<static_cast<int>(pairs), warp::kSubgroupSize, 0,
+                      stream>>>(n, atoms, x, y, z, density, forces, status);
         ATV_CUDA_CHECK(cudaGetLastError());
         validate_force_output<<<grid_size(3 * na), kDefaultBlock, 0, stream>>>(
             3 * na, forces, status);

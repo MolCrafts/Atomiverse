@@ -1,0 +1,641 @@
+/// @file cuda/dynamics/nose_hoover_nh.cu
+/// @brief Device-resident FixNH: fix npt, or fix nph without the atom
+///        thermostat. Scalar NHC laws are shared with CPU.
+/// Ported from LAMMPS src/KOKKOS/fix_nh_kokkos.cpp and src/fix_nh.cpp,
+/// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia Corporation.
+/// Under Contract DE-AC04-94AL85000 the U.S. Government retains certain rights.
+/// GPL-2.0-only.
+#include "atomiverse/core/dynamics_math.h"
+#include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
+#include <algorithm>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+namespace ATV::cuda::md {
+namespace {
+struct NptParameters {
+    double temperature, stop_temperature, tau_t, tau_p, pressure, dt, drag;
+    int atom_chain, barostat_chain, pressure_dimensions;
+    BigInt first, last, dof, atoms;
+    bool coupled[3];
+    // A faulted run keeps every chain, cell and atom at the faulting step.
+    const ForceFault* fault;
+    // The run's LAMMPS `units` factors.
+    double boltz, mvv2e, ftm2v;
+    // LAMMPS `tstat_flag`; false is `fix nph` (`temperature` is then t0).
+    bool thermostat;
+};
+
+struct NptHistory {
+    double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b, *dotdot_t, *dotdot_b;
+    double kt, mass, kinetic, reference_volume;
+    double eps[3], scale[3], half_dilation[3];
+    Box next_box;
+    bool anisotropic;
+};
+
+__global__ void initialize_history(NptHistory* history, NptParameters p,
+                                   const geom_t* cell) {
+    auto& h = *history;
+    h.reference_volume = cell[0] * cell[4] * cell[8];
+    h.kt = p.boltz * p.temperature;
+    // fix nvt (tau_P = 0) has no barostat mass.
+    h.mass = p.tau_p > 0 ? ((double(p.atoms) + 1.0) * h.kt)
+                               / ((1.0 / p.tau_p) * (1.0 / p.tau_p))
+                         : 0.0;
+    if (p.thermostat) {
+        for (int k = 0; k < p.atom_chain; ++k)
+            h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
+        for (int k = 1; k < p.atom_chain; ++k)
+            h.dotdot_t[k] = -h.kt / h.qt[k];
+    }
+    for (int k = 0; k < p.barostat_chain; ++k)
+        h.qb[k] = h.kt * p.tau_p * p.tau_p;
+    for (int k = 1; k < p.barostat_chain; ++k)
+        h.dotdot_b[k] = -h.kt / h.qb[k];
+}
+
+__device__ void barostat_chain(NptHistory& h, const NptParameters& p) {
+    if (!p.barostat_chain)
+        return;
+    double ke = 0;
+    for (int a = 0; a < 3; ++a)
+        if (p.coupled[a])
+            ke += h.mass * h.eps[a] * h.eps[a];
+    ke *= 0.5;
+    const double scale = ATV::md::nhc_half_step(
+        h.eta_b, h.dot_b, h.qb, p.barostat_chain, ke,
+        (p.pressure_dimensions == 3 ? 1 : p.pressure_dimensions) * h.kt, h.kt,
+        0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_p, h.dotdot_b);
+    for (int a = 0; a < 3; ++a)
+        if (p.coupled[a])
+            h.eps[a] *= scale;
+}
+
+// ── Scalar stages (one thread; each early-returns on a frozen run) ────────
+
+__device__ void atom_chain(NptHistory& h, const NptParameters& p,
+                           long long step, bool initial) {
+    if (initial)
+        barostat_chain(h, p);
+    if (!p.thermostat)
+        return;
+    if (initial) {
+        h.kt = p.boltz
+               * ATV::md::ramp_target(p.temperature, p.stop_temperature,
+                                      step < p.last ? step + 1 : step, p.first,
+                                      p.last);
+        for (int k = 0; k < p.atom_chain; ++k)
+            h.qt[k] = (k == 0 ? double(p.dof) : 1.0) * h.kt * p.tau_t * p.tau_t;
+    }
+    const double scale = ATV::md::nhc_half_step(
+        h.eta_t, h.dot_t, h.qt, p.atom_chain, h.kinetic, double(p.dof) * h.kt,
+        h.kt, 0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_t, h.dotdot_t);
+    h.scale[0] = h.scale[1] = h.scale[2] = scale;
+}
+
+__device__ void barostat_scale(NptHistory& h, const NptParameters& p) {
+    double sum = 0;
+    for (int a = 0; a < 3; ++a)
+        if (p.coupled[a])
+            sum += h.eps[a];
+    const BigInt atoms = p.atoms;
+    const double mtk =
+        p.pressure_dimensions > 0
+            ? sum / (double(p.pressure_dimensions) * double(atoms))
+            : 0.0;
+    for (int a = 0; a < 3; ++a)
+        h.scale[a] = exp(-(h.eps[a] + mtk) * 0.25 * p.dt);
+    h.anisotropic = h.scale[0] != h.scale[1] || h.scale[1] != h.scale[2];
+    if (!h.anisotropic)
+        h.kinetic *= (h.scale[0] * h.scale[0]) * (h.scale[0] * h.scale[0]);
+}
+
+__device__ void pressure_update(NptHistory& h, const NptParameters& p,
+                                const double* ke, const SystemScalars* scalars,
+                                const geom_t* cell) {
+    const double volume = cell[0] * cell[4] * cell[8];
+    if (!(volume > 0))
+        return;
+    double axes[3], diagonal[3], active_ke = 0;
+    for (int a = 0; a < 3; ++a) {
+        axes[a] = 0.5 * p.mvv2e * ke[1 + a];
+        diagonal[a] = scalars->stress[a] + 2.0 * axes[a];
+        if (p.coupled[a])
+            active_ke += axes[a];
+    }
+    if (h.anisotropic) {
+        h.kinetic = 0.5 * p.mvv2e * ke[0];
+        h.anisotropic = false;
+    }
+    if (p.pressure_dimensions == 3) {
+        const double average = (diagonal[0] + diagonal[1] + diagonal[2]) / 3.0;
+        diagonal[0] = diagonal[1] = diagonal[2] = average;
+    }
+    const BigInt atoms = p.atoms;
+    const double mtk =
+        p.pressure_dimensions > 0
+            ? 2.0 * active_ke / (double(p.pressure_dimensions) * double(atoms))
+            : 0.0;
+    for (int a = 0; a < 3; ++a)
+        if (p.coupled[a]) {
+            h.eps[a] += (volume * (diagonal[a] / volume - p.pressure) + mtk)
+                        / h.mass * (0.5 * p.dt);
+            h.eps[a] *= 1.0 - p.drag * p.dt / p.tau_p;
+        }
+}
+
+/// The next cell (P6) from the current strain rate. The cell itself is
+/// committed by the position propagation, which reads only `next_box`.
+__device__ void next_cell(NptHistory& h, const geom_t* cell, Box seed,
+                          double dt) {
+    geom_t next[9];
+    for (int k = 0; k < 9; ++k)
+        next[k] = cell[k];
+    for (int a = 0; a < 3; ++a) {
+        const double half = exp(0.5 * dt * h.eps[a]);
+        h.half_dilation[a] = half;
+        next[4 * a] = cell[4 * a] * half * half;
+    }
+    seed.resident = nullptr;
+    seed.assign_cell(next);
+    h.next_box = seed;
+}
+
+__device__ void publish_energy(NptHistory& h, const NptParameters& p,
+                               SystemScalars* scalars, const geom_t* cell) {
+    double energy = h.kinetic + scalars->energy;
+    for (int a = 0; a < 3; ++a)
+        if (p.coupled[a])
+            energy += 0.5 * h.mass * h.eps[a] * h.eps[a];
+    if (p.thermostat) {
+        for (int k = 0; k < p.atom_chain; ++k)
+            energy += 0.5 * h.qt[k] * h.dot_t[k] * h.dot_t[k];
+        energy += double(p.dof) * h.kt * h.eta_t[0];
+        for (int k = 1; k < p.atom_chain; ++k)
+            energy += h.kt * h.eta_t[k];
+    }
+    for (int k = 0; k < p.barostat_chain; ++k)
+        energy += 0.5 * h.qb[k] * h.dot_b[k] * h.dot_b[k];
+    if (p.barostat_chain)
+        energy += p.pressure_dimensions * h.kt * h.eta_b[0];
+    for (int k = 1; k < p.barostat_chain; ++k)
+        energy += h.kt * h.eta_b[k];
+    if (p.pressure_dimensions)
+        energy +=
+            p.pressure * (cell[0] * cell[4] * cell[8] - h.reference_volume);
+    scalars->kinetic = h.kinetic;
+    scalars->conserved = energy;
+}
+
+__device__ void clear_kinetic(double* ke) {
+    ke[0] = ke[1] = ke[2] = ke[3] = 0.0;
+}
+
+// ── Fused launches: one single-thread kernel between grid passes ──────────
+
+/// initial_integrate P1-P2: barostat and atom chains at the ramped target.
+__global__ void initial_chains(NptHistory* history, NptParameters p,
+                               const long long* step_ptr, long long step) {
+    if (state_frozen(p.fault))
+        return;
+    atom_chain(*history, p, current_step(step_ptr, step), true);
+}
+
+/// initial_integrate P3-P4: strain rate from the scaled kinetic tensor and
+/// the barostat velocity scale.
+__global__ void initial_barostat(NptHistory* history, NptParameters p,
+                                 double* ke, const SystemScalars* scalars,
+                                 const geom_t* cell) {
+    if (state_frozen(p.fault))
+        return;
+    auto& h = *history;
+    pressure_update(h, p, ke, scalars, cell);
+    barostat_scale(h, p);
+    clear_kinetic(ke);
+}
+
+/// The P6 cell of one drift over `dt`: the run step, or the innermost
+/// rRESPA step (LAMMPS `remap` with `dto` = dt/2, before and after `nve_x`).
+__global__ void drift_cell(NptHistory* history, NptParameters p,
+                           const geom_t* cell, Box seed, double dt) {
+    if (state_frozen(p.fault))
+        return;
+    next_cell(*history, cell, seed, dt);
+}
+
+/// end_of_step P8: measured kinetic energy, then the barostat scale.
+__global__ void final_barostat(NptHistory* history, NptParameters p, double* ke,
+                               SystemScalars* scalars) {
+    if (state_frozen(p.fault))
+        return;
+    auto& h = *history;
+    h.kinetic = 0.5 * p.mvv2e * ke[0];
+    barostat_scale(h, p);
+    ATV::md::rescale_kinetic_stress(
+        scalars->stress_kinetic, h.scale[0] * h.scale[0],
+        h.scale[1] * h.scale[1], h.scale[2] * h.scale[2]);
+    clear_kinetic(ke);
+}
+
+/// end_of_step P9-P11: strain rate, atom chain, barostat chain and the
+/// conserved quantity (none of them reads the velocities P10 rescales).
+__global__ void final_chains(NptHistory* history, NptParameters p, double* ke,
+                             SystemScalars* scalars, const geom_t* cell,
+                             const long long* step_ptr, long long step) {
+    if (state_frozen(p.fault))
+        return;
+    auto& h = *history;
+    pressure_update(h, p, ke, scalars, cell);
+    if (p.thermostat) {
+        atom_chain(h, p, current_step(step_ptr, step), false);
+        ATV::md::rescale_kinetic_stress(scalars->stress_kinetic, h.scale[0],
+                                        h.scale[1], h.scale[2]);
+    }
+    barostat_chain(h, p);
+    publish_energy(h, p, scalars, cell);
+    clear_kinetic(ke);
+}
+
+/// Per-axis kinetic tensor of the block's rows into `buf` (total, x, y, z).
+__device__ void accumulate_kinetic(double mx, double my, double mz,
+                                   acc_t* __restrict__ buf) {
+    // One CUB collective preserves the three independent kinetic components.
+    ::cuda::std::array<double, 3> my_vals = {mx, my, mz};
+    using Reduce =
+        cub::BlockReduce<::cuda::std::array<double, 3>, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage reduction;
+    const auto out =
+        Reduce(reduction).Reduce(my_vals, SumComponents<double, 3>{});
+    if (threadIdx.x == 0) {
+        double bx = out[0], by = out[1], bz = out[2];
+        atomicAdd(&buf[1], bx);
+        atomicAdd(&buf[2], by);
+        atomicAdd(&buf[3], bz);
+        atomicAdd(&buf[0], bx + by + bz);
+    }
+}
+
+/// Optionally rescale the velocities by the history's scale, then reduce
+/// the kinetic tensor of the result.
+template <bool Scale, bool Reduce, bool Barostat = false>
+__global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void scale_reduce(
+    mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
+    mixed_t* __restrict__ vz, const mixed_t* __restrict__ mass,
+    const NptHistory* history, acc_t* __restrict__ buf, int n,
+    const ForceFault* fault) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double mx = 0.0, my = 0.0, mz = 0.0;
+    if (i < n) {
+        mixed_t ux = vx[i], uy = vy[i], uz = vz[i];
+        if (Scale && !state_frozen(fault)) {
+            ux *= mixed_t(history->scale[0]);
+            uy *= mixed_t(history->scale[1]);
+            uz *= mixed_t(history->scale[2]);
+            if constexpr (Barostat) {
+                ux *= mixed_t(history->scale[0]);
+                uy *= mixed_t(history->scale[1]);
+                uz *= mixed_t(history->scale[2]);
+            }
+            vx[i] = ux;
+            vy[i] = uy;
+            vz[i] = uz;
+        }
+        if (Reduce) {
+            const double m = static_cast<double>(mass[i]);
+            const double a = ux, b = uy, c = uz;
+            mx = m * a * a;
+            my = m * b * b;
+            mz = m * c * c;
+        }
+    }
+    if (Reduce)
+        accumulate_kinetic(mx, my, mz, buf);
+}
+
+/// P4 velocity scale fused with the P5 / P7 half kick.
+template <bool Scale>
+__global__ void
+scale_kick(mixed_t* vx, mixed_t* vy, mixed_t* vz, const fixed_t* fx,
+           const fixed_t* fy, const fixed_t* fz, const mixed_t* mass,
+           const NptHistory* history, ForceFault* fault,
+           const std::int64_t* tag, const long long* step_ptr, long long step,
+           mixed_t half_dt, mixed_t ftm2v, int n) {
+    if (!forces_consumable(fault, tag, step_ptr, step))
+        return;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) {
+        mixed_t ux = vx[i], uy = vy[i], uz = vz[i];
+        if (Scale) {
+            ux *= mixed_t(history->scale[0]);
+            uy *= mixed_t(history->scale[1]);
+            uz *= mixed_t(history->scale[2]);
+            ux *= mixed_t(history->scale[0]);
+            uy *= mixed_t(history->scale[1]);
+            uz *= mixed_t(history->scale[2]);
+        }
+        const mixed_t factor = half_dt * ftm2v / mass[i];
+        vx[i] = ux + factor * decode_force<mixed_t>(fx[i]);
+        vy[i] = uy + factor * decode_force<mixed_t>(fy[i]);
+        vz[i] = uz + factor * decode_force<mixed_t>(fz[i]);
+    }
+}
+
+__global__ void seed_kinetic(NptHistory* history, NptParameters p,
+                             SystemScalars* scalars, const geom_t* cell) {
+    history->kinetic = scalars->kinetic;
+    publish_energy(*history, p, scalars, cell);
+}
+
+// Coordinates are reconstructed, propagated and wrapped in integration
+// precision against the FP64 next cell, then split again. The first thread
+// commits the next cell (no thread reads the old one here).
+__global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
+                                    pos_t* yc, pos_t* zc, const mixed_t* vx,
+                                    const mixed_t* vy, const mixed_t* vz,
+                                    ImageInt* image, const NptHistory* history,
+                                    geom_t* cell, mixed_t dt, int n,
+                                    const ForceFault* fault) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (state_frozen(fault))
+        return;
+    const auto& h = *history;
+    if (i == 0)
+        for (int a = 0; a < 3; ++a)
+            cell[4 * a] = h.next_box.cell[4 * a];
+    if (i >= n)
+        return;
+    const mixed_t ax = mixed_t(h.half_dilation[0]);
+    const mixed_t ay = mixed_t(h.half_dilation[1]);
+    const mixed_t az = mixed_t(h.half_dilation[2]);
+    mixed_t value[3] = {(load_position(x, xc, i) * ax + vx[i] * dt) * ax,
+                        (load_position(y, yc, i) * ay + vy[i] * dt) * ay,
+                        (load_position(z, zc, i) * az + vz[i] * dt) * az};
+    for (int a = 0; a < 3; ++a) {
+        const mixed_t shift = floor(value[a] * mixed_t(h.next_box.inv_l[a]));
+        value[a] -= mixed_t(h.next_box.cell[4 * a]) * shift;
+        // LAMMPS Domain::pbc: the wrapped lattice translation joins the
+        // image flags, keeping x + L·image continuous.
+        if (image != nullptr)
+            image[3 * i + a] = static_cast<ImageInt>(image[3 * i + a]
+                                                     + static_cast<int>(shift));
+    }
+    store_position(x, xc, i, value[0]);
+    store_position(y, yc, i, value[1]);
+    store_position(z, zc, i, value[2]);
+}
+} // namespace
+
+struct NoseHooverNH::State {
+    thrust::device_vector<double> chain;
+    thrust::device_vector<double> ke;
+    thrust::device_vector<NptHistory> history;
+    State() : ke(4), history(1) {}
+    NptParameters parameters{};
+};
+
+NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure,
+                           double tau_p, double dt, double drag, int atom_chain,
+                           int barostat_chain, std::array<bool, 3> coupled,
+                           double stop_temperature)
+    : T_target_(temperature),
+      T_stop_(stop_temperature < 0 ? temperature : stop_temperature),
+      tau_T_(tau_t), P_target_(pressure), tau_P_(tau_p), dt_(dt), drag_(drag),
+      thermostat_(tau_t > 0), barostat_(tau_p > 0), mtchain_(atom_chain),
+      mpchain_(barostat_chain), couple_axis_(coupled), T_live_(temperature) {
+    if (!(tau_t >= 0))
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_T must be positive (fix npt, fix nvt) or 0 "
+            "(fix nph)");
+    if (!(tau_p >= 0))
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_P must be positive (fix npt, fix nph) or 0 "
+            "(fix nvt)");
+    if (!thermostat_ && !barostat_)
+        throw std::invalid_argument(
+            "NoseHooverNH: tau_T = tau_P = 0 is fix nve; use VelocityVerlet");
+    // LAMMPS `fix nvt` is FixNH with `pstat_flag = 0`: no barostat axis and
+    // no barostat chain.
+    if (!barostat_) {
+        couple_axis_ = {false, false, false};
+        mpchain_ = 0;
+    }
+    if (!thermostat_ && stop_temperature >= 0)
+        throw std::invalid_argument(
+            "NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
+            "(tau_T > 0)");
+    if ((thermostat_ && !(temperature > 0)) || !(dt >= 0) || atom_chain < 1
+        || barostat_chain < 0)
+        throw std::invalid_argument("NoseHooverNH requires positive "
+                                    "T/tau/chain lengths and nonnegative dt");
+    pdim_ = int(couple_axis_[0]) + int(couple_axis_[1]) + int(couple_axis_[2]);
+}
+NoseHooverNH::~NoseHooverNH() = default;
+NoseHooverNH::NoseHooverNH(NoseHooverNH&&) noexcept = default;
+NoseHooverNH& NoseHooverNH::operator=(NoseHooverNH&&) noexcept = default;
+
+void NoseHooverNH::build(const BuildContext& ctx) {
+    if (!ctx.runtime.host_box.ortho)
+        throw std::runtime_error(
+            "cuda::md::NoseHooverNH: triclinic cells are not supported — "
+            "the CUDA MTK barostat scales the three diagonal cell edges only. "
+            "Use an orthorhombic cell (zero tilts), or run the triclinic NPT "
+            "on the CPU backend (NoseHooverNH / ParrinelloRahmanNPT)");
+    state_ = std::make_unique<State>();
+    auto& s = *state_;
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    const auto& a = ctx.frame.atoms;
+    // FixNH::setup: without a thermostat the masses use t0, set once from
+    // ptemp or the current temperature (one readback, outside the loop).
+    if (!thermostat_ && t0_ == 0) {
+        t0_ = T_target_;
+        if (!(t0_ > 0)) {
+            const int n = ctx.frame.n_atoms();
+            double* ke = thrust::raw_pointer_cast(s.ke.data());
+            scale_reduce<false, true>
+                <<<std::max(1, grid_size(n)), kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass,
+                    thrust::raw_pointer_cast(s.history.data()), ke, n,
+                    ctx.frame.force_fault);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            double mv2 = 0;
+            ATV_CUDA_CHECK(cudaMemcpyAsync(&mv2, ke, sizeof(double),
+                                           cudaMemcpyDeviceToHost, stream));
+            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(ke, 0, s.ke.size() * sizeof(double), stream));
+            t0_ = ctx.runtime.units.kinetic_energy.scale() * mv2
+                  / (double(ctx.runtime.md.n_dof_global)
+                     * ctx.runtime.units.boltzmann_constant());
+            if (!(t0_ >= 1e-6)) {
+                t0_ = 0;
+                throw std::runtime_error(
+                    "cuda::md::NoseHooverNH: current temperature too close "
+                    "to zero; give T_target as the barostat reference "
+                    "temperature (LAMMPS ptemp)");
+            }
+        }
+    }
+    s.parameters = {thermostat_ ? T_target_ : t0_,
+                    T_stop_,
+                    tau_T_,
+                    tau_P_,
+                    // LAMMPS `p_target / nktv2p`: energy/volume.
+                    P_target_ / ctx.runtime.units.pressure.scale(),
+                    dt_,
+                    drag_,
+                    mtchain_,
+                    mpchain_,
+                    pdim_,
+                    nfirst_,
+                    nlast_,
+                    ctx.runtime.md.n_dof_global,
+                    ctx.frame.n_atoms(),
+                    {couple_axis_[0], couple_axis_[1], couple_axis_[2]},
+                    nullptr,
+                    ctx.runtime.units.boltzmann_constant(),
+                    ctx.runtime.units.kinetic_energy.scale(),
+                    ctx.runtime.units.velocity_impulse.scale(),
+                    thermostat_};
+    s.chain.resize(4 * (mtchain_ + mpchain_));
+    NptHistory h{};
+    h.qt = thrust::raw_pointer_cast(s.chain.data());
+    h.eta_t = h.qt + mtchain_;
+    h.dot_t = h.eta_t + mtchain_;
+    h.dotdot_t = h.dot_t + mtchain_;
+    h.qb = h.dotdot_t + mtchain_;
+    h.eta_b = h.qb + mpchain_;
+    h.dot_b = h.eta_b + mpchain_;
+    h.dotdot_b = h.dot_b + mpchain_;
+    ATV_CUDA_CHECK(cudaMemsetAsync(thrust::raw_pointer_cast(s.chain.data()), 0,
+                                   s.chain.size() * sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemcpy(thrust::raw_pointer_cast(s.history.data()), &h,
+                              sizeof(h), cudaMemcpyHostToDevice));
+    initialize_history<<<1, 1, 0, stream>>>(
+        thrust::raw_pointer_cast(s.history.data()), s.parameters,
+        ctx.frame.box);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void NoseHooverNH::initialize_forces(const LaunchContext& ctx) {
+    if (ctx.at(ATV::md::Phase::end_of_step)) {
+        seed_kinetic<<<1, 1, 0,
+                       static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            thrust::raw_pointer_cast(state_->history.data()),
+            state_->parameters, ctx.frame.scalars, ctx.frame.box);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+}
+
+void NoseHooverNH::before_launch(const LaunchContext& ctx) {
+    // Host mirror of the device ramp for T_target(); no device work.
+    if (thermostat_ && ctx.at(ATV::md::Phase::initial_integrate))
+        T_live_ = ATV::md::ramp_target(
+            T_target_, T_stop_, ctx.step < nlast_ ? ctx.step + 1 : ctx.step,
+            nfirst_, nlast_);
+}
+
+// Five launches per stage (two single-thread scalar kernels between three
+// grid passes), every one reading the step from the device: capturable.
+void NoseHooverNH::launch(const LaunchContext& ctx) {
+    auto& s = *state_;
+    auto& f = ctx.frame;
+    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    const int n = f.n_atoms(), blocks = std::max(1, grid_size(n));
+    auto p = s.parameters;
+    p.first = nfirst_;
+    p.last = nlast_;
+    p.fault = f.force_fault;
+    NptHistory* history = thrust::raw_pointer_cast(s.history.data());
+    double* ke = thrust::raw_pointer_cast(s.ke.data());
+    const long long* step_ptr = ctx.runtime.device_step;
+    const long long step = static_cast<long long>(ctx.step);
+    const auto& a = f.atoms;
+    // LAMMPS FixNH::initial_integrate_respa / final_integrate_respa: chains
+    // and barostat on the outermost level, a kick with the level's own step
+    // on every level, remap and drift on the innermost level. Under Verlet
+    // the one level is both.
+    const int level = ctx.runtime.md.respa_level;
+    const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
+    const bool outermost = !respa || level == respa->outermost();
+    const bool innermost = !respa || level == 0;
+    const double level_dt = respa ? respa->step(level, dt_) : dt_;
+    if (ctx.at(ATV::md::Phase::initial_integrate)) {
+        if (outermost) {
+            initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr,
+                                                step); // P1-2
+            if (!barostat_) {
+                // fix nvt: P2 scales the velocities; no pressure, so no
+                // kinetic reduction and no P3-4.
+                scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+                scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                    f.force_fault, a.tag, step_ptr, step,
+                    mixed_t(0.5 * level_dt), mixed_t(p.ftm2v), n); // P5
+            } else {
+                // fix nph: no atom chain, so P2 leaves the velocities
+                // unscaled.
+                if (thermostat_)
+                    scale_reduce<true, true>
+                        <<<blocks, kDefaultBlock, 0, stream>>>(
+                            a.vx, a.vy, a.vz, a.mass, history, ke, n,
+                            f.force_fault);
+                else
+                    scale_reduce<false, true>
+                        <<<blocks, kDefaultBlock, 0, stream>>>(
+                            a.vx, a.vy, a.vz, a.mass, history, ke, n,
+                            f.force_fault);
+                initial_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars,
+                                                      f.box); // P3-4
+                scale_kick<true><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                    f.force_fault, a.tag, step_ptr, step,
+                    mixed_t(0.5 * level_dt), mixed_t(p.ftm2v), n); // P4-5
+            }
+        } else {
+            scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history,
+                f.force_fault, a.tag, step_ptr, step, mixed_t(0.5 * level_dt),
+                mixed_t(p.ftm2v), n);
+        }
+        if (innermost) {
+            drift_cell<<<1, 1, 0, stream>>>(history, p, f.box,
+                                            ctx.runtime.host_box,
+                                            level_dt); // P6 cell
+            propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
+                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
+                a.image, history, f.box, mixed_t(level_dt), n,
+                f.force_fault); // P6
+        }
+    } else if (ctx.at(ATV::md::Phase::final_integrate)) {
+        scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
+            a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, history, f.force_fault,
+            a.tag, step_ptr, step, mixed_t(0.5 * level_dt), mixed_t(p.ftm2v),
+            n); // P7
+    } else if (ctx.at(ATV::md::Phase::end_of_step)) {
+        scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
+            a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+        // fix nvt: P8 only publishes the kinetic energy (unit scale).
+        final_barostat<<<1, 1, 0, stream>>>(history, p, ke, f.scalars); // P8
+        if (barostat_)
+            scale_reduce<true, true, true>
+                <<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+        final_chains<<<1, 1, 0, stream>>>(history, p, ke, f.scalars, f.box,
+                                          step_ptr, step); // P9-11
+        if (thermostat_)
+            scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
+                a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault); // P10
+    }
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void NoseHooverNH::destroy(const DestroyContext&) { state_.reset(); }
+} // namespace ATV::cuda::md

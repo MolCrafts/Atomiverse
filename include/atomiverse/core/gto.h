@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_GTO_HD __host__ __device__
 #else
 #define ATV_GTO_HD

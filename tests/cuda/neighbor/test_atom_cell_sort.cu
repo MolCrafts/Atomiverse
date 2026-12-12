@@ -31,7 +31,7 @@
 
 #include "atom_cell_sort.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 using namespace ATV;
 using ATV::cuda::md::nlist::apply_permutation_owned;
@@ -119,32 +119,32 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing) {
                 image(idx, 2) = static_cast<ATV::ImageInt>(idx % 7 - 3);
 
                 // Bonded SoA — partner tags are deterministic in idx so any
-                // mispermutation across arrays is observable. (Values need
-                // not form a physically valid topology for this primitive.)
+                // mispermutation across arrays is observable. Every partner
+                // is an actual tag in the uploaded frame.
                 const TagInt t = static_cast<TagInt>(idx);
                 num_bond[idx] = 2;
                 for (int m = 0; m < MB; ++m) {
-                    bond_atom(idx, m) = t * 100 + m;
+                    bond_atom(idx, m) = (t * 100 + m) % n;
                     bond_type(idx, m) = idx % 4 + m;
                 }
                 num_angle[idx] = 1;
                 for (int m = 0; m < MA; ++m) {
-                    angle_atom(idx, 2 * m + 0) = t * 200 + 2 * m;
-                    angle_atom(idx, 2 * m + 1) = t * 200 + 2 * m + 1;
+                    angle_atom(idx, 2 * m + 0) = (t * 200 + 2 * m) % n;
+                    angle_atom(idx, 2 * m + 1) = (t * 200 + 2 * m + 1) % n;
                     angle_type(idx, m) = idx % 5 + m;
                 }
                 num_dihedral[idx] = 1;
                 for (int m = 0; m < MD; ++m) {
-                    dihedral_atom(idx, 3 * m + 0) = t * 300 + 3 * m;
-                    dihedral_atom(idx, 3 * m + 1) = t * 300 + 3 * m + 1;
-                    dihedral_atom(idx, 3 * m + 2) = t * 300 + 3 * m + 2;
+                    dihedral_atom(idx, 3 * m + 0) = (t * 300 + 3 * m) % n;
+                    dihedral_atom(idx, 3 * m + 1) = (t * 300 + 3 * m + 1) % n;
+                    dihedral_atom(idx, 3 * m + 2) = (t * 300 + 3 * m + 2) % n;
                     dihedral_type(idx, m) = idx % 6 + m;
                 }
                 nspecial(idx, 0) = 1;
                 nspecial(idx, 1) = 2;
                 nspecial(idx, 2) = 3;
                 for (int m = 0; m < MS; ++m)
-                    special(idx, m) = t * 400 + m;
+                    special(idx, m) = (t * 400 + m) % n;
                 ++idx;
             }
     frame.box = cpu::Box::cubic(box_len);
@@ -275,17 +275,18 @@ TEST_F(AtomCellSort,
 
         EXPECT_EQ(h_num_bond[k], 2);
         for (int m = 0; m < MB; ++m) {
-            EXPECT_EQ(h_bond_atom[std::size_t(k) * MB + m], orig * 100 + m);
+            EXPECT_EQ(h_bond_atom[std::size_t(k) * MB + m],
+                      (orig * 100 + m) % n);
             EXPECT_EQ(h_bond_type[std::size_t(k) * MB + m], int(orig % 4 + m));
         }
         for (int m = 0; m < 2 * MA; ++m)
             EXPECT_EQ(h_angle_atom[std::size_t(k) * 2 * MA + m],
-                      orig * 200 + m);
+                      (orig * 200 + m) % n);
         for (int m = 0; m < 3 * MD; ++m)
             EXPECT_EQ(h_dihedral_atom[std::size_t(k) * 3 * MD + m],
-                      orig * 300 + m);
+                      (orig * 300 + m) % n);
         for (int m = 0; m < MS; ++m)
-            EXPECT_EQ(h_special[std::size_t(k) * MS + m], orig * 400 + m);
+            EXPECT_EQ(h_special[std::size_t(k) * MS + m], (orig * 400 + m) % n);
     }
 
     cuda::destroy(d);

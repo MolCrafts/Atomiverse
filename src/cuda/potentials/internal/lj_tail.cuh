@@ -3,7 +3,7 @@
 ///        `cuda::PairLJCutCoulLong` (LAMMPS `pair_modify tail yes`).
 #pragma once
 
-#include <cuda_runtime_api.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime_api.h>
 
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cuda/frame/box.cuh"

@@ -23,10 +23,10 @@
 /// `make_rho` / `fieldforce_ik` at checkout e8c4c278a8 (Copyright (2003)
 /// Sandia Corporation, GPL-2.0-only), through `core/pppm_ik.h`; smooth PME
 /// keeps the one-sided Essmann stencil.
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 #include <cmath>
 #include <cstdio>
-#include <cuda_runtime.h>
-#include <cufft.h>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -129,6 +129,27 @@ __device__ __forceinline__ int mesh_stencil(double u, int n, force_t* theta,
     }
 }
 
+/// @brief theta[k] without an indexed load, so the spline stays in registers.
+template <int Extent>
+__device__ __forceinline__ force_t pick(const force_t (&theta)[Extent], int k) {
+    force_t value = 0;
+#pragma unroll
+    for (int j = 0; j < Extent; ++j)
+        if (j == k)
+            value = theta[j];
+    return value;
+}
+
+/// @brief Atomic mesh add. The mesh is plain device memory, where the HIP
+///        hardware add is valid; atomicAdd compiles to a compare-and-swap loop.
+__device__ __forceinline__ void add_to_mesh(force_t* site, force_t value) {
+#ifdef ATV_GPU_HIP
+    unsafeAtomicAdd(site, value);
+#else
+    atomicAdd(site, value);
+#endif
+}
+
 /// @brief Spread owned charges; order adjacent threads share one atom.
 template <int Order, bool Pppm>
 __global__ void
@@ -166,13 +187,7 @@ pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     // stencil sites. Each issues n*n atomics instead of n*n*n serial atomics.
     // Keep the existing (q*theta_x)*theta_y*theta_z multiplication order.
     const int g2 = wrap_idx(start[2] + c, K2);
-    // Select without dynamically indexing the order-specialized theta
-    // array, so the compiler can retain the spline coefficients in registers.
-    force_t wz = 0;
-#pragma unroll
-    for (int k = 0; k < n; ++k)
-        if (k == c)
-            wz = th[2][k];
+    const force_t wz = pick(th[2], c);
     for (int a = 0; a < n; ++a) {
         const int g0 = wrap_idx(start[0] + a, K0);
         const force_t wa = qi * th[0][a];
@@ -180,7 +195,7 @@ pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
             const int g1 = wrap_idx(start[1] + b, K1);
             const force_t wab = wa * th[1][b];
             const int idx = g2 + K2 * (g1 + K1 * g0);
-            atomicAdd(&grid[idx], wab * wz);
+            add_to_mesh(&grid[idx], wab * wz);
         }
     }
 }
@@ -540,15 +555,20 @@ pppm_gather(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
     const force_t* gx = grid;
     const force_t* gy = grid + static_cast<long long>(ntot);
     const force_t* gz = grid + 2LL * static_cast<long long>(ntot);
+    // One x plane at a time: unrolled over all three axes, the HIP compiler
+    // holds every mesh value at once and spills 2.5 KB per work item.
     force_t accx = 0, accy = 0, accz = 0;
+#pragma unroll 1
     for (int a = 0; a < n; ++a) {
         const int g0 = wrap_idx(start[0] + a, K0);
+        const force_t wa = pick(th[0], a);
         for (int b = 0; b < n; ++b) {
             const int g1 = wrap_idx(start[1] + b, K1);
+            const force_t wab = wa * th[1][b];
             for (int c = 0; c < n; ++c) {
                 const int g2 = wrap_idx(start[2] + c, K2);
                 const int gid = g2 + K2 * (g1 + K1 * g0);
-                const force_t w = th[0][a] * th[1][b] * th[2][c];
+                const force_t w = wab * th[2][c];
                 accx += gx[gid] * w;
                 accy += gy[gid] * w;
                 accz += gz[gid] * w;
@@ -793,7 +813,7 @@ void KSpacePME::build(const BuildContext& ctx) {
     if (cufftPlan3d(&forward, K_[0], K_[1], K_[2], forward_type)
         != CUFFT_SUCCESS)
         throw std::runtime_error("KSpacePME: forward cufftPlan3d failed");
-    forward_plan_ = static_cast<int>(forward);
+    forward_plan_ = static_cast<FftPlan>(forward);
     if (pppm) {
         int n[3] = {K_[0], K_[1], K_[2]};
         int inembed[3] = {K_[0], K_[1], half_z};
@@ -807,7 +827,7 @@ void KSpacePME::build(const BuildContext& ctx) {
                != CUFFT_SUCCESS) {
         throw std::runtime_error("KSpacePME: inverse cufftPlan3d failed");
     }
-    inverse_plan_ = static_cast<int>(inverse);
+    inverse_plan_ = static_cast<FftPlan>(inverse);
     if (built_atoms_ == 0)
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -872,7 +892,11 @@ void KSpacePME::compute(const LaunchContext& ctx) {
         graph_capture::splice(stream,
                               static_cast<cudaGraph_t>(graphs_[variant]));
     else
+#ifdef ATV_GPU_HIP
+        enqueue_(ctx, ctx.energy_requested, ctx.stress_requested);
+#else
         ATV_CUDA_CHECK(graph_exec_[variant].launch(stream));
+#endif
 }
 
 void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
@@ -1016,13 +1040,13 @@ void KSpacePME::destroy(const DestroyContext& ctx) {
             graph = nullptr;
         }
     built_atoms_ = 0;
-    if (forward_plan_ >= 0) {
+    if (valid_plan(forward_plan_)) {
         cufftDestroy(static_cast<cufftHandle>(forward_plan_));
-        forward_plan_ = -1;
+        forward_plan_ = kInvalidPlan;
     }
-    if (inverse_plan_ >= 0) {
+    if (valid_plan(inverse_plan_)) {
         cufftDestroy(static_cast<cufftHandle>(inverse_plan_));
-        inverse_plan_ = -1;
+        inverse_plan_ = kInvalidPlan;
     }
     cudaFree(d_tables_);
     d_tables_ = nullptr;

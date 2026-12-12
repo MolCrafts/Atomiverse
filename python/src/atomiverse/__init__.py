@@ -19,7 +19,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.set_units``                      ``set_units``               ``Driver::set_units`` default
 ``md.units_style``                    ``units_style``             ``Driver::units`` default
 ``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
-``md.integrator.NoseHooverNPT``       ``NoseHooverNPT``           ``cpu::md::NoseHooverNPT``
+``md.integrator.NoseHooverNH``       ``NoseHooverNH``           ``cpu::md::NoseHooverNH``
 ``md.integrator.ParrinelloRahmanNPT`` ``ParrinelloRahmanNPT``     ``cpu::md::ParrinelloRahmanNPT``
 ``md.integrator.NvtSllod``            ``NvtSllod``                ``cpu::md::NvtSllod``
 ``md.integrator.GearPC``              ``GearPC``                  ``cpu::md::GearPC``
@@ -228,7 +228,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "units_style": ("atomiverse.md", "units_style"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
-    "NoseHooverNPT": ("atomiverse.md.integrator", "NoseHooverNPT"),
+    "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
     "NvtSllod": ("atomiverse.md.integrator", "NvtSllod"),
     "GearPC": ("atomiverse.md.integrator", "GearPC"),
@@ -256,6 +256,15 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
     "NeighborList": ("atomiverse.neighbor", "NeighborList"),
     "PairLJCut": ("atomiverse.potentials.pair", "LJCut"),
+    "BondClass2": ("atomiverse.potentials.bond", "Class2"),
+    "BondClass2Coeff": ("atomiverse.potentials.bond", "Class2Coeff"),
+    "AngleClass2": ("atomiverse.potentials.angle", "Class2"),
+    "AngleClass2Coeff": ("atomiverse.potentials.angle", "Class2Coeff"),
+    "DihedralClass2": ("atomiverse.potentials.dihedral", "Class2"),
+    "ImproperClass2": ("atomiverse.potentials.improper", "Class2"),
+    "DihedralClass2Coeff": ("atomiverse.potentials.dihedral", "Class2Coeff"),
+    "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff"),
+    "PairLJClass2CoulLong": ("atomiverse.potentials.pair", "LJClass2CoulLong"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
@@ -354,6 +363,15 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "BondClass2": "class2",
+    "BondClass2Coeff": "class2",
+    "AngleClass2": "class2",
+    "AngleClass2Coeff": "class2",
+    "DihedralClass2": "class2",
+    "ImproperClass2": "class2",
+    "DihedralClass2Coeff": "class2",
+    "ImproperClass2Coeff": "class2",
+    "PairLJClass2CoulLong": "class2",
     "KSpacePME": "kspace",
     "KSpacePPPM": "kspace",
 }
@@ -365,7 +383,7 @@ _PUBLIC: tuple[str, ...] = (
     "set_units",
     "units_style",
     "VelocityVerlet",
-    "NoseHooverNPT",
+    "NoseHooverNH",
     "ParrinelloRahmanNPT",
     "NvtSllod",
     "GearPC",
@@ -390,6 +408,15 @@ _PUBLIC: tuple[str, ...] = (
     "StressConverged",
     "MinimizeResult",
     "PairLJCut",
+    "BondClass2",
+    "BondClass2Coeff",
+    "AngleClass2",
+    "AngleClass2Coeff",
+    "DihedralClass2",
+    "ImproperClass2",
+    "DihedralClass2Coeff",
+    "ImproperClass2Coeff",
+    "PairLJClass2CoulLong",
     "PairLJCutCoulLong",
     "LJTypeCoeff",
     "R4TypeCoeff",

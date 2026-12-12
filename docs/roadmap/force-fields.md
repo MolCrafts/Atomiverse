@@ -14,8 +14,8 @@ A molpy GAFF/GAFF2 force field runs from Python through
 `atomiverse.forcefield.compile` — one molpy style to one evaluator: `lj/cut` →
 per-type `PairLJCut`, `coul/cut` → `PairCoulCut` (special weights, stated
 Coulomb constant), harmonic bond/angle, periodic / charmm torsions as
-`DihedralCharmm` rows, `ImproperCvff` / `ImproperHarmonic`; CPU. Ewald styles
-are not translated.
+`DihedralCharmm` rows, `ImproperCvff` / `ImproperHarmonic`; CPU. The PCFF+ compiler pairs `lj/class2` and `coul/long/pme` with explicit
+PPPM accuracy and order.
 
 Molecular GAFF/GAFF2 parameterization has a separate
 [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/forcefield/README.md), using native
@@ -38,6 +38,16 @@ the force-field type `kAtom_type` (molpy `atoms.type_id`, LAMMPS data
 every element lookup. Coarse-grained models carry types only; no table keys
 on Z. See `docs/developer/frame-architecture.md` §1.
 
+The PCFF+ identity bridge preserves the ordered endpoints of all four topology
+kinds and the three bond-graph shells on CPU and single-GPU CUDA. Numeric
+LAMMPS atom types and file IDs survive import without species. Unit coverage
+includes `MolpyExchange.NoncontiguousTagEndpoints`,
+`MolpyExchange.UnresolvedEndpointThrows`, `CudaTransfer.OrderedImproperRows`
+and `test_numeric_lammps_types_without_species`. For system 27589, CPU and
+GH200 import reproduced all 5,089 bonds, 8,061 angles, 9,495 dihedrals and
+3,677 impropers by ordered file ID. Spatially partitioned CUDA runs refuse
+improper topology. The CPU class2 bond, angle, dihedral and improper retain the original numeric topology type IDs.
+
 ## 1. Bonded
 
 | Capability | CPU | CUDA | Notes |
@@ -50,7 +60,10 @@ on Z. See `docs/developer/frame-architecture.md` §1.
 | Fourier torsion (Amber/GAFF multi-term) | ✓ | ○ | `DihedralFourier`; LAMMPS `dihedral_style fourier` pin |
 | Harmonic improper | ✓ | ○ | First-class topology |
 | CVFF improper (Amber/GAFF) | ✓ | ○ | `ImproperCvff`; LAMMPS `improper_style cvff` pin; Python `potentials.improper.Cvff` (local runs) |
-| OPLS / CMAP / Class-II cross | ○ | ○ | |
+| Class2 quartic bond and angle, BondBond and BondAngle | ✓ | ✓ | `ATV_BUILD_CLASS2` enables `BondClass2` and `AngleClass2`. Each cross term has its own pair of reference lengths and contributes to the angle energy and virial. CUDA (C++, single GPU) runs the same laws. [27589 isolated terms](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#bond-and-angle-single-points), [CUDA bonded](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-bonded-terms) |
+| Class2 dihedral with all five cross groups | ✓ | ✓ | `DihedralClass2` uses signed phases and ordered end references. All terms contribute to `energy_dihedral`. CUDA (C++, single GPU) runs the same laws. [27589 and the four-atom BondBond13 pin](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#dihedral-single-points), [CUDA bonded](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-bonded-terms) |
+| Class2 improper with AngleAngle | ✓ | ✓ | `ImproperClass2` averages the three Wilson out-of-plane angles (central atom second) and adds the AngleAngle coupling; rows with only AngleAngle evaluate. CUDA (C++, single GPU) runs the same laws. The complete CPU PCFF+ single point on 27589 matches LAMMPS term by term. [27589 improper and full single point](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#improper-and-complete-single-points), [CUDA bonded](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-bonded-terms) |
+| OPLS / CMAP improper | ○ | ○ | |
 
 Per-term energies: every force-field style adds its energy to the total and
 to its LAMMPS thermo term on both backends — `energy_pair` (pair styles,
@@ -64,6 +77,7 @@ stack, which reduces the total only.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
+| PCFF+ LJ 9-6 / long-range Coulomb | ✓ | ✓ | `ATV_BUILD_CLASS2` enables `PairLJClass2CoulLong` on both backends (CUDA: C++, single GPU). Sixthpower mixing, explicit IJ overrides, separate LJ and Coulomb special weights and volume-dependent LJ tails. Python couples the pair to PPPM with `ATV_BUILD_KSPACE`. [27589 pair-only LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md), [CUDA pair](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/pcff-nemd/REFERENCE.md#cuda-pair) |
 | LJ 12-6 | ⚡ | ⚡ | ⚡ = the single-type path. Per-type table on both backends (`PairLJCut(std::vector<LJTypeCoeff>, cutoff)`): LAMMPS `init_one` completion in `core/lj_type_table.h` (geometric ε, arithmetic σ and cutoff, explicit rows override, per-pair cutoffs, shifted at each pair's cutoff, type without diagonal = no LJ site); CPU scalar loop, CUDA device-table tile; evidence is analytic unit tests plus the LAMMPS single point `regressions/forcefield/cg-electrolyte`. `set_type_coeff` (add/override one row) and `set_tail_correction` (LAMMPS `pair_modify tail yes`, each pair at its own cutoff; CUDA: counts at build, volume read on the device, single GPU) on both backends. Special bonds: fractional 1-2/1-3/1-4 scales on both backends (CUDA: weights ≠ 1 leave the tiles, a sparse exception pass applies w · (LJ − offset + r⁻⁴) inside the pair cutoffs; fractional weights need a single GPU). Kokkos ◐: `ATV::kokkos::PairLJCut` on `Kokkos::Serial` only — not multi-type, not special_bonds, not an MD step |
 | r⁻⁴ attraction (force-shifted) | ◐ | ◐ | ATV-native term `set_r4_attraction(std::vector<R4TypeCoeff>)` on `PairLJCut` (per-type) and `PairLJCutCoulLong`: U = −S[(σ/r)⁴ − (σ/r_c)⁴ + 4(σ/r_c)⁴(r/r_c − 1)], same table walk as LJ, scaled by the LJ special weight, energy + virial. Analytic unit tests; no LAMMPS style exists, but `regressions/forcefield/cg-electrolyte` evaluates the same closed form through LAMMPS `pair_style table` (agreement limited by the table's linear interpolation, 3e-10 at 2·10⁵ points, 4e-12 at 2·10⁶) |
 | Buckingham / Morse / Born (Fumi–Tosi) | ✓ | ◐ | `PairBorn`: `set_energy_shift` (LAMMPS `pair_modify shift`, default on) and `set_tail_correction` (`pair_modify tail yes`, analytic homogeneous tail energy and pressure per ordered type pair); unit test: tail equals the numerical integral of the potential. Python `Born(..., energy_shift=True).set_tail_correction(on)`, wire flags on `PairBornParams`. Supplies its curvature (configurational temperature). CUDA: `cuda::PairBorn` only (shift, tail, curvature; cluster-tile engine), energy, forces, virial and curvature against the CPU to 1e-9 on a jittered NaCl melt (`test_cuda_nacl_terms`) |

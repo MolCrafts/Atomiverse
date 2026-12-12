@@ -368,10 +368,13 @@ void gather_scalar(const std::byte* src, const int* rows, int n,
                     src + static_cast<std::size_t>(rows[k]) * Width, Width);
 }
 
-/// Field-major gather for the scalar forward and border wires.
+/// Field-major gather for the scalar forward and border wires. `sink(col,
+/// run_bytes)` gives where each field's `n` values go: the next run of a wire
+/// buffer, or a self swap's ghost rows.
+template <class Sink>
 void pack_scalar_field_major(const Frame& frame, const PackPlan& plan,
                              const int* rows, int n, const double shift[3],
-                             std::byte* out) {
+                             Sink&& sink) {
     const int first = rows[0];
     const int capacity = frame.capacity();
     bool valid = true;
@@ -391,6 +394,7 @@ void pack_scalar_field_major(const Frame& frame, const PackPlan& plan,
         // PackPlan::pack validated every descriptor before selecting the layout.
         const auto* src = static_cast<const std::byte*>(col.read_data);
         const auto run_bytes = static_cast<std::size_t>(n) * elem;
+        std::byte* out = sink(col, run_bytes);
         if ((col.flags & kColPbcShift) != 0) {
             if (col.dtype != ColDType::Storage || col.wire_id > 2)
                 throw column_error("position halo column has invalid schema");
@@ -422,7 +426,6 @@ void pack_scalar_field_major(const Frame& frame, const PackPlan& plan,
                             src + static_cast<std::size_t>(rows[k]) * elem,
                             elem);
         }
-        out += run_bytes;
     }
 }
 
@@ -766,7 +769,12 @@ std::size_t PackPlan::pack(const Frame& frame, const int* rows, int n,
     if (n == 0)
         return 0;
     if (plan_is_all_scalar(*this)) {
-        pack_scalar_field_major(frame, *this, rows, n, shift, out);
+        pack_scalar_field_major(frame, *this, rows, n, shift,
+                                [&](const ColumnRef&, std::size_t run) {
+                                    std::byte* field = out;
+                                    out += run;
+                                    return field;
+                                });
         return size;
     }
 
@@ -816,6 +824,32 @@ void PackPlan::unpack(Frame& frame, int n, int first, const std::byte* data,
     }
 }
 
+bool PackPlan::copy_rows(Frame& frame, const int* rows, int n, int first,
+                         const double shift[3]) const {
+    if (kind != PackKind::Comm && kind != PackKind::Border)
+        throw std::invalid_argument(
+            "PackPlan::copy_rows drives the fixed-stride comm and border "
+            "wires.");
+    if (!plan_is_all_scalar(*this))
+        return false;
+    validate(frame);
+    if (n < 0 || first < 0 || first > frame.capacity() - n)
+        throw std::invalid_argument(
+            "PackPlan::copy_rows: invalid destination range");
+    if (!writable)
+        throw column_error(
+            "PackPlan::copy_rows needs a writable plan. Rebuild it with "
+            "make_wire_plan(Frame&, kind, contract).");
+    if (n == 0)
+        return true;
+    // The ghost rows a swap creates are never among the rows it sends.
+    pack_scalar_field_major(frame, *this, rows, n, shift,
+                            [&](const ColumnRef& col, std::size_t) {
+                                return mutable_row_ptr(col, first);
+                            });
+    return true;
+}
+
 void PackPlan::pack_rows(int first, int count,
                          std::vector<std::byte>& out) const {
     pack_reverse_wire(*this, first, count, out);
@@ -824,6 +858,32 @@ void PackPlan::pack_rows(int first, int count,
 void PackPlan::accumulate(const std::vector<int>& rows,
                           const std::vector<std::byte>& in) const {
     accumulate_reverse_wire(*this, rows, in);
+}
+
+bool PackPlan::fold_rows(int first, const std::vector<int>& rows) const {
+    if (!plan_is_fxyz_reverse(*this))
+        return false;
+    if (!writable)
+        throw column_error(
+            "PackPlan::fold_rows needs a writable plan. Rebuild it with "
+            "make_wire_plan(Frame&, kind, schema).");
+    // `+=` in row order, as `accumulate` does from the wire; a swap's ghost
+    // rows are never among the owner rows it folds onto. A zero ghost row
+    // adds nothing and is skipped: in a single-process halo the force
+    // kernels write the owner row directly, and storing +0.0 onto every
+    // owner row would pull the force columns from the threads that reduced
+    // them onto this one, every pass.
+    const std::size_t n = rows.size();
+    const int* __restrict rowp = rows.data();
+    for (const ColumnRef& field : fields) {
+        field.validate();
+        auto* __restrict dst = static_cast<AccReal*>(field.write_data);
+        const AccReal* __restrict ghost = dst + first;
+        for (std::size_t k = 0; k < n; ++k)
+            if (ghost[k] != 0)
+                dst[rowp[k]] += ghost[k];
+    }
+    return true;
 }
 
 std::size_t PackPlan::pack_row(const Frame& frame, int row, std::byte* out,

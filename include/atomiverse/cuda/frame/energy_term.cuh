@@ -11,7 +11,7 @@
 /// uniform across the grid, so the reduction is skipped.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cuda/frame/types.cuh"

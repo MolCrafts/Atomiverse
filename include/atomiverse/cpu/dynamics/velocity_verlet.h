@@ -42,6 +42,9 @@ class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider {
     explicit VelocityVerlet(double dt);
 
     std::string name() const override { return "velocity_verlet"; }
+    /// @brief LAMMPS `fix nve` rRESPA hooks: every level kicks with its own
+    ///        step, the innermost level also drifts.
+    bool supports_respa() const override { return true; }
     const cpu::TimestepProvider* as_timestep_provider() const override {
         return this;
     }

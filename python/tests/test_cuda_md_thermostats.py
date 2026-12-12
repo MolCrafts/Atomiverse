@@ -2,11 +2,11 @@
 
 The CUDA handle takes the CPU parameter objects unchanged —
 ``set_thermostat(NoseHoover(T, tau_T, dt))`` and
-``set_integrator(NoseHooverNPT(...))`` — so these tests drive both devices
+``set_integrator(NoseHooverNH(...))`` — so these tests drive both devices
 through one Python surface:
 
 * relaxation: a hot Lennard-Jones argon box cools toward the Nose-Hoover
-  setpoint; a compressed LJ box expands under ``NoseHooverNPT`` toward
+  setpoint; a compressed LJ box expands under ``NoseHooverNH`` toward
   ``P_target = 0``; with LJ + real-space Coulomb + a reciprocal solver
   (PPPM, PME) the cell contracts until the long-range virial cancels the
   LJ virial;
@@ -38,7 +38,7 @@ from atomiverse import units
 from atomiverse.md import MD, InitVelocity
 from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import (
-    NoseHooverNPT,
+    NoseHooverNH,
     NvtSllod,
     ParrinelloRahmanNPT,
     VelocityVerlet,
@@ -258,7 +258,7 @@ def test_set_run_span_spans_chunked_runs(device: str) -> None:
 
     def npt_md() -> MD:
         sim = _lj_md(device)
-        sim.set_integrator(NoseHooverNPT(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=1000.0))
+        sim.set_integrator(NoseHooverNH(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=1000.0))
         return sim
 
     long_frame, short_frame = _ar_frame(3.8, 10.0), _ar_frame(3.8, 10.0)
@@ -385,7 +385,7 @@ def test_velocities_are_drawn_once_per_trajectory(device: str) -> None:
 
 
 @needs_cuda
-class TestCudaNoseHooverNpt:
+class TestCudaNoseHooverNh:
     def test_compressed_lj_box_expands_toward_zero_pressure(self) -> None:
         """Spacing 3.5 Å (r < 2^(1/6)σ) is strongly compressive: under
         P_target = 0 the cell grows and the pressure falls by more than
@@ -395,7 +395,7 @@ class TestCudaNoseHooverNpt:
         v0, p0 = frame.box.volume(), _lj_pressure(frame)
         assert p0 > 1e-4, p0  # precondition: compressive start
         sim = _lj_md("cuda")
-        sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         pressures = _chunked(sim, frame, 20, 25, _lj_pressure)
         assert all(math.isfinite(p) for p in pressures)
         assert frame.box.volume() > 1.01 * v0
@@ -430,7 +430,7 @@ class TestCudaNoseHooverNpt:
             sim.set_evaluator(KSpacePPPM(alpha, 1.0, 5))
         else:
             sim.set_evaluator(KSpacePME(alpha, 1.0, 6))
-        sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         trace = _chunked(
             sim, frame, 20, 25, lambda f: (_meta_pressure(f), _lj_pressure(f))
         )
@@ -448,10 +448,10 @@ class TestCudaNoseHooverNpt:
         CPU); T_stop == T_target holds it. Near-rigid cell (τ_P = 1e5 fs)."""
         flat_frame, ramp_frame = _ar_frame(3.8, 10.0), _ar_frame(3.8, 10.0)
         flat = _lj_md("cuda")
-        flat.set_integrator(NoseHooverNPT(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=10.0))
+        flat.set_integrator(NoseHooverNH(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=10.0))
         flat.run(flat_frame, 25)
         ramp = _lj_md("cuda")
-        ramp.set_integrator(NoseHooverNPT(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=1000.0))
+        ramp.set_integrator(NoseHooverNH(10.0, 0.06, 0.0, 100.0, 0.004, T_stop=1000.0))
         ramp.run(ramp_frame, 25)
         assert _temperature(ramp_frame) > _temperature(flat_frame)
 
@@ -461,7 +461,7 @@ class TestCudaNoseHooverNpt:
         lx = float(np.asarray(frame.box.lengths)[0])
         sim = _lj_md("cuda")
         sim.set_integrator(
-            NoseHooverNPT(
+            NoseHooverNH(
                 50.0, 0.1, 0.0, 0.5, 0.002, couple_axis=(True, True, False)
             )
         )
@@ -648,13 +648,13 @@ class TestCpuCudaParity:
         _assert_same_state(frames["cpu"], frames["cuda"], box=False)
 
     @pytest.mark.parametrize("steps", [1, 5])
-    def test_nose_hoover_npt(self, steps: int) -> None:
+    def test_nose_hoover_nh(self, steps: int) -> None:
         frames = {}
         for device in ("cpu", "cuda"):
             frame = _ar_frame(3.5, 50.0)
             sim = _lj_md(device)
             sim.set_integrator(
-                NoseHooverNPT(50.0, 0.1, 0.0, 0.2, 0.002, drag=0.1, mtchain=4)
+                NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002, drag=0.1, mtchain=4)
             )
             sim.run(frame, steps)
             frames[device] = frame
@@ -668,7 +668,7 @@ class TestCpuCudaParity:
         )
 
     @needs_kspace
-    def test_nose_hoover_npt_pppm(self) -> None:
+    def test_nose_hoover_nh_pppm(self) -> None:
         """One NPT step with the PPPM virial in the pressure. The two PPPM
         implementations share the LAMMPS stencil and Green's function; the
         bound is their reciprocal-force agreement, not round-off."""
@@ -681,7 +681,7 @@ class TestCpuCudaParity:
             sim = _lj_md(device)
             sim.set_evaluator(CoulLong(alpha, _CUTOFF))
             sim.set_evaluator(KSpacePPPM(alpha, 1.0, 5))
-            sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.2, 0.002))
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002))
             sim.run(frame, 1)
             frames[device] = frame
         np.testing.assert_allclose(
@@ -706,7 +706,7 @@ _DEVICES = ["cpu", pytest.param("cuda", marks=needs_cuda)]
 class TestNptRefusesASecondThermostatOrBarostat:
     def test_thermostat_after_npt(self, device: str) -> None:
         sim = _lj_md(device)
-        sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         with pytest.raises(ValueError, match="already thermostats"):
             sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
 
@@ -714,11 +714,11 @@ class TestNptRefusesASecondThermostatOrBarostat:
         sim = _lj_md(device)
         sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
         with pytest.raises(ValueError, match="do not also set a thermostat"):
-            sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
 
     def test_barostat_after_npt(self, device: str) -> None:
         sim = _lj_md(device)
-        sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         with pytest.raises(ValueError, match="already barostats"):
             sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))
 
@@ -726,7 +726,28 @@ class TestNptRefusesASecondThermostatOrBarostat:
         sim = _lj_md(device)
         sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))
         with pytest.raises(ValueError, match="barostat"):
-            sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+class TestNphTakesAnOutsideThermostat:
+    """LAMMPS `fix nph` + `fix temp/csvr`: tau_T = 0 barostats only."""
+
+    def test_thermostat_after_nph(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+
+    def test_nph_after_thermostat(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+
+    def test_barostat_after_nph(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+        with pytest.raises(ValueError, match="already barostats"):
+            sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))
 
     def test_nose_hoover_beside_nvt_sllod(self, device: str) -> None:
         sim = _lj_md(device)
@@ -750,12 +771,12 @@ class TestCudaRefusals:
 
     def test_parrinello_rahman_names_the_alternatives(self) -> None:
         sim = _lj_md("cuda")
-        with pytest.raises(ValueError, match="NoseHooverNPT"):
+        with pytest.raises(ValueError, match="NoseHooverNH"):
             sim.set_integrator(ParrinelloRahmanNPT(50.0, 0.0, 0.1, 0.5, 0.002))
 
     def test_triclinic_npt_is_refused_with_a_how_to(self) -> None:
         sim = _lj_md("cuda")
-        sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         frame = _ar_frame(3.8, 50.0, tilt=1.0)
         with pytest.raises(RuntimeError, match="(?s)triclinic.*orthorhombic"):
             sim.run(frame, 1)
@@ -769,11 +790,33 @@ class TestCudaRefusals:
         sim = _lj_md("cuda")
         sim.set_integrator(VelocityVerlet(0.002))
         sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
-        with pytest.raises(RuntimeError, match="Langevin thermostat or a NoseHooverNPT"):
+        with pytest.raises(RuntimeError, match="Langevin thermostat or a NoseHooverNH"):
             sim.set_run_span(0, 100)
 
     def test_second_integrator_is_refused(self) -> None:
         sim = _lj_md("cuda")
         sim.set_integrator(VelocityVerlet(0.002))
         with pytest.raises(ValueError, match="set_integrator already configured"):
-            sim.set_integrator(NoseHooverNPT(50.0, 0.1, 0.0, 0.5, 0.002))
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+class TestNvtTakesAnOutsideBarostat:
+    """LAMMPS `fix nvt` (NoseHooverNH, tau_P = 0) thermostats only."""
+
+    def test_thermostat_after_nvt(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+        with pytest.raises(ValueError, match="already thermostats"):
+            sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+
+    def test_nvt_after_thermostat(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
+        with pytest.raises(ValueError, match="thermostats"):
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+
+    def test_barostat_beside_nvt(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))

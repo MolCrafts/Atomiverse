@@ -10,6 +10,10 @@ namespace cpu {
 /// @brief Bonded 2-body Potential.
 class BondPotential : public Potential {
   public:
+    /// @brief rRESPA: computes on the `bond` level (LAMMPS `level_bond`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::bond;
+    }
     void launch(const LaunchContext& ctx) final { compute(ctx); }
     /// A classical bonded term is a pure function of the geometry.
     bool trial_invariant() const override { return true; }

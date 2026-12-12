@@ -61,6 +61,9 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive {
     double Ez = 0.0;
 
     std::string name() const override { return "fix_efield"; }
+    /// @brief LAMMPS `FixEfield::post_force_respa`: the field force is
+    ///        added on the outermost rRESPA level only.
+    bool supports_respa() const override { return true; }
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override;
 

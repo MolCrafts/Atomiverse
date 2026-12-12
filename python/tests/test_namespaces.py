@@ -343,6 +343,15 @@ _DOMAIN_NAMES: dict[str, str] = {
     "RHF": "ATV_BUILD_HF",
     "PW": "ATV_BUILD_PW",
     "KSpacePME": "ATV_BUILD_KSPACE",
+    "BondClass2": "ATV_BUILD_CLASS2",
+    "BondClass2Coeff": "ATV_BUILD_CLASS2",
+    "AngleClass2": "ATV_BUILD_CLASS2",
+    "AngleClass2Coeff": "ATV_BUILD_CLASS2",
+    "DihedralClass2": "ATV_BUILD_CLASS2",
+    "ImproperClass2": "ATV_BUILD_CLASS2",
+    "DihedralClass2Coeff": "ATV_BUILD_CLASS2",
+    "ImproperClass2Coeff": "ATV_BUILD_CLASS2",
+    "PairLJClass2CoulLong": "ATV_BUILD_CLASS2",
 }
 
 

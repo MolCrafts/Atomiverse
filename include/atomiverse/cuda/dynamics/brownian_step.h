@@ -12,7 +12,9 @@
 
 #include "atomiverse/core/units.h"
 
-#if !defined(__CUDACC__)
+#if defined(__HIPCC__)
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#elif !defined(__CUDACC__)
 #if !defined(__host__)
 #define __host__
 #endif
@@ -31,7 +33,7 @@ namespace detail {
 
 template <typename T>
 __host__ __device__ __forceinline__ T bd_sqrt(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return sqrt(x);
 #else
     return std::sqrt(x);
@@ -40,7 +42,7 @@ __host__ __device__ __forceinline__ T bd_sqrt(T x) {
 
 template <typename T>
 __host__ __device__ __forceinline__ T bd_floor(T x) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return floor(x);
 #else
     return std::floor(x);
@@ -49,7 +51,7 @@ __host__ __device__ __forceinline__ T bd_floor(T x) {
 
 template <typename T>
 __host__ __device__ __forceinline__ bool bd_finite(T v) {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     return isfinite(v);
 #else
     return std::isfinite(static_cast<double>(v));

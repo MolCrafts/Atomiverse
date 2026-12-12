@@ -3,8 +3,8 @@
 ///        and c2c_fwd/c2c_bwd round trips. Mirrors the CPU
 ///        tests/cpu/planewave/internal/test_fft.cpp and adds a c2c round trip.
 #include "atomiverse/cuda/planewave/internal/fft.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

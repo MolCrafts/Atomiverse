@@ -7,8 +7,8 @@
 
 #include "atomiverse/cuda/dynamics/fix_settle.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>

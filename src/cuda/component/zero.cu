@@ -1,8 +1,8 @@
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
-#include <cuda_runtime.h>
 namespace ATV::cuda {
 // ── Zero initializers ────────────────────────────────────────────────
 
@@ -33,7 +33,7 @@ void ZeroStress::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     // Without this clear, force kernels (LJ + bond/angle/dihedral)
-    // accumulate virial across steps and `NoseHooverNPT` reads runaway
+    // accumulate virial across steps and `NoseHooverNH` reads runaway
     // pressure.
     cudaMemsetAsync(&frame.scalars->stress[0], 0, 6 * sizeof(double), stream);
 }

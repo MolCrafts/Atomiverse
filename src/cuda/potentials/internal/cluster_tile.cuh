@@ -23,12 +23,14 @@
 /// nvcc only; include from the style's translation unit.
 #pragma once
 
+#include "../../neighbor/rebuild_gate.cuh"
+
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda/std/array.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
 #include <cstdint>
-#include <cub/block/block_reduce.cuh>
-#include <cuda/std/array>
-#include <cuda_runtime.h>
 #include <stdexcept>
 
 #include "atomiverse/cuda/component/component.cuh"
@@ -40,6 +42,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_kernel.cuh"
+#include "nlist_data.cuh"
 #include "packed_tiles.cuh"
 
 namespace ATV::cuda::internal {
@@ -47,6 +50,8 @@ namespace {
 
 // 128 threads x 4 resident blocks: 256/2, 128/3 and 128/6 measured no
 // better on GH200 (256/2 is 7% slower in double at 49,680 atoms).
+using md::nlist::kClusterSize;
+
 constexpr int kTileBlock = 128;
 constexpr int kTileMinBlocks = 4;
 using ForceBox = BoxGeometry<force_t>;
@@ -60,9 +65,10 @@ __device__ __forceinline__ void wrap_to(force_t& x, force_t& y, force_t& z,
 }
 
 template <class Term>
-__global__ void gather_tile_params(Term term, const int* __restrict__ index,
-                                   int slots,
-                                   typename Term::Param* __restrict__ out) {
+__global__ void gather_tile_params(
+    Term term, const int* __restrict__ index, int slots,
+    typename Term::Param* __restrict__ out ATV_REBUILD_GATE_PARAM) {
+    ATV_REBUILD_GATE_RETURN;
     const int s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= slots)
         return;
@@ -105,8 +111,8 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
                                 int tile_slots, int extra_slots, int stride,
                                 EnergyTerm energy, acc_t* stress) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const int chunks = (*tile_count + warps_per_block(kTileBlock) - 1)
-                       / warps_per_block(kTileBlock);
+    const int chunks = (*tile_count + warp::subgroups_per_block(kTileBlock) - 1)
+                       / warp::subgroups_per_block(kTileBlock);
     constexpr int components = Virial ? 7 : 1;
     using Values = ::cuda::std::array<acc_t, components>;
     using Reduce = cub::BlockReduce<Values, kDefaultBlock>;
@@ -148,21 +154,21 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault, acc_t* partial,
     int partial_stride) {
     using Param = typename Term::Param;
-    constexpr unsigned all = tile::kFullWarp;
     const ForceBox box = box_arg.current().as<force_t>();
     const int num_pairs = *tile_count;
-    const int warps = blockDim.x / 32;
+    const int warps = blockDim.x / kClusterSize;
     const int chunk = blockIdx.x;
     if (chunk * warps >= num_pairs)
         return;
-    const int lane = threadIdx.x % 32;
-    const int p = chunk * warps + threadIdx.x / 32;
+    const int lane = threadIdx.x % kClusterSize;
+    const int p = chunk * warps + threadIdx.x / kClusterSize;
     acc_t e = 0, v[6] = {};
     DeferredForceAdds<6> adds;
     if (p < num_pairs) {
         const int ci = packed_ci[p];
-        const int si = ci * 32 + lane;
-        const std::size_t slot = static_cast<std::size_t>(p) * 32 + lane;
+        const int si = ci * kClusterSize + lane;
+        const std::size_t slot =
+            static_cast<std::size_t>(p) * kClusterSize + lane;
         const int sj = packed_j[slot];
         const int ai = index[si], bj = sj >= 0 ? index[sj] : -1;
         force_t ax = cx[si], ay = cy[si], az = cz[si];
@@ -177,7 +183,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
         }
         const unsigned mask = masks[slot];
         force_t fi[3] = {}, fj[3] = {};
-        if (__any_sync(all, mask != 0)) {
+        if (warp::any(mask != 0)) {
             bool single_copy = false;
             if constexpr (Ortho) {
                 const ClusterImage image = images[ci];
@@ -188,12 +194,12 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                         wrap_to(bx, by, bz, image, box);
                 }
             }
-            for (int step = 0; step < 32; ++step) {
-                const int jlane = (lane + step) & 31;
-                const int aj = __shfl_sync(all, bj, jlane);
-                force_t dx = __shfl_sync(all, bx, jlane) - ax;
-                force_t dy = __shfl_sync(all, by, jlane) - ay;
-                force_t dz = __shfl_sync(all, bz, jlane) - az;
+            for (int step = 0; step < kClusterSize; ++step) {
+                const int jlane = (lane + step) & (kClusterSize - 1);
+                const int aj = warp::shuffle_converged(bj, jlane);
+                force_t dx = warp::shuffle_converged(bx, jlane) - ax;
+                force_t dy = warp::shuffle_converged(by, jlane) - ay;
+                force_t dz = warp::shuffle_converged(bz, jlane) - az;
                 const Param pj = Term::shfl(pb, jlane);
                 if constexpr (Ortho) {
                     if (!single_copy) {
@@ -206,8 +212,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 }
                 const force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
-                if (ai >= 0 && aj >= 0 && ai != aj && (mask & (1u << jlane))
-                    && r2 > 0 && r2 < cut2) {
+                if (ai >= 0 && aj >= 0 && ai != aj
+                    && (mask & (warp::lane_bit(jlane))) && r2 > 0
+                    && r2 < cut2) {
                     const tile::Contribution c = term.pair(r2, pa, pj);
                     const force_t fr = c.fpair;
                     contribution[0] = fr * dx;
@@ -233,9 +240,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 }
                 // Send each contribution back to its original j lane. Tail
                 // lanes and excluded pairs still reach every shuffle.
-                const int source = (lane - step) & 31;
+                const int source = (lane - step) & (kClusterSize - 1);
                 for (int d = 0; d < 3; ++d)
-                    fj[d] += __shfl_sync(all, contribution[d], source);
+                    fj[d] += warp::shuffle_converged(contribution[d], source);
             }
         }
         // Issue the six atomics now; their wraparound check runs after the
@@ -272,18 +279,17 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
     const int* __restrict__ tile_count, Box box_arg,
     const ClusterImage* __restrict__ images, force_t cut2, CurvatureRows rows) {
     using Param = typename Term::Param;
-    constexpr unsigned all = tile::kFullWarp;
     constexpr int kFields = 7; // (Hu)xyz, ∇²U, (∇ Σ∇²U)xyz
     const ForceBox box = box_arg.current().as<force_t>();
     const int num_pairs = *tile_count;
-    const int warps = blockDim.x / 32;
-    const int lane = threadIdx.x % 32;
-    const int p = blockIdx.x * warps + threadIdx.x / 32;
+    const int warps = blockDim.x / kClusterSize;
+    const int lane = threadIdx.x % kClusterSize;
+    const int p = blockIdx.x * warps + threadIdx.x / kClusterSize;
     if (p >= num_pairs)
         return;
     const int ci = packed_ci[p];
-    const int si = ci * 32 + lane;
-    const std::size_t slot = static_cast<std::size_t>(p) * 32 + lane;
+    const int si = ci * kClusterSize + lane;
+    const std::size_t slot = static_cast<std::size_t>(p) * kClusterSize + lane;
     const int sj = packed_j[slot];
     const int ai = index[si], bj = sj >= 0 ? index[sj] : -1;
     force_t ax = cx[si], ay = cy[si], az = cz[si];
@@ -305,7 +311,7 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
                           owned_j ? rows.uy[bj] : 0.0,
                           owned_j ? rows.uz[bj] : 0.0};
     const unsigned mask = masks[slot];
-    if (!__any_sync(all, mask != 0))
+    if (!warp::any(mask != 0))
         return;
     bool single_copy = false;
     if constexpr (Ortho) {
@@ -318,15 +324,15 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
         }
     }
     double acc_i[kFields] = {}, acc_j[kFields] = {};
-    for (int step = 0; step < 32; ++step) {
-        const int jlane = (lane + step) & 31;
-        const int aj = __shfl_sync(all, bj, jlane);
-        force_t dx = __shfl_sync(all, bx, jlane) - ax;
-        force_t dy = __shfl_sync(all, by, jlane) - ay;
-        force_t dz = __shfl_sync(all, bz, jlane) - az;
-        const double du[3] = {ui[0] - __shfl_sync(all, ub[0], jlane),
-                              ui[1] - __shfl_sync(all, ub[1], jlane),
-                              ui[2] - __shfl_sync(all, ub[2], jlane)};
+    for (int step = 0; step < kClusterSize; ++step) {
+        const int jlane = (lane + step) & (kClusterSize - 1);
+        const int aj = warp::shuffle_converged(bj, jlane);
+        force_t dx = warp::shuffle_converged(bx, jlane) - ax;
+        force_t dy = warp::shuffle_converged(by, jlane) - ay;
+        force_t dz = warp::shuffle_converged(bz, jlane) - az;
+        const double du[3] = {ui[0] - warp::shuffle_converged(ub[0], jlane),
+                              ui[1] - warp::shuffle_converged(ub[1], jlane),
+                              ui[2] - warp::shuffle_converged(ub[2], jlane)};
         const Param pj = Term::shfl(pb, jlane);
         if constexpr (Ortho) {
             if (!single_copy) {
@@ -340,8 +346,8 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
         const force_t r2 = dx * dx + dy * dy + dz * dz;
         // Contribution to row i; row j takes −h, +∇²U, −gradient.
         double c[kFields] = {};
-        if (ai >= 0 && aj >= 0 && ai != aj && (mask & (1u << jlane)) && r2 > 0
-            && r2 < cut2) {
+        if (ai >= 0 && aj >= 0 && ai != aj && (mask & warp::lane_bit(jlane))
+            && r2 > 0 && r2 < cut2) {
             const tile::RadialCurvature k = term.curvature(r2, pa, pj);
             const double inv_r = 1.0 / sqrt(static_cast<double>(r2));
             // e = (r_i − r_j)/r; the tile holds d = r_j − r_i.
@@ -358,9 +364,9 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
             for (int d = 0; d < kFields; ++d)
                 acc_i[d] += c[d];
         }
-        const int source = (lane - step) & 31;
+        const int source = (lane - step) & (kClusterSize - 1);
         for (int d = 0; d < kFields; ++d) {
-            const double back = __shfl_sync(all, c[d], source);
+            const double back = warp::shuffle_converged(c[d], source);
             acc_j[d] += d == 3 ? back : -back;
         }
     }
@@ -406,8 +412,9 @@ class ClusterTileEngine {
         list_ = list;
         term_ = term;
         fault_ = ctx.frame.force_fault;
-        slots_ = ((ctx.frame.capacity() + 31) / 32) * 32;
-        const int max_clusters = slots_ / 32;
+        slots_ = ((ctx.frame.capacity() + (kClusterSize - 1)) / kClusterSize)
+                 * kClusterSize;
+        const int max_clusters = slots_ / kClusterSize;
         if (slots_)
             ATV_CUDA_CHECK(cudaMalloc(
                 &params_, std::size_t(slots_) * sizeof(typename Term::Param)));
@@ -430,13 +437,15 @@ class ClusterTileEngine {
         if (packed_.capacity) {
             const std::size_t cap = static_cast<std::size_t>(packed_.capacity);
             ATV_CUDA_CHECK(cudaMalloc(&packed_.ci, cap * sizeof(int)));
-            ATV_CUDA_CHECK(cudaMalloc(&packed_.j, cap * 32 * sizeof(int)));
             ATV_CUDA_CHECK(
-                cudaMalloc(&packed_.masks, cap * 32 * sizeof(std::uint32_t)));
+                cudaMalloc(&packed_.j, cap * kClusterSize * sizeof(int)));
+            ATV_CUDA_CHECK(cudaMalloc(
+                &packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
         }
-        tile_slots_ = static_cast<int>((static_cast<long long>(packed_.capacity)
-                                        + warps_per_block(kTileBlock) - 1)
-                                       / warps_per_block(kTileBlock));
+        tile_slots_ =
+            static_cast<int>((static_cast<long long>(packed_.capacity)
+                              + warp::subgroups_per_block(kTileBlock) - 1)
+                             / warp::subgroups_per_block(kTileBlock));
         // One block per reserved chunk; blocks past the live (device) count
         // exit. A resident striding grid measured 15% slower on GH200.
         tile_grid_ = std::max(1, tile_slots_);
@@ -447,21 +456,22 @@ class ClusterTileEngine {
                 &partial_, static_cast<std::size_t>(partial_capacity_) * 7
                                * sizeof(acc_t)));
         hooks_ = list->hooks;
-        hooks_->add(this, [this](void* stream) {
+        hooks_->add(this, [this](void* stream ATV_REBUILD_GATE_PARAM) {
             const auto s = static_cast<cudaStream_t>(stream);
-            pack_tiles(*list_, packed_, fault_, s);
-            gather(s);
+            pack_tiles(*list_, packed_, fault_, s ATV_REBUILD_GATE_ARG);
+            gather(s ATV_REBUILD_GATE_ARG);
         });
     }
 
     /// @brief Re-gather the slot parameters (an input edit changed them).
-    void gather(cudaStream_t stream) const {
-        const int slots = list_ ? list_->num_clusters * 32 : 0;
+    void gather(cudaStream_t stream ATV_REBUILD_GATE_DEFAULT) const {
+        const int slots = list_ ? list_->num_clusters * kClusterSize : 0;
         if (slots <= 0 || !params_)
             return;
         gather_tile_params<Term>
             <<<grid_size(slots), kDefaultBlock, 0, stream>>>(
-                term_, list_->cl_orig_index, slots, params_);
+                term_, list_->cl_orig_index, slots,
+                params_ ATV_REBUILD_GATE_ARG);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 
@@ -474,7 +484,7 @@ class ClusterTileEngine {
         if (p != list_ || p->hooks != hooks_)
             throw std::runtime_error("cuda pair tile engine: neighbor list "
                                      "replaced after pair build");
-        if (p->num_clusters * 32 > slots_)
+        if (p->num_clusters * kClusterSize > slots_)
             throw std::runtime_error(
                 "cuda pair tile engine: Frame grew after build");
         if (!tile_slots_ || p->num_clusters == 0)

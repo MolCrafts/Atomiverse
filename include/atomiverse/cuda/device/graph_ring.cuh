@@ -11,7 +11,7 @@
 /// captures one graph per slot for those.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <cstddef>
 #include <stdexcept>
@@ -114,9 +114,15 @@ inline bool active(cudaStream_t stream) {
 
 /// @brief Make `node` the only tail of the capture on `stream`.
 inline void set_tail(cudaStream_t stream, cudaGraphNode_t node) {
+#ifdef ATV_GPU_HIP
+    check(cudaStreamUpdateCaptureDependencies(stream, &node, 1,
+                                              cudaStreamSetCaptureDependencies),
+          "update dependencies");
+#else
     check(cudaStreamUpdateCaptureDependencies(stream, &node, nullptr, 1,
                                               cudaStreamSetCaptureDependencies),
           "update dependencies");
+#endif
 }
 
 /// @brief Embed a prebuilt graph into the capture on `stream` as a child
@@ -127,15 +133,22 @@ inline void splice(cudaStream_t stream, cudaGraph_t child) {
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
     std::size_t count = 0;
+#ifdef ATV_GPU_HIP
+    check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps,
+                                   &count),
+          "capture info");
+#else
     check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps,
                                    nullptr, &count),
           "capture info");
+#endif
     cudaGraphNode_t node = nullptr;
     check(cudaGraphAddChildGraphNode(&node, graph, deps, count, child),
           "child node");
     set_tail(stream, node);
 }
 
+#ifndef ATV_GPU_HIP
 /// @brief Append `gate(handle)` and an IF node to the capture on `stream`;
 ///        `body(side)` records the conditional body on the idle `side`
 ///        stream. The gate kernel sets the handle on the device.
@@ -180,6 +193,8 @@ void splice_if(cudaStream_t stream, cudaStream_t side, Gate&& gate,
     cudaGraph_t captured = nullptr;
     check(cudaStreamEndCapture(side, &captured), "end body");
 }
+
+#endif
 
 } // namespace graph_capture
 

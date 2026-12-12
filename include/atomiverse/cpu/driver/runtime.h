@@ -17,6 +17,7 @@
 
 #include <exception>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -285,8 +286,37 @@ class Runtime {
     ///        `forward_comm` (ghost positions [Å]); else exchange + borders +
     ///        neighbor build. `reverse_comm` every step (newton-on, [eV/Å]).
     void step_verlet_(BigInt step_idx);
+    /// LAMMPS Verlet::run neighbor block: decide, then forward comm or
+    /// exchange + sort + borders + neighbor build. Shared by both styles.
+    /// @param forward_if_kept Forward comm when the list is kept (Verlet);
+    ///        rRESPA leaves that to its innermost level.
+    void neighbor_pass_(BigInt step_idx, bool forward_if_kept);
+
+    // ── rRESPA (LAMMPS src/respa.cpp) ─────────────────────────────────
+    /// Level of every op of every slot under `context_.md.respa`: -1 runs
+    /// on every level, k >= 0 only on level k. Compiled and validated by
+    /// `compile_respa_()` with the plan.
+    std::vector<std::vector<int>> respa_op_level_;
+    /// Per-level potential energy accumulators and virial (the per-atom
+    /// level forces are Frame columns `respa_f<k>` that travel with rows).
+    struct RespaLevel {
+        std::vector<double> energy;
+        std::array<double, 6> stress{};
+    };
+    std::vector<RespaLevel> respa_levels_;
+    std::vector<std::string> respa_force_keys_;
+    void compile_respa_();
+    bool respa_columns_ready_() const;
+    void respa_add_columns_();
+    void step_respa_(BigInt step_idx);
+    void respa_store_(int level);
+    void respa_load_(int level);
+    void respa_sum_();
     void launch_op_(std::size_t slot, std::size_t op, BigInt step_idx);
-    void walk_slot_(int phase, BigInt step_idx, bool skip_engine);
+    /// @param respa_level When >= 0, launch only the ops `respa_op_level_`
+    ///        places on this level (or on every level).
+    void walk_slot_(int phase, BigInt step_idx, bool skip_engine,
+                    int respa_level = -1);
     /// One `setup_output` (`final = false`) or `final_output` pass over the
     /// plan's components at its end-of-iteration slot.
     void output_pass_(BigInt step_idx, bool final);
@@ -348,6 +378,7 @@ class Runtime {
     int comm_handle_exch_ = -1;
     int comm_handle_bord_ = -1;
     int comm_handle_rev_ = -1;
+    int flush_handle_ = -1;
 
     VerletComm verlet_{};
     bool verlet_setup_done_ = false;

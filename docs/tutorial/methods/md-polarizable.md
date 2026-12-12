@@ -251,7 +251,7 @@ W=\tfrac12\sum_{i\neq j}\mathbf r_{ij}\otimes\mathbf f_{ij}
 \]
 
 and sums it into `kStress`, the stress meta every barostat reads — so
-`cpu::md::NoseHooverNPT` (MTK, LAMMPS `fix npt iso` convention) sees
+`cpu::md::NoseHooverNH` (MTK, LAMMPS `fix npt iso` convention) sees
 \(P_{\mathrm{pol}}=\mathrm{tr}(W)/(3V)\) alongside the LJ / Coulomb pair virials
 with no PIM-specific plumbing. No new class: the section composes existing
 Components. Three legs:
@@ -272,7 +272,7 @@ Components. Three legs:
 | Charges / types | \((-1)^{i_x+i_y+i_z}\): +1 cation (type 0, \(\alpha=0\)), −1 anion (type 1, \(\alpha=3.0\) Å³) |
 | Symmetry breaking | `disp[a] = 0.15·sin(1.7·(i+1) + 2.3·a)` Å (a perfect rock-salt lattice has \(E_{\mathrm{pol}}\equiv 0\)) |
 | PIM | cutoff 4.0 Å (min-image), `thole_a = 0.39`, `tt_b = 0`, `pol_tol = 10^{-13}` e·Å, `pol_max_iter = 1000` (pin converges in 25 Jacobi iterations); \(k = 14.399645\) eV·Å/e² |
-| NPT leg | lattice **stretched** to \(d=2.9\) Å (\(L = 11.6\) Å, start tension \(P_0\approx-0.12\) eV/Å³); `PairLJCut{0.01 eV, 3.0 Å}` + `PairCoulCut` + PIM (`pol_tol` 1e-10, 500 iterations); `NoseHooverNPT{T=800 K, τ_T=100 fs, P=0, τ_P=500 fs, dt=1 fs}` + `InitVelocity`, 250 steps |
+| NPT leg | lattice **stretched** to \(d=2.9\) Å (\(L = 11.6\) Å, start tension \(P_0\approx-0.12\) eV/Å³); `PairLJCut{0.01 eV, 3.0 Å}` + `PairCoulCut` + PIM (`pol_tol` 1e-10, 500 iterations); `NoseHooverNH{T=800 K, τ_T=100 fs, P=0, τ_P=500 fs, dt=1 fs}` + `InitVelocity`, 250 steps |
 
 The NPT leg starts stretched: a stretched ionic melt contracts onto the stiff
 \(r^{-12}\) wall (self-limiting), while the compressed pin-leg density
@@ -310,7 +310,7 @@ sim.set_evaluator(cpu::PairLJCut{0.01, 3.0, 4.0});
 sim.set_evaluator(cpu::PairCoulCut{4.0});
 sim.set_evaluator_ref(pim2);
 sim.set_neighbor(cpu::md::NeighborList<>{4.0, 0.3});
-sim.set_integrator(cpu::md::NoseHooverNPT{
+sim.set_integrator(cpu::md::NoseHooverNH{
     /*T_target [K]=*/800.0, /*tau_T [fs]=*/100.0,
     /*P_target [eV/Å³]=*/0.0, /*tau_P [fs]=*/500.0, /*dt [fs]=*/1.0});
 sim.set_observer(cpu::md::InitVelocity{800.0, 20260727u});
@@ -389,7 +389,7 @@ like-for-like kernel benchmark. Runtime ≪ 60 s.
   LJ + coul/cut; a production polarizable-IL parameterization (CL&Pol,
   Fumi–Tosi + PIM) is downstream usage. The 4.0 Å cutoff is a deterministic
   pin choice, not production electrostatics.
-- **Isotropic NPT** (`NoseHooverNPT` iso convention); no anisotropic /
+- **Isotropic NPT** (`NoseHooverNH` iso convention); no anisotropic /
   triclinic cell dynamics in this pin.
 
 ### References

@@ -12,8 +12,8 @@
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <vector>
 

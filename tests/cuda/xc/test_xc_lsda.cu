@@ -7,8 +7,8 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

@@ -28,7 +28,9 @@
 
 // Host TUs (the core Driver template) include this header. nvcc defines the
 // execution-space decorators; the host compiler does not.
-#if !defined(__CUDACC__)
+#if defined(__HIPCC__)
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#elif !defined(__CUDACC__)
 #if !defined(__host__)
 #define __host__
 #endif
@@ -184,7 +186,7 @@ struct Box : BoxGeometry<geom_t> {
     unsigned long long revision = 0;
 
     __host__ __device__ __forceinline__ Box current() const noexcept {
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         return resident ? *resident : *this;
 #else
         return *this;

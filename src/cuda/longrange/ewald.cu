@@ -9,8 +9,8 @@
 /// changing cell (deform, barostat) needs no rebuild. The cutoff sphere is
 /// not re-chosen when the cell changes.
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <vector>
 

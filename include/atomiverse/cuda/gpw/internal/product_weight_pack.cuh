@@ -12,8 +12,8 @@
 
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
-#include <cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {

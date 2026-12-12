@@ -18,7 +18,7 @@ namespace md {
 
 /// @brief Martyna–Tobias–Klein NPT with full cell-matrix (Parrinello–Rahman) DOFs.
 ///
-/// Extends the diagonal MTK barostat of @ref NoseHooverNPT to a symmetric
+/// Extends the diagonal MTK barostat of @ref NoseHooverNH to a symmetric
 /// strain-rate tensor \(\dot{\varepsilon}\) (six independent components:
 /// xx, yy, zz, xy, xz, yz). The cell updates as
 /// \(\mathbf{h}\leftarrow\exp(\dot{\varepsilon}\,dt)\,\mathbf{h}\), so shear
@@ -27,10 +27,10 @@ namespace md {
 /// External stress is hydrostatic at `P_target` (LAMMPS-standard sign:
 /// positive \(\Leftrightarrow\) compressive). On a cubic isotropic start the
 /// three diagonal rates stay near-equal and shear rates remain noise-bounded —
-/// recovering the isotropic MTK limit of `NoseHooverNPT` statistically at the
+/// recovering the isotropic MTK limit of `NoseHooverNH` statistically at the
 /// same \((T,P,\tau)\).
 ///
-/// Phase binding matches `NoseHooverNPT`:
+/// Phase binding matches `NoseHooverNH`:
 ///
 ///   * `initial_integrate @ 0`  — front Trotter half
 ///   * `final_integrate   @ 0`  — second velocity kick

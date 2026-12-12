@@ -17,9 +17,9 @@
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/cuda/frame/precision.cuh"
 
-#include <cuComplex.h>
-#include <cuda_runtime.h>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cuComplex.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 #include <cmath>
 #include <complex>

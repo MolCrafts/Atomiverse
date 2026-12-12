@@ -60,7 +60,7 @@ struct SystemScalars {
     /// @brief Integrator's conserved quantity [run energy].
     ///
     /// For an extended-Lagrangian integrator this is the conserved
-    /// *extended* Hamiltonian — e.g. `NoseHooverNPT` writes the full
+    /// *extended* Hamiltonian — e.g. `NoseHooverNH` writes the full
     /// MTK Hamiltonian (atom KE+PE + barostat KE + Nosé-Hoover chain
     /// KE/PE + p·V). For a plain symplectic integrator it is just
     /// `KE+PE`. The integrator writes it once per step; it stays `0`
@@ -87,7 +87,7 @@ struct SystemScalars {
     /// Written with the kinetic energy by MD's `KineticEnergy` at
     /// `end_of_step`, from the velocities of the state the step leaves
     /// (trace = 2·kinetic), on both devices. Integrators like
-    /// `NoseHooverNPT` that need the pressure mid-step recompute the
+    /// `NoseHooverNH` that need the pressure mid-step recompute the
     /// kinetic part from the velocities of that moment instead.
     double stress_kinetic[6] = {};
 

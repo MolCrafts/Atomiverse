@@ -141,7 +141,7 @@ void two_center_integrals(int n_atoms, const NDDOAtom* atoms, const double* x,
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
     if (count == 0)
         return;
-    pair_kernel<false><<<count, kWarpSize, 0, stream>>>(
+    pair_kernel<false><<<count, warp::kSubgroupSize, 0, stream>>>(
         0, atoms, x, y, z, nullptr, nullptr, tiles, status, 1.0);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -159,7 +159,7 @@ void two_center_fock(int n_atoms, int n, const NDDOAtom* atoms, const double* x,
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
     if (count == 0)
         return;
-    pair_kernel<true><<<count, kWarpSize, 0, stream>>>(
+    pair_kernel<true><<<count, warp::kSubgroupSize, 0, stream>>>(
         n, atoms, x, y, z, density, spin_density, fock, status, spin_scale);
     ATV_CUDA_CHECK(cudaGetLastError());
 }

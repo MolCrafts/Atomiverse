@@ -6,10 +6,10 @@
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cuda/device/launch.cuh"
 
-#include <cuComplex.h>
-#include <cublas_v2.h>
-#include <cuda_runtime.h>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cuComplex.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 #include <algorithm>
 #include <cmath>

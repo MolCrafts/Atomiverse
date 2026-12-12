@@ -122,7 +122,7 @@ class MD:
         pair, FENE and harmonic bond, harmonic and cosine angle,
         multi-harmonic and CHARMM dihedral, Coulomb/PME/PPPM, uniform
         electric field (``FixEfield``), neighbor list, Langevin,
-        NoseHoover, Berendsen and NoseHooverNPT (orthorhombic cells)
+        NoseHoover, Berendsen and NoseHooverNH (orthorhombic cells)
         parameter objects as the CPU driver, plus AM1/RM1/MNDO/PM3. One
         angle style per CUDA run (singular slot). Continuation stays on one
         molpy.Frame; another frame starts an independent simulation (both
@@ -209,7 +209,7 @@ class MD:
         ``VelocityVerlet`` covers NVE (fixed particle number, volume and
         energy) and, with a thermostat added, NVT (fixed temperature
         instead of energy). For NPT (fixed pressure instead of volume),
-        ``NoseHooverNPT`` (LAMMPS ``fix npt``) and ``ParrinelloRahmanNPT``
+        ``NoseHooverNH`` (LAMMPS ``fix npt``) and ``ParrinelloRahmanNPT``
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
@@ -226,22 +226,24 @@ class MD:
         be this driver's. The MPI launcher cannot carry it.
 
         On ``device="cuda"`` the integrators are ``VelocityVerlet``,
-        ``NvtSllod``, ``NoseHooverNPT`` (the same constructor arguments
+        ``NvtSllod``, ``NoseHooverNH`` (the same constructor arguments
         as on CPU; the cell must be orthorhombic, a triclinic cell is
         refused when the run is built) and ``GearPC(..., device="cuda")``.
         ``ParrinelloRahmanNPT`` is CPU only.
-        Both devices refuse a thermostat or barostat beside an NPT
-        integrator, in either call order.
+        Both devices refuse a thermostat beside an integrator that
+        thermostats, and a barostat beside one that barostats, in either
+        call order. ``NoseHooverNH`` is LAMMPS FixNH: ``fix npt``, ``fix
+        nph`` (``tau_T = 0``) or ``fix nvt`` (``tau_P = 0``).
         """
         gear_pc = type(component) in _GEAR_PC_TYPES
         if not gear_pc and type(component) not in (
             _cpp.VelocityVerlet,
-            _cpp.NoseHooverNPT,
+            _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
         ):
             raise TypeError(
-                f"set_integrator expects VelocityVerlet, NoseHooverNPT, "
+                f"set_integrator expects VelocityVerlet, NoseHooverNH, "
                 f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
                 f"{type(component).__name__}"
             )
@@ -250,7 +252,7 @@ class MD:
         if self.device == "cuda" and type(component) is _cpp.ParrinelloRahmanNPT:
             raise ValueError(
                 "CUDA MD has no ParrinelloRahmanNPT (full-cell MTK). Use "
-                "NoseHooverNPT on an orthorhombic cell with device='cuda', or "
+                "NoseHooverNH on an orthorhombic cell with device='cuda', or "
                 "run ParrinelloRahmanNPT with device='cpu'"
             )
         if type(component) is _cpp.NvtSllod and getattr(self, "_thermostatted", False):
@@ -262,20 +264,32 @@ class MD:
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
             )
-        npt = type(component) in (_cpp.NoseHooverNPT, _cpp.ParrinelloRahmanNPT)
-        if npt and (
-            getattr(self, "_thermostatted", False)
-            or getattr(self, "_barostatted", False)
-        ):
+        # LAMMPS FixNH: `fix nph` (tau_T = 0) barostats only and takes an
+        # outside thermostat; `fix nvt` (tau_P = 0) thermostats only and
+        # takes an outside barostat.
+        nh = type(component) is _cpp.NoseHooverNH
+        pr = type(component) is _cpp.ParrinelloRahmanNPT
+        thermostats = pr or (nh and component.tau_T > 0)
+        barostats = pr or (nh and component.tau_P > 0)
+        clash = (
+            "thermostat"
+            if thermostats and getattr(self, "_thermostatted", False)
+            else "barostat"
+            if barostats and getattr(self, "_barostatted", False)
+            else None
+        )
+        if clash:
             raise ValueError(
-                f"{type(component).__name__} integrates, thermostats and "
-                "barostats in one step; do not also set a thermostat or "
-                "barostat. Use VelocityVerlet + set_thermostat + "
-                "set_barostat(BerendsenBarostat) for the split recipe"
+                f"{type(component).__name__} already {clash}s; do not also "
+                f"set a {clash}. Use VelocityVerlet + set_thermostat + "
+                "set_barostat(BerendsenBarostat) for the split recipe, "
+                "NoseHooverNH with tau_T = 0 (fix nph) + set_thermostat, or "
+                "NoseHooverNH with tau_P = 0 (fix nvt) + set_barostat"
             )
         # Flags change only once the native slot accepted the integrator.
         self._cpp.set_integrator(component)
-        self._npt = npt
+        self._integrator_thermostats = thermostats
+        self._integrator_barostats = barostats
         self._nvt_sllod = type(component) is _cpp.NvtSllod
         self._gear_pc = gear_pc
         self._built = False
@@ -312,11 +326,12 @@ class MD:
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
             )
-        if getattr(self, "_npt", False):
+        if getattr(self, "_integrator_thermostats", False):
             raise ValueError(
-                "the NPT integrator already thermostats; do not also set a "
+                "the integrator already thermostats; do not also set a "
                 "thermostat (use VelocityVerlet + set_thermostat + "
-                "set_barostat(BerendsenBarostat) for the split recipe)"
+                "set_barostat(BerendsenBarostat) for the split recipe, or "
+                "NoseHooverNH with tau_T = 0, LAMMPS fix nph)"
             )
         if type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
             raise TypeError(
@@ -331,7 +346,7 @@ class MD:
     def set_run_span(self, nfirst: int, nlast: int) -> MD:
         """Fix the temperature ramp to ``[nfirst, nlast]`` before the first chunk.
 
-        Applies to the ``Langevin`` thermostat and the ``NoseHooverNPT``
+        Applies to the ``Langevin`` thermostat and the ``NoseHooverNH``
         ``T_stop`` ramp. Continuation keeps the step counter (both
         devices), so one cool is many ``run(chunk)`` calls on one driver and
         the span is the whole cool. Without it the first ``run(n)`` sets
@@ -343,6 +358,22 @@ class MD:
         self._cpp.set_run_span(int(nfirst), int(nlast))
         return self
 
+    def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
+        """LAMMPS ``run_style respa N n1 ... n(N-1) [term level ...]``.
+
+        ``loop`` is ``[n1, ..., n(N-1)]``: level k runs ``loop[k-1]`` times
+        per step of level k+1, and the outermost level steps with ``dt``.
+        ``levels`` maps ``bond``, ``angle``, ``dihedral``, ``improper``,
+        ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
+        terms follow LAMMPS: bond innermost, angle with bond, dihedral with
+        angle, improper with dihedral, pair outermost, kspace with pair.
+        One rank or one GPU. A fix without rRESPA support raises at the
+        first ``run``, as LAMMPS refuses it.
+        """
+        self._cpp.set_respa([int(n) for n in loop], {k: int(v) for k, v in (levels or {}).items()})
+        self._built = False
+        return self
+
     def set_barostat(self, component: object) -> MD:
         """Install a barostat (``cpu::md::MD::set_barostat``).
 
@@ -351,7 +382,7 @@ class MD:
         integrator and a thermostat, so a Berendsen NPT run is
         ``set_integrator(VelocityVerlet(dt))`` +
         ``set_thermostat(...)`` + ``set_barostat(BerendsenBarostat(...))``.
-        The NPT integrators (``NoseHooverNPT``, ``ParrinelloRahmanNPT``)
+        The NPT integrators (``NoseHooverNH``, ``ParrinelloRahmanNPT``)
         replace the integrator instead and take no separate barostat.
 
         Pressure targets are in the run's LAMMPS pressure unit (metal: bar,
@@ -362,11 +393,12 @@ class MD:
                 f"set_barostat expects BerendsenBarostat, got "
                 f"{type(component).__name__}"
             )
-        if getattr(self, "_npt", False):
+        if getattr(self, "_integrator_barostats", False):
             raise ValueError(
-                "the NPT integrator already barostats; do not also set a "
+                "the integrator already barostats; do not also set a "
                 "barostat (use VelocityVerlet + set_thermostat + "
-                "set_barostat(BerendsenBarostat) for the split recipe)"
+                "set_barostat(BerendsenBarostat) for the split recipe, or "
+                "NoseHooverNH with tau_P = 0, LAMMPS fix nvt)"
             )
         self._barostatted = True
         self._cpp.set_barostat(component)

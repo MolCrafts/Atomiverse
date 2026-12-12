@@ -61,7 +61,7 @@ ci = [
 [package.metadata]
 requires-dist = [
     { name = "maturin", marker = "extra == 'native'", specifier = ">=1.0,<2.0" },
-    { name = "molcrafts-molpy", git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=2ba2b2d974d036da8823e13f4a6c9236bfe46f3f" },
+    { name = "molcrafts-molpy", git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=404c531c60434433801a2fe06dcb04fa9fdee715" },
     { name = "molcrafts-zensical-theme", marker = "extra == 'docs'", specifier = ">=0.3.0" },
     { name = "nanobind", marker = "extra == 'native'", specifier = ">=2.4" },
     { name = "numpy" },
@@ -80,7 +80,7 @@ provides-extras = ["dev", "native", "benchmark", "docs"]
 [package.metadata.requires-dev]
 ci = [
     { name = "build", specifier = ">=1.2" },
-    { name = "molcrafts-ci", git = "https://github.com/MolCrafts/molcrafts-ci?rev=3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76" },
+    { name = "molcrafts-ci", git = "https://github.com/MolCrafts/molcrafts-ci?rev=d7945475322805175784f3f572862008a468d237" },
     { name = "pip", specifier = ">=25" },
     { name = "twine", specifier = ">=6" },
 ]
@@ -868,7 +868,7 @@ wheels = [
 [[package]]
 name = "molcrafts-ci"
 version = "0.3.0"
-source = { git = "https://github.com/MolCrafts/molcrafts-ci?rev=3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76#3cc26f4ff1b8b6d09365d677c4a05cc8cbb70a76" }
+source = { git = "https://github.com/MolCrafts/molcrafts-ci?rev=d7945475322805175784f3f572862008a468d237#d7945475322805175784f3f572862008a468d237" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -901,7 +901,7 @@ wheels = [
 [[package]]
 name = "molcrafts-molpy"
 version = "0.20.1"
-source = { git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=2ba2b2d974d036da8823e13f4a6c9236bfe46f3f#2ba2b2d974d036da8823e13f4a6c9236bfe46f3f" }
+source = { git = "https://github.com/MolCrafts/molpy?subdirectory=molpy&rev=404c531c60434433801a2fe06dcb04fa9fdee715#404c531c60434433801a2fe06dcb04fa9fdee715" }
 dependencies = [
     { name = "molcrafts-molcfg" },
     { name = "molcrafts-mollog" },

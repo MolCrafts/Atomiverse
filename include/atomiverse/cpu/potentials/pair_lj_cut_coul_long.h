@@ -21,9 +21,9 @@
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cpu/component/long_range_protocol.h"
+#include "atomiverse/cpu/potentials/internal/screened_lj_walk.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
-#include "atomiverse/cpu/potentials/pair_loop.h"
 
 namespace ATV {
 namespace cpu {
@@ -141,8 +141,6 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
   private:
     /// @brief Report max(Coulomb, LJ, r⁻⁴ cutoffs) as this style's cutoff.
     void refresh_cutoff_();
-    void rebuild_filtered_list(const Frame& frame, const md::PairList& pairs);
-
     double alpha_ = 0.0;
     double cut_coul_ = 0.0;   ///< Coulomb cutoff [Å].
     double cut_coulsq_ = 0.0; ///< [Å²]
@@ -151,42 +149,14 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// LAMMPS `init_one` table (lj1..lj4, cut_ljsq, offset, r⁻⁴), resolved at
     /// build() over every type the Frame carries.
     LJTypeTable table_;
-    int n_types_ = 0;
-    // Neighbor build whose row types were last checked against the table.
-    const md::PairList* types_source_ = nullptr;
-    unsigned long long types_version_ = 0;
-
     double lj12_ = 1.0, lj13_ = 1.0, lj14_ = 1.0;
     double c12_ = 1.0, c13_ = 1.0, c14_ = 1.0;
-    bool any_special_ = false;
 
     bool energy_shift_ = true;
     bool tail_ = false;
-    bool tail_ready_ = false;
-    /// E_tail = etail_pref_/V; P_tail = ptail_pref_/V² (see compute()).
-    double etail_pref_ = 0.0, ptail_pref_ = 0.0;
+
     bool compute_stress_ = true;
-
-    /// Owner row → (partner tag, tier) CSR from kAtom_special, rebuilt with
-    /// the pair list (sort / migration reorder rows). Tier 1/2/3 = 1-2/1-3/
-    /// 1-4, listed nearest tier first so the first match wins as in LAMMPS.
-    std::vector<int> special_off_;
-    std::vector<TagInt> special_tag_;
-    std::vector<std::uint8_t> special_tier_;
-    /// Weights by tier; index 0 is the ordinary pair (1.0). Kept in double:
-    /// Amber's 5/6 is not a float.
-    double tier_lj_[4] = {1.0, 1.0, 1.0, 1.0};
-    double tier_coul_[4] = {1.0, 1.0, 1.0, 1.0};
-
-    int n_threads_ = 1;
-
-    /// Parallel to PairList::neighbors[] (no compact copy): the pair's tier,
-    /// 0 for an ordinary pair. One byte per pair instead of two floats.
-    std::vector<std::uint8_t> pair_tier_;
-    // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* scale_source_ = nullptr;
-    unsigned long long scale_version_ = 0;
-    md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
+    internal::ScreenedLJWalk walk_;
 };
 
 } // namespace cpu

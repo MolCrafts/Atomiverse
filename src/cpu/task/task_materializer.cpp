@@ -21,7 +21,7 @@
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #endif
@@ -234,12 +234,12 @@ cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p,
     return lang;
 }
 
-/// @brief Build a `NoseHooverNPT` with its temperature-ramp span installed.
+/// @brief Build a `NoseHooverNH` with its temperature-ramp span installed.
 ///
 /// Same unconditional span as `ramped_fix_langevin`, for the same reason:
 /// `T_stop < 0` folds to `T_target` in the constructor, so the span is inert
 /// unless a ramp was actually requested. The constructor argument order is
-/// the ten-argument one mirrored by `NoseHooverNptParams`; passing the
+/// the ten-argument one mirrored by `NoseHooverNhParams`; passing the
 /// fields positionally is what keeps the two in step.
 ///
 /// @param p       Typed Martyna-Tobias-Klein NPT params (temperatures [K],
@@ -247,11 +247,11 @@ cpu::md::FixLangevin ramped_fix_langevin(const FixLangevinParams& p,
 /// @param n_steps Step budget of the owning MDTask — ramp span `[0, n_steps]`.
 /// @return Integrator with its ramp span wired, ready for either
 ///         registration path (explicit binding or categorical setter).
-cpu::md::NoseHooverNPT ramped_nose_hoover_npt(const NoseHooverNptParams& p,
-                                              std::int64_t n_steps) {
-    cpu::md::NoseHooverNPT nh{p.T_target,    p.tau_T, p.P_target, p.tau_P,
-                              p.dt,          p.drag,  p.mtchain,  p.mpchain,
-                              p.couple_axis, p.T_stop};
+cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p,
+                                            std::int64_t n_steps) {
+    cpu::md::NoseHooverNH nh{p.T_target,    p.tau_T, p.P_target, p.tau_P,
+                             p.dt,          p.drag,  p.mtchain,  p.mpchain,
+                             p.couple_axis, p.T_stop};
     nh.set_run_span(0, n_steps);
     return nh;
 }
@@ -435,8 +435,8 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, FixCsvrParams>)
                     bind(cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed,
                                           p.types, csvr_bias(p.bias)});
-                else if constexpr (std::is_same_v<P, NoseHooverNptParams>)
-                    bind(ramped_nose_hoover_npt(p, n_steps));
+                else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
+                    bind(ramped_nose_hoover_nh(p, n_steps));
                 else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
                     // No temperature ramp on PR-NPT — no span to install.
                     bind(cpu::md::ParrinelloRahmanNPT{p.T_target, p.P_target,
@@ -546,8 +546,8 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 driver.set_thermostat(cpu::md::FixCSVR{p.T_start, p.tau, p.dt,
                                                        p.seed, p.types,
                                                        csvr_bias(p.bias)});
-            else if constexpr (std::is_same_v<P, NoseHooverNptParams>)
-                driver.set_integrator(ramped_nose_hoover_npt(p, n_steps));
+            else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
+                driver.set_integrator(ramped_nose_hoover_nh(p, n_steps));
             else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
                 // No temperature ramp on PR-NPT — no span to install.
                 driver.set_integrator(cpu::md::ParrinelloRahmanNPT{

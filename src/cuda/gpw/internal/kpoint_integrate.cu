@@ -8,7 +8,7 @@
 /// complex add of resident H0_k (T+Vnl, once) and last Vmat.
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
 
-#include <cuComplex.h>
+#include <atomiverse/cuda/device/compat/cuComplex.h>
 #include <stdexcept>
 #include <string>
 

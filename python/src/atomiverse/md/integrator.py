@@ -17,21 +17,21 @@ from atomiverse._binding import _cpp, backend_type
 #: Symplectic velocity-Verlet integrator — ``cpu::md::VelocityVerlet(dt [time])``.
 VelocityVerlet = _cpp.VelocityVerlet
 
-#: Martyna-Tobias-Klein (MTK) Nose-Hoover NPT integrator (LAMMPS ``fix
-#: npt``) — ``cpu::md::NoseHooverNPT(T_target [temperature], tau_T [time],
+#: LAMMPS FixNH with a barostat: ``fix npt`` (``tau_T > 0``) or ``fix nph``
+#: (``tau_T = 0``, no atom thermostat) — ``cpu::md::NoseHooverNH(T_target [temperature], tau_T [time],
 #: P_target [pressure], tau_P [time], dt [time], drag = 0, mtchain = 3,
 #: mpchain = 3, couple_axis = [True, True, True], T_stop = -1 [temperature])``.
 #: The five leading arguments are required; the rest are optional LAMMPS
-#: ``fix npt`` knobs (see the class docstring). Replaces the plain
+#: ``fix npt``/``fix nph`` knobs (see the class docstring). Replaces the plain
 #: integrator; the cell breathes along the enabled axes only.
-NoseHooverNPT = _cpp.NoseHooverNPT
+NoseHooverNH = _cpp.NoseHooverNH
 
 #: MTK integrator with full cell-matrix (Parrinello-Rahman) degrees of
 #: freedom — ``cpu::md::ParrinelloRahmanNPT(T_target [temperature], P_target [pressure],
 #: tau_T [time], tau_P [time], dt [time])``. All six strain-rate components
 #: evolve, so the cell can shear as well as breathe. Replaces the plain
 #: integrator. Mind the argument order: both setpoints first, then both
-#: coupling times — the reverse pairing of ``NoseHooverNPT``.
+#: coupling times — the reverse pairing of ``NoseHooverNH``.
 ParrinelloRahmanNPT = _cpp.ParrinelloRahmanNPT
 
 #: NVT SLLOD (LAMMPS ``fix nvt/sllod`` + ``fix deform`` ERATE, ``remap v``).
@@ -64,7 +64,7 @@ def GearPC(dt: float, thermostat: object = None, *, device: str = "cpu"):
 
 __all__ = [
     "VelocityVerlet",
-    "NoseHooverNPT",
+    "NoseHooverNH",
     "ParrinelloRahmanNPT",
     "NvtSllod",
     "GearPC",

@@ -316,7 +316,7 @@ void write(Writer& w, const FixCsvrParams& p) {
     w.vec_i32(p.types);
     w.u8(p.bias);
 }
-void write(Writer& w, const NoseHooverNptParams& p) {
+void write(Writer& w, const NoseHooverNhParams& p) {
     w.f64(p.T_target);
     w.f64(p.tau_T);
     w.f64(p.P_target);
@@ -525,7 +525,7 @@ void write(Writer& w, const AnisotropicCellRelaxParams& p) {
     w.f64(p.alpha0);
     w.f64(p.max_scale);
     w.f64(p.bulk_mod);
-    // One byte per axis, in x/y/z order — the `NoseHooverNptParams` couple
+    // One byte per axis, in x/y/z order — the `NoseHooverNhParams` couple
     // mask precedent. A single byte for all three would survive a symmetric
     // payload and silently mangle an asymmetric one.
     w.u8(p.relax_x ? 1 : 0);
@@ -611,7 +611,7 @@ ComponentId decode_component_id(std::uint16_t raw) {
     case 12:
         return ComponentId::FixCSVR;
     case 13:
-        return ComponentId::NoseHooverNPT;
+        return ComponentId::NoseHooverNH;
     case 14:
         return ComponentId::ParrinelloRahmanNPT;
     case 15:
@@ -854,8 +854,8 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
         // Braced init: the field reads are sequenced left to right.
         return FixCsvrParams{r.f64(), r.f64(),     r.f64(),
                              r.u32(), r.vec_i32(), r.u8()};
-    case ComponentId::NoseHooverNPT:
-        return NoseHooverNptParams{
+    case ComponentId::NoseHooverNH:
+        return NoseHooverNhParams{
             r.f64(), r.f64(), r.f64(),
             r.f64(), r.f64(), r.f64(),
             r.i32(), r.i32(), {r.u8() != 0, r.u8() != 0, r.u8() != 0},

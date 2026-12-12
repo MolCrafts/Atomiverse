@@ -56,7 +56,7 @@ R2cFft::R2cFft(int n0, int n1, int n2)
     // Forward-only auxiliary MT grids never need a backward plan. The latter
     // and GGA howmany=3 plans are created only when their transforms are used.
     std::lock_guard<std::mutex> lock(fftw_plan_mutex());
-    device::ensure_fftw_threads();
+    device::ensure_fftw_threads(ntot_);
     fwd_ = fftw_plan_dft_r2c_3d(n0_, n1_, n2_, r(), c(), kPlanFlags);
     if (!fwd_)
         throw std::runtime_error("R2cFft: fftw_plan_dft_r2c_3d failed");
@@ -73,7 +73,7 @@ void R2cFft::ensure_backward_plan() {
     std::lock_guard<std::mutex> lock(fftw_plan_mutex());
     if (bwd_)
         return;
-    device::ensure_fftw_threads();
+    device::ensure_fftw_threads(ntot_);
     bwd_ = fftw_plan_dft_c2r_3d(n0_, n1_, n2_, planning_c.data(),
                                 planning_r.data(), kPlanFlags);
     if (!bwd_)
@@ -89,7 +89,7 @@ void R2cFft::ensure_many_plans() {
     std::lock_guard<std::mutex> lock(fftw_plan_mutex());
     if (many_fwd_ && many_bwd_)
         return; // another caller won the race under the lock
-    device::ensure_fftw_threads();
+    device::ensure_fftw_threads(ntot_);
     const int n[3] = {n0_, n1_, n2_};
     // Use raw buffer pointers — never r_many()/c_many() here: those call
     // ensure_many_plans() and would re-enter fftw_plan_mutex (non-recursive).
@@ -193,7 +193,7 @@ C2cFft::C2cFft(int n0, int n1, int n2)
     in_.resize(static_cast<std::size_t>(ntot_));
     out_.resize(static_cast<std::size_t>(ntot_));
     std::lock_guard<std::mutex> lock(fftw_plan_mutex());
-    device::ensure_fftw_threads();
+    device::ensure_fftw_threads(ntot_);
     fwd_ =
         fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_FORWARD, kPlanFlags);
     bwd_ =

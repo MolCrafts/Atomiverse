@@ -9,10 +9,10 @@ stress components, for pressure and NPT barostats.
 
 ```python
 from atomiverse.md import FixShake, MD
-from atomiverse.md.integrator import NoseHooverNPT
+from atomiverse.md.integrator import NoseHooverNH
 
 sim = MD(device="cuda", units="real")
-sim.set_integrator(NoseHooverNPT(1000, 100, 1, 1000, 1.0))
+sim.set_integrator(NoseHooverNH(1000, 100, 1, 1000, 1.0))
 constraint = FixShake(1.0, tolerance=1e-6, max_iter=1000)
 constraint.constrain_bond(1, 1.0969)  # the bond type value the Frame stores
 sim.set_observer(constraint)

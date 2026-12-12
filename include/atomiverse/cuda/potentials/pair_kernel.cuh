@@ -25,13 +25,12 @@
 
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/pair_kernel.h"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV::cuda::tile {
 
 using Contribution = potentials::PairContribution<force_t>;
-
-inline constexpr unsigned kFullWarp = 0xffffffffu;
 
 /// @brief Radial derivatives of one pair energy U(r) for the curvature
 ///        (configurational-temperature) walk: `d1` = U′ [eV/Å], `d2` = U″
@@ -48,9 +47,18 @@ struct TypedPairCoeff {
     force_t r4_a, r4_cutsq, r4_rc5inv, r4_e0;
 };
 
+/// @brief The repulsive power of a typed LJ form over the r⁻⁶ factor:
+///        LAMMPS lj/cut 12-6 is r⁻⁶ again; `potentials::class2::Repulsion`
+///        gives the lj/class2 9-6 (r⁻³).
+struct Repulsion126 {
+    __device__ force_t operator()(force_t r6inv) const { return r6inv; }
+};
+
 /// @brief Typed LJ + r⁻⁴ of one record, scaled by `scale`: LAMMPS
-///        forcelj·r2inv and evdwl − offset inside cut_ljsq, the r⁻⁴ term
-///        inside its own cutoff. Shared with the special-bond passes.
+///        forcelj = r6inv (lj1 rep − lj2) and evdwl = r6inv (lj3 rep − lj4)
+///        − offset inside cut_ljsq, the r⁻⁴ term inside its own cutoff.
+///        Shared with the special-bond passes.
+template <class Repulsion = Repulsion126>
 __device__ __forceinline__ Contribution typed_lj(const TypedPairCoeff* c,
                                                  force_t r2, force_t scale) {
     Contribution out{0, 0};
@@ -58,10 +66,11 @@ __device__ __forceinline__ Contribution typed_lj(const TypedPairCoeff* c,
     const force_t inv = rsqrt(r2), inv2 = inv * inv;
     if (r2 < __ldg(&c->cut_ljsq)) {
         const force_t r6inv = inv2 * inv2 * inv2;
+        const force_t rep = Repulsion{}(r6inv);
         out.fpair =
-            scale * inv2 * r6inv * (__ldg(&c->lj1) * r6inv - __ldg(&c->lj2));
+            scale * inv2 * r6inv * (__ldg(&c->lj1) * rep - __ldg(&c->lj2));
         out.energy = scale
-                     * (r6inv * (__ldg(&c->lj3) * r6inv - __ldg(&c->lj4))
+                     * (r6inv * (__ldg(&c->lj3) * rep - __ldg(&c->lj4))
                         - __ldg(&c->offset));
     }
     if (r2 < __ldg(&c->r4_cutsq)) {
@@ -85,8 +94,10 @@ struct LJ {
     }
 };
 
-/// @brief Per-type LJ table (+ r⁻⁴), each pair inside its own cut_ljsq.
-struct TypedLJ {
+/// @brief Per-type LJ table (+ r⁻⁴), each pair inside its own cut_ljsq;
+///        `Repulsion` selects the LJ form (`typed_lj`).
+template <class Repulsion>
+struct TypedLJForm {
     const TypedPairCoeff* table = nullptr;
     int n_types = 0;
     const int* type = nullptr; ///< Frame type column (rebuild gather).
@@ -95,14 +106,15 @@ struct TypedLJ {
     };
     __device__ Param param(int row) const { return {type[row]}; }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.type, lane)};
+        return {warp::shuffle_converged(p.type, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
-        return typed_lj(table + static_cast<std::size_t>(a.type) * n_types
-                            + b.type,
-                        r2, force_t(1));
+        return typed_lj<Repulsion>(
+            table + static_cast<std::size_t>(a.type) * n_types + b.type, r2,
+            force_t(1));
     }
 };
+using TypedLJ = TypedLJForm<Repulsion126>;
 
 /// @brief Lorentz–Berthelot LJ from per-atom halves at one cutoff (the
 ///        OpenMM-benchmarked parameter fusion): σ_ij = σ_i/2 + σ_j/2,
@@ -119,8 +131,8 @@ struct LorentzBerthelotLJ {
         return {sigma_half[row], epsilon_root[row]};
     }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.sigma_half, lane),
-                __shfl_sync(kFullWarp, p.epsilon_root, lane)};
+        return {warp::shuffle_converged(p.sigma_half, lane),
+                warp::shuffle_converged(p.epsilon_root, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
         const force_t sig = a.sigma_half + b.sigma_half;
@@ -148,7 +160,7 @@ struct Coulomb {
     };
     __device__ Param param(int row) const { return {charge[row]}; }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.q, lane)};
+        return {warp::shuffle_converged(p.q, lane)};
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const {
         if (masked && !(r2 < force_t(kernel.cutoff_sq)))
@@ -197,7 +209,7 @@ struct TypedBorn {
     };
     __device__ Param param(int row) const { return {type[row]}; }
     __device__ static Param shfl(Param p, int lane) {
-        return {__shfl_sync(kFullWarp, p.type, lane)};
+        return {warp::shuffle_converged(p.type, lane)};
     }
     __device__ const BornPairCoeff* coeff(Param a, Param b) const {
         return table + static_cast<std::size_t>(a.type) * n_types + b.type;

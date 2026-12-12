@@ -7,7 +7,7 @@
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {
@@ -80,17 +80,23 @@ void VelocityVerlet::launch(const LaunchContext& ctx) {
     int block = cuda::kDefaultBlock;
     int grid = cuda::grid_size(static_cast<int>(n));
     const auto& a = frame.atoms;
-    if (ctx.at(ATV::md::Phase::initial_integrate)) {
+    // LAMMPS FixNVE::initial_integrate_respa / final_integrate_respa: each
+    // level kicks with its own step; only the innermost level drifts.
+    const int level = ctx.runtime.md.respa_level;
+    const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
+    const double dt = respa ? respa->step(level, dt_) : dt_;
+    const bool drift = !respa || level == 0;
+    if (ctx.at(ATV::md::Phase::initial_integrate) && drift) {
         initial_integrate<<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx,
             a.fy, a.fz, a.mass, a.image, frame.force_fault, a.tag,
             ctx.runtime.device_step, ctx.step, ctx.runtime.host_box,
-            mixed_t(dt_), mixed_t(ctx.runtime.units.velocity_impulse.scale()),
+            mixed_t(dt), mixed_t(ctx.runtime.units.velocity_impulse.scale()),
             n);
     } else {
         final_integrate<<<grid, block, 0, stream>>>(
             a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, frame.force_fault,
-            a.tag, ctx.runtime.device_step, ctx.step, mixed_t(dt_),
+            a.tag, ctx.runtime.device_step, ctx.step, mixed_t(dt),
             mixed_t(ctx.runtime.units.velocity_impulse.scale()), n);
     }
 }

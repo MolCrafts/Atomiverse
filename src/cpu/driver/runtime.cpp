@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/driver/step_timing.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
@@ -25,6 +26,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -137,11 +139,6 @@ void Runtime::init() {
     // Threaded force kernels share these per-thread accumulators; every slot
     // walk below ends in flush_chunk_forces_().
     context_.md.chunk_forces = chunk_forces_.get();
-}
-
-void Runtime::flush_chunk_forces_() {
-    if (chunk_forces_) // null in a moved-from Runtime
-        chunk_forces_->flush();
 }
 
 void Runtime::set_frame(cpu::Frame& frame) {
@@ -330,7 +327,11 @@ void Runtime::refresh_plan_(BigInt step_idx) {
         timing.register_op(TimerKey{"comm_borders", -1, comm_cat, ""});
     comm_handle_rev_ =
         timing.register_op(TimerKey{"comm_reverse", -1, comm_cat, ""});
+    // The threaded force kernels' chunk buffers, reduced after each slot.
+    flush_handle_ = timing.register_op(TimerKey{
+        "flush_forces", -1, static_cast<int>(md::StepTiming::Other), ""});
     cache_verlet_comm_();
+    compile_respa_();
     // The fold changed: CommBrick compiled its border/forward/reverse wires
     // from the previous `ctx.md.ghost` and caches them until told otherwise.
     // A nested physical child or a live-mounted style that declares a new
@@ -405,7 +406,8 @@ void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx) {
     frame_->end_resolution_window(op.component->name().c_str());
 }
 
-void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine) {
+void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine,
+                         int respa_level) {
     if (plan_ == nullptr || phase < 0
         || static_cast<std::size_t>(phase) >= plan_->slots.size())
         return;
@@ -415,6 +417,11 @@ void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine) {
         if (skip_engine && slot.ops[o].component
             && slot.ops[o].component->verlet_engine())
             continue;
+        if (respa_level >= 0 && s < respa_op_level_.size()) {
+            const int level = respa_op_level_[s][o];
+            if (level >= 0 && level != respa_level)
+                continue;
+        }
         launch_op_(s, o, step_idx);
     }
     flush_chunk_forces_();
@@ -603,9 +610,10 @@ class SuspendTiming {
     bool enabled_;
 };
 
-/// @brief Time one Runtime-level comm call into its registered handle.
+/// @brief Time one Runtime-level call (comm, force flush) into its
+///        registered handle.
 template <typename Fn>
-inline void timed_comm(TimerRegistry& reg, int handle, Fn&& fn) {
+inline void timed(TimerRegistry& reg, int handle, Fn&& fn) {
     if (!reg.enabled() || handle < 0) {
         fn();
         return;
@@ -618,6 +626,11 @@ inline void timed_comm(TimerRegistry& reg, int handle, Fn&& fn) {
 
 } // namespace
 
+void Runtime::flush_chunk_forces_() {
+    if (chunk_forces_) // null in a moved-from Runtime
+        timed(device_.timing(), flush_handle_, [&] { chunk_forces_->flush(); });
+}
+
 void Runtime::comm_refresh_(int slot, int step) {
     apply_ghost_cutoff_();
     cpu::Comm* comm = context_.md.comm;
@@ -625,8 +638,8 @@ void Runtime::comm_refresh_(int slot, int step) {
         return;
     LaunchContext comm_ctx{context_, *frame_, slot, step,
                            /*forces_requested=*/true};
-    timed_comm(device_.timing(), comm_handle_fwd_,
-               [&] { comm->forward_comm(comm_ctx); });
+    timed(device_.timing(), comm_handle_fwd_,
+          [&] { comm->forward_comm(comm_ctx); });
 }
 
 void Runtime::decide_neighbor_() {
@@ -678,7 +691,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
         comm_contract_stale_ = false;
     }
     if (comm)
-        timed_comm(reg, comm_handle_exch_, [&] { comm->exchange(comm_ctx); });
+        timed(reg, comm_handle_exch_, [&] { comm->exchange(comm_ctx); });
     // LAMMPS Verlet::run: exchange -> atom->sort -> borders -> neighbor.
     // Sorting owns no communication policy; every rank count follows this
     // one boundary, before borders replaces all row-indexed send lists.
@@ -694,7 +707,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
     }
     comm_ctx.stage = borders_slot;
     if (comm)
-        timed_comm(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
+        timed(reg, comm_handle_bord_, [&] { comm->borders(comm_ctx); });
 }
 
 void Runtime::comm_before_force_(int slot, BigInt step_idx) {
@@ -721,7 +734,7 @@ void Runtime::comm_after_force_(int slot, BigInt step_idx) {
     TimerRegistry& reg = device_.timing();
     LaunchContext comm_ctx{context_, *frame_, slot, step_idx,
                            /*forces_requested=*/true};
-    timed_comm(reg, comm_handle_rev_, [&] { comm->reverse_comm(comm_ctx); });
+    timed(reg, comm_handle_rev_, [&] { comm->reverse_comm(comm_ctx); });
 }
 
 void Runtime::setup_verlet_comm_(BigInt step_idx) {
@@ -804,25 +817,8 @@ void Runtime::step_verlet_(BigInt step_idx) {
     walk_slot_(ATV::slot_of(P::initial_integrate), step_idx, true);
     walk_slot_(ATV::slot_of(P::post_integrate), step_idx, true);
 
-    decide_neighbor_();
-    const bool nflag = context_.md.reneighbor;
-
-    const int pre_n = ATV::slot_of(P::pre_neighbor);
-    const int neigh = ATV::slot_of(P::neighbor);
+    neighbor_pass_(step_idx, /*forward_if_kept=*/true);
     cpu::Comm* comm = context_.md.comm;
-
-    if (!nflag) {
-        comm_refresh_(pre_n, step_idx);
-    } else {
-        walk_slot_(ATV::slot_of(P::pre_exchange), step_idx, true);
-        comm_rebuild_(ATV::slot_of(P::pre_exchange), pre_n, step_idx);
-        walk_slot_(pre_n, step_idx, true);
-        if (verlet_.neighbor_comp) {
-            launch_engine_(verlet_.neighbor_comp, verlet_.neighbor_slot,
-                           verlet_.neighbor_op, neigh, step_idx);
-        }
-        walk_slot_(neigh, step_idx, true);
-    }
 
     walk_slot_(ATV::slot_of(P::pre_force), step_idx, true);
     walk_slot_(ATV::slot_of(P::force), step_idx, true);
@@ -831,8 +827,8 @@ void Runtime::step_verlet_(BigInt step_idx) {
         LaunchContext comm_ctx{context_, *frame_, ATV::slot_of(P::post_force),
                                step_idx,
                                /*forces_requested=*/true};
-        timed_comm(device_.timing(), comm_handle_rev_,
-                   [&] { comm->reverse_comm(comm_ctx); });
+        timed(device_.timing(), comm_handle_rev_,
+              [&] { comm->reverse_comm(comm_ctx); });
     }
     walk_slot_(ATV::slot_of(P::post_force), step_idx, true);
     walk_slot_(ATV::slot_of(P::final_integrate), step_idx, true);
@@ -842,6 +838,25 @@ void Runtime::step_verlet_(BigInt step_idx) {
     // step on the forces it has), while a cell edit between `run()` calls
     // still differs from this stamp and re-initializes forces in prepare_run.
     force_box_revision_ = frame_->box.revision();
+}
+
+void Runtime::neighbor_pass_(BigInt step_idx, bool forward_if_kept) {
+    using P = ATV::md::Phase;
+    decide_neighbor_();
+    const int pre_n = ATV::slot_of(P::pre_neighbor);
+    const int neigh = ATV::slot_of(P::neighbor);
+    if (!context_.md.reneighbor) {
+        if (forward_if_kept)
+            comm_refresh_(pre_n, step_idx);
+        return;
+    }
+    walk_slot_(ATV::slot_of(P::pre_exchange), step_idx, true);
+    comm_rebuild_(ATV::slot_of(P::pre_exchange), pre_n, step_idx);
+    walk_slot_(pre_n, step_idx, true);
+    if (verlet_.neighbor_comp)
+        launch_engine_(verlet_.neighbor_comp, verlet_.neighbor_slot,
+                       verlet_.neighbor_op, neigh, step_idx);
+    walk_slot_(neigh, step_idx, true);
 }
 
 void Runtime::prepare_run(BigInt step_idx) {
@@ -863,6 +878,11 @@ void Runtime::prepare_run(BigInt step_idx) {
     }
     if (!contracts_ready_)
         refresh_plan_(step_idx);
+    if (plan_ && plan_->kind == PhaseKind::MD && context_.md.respa
+        && !respa_columns_ready_()) {
+        respa_add_columns_();
+        forces_ready_ = false;
+    }
     if (plan_ && plan_->kind == PhaseKind::Minimizer && !forces_ready_) {
         const bool saved = context_.exec.initializing_forces;
         context_.exec.initializing_forces = true;
@@ -897,12 +917,9 @@ void Runtime::prepare_run(BigInt step_idx) {
     } restore{context_.exec.initializing_forces, saved, forces_ready_,
               contracts_ready_};
     context_.exec.initializing_forces = true;
-    for (int phase = slot_of(ATV::md::Phase::pre_force);
-         phase <= slot_of(ATV::md::Phase::end_of_step); ++phase) {
-        if (phase == slot_of(ATV::md::Phase::final_integrate))
-            continue;
-        if (phase == slot_of(ATV::md::Phase::post_force))
-            comm_after_force_(phase, step_idx);
+    // One setup phase: `launch` the force phase, `initialize_forces` the
+    // rest; under rRESPA only the ops of `level` (LAMMPS Respa::setup).
+    auto setup_phase = [&](int phase, int level) {
         const auto& slot = plan_->slots[phase];
         const int saved_slot = active_slot_;
         struct RestoreSlot {
@@ -918,9 +935,16 @@ void Runtime::prepare_run(BigInt step_idx) {
                        physical_pipeline_active_};
         active_slot_ = phase;
         physical_pipeline_active_ = true;
-        for (const auto& op : slot.ops) {
+        for (std::size_t o = 0; o < slot.ops.size(); ++o) {
+            const auto& op = slot.ops[o];
             if (op.component->verlet_engine())
                 continue;
+            if (level >= 0) {
+                const int op_level =
+                    respa_op_level_[static_cast<std::size_t>(phase)][o];
+                if (op_level >= 0 && op_level != level)
+                    continue;
+            }
             LaunchContext ctx{
                 context_,
                 *frame_,
@@ -942,6 +966,38 @@ void Runtime::prepare_run(BigInt step_idx) {
             frame_->end_resolution_window(op.component->name().c_str());
         }
         flush_chunk_forces_();
+    };
+    using P = ATV::md::Phase;
+    if (const auto* respa = context_.md.respa) {
+        // LAMMPS Respa::setup: every level's forces from a clean start,
+        // stored per level, then summed for the setup consumers.
+        struct RestoreLevel {
+            Context& context;
+            ~RestoreLevel() {
+                context.md.respa_level = context.md.respa_loop = -1;
+            }
+        } restore_level{context_};
+        for (int level = 0; level < respa->levels(); ++level) {
+            context_.md.respa_level = level;
+            context_.md.respa_loop = respa->loop(level) - 1;
+            setup_phase(slot_of(P::pre_force), level);
+            setup_phase(slot_of(P::force), level);
+            comm_after_force_(slot_of(P::post_force), step_idx);
+            setup_phase(slot_of(P::post_force), level);
+            respa_store_(level);
+        }
+        respa_sum_();
+        context_.md.respa_level = context_.md.respa_loop = -1;
+        setup_phase(slot_of(P::end_of_step), -1);
+    } else {
+        for (int phase = slot_of(P::pre_force);
+             phase <= slot_of(P::end_of_step); ++phase) {
+            if (phase == slot_of(P::final_integrate))
+                continue;
+            if (phase == slot_of(P::post_force))
+                comm_after_force_(phase, step_idx);
+            setup_phase(phase, -1);
+        }
     }
     force_box_revision_ = frame_->box.revision();
     forces_ready_ = true;
@@ -1021,7 +1077,9 @@ void Runtime::step(BigInt step_idx) {
     const bool timing = timing_reg.enabled();
     const auto step_t0 = timing ? std::chrono::steady_clock::now()
                                 : std::chrono::steady_clock::time_point{};
-    if (plan_ && plan_->kind == PhaseKind::MD)
+    if (plan_ && plan_->kind == PhaseKind::MD && context_.md.respa)
+        step_respa_(step_idx);
+    else if (plan_ && plan_->kind == PhaseKind::MD)
         step_verlet_(step_idx);
     else
         step_linear_(step_idx);
@@ -1446,6 +1504,174 @@ void Runtime::shutdown() {
     domain_.release_comm(context_);
     frame_ = nullptr;
     plan_ = nullptr;
+}
+
+// ── rRESPA ──────────────────────────────────────────────────────────────
+//
+// Structural port of LAMMPS src/respa.cpp (Respa::setup, Respa::run,
+// Respa::recurse, copy_flevel_f, copy_f_flevel, sum_flevel_f),
+// e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
+// Corporation. GPL-2.0-only. LAMMPS keeps each style's energy and virial in
+// the style; Atomiverse force components accumulate into the Frame, so a
+// level stores its energy terms and virial next to its forces.
+
+void Runtime::compile_respa_() {
+    respa_op_level_.clear();
+    const auto* respa = context_.md.respa;
+    if (!respa || !plan_ || plan_->kind != PhaseKind::MD)
+        return;
+    respa_op_level_ = ATV::md::respa_op_levels(*plan_, *respa);
+    respa_levels_.assign(static_cast<std::size_t>(respa->levels()), {});
+    respa_force_keys_.clear();
+    for (int k = 0; k < respa->levels(); ++k)
+        respa_force_keys_.push_back("respa_f" + std::to_string(k));
+}
+
+bool Runtime::respa_columns_ready_() const {
+    if (!frame_)
+        return false;
+    for (const auto& key : respa_force_keys_)
+        if (!frame_->block("atoms").contains(key))
+            return false;
+    return true;
+}
+
+void Runtime::respa_add_columns_() {
+    // LAMMPS fix RESPA: per-atom level forces that travel with the atom.
+    auto& atoms = frame_->block("atoms");
+    for (const auto& key : respa_force_keys_)
+        if (!atoms.contains(key))
+            atoms.insert(key, ColumnSpec{ColDType::Acc, 3, ColGroup::Core, 0,
+                                         kColMigrate, kDynamicFieldId});
+}
+
+namespace {
+ColKey<AccReal> respa_key(const std::string& key) {
+    return ColKey<AccReal>{"atoms", key.c_str(), kDynamicFieldId,
+                           ColDType::Acc};
+}
+} // namespace
+
+void Runtime::respa_store_(int level) {
+    // Respa::copy_f_flevel, plus the level's energy terms and virial.
+    auto& f = *frame_;
+    const int n = f.nlocal();
+    AccReal* out =
+        f.block("atoms").span(respa_key(respa_force_keys_[level])).data();
+    const AccReal* fx = f.span(kAtom_fx).data();
+    const AccReal* fy = f.span(kAtom_fy).data();
+    const AccReal* fz = f.span(kAtom_fz).data();
+    // On the team, split as the integrator splits the owned rows: each
+    // thread copies the force rows it last reduced and kicks with next.
+#pragma omp parallel for schedule(static)
+    for (int i = 0; i < n; ++i) {
+        out[3 * i] = fx[i];
+        out[3 * i + 1] = fy[i];
+        out[3 * i + 2] = fz[i];
+    }
+    auto& stored = respa_levels_[static_cast<std::size_t>(level)];
+    stored.energy.clear();
+    for (const auto* key : kEnergyAccumulators)
+        stored.energy.push_back(f.meta.get(*key));
+    for (int k = 0; k < 6; ++k)
+        stored.stress[k] = f.meta.get(kStress)[k];
+}
+
+void Runtime::respa_load_(int level) {
+    // Respa::copy_flevel_f: the integrator kicks with this level's forces.
+    auto& f = *frame_;
+    const int n = f.nlocal();
+    const AccReal* in =
+        f.block("atoms").span(respa_key(respa_force_keys_[level])).data();
+    AccReal* fx = f.span(kAtom_fx).data();
+    AccReal* fy = f.span(kAtom_fy).data();
+    AccReal* fz = f.span(kAtom_fz).data();
+#pragma omp parallel for schedule(static) // as respa_store_
+    for (int i = 0; i < n; ++i) {
+        fx[i] = in[3 * i];
+        fy[i] = in[3 * i + 1];
+        fz[i] = in[3 * i + 2];
+    }
+}
+
+void Runtime::respa_sum_() {
+    // Respa::sum_flevel_f, plus energy terms and virial: end_of_step,
+    // thermo and the barostat see the step's total as under Verlet.
+    respa_load_(0);
+    auto& f = *frame_;
+    const int n = f.nlocal();
+    AccReal* fx = f.span(kAtom_fx).data();
+    AccReal* fy = f.span(kAtom_fy).data();
+    AccReal* fz = f.span(kAtom_fz).data();
+    for (std::size_t level = 1; level < respa_force_keys_.size(); ++level) {
+        const AccReal* in =
+            f.block("atoms").span(respa_key(respa_force_keys_[level])).data();
+#pragma omp parallel for schedule(static) // as respa_store_
+        for (int i = 0; i < n; ++i) {
+            fx[i] += in[3 * i];
+            fy[i] += in[3 * i + 1];
+            fz[i] += in[3 * i + 2];
+        }
+    }
+    std::size_t e = 0;
+    for (const auto* key : kEnergyAccumulators) {
+        double total = 0;
+        for (const auto& stored : respa_levels_)
+            total += stored.energy.at(e);
+        f.meta.get(*key) = total;
+        ++e;
+    }
+    for (int k = 0; k < 6; ++k) {
+        double total = 0;
+        for (const auto& stored : respa_levels_)
+            total += stored.stress[k];
+        f.meta.get(kStress)[k] = total;
+    }
+}
+
+void Runtime::step_respa_(BigInt step_idx) {
+    struct RestoreLevel {
+        Context& context;
+        ~RestoreLevel() { context.md.respa_level = context.md.respa_loop = -1; }
+    } restore_level{context_};
+    using P = ATV::md::Phase;
+    using K = ATV::md::RespaEvent::Kind;
+    for (const auto& e : context_.md.respa->step_events()) {
+        context_.md.respa_level = e.level;
+        context_.md.respa_loop = e.iloop;
+        switch (e.kind) {
+        case K::load:
+            respa_load_(e.level);
+            break;
+        case K::integrate:
+            walk_slot_(slot_of(P::initial_integrate), step_idx, true);
+            walk_slot_(slot_of(P::post_integrate), step_idx, true);
+            break;
+        case K::neighbor:
+            neighbor_pass_(step_idx, /*forward_if_kept=*/false);
+            break;
+        case K::refresh:
+            comm_refresh_(slot_of(P::pre_neighbor), static_cast<int>(step_idx));
+            break;
+        case K::force:
+            walk_slot_(slot_of(P::pre_force), step_idx, true, e.level);
+            walk_slot_(slot_of(P::force), step_idx, true, e.level);
+            comm_after_force_(slot_of(P::post_force), step_idx);
+            walk_slot_(slot_of(P::post_force), step_idx, true, e.level);
+            break;
+        case K::final:
+            walk_slot_(slot_of(P::final_integrate), step_idx, true);
+            break;
+        case K::store:
+            respa_store_(e.level);
+            break;
+        }
+    }
+    // Respa::run: needed in case end_of_step() or output() use total force.
+    respa_sum_();
+    context_.md.respa_level = context_.md.respa_loop = -1;
+    walk_slot_(slot_of(ATV::md::Phase::end_of_step), step_idx, true);
+    force_box_revision_ = frame_->box.revision();
 }
 
 } // namespace cpu

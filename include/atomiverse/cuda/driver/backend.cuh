@@ -9,8 +9,8 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
-#include <cuda_runtime.h>
 #include <map>
 #include <vector>
 
@@ -181,6 +181,44 @@ class Backend {
     void observe_fault_(BigInt step_idx);
     void apply_demand_(LaunchContext& ctx, BigInt step) const;
     void execute_step_graphed_(BigInt step_idx);
+
+    // ── One MD step walked into graph segments or launched eagerly ──
+    /// A step action that is not a component launch.
+    enum class Builtin : std::uint8_t {
+        none,
+        advance_step, ///< The device step counter.
+        respa_load,   ///< LAMMPS `copy_flevel_f`.
+        respa_store,  ///< LAMMPS `copy_f_flevel` (+ energy terms, virial).
+        respa_sum,    ///< LAMMPS `sum_flevel_f` (+ energy terms, virial).
+    };
+    void walk_begin_(BigInt step_idx, bool graphed);
+    /// Every op of `phase` that runs on rRESPA `level` (-1: every op), with
+    /// `context_.md.respa_level` / `respa_loop` set for its launch.
+    void walk_slot_(const Plan<Component>& plan, int phase, int level,
+                    int iloop, BigInt step_idx);
+    void walk_builtin_(Builtin builtin, int level, BigInt step_idx);
+    void walk_end_(BigInt step_idx);
+    void flush_segment_(BigInt step_idx);
+    void run_builtin_(Builtin builtin, int level, cudaStream_t stream);
+    /// One eager launch with the timer bracket of `execute_phases`.
+    void launch_eager_(const Operation<Component>& op, LaunchContext& ctx,
+                       bool timed);
+    bool walk_graphed_ = false;
+    bool walk_timed_ = false;
+    std::size_t walk_ordinal_ = 0;
+
+    // ── rRESPA (LAMMPS src/respa.cpp), single GPU ──
+    /// Level of every op (`ATV::md::respa_op_levels`), the step's events
+    /// and the per-level device stores; compiled at component build.
+    void compile_respa_();
+    void release_respa_() noexcept;
+    void execute_step_respa_(BigInt step_idx, bool graphed);
+    std::vector<std::vector<int>> respa_op_level_;
+    std::vector<ATV::md::RespaEvent> respa_events_;
+    fixed_t* respa_f_ = nullptr; ///< [level][fx|fy|fz rows], device.
+    double* respa_e_ = nullptr;  ///< [level][energy terms, virial], device.
+    std::size_t respa_rows_ = 0; ///< Force rows per level (3 * capacity).
+    int respa_levels_ = 0;
     void sync_device_step_(BigInt step_idx);
     /// One `setup_output` (`final = false`) or `final_output` pass over the
     /// MD / minimizer plan's components at its end-of-iteration slot.
@@ -194,9 +232,12 @@ class Backend {
     std::map<std::vector<std::uintptr_t>, GraphRing> step_graphs_;
     /// One captured launch of a segment.
     struct SegmentEntry {
-        Component* component; ///< Null: the device step advance.
+        Component* component; ///< Null: `builtin`.
         int phase;
         bool forces, energy, stress, box;
+        Builtin builtin = Builtin::none;
+        int level = -1; ///< rRESPA level of the launch or builtin.
+        int iloop = -1; ///< rRESPA pass of the launch.
     };
     /// The ring a segment ordinal of the step resolved to last time, with
     /// the key it resolved: a steady step re-resolves every segment by one
@@ -210,6 +251,9 @@ class Backend {
     std::vector<SegmentMemo> segment_memo_;   ///< Indexed by segment ordinal.
     std::vector<EvaluationDemand> demands_;   ///< MD plans only.
     bool gate_evaluation_ = false;
+#ifdef ATV_GPU_HIP
+    bool hip_md_graphs_ = false;
+#endif
     bool virial_demanded_ = false;
     /// A loaded component `tilts_box()`: kernels must take the general-cell
     /// specialization even while the published cell is still orthorhombic,

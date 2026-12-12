@@ -95,6 +95,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
@@ -138,7 +139,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     ///     Gaussian impulse sequence repeats with period `n_steps`, breaking
     ///     equipartition (T_eq diverges to ~3.5× target observed in the `Thermalises`
     ///     test).
-    ///   - `NoseHoover`/`NoseHooverNPT` extended variables persist.
+    ///   - `NoseHoover`/`NoseHooverNH` extended variables persist.
     ///   - Recorder cadence keys (modulo `frequency`) stay continuous, and a
     ///     recorder's step axis continues: each run first writes the current
     ///     state (LAMMPS `Output::setup`) unless that step was already
@@ -283,7 +284,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
 
     /// @brief Borrow the time integrator (same singular slot as
     ///        `set_integrator`). The Python CUDA driver keeps a
-    ///        `NoseHooverNPT` so it can set the temperature-ramp span.
+    ///        `NoseHooverNH` so it can set the temperature-ramp span.
     /// @param integ Integrator; must outlive this driver.
     template <typename I>
     MD& set_integrator_ref(I& integ) {
@@ -343,7 +344,29 @@ class MD : public cuda::Driver<ATV::md::Phase> {
         return *this;
     }
 
+    /// @brief LAMMPS `run_style respa N n1 ... n(N-1) [term level ...]`:
+    ///        integrate with the multiple-timestep rRESPA scheme instead of
+    ///        velocity Verlet (single GPU). Same schedule and rules as
+    ///        `cpu::md::MD::set_respa`.
+    /// @param schedule Levels, loop counts and term levels; checked here.
+    /// @return `*this`.
+    MD& set_respa(ATV::md::Respa schedule) {
+        if (live_)
+            throw std::logic_error(
+                "run_style respa must be chosen before the first run()");
+        schedule.check();
+        respa_.emplace(std::move(schedule));
+        return *this;
+    }
+    /// @brief Inspect this driver’s integration schedule.
+    /// @return The rRESPA schedule, or null for velocity Verlet.
+    const ATV::md::Respa* respa() const { return respa_ ? &*respa_ : nullptr; }
+
   protected:
+    void publish_schedule_(cuda::Context& context) override {
+        context.md.respa = respa_ ? &*respa_ : nullptr;
+    }
+
     /// @brief Integrator + force plugin (`provides_force()`, including Langevin).
     void validate_components() const override {
         this->require_integrator();
@@ -501,6 +524,7 @@ class MD : public cuda::Driver<ATV::md::Phase> {
     std::optional<std::string> integrator_set_;
     std::optional<int> thermo_every_;
     std::vector<std::string> thermo_keywords_;
+    std::optional<ATV::md::Respa> respa_;
 
     // ── Continuation bookkeeping (folded down from cuda::DynamicsDriver) ──
 

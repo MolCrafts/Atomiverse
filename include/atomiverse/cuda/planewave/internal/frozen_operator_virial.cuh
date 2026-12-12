@@ -1,9 +1,9 @@
 /// Fixed-Miller PW device operator energies and cell virials. No SCF or total stress.
 #pragma once
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 #include <cstddef>
-#include <cublas_v2.h>
-#include <cuda_runtime.h>
-#include <cufft.h>
 
 namespace ATV::cuda::pw::internal {
 // Borrow device storage and the method/backend's current stream. Geometry-only

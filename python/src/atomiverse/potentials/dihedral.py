@@ -18,3 +18,8 @@ MultiHarmonic = _cpp.DihedralMultiHarmonic
 Charmm = _cpp.DihedralCharmm
 
 __all__ = ["MultiHarmonic", "Charmm"]
+
+if hasattr(_cpp, "DihedralClass2"):
+    Class2 = _cpp.DihedralClass2
+    Class2Coeff = _cpp.DihedralClass2Coeff
+    __all__ += ["Class2", "Class2Coeff"]

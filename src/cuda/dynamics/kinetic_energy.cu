@@ -5,7 +5,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/kinetic_energy.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 
@@ -21,7 +21,7 @@ namespace {
 /// thread 0 adds the block's results to the global accumulators.
 ///
 /// Stress writes Σ m·vα·vβ (mvv2e folded in, NO volume division);
-/// the consumer (`cuda::md::NoseHooverNPT::update_eps_dot_` /
+/// the consumer (`cuda::md::NoseHooverNH::update_eps_dot_` /
 /// pressure observers) divides by V.
 __global__
 __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_stress(
@@ -33,6 +33,25 @@ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_stress(
 
     acc_t my_ke = acc_t(0);
     acc_t my_s[6] = {};
+#ifdef ATV_GPU_HIP
+    const int stride = blockDim.x * gridDim.x;
+    for (; i < n; i += stride) {
+        acc_t m = static_cast<acc_t>(mass[i]);
+        acc_t vxi = static_cast<acc_t>(vx[i]);
+        acc_t vyi = static_cast<acc_t>(vy[i]);
+        acc_t vzi = static_cast<acc_t>(vz[i]);
+        acc_t v2 = vxi * vxi + vyi * vyi + vzi * vzi;
+        my_ke += acc_t(0.5) * mvv2e * m * v2;
+        if (stress_kinetic != nullptr) {
+            my_s[0] += m * vxi * vxi; // xx
+            my_s[1] += m * vyi * vyi; // yy
+            my_s[2] += m * vzi * vzi; // zz
+            my_s[3] += m * vxi * vyi; // xy
+            my_s[4] += m * vxi * vzi; // xz
+            my_s[5] += m * vyi * vzi; // yz
+        }
+    }
+#else
     if (i < n) {
         acc_t m = static_cast<acc_t>(mass[i]);
         acc_t vxi = static_cast<acc_t>(vx[i]);
@@ -49,6 +68,7 @@ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_stress(
             my_s[5] = m * vyi * vzi; // yz
         }
     }
+#endif
 
     ::cuda::std::array<acc_t, 7> vals = {my_ke,   my_s[0], my_s[1], my_s[2],
                                          my_s[3], my_s[4], my_s[5]};
@@ -76,6 +96,12 @@ void KineticEnergy::launch(const LaunchContext& ctx) {
     int n = ctx.frame.n_atoms();
     int block = cuda::kDefaultBlock;
     int grid = cuda::grid_size(static_cast<int>(n));
+#ifdef ATV_GPU_HIP
+    // Each block atomically adds to the same seven words. Grid-stride
+    // accumulation keeps those updates bounded as the atom count grows.
+    constexpr int max_blocks = 128;
+    grid = grid < max_blocks ? grid : max_blocks;
+#endif
     constexpr int shmem = 0;
     // Fused KE + kinetic-stress reduction, every step.
     kinetic_energy_stress<<<grid, block, shmem, stream>>>(

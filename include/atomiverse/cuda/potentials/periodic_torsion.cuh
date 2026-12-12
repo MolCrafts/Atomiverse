@@ -53,6 +53,10 @@ class PeriodicTorsionSet {
 /// @brief LAMMPS `dihedral_style charmm` (weight 0): V = K (1 + cos(nφ − δ)).
 class DihedralCharmm : public Potential {
   public:
+    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::dihedral;
+    }
     /// @param K Force constants per type [eV]; @param n multiplicities
     ///        (≥ 1); @param delta phases [rad].
     DihedralCharmm(std::vector<double> K, std::vector<int> n,
@@ -71,6 +75,10 @@ class DihedralCharmm : public Potential {
 /// @brief LAMMPS `dihedral_style fourier`: Σ_m K_m (1 + cos(n_m φ − δ_m)).
 class DihedralFourier : public Potential {
   public:
+    /// @brief rRESPA: computes on the `dihedral` level (LAMMPS `level_dihedral`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::dihedral;
+    }
     explicit DihedralFourier(std::vector<std::vector<TorsionTerm>> terms);
     std::string name() const override { return "fourier_dihedral"; }
     Role role() const override { return 0; }
@@ -86,6 +94,10 @@ class DihedralFourier : public Potential {
 /// @brief LAMMPS `improper_style cvff`: V = K (1 + d cos(n φ)), d = ±1.
 class ImproperCvff : public Potential {
   public:
+    /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::improper;
+    }
     ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
     std::string name() const override { return "cvff_improper"; }
     Role role() const override { return 0; }

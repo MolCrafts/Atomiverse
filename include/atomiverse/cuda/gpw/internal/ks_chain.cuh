@@ -24,7 +24,7 @@
 #include "atomiverse/cuda/gpw/internal/spectral_fft.cuh"
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <memory>
 #include <vector>

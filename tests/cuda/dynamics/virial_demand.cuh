@@ -19,6 +19,8 @@ class VirialDemand final : public ATV::cuda::Observer {
     ATV::cuda::EvaluationDemand demand() const override {
         return {false, true, 1};
     }
+    /// @brief Launches nothing, so it may sit on any rRESPA level.
+    bool supports_respa() const override { return true; }
     void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 

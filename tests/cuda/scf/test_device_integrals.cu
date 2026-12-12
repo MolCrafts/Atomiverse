@@ -12,7 +12,7 @@
 #include <random>
 #include <vector>
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"

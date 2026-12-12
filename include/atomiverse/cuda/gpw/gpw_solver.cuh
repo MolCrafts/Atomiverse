@@ -41,7 +41,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <memory>
 
 #include <array>

@@ -1,0 +1,29 @@
+# System 27589, all original coefficients. Cases: full, improper, wilson, aa.
+units real
+atom_style full
+boundary p p p
+pair_style lj/class2/coul/long 9.5
+bond_style class2
+angle_style class2
+dihedral_style class2
+improper_style class2
+special_bonds lj/coul 0 0 1
+read_data ${data}
+if "${case} == full" then &
+   "pair_modify mix sixthpower tail yes table 12" &
+   "kspace_style pppm 1e-4" &
+   "kspace_modify order 5 mesh 20 20 20 gewald 0.27389933" &
+else &
+   "pair_style zero 9.5" "pair_coeff * *" &
+   "bond_style zero" "bond_coeff *" &
+   "angle_style zero" "angle_coeff *" &
+   "dihedral_style zero" "dihedral_coeff *"
+if "${case} == aa" then "improper_coeff * 0 0"
+if "${case} == wilson" then "improper_coeff * aa 0 0 0 100 100 100"
+neighbor 3.0 bin
+compute w all pressure NULL virial
+thermo_style custom step vol density temp press ke etotal ebond eangle edihed eimp evdwl etail ecoul elong epair emol pe c_w[1] c_w[2] c_w[3] c_w[4] c_w[5] c_w[6]
+thermo_modify norm no format float %.17g
+dump forces all custom 1 ${case}.force id fx fy fz
+dump_modify forces sort id format float %.17g
+run 0

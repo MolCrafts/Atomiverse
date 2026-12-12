@@ -7,7 +7,7 @@
 // nvcc does not support constexpr destruction of the host-only owning
 // reference metadata (libstdc++ string/optional). Prepared numeric Conversion
 // and PhysicalUnits remain constexpr on both compilers.
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_UNIT_SYSTEM_CONSTEXPR inline
 #else
 #define ATV_UNIT_SYSTEM_CONSTEXPR constexpr

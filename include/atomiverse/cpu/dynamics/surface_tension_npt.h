@@ -3,7 +3,7 @@
 ///        `fix npt … couple xy` path with \(P_\perp(L_z)\) offset.
 #pragma once
 
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 
 namespace ATV {
 namespace cpu {
@@ -20,7 +20,7 @@ namespace md {
 /// (\(P\) [style pressure], \(\gamma\) [eV/Å²], \(L_z\) [Å]).
 ///
 /// **Replaces** (do not add alongside) `VelocityVerlet`, `NoseHoover`,
-/// `Barostat`, and plain isotropic `NoseHooverNPT`.
+/// `Barostat`, and plain isotropic `NoseHooverNH`.
 ///
 /// Instantaneous planar surface tension (diagnostic):
 ///
@@ -28,9 +28,9 @@ namespace md {
 ///
 /// with LAMMPS-standard pressure (positive ⇔ compressive).
 ///
-/// @see NoseHooverNPT::set_couple_xy, NoseHooverNPT::set_surface_tension
+/// @see NoseHooverNH::set_couple_xy, NoseHooverNH::set_surface_tension
 /// @see Martyna, Tobias, Klein, J. Chem. Phys. 101, 4177 (1994)
-class SurfaceTensionNPT : public NoseHooverNPT {
+class SurfaceTensionNPT : public NoseHooverNH {
   public:
     /// @brief Construct an NPγT integrator (parameters assigned immediately).
     /// @param T_target   Target temperature [K].
@@ -47,9 +47,9 @@ class SurfaceTensionNPT : public NoseHooverNPT {
     SurfaceTensionNPT(double T_target, double tau_T, double P_normal,
                       double gamma, double tau_P, double dt, int n_surfaces = 2,
                       double drag = 0.0, int mtchain = 3, int mpchain = 3)
-        : NoseHooverNPT(T_target, tau_T, P_normal, tau_P, dt, drag, mtchain,
-                        mpchain, /*couple_axis=*/{true, true, true},
-                        /*T_stop=*/-1.0) {
+        : NoseHooverNH(T_target, tau_T, P_normal, tau_P, dt, drag, mtchain,
+                       mpchain, /*couple_axis=*/{true, true, true},
+                       /*T_stop=*/-1.0) {
         set_surface_tension(gamma, n_surfaces);
     }
 

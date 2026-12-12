@@ -1,3 +1,9 @@
+#ifdef ATV_GPU_HIP
+#include <atomic>
+#include <chrono>
+#include <thread>
+#endif
+
 /// @file cuda/minimize/lbfgs.cu
 /// @brief L-BFGS kernels: device-resident two-loop recursion, device-side
 ///        Armijo line search, multi-criteria convergence via the shared
@@ -12,8 +18,8 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <stdexcept>
 
 namespace ATV {
@@ -366,7 +372,9 @@ __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state,
     state->attempt = 0;
     state->move = v != kSearching;
     state->target = acc_t(0);
+#ifndef ATV_GPU_HIP
     *verdict = v;
+#endif
 }
 
 /// @brief Armijo acceptance of the evaluated trial on the device: accept
@@ -380,7 +388,9 @@ __global__ void line_judge(const acc_t* __restrict__ energy,
     if (state->verdict != kSearching) {
         // line_begin decided; its move to the origin already ran.
         state->move = 0;
+#ifndef ATV_GPU_HIP
         *verdict = state->verdict;
+#endif
         return;
     }
     const acc_t e = *energy;
@@ -401,7 +411,9 @@ __global__ void line_judge(const acc_t* __restrict__ energy,
         state->target = ls[0];
     }
     state->verdict = v;
+#ifndef ATV_GPU_HIP
     *verdict = v;
+#endif
 }
 
 /// @brief Re-take the scheduled trial (`LineState::move`) from x_prev with
@@ -435,10 +447,22 @@ line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     wrap_store(x, y, z, xc, yc, zc, row, i, pos, box);
 }
 
+#ifdef ATV_GPU_HIP
+constexpr int kVerdictPending = -1;
+
+__global__ void publish_line_verdict(const LineState* state, int* verdict) {
+    __hip_atomic_store(verdict, state->verdict, __ATOMIC_RELEASE,
+                       __HIP_MEMORY_SCOPE_SYSTEM);
+}
+#endif
+
 /// Enqueue directly on the legacy default stream or inside an enclosing
 /// capture; otherwise capture once into `ring` and replay.
 template <class Enqueue>
 void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue) {
+#ifdef ATV_GPU_HIP
+    enqueue();
+#else
     cudaStreamCaptureStatus capturing = cudaStreamCaptureStatusNone;
     if (stream != nullptr)
         ATV_CUDA_CHECK(cudaStreamIsCapturing(stream, &capturing));
@@ -463,6 +487,7 @@ void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue) {
             return graph;
         });
     ATV_CUDA_CHECK(ring.launch(stream));
+#endif
 }
 
 } // anonymous namespace
@@ -506,7 +531,12 @@ void LBFGS::build(const BuildContext& ctx) {
     cudaMalloc(&d_line_state_, sizeof(LineState));
     cudaMemset(d_line_state_, 0, sizeof(LineState));
     ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_verdict_),
-                                 sizeof(int), cudaHostAllocMapped));
+                                 sizeof(int),
+                                 cudaHostAllocMapped
+#ifdef ATV_GPU_HIP
+                                     | hipHostMallocCoherent
+#endif
+                                 ));
     *h_verdict_ = kSearching;
     ATV_CUDA_CHECK(cudaHostGetDevicePointer(
         reinterpret_cast<void**>(&d_verdict_), h_verdict_, 0));
@@ -567,9 +597,29 @@ void LBFGS::launch(const LaunchContext& ctx) {
             // line_judge stops the search by the budget at the latest.
             for (int trial = 0; trial < max_ls_; ++trial) {
                 ctx.runtime.opt.reeval_forces(true);
+#ifdef ATV_GPU_HIP
+                auto verdict = std::atomic_ref(*h_verdict_);
+                verdict.store(kVerdictPending, std::memory_order_relaxed);
+                judge();
+                publish_line_verdict<<<1, 1, 0, stream>>>(state, d_verdict_);
+                ATV_CUDA_CHECK(cudaGetLastError());
+                int result = verdict.load(std::memory_order_acquire);
+                while (result == kVerdictPending) {
+                    const auto status = hipStreamQuery(stream);
+                    if (status != hipErrorNotReady) {
+                        ATV_CUDA_CHECK(status);
+                    } else if (hipPeekAtLastError() == hipErrorNotReady) {
+                        (void)hipGetLastError();
+                    }
+                    std::this_thread::sleep_for(std::chrono::microseconds(20));
+                    result = verdict.load(std::memory_order_acquire);
+                }
+                switch (result) {
+#else
                 replay(trial_graph_, stream, judge);
                 ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
                 switch (*h_verdict_) {
+#endif
                 case kSearching:
                     continue;
                 case kAccepted:

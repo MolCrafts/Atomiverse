@@ -106,7 +106,7 @@ a phase when a genuinely new point in the timestep is required.
 The current binding map (what runs where) for a typical MD run:
 
 ```
-initial_integrate :  integrator(0)            velocity_verlet | nve_limit | nose_hoover_npt
+initial_integrate :  integrator(0)            velocity_verlet | nve_limit | nose_hoover_nh
                      deform(+200)              (uniaxial-tension box deform)
 pre_exchange      :  migrate(0)
 pre_neighbor      :  halo_send(0)
@@ -117,7 +117,7 @@ force             :  pair(0)                  lj | morse
 post_force        :  halo_recv(-1000), virial(-50)
 final_integrate   :  integrator(0)            (same component, second half)
 end_of_step       :  zero_kinetic(-1000), kinetic_energy(-100), reduce(-50),
-                     barostat(-45), nose_hoover_npt(-40), publish(+10),
+                     barostat(-45), nose_hoover_nh(-40), publish(+10),
                      observers(+20), rebalance(+1000)
 ```
 

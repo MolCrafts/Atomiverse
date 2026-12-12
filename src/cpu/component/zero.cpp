@@ -5,6 +5,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/device/team.h"
 
 namespace ATV {
 namespace cpu {
@@ -30,9 +31,15 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
     AccReal* __restrict sp_fy = f.span(kAtom_fy);
     AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    // A zero sweep is a few ns per row; only a large frame repays the team.
-    constexpr int kParallelMinRows = 32768;
-#pragma omp parallel for schedule(static) if (n >= kParallelMinRows)
+    // On the team, split as every owner-row loop splits it (the integrator,
+    // the chunk-force flush): each thread clears the rows it last wrote and
+    // writes next. One thread clearing them all pulled every force row into
+    // its cache, then each thread pulled its rows back (13 us per sweep of
+    // 5196 rows on 24 EPYC 9755 cores). A tiny frame stays on the calling
+    // thread.
+    constexpr int kRowsPerThread = 1024;
+    [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int i = 0; i < n; ++i) {
         sp_fx[i] = 0;
         sp_fy[i] = 0;
@@ -43,28 +50,14 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx) {
 // ── ZeroEnergy ───────────────────────────────────────────────────
 
 void ZeroEnergy::launch(const cpu::LaunchContext& ctx) {
-    auto& meta = ctx.frame.meta;
-    meta.get(kEnergy) = 0;
-    // Per-term decomposition (msu-pe-cuda-components-01 / Phase G.3;
-    // `energy_electronic` added by esmm-contract-05). Each evaluator
-    // accumulates into both `energy` and its term-specific field, so
-    // ZeroEnergy must clear all of them in lockstep.
-    //
-    // The honest invariant is
+    // Each evaluator accumulates into both `energy` and its term-specific
+    // field, so all of them clear in lockstep. The honest invariant is
     //     energy == Σ per-term + unclassified,
     // NOT `energy == Σ per-term`: a `Bias` component accumulates into
-    // `energy` and carries no per-term key of its own, so its contribution
-    // lands only in the total. That gap is pre-existing, deliberately NAMED
-    // debt (esmm-contract-05, "Out of scope"); a bias term key is a separate
-    // change. Every source that DOES own a term key must keep both writes in
-    // step, or the decomposition drifts from the total within one run.
-    meta.get(kEnergyPair) = 0;
-    meta.get(kEnergyBond) = 0;
-    meta.get(kEnergyAngle) = 0;
-    meta.get(kEnergyDihedral) = 0;
-    meta.get(kEnergyImproper) = 0;
-    meta.get(kEnergyChargingWork) = 0;
-    meta.get(kEnergyElectronic) = 0;
+    // `energy` and carries no per-term key of its own (named debt,
+    // esmm-contract-05, "Out of scope").
+    for (const auto* key : kEnergyAccumulators)
+        ctx.frame.meta.get(*key) = 0;
 }
 
 // ── ZeroStress ───────────────────────────────────────────────────

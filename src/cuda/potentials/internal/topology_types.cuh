@@ -4,7 +4,7 @@
 ///        topology `type_id`, as on the CPU).
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <stdexcept>
 #include <string>

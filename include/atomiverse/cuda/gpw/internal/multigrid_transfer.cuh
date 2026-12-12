@@ -10,8 +10,8 @@
 
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
 
-#include <cuda_runtime.h>
-#include <cufft.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 
 #include <vector>
 

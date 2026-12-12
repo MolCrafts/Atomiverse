@@ -8,9 +8,9 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/curand_kernel.h>
 #include <cstdint>
-#include <cuda_runtime.h>
-#include <curand_kernel.h>
 
 namespace ATV {
 

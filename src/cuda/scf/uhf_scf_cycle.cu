@@ -13,8 +13,8 @@
 #include "atomiverse/cuda/scf/internal/uhf_guess.cuh"
 #include "cublas_dispatch.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
 #include <utility>

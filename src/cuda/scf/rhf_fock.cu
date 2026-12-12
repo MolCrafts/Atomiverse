@@ -18,10 +18,10 @@
 
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <cstdio>
-#include <cuda_runtime.h>
-#include <cusolverDn.h>
 #include <limits>
 #include <stdexcept>
 #include <string>

@@ -6,7 +6,7 @@
 #include "nlist_error.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <cstddef>
 #include <utility>

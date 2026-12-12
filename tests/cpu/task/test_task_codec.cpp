@@ -67,16 +67,16 @@ TaskSpec make_md_spec() {
         FixCsvrParams{420.0, 100.0, 1.0, 21u, {2, 7, 9}, 1}, std::nullopt});
     // Every NPT knob is spelled with a NON-default value so the roundtrip
     // cannot pass by accident on a codec that drops the tail fields.
-    entries.push_back(MDComponentEntry{NoseHooverNptParams{300.0,
-                                                           100.0,
-                                                           6.2e-7,
-                                                           1000.0,
-                                                           0.5,
-                                                           0.2,
-                                                           4,
-                                                           5,
-                                                           {true, false, true},
-                                                           350.0},
+    entries.push_back(MDComponentEntry{NoseHooverNhParams{300.0,
+                                                          100.0,
+                                                          6.2e-7,
+                                                          1000.0,
+                                                          0.5,
+                                                          0.2,
+                                                          4,
+                                                          5,
+                                                          {true, false, true},
+                                                          350.0},
                                        std::nullopt});
     entries.push_back(MDComponentEntry{
         ParrinelloRahmanNptParams{300.0, 1e-4, 100.0, 1000.0, 0.5},
@@ -312,7 +312,7 @@ TaskSpec make_minimize_spec() {
     // payload AND their relative order in the byte stream.
     //
     // Every field of every mirror is spelled with a NON-DEFAULT value (the
-    // `NoseHooverNptParams` house rule): a codec that drops a tail field
+    // `NoseHooverNhParams` house rule): a codec that drops a tail field
     // would otherwise decode back into the C++ default and the field-exact
     // roundtrip would pass on a hole.
     entries.push_back(

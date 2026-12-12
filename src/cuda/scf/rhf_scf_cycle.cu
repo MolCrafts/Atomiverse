@@ -6,8 +6,8 @@
 
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 
 #include <stdexcept>
 #include <string>

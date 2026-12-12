@@ -8,7 +8,7 @@
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/core/log.h"
 
-#include <cuda.h>
+#include <atomiverse/cuda/device/compat/cuda.h>
 
 // cuLogs API requires CUDA 12.8+
 #if defined(CUDA_VERSION) && CUDA_VERSION >= 12080

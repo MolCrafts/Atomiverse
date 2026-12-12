@@ -7,8 +7,8 @@
 /// reference inputs below all have a nonzero Im[V_loc]: a real-only V_loc
 /// test cannot detect a launcher that drops the imaginary part.
 #include "atomiverse/cuda/planewave/internal/veff.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <random>
 #include <vector>

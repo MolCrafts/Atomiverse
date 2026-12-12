@@ -43,7 +43,7 @@
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
-#include "atomiverse/cpu/dynamics/nose_hoover_npt.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -68,7 +68,7 @@
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nve_limit.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
@@ -647,21 +647,59 @@ inline std::vector<Case> cases() {
                            u.T(kT), u.time(40.0), u.time(kDt)});
                    }});
     out.push_back(
-        {"NoseHooverNPT", System::lj,
+        {"NoseHooverNH", System::lj,
          [](cpu::md::MD& s, const Style& u) {
-             s.set_integrator(cpu::md::NoseHooverNPT{
+             s.set_integrator(cpu::md::NoseHooverNH{
                  u.T(kT), u.time(40.0), u.P(50 * units::bar_to_ev_per_a3),
                  u.time(200.0), u.time(kDt)});
          },
          [](cuda::md::MD& s, const Style& u) {
-             s.set_integrator(cuda::md::NoseHooverNPT{
+             s.set_integrator(cuda::md::NoseHooverNH{
                  u.T(kT), u.time(40.0), u.P(50 * units::bar_to_ev_per_a3),
                  u.time(200.0), u.time(kDt)});
          }});
-    // A temperature ramp over the run span (host-side target today).
-    out.push_back({"NoseHooverNPTRamp", System::lj,
+    // LAMMPS fix nph: no atom thermostat, barostat chain at the starting
+    // temperature (t0 measured on each backend at build).
+    out.push_back({"NoseHooverNHNph", System::lj,
                    [](cpu::md::MD& s, const Style& u) {
-                       cpu::md::NoseHooverNPT npt{u.T(kT),
+                       s.set_integrator(cpu::md::NoseHooverNH{
+                           0.0, 0.0, u.P(50 * units::bar_to_ev_per_a3),
+                           u.time(200.0), u.time(kDt)});
+                   },
+                   [](cuda::md::MD& s, const Style& u) {
+                       s.set_integrator(cuda::md::NoseHooverNH{
+                           0.0, 0.0, u.P(50 * units::bar_to_ev_per_a3),
+                           u.time(200.0), u.time(kDt)});
+                   }});
+    // LAMMPS fix nvt: FixNH without the barostat (tau_P = 0); the box and
+    // the barostat chain stay at rest.
+    out.push_back({"NoseHooverNHNvt", System::lj,
+                   [](cpu::md::MD& s, const Style& u) {
+                       s.set_integrator(cpu::md::NoseHooverNH{
+                           u.T(kT), u.time(40.0), 0.0, 0.0, u.time(kDt)});
+                   },
+                   [](cuda::md::MD& s, const Style& u) {
+                       s.set_integrator(cuda::md::NoseHooverNH{
+                           u.T(kT), u.time(40.0), 0.0, 0.0, u.time(kDt)});
+                   }});
+    // A temperature ramp over the run span (host-side target today).
+    out.push_back({"NoseHooverNHRamp", System::lj,
+                   [](cpu::md::MD& s, const Style& u) {
+                       cpu::md::NoseHooverNH npt{u.T(kT),
+                                                 u.time(40.0),
+                                                 0.0,
+                                                 u.time(200.0),
+                                                 u.time(kDt),
+                                                 0.0,
+                                                 3,
+                                                 3,
+                                                 {true, true, true},
+                                                 u.T(kTHot)};
+                       npt.set_run_span(0, kTrajectorySteps);
+                       s.set_integrator(std::move(npt));
+                   },
+                   [](cuda::md::MD& s, const Style& u) {
+                       cuda::md::NoseHooverNH npt{u.T(kT),
                                                   u.time(40.0),
                                                   0.0,
                                                   u.time(200.0),
@@ -671,20 +709,6 @@ inline std::vector<Case> cases() {
                                                   3,
                                                   {true, true, true},
                                                   u.T(kTHot)};
-                       npt.set_run_span(0, kTrajectorySteps);
-                       s.set_integrator(std::move(npt));
-                   },
-                   [](cuda::md::MD& s, const Style& u) {
-                       cuda::md::NoseHooverNPT npt{u.T(kT),
-                                                   u.time(40.0),
-                                                   0.0,
-                                                   u.time(200.0),
-                                                   u.time(kDt),
-                                                   0.0,
-                                                   3,
-                                                   3,
-                                                   {true, true, true},
-                                                   u.T(kTHot)};
                        npt.set_run_span(0, kTrajectorySteps);
                        s.set_integrator(std::move(npt));
                    }});
@@ -783,16 +807,16 @@ inline std::vector<Case> cases() {
         out.push_back({rattle ? "RattleNPTRamp" : "ShakeNPTRamp",
                        System::ethane,
                        [rattle](cpu::md::MD& s, const Style& u) {
-                           cpu::md::NoseHooverNPT npt{u.T(kT),
-                                                      u.time(40 * kDt2fs),
-                                                      0.0,
-                                                      u.time(200 * kDt2fs),
-                                                      u.time(kDt2fs),
-                                                      0,
-                                                      3,
-                                                      3,
-                                                      {true, true, true},
-                                                      u.T(kT / 2)};
+                           cpu::md::NoseHooverNH npt{u.T(kT),
+                                                     u.time(40 * kDt2fs),
+                                                     0.0,
+                                                     u.time(200 * kDt2fs),
+                                                     u.time(kDt2fs),
+                                                     0,
+                                                     3,
+                                                     3,
+                                                     {true, true, true},
+                                                     u.T(kT / 2)};
                            npt.set_run_span(0, kTrajectorySteps);
                            s.set_integrator(std::move(npt));
                            if (rattle) {
@@ -806,16 +830,16 @@ inline std::vector<Case> cases() {
                            }
                        },
                        [rattle](cuda::md::MD& s, const Style& u) {
-                           cuda::md::NoseHooverNPT npt{u.T(kT),
-                                                       u.time(40 * kDt2fs),
-                                                       0.0,
-                                                       u.time(200 * kDt2fs),
-                                                       u.time(kDt2fs),
-                                                       0,
-                                                       3,
-                                                       3,
-                                                       {true, true, true},
-                                                       u.T(kT / 2)};
+                           cuda::md::NoseHooverNH npt{u.T(kT),
+                                                      u.time(40 * kDt2fs),
+                                                      0.0,
+                                                      u.time(200 * kDt2fs),
+                                                      u.time(kDt2fs),
+                                                      0,
+                                                      3,
+                                                      3,
+                                                      {true, true, true},
+                                                      u.T(kT / 2)};
                            npt.set_run_span(0, kTrajectorySteps);
                            s.set_integrator(std::move(npt));
                            if (rattle) {

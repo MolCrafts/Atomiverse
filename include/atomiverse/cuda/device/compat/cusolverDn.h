@@ -1,0 +1,38 @@
+#pragma once
+
+#ifdef ATV_GPU_HIP
+#include <atomiverse/cuda/device/compat/cuComplex.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <hipsolver/hipsolver.h>
+
+#define CUSOLVER_EIG_MODE_VECTOR HIPSOLVER_EIG_MODE_VECTOR
+#define CUSOLVER_STATUS_SUCCESS HIPSOLVER_STATUS_SUCCESS
+#define cusolverDnCreate hipsolverDnCreate
+#define cusolverDnCreateSyevjInfo hipsolverDnCreateSyevjInfo
+#define cusolverDnDestroy hipsolverDnDestroy
+#define cusolverDnDestroySyevjInfo hipsolverDnDestroySyevjInfo
+#define cusolverDnDgetrf hipsolverDnDgetrf
+#define cusolverDnDgetrf_bufferSize hipsolverDnDgetrf_bufferSize
+#define cusolverDnDgetrs hipsolverDnDgetrs
+#define cusolverDnDpotrf hipsolverDnDpotrf
+#define cusolverDnDpotrf_bufferSize hipsolverDnDpotrf_bufferSize
+#define cusolverDnDpotrs hipsolverDnDpotrs
+#define cusolverDnDsyevd hipsolverDnDsyevd
+#define cusolverDnDsyevd_bufferSize hipsolverDnDsyevd_bufferSize
+#define cusolverDnDsyevjBatched hipsolverDnDsyevjBatched
+#define cusolverDnDsyevjBatched_bufferSize hipsolverDnDsyevjBatched_bufferSize
+#define cusolverDnHandle_t hipsolverDnHandle_t
+#define cusolverDnSetStream hipsolverDnSetStream
+#define cusolverDnSsyevd hipsolverDnSsyevd
+#define cusolverDnSsyevd_bufferSize hipsolverDnSsyevd_bufferSize
+#define cusolverDnXsyevjSetMaxSweeps hipsolverDnXsyevjSetMaxSweeps
+#define cusolverDnXsyevjSetSortEig hipsolverDnXsyevjSetSortEig
+#define cusolverDnXsyevjSetTolerance hipsolverDnXsyevjSetTolerance
+#define cusolverDnZheevd hipsolverDnZheevd
+#define cusolverDnZheevd_bufferSize hipsolverDnZheevd_bufferSize
+#define cusolverEigMode_t hipsolverEigMode_t
+#define cusolverStatus_t hipsolverStatus_t
+#define syevjInfo_t hipsolverSyevjInfo_t
+#else
+#include <cusolverDn.h>
+#endif

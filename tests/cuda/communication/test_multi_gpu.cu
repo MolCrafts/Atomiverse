@@ -6,9 +6,9 @@
 ///        paths with a single-GPU run. Most tests skip below 2 (or 4) GPUs.
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstdio>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <set>
 #include <utility>

@@ -53,11 +53,11 @@ namespace md {
 /// as a lightweight option. The full LAMMPS-parity M-chain thermostat
 /// (`mtchain` default 3, `drag` default 0, per-link `tdrag_factor`
 /// matching `fix_nh.cpp::nhc_temp_integrate`) already exists in the
-/// sibling component `cpu::md::NoseHooverNPT` (its `Config::mtchain` /
+/// sibling component `cpu::md::NoseHooverNH` (its `Config::mtchain` /
 /// `Config::drag` fields). Re-implementing the M-chain here would
 /// duplicate that code with no new capability. Verdict: **accepted
 /// divergence** — callers needing LAMMPS `tchain`/`drag` parity use
-/// `NoseHooverNPT` (`fix npt`/`fix nvt`-with-chains); `NoseHoover`
+/// `NoseHooverNH` (`fix npt`/`fix nvt`-with-chains); `NoseHoover`
 /// remains the single-chain form. The single-chain thermostat still
 /// samples the correct canonical ensemble (Martyna et al. 1992 §II);
 /// the M-chain only improves ergodicity for stiff few-DOF systems.

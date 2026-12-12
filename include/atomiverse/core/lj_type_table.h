@@ -30,9 +30,11 @@ namespace ATV {
 
 /// @brief Resolved coefficients of one ordered type pair (i, j).
 ///
-/// LJ follows LAMMPS: with r6inv = r⁻⁶,
+/// The default 12-6 table follows LAMMPS: with r6inv = r⁻⁶,
 /// F·r̂/r = r⁻² r6inv (lj1 r6inv − lj2) and
 /// E = r6inv (lj3 r6inv − lj4) − offset, both for r² < cut_ljsq.
+/// Class2 uses inverse ninth powers for the repulsive terms and the 9-6
+/// prefactors (18, 18, 2, 3) in place of (48, 24, 4, 4).
 /// The r⁻⁴ term is evaluated by `r4_attraction` for r² < r4_cutsq.
 struct LJPairCoeff {
     double epsilon = 0.0;   ///< Resolved well depth ε_ij [eV].
@@ -58,7 +60,7 @@ struct R4Term {
     T fpair;  ///< −(dU/dr)/r [eV/Å²]: F_i = fpair · (x_i − x_j).
 };
 
-#if defined(__CUDACC__)
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_LJ_TABLE_HD __host__ __device__
 #else
 #define ATV_LJ_TABLE_HD
@@ -81,7 +83,7 @@ struct R4Term {
 template <typename T>
 ATV_LJ_TABLE_HD inline R4Term<T> r4_attraction(T r2, T a, T rc5inv, T e0) {
     const T r2inv = T(1) / r2;
-#if defined(__CUDA_ARCH__)
+#if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
     const T rinv = rsqrt(r2);
 #else
     const T rinv = T(1) / std::sqrt(r2);
@@ -205,6 +207,14 @@ class LJTypeTable {
     ///        n_types() [dimensionless]; types past the table have no LJ.
     /// @return Energy and virial prefactors [eV·Å³].
     LJTail tail(const std::vector<double>& counts) const;
+
+  protected:
+    // The row inventory and ordered-pair traversal are common to LJ forms.
+    using Mix = void (*)(const LJPairCoeff&, const LJPairCoeff&, LJPairCoeff&);
+    using Finish = void (*)(LJPairCoeff&, bool);
+    using Tail = LJTail (*)(double, double, double, double, double);
+    void resolve(int n_types, bool shift, Mix mix, Finish finish);
+    LJTail sum_tail(const std::vector<double>& counts, Tail term) const;
 
   private:
     std::vector<LJTypeCoeff> rows_;

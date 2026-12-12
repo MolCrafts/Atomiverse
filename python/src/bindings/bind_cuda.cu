@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
 #include "molpy_frame_bridge.h"
+#include "respa_schedule.h"
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -18,7 +19,9 @@
 #endif
 #include <array>
 #include <memory>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -37,12 +40,24 @@
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
-#include "atomiverse/cuda/dynamics/nose_hoover_npt.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/angle_class2.h"
+#include "atomiverse/cpu/potentials/class2/bond_class2.h"
+#include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
+#include "atomiverse/cpu/potentials/class2/improper_class2.h"
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#include "atomiverse/cuda/potentials/class2/angle_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/bond_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/dihedral_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/improper_class2.cuh"
+#include "atomiverse/cuda/potentials/class2/pair_lj_class2_coul_long.cuh"
+#endif
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -213,6 +228,48 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         },
         nb::arg("evaluator"));
 #endif
+#ifdef ATV_HAS_CLASS2
+    // PCFF / class2: the CPU objects (what atomiverse.forcefield.compile
+    // returns) carry the coefficient rows; the device twin is built from
+    // the same rows.
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::BondClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::BondClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::AngleClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::AngleClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::DihedralClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::DihedralClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::ImproperClass2& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::ImproperClass2{p.rows()});
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::PairLJClass2CoulLong& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::PairLJClass2CoulLong{
+                p.rows(), p.alpha(), p.coulomb_cutoff(), p.lj_weights(),
+                p.coul_weights(), p.tail()});
+        },
+        nb::arg("evaluator"));
+#endif
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::FixEfieldParams& p) {
@@ -268,7 +325,7 @@ struct CudaMdHandle {
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
     bool written_back_valid = false;      ///< only when its units differ
     std::optional<cuda::md::FixLangevin> langevin;
-    std::optional<cuda::md::NoseHooverNPT> npt;
+    std::optional<cuda::md::NoseHooverNH> npt;
 #ifdef ATV_HAS_IO
     // Borrowed by the driver (declared before it, so it outlives the
     // borrow) so run() can flush it: after run() returns the store holds
@@ -536,6 +593,17 @@ void bind_cuda(nb::module_& m) {
     md.def(nb::init<>())
         .def("build", [](CudaMdHandle& self) { self.driver.build(); })
         .def(
+            "set_respa",
+            [](CudaMdHandle& self, std::vector<int> loop,
+               const std::map<std::string, int>& levels) {
+                self.require_configurable();
+                self.driver.set_respa(
+                    ATV::python::respa_schedule(std::move(loop), levels));
+            },
+            nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
+            "LAMMPS `run_style respa` on one GPU; same arguments and rules "
+            "as the CPU MD.set_respa.")
+        .def(
             "set_capture_buffer_bytes",
             [](CudaMdHandle& self, std::uint64_t bytes) {
                 self.require_configurable();
@@ -569,10 +637,10 @@ void bind_cuda(nb::module_& m) {
             nb::arg("integrator"))
         .def(
             "set_integrator",
-            [](CudaMdHandle& self, const cpu::task::NoseHooverNptParams& p) {
+            [](CudaMdHandle& self, const cpu::task::NoseHooverNhParams& p) {
                 self.require_configurable();
                 // Same ten constructor arguments as the CPU handle
-                // (`cpu::md::NoseHooverNPT`); orthorhombic cells only,
+                // (`cpu::md::NoseHooverNH`); orthorhombic cells only,
                 // refused with a how-to at build. The CPU-only
                 // `set_couple_xy` / `set_surface_tension` are not bound on
                 // either backend. A second NPT replaces the first in place
@@ -592,8 +660,9 @@ void bind_cuda(nb::module_& m) {
                 }
             },
             nb::arg("integrator"),
-            "MTK NoseHooverNPT (LAMMPS `fix npt`): integrator + thermostat + "
-            "barostat in one Trotter step; replaces VelocityVerlet.")
+            "NoseHooverNH (LAMMPS FixNH: `fix npt`, or `fix nph` with tau_T "
+            "= 0): integrator, optional thermostat and barostat in one "
+            "Trotter step; replaces VelocityVerlet.")
         .def(
             "set_integrator",
             [](CudaMdHandle& self, cuda::md::GearPC& integrator) {
@@ -687,7 +756,7 @@ void bind_cuda(nb::module_& m) {
                 if (!self.langevin && !self.npt)
                     throw std::runtime_error(
                         "set_run_span requires a Langevin thermostat or a "
-                        "NoseHooverNPT integrator");
+                        "NoseHooverNH integrator");
                 if (nlast <= nfirst)
                     throw std::invalid_argument(
                         "run span nlast must be greater than nfirst");

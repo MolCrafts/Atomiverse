@@ -20,6 +20,13 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "units_binding.h"
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/angle_class2.h"
+#include "atomiverse/cpu/potentials/class2/bond_class2.h"
+#include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
+#include "atomiverse/cpu/potentials/class2/improper_class2.h"
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -77,6 +84,100 @@ void bind_potentials(nb::module_& m) {
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+#ifdef ATV_HAS_CLASS2
+    nb::class_<BondClass2Coeff>(m, "BondClass2Coeff")
+        .def(nb::init<int, double, double, double, double>(),
+             nb::arg("type_id"), nb::arg("r0"), nb::arg("k2"), nb::arg("k3"),
+             nb::arg("k4"))
+        .def_ro("type_id", &BondClass2Coeff::type_id)
+        .def_ro("r0", &BondClass2Coeff::r0)
+        .def_ro("k2", &BondClass2Coeff::k2)
+        .def_ro("k3", &BondClass2Coeff::k3)
+        .def_ro("k4", &BondClass2Coeff::k4);
+    nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
+        .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::BondClass2::rows);
+    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
+        .def(nb::init<int, double, double, double, double, double, double,
+                      double, double, double, double, double>(),
+             nb::arg("type_id"), nb::arg("theta0"), nb::arg("k2"),
+             nb::arg("k3"), nb::arg("k4"), nb::arg("bb_m"), nb::arg("bb_r1"),
+             nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"),
+             nb::arg("ba_r1"), nb::arg("ba_r2"))
+        .def_ro("type_id", &AngleClass2Coeff::type_id)
+        .def_ro("theta0", &AngleClass2Coeff::theta0)
+        .def_ro("k2", &AngleClass2Coeff::k2)
+        .def_ro("k3", &AngleClass2Coeff::k3)
+        .def_ro("k4", &AngleClass2Coeff::k4)
+        .def_ro("bb_m", &AngleClass2Coeff::bb_m)
+        .def_ro("bb_r1", &AngleClass2Coeff::bb_r1)
+        .def_ro("bb_r2", &AngleClass2Coeff::bb_r2)
+        .def_ro("ba_n1", &AngleClass2Coeff::ba_n1)
+        .def_ro("ba_n2", &AngleClass2Coeff::ba_n2)
+        .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
+        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
+    nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
+        .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::AngleClass2::rows);
+    using Harmonics = std::array<double, 3>;
+    nb::class_<DihedralClass2Coeff>(m, "DihedralClass2Coeff")
+        .def(nb::init<int, Harmonics, Harmonics, Harmonics, double, Harmonics,
+                      Harmonics, double, double, Harmonics, Harmonics, double,
+                      double, double, double, double, double, double, double>(),
+             nb::arg("type_id"), nb::arg("k"), nb::arg("phase"),
+             nb::arg("mbt_a"), nb::arg("mbt_r2"), nb::arg("ebt_b"),
+             nb::arg("ebt_c"), nb::arg("ebt_r1"), nb::arg("ebt_r3"),
+             nb::arg("at_d"), nb::arg("at_e"), nb::arg("at_theta1"),
+             nb::arg("at_theta2"), nb::arg("aat_m"), nb::arg("aat_theta1"),
+             nb::arg("aat_theta2"), nb::arg("bb13_n"), nb::arg("bb13_r1"),
+             nb::arg("bb13_r3"))
+        .def_ro("type_id", &DihedralClass2Coeff::type_id)
+        .def_ro("k", &DihedralClass2Coeff::k)
+        .def_ro("phase", &DihedralClass2Coeff::phase)
+        .def_ro("mbt_a", &DihedralClass2Coeff::mbt_a)
+        .def_ro("mbt_r2", &DihedralClass2Coeff::mbt_r2)
+        .def_ro("ebt_b", &DihedralClass2Coeff::ebt_b)
+        .def_ro("ebt_c", &DihedralClass2Coeff::ebt_c)
+        .def_ro("ebt_r1", &DihedralClass2Coeff::ebt_r1)
+        .def_ro("ebt_r3", &DihedralClass2Coeff::ebt_r3)
+        .def_ro("at_d", &DihedralClass2Coeff::at_d)
+        .def_ro("at_e", &DihedralClass2Coeff::at_e)
+        .def_ro("at_theta1", &DihedralClass2Coeff::at_theta1)
+        .def_ro("at_theta2", &DihedralClass2Coeff::at_theta2)
+        .def_ro("aat_m", &DihedralClass2Coeff::aat_m)
+        .def_ro("aat_theta1", &DihedralClass2Coeff::aat_theta1)
+        .def_ro("aat_theta2", &DihedralClass2Coeff::aat_theta2)
+        .def_ro("bb13_n", &DihedralClass2Coeff::bb13_n)
+        .def_ro("bb13_r1", &DihedralClass2Coeff::bb13_r1)
+        .def_ro("bb13_r3", &DihedralClass2Coeff::bb13_r3);
+    nb::class_<cpu::DihedralClass2, cpu::Component>(m, "DihedralClass2")
+        .def(nb::init<std::vector<DihedralClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::DihedralClass2::rows);
+    nb::class_<ImproperClass2Coeff>(m, "ImproperClass2Coeff")
+        .def(nb::init<int, double, double, double, double, double, double,
+                      double, double>(),
+             nb::arg("type_id"), nb::arg("k"), nb::arg("chi0"),
+             nb::arg("aa_k1"), nb::arg("aa_k2"), nb::arg("aa_k3"),
+             nb::arg("aa_theta1"), nb::arg("aa_theta2"), nb::arg("aa_theta3"))
+        .def_ro("type_id", &ImproperClass2Coeff::type_id)
+        .def_ro("k", &ImproperClass2Coeff::k)
+        .def_ro("chi0", &ImproperClass2Coeff::chi0)
+        .def_ro("aa_k1", &ImproperClass2Coeff::aa_k1)
+        .def_ro("aa_k2", &ImproperClass2Coeff::aa_k2)
+        .def_ro("aa_k3", &ImproperClass2Coeff::aa_k3)
+        .def_ro("aa_theta1", &ImproperClass2Coeff::aa_theta1)
+        .def_ro("aa_theta2", &ImproperClass2Coeff::aa_theta2)
+        .def_ro("aa_theta3", &ImproperClass2Coeff::aa_theta3);
+    nb::class_<cpu::ImproperClass2, cpu::Component>(m, "ImproperClass2")
+        .def(nb::init<std::vector<ImproperClass2Coeff>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::ImproperClass2::rows);
+    nb::class_<cpu::PairLJClass2CoulLong, cpu::Component>(
+        m, "PairLJClass2CoulLong")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double,
+                      std::array<double, 3>, std::array<double, 3>, bool>(),
+             nb::arg("rows"), nb::arg("alpha"), nb::arg("cutoff"),
+             nb::arg("lj_weights"), nb::arg("coul_weights"), nb::arg("tail"));
+#endif
     nb::class_<cpu::task::PairLJCutParams>(m, "PairLJCut",
                                            "Lennard-Jones 12-6 pair potential.")
         .def(

@@ -7,7 +7,7 @@ barostat coupled to a Nosé–Hoover chain thermostat, run as an **Integrator**
 Component on the `cpu::md::MD` preset (never a separate Driver category). The
 case also carries the isotropic NPT, NPH, Parrinello–Rahman and PME NaCl
 sections; this page documents the constant surface-tension variant,
-`cpu::md::SurfaceTensionNPT`, a constructor front over `cpu::md::NoseHooverNPT`
+`cpu::md::SurfaceTensionNPT`, a constructor front over `cpu::md::NoseHooverNH`
 with LAMMPS-style `couple xy` and a lateral pressure offset set by the target
 surface tension.
 
@@ -16,8 +16,8 @@ Case: `ctest -R '^md/npt$'` — sources and oracle record in [`regressions/md/np
 ## Common setup
 
 - **Barostat:** MTK NPT (Martyna, Tobias, Klein, *J. Chem. Phys.* **101**,
-  4177 (1994)) as implemented in `NoseHooverNPT`. Parameters are constructor
-  arguments (plus chainable setters on `NoseHooverNPT`); there is no Config bag.
+  4177 (1994)) as implemented in `NoseHooverNH`. Parameters are constructor
+  arguments (plus chainable setters on `NoseHooverNH`); there is no Config bag.
 - **Frame contract:** Frame is the sole I/O currency; box edges and velocities
   are updated in place; stress is read from Frame meta
   (`requires_system_stress()`); the kinetic part is written every step by
@@ -35,7 +35,7 @@ Case: `ctest -R '^md/npt$'` — sources and oracle record in [`regressions/md/np
 controls the lateral pressure so that the planar surface tension \(\gamma\) is
 held at a target while the normal pressure \(P_n = P_{zz}\) is controlled
 independently. `cpu::md::SurfaceTensionNPT` enables LAMMPS-style `couple xy`
-on `NoseHooverNPT` and applies the GROMACS- / literature lateral offset
+on `NoseHooverNH` and applies the GROMACS- / literature lateral offset
 \(P_\perp(t)=P_n-n_{\mathrm{surf}}\,\gamma/L_z(t)\). The section runs a
 compressed LJ FCC slab (108 atoms, 200 steps) with structural gates (lockstep
 \(L_x=L_y\), anisotropic response, finite \(\gamma_{\mathrm{inst}}\)). Offline
@@ -85,7 +85,7 @@ gates are therefore **structural** (lockstep, expansion, anisotropy, finite
 **Out of scope:** full equilibrium
 \(\langle\gamma\rangle=\gamma_{\mathrm{target}}\) production sampling;
 orthogonal barostats without couple \(xy\) / without the \(\gamma\) offset
-(plain isotropic `NoseHooverNPT`, Berendsen); MetalWalls as oracle (the feature
+(plain isotropic `NoseHooverNH`, Berendsen); MetalWalls as oracle (the feature
 exists in LAMMPS); live LAMMPS inside ctest or bit-identical trajectory match to
 the LAMMPS RNG path; electrode / const-pot charge solve (orthogonal
 Components).
@@ -119,12 +119,12 @@ sim.run(frame, /*nsteps=*/200);
 Equivalent via the base integrator:
 
 ```cpp
-cpu::md::NoseHooverNPT npt{100.0, 50.0, /*P=*/0.0, 500.0, /*dt=*/1.0};
+cpu::md::NoseHooverNH npt{100.0, 50.0, /*P=*/0.0, 500.0, /*dt=*/1.0};
 npt.set_surface_tension(/*gamma=*/0.001, /*n_surfaces=*/2);  // implies couple xy
 sim.set_integrator(std::move(npt));
 ```
 
-Default bindings (inherited MTK split on `NoseHooverNPT`):
+Default bindings (inherited MTK split on `NoseHooverNH`):
 
 | Phase | Order | Role |
 | ----- | ----: | ---- |
@@ -133,9 +133,9 @@ Default bindings (inherited MTK split on `NoseHooverNPT`):
 | `md::Phase::end_of_step` | −40 | rewrite kinetic after second NHC |
 
 `SurfaceTensionNPT` **replaces** (do not add alongside) `VelocityVerlet`,
-`NoseHoover`, isotropic `Barostat`, and plain isotropic `NoseHooverNPT`.
+`NoseHoover`, isotropic `Barostat`, and plain isotropic `NoseHooverNH`.
 Headers: `surface_tension_npt.h` (public `SurfaceTensionNPT`),
-`nose_hoover_npt.h` (MTK NPT + `set_couple_xy` / `set_surface_tension`),
+`nose_hoover_nh.h` (MTK NPT + `set_couple_xy` / `set_surface_tension`),
 `md.h` (preset `cpu::md::MD`).
 
 ### Validation (vs LAMMPS)

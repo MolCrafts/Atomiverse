@@ -13,9 +13,9 @@
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
 
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <complex>
-#include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <vector>

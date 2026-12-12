@@ -5,9 +5,9 @@
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstddef>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
 #include <utility>

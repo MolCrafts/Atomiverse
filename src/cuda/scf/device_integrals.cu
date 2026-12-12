@@ -15,8 +15,8 @@
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <stdexcept>
 #include <string>
 
@@ -800,39 +800,40 @@ __global__ void normalize_minao_sp_kernel(const double* alpha,
                                           double* coefficient,
                                           const int* offset, const int* angular,
                                           int n_contractions, int* bad) {
-    const int lane = static_cast<int>(threadIdx.x) & 31;
+    const int lane = static_cast<int>(threadIdx.x) & (warp::kSubgroupSize - 1);
     const int shell =
-        static_cast<int>(blockIdx.x * (blockDim.x / 32) + threadIdx.x / 32);
+        static_cast<int>(blockIdx.x * (blockDim.x / warp::kSubgroupSize)
+                         + threadIdx.x / warp::kSubgroupSize);
     if (shell >= n_contractions)
         return;
     const int begin = offset[shell], np = offset[shell + 1] - begin;
-    for (int p = lane; p < np; p += 32) {
+    for (int p = lane; p < np; p += warp::kSubgroupSize) {
         const double a = alpha[begin + p];
         const double norm =
             angular[shell] == 0 ? ATV::phys_norm_s(a) : ATV::phys_norm_p(a);
         coefficient[begin + p] *= norm;
     }
-    __syncwarp();
+    warp::sync();
     int ang[3];
     cart_ang_device(angular[shell], 0, ang);
     const work_t origin[3] = {0, 0, 0};
     double self = 0;
-    for (int pq = lane; pq < np * np; pq += 32) {
+    for (int pq = lane; pq < np * np; pq += warp::kSubgroupSize) {
         const int p = begin + pq / np, q = begin + pq % np;
         self += coefficient[p] * coefficient[q]
                 * overlap_prim_3d_device(ang, ang, alpha[p], origin, alpha[q],
                                          origin);
     }
-    for (int delta = 16; delta > 0; delta /= 2)
-        self += __shfl_down_sync(0xffffffffu, self, delta);
-    self = __shfl_sync(0xffffffffu, self, 0);
+    for (int delta = warp::kSubgroupSize / 2; delta > 0; delta /= 2)
+        self += warp::shuffle_down(self, delta);
+    self = warp::shuffle(self, 0);
     if (!(self > 0) || !isfinite(self)) {
         if (lane == 0)
             atomicExch(bad, 1);
         return;
     }
     const double inverse_norm = 1.0 / sqrt(self);
-    for (int p = lane; p < np; p += 32)
+    for (int p = lane; p < np; p += warp::kSubgroupSize)
         coefficient[begin + p] *= inverse_norm;
 }
 
@@ -840,8 +841,9 @@ void launch_normalize_minao_sp(const double* alpha, double* coefficient,
                                const int* offset, const int* angular,
                                int n_contractions, int* bad, void* stream) {
     constexpr int threads = 128;
-    normalize_minao_sp_kernel<<<cuda::grid_size(n_contractions, threads / 32),
-                                threads, 0,
+    const int blocks =
+        cuda::grid_size(n_contractions, threads / warp::kSubgroupSize);
+    normalize_minao_sp_kernel<<<blocks, threads, 0,
                                 static_cast<cudaStream_t>(stream)>>>(
         alpha, coefficient, offset, angular, n_contractions, bad);
 }

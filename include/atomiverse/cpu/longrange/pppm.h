@@ -355,6 +355,9 @@ class KSpacePPPM : public cpu::KSpace {
 
     // Serial full-mesh buffers (1-rank path / green tables).
     std::vector<double> dens_full_; ///< full K0·K1·K2 real buffer (serial FFT)
+    /// The three ik field components on the full mesh, 3·K0·K1·K2: the
+    /// full-mesh arm's `field_brick_`.
+    std::vector<double> field_full_;
     std::vector<std::complex<double>> work_;
     std::vector<std::complex<double>>
         density_; ///< ρ̂/V kept across the 3 ik solves

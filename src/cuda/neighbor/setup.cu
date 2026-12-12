@@ -7,8 +7,8 @@
 #include "triclinic.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 
 namespace ATV::cuda::md::nlist {
 

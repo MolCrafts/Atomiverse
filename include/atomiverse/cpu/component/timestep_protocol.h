@@ -28,7 +28,7 @@ namespace cpu {
 /// @brief Supply side: a component that owns the MD integration step.
 ///
 /// Implemented by the integrators (`VelocityVerlet`, `NVELimit`,
-/// `NoseHooverNPT`, `NphIntegrator`, `ParrinelloRahmanNPT`, `Brownian`).
+/// `NoseHooverNH`, `ParrinelloRahmanNPT`, `Brownian`).
 /// Two providers publishing different values make the clock ambiguous and
 /// `MD::build()` throws naming both.
 class TimestepProvider {

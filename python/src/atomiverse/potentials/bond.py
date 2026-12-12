@@ -15,3 +15,8 @@ Harmonic = _cpp.BondHarmonic
 Fene = _cpp.BondFene
 
 __all__ = ["Harmonic", "Fene"]
+
+if hasattr(_cpp, "BondClass2"):
+    Class2 = _cpp.BondClass2
+    Class2Coeff = _cpp.BondClass2Coeff
+    __all__ += ["Class2", "Class2Coeff"]

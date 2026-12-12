@@ -11,7 +11,7 @@
 /// full GPW SCF product: no multigrid, no P-scatter, no geometry batching.
 #pragma once
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV {
 namespace cuda {

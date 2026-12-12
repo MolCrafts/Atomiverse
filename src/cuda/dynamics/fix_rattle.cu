@@ -6,8 +6,8 @@
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <cuda_runtime.h>
 #include <numeric>
 #include <stdexcept>
 #include <string>

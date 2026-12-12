@@ -129,7 +129,7 @@ def config_cmd(
         None,
         help=(
             "product modules to enable: md, minimize, mc, evaluate, vib, path, "
-            "hf, pw, gpw, am1, cuda, kspace, potentials, neighbor"
+            "hf, pw, gpw, am1, cuda, hip, kspace, class2, potentials, neighbor"
         ),
         metavar="MODULE",
     ),
@@ -162,6 +162,9 @@ def config_cmd(
     ),
     cuda: bool = typer.Option(
         False, "--cuda", help="enable CUDA (ATV_BUILD_CUDA); combines with --hf and --mpi",
+    ),
+    hip: bool = typer.Option(
+        False, "--hip", help="enable AMD HIP (ATV_BUILD_HIP)",
     ),
     hf: bool = typer.Option(
         False,
@@ -203,6 +206,8 @@ def config_cmd(
         mod_list.append("hf")
     if cuda and "cuda" not in mod_list:
         mod_list.append("cuda")
+    if hip and "hip" not in mod_list:
+        mod_list.append("hip")
     for m in mod_list:
         if m not in MODULE_TO_DEFINE:
             typer.echo(

@@ -26,6 +26,19 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(ATV_BUILD_CUDA "Build CUDA backend (requires CUDA toolkit)" OFF)
+option(ATV_BUILD_HIP "Build GPU backend for AMD (requires ROCm)" OFF)
+if(ATV_BUILD_CUDA AND ATV_BUILD_HIP)
+    message(FATAL_ERROR "ATV_BUILD_CUDA and ATV_BUILD_HIP are mutually exclusive")
+endif()
+if(ATV_BUILD_HIP)
+    cmake_minimum_required(VERSION 3.25)
+    enable_language(HIP)
+    set(CMAKE_HIP_STANDARD 20)
+    set(CMAKE_HIP_STANDARD_REQUIRED ON)
+    set(ATV_BUILD_GPU ON)
+elseif(ATV_BUILD_CUDA)
+    set(ATV_BUILD_GPU ON)
+endif()
 option(ATV_BUILD_KOKKOS
     "Build the Kokkos Serial CPU-execution-space LJ foothold (does not vendor Kokkos)"
     OFF)
@@ -416,9 +429,8 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/velocity_verlet.cpp
         src/cpu/dynamics/nve_limit.cpp
         src/cpu/dynamics/nose_hoover.cpp
-        src/cpu/dynamics/nose_hoover_npt.cpp
+        src/cpu/dynamics/nose_hoover_nh.cpp
         src/cpu/dynamics/parrinello_rahman_npt.cpp
-        src/cpu/dynamics/nph_integrator.cpp
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
@@ -454,7 +466,7 @@ if(ATV_BUILD_MD)
     # cuda::md::Brownian host launch. The .cu owns the symbol when CUDA
     # is on; this TU is only the CPU-only build, and it throws the
     # kernel name rather than stepping positions on the host.
-    if(NOT ATV_BUILD_CUDA)
+    if(NOT ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/brownian.cpp)
     endif()
 endif()
@@ -549,6 +561,15 @@ if(ATV_BUILD_POTENTIALS)
         list(FILTER CPU_POTENTIALS_SRCS EXCLUDE REGEX ".*/eam\\.cpp$")
         list(FILTER CPU_POTENTIALS_SRCS EXCLUDE REGEX ".*/sw\\.cpp$")
     endif()
+    if(ATV_BUILD_CLASS2)
+        list(APPEND CPU_POTENTIALS_SRCS
+            src/cpu/potentials/class2/bond_class2.cpp
+            src/cpu/potentials/class2/angle_class2.cpp
+            src/cpu/potentials/class2/dihedral_class2.cpp
+            src/cpu/potentials/class2/improper_class2.cpp
+            src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
+            src/potentials/class2/lj_class2_table.cpp)
+    endif()
     list(APPEND ATOMIVERSE_SRCS ${CPU_POTENTIALS_SRCS})
 endif()
 
@@ -561,7 +582,7 @@ if(ATV_BUILD_KSPACE)
 
 endif()
 
-if(ATV_BUILD_CUDA)
+if(ATV_BUILD_GPU)
     list(APPEND ATOMIVERSE_SRCS
         src/cuda/device/log_callback.cpp
         src/cuda/device/device_manager.cu
@@ -572,14 +593,17 @@ if(ATV_BUILD_CUDA)
         src/cuda/device/timer.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
-        src/cuda/scf/hamiltonian.cu
-        src/cuda/scf/eigen_solver.cu
-        src/cuda/scf/density_builder.cu
-        src/cuda/scf/convergence_check.cu
-        src/cuda/scf/synthetic_scf_cycle.cu
-        src/cuda/scf/scf_evaluator.cu
-        src/cuda/longrange/ewald.cu
     )
+    if(ATV_BUILD_GPU)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cuda/scf/hamiltonian.cu
+            src/cuda/scf/eigen_solver.cu
+            src/cuda/scf/density_builder.cu
+            src/cuda/scf/convergence_check.cu
+            src/cuda/scf/synthetic_scf_cycle.cu
+            src/cuda/scf/scf_evaluator.cu)
+    endif()
+    list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
@@ -598,7 +622,7 @@ if(ATV_BUILD_CUDA)
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
-            src/cuda/dynamics/nose_hoover_npt.cu
+            src/cuda/dynamics/nose_hoover_nh.cu
             src/cuda/dynamics/init.cu
             src/cuda/dynamics/kinetic_energy.cu
             src/cuda/dynamics/nose_hoover.cu
@@ -647,6 +671,20 @@ if(ATV_BUILD_CUDA)
         file(GLOB CUDA_POTENTIALS_SRCS CONFIGURE_DEPENDS
             "${CMAKE_SOURCE_DIR}/src/cuda/potentials/*.cu"
         )
+        if(ATV_BUILD_CLASS2)
+            set(ATV_CUDA_CLASS2_SRCS
+                src/cuda/potentials/class2/pair_lj_class2_coul_long.cu
+                src/cuda/potentials/class2/bond_class2.cu
+                src/cuda/potentials/class2/angle_class2.cu
+                src/cuda/potentials/class2/dihedral_class2.cu
+                src/cuda/potentials/class2/improper_class2.cu)
+            # potentials/class2/terms.h reads std::array coefficient rows
+            # in device code. nvcc needs the flag; HIP clang treats
+            # constexpr functions as host and device already.
+            set_source_files_properties(${ATV_CUDA_CLASS2_SRCS} PROPERTIES
+                COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
+            list(APPEND CUDA_POTENTIALS_SRCS ${ATV_CUDA_CLASS2_SRCS})
+        endif()
         list(APPEND ATOMIVERSE_SRCS ${CUDA_POTENTIALS_SRCS})
     endif()
     if(ATV_BUILD_KSPACE)
@@ -785,7 +823,7 @@ if(ATV_BUILD_HF)
         # cuda::DensityRecorder, is #ifdef ATV_HAS_HF anyway.
         src/cpu/observe/density.cpp
     )
-    if(ATV_BUILD_CUDA)
+    if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
             src/cuda/scf/mp2.cu
@@ -883,7 +921,7 @@ if(ATV_BUILD_GPW)
         # multi-grid product collocate/integrate (spectral prolong/restrict;
         # not full method product).
         # Gated on CUDA so OFF builds exclude sources entirely (iron law 8).
-        if(ATV_BUILD_CUDA)
+        if(ATV_BUILD_GPU)
             target_sources(atomiverse PRIVATE
                 src/cuda/gpw/internal/poisson_fft.cu
                 src/cuda/xc/xc_pade.cu
@@ -901,7 +939,9 @@ if(ATV_BUILD_GPW)
                 src/cuda/gpw/internal/kpoint_stvnl.cu
                 src/cuda/gpw/gpw_solver.cu
             )
-            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+            if(ATV_BUILD_CUDA)
+                target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+            endif()
             message(STATUS "GPW: CUDA Γ Poisson + Padé/PBE KS chain + multigrid + public GpwDft product enabled")
         endif()
     endif()
@@ -989,7 +1029,7 @@ if(ATV_BUILD_PW)
     # pw module (cuFFT FFT layer, G-space Hartree solver, sparse-G ↔ dense
     # grid bridge, LDA/PBE XC and Veff stages) plus the full pw SCF band
     # solver (cuFFT + cuBLAS Davidson). Only built when CUDA is enabled.
-    if(ATV_BUILD_CUDA)
+    if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/planewave/internal/fft.cu
             src/cuda/planewave/internal/poisson.cu
@@ -1006,7 +1046,9 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/pw_stress.cu
             src/cuda/planewave/pw_solver.cu
         )
-        target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        if(ATV_BUILD_CUDA)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        endif()
     endif()
 endif()
 
@@ -1081,6 +1123,18 @@ if(ATV_BUILD_XC_ORACLE)
     message(STATUS "libxc test oracle enabled: ${Libxc_VERSION} (${Libxc_DIR})")
 endif()
 
+function(atv_mark_hip_sources)
+    if(ATV_BUILD_HIP)
+        foreach(src IN LISTS ARGN)
+            if(src MATCHES "\\.cu$")
+                set_source_files_properties(${src} PROPERTIES LANGUAGE HIP)
+            endif()
+        endforeach()
+    endif()
+endfunction()
+get_target_property(_atv_sources atomiverse SOURCES)
+atv_mark_hip_sources(${_atv_sources})
+
 if(ATV_BUILD_CUDA)
     find_package(CUDAToolkit REQUIRED)
 endif()
@@ -1125,7 +1179,7 @@ if(ATV_BUILD_PYTHON AND BLAS_LIBRARIES)
 
 endif()
 
-if(ATV_BUILD_CUDA)
+if(ATV_BUILD_GPU)
     target_include_directories(atomiverse PRIVATE src/cuda/neighbor)
 endif()
 if(ATV_BUILD_HF)
@@ -1223,6 +1277,25 @@ if(ATV_BUILD_CUDA)
     target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver)
     set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
+elseif(ATV_BUILD_HIP)
+    find_package(hip REQUIRED)
+    find_package(hipblas REQUIRED)
+    find_package(hipsolver REQUIRED)
+    find_package(hipfft REQUIRED)
+    find_package(hipcub REQUIRED)
+    find_package(rocprim REQUIRED)
+    find_package(rocthrust REQUIRED)
+    find_package(hiprand REQUIRED)
+    # CMake HIP language supplies the device runtime for HIP translation units.
+    target_link_libraries(atomiverse PUBLIC hip::host
+        roc::hipblas roc::hipsolver hip::hipfft roc::rocprim hip::hiprand)
+    # These libraries are header-only. Their ROCm 6.3 targets otherwise
+    # propagate hip::device's -x hip to ordinary C++ translation units.
+    target_include_directories(atomiverse SYSTEM PUBLIC
+        $<TARGET_PROPERTY:hip::hipcub,INTERFACE_INCLUDE_DIRECTORIES>
+        $<TARGET_PROPERTY:roc::rocthrust,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA ATV_GPU_HIP
+        HIP_ENABLE_WARP_SYNC_BUILTINS ROCM_MATHLIBS_API_USE_HIP_COMPLEX)
 endif()
 target_compile_definitions(atomiverse PUBLIC ${ATV_CUDA_PRECISION_DEFINE})
 
@@ -1333,16 +1406,17 @@ if(ATV_BUILD_PYTHON)
     endif()
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).
-    if(ATV_BUILD_CUDA AND (ATV_BUILD_SEMIEMPIRICAL OR ATV_BUILD_MD
+    if(ATV_BUILD_GPU AND (ATV_BUILD_SEMIEMPIRICAL OR ATV_BUILD_MD
                            OR ATV_BUILD_MINIMIZER))
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda.cu)
     endif()
     if(ATV_BUILD_HF)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_scf.cpp)
-        if(ATV_BUILD_CUDA)
+        if(ATV_BUILD_GPU)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_scf.cu)
         endif()
     endif()
+    atv_mark_hip_sources(${_ATV_NB_SRCS})
     nanobind_add_module(_atomiverse ${_ATV_NB_SRCS})
     if(ATV_BUILD_HF)
         target_compile_definitions(_atomiverse PRIVATE
@@ -1419,7 +1493,7 @@ if(ATV_BUILD_PYTHON)
             ATV_BUILD_MD ATV_BUILD_MINIMIZER ATV_BUILD_MC
             ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_PATH ATV_BUILD_HF
             ATV_BUILD_PW ATV_BUILD_GPW ATV_BUILD_SEMIEMPIRICAL
-            ATV_BUILD_CUDA ATV_BUILD_KSPACE ATV_BUILD_POTENTIALS
+            ATV_BUILD_CUDA ATV_BUILD_HIP ATV_BUILD_KSPACE ATV_BUILD_CLASS2 ATV_BUILD_POTENTIALS
             ATV_BUILD_NEIGHBOR ATV_USE_MPI ATV_REAL_STORAGE ATV_REAL_WORK
             ATV_ID_SIZE ATV_CAPTURE_BUFFER_BYTES)
         if(_atv_build_info)

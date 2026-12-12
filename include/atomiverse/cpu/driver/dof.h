@@ -16,7 +16,7 @@ struct Context;
 ///        `ctx.md.n_dof_global`.
 ///
 /// **Single owner.** Five sites used to hardcode `3N - 3` for themselves (Thermo,
-/// InitVelocity, NoseHoover, NoseHooverNPT, FixCSVR). That formula stops being true
+/// InitVelocity, NoseHoover, NoseHooverNH, FixCSVR). That formula stops being true
 /// the moment anything is constrained, and the failure is silent: rigid water would
 /// report a temperature ~33 % low, and every thermostat would drive the system to
 /// the wrong setpoint, because a thermostat's target kinetic energy is

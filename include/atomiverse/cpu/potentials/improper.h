@@ -9,6 +9,10 @@ namespace cpu {
 
 class ImproperPotential : public Potential {
   public:
+    /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::improper;
+    }
     void launch(const LaunchContext& ctx) final { compute(ctx); }
     /// A classical bonded term is a pure function of the geometry.
     bool trial_invariant() const override { return true; }

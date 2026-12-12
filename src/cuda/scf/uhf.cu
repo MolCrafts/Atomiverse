@@ -10,7 +10,7 @@
 
 #include "atomiverse/cuda/scf/uhf.cuh"
 
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <array>
 #include <stdexcept>
