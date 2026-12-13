@@ -992,6 +992,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/scf_loop.cpp
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
+        src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
         src/cpu/planewave/internal/pw_subspace.cpp
         src/cpu/planewave/internal/poisson.cpp

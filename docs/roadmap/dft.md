@@ -817,6 +817,11 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 
 ## 3. Dispersion and nonlocal correlation
 
+CPU PW has [periodic PBE D3 evidence][pw-d3] for H and O: zero and BJ
+damping, each with and without ATM. The 15 fixed-occupation Γ cases compare
+the public joint energy, ordered forces and six stress components to QE 7.6.
+This does not establish other elements, other functionals or CUDA D3.
+
 | Method | Molecular | GPW | CUDA | Notes |
 | ------ | :-------: | :-: | :--: | ----- |
 | D3 zero | ○ | ✓ | ○ | [gpw/d3][gpw-d3]: E, stress and ATM pins; force/ATM sections still include private headers. GPW ATM stress uses the complete energy strain derivative; the standalone internal D3 virial lacks the direct ATM term |
@@ -1004,6 +1009,7 @@ current performance gap. No new performance qualification is implied here.
 [scf-roks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/roks/REFERENCE.md
 [scf-td]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/tddft/REFERENCE.md
 [scf-disp]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/dispersion/REFERENCE.md
+[pw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md
 [pw-rks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/rks/REFERENCE.md
 [pw-spin]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/collinear-spin/REFERENCE.md
 [pw-smear]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/smearing/REFERENCE.md

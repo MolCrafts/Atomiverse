@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 #include "atomiverse/cpu/planewave/internal/pw_forces.h"
@@ -256,6 +257,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         const auto native = units::convert(frame, "electronic");
         return run(native);
+    }
+
+    dispersion_.reset();
+    if (d3_damping != ATV::pw::D3Damping::none) {
+        if (xc != cpu::xc::XCType::PBE)
+            throw std::invalid_argument("PW D3 requires PBE");
+        dispersion_ = std::make_unique<internal::PeriodicD3>(
+            frame, d3_damping, d3_three_body);
     }
 
     // Lazy build — convenience for callers that skip explicit build().
@@ -1012,6 +1021,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
+    if (dispersion_) {
+        result_.energy_ha += dispersion_->energy_ha;
+        result_.energy = result_.energy_ha / qe_units::rydberg_to_hartree;
+    }
     return result_;
 }
 
@@ -1098,6 +1111,27 @@ void PW::evaluate_(const Frame& frame,
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
     run(frame);
+    if (forces_out || stress_out)
+        electronic_derivatives_(frame, forces_out, stress_out);
+    if (!dispersion_)
+        return;
+    if (forces_out) {
+        const double conversion = units::convert(
+            1.0, units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
+        for (int atom = 0; atom < frame.nlocal(); ++atom)
+            for (int axis = 0; axis < 3; ++axis)
+                (*forces_out)[atom][axis] +=
+                    dispersion_->forces_ha_bohr[atom][axis] * conversion;
+    }
+    if (stress_out)
+        for (int axis = 0; axis < 6; ++axis)
+            (*stress_out)[axis] += dispersion_->virial_ha[axis]
+                                   * units::kHartreeInEv / frame.box.volume();
+}
+
+void PW::electronic_derivatives_(const Frame& frame,
+                                 std::vector<std::array<double, 3>>* forces_out,
+                                 std::array<double, 6>* stress_out) {
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.
@@ -1181,14 +1215,21 @@ void PW::evaluate_(const Frame& frame,
                                                  setup.mesh.kb_proj_k, bands);
 }
 
-PWResult& PW::forces(Frame& frame) {
+PWResult& PW::forces(Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native); });
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) -> PWResult& {
+                                      return forces(native, with_stress);
+                                  });
 
     std::vector<std::array<double, 3>> F;
-    evaluate_(frame, &F, nullptr);
+    std::array<double, 6> stress;
+    evaluate_(frame, &F, with_stress ? &stress : nullptr);
+    if (with_stress) {
+        auto& virial = frame.meta.get(kStress);
+        for (int axis = 0; axis < 6; ++axis)
+            virial[axis] = stress[axis] * frame.box.volume();
+    }
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);

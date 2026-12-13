@@ -61,6 +61,8 @@ MPI_Datatype mpi_real_type() {
 PW copy_pw_params(const PW& m) {
     // Share immutable potential physics; never share electronic solve state.
     PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc);
+    p.d3_damping = m.d3_damping;
+    p.d3_three_body = m.d3_three_body;
     // SCF control
     p.tol = m.tol;
     p.max_iter = m.max_iter;
