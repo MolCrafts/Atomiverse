@@ -7,10 +7,7 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1: 22 open gaps, ranked. Select 1 and 2 only. Each owns its backend's
-`src/<backend>/planewave/` and mirrored headers and units, plus a separate
-`regressions/pw/<slug>/` case and `tools/qe_oracle/inputs/<slug>/` capture.
-No shared smearing or fixture edits are needed for these two items.
+Wave 1: 20 pending gaps from the original 22, retaining census ranks.
 
 Apply the live gate above to each backend and compare CUDA with same-settings
 CPU. Require converged solutions, compression-positive xx, yy, zz, xy, xz, yz
@@ -19,26 +16,6 @@ Record inputs, pin command and raw QE evidence alongside each REFERENCE.md.
 These are scope findings, not measurements. Fortran paths default to QEF/q-e
 `qe-7.6/PW/src/`.
 
-1. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Extend fixed populated
-   Γ UKS to Fermi–Dirac. Cache both fresh eigensystems, fill once at shared μ,
-   and reuse each spin's coefficients for density, forces and tensor. Follow
-   `weights.f90:weights`, `gweights.f90:gweights_only`, `sum_band.f90:sum_band`
-   and `stres_knl.f90:stres_knl`. Require skew H₃ and a magnetic nonzero-KB
-   case, tiny tails, nine frozen strains, repeat requests and native memcheck.
-   `pw_solver.cu:frozen_functional_admitted` excludes all smeared spin runs.
-   Extend `internal/frozen_functional_virial.cu` without a second spin solve,
-   new host waits or changing accepted SCF metadata. Start with the existing
-   `pbe-family/qe-inputs/h3-uks-pbesol` geometry at 0.02 Ry.
-2. `pw-analytic-stress-cpu-mp` (cpu) — Extend the Γ PBE MP1 exception to
-   converged semilocal RKS and populated UKS across Γ and general k, including
-   other supported orders. Preserve signed weights and entropy from
-   `gweights.f90:gweights_only` in final-band sums (`stres_knl.f90:stres_knl`,
-   `stres_us.f90:stres_us_k`). Check full-SCF deformations and rotations.
-   `pw_solver.cpp:PW::evaluate_` admits MP only at actual Γ, PBE, order 1.
-   Exercise `internal/pw_final_state.cpp` and `internal/frozen_functional_virial.cpp`
-   on displaced Si₂ and skew H₃, including shifted k and MP2/3 controls.
-   Use `Modules/wgauss.f90:wgauss` and `Modules/w1gauss.f90:w1gauss` from
-   the QE root. This does not resolve the failing compressed SCF in item 3.
 3. `pw-mp-density-boundary` (cpu, cuda) — Restore variational LSDA × MP1
    on skew H₃, 0.04 Ry, simple −xx compression. Require joint residual ≤1e-9
    and independent full-SCF energy derivatives through the spin-density zero.
@@ -96,3 +73,43 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 ## done
 
 ## blocked
+
+Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+1. `pw-analytic-stress-cuda-gamma-uks-fd` — Wave 1, implement. Kept branch
+   `autodev/pw-analytic-stress-cuda-gamma-uks-fd`. CUDA implementation and
+   qualification are blocked: the repository requires GH200, but the supplied
+   environment provides A100. No CUDA capability claim changed.
+
+   CPU changes committed: corrected the QE Fermi–Dirac occupation tail,
+   extended frozen-functional tests to all nine ordered strains, and added a
+   magnetic SiH projector fixture with live QE 7.6 pins and raw output. All 21
+   scoped CPU tests and six live comparisons passed. Maximum absolute errors:
+   1.77e-7 Ha, 4.29e-6 Ha/Bohr, 3.23e-5 eV/Å³. The tail test failed before
+   the fix and passed afterward. Build trees cleaned; worktree clean, no push
+   or merge.
+
+   Tack directories use prefix `pw-analytic-stress-cuda-gamma-uks-fd-cpu-`:
+
+   - `oracle` — `c-3521b67e-f9f` succeeded.
+   - `pin` — `c-48da3750-60a` succeeded.
+   - `check` — `c-0d905ff2-e1c` failed on the offline cxxbridge dependency lock.
+   - `retry` — `c-99240014-3d1` succeeded with the compatible vendored dependency.
+   - `proof` — `c-58e1f43c-b10` succeeded.
+
+2. `pw-analytic-stress-cpu-mp` — Wave 1, simplify. Kept branch
+   `autodev/pw-analytic-stress-cpu-mp`, commit `08353c5f5`. CUDA verification
+   is blocked: neither prescribed script enables or measures CUDA, and
+   additional commands were prohibited.
+
+   Consolidated complex BLAS declarations, reused projector storage, and
+   removed redundant harness code and debug output. CPU passed both CTests,
+   pytest, dispatch checks, and all 28 comparisons against live QE 7.6 and
+   archived pins. Maximum absolute errors: 1.540e-6 Ha, 1.902e-5 Ha/Bohr,
+   3.633e-5 eV/Å³. Best warm totals over 20 decks: CPU 168.576 s, QE 173.923 s.
+   Generated coverage reports removed; worktree clean, not pushed.
+
+   - `pw-analytic-stress-cpu-mp-simplify-19e879` — `c-7dbdec40-c94` succeeded.
+   - `pw-analytic-stress-cpu-mp-verify-c61276-dispatch` — `c-bf304566-43b` succeeded.
+   - `pw-analytic-stress-cpu-mp-verify-c61276` — `c-23afa34e-48b` cancelled
+     after a gcov filename error, corrected in the successful rerun.
