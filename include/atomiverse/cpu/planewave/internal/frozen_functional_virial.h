@@ -51,6 +51,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
     std::span<const GVectorList> modes, std::span<const AccReal> weights,
     PWDensityView density, const FinalBandState& bands,
     cpu::xc::XCType functional, const EwaldSummation& ionic,
-    XCBuilder& xc_scratch);
+    XCBuilder& xc_scratch,
+    std::vector<std::complex<AccReal>>* final_xc = nullptr);
 
 } // namespace ATV::cpu::pw::internal

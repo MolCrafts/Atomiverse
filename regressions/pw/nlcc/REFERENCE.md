@@ -26,7 +26,79 @@ first three columns of the Ry/Bohr³ tensor, compression positive, with no
 factor of two for shear. The gate checks absolute errors of 1e-5 Ha,
 1e-4 Ha/Bohr per force component and 2e-3 eV/Å³ per xx, yy, zz, xy, xz, yz.
 
-## Qualification
+## Shared final state
+
+`forces(frame, true)` requests forces and the extensive virial together.
+The comparator divides `kStress` by the cell volume to recover intensive
+stress. Each call starts a new reference SCF: no result is reused across
+changes in geometry, potential, occupations or tolerances. Force-only and
+stress-only calls still request just their own derivative.
+
+For each final band sweep, let `n` be the occupation-weighted orbital
+density. Its integral `Ω Re n(0)` and the independent occupation sum must
+both equal eight within 1e-8 electrons, including for core-off controls.
+The expected spin moment is zero for RKS and two for UKS. Only XC sees
+`n + c` (half the core in each spin channel). The CPU virial evaluation
+returns the fully differentiated potential `V` to the force contraction
+when needed: the spin average for UKS, including the GGA divergence.
+With `P_a = exp(−i G·R_a)`, the two explicit contractions are
+
+```
+F_a      = Ω Σ_G G Re[i conj(V(G)) P_a C_s(|G|)]
+W_ij,rad = Ω Σ_G≠0 Re[conj(V(G)) Σ_a P_a C′_s(|G|)] G_i G_j / |G|
+```
+
+Here `s` is the species of atom `a`. The augmented XC point virial already
+contains the diagonal volume term, including the physical core zero mode.
+Both sums use the full reciprocal sphere. This removes a second SCF and
+final band sweep, and on CPU replaces another orbital XC evaluation
+(`O(N log N)` for `N` quadrature points) with a copy of `O(N_G)` complex
+coefficients, only for a combined core-on request. No orbital arrays are
+transferred to obtain the CUDA integral: the final retrieval reads one real
+coefficient alongside the derivative certificate.
+
+`compare.py` validates each repeat independently, component by component.
+It checks each **signed** on-minus-off change against the corresponding
+change from the other solver. For single-case tolerance `t`, the difference
+has bound `2t` by `|e_on − e_off| ≤ |e_on| + |e_off|`. Neither case gets
+this wider bound. Energy and at least one component of each vector must
+also change by more than `t` for each solver. These are relaxed SCF
+differences, not isolated explicit core terms. Run CPU before CUDA in the
+same fresh capture directory: CUDA also checks against the first passing
+CPU sample there.
+
+## Single-solve qualification
+
+CPU Tack job `c-a8864800-90c` passed 56 filtered units and all four live
+comparisons. In the isolated build, removing the shared XC output, reversing
+the force sign, dropping the radial term and omitting XC augmentation each
+failed the corresponding unit. All 56 passed again after restoration.
+A100 job `c-85b46855-d3a` passed 14 CUDA units and all three comparison
+pairs, including the signed changes. `shared-state.jsonl` is the latter
+job's `results.json`; the fresh QE values reproduce the archived pins.
+Worst native versus QE errors were below 7.79e-7 Ha, 1.89e-6 Ha/Bohr and
+4.17e-5 eV/Å³. The integrated valence differed from eight by less than
+1.0e-9 electrons for every case.
+
+The same-job medians below include startup, SCF, forces, stress and process
+exit, one rank with `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`. Each entry
+uses three fresh processes. QE timing excludes the capture script and input
+copying. `outside_pwscf_s` is wall time minus QE's rounded internal WALL
+timer (startup **and** teardown); native `setup_s` measures main entry to
+the derivative call. The JSON lines include individual times and counts.
+
+| Case | QE s | CPU s | CUDA s | SCF iterations QE / CPU / CUDA |
+| --- | ---: | ---: | ---: | --- |
+| RKS off | 4.228 | 4.182 | 1.999 | 17 / 16 / 16 |
+| RKS on | 4.283 | 4.327 | 1.998 | 16 / 17 / 16 |
+| UKS off | 6.517 | 9.494 | 2.566 | 32 / 29 / 29 |
+| UKS on | 6.139 | 8.561 | 2.513 | 27 / 25 / 26 |
+
+For core-on RKS and UKS respectively, CUDA was 2.14x faster than QE and
+2.44x faster than QE, and faster than CPU in both cases. CPU was 1.01x
+slower than QE and 1.39x slower than QE. The CPU speed target remains open.
+
+## Earlier qualification (separate solves)
 
 Tack `c-5a11b943-653` ran the four decks and the CPU comparison together.
 `results.json` is the job's JSON-lines record of all arrays, maxima, spin,
@@ -76,7 +148,7 @@ target_link_libraries(nlcc_compare PRIVATE atomiverse)
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python3 tools/qe_oracle/inputs/pw-nlcc/capture.py /usr/local/bin/pw.x --cases regressions/pw/nlcc --out "$JOB/qe-nlcc"
 cmake --build build/autodev --target nlcc_compare atv_tests -j 12
-python3 regressions/pw/nlcc/compare.py "$(find build/autodev -type f -name nlcc_compare)" "$JOB/qe-nlcc"
+python3 regressions/pw/nlcc/compare.py build/autodev/nlcc_compare "$JOB/qe-nlcc" --repeat 3
 ```
 
 For the same-job comparison, also copy `compare.cpp` to

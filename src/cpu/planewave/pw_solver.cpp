@@ -1136,10 +1136,12 @@ void PW::evaluate_(const Frame& frame,
         ATV_WARN(
             "[pw] force Hamiltonian uses the last density after {} iterations",
             result_.iterations);
-    const auto bands =
+    auto bands =
         internal::extract_final_bands(setup.grid(), setup.ions, setup.mesh,
                                       ws.density(), ws.wfc, *this, result_, 0,
-                                      forces_out != nullptr);
+                                      forces_out && !closed_form);
+    result_.orbital_electrons =
+        setup.ions.vol_bohr * bands.orbital_density_G.front().real();
     if (closed_form) {
         std::vector<Vec3> positions(static_cast<std::size_t>(frame.nlocal()));
         for (int i = 0; i < frame.nlocal(); ++i)
@@ -1150,7 +1152,10 @@ void PW::evaluate_(const Frame& frame,
         internal::XCBuilder xc_scratch;
         const auto tensor = internal::assemble_frozen_functional_virial(
             setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,
-            ws.density(), bands, xc, ionic, xc_scratch);
+            ws.density(), bands, xc, ionic, xc_scratch,
+            forces_out && !setup.ions.core.density.empty()
+                ? &bands.core_potential_G
+                : nullptr);
         if (!std::isfinite(tensor.max_antisymmetric_ha)
             || tensor.max_antisymmetric_ha > AccReal(1e-9))
             throw std::runtime_error(
@@ -1182,14 +1187,20 @@ void PW::evaluate_(const Frame& frame,
                                                  setup.mesh.kb_proj_k, bands);
 }
 
-PWResult& PW::forces(Frame& frame) {
+PWResult& PW::forces(Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native); });
+            [&](Frame& native) -> PWResult& { return forces(native, with_stress); });
 
     std::vector<std::array<double, 3>> F;
-    evaluate_(frame, &F, nullptr);
+    std::array<double, 6> sigma{};
+    evaluate_(frame, &F, with_stress ? &sigma : nullptr);
+    if (with_stress) {
+        auto& virial = frame.meta.get(kStress);
+        for (std::size_t lane = 0; lane < sigma.size(); ++lane)
+            virial[lane] = sigma[lane] * frame.box.volume();
+    }
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);

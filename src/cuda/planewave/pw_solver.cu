@@ -832,10 +832,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr);
-        if (status == internal::FrozenFinishResult::complete)
+        if (status == internal::FrozenFinishResult::complete) {
+            result_.orbital_electrons = frozen->candidate().outcome.orbital_electrons;
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
+        }
         if (!prob.ions.core.density.empty())
             throw std::runtime_error(
                 "CUDA PW NLCC: unsupported spin XC derivative domain");
@@ -931,13 +933,19 @@ PWResult& PW::run(cpu::Frame& frame) {
     frame.meta.get(kEnergy) = res.energy * cpu::pw::qe_units::rydberg_to_ev;
     return res;
 }
-PWResult& PW::forces(cpu::Frame& frame) {
+PWResult& PW::forces(cpu::Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return forces(native); });
+            [&](cpu::Frame& native) -> PWResult& { return forces(native, with_stress); });
     std::vector<std::array<double, 3>> force;
-    standalone_(frame, &force, nullptr);
+    std::array<double, 6> sigma{};
+    standalone_(frame, &force, with_stress ? &sigma : nullptr);
+    if (with_stress) {
+        auto& virial = frame.meta.get(kStress);
+        for (std::size_t lane = 0; lane < sigma.size(); ++lane)
+            virial[lane] = sigma[lane] * frame.box.volume();
+    }
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i) {

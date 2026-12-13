@@ -3,12 +3,14 @@
 #ifdef NLCC_CUDA
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 #endif
+#include <chrono>
 #include <iomanip>
 #include <iostream>
 
 using namespace ATV;
 
 int main(int argc, char** argv) {
+    const auto start = std::chrono::steady_clock::now();
     if (argc != 3)
         return 2;
     const bool spin = std::string(argv[1]) == "uks";
@@ -45,13 +47,18 @@ int main(int argc, char** argv) {
     method.max_iter = 250;
     method.tol = 1e-9;
     method.mix_beta = .25;
-    const auto result = method.forces(frame);
-    const auto stress = method.stress(frame);
-    if (!result.converged || !method.last_result().converged
-        || !(std::abs(result.energy_ha - method.last_result().energy_ha) < 1e-8)
+    const auto ready = std::chrono::steady_clock::now();
+    const auto& result = method.forces(frame, true);
+    const auto done = std::chrono::steady_clock::now();
+    const auto& stress = frame.meta.get(kStress);
+    if (!result.converged || !result.orbital_electrons
         || (!spin && !(result.e_entropy < 0)))
         return 1;
     std::cout << std::setprecision(16) << "\n{\"energy_ha\":" << result.energy_ha
+              << ",\"iterations\":" << result.iterations
+              << ",\"setup_s\":" << std::chrono::duration<double>(ready - start).count()
+              << ",\"solve_s\":" << std::chrono::duration<double>(done - ready).count()
+              << ",\"integrated\":" << *result.orbital_electrons
               << ",\"minus_ts_ha\":" << result.e_entropy / 2
               << ",\"electrons\":" << result.n_elec_occ << ",\"moment\":" << result.magnetization
               << ",\"forces_ha_bohr\":[";
@@ -62,6 +69,6 @@ int main(int argc, char** argv) {
     }
     std::cout << "],\"stress_ev_ang3\":[";
     for (int lane = 0; lane < 6; ++lane)
-        std::cout << (lane ? "," : "") << stress[lane];
+        std::cout << (lane ? "," : "") << stress[lane] / frame.box.volume();
     std::cout << "]}\n";
 }

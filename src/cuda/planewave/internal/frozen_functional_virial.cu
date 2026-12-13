@@ -342,6 +342,7 @@ struct FrozenFunctionalWorkspace::Impl {
     FrozenFunctionalOutcome value;
     FrozenOperatorVirial ionic_term{}, host_total{};
     FrozenDerivativeCertificate host_certificate{};
+    double host_zero_mode = 0;
     FrozenDerivativeCertificate* device_certificate = nullptr;
     std::vector<double> force_values, final_norms;
     std::array<std::vector<double>, 2> spin_final_norms;
@@ -449,9 +450,10 @@ struct FrozenFunctionalWorkspace::Impl {
                             <= std::numeric_limits<int>::max(),
                         "packed force index overflow");
             value.spin_channels = fixed_spin ? 2 : 1;
-            if (fixed_spin) {
+            if (fixed_spin)
                 for (int channel = 0; channel < 2; ++channel)
                     spin_final_norms[channel].resize(2 * bands);
+            {
                 for (int i = 0; i < ng0; ++i)
                     if (density_modes.h[i] == 0 && density_modes.k[i] == 0
                         && density_modes.l[i] == 0) {
@@ -925,10 +927,13 @@ struct FrozenFunctionalWorkspace::Impl {
                                                cudaMemcpyDeviceToHost, stream));
             }
         }
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&host_zero_mode, &rho_orb[zero_index].x,
+                                       sizeof(host_zero_mode), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(&host_certificate, device_certificate,
                                        sizeof(host_certificate),
                                        cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        value.orbital_electrons = volume_bohr * host_zero_mode;
         require(host_certificate.finite && host_certificate.reference_unchanged
                     && std::isfinite(host_certificate.density_mismatch_squared),
                 "accepted density/reference certificate failed");

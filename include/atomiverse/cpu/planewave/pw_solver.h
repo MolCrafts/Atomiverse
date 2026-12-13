@@ -23,6 +23,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -68,6 +69,8 @@ struct PWResult {
     double magnetization = 0;
     double e_fermi = 0;    ///< Fermi level [Ry] (0 if fixed occupations).
     double n_elec_occ = 0; ///< \(\sum w f\) after last iteration.
+    /// @brief Integrated valence [electrons] when final orbital modes were extracted.
+    std::optional<double> orbital_electrons;
     double e_entropy = 0;  ///< \(-TS\) contribution included in energy [Ry].
     /// @brief Total Monkhorst–Pack k-points of this run (`k_mesh`³ set).
     int n_kpts = 0;
@@ -197,7 +200,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///         with smearing on; on a `multiplicity` incompatible with the
     ///         electron count; and, on the restricted fixed-occupation path,
     ///         on an odd valence-electron count.
-    PWResult& forces(Frame& frame);
+    /// @param with_stress Also publish the extensive virial [eV in electronic units].
+    PWResult& forces(Frame& frame, bool with_stress = false);
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///

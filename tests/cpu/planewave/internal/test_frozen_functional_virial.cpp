@@ -107,7 +107,8 @@ cpu::Frame deform(cpu::Frame f, const Mat3& F) {
     return f;
 }
 double primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s,
-              bool spin, double scale, XCBuilder& xc) {
+              bool spin, double scale, XCBuilder& xc,
+              std::span<const C> shared_xc = {}) {
     PWSetup p;
     PWWorkspace ws;
     setup_pw_problem_fixed_basis(f, ref.strain_reference(), kCutoffRy, 1, p,
@@ -133,6 +134,12 @@ double primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s,
         xc.step_spin(w, cpu::xc::XCType::PBEsol);
     else
         xc.step(w, cpu::xc::XCType::PBEsol);
+    if (!shared_xc.empty()) {
+        require(shared_xc.size() == w.V_xc_G.size(), "XC mode count");
+        for (std::size_t mode = 0; mode < shared_xc.size(); ++mode)
+            require(std::abs(shared_xc[mode] - w.V_xc_G[mode]) < 1e-12,
+                    "shared orbital XC potential");
+    }
     double e = w.E_xc + p.ions.ew_total;
     for (const auto& b : s.local_blocks) {
         FrozenBandView v{{b.coefficients.data(), b.coefficients.size()},
@@ -195,13 +202,15 @@ void run(bool spin) {
     EwaldSummation ew(positions, std::vector<AccReal>(positions.size(), 4),
                       f.box);
     XCBuilder scratch;
+    std::vector<C> shared_xc;
     const auto result = assemble_frozen_functional_virial(
         p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bands,
-        m.xc, ew, scratch);
+        m.xc, ew, scratch, &shared_xc);
+    require(shared_xc.size() == bands.orbital_density_G.size(), "final XC size");
     require(result.max_antisymmetric_ha < 1e-9, "unprojected W9");
     require(std::abs(result.nonlocal.energy_ha) > 1e-3,
             "nontrivial Si nonlocal");
-    close(primal(f, p, bands, spin, 1, scratch), result.total.energy_ha, 1e-11,
+    close(primal(f, p, bands, spin, 1, scratch, shared_xc), result.total.energy_ha, 1e-11,
           "internal functional energy primal");
     auto metadata = bands;
     metadata.auxiliary_entropy += 2.75;

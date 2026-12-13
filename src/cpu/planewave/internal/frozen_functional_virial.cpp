@@ -286,7 +286,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
     std::span<const GVectorList> modes, std::span<const AccReal> weights,
     PWDensityView density, const FinalBandState& bands,
     cpu::xc::XCType functional, const EwaldSummation& ionic,
-    XCBuilder& xc_scratch) {
+    XCBuilder& xc_scratch, std::vector<std::complex<AccReal>>* final_xc) {
     const auto mpi = layout();
     std::exception_ptr error;
     try {
@@ -370,6 +370,8 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         else
             xc_scratch.step(scratch, functional);
         out.xc.energy_ha = scratch.E_xc;
+        if (final_xc)
+            final_xc->assign(scratch.V_xc_G.begin(), scratch.V_xc_G.end());
         auto virial = xc_scratch.virial_ha();
         ions.core.add_virial(density_modes, ions.vol_bohr,
                              {scratch.V_xc_G.data(), scratch.V_xc_G.size()},

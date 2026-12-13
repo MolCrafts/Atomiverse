@@ -1,49 +1,92 @@
-"""Compare native results with a fresh capture.py output directory."""
+"""Check complete observables and signed core-on minus core-off changes."""
+import argparse
 import json
 import math
 from pathlib import Path
+import statistics
 import subprocess
-import sys
 import time
 
-binary, folder = map(Path, sys.argv[1:])
-backend = 'cuda' if binary.name.endswith('_cuda') else 'cpu'
-pins = json.loads((folder / 'reference.json').read_text())['cases']
-limits = dict(energy_ha=1e-5, forces_ha_bohr=1e-4, stress_ev_ang3=2e-3,
-              electrons=1e-8, moment=1e-8)
-results = {}
-passed = True
-for spin in ['rks', 'uks']:
-    for mode in ['off', 'on']:
-        name = f'{spin}-{mode}'
-        start = time.perf_counter()
-        process = subprocess.run([binary, spin, folder / name / f'Si-{mode}.upf'],
-                                 stdout=subprocess.PIPE, text=True)
-        elapsed = time.perf_counter() - start
-        if process.returncode:
-            print(process.stdout, file=sys.stderr)
-            passed = False
-            continue
-        actual = json.loads(process.stdout.strip().splitlines()[-1])
-        results[name] = actual
-        errors = {}
-        for key, limit in limits.items():
-            vector = key in ('forces_ha_bohr', 'stress_ev_ang3')
-            values = actual[key] if vector else [actual[key]]
-            expected = pins[name][key] if vector else [pins[name][key]]
-            if len(values) != (6 if vector else 1) or len(expected) != len(values):
-                raise ValueError(key)
-            errors[key] = max(abs(left - right) for left, right in zip(values, expected))
-            passed &= errors[key] <= limit and all(map(math.isfinite, values + expected))
-        print(json.dumps(dict(case=name, backend=backend, t_s=elapsed, native=actual,
-                              max_errors=errors), allow_nan=False), flush=True)
-    for source, data in [('qe', pins), (backend, results)]:
-        if not all(f'{spin}-{mode}' in data for mode in ['on', 'off']):
-            continue
-        on, off = data[spin + '-on'], data[spin + '-off']
-        delta = {key: [left - right for left, right in zip(on[key], off[key])]
-                 for key in ('forces_ha_bohr', 'stress_ev_ang3')}
-        passed &= all(max(map(abs, values)) > limits[key] for key, values in delta.items())
-        delta['energy_ha'] = on['energy_ha'] - off['energy_ha']
-        print(json.dumps(dict(source=source, spin=spin, on_minus_off=delta)), flush=True)
-sys.exit(0 if passed else 1)
+
+LIMITS = dict(energy_ha=1e-5, forces_ha_bohr=1e-4, stress_ev_ang3=2e-3)
+
+
+def emit(**record):
+    print(json.dumps(record, allow_nan=False), flush=True)
+
+
+def values(case, key):
+    vector = key != 'energy_ha'
+    data = case[key] if vector else [case[key]]
+    if len(data) != (6 if vector else 1) or not all(map(math.isfinite, data)):
+        raise ValueError(key)
+    return data
+
+
+def difference(left, right):
+    return {key: [first - second for first, second in zip(values(left, key), values(right, key))]
+            for key in LIMITS}
+
+
+def compare(results, reference, pair):
+    passed = True
+    for spin in ('rks', 'uks'):
+        for mode in ('off', 'on'):
+            name = f'{spin}-{mode}'
+            actual, expected = results[name], reference[name]
+            residual = difference(actual, expected)
+            errors = {key: max(map(abs, data)) for key, data in residual.items()}
+            passed &= all(errors[key] <= limit for key, limit in LIMITS.items())
+            for key in ('integrated', 'electrons', 'moment'):
+                target = expected['electrons' if key == 'integrated' and key not in expected else key]
+                errors[key] = abs(actual[key] - target)
+                passed &= errors[key] <= 1e-8
+            emit(pair=pair, case=name, residual=residual, max_errors=errors)
+        delta, oracle = [difference(data[spin + '-on'], data[spin + '-off'])
+                         for data in (results, reference)]
+        residual = {}
+        for key, limit in LIMITS.items():
+            residual[key] = [left - right for left, right in zip(delta[key], oracle[key])]
+            passed &= max(map(abs, residual[key])) <= 2 * limit
+            passed &= min(max(map(abs, data[key])) for data in (delta, oracle)) > limit
+        emit(pair=pair, spin=spin, on_minus_off=delta, reference_delta=oracle,
+             delta_residual=residual)
+    return passed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('folder', type=Path)
+    parser.add_argument('--repeat', type=int, default=1)
+    args = parser.parse_args()
+    backend = 'cuda' if args.binary.name.endswith('_cuda') else 'cpu'
+    pins = json.loads((args.folder / 'reference.json').read_text())['cases']
+    cpu_path = args.folder / 'cpu.json'
+    cpu = json.loads(cpu_path.read_text()) if backend == 'cuda' else None
+    samples = [{} for _ in range(args.repeat)]
+    if not samples:
+        parser.error('repeat must be positive')
+    for name in ('rks-off', 'rks-on', 'uks-off', 'uks-on'):
+        spin, mode = name.split('-')
+        command = [args.binary.resolve(), spin, args.folder / name / f'Si-{mode}.upf']
+        times = []
+        for sample in samples:
+            start = time.perf_counter()
+            process = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True)
+            times.append(time.perf_counter() - start)
+            sample[name] = json.loads(process.stdout.strip().splitlines()[-1])
+        emit(case=name, backend=backend, wall_s=times, median_s=statistics.median(times),
+             native=[sample[name] for sample in samples])
+    passed = True
+    for sample in samples:
+        passed &= compare(sample, pins, backend + '-qe')
+        if cpu is not None:
+            passed &= compare(sample, cpu, 'cuda-cpu')
+    if passed:
+        (args.folder / f'{backend}.json').write_text(json.dumps(samples[0]) + '\n')
+    return int(not passed)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -38,6 +38,7 @@ struct FixedSpinOccupations {
     int alpha = 0, beta = 0;
 };
 struct FrozenFunctionalOutcome {
+    double orbital_electrons = 0;
     FinalBandStatus auxiliary;
     double auxiliary_mu_ha = 0, auxiliary_entropy = 0,
            auxiliary_electron_count = 0;

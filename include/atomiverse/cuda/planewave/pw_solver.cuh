@@ -166,7 +166,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @return The complete SCF result that produced the forces, including
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
-    PWResult& forces(cpu::Frame& frame);
+    /// @param with_stress Also publish the extensive virial [eV in electronic units].
+    PWResult& forces(cpu::Frame& frame, bool with_stress = false);
 
     /// @brief One reference SCF plus six-component cell stress.
     ///        Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family use
