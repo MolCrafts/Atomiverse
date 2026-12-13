@@ -194,6 +194,44 @@ The CUDA transplant uses `DeviceDensity` for `v_xc` and `gradcorr`, with
 one geometry upload of `set_rhoc` coefficients. `orbital_core_xc` evaluates
 the final orbital density without replacing the SCF valence state.
 `add_nlcc_force` reuses the local force kernel with the core form factor and
-XC potential. `add_core_virial` contracts the same phase-weighted radial
+XC potential. `core_virial_tiles` contracts the same phase-weighted radial
 derivative as the CPU for the radial part of `stres_cc`. Only the
 FFT uses half-complex storage; neither contraction doubles conjugate pairs.
+
+## CUDA radial stress reduction
+
+For each mode, a thread reads the two complex coefficients once, forms
+`w = Ω Re[conj(V) radial_over_q]` and accumulates `w (xx, yy, zz, xy, xz, yz)`
+where `x, y, z` are Cartesian components of G. The zero mode contributes
+nothing. CUB reduces the six entries together in 256-thread tiles, with a
+grid stride beyond 128 tiles. The existing term-sum kernel adds the partials
+in tile order to the XC tensor before summing all operators. This changes
+the grouping, not the full-sphere weights or the physical shear convention.
+Work is linear in the mode count. Scratch is at most 6144 bytes per workspace,
+allocated only for core-on stress; the two launches replace the six-block
+contraction and term sum without adding a launch or host transfer.
+
+`FrozenFunctionalVirial.SumFrozenTermsMatchesCpuCoreAcrossTiles` compares
+against `FrozenCore::add_virial` on 32771 modes, including a partial second
+grid traversal, nonzero imaginary parts and an existing diagonal contribution.
+
+A100 Tack job `c-065c9f96-268` passed all 29 selected tests. Reversing the
+yz sign in the isolated copy failed the new test; restoring it passed.
+All three repeats of all four decks passed CPU–QE, CUDA–QE and CUDA–CPU
+component and signed-change checks. Median process wall seconds, one MPI
+rank and one OpenMP and OpenBLAS thread, including startup and teardown:
+
+| Case | QE 7.6 | CPU | CUDA |
+| --- | ---: | ---: | ---: |
+| RKS off | 4.304 | 4.154 | 2.095 |
+| RKS on | 4.211 | 4.304 | 2.033 |
+| UKS off | 6.239 | 9.432 | 2.653 |
+| UKS on | 5.998 | 8.447 | 2.587 |
+
+In a separate instrumented RKS-on process, CUDA events timed 2000 repeated
+contractions plus term sums per batch on the same 6301 modes. After one
+warmup batch, medians of three batches were 11.875 µs for the six-block
+version and 8.132 µs for tiles (1.46x faster than the six-block version).
+An empty launch took 1.975 µs. The 13 host `cufftPlan3d` calls each took
+0.53–8.09 ms. The contraction runs once per stress request, so its gain
+does not establish a whole-solve speedup over the earlier implementation.

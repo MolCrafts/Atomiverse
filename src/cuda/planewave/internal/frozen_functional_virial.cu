@@ -22,28 +22,36 @@ using namespace ATV;
 namespace {
 constexpr int block = 256;
 constexpr int aa[6] = {0, 1, 2, 0, 0, 1}, bb[6] = {0, 1, 2, 1, 2, 2};
-__global__ void add_core_virial(FrozenReciprocalView modes,
-                                const cufftDoubleComplex* radial_over_q,
-                                const cufftDoubleComplex* potential,
-                                double volume, FrozenOperatorVirial* term) {
-    const int lane = blockIdx.x;
-    constexpr int first[] = {0, 1, 2, 0, 0, 1}, second[] = {0, 1, 2, 1, 2, 2};
-    const double* axes[] = {modes.x, modes.y, modes.z};
-    const int row = first[lane], column = second[lane];
-    double sum = 0;
-    for (int index = threadIdx.x; index < modes.count; index += block) {
+struct AddTile {
+    __device__ CoreVirialTile operator()(CoreVirialTile left,
+                                         const CoreVirialTile& right) const {
+        for (int lane = 0; lane < 6; ++lane)
+            left.component[lane] += right.component[lane];
+        return left;
+    }
+};
+__global__ void core_virial_tiles(FrozenReciprocalView modes,
+                                  const cufftDoubleComplex* radial_over_q,
+                                  const cufftDoubleComplex* potential,
+                                  double volume, CoreVirialTile* scratch) {
+    CoreVirialTile sum{};
+    for (int index = blockIdx.x * block + threadIdx.x; index < modes.count;
+         index += block * gridDim.x) {
         const auto field = potential[index], radial = radial_over_q[index];
         const double scale = volume * (field.x * radial.x + field.y * radial.y);
-        sum += scale * axes[row][index] * axes[column][index];
+        const double gx = modes.x[index], gy = modes.y[index], gz = modes.z[index];
+        sum.component[0] += scale * gx * gx;
+        sum.component[1] += scale * gy * gy;
+        sum.component[2] += scale * gz * gz;
+        sum.component[3] += scale * gx * gy;
+        sum.component[4] += scale * gx * gz;
+        sum.component[5] += scale * gy * gz;
     }
-    using Reduce = cub::BlockReduce<double, block>;
+    using Reduce = cub::BlockReduce<CoreVirialTile, block>;
     __shared__ Reduce::TempStorage storage;
-    const double total = Reduce(storage).Sum(sum);
-    if (threadIdx.x == 0) {
-        term->virial_ha[3 * row + column] += total;
-        if (row != column)
-            term->virial_ha[3 * column + row] += total;
-    }
+    const auto total = Reduce(storage).Reduce(sum, AddTile{});
+    if (threadIdx.x == 0)
+        scratch[blockIdx.x] = total;
 }
 void require(bool yes, const char* why) {
     if (!yes)
@@ -57,10 +65,18 @@ __global__ void add_ionic(double* F, const double* ionic, int n) {
     if (i < 3 * n)
         F[i] += ionic[i];
 }
-__global__ void sum_terms(dev::FrozenOperatorVirial* t) {
+__global__ void sum_terms(dev::FrozenOperatorVirial* t,
+                          const CoreVirialTile* scratch, int tiles) {
     int lane = threadIdx.x;
     if (lane >= 10)
         return;
+    if (lane && tiles) {
+        constexpr int voigt[] = {0, 3, 4, 3, 1, 5, 4, 5, 2};
+        double radial = 0;
+        for (int tile = 0; tile < tiles; ++tile)
+            radial += scratch[tile].component[voigt[lane - 1]];
+        t[4].virial_ha[lane - 1] += radial;
+    }
     double value = 0;
     for (int i = 0; i < 6; ++i)
         value += lane ? t[i].virial_ha[lane - 1] : t[i].energy_ha;
@@ -97,6 +113,20 @@ __global__ void publish_candidate(cuda::Frame target, const double* F,
     }
 }
 } // namespace
+void sum_frozen_terms(FrozenOperatorVirial* terms, FrozenReciprocalView modes,
+                      const cufftDoubleComplex* radial_over_q,
+                      const cufftDoubleComplex* potential, double volume,
+                      CoreVirialTile* scratch, cudaStream_t stream) {
+    int tiles = 0;
+    if (radial_over_q) {
+        tiles = std::min(CoreVirialTile::capacity, 1 + (modes.count - 1) / block);
+        core_virial_tiles<<<tiles, block, 0, stream>>>(
+            modes, radial_over_q, potential, volume, scratch);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+    sum_terms<<<1, 32, 0, stream>>>(terms, scratch, tiles);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
 namespace {
 __global__ void certificate_kernel(
     const FrozenOperatorVirial* terms, const double* force,
@@ -359,6 +389,7 @@ struct FrozenFunctionalWorkspace::Impl {
     std::vector<double> core_value;
     double* d_core_value = nullptr;
     cufftDoubleComplex* radial_over_q = nullptr;
+    CoreVirialTile* core_tiles = nullptr;
     dev::FrozenNonlocalDeviceGeometry nonlocal{};
     dev::FrozenNonlocalDeviceScratch nl_scratch{};
     int *dh = nullptr, *dk = nullptr, *dl = nullptr, *d_atom_species = nullptr;
@@ -584,6 +615,7 @@ struct FrozenFunctionalWorkspace::Impl {
             d_core_value = upload(core_value);
             if (need_stress && !ions.core.density.empty()) {
                 radial_over_q = allocate<cufftDoubleComplex>(ng0);
+                core_tiles = allocate<CoreVirialTile>(CoreVirialTile::capacity);
                 ATV_CUDA_CHECK(cudaMemcpyAsync(
                     radial_over_q, ions.core.radial_over_q.data(),
                     ng0 * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice,
@@ -886,13 +918,8 @@ struct FrozenFunctionalWorkspace::Impl {
             else
                 evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0, fields.up,
                                             1, volume_bohr, xc, stream);
-            if (radial_over_q) {
-                add_core_virial<<<6, block, 0, stream>>>(
-                    Gview, radial_over_q, fields.potential, volume_bohr, terms + 4);
-                ATV_CUDA_CHECK(cudaGetLastError());
-            }
-            sum_terms<<<1, 32, 0, stream>>>(terms);
-            ATV_CUDA_CHECK(cudaGetLastError());
+            sum_frozen_terms(terms, Gview, radial_over_q, fields.potential,
+                             volume_bohr, core_tiles, stream);
         }
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(),
                                    rho_orb, ng0, natoms, need_force,

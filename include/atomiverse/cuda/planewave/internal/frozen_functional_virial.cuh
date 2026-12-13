@@ -8,6 +8,14 @@
 #include <memory>
 #include <optional>
 namespace ATV::cuda::pw::internal {
+struct CoreVirialTile {
+    double component[6];
+    static constexpr int capacity = 128;
+};
+void sum_frozen_terms(FrozenOperatorVirial* terms, FrozenReciprocalView modes,
+                      const cufftDoubleComplex* radial_over_q,
+                      const cufftDoubleComplex* potential, double volume,
+                      CoreVirialTile* scratch, cudaStream_t stream);
 struct FrozenDerivativeCertificate {
     double max_antisymmetric_ha = 0, density_mismatch_squared = 0;
     int finite = 1, reference_unchanged = 1;
