@@ -29,33 +29,6 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
-1. `pw-device-synchronization` (cuda, backend) — Resume the partial port on
-   `autodev/pw-device-synchronization` at `63aa0509b`. This unblocks 5, 6
-   and 8. Follow `electrons.f90:electrons_scf` → `c_bands.f90:c_bands` →
-   `sum_band.f90:sum_band` → `weights.f90:weights`, then density mixing.
-   Keep spectra, occupations, convergence, certification and strain work on
-   device in `internal/device_solver.cu` and `pw_solver.cu` under CUDA PW.
-   Preallocate band scratch and batch reductions. Trace whole SCF, force
-   and stress loops: zero host waits, D2H reads, host decisions from device
-   values or allocations. Eight solver units alone do not qualify this.
-   Use `regressions/pw/pbe-family/qe-inputs/{si2-rks,h3-uks}-pbesol/input.in`
-   (Γ FD), `pw.x -in input.in` in each deck directory and the branch's
-   `python -m tools.pw_oracle.pbesol CASE qe.out`. Compare both complete
-   native runs. Leave density/XC kernels and MP fixtures to rank 2.
-2. `pw-mp-density-boundary` (cpu, cuda, capability) — Algorithm authorized
-   2026-12-13. Recover the original failing −xx amplitude, not the MP1
-   shell-control step. Start from `tools/qe_oracle/inputs/pw-spin-smear-stress/captures/lsda-mp1-0.04/h3.in`;
-   own `regressions/pw/mp-density-boundary/` with reference and ±xx decks,
-   potential, offline parser, raw pins and derivation (equations and cost).
-   Compare `v_of_rho.f90:v_xc`, `weights.f90:weights` and `stress.f90:stress`.
-   Use one variational LSDA energy and both partials in CPU `xc_builder.cpp`,
-   CUDA `xc_lsda.cu`, `device_density.cu` and `xc_frozen_virial.cu`; keep
-   the solver unchanged. Test both spin orders, signed crossings, vacuum
-   and interior. Preserve signed weights and shared μ. Require joint residual
-   ≤1e-9 within 250 iterations for all three states on both backends and
-   independent full-SCF −ΔF/(2δΩ₀) agreement with σxx within 2e-3 eV/Å³
-   at fixed integer basis. See blocked history for controls. Convergence
-   does not by itself qualify analytic MP stress.
 3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
    at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
    six-component nonlocal block, total forces and omission control. See
@@ -177,6 +150,35 @@ qualified. Check those sources before transplanting algorithms.
 ## blocked
 
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-device-synchronization` (cpu, cuda) — 2026-12-13, wave 1, implement.
+  Kept branch `autodev/pw-device-synchronization` at `d815b7c3c`.
+  **Si₂ missed the CPU speed gate**: 1.21x faster than QE 7.6, below the
+  required 1.50x faster than QE. Grid-controlled comparisons confirmed the
+  shortfall. H₃ was 10.45x faster than QE. CUDA was not validated.
+  Shared accepted-state forces and stress, threaded Davidson and XC, reused
+  per-spin orbitals and cached radial shells. All 28 scoped tests passed;
+  both live decks passed energy, every force component and all six stresses.
+  Inherited edits were preserved and excluded from validation and commit.
+  Roadmap open; no push.
+
+  - `pw-device-synchronization-cpu-xc76` — `c-4b28e387-808` succeeded;
+    evidence in `.molq/jobs/b55fe98e923149a3816f90c8afecc33f/`.
+  - Earlier jobs: `c-0977bc4f-426` failed, `c-fb020b99-322` cancelled,
+    `c-07ad1e33-0f9` failed during comparison, `c-c71b5b8a-0d7` succeeded.
+
+- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-13, wave 1, port CUDA.
+  Kept branch `autodev/pw-mp-density-boundary` at `0c164c499`.
+  **CUDA missed the speed gate**: 2.02x–2.06x slower than CPU. CPU was
+  4.47x–4.52x faster than QE 7.6. Ported the analytic signed-density LSDA
+  tangent, batched cuFFT quadrature and CUB reductions. All nine scoped
+  tests passed, including CPU parity and a negative control. All three H₃
+  decks passed live energy, every force component and all six stresses.
+  Evidence: `regressions/pw/mp-density-boundary/REFERENCE.md` on the kept
+  branch. Worktree clean; no push.
+
+  - `mp-boundary-cuda-gate` — `c-81e95b79-dce` failed the speed gate.
+  - `mp-boundary-cuda-batch` — `c-3210dd2d-a38` failed the speed gate.
 
 - `pw-device-synchronization` (cuda) — 2026-12-13, wave 3, rank 1, port.
   Kept branch `autodev/pw-device-synchronization` at `63aa0509b`.
