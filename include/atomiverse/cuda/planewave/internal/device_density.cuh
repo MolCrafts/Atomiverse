@@ -21,8 +21,7 @@
 /// `cudaStream_t`, and runs every
 /// density-side kernel, cuFFT transform and cuBLAS call on it. The band
 /// solver borrows the same stream via `stream()` so density and band work
-/// stay strictly ordered without events. Host decisions (Pulay coefficients,
-/// SCF residual) synchronize that stream only — never the default stream.
+/// stay strictly ordered without events.
 ///
 /// NUMERICAL PARITY CONTRACT vs `cpu::pw::PW`
 /// ------------------------------------------
@@ -170,7 +169,7 @@ class DeviceDensity {
     /// UNMIXED output-input norm, independent of damping and Pulay weights;
     /// equal-opposite spin updates cannot cancel the stopping test.
     /// @param iter Zero-based SCF iteration; selects the history ring slot.
-    void mix_spin(int iter);
+    void mix_spin(int iter, const int* step = nullptr);
 
     /// @brief Collinear: ρ_total(G) = ρ_↑(G) + ρ_↓(G) into d_rho_G_ for
     ///        Poisson / energy. Call at the top of every SCF iteration.
@@ -187,7 +186,9 @@ class DeviceDensity {
     /// like the CPU.
     ///
     /// @param iter Zero-based SCF iteration index (selects the ring slot).
-    void mix(int iter);
+    void mix(int iter, const int* step = nullptr);
+    const double* reduce_device(double vol_bohr);
+    const double* reduce_spin_device(double vol_bohr);
 
     /// @brief Device reductions producing every per-iteration scalar.
     ///
@@ -302,7 +303,7 @@ class DeviceDensity {
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count);
+                     const cufftDoubleComplex* input, int count, const int* step);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;
@@ -316,6 +317,7 @@ class DeviceDensity {
     FFTPlan3D fft_;    ///< Base density/band grid, never resized by XC.
     FFTPlan3D xc_fft_; ///< CPU-matched private padded XC quadrature.
     cublasHandle_t blas_ = nullptr;
+    unsigned char* d_blas_work_ = nullptr;
 
     // Density-sphere arrays (ng0_)
     int* d_h_ = nullptr;

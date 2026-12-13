@@ -333,6 +333,92 @@ device residency: Davidson spectrum and final norm retrieval, FD filling
 and outer convergence still involve the host. No CUPTI or invariant graph
 topology claim is made.
 
+### Γ FD device synchronization — continuation of dbafc9073
+
+The two unchanged QE 7.6 inputs above define this check. The reference
+sequence is `PW/src/electrons.f90:electrons_scf`, `PW/src/c_bands.f90:c_bands`
+and `KS_Solvers/Davidson/regterg.f90:regterg` (Γ). Compare `forces` in
+`PW/src/forces.f90` and `stress` in `PW/src/stress.f90`, including shear.
+The energy is the Mermin free energy: QE's `demet` already includes −TS.
+
+For the default Γ FD plan, the outer CUDA WHILE contains one Davidson
+WHILE per channel. A gate resets each inner handle on every outer pass.
+The orthonormal full-complex basis uses the ordinary Hermitian projection
+V†HV, retaining HV across Ritz rotations and restarting at capacity. Both
+spin spectra and Ritz panels survive until filling. For B bands and C = 1
+or 2 channels, bisect one μ over all CB levels, with g = 2/C,
+x = (ε−μ)/T and f = g/(1+exp(x)). The bracket extends 64T beyond both
+ends. The scalar work is O(CB) per bisection (at most 80), with O(CB)
+additional storage. For u = |x|, the contribution to −TS is
+−Tg[log1p(exp(−u)) + u exp(−u)/(1+exp(−u))]. This avoids log(0) and
+does not fix the final spin moment. The graph forms Σfε − 2E_H − ∫ρv_xc
++ E_H + E_xc + E_ion − TS and tests the same residual after two warmup
+steps. The device counter selects ring slot t mod d and the oldest of
+min(t+1,d) entries; the existing Gram solve costs O(N_G d² + d³).
+
+At the accepted density, reapply H to each newly solved orbital and check
+the norm and residual independently. Refill the complete spectrum, then
+use these same f for the force and all nine virial entries: the occupation
+variation is μΣdf = μdN = 0. The extra Hamiltonian applications cost
+O(CB[N_r log N_r + N_G N_projector]); no strained SCFs are needed for an
+interior spin density. Check each spin's integrated density against its
+fractional sum, not its initial integer count. The device checks finite
+values, charge, unchanged reference density and antisymmetry before
+publishing. The final pinned packet carries the SCF result, certificates,
+six intensive stresses and requested host forces, not orbital panels.
+Custom stage bindings and additional criteria retain the staged driver;
+this measurement does not cover multi-k, MP or Gaussian filling.
+
+Tack `c-1231a4c7-475`, run `cab52d76043d4dcaaed5b65fd5a8b817`, directory
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/pw-device-synchronization-both-impl-a14b`.
+Release, GCC 13.3.0, CUDA 13.0.88, SM80, A100, one rank, four OpenMP
+threads, one BLAS thread, no affinity settings. `tools.pw_oracle.pbesol`
+reproduced both records in `pbesol-qe.jsonl` from fresh `pw.x` output.
+All 51 scoped CUDA units passed. Maximum absolute errors over three
+unprofiled fresh processes (bounds rounded up):
+
+| Case | Comparison | A (Ha) | Force (Ha/Bohr) | Six stresses (eV/Å³) |
+| --- | --- | ---: | ---: | ---: |
+| Si₂ | CPU vs QE | 1.079e−6 | 4.246e−6 | 4.647e−7 |
+| Si₂ | CUDA vs QE | 1.061e−6 | 4.275e−6 | 4.742e−7 |
+| Si₂ | CUDA vs CPU | 1.819e−8 | 2.903e−8 | 9.498e−9 |
+| H₃ | CPU vs QE | 1.766e−7 | 8.345e−7 | 1.180e−5 |
+| H₃ | CUDA vs QE | 1.785e−7 | 8.345e−7 | 1.180e−5 |
+| H₃ | CUDA vs CPU | 1.860e−9 | 5.728e−12 | 3.344e−12 |
+
+| Case | QE median (s) | CPU median (s) | CUDA median (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Si₂ | 3.8809 | 2.5231 | 5.2404 | 1.54x faster than QE | 1.35x slower than QE | 2.08x slower than CPU |
+| H₃ | 6.2260 | 0.5240 | 3.3743 | 11.88x faster than QE | 1.85x faster than QE | 6.44x slower than CPU |
+
+The GPU speed target remains open. CUPTI runtime callbacks showed the
+outer graph followed by one final Davidson graph per channel, then one
+pinned D2H (424 bytes Si₂, 448 bytes H₃) and the retrieval wait. Between
+the first launch and that retrieval there were no D2H copies, synchronous
+copies or clears, allocations, frees or synchronizations. The Pulay
+cuBLAS workspace must be bound before capture: default workspace allocation
+caused graph instantiation to fail. Setup and teardown are outside this window.
+
+The table uses the first complete standalone series, before a parent-only
+publication fix. The `cuda::Evaluate` diagnostic (`metal` units) caught a
+conversion mismatch: parent energy must use the same QE Ry-to-eV constant
+as standalone PW, not the virial's Hartree conversion. After that fix both
+nested decks passed the same numerical gates. The staged trace had the same
+launch sequence and no intervening transfers or waits, with one 376-byte
+packet for either deck because forces were published directly to the parent.
+The later timed series reused the staged participant object (376-byte
+packets despite the script's standalone label); it is not included in the
+standalone medians. The explicit staged trace used a rebuilt participant.
+
+```text
+SHA-256
+0f25b85ed09c697d7e7379a1b4a23fabdf3d8b63ccb5be731631739dfa617b21  pw.x
+c035927bfebdd6005d5c17ae8f37ec28b673ae2137bb646d2e8426ada7a085f2  atv_periodic_dft
+c3f1b746d3af14d54a4bccf5cbbdff08ac7dfa169ae6a28998727f19934a2872  staged diagnostic
+5e5d327864c51af9983f0a4a83ad96f87a91a9ae39826f1714355882c4214c2a  si2-rks-pbesol/input.in
+e036078023a85a209a3b8f688b46a686f7c209039877227d30c0778790c7cf7d  h3-uks-pbesol/input.in
+```
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within

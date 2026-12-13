@@ -11,13 +11,6 @@
 ///   * density side — `internal::DeviceDensity` (ρ(G) → V_H → V_xc (LSDA or
 ///     PBE GGA) → V_eff(r) → Pulay mixing → energy/residual reductions).
 ///
-/// The two meet only through two device pointers bound once per run
-/// (`bind_grids`), so **no O(N_G) or O(N_r) density-side array crosses PCIe
-/// per SCF iteration**. The claim is scoped to `DeviceDensity` on purpose —
-/// the band side still transfers per iteration (see below). What the density
-/// side still crosses with: 5 energy/residual
-/// doubles. Each is documented at its call site in device_density.cu.
-///
 /// The band side is geometry-hoisted too: `build_kpoints` uploads every per-k
 /// table (G→FFT map, T(G), q = k+G, KB descriptors, initial Davidson subspace)
 /// once per run, so `bind_kpoint` allocates nothing, copies nothing across
@@ -25,10 +18,7 @@
 ///
 /// The Davidson subspace eigenproblem runs on device too (Jacobi sweeps),
 /// so the n_sub² Hamiltonian and the Ritz rotation no longer round
-/// trip. The host still retrieves a spectrum and status per solved block.
-///
-/// Logging goes through `cpu::pw::internal::log_iteration_energy` on purpose:
-/// `core/log.h` is CUDA-free and must not be included from a `.cu`.
+/// trip.
 
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
@@ -75,10 +65,8 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
     const bool nonempty_fixed_spin =
         spin && filling == electronic::Smearing::none && mag >= 0
         && mag < p.ions.n_elec && (p.ions.n_elec + mag) % 2 == 0;
-    return ((!spin
-             && (filling == electronic::Smearing::none
-                 || filling == electronic::Smearing::fermi_dirac))
-            || nonempty_fixed_spin)
+    return ((!spin && filling == electronic::Smearing::none)
+            || nonempty_fixed_spin || filling == electronic::Smearing::fermi_dirac)
            && (type == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(type))
            && p.mesh.kg.kpoints.size() == 1 && p.mesh.gv_k.size() == 1
            && p.mesh.gv_k[0].kvec.norm_squared() == 0;
@@ -472,11 +460,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
             frame, prob.ions, prob.gv0, prob.mesh.gv_k[0], n_bands, xc,
             smearing, degauss_ha,
-            spin_polarized
+            spin_polarized && !use_smear
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr);
+            den.stream(), forces_out || force_target, stress_out != nullptr,
+            spin_polarized && use_smear);
     if (use_smear)
         solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
@@ -487,7 +476,38 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
     AccReal mu_ha = 0, n_occ_total = 0;
-    if (spin_polarized && use_smear) {
+    const int limit = budget < 0 ? max_iter : budget;
+    const bool resident = smearing == electronic::Smearing::fermi_dirac && n_kpts == 1
+        && prob.mesh.gv_k[0].kvec.norm_squared() == 0 && limit > 0
+        && this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
+        && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+    auto publish_scf = [&](const internal::FermiState& final) {
+        constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
+        result_.iterations = final.iterations;
+        result_.energy_ha = final.energy;
+        result_.energy = final.energy / ry;
+        result_.n_elec_occ = final.charge;
+        result_.magnetization = final.magnetization;
+        result_.e_fermi = final.mu / ry;
+        result_.e_entropy = final.entropy_energy / ry;
+        this->metrics_.residual = final.residual;
+        this->metrics_.energy = final.energy * units::kHartreeInEv;
+        this->metrics_.energy_change = final.iterations == 1
+            ? std::numeric_limits<double>::infinity()
+            : std::abs(final.energy - final.previous) * units::kHartreeInEv;
+        loop_->gate = final.converged;
+        this->poll_criteria_(final.iterations - 1, device, ctx);
+        result_.converged = this->converged();
+    };
+    if (resident) {
+        this->status_.reset();
+        this->metrics_ = ConvergenceMetrics{};
+        solver.enqueue_fermi(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
+                             vol_bohr, prob.ions.ew_total, tol, limit,
+                             frozen ? frozen->scf_destination() : nullptr);
+        if (!frozen)
+            publish_scf(solver.retrieve_fermi());
+    } else if (spin_polarized && use_smear) {
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
         loop_->veff = [&](int iter) {
@@ -821,8 +841,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
 
     if (frozen) {
         const auto status = frozen->finish(
-            den, solver, ws.eigenvalues, result_, forces_out, stress_out,
+            den, solver, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr);
+        if (resident)
+            publish_scf(frozen->scf_result());
         if (status == internal::FrozenFinishResult::complete)
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed

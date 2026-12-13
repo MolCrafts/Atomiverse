@@ -45,6 +45,15 @@ namespace cuda {
 namespace pw {
 namespace internal {
 
+class DeviceDensity;
+
+struct FermiState {
+    double mu, charge, magnetization, band, entropy_energy;
+    double energy, previous, residual;
+    int iterations, failure;
+    bool converged;
+};
+
 // Internal final-band destination: caller-owned device cache and residual work.
 // No allocation or scientific array host transfer; host_norms is 2*bands scalars.
 struct FinalBandDestination {
@@ -152,6 +161,13 @@ class DeviceBandSolver {
     /// @param eigenvalues Output eigenvalues for the bound k-point.
     /// @param max_iter Maximum Davidson expansion rounds (capped at 40).
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    static void fill_fermi(const double* spectrum, double* occupations,
+                           FermiState* state, int bands, int channels,
+                           int electrons, double width, cudaStream_t stream);
+    void enqueue_fermi(DeviceDensity& density, int channels, int electrons,
+                       double width, double volume, double ewald,
+                       double tolerance, int budget, FermiState* destination);
+    FermiState retrieve_fermi();
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -246,8 +262,15 @@ class DeviceBandSolver {
     // residual policy, then D2D-copy the completed block. No new solver flag.
     FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,
                                       FinalBandDestination, int max_iter = 40);
+    void enqueue_final_bands(FinalBandDestination out, double* spectrum,
+                             FinalBandStatus* status);
+    void accumulate_device_density(const cufftDoubleComplex* panel,
+                                   const double* occupations, double volume);
 
   private:
+    void initialize_panel(int rounds);
+    void enqueue_norms(FinalBandDestination out);
+    FinalBandStatus retrieve_norms(FinalBandDestination out);
     void capture_sweep();
     void enqueue_sweep();
     std::vector<cudaGraphExec_t> sweeps_;
@@ -347,6 +370,9 @@ class DeviceBandSolver {
     double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
     unsigned char* d_state_ = nullptr;
     double* d_spectrum_ = nullptr;
+    double* d_levels_ = nullptr;
+    FermiState* d_fermi_ = nullptr;
+    FermiState* h_fermi_ = nullptr;
     cufftDoubleComplex* d_trial_ = nullptr;
     cufftDoubleComplex* d_hdelta_ = nullptr;
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
