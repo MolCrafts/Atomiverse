@@ -7,7 +7,8 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 4 · 2026-12-14 · `dev` at `be7fe3227` · **44 open**. Retain 41
+Wave 4 · 2026-12-14 · **42 pending** (original ranks 3–44). Census at
+`dev` commit `be7fe3227`: **44 open** before disposition. Retain 41
 unresolved entries, counting the two verification blocks once each, and
 add standalone PW92, slab sawtooth fields and charged gates. The four
 wave 2–3 results remain on kept branches, not merged dev functionality.
@@ -45,24 +46,6 @@ one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Run
 `./<stem>_bench --backend cpu|cuda --input qe.in` (new case-local targets).
 Pin raw QE output offline. Require nonzero correction signals and compare
 on/off differences as well as absolute totals under the same gates.
-
-1. `pw-periodic-dispersion` (cpu, cuda) — Periodic D3 zero and BJ damping
-   on skew displaced PBE water dimers, with and without three-body terms.
-   Include coordination-number derivatives and direct triplet virials;
-   the private GPW tensor lacks the latter (roadmap §3). Follow
-   `electrons.f90:580` (`dftd3_pbc_dispersion`), `forces.f90:181` and
-   `stress.f90:140` (`dftd3_pbc_gdisp`). Own `periodic_d3` under each
-   backend's potentials tree, `docs/api/electronic.md`, `regressions/pw/d3/`
-   and `tools/qe_oracle/inputs/pw-d3/`. Reuse image and coordination work
-   across energy, Cartesian gradients and cell gradients.
-2. `pw-d2-dispersion` (cpu, cuda) — Periodic London D2 on skew displaced
-   PBE SiC with explicit species parameters, scaling and image cutoff.
-   Exercise unlike pairs across a boundary, self images and nonzero shear;
-   fuse energy, force and virial in one image traversal. Follow
-   `electrons.f90:565` (`energy_london`), `forces.f90:164` (`force_london`)
-   and `stress.f90:129` (`stres_london`). Own `periodic_d2` under each
-   backend's potentials tree, `docs/api/dynamics.md`, `regressions/pw/d2/`
-   and `tools/qe_oracle/inputs/pw-d2/`. No dependency on rank 1.
 
 3. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
@@ -223,7 +206,29 @@ on/off differences as well as absolute totals under the same gates.
 
 ## in_progress
 
+- `pw-d2-dispersion` (cpu, cuda) — 2026-12-14, wave 4, rank 2, attempt 1
+  (verify). Continue next wave on `autodev/pw-d2-dispersion` at `5576292b0`.
+  Add the missing skew displaced PBE SiC deck with explicit species parameters
+  and `periodic_d2_bench`, then verify SiC. The water results do not qualify SiC.
+  All eight scoped unit tests passed. CPU and CUDA passed all seven D2 decks,
+  covering cross-boundary pairs, scaling, cutoff, self images, shear and
+  dispersion-off controls. Live QE 7.6 reproduced the archived pins exactly.
+  Skew H₂O, best of three warm runs, one MPI rank, one OpenMP thread and
+  one OpenBLAS thread:
+  - D2 on: CPU 3.54x faster than QE; CUDA 5.35x faster than QE and 1.51x faster than CPU.
+  - D2 off: CPU 3.53x faster than QE; CUDA 5.19x faster than QE and 1.47x faster than CPU.
+  - Tack `pw-d2-dispersion-cuda-verify` — `c-39c789a4-086`, `JOB_STATE_SUCCEEDED`.
+    Build tree cleaned; verification left the worktree unchanged.
+
 ## done
+
+- `pw-periodic-dispersion` (cpu, cuda) — 2026-12-14, wave 4, rank 1.
+  Kept branch `autodev/pw-periodic-dispersion` at `12566a8eb`, not merged
+  into `dev`. Accuracy: exact. CPU 2.61x faster than QE 7.6; CUDA 1.63x
+  faster than CPU and 4.25x faster than QE 7.6. Both exceed the required
+  1.20x faster than QE. CPU optimization rounds: 1.09x faster than the
+  first baseline and 1.10x faster than the second.
+  - Tack `pw-periodic-dispersion-both-verify` — `c-684952a1-3c8`, `JOB_STATE_SUCCEEDED`.
 
 Wave 3 · 2026-12-14 · Workflow results on kept branches, not merged into
 `dev`. CPU and CUDA must each be at least 1.20x faster than QE 7.6, and
@@ -533,6 +538,8 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   does not certify closed-form MP stress.
 
 ## blocked
+
+Wave 4 · 2026-12-14 · No new blocks or build-only backends.
 
 Wave 3 · 2026-12-14 · No new blocks or build-only backends.
 
