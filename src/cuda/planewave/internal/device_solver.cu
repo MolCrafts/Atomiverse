@@ -12,6 +12,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
@@ -123,6 +124,31 @@ __global__ void k_scale_cols(cufftDoubleComplex* __restrict__ c,
 __global__ void k_safe_reciprocal(const double* __restrict__ norm,
                                   double* __restrict__ inv) {
     *inv = (*norm > 0.0) ? 1.0 / *norm : 0.0;
+}
+
+__global__ void short_direction_norm(cuDoubleComplex* direction, int count,
+                                     double* norm, bool normalize) {
+    using Reduction = cub::BlockReduce<double, kBlock>;
+    __shared__ Reduction::TempStorage storage;
+    __shared__ double inverse;
+    double squared = 0;
+    for (int index = threadIdx.x; index < count; index += kBlock) {
+        const auto value = direction[index];
+        squared += value.x * value.x + value.y * value.y;
+    }
+    const double total = Reduction(storage).Sum(squared);
+    if (!threadIdx.x) {
+        const double length = sqrt(total);
+        *norm = length;
+        inverse = length > 0 ? 1.0 / length : 0.0;
+    }
+    if (normalize) {
+        __syncthreads();
+        for (int index = threadIdx.x; index < count; index += kBlock) {
+            direction[index].x *= inverse;
+            direction[index].y *= inverse;
+        }
+    }
 }
 
 struct DavidsonState {
@@ -1368,6 +1394,22 @@ void DeviceBandSolver::enqueue_sweep() {
     restart_panel<<<n_blocks(capacity * ng), kBlock, 0, stream_>>>(
         state, ng, nb, capacity, d_ritz_, d_hritz_, d_sub_, d_hsub_);
     prepare_expansion<<<1, 1, 0, stream_>>>(state, ng, nb, capacity);
+    const auto direction_norm = [&](double* norm, double* inverse) {
+        if (ng <= 16 * kBlock) {
+            short_direction_norm<<<1, kBlock, 0, stream_>>>(d_work_, ng, norm,
+                                                             inverse != nullptr);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            return;
+        }
+        check_cublas(cublasDznrm2(blas_dev_, ng, d_work_, 1, norm),
+                     "Dznrm2 Davidson direction");
+        if (inverse) {
+            k_safe_reciprocal<<<1, 1, 0, stream_>>>(norm, inverse);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            check_cublas(cublasZdscal(blas_dev_, ng, inverse, d_work_, 1),
+                         "Zdscal Davidson direction");
+        }
+    };
     for (int b = 0; b < nb; ++b) {
         const int width = capacity;
         const double* eps = d_eig_ + b;
@@ -1376,12 +1418,7 @@ void DeviceBandSolver::enqueue_sweep() {
             d_ritz_ + static_cast<size_t>(b) * ng, eps, ng, d_work_);
         ATV_CUDA_CHECK(cudaGetLastError());
 
-        check_cublas(
-            cublasDznrm2(
-                blas_dev_, ng,
-                reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
-                d_nrm_ + 0),
-            "Dznrm2 residual");
+        direction_norm(d_nrm_, nullptr);
 
         k_precondition<<<n_blocks(ng), kBlock, 0, stream_>>>(
             d_work_, d_tg_, eps, ng);
@@ -1391,19 +1428,7 @@ void DeviceBandSolver::enqueue_sweep() {
         // Gram-Schmidt passes — same policy as the CPU solver:
         // one pass loses orthogonality at large n_sub and the
         // standard Rayleigh-Ritz drifts below the spectrum.
-        check_cublas(
-            cublasDznrm2(
-                blas_dev_, ng,
-                reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
-                d_nrm_ + 1),
-            "Dznrm2 pre");
-        k_safe_reciprocal<<<1, 1, 0, stream_>>>(d_nrm_ + 1, d_inv_ + 0);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        check_cublas(
-            cublasZdscal(blas_dev_, ng, d_inv_ + 0,
-                         reinterpret_cast<cuDoubleComplex*>(d_work_),
-                         1),
-            "Zdscal pre");
+        direction_norm(d_nrm_ + 1, d_inv_);
         for (int pass = 0; pass < 2; ++pass) {
             check_cublas(
                 cublasZgemv(
@@ -1425,19 +1450,7 @@ void DeviceBandSolver::enqueue_sweep() {
                 "Zgemv project-out");
         }
 
-        check_cublas(
-            cublasDznrm2(
-                blas_dev_, ng,
-                reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
-                d_nrm_ + 2),
-            "Dznrm2 delta");
-        k_safe_reciprocal<<<1, 1, 0, stream_>>>(d_nrm_ + 2, d_inv_ + 1);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        check_cublas(
-            cublasZdscal(blas_dev_, ng, d_inv_ + 1,
-                         reinterpret_cast<cuDoubleComplex*>(d_work_),
-                         1),
-            "Zdscal delta");
+        direction_norm(d_nrm_ + 2, d_inv_ + 1);
 
         accept_direction<<<1, 1, 0, stream_>>>(d_nrm_, state, capacity,
                                                 tolerance_);

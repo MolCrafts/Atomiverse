@@ -514,6 +514,41 @@ Graph teardown merits further investigation: `cuGraphExecDestroy` occupied
 the absence of explicit synchronization calls does not prove nonblocking
 teardown. The CUDA versus CPU speed gate remains open.
 
+### Short Davidson directions on CUDA
+
+QE 7.6 `KS_Solvers/Davidson/regterg.f90:regterg` and
+`KS_Solvers/Davidson/cegterg.f90:cegterg` expand the trial space with
+preconditioned residuals. In the full complex basis the Euclidean norm
+is `L(z) = √Σ_G (Re(z_G)² + Im(z_G)²)` with no Γ multiplicity correction.
+For up to 4096 coefficients, one 256-thread block sums at most 16 terms
+per thread and reduces them with CUB. It records `L(Hψ − εψ)` without
+scaling. Before and after the two projection passes the same kernel
+records the direction norm and multiplies by `1/L` (zero for a zero
+direction). This takes O(N_G) work and fixed block scratch, without
+separate reciprocal and scale launches. The acceptance thresholds and
+independent cuBLAS residual and orbital-norm certification are unchanged.
+Longer directions retain the cuBLAS path.
+
+Tack `c-67cf70bd-d24` succeeded in
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/pw-device-synchronization-both-opt2-a14b`.
+The job rebuilt both solver revisions and passed all 18 tests on each.
+Best of three after warm-up on A100 SM80, one rank, four OpenMP threads,
+one BLAS thread, affinity unset; CPU and QE are from the after phase.
+
+| Deck | CUDA before (s) | CUDA after (s) | CPU (s) | QE (s) | CUDA vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Si₂ | 2.6120 | 2.3394 | 2.5179 | 3.9552 | 1.69x faster than QE | 1.08x faster than CPU |
+| H₃ | 1.2686 | 1.0629 | 0.5142 | 6.1557 | 5.79x faster than QE | 2.07x slower than CPU |
+
+Maximum CUDA errors against live QE were below 1.061e−6 Ha in free energy,
+4.275e−6 Ha/Bohr across force components and 1.180e−5 eV/Å³ across the
+six stresses. Separate CUPTI runs recorded 307.2 and 189.3 ms in the two
+leading cuBLAS norm kernels before, versus 44.8 and 21.8 ms in the new
+kernel. Projected Jacobi remains the largest kernel (385.5 and 309.5 ms).
+Both traces had one certificate, one result transfer and no dropped records.
+H₃ retained 171 host launches at 21 and 25 iterations; its CPU speed gate
+remains open for CUDA.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within
