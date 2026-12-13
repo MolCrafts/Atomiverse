@@ -645,6 +645,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
+        internal::BandTolerance band_tol{AccReal(tol) * AccReal(0.1)};
         std::vector<xt::xarray<std::complex<AccReal>>> wfc_k(
             static_cast<std::size_t>(n_kpts));
         std::vector<std::vector<AccReal>> evals_k(
@@ -665,6 +666,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
             },
             /*diag=*/
             [&]() {
+                davidson_->set_tolerance(band_tol.current());
                 const auto saved_point = ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
@@ -796,7 +798,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                loop_converged_ =
+                    convergence.step(residual) && band_tol.at_target();
+                band_tol.tighten(residual);
                 AccReal e_ha = terms.total;
                 AccReal e_ent_ha = AccReal(0);
                 e_ent_ha = -degauss_ha * entropy_sum;

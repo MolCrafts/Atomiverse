@@ -661,6 +661,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         };
         drive_stages_(ctx, device, budget);
     } else if (use_smear) {
+        cpu::pw::internal::BandTolerance band_tol{1e-6};
         std::vector<std::vector<AccReal>> evals_k(n_kpts);
         loop_->veff = [&](int iter) {
             den.hartree();
@@ -670,7 +671,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         loop_->diagonalize = [&](int iter) {
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, band_tol.current());
                 evals_k[static_cast<std::size_t>(ik)].assign(
                     ws.eigenvalues.begin(), ws.eigenvalues.end());
                 if (static_cast<int>(
@@ -762,7 +763,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                 / cpu::pw::qe_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid));
+            loop_->gate = conv.step(AccReal(s.resid)) && band_tol.at_target();
+            band_tol.tighten(AccReal(s.resid));
         };
         drive_stages_(ctx, device, budget);
     } else {

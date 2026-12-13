@@ -122,13 +122,13 @@ __global__ void k_safe_reciprocal(const double* __restrict__ norm,
 
 /// accept = the three host branches this replaces, evaluated on device.
 ///
-/// Byte-for-byte the CPU predicates: reject a converged band (‖R‖ < 1e-6),
+/// Reject a converged band (‖R‖ < tolerance),
 /// and reject rounding-level remainders before and after Gram-Schmidt
 /// (‖·‖² < 1e-24).
 __global__ void k_accept_flag(const double* __restrict__ nrm,
-                              int* __restrict__ accept) {
+                              double tolerance, int* __restrict__ accept) {
     const double r = nrm[0], p = nrm[1], d = nrm[2];
-    *accept = (r >= 1e-6 && p * p >= 1e-24 && d * d >= 1e-24) ? 1 : 0;
+    *accept = (r >= tolerance && p * p >= 1e-24 && d * d >= 1e-24) ? 1 : 0;
 }
 
 /// R = Hψ − ε·ψ
@@ -677,7 +677,8 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
     }
 }
 
-void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
+void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
+                             double tolerance) {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
         throw std::runtime_error(
@@ -887,7 +888,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                                  1),
                     "Zdscal delta");
 
-                k_accept_flag<<<1, 1, 0, stream_>>>(d_nrm_, d_accept_);
+                k_accept_flag<<<1, 1, 0, stream_>>>(d_nrm_, tolerance, d_accept_);
                 ATV_CUDA_CHECK(cudaGetLastError());
                 int accept = 0;
                 ATV_CUDA_CHECK(cudaMemcpyAsync(&accept, d_accept_, sizeof(int),

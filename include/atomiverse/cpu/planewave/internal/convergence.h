@@ -15,6 +15,19 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
+class BandTolerance {
+  public:
+    explicit BandTolerance(AccReal target);
+
+    AccReal current() const noexcept { return current_; }
+    bool at_target() const noexcept { return current_ == target_; }
+    void tighten(AccReal density_residual);
+
+  private:
+    AccReal target_;
+    AccReal current_;
+};
+
 /// @brief Converged when ‖ρ_out(G) − ρ_in(G)‖₂ < tol after warmup.
 class ConvergenceCheck {
   public:

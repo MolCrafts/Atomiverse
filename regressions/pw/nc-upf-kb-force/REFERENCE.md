@@ -288,3 +288,42 @@ CUDA was 1.03x faster than CPU. Across both revised paths the maximum
 absolute errors against live QE were 3.63e−7 Ha in free energy, 5.75e−7
 Ha/Bohr in total force, 3.40e−7 Ha/Bohr in KB force and 3.42e−7 eV/Å³
 in stress (rounded up). Every omission control still failed as required.
+
+## Adaptive Davidson residuals for restricted smearing
+
+In Tack profile `c-47a4e6eb-85d`, 17 CPU Davidson solves took 6.248 s,
+including 2.228 s for 1,021 Hamiltonian applications. Nine FFT plan sets
+took 0.012 s and force assembly took 0.043 s. The subsequent incremental
+test link used stale objects; the timing comparison below uses a separate
+uninstrumented job that explicitly rebuilt all changed translation units.
+
+QE 7.6 adjusts `ethr` during SCF (`PW/src/electrons.f90`, `electrons_scf`,
+and `PW/src/c_bands.f90`, `c_bands`). The live output here goes from
+1.03e−3 on step two to 5.01e−4 on step three. Rather than equate an
+eigenvalue change with a residual norm, Atomiverse uses its unmixed density
+residual rᵢ = ‖ρout − ρin‖₂ to schedule the band residual threshold in Ha:
+
+    τ₀ = max(τfinal, 1e−3)
+    τᵢ₊₁ = max(τfinal, min(τᵢ, 0.1 rᵢ))
+
+This scalar update costs O(1) and reuses the existing density reduction.
+It avoids expanding early subspaces for bands already below τᵢ, saving
+O(N log N) FFT work per omitted Hamiltonian application on an N-point grid.
+SCF can only finish after a solve using the original τfinal (CPU 0.1 times
+the SCF tolerance; CUDA 1e−6 Ha) and the original density test. No bands,
+occupation tails, entropy terms or force/stress contractions are removed.
+
+Clean Tack job `c-ee114c29-1b1`, run `396599a06674491a9b12d74c0ec15612`,
+one A100, one MPI rank, four OpenMP threads, one BLAS thread, best of three
+whole-process times after one warmup per executable:
+
+| Wall seconds | QE 7.6 | CPU | CUDA |
+| --- | ---: | ---: | ---: |
+| Fixed threshold | 5.6412 | 7.4977 | 7.3398 |
+| Adaptive threshold | 5.6755 | 4.0017 | 7.2449 |
+
+CPU was 1.87x faster than before and 1.42x faster than QE. CUDA was
+1.01x faster than before but 1.28x slower than QE and 1.81x slower than
+CPU. The CUDA target remains open. All archived, live and CPU/CUDA checks
+passed for free energy, each total and KB force component and all six stress
+components. Removing the KB term still failed the force check.
