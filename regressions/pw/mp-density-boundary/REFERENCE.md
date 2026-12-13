@@ -270,9 +270,18 @@ Zero has just a cosine column, with an additional `1/√2` for each zero
 index in this formula. Add the kinetic diagonal. Solve both FP64 symmetric
 matrices with `cusolverDnXsyevBatched`, check each retained eigenvector's
 physical residual against `1e−10 Ha`, rotate back to complex coefficients,
-and transform all ten columns together. The one-step `GammaMp` unit applies
+and retain both spin blocks for the final tensor. The one-step `GammaMp` unit applies
 the production CPU FFT Hamiltonian to each returned column using independent
 CPU Davidson eigenvalues; it also compares μ, signed occupations and −TS.
+
+At Γ each reconstructed column obeys `Cσ(−G) = conj(Cσ(G))`, so its
+unnormalized inverse transform is real. Scatter `Cα + i Cβ` per band:
+linearity gives `z = ψα + i ψβ` after one complex inverse FFT. Accumulate
+`Σ fα (Re z)² / Ω` and `Σ fβ (Im z)² / Ω` separately, not `|z|²`.
+This halves the orbital grid from `2BR` to `BR` complex values and the
+inverse batch from ten to five transforms on H₃, with `O(BG)` packing
+work. The unit checks every projected mode of each spin against the direct
+sum `Σₙ fσₙ Σ_{G−G′=K} Cσₙ(G) conj(Cσₙ(G′)) / Ω` on the skew −xx cell.
 
 The Gaussian seed, safeguarded squared-count refinement and sign-bracket
 fallback follow the CPU `find_fermi_level` convention corresponding to QE
@@ -371,3 +380,19 @@ Two earlier paired jobs failed in the harness: `mp-boundary-paired-impl-r13`
 (`c-de2d8084-d8d`) linked tests with the diagnostic-only setup symbol;
 `mp-boundary-paired-retry-r13` (`c-771bd9d4-f76`) omitted the standalone
 GammaMp and DeviceDensity test targets. The successful job corrected both.
+
+### Packed Γ spin orbitals (A100)
+
+Tack `mp-boundary-cuda-port-r13` (`c-7fbe2182-30b`, succeeded) passed
+`GammaMp.RetrieveMatchesCpuHamiltonianAndSharedSignedFilling` and all nine
+paired starts in `compare_cuda.py`. Maximum CUDA errors against live QE 7.6
+were 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr across nine force components
+and 1.475e−6 eV/Å³ across six stresses. Against CPU the respective maxima
+were below 4.22e−15, 1.41e−13 and 1.18e−13 in the same units. Medians of
+three fresh starts per deck, one rank and one OpenMP/BLAS thread:
+
+| State | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.6881 / 0.5665 / 0.7375 | 10.04x faster than QE | 7.71x faster than QE | 1.30x slower than CPU |
+| plus-xx | 5.4567 / 0.5670 / 0.7492 | 9.62x faster than QE | 7.28x faster than QE | 1.32x slower than CPU |
+| minus-xx | 5.6447 / 0.5800 / 0.7308 | 9.73x faster than QE | 7.72x faster than QE | 1.26x slower than CPU |

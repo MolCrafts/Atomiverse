@@ -91,4 +91,31 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     EXPECT_LT(*std::min_element(weights.begin(), weights.end()), 0.);
     for (int index = 0; index < 2 * bands; ++index)
         EXPECT_NEAR(weights[index], expected.occ[index], 1e-9);
+
+    const auto& wave = problem.mesh.gv_k[0];
+    const auto& sphere = problem.gv0;
+    std::vector<std::complex<double>> density_modes(sphere.count());
+    for (int spin = 0; spin < 2; ++spin) {
+        ASSERT_EQ(cudaMemcpy(density_modes.data(), state.density[spin],
+                             density_modes.size() * sizeof(density_modes[0]),
+                             cudaMemcpyDeviceToHost), cudaSuccess);
+        for (int mode = 0; mode < sphere.count(); ++mode) {
+            std::complex<double> sum{};
+            for (int left = 0; left < size; ++left) {
+                for (int right = 0; right < size; ++right) {
+                    if (wave.h[left] - wave.h[right] != sphere.h[mode]
+                        || wave.k[left] - wave.k[right] != sphere.k[mode]
+                        || wave.l[left] - wave.l[right] != sphere.l[mode])
+                        continue;
+                    for (int band = 0; band < bands; ++band) {
+                        const int index = spin * bands + band;
+                        const auto* column = coefficients.data() + index * size;
+                        sum += weights[index] * column[left] * std::conj(column[right]);
+                    }
+                }
+            }
+            EXPECT_LT(std::abs(density_modes[mode] - sum / problem.ions.vol_bohr), 1e-12)
+                << spin << " mode " << mode;
+        }
+    }
 }

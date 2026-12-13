@@ -42,20 +42,27 @@ __global__ void assemble(const Complex* potential, const Mode* modes,
     matrix[index] = element + (row == col ? modes[row].kinetic : 0.);
 }
 
-__global__ void unpack(const double* vectors, const Mode* modes, int size,
-                       int bands, Complex* coefficients, Complex* grid, int points) {
-    const int row = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row >= size) return;
-    const int band = blockIdx.y;
-    const auto* column = vectors + (band / bands * size + band % bands) * size;
-    const int partner = modes[row].partner;
+__device__ Complex coefficient(const double* column, int row, int partner) {
     Complex value{column[row], 0.};
     if (partner != row) {
         value.x = M_SQRT1_2 * column[min(row, partner)];
         value.y = (row < partner ? -M_SQRT1_2 : M_SQRT1_2) * column[max(row, partner)];
     }
-    coefficients[band * size + row] = value;
-    grid[band * points + modes[row].bin] = value;
+    return value;
+}
+
+__global__ void pack_spins(const double* vectors, const Mode* modes, int size,
+                           int bands, Complex* coefficients, Complex* grid, int points) {
+    const int row = threadIdx.x;
+    if (row >= size) return;
+    const int band = blockIdx.x;
+    const auto* column = vectors + band * size;
+    const auto mode = modes[row];
+    const auto alpha = coefficient(column, row, mode.partner);
+    const auto beta = coefficient(column + size * size, row, mode.partner);
+    coefficients[band * size + row] = alpha;
+    coefficients[(bands + band) * size + row] = beta;
+    grid[band * points + mode.bin] = {alpha.x - beta.y, alpha.y + beta.x};
 }
 
 __global__ void check_ritz(const double* matrix, const double* vectors,
@@ -166,14 +173,15 @@ __global__ void fill(const double* values, const double2* diagnostics,
     if (!(fabs(packet->count - electrons) <= 1e-10)) packet->error = 3;
 }
 
-__global__ void orbital_density(const Complex* grid, const double* weights,
+__global__ void orbital_density(const Complex* grid, const double* weights, int spin,
                                 int bands, int points, double volume, double* output) {
     const int point = blockIdx.x * blockDim.x + threadIdx.x;
     if (point >= points) return;
     double total = 0.;
     for (int band = 0; band < bands; ++band) {
         const auto value = grid[band * points + point];
-        total += weights[band] * (value.x * value.x + value.y * value.y);
+        const double orbital = spin == 0 ? value.x : value.y;
+        total += weights[band] * orbital * orbital;
     }
     output[point] = total / volume;
 }
@@ -295,7 +303,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     state.info = state.reserve<int>(2);
     state.packet = state.reserve<Packet>(1);
     state.coefficients = state.reserve<Complex>(2 * bands * size);
-    state.grid = state.reserve<Complex>(2 * bands * points);
+    state.grid = state.reserve<Complex>(bands * points);
     check(cusolverDnCreate(&state.solver));
     check(cusolverDnSetStream(state.solver, stream));
     check(cusolverDnCreateParams(&state.params));
@@ -306,7 +314,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     if (host_bytes) throw std::runtime_error("Gamma MP requires device-only eigensolver workspace");
     state.work = state.reserve<double>((state.workspace + sizeof(double) - 1) / sizeof(double));
     int dimensions[] = {sphere.nz, sphere.ny, sphere.nx};
-    if (cufftPlanMany(&state.transform, 3, dimensions, nullptr, 1, points, nullptr, 1, points, CUFFT_Z2Z, 2 * bands) != CUFFT_SUCCESS ||
+    if (cufftPlanMany(&state.transform, 3, dimensions, nullptr, 1, points, nullptr, 1, points, CUFFT_Z2Z, bands) != CUFFT_SUCCESS ||
         cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
         throw std::runtime_error("Gamma MP orbital FFT setup");
     ATV_CUDA_CHECK(cudaMemcpyAsync(state.modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
@@ -329,14 +337,14 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         check_ritz<<<2 * bands, 128, 0, stream>>>(state.matrix, state.vectors, state.values, size, bands, state.errors);
         fill<<<1, 32, 0, stream>>>(state.values, state.errors, state.info, size, bands, width,
                                    problem.ions.n_elec, state.weights, state.packet);
-        ATV_CUDA_CHECK(cudaMemsetAsync(state.grid, 0, 2 * bands * points * sizeof(Complex), stream));
-        unpack<<<dim3(1, 2 * bands), 128, 0, stream>>>(state.vectors, state.modes, size, bands,
-                                                       state.coefficients, state.grid, points);
+        ATV_CUDA_CHECK(cudaMemsetAsync(state.grid, 0, bands * points * sizeof(Complex), stream));
+        pack_spins<<<bands, 128, 0, stream>>>(state.vectors, state.modes, size, bands,
+                                             state.coefficients, state.grid, points);
         if (cufftExecZ2Z(state.transform, state.grid, state.grid, CUFFT_INVERSE) != CUFFT_SUCCESS)
             throw std::runtime_error("Gamma MP orbital transform");
         for (int spin = 0; spin < 2; ++spin) {
-            orbital_density<<<(points + 255) / 256, 256, 0, stream>>>(state.grid + spin * bands * points,
-                state.weights + spin * bands, bands, points, state.volume, den.d_rho_r_acc_);
+            orbital_density<<<(points + 255) / 256, 256, 0, stream>>>(state.grid,
+                state.weights + spin * bands, spin, bands, points, state.volume, den.d_rho_r_acc_);
             den.collect_spin_out(spin);
         }
         ATV_CUDA_CHECK(cudaGetLastError());
