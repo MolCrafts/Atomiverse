@@ -840,6 +840,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
         xt::xarray<std::complex<AccReal>> rho_out[2];
         int iter_log = 0;
         const int n_occ[2] = {n_alpha, n_beta};
+        const int local_points = result_.n_kpts_local;
+        std::vector<xt::xarray<std::complex<AccReal>>> trials(
+            static_cast<std::size_t>(2 * local_points));
 
         ensure_driver_built_(
             /*veff=*/
@@ -878,6 +881,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
                          ik += layout.nprocs) {
                         ws.bind(prob.mesh.point(ik));
 
+                        auto& trial =
+                            trials[s * local_points + ik / layout.nprocs];
+                        std::swap(ws.wfc, trial);
                         davidson_->step(ws);
 
                         const AccReal weight = prob.mesh.kg.weights[ik];
@@ -886,6 +892,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                         density_->accumulate_kpoint(ws, weight, n_occ[s],
                                                     AccReal(1));
+                        std::swap(ws.wfc, trial);
 
                         ws.bind(saved_point);
                     }
@@ -930,6 +937,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
             });
 
         const bool conv = drive_stage_loop_(max_iter, result_, frame);
+        if (local_points > 0)
+            ws.wfc =
+                std::move(trials[(n_beta > 0 ? 2 : 1) * local_points - 1]);
         if (conv) {
             if (log_rank0)
                 ATV_INFO("[pw] converged iter={} energy_ry={:.8f} mag={}",

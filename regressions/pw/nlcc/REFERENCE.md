@@ -273,3 +273,35 @@ CPU was 1.33x faster than the baseline and 1.04x faster than QE, below
 the target of 1.20x faster than QE. A100 was 2.21x faster than CPU and
 2.30x faster than QE. Maximum CPU errors against QE were 7.780e−7 Ha,
 1.855e−6 Ha/Bohr and 4.162e−5 eV/Å³.
+
+## Fixed UKS Davidson guesses (optimization round 2)
+
+Tack `c-d25bc3d6-66d` measured 4.630 s in 112 UKS Davidson calls across
+the two fixed-spin decks, versus 4.278 s in spin XC. The previous solve
+usually supplied orbitals from the opposite spin. Following QE 7.6
+`PW/src/c_bands.f90:c_bands` (`get_buffer` and `save_buffer`), retain
+coefficients by spin and local k-point for the duration of one SCF run.
+
+At iteration `j`, start from `orth([atomic or kinetic seeds, C(σ,k,j−1)])`.
+The first solve has only the seeds. Recompute all Hamiltonian images and
+test `H(σ,k,j) C − C ε` with the unchanged Davidson tolerance. No eigenvalue,
+occupation or density is reused. Swapping buffers costs constant time per
+solve and stores `O(Σ_{σ,k local} Nbands NG(k))` coefficients. The final
+band extraction still receives the last occupied channel's trial block.
+
+Tack `c-f5739263-043` passed 11 CPU and 3 CUDA units, live and archived
+checks, and signed NLCC changes. Warm best of three per deck in seconds,
+one MPI rank, `OMP_NUM_THREADS=1` and `OPENBLAS_NUM_THREADS=1`:
+
+| Case | QE 7.6 | CPU before | CPU after | A100 |
+| --- | ---: | ---: | ---: | ---: |
+| RKS off | 4.033 | 3.302 | 3.316 | 2.006 |
+| RKS on | 4.137 | 3.356 | 3.372 | 2.032 |
+| UKS off | 6.281 | 6.820 | 6.031 | 2.641 |
+| UKS on | 5.974 | 6.360 | 5.615 | 2.556 |
+| Total | 20.426 | 19.839 | 18.334 | 9.236 |
+
+CPU was 1.08x faster than before and 1.11x faster than QE, below the
+target of 1.20x faster than QE. A100 was 1.99x faster than CPU and 2.21x
+faster than QE. Maximum CPU errors against QE were 7.780e−7 Ha,
+1.855e−6 Ha/Bohr and 4.162e−5 eV/Å³.
