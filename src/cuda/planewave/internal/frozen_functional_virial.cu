@@ -293,6 +293,23 @@ void certify_frozen_derivatives(
         want_stress, out, force_scale, hartree_ev, volume);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
+FrozenLocalTable::FrozenLocalTable(const host::PWIons& ions,
+                                   const host::GVectorList& modes, bool stress)
+    : value(ions.species.size() * modes.count()),
+      slope(stress ? value.size() : 0) {
+    for (int mode = 0; mode < modes.count(); ++mode) {
+        const auto norm = modes.g[mode].norm();
+        for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+            const auto index = kind * modes.count() + mode;
+            const auto jet = host::nc_vloc_fourier_jet(
+                *ions.species[kind], norm, ions.vol_bohr);
+            value[index] = jet.value;
+            if (stress)
+                slope[index] = jet.slope;
+        }
+    }
+}
+
 struct FrozenFunctionalWorkspace::Impl {
     const cpu::Frame& frame;
     const AccReal volume_bohr;
@@ -384,7 +401,7 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& gamma_modes, int nb, cpu::xc::XCType type,
          electronic::Smearing kind, double width,
          std::optional<FixedSpinOccupations> spin, cudaStream_t s,
-         bool want_force, bool want_stress)
+         bool want_force, bool want_stress, std::optional<FrozenLocalTable> table)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), fixed_spin(spin), ng(gamma_modes.count()),
           ng0(density_modes.count()), natoms(f.nlocal()), functional(type),
@@ -470,24 +487,19 @@ struct FrozenFunctionalWorkspace::Impl {
             atom_species.assign(ions.atom_species.begin(),
                                 ions.atom_species.end());
             const auto local_extent = ions.species.size() * std::size_t(ng0);
-            local_value.resize(local_extent);
-            if (need_stress) {
-                local_slope.resize(local_extent);
+            if (!table)
+                table.emplace(ions, density_modes, need_stress);
+            require(table->value.size() == local_extent
+                        && table->slope.size() == (need_stress ? local_extent : 0),
+                    "frozen local table extent");
+            local_value = std::move(table->value);
+            local_slope = std::move(table->slope);
+            if (need_stress)
                 structure.resize(local_extent);
-            }
             for (int i = 0; i < ng0; ++i) {
                 const auto& g = density_modes.g[i];
                 for (int a = 0; a < 3; ++a)
                     G[a].push_back(g[a]);
-                const auto norm = g.norm();
-                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                    const auto j = kind * ng0 + i;
-                    const auto jet = host::nc_vloc_fourier_jet(
-                        *ions.species[kind], norm, ions.vol_bohr);
-                    local_value[j] = jet.value;
-                    if (need_stress)
-                        local_slope[j] = jet.slope;
-                }
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);
@@ -1071,9 +1083,10 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& gamma_modes, int b, cpu::xc::XCType type,
     electronic::Smearing kind, double width,
     std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
-    bool stress)
+    bool stress, std::optional<FrozenLocalTable> table)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, gamma_modes, b, type,
-                                   kind, width, spin, stream, force, stress)) {}
+                                   kind, width, spin, stream, force, stress,
+                                   std::move(table))) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
     DeviceDensity& den, DeviceBandSolver& solver,
