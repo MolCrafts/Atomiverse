@@ -668,6 +668,10 @@ Complete-method solves stay outside unit tests: archived cases go to
   1.91e-5 Ha/Bohr and 3.64e-5 eV/Å³ over every force and stress component.
   The full-mesh H₃ PBE stress-only and combined traces each show one SCF,
   one final sweep (16 spin/k solves), one tensor and no numerical fallback.
+  CPU recheck `c-b54a43f8-221` passed all 20 live comparisons and eight
+  controls, including fresh MPI2 and independent deformation runs. The
+  same two request shapes used eight final solves for full-mesh Si₂
+  PBEsol and two for H₃ PBE Γ, each with one analytic tensor.
   This does not qualify MP2/3, nominally empty spin channels, MP response
   or the compressed H₃ LSDA sample.
 - [x] `pw-analytic-stress-cuda-gamma-uks`: two immutable final spin ensembles,

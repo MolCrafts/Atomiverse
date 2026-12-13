@@ -20,6 +20,13 @@ for that setting.
 | PW / QE 7.6 | Ten Γ Si₂ RKS and skew H₃ UKS cases (including PW86PBE and PBE controls) plus [displaced NC-UPF Si₂](../../regressions/pw/nc-upf-kb-force/REFERENCE.md), 0.02 Ry Fermi–Dirac, plus skew Γ H₂O at fixed PBE occupations | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
 | GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and single-grid H₃ UKS with two k points or with the full and inversion-reduced four-point meshes. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
 
+The standalone [MP1 matrix](../../regressions/pw/mp1-stress/REFERENCE.md)
+uses the same PW limits. Run `python3 benchmarks/periodic/mp1_stress.py CPU_DIR
+--pins PINS.jsonl` for the CPU gate. With `--cuda-logs CUDA_DIR`, each CUDA
+measurement is checked against both QE and the CPU combined result, using
+the signed components before taking absolute differences. The two directories
+must be distinct. This option does not run either solver.
+
 For each implemented PW or GPW CUDA case, every cold and warm sample is compared
 with the CPU result for the same geometry, controls, phase and repeat, as well
 as with QE or CP2K, respectively. Both comparisons use the tolerances above. The matrix labels

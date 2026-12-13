@@ -42,13 +42,14 @@ def parse(text):
     )
     forces = []
     if force_blocks:
-        forces = [
-            [float(v) for v in row]
-            for row in re.findall(
-                r"atom\s+\d+\s+type\s+\d+\s+force\s*=\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)",
-                force_blocks[-1],
-            )
-        ]
+        rows = re.findall(
+            r"atom\s+(\d+)\s+type\s+\d+\s+force\s*=\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)",
+            force_blocks[-1],
+        )
+        for expected, (atom, *components) in enumerate(rows, start=1):
+            if int(atom) != expected:
+                raise ValueError("Missing or unordered QE total force row")
+            forces.append([float(value) for value in components])
     result = {
         "engine": next(
             (line.strip() for line in text.splitlines() if "Program PWSCF" in line),

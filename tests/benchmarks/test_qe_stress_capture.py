@@ -61,3 +61,9 @@ def test_unfinished_external_output_cannot_claim_convergence_or_stress():
     assert not result["converged"]
     assert result["stress_tensor_ry_bohr3"] is None
     assert result["forces_ry_bohr"] == []
+
+
+def test_parse_rejects_duplicate_total_force_indices():
+    with pytest.raises(ValueError, match="unordered"):
+        capture.parse("Forces acting on atoms\natom 1 type 1 force = 1 2 3\n"
+                      "atom 1 type 1 force = 4 5 6\nTotal force = 9\n")

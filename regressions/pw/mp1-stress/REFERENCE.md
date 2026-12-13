@@ -57,7 +57,38 @@ H₃ density shell gains ±(1,−4,−4) in five samples at 1e-5 and one at
 (Tack `c-09a3abd4-51f`).
 Run `python3 benchmarks/periodic/mp1_stress.py "$JOB" --pins "$JOB/pins.jsonl"`.
 
+For a second backend, add `--cuda-logs DIR` with the same filenames in a
+separate directory, excluding the CPU-only `.mpi` controls. A driver must
+emit its single `MP1` row only after convergence and charge checks. Each row
+contains free energy (Ha), signed entropy energy (Ry), magnetization,
+six stresses (eV/Å³) and, except for `stress` and `fd`, three forces per
+atom (Ha/Bohr) in deck order. The checker rejects nonfinite, duplicate or
+wrong-length rows. In the JSON output `qe` and `serial` refer to the live
+pin and CPU combined result respectively. CUDA controls also compare with
+`cuda_combined`. Rotation applies to each reference before comparison.
+
 ## Acceptance record
+
+The 2026-12-13 recheck used fresh QE 7.6 output from Tack `c-46800910-6e0`
+(`mp1-requal-cpu-live`, run `e6de03d5aae44569878f74b48dc3cd27`). All 20
+captures completed before that job failed to install the locked cxxbridge
+dependency. Tack `c-b54a43f8-221` (`mp1-requal-cpu-final`, run
+`1a08dd70c79b47159f623357629657e3`) installed `cxxbridge-cmd` 1.0.205
+offline from the vendor directory without `--locked`, verified the raw
+hashes and parsed observables, then passed 37 CTests, 11 Python units and
+all 28 CPU records. Both MPI2 and both twelve-SCF deformation controls
+were regenerated. Maximum absolute combined errors were 1.540e-6 Ha,
+1.902e-5 Ha/Bohr and 3.633e-5 eV/Å³.
+
+Job-only counters recorded one final sweep, one assembly and no numerical
+stress calls per combined and stress-only request. The two modes agreed
+on final solve counts and auxiliary occupations:
+
+| Case | Solves | Minimum | Maximum | Absolute charge residual (e) |
+| --- | ---: | ---: | ---: | ---: |
+| H₃ PBE full | 16 | −0.030709 | 1.033977 | 4.20e-11 |
+| Si₂ PBEsol full | 8 | −0.026862 | 2.070727 | 1.49e-11 |
+| H₃ PBE Γ | 2 | −0.004877 | 1.005833 | 4.45e-16 |
 
 Tack `c-4f759c7c-23b` (`pw-analytic-stress-cpu-mp-stable`) passed 39 scoped
 CTest units, all 20 live combined comparisons, the Si₂ PBEsol full-mesh
@@ -80,6 +111,10 @@ and replayed all 28 measurements against the archived pins.
 
 ## Algorithm provenance (QEF/q-e, tag qe-7.6)
 
+- `PW/src/weights.f90:weights/weights_only` routes the shared-charge
+  calculation through `PW/src/gweights.f90:gweights/gweights_only`.
+  `PW/src/stress.f90:stress` collects the kinetic and projector terms
+  alongside local, Hartree, XC and Ewald terms once per reference cell.
 - `Modules/wgauss.f90:wgauss`, `w1gauss.f90:w1gauss`,
   `w0gauss.f90:w0gauss/w2gauss`, `PW/src/efermig.f90:efermig`,
   `bisection_find_efermi`, `newton_minimization`, `PW/src/sumkg.f90:sumkg*`
