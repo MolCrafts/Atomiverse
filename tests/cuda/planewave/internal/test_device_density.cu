@@ -644,8 +644,7 @@ TEST(DeviceDensity, MixSpinDeviceStopPreservesAcceptedChannelsAndTotal) {
     cpupw::PWWorkspace workspace;
     build_problem(problem, workspace);
     DeviceDensity density(problem.grid(), workspace.density().total, kMixBeta,
-                          kDepth, XCType::LSDA, true, 5, 3, 8, nullptr, true);
-    EXPECT_THROW(density.mix_spin(0), std::logic_error);
+                          kDepth, XCType::LSDA, true, 5, 3, 8);
     int* stopped = nullptr;
     ASSERT_EQ(cudaMalloc(&stopped, sizeof(int)), cudaSuccess);
     std::unique_ptr<int, decltype(&cudaFree)> flag(stopped, cudaFree);

@@ -110,7 +110,6 @@ class DeviceDensity {
     /// @param n_beta      Occupied ↓ bands (spin path only; may be 0).
     /// @param n_elec      Valence electron count used for the spin seed.
     /// @param borrowed_stream Parent execution stream; null creates an owned one.
-    /// @param device_spin_mix Use only the device-stopped spin mixer.
     /// @throws std::invalid_argument if `pulay_depth < 1`, the problem has
     ///         an empty G-sphere / FFT grid, or `xc` has no device kernel.
     /// @throws std::runtime_error on any CUDA / cuFFT / cuBLAS failure.
@@ -118,8 +117,7 @@ class DeviceDensity {
                   std::span<const std::complex<AccReal>> initial_density,
                   double mix_beta, int pulay_depth, cpu::xc::XCType xc,
                   bool spin_polarized = false, int n_alpha = 0, int n_beta = 0,
-                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr,
-                  bool device_spin_mix = false);
+                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
     ~DeviceDensity();
     DeviceDensity(const DeviceDensity&) = delete;
     DeviceDensity& operator=(const DeviceDensity&) = delete;
