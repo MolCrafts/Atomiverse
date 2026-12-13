@@ -327,3 +327,35 @@ CPU was 1.87x faster than before and 1.42x faster than QE. CUDA was
 CPU. The CUDA target remains open. All archived, live and CPU/CUDA checks
 passed for free energy, each total and KB force component and all six stress
 components. Removing the KB term still failed the force check.
+
+## CUDA frozen-operator setup: exact radial shells
+
+Tack `c-347cde70-945`, run `fba9a19c53824566b11c6ae651631956`, profiled
+the baseline separately from the timed runs. Preparing 65,267 local modes
+took 5.537 s and 49,302 projector rows took 0.658 s. By contrast, 16
+Davidson solves took 0.409 s with one solver FFT plan.
+
+For the `PW/src/force_us.f90:force_us` and `PW/src/stress.f90:stress`
+observables described above, CUDA setup now uses the CPU frozen operator's
+exact-radius reuse. Per species, tabulate `(V(g), V′(g))` at `g = |G|`;
+per radial projector, tabulate `(R(q), R′(q)/q)` at `q = |G+k|`. Only
+equal floating-point radii share a result, including the analytic zero
+limits. The tables expire after each channel. Every mode keeps its own
+phase, direction and original position in the device arrays. For M modes,
+S distinct radii and L radial mesh points, expected work per channel drops
+from O(ML) to O(M + SL), with O(S) temporary host storage.
+
+Best of three whole-process wall times after one warmup, one A100, one MPI
+rank, four OpenMP threads and one BLAS thread, without instrumentation:
+
+| Wall seconds | QE 7.6 | CPU | CUDA |
+| --- | ---: | ---: | ---: |
+| Before | 5.6323 | 3.9989 | 7.3416 |
+| Exact radial shells | 5.6705 | 3.9722 | 1.1537 |
+
+CUDA was 6.36x faster than before, 3.44x faster than CPU and 4.92x faster
+than QE. CPU was 1.43x faster than QE. All archived, live and cross-backend
+checks passed, including the KB omission control. In `final-cuda-3` the
+absolute free-energy error against live QE was 3.71e−7 Ha or less; maximum
+component errors were below 5.87e−7 Ha/Bohr for total forces, 3.09e−7
+Ha/Bohr for KB forces and 3.39e−7 eV/Å³ for stress.

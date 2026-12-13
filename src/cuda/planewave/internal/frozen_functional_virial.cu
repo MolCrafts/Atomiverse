@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 namespace ATV::cuda::pw::internal {
 namespace dev = ::ATV::cuda::pw::internal;
 namespace host = ::ATV::cpu::pw::internal;
@@ -485,19 +486,24 @@ struct FrozenFunctionalWorkspace::Impl {
                 local_slope.resize(local_extent);
                 structure.resize(local_extent);
             }
+            for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+                std::unordered_map<AccReal, host::LocalFourierJet> shells;
+                for (int i = 0; i < ng0; ++i) {
+                    const auto norm = density_modes.g[i].norm();
+                    auto [shell, inserted] = shells.try_emplace(norm);
+                    if (inserted)
+                        shell->second = host::nc_vloc_fourier_jet(
+                            *ions.species[kind], norm, ions.vol_bohr);
+                    const auto j = kind * ng0 + i;
+                    local_value[j] = shell->second.value;
+                    if (need_stress)
+                        local_slope[j] = shell->second.slope;
+                }
+            }
             for (int i = 0; i < ng0; ++i) {
                 const auto& g = density_modes.g[i];
                 for (int a = 0; a < 3; ++a)
                     G[a].push_back(g[a]);
-                const auto norm = g.norm();
-                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                    const auto j = kind * ng0 + i;
-                    const auto jet = host::nc_vloc_fourier_jet(
-                        *ions.species[kind], norm, ions.vol_bohr);
-                    local_value[j] = jet.value;
-                    if (need_stress)
-                        local_slope[j] = jet.slope;
-                }
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);
@@ -517,14 +523,19 @@ struct FrozenFunctionalWorkspace::Impl {
                     {R.size() / ng, couplings.size(), nc->n_proj()});
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
-                for (int j = 0; j < nc->n_proj(); ++j)
+                for (int j = 0; j < nc->n_proj(); ++j) {
+                    std::unordered_map<AccReal, host::ProjectorRadialJet> shells;
                     for (int i = 0; i < ng; ++i) {
-                        const auto jet = host::nc_projector_radial_jet(
-                            *nc, j, (gv.g[i] + gv.kvec).norm());
-                        R.push_back(jet.value);
+                        const auto norm = (gv.g[i] + gv.kvec).norm();
+                        auto [shell, inserted] = shells.try_emplace(norm);
+                        if (inserted)
+                            shell->second =
+                                host::nc_projector_radial_jet(*nc, j, norm);
+                        R.push_back(shell->second.value);
                         if (need_stress)
-                            slope.push_back(jet.slope_over_q);
+                            slope.push_back(shell->second.slope_over_q);
                     }
+                }
             }
             for (int atom = 0; atom < natoms; ++atom) {
                 const int kind = atom_species[atom];
