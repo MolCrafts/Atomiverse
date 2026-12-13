@@ -843,7 +843,8 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Plane-wave DFT | ✓ | ✓ | [pw/rks][pw-rks]; CPU GTH and scalar NC-UPF share one operator path, including mixed-element cells; the independent NC project below has a matched Si₂ energy/full-force pin. CUDA ⊂ CPU |
-| External scalar NC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md): immutable radial data/local callback on existing PW; published Si GTH-PBE-q4, absolute Mermin energy and all six nonzero forces against actual QE. The independent project covers single-species Si₂. Real scalar l≤2; no USPP/PAW/NLCC/spin-orbit |
+| External scalar NC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md): immutable radial data/local callback on existing PW; published Si GTH-PBE-q4, absolute Mermin energy and all six nonzero forces against actual QE. The independent project covers single-species Si₂. Real scalar l≤2; no USPP/PAW/spin-orbit |
+| PW scalar NC nonlinear core correction | ✓ | ○ | [Si₂ core-on/off pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nlcc/REFERENCE.md): skew Γ PBE, FD RKS and fixed populated UKS. Energy including −TS, every Cartesian force and six analytic stress components pass live QE 7.6. NLCC phonon response is excluded. |
 | GPW DFT | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA first product slices |
 | Γ-point RKS | ✓ | ◐ | [gpw/rks][gpw-rks]; CUDA CPU-twin slice |
 | k-point RKS | ✓ | ✓ | [pw/rks][pw-rks] on both; [gpw/rks][gpw-rks] CPU; CUDA GPW remains ◐ |

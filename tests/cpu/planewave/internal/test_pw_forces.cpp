@@ -19,6 +19,33 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
+TEST(PwForces, PwForcesFromBandsUsesNegativeAtomicCorePhase) {
+    using namespace nc_gauge_test;
+    const auto basis = modes(false);
+    PWSetup setup;
+    PWWorkspace workspace;
+    prepare(setup, workspace, potential(1, true), basis, wave(basis));
+    auto& ions = setup.ions;
+    ions.positions = {{M_PI / 2, 0, 0}};
+    ions.atom_species = {0};
+    ions.ionic_charges = {1};
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(5);
+    frame.span(kAtom_x)[0] =
+        units::convert(M_PI / 2, units::Length::Bohr, units::Length::Angstrom);
+    frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    GVectorList grid;
+    grid.g = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}};
+    FinalBandState state;
+    state.orbital_density_G.resize(3);
+    state.core_potential_G = {0, 1, 1};
+    ions.core.density.resize(3);
+    ions.core.shell = {0, 1, 1};
+    ions.core.value = {{0, .5 / ions.vol_bohr}};
+    const auto forces = pw_forces_from_bands(frame, ions, grid, {}, {}, state);
+    EXPECT_NEAR(forces[0][0], units::kHartreePerBohrInEvPerAngstrom, 1e-10);
+}
+
 // No SCF or XC point law: force is linear in the supplied occupation when its
 // orbital density scales with that occupation. One ion avoids a large ionic
 // background obscuring the tiny electronic force. Signed controls test only

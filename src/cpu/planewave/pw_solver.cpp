@@ -1138,7 +1138,8 @@ void PW::evaluate_(const Frame& frame,
             result_.iterations);
     const auto bands =
         internal::extract_final_bands(setup.grid(), setup.ions, setup.mesh,
-                                      ws.density(), ws.wfc, *this, result_);
+                                      ws.density(), ws.wfc, *this, result_, 0,
+                                      forces_out != nullptr);
     if (closed_form) {
         std::vector<Vec3> positions(static_cast<std::size_t>(frame.nlocal()));
         for (int i = 0; i < frame.nlocal(); ++i)

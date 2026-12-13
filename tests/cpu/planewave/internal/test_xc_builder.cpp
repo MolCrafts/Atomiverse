@@ -563,6 +563,53 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin,
 }
 } // namespace
 
+TEST(XCBuilder, StepAugmentsOnlyTheXcDensityAndGradient) {
+    PWWorkspace ws;
+    GVectorList modes;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    const auto core = ws.rho_G;
+    builder.step(ws, cpu::xc::XCType::PBE);
+    const auto baseline = ws.E_xc;
+    ws.core_G = {core.data(), core.size()};
+    builder.step(ws, cpu::xc::XCType::PBE);
+    const auto energy = ws.E_xc;
+    EXPECT_TRUE(std::equal(core.begin(), core.end(), ws.rho_G.begin()));
+    ws.core_G = {};
+    builder.step(ws, cpu::xc::XCType::PBE);
+    EXPECT_EQ(ws.E_xc, baseline);
+    ws.rho_G += core;
+    builder.step(ws, cpu::xc::XCType::PBE);
+    EXPECT_EQ(ws.E_xc, energy);
+}
+
+TEST(XCBuilder, StepSpinSplitsCoreWithoutChangingValenceDoubleCounting) {
+    PWWorkspace ws;
+    GVectorList modes;
+    configure(ws, modes, 2);
+    XCBuilder builder;
+    builder.prepare(ws);
+    auto valence = ws.rho_spin_G;
+    const auto core = ws.rho_G;
+    ws.core_G = {core.data(), core.size()};
+    builder.step_spin(ws, cpu::xc::XCType::PBE);
+    const auto energy = ws.E_xc;
+    AccReal contraction = 0;
+    for (int spin = 0; spin < 2; ++spin)
+        for (int index = 0; index < ws.n_g; ++index) {
+            EXPECT_EQ(ws.rho_spin_G[spin][index], valence[spin][index]);
+            contraction += ws.omega
+                           * std::real(std::conj(valence[spin][index])
+                                       * ws.V_xc_spin_G[spin][index]);
+            ws.rho_spin_G[spin][index] += core[index] * AccReal(.5);
+        }
+    EXPECT_NEAR(ws.e_xc_int_spin, contraction, 1e-12);
+    ws.core_G = {};
+    builder.step_spin(ws, cpu::xc::XCType::PBE);
+    EXPECT_EQ(ws.E_xc, energy);
+}
+
 TEST(XCBuilder, StepMatchesSinglePointValueForUniformDensity) {
     for (auto type : kFunctionals) {
         SCOPED_TRACE(static_cast<int>(type));

@@ -28,7 +28,7 @@ struct RadialStorage {
     }
     ::ATV::electronic::NcProjectorSetView view() const {
         return {radial.r,    radial.rab,      projectors,
-                radial.d_ij, radial.rho_atom, orbitals};
+                radial.d_ij, radial.rho_atom, orbitals, radial.rho_core};
     }
 };
 

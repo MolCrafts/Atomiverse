@@ -137,8 +137,8 @@ std::vector<AccReal> parse_values(std::istream& in,
     std::vector<AccReal> vals;
     std::string line;
     while (std::getline(in, line)) {
-        if (line.find(end_tag) != std::string::npos)
-            break;
+        if (tag_close(line, end_tag))
+            return vals;
         // trim
         auto s = line;
         while (!s.empty() && (s[0] == ' ' || s[0] == '\t'))
@@ -156,7 +156,7 @@ std::vector<AccReal> parse_values(std::istream& in,
             ss >> std::ws;
         }
     }
-    return vals;
+    throw std::invalid_argument("UPF: missing closing tag " + end_tag);
 }
 
 } // namespace
@@ -168,20 +168,35 @@ NcPotentialData read_upf_v1(const std::string& path) {
 
     NcPotentialData upf;
     bool header_seen = false;
+    bool nlcc = false;
+    int mesh_size = 0;
     std::string line;
 
     while (std::getline(f, line)) {
         // Admission fixes the chemical identity and representation before
-        // reading radial tables; a scalar NC operator cannot emulate NLCC,
+        // reading radial tables; a scalar NC operator cannot emulate
         // spin-orbit, ultrasoft or PAW physics.
         if (line.find("<PP_HEADER") != std::string::npos) {
+            if (header_seen)
+                throw std::invalid_argument("UPF: duplicate PP_HEADER");
             line = join_open_tag(f, line);
             if (trim(extract_attr(line, "pseudo_type")) != "NC")
                 throw std::invalid_argument(
                     "UPF: require an explicitly declared scalar NC potential");
             for (const char* flag :
-                 {"is_ultrasoft", "is_paw", "has_so", "core_correction"})
+                 {"is_ultrasoft", "is_paw", "has_so"})
                 require_false_attribute(line, flag);
+            auto core = trim(extract_attr(line, "core_correction"));
+            for (char& letter : core)
+                letter = std::tolower(static_cast<unsigned char>(letter));
+            nlcc = core == "t" || core == "true" || core == "1";
+            if (!nlcc)
+                require_false_attribute(line, "core_correction");
+            if (nlcc && !extract_attr(line, "mesh_size").empty()) {
+                mesh_size = integral_attribute(line, "mesh_size", true);
+                if (mesh_size < 3)
+                    throw std::invalid_argument("UPF: invalid core mesh size");
+            }
             const auto relativistic = trim(extract_attr(line, "relativistic"));
             if (!relativistic.empty() && relativistic != "no"
                 && relativistic != "scalar")
@@ -192,12 +207,24 @@ NcPotentialData read_upf_v1(const std::string& path) {
             upf.l_max = integral_attribute(line, "l_max", false);
             header_seen = true;
         }
-        if (tag_open(line, "PP_NLCC", true)
-            || tag_open(line, "PP_AUGMENTATION", true)
+        if (tag_open(line, "PP_NLCC", true)) {
+            line = join_open_tag(f, line);
+            if (!nlcc || !upf.rho_core.empty()
+                || line.find("/>") != std::string::npos)
+                throw std::invalid_argument(
+                    "UPF: unexpected or duplicate PP_NLCC");
+            upf.rho_core = parse_values(f, "PP_NLCC");
+            if (upf.rho_core.empty()
+                || (!extract_attr(line, "size").empty()
+                    && integral_attribute(line, "size", true)
+                           != static_cast<int>(upf.rho_core.size())))
+                throw std::invalid_argument("UPF: invalid PP_NLCC size");
+        }
+        if (tag_open(line, "PP_AUGMENTATION", true)
             || tag_open(line, "PP_SPIN_ORB", true)
             || tag_open(line, "PP_Q", true))
             throw std::invalid_argument(
-                "UPF: core correction, augmentation and spin-orbit channels "
+                "UPF: augmentation and spin-orbit channels "
                 "are unsupported");
         // PP_MESH
         if (tag_open(line, "PP_MESH")) {
@@ -292,6 +319,10 @@ NcPotentialData read_upf_v1(const std::string& path) {
 
     if (!header_seen)
         throw std::invalid_argument("UPF: missing NC header in " + path);
+    if (nlcc != !upf.rho_core.empty()
+        || (mesh_size && mesh_size != static_cast<int>(upf.r.size())))
+        throw std::invalid_argument(
+            "UPF: inconsistent core correction or mesh");
     // Atomic-unit canonical data begin here. The numerical operators never
     // know the file's Rydberg convention.
     for (auto& value : upf.v_loc)

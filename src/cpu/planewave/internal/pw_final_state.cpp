@@ -85,7 +85,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
                                    PWDensityView density_ref,
                                    const xt::xarray<Complex>& trial,
                                    const PW& method, const PWResult& reference,
-                                   int final_band_count) {
+                                   int final_band_count, bool need_core_force) {
     const AccReal target = AccReal(method.tol) * AccReal(.1);
     if (!(target > 0) || !std::isfinite(target))
         throw std::invalid_argument(
@@ -157,6 +157,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
     try {
         scratch_from_reference(ws, grid, ions.positions, density_ref, trial,
                                spin);
+        ws.core_G = ions.core.density;
         xc.prepare(ws);
         veff.prepare(ws);
         davidson.prepare(ws);
@@ -312,6 +313,26 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
             result.orbital_spin_density_G.push_back(copy(rho));
         for (std::size_t g = 0; g < result.orbital_density_G.size(); ++g)
             result.orbital_density_G[g] += rho[g];
+    }
+    if (!ws.core_G.empty()) {
+        const auto charge = ions.vol_bohr * result.orbital_density_G.front();
+        if (!(std::abs(charge - result.auxiliary_electron_count) < 1e-8))
+            throw std::runtime_error(
+                "PW NLCC: integrated valence differs from occupations");
+    }
+    if (need_core_force && !ws.core_G.empty()) {
+        if (spin) {
+            for (int channel = 0; channel < ns; ++channel)
+                std::copy(result.orbital_spin_density_G[channel].begin(),
+                          result.orbital_spin_density_G[channel].end(),
+                          ws.rho_spin_G[channel].begin());
+            xc.step_spin(ws, method.xc);
+        } else {
+            std::copy(result.orbital_density_G.begin(),
+                      result.orbital_density_G.end(), ws.rho_G.begin());
+            xc.step(ws, method.xc);
+        }
+        result.core_potential_G = copy(ws.V_xc_G);
     }
     AccReal mismatch2 = 0;
     if (spin)

@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +19,20 @@ namespace ATV {
 namespace cpu {
 namespace pw {
 namespace internal {
+
+struct FrozenCore {
+    std::vector<int> shell;
+    std::vector<std::vector<AccReal>> value, derivative;
+    std::vector<std::complex<AccReal>> density, radial_over_q;
+
+    void prepare(
+        const GVectorList& modes,
+        std::span<const std::shared_ptr<const NcPotentialData>> species,
+        AccReal volume);
+    void add_virial(const GVectorList& modes, AccReal volume,
+                    std::span<const std::complex<AccReal>> potential,
+                    std::array<AccReal, 6>& virial) const;
+};
 
 /// Geometry and radial data admitted for this solve, in frame order.
 struct PWIons {
@@ -28,6 +43,7 @@ struct PWIons {
     AccReal ew_total = 0; ///< Includes the QE G=0 term [Ha].
     AccReal vol_bohr = 0;
     int n_elec = 0;
+    FrozenCore core;
 };
 
 /// One owner for each k-dependent operator table. Keep separate owners for

@@ -268,6 +268,19 @@ void unpack(const std::array<AccReal, 6>& v, FrozenOperatorVirial& out) {
     }
 }
 } // namespace
+void FrozenCore::add_virial(const GVectorList& modes, AccReal volume,
+                            std::span<const std::complex<AccReal>> potential,
+                            std::array<AccReal, 6>& virial) const {
+    constexpr int first[] = {0, 1, 2, 0, 0, 1}, second[] = {0, 1, 2, 1, 2, 2};
+    for (std::size_t index = 0; index < radial_over_q.size(); ++index) {
+        const auto scale =
+            volume * std::real(std::conj(potential[index]) * radial_over_q[index]);
+        const auto& vector = modes.g[index];
+        for (int lane = 0; lane < 6; ++lane)
+            virial[lane] += scale * vector[first[lane]] * vector[second[lane]];
+    }
+}
+
 FrozenFunctionalVirial assemble_frozen_functional_virial(
     const PWIons& ions, const GVectorList& density_modes,
     std::span<const GVectorList> modes, std::span<const AccReal> weights,
@@ -332,6 +345,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         scratch.fft_ny = density_modes.ny;
         scratch.fft_nz = density_modes.nz;
         scratch.omega = ions.vol_bohr;
+        scratch.core_G = ions.core.density;
         scratch.fft = std::make_unique<FFTPlan3D>(
             scratch.fft_nx, scratch.fft_ny, scratch.fft_nz);
         scratch.nr = scratch.fft->nr();
@@ -356,7 +370,11 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         else
             xc_scratch.step(scratch, functional);
         out.xc.energy_ha = scratch.E_xc;
-        unpack(xc_scratch.virial_ha(), out.xc);
+        auto virial = xc_scratch.virial_ha();
+        ions.core.add_virial(density_modes, ions.vol_bohr,
+                             {scratch.V_xc_G.data(), scratch.V_xc_G.size()},
+                             virial);
+        unpack(virial, out.xc);
         out.ionic.energy_ha = ionic.total_energy();
         unpack(ionic.virial_ha(), out.ionic);
     } catch (...) {

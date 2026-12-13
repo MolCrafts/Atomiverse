@@ -98,6 +98,7 @@ NcPotentialData::NcPotentialData(
     }
     d_ij.assign(view.coupling.begin(), view.coupling.end());
     rho_atom.assign(view.atomic_density.begin(), view.atomic_density.end());
+    rho_core.assign(view.core_density.begin(), view.core_density.end());
     for (const auto& orbital : view.atomic_orbitals) {
         chi.emplace_back(orbital.radial.begin(), orbital.radial.end());
         lchi.push_back(orbital.l);
@@ -155,6 +156,9 @@ void NcPotentialData::validate() const {
         throw std::invalid_argument(
             "NC potential: atomic density must match the radial mesh");
     require_finite(rho_atom, "NC potential: atomic density must be finite");
+    if (!rho_core.empty() && rho_core.size() != r.size())
+        throw std::invalid_argument("NC potential: core density mesh mismatch");
+    require_finite(rho_core, "NC potential: core density must be finite");
     if (nwfc != static_cast<int>(chi.size()) || chi.size() != lchi.size()
         || chi.size() != oc.size())
         throw std::invalid_argument(

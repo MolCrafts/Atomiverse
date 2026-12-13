@@ -27,6 +27,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
@@ -34,6 +35,74 @@ namespace ATV {
 namespace cpu {
 namespace pw {
 namespace internal {
+
+void FrozenCore::prepare(
+    const GVectorList& modes,
+    std::span<const std::shared_ptr<const NcPotentialData>> species,
+    AccReal volume) {
+    *this = {};
+    if (std::none_of(species.begin(), species.end(),
+                     [](const auto& nc) { return !nc->rho_core.empty(); }))
+        return;
+    if (modes.g.empty() || !std::isfinite(volume) || volume <= 0)
+        throw std::invalid_argument("PW NLCC: invalid density grid or volume");
+    std::map<AccReal, int> shells;
+    shell.reserve(modes.g.size());
+    for (const auto& vector : modes.g) {
+        const auto entry = shells.try_emplace(vector.norm(), shells.size());
+        shell.push_back(entry.first->second);
+    }
+    density.resize(shell.size());
+    radial_over_q.resize(shell.size());
+    value.resize(species.size());
+    derivative.resize(species.size());
+    constexpr AccReal dq = 0.01;
+    for (std::size_t kind = 0; kind < species.size(); ++kind) {
+        const auto& nc = *species[kind];
+        if (nc.rho_core.empty())
+            continue;
+        if (nc.rho_core.size() != nc.r.size() || nc.r.size() < 3)
+            throw std::invalid_argument("PW NLCC: inconsistent core mesh");
+        const auto beyond =
+            std::upper_bound(nc.r.begin(), nc.r.end(), AccReal(10));
+        auto count =
+            std::min(nc.r.size(), std::size_t(beyond - nc.r.begin()) + 1);
+        if (count % 2 == 0)
+            --count;
+        std::vector<AccReal> integrand(count);
+        std::vector<AccReal> table(std::size_t(shells.rbegin()->first / dq) + 4);
+        for (std::size_t sample = 0; sample < table.size(); ++sample) {
+            for (std::size_t index = 0; index < count; ++index) {
+                const auto radius = nc.r[index];
+                const auto argument = sample * dq * radius;
+                const auto sinc = sample && radius > 1e-8
+                                      ? std::sin(argument) / argument
+                                      : 1;
+                integrand[index] = nc.rho_core[index] * radius * radius * sinc;
+            }
+            table[sample] =
+                4 * std::numbers::pi * nc.integrate_radial(integrand) / volume;
+        }
+        value[kind].resize(shells.size());
+        derivative[kind].resize(shells.size());
+        for (const auto& [magnitude, index] : shells) {
+            const auto base = std::size_t(magnitude / dq);
+            const auto px = magnitude / dq - base;
+            const auto ux = 1 - px, vx = 2 - px, wx = 3 - px;
+            const auto* tab = table.data() + base;
+            value[kind][index] = tab[0] * ux * vx * wx / 6
+                                 + tab[1] * px * vx * wx / 2
+                                 - tab[2] * px * ux * wx / 2
+                                 + tab[3] * px * ux * vx / 6;
+            derivative[kind][index] =
+                (-tab[0] * (ux * vx + vx * wx + ux * wx) / 6
+                 + tab[1] * (wx * vx - px * wx - px * vx) / 2
+                 - tab[2] * (wx * ux - px * wx - px * ux) / 2
+                 + tab[3] * (ux * vx - px * ux - px * vx) / 6)
+                / dq;
+        }
+    }
+}
 
 namespace {
 
@@ -488,6 +557,9 @@ static void setup_pw_problem_impl(
     ws.V_eff_G.resize({ng});
     out.V_loc_G.assign(ng, {});
     ws.V_loc_G = out.V_loc_G;
+    auto& core = out.ions.core;
+    core.prepare(gv0, out.ions.species, vol_bohr);
+    ws.core_G = core.density;
     ws.mix_beta = AccReal(0.7); // QE default: mixing_beta = 0.7
     ws.omega = vol_bohr;        // cell volume for real-space integration
     ws.atom_pos_bohr =
@@ -513,6 +585,14 @@ static void setup_pw_problem_impl(
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
             out.V_loc_G[ig] += vg[ig] * phase;
+            if (!nc.rho_core.empty()) {
+                const int index = core.shell[ig];
+                core.density[ig] += phase * core.value[kind][index];
+                const auto magnitude = gv0.g[ig].norm();
+                if (magnitude > 0)
+                    core.radial_over_q[ig] +=
+                        phase * (core.derivative[kind][index] / magnitude);
+            }
             if (integrand.empty())
                 continue;
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).

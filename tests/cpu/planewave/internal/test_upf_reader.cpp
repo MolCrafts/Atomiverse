@@ -98,6 +98,31 @@ TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence) {
     std::remove(nc_fixture_path().c_str());
 }
 
+TEST(UpfReader, ReadUpfV1PreservesPhysicalCoreSamples) {
+    const std::string header = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" "
+                               "core_correction=\"T\"";
+    const std::string section = "<PP_NLCC>\n3 2 -0.125\n</PP_NLCC>";
+    write_nc_fixture(header, section);
+    const auto data = read_upf_v1(nc_fixture_path());
+    EXPECT_EQ(data.rho_core, (std::vector<ATV::AccReal>{3, 2, -.125}));
+    EXPECT_TRUE(data.rho_atom.empty());
+    EXPECT_EQ(data.z_val, 4);
+    std::remove(nc_fixture_path().c_str());
+}
+
+TEST(UpfReader, ReadUpfV1RejectsInconsistentCoreSections) {
+    const std::string header = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" "
+                               "core_correction=\"T\"";
+    for (const auto& section :
+         {"<PP_NLCC>\n1 2\n</PP_NLCC>", "<PP_NLCC>\n1 nan 2\n</PP_NLCC>",
+          "<PP_NLCC size=\"4\">\n1 2 3\n</PP_NLCC>", "<PP_NLCC>\n1 2 3",
+          "<PP_NLCC>\n1 2 3\n</PP_NLCC>\n<PP_NLCC>\n1 2 3\n</PP_NLCC>"}) {
+        write_nc_fixture(header, section);
+        EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
+    }
+    std::remove(nc_fixture_path().c_str());
+}
+
 TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels) {
     const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" ";
     for (const auto& flag :

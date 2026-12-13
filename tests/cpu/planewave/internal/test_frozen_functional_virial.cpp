@@ -19,6 +19,17 @@
 #include <gtest/gtest.h>
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
+
+TEST(FrozenCore, AddVirialAddsOnlyRadialTensorIncludingPhysicalShear) {
+    GVectorList modes;
+    modes.g = {{0, 0, 0}, {1, -2, 3}};
+    FrozenCore core;
+    core.radial_over_q = {0, {1, 2}};
+    const std::vector<std::complex<AccReal>> potential{12, {3, -1}};
+    std::array<AccReal, 6> tensor{1, 1, 1};
+    core.add_virial(modes, 2, potential, tensor);
+    EXPECT_EQ(tensor, (std::array<AccReal, 6>{3, 9, 19, -4, 6, -12}));
+}
 namespace {
 namespace pwt = atv_test::planewave;
 using C = std::complex<AccReal>;

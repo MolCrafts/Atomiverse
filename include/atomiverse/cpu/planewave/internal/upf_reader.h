@@ -8,7 +8,7 @@
 namespace ATV::cpu::pw::internal {
 
 /// Parse the supported XML UPF payload, converting V_local and D from Ry to
-/// Ha once. Unknown/augmentation/core-corrected/spin-orbit models reject.
+/// Ha once. PP_NLCC is a physical density; augmentation and spin-orbit reject.
 NcPotentialData read_upf_v1(const std::string& path);
 
 } // namespace ATV::cpu::pw::internal

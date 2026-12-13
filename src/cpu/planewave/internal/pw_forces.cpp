@@ -40,7 +40,6 @@ namespace {
 MPI_Datatype mpi_real_type() {
     return sizeof(AccReal) == sizeof(double) ? MPI_DOUBLE : MPI_FLOAT;
 }
-#endif
 
 struct MpiLayout {
     int rank = 0;
@@ -50,7 +49,6 @@ struct MpiLayout {
 
 MpiLayout mpi_layout() {
     MpiLayout layout;
-#ifdef ATV_HAS_MPI
     int initialized = 0;
     MPI_Initialized(&initialized);
     if (initialized) {
@@ -58,9 +56,9 @@ MpiLayout mpi_layout() {
         MPI_Comm_size(MPI_COMM_WORLD, &layout.nprocs);
         layout.active = (layout.nprocs > 1);
     }
-#endif
     return layout;
 }
+#endif
 
 std::complex<AccReal> im_l_factor(int l) {
     if (l == 1)
@@ -77,7 +75,11 @@ void accumulate_local_forces(std::span<const Vec3> positions,
                              std::span<const std::complex<AccReal>> rho,
                              std::span<const std::size_t> atom_species,
                              const std::vector<std::vector<AccReal>>& nc_vg,
+                             const FrozenCore& core,
+                             std::span<const std::complex<AccReal>> vxc,
                              std::vector<Vec3>& F_ha_bohr) {
+    if (!core.density.empty() && vxc.size() != gv.g.size())
+        throw std::invalid_argument("PW forces: missing final core potential");
     for (int ig = 0; ig < gv.count(); ++ig) {
         AccReal g2 = gv.g[ig].norm_squared();
         if (g2 < AccReal(1e-16))
@@ -96,6 +98,9 @@ void accumulate_local_forces(std::span<const Vec3> positions,
 
             const AccReal vg_atom = nc_vg[atom_species[ia]][ig];
             AccReal scale = omega * vg_atom * (rho_r * sinph + rho_i * cosph);
+            if (!core.density.empty() && !core.value[atom_species[ia]].empty())
+                scale += omega * core.value[atom_species[ia]][core.shell[ig]]
+                         * (vxc[ig].real() * sinph + vxc[ig].imag() * cosph);
             F_ha_bohr[static_cast<std::size_t>(ia)] =
                 F_ha_bohr[static_cast<std::size_t>(ia)]
                 + Vec3{scale * Gx, scale * Gy, scale * Gz};
@@ -266,7 +271,7 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
         nc_vloc_to_gspace(ions.species, density_modes, ions.vol_bohr);
     accumulate_local_forces(ions.positions, density_modes, ions.vol_bohr,
                             bands.orbital_density_G, ions.atom_species, vloc,
-                            forces);
+                            ions.core, bands.core_potential_G, forces);
     const double conversion = units::convert(1.0, units::Force::HartreePerBohr,
                                              units::Force::eVPerAngstrom);
     std::vector<std::array<double, 3>> result(static_cast<std::size_t>(n));

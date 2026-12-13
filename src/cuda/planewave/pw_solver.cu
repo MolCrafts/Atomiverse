@@ -373,6 +373,8 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame,
     // ── Shared problem assembly (identical to the CPU backend) ──
     cpu::pw::internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh,
                                         prob, ws);
+    if (!prob.ions.core.density.empty())
+        throw std::invalid_argument("CUDA PW: NLCC requires the CPU solver");
 
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     const int n_elec = prob.ions.n_elec;

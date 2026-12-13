@@ -28,6 +28,27 @@ namespace {
 namespace pwt = atv_test::planewave;
 } // namespace
 
+TEST(FrozenCore, PrepareNormalizesZeroModeAndInterpolatesSincDerivative) {
+    auto radial = std::make_shared<NcPotentialData>();
+    radial->r = {0, 1, 2};
+    radial->rab = {1, 1, 1};
+    std::vector<std::shared_ptr<const NcPotentialData>> species{radial};
+    GVectorList modes;
+    modes.g = {{0, 0, 0}, {1.005, 0, 0}, {-1.005, 0, 0}};
+    FrozenCore core;
+    core.prepare(modes, species, 8);
+    EXPECT_TRUE(core.density.empty());
+    radial->rho_core = {0, .75, 0};
+    core.prepare(modes, species, 8);
+    EXPECT_EQ(core.shell, (std::vector<int>{0, 1, 1}));
+    EXPECT_NEAR(core.value[0][0] * 8, 4 * M_PI, 1e-12);
+    const double magnitude = 1.005;
+    const double sinc = std::sin(magnitude) / magnitude;
+    EXPECT_NEAR(core.value[0][1], M_PI / 2 * sinc, 1e-9);
+    EXPECT_NEAR(core.derivative[0][1],
+                M_PI / 2 * (std::cos(magnitude) - sinc) / magnitude, 1e-7);
+}
+
 TEST(PwSetup, IterationEnergyUsesBothSpinChannelsForDoubleCounting) {
     using Complex = std::complex<AccReal>;
     PWWorkspace ws;
@@ -234,6 +255,7 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
 
 TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     const auto provider = std::make_shared<pwt::SampledNc>();
+    provider->core = {0, 0, 1, 0, 0};
     const std::shared_ptr<const electronic::NormConservingPotential> nc =
         provider;
     cpu::Frame frame(1);
@@ -260,6 +282,14 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
+    for (const auto* state : {&reference_ws, &sample_ws}) {
+        ASSERT_EQ(state->core_G.size(), state->rho_G.size());
+        EXPECT_NEAR(state->omega * state->core_G[0].real(), 4 * M_PI / 3,
+                    1e-12);
+        EXPECT_NEAR(state->omega * state->rho_G[0].real(), 2, 1e-12);
+    }
+    EXPECT_NE(sample_ws.omega * sample_ws.core_G[1],
+              reference_ws.omega * reference_ws.core_G[1]);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);
 
