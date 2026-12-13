@@ -27,6 +27,14 @@ PW hydrogen_method() {
 }
 } // namespace
 
+TEST(PW, ConstructorDisablesLondonUnlessEveryPotentialIsParameterized) {
+    const auto method = hydrogen_method();
+    EXPECT_FALSE(method.london);
+    const ATV::electronic::LondonD2 london(1, 10, {{1, 2}, {2, 3}});
+    EXPECT_THROW(PW(method.potentials, kEcutRy, kKMesh, method.xc, london),
+                 std::invalid_argument);
+}
+
 TEST(PW, BuildOnBindsNestedMethodToOneRuntimeUntilDestroyed) {
     PW method = hydrogen_method();
     ATV::cpu::Runtime runtime;

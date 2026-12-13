@@ -37,7 +37,7 @@ def _fixture(
         for symbol, _, name in species:
             z = ATOMIC_NUMBERS[symbol]
             asset = path.with_name(name)
-            if fixture_id == "h2o-rks-skew":
+            if fixture_id in {"h2o-rks-skew", "d2-dispersion"}:
                 asset = (
                     ROOT / "tests/data/pw" / name
                     if symbol == "O"
@@ -52,6 +52,21 @@ def _fixture(
             else:
                 _, family, functional, charge = asset.stem.split("_")
                 potentials.append((z, "gth", f"{family}-{functional}-{charge}"))
+        if fixture_id == "d2-dispersion" and "grimme-d2" in deck:
+            def london(key: str) -> float:
+                match = re.search(rf"london_{re.escape(key)}\s*=\s*([0-9.]+)", deck)
+                if not match:
+                    raise ValueError(f"{path}: missing London parameter {key}")
+                return float(match[1])
+
+            grid_controls["london_d2"] = {
+                "scale": london("s6"),
+                "cutoff_bohr": london("rcut"),
+                "species": [
+                    [london(f"c6({index})"), london(f"rvdw({index})")]
+                    for index in range(1, len(species) + 1)
+                ],
+            }
     else:
         atoms_text = deck.split("UNIT bohr\n")[1].split("&END COORD")[0]
         abc = re.search(r"^\s*ABC \[bohr\] (.+)$", deck, re.MULTILINE)
@@ -136,6 +151,7 @@ def _fixture(
         label={
             "si2-rks": "Si₂ RKS Γ",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
+            "d2-dispersion": "H₂O RKS Γ, wrapped, Grimme D2",
             "h3-uks-skew": "H₃ UKS Γ, skew",
             "h2-rks-ortho": "H₂ RKS Γ",
             "h2-rks-boundary": "H₂ RKS Γ across a periodic boundary",
@@ -178,6 +194,7 @@ def method_spec(method: str) -> Method:
             ("si2-rks", 0, PBE_VARIANTS),
             ("h3-uks-skew", 1, PBE_VARIANTS),
             ("h2o-rks-skew", 0, ("PBE",)),
+            ("d2-dispersion", 0, ("PBE",)),
         ]
         if pw
         else [
@@ -208,13 +225,14 @@ def method_spec(method: str) -> Method:
     )
     for fixture_id, spin, functionals in fixtures:
         archive_id = fixture_id.removesuffix("-ortho").removesuffix("-skew")
-        mixed = fixture_id == "h2o-rks-skew"
+        dispersion = fixture_id == "d2-dispersion"
+        mixed = fixture_id == "h2o-rks-skew" or dispersion
         boundary = fixture_id == "h2-rks-boundary"
         moved = fixture_id == "h2-rks-moved"
         multigrid = fixture_id.endswith("-multigrid")
         kpoints = "-kpoints" in fixture_id
         silicon = fixture_id.startswith("si4-")
-        cpu_only = not pw and spin and kpoints and multigrid
+        cpu_only = dispersion or (not pw and spin and kpoints and multigrid)
         for xc in functionals:
             folder = f"{archive_id}-{xc.lower()}"
             if pw:
@@ -223,6 +241,8 @@ def method_spec(method: str) -> Method:
                     if mixed
                     else reference_dir / "qe-inputs" / folder / "input.in"
                 )
+                if dispersion:
+                    path = reference_dir.parent / "d2-dispersion/on.in"
                 controls = {
                     "cutoff_ry": 6.0 if spin else 12.0,
                     "tol": 1e-9,

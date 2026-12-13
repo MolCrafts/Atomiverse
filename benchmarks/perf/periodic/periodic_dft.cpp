@@ -77,7 +77,12 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
              int expected_electrons, const char* record = "ATV_PERIODIC_RESULT",
              int expected_kpoints = 0,
              std::span<const std::array<double, 4>> reference_quadrature = {}) {
-    const auto& force_result = method.forces(frame);
+    const auto& force_result = [&]() -> const auto& {
+        if constexpr (requires { method.forces_and_stress(frame); })
+            return method.forces_and_stress(frame);
+        else
+            return method.forces(frame);
+    }();
     if (!force_result.converged)
         throw std::runtime_error("Force SCF did not converge");
     const double e = energy(force_result);
@@ -175,7 +180,16 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     for (std::size_t i = 0; i < forces.size(); ++i)
         forces[i] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
                      frame.span(kAtom_fz)[i]};
-    const auto sigma = method.stress(frame);
+    const auto sigma = [&] {
+        if constexpr (requires { method.forces_and_stress(frame); }) {
+            std::array<double, 6> stress;
+            for (int lane = 0; lane < 6; ++lane)
+                stress[lane] = frame.meta.get(kStress)[lane] / frame.box.volume();
+            return stress;
+        } else {
+            return method.stress(frame);
+        }
+    }();
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
     if constexpr (requires { method.last_result().k_frac; }) {
@@ -236,7 +250,8 @@ int main() {
             frame.span(kAtom_y)[i] = y;
             frame.span(kAtom_z)[i] = z;
         }
-        if (representation == "pw" || representation == "pw.cuda") {
+        if (representation == "pw" || representation == "pw.cuda"
+            || representation == "pw.d2") {
             const double cutoff = std::stod(cutoff_token);
             int expected_electrons = 0, extra_bands = 0;
             int fermi_dirac = 0, n_potentials = 0;
@@ -279,9 +294,18 @@ int main() {
                     2 * cpu::pw::qe_units::rydberg_to_ev, 6, spin,
                     expected_electrons);
             };
-            if (representation == "pw") {
+            if (representation == "pw" || representation == "pw.d2") {
+                std::optional<electronic::LondonD2> london;
+                if (representation == "pw.d2") {
+                    double scale, radius;
+                    std::cin >> scale >> radius;
+                    std::vector<electronic::LondonD2::Species> species(n_potentials);
+                    for (auto& item : species)
+                        std::cin >> item.c6_ry_bohr6 >> item.radius_bohr;
+                    london.emplace(scale, radius, species);
+                }
                 cpu::pw::PW method{std::move(potentials), cutoff, 1,
-                                   functional(xc)};
+                                   functional(xc), std::move(london)};
                 run_pw(method);
             } else {
 #ifdef ATV_HAS_CUDA

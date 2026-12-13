@@ -391,6 +391,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                         if file_hash(staged) != model["oracle_assets"][source]:
                             raise ScientificFailure(f"NC asset changed: {name}")
                     tokens.extend((z, kind, name))
+                if london := model.get("london_d2"):
+                    if cuda:
+                        raise BindingMissing("PW D2 requires a supporting backend")
+                    tokens[0] = "pw.d2"
+                    tokens.extend((london["scale"], london["cutoff_bohr"]))
+                    tokens.extend(value for pair in london["species"] for value in pair)
             else:
                 if not default_grid:
                     tokens.append(model["ngrids"])

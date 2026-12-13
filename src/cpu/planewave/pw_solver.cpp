@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
+#include "atomiverse/cpu/planewave/internal/london_sum.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
@@ -98,8 +99,12 @@ MPI_Datatype mpi_real_type() {
 PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
-       double ecut, int k, cpu::xc::XCType xc_in)
-    : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in) {
+       double ecut, int k, cpu::xc::XCType xc_in,
+       std::optional<ATV::electronic::LondonD2> dispersion)
+    : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
+      london(std::move(dispersion)) {
+    if (london && london->size() != potentials.size())
+        throw std::invalid_argument("PW: require one D2 entry per potential");
     if (potentials.empty()
         || std::any_of(potentials.begin(), potentials.end(),
                        [](const auto& p) { return !p; }))
@@ -257,7 +262,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
         const auto native = units::convert(frame, "electronic");
         return run(native);
     }
+    evaluate_(frame, nullptr, nullptr);
+    return result_;
+}
 
+void PW::electronic_scf_(const Frame& frame) {
     // Lazy build — convenience for callers that skip explicit build().
     if (!built_)
         build(frame);
@@ -1012,7 +1021,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
-    return result_;
 }
 
 PWResult& PW::run(Frame& frame) {
@@ -1097,7 +1105,31 @@ void PW::evaluate_(const Frame& frame,
                    std::array<double, 6>* stress_out) {
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
-    run(frame);
+    electronic_scf_(frame);
+    if (forces_out || stress_out)
+        electronic_derivatives_(frame, forces_out, stress_out);
+    if (!london)
+        return;
+    const auto& ions = setup_->ions;
+    const internal::LondonSum correction(
+        *london, frame.box.cell() * qe_units::angstrom_to_bohr,
+        ions.positions, ions.atom_species);
+    result_.energy_ha += correction.energy_ha;
+    result_.energy = result_.energy_ha / qe_units::rydberg_to_hartree;
+    if (forces_out)
+        for (std::size_t atom = 0; atom < forces_out->size(); ++atom)
+            for (int axis = 0; axis < 3; ++axis)
+                (*forces_out)[atom][axis] += correction.forces_au[atom][axis]
+                                             * units::kHartreePerBohrInEvPerAngstrom;
+    if (stress_out)
+        for (int lane = 0; lane < 6; ++lane)
+            (*stress_out)[lane] += correction.virial_ha[lane]
+                                   * units::kHartreeInEv / frame.box.volume();
+}
+
+void PW::electronic_derivatives_(const Frame& frame,
+                                 std::vector<std::array<double, 3>>* forces_out,
+                                 std::array<double, 6>* stress_out) {
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.
@@ -1182,13 +1214,25 @@ void PW::evaluate_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame) {
+    return publish_forces_(frame, false);
+}
+
+PWResult& PW::forces_and_stress(Frame& frame) {
+    return publish_forces_(frame, true);
+}
+
+PWResult& PW::publish_forces_(Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native); });
+            [&](Frame& native) -> PWResult& { return publish_forces_(native, with_stress); });
 
     std::vector<std::array<double, 3>> F;
-    evaluate_(frame, &F, nullptr);
+    std::array<double, 6> sigma;
+    evaluate_(frame, &F, with_stress ? &sigma : nullptr);
+    if (with_stress)
+        for (int lane = 0; lane < 6; ++lane)
+            frame.meta.get(kStress)[lane] = sigma[lane] * frame.box.volume();
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);

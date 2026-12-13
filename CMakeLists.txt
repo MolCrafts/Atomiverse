@@ -1003,6 +1003,7 @@ if(ATV_BUILD_PW)
         src/cpu/electronic/smearing.cpp
         src/cpu/planewave/internal/restricted_scf.cpp
         src/cpu/planewave/pw_solver.cpp
+        src/cpu/planewave/internal/london_sum.cpp
         src/cpu/planewave/bands_dos.cpp
         src/cpu/planewave/dfpt_phonon.cpp
         src/cpu/planewave/berry_polarization.cpp

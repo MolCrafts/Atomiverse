@@ -39,6 +39,10 @@ and the archived H GTH-PBE-q1 file. Atomiverse uses the same UPF and
 its published H GTH-PBE-q1 parameters. The row checks all nine force
 components and all six stresses with the original PW tolerances.
 
+`pw.d2-dispersion.pbe` uses [wrapped H₂O with explicit London D2](../../regressions/pw/d2-dispersion/REFERENCE.md).
+The archived controls also check differences from the same geometry without
+dispersion, including oxygen-only self images above and below the first shell.
+
 The GPW periodic-image H₂ case reuses the archived 12 × 11 × 10 Bohr H₂
 PBEsol deck. The native participant also evaluates the same system after
 moving the first H by the lattice vector −a−b−c into a neighboring image.
