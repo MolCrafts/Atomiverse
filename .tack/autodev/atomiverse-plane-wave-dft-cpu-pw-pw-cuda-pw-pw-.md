@@ -7,11 +7,16 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 census · 2026-12-13 · `dev` at `47d46d9e9` · **33 open gaps**.
-Ranks 1–2 are parallel capability continuations, not new implementations.
-Neither draft is merged. The four blocked entries below `## done` are counted
-once in this list; historical blocks are not separate gaps. Retain each named
-branch. No new measurements in this census.
+Wave 1 census · 2026-12-13 · `dev` at `591dd0d3c` · **33 open gaps**.
+Select 1–2 in parallel: CUDA solver control and signed-density XC have
+disjoint sources, tests and cases. Count each blocked entry once. Ranks 3–4
+remain capability continuations: both drafts change the PW entry points and
+force assembly, so integrate them serially. No new measurements.
+
+Compared with QEF/q-e `qe-7.6` (`9f93ddec427d2b9a45bb72d828c6d324f62fcabd`).
+`set_occupations.f90:52` selects `ngauss=1` for MP. Higher orders are not
+a stock pw.x deck gap; retire `pw-analytic-stress-cuda-mp` as previously
+defined, not as delivered. Rank 8 owns matched MP1; rank 9 adds f projectors.
 
 For every item use Tack/Lavas only (A100 sm_80), matched live QE 7.6 and
 same-settings CPU as the CUDA reference. Apply the gate above to converged
@@ -24,38 +29,64 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
-1. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
+1. `pw-device-synchronization` (cuda, backend) — Resume the partial port on
+   `autodev/pw-device-synchronization` at `63aa0509b`. This unblocks 5, 6
+   and 8. Follow `electrons.f90:electrons_scf` → `c_bands.f90:c_bands` →
+   `sum_band.f90:sum_band` → `weights.f90:weights`, then density mixing.
+   Keep spectra, occupations, convergence, certification and strain work on
+   device in `internal/device_solver.cu` and `pw_solver.cu` under CUDA PW.
+   Preallocate band scratch and batch reductions. Trace whole SCF, force
+   and stress loops: zero host waits, D2H reads, host decisions from device
+   values or allocations. Eight solver units alone do not qualify this.
+   Use `regressions/pw/pbe-family/qe-inputs/{si2-rks,h3-uks}-pbesol/input.in`
+   (Γ FD), `pw.x -in input.in` in each deck directory and the branch's
+   `python -m tools.pw_oracle.pbesol CASE qe.out`. Compare both complete
+   native runs. Leave density/XC kernels and MP fixtures to rank 2.
+2. `pw-mp-density-boundary` (cpu, cuda, capability) — Algorithm authorized
+   2026-12-13. Recover the original failing −xx amplitude, not the MP1
+   shell-control step. Start from `tools/qe_oracle/inputs/pw-spin-smear-stress/captures/lsda-mp1-0.04/h3.in`;
+   own `regressions/pw/mp-density-boundary/` with reference and ±xx decks,
+   potential, offline parser, raw pins and derivation (equations and cost).
+   Compare `v_of_rho.f90:v_xc`, `weights.f90:weights` and `stress.f90:stress`.
+   Use one variational LSDA energy and both partials in CPU `xc_builder.cpp`,
+   CUDA `xc_lsda.cu`, `device_density.cu` and `xc_frozen_virial.cu`; keep
+   the solver unchanged. Test both spin orders, signed crossings, vacuum
+   and interior. Preserve signed weights and shared μ. Require joint residual
+   ≤1e-9 within 250 iterations for all three states on both backends and
+   independent full-SCF −ΔF/(2δΩ₀) agreement with σxx within 2e-3 eV/Å³
+   at fixed integer basis. See blocked history for controls. Convergence
+   does not by itself qualify analytic MP stress.
+3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
    at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
    six-component nonlocal block, total forces and omission control. See
    `forces.f90:forces`, `force_us.f90:force_us`, `Modules/becmod.f90:calbec_gamma`.
    Own the PW solver entry points, `pw_forces.cpp`, `frozen_operator_virial.cpp`
    and `regressions/pw/nc-upf-kb-force/`; profile repeated solves and reuse
-   accepted band/projector work. Do not edit rank 2 internals. Use `input.in`,
+   accepted band/projector work. Use `input.in`,
    `tools/qe_oracle/pin_nc_upf_kb_force.py`, `kb_cpu`, `kb_cuda` and `check.py`.
    Prior accuracy passed; CPU reported 8.03x slower than QE, CUDA 3.56x faster
    than CPU. Retime with equal threads. Prior Tack: `c-177bc721-ab6`,
    `c-58c51399-a3f`, `c-1ed5293f-503`, `c-16af13eb-6e5`.
-2. `pw-nlcc` (cpu, cuda) — Continue `autodev/pw-nlcc` at `dd4e7b1c4`
+4. `pw-nlcc` (cpu, cuda) — Continue `autodev/pw-nlcc` at `dd4e7b1c4`
    (draft #33). Displaced Si₂ RKS/UKS core-on/off: retain valence charge,
    augmented XC, core forces, virial and on-minus-off controls. See
    `upflib/rhoc_mod.f90:init_tab_rhc`, `set_rhoc.f90:set_rhoc`,
    `force_cc.f90:force_cc`, `stres_cc.f90:stres_cc`. Own `davidson.cpp`,
    `xc_builder.cpp`, `frozen_functional_virial.cpp`, `device_density.cu`
-   and `regressions/pw/nlcc/`; profile subspace and grid work, not rank 1
-   entry points. Run `tools/qe_oracle/inputs/pw-nlcc/capture.py` then
+   and `regressions/pw/nlcc/`; profile subspace and grid work. Reconcile
+   ranks 1–3 first. Run `tools/qe_oracle/inputs/pw-nlcc/capture.py` then
    `compare.py` with `nlcc_compare` and `nlcc_compare_cuda` on all four decks.
    Prior accuracy passed; CPU 2.56x slower than QE, CUDA 3.28x faster than CPU.
    Prior Tack: `c-5a11b943-653`, `c-2c7873cc-a00`, `c-73b62851-93c`,
    `c-f7abcc31-89f`.
-3. `pw-device-synchronization` (cuda, blocked continuation) — Resume
-   `autodev/pw-device-synchronization` at `63aa0509b`. Finish device-side
-   spectrum consumption, filling, convergence, final certification and strain
-   execution in CUDA `device_solver.cu` and `pw_solver.cu`. Trace the full
-   SCF and derivative loops, not just the tensor contraction: no host waits,
-   result-dependent host decisions, D2H readbacks or hot allocations. Gate
-   Γ FD Si₂ and H₃ PBEsol with the branch's `tools/pw_oracle/pbesol.py`.
-   This is a backend contract prerequisite for ranks 5, 6 and 8.
-4. `pw-analytic-stress-cpu-empty-spin` (cpu) — Extend the fixed Γ LSDA
+5. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda, blocked) — Requalify
+   `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after rank 1.
+   Repeat the six live cases and trace the entire final sweep. Tensor-only
+   residency and numerical agreement did not clear the previous trace.
+6. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
+   weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
+   and full meshes, one global μ when smeared, and nonlocal projectors.
+7. `pw-analytic-stress-cpu-empty-spin` (cpu) — Extend the fixed Γ LSDA
    exception in `src/cpu/planewave/pw_solver.cpp:1118` to general k and
    PBE-family fixed spins and nominally empty Gaussian channels. Distinguish
    exact zeros from finite tails in the functional virial. Include MP
@@ -64,27 +95,15 @@ qualified. Check those sources before transplanting algorithms.
    Own separate `regressions/pw/empty-spin/` decks and pin script; no CUDA
    solver or PBE-family fixture edits. Compare `stress.f90:stress` and
    `stres_knl.f90:stres_knl` with spin-resolved `sum_band.f90:sum_band`.
-5. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda, blocked) — Requalify
-   `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after rank 3.
-   Repeat the six live cases and trace the entire final sweep. Tensor-only
-   residency and numerical agreement did not clear the previous trace.
-6. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
-   weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
-   and full meshes, one global μ when smeared, and nonlocal projectors.
-7. `pw-mp-density-boundary` (cpu, cuda) — UNBLOCKED 2026-12-13 by user
-   decision: our own algorithm is authorized (the CUDA tangent continuation
-   or a better variational extension; QE fixes only the observable and the
-   tolerances). Document the derivation, cost and observable in REFERENCE.md. Converge the
-   H₃ MP1 reference and both xx strains to joint residual ≤1e-9 within 250
-   steps. Require the independent full-SCF derivative and live gates, not
-   just a frozen tensor. The CPU path must also beat QE by at least 1.5x.
 8. `pw-analytic-stress-cpu-mp` (cpu, cuda, blocked) — Continue
-   `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba` after rank 3. Preserve
+   `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba` after ranks 1–2. Preserve
    the qualified CPU MP1 matrix and reproduce it on device, including signed
    occupations, shared μ and entropy. Recheck all 20 live cases and controls; CPU accuracy alone did not clear speed.
-9. `pw-analytic-stress-cuda-mp` (cpu, cuda) — Beyond blocked MP1, qualify
-   higher-order signed MP tensors on CPU first, then CUDA, including shifted
-   general k and both spin modes. Require identical QE order, not MP1 pins.
+9. `pw-nc-f-projectors` (cpu, cuda) — Lift the scalar l≤2 ceiling in
+   `nc_potential.cpp:121`, PW setup, Davidson and radial derivatives.
+   Match `upflib/init_us_2_acc.f90:init_us_2_acc` and `ylmr2` for a displaced
+   scalar NC-UPF with l=3. Require a nonzero f-channel omission control,
+   general-k forces and shear, not just successful UPF ingestion.
 10. `pw-analytic-stress-cuda-gaussian` (cuda) — Gaussian RKS/UKS free-energy
    tensor at Γ and general k, not just smeared energies and numerical stress.
 11. `pw-analytic-stress-cuda-empty-spin` (cuda) — Match CPU endpoint and
