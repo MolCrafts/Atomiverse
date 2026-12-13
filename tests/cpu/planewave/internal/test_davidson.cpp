@@ -124,6 +124,38 @@ TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
     EXPECT_GT(std::sqrt(largest_residual2), 1e-8);
 }
 
+TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver limited(1, 1e-10, 6);
+    limited.step(ws);
+    const double before = ws.eigenvalues[0];
+    double seed_residual2 = 0;
+    for (int row = 6; row <= 9; ++row) {
+        Complex image{};
+        for (int col = 0; col < ws.n_g; ++col)
+            image += exact(row, col) * ws.wfc(0, col);
+        seed_residual2 += std::norm(image - before * ws.wfc(0, row));
+    }
+    EXPECT_GT(std::sqrt(seed_residual2), 1e-12);
+    ws.wfc = xt::xarray<Complex>{};
+    DavidsonSolver restarted(1, 1e-10, 40);
+    restarted.step(ws);
+    EXPECT_LT(ws.eigenvalues[0], before);
+    double residual2 = 0;
+    double norm2 = 0;
+    for (int row = 0; row < ws.n_g; ++row) {
+        Complex image{};
+        for (int col = 0; col < ws.n_g; ++col)
+            image += exact(row, col) * ws.wfc(0, col);
+        residual2 += std::norm(image - ws.eigenvalues[0] * ws.wfc(0, row));
+        norm2 += std::norm(ws.wfc(0, row));
+    }
+    EXPECT_NEAR(norm2, 1, 1e-12);
+    EXPECT_LE(std::sqrt(residual2), 1e-10);
+}
+
 TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
     constexpr int ng = 3, nx = 8;
     GVectorList modes;

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <fftw3.h>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <xtensor-blas/xblas.hpp>
 #include <xtensor/containers/xadapt.hpp>
@@ -164,8 +165,17 @@ void DavidsonSolver::step(PWWorkspace& ws) {
     int n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
                                         ws.wfc, nb, sub_vectors);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
-    std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
-    std::vector<bool> H_computed(n_sub, false);
+    const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
+    sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
+    sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
+    std::vector<std::complex<AccReal>> H_sub_vectors(sub_vectors.size());
+    H_sub_vectors.reserve(sub_vectors.capacity());
+    int cached = 0;
+    linalg::CplxMatrix projected;
+    std::vector<std::complex<AccReal>> residuals(
+        static_cast<std::size_t>(nb) * ng);
+    std::vector<int> active;
+    active.reserve(nb);
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -173,12 +183,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
-        for (int j = 0; j < n_sub; ++j) {
-            if (H_computed[j])
-                continue;
+        for (int j = cached; j < n_sub; ++j) {
             apply_hamiltonian(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
                               work_buf);
-            H_computed[j] = true;
         }
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
@@ -187,15 +194,27 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                                                static_cast<std::size_t>(ng)};
         const auto V = xt::adapt(sub_vectors, shape);
         const auto HV = xt::adapt(H_sub_vectors, shape);
-        linalg::CplxMatrix Hs = xt::linalg::dot(xt::conj(V), xt::transpose(HV));
-        for (int mu = 0; mu < n_sub; ++mu) {
-            Hs(mu, mu) = {Hs(mu, mu).real(), 0};
-            for (int nu = mu + 1; nu < n_sub; ++nu)
-                Hs(nu, mu) = std::conj(Hs(mu, nu));
+        const std::array<std::size_t, 2> image_shape{
+            static_cast<std::size_t>(n_sub - cached), shape[1]};
+        const auto images = xt::adapt(H_sub_vectors.data() + cached * shape[1],
+                                      image_shape);
+        const linalg::CplxMatrix block =
+            xt::linalg::dot(xt::conj(V), xt::transpose(images));
+        auto next = linalg::CplxMatrix::from_shape({n_sub, n_sub});
+        for (int col = 0; col < n_sub; ++col) {
+            for (int row = 0; row <= col; ++row) {
+                const auto value = col < cached ? projected(row, col)
+                                                : block(row, col - cached);
+                next(row, col) = value;
+                next(col, row) = std::conj(value);
+            }
+            next(col, col) = {next(col, col).real(), 0};
         }
+        projected = std::move(next);
+        cached = n_sub;
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
-        linalg::eigh_hermitian(Hs, sub_eig, sub_vecs);
+        linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
@@ -205,15 +224,20 @@ void DavidsonSolver::step(PWWorkspace& ws) {
         const linalg::CplxMatrix hritz = xt::linalg::dot(coefficients, HV);
 
         // Compute residuals and check convergence
-        std::vector<std::complex<AccReal>> residuals(nb * ng);
-        std::vector<AccReal> residual_norm2(nb, 0);
+        active.clear();
         for (int b = 0; b < nb; ++b) {
+            AccReal residual_norm2 = 0;
             // R = H·ψ - ε·ψ
             for (int ig = 0; ig < ng; ++ig) {
                 auto& R = residuals[b * ng + ig];
                 R = hritz(b, ig) - sub_eig[b] * ritz(b, ig);
-                residual_norm2[b] += std::norm(R);
+                residual_norm2 += std::norm(R);
             }
+
+            if (!std::isfinite(residual_norm2))
+                throw std::runtime_error("PW Davidson: nonfinite residual");
+            if (residual_norm2 > tolerance2)
+                active.push_back(b);
 
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
@@ -222,88 +246,89 @@ void DavidsonSolver::step(PWWorkspace& ws) {
             for (int ig = 0; ig < ng; ++ig)
                 ws.wfc(b, ig) = ritz(b, ig);
         }
-        if (*std::max_element(residual_norm2.begin(), residual_norm2.end())
-            <= tolerance2)
+        if (active.empty() || n_sub == ng || idavid + 1 == max_david)
             break;
 
-        // Always add residuals to build crystal field (QE approach)
+        if (capacity < ng
+            && n_sub + static_cast<int>(active.size()) > capacity) {
+            sub_vectors.assign(ritz.begin(), ritz.end());
+            H_sub_vectors.assign(hritz.begin(), hritz.end());
+            n_sub = cached = nb;
+            projected.fill(0);
+            for (int band = 0; band < nb; ++band)
+                projected(band, band) = sub_eig[band];
+        }
 
         // Add preconditioned residuals for unconverged bands
-        if (idavid < max_david - 1 && n_sub < ng) {
-            int n_added = 0;
-            for (int b = 0; b < nb && n_sub < ng; ++b) {
-                // Converged band: appending its residual would only
-                // inject rounding noise into the subspace.
-                if (residual_norm2[b] <= tolerance2)
-                    continue;
+        for (int band : active) {
+            if (n_sub == capacity)
+                break;
 
-                // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
-                // the T(G) ≈ ε crossing from amplifying residual noise by
-                // orders of magnitude (the preconditioner only needs to be
-                // roughly right for Davidson to converge).
-                std::vector<std::complex<AccReal>> delta(ng);
-                AccReal eps = sub_eig[b];
-                for (int ig = 0; ig < ng; ++ig) {
-                    AccReal denom = ws.gvec->ekin[ig] - eps;
-                    // Damp near-degenerate contributions
-                    AccReal damp = std::abs(denom);
-                    if (damp < AccReal(1e-2))
-                        denom = (denom >= 0 ? AccReal(1e-2) : AccReal(-1e-2));
-                    delta[ig] = -residuals[b * ng + ig] / denom;
-                }
-
-                // Normalize first so the drop threshold below is
-                // scale-free, then orthogonalize with TWO Gram-Schmidt
-                // passes ("twice is enough"): a single pass loses
-                // orthogonality once the subspace is large, and the
-                // standard Rayleigh-Ritz then drifts unboundedly below
-                // the true eigenvalues.
-                AccReal pre_norm = 0;
-                for (int ig = 0; ig < ng; ++ig)
-                    pre_norm += std::norm(delta[ig]);
-                if (pre_norm < AccReal(1e-24))
-                    continue;
-                AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
-                for (int ig = 0; ig < ng; ++ig)
-                    delta[ig] *= inv_pre;
-                for (int pass = 0; pass < 2; ++pass) {
-                    for (int mu = 0; mu < n_sub; ++mu) {
-                        std::complex<AccReal> ovlp(0, 0);
-                        for (int ig = 0; ig < ng; ++ig)
-                            ovlp += std::conj(sub_vectors[mu * ng + ig])
-                                    * delta[ig];
-                        for (int ig = 0; ig < ng; ++ig)
-                            delta[ig] -= ovlp * sub_vectors[mu * ng + ig];
-                    }
-                }
-
-                // Drop only true rounding-level remainders (the 2-pass
-                // CGS makes small-but-genuine new directions accurate).
-                AccReal delta_norm = 0;
-                for (int ig = 0; ig < ng; ++ig)
-                    delta_norm += std::norm(delta[ig]);
-                if (delta_norm < AccReal(1e-24))
-                    continue;
-                AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
-                for (int ig = 0; ig < ng; ++ig)
-                    delta[ig] *= inv_norm;
-
-                // Add to subspace — grow the storage BEFORE writing the
-                // new column. (The historical PW_Davidson wrote slot
-                // n_sub first and resized afterwards: a heap-buffer
-                // overflow of one full column per expansion, latent
-                // until the allocator layout exposed it.)
-                int j = n_sub++;
-                sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
-                H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
-                for (int ig = 0; ig < ng; ++ig)
-                    sub_vectors[j * ng + ig] = delta[ig];
-                H_computed.push_back(false);
-                ++n_added;
+            // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
+            // the T(G) ≈ ε crossing from amplifying residual noise by
+            // orders of magnitude (the preconditioner only needs to be
+            // roughly right for Davidson to converge).
+            auto* delta = residuals.data()
+                          + static_cast<std::size_t>(band) * ng;
+            AccReal eps = sub_eig[band];
+            for (int ig = 0; ig < ng; ++ig) {
+                AccReal denom = ws.gvec->ekin[ig] - eps;
+                // Damp near-degenerate contributions
+                AccReal damp = std::abs(denom);
+                if (damp < AccReal(1e-2))
+                    denom = (denom >= 0 ? AccReal(1e-2) : AccReal(-1e-2));
+                delta[ig] = -delta[ig] / denom;
             }
-            if (n_added == 0)
-                break; // all bands converged / spanned — done
+
+            // Normalize first so the drop threshold below is
+            // scale-free, then orthogonalize with TWO Gram-Schmidt
+            // passes ("twice is enough"): a single pass loses
+            // orthogonality once the subspace is large, and the
+            // standard Rayleigh-Ritz then drifts unboundedly below
+            // the true eigenvalues.
+            AccReal pre_norm = 0;
+            for (int ig = 0; ig < ng; ++ig)
+                pre_norm += std::norm(delta[ig]);
+            if (pre_norm < AccReal(1e-24))
+                continue;
+            AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
+            for (int ig = 0; ig < ng; ++ig)
+                delta[ig] *= inv_pre;
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int mu = 0; mu < n_sub; ++mu) {
+                    std::complex<AccReal> ovlp(0, 0);
+                    for (int ig = 0; ig < ng; ++ig)
+                        ovlp += std::conj(sub_vectors[mu * ng + ig])
+                                * delta[ig];
+                    for (int ig = 0; ig < ng; ++ig)
+                        delta[ig] -= ovlp * sub_vectors[mu * ng + ig];
+                }
+            }
+
+            // Drop only true rounding-level remainders (the 2-pass
+            // CGS makes small-but-genuine new directions accurate).
+            AccReal delta_norm = 0;
+            for (int ig = 0; ig < ng; ++ig)
+                delta_norm += std::norm(delta[ig]);
+            if (delta_norm < AccReal(1e-24))
+                continue;
+            AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
+            for (int ig = 0; ig < ng; ++ig)
+                delta[ig] *= inv_norm;
+
+            // Add to subspace — grow the storage BEFORE writing the
+            // new column. (The historical PW_Davidson wrote slot
+            // n_sub first and resized afterwards: a heap-buffer
+            // overflow of one full column per expansion, latent
+            // until the allocator layout exposed it.)
+            int j = n_sub++;
+            sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
+            H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
+            for (int ig = 0; ig < ng; ++ig)
+                sub_vectors[j * ng + ig] = delta[ig];
         }
+        if (n_sub == cached)
+            break;
     }
 }
 
