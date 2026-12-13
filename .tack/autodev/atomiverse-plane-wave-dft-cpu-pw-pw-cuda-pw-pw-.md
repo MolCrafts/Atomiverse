@@ -7,10 +7,9 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 2 census · 2026-12-13 · `dev` at `a6feab451` · **44 open gaps**.
-Only ranks 1–2 are in progress. No independent items selected. All 42 prior
-scopes remain open: the PW sources, headers, roadmap and regression cases
-are unchanged since `0deb4dc31`. Ranks 43–44 add two QE Hamiltonian gaps.
+Wave 2 census · 2026-12-13 · `dev` at `a6feab451` · **42 pending of 44**.
+Ranks 1–2 moved to done on 2026-12-14. Original ranks are preserved.
+Ranks 43–44 add two QE Hamiltonian gaps.
 Count the verification blocks at ranks 5 and 8 once, not as extra items.
 Branch results below are historical, not measurements on dev.
 
@@ -42,21 +41,6 @@ Report speed separately from step status; only the workflow judges speed.
 Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
-1. `pw-mp-density-boundary` (cpu, cuda) — **In progress**, continue
-   `autodev/pw-mp-density-boundary` at `2436daf47`. Preserve the signed LSDA
-   tangent, shared μ and clipped-density negative control on skew MP1 H₃
-   at reference and ±0.002 xx strain. Repeat `compare_cuda.py` on all three
-   decks with one rank and one OpenMP/BLAS thread. CPU was 9.83x faster than
-   QE; CUDA was 1.14x slower than CPU. Inspect the unverified paired FFT in
-   `23f2d5218` before reuse. This is not analytic MP stress qualification.
-2. `pw-device-synchronization` (cpu, cuda) — **In progress**, continue
-   `autodev/pw-device-synchronization` at `dbafc9073`. Both Γ FD PBEsol decks
-   passed numerical checks, but CUPTI found two D2H copies and a stream wait
-   per Davidson launch. Move convergence and FD filling onto the device
-   (`device_solver.cu:903`, `pw_solver.cu:530` and `:689`). Trace the whole
-   solve again and retime Si₂ and H₃ separately with one rank, four OpenMP
-   threads and one BLAS thread. CPU cleared both gates; CUDA trailed CPU
-   on both decks. See `in_progress` for job records and per-deck timings.
 3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
    at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
    six-component nonlocal block, total forces and omission control. See
@@ -231,8 +215,44 @@ qualified. Check those sources before transplanting algorithms.
 
 ## in_progress
 
-Wave 1 · 2026-12-13 · Continue both items next wave on their kept branches.
+## done
+
+Wave 2 · 2026-12-14 · Workflow results on kept branches, not merged into
+`dev`. CPU and CUDA each target at least 1.20x faster than QE 7.6; CUDA
+must also beat CPU. Workflow speeds are distinct from per-deck experiments.
 Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-mp-density-boundary` (cpu, cuda) — `autodev/pw-mp-density-boundary`
+  at `40670ab32`. Accuracy: exact. CPU 9.84x faster than QE; CUDA 1.02x
+  faster than CPU and 10.04x faster than QE. This qualifies the signed LSDA
+  density boundary, not analytic MP stress. Deck order: skew MP1 H₃ at
+  reference, +0.002 xx and −0.002 xx. Both discarded experiments left the
+  kept branch clean; build and profiler outputs were removed.
+
+  - `pw-mp-density-boundary-cuda-opt1-a2-bbce90d` — `c-fec930ef-c6d`
+    succeeded. All 10 scoped tests and three live QE comparisons passed.
+    The experimental solver improved the reference best of three, but CUDA
+    medians regressed: 0.6551→0.6778, 0.6047→0.7298 and 0.5472→0.5969 s.
+    CUDA was respectively 1.22x, 1.30x and 1.05x slower than CPU and
+    7.95x, 7.45x and 9.29x faster than QE.
+  - Round 2: CUDA was only 1.02x faster than CPU.
+  - `pw-mp-density-boundary-cuda-opt3-a2-cc6dc3f` — `c-2603d276-0fa`
+    succeeded. All 10 scoped tests and nine live QE comparisons passed.
+    CUDA medians: 0.5509→0.5675, 0.6229→0.5801 and 0.6078→0.5875 s.
+    CUDA was 1.02x faster than CPU at reference but 1.01x slower than CPU
+    on each strained deck; it was 9.50x, 9.26x and 9.39x faster than QE.
+    The reference regression and missed per-deck target ruled out this change.
+
+- `pw-device-synchronization` (cpu, cuda) — `autodev/pw-device-synchronization`
+  at `a18c0949e`. Accuracy: exact. CPU 1.57x faster than QE; CUDA 1.03x
+  faster than CPU and 1.62x faster than QE. The two CUDA optimization
+  rounds reported 1.92x and 1.12x faster than their respective baselines.
+  Tack `pw-device-synchronization-both-opt1-a14` — `c-aaf86d41-a2c` and
+  `pw-device-synchronization-both-opt2-a14b` — `c-67cf70bd-d24` both
+  succeeded. Round 2 passed all 18 tests on both revisions. In that run
+  CUDA was 1.08x faster than CPU on Si₂ but 2.07x slower than CPU on H₃.
+
+### Wave 1 continuation history · 2026-12-13 (superseded)
 
 - `pw-mp-density-boundary` (cpu, cuda) — attempt 1, speed gate.
   Continue `autodev/pw-mp-density-boundary` at `2436daf47`. CPU was 9.83x
@@ -442,8 +462,6 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   −[F(+δ)−F(−δ)]/(2δΩ₀) with xx stress at fixed reference integer basis.
   This full-SCF check is distinct from frozen-density numerical stress and
   does not certify closed-form MP stress.
-
-## done
 
 ## blocked
 
