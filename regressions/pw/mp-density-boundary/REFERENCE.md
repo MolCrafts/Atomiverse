@@ -320,36 +320,3 @@ absolute errors and individual wall times, including the slowest sample.
 | minus-xx | 19 | 1.5553e-7 / 2.1834e-6 / 1.2201e-6 | 5.7728 / 0.5731 / 0.8227 | 10.07x faster than QE | 1.44x slower than CPU |
 
 The energy, force and stress checks pass; the CUDA speed gate remains open.
-
-### CUDA setup pipeline, round 2
-
-Tack `c-0e9bc250-6a4` succeeded on 2026-12-13 in
-`/mdata/lijichen/molcrafts/.tack-autodev-runs/mp-boundary-cpu-cuda-opt2-r12`,
-run `15b2caca37334e03a4879262f68db895`. Baseline `294d8b120` includes the
-round-one revert. Three reference profiles measured 205–229 ms of backend
-startup, 48 ms of host preparation, 82–83 ms of frozen workspace setup and
-96–98 ms of SCF submission.
-
-For standalone non-MPI CUDA spin LSDA MP1 derivatives, one host worker
-assembles the problem and, on direct Γ admission, evaluates the frozen
-local table while the caller initializes its current CUDA context. The
-table stores the same `nc_vloc_fourier_jet` values `v_s(|G|)` and, for
-stress, `dv_s/d|G|` at species-major offsets. Moving the vectors into the
-workspace preserves their lifetime through upload. For S species, D density
-modes and R radial samples the work remains O(SDR), storage O(SD). The
-overlapped part costs approximately `max(T_context, T_prepare + T_table)`
-instead of their sum. No SCF or derivative formula changes.
-
-Best of three warm fresh-process `measure.py` calls per deck (seconds),
-A100 sm_80, one rank, one OpenMP and BLAS thread, live QE 7.6 paired with CPU:
-
-| State | QE | CPU | CUDA before | CUDA after | CUDA vs CPU |
-| --- | ---: | ---: | ---: | ---: | --- |
-| reference | 5.5443 | 0.5645 | 0.7371 | 0.6348 | 1.12x slower than CPU |
-| plus-xx | 5.5118 | 0.5661 | 0.7647 | 0.6421 | 1.13x slower than CPU |
-| minus-xx | 5.6288 | 0.5778 | 0.7673 | 0.6441 | 1.11x slower than CPU |
-
-All seven scoped tests passed. Across all repeats, CUDA differed from QE
-by at most 1.83e-7 Ha, 2.40e-6 Ha/Bohr and 1.48e-6 eV/Å³ for energy, nine
-force components and six stresses. CPU parity passed. The summed CUDA time
-was 1.18x faster than baseline but still 1.12x slower than CPU.
