@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -14,8 +15,8 @@ void require_nonnegative_finite(AccReal value) {
 } // namespace
 
 RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
-    if (l < 0 || l > 2)
-        throw std::invalid_argument("NC reciprocal jet: scalar l<=2 only");
+    if (l < 0 || l > 3)
+        throw std::invalid_argument("NC reciprocal jet: scalar l<=3 only");
     require_nonnegative_finite(x);
     // k_l(x)=j_l(x)/x^l has an even Taylor series. For |x|<=1 its
     // successive-term ratio is <=1/[2(k+1)(2l+2k+3)] and decreases.
@@ -24,7 +25,8 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
     if (x <= AccReal(1)) {
         const AccReal leading = l == 0   ? 1
                                 : l == 1 ? AccReal(1.0 / 3)
-                                         : AccReal(1.0 / 15);
+                                : l == 2 ? AccReal(1.0 / 15)
+                                         : AccReal(1.0 / 105);
         AccReal value = leading;
         AccReal derivative_term = -leading / AccReal(2 * l + 3);
         AccReal derivative = derivative_term;
@@ -58,7 +60,10 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
     if (l == 1)
         return {j1 / x, -j2 / (x * x)};
     const AccReal j3 = 5 * j2 / x - j1;
-    return {j2 / (x * x), -j3 / (x * x * x)};
+    if (l == 2)
+        return {j2 / (x * x), -j3 / (x * x * x)};
+    const AccReal j4 = 7 * j3 / x - j2;
+    return {j3 / (x * x * x), -j4 / (x * x * x * x)};
 }
 
 namespace {
@@ -72,10 +77,17 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
     if (data.v_loc.size() != data.r.size())
         throw std::invalid_argument("NC reciprocal jet: local mesh mismatch");
     const bool zero = g * g < AccReal(1e-16); // same branch as current operator
-    std::vector<AccReal> value(data.r.size()),
-        derivative(NeedDerivative ? data.r.size() : 0);
+    auto points = data.r.size();
+    if (data.upf_mesh) {
+        const auto beyond = std::upper_bound(data.r.begin(), data.r.end(), 10);
+        if (beyond != data.r.end())
+            points = static_cast<std::size_t>(beyond - data.r.begin()) + 1;
+        if (points % 2 == 0)
+            --points;
+    }
+    std::vector<AccReal> value(points), derivative(NeedDerivative ? points : 0);
     const AccReal z = static_cast<AccReal>(data.z_val);
-    for (std::size_t ir = 0; ir < data.r.size(); ++ir) {
+    for (std::size_t ir = 0; ir < points; ++ir) {
         const AccReal r = data.r[ir];
         if (zero) {
             value[ir] = r * (r * data.v_loc[ir] + z);
@@ -110,7 +122,7 @@ ProjectorRadialJet projector_radial_transform(const NcPotentialData& data,
     if (projector >= data.kb.size())
         throw std::invalid_argument("NC reciprocal jet: invalid projector");
     const auto& p = data.kb[projector];
-    if (p.l < 0 || p.l > 2 || p.radial_points < 3
+    if (p.l < 0 || p.l > 3 || p.radial_points < 3
         || p.radial_points > p.beta.size() || p.beta.size() > data.r.size())
         throw std::invalid_argument("NC reciprocal jet: invalid radial prefix");
     std::vector<AccReal> value(p.radial_points),
@@ -156,20 +168,26 @@ ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
             throw std::invalid_argument("NC reciprocal jet: nonfinite q");
     const AccReal norm = std::sqrt(q.norm_squared());
     const auto radial = nc_projector_radial_jet(data, projector, norm);
-    const int l = data.kb[projector].l;
-    ProjectorCartesianJet out{2 * l + 1};
-    std::array<AccReal, 5> h{};
-    std::array<std::array<AccReal, 3>, 5> dh{};
-    const AccReal x = q[0], y = q[1], z = q[2];
-    if (l == 0) {
+    return radial.cartesian(data.kb[projector].l, q);
+}
+
+ProjectorCartesianJet ProjectorRadialJet::cartesian(int angular,
+                                                    const Vec3& momentum) const {
+    if (angular < 0 || angular > 3)
+        throw std::invalid_argument("NC reciprocal jet: invalid angular momentum");
+    ProjectorCartesianJet out{2 * angular + 1};
+    std::array<AccReal, 7> h{};
+    std::array<std::array<AccReal, 3>, 7> dh{};
+    const AccReal x = momentum[0], y = momentum[1], z = momentum[2];
+    if (angular == 0) {
         h[0] = 1 / std::sqrt(4 * pi);
-    } else if (l == 1) {
+    } else if (angular == 1) {
         const AccReal c = std::sqrt(3 / (4 * pi));
         h[0] = c * y;
         h[1] = c * z;
         h[2] = c * x;
         dh[0][1] = dh[1][2] = dh[2][0] = c;
-    } else {
+    } else if (angular == 2) {
         const AccReal c = std::sqrt(15 / (4 * pi));
         const AccReal d = std::sqrt(5 / (16 * pi));
         h = {c * x * y, c * y * z, d * (2 * z * z - x * x - y * y), c * x * z,
@@ -179,12 +197,30 @@ ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
         dh[2] = {-2 * d * x, -2 * d * y, 4 * d * z};
         dh[3] = {c * z, 0, c * x};
         dh[4] = {c * x, -c * y, 0};
+    } else {
+        const auto sector = std::sqrt(35 / (32 * pi));
+        const auto mixed = std::sqrt(105 / (4 * pi));
+        const auto polar = std::sqrt(21 / (32 * pi));
+        const auto axial = std::sqrt(7 / (16 * pi));
+        const auto diff = x * x - y * y;
+        const auto cone = 4 * z * z - x * x - y * y;
+        h = {sector * y * (3 * x * x - y * y), mixed * x * y * z,
+             polar * y * cone, axial * z * (2 * z * z - 3 * (x * x + y * y)),
+             polar * x * cone, mixed * z * diff / 2, sector * x * (x * x - 3 * y * y)};
+        dh[0] = {6 * sector * x * y, 3 * sector * diff, 0};
+        dh[1] = {mixed * y * z, mixed * x * z, mixed * x * y};
+        dh[2] = {-2 * polar * x * y, polar * (cone - 2 * y * y), 8 * polar * y * z};
+        dh[3] = {-6 * axial * x * z, -6 * axial * y * z,
+                 3 * axial * (2 * z * z - x * x - y * y)};
+        dh[4] = {polar * (cone - 2 * x * x), -2 * polar * x * y, 8 * polar * x * z};
+        dh[5] = {mixed * x * z, -mixed * y * z, mixed * diff / 2};
+        dh[6] = {3 * sector * diff, -6 * sector * x * y, 0};
     }
     for (int m = 0; m < out.components; ++m) {
-        out.value[m] = radial.value * h[m];
+        out.value[m] = value * h[m];
         for (int k = 0; k < 3; ++k)
             out.gradient[m][k] =
-                radial.value * dh[m][k] + radial.slope_over_q * q[k] * h[m];
+                value * dh[m][k] + slope_over_q * momentum[k] * h[m];
     }
     return out;
 }

@@ -96,13 +96,13 @@ inline double gaussian_radial(int l, double alpha, double q) {
 }
 
 /// Hydrogen-like NC data: erf-screened local potential (sigma=.4) and two
-/// Gaussian projectors per s/p/d channel with full in-channel coupling,
+/// Gaussian projectors per s/p/d/f channel with full in-channel coupling,
 /// on a uniform 0.005 Bohr mesh of 4001 points.
 inline ATV::cpu::pw::internal::NcPotentialData gaussian_nc_data() {
     ATV::cpu::pw::internal::NcPotentialData data;
     data.atomic_number = 1;
     data.z_val = 1;
-    data.l_max = 2;
+    data.l_max = 3;
     constexpr int n = 4001;
     constexpr double dr = .005, sigma = .4;
     data.r.resize(n);
@@ -114,7 +114,7 @@ inline ATV::cpu::pw::internal::NcPotentialData gaussian_nc_data() {
         data.v_loc[i] = i ? -std::erf(r / (std::sqrt(2.) * sigma)) / r
                           : -std::sqrt(2. / kPi) / sigma;
     }
-    for (int l = 0; l <= 2; ++l)
+    for (int l = 0; l <= 3; ++l)
         for (double alpha : {.7, 1.1}) {
             ATV::cpu::pw::internal::NcPotentialData::KBProjector p;
             p.l = l;
@@ -125,12 +125,12 @@ inline ATV::cpu::pw::internal::NcPotentialData gaussian_nc_data() {
                             * std::exp(-alpha * data.r[i] * data.r[i]);
             data.kb.push_back(std::move(p));
         }
-    data.d_ij.assign(36, 0);
-    for (int l = 0; l <= 2; ++l) {
+    data.d_ij.assign(64, 0);
+    for (int l = 0; l <= 3; ++l) {
         const int p = 2 * l;
-        data.d_ij[6 * p + p] = .7;
-        data.d_ij[6 * (p + 1) + p + 1] = 1.1;
-        data.d_ij[6 * p + p + 1] = data.d_ij[6 * (p + 1) + p] = -.21;
+        data.d_ij[8 * p + p] = .7;
+        data.d_ij[8 * (p + 1) + p + 1] = 1.1;
+        data.d_ij[8 * p + p + 1] = data.d_ij[8 * (p + 1) + p] = -.21;
     }
     data.validate();
     return data;

@@ -19,6 +19,59 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
+TEST(PwForces, PwForcesFromBandsMatchesSignedFullDPositionDerivative) {
+    using namespace nc_gauge_test;
+    const auto grid = modes(true);
+    const auto coefficients = wave(grid);
+    const auto radial = potential(1, true, 3);
+    PWSetup setup;
+    PWWorkspace workspace;
+    prepare(setup, workspace, radial, grid, coefficients);
+    cpu::Frame frame(2);
+    const auto bohr = units::convert(1., units::Length::Bohr, units::Length::Angstrom);
+    Mat3 cell;
+    for (int axis = 0; axis < 3; ++axis)
+        cell(axis, axis) = 5 * bohr;
+    frame.box.set_cell(cell);
+    for (int atom = 0; atom < 2; ++atom) {
+        frame.span(kAtom_x)[atom] = setup.ions.positions[atom][0] * bohr;
+        frame.span(kAtom_y)[atom] = setup.ions.positions[atom][1] * bohr;
+        frame.span(kAtom_z)[atom] = setup.ions.positions[atom][2] * bohr;
+    }
+    FinalBandState state;
+    state.orbital_density_G.resize(grid.count());
+    auto& block = state.local_blocks.emplace_back();
+    block.k_weight = .37;
+    block.coefficients = workspace.wfc;
+    block.occupations = {.5, -.8, .25};
+    const auto total = pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
+                                            setup.mesh.kb_proj_k, state);
+    const auto ionic = pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k, {}, state);
+    const auto energy = [&] {
+        const auto action = full_d_h(radial, setup, coefficients);
+        double value = 0;
+        for (std::size_t index = 0; index < action.size(); ++index)
+            value += block.k_weight * block.occupations[index / grid.count()]
+                     * std::real(std::conj(coefficients[index]) * action[index]);
+        return value;
+    };
+    const auto conversion = units::convert(1., units::Force::eVPerAngstrom,
+                                           units::Force::HartreePerBohr);
+    constexpr double step = 1e-5;
+    for (int atom = 0; atom < 2; ++atom)
+        for (int axis = 0; axis < 3; ++axis) {
+            auto& position = setup.ions.positions[atom][axis];
+            const auto reference = position;
+            position = reference + step;
+            const auto plus = energy();
+            position = reference - step;
+            const auto minus = energy();
+            position = reference;
+            EXPECT_NEAR((total[atom][axis] - ionic[atom][axis]) * conversion,
+                        (minus - plus) / (2 * step), 1e-8);
+        }
+}
+
 // No SCF or XC point law: force is linear in the supplied occupation when its
 // orbital density scales with that occupation. One ion avoids a large ionic
 // background obscuring the tiny electronic force. Signed controls test only
@@ -29,7 +82,7 @@ TEST(PwForces, PwForcesFromBandsKeepsTinySignedOccupationsLinear) {
     const auto c = wave(g);
     PWSetup p;
     PWWorkspace p_ws;
-    prepare(p, p_ws, potential(1, true), g, c);
+    prepare(p, p_ws, potential(1, true, 3), g, c);
     auto& ws = p_ws;
     p.ions.positions.resize(1);
     ws.atom_pos_bohr = p.ions.positions;

@@ -13,10 +13,10 @@ namespace nc_gauge_test {
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 using C = std::complex<AccReal>;
-inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false) {
+inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false, int highest = 2) {
     NcPotentialData d;
     d.atomic_number = d.z_val = 1;
-    d.l_max = 2;
+    d.l_max = highest;
     constexpr int n = 2001;
     constexpr AccReal dr = .004;
     d.r.resize(n);
@@ -28,7 +28,7 @@ inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false) {
         d.v_loc[i] = i ? -std::erf(r / (std::sqrt(2.) * .4)) / r
                        : -std::sqrt(2. / M_PI) / .4;
     }
-    for (int ell = 0; ell <= 2; ++ell)
+    for (int ell = 0; ell <= highest; ++ell)
         for (AccReal alpha : {.7, 1.1}) {
             NcPotentialData::KBProjector p;
             p.l = ell;
@@ -44,12 +44,13 @@ inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false) {
         d.kb[3].radial_points = 733;
         d.kb[5].radial_points = 888;
     }
-    d.d_ij.assign(36, 0);
-    for (int ell = 0; ell <= 2; ++ell) {
+    const int count = d.n_proj();
+    d.d_ij.assign(count * count, 0);
+    for (int ell = 0; ell <= highest; ++ell) {
         const int p = 2 * ell;
-        d.d_ij[6 * p + p] = .7 / (scale * scale);
-        d.d_ij[6 * (p + 1) + p + 1] = -.4 / (scale * scale);
-        d.d_ij[6 * p + p + 1] = d.d_ij[6 * (p + 1) + p] =
+        d.d_ij[count * p + p] = .7 / (scale * scale);
+        d.d_ij[count * (p + 1) + p + 1] = -.4 / (scale * scale);
+        d.d_ij[count * p + p + 1] = d.d_ij[count * (p + 1) + p] =
             -.21 / (scale * scale);
     }
     d.validate();
@@ -128,10 +129,10 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p,
                 nc_projector_cartesian_jet(d, j, g.g[i] + g.kvec);
     const AccReal pref = 4 * M_PI / std::sqrt(p.ions.vol_bohr);
     for (const auto& atom : p.ions.positions) {
-        std::vector<std::array<std::vector<C>, 5>> beta(np);
+        std::vector<std::array<std::vector<C>, 7>> beta(np);
         for (int j = 0; j < np; ++j) {
             const int ell = d.kb[j].l;
-            const C il = ell == 0 ? C{1, 0} : ell == 1 ? C{0, -1} : C{-1, 0};
+            const C il = ell == 0 ? C{1, 0} : ell == 1 ? C{0, -1} : ell == 2 ? C{-1, 0} : C{0, 1};
             for (int m = 0; m < 2 * ell + 1; ++m) {
                 beta[j][m].resize(ng);
                 for (int i = 0; i < ng; ++i)
@@ -142,7 +143,7 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p,
             }
         }
         for (int b = 0; b < 3; ++b) {
-            std::vector<std::array<C, 5>> overlap(np), weighted(np);
+            std::vector<std::array<C, 7>> overlap(np), weighted(np);
             for (int j = 0; j < np; ++j)
                 for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
                     for (int i = 0; i < ng; ++i)

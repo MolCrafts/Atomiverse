@@ -18,7 +18,7 @@ using namespace ATV::cpu::pw::internal;
 namespace {
 constexpr double pi = 3.1415926535897932384626433832795;
 
-// Independent spherical Bessel reference j_l(x) / x^l for l <= 3, so the
+// Independent spherical Bessel reference j_l(x) / x^l for l <= 4, so the
 // test does not lean on std::sph_bessel (absent from Apple libc++) or on the
 // in-tree regularized_bessel_jet it checks. Small x uses the ascending
 // series (Abramowitz & Stegun 10.1.2), which has no cancellation; larger x
@@ -50,8 +50,12 @@ double reference_bessel_over_xl(int l, double x) {
     case 3:
         j = (15 / (x2 * x) - 6 / x) * s / x - (15 / x2 - 1) * c / x;
         break;
+    case 4:
+        j = (105 / (x2 * x2) - 45 / x2 + 1) * s / x
+            - (105 / x2 - 10) * c / x2;
+        break;
     default:
-        ADD_FAILURE() << "reference Bessel implemented for l <= 3 only";
+        ADD_FAILURE() << "reference Bessel implemented for l <= 4 only";
     }
     return j / std::pow(x, l);
 }
@@ -66,8 +70,8 @@ double gaussian_regular(int l, double alpha, double q) {
     return std::sqrt(pi) / (std::pow(2., l + 2) * std::pow(alpha, l + 1.5))
            * std::exp(-q * q / (4 * alpha));
 }
-std::array<double, 5> exact_projector(int l, double alpha, const Vec3& q) {
-    std::array<double, 5> out{};
+std::array<double, 7> exact_projector(int l, double alpha, const Vec3& q) {
+    std::array<double, 7> out{};
     const double norm = q.norm();
     if (norm == 0) {
         if (l == 0)
@@ -81,8 +85,8 @@ std::array<double, 5> exact_projector(int l, double alpha, const Vec3& q) {
 }
 TEST(PwRadialDerivatives,
      RegularizedBesselJetMatchesIndependentSpecialFunctions) {
-    for (int l = 0; l <= 2; ++l) {
-        const double leading = l == 0 ? 1. : l == 1 ? 1. / 3 : 1. / 15;
+    for (int l = 0; l <= 3; ++l) {
+        const double leading = l == 0 ? 1. : l == 1 ? 1. / 3 : l == 2 ? 1. / 15 : 1. / 105;
         auto zero = regularized_bessel_jet(l, 0);
         EXPECT_DOUBLE_EQ(zero.value, leading);
         EXPECT_DOUBLE_EQ(zero.slope_over_x, -leading / (2 * l + 3));
@@ -98,7 +102,7 @@ TEST(PwRadialDerivatives,
 TEST(PwRadialDerivatives,
      NcProjectorRadialJetMatchesGaussianValueAndSlopeIncludingOrigin) {
     const auto data = gaussian_data();
-    for (int l = 0; l <= 2; ++l)
+    for (int l = 0; l <= 3; ++l)
         for (int j = 0; j < 2; ++j)
             for (double q : {0., 1e-12, 1e-7, 1e-3, .3, 1.7, 4.1}) {
                 const double alpha = j ? 1.1 : .7;
@@ -136,11 +140,22 @@ TEST(PwRadialDerivatives,
 TEST(PwRadialDerivatives,
      NcProjectorCartesianJetMatchesAnalyticValueAndAllDerivatives) {
     const auto data = gaussian_data();
-    for (int l = 0; l <= 2; ++l)
+    for (int l = 0; l <= 3; ++l)
         for (const Vec3 q : {Vec3{0, 0, 0}, Vec3{1e-12, -2e-12, 3e-12},
-                             Vec3{.3, -.2, .4}, Vec3{1.1, .4, -.7}}) {
+                             Vec3{0, 0, 1}, Vec3{.3, -.2, .4}, Vec3{1.1, .4, -.7}}) {
             const auto got = nc_projector_cartesian_jet(data, 2 * l, q);
             const auto expected = exact_projector(l, .7, q);
+            if (l == 3) {
+                const auto solid = ProjectorRadialJet{1, 0}.cartesian(3, q);
+                const auto inverted = ProjectorRadialJet{1, 0}.cartesian(3, q * -1.);
+                ASSERT_EQ(solid.components, 7);
+                double sum = 0;
+                for (int channel = 0; channel < 7; ++channel) {
+                    EXPECT_DOUBLE_EQ(solid.value[channel], -inverted.value[channel]);
+                    sum += solid.value[channel] * solid.value[channel];
+                }
+                EXPECT_NEAR(sum, 7 * std::pow(q.norm_squared(), 3) / (4 * pi), 1e-13);
+            }
             for (int m = 0; m < 2 * l + 1; ++m)
                 EXPECT_NEAR(got.value[m], expected[m], 2e-12);
             for (double h : {3e-4, 3e-5, 3e-6})
@@ -193,9 +208,9 @@ double exact_nonlocal_energy(int strain = -1, double h = 0) {
     for (auto r : atoms) {
         if (strain >= 0)
             r = strain_vector(r, strain, h, false);
-        for (int l = 0; l <= 2; ++l) {
-            std::array<std::array<C, 5>, 2> c{};
-            const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : C{-1, 0};
+        for (int l = 0; l <= 3; ++l) {
+            std::array<std::array<C, 7>, 2> c{};
+            const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : l == 2 ? C{-1, 0} : C{0, 1};
             for (int i = 0; i < 2; ++i)
                 for (int g = 0; g < 5; ++g) {
                     auto q = modes[g];
@@ -220,10 +235,10 @@ TEST(PwRadialDerivatives,
     std::array<double, 6> w{};
     double energy = 0;
     for (const auto& r : atoms)
-        for (int l = 0; l <= 2; ++l) {
-            std::array<std::array<C, 5>, 2> c{};
-            std::array<std::array<std::array<C, 5>, 6>, 2> eta{};
-            const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : C{-1, 0};
+        for (int l = 0; l <= 3; ++l) {
+            std::array<std::array<C, 7>, 2> c{};
+            std::array<std::array<std::array<C, 7>, 6>, 2> eta{};
+            const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : l == 2 ? C{-1, 0} : C{0, 1};
             for (int i = 0; i < 2; ++i)
                 for (int g = 0; g < 5; ++g) {
                     const auto q = modes[g];
@@ -270,6 +285,22 @@ TEST(PwRadialDerivatives,
             EXPECT_NEAR(w[k], (4 * fd - fd2) / 3, 1e-8)
                 << "component=" << k << " h=" << h;
         }
+}
+
+TEST(PwRadialDerivatives, NcVlocFourierJetCutsOnlyTheUpfLocalTail) {
+    auto data = gaussian_data();
+    data.upf_mesh = true;
+    for (double radius : {0., .53}) {
+        const auto expected = nc_vloc_fourier_jet(data, radius, 64);
+        data.v_loc[2001] += 1;
+        const auto truncated = nc_vloc_fourier_jet(data, radius, 64);
+        EXPECT_DOUBLE_EQ(expected.value, truncated.value);
+        EXPECT_DOUBLE_EQ(expected.slope, truncated.slope);
+        data.upf_mesh = false;
+        EXPECT_NE(nc_vloc_fourier_value(data, radius, 64), truncated.value);
+        data.upf_mesh = true;
+        data.v_loc[2001] -= 1;
+    }
 }
 
 TEST(PwRadialDerivatives, NcVlocFourierJetMatchesAnalyticGaussianPotential) {

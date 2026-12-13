@@ -167,6 +167,7 @@ NcPotentialData read_upf_v1(const std::string& path) {
         throw std::runtime_error("UPF: cannot open " + path);
 
     NcPotentialData upf;
+    upf.upf_mesh = true;
     bool header_seen = false;
     std::string line;
 

@@ -3,8 +3,27 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include <array>
+#include <type_traits>
+#include <unordered_map>
 
 namespace ATV::cpu::pw::internal {
+template <class Transform>
+class RadialShells {
+    using Value = std::invoke_result_t<Transform&, AccReal>;
+    Transform transform_;
+    std::unordered_map<AccReal, Value> values_;
+
+  public:
+    explicit RadialShells(Transform transform) : transform_(transform) {}
+
+    const Value& operator()(AccReal radius) {
+        auto [shell, inserted] = values_.try_emplace(radius);
+        if (inserted)
+            shell->second = transform_(radius);
+        return shell->second;
+    }
+};
+
 struct RegularizedBesselJet {
     AccReal value;        // j_l(x)/x^l, including its finite x=0 limit.
     AccReal slope_over_x; // [d/dx(j_l(x)/x^l)]/x, including x=0 limit.
@@ -21,9 +40,11 @@ LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
 AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
                               AccReal omega);
 
+struct ProjectorCartesianJet;
 struct ProjectorRadialJet {
     AccReal value;        // R_l(q)=f_l(q)/q^l.
     AccReal slope_over_q; // R'_l(q)/q; a regular function at q=0.
+    ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q);
@@ -35,8 +56,8 @@ struct ProjectorCartesianJet {
     int components;
     // f_l(q)*Y_lm(qhat), in the exact current compute_ylm m ordering.
     // No atom phase, 4*pi/sqrt(Omega), or (-i)^l is included.
-    std::array<AccReal, 5> value{};
-    std::array<std::array<AccReal, 3>, 5> gradient{};
+    std::array<AccReal, 7> value{};
+    std::array<std::array<AccReal, 3>, 7> gradient{};
 };
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
                                                  std::size_t projector,

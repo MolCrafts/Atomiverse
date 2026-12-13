@@ -124,6 +124,8 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
     int n_proj = upf.n_proj();
     upf.validate_radial_mesh();
     for (const auto& projector : upf.kb) {
+        if (projector.l < 0 || projector.l > 3)
+            throw std::invalid_argument("KB projectors: unsupported angular momentum");
         if (projector.radial_points < 3
             || projector.radial_points > projector.beta.size()
             || projector.beta.size() > upf.r.size())
@@ -136,12 +138,11 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
-        for (int ig = 0; ig < ng; ++ig) {
-            Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
-                   gv.g[ig][2] + gv.kvec[2]};
-            AccReal Q = std::sqrt(q.norm_squared());
-            fl_all[ip][ig] = nc_projector_radial_value(upf, ip, Q);
-        }
+        RadialShells radial([&](AccReal radius) {
+            return nc_projector_radial_value(upf, ip, radius);
+        });
+        for (int ig = 0; ig < ng; ++ig)
+            fl_all[ip][ig] = radial((gv.g[ig] + gv.kvec).norm());
     }
 
     // D is a real symmetric matrix in Ha. Distinct angular momenta cannot
@@ -204,10 +205,8 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
             beta = xt::zeros<std::complex<AccReal>>(
                 {static_cast<std::size_t>(nm), ng_sz});
             const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
-            const std::complex<AccReal> im_l =
-                l == 1 ? std::complex<AccReal>(0, -1)
-                       : std::complex<AccReal>(l == 2 ? -1 : 1, 0);
-            std::array<AccReal, 5> ylm{};
+            const auto im_l = im_l_factor(l);
+            std::array<AccReal, 7> ylm{};
             for (int ig = 0; ig < ng; ++ig) {
                 const AccReal fl = fl_trans[ip][ig];
                 out[ia][ip].f_G[ig] = fl;
@@ -250,14 +249,13 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         std::vector<AccReal> integrand(r.size());
 
         chi_g_all[iw].resize(ng, AccReal(0));
-        for (int ig = 0; ig < ng; ++ig) {
-            Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
-                   gv.g[ig][2] + gv.kvec[2]};
-            AccReal Q = std::sqrt(q.norm_squared());
+        RadialShells orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * j_l(Q * r[ir]) * r[ir];
-            chi_g_all[iw][ig] = upf.integrate_radial(integrand) * pref;
-        }
+                integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
+            return upf.integrate_radial(integrand) * pref;
+        });
+        for (int ig = 0; ig < ng; ++ig)
+            chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
     }
 
     // Store for each atom (radial part shared; structure factor applied later)
@@ -291,10 +289,11 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
-    for (int ig = 0; ig < gv.count(); ++ig) {
-        AccReal G = std::sqrt(gv.g[ig].norm_squared());
-        vg[ig] = nc_vloc_fourier_value(upf, G, omega);
-    }
+    RadialShells local([&](AccReal radius) {
+        return nc_vloc_fourier_value(upf, radius, omega);
+    });
+    for (int ig = 0; ig < gv.count(); ++ig)
+        vg[ig] = local(gv.g[ig].norm());
     return vg;
 }
 
@@ -510,21 +509,23 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
-        for (int ig = 0; ig < ws.n_g; ++ig) {
-            const auto phase = structure_factor(gv0.g[ig], positions);
-            out.V_loc_G[ig] += vg[ig] * phase;
-            if (integrand.empty())
-                continue;
+        RadialShells density([&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
-            const AccReal g = gv0.g[ig].norm();
             for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
-                const AccReal gr = g * nc.r[ir];
+                const AccReal gr = radius * nc.r[ir];
                 const AccReal j0 = gr < AccReal(1e-8)
                                        ? AccReal(1) - gr * gr / AccReal(6)
                                        : std::sin(gr) / gr;
                 integrand[ir] = nc.rho_atom[ir] * j0;
             }
-            ws.rho_G[ig] += (nc.integrate_radial(integrand) / vol_bohr) * phase;
+            return nc.integrate_radial(integrand) / vol_bohr;
+        });
+        for (int ig = 0; ig < ws.n_g; ++ig) {
+            const auto phase = structure_factor(gv0.g[ig], positions);
+            out.V_loc_G[ig] += vg[ig] * phase;
+            if (integrand.empty())
+                continue;
+            ws.rho_G[ig] += density(gv0.g[ig].norm()) * phase;
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -57,9 +58,12 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data,
     if (rho.size() != gv.g.size() || !(omega > 0))
         throw std::invalid_argument("local density G/volume mismatch");
     FrozenOperatorVirial out;
+    RadialShells local([&](AccReal radius) {
+        return nc_vloc_fourier_jet(data, radius, omega);
+    });
     for (int g = 0; g < gv.count(); ++g) {
         const auto norm = gv.g[g].norm();
-        const auto jet = nc_vloc_fourier_jet(data, norm, omega);
+        const auto& jet = local(norm);
         C structure{};
         for (const auto& r : atoms)
             structure += std::polar(AccReal(1), -gv.g[g].dot(r));
@@ -91,21 +95,25 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
     // Geometry-only jets are cached across bands; D stays full in the original radial representation.
     std::vector<ProjectorCartesianJet> jets(static_cast<std::size_t>(np)
                                             * gv.count());
-    for (int p = 0; p < np; ++p)
-        for (int g = 0; g < gv.count(); ++g)
+    for (int p = 0; p < np; ++p) {
+        RadialShells radial([&](AccReal radius) {
+            return nc_projector_radial_jet(data, p, radius);
+        });
+        for (int g = 0; g < gv.count(); ++g) {
+            const auto momentum = gv.g[g] + gv.kvec;
             jets[p * gv.count() + g] =
-                nc_projector_cartesian_jet(data, p, gv.g[g] + gv.kvec);
+                radial(momentum.norm()).cartesian(data.kb[p].l, momentum);
+        }
+    }
     for (const auto& r : atoms)
         for (std::size_t band = 0; band < o.occupations.size(); ++band) {
             const auto weight =
                 o.k_weight * o.occupations[band]; // No positive-only screening.
-            std::vector<std::array<C, 5>> c(np);
-            std::vector<std::array<std::array<C, 5>, 9>> eta(np);
+            std::vector<std::array<C, 7>> c(np);
+            std::vector<std::array<std::array<C, 7>, 9>> eta(np);
             for (int p = 0; p < np; ++p) {
                 const int ell = data.kb[p].l;
-                const C il = ell == 0   ? C{1, 0}
-                             : ell == 1 ? C{0, -1}
-                                        : C{-1, 0};
+                const auto il = im_l_factor(ell);
                 for (int g = 0; g < gv.count(); ++g) {
                     const auto q = gv.g[g] + gv.kvec;
                     const auto factor =

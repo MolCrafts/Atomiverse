@@ -1,0 +1,139 @@
+# Scalar NC f projectors: displaced Si₂
+
+## Fixture and controls
+
+`Si.dat` is the complete independent generator input. The scalar-relativistic
+ONCVPSP 4.0.1 (`oncvpsp/oncvpsp`, commit
+`5c11bbe06d2c843bbdfaf223df5669a317c79c6e`, GPLv3, D. R. Hamann,
+Phys. Rev. B 88, 085117 (2013)) generated the numerical data here. These
+are original regression inputs distributed with this repository, not a
+third-party pseudopotential collection or a recommended production Si model.
+In particular, ONCVPSP warns about a positive-energy **s** ghost at 6.195598
+Ha. This is an occupied-state operator comparison, not a transferability
+claim. No D entry was fitted. The earlier 2.3 Bohr f radius gave weak force
+differences in QE; the retained 3.6 Bohr input was selected using QE alone.
+
+In an offline compute job with the generator sources staged, run:
+
+```sh
+make -C "$ONCV/src" -j4 oncvpsp F90=gfortran F77=gfortran CC=gcc LIBS=-lopenblas \
+  FFLAGS='-O2 -fallow-argument-mismatch' FCCPPFLAGS=-ansi OBJS_LIBXC=exc_libxc_stub.o
+"$ONCV/src/oncvpsp.x" < Si.dat > generator.out
+sed -n '/^ *<UPF version=/,/<\/UPF>/p' generator.out > Si-f.upf
+python3 ../../../tools/qe_oracle/inputs/pw-nc-f-projectors/control.py Si-f.upf Si-no-f.upf
+```
+
+The generator stamps a date. SHA-256 of the supplied files:
+
+- `Si-f.upf`: `04eafec5e62ef98ce571548e3f420e1582ca1e0e40cbe7a1c694feacdc98a7b6`
+- `Si-no-f.upf`: `a735b59d28272ccab8a842c724f1762246dffa2e0747cc0484ed0ec9f1d5a78a`
+
+PBE Si, Z=14, valence 4, no core correction, SOC or augmentation. The
+1,524-point uniform mesh runs from 0 to 15.23 Bohr by 0.01. All eight
+β records use the first 364 points (through 3.63 Bohr). In s,s,p,p,d,d,f,f
+order the diagonal D in Ry is `(9.6728751796, 0.65386193113, 3.4248025408,
+0.50129545254, -4.5131940389, -0.77204059106, -1.0333919258, -0.13757898941)`.
+The control deletes terminal β records 7 and 8 and their D rows/columns,
+updates D size, projector count and maximum l, and retains the original
+indices, local potential, initial orbitals, density and mesh. The embedded
+generator input describes the parent in both files. Each deck uses the
+corresponding `Si.upf` symlink.
+
+## Observable and implementation
+
+QE 7.6 `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`:
+`upflib/beta_mod.f90:init_tab_beta,interp_beta,interp_dbeta` tabulate the
+Simpson transform at 0.01 Bohr⁻¹ spacing. `PW/src/init_us_2.f90:init_us_2`
+and `upflib/init_us_2_acc.f90:init_us_2_acc` expand the spherical harmonics.
+For q = G+k and atom a the full-complex columns are
+
+    B(G,apm) = (4π/√Ω) (-i)^l exp(-i q·R_a) H_lm(q) R_p(q)
+    H_lm = |q|^l Y_lm,   R_p = ∫ r^(l+1) β_p(r) b_l(qr) dr
+    b_l(x) = j_l(x)/x^l,   b'_l(x)/x = -b_(l+1)(x).
+
+For f, the phase is +i. The seven real cubics use m = −3…3 and satisfy
+Σ H² = 7|q|⁶/(4π). The regular series gives 1/105 and −1/945 at zero.
+The Cartesian derivative is `(∂H)R + H q_b R'/q`, without angular division
+at the origin. Direct quadrature at distinct radii avoids interpolation
+error. The exact-shell caches and accepted-panel layout come from #32
+(`cca1b64db`). For S shells, P radial projectors and M radial samples,
+quadrature costs O(SPM); the radial jets are shared across atoms and bands.
+
+For the **local** transform only, QE `Modules/read_pseudo.f90:readpp`
+chooses the prefix ending at the first r > 10 Bohr or the mesh end, rounded
+down to odd length. `upflib/vloc_mod.f90:init_tab_vloc` uses this domain
+also at G=0. Keeping the entire numerical tail caused a common ≈1.6e−5 Ha
+error even without f; a 72³ QE grid did not fix it. The UPF transform now
+uses 1,001 points here, independently of β support and non-UPF providers.
+
+`Modules/becmod.f90:calbec` gives C = B†Ψ. Diagonalizing each same-l D
+block and rotating its radial columns preserves BDB† for each m. The
+Davidson action is BDC. For `PW/src/force_us.f90:force_us` the CPU forms
+T = Ψ diag(2w) (DC)† once per panel. Each force is the sum of
+`q Im(conj(B) T)` over modes and that atom's columns. The common k term
+cancels by Hermiticity. For N modes, L columns and K bands this takes
+two O(NLK) complex products and one O(NL) pass for all axes, with one
+mode-by-panel scratch array. No Γ half-sphere doubling is applied.
+
+`PW/src/stres_knl.f90:stres_knl` calls `stres_us.f90:stres_us` for the
+radial and angular derivatives (`gen_us_dj`, `gen_us_dy`). At fixed
+fractional position the phase is invariant, so the strain derivative
+contains −δ_ab B/2 and −q_a times the unphased Cartesian derivative with
+the original prefactor. The frozen contraction retains the original full
+D, equivalent to rotating both derivatives and values. The comparison is
+against `PW/src/stress.f90:stress` **total** compression-positive stress,
+not just this term. Both meshes use the fixed-occupation analytic path.
+
+## Replay and evidence
+
+Use the disconnected PW Release job settings with Evaluate enabled and
+`-DCMAKE_PROJECT_INCLUDE=$PWD/regressions/pw/nc-f-projectors/probe.cmake`.
+The standalone target is not registered with CTest. In the staged source:
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+cmake --build build/autodev --target nc_f_bench atv_tests -j 14
+python3 regressions/pw/nc-f-projectors/check.py build/autodev/nc_f_bench "$JOB/replay"
+```
+
+`nc_f_bench --backend cpu --input qe.in` reads this fixture's cutoff,
+cell, positions and mesh. The fixed settings are PBE, four doubly occupied
+bands, 26/104 Ry, 24³ density grid, no reduction, mixing 0.5. QE uses
+`conv_thr=1e-12` Ry; PW uses density tolerance 1e-8 and its automatic
+oversampled GGA quadrature. One Evaluate pass requests forces and virial
+from the same reference SCF. Fresh processes are timed including startup
+and output, not the parser, at one rank and one thread, without affinity.
+
+Each `qe.json` is a cold pin from `tools/qe_oracle/inputs/pw-nc-f-projectors/pin.py`
+with the original output line numbers, deck and UPF hashes, convergence,
+crystal coordinates and spin-summed weights (2 or eight times 0.25).
+Energy and forces are divided by two; stress is multiplied by
+`0.5 × 27.211386245988 × 1.8897261245650618³`. The two force vectors
+are in atom order and stress is xx, yy, zz, xy, xz, yz.
+
+Tack `c-3fa23ee0-cbf`, run `ac22192512cf4c8db7337c8eb823c06a`, **final**
+stage: raw `final/{cold,warm}/<variant>/qe.out`, `cpu.out` and all errors
+and differences in `final/comparison.json`. All 25 scoped units passed.
+Both samples pass every absolute and on-minus-off comparison: maximum
+absolute errors below 8.32e−7 Ha, 8.08e−6 Ha/Bohr and 1.34e−6 eV/Å³
+against limits 1e−5, 1e−4 and 2e−3 respectively.
+
+| QE f minus control | ΔE (Ha) | ΔF₁ (Ha/Bohr; F₂ opposite) | Δσ xy, xz, yz (eV/Å³) |
+|---|---:|---|---|
+| Γ | −0.000155845 | −0.000077975, 0.000004270, −0.000019860 | 0.000059680, 0.000044990, 0.000190977 |
+| full222 | −0.000249250 | −0.000117385, 0.000029160, −0.000032350 | 0.000043153, −0.000030299, 0.000182713 |
+
+The energies exceed the gate and the QE SCF threshold; only full222 Fx
+exceeds the force gate. All shears are below the absolute gate but exceed
+30 printed increments (≈9.18e−7 eV/Å³). The independent cubic, signed
+force and nine strain derivative units therefore matter even when total
+stress passes. The two fresh QE runs reproduced the same printed signals.
+
+| Deck | Cold QE / CPU (s) | CPU vs QE | Warm QE / CPU (s) | CPU vs QE |
+|---|---|---|---|---|
+| gamma-f | 3.424 / 1.918 | 1.79x faster than QE | 3.459 / 1.911 | 1.81x faster than QE |
+| gamma-no-f | 3.386 / 1.836 | 1.84x faster than QE | 3.411 / 1.845 | 1.85x faster than QE |
+| full222-f | 5.606 / 5.707 | 1.02x slower than QE | 3.705 / 5.831 | 1.57x slower than QE |
+| full222-no-f | 3.572 / 5.266 | 1.47x slower than QE | 3.621 / 5.269 | 1.46x slower than QE |
+
+The full222 performance target remains open. No CUDA result is claimed.

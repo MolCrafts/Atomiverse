@@ -34,7 +34,7 @@ NcPotentialData data() {
     NcPotentialData d;
     d.atomic_number = 1;
     d.z_val = 1;
-    d.l_max = 2;
+    d.l_max = 3;
     const int n = 2001;
     const double dr = .004, s = .4;
     d.r.resize(n);
@@ -46,7 +46,7 @@ NcPotentialData data() {
         d.v_loc[i] = i ? -std::erf(r / (std::sqrt(2.) * s)) / r
                        : -std::sqrt(2. / pi) / s;
     }
-    for (int ell = 0; ell <= 2; ++ell)
+    for (int ell = 0; ell <= 3; ++ell)
         for (double alpha : {.7, 1.1}) {
             NcPotentialData::KBProjector p;
             p.l = ell;
@@ -57,12 +57,12 @@ NcPotentialData data() {
                             * std::exp(-alpha * d.r[i] * d.r[i]);
             d.kb.push_back(p);
         }
-    d.d_ij.assign(36, 0);
-    for (int ell = 0; ell <= 2; ++ell) {
+    d.d_ij.assign(64, 0);
+    for (int ell = 0; ell <= 3; ++ell) {
         const int p = 2 * ell;
-        d.d_ij[6 * p + p] = .7;
-        d.d_ij[6 * (p + 1) + p + 1] = -.4;
-        d.d_ij[6 * p + p + 1] = d.d_ij[6 * (p + 1) + p] = -.21;
+        d.d_ij[8 * p + p] = .7;
+        d.d_ij[8 * (p + 1) + p + 1] = -.4;
+        d.d_ij[8 * p + p + 1] = d.d_ij[8 * (p + 1) + p] = -.21;
     }
     d.validate();
     return d;
@@ -307,10 +307,10 @@ TEST(FrozenOperatorVirial,
         const auto full = nonlocal_frozen_virial(
             model.d, model.g, model.atoms, model.orbitals(), model.volume);
         auto dropped = model.d;
-        for (int i = 0; i < 6; ++i)
-            for (int j = 0; j < 6; ++j)
+        for (int i = 0; i < 8; ++i)
+            for (int j = 0; j < 8; ++j)
                 if (i != j)
-                    dropped.d_ij[6 * i + j] = 0;
+                    dropped.d_ij[8 * i + j] = 0;
         EXPECT_GT(
             std::abs(nonlocal_frozen_virial(dropped, model.g, model.atoms,
                                             model.orbitals(), model.volume)

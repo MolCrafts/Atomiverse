@@ -137,14 +137,6 @@ void apply_mult_potential(const PWWorkspace& ws, const AccReal* vr,
         out[ig] *= inv_nr;
 }
 
-std::complex<AccReal> im_l_factor(int l) {
-    if (l == 1)
-        return {0, -1};
-    if (l == 2)
-        return {-1, 0};
-    return {1, 0};
-}
-
 /// Per-(band, atom, projector, m) KB contraction bundle on the bound
 /// k-sphere: c = ⟨β|ψ⟩, s_α = Σ q_α β*ψ (∂c/∂R_α = i s_α) and the six
 /// second-moment sums t_αβ = Σ q_α q_β β*ψ (∂²c/∂R_α∂R_β = −t_αβ).

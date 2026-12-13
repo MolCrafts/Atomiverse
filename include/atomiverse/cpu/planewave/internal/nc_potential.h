@@ -37,6 +37,7 @@ struct NcPotentialData {
     int atomic_number = 0;
     int z_val = 0;
     int l_max = 0;
+    bool upf_mesh = false;
     std::vector<AccReal> r;        ///< Radius [Bohr].
     std::vector<AccReal> rab;      ///< dr/di Jacobian [Bohr].
     std::vector<AccReal> v_loc;    ///< Local potential [Ha].

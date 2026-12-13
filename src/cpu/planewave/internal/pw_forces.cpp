@@ -27,6 +27,7 @@
 #include <span>
 #include <stdexcept>
 #include <vector>
+#include <xtensor-blas/xblas.hpp>
 #include <xtensor/containers/xarray.hpp>
 
 namespace ATV {
@@ -60,14 +61,6 @@ MpiLayout mpi_layout() {
     }
 #endif
     return layout;
-}
-
-std::complex<AccReal> im_l_factor(int l) {
-    if (l == 1)
-        return {0, -1};
-    if (l == 2)
-        return {-1, 0};
-    return {1, 0};
 }
 
 /// Local Hellmann–Feynman forces [Hartree/Bohr] from rho(G), the
@@ -109,91 +102,54 @@ void accumulate_local_forces(std::span<const Vec3> positions,
 /// for fixed closed shell / spin, or per-band metallic occupations in
 /// \([0,2]\)), c = Σ_G β* ψ, β ∝ exp(−i q·R).
 /// F_Iα = −∂E/∂R_Iα = −Σ 2 D Re(c* ∂c/∂R_α),  ∂c/∂R_α = i Σ q_α β* ψ.
-void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
+void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors,
+                            const FinalBandBlock& bands,
                             std::vector<Vec3>& F_ha_bohr) {
-    if (op.projectors.empty())
+    if (projectors.empty())
         return;
 
-    const int ng = op.modes.count();
-    const int nb = static_cast<int>(bands.occupations.size());
-    const AccReal four_pi_over_sqrt_omega =
-        AccReal(4.0 * M_PI) / std::sqrt(op.volume);
-    auto& gv = op.modes;
-
-    for (int b = 0; b < nb; ++b) {
-        const AccReal f_b = bands.occupations[static_cast<std::size_t>(b)];
-        // The final density and virial retain every nonzero occupation.
-        // Apply the same ensemble to its nonlocal force, including tiny tails.
-        if (f_b == AccReal(0))
-            continue;
-        const AccReal pref = bands.k_weight * f_b;
-        for (size_t ia = 0; ia < op.projectors.size(); ++ia) {
-            const auto& atom_proj = op.projectors[ia];
-            AccReal ax = op.positions[ia][0];
-            AccReal ay = op.positions[ia][1];
-            AccReal az = op.positions[ia][2];
-
-            for (size_t ip = 0; ip < atom_proj.size(); ++ip) {
-                const int l = atom_proj[ip].l;
-                const AccReal D = atom_proj[ip].d;
-                if (D == AccReal(0))
-                    continue;
-                const int nm = n_m_for_l(l);
-                const auto im_l = im_l_factor(l);
-
-                std::vector<std::complex<AccReal>> c_lm(
-                    static_cast<std::size_t>(nm), {0, 0});
-                // s_α[m] = Σ_G q_α conj(β) ψ  so ∂c/∂R_α = i s_α
-                std::vector<std::complex<AccReal>> s_x(nm, {0, 0});
-                std::vector<std::complex<AccReal>> s_y(nm, {0, 0});
-                std::vector<std::complex<AccReal>> s_z(nm, {0, 0});
-                std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
-
-                for (int ig = 0; ig < ng; ++ig) {
-                    AccReal fl_val = atom_proj[ip].f_G[ig];
-                    if (fl_val == AccReal(0))
-                        continue;
-                    AccReal qx = gv.g[ig][0] + gv.kvec[0];
-                    AccReal qy = gv.g[ig][1] + gv.kvec[1];
-                    AccReal qz = gv.g[ig][2] + gv.kvec[2];
-                    AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
-                    AccReal phase = qx * ax + qy * ay + qz * az;
-                    AccReal cos_p = std::cos(phase), sin_p = std::sin(phase);
-
-                    compute_ylm(qx, qy, qz, qr, l, ylm.data());
-
-                    const auto psi = bands.coefficients(b, ig);
-                    for (int m = 0; m < nm; ++m) {
-                        std::complex<AccReal> beta =
-                            four_pi_over_sqrt_omega * im_l
-                            * ylm[static_cast<std::size_t>(m)] * fl_val
-                            * std::complex<AccReal>(cos_p, -sin_p);
-                        std::complex<AccReal> beta_star_psi =
-                            std::conj(beta) * psi;
-                        c_lm[static_cast<std::size_t>(m)] += beta_star_psi;
-                        s_x[static_cast<std::size_t>(m)] += qx * beta_star_psi;
-                        s_y[static_cast<std::size_t>(m)] += qy * beta_star_psi;
-                        s_z[static_cast<std::size_t>(m)] += qz * beta_star_psi;
-                    }
+    using Complex = std::complex<AccReal>;
+    using Index = xt::blas_index_t;
+    const Index ng = modes.count();
+    const Index nb = static_cast<Index>(bands.occupations.size());
+    if (projectors.size() != F_ha_bohr.size() || ng <= 0)
+        throw std::invalid_argument("PW forces: inconsistent KB geometry");
+    std::vector<Complex> weighted, moments;
+    for (std::size_t atom = 0; atom < projectors.size(); ++atom) {
+        for (const auto& projector : projectors[atom]) {
+            if (projector.d == 0)
+                continue;
+            const Index channels = n_m_for_l(projector.l);
+            const auto& beta = projector.beta_G;
+            if (projector.l < 0 || projector.l > 3 || beta.dimension() != 2
+                || beta.shape(0) != static_cast<std::size_t>(channels)
+                || beta.shape(1) != static_cast<std::size_t>(ng))
+                throw std::invalid_argument("PW forces: unprepared KB panel");
+            moments.resize(beta.size());
+            weighted.resize(channels * nb);
+            cxxblas::gemm<Index>(
+                cxxblas::ColMajor, cxxblas::ConjTrans, cxxblas::NoTrans,
+                channels, nb, ng, Complex{1}, beta.data(), ng,
+                bands.coefficients.data(), ng, Complex{}, weighted.data(), channels);
+            for (Index band = 0; band < nb; ++band) {
+                const AccReal scale = 2 * bands.k_weight
+                                      * bands.occupations[band] * projector.d;
+                for (Index channel = 0; channel < channels; ++channel)
+                    weighted[band * channels + channel] *= scale;
+            }
+            cxxblas::gemm<Index>(
+                cxxblas::ColMajor, cxxblas::NoTrans, cxxblas::ConjTrans, ng,
+                channels, nb, Complex{1}, bands.coefficients.data(), ng,
+                weighted.data(), channels, Complex{}, moments.data(), ng);
+            for (Index mode = 0; mode < ng; ++mode) {
+                AccReal force = 0;
+                for (Index channel = 0; channel < channels; ++channel) {
+                    const auto offset = channel * ng + mode;
+                    force += std::imag(std::conj(beta.data()[offset]) * moments[offset]);
                 }
-
-                // F_α = −2 D pref Re(c* · i s_α) = 2 D pref Im(c* s_α)
-                Vec3 dF = Vec3::zeros();
-                for (int m = 0; m < nm; ++m) {
-                    auto c = c_lm[static_cast<std::size_t>(m)];
-                    auto cstar = std::conj(c);
-                    AccReal scale = AccReal(2) * D * pref;
-                    dF[0] +=
-                        scale
-                        * std::imag(cstar * s_x[static_cast<std::size_t>(m)]);
-                    dF[1] +=
-                        scale
-                        * std::imag(cstar * s_y[static_cast<std::size_t>(m)]);
-                    dF[2] +=
-                        scale
-                        * std::imag(cstar * s_z[static_cast<std::size_t>(m)]);
-                }
-                F_ha_bohr[ia] = F_ha_bohr[ia] + dF;
+                for (int axis = 0; axis < 3; ++axis)
+                    F_ha_bohr[atom][axis] +=
+                        (modes.g[mode][axis] + modes.kvec[axis]) * force;
             }
         }
     }
@@ -242,10 +198,8 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
             || block.coefficients.shape(0) != block.occupations.size()
             || block.coefficients.shape(1) != gv.g.size())
             throw std::invalid_argument("PW band forces: coefficient shape");
-        const KBProjectorView kb =
-            projectors.empty() ? KBProjectorView{} : projectors[block.ik];
-        accumulate_nl_forces_k({gv, kb, ions.positions, ions.vol_bohr}, block,
-                               nonlocal);
+        if (!projectors.empty())
+            accumulate_nl_forces_k(gv, projectors[block.ik], block, nonlocal);
     }
 #ifdef ATV_HAS_MPI
     const auto mpi = mpi_layout();

@@ -17,7 +17,9 @@ namespace internal {
 /// @brief Number of m components for angular momentum l.
 inline int n_m_for_l(int l) { return 2 * l + 1; }
 
-/// @brief Real spherical harmonics Y_lm(Ĝ) for l ≤ 2.
+std::complex<AccReal> im_l_factor(int angular);
+
+/// @brief Real spherical harmonics Y_lm(Ĝ) for l ≤ 3.
 /// @param out Array of size 2l+1 (m = -l..l).
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
                  AccReal* out);

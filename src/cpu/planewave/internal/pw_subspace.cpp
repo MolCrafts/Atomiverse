@@ -2,6 +2,8 @@
 /// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include <stdexcept>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -57,6 +59,13 @@ void y2m(AccReal x, AccReal y, AccReal z, AccReal r, AccReal* out) {
 
 } // namespace
 
+std::complex<AccReal> im_l_factor(int angular) {
+    static constexpr std::complex<AccReal> phases[] = {{1, 0}, {0, -1}, {-1, 0}, {0, 1}};
+    if (angular < 0 || angular > 3)
+        throw std::invalid_argument("Unsupported NC projector phase");
+    return phases[angular];
+}
+
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
                  AccReal* out) {
     switch (l) {
@@ -69,10 +78,15 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
     case 2:
         y2m(x, y, z, r, out);
         break;
-    default:
-        for (int m = 0; m < n_m_for_l(l); ++m)
-            out[m] = 0;
+    case 3: {
+        const auto inverse = r > 0 ? 1 / r : 0;
+        const auto solid = ProjectorRadialJet{1, 0}.cartesian(
+            3, {x * inverse, y * inverse, z * inverse});
+        std::copy(solid.value.begin(), solid.value.end(), out);
         break;
+    }
+    default:
+        throw std::invalid_argument("Unsupported spherical harmonic order");
     }
 }
 

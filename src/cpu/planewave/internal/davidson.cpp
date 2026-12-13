@@ -97,7 +97,7 @@ void apply_hamiltonian(const PWWorkspace& ws,
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
-            if (projector.l < 0 || projector.l > 2
+            if (projector.l < 0 || projector.l > 3
                 || projector.beta_G.dimension() != 2
                 || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
                 || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))
@@ -107,7 +107,7 @@ void apply_hamiltonian(const PWWorkspace& ws,
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
-            std::array<std::complex<AccReal>, 5> c_lm{};
+            std::array<std::complex<AccReal>, 7> c_lm{};
             const auto* beta = projector.beta_G.data();
             // The m-major table is an ng-by-nm column-major B matrix:
             // c = B†ψ, then Hψ += D Bc, without packing or another table.

@@ -1,0 +1,8 @@
+function(add_probe)
+    add_executable(nc_f_bench regressions/pw/nc-f-projectors/nc_f_bench.cpp)
+    target_link_libraries(nc_f_bench PRIVATE atomiverse)
+    target_compile_features(nc_f_bench PRIVATE cxx_std_20)
+endfunction()
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    cmake_language(DEFER CALL add_probe)
+endif()
