@@ -1047,6 +1047,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/pw_solver.cu
         )
         if(ATV_BUILD_CUDA)
+            target_sources(atomiverse PRIVATE src/cuda/planewave/internal/gamma_mp.cu)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
     endif()

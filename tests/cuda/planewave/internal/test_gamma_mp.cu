@@ -1,0 +1,94 @@
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/planewave/internal/davidson.h"
+#include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/veff_builder.h"
+#include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
+#include "atomiverse/cuda/planewave/internal/gamma_mp.cuh"
+#include "atomiverse/electronic/smearing.h"
+#include <gtest/gtest.h>
+
+TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
+    using namespace ATV;
+    namespace host = cpu::pw::internal;
+    namespace device = ATV::cuda::pw::internal;
+    cpu::Frame frame(3);
+    Mat3 cell{};
+    cell(0, 0) = 4.2 * .998;
+    cell(0, 1) = .3 * .998;
+    cell(0, 2) = .2 * .998;
+    cell(1, 1) = 4.;
+    cell(1, 2) = .1;
+    cell(2, 2) = 3.8;
+    frame.box.set_cell(cell);
+    const double positions[][3] = {{1.2, 1.1, 1.}, {2.1, 1.6, 1.3}, {1.6, 2.25, 1.8}};
+    for (int atom = 0; atom < 3; ++atom) {
+        frame.span(kAtom_atomic_number)[atom] = 1;
+        frame.span(kAtom_x)[atom] = positions[atom][0] * .998;
+        frame.span(kAtom_y)[atom] = positions[atom][1];
+        frame.span(kAtom_z)[atom] = positions[atom][2];
+    }
+    const std::shared_ptr<const electronic::NormConservingPotential> hydrogen =
+        std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
+    host::PWSetup problem;
+    host::PWWorkspace workspace;
+    host::setup_pw_problem(frame, std::span{&hydrogen, 1}, 6., 1, problem, workspace);
+    constexpr int bands = 5;
+    constexpr double width = .02;
+    constexpr auto xc = cpu::xc::XCType::LSDA;
+    device::DeviceDensity density(problem.grid(), workspace.density().total, .35, 5,
+                                  xc, true, 2, 1, 3);
+    device::GammaMp solver(density, problem, bands, width);
+    cpu::pw::PWResult result;
+    double residual = 0.;
+    const auto state = solver.retrieve(result, residual);
+    const int size = problem.mesh.gv_k[0].count();
+    std::vector<std::complex<double>> coefficients(2 * bands * size), action(size);
+    std::vector<double> weights(2 * bands), spectrum;
+    ASSERT_EQ(cudaMemcpy(coefficients.data(), state.coefficients,
+                         coefficients.size() * sizeof(coefficients[0]), cudaMemcpyDeviceToHost), cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(weights.data(), state.weights, weights.size() * sizeof(double),
+                         cudaMemcpyDeviceToHost), cudaSuccess);
+    workspace.nspin = 2;
+    workspace.rho_spin_G.resize(2);
+    workspace.V_xc_spin_G.resize(2);
+    for (int spin = 0; spin < 2; ++spin) {
+        workspace.rho_spin_G[spin] = workspace.rho_G * ((2. - spin) / 3.);
+        workspace.V_xc_spin_G[spin].resize({workspace.rho_G.size()});
+    }
+    host::PoissonSolver{}.step(workspace);
+    host::XCBuilder builder;
+    builder.prepare(workspace);
+    builder.step_spin(workspace, xc);
+    host::VeffBuilder potential;
+    potential.prepare(workspace);
+    host::DavidsonSolver davidson(bands, 1e-10, 40);
+    davidson.prepare(workspace);
+    const auto original = workspace.point();
+    for (int spin = 0; spin < 2; ++spin) {
+        workspace.bind(original);
+        workspace.V_xc_G = workspace.V_xc_spin_G[spin];
+        potential.step(workspace);
+        workspace.bind(problem.mesh.point(0));
+        davidson.step(workspace);
+        for (int band = 0; band < bands; ++band) {
+            const auto* column = coefficients.data() + (spin * bands + band) * size;
+            host::pw_apply_h(workspace, column, action.data());
+            const double eigenvalue = workspace.eigenvalues[band];
+            spectrum.push_back(eigenvalue);
+            double squared = 0.;
+            for (int row = 0; row < size; ++row)
+                squared += std::norm(action[row] - eigenvalue * column[row]);
+            EXPECT_LE(std::sqrt(squared), 1e-10);
+        }
+    }
+    constexpr auto mp = electronic::Smearing::methfessel_paxton;
+    const std::vector<double> unit(2 * bands, 1.);
+    const auto mu = electronic::find_fermi_level(spectrum, unit, 3., width, mp, 1, 1);
+    const auto expected = electronic::fill_occupations(spectrum, unit, mu, width, mp, 1, 1);
+    EXPECT_NEAR(result.e_fermi, 2 * mu, 1e-10);
+    EXPECT_NEAR(result.e_entropy, -2 * width * expected.entropy, 1e-10);
+    EXPECT_LT(*std::min_element(weights.begin(), weights.end()), 0.);
+    for (int index = 0; index < 2 * bands; ++index)
+        EXPECT_NEAR(weights[index], expected.occ[index], 1e-9);
+}

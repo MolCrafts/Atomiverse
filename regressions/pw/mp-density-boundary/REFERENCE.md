@@ -236,3 +236,87 @@ Analytic σxx −0.04527921054 versus fixed-basis −0.04527961601 eV/Å³.
 state, and JSON lines with all native vectors, three paired fresh-process
 times and both strain checks. No profiling was enabled (zero profile fields
 are placeholders). No CUDA measurement in this rerun.
+
+## A100 projected Γ matrix and signed final tensor
+
+This qualification uses the default four PW stages and criterion, two
+initially populated channels, Γ only, LSDA, MP order one, a local potential
+without KB projectors, at most 128 wave modes, 16 bands per spin and eight
+Pulay history entries. H₃ has 103 modes and five bands per spin. This is
+not a change to the general Davidson path or a qualification of nonlocal,
+multi-k, higher-order MP or response calculations.
+
+For this small basis, replace the iterative `Hψ` applications in QE 7.6
+`PW/src/h_psi.f90:h_psi` and `PW/src/c_bands.f90:c_bands` by a direct
+diagonalization of the same discrete local operator. Let `b` fold a Miller
+triple into the periodic FFT grid, x fastest. Precompute two indices per
+pair of representative modes, looking up `b(G−G′)` and `b(G+G′)` in the
+density-sphere scatter map; an absent bin contributes zero. `V` already
+includes the forward `1/Q` projection from the XC grid. The orbital inverse
+FFT is unnormalized, so the product followed by normalized forward FFT
+has matrix `H(G,G′) = δ(G,G′) T(G) + V[b(G−G′)]`. This is a circular
+convolution, not a continuum Fourier transform.
+
+Choose the earlier of each ±G pair as representative. In columns
+`(|G⟩+|−G⟩)/√2`, `−i(|G⟩−|−G⟩)/√2`, put `A = V[b(G−G′)]` and
+`B = V[b(G+G′)]`. The real potential block is
+
+```text
+  Re(A+B)     Im(A−B)
+ −Im(A+B)     Re(A−B)
+```
+
+Zero has just a cosine column, with an additional `1/√2` for each zero
+index in this formula. Add the kinetic diagonal. Solve both FP64 symmetric
+matrices with `cusolverDnXsyevBatched`, check each retained eigenvector's
+physical residual against `1e−10 Ha`, rotate back to complex coefficients,
+and transform all ten columns together. The one-step `GammaMp` unit applies
+the production CPU FFT Hamiltonian to each returned column using independent
+CPU Davidson eigenvalues; it also compares μ, signed occupations and −TS.
+
+The Gaussian seed, safeguarded squared-count refinement and sign-bracket
+fallback follow the CPU `find_fermi_level` convention corresponding to QE
+`efermig` above. The orbital density is `Σ f |FFT⁻¹ C|² / Ω` per spin,
+including negative tails. Convergence uses the undamped joint spin norm,
+two warmup steps and the original tolerance. After acceptance the device
+conditional graph skips the band and XC work; remaining bounded mixer
+launches cannot overwrite the accepted density. One unconditional graph
+refresh at this density supplies the energy, both spin counts, signed
+kinetic weights, orbital densities, forces and all six virial components.
+No host eigenvalue, Gram matrix or residual is read during iteration.
+
+For G modes, B bands per spin, R orbital points, Q XC points, D density
+modes and history depth m, each active step costs
+`O(G³ + BG² + BR log R + Q log Q + Dm² + m³)`. Setup storage is
+`O(G² + BG + BR + Q + Dm + m²)` plus vendor workspaces. The small-G
+limit bounds the cubic cost. A100 graph capture rejected `DsyevjBatched`
+even after warmup; `XsyevBatched` captured with zero host workspace.
+
+Build `main.cpp` as in the CPU procedure, additionally defining `MP_CUDA`
+for `mp_cuda` and `mp_fixed`. Only for `mp_fixed`, compile the CUDA PW
+solver translation unit with `setup_pw_problem=diagnostic_setup`, then
+restore production sources and relink `mp_cuda` and `mp_cpu`. Run
+`python3 compare_cuda.py BUILD_DIR` from a fresh working directory (use
+the absolute script path). The fixed-Miller ±xx energies use the reference
+labels through `MP_FIXED_REFERENCE`, independently of the timed native
+enumerations. Each of three fresh-process repetitions checks all components
+against both live QE and the same-job CPU path. The timing includes process
+startup, setup, SCF and the combined force/stress request.
+
+Tack `c-9ee8529a-445` succeeded on 2026-12-13, directory
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/mp-boundary-cuda-port-r12`,
+run `ac0104ae33d14458b3ff518bacdd4c11`. Same image as above, A100 sm_80,
+one rank and one OMP/OpenBLAS/MKL thread. Clipping negative occupations
+failed the parity unit. After restoration all 25 selected tests passed.
+The reference maximum Ritz residual was 3.10e-15 Ha. The fixed-basis
+derivative was −0.04527961601 versus analytic −0.04527921054 eV/Å³.
+`tensor/cuda-measurements.jsonl` contains the paired vectors, QE hashes,
+absolute errors and individual wall times, including the slowest sample.
+
+| State | Iterations | CUDA error vs QE: Ha / Ha Bohr⁻¹ / eV Å⁻³ | Median QE / CPU / CUDA (s) | CPU | CUDA |
+| --- | ---: | --- | --- | --- | --- |
+| reference | 18 | 1.6925e-7 / 2.3090e-6 / 1.4731e-6 | 5.4516 / 0.5575 / 0.7849 | 9.78x faster than QE | 1.41x slower than CPU |
+| plus-xx | 18 | 1.8272e-7 / 2.3917e-6 / 1.4749e-6 | 5.6399 / 0.5591 / 0.7826 | 10.09x faster than QE | 1.40x slower than CPU |
+| minus-xx | 19 | 1.5553e-7 / 2.1834e-6 / 1.2201e-6 | 5.7728 / 0.5731 / 0.8227 | 10.07x faster than QE | 1.44x slower than CPU |
+
+The energy, force and stress checks pass; the CUDA speed gate remains open.

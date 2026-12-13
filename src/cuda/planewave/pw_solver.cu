@@ -50,6 +50,7 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
+#include "atomiverse/cuda/planewave/internal/gamma_mp.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_stress.cuh"
 #include "atomiverse/electronic/smearing.h"
@@ -202,6 +203,7 @@ __global__ void accumulate_scalars(SystemScalars* scalars,
 
 struct PwLoopState {
     Step veff, diagonalize, density, mix;
+    std::function<void()> retrieve;
     bool gate = false;
     PwStage veff_stage{veff, ATV::pw::Phase::veff, "pw_veff_stage"};
     PwStage diag_stage{diagonalize, ATV::pw::Phase::diagonalize,
@@ -214,6 +216,7 @@ struct PwLoopState {
         diagonalize = {};
         density = {};
         mix = {};
+        retrieve = {};
     }
 };
 
@@ -356,6 +359,8 @@ void PW::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
             this->step_once(iter);
         else
             this->step_borrowed_(ctx, frame, iter);
+        if (loop_->retrieve)
+            continue;
         this->metrics_.energy = result_.energy_ha * units::kHartreeInEv;
         this->metrics_.energy_change =
             iter == 0 ? std::numeric_limits<double>::infinity()
@@ -363,6 +368,12 @@ void PW::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         previous_energy = this->metrics_.energy;
         if (this->poll_criteria_(iter, frame, ctx) != ATV::Verdict::Continue)
             break;
+    }
+    if (loop_->retrieve) {
+        loop_->retrieve();
+        this->metrics_.energy = result_.energy_ha * units::kHartreeInEv;
+        loop_->gate = result_.converged;
+        this->poll_criteria_(result_.iterations - 1, frame, ctx);
     }
     result_.converged = this->converged();
 }
@@ -467,9 +478,29 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     solver.bind_grids(den.density_accumulator(), den.effective_potential());
     // Every per-k table (G→FFT map, T(G), q = k+G, KB descriptors, initial
     // Davidson subspace) is geometry — built and uploaded once, here.
-    solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
-                         ws.wfc);
-    const bool frozen_slice = frozen_functional_admitted(
+    std::optional<internal::GammaState> final_gamma;
+    bool direct = false;
+#ifndef ATV_GPU_HIP
+    std::unique_ptr<internal::GammaMp> gamma;
+    direct = this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
+             && this->pending_.size() == 4 && budget != 0 && spin_polarized
+             && n_alpha > 0 && n_beta > 0 && n_kpts == 1
+             && smearing == electronic::Smearing::methfessel_paxton
+             && mp_order == 1 && xc == cpu::xc::XCType::LSDA
+             && pulay_depth <= 8 && n_bands <= 16
+             && prob.mesh.gv_k[0].kvec.norm_squared() == 0
+             && prob.mesh.gv_k[0].count() <= 128
+             && std::all_of(prob.mesh.kb_proj_k[0].begin(),
+                            prob.mesh.kb_proj_k[0].end(),
+                            [](const auto& atom) { return atom.empty(); });
+    if (direct)
+        gamma = std::make_unique<internal::GammaMp>(den, prob, n_bands,
+                                                    degauss_ha);
+#endif
+    if (!direct)
+        solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
+                             ws.wfc);
+    const bool frozen_slice = direct || frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
@@ -481,7 +512,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                                                  n_beta}}
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr);
-    if (use_smear)
+    if (use_smear && !direct)
         solver.ensure_ritz_cache();
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
@@ -491,6 +522,16 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
     AccReal mu_ha = 0, n_occ_total = 0;
+#ifndef ATV_GPU_HIP
+    if (direct) {
+        loop_->diagonalize = [&](int) { gamma->diagonalize(); };
+        loop_->mix = [&](int iteration) { gamma->mix(iteration, tol); };
+        loop_->retrieve = [&] {
+            final_gamma = gamma->retrieve(result_, this->metrics_.residual);
+        };
+        drive_stages_(ctx, device, budget);
+    } else
+#endif
     if (spin_polarized && use_smear) {
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
@@ -827,7 +868,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (frozen) {
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
-            this->borrowed_backend_ ? &device : nullptr);
+            this->borrowed_backend_ ? &device : nullptr,
+            final_gamma ? &*final_gamma : nullptr);
         if (status == internal::FrozenFinishResult::complete)
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed

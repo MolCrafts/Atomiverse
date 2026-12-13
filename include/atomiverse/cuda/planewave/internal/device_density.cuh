@@ -300,10 +300,13 @@ class DeviceDensity {
     cudaStream_t stream() const { return stream_; }
 
   private:
+    friend class GammaMp;
+    void mix_spin(int iter, const int* stopped);
+    void reduce_spin_device(double vol_bohr);
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count);
+                     const cufftDoubleComplex* input, int count, bool resident = false);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;

@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 namespace ATV::cuda::pw::internal {
+struct GammaState;
 struct FrozenDerivativeCertificate {
     double max_antisymmetric_ha = 0, density_mismatch_squared = 0;
     int finite = 1, reference_unchanged = 1;
@@ -91,7 +92,7 @@ class FrozenFunctionalWorkspace {
                               const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,
-                              cuda::Frame* parent);
+                              cuda::Frame* parent, const GammaState* gamma = nullptr);
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.

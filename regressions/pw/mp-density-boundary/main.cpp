@@ -2,6 +2,9 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#ifdef MP_CUDA
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -71,7 +74,12 @@ int main(int argc, char** argv) {
         return 2;
     cpu::Frame frame(3);
     geometry(frame, argv[1]);
-    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
+#ifdef MP_CUDA
+    using Method = ATV::cuda::pw::PW;
+#else
+    using Method = PW;
+#endif
+    Method method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
               6., 1, cpu::xc::XCType::LSDA};
     method.spin_polarized = true;
     method.multiplicity = 2;
@@ -101,12 +109,16 @@ int main(int argc, char** argv) {
     if (std::string(argv[2]) == "scf")
         method.run(frame);
     else
+#ifdef MP_CUDA
+        method.standalone_(frame, &forces, &stress);
+#else
         method.evaluate_(frame, &forces, &stress);
+#endif
     const auto& result = method.last_result();
     std::cout << std::setprecision(17) << "{\"energy_ha\":" << result.energy_ha
               << ",\"converged\":" << std::boolalpha << result.converged
               << ",\"iterations\":" << result.iterations
-              << ",\"residual\":" << method.metrics().residual
+              << ",\"residual\":" << method.metrics_.residual
               << ",\"electrons\":" << result.n_elec_occ
               << ",\"moment\":" << result.magnetization
               << ",\"mu_ha\":" << result.e_fermi / 2
