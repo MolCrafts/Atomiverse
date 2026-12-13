@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/core/vwn5_endpoint.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include <stdexcept>
@@ -352,35 +353,13 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
         return;
 
     const auto curvature = [x](const VWN5Params& params) {
-        const double base = x * x + params.b * x + params.c;
-        const double shift = params.x0;
-        const double factor = -params.b * shift
-                              / (shift * shift + params.b * shift + params.c);
-        const auto term = [&](double offset) {
-            return -2 / ((x - offset) * (x - offset)) - 2 / base
-                   + 2 * (x + params.b + offset) * (2 * x + params.b)
-                         / (base * base);
-        };
-        return params.A * (term(0) + factor * term(shift));
+        return electronic::internal::vwn5_curvature(
+            x, params.A, params.x0, params.b, params.c);
     };
-    const double radial2 = curvature(kVWN5_P) * (1 - fz * z4)
-                           + curvature(kVWN5_F) * fz * z4
-                           + curvature(kVWN5_A) * fz * (1 - z4) / kFppZero;
-    const double mixed = dac_dx / kFppZero * (dfz * (1 - z4) - fz * dz4)
-                         + (decF_dx - decP_dx) * (dfz * z4 + fz * dz4);
-    const double tail = powers.zb;
-    const double weighted_second = kFppZero / 2
-                                   * (tail / (powers.a13 * powers.a13)
-                                      + powers.b13);
-    const double stiffness = ac / kFppZero;
-    const double contrast = ecF - ecP - stiffness;
-    const double angular = weighted_second * (stiffness + contrast * z4)
-                           + tail * contrast
-                                 * (2 * dfz * dz4 + 12 * fz * zeta * zeta);
-    *minority_slope = (-x / 6 * (5 * dec_dx / 6 - x * radial2 / 6
-                                 - (1 + zeta) * mixed)
-                       - tail * x * mixed / 6 - (1 + zeta) * angular)
-                      / rho;
+    *minority_slope = electronic::internal::minority_slope(
+        rho, x, zeta, powers.zb, powers.a13, powers.b13, fz, dfz, kFppZero,
+        dec_dx, {ecP, decP_dx, curvature(kVWN5_P)},
+        {ecF, decF_dx, curvature(kVWN5_F)}, {ac, dac_dx, curvature(kVWN5_A)});
 }
 
 XCOutput signed_lsda_endpoint(double majority, double minority) {

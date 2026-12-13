@@ -12,6 +12,7 @@
 ///     the host: reproducible run-to-run on each side, ~1e-16 relative apart
 ///     from each other, and (being a tree) slightly MORE accurate than the
 ///     host's serial accumulation.
+#include "atomiverse/core/vwn5_endpoint.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
@@ -91,17 +92,6 @@ __device__ __forceinline__ double vwn5_dFdx(double x, double A, double x0,
     return A * (dterm1 + dterm2 + dterm3);
 }
 
-__device__ double vwn5_curvature(double x, double amplitude, double shift,
-                                 double b, double c) {
-    const double base = x * x + b * x + c;
-    const double factor = -b * shift / (shift * shift + b * shift + c);
-    const auto term = [&](double offset) {
-        return -2 / ((x - offset) * (x - offset)) - 2 / base
-               + 2 * (x + b + offset) * (2 * x + b) / (base * base);
-    };
-    return amplitude * (term(0) + factor * term(shift));
-}
-
 /// VWN5 correlation at ζ = 0 (spin-unpolarized), matching
 /// `vwn5_correlation(rho/2, rho/2, ...)` in xc_functional.cpp.
 ///
@@ -166,21 +156,12 @@ __device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
     vc_b = ec - rs3_dec - (zeta + 1.0) * dec_dz;
     if (minority >= 0)
         return;
-    const double radial2 =
-        vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C) * (1 - fz * z4)
-        + vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C) * fz * z4
-        + vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C) * fz
-              * (1 - z4) / kFppZero;
-    const double mixed = dac_dx / kFppZero * (dfz * (1 - z4) - fz * dz4)
-                         + (decF_dx - decP_dx) * (dfz * z4 + fz * dz4);
-    const double weighted = kFppZero / 2 * (zb / (root_a * root_a) + root_b);
-    const double stiffness = ac / kFppZero;
-    const double contrast = ecF - ecP - stiffness;
-    const double angular = weighted * (stiffness + contrast * z4)
-                           + zb * contrast * (2 * dfz * dz4 + 12 * fz * zeta * zeta);
-    const double slope = (-x / 6 * (5 * dec_dx / 6 - x * radial2 / 6 - za * mixed)
-                          - zb * x * mixed / 6 - za * angular) / rho;
-    vc_a += minority * slope;
+    using electronic::internal::vwn5_curvature;
+    vc_a += minority * electronic::internal::minority_slope(
+        rho, x, zeta, zb, root_a, root_b, fz, dfz, kFppZero, dec_dx,
+        {ecP, decP_dx, vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C)},
+        {ecF, decF_dx, vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C)},
+        {ac, dac_dx, vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)});
 }
 
 /// One grid point: V_xc and ε_xc from the total density (restricted, ζ = 0).

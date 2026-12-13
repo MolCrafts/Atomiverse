@@ -34,10 +34,4 @@ def summarize(name):
 rows = {name: summarize(name) for name in ('baseline', 'reference', 'plus-xx', 'minus-xx',
                                            'fixed-plus-xx', 'fixed-minus-xx')}
 rows['fixed_fd_xx'] = -(rows['fixed-plus-xx']['energy_ha'] - rows['fixed-minus-xx']['energy_ha']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
-sections = dict.fromkeys(('xc', 'h_fft', 'davidson', 'epilogue'), 0.)
-for line in Path('profile.trace').read_text().splitlines():
-    if line.startswith('profile '):
-        _, section, seconds = line.split()
-        sections[section] += float(seconds)
-rows['profile_seconds'] = sections
 print(json.dumps(rows, indent=2, allow_nan=False))

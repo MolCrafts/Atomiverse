@@ -1296,10 +1296,6 @@ void DeviceDensity::prepare_spin_mix() {
                         cudaMemcpyDeviceToDevice, stream_));
 }
 
-void DeviceDensity::mix_spin(int iter) {
-    mix_spin(iter, nullptr);
-}
-
 void DeviceDensity::mix_spin(int iter, const int* stopped) {
     if (iter < 0 || iter == std::numeric_limits<int>::max())
         throw std::invalid_argument("PW spin mixer: invalid iteration");

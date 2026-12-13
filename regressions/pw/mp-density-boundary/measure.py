@@ -19,6 +19,20 @@ def timed(command, cwd, output):
         return perf_counter() - start
 
 
+def measure_deck(case, state, repeat, executables, times):
+    work = Path.cwd() / f'{state}-{repeat}'
+    work.mkdir()
+    shutil.copy(case / state / 'h3.in', work)
+    shutil.copy(case / 'H_GTH_PBE_q1.gth', work)
+    outputs = {}
+    for backend, executable in executables.items():
+        output = work / f'{backend}.out'
+        times[backend].append(timed([executable, 'h3.in', 'all'], work, output))
+        outputs[backend] = output.read_text()
+    times['qe'].append(timed(['/usr/local/bin/pw.x', '-in', 'h3.in'], work, work / 'qe.out'))
+    return outputs, pin(work)
+
+
 def errors(native, oracle):
     differences = [abs(native['energy_ha'] - oracle['energy_ha'])]
     for field, size in [('forces_ha_bohr', 9), ('stress_ev_ang3', 6)]:
@@ -40,17 +54,11 @@ def main(case, executable):
                    and 0 <= row['residual'] <= 1e-9 and row['ritz_max'] <= 1e-10
                    and abs(row['electrons'] - 3) < 1e-8)
     for state in ('reference', 'plus-xx', 'minus-xx'):
-        cpu_times, qe_times = [], []
+        times = {'native': [], 'qe': []}
         for repeat in range(3):
-            work = Path.cwd() / f'{state}-{repeat}'
-            work.mkdir()
-            shutil.copy(case / state / 'h3.in', work)
-            shutil.copy(case / 'H_GTH_PBE_q1.gth', work)
-            cpu_times.append(timed([executable, 'h3.in', 'all'], work, work / 'native.out'))
-            qe_times.append(timed(['/usr/local/bin/pw.x', '-in', 'h3.in'], work, work / 'qe.out'))
-            output = (work / 'native.out').read_text()
+            outputs, oracle = measure_deck(case, state, repeat, {'native': executable}, times)
+            output = outputs['native']
             native = json.loads(output[output.rindex('{"energy_ha":'):])
-            oracle = pin(work)
             json.dumps([native, oracle], allow_nan=False)
             delta = errors(native, oracle)
             passed &= (native['converged'] and 0 < native['iterations'] <= 250
@@ -60,12 +68,12 @@ def main(case, executable):
             energies[state] = native['energy_ha']
             if state == 'reference':
                 stress = native['stress_ev_ang3'][0]
-        speed = median(qe_times) / median(cpu_times)
+        speed = median(times['qe']) / median(times['native'])
         passed &= speed >= 1.5
         comparison = (f'{speed:.2f}x faster than QE' if speed >= 1
                       else f'{1 / speed:.2f}x slower than QE')
-        print(json.dumps(dict(state=state, native=native, errors=delta, cpu_seconds=cpu_times,
-                              qe_seconds=qe_times, comparison=comparison)), flush=True)
+        print(json.dumps(dict(state=state, native=native, errors=delta, cpu_seconds=times['native'],
+                              qe_seconds=times['qe'], comparison=comparison)), flush=True)
     derivative = -(energies['plus-xx'] - energies['minus-xx']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
     fixed = diagnostics['fixed_fd_xx']
     passed &= math.isfinite(fixed) and abs(fixed - stress) <= 2e-3

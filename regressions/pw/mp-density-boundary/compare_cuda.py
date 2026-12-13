@@ -3,12 +3,11 @@
 import json
 import os
 from pathlib import Path
-import shutil
 from statistics import median
 import subprocess
 import sys
 
-from measure import errors, timed
+from measure import errors, measure_deck
 from pin import pin
 
 
@@ -36,20 +35,12 @@ def main(build):
             env=dict(os.environ, MP_FIXED_REFERENCE=str(case / 'reference/h3.in')))
         fixed[state] = read_native(output)['energy_ha']
     derivative = -(fixed['plus-xx'] - fixed['minus-xx']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
+    executables = {backend: build / f'mp_{backend}' for backend in ('cpu', 'cuda')}
     for state in ('reference', 'plus-xx', 'minus-xx'):
         times = {'cpu': [], 'cuda': [], 'qe': []}
         for repeat in range(3):
-            work = Path.cwd() / f'{state}-{repeat}'
-            work.mkdir()
-            shutil.copy(case / state / 'h3.in', work)
-            shutil.copy(case / 'H_GTH_PBE_q1.gth', work)
-            native = {}
-            for backend in ('cpu', 'cuda'):
-                output = work / f'{backend}.out'
-                times[backend].append(timed([build / f'mp_{backend}', 'h3.in', 'all'], work, output))
-                native[backend] = read_native(output.read_text())
-            times['qe'].append(timed(['/usr/local/bin/pw.x', '-in', 'h3.in'], work, work / 'qe.out'))
-            oracle = pin(work)
+            outputs, oracle = measure_deck(case, state, repeat, executables, times)
+            native = {backend: read_native(output) for backend, output in outputs.items()}
             json.dumps(oracle, allow_nan=False)
             delta = {backend: errors(row, oracle) for backend, row in native.items()}
             delta['cuda_cpu'] = errors(native['cuda'], native['cpu'])

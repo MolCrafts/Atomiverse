@@ -178,11 +178,15 @@ __global__ void orbital_density(const Complex* grid, const double* weights,
     output[point] = total / volume;
 }
 
+__global__ void finish_energy(Packet* packet, const double* terms, double ionic,
+                              double width) {
+    packet->energy = packet->band - terms[1] - terms[2] + terms[0] + ionic
+                     - width * packet->entropy;
+}
+
 __global__ void accept(Packet* packet, const double* terms, int iteration,
-                       double tolerance, double ionic, double width) {
-    if (iteration < 0) {
-        packet->energy = packet->band - terms[1] - terms[2] + terms[0] + ionic - width * packet->entropy;
-    } else if (!packet->stopped) {
+                       double tolerance) {
+    if (!packet->stopped) {
         packet->iterations = iteration + 1;
         packet->residual = terms[4];
         if (!isfinite(terms[4])) packet->error = 4;
@@ -206,7 +210,6 @@ struct GammaMp::Storage {
     GraphRing iterations;
     cudaStream_t capture_stream{};
     std::vector<void*> allocations;
-    int electrons;
     size_t workspace{};
     double width, volume, ionic;
     Mode* modes;
@@ -246,7 +249,6 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         || !den.spin_ || !(width > 0.) || !std::isfinite(width)
         || points > INT_MAX / (2 * bands))
         throw std::invalid_argument("Gamma MP block shape");
-    state.electrons = problem.ions.n_elec;
     state.width = width;
     state.volume = problem.ions.vol_bohr;
     state.ionic = problem.ions.ew_total;
@@ -326,7 +328,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             CUDA_R_64F, state.work, state.workspace, nullptr, 0, state.info, 2));
         check_ritz<<<2 * bands, 128, 0, stream>>>(state.matrix, state.vectors, state.values, size, bands, state.errors);
         fill<<<1, 32, 0, stream>>>(state.values, state.errors, state.info, size, bands, width,
-                                   state.electrons, state.weights, state.packet);
+                                   problem.ions.n_elec, state.weights, state.packet);
         ATV_CUDA_CHECK(cudaMemsetAsync(state.grid, 0, 2 * bands * points * sizeof(Complex), stream));
         unpack<<<dim3(1, 2 * bands), 128, 0, stream>>>(state.vectors, state.modes, size, bands,
                                                        state.coefficients, state.grid, points);
@@ -371,7 +373,7 @@ void GammaMp::diagonalize() {
 void GammaMp::mix(int iteration, double tolerance) {
     auto& state = *data_;
     density_.mix_spin(iteration, &state.packet->stopped);
-    accept<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_, iteration, tolerance, state.ionic, state.width);
+    accept<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_, iteration, tolerance);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -379,7 +381,9 @@ GammaState GammaMp::retrieve(cpu::pw::PWResult& result, double& residual) {
     auto& state = *data_;
     ATV_CUDA_CHECK(cudaGraphLaunch(state.executable, state.stream));
     density_.reduce_spin_device(state.volume);
-    accept<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_, -1, 0., state.ionic, state.width);
+    finish_energy<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_,
+                                            state.ionic, state.width);
+    ATV_CUDA_CHECK(cudaGetLastError());
     Packet host{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(&host, state.packet, sizeof(host), cudaMemcpyDeviceToHost, state.stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(state.stream));

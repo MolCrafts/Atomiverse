@@ -170,7 +170,7 @@ class DeviceDensity {
     /// UNMIXED output-input norm, independent of damping and Pulay weights;
     /// equal-opposite spin updates cannot cancel the stopping test.
     /// @param iter Zero-based SCF iteration; selects the history ring slot.
-    void mix_spin(int iter);
+    void mix_spin(int iter, const int* stopped = nullptr);
 
     /// @brief Collinear: ρ_total(G) = ρ_↑(G) + ρ_↓(G) into d_rho_G_ for
     ///        Poisson / energy. Call at the top of every SCF iteration.
@@ -301,7 +301,6 @@ class DeviceDensity {
 
   private:
     friend class GammaMp;
-    void mix_spin(int iter, const int* stopped);
     void reduce_spin_device(double vol_bohr);
     void free_all();
     void prepare_spin_mix();
