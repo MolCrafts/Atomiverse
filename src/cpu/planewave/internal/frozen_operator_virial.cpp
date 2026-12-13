@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include <cmath>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 namespace ATV::cpu::pw::internal {
 namespace {
@@ -57,9 +58,13 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data,
     if (rho.size() != gv.g.size() || !(omega > 0))
         throw std::invalid_argument("local density G/volume mismatch");
     FrozenOperatorVirial out;
+    std::unordered_map<AccReal, LocalFourierJet> shells;
     for (int g = 0; g < gv.count(); ++g) {
         const auto norm = gv.g[g].norm();
-        const auto jet = nc_vloc_fourier_jet(data, norm, omega);
+        auto [shell, inserted] = shells.try_emplace(norm);
+        if (inserted)
+            shell->second = nc_vloc_fourier_jet(data, norm, omega);
+        const auto& jet = shell->second;
         C structure{};
         for (const auto& r : atoms)
             structure += std::polar(AccReal(1), -gv.g[g].dot(r));

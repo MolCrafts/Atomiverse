@@ -29,6 +29,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 namespace ATV {
 namespace cpu {
@@ -291,9 +292,13 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
+    std::unordered_map<AccReal, AccReal> shells;
     for (int ig = 0; ig < gv.count(); ++ig) {
-        AccReal G = std::sqrt(gv.g[ig].norm_squared());
-        vg[ig] = nc_vloc_fourier_value(upf, G, omega);
+        const auto norm = gv.g[ig].norm();
+        auto [shell, inserted] = shells.try_emplace(norm);
+        if (inserted)
+            shell->second = nc_vloc_fourier_value(upf, norm, omega);
+        vg[ig] = shell->second;
     }
     return vg;
 }
