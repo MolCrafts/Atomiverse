@@ -920,28 +920,24 @@ PWResult& PW::run(cpu::Frame& frame) {
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return forces(native); });
-    std::vector<std::array<double, 3>> force;
-    standalone_(frame, &force, nullptr);
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
-         fz = frame.span(kAtom_fz);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        fx[i] = force[i][0];
-        fy[i] = force[i][1];
-        fz[i] = force[i][2];
-    }
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
+    derivatives_(frame, true, false);
     return result_;
 }
 std::array<double, 6> PW::stress(cpu::Frame& frame) {
+    return derivatives_(frame, false, true);
+}
+std::array<double, 6> internal::forces_and_stress(PW& method, cpu::Frame& frame) {
+    return method.derivatives_(frame, true, true);
+}
+std::array<double, 6> PW::derivatives_(cpu::Frame& frame, bool want_force,
+                                       bool want_stress) {
     if (units::needs_conversion(frame, "electronic")) {
         auto result =
             units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-                return stress(native);
+                return derivatives_(native, want_force, want_stress);
             });
+        if (!want_stress)
+            return result;
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
         const auto native = units::PhysicalUnits::from_style("electronic");
@@ -951,11 +947,26 @@ std::array<double, 6> PW::stress(cpu::Frame& frame) {
         return result;
     }
     std::array<double, 6> sigma{};
-    standalone_(frame, nullptr, &sigma);
+    std::vector<std::array<double, 3>> force;
+    standalone_(frame, want_force ? &force : nullptr,
+                want_stress ? &sigma : nullptr);
+    if (want_force) {
+        if (force.size() != static_cast<std::size_t>(frame.nlocal()))
+            throw std::runtime_error("cuda::pw::PW: force count mismatch");
+        auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
+             fz = frame.span(kAtom_fz);
+        for (std::size_t atom = 0; atom < force.size(); ++atom) {
+            fx[atom] = force[atom][0];
+            fy[atom] = force[atom][1];
+            fz[atom] = force[atom][2];
+        }
+    }
+    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
+    if (!want_stress)
+        return sigma;
     auto& virial = frame.meta.get(kStress);
     for (std::size_t k = 0; k < sigma.size(); ++k)
         virial[k] = sigma[k] * frame.box.volume();
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
     if (units::has_frame_units(frame)) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));

@@ -20,9 +20,9 @@ for that setting.
 | PW / QE 7.6 | Six Γ Si₂ RKS and skew H₃ UKS cases, 0.02 Ry Fermi–Dirac, plus skew Γ H₂O at fixed PBE occupations | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
 | GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and single-grid H₃ UKS with two k points or with the full and inversion-reduced four-point meshes. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
 
-For each implemented GPW CUDA case, every cold and warm sample is compared
+For each implemented PW or GPW CUDA case, every cold and warm sample is compared
 with the CPU result for the same geometry, controls, phase and repeat, as well
-as with CP2K. Both comparisons use the tolerances above. The matrix labels
+as with QE or CP2K, respectively. Both comparisons use the tolerances above. The matrix labels
 each error with its reference.
 
 The original QE decks, GTH files and CP2K decks are under the

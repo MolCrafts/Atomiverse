@@ -224,6 +224,19 @@ TEST(PW, ForcesAdmitsPbeSpinPbeAndSpinSmearingUpToEmptyFrameGate) {
     }
 }
 
+TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu) {
+    cpu::Frame frame(0);
+    frame.box = cpu::Box::cubic(6.0);
+    auto gpu = make_cheap_lsda();
+    cpu::pw::PW host{{std::make_shared<cpu::pw::GthPseudopotential>(
+                         molrs::Element::H, "GTH-PBE-q1")},
+                     5.0, 1, cpu::xc::XCType::LSDA};
+    EXPECT_THROW(cpu::pw::internal::forces_and_stress(host, frame),
+                 std::invalid_argument);
+    EXPECT_THROW(cuda::pw::internal::forces_and_stress(gpu, frame),
+                 std::invalid_argument);
+}
+
 TEST(PW, StressRejectsEmptyFrame) {
     cpu::Frame f(0);
     f.box = cpu::Box::cubic(6.0);

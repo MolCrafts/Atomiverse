@@ -60,6 +60,10 @@ namespace pw {
 
 /// @brief Result type shared verbatim with the CPU method (energy in Ry).
 using PWResult = ::ATV::cpu::pw::PWResult;
+class PW;
+namespace internal {
+std::array<double, 6> forces_and_stress(PW&, cpu::Frame&);
+}
 
 /// @brief Concrete plane-wave DFT method on CUDA — members + `run(frame)`.
 ///
@@ -223,6 +227,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         cuda::Frame& frame, int budget,
         std::vector<std::array<double, 3>>* forces_out,
         std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr);
+    friend std::array<double, 6> internal::forces_and_stress(PW&, cpu::Frame&);
+    std::array<double, 6> derivatives_(cpu::Frame&, bool, bool);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);

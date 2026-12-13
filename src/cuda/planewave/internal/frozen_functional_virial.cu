@@ -49,7 +49,10 @@ __global__ void publish_candidate(cuda::Frame target, const double* F,
                                   const dev::FrozenOperatorVirial* terms, int n,
                                   bool force, bool stress, double force_scale,
                                   double physical_energy_ev,
-                                  double hartree_ev) {
+                                  double hartree_ev,
+                                  const int* approved = nullptr) {
+    if (approved && !*approved)
+        return;
     const int i = blockIdx.x * block + threadIdx.x;
     if (force && i < n) {
         cuda::add_force(target.atoms.fx, i, F[3 * i] * force_scale,
@@ -206,6 +209,44 @@ struct FixedSpinChargePacket {
     double f_count[2]{}, orbital_charge[2]{}, rho_charge[2]{};
     int finite = 1, prefix_exact = 1;
 };
+struct DerivativePacket {
+    FrozenDerivativeCertificate certificate;
+    FrozenSpinDomainStatus domain;
+    FixedSpinChargePacket charge;
+    double stress_ev_ang3[6];
+    int approved;
+};
+__global__ void qualify_candidate(DerivativePacket* packet, bool spin,
+                                  FixedSpinOccupations expected,
+                                  const FrozenOperatorVirial* terms,
+                                  double hartree_ev, double volume) {
+    const auto& cert = packet->certificate;
+    bool valid = cert.finite && cert.reference_unchanged
+                 && isfinite(cert.density_mismatch_squared)
+                 && cert.max_antisymmetric_ha <= 1e-9;
+    if (spin) {
+        const auto& charge = packet->charge;
+        valid &= charge.finite && charge.prefix_exact;
+        for (int channel = 0; channel < 2; ++channel) {
+            const int count = channel ? expected.beta : expected.alpha;
+            valid &= fabs(charge.f_count[channel] - count) < 1e-8
+                     && fabs(charge.orbital_charge[channel] - count) < 1e-8
+                     && fabs(charge.rho_charge[channel] - count) < 1e-8;
+        }
+        if (terms)
+            valid &= packet->domain.finite && !packet->domain.violations;
+    }
+    if (terms && valid) {
+        constexpr int row[] = {0, 1, 2, 0, 0, 1};
+        constexpr int col[] = {0, 1, 2, 1, 2, 2};
+        for (int lane = 0; lane < 6; ++lane)
+            packet->stress_ev_ang3[lane] =
+                .5 * (terms[6].virial_ha[3 * row[lane] + col[lane]]
+                      + terms[6].virial_ha[3 * col[lane] + row[lane]])
+                * hartree_ev / volume;
+    }
+    packet->approved = valid;
+}
 __global__ void sum_spin_density(const cufftDoubleComplex* a,
                                  const cufftDoubleComplex* b,
                                  cufftDoubleComplex* total, int n) {
@@ -317,14 +358,13 @@ struct FrozenFunctionalWorkspace::Impl {
     std::unique_ptr<host::EwaldSummation> ionic;
     FrozenFunctionalOutcome value;
     FrozenOperatorVirial ionic_term{}, host_total{};
-    FrozenDerivativeCertificate host_certificate{};
+    DerivativePacket *device_packet = nullptr, *host_packet = nullptr;
+    std::size_t packet_bytes = 0;
     FrozenDerivativeCertificate* device_certificate = nullptr;
     std::vector<double> force_values, final_norms;
     std::array<std::vector<double>, 2> spin_final_norms;
-    FrozenSpinDomainStatus host_domain{};
     FrozenSpinDomainStatus* device_domain = nullptr;
     bool unsupported_domain = false;
-    FixedSpinChargePacket host_spin_charge{};
     FixedSpinChargePacket* device_spin_charge = nullptr;
     std::vector<void*> memory;
     std::unique_ptr<dev::FFTPlan3D> base, quad;
@@ -377,6 +417,8 @@ struct FrozenFunctionalWorkspace::Impl {
         for (auto* p : memory)
             cudaFree(p);
         memory.clear();
+        if (host_packet)
+            cudaFreeHost(host_packet);
     }
     Impl(const cpu::Frame& f, const host::PWIons& ions,
          const host::GVectorList& density_modes,
@@ -593,12 +635,21 @@ struct FrozenFunctionalWorkspace::Impl {
                     rho_ref_spin[channel] = allocate<cufftDoubleComplex>(ng0);
                     rho_orb_spin[channel] = allocate<cufftDoubleComplex>(ng0);
                 }
-                device_spin_charge = allocate<FixedSpinChargePacket>(1);
             }
             half = allocate<cufftDoubleComplex>(base->nc());
             rho_acc = allocate<double>(base->nr());
+            packet_bytes = sizeof(DerivativePacket)
+                           + (need_force ? 3 * natoms * sizeof(double) : 0);
+            device_packet = reinterpret_cast<DerivativePacket*>(
+                allocate<unsigned char>(packet_bytes));
+            ATV_CUDA_CHECK(cudaMallocHost(&host_packet, packet_bytes));
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(device_packet, 0, packet_bytes, stream));
+            device_certificate = &device_packet->certificate;
+            device_spin_charge = &device_packet->charge;
+            device_domain = &device_packet->domain;
             if (need_force)
-                forces = allocate<double>(3 * natoms);
+                forces = reinterpret_cast<double*>(device_packet + 1);
             if (need_stress) {
                 terms = allocate<dev::FrozenOperatorVirial>(7);
                 ATV_CUDA_CHECK(cudaMemcpyAsync(
@@ -659,9 +710,6 @@ struct FrozenFunctionalWorkspace::Impl {
                 }
             }
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-            device_certificate = allocate<FrozenDerivativeCertificate>(1);
-            if (fixed_spin && need_stress)
-                device_domain = allocate<FrozenSpinDomainStatus>(1);
             value.explicit_device_bytes = bytes;
         } catch (...) {
             release();
@@ -853,9 +901,6 @@ struct FrozenFunctionalWorkspace::Impl {
                 dC, df, ng, bands, *fixed_spin, rho_orb_spin[0],
                 rho_orb_spin[1], zero_index, volume_bohr, device_spin_charge);
             ATV_CUDA_CHECK(cudaGetLastError());
-            ATV_CUDA_CHECK(cudaMemcpyAsync(
-                &host_spin_charge, device_spin_charge, sizeof(host_spin_charge),
-                cudaMemcpyDeviceToHost, stream));
             if (need_stress) {
                 FrozenSpinDomainInput domain{
                     {spin_xc.rho[0], spin_xc.rho[1]},
@@ -867,15 +912,29 @@ struct FrozenFunctionalWorkspace::Impl {
                         domain.gradient[channel][d] =
                             spin_xc.raw_gradient[channel][d];
                 classify_frozen_spin_domain(domain, device_domain, stream);
-                ATV_CUDA_CHECK(cudaMemcpyAsync(&host_domain, device_domain,
-                                               sizeof(host_domain),
-                                               cudaMemcpyDeviceToHost, stream));
             }
         }
-        ATV_CUDA_CHECK(cudaMemcpyAsync(&host_certificate, device_certificate,
-                                       sizeof(host_certificate),
-                                       cudaMemcpyDeviceToHost, stream));
+        qualify_candidate<<<1, 1, 0, stream>>>(
+            device_packet, fixed_spin.has_value(),
+            fixed_spin.value_or(FixedSpinOccupations{}), terms,
+            units::kHartreeInEv, volume);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        if (target) {
+            publish_candidate<<<(natoms + block - 1) / block, block, 0,
+                                stream>>>(
+                *target, forces, terms, natoms, need_force, need_stress,
+                conversion, physical_energy_ev, units::kHartreeInEv,
+                &device_packet->approved);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
+        ATV_CUDA_CHECK(cudaMemcpyAsync(
+            host_packet, device_packet,
+            force_out ? packet_bytes : sizeof(DerivativePacket),
+            cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        const auto& host_certificate = host_packet->certificate;
+        const auto& host_spin_charge = host_packet->charge;
+        const auto& host_domain = host_packet->domain;
         require(host_certificate.finite && host_certificate.reference_unchanged
                     && std::isfinite(host_certificate.density_mismatch_squared),
                 "accepted density/reference certificate failed");
@@ -913,45 +972,20 @@ struct FrozenFunctionalWorkspace::Impl {
                 return FrozenFinishResult::unsupported_domain;
             }
         }
-        require(host_certificate.finite
-                    && host_certificate.max_antisymmetric_ha <= 1e-9,
+        require(host_packet->approved,
                 "derivative finite/antisymmetry/reference certificate failed");
         value.certificate = host_certificate;
         std::vector<std::array<double, 3>> forces_ev(force_out ? natoms : 0);
-        if (force_out)
-            ATV_CUDA_CHECK(cudaMemcpyAsync(force_values.data(), forces,
-                                           3 * natoms * sizeof(double),
-                                           cudaMemcpyDeviceToHost, stream));
-        if (stress_out && !target)
-            ATV_CUDA_CHECK(cudaMemcpyAsync(&host_total, terms + 6,
-                                           sizeof(host_total),
-                                           cudaMemcpyDeviceToHost, stream));
-        if (force_out || (stress_out && !target))
-            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        if (force_out)
-            for (int i = 0; i < natoms; ++i)
-                for (int a = 0; a < 3; ++a)
-                    forces_ev[i][a] = force_values[3 * i + a] * conversion;
-        std::array<double, 6> sigma{};
-        if (stress_out && !target)
-            for (int v = 0; v < 6; ++v)
-                sigma[v] = .5
-                           * (host_total.virial_ha[3 * aa[v] + bb[v]]
-                              + host_total.virial_ha[3 * bb[v] + aa[v]])
-                           * units::kHartreeInEv / frame.box.volume();
-        value.computed = true;
-        if (target) {
-            publish_candidate<<<(natoms + block - 1) / block, block, 0,
-                                stream>>>(
-                *target, forces, terms, natoms, need_force, need_stress,
-                conversion, physical_energy_ev, units::kHartreeInEv);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        }
-        if (force_out)
+        if (force_out) {
+            const auto* packed = reinterpret_cast<const double*>(host_packet + 1);
+            for (int atom = 0; atom < natoms; ++atom)
+                for (int axis = 0; axis < 3; ++axis)
+                    forces_ev[atom][axis] = packed[3 * atom + axis] * conversion;
             *force_out = std::move(forces_ev);
+        }
         if (stress_out && !target)
-            *stress_out = sigma;
+            std::copy_n(host_packet->stress_ev_ang3, 6, stress_out->begin());
+        value.computed = true;
         value.published = true;
         return FrozenFinishResult::complete;
     }
@@ -1015,6 +1049,7 @@ struct FrozenFunctionalWorkspace::Impl {
             rho_ref_spin[0], rho_ref_spin[1], current.rho[0], current.rho[1],
             ng0, device_certificate);
         ATV_CUDA_CHECK(cudaGetLastError());
+        auto& host_certificate = host_packet->certificate;
         ATV_CUDA_CHECK(cudaMemcpyAsync(&host_certificate, device_certificate,
                                        sizeof(host_certificate),
                                        cudaMemcpyDeviceToHost, stream));

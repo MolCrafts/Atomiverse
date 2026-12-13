@@ -296,6 +296,43 @@ e036078023a85a209a3b8f688b46a686f7c209039877227d30c0778790c7cf7d  h3-uks-pbesol/
 a08012117c66d3f725ac5e672e1a061a22c41c4d16aa4d41b6863e1c9e634916  H_GTH_PBE_q1.gth
 ```
 
+### CUDA combined derivative retrieval
+
+Tack `c-d14f30fe-bfe` (2026-12-13, A100 SM80, Release) ran the two
+archived Γ FD decks with live QE 7.6 and reproduced `pbesol-qe.jsonl`
+using `tools.pw_oracle.pbesol`. One rank, four OpenMP threads, one BLAS
+thread, affinity unset. All 23 selected CUDA units passed. The paired
+benchmark used `atv_periodic_dft` SHA-256
+`b402174cd101220dcf4d96b8d7924a14aad5b54201a7f95ffbbfb5011e5aceab`.
+Each repeat compared the free energy including −TS, every Cartesian force
+and all six stress lanes to both same-job references. Absolute errors
+(max over components, rounded up):
+
+| Deck | CUDA reference | ΔA (Ha) | max ΔF (Ha/Bohr) | max Δσ (eV/Å³) |
+| --- | --- | ---: | ---: | ---: |
+| Si₂ | QE | 1.061e−6 | 4.275e−6 | 4.742e−7 |
+| Si₂ | CPU | 1.816e−8 | 2.904e−8 | 9.501e−9 |
+| H₃ | QE | 1.785e−7 | 8.342e−7 | 1.139e−5 |
+| H₃ | CPU | 1.868e−9 | 5.320e−9 | 1.189e−6 |
+
+Whole-process medians of three fresh runs, without instrumentation:
+
+| Deck | QE (s) | CPU (s) | CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Si₂ | 3.8360 | 2.5197 | 5.1601 | 1.52x faster than QE | 1.35x slower than QE | 2.05x slower than CPU |
+| H₃ | 6.1805 | 0.5245 | 4.4731 | 11.78x faster than QE | 1.38x faster than QE | 8.53x slower than CPU |
+
+Both native methods consume one accepted SCF state for the joint request.
+For Si₂ the frozen-functional epilogue checks the nine entries of W before
+projecting σᵢⱼ = (Wᵢⱼ + Wⱼᵢ) / (2Ω) in consistent units. A device flag gates
+parent publication. Standalone retrieval copies the certificate, six stress
+lanes and 3N force entries to one pinned buffer, O(N) space and transfer,
+without a certificate round trip before publication. H₃ still uses strained
+NSCF stress, not this analytic epilogue. Neither result establishes full
+device residency: Davidson spectrum and final norm retrieval, FD filling
+and outer convergence still involve the host. No CUPTI or invariant graph
+topology claim is made.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within
