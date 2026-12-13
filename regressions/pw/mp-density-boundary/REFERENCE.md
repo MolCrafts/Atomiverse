@@ -283,6 +283,19 @@ inverse batch from ten to five transforms on H₃, with `O(BG)` packing
 work. The unit checks every projected mode of each spin against the direct
 sum `Σₙ fσₙ Σ_{G−G′=K} Cσₙ(G) conj(Cσₙ(G′)) / Ω` on the skew −xx cell.
 
+The forward projection also pairs the spins. Each thread reads all bands at
+one point before overwriting that point in the first orbital grid with
+`ρα + i ρβ`. These are the two real signed sums of QE 7.6
+`PW/src/sum_band.f90:sum_band_gamma`. For the unnormalized forward FFT `Z`
+on `R` points, Hermitian symmetry of each density gives
+`ρα(K) = [Z(K) + conj(Z(−K))] / (2R)` and
+`ρβ(K) = [Z(K) − conj(Z(−K))] / (2iR)`, including self-inverse bins.
+One complex transform and one gather replace two real transforms and two
+gathers. This costs `O(BR + R log R + Gρ)` work and two precomputed bin
+indices per density mode, with no extra grid or plan. The unit checks the
+convolution independently with CPU Davidson orbitals and CPU MP1 weights
+as well as with the retained device columns and weights.
+
 The Gaussian seed, safeguarded squared-count refinement and sign-bracket
 fallback follow the CPU `find_fermi_level` convention corresponding to QE
 `efermig` above. The orbital density is `Σ f |FFT⁻¹ C|² / Ω` per spin,
@@ -553,3 +566,28 @@ instrumented reference process (second sample), host intervals were 187 ms
 for context and host preparation, 15 ms for density, 63 ms for Γ setup,
 3 ms for derivative setup and 34 ms for SCF including retrieval. These
 intervals exclude process loading and exit and are not acceptance timings.
+
+### Paired forward projection (A100)
+
+Tack `mp-boundary-cuda-project-retry-a2` (`c-3f3e987f-ba3`, succeeded)
+passed five tests and the fixed-basis check. Reversing the imaginary part
+of the β projection in a separate build failed the Γ test as intended.
+Across all nine samples, maximum CUDA differences from live QE 7.6 were
+below 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr across nine forces and
+1.475e−6 eV/Å³ across six stresses. Corresponding CPU–CUDA differences
+were below 3.56e−15, 1.42e−13 and 1.18e−13 in the same units.
+Whole-process medians of three fresh starts, one MPI rank and one thread
+each for OpenMP, OpenBLAS and MKL:
+
+| State | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.4024 / 0.6801 / 0.5813 | 7.94x faster than QE | 9.29x faster than QE | 1.17x faster than CPU |
+| plus-xx | 5.3857 / 0.5734 / 0.6032 | 9.39x faster than QE | 8.93x faster than QE | 1.05x slower than CPU |
+| minus-xx | 5.4365 / 0.5854 / 0.6138 | 9.29x faster than QE | 8.86x faster than QE | 1.05x slower than CPU |
+
+The first job `mp-boundary-cuda-project-a2` (`c-73d8d41b-1cb`, failed)
+passed production tests and comparisons but linked the negative control
+against the diagnostic solver. The retry restored the production solver
+before that rebuild. In the first job CUDA was 1.14x slower than CPU on
+reference, 1.07x slower than CPU on plus-xx and 1.15x slower than CPU on
+minus-xx. A consistent CUDA advantage over CPU remains unverified.

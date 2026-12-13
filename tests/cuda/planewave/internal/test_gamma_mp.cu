@@ -66,6 +66,7 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     host::DavidsonSolver davidson(bands, 1e-10, 40);
     davidson.prepare(workspace);
     const auto original = workspace.point();
+    std::vector<std::complex<double>> cpu_coefficients(coefficients.size());
     for (int spin = 0; spin < 2; ++spin) {
         workspace.bind(original);
         workspace.V_xc_G = workspace.V_xc_spin_G[spin];
@@ -78,8 +79,10 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
             const double eigenvalue = workspace.eigenvalues[band];
             spectrum.push_back(eigenvalue);
             double squared = 0.;
-            for (int row = 0; row < size; ++row)
+            for (int row = 0; row < size; ++row) {
+                cpu_coefficients[(spin * bands + band) * size + row] = workspace.wfc(band, row);
                 squared += std::norm(action[row] - eigenvalue * column[row]);
+            }
             EXPECT_LE(std::sqrt(squared), 1e-10);
         }
     }
@@ -102,6 +105,7 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
                              cudaMemcpyDeviceToHost), cudaSuccess);
         for (int mode = 0; mode < sphere.count(); ++mode) {
             std::complex<double> sum{};
+            std::complex<double> cpu_sum{};
             for (int left = 0; left < size; ++left) {
                 for (int right = 0; right < size; ++right) {
                     if ((wave.h[left] - wave.h[right] - sphere.h[mode]) % sphere.nx
@@ -112,11 +116,15 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
                         const int index = spin * bands + band;
                         const auto* column = coefficients.data() + index * size;
                         sum += weights[index] * column[left] * std::conj(column[right]);
+                        const auto* cpu_column = cpu_coefficients.data() + index * size;
+                        cpu_sum += expected.occ[index] * cpu_column[left] * std::conj(cpu_column[right]);
                     }
                 }
             }
             EXPECT_LT(std::abs(density_modes[mode] - sum / problem.ions.vol_bohr), 1e-12)
                 << spin << " mode " << mode;
+            EXPECT_LT(std::abs(density_modes[mode] - cpu_sum / problem.ions.vol_bohr), 1e-10)
+                << spin << " CPU mode " << mode;
         }
     }
 }

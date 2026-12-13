@@ -173,17 +173,27 @@ __global__ void fill(const double* values, const double2* diagnostics,
     if (!(fabs(packet->count - electrons) <= 1e-10)) packet->error = 3;
 }
 
-__global__ void orbital_density(const Complex* grid, const double* weights, int spin,
-                                int bands, int points, double volume, double* output) {
+__global__ void orbital_density(Complex* grid, const double* weights, int bands,
+                                int points, double volume) {
     const int point = blockIdx.x * blockDim.x + threadIdx.x;
     if (point >= points) return;
-    double total = 0.;
+    Complex total{};
     for (int band = 0; band < bands; ++band) {
         const auto value = grid[band * points + point];
-        const double orbital = spin == 0 ? value.x : value.y;
-        total += weights[band] * orbital * orbital;
+        total.x += weights[band] * value.x * value.x;
+        total.y += weights[bands + band] * value.y * value.y;
     }
-    output[point] = total / volume;
+    grid[point] = {total.x / volume, total.y / volume};
+}
+
+__global__ void project_spins(const Complex* grid, const int2* bins, int count,
+                              double scale, Complex* alpha, Complex* beta) {
+    const int mode = blockIdx.x * blockDim.x + threadIdx.x;
+    if (mode >= count) return;
+    const auto positive = grid[bins[mode].x];
+    const auto negative = grid[bins[mode].y];
+    alpha[mode] = {scale * (positive.x + negative.x), scale * (positive.y - negative.y)};
+    beta[mode] = {scale * (positive.y + negative.y), scale * (negative.x - positive.x)};
 }
 
 __global__ void finish_energy(Packet* packet, const double* terms, double ionic,
@@ -273,8 +283,12 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         if (modes[row].partner < 0) throw std::invalid_argument("Gamma MP missing inverse mode");
     }
     std::fill(indices.begin(), indices.end(), -1);
-    for (int row = 0; row < sphere.count(); ++row)
-        indices[bin(sphere.h[row], sphere.k[row], sphere.l[row])] = row;
+    std::vector<int2> density_bins(sphere.count());
+    for (int row = 0; row < sphere.count(); ++row) {
+        density_bins[row] = {bin(sphere.h[row], sphere.k[row], sphere.l[row]),
+                             bin(-sphere.h[row], -sphere.k[row], -sphere.l[row])};
+        indices[density_bins[row].x] = row;
+    }
     std::vector<int2> differences(size * size);
     for (int col = 0; col < size; ++col) {
         for (int row = 0; row < size; ++row) {
@@ -289,6 +303,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         }
     }
     auto* device_modes = state.reserve<Mode>(size);
+    auto* device_bins = state.reserve<int2>(sphere.count());
     auto* device_differences = state.reserve<int2>(size * size);
     auto* matrix = state.reserve<double>(2 * size * size);
     auto* vectors = state.reserve<double>(2 * size * size);
@@ -313,6 +328,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
         throw std::runtime_error("Gamma MP orbital FFT setup");
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(device_bins, density_bins.data(), density_bins.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), size * size * sizeof(int2), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(state.packet, 0, sizeof(Packet), stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -337,11 +353,12 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
                                              state.coefficients, grid, points);
         if (cufftExecZ2Z(state.transform, grid, grid, CUFFT_INVERSE) != CUFFT_SUCCESS)
             throw std::runtime_error("Gamma MP orbital transform");
-        for (int spin = 0; spin < 2; ++spin) {
-            orbital_density<<<(points + 255) / 256, 256, 0, stream>>>(grid,
-                state.weights + spin * bands, spin, bands, points, state.volume, den.d_rho_r_acc_);
-            den.collect_spin_out(spin);
-        }
+        orbital_density<<<(points + 255) / 256, 256, 0, stream>>>(
+            grid, state.weights, bands, points, state.volume);
+        den.fft_.c2c_fwd(grid);
+        project_spins<<<(den.ng0_ + 255) / 256, 256, 0, stream>>>(
+            grid, device_bins, den.ng0_, .5 / points, den.d_rho_spin_out_G_[0],
+            den.d_rho_spin_out_G_[1]);
         ATV_CUDA_CHECK(cudaGetLastError());
     } catch (...) {
         cudaStreamEndCapture(stream, &state.graph);
