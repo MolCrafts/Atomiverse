@@ -641,7 +641,9 @@ atv_unit_test(cpu/vibration/test_phonon_dispersion.cpp REQUIRES VIB)
 atv_unit_test(cpu/vibration/test_supercell.cpp REQUIRES VIB)
 
 # ── cpu/xc ────────────────────────────────────────────────────────────
-atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES HF)
+if(ATV_BUILD_HF OR ATV_BUILD_PW)
+    atv_unit_test(cpu/xc/test_xc_functional.cpp)
+endif()
 atv_unit_test(cpu/xc/test_xc_internal.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────

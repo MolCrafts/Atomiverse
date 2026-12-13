@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/cpu/xc/xc_internal.h"
 #include "oracle/cam_b3lyp_pins.h"
 
 using namespace ATV::cpu::xc;
@@ -208,6 +209,21 @@ TEST(XcFunctional, EvaluateXcReturnsZeroBelowDensityCutoff) {
 // ═════════════════════════════════════════════════════════════════════════
 // evaluate_xc: LSDA (Slater exchange + VWN5 correlation)
 // ═════════════════════════════════════════════════════════════════════════
+
+TEST(XcFunctional, SignedLsdaEndpointDifferentiatesBothSignedChannels) {
+    constexpr double majority = 0.04;
+    constexpr double minority = -0.003;
+    constexpr double step = 1e-6;
+    const auto point = signed_lsda_endpoint(majority, minority);
+    const auto boundary = evaluate_xc(XCType::LSDA, majority, 0.0);
+    EXPECT_NEAR(point.energy_density,
+                boundary.energy_density + minority * boundary.vrho_beta, 1e-14);
+    EXPECT_NEAR(point.vrho_beta, boundary.vrho_beta, 1e-14);
+    const auto plus = signed_lsda_endpoint(majority + step, minority);
+    const auto minus = signed_lsda_endpoint(majority - step, minority);
+    EXPECT_NEAR(point.vrho_alpha,
+                (plus.energy_density - minus.energy_density) / (2 * step), 1e-8);
+}
 
 TEST(XcFunctional, EvaluateXcLsdaMatchesSlaterPlusVwn5Unpolarized) {
     // LSDA f_xc == independent Slater + VWN5 over a log-spaced sweep plus the

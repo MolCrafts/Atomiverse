@@ -320,3 +320,54 @@ absolute errors and individual wall times, including the slowest sample.
 | minus-xx | 19 | 1.5553e-7 / 2.1834e-6 / 1.2201e-6 | 5.7728 / 0.5731 / 0.8227 | 10.07x faster than QE | 1.44x slower than CPU |
 
 The energy, force and stress checks pass; the CUDA speed gate remains open.
+
+## 2026-12-13 signed endpoint recheck
+
+The shared XC source and its point tests now use the same HF-or-PW build
+condition. The endpoint unit checks the linear energy and minority potential
+against ordinary LSDA at zero minority density, then differentiates the
+continued energy in the majority direction. This isolates the `y g′(x)` term
+without changing the Hamiltonian, mixing or timing path. `measure.py` now
+requires negative occupation tails in both channels and an occupation above
+one in each corrected solve. It checks the fixed-basis derivative on every
+reference repetition. Speed is reported separately from numerical acceptance.
+
+Under `/mdata/lijichen/molcrafts/.tack-autodev-runs/`, `mp-boundary-cpu-impl-r13`
+(`c-d3f4685d-180`, succeeded) passed 68 scoped units. One rank, one thread
+each for OMP, OpenBLAS and MKL, same image and decks as above. `endpoint/`
+contains fresh `qe-pins.json`, `diagnostics.json` and `measurements.jsonl`;
+each timed sample retains both vectors, input and output hashes from QE,
+and the maximum absolute error for each observable. Medians in seconds:
+
+| State | CPU | QE 7.6 | Comparison |
+| --- | ---: | ---: | --- |
+| reference | 0.4702 | 5.5406 | 11.78x faster than QE |
+| plus-xx | 0.4738 | 5.5069 | 11.62x faster than QE |
+| minus-xx | 0.4937 | 5.7505 | 11.65x faster than QE |
+
+The clipped compressed control exhausted 250 steps at 2.7222e-8 with 36
+crossings at alpha point 7844 in the last 100 steps. Native and fixed solves
+took 18/18/19 and 18/19 steps. Maximum Ritz residual 8.898e-11 Ha, joint
+residual 9.784e-10. Fixed-basis σxx was −0.04527961601 versus analytic
+−0.04527921054 eV/Å³. Across the nine paired starts the largest errors were
+1.828e-7 Ha, 2.392e-6 Ha/Bohr and 1.475e-6 eV/Å³.
+
+The paired A100 job `mp-boundary-paired-gate-r13` (`c-a9140d67-f4c`,
+succeeded) built only `mp_cuda` with the setup redirection, saved it as
+`mp_fixed`, then restored the solver before linking tests. Removing `y g′`
+in the job copy failed the new unit by 0.0024634 Ha; after restoration all
+72 scoped units passed. The same thread settings and three fresh starts per
+deck gave the following medians. `endpoint/cuda-measurements.jsonl` records
+each QE, CPU and CUDA vector and all three pairwise error summaries. Both
+backends passed all component limits. CUDA still trails the same-job CPU.
+
+| State | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.3670 / 0.5987 / 0.8382 | 8.96x faster than QE | 6.40x faster than QE | 1.40x slower than CPU |
+| plus-xx | 5.5129 / 0.5841 / 0.7861 | 9.44x faster than QE | 7.01x faster than QE | 1.35x slower than CPU |
+| minus-xx | 5.4797 / 0.5818 / 0.8404 | 9.42x faster than QE | 6.52x faster than QE | 1.44x slower than CPU |
+
+Two earlier paired jobs failed in the harness: `mp-boundary-paired-impl-r13`
+(`c-de2d8084-d8d`) linked tests with the diagnostic-only setup symbol;
+`mp-boundary-paired-retry-r13` (`c-771bd9d4-f76`) omitted the standalone
+GammaMp and DeviceDensity test targets. The successful job corrected both.
