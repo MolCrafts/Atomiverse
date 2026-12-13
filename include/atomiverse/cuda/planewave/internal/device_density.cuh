@@ -301,6 +301,7 @@ class DeviceDensity {
 
   private:
     friend class GammaMp;
+    friend class FrozenFunctionalWorkspace;
     void reduce_spin_device(double vol_bohr);
     void free_all();
     void prepare_spin_mix();

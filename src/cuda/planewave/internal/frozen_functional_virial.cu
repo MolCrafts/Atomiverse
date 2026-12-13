@@ -1,7 +1,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
-#include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -379,7 +378,9 @@ struct FrozenFunctionalWorkspace::Impl {
     FixedSpinChargePacket host_spin_charge{};
     FixedSpinChargePacket* device_spin_charge = nullptr;
     std::vector<void*> memory;
-    std::unique_ptr<dev::FFTPlan3D> base, quad;
+    DeviceDensity& den;
+    dev::FFTPlan3D& base;
+    dev::FFTPlan3D& quad;
     cublasHandle_t blas = nullptr;
     dev::FrozenReciprocalView Gview{}, qview{};
     dev::FrozenLocalDeviceView local{};
@@ -421,8 +422,6 @@ struct FrozenFunctionalWorkspace::Impl {
     void release() noexcept {
         if (stream)
             cudaStreamSynchronize(stream);
-        quad.reset();
-        base.reset();
         if (blas)
             cublasDestroy(blas);
         blas = nullptr;
@@ -434,13 +433,14 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& density_modes,
          const host::GVectorList& gamma_modes, int nb, cpu::xc::XCType type,
          electronic::Smearing kind, double width,
-         std::optional<FixedSpinOccupations> spin, cudaStream_t s,
+         std::optional<FixedSpinOccupations> spin, DeviceDensity& density,
          bool want_force, bool want_stress)
-        : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
+        : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(density.stream()),
           bands(nb), fixed_spin(spin), ng(gamma_modes.count()),
           ng0(density_modes.count()), natoms(f.nlocal()), functional(type),
           filling(kind), width_ha(width), need_force(want_force),
-          need_stress(want_stress) {
+          need_stress(want_stress), den(density), base(density.fft_),
+          quad(density.xc_fft_) {
         try {
             const bool filling_valid =
                 fixed_spin
@@ -591,20 +591,11 @@ struct FrozenFunctionalWorkspace::Impl {
                     }
                 }
             }
-            base = std::make_unique<dev::FFTPlan3D>(
-                density_modes.nx, density_modes.ny, density_modes.nz, stream);
-            if (need_stress)
-                quad = std::make_unique<dev::FFTPlan3D>(
-                    host::xc_quadrature_dimension(density_modes.nx,
-                                                  cpu::xc::is_gga(functional)),
-                    host::xc_quadrature_dimension(density_modes.ny,
-                                                  cpu::xc::is_gga(functional)),
-                    host::xc_quadrature_dimension(density_modes.nz,
-                                                  cpu::xc::is_gga(functional)),
-                    stream);
-            blas_check(cublasCreate(&blas));
-            blas_check(cublasSetStream(blas, stream));
-            blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
+            if (!columns.empty()) {
+                blas_check(cublasCreate(&blas));
+                blas_check(cublasSetStream(blas, stream));
+                blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
+            }
             Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
             qview = {upload(q[0]), upload(q[1]), upload(q[2]), ng};
             if (direct) {
@@ -697,8 +688,10 @@ struct FrozenFunctionalWorkspace::Impl {
                 }
                 device_spin_charge = allocate<FixedSpinChargePacket>(1);
             }
-            half = allocate<cufftDoubleComplex>(base->nc());
-            rho_acc = allocate<double>(base->nr());
+            if (!direct) {
+                half = allocate<cufftDoubleComplex>(base.nc());
+                rho_acc = allocate<double>(base.nr());
+            }
             if (need_force)
                 forces = allocate<double>(3 * natoms);
             if (need_stress) {
@@ -710,11 +703,11 @@ struct FrozenFunctionalWorkspace::Impl {
                     for (int channel = 0; channel < 2; ++channel) {
                         spin_xc.scaled_density[channel] =
                             allocate<cufftDoubleComplex>(ng0);
-                        spin_xc.rho[channel] = allocate<double>(quad->nr());
-                        spin_xc.v[channel] = allocate<double>(quad->nr());
+                        spin_xc.rho[channel] = allocate<double>(quad.nr());
+                        spin_xc.v[channel] = allocate<double>(quad.nr());
                     }
-                    spin_xc.half = allocate<cufftDoubleComplex>(quad->nc());
-                    spin_xc.epsilon = allocate<double>(quad->nr());
+                    spin_xc.half = allocate<cufftDoubleComplex>(quad.nc());
+                    spin_xc.epsilon = allocate<double>(quad.nr());
                     spin_xc.energy = allocate<double>(1);
                     spin_xc.energy_partials = allocate<double>(256);
                     spin_xc.virial_partials = allocate<double>(9 * 256);
@@ -724,17 +717,17 @@ struct FrozenFunctionalWorkspace::Impl {
                         for (int channel = 0; channel < 2; ++channel)
                             for (int axis = 0; axis < 3; ++axis) {
                                 spin_xc.raw_gradient[channel][axis] =
-                                    allocate<double>(quad->nr());
+                                    allocate<double>(quad.nr());
                                 spin_xc.flux[channel][axis] =
-                                    allocate<double>(quad->nr());
+                                    allocate<double>(quad.nr());
                             }
                     }
                 } else {
                     xc = {allocate<cufftDoubleComplex>(ng0),
-                          allocate<cufftDoubleComplex>(quad->nc()),
-                          allocate<double>(quad->nr()),
-                          allocate<double>(quad->nr()),
-                          allocate<double>(quad->nr()),
+                          allocate<cufftDoubleComplex>(quad.nc()),
+                          allocate<double>(quad.nr()),
+                          allocate<double>(quad.nr()),
+                          allocate<double>(quad.nr()),
                           allocate<double>(1),
                           allocate<double>(256),
                           allocate<double>(cpu::xc::is_gga(functional) ? 9 * 256
@@ -754,8 +747,8 @@ struct FrozenFunctionalWorkspace::Impl {
                                xc.virial_partials,
                                xc.output};
                         for (int d = 0; d < 3; ++d) {
-                            gga.raw_gradient[d] = allocate<double>(quad->nr());
-                            gga.flux[d] = allocate<double>(quad->nr());
+                            gga.raw_gradient[d] = allocate<double>(quad.nr());
+                            gga.flux[d] = allocate<double>(quad.nr());
                         }
                     }
                 }
@@ -771,7 +764,7 @@ struct FrozenFunctionalWorkspace::Impl {
         }
     }
     ~Impl() { release(); }
-    FrozenFinishResult finish(DeviceDensity& den, DeviceBandSolver& solver,
+    FrozenFinishResult finish(DeviceBandSolver* solver,
                               xt::xarray<AccReal>& eigenvalues,
                               const cpu::pw::PWResult& reference,
                               std::vector<std::array<double, 3>>* force_out,
@@ -792,7 +785,9 @@ struct FrozenFunctionalWorkspace::Impl {
                     && volume > 0,
                 "invalid publication units/volume");
         used = true;
-        require(solver.stream() == stream && den.stream() == stream,
+        require((gamma ? !solver && gamma->stream == stream
+                       : solver && solver->stream() == stream)
+                    && den.stream() == stream,
                 "derivative stream mismatch");
         ATV_CUDA_CHECK(cudaMemcpyAsync(rho_ref, den.device_rho_G(),
                                        ng0 * sizeof(cufftDoubleComplex),
@@ -801,23 +796,23 @@ struct FrozenFunctionalWorkspace::Impl {
                                         std::span<const double> f,
                                         bool restricted_fixed) {
             ATV_CUDA_CHECK(cudaMemsetAsync(
-                rho_acc, 0, base->nr() * sizeof(double), stream));
-            solver.bind_grids(rho_acc, den.effective_potential());
+                rho_acc, 0, base.nr() * sizeof(double), stream));
+            solver->bind_grids(rho_acc, den.effective_potential());
             try {
                 if (restricted_fixed)
-                    solver.accumulate_density(1., volume_bohr, bands, 2.);
+                    solver->accumulate_density(1., volume_bohr, bands, 2.);
                 else
-                    solver.accumulate_final_density(1., volume_bohr, f);
+                    solver->accumulate_final_density(1., volume_bohr, f);
             } catch (...) {
-                solver.bind_grids(den.density_accumulator(),
+                solver->bind_grids(den.density_accumulator(),
                                   den.effective_potential());
                 throw;
             }
-            solver.bind_grids(den.density_accumulator(),
+            solver->bind_grids(den.density_accumulator(),
                               den.effective_potential());
-            base->r2c(rho_acc, half);
-            gather_halfcomplex_to_g(half, dh, dk, dl, ng0, target, base->nx(),
-                                    base->ny(), base->nz(), 1. / base->nr(),
+            base.r2c(rho_acc, half);
+            gather_halfcomplex_to_g(half, dh, dk, dl, ng0, target, base.nx(),
+                                    base.ny(), base.nz(), 1. / base.nr(),
                                     stream);
         };
         std::optional<SpinDensityDeviceView> spin_view;
@@ -856,8 +851,8 @@ struct FrozenFunctionalWorkspace::Impl {
                     continue;
                 }
                 den.assemble_veff_spin(channel);
-                solver.bind_kpoint(0);
-                value.spin_auxiliary[channel] = solver.solve_final_bands(
+                solver->bind_kpoint(0);
+                value.spin_auxiliary[channel] = solver->solve_final_bands(
                     eigenvalues,
                     {ng, bands, dC + std::size_t(channel) * ng * bands,
                      residual_work, device_norms, spin_final_norms[channel]},
@@ -885,8 +880,8 @@ struct FrozenFunctionalWorkspace::Impl {
             den.hartree();
             den.exchange_correlation();
             den.assemble_veff();
-            solver.bind_kpoint(0);
-            value.auxiliary = solver.solve_final_bands(
+            solver->bind_kpoint(0);
+            value.auxiliary = solver->solve_final_bands(
                 eigenvalues,
                 {ng, bands, dC, residual_work, device_norms, final_norms}, 20);
             require(value.auxiliary.complete,
@@ -949,16 +944,16 @@ struct FrozenFunctionalWorkspace::Impl {
             add_projected_nonlocal_virial(nonlocal, state, nl_scratch, blas,
                                           terms + 3, stream);
             if (fixed_spin)
-                evaluate_spin_frozen_virial(functional, *quad, dh, dk, dl,
+                evaluate_spin_frozen_virial(functional, quad, dh, dk, dl,
                                             Gview.x, Gview.y, Gview.z, ng0,
                                             rho_orb_spin[0], rho_orb_spin[1], 1,
                                             volume_bohr, spin_xc, stream);
             else if (cpu::xc::is_gga(functional))
                 evaluate_pbe_frozen_virial(
-                    functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z,
+                    functional, quad, dh, dk, dl, Gview.x, Gview.y, Gview.z,
                     ng0, rho_orb, 1, volume_bohr, gga, stream);
             else
-                evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0, rho_orb, 1,
+                evaluate_lsda_frozen_virial(quad, dh, dk, dl, ng0, rho_orb, 1,
                                             volume_bohr, xc, stream);
             sum_terms<<<1, 32, 0, stream>>>(terms);
             ATV_CUDA_CHECK(cudaGetLastError());
@@ -984,7 +979,7 @@ struct FrozenFunctionalWorkspace::Impl {
                 FrozenSpinDomainInput domain{
                     {spin_xc.rho[0], spin_xc.rho[1]},
                     {},
-                    quad->nr(),
+                    quad.nr(),
                     cpu::xc::is_pbe_family(functional)};
                 for (int channel = 0; channel < 2; ++channel)
                     for (int d = 0; d < 3; ++d)
@@ -1169,17 +1164,17 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& density_modes,
     const host::GVectorList& gamma_modes, int b, cpu::xc::XCType type,
     electronic::Smearing kind, double width,
-    std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
+    std::optional<FixedSpinOccupations> spin, DeviceDensity& density, bool force,
     bool stress)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, gamma_modes, b, type,
-                                   kind, width, spin, stream, force, stress)) {}
+                                   kind, width, spin, density, force, stress)) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
-    DeviceDensity& den, DeviceBandSolver& solver,
+    DeviceBandSolver* solver,
     xt::xarray<AccReal>& eigenvalues, const cpu::pw::PWResult& r,
     std::vector<std::array<double, 3>>* f, std::array<double, 6>* w,
     cuda::Frame* target, const GammaState* gamma) {
-    return impl_->finish(den, solver, eigenvalues, r, f, w, target, gamma);
+    return impl_->finish(solver, eigenvalues, r, f, w, target, gamma);
 }
 void FrozenFunctionalWorkspace::commit_fallback(
     DeviceDensity& den, const cpu::pw::PWResult& result,

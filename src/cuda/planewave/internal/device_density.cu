@@ -150,9 +150,9 @@ __global__ void
 pw_linear_mix_kernel(cufftDoubleComplex* __restrict__ rho,
                      const cufftDoubleComplex* __restrict__ rho_old,
                      const cufftDoubleComplex* __restrict__ res, double beta,
-                     int n_g) {
+                     int n_g, const int* stopped) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n_g)
+    if (i >= n_g || (stopped && *stopped))
         return;
     rho[i].x = rho_old[i].x + beta * res[i].x;
     rho[i].y = rho_old[i].y + beta * res[i].y;
@@ -789,11 +789,38 @@ __global__ void joint_coefficients(const cufftDoubleComplex* gram, int depth,
     coeff[size - 1] = 1.;
 }
 
-__global__ void commit_spin(cufftDoubleComplex* density,
-                            const cufftDoubleComplex* mixed, int count,
-                            const int* stopped) {
+__global__ void push_spin_history(
+    const cufftDoubleComplex* alpha, const cufftDoubleComplex* beta,
+    const cufftDoubleComplex* out_alpha, const cufftDoubleComplex* out_beta,
+    cufftDoubleComplex* inputs, cufftDoubleComplex* residuals, int count,
+    const int* stopped) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index < count && !*stopped) density[index] = mixed[index];
+    if (index >= count || *stopped)
+        return;
+    inputs[index] = alpha[index];
+    inputs[index + count] = beta[index];
+    residuals[index] = {out_alpha[index].x - alpha[index].x,
+                        out_alpha[index].y - alpha[index].y};
+    residuals[index + count] = {out_beta[index].x - beta[index].x,
+                                out_beta[index].y - beta[index].y};
+}
+
+__global__ void commit_spin(
+    cufftDoubleComplex* alpha, cufftDoubleComplex* beta, cufftDoubleComplex* total,
+    cufftDoubleComplex* old_alpha, cufftDoubleComplex* old_beta,
+    cufftDoubleComplex* old_total, const cufftDoubleComplex* mixed, int count,
+    const int* stopped) {
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count || *stopped)
+        return;
+    old_alpha[index] = alpha[index];
+    old_beta[index] = beta[index];
+    old_total[index] = total[index];
+    const auto up = mixed[index];
+    const auto down = mixed[index + count];
+    alpha[index] = up;
+    beta[index] = down;
+    total[index] = {up.x + down.x, up.y + down.y};
 }
 }
 
@@ -809,22 +836,25 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     const int m = std::min(iter + 1, depth_);
     const int hist_start = (iter + 1 > depth_) ? (iter + 1) % depth_ : 0;
 
-    pw_push_history_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-        output, input, count, d_res_hist_ + static_cast<size_t>(slot_push) * ng,
-        d_rho_hist_ + static_cast<size_t>(slot_push) * ng);
-    ATV_CUDA_CHECK(cudaGetLastError());
-
+    const auto offset = static_cast<size_t>(slot_push) * ng;
     if (stopped) {
+        push_spin_history<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+            d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_spin_out_G_[0],
+            d_rho_spin_out_G_[1], d_rho_hist_ + offset, d_res_hist_ + offset,
+            ng0_, stopped);
+        input = d_rho_hist_ + offset;
         update_spin_gram<<<m, kBlock, 0, stream_>>>(
             d_res_hist_, count, depth_, slot_push, d_gram_, d_scalars_ + 4, stopped);
-        ATV_CUDA_CHECK(cudaGetLastError());
+    } else {
+        pw_push_history_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
+            output, input, count, d_res_hist_ + offset, d_rho_hist_ + offset);
     }
+    ATV_CUDA_CHECK(cudaGetLastError());
 
     if (m < 2) {
         // CPU's `depth < 2` branch: plain linear mixing.
         pw_linear_mix_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-            output, input, d_res_hist_ + static_cast<size_t>(slot_push) * ng,
-            mix_beta_, count);
+            output, input, d_res_hist_ + offset, mix_beta_, count, stopped);
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -1328,8 +1358,18 @@ void DeviceDensity::mix_spin(int iter, const int* stopped) {
         throw std::invalid_argument("PW spin mixer: invalid iteration");
     if (!spin_)
         throw std::runtime_error("PW spin mixer: not a spin density object");
-    if (!stopped)
-        prepare_spin_mix();
+    if (stopped) {
+        if (depth_ > 8)
+            throw std::invalid_argument("PW device spin mixer: depth exceeds 8");
+        mix_density(iter, d_spin_residual_, nullptr, 2 * ng0_, stopped);
+        commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+            d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_,
+            d_rho_spin_G_old_[0], d_rho_spin_G_old_[1], d_rho_G_old_,
+            d_spin_residual_, ng0_, stopped);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    prepare_spin_mix();
 
     // Preserve the previous total density for the existing energy bookkeeping;
     // convergence now uses the independently cached joint spin norm.
@@ -1348,18 +1388,12 @@ void DeviceDensity::mix_spin(int iter, const int* stopped) {
                                        d_rho_spin_out_G_[spin], bytes,
                                        cudaMemcpyDeviceToDevice, stream_));
     }
-    mix_density(iter, d_spin_residual_, d_spin_input_, 2 * ng0_, stopped);
+    mix_density(iter, d_spin_residual_, d_spin_input_, 2 * ng0_);
     for (int spin = 0; spin < 2; ++spin) {
         const size_t offset = static_cast<size_t>(spin) * ng0_;
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_old_[spin],
                                        d_spin_input_ + offset, bytes,
                                        cudaMemcpyDeviceToDevice, stream_));
-        if (stopped) {
-            commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                d_rho_spin_G_[spin], d_spin_residual_ + offset, ng0_, stopped);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            continue;
-        }
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_[spin],
                                        d_spin_residual_ + offset, bytes,
                                        cudaMemcpyDeviceToDevice, stream_));

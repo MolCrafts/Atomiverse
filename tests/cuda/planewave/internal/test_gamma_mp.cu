@@ -42,6 +42,7 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     cpu::pw::PWResult result;
     double residual = 0.;
     const auto state = solver.retrieve(result, residual);
+    EXPECT_EQ(state.stream, density.stream());
     const int size = problem.mesh.gv_k[0].count();
     std::vector<std::complex<double>> coefficients(2 * bands * size), action(size);
     std::vector<double> weights(2 * bands), spectrum;
@@ -103,9 +104,9 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
             std::complex<double> sum{};
             for (int left = 0; left < size; ++left) {
                 for (int right = 0; right < size; ++right) {
-                    if (wave.h[left] - wave.h[right] != sphere.h[mode]
-                        || wave.k[left] - wave.k[right] != sphere.k[mode]
-                        || wave.l[left] - wave.l[right] != sphere.l[mode])
+                    if ((wave.h[left] - wave.h[right] - sphere.h[mode]) % sphere.nx
+                        || (wave.k[left] - wave.k[right] - sphere.k[mode]) % sphere.ny
+                        || (wave.l[left] - wave.l[right] - sphere.l[mode]) % sphere.nz)
                         continue;
                     for (int band = 0; band < bands; ++band) {
                         const int index = spin * bands + band;

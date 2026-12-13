@@ -474,11 +474,6 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                 pulay_depth, xc, spin_polarized, n_alpha,
                                 n_beta, n_elec,
                                 static_cast<cudaStream_t>(ctx.stream));
-    internal::DeviceBandSolver solver(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands,
-                                      den.stream());
-    solver.bind_grids(den.density_accumulator(), den.effective_potential());
-    // Every per-k table (G→FFT map, T(G), q = k+G, KB descriptors, initial
-    // Davidson subspace) is geometry — built and uploaded once, here.
     std::optional<internal::GammaState> final_gamma;
     bool direct = false;
 #ifndef ATV_GPU_HIP
@@ -498,9 +493,18 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         gamma = std::make_unique<internal::GammaMp>(den, prob, n_bands,
                                                     degauss_ha);
 #endif
+    std::unique_ptr<internal::DeviceBandSolver> solver;
+    auto prepare_solver = [&] {
+        solver = std::make_unique<internal::DeviceBandSolver>(
+            ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, den.stream());
+        solver->bind_grids(den.density_accumulator(), den.effective_potential());
+        solver->build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
+                              ws.wfc);
+        if (use_smear)
+            solver->ensure_ritz_cache();
+    };
     if (!direct)
-        solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
-                             ws.wfc);
+        prepare_solver();
     const bool frozen_slice = direct || frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
@@ -512,9 +516,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr);
-    if (use_smear && !direct)
-        solver.ensure_ritz_cache();
+            den, forces_out || force_target, stress_out != nullptr);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
@@ -545,8 +547,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             for (int s = 0; s < 2; ++s) {
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver->bind_kpoint(ik);
+                    solver->solve(ws.eigenvalues, 40);
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -584,8 +586,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.assemble_veff_spin(s);
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver->bind_kpoint(ik);
+                    solver->solve(ws.eigenvalues, 40);
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =
@@ -606,7 +608,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                         n_up += n_s;
                     else
                         n_dn += n_s;
-                    solver.accumulate_density(w, omega_bohr, fill.occ.data(),
+                    solver->accumulate_density(w, omega_bohr, fill.occ.data(),
                                               nb);
                 }
                 den.collect_spin_out(s);
@@ -656,13 +658,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.assemble_veff_spin(s);
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver->bind_kpoint(ik);
+                    solver->solve(ws.eigenvalues, 40);
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_occ[s]; ++b)
                         e_band += weight * ws.eigenvalues[b]; // spin-orbital
                     // f = 1 per occupied spin-orbital (CPU accumulate_kpoint).
-                    solver.accumulate_density(weight, omega_bohr, n_occ[s],
+                    solver->accumulate_density(weight, omega_bohr, n_occ[s],
                                               1.0);
                 }
                 den.collect_spin_out(s);
@@ -706,8 +708,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         };
         loop_->diagonalize = [&](int iter) {
             for (int ik = 0; ik < n_kpts; ++ik) {
-                solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver->bind_kpoint(ik);
+                solver->solve(ws.eigenvalues, 40);
                 evals_k[static_cast<std::size_t>(ik)].assign(
                     ws.eigenvalues.begin(), ws.eigenvalues.end());
                 if (static_cast<int>(
@@ -715,7 +717,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                     > n_bands)
                     evals_k[static_cast<std::size_t>(ik)].resize(
                         static_cast<std::size_t>(n_bands));
-                solver.stash_ritz();
+                solver->stash_ritz();
             }
 
             std::vector<AccReal> all_evals;
@@ -760,7 +762,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             den.zero_accumulator();
             e_band = 0;
             for (int ik = 0; ik < n_kpts; ++ik) {
-                solver.load_ritz(ik);
+                solver->load_ritz(ik);
                 const AccReal weight =
                     prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                 const auto& occ = occ_k[static_cast<std::size_t>(ik)];
@@ -769,7 +771,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 for (int b = 0; b < nb; ++b)
                     e_band += weight * ev[static_cast<std::size_t>(b)]
                               * occ[static_cast<std::size_t>(b)];
-                solver.accumulate_density(weight, omega_bohr, occ.data(), nb);
+                solver->accumulate_density(weight, omega_bohr, occ.data(), nb);
             }
         };
         loop_->density = [&](int iter) { den.collect(); };
@@ -817,8 +819,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 // KB/atomic-wfc table copies, the T(G) refill — was rebuilding
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
-                solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver->bind_kpoint(ik);
+                solver->solve(ws.eigenvalues, 40);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -827,7 +829,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 for (int b = 0; b < n_bands; ++b)
                     e_band += weight * ws.eigenvalues[b] * AccReal(2);
 
-                solver.accumulate_density(weight, omega_bohr);
+                solver->accumulate_density(weight, omega_bohr);
             }
         };
         loop_->density = [&](int iter) { den.collect(); };
@@ -868,7 +870,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
 
     if (frozen) {
         const auto status = frozen->finish(
-            den, solver, ws.eigenvalues, result_, forces_out, stress_out,
+            solver.get(), ws.eigenvalues, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr,
             final_gamma ? &*final_gamma : nullptr);
         if (status == internal::FrozenFinishResult::complete)
@@ -882,9 +884,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (stress_out)
             legacy_sigma = internal::pw_stress_from_state(
                 frame, *this, prob.strain_reference(), den, n_alpha, n_beta);
+        if ((forces_out || force_target) && !solver)
+            prepare_solver();
         if (forces_out || force_target)
             legacy_force = internal::pw_forces_analytic_impl(
-                frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
+                frame, den, *solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
                 ws.eigenvalues, n_alpha, n_beta, use_smear, n_elec, smear_kind,
                 static_cast<double>(degauss_ha), mp_order, nullptr);
         frozen->commit_fallback(den, result_, legacy_force, legacy_sigma,
@@ -904,7 +908,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             spin_polarized ? n_alpha : -1, spin_polarized ? n_beta : -1);
     if (forces_out || force_target) {
         auto force = internal::pw_forces_analytic_impl(
-            frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
+            frame, den, *solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
             ws.eigenvalues, spin_polarized ? n_alpha : -1,
             spin_polarized ? n_beta : -1, use_smear, n_elec, smear_kind,
             static_cast<double>(degauss_ha), mp_order, force_target);

@@ -405,6 +405,6 @@ GammaState GammaMp::retrieve(cpu::pw::PWResult& result, double& residual) {
     residual = host.residual;
     return {state.coefficients, state.weights,
             {density_.d_rho_spin_out_G_[0], density_.d_rho_spin_out_G_[1]},
-            host.ritz, host.norm_error};
+            host.ritz, host.norm_error, state.stream};
 }
 }

@@ -10,6 +10,7 @@ struct GammaState {
     const double* weights;
     const cufftDoubleComplex* density[2];
     double residual, norm_error;
+    cudaStream_t stream;
 };
 
 class GammaMp {

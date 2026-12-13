@@ -493,3 +493,63 @@ across six stresses. Whole-observable medians of three warm starts in seconds:
 
 Reference best of three was 0.6997 → 0.5548 s. The CUDA median target
 against CPU remains open.
+
+### Direct Γ resource reuse and spin history (A100, continuation)
+
+QE 7.6 `PW/src/c_bands.f90:c_bands` dispatches the iterative Γ solve to
+`KS_Solvers/Davidson/regterg.f90:regterg`. The bounded local MP1 path here
+already diagonalizes both real Hamiltonians and refreshes the accepted
+orbitals once. It now selects that path before allocating Davidson scratch.
+The derivative workspace consumes the resulting coefficients, signed weights
+and two orbital densities on their producer stream. Other paths still prepare
+Davidson, including a force fallback if needed. The workspace borrows the
+density object's base and padded XC FFT plans: the same geometry and stream
+are used sequentially, and density outlives the derivative workspace. No
+projector columns means no derivative BLAS handle. The direct path also
+omits the real and half-complex grids used to reconstruct Davidson density.
+
+For each reciprocal mode, append both `ρᵢσ` and `Fᵢσ = ρoutᵢσ − ρᵢσ`
+directly to the joint history ring. After the unchanged Gram reduction and
+Pulay solve, one thread per mode snapshots the old densities and publishes
+`ρ′σ = Σⱼ cⱼ (ρⱼσ + β Fⱼσ)` and `ρ′ = ρ′↑ + ρ′↓`. For a single history
+entry `c₀ = 1`. This removes seven device copies per scheduled step and
+combines two channel commits and the charge sum into one launch. Both
+history insertion and publication read the device stop flag. Work remains
+linear in the number of modes for fixed depth. The test compares both spin
+channels and the sum to a damped zero-output update followed by a stopped
+step. The independent orbital convolution uses Miller differences modulo
+each FFT dimension, including the zero mode, as required for a sampled grid.
+
+The resource-only intermediate job `mp-boundary-cuda-impl-a2`
+(`c-5e107366-af1`, succeeded) passed 47 units, the clipped negative control,
+fixed-basis checks and all three live QE comparisons. CUDA was 1.02x slower
+than CPU on reference, 1.05x faster than CPU on plus-xx and 1.02x faster
+than CPU on minus-xx. The CPU solver and all three QE decks are unchanged.
+
+Tack `mp-boundary-cuda-fused-a2` (`c-11deb2cc-8aa`, succeeded) passed 53
+scoped tests. Replacing the charge sum with a difference in a separate
+negative-control build failed the new stop test. The clipped CPU control
+failed to converge at 250 iterations with 36 late crossings at point 7844.
+All five signed CPU solves had maximum Ritz residual below 8.90e−11 Ha.
+Fixed-reference xx was −0.0452796160073 on CPU and −0.0452796160067 on
+CUDA, versus analytic CPU −0.0452792105381 eV/Å³. Across both backends and
+all repetitions the largest differences from live QE 7.6 were below
+1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr across nine force components
+and 1.475e−6 eV/Å³ across six stress components. See `tensor/fused-qe-pins.json`,
+`tensor/fused-diagnostics.json` and `tensor/fused-measurements.jsonl` for
+the hashes, diagnostics, full vectors, errors and individual times.
+
+Whole-process medians in seconds, three fresh processes per deck, one MPI
+rank and one thread each for OpenMP, OpenBLAS and MKL:
+
+| State | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.5124 / 0.5593 / 0.5891 | 9.86x faster than QE | 9.36x faster than QE | 1.05x slower than CPU |
+| plus-xx | 5.4604 / 0.5554 / 0.6369 | 9.83x faster than QE | 8.57x faster than QE | 1.15x slower than CPU |
+| minus-xx | 5.6220 / 0.5705 / 0.5498 | 9.85x faster than QE | 10.23x faster than QE | 1.04x faster than CPU |
+
+The CUDA speed gate remains open on reference and plus-xx. In a separate
+instrumented reference process (second sample), host intervals were 187 ms
+for context and host preparation, 15 ms for density, 63 ms for Γ setup,
+3 ms for derivative setup and 34 ms for SCF including retrieval. These
+intervals exclude process loading and exit and are not acceptance timings.

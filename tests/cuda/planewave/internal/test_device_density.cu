@@ -29,6 +29,7 @@
 #include <complex>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <memory>
 #include <vector>
 
 using ATV::AccReal;
@@ -635,6 +636,39 @@ TEST(DeviceDensity, MixSpinReportsJointUnmixedResidual) {
             EXPECT_NEAR(
                 std::abs(total[static_cast<std::size_t>(ig)] - ws.rho_G[ig]),
                 0.0, 1e-12);
+    }
+}
+
+TEST(DeviceDensity, MixSpinDeviceStopPreservesAcceptedChannelsAndTotal) {
+    cpupw::PWSetup problem;
+    cpupw::PWWorkspace workspace;
+    build_problem(problem, workspace);
+    DeviceDensity density(problem.grid(), workspace.density().total, kMixBeta,
+                          kDepth, XCType::LSDA, true, 5, 3, 8);
+    int* stopped = nullptr;
+    ASSERT_EQ(cudaMalloc(&stopped, sizeof(int)), cudaSuccess);
+    std::unique_ptr<int, decltype(&cudaFree)> flag(stopped, cudaFree);
+    const auto stream = density.stream();
+    ASSERT_EQ(cudaMemsetAsync(stopped, 0, sizeof(int), stream), cudaSuccess);
+    for (int spin = 0; spin < 2; ++spin) {
+        ASSERT_EQ(cudaMemsetAsync(density.density_accumulator(), 0,
+                                  workspace.nr * sizeof(double), stream), cudaSuccess);
+        density.collect_spin_out(spin);
+    }
+    density.mix_spin(0, stopped);
+    ASSERT_EQ(cudaMemsetAsync(stopped, 1, sizeof(int), stream), cudaSuccess);
+    density.mix_spin(1, stopped);
+    const auto view = density.spin_density_device_view();
+    std::vector<std::complex<double>> modes(view.count);
+    for (int channel = 0; channel < 3; ++channel) {
+        const auto* source = channel == 2 ? density.device_rho_G() : view.rho[channel];
+        ASSERT_EQ(cudaMemcpyAsync(modes.data(), source, modes.size() * sizeof(modes[0]),
+                                  cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        const double fraction = channel == 2 ? 1. : (channel == 0 ? 5. : 3.) / 8.;
+        for (int mode = 0; mode < view.count; ++mode)
+            EXPECT_LT(std::abs(modes[mode] - workspace.rho_G[mode] * fraction * (1 - kMixBeta)),
+                      1e-12);
     }
 }
 

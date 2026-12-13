@@ -84,10 +84,10 @@ class FrozenFunctionalWorkspace {
         const cpu::pw::internal::GVectorList& density_modes,
         const cpu::pw::internal::GVectorList& gamma_modes, int bands,
         cpu::xc::XCType, electronic::Smearing, double width_ha,
-        std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
+        std::optional<FixedSpinOccupations>, DeviceDensity&, bool forces,
         bool stress);
     ~FrozenFunctionalWorkspace();
-    FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
+    FrozenFinishResult finish(DeviceBandSolver*,
                               xt::xarray<AccReal>& eigenvalues,
                               const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
