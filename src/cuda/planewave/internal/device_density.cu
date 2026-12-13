@@ -299,7 +299,7 @@ DeviceDensity::DeviceDensity(
     cpu::pw::internal::PWGridView grid,
     std::span<const std::complex<AccReal>> initial_density, double mix_beta,
     int pulay_depth, cpu::xc::XCType xc, bool spin_polarized, int n_alpha,
-    int n_beta, int n_elec, cudaStream_t borrowed_stream)
+    int n_beta, int n_elec, cudaStream_t borrowed_stream, bool device_spin_mix)
     : ng0_(grid.modes.count()),
       nr_(grid.modes.nx * grid.modes.ny * grid.modes.nz),
       nc_((grid.modes.nx / 2 + 1) * grid.modes.ny * grid.modes.nz),
@@ -354,8 +354,13 @@ DeviceDensity::DeviceDensity(
         fft_.set_stream(stream_);
         xc_fft_.set_stream(stream_);
 
-        check_cublas(cublasCreate(&blas_), "cublasCreate");
-        check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
+        if (!device_spin_mix) {
+            check_cublas(cublasCreate(&blas_), "cublasCreate");
+            check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
+        } else if (!spin_ || depth_ > 8) {
+            throw std::invalid_argument(
+                "PW device spin mixer requires spin and depth <= 8");
+        }
 
         const size_t ng = static_cast<size_t>(ng0_);
         const size_t nr = static_cast<size_t>(nr_);
@@ -422,7 +427,8 @@ DeviceDensity::DeviceDensity(
             d_V_xc_spin_r_[0] = device_alloc<double>(2 * xc_nr);
             d_V_xc_spin_r_[1] = d_V_xc_spin_r_[0] + xc_nr;
             d_spin_residual_ = device_alloc<cufftDoubleComplex>(2 * ng);
-            d_spin_input_ = device_alloc<cufftDoubleComplex>(2 * ng);
+            if (!device_spin_mix)
+                d_spin_input_ = device_alloc<cufftDoubleComplex>(2 * ng);
             for (int s = 0; s < 2; ++s) {
                 d_rho_spin_G_[s] = device_alloc<cufftDoubleComplex>(ng);
                 d_rho_spin_G_old_[s] = device_alloc<cufftDoubleComplex>(ng);
@@ -710,6 +716,8 @@ void DeviceDensity::collect() {
 }
 
 void DeviceDensity::mix(int iter) {
+    if (!blas_)
+        throw std::logic_error("PW device spin mixer requires mix_spin");
     mix_density(iter, d_rho_G_, d_rho_G_old_, ng0_);
 }
 
@@ -1319,6 +1327,8 @@ void DeviceDensity::collect_spin_out(int spin) {
 }
 
 void DeviceDensity::prepare_spin_mix() {
+    if (!blas_)
+        throw std::logic_error("PW device spin mixer requires a stop flag");
     // Form the joint UNMIXED residual with existing vendor primitives.
     // The output-input spin changes can cancel in total charge, and scaling
     // by the mixing fraction would change the meaning of method.tol.
