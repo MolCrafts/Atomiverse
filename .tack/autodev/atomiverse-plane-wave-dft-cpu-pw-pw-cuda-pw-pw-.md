@@ -7,8 +7,8 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 3 census on `dev` (`4d6198251`), 2026-12-13: 30 open gaps, 27
-ranked pending plus three blocked below. Only ranks 1–2 are selected.
+Wave 3 census on `dev` (`4d6198251`), 2026-12-13: of 30 original gaps,
+25 remain pending (ranks 3–27), four are blocked and rank 2 is done.
 The blocked records retain their branches and are not new assignments.
 The completed KB pin is excluded; branch evidence does not imply a merge.
 Run only via Tack on Lavas A100 (sm_80), including CPU and live QE.
@@ -22,22 +22,6 @@ Record inputs, pin command and raw QE evidence alongside each REFERENCE.md.
 These are scope findings, not measurements. Fortran paths default to QEF/q-e
 `qe-7.6/PW/src/`.
 
-1. `pw-device-synchronization` (cuda, selected) — Make the existing band
-   solve and final sweep device-resident. Wave 2 traced 1,826 D2H copies
-   and 1,570 stream waits despite passing numerical comparisons. This
-   blocks two stress branches. Own `device_solver.cu`/`.cuh` and CUDA
-   `pw_solver.cu`, not XC or UPF. Follow `c_bands.f90` and KS_Solvers
-   Davidson `cegterg`; keep Ritz decisions, occupations, convergence and
-   final-band handoff on device. Trace the full loop and final sweep on
-   Γ Si₂ and H₃ FD, not just contraction: zero host decisions, D2H,
-   waits or allocations inside either. Do not widen stress dispatch.
-2. `pw-nlcc` (cpu, cuda, selected) — Replace `upf_reader.cpp:195`'s
-   scalar NC rejection with a validated radial core density. Own NC data,
-   XC/density, force and virial kernels, not band solvers or PW drivers.
-   Follow `v_of_rho.f90:v_xc`, `force_cc.f90:force_cc` and
-   `stres_cc.f90:stres_cc`. Check displaced skew NC cells with and without
-   core correction, RKS and UKS, unchanged valence count and a resolvable
-   force and stress contribution. Keep USPP/PAW rejection separate.
 3. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
    weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
    and full meshes, one global μ when smeared, and nonlocal projectors.
@@ -111,6 +95,14 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 
 ## done
 
+- `pw-nlcc` (cpu, cuda) — 2026-12-13, wave 3, rank 2. Accuracy: exact.
+  Speed: cpu 2.56x oracle, cuda 3.28x cpu (limit 10x). Optimizations:
+  only 1.02x, 1.11x on cpu. All four RKS/UKS core-on/off cases passed
+  live QE 7.6 energy, force and stress gates. Tack `c-5a11b943-653` (CPU),
+  `c-2c7873cc-a00` (CPU/A100), `c-73b62851-93c` and `c-f7abcc31-89f`
+  (optimization checks) succeeded. Evidence: `regressions/pw/nlcc/REFERENCE.md`
+  on `autodev/pw-nlcc` at `dd4e7b1c4`, not merged into `dev`.
+
 - `pw-nc-upf-kb-force` (cpu, cuda) — 2026-12-13, wave 1. Accuracy: exact.
   Speed: cpu 8.03x oracle, cuda 3.56x cpu (limit 10x). Optimizations:
   1.35x on cpu, 1.45x on cpu. Displaced Γ Si₂ total and separate KB
@@ -123,6 +115,20 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 ## blocked
 
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-device-synchronization` (cuda) — 2026-12-13, wave 3, rank 1, port.
+  Kept branch `autodev/pw-device-synchronization` at `63aa0509b`.
+  Device-side Jacobi diagonalization, ordered residual acceptance, Ritz
+  freezing and failure tracking replaced per-round and per-band host
+  readbacks. Fixed the skipped final Fourier direction. All eight A100
+  `DeviceBandSolver` tests passed, including CPU eigenvalue, residual and
+  degenerate-projector comparisons. **Full device residency remains blocked**
+  by block-level spectrum retrieval, host occupation filling, final
+  certification and strain-path transfers. Live QE and performance gates
+  were not run. Worktree clean; no push.
+
+  - `pw-device-synchronization-cuda-gate2` — `c-0dcce1cc-369` succeeded.
+  - `pw-device-synchronization-cuda-gate` — `c-cba83104-862` cancelled to correct the test target.
 
 - `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — 2026-12-13, wave 2,
   rank 1, verify. Kept branch `autodev/pw-analytic-stress-cuda-gamma-uks-fd`
