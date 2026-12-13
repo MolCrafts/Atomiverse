@@ -84,8 +84,8 @@ The same-job medians below include startup, SCF, forces, stress and process
 exit, one rank with `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`. Each entry
 uses three fresh processes. QE timing excludes the capture script and input
 copying. `outside_pwscf_s` is wall time minus QE's rounded internal WALL
-timer (startup **and** teardown); native `setup_s` measures main entry to
-the derivative call. The JSON lines include individual times and counts.
+timer (startup **and** teardown). The archived `setup_s` measured main entry
+to the derivative call. The harness now records only process wall time.
 
 | Case | QE s | CPU s | CUDA s | SCF iterations QE / CPU / CUDA |
 | --- | ---: | ---: | ---: | --- |

@@ -41,6 +41,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/pw_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -934,27 +935,11 @@ PWResult& PW::run(cpu::Frame& frame) {
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame, bool with_stress) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return forces(native, with_stress); });
-    std::vector<std::array<double, 3>> force;
-    std::array<double, 6> sigma{};
-    standalone_(frame, &force, with_stress ? &sigma : nullptr);
-    if (with_stress) {
-        auto& virial = frame.meta.get(kStress);
-        for (std::size_t lane = 0; lane < sigma.size(); ++lane)
-            virial[lane] = sigma[lane] * frame.box.volume();
-    }
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
-         fz = frame.span(kAtom_fz);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        fx[i] = force[i][0];
-        fy[i] = force[i][1];
-        fz[i] = force[i][2];
-    }
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
-    return result_;
+    return cpu::pw::internal::evaluate_forces(
+        frame, with_stress,
+        [this](cpu::Frame& native, auto* forces, auto* stress) -> PWResult& {
+            return standalone_(native, forces, stress);
+        });
 }
 std::array<double, 6> PW::stress(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {

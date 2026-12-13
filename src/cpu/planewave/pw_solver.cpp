@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 #include "atomiverse/cpu/planewave/internal/pw_forces.h"
+#include "atomiverse/cpu/planewave/internal/pw_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
@@ -1207,31 +1208,12 @@ void PW::evaluate_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame, bool with_stress) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native, with_stress); });
-
-    std::vector<std::array<double, 3>> F;
-    std::array<double, 6> sigma{};
-    evaluate_(frame, &F, with_stress ? &sigma : nullptr);
-    if (with_stress) {
-        auto& virial = frame.meta.get(kStress);
-        for (std::size_t lane = 0; lane < sigma.size(); ++lane)
-            virial[lane] = sigma[lane] * frame.box.volume();
-    }
-    AccReal* __restrict fx = frame.span(kAtom_fx);
-    AccReal* __restrict fy = frame.span(kAtom_fy);
-    AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int n = frame.nlocal();
-    for (int i = 0; i < n; ++i) {
-        const auto& f = F[static_cast<std::size_t>(i)];
-        fx[i] = static_cast<AccReal>(f[0]);
-        fy[i] = static_cast<AccReal>(f[1]);
-        fz[i] = static_cast<AccReal>(f[2]);
-    }
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
-    return result_;
+    return internal::evaluate_forces(
+        frame, with_stress,
+        [this](Frame& native, auto* forces, auto* stress) -> PWResult& {
+            evaluate_(native, forces, stress);
+            return result_;
+        });
 }
 
 std::array<double, 6> PW::stress(Frame& frame) {
