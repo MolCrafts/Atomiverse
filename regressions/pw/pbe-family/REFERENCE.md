@@ -159,6 +159,61 @@ Si₂ and 10.45x faster than QE for H₃; with base-grid controls, 1.07x
 faster than QE and 5.03x faster than QE respectively. Si₂ misses the
 1.50x speed gate. No CUDA timing or synchronization claim follows.
 
+### CPU spectral XC projection, 2026-12-13
+
+For the potential update in QE `PW/src/electrons.f90:electrons_scf`
+(`v_of_rho`, `set_vrs`), let F be the forward FFT divided by the number
+of fine-grid samples N, P the restriction to represented density modes and
+Pᵀ zero extension. For each spin, u is the clipped point density derivative
+and J is the gradient derivative, including the opposite-spin term. With
+d(G) = Σⱼ iGⱼ PF[Jⱼ](G), the original potential is
+PF[u − F⁻¹Pᵀd] = PF[u] − d, since PFF⁻¹Pᵀ is the identity on the sphere.
+The CPU evaluates the right side directly, conjugating folded coefficients
+before applying the signed Cartesian G. The origin contributes no divergence.
+The same projection applies to the finite-difference response. Point energy,
+clipping, gradient metric and six virial contractions remain unchanged.
+
+Per GGA spin this takes four inverse and four forward transforms rather
+than nine transforms in total, saving one O(N log N) inverse, a grid
+subtraction and the real divergence array. Four aligned half grids serve
+both directions and are reused across spins. Independent transforms can
+execute concurrently on the same plan without touching its copy buffers.
+Projection visits each mode once, O(number of modes), with no cached
+assumption about mode order or cell metric. The base sphere excludes all
+Nyquist planes, so restriction never merges two independent edge modes.
+
+Tack `c-4b01a52a-303` (Lavas, one MPI rank, four OpenMP threads, one
+BLAS thread, no affinity) ran the unmodified `qe-inputs/si2-rks-pbesol`
+and `qe-inputs/h3-uks-pbesol` decks. Both live `pw.x` 7.6 pins matched
+`pbesol-qe.jsonl` byte for byte, including −TS (−0.06904068 and
+−0.00472728 Ry). The CPU converged in 25 and 21 steps, with 8 and 3
+electrons respectively and H₃ moment 0.9775. The shared derivative
+sweep retained the independent final orbital checks. Times in seconds
+include startup, SCF, forces and stress, first process then two fresh
+repeats. Speed compares medians with the 1.20x faster than QE target.
+
+| Case | Kept `d815b7c3c` | Spectral CPU | QE 7.6 | CPU speed |
+| --- | --- | --- | --- | --- |
+| Si₂ | 3.1304, 3.1302, 3.1442 | 2.4308, 2.4269, 2.6094 | 3.8400, 3.8619, 3.7735 | 1.58x faster than QE |
+| H₃ | 0.5764, 0.5764, 0.5750 | 0.4248, 0.4272, 0.4225 | 6.0548, 6.1962, 6.0827 | 14.32x faster than QE |
+
+Absolute errors were identical across repeats. Entries below are in
+10⁻⁶ Ha, 10⁻⁶ Ha/Bohr (xyz per atom) and 10⁻⁶ eV/Å³ (xx, yy, zz, xy,
+xz, yz), respectively. Each component was checked before rounding.
+
+| Case | Free energy | Forces | Stress |
+| --- | ---: | --- | --- |
+| Si₂ | 1.07870 | (3.68921, 2.14617, 1.04009); (4.24537, 1.89902, 0.85883) | 0.02371, 0.28000, 0.46462, 0.34869, 0.02351, 0.01360 |
+| H₃ | 0.17654 | (0.51927, 0.36725, 0.17891); (0.20524, 0.83444, 0.59736); (0.31942, 0.75080, 0.64393) | 0.36406, 0.64019, 0.16913, 6.27935, 7.29914, 11.79191 |
+
+SHA-256 from `baseline.sha256` and `candidate-*/provenance.sha256`:
+
+- Kept CPU: `0e449afc42e2befcc1cf325d647b66ffc1de0421c56b0bd7a4390592d8a00af5`
+- Spectral CPU: `cfa93d4ef4327556bf150da69aea1bafc2dd6efa31bf510a998c33dedb53537a`
+- QE: `0f25b85ed09c697d7e7379a1b4a23fabdf3d8b63ccb5be731631739dfa617b21`
+
+This is CPU evidence only. It does not establish CUDA residency or timing.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within

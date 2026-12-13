@@ -616,6 +616,38 @@ TEST(XCBuilder, StepSpinMatchesQuadratureEnergyAndSpinWeightedAdjoint) {
     }
 }
 
+TEST(XCBuilder, StepSpinTranslatesPotentialAndPreservesVirial) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    ws.rho_spin_G[1][1] = Complex(-.0006, .0011);
+    ws.rho_spin_G[1][2] = std::conj(ws.rho_spin_G[1][1]);
+    ws.fft_nx = ws.fft_ny = ws.fft_nz = 12;
+    ws.nr = 12 * 12 * 12;
+    ws.nc = 7 * 12 * 12;
+    ws.fft = std::make_unique<FFTPlan3D>(12, 12, 12);
+    XCBuilder builder;
+    builder.prepare(ws);
+    builder.step_spin(ws, cpu::xc::XCType::PBEsol);
+    const auto virial = builder.virial_ha();
+    auto expected = ws.V_xc_spin_G;
+    for (int spin = 0; spin < 2; ++spin)
+        for (int mode = 0; mode < ws.n_g; ++mode) {
+            const int shift = modes.h[mode] + modes.k[mode];
+            const auto phase = std::polar(1.0, 2 * M_PI * shift / 12);
+            ws.rho_spin_G[spin][mode] *= phase;
+            expected[spin][mode] *= phase;
+        }
+    builder.step_spin(ws, cpu::xc::XCType::PBEsol);
+    for (int spin = 0; spin < 2; ++spin)
+        for (int mode = 0; mode < ws.n_g; ++mode)
+            EXPECT_LT(std::abs(ws.V_xc_spin_G[spin][mode]
+                               - expected[spin][mode]),
+                      1e-12);
+    for (int lane = 0; lane < 6; ++lane)
+        EXPECT_NEAR(builder.virial_ha()[lane], virial[lane], 1e-11);
+}
+
 TEST(XCBuilder, StepSpinUsesCurrentMetricAndModeOrderAtSameShape) {
     GVectorList modes;
     PWWorkspace ws;

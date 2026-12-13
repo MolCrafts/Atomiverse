@@ -9,6 +9,32 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
+TEST(FFTPlan3D, R2cAlignedMatchesPreservingTransformOnOddGrid) {
+    FFTPlan3D plan(9, 7, 5);
+    FFTWBuffer<AccReal> input(plan.nr());
+    FFTWBuffer<fftw_complex> expected(plan.nc()), actual(plan.nc());
+    for (int point = 0; point < plan.nr(); ++point)
+        input.data()[point] = (point % 17) - 8;
+    plan.r2c(input.data(), expected.data());
+    plan.r2c_aligned(input.data(), actual.data());
+    for (int mode = 0; mode < plan.nc(); ++mode)
+        for (int part = 0; part < 2; ++part)
+            EXPECT_DOUBLE_EQ(actual.data()[mode][part],
+                             expected.data()[mode][part]);
+}
+
+TEST(FFTPlan3D, C2rAlignedDestructiveRecoversShiftedImpulse) {
+    FFTPlan3D plan(8, 7, 5);
+    FFTWBuffer<AccReal> values(plan.nr());
+    FFTWBuffer<fftw_complex> half(plan.nc());
+    for (int point = 0; point < plan.nr(); ++point)
+        values.data()[point] = point == 53 ? 1 : 0;
+    plan.r2c(values.data(), half.data());
+    plan.c2r_aligned_destructive(half.data(), values.data());
+    for (int point = 0; point < plan.nr(); ++point)
+        EXPECT_NEAR(values.data()[point], point == 53 ? plan.nr() : 0, 1e-11);
+}
+
 TEST(FFTPlan3D, C2rInvertsR2cUpToGridSize) {
     int nx = 12, ny = 12, nz = 12;
     FFTPlan3D plan(nx, ny, nz);

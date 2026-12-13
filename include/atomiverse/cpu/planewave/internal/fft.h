@@ -31,6 +31,12 @@ class FFTPlan3D {
 
     void r2c(const AccReal* in, fftw_complex* out);
     void c2r(const fftw_complex* in, AccReal* out);
+    void r2c_aligned(AccReal* in, fftw_complex* out) const {
+        fftw_execute_dft_r2c(fwd_, in, out);
+    }
+    void c2r_aligned_destructive(fftw_complex* in, AccReal* out) const {
+        fftw_execute_dft_c2r(bwd_, in, out);
+    }
     void c2c_fwd(fftw_complex* inout); // in-place c2c forward
     void c2c_bwd(fftw_complex* inout); // in-place c2c backward
     int nx() const { return nx_; }
