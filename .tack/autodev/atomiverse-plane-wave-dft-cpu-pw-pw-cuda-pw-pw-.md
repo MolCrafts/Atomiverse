@@ -7,11 +7,11 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 census on `dev`, 2026-12-13: 24 open gaps. Select ranks 1 and 3
-in parallel (stress dispatch/virials versus force pin/kernels). Rank 2
-shares CUDA solver and virial files with rank 1; serialize those ports.
-The two historical blocks below are lifted and counted once here. Resume
-on the named branches; branch-only CPU evidence is not a pass on `dev`.
+Wave 1 census on `dev`, 2026-12-13: 22 of 24 gaps remain pending.
+Original ranks retained: rank 1 is blocked again and rank 3 is done.
+Rank 2 is unblocked but shares CUDA solver and virial files with rank 1;
+serialize those ports. Resume on the named branches; branch-only CPU
+evidence is not a pass on `dev`.
 Run only via Tack on Lavas A100 (sm_80), including CPU and live QE.
 
 Apply the live gate above to each backend and compare CUDA with same-settings
@@ -23,26 +23,12 @@ Record inputs, pin command and raw QE evidence alongside each REFERENCE.md.
 These are scope findings, not measurements. Fortran paths default to QEF/q-e
 `qe-7.6/PW/src/`.
 
-1. `pw-analytic-stress-cpu-mp` (cuda remaining) — Continue
-   `autodev/pw-analytic-stress-cpu-mp` at `08353c5f5`. Retain the CPU work;
-   port the complete `regressions/pw/mp1-stress/` matrix, not just Γ PBE.
-   Check all 20 Si₂ RKS/skew H₃ UKS decks, five XC models, Γ and eight k
-   points, signed tails and shared μ. Use `stress.f90:stress`,
-   `weights.f90:weights` and `Modules/{wgauss,w1gauss}.f90`. Require
-   device tensor assembly, dispatch proof, rotation and strain controls.
 2. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Resume
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `689873073`.
    Cache both spin eigensystems, fill once at shared μ and form both
    densities from matching coefficients. Check H₃ and magnetic SiH with
    projectors, tiny tails, all nine frozen strains, publication/reuse and
    device memcheck (`weights.f90:weights`, `stress.f90:stress`).
-3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`;
-   preserve its displaced Γ Si₂ input under `regressions/pw/nc-upf-kb-force/`.
-   Pin scalar NC-UPF without core correction. Capture the nonlocal vector
-   separately from the total (`forces.f90:forces`, `force_us.f90:force_us`);
-   require a component above the force tolerance and a failed comparison
-   when KB is omitted. The displaced GTH CPU twin and mixed-cell totals do
-   not prove this. Keep changes in the case, dedicated pin and force kernels.
 4. `pw-mp-density-boundary` (cpu, cuda) — Restore variational LSDA × MP1
    on skew Γ H₃, 0.04 Ry. Retain the failed simple −xx strain and run the
    reference and both strains to joint residual ≤1e-9. Check the independent
@@ -107,11 +93,39 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 
 ## done
 
+- `pw-nc-upf-kb-force` (cpu, cuda) — 2026-12-13, wave 1. Accuracy: exact.
+  Speed: cpu 8.03x oracle, cuda 3.56x cpu (limit 10x). Optimizations:
+  1.35x on cpu, 1.45x on cpu. Displaced Γ Si₂ total and separate KB
+  forces passed against live QE 7.6; omitting KB failed all six components.
+  Tack `c-177bc721-ab6` (CPU), `c-58c51399-a3f` (CPU/A100),
+  `c-1ed5293f-503` and `c-16af13eb-6e5` (optimization checks) succeeded.
+  Evidence: `regressions/pw/nc-upf-kb-force/REFERENCE.md` on
+  `autodev/pw-nc-upf-kb-force` at `e6190e29c`, not merged into `dev`.
+
 ## blocked
 
-Both entries below were unblocked on 2026-12-13; see the top of ## pending.
-
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-analytic-stress-cpu-mp` — 2026-12-13, wave 1, implement. Kept branch
+  `autodev/pw-analytic-stress-cpu-mp`, commit `eac0d18ba`. CUDA remains
+  unimplemented and unqualified: host-dependent Davidson synchronization at
+  `src/cuda/planewave/internal/device_solver.cu:776` and `:896` violates
+  the device-resident execution contract.
+
+  CPU qualification passed: all 20 live QE 7.6 comparisons, eight controls,
+  37 CTests and 11 Python tests. Maximum absolute errors: 1.540e-6 Ha,
+  1.902e-5 Ha/Bohr and 3.633e-5 eV/Å³. Dispatch instrumentation confirmed
+  one final sweep, one assembly and zero numerical stress calls. Added
+  independent CPU/CUDA comparison support and stricter record validation.
+  Worktree clean; nothing pushed.
+
+  - `mp1-requal-cpu-final` — `c-b54a43f8-221` succeeded.
+  - `mp1-requal-cpu-live` — `c-46800910-6e0` captured all 20 QE pins before the build failed.
+  - `mp1-requal-cpu-trace` — `c-2554a136-a4f` failed.
+  - `mp1-requal-cpu-dispatch` — `c-82ec4622-08c` cancelled.
+  - `mp1-requal-cpu-gate` — `c-e369c0e9-dd7` cancelled.
+
+### Historical blocks lifted on 2026-12-13
 
 1. `pw-analytic-stress-cuda-gamma-uks-fd` — Wave 1, implement. Kept branch
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd`. CUDA implementation and
