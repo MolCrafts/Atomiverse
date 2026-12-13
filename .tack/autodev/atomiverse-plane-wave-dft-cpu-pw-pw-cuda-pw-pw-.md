@@ -8,7 +8,7 @@ records together under `regressions/pw/` and record the oracle pin script.
 ## pending
 
 Wave 1 census · 2026-12-13 · `dev` at `0deb4dc31` · **42 open gaps**.
-Schedule only ranks 1–2, both capability continuations, neither blocked.
+Ranks 1–2 continue under `in_progress`; ranks 3–42 remain pending.
 The 41 prior scopes remain open on dev, including the deferred stress work
 at ranks 5 and 8. Rank 29 adds prescribed net charge, distinct from fixed μ.
 Count each slug once across sections. Prior timings are not new measurements.
@@ -39,41 +39,6 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
-1. `pw-mp-density-boundary` (cpu, cuda) — Continue `autodev/pw-mp-density-boundary`
-   at `3a50c16a6` (dev merge over verified `c6b41bb90`). Preserve the signed
-   LSDA tangent and shared μ on skew H₃ MP1, 0.04 Ry, reference and ±0.002 xx.
-   Require three electrons, joint residual ≤1e-9 within 250 steps, the failing
-   clipped-density control and independent fixed-basis xx free-energy slope.
-   This does not certify analytic MP stress. See `weights.f90:weights`,
-   `sum_band.f90:sum_band_gamma`, `v_of_rho.f90:v_xc`.
-   Own `gamma_mp.cu`, `device_density.cu`, matching CUDA units and
-   `regressions/pw/mp-density-boundary/`. Review the paired orbital FFT and
-   test in `autodev-wip/pw-mp-density-boundary-a12` (`23f2d5218`) before
-   reuse; defer `autodev-wip/pw-mp-density-boundary-a11` (`5c361b925`),
-   which changes CPU stress dispatch. Both are unverified.
-   Run `python CASE_DIR/compare_cuda.py BUILD_DIR` in fresh scratch with
-   one rank, one OpenMP and one BLAS thread. It times `mp_cpu` and `mp_cuda`
-   with `h3.in all` against `/usr/local/bin/pw.x -in h3.in` three times per
-   deck and parses live output via `pin.py`. Do not use the obsolete speed
-   verdict in `measure.py:72` for accuracy. CUDA must beat CPU on all three.
-2. `pw-device-synchronization` (cpu, cuda) — Continue
-   `autodev/pw-device-synchronization` at `6f86f6f0a`. Reconfirm CPU first;
-   both recorded Si₂ runs already cleared the CPU threshold. Own `device_solver.cu`,
-   `pw_solver.cu`, CPU `davidson.cpp` and `pw_solver.cpp`, solver units,
-   `benchmarks/perf/periodic/periodic_dft.cpp` and `regressions/pw/pbe-family/`.
-   Defer unverified `autodev-wip/pw-device-synchronization-a11` (`ad094c649`):
-   CPU spectral XC edits overlap shared code. Keep spectra, fillings, convergence
-   and final derivatives on device. Trace the full loop with CUPTI for host
-   waits, transfers and allocations, not just the tensor contraction. See
-   `electrons.f90:electrons_scf`, `KS_Solvers/Davidson/cegterg.f90:cegterg`,
-   `forces.f90:forces` and `stress.f90:stress`.
-   Time Γ FD PBEsol (0.02 Ry) `qe-inputs/{si2-rks-pbesol,h3-uks-pbesol}/input.in`
-   separately: `/usr/local/bin/pw.x -in input.in` versus `atv_periodic_dft`
-   with matched `pw` and `pw.cuda` stdin, one rank, four OpenMP threads and
-   one BLAS thread. Re-pin with `python -m tools.pw_oracle.pbesol CASE OUTPUT`.
-   For both continuations report timings separately from build/test/accuracy;
-   only the workflow judges speed. Each backend must be at least 1.20x faster
-   than QE and CUDA must also beat CPU on every deck.
 3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
    at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
    six-component nonlocal block, total forces and omission control. See
@@ -237,6 +202,67 @@ qualified. Check those sources before transplanting algorithms.
 
 Wave 1 · 2026-12-13 · Continue both items next wave on their kept branches.
 Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-mp-density-boundary` (cpu, cuda) — attempt 1, speed gate.
+  Continue `autodev/pw-mp-density-boundary` at `2436daf47`. CPU was 9.83x
+  faster than QE 7.6, but CUDA was 1.14x slower than CPU. CUDA must beat
+  CPU on every deck. Tack `pw-mp-density-boundary-cpu-cuda-verify-r13`:
+  simplify job `c-883c4420-8bd` (`JOB_STATE_SUCCEEDED`), run
+  `09554bf4396946458e50affd668f2159`.
+- `pw-device-synchronization` (cpu, cuda) — attempt 1, verify.
+  Continue `autodev/pw-device-synchronization` at `dbafc9073`, verified
+  without edits. All 13 changed tests passed (9 CPU, 4 CUDA). Both decks
+  passed energy, every force and all six stress tolerances against live
+  QE 7.6 and CUDA versus CPU. **CUDA residency failed:** CUPTI recorded
+  two device-to-host copies followed by `cudaStreamSynchronize` after
+  every Davidson graph launch (24 Si₂, 70 H₃). Remove the readbacks at
+  `src/cuda/planewave/internal/device_solver.cu:903` and host FD filling
+  at `src/cuda/planewave/pw_solver.cu:530` and `:689`.
+  Si₂: CPU 1.52x faster than QE; CUDA 1.34x slower than QE and 2.04x slower than CPU.
+  H₃: CPU 11.96x faster than QE; CUDA 1.38x faster than QE and 8.68x slower than CPU.
+  Tack `pw-device-synchronization-both-verify-a13`: `c-4a15c62b-6eb`
+  (`JOB_STATE_SUCCEEDED`), run `51eb31729aa7409db710dd0727a53be4`.
+  Build and profiler outputs removed; numerical evidence retained.
+
+### Wave 1 census scope (superseded starting commits)
+
+1. `pw-mp-density-boundary` (cpu, cuda) — Continue `autodev/pw-mp-density-boundary`
+   at `3a50c16a6` (dev merge over verified `c6b41bb90`). Preserve the signed
+   LSDA tangent and shared μ on skew H₃ MP1, 0.04 Ry, reference and ±0.002 xx.
+   Require three electrons, joint residual ≤1e-9 within 250 steps, the failing
+   clipped-density control and independent fixed-basis xx free-energy slope.
+   This does not certify analytic MP stress. See `weights.f90:weights`,
+   `sum_band.f90:sum_band_gamma`, `v_of_rho.f90:v_xc`.
+   Own `gamma_mp.cu`, `device_density.cu`, matching CUDA units and
+   `regressions/pw/mp-density-boundary/`. Review the paired orbital FFT and
+   test in `autodev-wip/pw-mp-density-boundary-a12` (`23f2d5218`) before
+   reuse; defer `autodev-wip/pw-mp-density-boundary-a11` (`5c361b925`),
+   which changes CPU stress dispatch. Both are unverified.
+   Run `python CASE_DIR/compare_cuda.py BUILD_DIR` in fresh scratch with
+   one rank, one OpenMP and one BLAS thread. It times `mp_cpu` and `mp_cuda`
+   with `h3.in all` against `/usr/local/bin/pw.x -in h3.in` three times per
+   deck and parses live output via `pin.py`. Do not use the obsolete speed
+   verdict in `measure.py:72` for accuracy. CUDA must beat CPU on all three.
+2. `pw-device-synchronization` (cpu, cuda) — Continue
+   `autodev/pw-device-synchronization` at `6f86f6f0a`. Reconfirm CPU first;
+   both recorded Si₂ runs already cleared the CPU threshold. Own `device_solver.cu`,
+   `pw_solver.cu`, CPU `davidson.cpp` and `pw_solver.cpp`, solver units,
+   `benchmarks/perf/periodic/periodic_dft.cpp` and `regressions/pw/pbe-family/`.
+   Defer unverified `autodev-wip/pw-device-synchronization-a11` (`ad094c649`):
+   CPU spectral XC edits overlap shared code. Keep spectra, fillings, convergence
+   and final derivatives on device. Trace the full loop with CUPTI for host
+   waits, transfers and allocations, not just the tensor contraction. See
+   `electrons.f90:electrons_scf`, `KS_Solvers/Davidson/cegterg.f90:cegterg`,
+   `forces.f90:forces` and `stress.f90:stress`.
+   Time Γ FD PBEsol (0.02 Ry) `qe-inputs/{si2-rks-pbesol,h3-uks-pbesol}/input.in`
+   separately: `/usr/local/bin/pw.x -in input.in` versus `atv_periodic_dft`
+   with matched `pw` and `pw.cuda` stdin, one rank, four OpenMP threads and
+   one BLAS thread. Re-pin with `python -m tools.pw_oracle.pbesol CASE OUTPUT`.
+   For both continuations report timings separately from build/test/accuracy;
+   only the workflow judges speed. Each backend must be at least 1.20x faster
+   than QE and CUDA must also beat CPU on every deck.
+
+### Prior verification and simplification
 
 - `pw-mp-density-boundary` (cpu, cuda) — attempt 1, simplify.
   `autodev/pw-mp-density-boundary` at `c6b41bb90`. Shared CPU/CUDA VWN5
