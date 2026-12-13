@@ -7,11 +7,12 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 census · 2026-12-13 · `dev` at `0deb4dc31` · **42 open gaps**.
-Ranks 1–2 continue under `in_progress`; ranks 3–42 remain pending.
-The 41 prior scopes remain open on dev, including the deferred stress work
-at ranks 5 and 8. Rank 29 adds prescribed net charge, distinct from fixed μ.
-Count each slug once across sections. Prior timings are not new measurements.
+Wave 2 census · 2026-12-13 · `dev` at `a6feab451` · **44 open gaps**.
+Only ranks 1–2 are in progress. No independent items selected. All 42 prior
+scopes remain open: the PW sources, headers, roadmap and regression cases
+are unchanged since `0deb4dc31`. Ranks 43–44 add two QE Hamiltonian gaps.
+Count the verification blocks at ranks 5 and 8 once, not as extra items.
+Branch results below are historical, not measurements on dev.
 
 Use separate worktrees and job directories. Both kept branches changed CPU
 `xc_builder.cpp`, `test_xc_builder.cpp`, `pw_solver.cpp` and CUDA
@@ -36,9 +37,26 @@ BLAS threads, identical inputs, cold and warm whole-observable wall times,
 raw output and offline pin commands. Do not compare unequal thread counts,
 individual kernels or cached outputs against a fresh solve. Analytic stress
 requires proof of no strain fallback, plus independent full-SCF deformation
-and rotation checks. Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
+and rotation checks. CUDA must also be at least 1.20x faster than QE.
+Report speed separately from step status; only the workflow judges speed.
+Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
+1. `pw-mp-density-boundary` (cpu, cuda) — **In progress**, continue
+   `autodev/pw-mp-density-boundary` at `2436daf47`. Preserve the signed LSDA
+   tangent, shared μ and clipped-density negative control on skew MP1 H₃
+   at reference and ±0.002 xx strain. Repeat `compare_cuda.py` on all three
+   decks with one rank and one OpenMP/BLAS thread. CPU was 9.83x faster than
+   QE; CUDA was 1.14x slower than CPU. Inspect the unverified paired FFT in
+   `23f2d5218` before reuse. This is not analytic MP stress qualification.
+2. `pw-device-synchronization` (cpu, cuda) — **In progress**, continue
+   `autodev/pw-device-synchronization` at `dbafc9073`. Both Γ FD PBEsol decks
+   passed numerical checks, but CUPTI found two D2H copies and a stream wait
+   per Davidson launch. Move convergence and FD filling onto the device
+   (`device_solver.cu:903`, `pw_solver.cu:530` and `:689`). Trace the whole
+   solve again and retime Si₂ and H₃ separately with one rank, four OpenMP
+   threads and one BLAS thread. CPU cleared both gates; CUDA trailed CPU
+   on both decks. See `in_progress` for job records and per-deck timings.
 3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
    at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
    six-component nonlocal block, total forces and omission control. See
@@ -197,6 +215,19 @@ qualified. Check those sources before transplanting algorithms.
 42. `pw-multi-gpu` (cuda) — Distribute PW work across devices without
     duplicating the full solve. Check single-device and CPU parity against
     live QE. Requires a multi-device allocation beyond the one-A100 recipe.
+43. `pw-berry-electric-field` (cpu, cuda) — Match self-consistent `lelfield`
+    electric enthalpy on a displaced insulating NC cell at zero and opposite
+    fields. Check ionic forces and electronic plus ionic field stress against
+    `forces.f90:forces` and `stress.f90:stress`. QE 7.6 returns without a
+    tensor for USPP with Berry fields. Frozen-potential polarization in
+    `src/cpu/planewave/berry_polarization.cpp:118` and rank 39 do not feed
+    the field back into the orbitals.
+44. `pw-3d-rism` (cpu, cuda) — Couple periodic PW density to a converged
+    solvent distribution. Pin solvent data, closure and temperature for a
+    displaced polar solute and a solvent-off control. Require a nonzero
+    solvation free-energy change and the contributions from `force_rism`
+    (`forces.f90:216`) and `stres_rism` (`stress.f90:200`) in the totals.
+    Verify the job image supplies the required model before qualification.
 
 ## in_progress
 
