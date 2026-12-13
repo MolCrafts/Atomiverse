@@ -21,6 +21,17 @@ namespace internal {
 struct FinalBandState;
 class EwaldSummation;
 
+struct ForceBreakdown {
+    std::vector<std::array<double, 3>> without_kb_ha_bohr;
+    std::vector<std::array<double, 3>> kb_ha_bohr;
+
+    void evaluate(PW& method, const Frame& frame,
+                  std::vector<std::array<double, 3>>& forces_ev_angstrom,
+                  std::array<double, 6>& stress_ev_angstrom3) {
+        method.evaluate_(frame, &forces_ev_angstrom, &stress_ev_angstrom3, this);
+    }
+};
+
 /// Forces from one completed unstrained final-band state; no SCF or band solve.
 /// The state and optional ionic terms must belong to this exact geometry.
 /// Inputs are immutable; only local nonlocal-band contributions are MPI summed.
@@ -28,7 +39,7 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(
     const cpu::Frame& frame, const PWIons& ions,
     const GVectorList& density_modes, std::span<const GVectorList> modes,
     std::span<const KBProjectors> projectors, const FinalBandState& bands,
-    const EwaldSummation* ionic = nullptr);
+    const EwaldSummation* ionic = nullptr, ForceBreakdown* breakdown = nullptr);
 
 } // namespace internal
 } // namespace pw

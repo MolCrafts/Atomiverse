@@ -37,6 +37,8 @@ def _fixture(
         for symbol, _, name in species:
             z = ATOMIC_NUMBERS[symbol]
             asset = path.with_name(name)
+            if fixture_id == "nc-upf-kb-force":
+                asset = ROOT / "tests/data/pw" / name
             if fixture_id == "h2o-rks-skew":
                 asset = (
                     ROOT / "tests/data/pw" / name
@@ -135,6 +137,7 @@ def _fixture(
         id=fixture_id,
         label={
             "si2-rks": "Si₂ RKS Γ",
+            "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",
             "h2-rks-ortho": "H₂ RKS Γ",
@@ -178,6 +181,7 @@ def method_spec(method: str) -> Method:
             ("si2-rks", 0, PBE_VARIANTS),
             ("h3-uks-skew", 1, PBE_VARIANTS),
             ("h2o-rks-skew", 0, ("PBE",)),
+            ("nc-upf-kb-force", 0, ("PBE",)),
         ]
         if pw
         else [
@@ -233,6 +237,9 @@ def method_spec(method: str) -> Method:
                     "extra_bands": 3 if spin else 2,
                     "mix_beta": 0.35 if spin else (0.3 if mixed else 0.2),
                 }
+                if fixture_id == "nc-upf-kb-force":
+                    path = reference_dir.parent / fixture_id / "input.in"
+                    controls.update(cutoff_ry=48.0, tol=1e-8)
             else:
                 # The translated and geometry-reuse rows finish at the
                 # same physical system as the archived H2 reference.
@@ -337,7 +344,7 @@ def method_spec(method: str) -> Method:
                                     id="atv.cuda",
                                     engine="atomiverse",
                                     backend="cuda",
-                                    cpu_reference=None if pw else "atv.cpu",
+                                    cpu_reference=None if pw and fixture_id != "nc-upf-kb-force" else "atv.cpu",
                                     role="atv",
                                     entrypoint="benchmarks.periodic.adapters:atv_adapter",
                                 )

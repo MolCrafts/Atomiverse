@@ -46,6 +46,7 @@ namespace pw {
 
 namespace internal {
 struct PWSetup;
+struct ForceBreakdown;
 struct PWWorkspace;
 class PoissonSolver;
 class XCBuilder;
@@ -269,9 +270,11 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const PWResult& last_result() const { return result_; }
 
   private:
+    friend struct internal::ForceBreakdown;
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
-                   std::array<double, 6>* stress);
+                   std::array<double, 6>* stress,
+                   internal::ForceBreakdown* breakdown = nullptr);
     std::unique_ptr<const internal::PWSetup> setup_;
     std::unique_ptr<internal::PWWorkspace> workspace_;
     /// @brief Wire path-local stage StepFns + compile Plan (rebuilds each drive).

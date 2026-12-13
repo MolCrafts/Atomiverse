@@ -27,6 +27,7 @@
 #include <span>
 #include <stdexcept>
 #include <vector>
+#include <xtensor-blas/xblas.hpp>
 #include <xtensor/containers/xarray.hpp>
 
 namespace ATV {
@@ -60,14 +61,6 @@ MpiLayout mpi_layout() {
     }
 #endif
     return layout;
-}
-
-std::complex<AccReal> im_l_factor(int l) {
-    if (l == 1)
-        return {0, -1};
-    if (l == 2)
-        return {-1, 0};
-    return {1, 0};
 }
 
 /// Local Hellmann–Feynman forces [Hartree/Bohr] from rho(G), the
@@ -114,86 +107,53 @@ void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
     if (op.projectors.empty())
         return;
 
-    const int ng = op.modes.count();
-    const int nb = static_cast<int>(bands.occupations.size());
-    const AccReal four_pi_over_sqrt_omega =
-        AccReal(4.0 * M_PI) / std::sqrt(op.volume);
-    auto& gv = op.modes;
-
-    for (int b = 0; b < nb; ++b) {
-        const AccReal f_b = bands.occupations[static_cast<std::size_t>(b)];
-        // The final density and virial retain every nonzero occupation.
-        // Apply the same ensemble to its nonlocal force, including tiny tails.
-        if (f_b == AccReal(0))
-            continue;
-        const AccReal pref = bands.k_weight * f_b;
-        for (size_t ia = 0; ia < op.projectors.size(); ++ia) {
-            const auto& atom_proj = op.projectors[ia];
-            AccReal ax = op.positions[ia][0];
-            AccReal ay = op.positions[ia][1];
-            AccReal az = op.positions[ia][2];
-
-            for (size_t ip = 0; ip < atom_proj.size(); ++ip) {
-                const int l = atom_proj[ip].l;
-                const AccReal D = atom_proj[ip].d;
-                if (D == AccReal(0))
-                    continue;
-                const int nm = n_m_for_l(l);
-                const auto im_l = im_l_factor(l);
-
-                std::vector<std::complex<AccReal>> c_lm(
-                    static_cast<std::size_t>(nm), {0, 0});
-                // s_α[m] = Σ_G q_α conj(β) ψ  so ∂c/∂R_α = i s_α
-                std::vector<std::complex<AccReal>> s_x(nm, {0, 0});
-                std::vector<std::complex<AccReal>> s_y(nm, {0, 0});
-                std::vector<std::complex<AccReal>> s_z(nm, {0, 0});
-                std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
-
-                for (int ig = 0; ig < ng; ++ig) {
-                    AccReal fl_val = atom_proj[ip].f_G[ig];
-                    if (fl_val == AccReal(0))
-                        continue;
-                    AccReal qx = gv.g[ig][0] + gv.kvec[0];
-                    AccReal qy = gv.g[ig][1] + gv.kvec[1];
-                    AccReal qz = gv.g[ig][2] + gv.kvec[2];
-                    AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
-                    AccReal phase = qx * ax + qy * ay + qz * az;
-                    AccReal cos_p = std::cos(phase), sin_p = std::sin(phase);
-
-                    compute_ylm(qx, qy, qz, qr, l, ylm.data());
-
-                    const auto psi = bands.coefficients(b, ig);
-                    for (int m = 0; m < nm; ++m) {
-                        std::complex<AccReal> beta =
-                            four_pi_over_sqrt_omega * im_l
-                            * ylm[static_cast<std::size_t>(m)] * fl_val
-                            * std::complex<AccReal>(cos_p, -sin_p);
-                        std::complex<AccReal> beta_star_psi =
-                            std::conj(beta) * psi;
-                        c_lm[static_cast<std::size_t>(m)] += beta_star_psi;
-                        s_x[static_cast<std::size_t>(m)] += qx * beta_star_psi;
-                        s_y[static_cast<std::size_t>(m)] += qy * beta_star_psi;
-                        s_z[static_cast<std::size_t>(m)] += qz * beta_star_psi;
+    using Complex = std::complex<AccReal>;
+    using Index = xt::blas_index_t;
+    const Index ng = op.modes.count();
+    const Index nb = static_cast<Index>(bands.occupations.size());
+    if (op.projectors.size() != F_ha_bohr.size() || ng <= 0)
+        throw std::invalid_argument("PW forces: inconsistent KB geometry");
+    std::vector<Complex> derivative, weighted, gradient;
+    for (std::size_t atom = 0; atom < op.projectors.size(); ++atom) {
+        for (const auto& projector : op.projectors[atom]) {
+            if (projector.d == 0)
+                continue;
+            const Index channels = n_m_for_l(projector.l);
+            const auto& beta = projector.beta_G;
+            if (projector.l < 0 || projector.l > 2 || beta.dimension() != 2
+                || beta.shape(0) != static_cast<std::size_t>(channels)
+                || beta.shape(1) != static_cast<std::size_t>(ng))
+                throw std::invalid_argument("PW forces: unprepared KB panel");
+            derivative.resize(beta.size());
+            weighted.resize(channels * nb);
+            gradient.resize(channels * nb);
+            const auto overlaps = [&](const Complex* panel, Complex* result) {
+                cxxblas::gemm<Index>(
+                    cxxblas::ColMajor, cxxblas::ConjTrans, cxxblas::NoTrans,
+                    channels, nb, ng, Complex{1}, panel, ng,
+                    bands.coefficients.data(), ng, Complex{}, result, channels);
+            };
+            overlaps(beta.data(), weighted.data());
+            for (Index band = 0; band < nb; ++band) {
+                const AccReal scale = -2 * bands.k_weight
+                                      * bands.occupations[band] * projector.d;
+                for (Index channel = 0; channel < channels; ++channel)
+                    weighted[band * channels + channel] *= scale;
+            }
+            for (int axis = 0; axis < 3; ++axis) {
+                for (Index channel = 0; channel < channels; ++channel)
+                    for (Index mode = 0; mode < ng; ++mode) {
+                        const auto offset = channel * ng + mode;
+                        const auto momentum = op.modes.g[mode][axis]
+                                              + op.modes.kvec[axis];
+                        derivative[offset] = Complex(0, -momentum)
+                                             * beta.data()[offset];
                     }
-                }
-
-                // F_α = −2 D pref Re(c* · i s_α) = 2 D pref Im(c* s_α)
-                Vec3 dF = Vec3::zeros();
-                for (int m = 0; m < nm; ++m) {
-                    auto c = c_lm[static_cast<std::size_t>(m)];
-                    auto cstar = std::conj(c);
-                    AccReal scale = AccReal(2) * D * pref;
-                    dF[0] +=
-                        scale
-                        * std::imag(cstar * s_x[static_cast<std::size_t>(m)]);
-                    dF[1] +=
-                        scale
-                        * std::imag(cstar * s_y[static_cast<std::size_t>(m)]);
-                    dF[2] +=
-                        scale
-                        * std::imag(cstar * s_z[static_cast<std::size_t>(m)]);
-                }
-                F_ha_bohr[ia] = F_ha_bohr[ia] + dF;
+                overlaps(derivative.data(), gradient.data());
+                AccReal force = 0;
+                for (std::size_t lane = 0; lane < weighted.size(); ++lane)
+                    force += std::real(std::conj(gradient[lane]) * weighted[lane]);
+                F_ha_bohr[atom][axis] += force;
             }
         }
     }
@@ -206,7 +166,8 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
                      const GVectorList& density_modes,
                      std::span<const GVectorList> modes,
                      std::span<const KBProjectors> projectors,
-                     const FinalBandState& bands, const EwaldSummation* ionic) {
+                     const FinalBandState& bands, const EwaldSummation* ionic,
+                     ForceBreakdown* breakdown) {
     const int n = frame.nlocal();
     if (n <= 0 || ions.atom_species.size() != static_cast<std::size_t>(n)
         || ions.positions.size() != static_cast<std::size_t>(n)
@@ -267,6 +228,15 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
     accumulate_local_forces(ions.positions, density_modes, ions.vol_bohr,
                             bands.orbital_density_G, ions.atom_species, vloc,
                             forces);
+    if (breakdown) {
+        breakdown->without_kb_ha_bohr.resize(n);
+        breakdown->kb_ha_bohr.resize(n);
+        for (int atom = 0; atom < n; ++atom)
+            for (int axis = 0; axis < 3; ++axis) {
+                breakdown->without_kb_ha_bohr[atom][axis] = forces[atom][axis];
+                breakdown->kb_ha_bohr[atom][axis] = nonlocal[atom][axis];
+            }
+    }
     const double conversion = units::convert(1.0, units::Force::HartreePerBohr,
                                              units::Force::eVPerAngstrom);
     std::vector<std::array<double, 3>> result(static_cast<std::size_t>(n));
