@@ -258,6 +258,44 @@ This does not establish an asynchronous end-to-end run. Spectrum retrieval,
 Fermi filling, outer convergence decisions and derivative certification still
 involve the host. The GPU speed gate remains open.
 
+### CPU Davidson FFT indexing
+
+For the new columns in the `regterg`/`cegterg` expansion, let P scatter a
+plane-wave column to the complex FFT grid. The local contribution is
+P† FFT(Veff · IFFT(Pψ)) / N for unnormalized FFTW transforms on N points.
+For each signed Miller triple, store the index
+`(h mod nx) + nx ((k mod ny) + ny (l mod nz))` with nonnegative remainders.
+Scatter and gather use the same index, so gathering can include the 1/N
+factor and kinetic term without a second pass. For G modes and C applied
+columns this needs G integers and O(G) modular arithmetic per solve instead
+of O(CG); transform cost remains O(C N log N). Recompute the map on each
+bound sphere, even for equal-sized k points. The accepted-state check
+still reapplies H with directly computed indices, not cached Ritz images.
+
+Tack `c-db9accad-b59` (2026-12-13, Lavas, GCC 13.3.0 Release, CPU only)
+reproduced both `pbesol-qe.jsonl` records exactly with the archived inputs
+and `tools.pw_oracle.pbesol`. All 27 selected Davidson and frozen-state
+units passed. Each participant used one rank, four OpenMP threads and one
+BLAS thread, with affinity unset. Times are whole-process medians of three
+fresh runs per participant, excluding the separate oracle pin run. Errors
+are absolute, with maxima over Cartesian force and six stress components.
+
+| Deck | ΔA (Ha) | max ΔF (Ha/Bohr) | max Δσ (eV/Å³) | QE (s) | CPU (s) | CPU vs QE |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Si₂ | 1.079e−6 | 4.246e−6 | 4.647e−7 | 3.8754 | 2.4195 | 1.60x faster than QE |
+| H₃ | 1.766e−7 | 8.345e−7 | 1.180e−5 | 6.1558 | 0.4213 | 14.61x faster than QE |
+
+SHA-256 identities for this run:
+
+```text
+8f69dbc0b7375136b0c5988dd2d7fcc0ea837751abdcd6caaae63193a5859632  atv_periodic_dft
+0f25b85ed09c697d7e7379a1b4a23fabdf3d8b63ccb5be731631739dfa617b21  pw.x
+5e5d327864c51af9983f0a4a83ad96f87a91a9ae39826f1714355882c4214c2a  si2-rks-pbesol/input.in
+222587513bae95c817cba4b9120d634876ce868ee08e019a284c04f109e297c8  Si_GTH_PBE_q4.gth
+e036078023a85a209a3b8f688b46a686f7c209039877227d30c0778790c7cf7d  h3-uks-pbesol/input.in
+a08012117c66d3f725ac5e672e1a061a22c41c4d16aa4d41b6863e1c9e634916  H_GTH_PBE_q1.gth
+```
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within

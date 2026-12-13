@@ -98,6 +98,40 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.fft_nx = 17;
+    ws.fft_ny = 5;
+    ws.fft_nz = 3;
+    ws.nr = ws.fft_nx * ws.fft_ny * ws.fft_nz;
+    ws.fft = std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
+    ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
+    for (int index = 0; index < ws.nr; ++index) {
+        const double phase = double(index % 17) / 17
+                             - double(index / 17 % 5) / 5
+                             + double(index / 85) / 3;
+        ws.V_eff_r[index] = 0.4 * std::cos(2 * std::acos(-1.0) * phase);
+    }
+    DavidsonSolver solver(2, 1e-9, 40);
+    solver.prepare(ws);
+    solver.step(ws);
+    const double uncoupled = modes.ekin[8];
+    EXPECT_NEAR(ws.eigenvalues[0], uncoupled, 1e-10);
+    for (int mode = 0; mode < ws.n_g; ++mode) {
+        modes.k[mode] = -modes.h[mode];
+        modes.l[mode] = modes.h[mode];
+    }
+    solver.step(ws);
+    EXPECT_LT(ws.eigenvalues[0], uncoupled - 0.01);
+    std::vector<Complex> image(ws.n_g);
+    pw_apply_h(ws, ws.wfc.data(), image.data());
+    for (int mode = 0; mode < ws.n_g; ++mode)
+        EXPECT_NEAR(std::abs(image[mode] - ws.eigenvalues[0] * ws.wfc(0, mode)),
+                    0, 1e-9);
+}
+
 TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns) {
     constexpr int grid = 2048;
     GVectorList modes;

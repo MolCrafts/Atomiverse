@@ -31,52 +31,31 @@ using internal::n_m_for_l;
 
 namespace {
 
-// ── Pad G-sphere vector to full c2c FFT grid ──
-
-void pad_to_fft(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                fftw_complex* psi_fft) {
-    int nr = ws.nr;
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    for (int i = 0; i < nr; ++i)
-        psi_fft[i][0] = psi_fft[i][1] = 0;
-    for (int ig = 0; ig < ws.n_g; ++ig) {
-        int ix = ((gv.h[ig] % nx) + nx) % nx;
-        int iy = ((gv.k[ig] % ny) + ny) % ny;
-        int iz = ((gv.l[ig] % nz) + nz) % nz;
-        int idx = ix + nx * (iy + ny * iz);
-        if (idx >= 0 && idx < nr) {
-            psi_fft[idx][0] = static_cast<double>(psi_g[ig].real());
-            psi_fft[idx][1] = static_cast<double>(psi_g[ig].imag());
-        }
-    }
-}
-
-// ── Extract from FFT grid back to G-sphere ──
-
-void extract_from_fft(const PWWorkspace& ws, const fftw_complex* psi_fft,
-                      std::complex<AccReal>* psi_g) {
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    for (int ig = 0; ig < ws.n_g; ++ig) {
-        int ix = ((gv.h[ig] % nx) + nx) % nx;
-        int iy = ((gv.k[ig] % ny) + ny) % ny;
-        int iz = ((gv.l[ig] % nz) + nz) % nz;
-        int idx = ix + nx * (iy + ny * iz);
-        psi_g[ig] =
-            std::complex<AccReal>(static_cast<AccReal>(psi_fft[idx][0]),
-                                  static_cast<AccReal>(psi_fft[idx][1]));
-    }
+int grid_offset(const PWWorkspace& ws, int mode) {
+    const auto wrap = [](int frequency, int extent) {
+        const int remainder = frequency % extent;
+        return remainder < 0 ? remainder + extent : remainder;
+    };
+    const auto& modes = *ws.gvec;
+    return wrap(modes.h[mode], ws.fft_nx)
+           + ws.fft_nx * (wrap(modes.k[mode], ws.fft_ny)
+                          + ws.fft_ny * wrap(modes.l[mode], ws.fft_nz));
 }
 
 // ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
 
 void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                 std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
+                 std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
+                 const auto& offset) {
     int ng = ws.n_g, nr = ws.nr;
 
     // Step 1: IFFT ψ(G) → ψ(r)  (c2c backward)
-    pad_to_fft(ws, psi_g, work_buf);
+    std::memset(work_buf, 0, sizeof(fftw_complex) * nr);
+    for (int mode = 0; mode < ng; ++mode) {
+        auto& value = work_buf[offset(mode)];
+        value[0] = psi_g[mode].real();
+        value[1] = psi_g[mode].imag();
+    }
     ws.fft->c2c_bwd(work_buf); // now work_buf = ψ(r)
 
     // Step 2: ψ(r) *= V_eff(r)
@@ -91,10 +70,12 @@ void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
     // QE: tgwave_r2g divides by N. FFTW c2c_fwd does not → divide by N.
     // This gives the correct off-diagonal V_eff for density development.
-    extract_from_fft(ws, work_buf, Hpsi_g);
     AccReal inv_N = AccReal(1) / AccReal(nr);
-    for (int ig = 0; ig < ng; ++ig)
-        Hpsi_g[ig] = Hpsi_g[ig] * inv_N + ws.gvec->ekin[ig] * psi_g[ig];
+    for (int mode = 0; mode < ng; ++mode) {
+        const auto& value = work_buf[offset(mode)];
+        Hpsi_g[mode] = std::complex<AccReal>(value[0], value[1]) * inv_N
+                       + ws.gvec->ekin[mode] * psi_g[mode];
+    }
 }
 
 void add_nonlocal(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
@@ -136,7 +117,8 @@ void add_nonlocal(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    apply_local(ws, psi_g, hpsi_g, work_buf);
+    apply_local(ws, psi_g, hpsi_g, work_buf,
+                [&](int mode) { return grid_offset(ws, mode); });
     add_nonlocal(ws, psi_g, hpsi_g);
 }
 
@@ -196,6 +178,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
     using Complex = std::complex<AccReal>;
     const Complex one(1, 0), zero(0, 0);
     std::vector<Complex> overlaps(capacity);
+    std::vector<int> offsets(ng);
+    for (int mode = 0; mode < ng; ++mode)
+        offsets[mode] = grid_offset(ws, mode);
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -212,7 +197,7 @@ void DavidsonSolver::step(PWWorkspace& ws) {
             scratch += static_cast<std::size_t>(omp_get_thread_num()) * nr;
 #endif
             apply_local(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
-                        scratch);
+                        scratch, [&](int mode) { return offsets[mode]; });
         }
         for (int j = cached; j < n_sub; ++j)
             add_nonlocal(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng]);
