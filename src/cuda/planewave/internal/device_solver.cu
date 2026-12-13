@@ -6,11 +6,8 @@
 /// policy, eigenpairs ascending. The per-G hot loops run as CUDA kernels;
 /// subspace algebra runs as cuBLAS ZGEMM/ZGEMV on column-major matrices whose
 /// column j is subspace vector j; the dense subspace eigenproblem runs as
-/// cuSOLVER `Zheevd` in place on that same column-major buffer.
-///
-/// The eigensolver is where this stops being a transcription of the CPU path:
-/// Jacobi there, divide-and-conquer here. See the parity note in the header —
-/// eigenvalues match to roundoff, eigenvectors need not.
+/// bounded device sweeps following cpu/planewave/internal/pw_subspace.cpp
+/// jacobi_eigh_hermitian, restricted to the active leading principal block.
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
@@ -48,12 +45,6 @@ inline void check_cublas(cublasStatus_t s, const char* what) {
     if (s != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error(std::string("cuda::pw cuBLAS error in ") + what
                                  + ": " + std::to_string(s));
-}
-
-inline void check_cusolver(cusolverStatus_t st, const char* what) {
-    if (st != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error(std::string("cuda::pw cuSOLVER error in ")
-                                 + what + ": " + std::to_string(st));
 }
 
 inline int n_blocks(int n) { return (n + kBlock - 1) / kBlock; }
@@ -120,36 +111,186 @@ __global__ void k_safe_reciprocal(const double* __restrict__ norm,
     *inv = (*norm > 0.0) ? 1.0 / *norm : 0.0;
 }
 
-/// accept = the three host branches this replaces, evaluated on device.
-///
-/// Byte-for-byte the CPU predicates: reject a converged band (‖R‖ < 1e-6),
-/// and reject rounding-level remainders before and after Gram-Schmidt
-/// (‖·‖² < 1e-24).
-__global__ void k_accept_flag(const double* __restrict__ nrm,
-                              int* __restrict__ accept) {
-    const double r = nrm[0], p = nrm[1], d = nrm[2];
-    *accept = (r >= 1e-6 && p * p >= 1e-24 && d * d >= 1e-24) ? 1 : 0;
+struct DavidsonState {
+    int active, previous, destination, failure;
+    bool frozen;
+};
+
+__global__ void initialize(DavidsonState* state, int initial) {
+    *state = {initial, initial, -1, 0, false};
+}
+
+__device__ void rotate_pair(cuDoubleComplex& left, cuDoubleComplex& right,
+                            cuDoubleComplex phase, double cosine, double sine) {
+    const cuDoubleComplex phased{phase.x * right.x - phase.y * right.y,
+                                 phase.x * right.y + phase.y * right.x};
+    right = {sine * left.x + cosine * phased.x,
+             sine * left.y + cosine * phased.y};
+    left = {cosine * left.x - sine * phased.x,
+            cosine * left.y - sine * phased.y};
+}
+
+__global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
+                                       cuDoubleComplex* vectors, double* roots,
+                                       int bands, DavidsonState* state) {
+    if (state->frozen || state->failure)
+        return;
+    const int active = state->active;
+    const int lane = threadIdx.x;
+    for (int index = lane; index < width * width; index += blockDim.x) {
+        const int row = index % width, col = index / width;
+        vectors[index] = {double(row == col && row < active), 0};
+        if (row > col) {
+            const auto upper = matrix[row * width + col];
+            matrix[index] = {upper.x, -upper.y};
+        } else if (row == col) {
+            matrix[index].y = 0;
+        }
+    }
+    __shared__ double cosine, sine;
+    __shared__ cuDoubleComplex phase;
+    __shared__ int changed, rotate, selected;
+    __syncthreads();
+    for (int sweep = 0; sweep < 48; ++sweep) {
+        if (!lane)
+            changed = 0;
+        __syncthreads();
+        for (int first = 0; first < active - 1; ++first) {
+            for (int second = first + 1; second < active; ++second) {
+                if (!lane) {
+                    const auto entry = matrix[second * width + first];
+                    const double magnitude = hypot(entry.x, entry.y);
+                    rotate = magnitude >= 1e-14;
+                    if (!isfinite(magnitude))
+                        state->failure = -1;
+                    if (rotate) {
+                        changed = 1;
+                        phase = {entry.x / magnitude, -entry.y / magnitude};
+                        auto& low = matrix[first * width + first].x;
+                        auto& high = matrix[second * width + second].x;
+                        const double angle = .5 * atan2(2 * magnitude, high - low);
+                        cosine = cos(angle);
+                        sine = sin(angle);
+                        const double cross = 2 * cosine * sine * magnitude;
+                        const double next = cosine * cosine * low
+                                            + sine * sine * high - cross;
+                        high = sine * sine * low + cosine * cosine * high + cross;
+                        low = next;
+                        matrix[second * width + first] = {0, 0};
+                        matrix[first * width + second] = {0, 0};
+                    }
+                }
+                __syncthreads();
+                if (rotate) {
+                    for (int row = lane; row < active; row += blockDim.x) {
+                        rotate_pair(vectors[first * width + row],
+                                    vectors[second * width + row], phase,
+                                    cosine, sine);
+                        if (row == first || row == second)
+                            continue;
+                        auto& left = matrix[first * width + row];
+                        auto& right = matrix[second * width + row];
+                        rotate_pair(left, right, phase, cosine, sine);
+                        matrix[row * width + first] = {left.x, -left.y};
+                        matrix[row * width + second] = {right.x, -right.y};
+                    }
+                }
+                __syncthreads();
+            }
+        }
+        if (!changed)
+            break;
+        __syncthreads();
+    }
+    if (!lane && changed && !state->failure)
+        state->failure = -2;
+    for (int col = lane; col < active; col += blockDim.x)
+        roots[col] = matrix[col * width + col].x;
+    __syncthreads();
+    for (int band = 0; band < bands; ++band) {
+        if (!lane) {
+            selected = band;
+            for (int col = band; col < active; ++col) {
+                if (!isfinite(roots[col]) && !state->failure)
+                    state->failure = -3;
+                if (roots[col] < roots[selected])
+                    selected = col;
+            }
+            const double value = roots[selected];
+            roots[selected] = roots[band];
+            roots[band] = value;
+        }
+        __syncthreads();
+        for (int row = lane; row < active; row += blockDim.x) {
+            const auto value = vectors[selected * width + row];
+            vectors[selected * width + row] = vectors[band * width + row];
+            vectors[band * width + row] = value;
+        }
+        __syncthreads();
+    }
+}
+
+__global__ void commit_ritz(const DavidsonState* state, int ng, int bands,
+                            const cuDoubleComplex* trial, const double* roots,
+                            cuDoubleComplex* committed, double* spectrum) {
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (state->failure || state->frozen)
+        return;
+    if (index < bands)
+        spectrum[index] = roots[index];
+    if (index < ng * bands)
+        committed[index] = trial[index];
+}
+
+__global__ void accept_direction(const double* norms, DavidsonState* state,
+                                 int capacity) {
+    state->destination = -1;
+    if (state->failure || state->frozen || state->active == capacity)
+        return;
+    if (!isfinite(norms[0]) || !isfinite(norms[1]) || !isfinite(norms[2])) {
+        state->failure = -3;
+        return;
+    }
+    if (norms[0] >= 1e-6 && norms[1] >= 1e-12 && norms[2] >= 1e-12)
+        state->destination = state->active++;
+}
+
+__global__ void append_direction(const DavidsonState* state, int ng,
+                                 const cuDoubleComplex* delta,
+                                 const cuDoubleComplex* hdelta,
+                                 cuDoubleComplex* basis, cuDoubleComplex* image) {
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < ng && state->destination >= 0) {
+        const auto offset = static_cast<size_t>(state->destination) * ng + index;
+        basis[offset] = delta[index];
+        image[offset] = hdelta[index];
+    }
+}
+
+__global__ void finish_round(DavidsonState* state) {
+    state->frozen = state->active == state->previous;
+    state->previous = state->active;
 }
 
 /// R = Hψ − ε·ψ
 __global__ void k_residual(const cufftDoubleComplex* __restrict__ hpsi,
                            const cufftDoubleComplex* __restrict__ psi,
-                           double eps, int ng,
+                           const double* eps, int ng,
                            cufftDoubleComplex* __restrict__ r) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng) {
-        r[i].x = hpsi[i].x - eps * psi[i].x;
-        r[i].y = hpsi[i].y - eps * psi[i].y;
+        r[i].x = hpsi[i].x - *eps * psi[i].x;
+        r[i].y = hpsi[i].y - *eps * psi[i].y;
     }
 }
 
 /// δ = −R / (T(G) − ε), damped near degeneracy (same policy as CPU).
 __global__ void k_precondition(cufftDoubleComplex* __restrict__ r,
-                               const double* __restrict__ tg, double eps,
+                               const double* __restrict__ tg, const double* eps,
                                int ng) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng) {
-        double denom = tg[i] - eps;
+        double denom = tg[i] - *eps;
         // Clamp keeps the T(G) ~ eps crossing from amplifying noise.
         if (fabs(denom) < 1e-2)
             denom = (denom >= 0 ? 1e-2 : -1e-2);
@@ -308,13 +449,11 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
                  "cublasSetPointerMode");
     check_cublas(cublasSetStream(blas_dev_, stream_),
                  "cublasSetStream device-pointer");
-    check_cusolver(cusolverDnCreate(&solver_), "cusolverDnCreate");
-    check_cusolver(cusolverDnSetStream(solver_, stream_),
-                   "cusolverDnSetStream");
     d_grid_ = device_alloc<cufftDoubleComplex>(nr_);
     d_nrm_ = device_alloc<double>(3);
     d_inv_ = device_alloc<double>(2);
-    d_accept_ = device_alloc<int>(1);
+    d_state_ = device_alloc<unsigned char>(sizeof(DavidsonState));
+    d_spectrum_ = device_alloc<double>(n_bands_);
 }
 
 void DeviceBandSolver::free_tables() {
@@ -356,23 +495,23 @@ DeviceBandSolver::~DeviceBandSolver() {
     device_free(d_hsub_);
     device_free(d_ritz_);
     device_free(d_hritz_);
+    device_free(d_trial_);
+    device_free(d_hdelta_);
     device_free(d_hs_);
     device_free(d_eig_);
     device_free(d_evd_work_);
-    device_free(d_evd_info_);
     device_free(d_work_);
     device_free(d_ovlp_);
     device_free(d_nrm_);
     device_free(d_inv_);
-    device_free(d_accept_);
+    device_free(d_state_);
+    device_free(d_spectrum_);
     if (fft_plan_)
         cufftDestroy(fft_plan_);
     if (blas_)
         cublasDestroy(blas_);
     if (blas_dev_)
         cublasDestroy(blas_dev_);
-    if (solver_)
-        cusolverDnDestroy(solver_);
     if (owns_stream_ && stream_) {
         cudaStreamDestroy(stream_);
         stream_ = nullptr;
@@ -557,6 +696,12 @@ void DeviceBandSolver::build_kpoints(
     // Host vectors go out of scope after this call — fence before return.
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
 
+    int max_capacity = 0;
+    for (int point = 0; point < n_k; ++point)
+        max_capacity = std::max(max_capacity, std::min(k_ng_[point],
+                                     k_nsub_[point] + 19 * n_bands_));
+    ensure_subspace_capacity(max_ng, max_capacity);
+
     // β and its ⟨β|ψ⟩ workspace are rebuilt per bind_kpoint, so one
     // allocation at the largest k-point serves every k.
     if (max_ncol > 0) {
@@ -606,10 +751,11 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
     device_free(d_hsub_);
     device_free(d_ritz_);
     device_free(d_hritz_);
+    device_free(d_trial_);
+    device_free(d_hdelta_);
     device_free(d_hs_);
     device_free(d_eig_);
     device_free(d_evd_work_);
-    device_free(d_evd_info_);
     device_free(d_work_);
     device_free(d_ovlp_);
     cap_sub_ = std::max(cap, cap_sub_);
@@ -619,26 +765,15 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
     d_sub_ = device_alloc<cufftDoubleComplex>(ngs * cap);
     d_hsub_ = device_alloc<cufftDoubleComplex>(ngs * cap);
     d_ritz_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
+    d_trial_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
+    d_hdelta_ = device_alloc<cufftDoubleComplex>(ngs);
     d_hritz_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
     d_hs_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(cap) * cap);
     d_eig_ = device_alloc<double>(cap);
-    d_evd_info_ = device_alloc<int>(1);
     d_work_ = device_alloc<cufftDoubleComplex>(ngs);
     d_ovlp_ = device_alloc<cufftDoubleComplex>(cap);
 
-    // Zheevd scratch, sized for the largest subspace this capacity allows.
-    // The requirement grows with n, so a buffer for `cap` covers every
-    // n_sub <= cap the Davidson loop reaches; solve() re-queries anyway and
-    // grows if a cuSOLVER version ever breaks that.
-    evd_lwork_ = 0;
-    check_cusolver(cusolverDnZheevd_bufferSize(
-                       solver_, CUSOLVER_EIG_MODE_VECTOR,
-                       CUBLAS_FILL_MODE_UPPER, cap,
-                       reinterpret_cast<const cuDoubleComplex*>(d_hs_), cap,
-                       d_eig_, &evd_lwork_),
-                   "Zheevd_bufferSize");
-    d_evd_work_ = device_alloc<cufftDoubleComplex>(
-        static_cast<size_t>(std::max(evd_lwork_, 1)));
+    d_evd_work_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(cap) * cap);
 }
 
 void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
@@ -693,33 +828,29 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
     // build_kpoints() rather than per SCF iteration: init_subspace() is a
     // pure function of the geometry, so this copy is device→device and no
     // O(n_G) array crosses PCIe here.
-    int n_sub = n_sub0_;
-    int max_david = std::min(max_iter, 20);
-    int cap = std::min(ng, n_sub + nb * max_david);
-    ensure_subspace_capacity(ng, cap);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, d_sub0_,
-                                   static_cast<size_t>(n_sub) * ng
-                                       * sizeof(cufftDoubleComplex),
+    if (max_iter < 1)
+        throw std::invalid_argument("Davidson requires a positive iteration budget");
+    const int rounds = n_sub0_ == ng ? 1 : std::min(max_iter, 20);
+    const int capacity = std::min(ng, n_sub0_ + nb * (rounds - 1));
+    auto* state = reinterpret_cast<DavidsonState*>(d_state_);
+    initialize<<<1, 1, 0, stream_>>>(state, n_sub0_);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_evd_work_, 0,
+                                   static_cast<size_t>(capacity) * capacity
+                                       * sizeof(cufftDoubleComplex), stream_));
+    const auto bytes = static_cast<size_t>(ng) * sizeof(cufftDoubleComplex);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_ritz_, 0, nb * bytes, stream_));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_spectrum_, 0, nb * sizeof(double), stream_));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_sub_, 0, capacity * bytes, stream_));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_hsub_, 0, capacity * bytes, stream_));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, d_sub0_, n_sub0_ * bytes,
                                    cudaMemcpyDeviceToDevice, stream_));
-    std::vector<bool> h_computed(n_sub, false);
-
+    for (int col = 0; col < n_sub0_; ++col) {
+        const auto offset = static_cast<size_t>(col) * ng;
+        apply_h(d_sub_ + offset, d_hsub_ + offset);
+    }
     const cuDoubleComplex c_one{1.0, 0.0}, c_zero{0.0, 0.0}, c_mone{-1.0, 0.0};
-
-    // Only the nb lowest eigenvalues come back to the host: they are kernel
-    // scalar arguments (residual shift, preconditioner) and the caller's
-    // eigenvalue output. Everything else stays on device.
-    std::vector<double> sub_eig(static_cast<size_t>(nb), 0.0);
-
-    for (int idavid = 0; idavid < max_david; ++idavid) {
-        // H·v for vectors that don't have it yet
-        for (int j = 0; j < n_sub; ++j) {
-            if (h_computed[j])
-                continue;
-            apply_h(d_sub_ + static_cast<size_t>(j) * ng,
-                    d_hsub_ + static_cast<size_t>(j) * ng);
-            h_computed[j] = true;
-        }
-
+    for (int round = 0; round < rounds; ++round) {
+        const int n_sub = std::min(capacity, n_sub0_ + round * nb);
         // Subspace Hamiltonian Hs = Vᴴ (HV)
         check_cublas(
             cublasZgemm(
@@ -728,102 +859,38 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng, &c_zero,
                 reinterpret_cast<cuDoubleComplex*>(d_hs_), n_sub),
             "Zgemm V^H HV");
-        // ── Subspace eigenproblem, in place on device ──
-        // cuBLAS wrote Hs column-major with ld = n_sub, so element (mu, nu) =
-        // ⟨v_mu|H|v_nu⟩ sits at d_hs_[nu*n_sub + mu]. CUBLAS_FILL_MODE_UPPER
-        // makes Zheevd read exactly the mu <= nu triangle the CPU assembly
-        // read, and LAPACK ignores the imaginary part of the diagonal just as
-        // the CPU code forced it to zero — same matrix, no transpose or
-        // conjugation to get wrong.
-        //
-        // Zheevd OVERWRITES d_hs_ with the eigenvectors, column-major, column
-        // b being eigenvector b, ascending by eigenvalue. Its first nb columns
-        // are therefore the Ritz rotation itself: the ZGEMMs below consume
-        // d_hs_ directly and no rotation matrix is ever formed on the host.
-        int lwork = 0;
-        check_cusolver(cusolverDnZheevd_bufferSize(
-                           solver_, CUSOLVER_EIG_MODE_VECTOR,
-                           CUBLAS_FILL_MODE_UPPER, n_sub,
-                           reinterpret_cast<const cuDoubleComplex*>(d_hs_),
-                           n_sub, d_eig_, &lwork),
-                       "Zheevd_bufferSize");
-        if (lwork > evd_lwork_) {
-            // Not expected: the capacity-time query used cap >= n_sub. Grow
-            // rather than under-allocate if a cuSOLVER version disagrees.
-            device_free(d_evd_work_);
-            evd_lwork_ = lwork;
-            d_evd_work_ = device_alloc<cufftDoubleComplex>(
-                static_cast<size_t>(evd_lwork_));
-        }
-        check_cusolver(
-            cusolverDnZheevd(
-                solver_, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER,
-                n_sub, reinterpret_cast<cuDoubleComplex*>(d_hs_), n_sub, d_eig_,
-                reinterpret_cast<cuDoubleComplex*>(d_evd_work_), evd_lwork_,
-                d_evd_info_),
-            "Zheevd");
-
-        // One 4-byte + nb*8-byte readback per round. devInfo must be checked —
-        // a non-zero value means the eigenvectors are garbage, and silently
-        // rotating the subspace with them would poison the whole SCF.
-        // Stream-scoped: fence only stream_, not the default stream.
-        int evd_info = 0;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(&evd_info, d_evd_info_, sizeof(int),
-                                       cudaMemcpyDeviceToHost, stream_));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(sub_eig.data(), d_eig_,
-                                       static_cast<size_t>(nb) * sizeof(double),
-                                       cudaMemcpyDeviceToHost, stream_));
-        ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
-        if (evd_info != 0)
-            throw std::runtime_error(
-                "cuda::pw DeviceBandSolver::solve: cusolverDnZheevd failed to "
-                "converge the "
-                + std::to_string(n_sub) + "x" + std::to_string(n_sub)
-                + " subspace (devInfo=" + std::to_string(evd_info) + ")");
+        diagonalize_projection<<<1, 128, 0, stream_>>>(
+            d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
+        ATV_CUDA_CHECK(cudaGetLastError());
 
         // ritz = V·X ; H·ritz = (HV)·X (H is linear, so no re-apply needed)
         check_cublas(
             cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
                         reinterpret_cast<const cuDoubleComplex*>(d_sub_), ng,
-                        reinterpret_cast<const cuDoubleComplex*>(d_hs_), n_sub,
-                        &c_zero, reinterpret_cast<cuDoubleComplex*>(d_ritz_),
+                        reinterpret_cast<const cuDoubleComplex*>(d_evd_work_), n_sub,
+                        &c_zero, reinterpret_cast<cuDoubleComplex*>(d_trial_),
                         ng),
             "Zgemm ritz");
         check_cublas(
             cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
                         reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng,
-                        reinterpret_cast<const cuDoubleComplex*>(d_hs_), n_sub,
+                        reinterpret_cast<const cuDoubleComplex*>(d_evd_work_), n_sub,
                         &c_zero, reinterpret_cast<cuDoubleComplex*>(d_hritz_),
                         ng),
             "Zgemm Hritz");
 
-        for (int b = 0; b < nb; ++b)
-            eigenvalues[b] = sub_eig[b];
-
-        // Append preconditioned residuals (same policy/order as CPU).
-        if (idavid < max_david - 1 && n_sub < ng - 1) {
-            int n_added = 0;
-            for (int b = 0; b < nb && n_sub < ng && n_sub < cap_sub_; ++b) {
-                double eps = static_cast<double>(sub_eig[b]);
+        commit_ritz<<<n_blocks(ng * nb), kBlock, 0, stream_>>>(
+            state, ng, nb, d_trial_, d_eig_, d_ritz_, d_spectrum_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        if (round + 1 < rounds) {
+            for (int b = 0; b < nb; ++b) {
+                const int width = std::min(capacity, n_sub + b);
+                const double* eps = d_eig_ + b;
                 k_residual<<<n_blocks(ng), kBlock, 0, stream_>>>(
                     d_hritz_ + static_cast<size_t>(b) * ng,
                     d_ritz_ + static_cast<size_t>(b) * ng, eps, ng, d_work_);
                 ATV_CUDA_CHECK(cudaGetLastError());
 
-                // ── Norms on device, one readback per band ──
-                // The CPU solver branches three times here (converged band,
-                // rounding-level before and after Gram-Schmidt), and each
-                // branch used to cost a host-pointer cublasDznrm2, i.e. a
-                // synchronization. All three stages now run unconditionally
-                // with device-pointer norms and device-computed reciprocal
-                // scales, and the three predicates are folded into one accept
-                // flag — the loop's only stream-scoped sync.
-                //
-                // Predicates and arithmetic are unchanged, so an accepted
-                // band is bit-identical to before. A rejected band pays two
-                // extra ZGEMVs it would previously have skipped; that is the
-                // trade for dropping two syncs per band. k_safe_reciprocal
-                // keeps the rejected path finite.
                 check_cublas(
                     cublasDznrm2(
                         blas_dev_, ng,
@@ -855,7 +922,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 for (int pass = 0; pass < 2; ++pass) {
                     check_cublas(
                         cublasZgemv(
-                            blas_, CUBLAS_OP_C, ng, n_sub, &c_one,
+                            blas_, CUBLAS_OP_C, ng, width, &c_one,
                             reinterpret_cast<const cuDoubleComplex*>(d_sub_),
                             ng,
                             reinterpret_cast<const cuDoubleComplex*>(d_work_),
@@ -864,7 +931,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                         "Zgemv ovlp");
                     check_cublas(
                         cublasZgemv(
-                            blas_, CUBLAS_OP_N, ng, n_sub, &c_mone,
+                            blas_, CUBLAS_OP_N, ng, width, &c_mone,
                             reinterpret_cast<const cuDoubleComplex*>(d_sub_),
                             ng,
                             reinterpret_cast<const cuDoubleComplex*>(d_ovlp_),
@@ -887,28 +954,26 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                                  1),
                     "Zdscal delta");
 
-                k_accept_flag<<<1, 1, 0, stream_>>>(d_nrm_, d_accept_);
+                accept_direction<<<1, 1, 0, stream_>>>(d_nrm_, state, capacity);
+                apply_h(d_work_, d_hdelta_);
+                append_direction<<<n_blocks(ng), kBlock, 0, stream_>>>(
+                    state, ng, d_work_, d_hdelta_, d_sub_, d_hsub_);
                 ATV_CUDA_CHECK(cudaGetLastError());
-                int accept = 0;
-                ATV_CUDA_CHECK(cudaMemcpyAsync(&accept, d_accept_, sizeof(int),
-                                               cudaMemcpyDeviceToHost,
-                                               stream_));
-                ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
-                if (!accept)
-                    continue;
-
-                ATV_CUDA_CHECK(
-                    cudaMemcpyAsync(d_sub_ + static_cast<size_t>(n_sub) * ng,
-                                    d_work_, ng * sizeof(cufftDoubleComplex),
-                                    cudaMemcpyDeviceToDevice, stream_));
-                h_computed.push_back(false);
-                ++n_sub;
-                ++n_added;
             }
-            if (n_added == 0)
-                break; // all bands converged / spanned — done
+            finish_round<<<1, 1, 0, stream_>>>(state);
+            ATV_CUDA_CHECK(cudaGetLastError());
         }
     }
+    DavidsonState result{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                   cudaMemcpyDeviceToHost, stream_));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(eigenvalues.data(), d_spectrum_,
+                                   nb * sizeof(double), cudaMemcpyDeviceToHost,
+                                   stream_));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
+    if (result.failure)
+        throw std::runtime_error("CUDA Davidson projection failed: "
+                                 + std::to_string(result.failure));
 }
 
 void DeviceBandSolver::apply_h_host(const std::complex<AccReal>* psi,

@@ -6,15 +6,13 @@
 /// (same internal-helper contract as `cuda::scf::internal::*`). All
 /// per-band hot loops run on the GPU: H·ψ via cuFFT Z2Z + V_eff(r)
 /// multiply + Kleinman-Bylander projector GEMVs, subspace algebra via
-/// cuBLAS ZGEMM, and the dense subspace eigenproblem via cuSOLVER
-/// `Zheevd` in place. What still reaches the host per Davidson round is
-/// the `devInfo` flag, the n_bands lowest eigenvalues (kernel scalar
-/// arguments) and one accept-flag int per residual band. Residual norms
-/// themselves are device-pointer (`blas_dev_`). All device work runs on a
+/// cuBLAS ZGEMM, and the dense subspace eigenproblem via bounded device
+/// Jacobi sweeps. Expansion decisions and eigenvalue shifts stay on
+/// device until the bound block's spectrum and status are retrieved.
+/// All device work runs on a
 /// non-default stream (owned or borrowed — see constructor).
 ///
-/// **Not bit-identical to the CPU solver, by construction.** The CPU uses a
-/// complex Hermitian Jacobi rotation sweep; `Zheevd` is divide-and-conquer.
+/// CPU and CUDA use different Hermitian eigensolvers.
 /// Eigenvalues agree to roundoff, but eigenvectors differ by a phase and,
 /// inside a degenerate multiplet, by an arbitrary unitary rotation. The
 /// density is invariant under both **provided a degenerate multiplet is not
@@ -30,7 +28,6 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
-#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <complex>
 #include <span>
 #include <vector>
@@ -86,8 +83,8 @@ class DeviceBandSolver {
   public:
     /// @param fft_nx,fft_ny,fft_nz Dense c2c FFT grid dims (ws.fft_n*).
     /// @param n_bands Number of bands to solve per k-point.
-    /// @param stream  CUDA stream for every kernel / cuFFT / cuBLAS /
-    ///                cuSOLVER call. Pass `DeviceDensity::stream()` from the
+    /// @param stream  CUDA stream for every kernel / cuFFT / cuBLAS
+    ///                call. Pass `DeviceDensity::stream()` from the
     ///                production SCF so density and band sides share one
     ///                serial chain. If null, this object creates and owns a
     ///                non-default stream (diagnostics / unit tests).
@@ -282,7 +279,6 @@ class DeviceBandSolver {
     /// toggling `blas_`: the mode also governs GEMM's alpha/beta, and a
     /// throw between set and reset would leave the shared handle wrong.
     cublasHandle_t blas_dev_ = nullptr;
-    cusolverDnHandle_t solver_ = nullptr;
 
     // Dense-grid buffers
     cufftDoubleComplex* d_grid_ = nullptr; ///< nr c2c work grid (owned).
@@ -335,19 +331,17 @@ class DeviceBandSolver {
     cufftDoubleComplex* d_hsub_ = nullptr;  ///< H·V (ng × cap_sub).
     cufftDoubleComplex* d_ritz_ = nullptr;  ///< Ritz vectors (ng × nb).
     cufftDoubleComplex* d_hritz_ = nullptr; ///< H·Ritz (ng × nb).
-    /// Subspace H (cap × cap, column-major). `cusolverDnZheevd` overwrites it
-    /// in place with the eigenvectors, whose first n_bands columns ARE the
-    /// Ritz rotation — so no separate rotation buffer exists.
     cufftDoubleComplex* d_hs_ = nullptr;
-    double* d_eig_ = nullptr;                  ///< subspace eigenvalues (cap).
-    cufftDoubleComplex* d_evd_work_ = nullptr; ///< Zheevd workspace.
-    int* d_evd_info_ = nullptr;                ///< Zheevd convergence flag.
-    int evd_lwork_ = 0;                        ///< Allocated Zheevd workspace.
+    double* d_eig_ = nullptr;
+    cufftDoubleComplex* d_evd_work_ = nullptr;
     cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch (R / δ).
     // Residual-expansion scalars, device-resident for a whole band step.
     double* d_nrm_ = nullptr; ///< [3]: ‖R‖, ‖precond‖, ‖δ‖.
     double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
-    int* d_accept_ = nullptr; ///< 1 = append this band's δ to the subspace.
+    unsigned char* d_state_ = nullptr;
+    double* d_spectrum_ = nullptr;
+    cufftDoubleComplex* d_trial_ = nullptr;
+    cufftDoubleComplex* d_hdelta_ = nullptr;
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
 };
 

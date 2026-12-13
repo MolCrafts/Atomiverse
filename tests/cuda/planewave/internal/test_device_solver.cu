@@ -5,6 +5,7 @@
 ///        `accumulate_density`, and `apply_h_host` against the CPU full
 ///        Hamiltonian under a rescaled NC projector gauge. No SCF.
 #include "../../../cpu/planewave/nc_gauge_fixture.h"
+#include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
@@ -133,6 +134,122 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
 
 // An isolated tiny occupation survives the exact final density (to grid and
 // integral precision) while the legacy path drops it entirely.
+TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) {
+    constexpr int count = 5, extent = 16;
+    host::PWKMesh mesh;
+    mesh.gv_k.resize(1);
+    mesh.kb_proj_k.resize(1);
+    mesh.atom_wfc_k.resize(1);
+    auto& modes = mesh.gv_k.front();
+    modes.nx = extent;
+    modes.ny = modes.nz = 1;
+    for (int mode = 0; mode < count; ++mode) {
+        modes.h.push_back(mode);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(mode), 0, 0});
+        modes.ekin.push_back(.5 * mode * mode);
+    }
+    host::PWWorkspace workspace;
+    workspace.n_g = count;
+    workspace.nr = workspace.fft_nx = extent;
+    workspace.fft_ny = workspace.fft_nz = 1;
+    workspace.omega = 2 * M_PI;
+    workspace.gvec = &modes;
+    workspace.fft = std::make_unique<host::FFTPlan3D>(extent, 1, 1);
+    workspace.V_eff_r.resize({extent});
+    for (int point = 0; point < extent; ++point) {
+        const double angle = 2 * M_PI * point / extent;
+        workspace.V_eff_r[point] = .3 * std::cos(angle) + .4 * std::sin(angle);
+    }
+    host::DavidsonSolver reference(1, 1e-10, 10);
+    reference.prepare(workspace);
+    reference.step(workspace);
+    Resources gpu;
+    dev::DeviceBandSolver solver(extent, 1, 1, 1, gpu.stream);
+    auto* potential = gpu.allocate<double>(extent);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(potential, workspace.V_eff_r.data(),
+                                   extent * sizeof(double), cudaMemcpyHostToDevice,
+                                   gpu.stream));
+    solver.bind_grids(gpu.allocate<double>(extent), potential);
+    solver.build_kpoints(mesh, {}, workspace.omega, {});
+    solver.bind_kpoint(0);
+    std::array<double, 2> norms{};
+    dev::FinalBandDestination output{count, 1, gpu.allocate<cuDoubleComplex>(count),
+                                     gpu.allocate<cuDoubleComplex>(count),
+                                     gpu.allocate<double>(2), norms};
+    xt::xarray<AccReal> spectrum;
+    ASSERT_FALSE(solver.solve_final_bands(spectrum, output, 1).complete);
+    const auto result = solver.solve_final_bands(spectrum, output, 10);
+    ASSERT_TRUE(result.complete);
+    EXPECT_NEAR(spectrum[0], workspace.eigenvalues[0], 1e-10);
+    EXPECT_LT(result.max_residual_ha, 1e-10);
+    EXPECT_LT(result.max_normalization_error, 1e-12);
+}
+
+TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
+    constexpr int count = 10, extent = 32, bands = 2;
+    host::PWKMesh mesh;
+    mesh.gv_k.resize(1);
+    mesh.kb_proj_k.resize(1);
+    mesh.atom_wfc_k.resize(1);
+    auto& modes = mesh.gv_k.front();
+    modes.nx = extent;
+    modes.ny = modes.nz = 1;
+    for (int index = 0; index < count; ++index) {
+        const int mode = (index / 2 + 1) * (index % 2 ? -1 : 1);
+        modes.h.push_back(mode);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(mode), 0, 0});
+        modes.ekin.push_back(.5 * mode * mode);
+    }
+    host::PWWorkspace workspace;
+    workspace.n_g = count;
+    workspace.nr = workspace.fft_nx = extent;
+    workspace.fft_ny = workspace.fft_nz = 1;
+    workspace.omega = 2 * M_PI;
+    workspace.gvec = &modes;
+    workspace.fft = std::make_unique<host::FFTPlan3D>(extent, 1, 1);
+    workspace.V_eff_r.resize({extent});
+    workspace.V_eff_r.fill(0);
+    host::DavidsonSolver reference(bands, 1e-10, 10);
+    reference.prepare(workspace);
+    reference.step(workspace);
+    Resources gpu;
+    dev::DeviceBandSolver solver(extent, 1, 1, bands, gpu.stream);
+    auto* potential = gpu.allocate<double>(extent);
+    ATV_CUDA_CHECK(cudaMemsetAsync(potential, 0, extent * sizeof(double), gpu.stream));
+    solver.bind_grids(gpu.allocate<double>(extent), potential);
+    solver.build_kpoints(mesh, {}, workspace.omega, {});
+    solver.bind_kpoint(0);
+    std::array<double, 2 * bands> norms{};
+    dev::FinalBandDestination output{
+        count, bands, gpu.allocate<cuDoubleComplex>(count * bands),
+        gpu.allocate<cuDoubleComplex>(count * bands), gpu.allocate<double>(2 * bands), norms};
+    xt::xarray<AccReal> spectrum;
+    ASSERT_TRUE(solver.solve_final_bands(spectrum, output, 10).complete);
+    std::array<std::complex<double>, count * bands> coefficients{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(coefficients.data(), output.coefficients,
+                                   sizeof(coefficients), cudaMemcpyDeviceToHost,
+                                   gpu.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(gpu.stream));
+    for (int band = 0; band < bands; ++band)
+        EXPECT_NEAR(spectrum[band], workspace.eigenvalues[band], 1e-12);
+    for (int row = 0; row < count; ++row) {
+        for (int col = 0; col < count; ++col) {
+            std::complex<double> difference{};
+            for (int band = 0; band < bands; ++band) {
+                difference += coefficients[band * count + row]
+                              * std::conj(coefficients[band * count + col]);
+                difference -= workspace.wfc(band, row)
+                              * std::conj(workspace.wfc(band, col));
+            }
+            EXPECT_LT(std::abs(difference), 1e-12);
+        }
+    }
+}
+
 TEST(DeviceBandSolver, AccumulateFinalDensityRetainsIsolatedTinyTails) {
     FinalDensityCase c;
     for (double tail : {kTiny, -kTiny, 1e-16}) {
