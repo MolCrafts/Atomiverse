@@ -181,8 +181,7 @@ class DeviceDensity {
     /// Pushes F = ρ − ρ_old and ρ_old onto a circular history of
     /// `pulay_depth` slots (same sliding-window ordering as the CPU's
     /// front-trimmed vector), builds B_ij = Re⟨F_i|F_j⟩ with one
-    /// `cublasZgemm`, solves the augmented Lagrangian system with the SHARED
-    /// host helper `cpu::pw::internal::solve_pulay_coefficients`, and
+    /// `cublasZgemm`, solves the scaled bordered system on device, and
     /// recombines ρ = Σ_i c_i(ρ_in^i + β F^i). Falls back to
     /// ρ = ρ_old + β F when the history holds fewer than 2 entries, exactly
     /// like the CPU.
@@ -344,8 +343,8 @@ class DeviceDensity {
     cufftDoubleComplex* d_res_hist_ = nullptr;
     cufftDoubleComplex* d_rho_hist_ = nullptr;
     cufftDoubleComplex* d_gram_ = nullptr; ///< depth_ × depth_, column-major.
-    // Fixed host upload storage outlives asynchronous copies; teardown drains stream.
-    std::vector<double> host_coefficients_;
+    double* d_bordered_ = nullptr;
+    int* d_retained_ = nullptr;
     double* d_coeff_ = nullptr; ///< depth_ mixing coefficients.
 
     // Grids

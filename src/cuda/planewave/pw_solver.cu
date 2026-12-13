@@ -15,8 +15,7 @@
 /// (`bind_grids`), so **no O(N_G) or O(N_r) density-side array crosses PCIe
 /// per SCF iteration**. The claim is scoped to `DeviceDensity` on purpose —
 /// the band side still transfers per iteration (see below). What the density
-/// side still crosses with: the Pulay Gram matrix (≤ 8²·16 B, only once the
-/// history holds ≥ 2 entries), its ≤ 8 coefficients, and 5 energy/residual
+/// side still crosses with: 5 energy/residual
 /// doubles. Each is documented at its call site in device_density.cu.
 ///
 /// The band side is geometry-hoisted too: `build_kpoints` uploads every per-k
@@ -460,7 +459,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                 n_beta, n_elec,
                                 static_cast<cudaStream_t>(ctx.stream));
     internal::DeviceBandSolver solver(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands,
-                                      den.stream());
+                                      den.stream(), 0.1 * tol);
     solver.bind_grids(den.density_accumulator(), den.effective_potential());
     // Every per-k table (G→FFT map, T(G), q = k+G, KB descriptors, initial
     // Davidson subspace) is geometry — built and uploaded once, here.
@@ -479,7 +478,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr);
     if (use_smear)
-        solver.ensure_ritz_cache();
+        solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
@@ -502,6 +501,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
                     solver.solve(ws.eigenvalues, 40);
+                    solver.stash_ritz(s);
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -536,11 +536,9 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             n_up = 0;
             n_dn = 0;
             for (int s = 0; s < 2; ++s) {
-                den.assemble_veff_spin(s);
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.load_ritz(ik, s);
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =

@@ -737,7 +737,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     eigenvalues,
                     {ng, bands, dC + std::size_t(channel) * ng * bands,
                      residual_work, device_norms, spin_final_norms[channel]},
-                    20);
+                    40);
                 require(value.spin_auxiliary[channel].complete,
                         "independent spin auxiliary eigenstate incomplete");
                 density_from_current(
@@ -764,7 +764,7 @@ struct FrozenFunctionalWorkspace::Impl {
             solver.bind_kpoint(0);
             value.auxiliary = solver.solve_final_bands(
                 eigenvalues,
-                {ng, bands, dC, residual_work, device_norms, final_norms}, 20);
+                {ng, bands, dC, residual_work, device_norms, final_norms}, 40);
             require(value.auxiliary.complete,
                     "auxiliary final eigenstate residual incomplete");
             value.auxiliary_electron_count = n_elec;

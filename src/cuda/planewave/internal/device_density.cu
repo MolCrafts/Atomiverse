@@ -20,12 +20,8 @@
 /// launch geometry, so it is bitwise reproducible run-to-run.
 ///
 /// Synchronization: everything runs on one non-default stream owned by this
-/// object (`stream_`). Kernels, cuFFT and cuBLAS are stream-ordered; no
-/// `cudaDeviceSynchronize` is issued. The only host waits are the two
-/// stream-scoped D2H fences documented at their call sites (`mix`'s Gram
-/// readback and `reduce`'s 5-scalar readback); both are unavoidable because
-/// the Pulay coefficient solve and the SCF convergence/energy report are
-/// host decisions.
+/// object (`stream_`). Kernels, cuFFT and cuBLAS are stream-ordered;
+/// mixing and history selection remain on device.
 
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
@@ -155,6 +151,82 @@ pw_linear_mix_kernel(cufftDoubleComplex* __restrict__ rho,
         return;
     rho[i].x = rho_old[i].x + beta * res[i].x;
     rho[i].y = rho_old[i].y + beta * res[i].y;
+}
+
+__device__ bool solve_bordered(double* matrix, int order, double* coefficients) {
+    const int stride = order + 1;
+    for (int col = 0; col < order; ++col) {
+        int pivot = col;
+        for (int row = col + 1; row < order; ++row)
+            if (fabs(matrix[row * stride + col]) > fabs(matrix[pivot * stride + col]))
+                pivot = row;
+        auto* top = matrix + col * stride;
+        auto* best = matrix + pivot * stride;
+        if (!isfinite(best[col]) || best[col] == 0)
+            return false;
+        for (int entry = col; entry <= order; ++entry) {
+            const double value = top[entry];
+            top[entry] = best[entry];
+            best[entry] = value;
+        }
+        for (int row = col + 1; row < order; ++row) {
+            auto* lower = matrix + row * stride;
+            const double factor = lower[col] / top[col];
+            for (int entry = col + 1; entry <= order; ++entry)
+                lower[entry] -= factor * top[entry];
+        }
+    }
+    double sum = 0;
+    for (int row = order - 1; row >= 0; --row) {
+        auto* current = matrix + row * stride;
+        for (int col = row + 1; col < order; ++col)
+            current[order] -= current[col] * matrix[col * stride + order];
+        current[order] /= current[row];
+        if (row < order - 1)
+            sum += current[order];
+    }
+    if (!isfinite(sum) || fabs(sum - 1) >= 1e-10)
+        return false;
+    for (int row = 0; row < order - 1; ++row)
+        coefficients[row] = matrix[row * stride + order] / sum;
+    return true;
+}
+
+__global__ void solve_history(const cufftDoubleComplex* gram, int depth,
+                              int start, int count, double* matrix,
+                              double* coefficients, int* retained) {
+    int first = max(0, count - *retained - 2);
+    for (int index = 0; index < count; ++index)
+        coefficients[index] = 0;
+    for (; first < count - 1; ++first) {
+        const int size = count - first;
+        const int stride = size + 2;
+        double scale = 0;
+        for (int row = 0; row < size; ++row) {
+            const int slot = (start + first + row) % depth;
+            scale = fmax(scale, gram[slot * depth + slot].x);
+        }
+        if (!(scale > 0) || !isfinite(scale))
+            continue;
+        for (int row = 0; row < size; ++row) {
+            const int left = (start + first + row) % depth;
+            for (int col = row; col < size; ++col) {
+                const int right = (start + first + col) % depth;
+                const double entry = gram[right * depth + left].x / scale;
+                matrix[row * stride + col] = matrix[col * stride + row] = entry;
+            }
+            matrix[row * stride + size] = matrix[size * stride + row] = -1;
+            matrix[row * stride + size + 1] = 0;
+        }
+        matrix[size * stride + size] = 0;
+        matrix[size * stride + size + 1] = -1;
+        if (solve_bordered(matrix, size + 1, coefficients + first)) {
+            *retained = size - 1;
+            return;
+        }
+    }
+    coefficients[count - 1] = 1;
+    *retained = 0;
 }
 
 /// ρ = Σ_{i<m} c_i (ρ_in^i + β F^i), accumulating over i in the CPU's order
@@ -332,7 +404,6 @@ DeviceDensity::DeviceDensity(
     std::array<std::vector<double>, 3> gcart;
     std::vector<std::complex<double>> rho_tot, rho_a, rho_b;
     try {
-        host_coefficients_.resize(static_cast<size_t>(depth_));
         // One non-default stream for the whole density side. The band solver
         // borrows it so SCF stages stay ordered without events.
         if (borrowed_stream) {
@@ -367,6 +438,10 @@ DeviceDensity::DeviceDensity(
         d_rho_hist_ = device_alloc<cufftDoubleComplex>(ring);
         d_gram_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(depth_)
                                                    * depth_);
+        const size_t order = static_cast<size_t>(depth_) + 1;
+        d_bordered_ = device_alloc<double>(order * (order + 1));
+        d_retained_ = device_alloc<int>(1);
+        ATV_CUDA_CHECK(cudaMemsetAsync(d_retained_, 0, sizeof(int), stream_));
         d_coeff_ = device_alloc<double>(static_cast<size_t>(depth_));
         d_half_ = device_alloc<cufftDoubleComplex>(xc_nc);
         d_rho_r_in_ = device_alloc<double>(xc_nr);
@@ -537,6 +612,8 @@ void DeviceDensity::free_all() {
     device_free(d_rho_hist_);
     device_free(d_gram_);
     device_free(d_coeff_);
+    device_free(d_bordered_);
+    device_free(d_retained_);
     device_free(d_half_);
     device_free(d_rho_r_in_);
     device_free(d_rho_r_acc_);
@@ -709,6 +786,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     ATV_CUDA_CHECK(cudaGetLastError());
 
     if (m < 2) {
+        ATV_CUDA_CHECK(cudaMemsetAsync(d_retained_, 0, sizeof(int), stream_));
         // CPU's `depth < 2` branch: plain linear mixing.
         pw_linear_mix_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
             output, input, d_res_hist_ + static_cast<size_t>(slot_push) * ng,
@@ -731,46 +809,9 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
             reinterpret_cast<cuDoubleComplex*>(d_gram_), depth_),
         "Zgemm pulay gram");
 
-    // ── SYNC POINT 1 (per iteration) ──
-    // Stream-scoped D2H of depth² complex doubles (≤ 8²·16 B = 1 KB).
-    // Unavoidable: the augmented Lagrangian solve is a host algorithm shared
-    // bit-for-bit with cpu::pw::pulay_mix, and its coefficients feed the very
-    // next kernel. Async copy + stream sync fences only this chain — not the
-    // default stream / whole device.
-    std::vector<std::complex<double>> gram(static_cast<size_t>(depth_)
-                                           * depth_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(gram.data(), d_gram_,
-                                   gram.size() * sizeof(cufftDoubleComplex),
-                                   cudaMemcpyDeviceToHost, stream_));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
-
-    // Row-major m×m real Gram, B[i][j] = Re⟨F_i|F_j⟩ — the CPU's
-    // Σ(Fi.re·Fj.re + Fi.im·Fj.im). Only the upper triangle is read and it is
-    // mirrored, exactly as the CPU does: cuBLAS computes G[i][j] and G[j][i]
-    // independently, so their real parts agree mathematically but need not
-    // agree bit-for-bit, and an asymmetric B would send the pivoting down a
-    // different path than the CPU's.
-    std::vector<AccReal> B(static_cast<size_t>(m) * m, AccReal(0));
-    for (int i = 0; i < m; ++i) {
-        const int si = (hist_start + i) % depth_;
-        for (int j = i; j < m; ++j) {
-            const int sj = (hist_start + j) % depth_;
-            const AccReal dot = static_cast<AccReal>(
-                gram[static_cast<size_t>(sj) * depth_ + si].real());
-            B[static_cast<size_t>(i) * m + j] = dot;
-            B[static_cast<size_t>(j) * m + i] = dot;
-        }
-    }
-
-    std::vector<AccReal> c(static_cast<size_t>(m), AccReal(0));
-    cpu::pw::internal::solve_pulay_coefficients(B.data(), m, c.data());
-
-    // The Gram readback above drains any prior upload before this storage is
-    // reused. Ownership also covers this upload until the next stream fence.
-    std::copy(c.begin(), c.end(), host_coefficients_.begin());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_coeff_, host_coefficients_.data(),
-                                   static_cast<size_t>(m) * sizeof(double),
-                                   cudaMemcpyHostToDevice, stream_));
+    solve_history<<<1, 1, 0, stream_>>>(d_gram_, depth_, hist_start, m,
+                                        d_bordered_, d_coeff_, d_retained_);
+    ATV_CUDA_CHECK(cudaGetLastError());
 
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
         output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, m,
@@ -799,7 +840,6 @@ DeviceDensity::IterationScalars DeviceDensity::reduce(double vol_bohr) {
         d_partials_, kReduceBlocks, spec, d_scalars_ + 1);
     ATV_CUDA_CHECK(cudaGetLastError());
 
-    // ── SYNC POINT 2 (per iteration) ──
     // Stream-scoped D2H of 5 doubles (40 B): E_xc (written by
     // exchange_correlation) plus the four lanes above. Unavoidable: the SCF
     // stop decision and the per-iteration energy report are host-side, and

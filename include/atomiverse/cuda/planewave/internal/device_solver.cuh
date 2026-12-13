@@ -89,7 +89,7 @@ class DeviceBandSolver {
     ///                serial chain. If null, this object creates and owns a
     ///                non-default stream (diagnostics / unit tests).
     DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_bands,
-                     cudaStream_t stream = nullptr);
+                     cudaStream_t stream = nullptr, double tolerance = 1e-6);
     ~DeviceBandSolver();
     DeviceBandSolver(const DeviceBandSolver&) = delete;
     DeviceBandSolver& operator=(const DeviceBandSolver&) = delete;
@@ -143,14 +143,14 @@ class DeviceBandSolver {
 
     /// @brief Block-Davidson diagonalization for the bound k-point,
     /// algorithmically identical to `cpu::pw::internal::DavidsonSolver::step`,
-    /// including its fixed |R|² residual threshold. Writes the host eigenvalues;
+    /// using the configured residual threshold. Writes the host eigenvalues;
     /// band wavefunctions stay device-resident.
     ///
     /// The starting subspace is copied device→device from the table
     /// `build_kpoints` produced, so no O(n_G) array crosses PCIe here.
     ///
     /// @param eigenvalues Output eigenvalues for the bound k-point.
-    /// @param max_iter Maximum Davidson expansion rounds (capped at 20).
+    /// @param max_iter Maximum Davidson expansion rounds (capped at 40).
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
@@ -187,20 +187,20 @@ class DeviceBandSolver {
     ///
     /// Call after `build_kpoints`. Size = Σ_k n_G(k)·n_bands complex doubles.
     /// No-op if already allocated for this run.
-    void ensure_ritz_cache();
+    void ensure_ritz_cache(int channels = 1);
 
     /// @brief Device→device stash of the bound k-point's Ritz vectors.
     ///
     /// After `solve()`, copies `d_ritz_` into the packed cache for
     /// `bound_k_`. Occupations that depend on the full Brillouin zone need
     /// every k's wavefunctions after the spectrum is known.
-    void stash_ritz();
+    void stash_ritz(int channel = 0);
 
     /// @brief Restore cached Ritz vectors for k-point `ik` into `d_ritz_`.
     ///
     /// Also rebinds the k-tables (`bind_kpoint`) so `ng_` / `d_idx_` match.
     /// @param ik k-point index (0-based).
-    void load_ritz(int ik);
+    void load_ritz(int ik, int channel = 0);
 
     /// @brief Add Kleinman–Bylander nonlocal Hellmann–Feynman forces for the
     ///        most recent `solve()` on the bound k-point into a device force
@@ -242,12 +242,17 @@ class DeviceBandSolver {
     void apply_h_host(const std::complex<AccReal>* psi,
                       std::complex<AccReal>* hpsi);
 
-    // Reapply the actual bound physical H, certify the existing 1e-6-Ha
+    // Reapply the actual bound physical H, certify the configured
     // residual policy, then D2D-copy the completed block. No new solver flag.
     FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,
-                                      FinalBandDestination, int max_iter = 20);
+                                      FinalBandDestination, int max_iter = 40);
 
   private:
+    void capture_sweep();
+    void enqueue_sweep();
+    std::vector<cudaGraphExec_t> sweeps_;
+    double tolerance_;
+    unsigned char* d_blas_work_ = nullptr;
     FinalBandStatus copy_final_bands(FinalBandDestination,
                                      std::span<const AccReal> eigenvalues);
     /// H·ψ for one device vector (cuFFT + V_eff + KB projectors).
@@ -324,6 +329,8 @@ class DeviceBandSolver {
     // Packed Ritz cache for multi-k metallic occupations (optional).
     // Indexed by k_ritz_off_[ik]; each block is n_G(k) × n_bands column-major.
     std::vector<std::size_t> k_ritz_off_;
+    int cache_channels_ = 0;
+    std::size_t cache_stride_ = 0;
     cufftDoubleComplex* d_ritz_cache_ = nullptr;
 
     // Davidson buffers

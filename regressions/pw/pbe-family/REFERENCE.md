@@ -214,11 +214,55 @@ SHA-256 from `baseline.sha256` and `candidate-*/provenance.sha256`:
 
 This is CPU evidence only. It does not establish CUDA residency or timing.
 
+### A100 Davidson and Pulay, 2026-12-13
+
+Tack `c-f2af27c6-b70` (`e1198ff5ba69442a988fe8fe88b1bf90`) ran the two
+Γ decks above against live QE 7.6, with one rank, four OpenMP threads and
+one BLAS thread. `tools.pw_oracle.pbesol` parsed the free energies including
+−TS. The table gives maximum absolute CUDA errors over each observable;
+the checks covered every Cartesian force and all six stress components.
+
+| Deck | Reference | Energy (Ha) | Force (Ha/Bohr) | Stress (eV/Å³) |
+| --- | --- | ---: | ---: | ---: |
+| Si₂ RKS | QE | 1.061e−6 | 4.275e−6 | 4.742e−7 |
+| Si₂ RKS | CPU | 1.816e−8 | 2.904e−8 | 9.501e−9 |
+| H₃ UKS | QE | 1.785e−7 | 8.342e−7 | 1.139e−5 |
+| H₃ UKS | CPU | 1.868e−9 | 5.320e−9 | 1.189e−6 |
+
+Single fresh-process wall times include startup. The CPU benchmark shares
+one derivative sweep; the CUDA benchmark invokes forces and stress separately.
+
+| Deck | QE (s) | CPU (s) | CUDA (s) | CPU vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | --- | --- |
+| Si₂ | 4.4210 | 2.5851 | 10.0080 | 1.71x faster than QE | 3.87x slower than CPU |
+| H₃ | 6.2731 | 0.5227 | 7.2499 | 12.00x faster than QE | 13.87x slower than CPU |
+
+The CUDA variant of the `cegterg` restart above uses a fixed leading
+dimension D = min(G, max(seed count, 8B)) for B bands and G plane waves.
+Only the active principal block of V†HV enters Jacobi. With fewer than B
+slots left and D < G, restart with (VX, HVX) and zero the unused columns.
+Linearity preserves H(VX) without another FFT. The projected product costs
+O(GD²) per sweep, and rotating both panels costs O(GDB). A conditional
+graph repeats the sweep until no correction survives, failure, or the
+40-sweep limit. The restarted Fourier unit compares with the CPU and
+independently reapplies H. UKS stores both spin panels for the joint fill.
+
+For history length m and density length N, form the real symmetric Gram
+matrix B from the upper triangle of F†F in chronological order, O(Nm²).
+Divide by its largest diagonal, which rescales only the multiplier in
+B c = λ 1, 1ᵀc = 1. A device partial-pivot solve costs O(m³) per attempt.
+Discard the oldest entry on singularity or failed normalization, down to
+one linear step. The density update is Σ cᵢ(ρᵢ + β Fᵢ), as on CPU.
+
+This does not establish an asynchronous end-to-end run. Spectrum retrieval,
+Fermi filling, outer convergence decisions and derivative certification still
+involve the host. The GPU speed gate remains open.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within
 1.5e−6 Ha, forces within 1.1e−5 Ha/Bohr, stress within 1.2e−5 eV/Å³. The CUDA
-backend has not been rechecked against this archive.
+recheck above covers only the two PBEsol decks.
 
 ### References
 

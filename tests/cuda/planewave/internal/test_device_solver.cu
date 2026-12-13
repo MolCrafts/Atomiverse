@@ -132,10 +132,7 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
     EXPECT_NE(own.stream(), gpu.stream);
 }
 
-// An isolated tiny occupation survives the exact final density (to grid and
-// integral precision) while the legacy path drops it entirely.
-TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) {
-    constexpr int count = 5, extent = 16;
+static void compare_fourier_bands(int count, int extent, double amplitude) {
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
     mesh.kb_proj_k.resize(1);
@@ -157,16 +154,17 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) {
     workspace.omega = 2 * M_PI;
     workspace.gvec = &modes;
     workspace.fft = std::make_unique<host::FFTPlan3D>(extent, 1, 1);
-    workspace.V_eff_r.resize({extent});
+    workspace.V_eff_r.resize({static_cast<std::size_t>(extent)});
     for (int point = 0; point < extent; ++point) {
         const double angle = 2 * M_PI * point / extent;
-        workspace.V_eff_r[point] = .3 * std::cos(angle) + .4 * std::sin(angle);
+        workspace.V_eff_r[point] =
+            amplitude * (.3 * std::cos(angle) + .4 * std::sin(angle));
     }
-    host::DavidsonSolver reference(1, 1e-10, 10);
+    host::DavidsonSolver reference(1, 1e-10, 40);
     reference.prepare(workspace);
     reference.step(workspace);
     Resources gpu;
-    dev::DeviceBandSolver solver(extent, 1, 1, 1, gpu.stream);
+    dev::DeviceBandSolver solver(extent, 1, 1, 1, gpu.stream, 1e-10);
     auto* potential = gpu.allocate<double>(extent);
     ATV_CUDA_CHECK(cudaMemcpyAsync(potential, workspace.V_eff_r.data(),
                                    extent * sizeof(double), cudaMemcpyHostToDevice,
@@ -180,11 +178,19 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) {
                                      gpu.allocate<double>(2), norms};
     xt::xarray<AccReal> spectrum;
     ASSERT_FALSE(solver.solve_final_bands(spectrum, output, 1).complete);
-    const auto result = solver.solve_final_bands(spectrum, output, 10);
+    const auto result = solver.solve_final_bands(spectrum, output, 40);
     ASSERT_TRUE(result.complete);
     EXPECT_NEAR(spectrum[0], workspace.eigenvalues[0], 1e-10);
     EXPECT_LT(result.max_residual_ha, 1e-10);
     EXPECT_LT(result.max_normalization_error, 1e-12);
+}
+
+TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) {
+    compare_fourier_bands(5, 16, 1);
+}
+
+TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuAfterRitzRestart) {
+    compare_fourier_bands(24, 64, 6);
 }
 
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
