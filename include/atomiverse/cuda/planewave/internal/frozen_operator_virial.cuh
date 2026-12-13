@@ -73,7 +73,7 @@ struct FrozenNonlocalDeviceScratch {
 // CPU operator, arbitrary exponent rescaling requires representable intermediates.
 // Hartree alone retains the existing Poisson g^2<1e-16 zero-mode exclusion.
 //
-// Geometry columns must be cold-validated: l in [0,2], m in [0,2l], valid atom and
+// Geometry columns must be cold-validated: l in [0,3], m in [0,2l], valid atom and
 // species-local projector indices, and each contiguous block contains exactly
 // the radial projectors of one (atom,l,m). D packs a square block per species;
 // R and slope each pack one countG row per radial projector; positions have

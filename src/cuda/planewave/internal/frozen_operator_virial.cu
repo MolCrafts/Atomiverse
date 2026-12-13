@@ -1,6 +1,7 @@
 /// Device T/H/local/full-D NC virials on immutable input views and caller scratch.
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
+#include "projector_harmonics.cuh"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -39,11 +40,6 @@ void validate_volume(double omega) {
 __device__ double norm2(cufftDoubleComplex a) { return a.x * a.x + a.y * a.y; }
 __device__ double inner(cufftDoubleComplex a, cufftDoubleComplex b) {
     return a.x * b.x + a.y * b.y;
-}
-__device__ cufftDoubleComplex phase(int l, double dot) {
-    const double c = cos(dot), s = sin(dot),
-                 re = l == 0 ? 1. : (l == 1 ? 0. : -1.), im = l == 1 ? -1. : 0.;
-    return {re * c + im * s, im * c - re * s};
 }
 __device__ void reduce(FrozenOperatorVirial value,
                        FrozenOperatorVirial* output) {
@@ -142,6 +138,14 @@ __device__ void solid(int l, int m, const double q[3], double& h,
         dh[axis] = c;
         return;
     }
+    if (l == 3) {
+        const auto cubic = solid_f(m, x, y, z);
+        h = cubic.value;
+        dh[0] = cubic.dx;
+        dh[1] = cubic.dy;
+        dh[2] = cubic.dz;
+        return;
+    }
     const double c = sqrt(15 / (4 * pi)), d = sqrt(5 / (16 * pi));
     if (m == 0) {
         h = c * x * y;
@@ -189,7 +193,7 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry, int ab,
         }
         const double* pos = geometry.positions + 3 * c.atom;
         const auto p =
-            phase(c.l, q[0] * pos[0] + q[1] * pos[1] + q[2] * pos[2]);
+            projector_phase(c.l, q[0] * pos[0] + q[1] * pos[1] + q[2] * pos[2]);
         B[index] = {geometry.prefactor * amplitude * p.x,
                     geometry.prefactor * amplitude * p.y};
     }

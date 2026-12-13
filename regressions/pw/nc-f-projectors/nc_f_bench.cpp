@@ -3,19 +3,21 @@
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <string_view>
+#include <type_traits>
 
 using namespace ATV;
 
-int main(int argc, char** argv) {
-    if (argc != 5 || std::string_view(argv[1]) != "--backend"
-        || std::string_view(argv[2]) != "cpu" || std::string_view(argv[3]) != "--input")
-        throw std::invalid_argument("nc_f_bench --backend cpu --input qe.in");
-    const std::filesystem::path path(argv[4]);
+template <class Method, class Evaluation>
+void evaluate_deck(const std::filesystem::path& path) {
     std::ifstream deck(path);
     std::string line;
     double cutoff = 0;
@@ -61,16 +63,17 @@ int main(int argc, char** argv) {
                 throw std::invalid_argument("expected unshifted uniform grid");
         }
     }
-    cpu::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>(
+    Method method{{std::make_shared<cpu::pw::UpfPseudopotential>(
                             (path.parent_path() / "Si.upf").string())},
                        cutoff, mesh, cpu::xc::XCType::PBE};
     method.tol = 1e-8;
     method.max_iter = 200;
     method.mix_beta = .5;
-    cpu::Evaluate evaluation;
+    Evaluation evaluation;
     evaluation.set_units("metal");
     evaluation.on(evaluate::Phase::evaluate).add_ref(method);
-    evaluation.add_criterion(cpu::PressureConverged{0., 1.});
+    if constexpr (std::is_same_v<Evaluation, cpu::Evaluate>)
+        evaluation.add_criterion(cpu::PressureConverged{0., 1.});
     evaluation.build();
     evaluation.run(frame);
     const auto& result = method.last_result();
@@ -87,4 +90,19 @@ int main(int argc, char** argv) {
     for (int axis = 0; axis < 6; ++axis)
         std::cout << (axis ? "," : "") << frame.meta.get(kStress)[axis] / frame.box.volume();
     std::cout << "]}\n";
+}
+
+int main(int argc, char** argv) {
+    if (argc != 5 || std::string_view(argv[1]) != "--backend"
+        || std::string_view(argv[3]) != "--input")
+        throw std::invalid_argument("nc_f_bench --backend cpu|cuda --input qe.in");
+    const std::string_view backend(argv[2]);
+    if (backend == "cpu")
+        evaluate_deck<cpu::pw::PW, cpu::Evaluate>(argv[4]);
+#ifdef ATV_HAS_CUDA
+    else if (backend == "cuda")
+        evaluate_deck<ATV::cuda::pw::PW, ATV::cuda::Evaluate>(argv[4]);
+#endif
+    else
+        throw std::invalid_argument("backend not built");
 }

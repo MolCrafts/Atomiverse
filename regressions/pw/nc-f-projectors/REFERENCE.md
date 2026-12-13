@@ -82,7 +82,18 @@ contains −δ_ab B/2 and −q_a times the unphased Cartesian derivative with
 the original prefactor. The frozen contraction retains the original full
 D, equivalent to rotating both derivatives and values. The comparison is
 against `PW/src/stress.f90:stress` **total** compression-positive stress,
-not just this term. Both meshes use the fixed-occupation analytic path.
+not just this term. Both CPU meshes use the fixed-occupation analytic path.
+
+For CUDA Davidson, each f radial column group starts at magnetic index
+zero. One thread per G computes the common phase, normalizes the rotated
+radial transform by |q|³ (zero angular contribution at q = 0), and writes
+all seven cubics with the current k sphere's leading dimension. This is
+O(NL) with one phase evaluation per radial group and mode. Frozen strain
+uses the same cubics with regularized radial jets instead, preserving the
+contiguous same-m full-D blocks. The separate derivative panels reuse the
+value buffer and contract each of the nine derivatives with Ψ by complex
+GEMM, O(9NLK). The packed test checks complex first-band overlaps against
+CPU jets because a common erroneous phase cancels from BDB†.
 
 ## Replay and evidence
 
@@ -96,7 +107,11 @@ cmake --build build/autodev --target nc_f_bench atv_tests -j 14
 python3 regressions/pw/nc-f-projectors/check.py build/autodev/nc_f_bench "$JOB/replay"
 ```
 
-`nc_f_bench --backend cpu --input qe.in` reads this fixture's cutoff,
+For the A100 replay enable CUDA with architecture 80, also build
+`atv_tests_cuda`, and append `--cuda` to the Python command. It measures
+all three processes in the same job, comparing CUDA with both CPU and QE.
+
+`nc_f_bench --backend cpu|cuda --input qe.in` reads this fixture's cutoff,
 cell, positions and mesh. The fixed settings are PBE, four doubly occupied
 bands, 26/104 Ry, 24³ density grid, no reduction, mixing 0.5. QE uses
 `conv_thr=1e-12` Ry; PW uses density tolerance 1e-8 and its automatic
@@ -136,4 +151,21 @@ stress passes. The two fresh QE runs reproduced the same printed signals.
 | full222-f | 5.606 / 5.707 | 1.02x slower than QE | 3.705 / 5.831 | 1.57x slower than QE |
 | full222-no-f | 3.572 / 5.266 | 1.47x slower than QE | 3.621 / 5.269 | 1.46x slower than QE |
 
-The full222 performance target remains open. No CUDA result is claimed.
+## A100 port replay
+
+Tack `c-3d6c3887-89b`, run `8661bcf790074b799b739dcb277cd74f`,
+`clean/comparison.json`: all twelve cold/warm rows (active, control and
+difference for each mesh) passed the componentwise gates for CPU vs QE,
+CUDA vs QE and CUDA vs CPU. Both scoped CUDA units passed. These are fresh
+process times in seconds, one rank and one thread for all participants.
+
+| Deck | Cold QE / CPU / CUDA | CUDA vs QE | Warm QE / CPU / CUDA | CUDA vs QE |
+|---|---|---|---|---|
+| gamma-f | 3.440 / 1.986 / 1.531 | 2.25x faster than QE | 3.373 / 1.987 / 1.297 | 2.60x faster than QE |
+| gamma-no-f | 3.319 / 1.946 / 1.270 | 2.61x faster than QE | 3.286 / 1.931 / 1.408 | 2.33x faster than QE |
+| full222-f | 3.644 / 5.800 / 13.318 | 3.66x slower than QE | 3.645 / 5.818 / 15.089 | 4.14x slower than QE |
+| full222-no-f | 3.413 / 5.358 / 11.707 | 3.43x slower than QE | 3.900 / 5.382 / 11.788 | 3.02x slower than QE |
+
+The full222 performance target remains open on both backends. The CUDA
+multi-k replay uses the existing strained-state stress path, not a fused
+multi-k analytic contraction.

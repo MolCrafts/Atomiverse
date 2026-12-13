@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
+#include "projector_harmonics.cuh"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -209,25 +210,36 @@ k_build_beta(const double* __restrict__ gx, const double* __restrict__ gy,
     if (i >= ng || j >= ncol)
         return;
 
+    const int ell = col_l[j];
+    if (ell == 3 && col_m[j] != 0)
+        return;
     cufftDoubleComplex out{0.0, 0.0};
     double fl = (i < col_fglen[j]) ? fg[col_fgoff[j] + i] : 0.0;
+    if (ell == 3) {
+        const double qx = gx[i], qy = gy[i], qz = gz[i];
+        const double radius = sqrt(qx * qx + qy * qy + qz * qz);
+        const double scale = radius > 1e-16 ? pref * fl / (radius * radius * radius) : 0.;
+        const auto phase = projector_phase(ell, qx * col_pos[3 * j]
+                                                    + qy * col_pos[3 * j + 1]
+                                                    + qz * col_pos[3 * j + 2]);
+#pragma unroll
+        for (int magnetic = 0; magnetic < 7; ++magnetic) {
+            const double amp = scale * solid_f(magnetic, qx, qy, qz).value;
+            beta[static_cast<size_t>(j + magnetic) * ng + i] =
+                {amp * phase.x, amp * phase.y};
+        }
+        return;
+    }
     if (fl != 0.0) {
         double Gx = gx[i], Gy = gy[i], Gz = gz[i];
         double Gr = sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
-        int l = col_l[j];
-        double y = ylm_single(l, col_m[j], Gx, Gy, Gz, Gr);
+        double y = ylm_single(ell, col_m[j], Gx, Gy, Gz, Gr);
         double phase = Gx * col_pos[3 * j] + Gy * col_pos[3 * j + 1]
                        + Gz * col_pos[3 * j + 2];
-        double c = cos(phase), s = sin(phase);
-        // (−i)^l for l ≤ 2: 1, −i, −1
-        double re_il = (l == 0) ? 1.0 : (l == 1 ? 0.0 : -1.0);
-        double im_il = (l == 1) ? -1.0 : 0.0;
-        // im_l · exp(−i·phase) = (re_il + i·im_il)(c − i·s)
-        double pr = re_il * c + im_il * s;
-        double pi = im_il * c - re_il * s;
+        const auto factor = projector_phase(ell, phase);
         double amp = pref * y * fl;
-        out.x = amp * pr;
-        out.y = amp * pi;
+        out.x = amp * factor.x;
+        out.y = amp * factor.y;
     }
     beta[static_cast<size_t>(j) * ng + i] = out;
 }

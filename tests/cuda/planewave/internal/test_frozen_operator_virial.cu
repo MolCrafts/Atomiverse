@@ -237,7 +237,7 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
             slope.push_back(radial.slope_over_q);
         }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
-        for (int l = 0; l <= 2; ++l)
+        for (int l = 0; l <= d.l_max; ++l)
             for (int m = 0; m < 2 * l + 1; ++m) {
                 const int start = columns.size();
                 std::vector<int> radial;
@@ -526,7 +526,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
             slope.push_back(radial.slope_over_q);
         }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
-        for (int l = 0; l <= 2; ++l)
+        for (int l = 0; l <= d.l_max; ++l)
             for (int m = 0; m < 2 * l + 1; ++m) {
                 const int start = columns.size();
                 std::vector<int> radial;
@@ -539,6 +539,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
             }
     std::array<ATV::cuda::pw::internal::FrozenOperatorVirial, 4> downloaded;
     std::vector<double> downloaded_force(3 * atoms.size());
+    std::vector<cufftDoubleComplex> overlaps(columns.size());
     DeviceResources device(cudaStreamNonBlocking);
     const FrozenReciprocalView G{device.upload(Gx), device.upload(Gy),
                                  device.upload(Gz), g.count()},
@@ -597,6 +598,10 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         ATV::cuda::pw::internal::add_projected_nonlocal_virial(
             nl, orbital, scratch, device.blas, output + 3, device.stream);
     }
+    if (cudaMemcpyAsync(overlaps.data(), scratch.c,
+                        overlaps.size() * sizeof(cufftDoubleComplex),
+                        cudaMemcpyDeviceToHost, device.stream) != cudaSuccess)
+        throw std::runtime_error("download first-band overlaps");
     if (cudaMemcpyAsync(downloaded_force.data(), force,
                         downloaded_force.size() * sizeof(double),
                         cudaMemcpyDeviceToHost, device.stream)
@@ -612,6 +617,22 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         result[t].energy = downloaded[t].energy_ha;
         for (int ab = 0; ab < 9; ++ab)
             result[t].W[ab] = downloaded[t].virial_ha[ab];
+    }
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+        const auto column = columns[index];
+        if (column.l != 3 || column.atom != 0)
+            continue;
+        C expected{};
+        for (int mode = 0; mode < g.count(); ++mode) {
+            const auto momentum = g.g[mode] + g.kvec;
+            const auto jet =
+                nc_projector_cartesian_jet(d, column.projector, momentum);
+            expected += C{0, -1} * std::polar(1., momentum.dot(atoms[0]))
+                        * (4 * M_PI / std::sqrt(volume)) * jet.value[column.m]
+                        * state.coefficients[mode];
+        }
+        close(overlaps[index].x, expected.real(), "f overlap real");
+        close(overlaps[index].y, expected.imag(), "f overlap imaginary");
     }
     return {result, downloaded_force};
 }
@@ -635,7 +656,7 @@ void orthonormal(std::vector<C>& c, int ng) {
 }
 void packing_case(bool shifted, double amplitude, int kind,
                   bool small = false) {
-    auto d = nc_gauge_test::potential(amplitude, true);
+    auto d = nc_gauge_test::potential(amplitude, true, 3);
     auto g = nc_gauge_test::modes(shifted);
     if (small) {
         g.g.resize(4);

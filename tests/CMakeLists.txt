@@ -745,16 +745,13 @@ atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 # ── cuda/planewave ────────────────────────────────────────────────────
 atv_unit_test(cuda/planewave/test_pw_solver.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_device_density.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
-atv_unit_test(cuda/planewave/internal/test_device_solver.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
+atv_unit_test(cuda/planewave/internal/test_device_solver.cu REQUIRES PW)
 atv_unit_test(cuda/planewave/internal/test_fft.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_frozen_functional_virial.cu
     REQUIRES PW
     OWN_EXE
     LINK CUDA::cufft)
-atv_unit_test(cuda/planewave/internal/test_frozen_operator_virial.cu
-    REQUIRES PW
-    OWN_EXE
-    LINK CUDA::cufft)
+atv_unit_test(cuda/planewave/internal/test_frozen_operator_virial.cu REQUIRES PW)
 atv_unit_test(cuda/planewave/internal/test_grid_map.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_poisson.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_pw_forces.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
