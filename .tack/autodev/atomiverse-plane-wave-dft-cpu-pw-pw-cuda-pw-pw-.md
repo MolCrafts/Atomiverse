@@ -7,6 +7,37 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
+Resume first: speed (2026-12-13). Acceptance now requires the CPU path to
+run at least 1.5x faster than QE 7.6 on the same benchmark, threads and
+input; a GPU backend must also beat CPU. Both items below are correct but too
+slow, so they came back from done. Their PRs (#32, #33) are drafts and no
+longer carry the `tack` label. Continue on the kept branches: profile
+against `pw.x`, make the CPU path faster, keep accuracy exact, then re-time.
+
+- `pw-nc-upf-kb-force`: CPU 8.0x slower than QE; CUDA about 2.3x slower
+  than QE. Branch `autodev/pw-nc-upf-kb-force`, PR #32.
+- `pw-nlcc`: CPU 2.6x slower than QE; CUDA about 1.3x faster than QE.
+  Branch `autodev/pw-nlcc`, PR #33.
+
+Their records from wave 1 and wave 3:
+
+- `pw-nlcc` (cpu, cuda) — 2026-12-13, wave 3, rank 2. Accuracy: exact.
+  Speed: cpu 2.56x oracle, cuda 3.28x cpu (limit 10x). Optimizations:
+  only 1.02x, 1.11x on cpu. All four RKS/UKS core-on/off cases passed
+  live QE 7.6 energy, force and stress gates. Tack `c-5a11b943-653` (CPU),
+  `c-2c7873cc-a00` (CPU/A100), `c-73b62851-93c` and `c-f7abcc31-89f`
+  (optimization checks) succeeded. Evidence: `regressions/pw/nlcc/REFERENCE.md`
+  on `autodev/pw-nlcc` at `dd4e7b1c4`, not merged into `dev`.
+
+- `pw-nc-upf-kb-force` (cpu, cuda) — 2026-12-13, wave 1. Accuracy: exact.
+  Speed: cpu 8.03x oracle, cuda 3.56x cpu (limit 10x). Optimizations:
+  1.35x on cpu, 1.45x on cpu. Displaced Γ Si₂ total and separate KB
+  forces passed against live QE 7.6; omitting KB failed all six components.
+  Tack `c-177bc721-ab6` (CPU), `c-58c51399-a3f` (CPU/A100),
+  `c-1ed5293f-503` and `c-16af13eb-6e5` (optimization checks) succeeded.
+  Evidence: `regressions/pw/nc-upf-kb-force/REFERENCE.md` on
+  `autodev/pw-nc-upf-kb-force` at `e6190e29c`, not merged into `dev`.
+
 Wave 1 census on `dev` (`195bf6bdc`), 2026-12-13: 29 open gaps, including
 four blocked continuations counted once each. Ranks 1 and 2 are the parallel
 assignments. Keep the branches named below; the blocked section records the
@@ -121,23 +152,6 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 ## in_progress
 
 ## done
-
-- `pw-nlcc` (cpu, cuda) — 2026-12-13, wave 3, rank 2. Accuracy: exact.
-  Speed: cpu 2.56x oracle, cuda 3.28x cpu (limit 10x). Optimizations:
-  only 1.02x, 1.11x on cpu. All four RKS/UKS core-on/off cases passed
-  live QE 7.6 energy, force and stress gates. Tack `c-5a11b943-653` (CPU),
-  `c-2c7873cc-a00` (CPU/A100), `c-73b62851-93c` and `c-f7abcc31-89f`
-  (optimization checks) succeeded. Evidence: `regressions/pw/nlcc/REFERENCE.md`
-  on `autodev/pw-nlcc` at `dd4e7b1c4`, not merged into `dev`.
-
-- `pw-nc-upf-kb-force` (cpu, cuda) — 2026-12-13, wave 1. Accuracy: exact.
-  Speed: cpu 8.03x oracle, cuda 3.56x cpu (limit 10x). Optimizations:
-  1.35x on cpu, 1.45x on cpu. Displaced Γ Si₂ total and separate KB
-  forces passed against live QE 7.6; omitting KB failed all six components.
-  Tack `c-177bc721-ab6` (CPU), `c-58c51399-a3f` (CPU/A100),
-  `c-1ed5293f-503` and `c-16af13eb-6e5` (optimization checks) succeeded.
-  Evidence: `regressions/pw/nc-upf-kb-force/REFERENCE.md` on
-  `autodev/pw-nc-upf-kb-force` at `e6190e29c`, not merged into `dev`.
 
 ## blocked
 
