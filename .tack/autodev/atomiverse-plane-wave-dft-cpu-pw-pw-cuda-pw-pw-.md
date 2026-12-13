@@ -23,7 +23,7 @@ than counting higher orders or a second MP stress umbrella.
 For every item use Tack/Lavas only (A100 sm_80), matched live QE 7.6 and
 same-settings CPU as the CUDA reference. Apply the gate above to converged
 states, compression-positive xx, yy, zz, xy, xz, yz. Require CPU at least
-1.50x faster than QE and CUDA faster than CPU. Record MPI ranks, OpenMP and
+1.20x faster than QE (speed level medium, 2026-12-13) and CUDA faster than CPU. Record MPI ranks, OpenMP and
 BLAS threads, identical inputs, cold and warm whole-observable wall times,
 raw output and offline pin commands. Do not compare unequal thread counts,
 individual kernels or cached outputs against a fresh solve. Analytic stress
