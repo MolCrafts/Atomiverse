@@ -8,7 +8,8 @@ records together under `regressions/pw/` and record the oracle pin script.
 ## pending
 
 Wave 2 census on `dev` (`a024efac0`), 2026-12-13: 25 open gaps, 24
-pending and one blocked. Ranks 1 and 2 are the independent picks. The
+pending and one blocked. After wave 2, ranks 1 and 2 moved to blocked
+as well: 22 pending and three blocked. Original ranks are retained. The
 completed KB pin stays in done, not counted or reassigned. Neither that
 pin nor the kept CPU qualifications are evidence of a merge into `dev`.
 Run only via Tack on Lavas A100 (sm_80), including CPU and live QE.
@@ -22,27 +23,6 @@ Record inputs, pin command and raw QE evidence alongside each REFERENCE.md.
 These are scope findings, not measurements. Fortran paths default to QEF/q-e
 `qe-7.6/PW/src/`.
 
-1. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Resume
-   `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `689873073`.
-   Cache both spin eigensystems, fill once at shared μ and form both
-   densities from matching coefficients. Check H₃ and magnetic SiH with
-   projectors, tiny tails, all nine frozen strains, publication/reuse and
-   device memcheck (`weights.f90:weights`, `stress.f90:stress`).
-   Own CUDA `pw_solver.cu:74`, `internal/device_solver.cu`, the frozen
-   functional assembly and the SiH/FD fixtures. Reuse the density and XC
-   interfaces unchanged. Resolve the Davidson host waits at device_solver.cu
-   lines 776 and 896 on the exercised path before claiming device residency;
-   A100 availability does not resolve them. Do not port MP in this item.
-2. `pw-mp-density-boundary` (cpu, cuda) — Restore variational LSDA × MP1
-   on skew Γ H₃, 0.04 Ry. Retain the failed simple −xx strain and run the
-   reference and both strains to joint residual ≤1e-9. Check the independent
-   full-SCF free-energy slope against xx stress. Follow `v_of_rho.f90:v_xc`
-   and `mix_rho.f90:mix_rho` in the XC/density paths; do not change signed
-   occupations, unclip just the potential or increase the iteration budget.
-   Own CPU `internal/xc_builder.cpp`, CUDA `src/cuda/xc/xc_lsda.cu`,
-   their pointwise derivative tests and `regressions/pw/mp-density-boundary/`.
-   Keep solver dispatch and band assembly out of this change. This gate
-   tests density convergence and energy derivatives, not analytic MP dispatch.
 3. `pw-analytic-stress-cpu-mp` (cpu, cuda; blocked, not selected) — Keep
    `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba`. CPU MP1 passed on
    that branch; `dev` still restricts MP1 to PBE Γ at `pw_solver.cpp:1114`.
@@ -126,6 +106,61 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 ## blocked
 
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — 2026-12-13, wave 2,
+  rank 1, verify. Kept branch `autodev/pw-analytic-stress-cuda-gamma-uks-fd`
+  at `e110193ad`; verification made no branch changes. **Device residency
+  failed** on NVIDIA A100 80GB PCIe: the final sweep recorded 1,826 D2H
+  transfers and 1,570 stream synchronizations. The contraction alone recorded
+  only 135 D2D copies. Blocking sites include
+  `src/cuda/planewave/internal/device_solver.cu:776`, `:1216` and
+  `src/cuda/planewave/pw_solver.cu:719`.
+
+  All 31 scoped unit tests, six live QE 7.6 cases on both backends,
+  CUDA-versus-CPU comparisons and native memchecks passed. Build cleanup
+  completed. Tack `pw-uksfd-cuda-verify21` — `c-d688d2c1-6f5`,
+  `JOB_STATE_SUCCEEDED`, run `b9547075b5c14ab5bfce78c41ab360a2`.
+
+- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-13, wave 2, rank 2,
+  research. No kept branch or compute job reported. **Algorithm provenance
+  unresolved:** authorize an Atomiverse-specific variational extension based
+  on the CUDA tangent prescription or identify a primary source implementing
+  a consistent extension. The tangent continuation is not QE's algorithm.
+
+  Recover the historical compressed −xx amplitude from the original evidence,
+  not the analytic-MP branch's 1e-7 shell-control step. Preserve the integer
+  reciprocal basis, FFT shape, fractional coordinates, spin seed and solver
+  settings. Archive reference and ±xx QE decks, potential, raw evidence and
+  `REFERENCE.md` in `regressions/pw/mp-density-boundary/`. Use skew Γ H₃,
+  GTH-PBE-q1, explicit `SLA+VWN+NOGX+NOGC`, 6/24 Ry, five bands per spin,
+  free magnetization seeded at one electron and MP1 0.04 Ry.
+
+  Once authorized, replace only the positive-part LSDA boundary and zeroed
+  nonpositive-channel potentials at `src/cpu/planewave/internal/xc_builder.cpp:95`.
+  Use one energy-and-two-partials result for XC energy, potential, contraction
+  and `add_point_virial`. The CUDA candidate extends energy linearly using the
+  endpoint minority potential and corrects the majority derivative with the
+  cross derivative. Verify it analytically or independently justify a stable
+  evaluation rather than copying the fixed 1e-8 forward difference. Preserve
+  the physical interior, spin symmetry, vacuum, GGA, signed weights, shared μ
+  and adjoint projection. Keep solver dispatch and band assembly separate.
+
+  Mirror single-method derivative tests across backends: both sides of zero,
+  both spin orders, majority derivative with negative minority, exact endpoint,
+  vacuum and positive controls. Use multiple scales and absolute errors near
+  zero. Qualify CPU first, then reconcile `src/cuda/xc/xc_lsda.cu:217` and
+  normalization/reduction at `:298`. Check `src/cuda/planewave/internal/device_density.cu:1110`
+  and `src/cuda/planewave/internal/xc_frozen_virial.cu:242`.
+
+  Run scoped builds and changed tests via disconnected Tack/Lavas jobs in
+  `/src-copy` (sm_80). Outside CTest, independently converge all three states
+  on each backend to joint residual ≤1e-9 within 250 iterations. Record steps,
+  residual, signed-density extrema and crossings, electron count, μ,
+  magnetization and smearing correction. Apply the live QE and CUDA/CPU gates
+  above to free energy, all nine force entries and six stresses. Compare
+  −[F(+δ)−F(−δ)]/(2δΩ₀) with xx stress at fixed reference integer basis.
+  This full-SCF check is distinct from frozen-density numerical stress and
+  does not certify closed-form MP stress.
 
 - `pw-analytic-stress-cpu-mp` — 2026-12-13, wave 1, implement. Kept branch
   `autodev/pw-analytic-stress-cpu-mp`, commit `eac0d18ba`. CUDA remains
