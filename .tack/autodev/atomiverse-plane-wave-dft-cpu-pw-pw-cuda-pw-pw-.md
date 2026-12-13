@@ -7,19 +7,10 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 3 · 2026-12-14 · `dev` at `0ce2b0601` · **43 open**.
+Wave 3 · 2026-12-14 · `dev` at `0ce2b0601` · **41 open** after ranks 1 and 2 moved to done.
 Carry forward 42 unresolved items and add intersite Hubbard V. Count the
 verification blocks at ranks 3 and 6 once. The two wave 2 completions are
 branch results, not merged dev capability; neither is scheduled again.
-
-Select ranks 1 and 2 as capability continuations on their own kept tips.
-Use separate worktrees and Tack directories. Their historical diffs overlap;
-do not merge them during this wave. New edits are disjoint: freeze all files
-changed by `dev...autodev/pw-mp-density-boundary` or
-`dev...autodev/pw-device-synchronization`, including solver entry points,
-Davidson, setup, XC, device density, shared tests and build registration.
-Use case-local harnesses in the staged copies. Reconcile historical overlaps
-and repeat all affected gates at integration.
 
 On dev `src/cpu/planewave/pw_solver.cpp:1114` limits analytic MP1 to
 actual Γ PBE; the fixed empty-spin exception is narrower still. Ranks 3–6
@@ -39,35 +30,6 @@ Report speed separately from step status; only the workflow judges speed.
 Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
-1. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
-   at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
-   six-component nonlocal block, total forces and omission control. See
-   `forces.f90:forces`, `force_us.f90:force_us`, `Modules/becmod.f90:calbec_gamma`.
-   Own CPU `fft.cpp`, `pw_forces.cpp`, CUDA `fft.cu`, `pw_forces.cu`,
-   the case directory and KB pin script. The archived RKS case cannot
-   detect dropped KB (`regressions/pw/rks/REFERENCE.md:250`). The draft
-   already shares one final sweep: profile FFT planning, transforms and projector
-   contractions without changing the solver. Preserve the nonzero QE KB block on both atoms;
-   omitting KB must fail all six total-force checks. Use `input.in`,
-   `tools/qe_oracle/pin_nc_upf_kb_force.py`, `kb_cpu`, `kb_cuda` and `check.py`.
-   Prior accuracy passed; CPU reported 8.03x slower than QE, CUDA 3.56x faster
-   than CPU. Retime `/usr/local/bin/pw.x -in input.in` in the staged deck
-   directory and `build/autodev/kb_cpu`, `build/autodev/kb_cuda` from the
-   staged root with one rank, OMP_NUM_THREADS=4 and OPENBLAS_NUM_THREADS=1
-   throughout. Prior Tack: `c-177bc721-ab6`,
-   `c-58c51399-a3f`, `c-1ed5293f-503`, `c-16af13eb-6e5`.
-2. `pw-nlcc` (cpu, cuda) — Continue `autodev/pw-nlcc` at `dd4e7b1c4`
-   (draft #33). Displaced Si₂ RKS/UKS core-on/off: retain valence charge,
-   augmented XC, core forces, virial and on-minus-off controls. See
-   `upflib/rhoc_mod.f90:init_tab_rhc`, `set_rhoc.f90:set_rhoc`,
-   `force_cc.f90:force_cc`, `stres_cc.f90:stres_cc`. Own CPU `pw_subspace.cpp`,
-   `pw_final_state.cpp`, `frozen_functional_virial.cpp`, CUDA `grid_map.cu`,
-   `veff.cu`, the NLCC case and capture script. Profile repeated state work
-   and grid passes. Use one rank and one OpenMP and BLAS thread. Run `tools/qe_oracle/inputs/pw-nlcc/capture.py` then
-   `compare.py` with `nlcc_compare` and `nlcc_compare_cuda` on all four decks.
-   Prior accuracy passed; CPU 2.56x slower than QE, CUDA 3.28x faster than CPU.
-   Prior Tack: `c-5a11b943-653`, `c-2c7873cc-a00`, `c-73b62851-93c`,
-   `c-f7abcc31-89f`.
 3. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
@@ -220,6 +182,67 @@ qualified. Check those sources before transplanting algorithms.
 ## in_progress
 
 ## done
+
+Wave 3 · 2026-12-14 · Workflow results on kept branches, not merged into
+`dev`. CPU and CUDA must each be at least 1.20x faster than QE 7.6, and
+CUDA must beat CPU. Tack directories are relative to
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-nc-upf-kb-force` (cpu, cuda) — `autodev/pw-nc-upf-kb-force` at
+  `cca1b64db`. Accuracy: exact. CPU 1.38x faster than QE; CUDA 3.47x
+  faster than CPU and 4.79x faster than QE. Optimization rounds: CPU
+  2.12x and 1.87x faster than their respective baselines, then CUDA
+  6.36x faster than its baseline.
+  - `pw-nc-upf-kb-force-cpu-cuda-simplify` — `c-982e729e-baa`, `JOB_STATE_SUCCEEDED`.
+  - `pw-nc-upf-kb-force-cpu-simplify-fft` — `c-025b05e6-ca3`, `JOB_STATE_SUCCEEDED`.
+- `pw-nlcc` (cpu, cuda) — `autodev/pw-nlcc` at `9495ac014`. Accuracy:
+  exact. CPU 1.26x faster than QE; CUDA 1.76x faster than CPU and 2.21x
+  faster than QE. CPU optimization rounds: 1.33x, 1.08x and 1.14x faster
+  than their respective baselines.
+  - `pw-nlcc-cpu-cuda-simplify14` — `c-57d022f4-f8a`, `JOB_STATE_SUCCEEDED`.
+
+### Wave 3 census scope (superseded starting commits and timings)
+
+Select ranks 1 and 2 as capability continuations on their own kept tips.
+Use separate worktrees and Tack directories. Their historical diffs overlap;
+do not merge them during this wave. New edits are disjoint: freeze all files
+changed by `dev...autodev/pw-mp-density-boundary` or
+`dev...autodev/pw-device-synchronization`, including solver entry points,
+Davidson, setup, XC, device density, shared tests and build registration.
+Use case-local harnesses in the staged copies. Reconcile historical overlaps
+and repeat all affected gates at integration.
+
+1. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
+   at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
+   six-component nonlocal block, total forces and omission control. See
+   `forces.f90:forces`, `force_us.f90:force_us`, `Modules/becmod.f90:calbec_gamma`.
+   Own CPU `fft.cpp`, `pw_forces.cpp`, CUDA `fft.cu`, `pw_forces.cu`,
+   the case directory and KB pin script. The archived RKS case cannot
+   detect dropped KB (`regressions/pw/rks/REFERENCE.md:250`). The draft
+   already shares one final sweep: profile FFT planning, transforms and projector
+   contractions without changing the solver. Preserve the nonzero QE KB block on both atoms;
+   omitting KB must fail all six total-force checks. Use `input.in`,
+   `tools/qe_oracle/pin_nc_upf_kb_force.py`, `kb_cpu`, `kb_cuda` and `check.py`.
+   Prior accuracy passed; CPU reported 8.03x slower than QE, CUDA 3.56x faster
+   than CPU. Retime `/usr/local/bin/pw.x -in input.in` in the staged deck
+   directory and `build/autodev/kb_cpu`, `build/autodev/kb_cuda` from the
+   staged root with one rank, OMP_NUM_THREADS=4 and OPENBLAS_NUM_THREADS=1
+   throughout. Prior Tack: `c-177bc721-ab6`,
+   `c-58c51399-a3f`, `c-1ed5293f-503`, `c-16af13eb-6e5`.
+2. `pw-nlcc` (cpu, cuda) — Continue `autodev/pw-nlcc` at `dd4e7b1c4`
+   (draft #33). Displaced Si₂ RKS/UKS core-on/off: retain valence charge,
+   augmented XC, core forces, virial and on-minus-off controls. See
+   `upflib/rhoc_mod.f90:init_tab_rhc`, `set_rhoc.f90:set_rhoc`,
+   `force_cc.f90:force_cc`, `stres_cc.f90:stres_cc`. Own CPU `pw_subspace.cpp`,
+   `pw_final_state.cpp`, `frozen_functional_virial.cpp`, CUDA `grid_map.cu`,
+   `veff.cu`, the NLCC case and capture script. Profile repeated state work
+   and grid passes. Use one rank and one OpenMP and BLAS thread. Run `tools/qe_oracle/inputs/pw-nlcc/capture.py` then
+   `compare.py` with `nlcc_compare` and `nlcc_compare_cuda` on all four decks.
+   Prior accuracy passed; CPU 2.56x slower than QE, CUDA 3.28x faster than CPU.
+   Prior Tack: `c-5a11b943-653`, `c-2c7873cc-a00`, `c-73b62851-93c`,
+   `c-f7abcc31-89f`.
+
+### Wave 2 results
 
 Wave 2 · 2026-12-14 · Workflow results on kept branches, not merged into
 `dev`. CPU and CUDA each target at least 1.20x faster than QE 7.6; CUDA
@@ -468,6 +491,8 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   does not certify closed-form MP stress.
 
 ## blocked
+
+Wave 3 · 2026-12-14 · No new blocks or build-only backends.
 
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
 
