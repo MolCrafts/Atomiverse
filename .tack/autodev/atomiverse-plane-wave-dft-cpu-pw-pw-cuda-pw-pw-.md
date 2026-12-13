@@ -7,6 +7,16 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
+Resume first (unblocked 2026-12-13). The GH200 node and `tools/gpu_job.sh` in
+AGENTS.md belong to another cluster that this run cannot reach. Here the CUDA
+device is the Lavas A100 (sm_80, `ATV_CUDA_ARCHITECTURES=80`) behind Tack
+compute jobs. Continue both items on their kept branches; do not restart them:
+
+- `pw-analytic-stress-cpu-mp`: CPU is done (commit `08353c5f5`). Still needed:
+  the CUDA port and verification on A100.
+- `pw-analytic-stress-cuda-gamma-uks-fd`: the CPU fixes and fixture are
+  committed. Still needed: the CUDA implementation and qualification on A100.
+
 Wave 2 on `dev`: 20 ranked pending gaps plus two still blocked below = 22
 open. The first two pending items are independent selections. Neither kept
 branch is part of `dev`; its measurements do not close a gap here.
@@ -84,6 +94,8 @@ These are scope findings, not measurements. Fortran paths default to QEF/q-e
 ## done
 
 ## blocked
+
+Both entries below were unblocked on 2026-12-13; see the top of ## pending.
 
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
 
