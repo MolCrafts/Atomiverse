@@ -19,6 +19,13 @@ against `pw.x`, make the CPU path faster, keep accuracy exact, then re-time.
 - `pw-nlcc`: CPU 2.6x slower than QE; CUDA about 1.3x faster than QE.
   Branch `autodev/pw-nlcc`, PR #33.
 
+Also unblocked (2026-12-13, user decision): `pw-mp-density-boundary`. The
+user authorizes an Atomiverse-specific algorithm, so designing our own
+algorithm is allowed. QE 7.6 still fixes the observable and the tolerances.
+Use the CUDA tangent continuation or a better variational extension. Record
+the derivation, its cost, and why it gives QE's observable in the item's
+REFERENCE.md, and gate it against live pw.x like every other item.
+
 Their records from wave 1 and wave 3:
 
 - `pw-nlcc` (cpu, cuda) — 2026-12-13, wave 3, rank 2. Accuracy: exact.
@@ -187,7 +194,7 @@ Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-auto
 
 - `pw-mp-density-boundary` (cpu, cuda) — 2026-12-13, wave 2, rank 2,
   research. No kept branch or compute job reported. **Algorithm provenance
-  unresolved:** authorize an Atomiverse-specific variational extension based
+  resolved 2026-12-13 (own algorithm authorized; see ## pending):** authorize an Atomiverse-specific variational extension based
   on the CUDA tangent prescription or identify a primary source implementing
   a consistent extension. The tangent continuation is not QE's algorithm.
 
