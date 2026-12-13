@@ -218,14 +218,9 @@ struct GammaMp::Storage {
     GraphRing iterations;
     cudaStream_t capture_stream{};
     std::vector<void*> allocations;
-    size_t workspace{};
     double width, volume, ionic;
-    Mode* modes;
-    int2* differences;
-    double *matrix, *vectors, *values, *weights, *work;
-    double2* errors;
-    int* info;
-    Complex *coefficients, *grid;
+    double* weights;
+    Complex* coefficients;
     Packet* packet;
     template<class Type> Type* reserve(size_t count) {
         Type* memory = nullptr;
@@ -293,32 +288,32 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             differences[row + col * size] = {lookup(-1), lookup(1)};
         }
     }
-    state.modes = state.reserve<Mode>(size);
-    state.differences = state.reserve<int2>(size * size);
-    state.matrix = state.reserve<double>(2 * size * size);
-    state.vectors = state.reserve<double>(2 * size * size);
-    state.values = state.reserve<double>(2 * size);
-    state.errors = state.reserve<double2>(2 * bands);
+    auto* device_modes = state.reserve<Mode>(size);
+    auto* device_differences = state.reserve<int2>(size * size);
+    auto* matrix = state.reserve<double>(2 * size * size);
+    auto* vectors = state.reserve<double>(2 * size * size);
+    auto* values = state.reserve<double>(2 * size);
+    auto* errors = state.reserve<double2>(2 * bands);
     state.weights = state.reserve<double>(2 * bands);
-    state.info = state.reserve<int>(2);
+    auto* info = state.reserve<int>(2);
     state.packet = state.reserve<Packet>(1);
     state.coefficients = state.reserve<Complex>(2 * bands * size);
-    state.grid = state.reserve<Complex>(bands * points);
+    auto* grid = state.reserve<Complex>(bands * points);
     check(cusolverDnCreate(&state.solver));
     check(cusolverDnSetStream(state.solver, stream));
     check(cusolverDnCreateParams(&state.params));
-    size_t host_bytes = 0;
+    size_t workspace = 0, host_bytes = 0;
     check(cusolverDnXsyevBatched_bufferSize(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
-        CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, state.vectors, size, CUDA_R_64F, state.values,
-        CUDA_R_64F, &state.workspace, &host_bytes, 2));
+        CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
+        CUDA_R_64F, &workspace, &host_bytes, 2));
     if (host_bytes) throw std::runtime_error("Gamma MP requires device-only eigensolver workspace");
-    state.work = state.reserve<double>((state.workspace + sizeof(double) - 1) / sizeof(double));
+    auto* work = state.reserve<double>((workspace + sizeof(double) - 1) / sizeof(double));
     int dimensions[] = {sphere.nz, sphere.ny, sphere.nx};
     if (cufftPlanMany(&state.transform, 3, dimensions, nullptr, 1, points, nullptr, 1, points, CUFFT_Z2Z, bands) != CUFFT_SUCCESS ||
         cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
         throw std::runtime_error("Gamma MP orbital FFT setup");
-    ATV_CUDA_CHECK(cudaMemcpyAsync(state.modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(state.differences, differences.data(), size * size * sizeof(int2), cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(device_modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), size * size * sizeof(int2), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(state.packet, 0, sizeof(Packet), stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
@@ -327,23 +322,23 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         den.exchange_correlation_spin();
         for (int spin = 0; spin < 2; ++spin) {
             veff_assemble_g(den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[spin], den.d_V_eff_G_, den.ng0_, stream);
-            assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(den.d_V_eff_G_, state.modes,
-                state.differences, size, state.matrix + spin * size * size);
+            assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(den.d_V_eff_G_, device_modes,
+                device_differences, size, matrix + spin * size * size);
         }
-        ATV_CUDA_CHECK(cudaMemcpyAsync(state.vectors, state.matrix, 2 * size * size * sizeof(double), cudaMemcpyDeviceToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(vectors, matrix, 2 * size * size * sizeof(double), cudaMemcpyDeviceToDevice, stream));
         check(cusolverDnXsyevBatched(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
-            CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, state.vectors, size, CUDA_R_64F, state.values,
-            CUDA_R_64F, state.work, state.workspace, nullptr, 0, state.info, 2));
-        check_ritz<<<2 * bands, 128, 0, stream>>>(state.matrix, state.vectors, state.values, size, bands, state.errors);
-        fill<<<1, 32, 0, stream>>>(state.values, state.errors, state.info, size, bands, width,
+            CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
+            CUDA_R_64F, work, workspace, nullptr, 0, info, 2));
+        check_ritz<<<2 * bands, 128, 0, stream>>>(matrix, vectors, values, size, bands, errors);
+        fill<<<1, 32, 0, stream>>>(values, errors, info, size, bands, width,
                                    problem.ions.n_elec, state.weights, state.packet);
-        ATV_CUDA_CHECK(cudaMemsetAsync(state.grid, 0, bands * points * sizeof(Complex), stream));
-        pack_spins<<<bands, 128, 0, stream>>>(state.vectors, state.modes, size, bands,
-                                             state.coefficients, state.grid, points);
-        if (cufftExecZ2Z(state.transform, state.grid, state.grid, CUFFT_INVERSE) != CUFFT_SUCCESS)
+        ATV_CUDA_CHECK(cudaMemsetAsync(grid, 0, bands * points * sizeof(Complex), stream));
+        pack_spins<<<bands, 128, 0, stream>>>(vectors, device_modes, size, bands,
+                                             state.coefficients, grid, points);
+        if (cufftExecZ2Z(state.transform, grid, grid, CUFFT_INVERSE) != CUFFT_SUCCESS)
             throw std::runtime_error("Gamma MP orbital transform");
         for (int spin = 0; spin < 2; ++spin) {
-            orbital_density<<<(points + 255) / 256, 256, 0, stream>>>(state.grid,
+            orbital_density<<<(points + 255) / 256, 256, 0, stream>>>(grid,
                 state.weights + spin * bands, spin, bands, points, state.volume, den.d_rho_r_acc_);
             den.collect_spin_out(spin);
         }

@@ -7,22 +7,15 @@ from statistics import median
 import subprocess
 import sys
 
-from measure import errors, measure_deck
+from measure import comparison, errors, measure_deck, read_native, stress_xx
 
 
-def read_native(output):
-    record = json.loads(output[output.rindex('{"energy_ha":'):])
-    json.dumps(record, allow_nan=False)
+def checked_native(output):
+    record = read_native(output)
     if not (record['converged'] and 0 < record['iterations'] <= 250
             and 0 <= record['residual'] < 1e-9 and abs(record['electrons'] - 3) <= 1e-8):
         raise ValueError(record)
     return record
-
-
-def comparison(reference, seconds, name):
-    if seconds <= reference:
-        return f'{reference / seconds:.2f}x faster than {name}'
-    return f'{seconds / reference:.2f}x slower than {name}'
 
 
 def main(build):
@@ -32,15 +25,15 @@ def main(build):
         output = subprocess.check_output(
             [build / 'mp_fixed', case / state / 'h3.in', 'scf'], text=True,
             env=dict(os.environ, MP_FIXED_REFERENCE=str(case / 'reference/h3.in')))
-        fixed[state] = read_native(output)['energy_ha']
-    derivative = -(fixed['plus-xx'] - fixed['minus-xx']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
+        fixed[state] = checked_native(output)['energy_ha']
+    derivative = stress_xx(fixed['plus-xx'], fixed['minus-xx'])
     executables = {backend: build / f'mp_{backend}' for backend in ('cpu', 'cuda')}
     for state in ('reference', 'plus-xx', 'minus-xx'):
         times = {'cpu': [], 'cuda': [], 'qe': []}
         samples = []
         for repeat in range(3):
             outputs, oracle = measure_deck(case, state, repeat, executables, times)
-            native = {backend: read_native(output) for backend, output in outputs.items()}
+            native = {backend: checked_native(output) for backend, output in outputs.items()}
             json.dumps(oracle, allow_nan=False)
             delta = {backend: errors(row, oracle) for backend, row in native.items()}
             delta['cuda_cpu'] = errors(native['cuda'], native['cpu'])

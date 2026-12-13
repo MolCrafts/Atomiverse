@@ -137,31 +137,27 @@ __device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
     const double root_a = cbrt(za), root_b = cbrt(zb);
     const double denom = 2 * (cbrt(2.) - 1);
     const double fz = (za * root_a + zb * root_b - 2) / denom;
-    const double z4 = zeta * zeta * zeta * zeta;
-    ec = ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
-
+    const double dfz = (4. / 3.) * (root_a - root_b) / denom;
+    const electronic::internal::VwnSpin spin{zeta, fz, dfz, kFppZero};
+    ec = spin.interpolate(ecP, ecF, ac);
     const double decP_dx = vwn5_dFdx(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C);
     const double decF_dx = vwn5_dFdx(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C);
     const double dac_dx = vwn5_dFdx(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C);
-    const double dec_dx = decP_dx + dac_dx * fz / kFppZero * (1.0 - z4)
-                          + (decF_dx - decP_dx) * fz * z4;
+    const double dec_dx = spin.interpolate(decP_dx, decF_dx, dac_dx);
     const double rs3_dec = x / 6.0 * dec_dx;
-
-    const double dfz = (4. / 3.) * (root_a - root_b) / denom;
-    const double dz4 = 4.0 * zeta * zeta * zeta;
-    const double dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
-                          + (ecF - ecP) * (dfz * z4 + fz * dz4);
+    const double dec_dz = spin.angular_derivative(ecP, ecF, ac);
 
     vc_a = ec - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = ec - rs3_dec - (zeta + 1.0) * dec_dz;
     if (minority >= 0)
         return;
     using electronic::internal::vwn5_curvature;
-    vc_a += minority * electronic::internal::minority_slope(
-        rho, x, zeta, zb, root_a, root_b, fz, dfz, kFppZero, dec_dx,
-        {ecP, decP_dx, vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C)},
-        {ecF, decF_dx, vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C)},
-        {ac, dac_dx, vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)});
+    vc_a += minority * spin.minority_slope(
+        rho, x, zb, root_a, root_b, dec_dx,
+        spin.angular_derivative(decP_dx, decF_dx, dac_dx), ecF - ecP, ac,
+        vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
+        vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
+        vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C));
 }
 
 /// One grid point: V_xc and ε_xc from the total density (restricted, ζ = 0).

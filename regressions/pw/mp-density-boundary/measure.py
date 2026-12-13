@@ -12,6 +12,22 @@ from time import perf_counter
 from pin import pin
 
 
+def comparison(reference, seconds, name):
+    if seconds <= reference:
+        return f'{reference / seconds:.2f}x faster than {name}'
+    return f'{seconds / reference:.2f}x slower than {name}'
+
+
+def stress_xx(plus, minus):
+    return -(plus - minus) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
+
+
+def read_native(output):
+    record = json.loads(output[output.rindex('{"energy_ha":'):])
+    json.dumps(record, allow_nan=False)
+    return record
+
+
 def timed(command, cwd, output):
     with output.open('w') as stream:
         start = perf_counter()
@@ -62,9 +78,8 @@ def main(case, executable):
         samples = []
         for repeat in range(3):
             outputs, oracle = measure_deck(case, state, repeat, {'native': executable}, times)
-            output = outputs['native']
-            native = json.loads(output[output.rindex('{"energy_ha":'):])
-            json.dumps([native, oracle], allow_nan=False)
+            native = read_native(outputs['native'])
+            json.dumps(oracle, allow_nan=False)
             delta = errors(native, oracle)
             samples.append(dict(native=native, qe=oracle, errors=delta))
             passed &= (native['converged'] and 0 < native['iterations'] <= 250
@@ -75,14 +90,11 @@ def main(case, executable):
             if state == 'reference':
                 stress = native['stress_ev_ang3'][0]
                 passed &= abs(diagnostics['fixed_fd_xx'] - stress) <= 2e-3
-        speed = median(times['qe']) / median(times['native'])
-        comparison = (f'{speed:.2f}x faster than QE' if speed >= 1
-                      else f'{1 / speed:.2f}x slower than QE')
         print(json.dumps(dict(state=state, samples=samples, cpu_seconds=times['native'],
                               qe_seconds=times['qe'], cpu_median=median(times['native']),
-                              qe_median=median(times['qe']), comparison=comparison),
+                              qe_median=median(times['qe']), comparison=comparison(median(times['qe']), median(times['native']), 'QE')),
                          allow_nan=False), flush=True)
-    derivative = -(energies['plus-xx'] - energies['minus-xx']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
+    derivative = stress_xx(energies['plus-xx'], energies['minus-xx'])
     fixed = diagnostics['fixed_fd_xx']
     passed &= math.isfinite(fixed) and abs(fixed - stress) <= 2e-3
     print(json.dumps(dict(native_fd_xx=derivative, fixed_fd_xx=fixed,

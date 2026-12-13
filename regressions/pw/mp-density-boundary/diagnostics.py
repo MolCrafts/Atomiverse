@@ -4,6 +4,8 @@ import json
 import math
 from pathlib import Path
 
+from measure import read_native, stress_xx
+
 
 def summarize(name):
     traces = {key: [] for key in ('rho', 'res', 'ritz', 'occ')}
@@ -12,7 +14,7 @@ def summarize(name):
         if fields and fields[0] in traces:
             traces[fields[0]].append(list(map(float, fields[1:])))
     output = Path(name + '.json').read_text()
-    result = json.loads(output[output.rindex('{"energy_ha":'):])
+    result = read_native(output)
     iterations = result['iterations']
     if not all(math.isfinite(value) for group in traces.values() for row in group for value in row):
         raise ValueError(f'Nonfinite diagnostic in {name}')
@@ -33,5 +35,5 @@ def summarize(name):
 
 rows = {name: summarize(name) for name in ('baseline', 'reference', 'plus-xx', 'minus-xx',
                                            'fixed-plus-xx', 'fixed-minus-xx')}
-rows['fixed_fd_xx'] = -(rows['fixed-plus-xx']['energy_ha'] - rows['fixed-minus-xx']['energy_ha']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
+rows['fixed_fd_xx'] = stress_xx(rows['fixed-plus-xx']['energy_ha'], rows['fixed-minus-xx']['energy_ha'])
 print(json.dumps(rows, indent=2, allow_nan=False))

@@ -316,35 +316,15 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
         powers.a13 = std::cbrt(powers.za);
     }
     powers.interpolation(fz, dfz);
-    double z4 = zeta * zeta * zeta * zeta;
-
-    // ε_c = ε_c^P + α_c f(ζ)/f''(0) (1 - ζ⁴) + [ε_c^F - ε_c^P] f(ζ) ζ⁴
-    const double epsilon =
-        ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
-
-    // For the potential v_c^σ = ε_c - (r_s/3) dε_c/dr_s + (∓ζ - 1)(dε_c/dζ)
-    // where ∓ = - for α, + for β (i.e., -(ζ-1) for α, -(ζ+1) for β... let's be precise)
-    //
-    // v_c^α = ε_c - (r_s/3) ∂ε_c/∂r_s - (ζ - 1) ∂ε_c/∂ζ
-    // v_c^β = ε_c - (r_s/3) ∂ε_c/∂r_s - (ζ + 1) ∂ε_c/∂ζ
-    //
-    // Since x = √r_s, ∂/∂r_s = (1/(2x)) ∂/∂x
-    // So (r_s/3) ∂ε_c/∂r_s = (x²/3)(1/(2x)) ∂ε_c/∂x = x/(6) ∂ε_c/∂x
-
+    const electronic::internal::VwnSpin spin{zeta, fz, dfz, kFppZero};
+    const double epsilon = spin.interpolate(ecP, ecF, ac);
     double decP_dx = vwn5_dFdx(x, kVWN5_P);
     double decF_dx = vwn5_dFdx(x, kVWN5_F);
     double dac_dx = vwn5_dFdx(x, kVWN5_A);
 
-    double dec_dx = decP_dx + dac_dx * fz / kFppZero * (1.0 - z4)
-                    + (decF_dx - decP_dx) * fz * z4;
-
-    double rs3_dec = x / 6.0 * dec_dx;
-
-    // ∂ε_c/∂ζ
-    double dz4 = 4.0 * zeta * zeta * zeta;
-
-    double dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
-                    + (ecF - ecP) * (dfz * z4 + fz * dz4);
+    const double dec_dx = spin.interpolate(decP_dx, decF_dx, dac_dx);
+    const double rs3_dec = x / 6.0 * dec_dx;
+    const double dec_dz = spin.angular_derivative(ecP, ecF, ac);
 
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
@@ -356,10 +336,10 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
         return electronic::internal::vwn5_curvature(
             x, params.A, params.x0, params.b, params.c);
     };
-    *minority_slope = electronic::internal::minority_slope(
-        rho, x, zeta, powers.zb, powers.a13, powers.b13, fz, dfz, kFppZero,
-        dec_dx, {ecP, decP_dx, curvature(kVWN5_P)},
-        {ecF, decF_dx, curvature(kVWN5_F)}, {ac, dac_dx, curvature(kVWN5_A)});
+    *minority_slope = spin.minority_slope(
+        rho, x, powers.zb, powers.a13, powers.b13, dec_dx,
+        spin.angular_derivative(decP_dx, decF_dx, dac_dx), ecF - ecP, ac,
+        curvature(kVWN5_P), curvature(kVWN5_F), curvature(kVWN5_A));
 }
 
 XCOutput signed_lsda_endpoint(double majority, double minority) {
