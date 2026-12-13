@@ -39,43 +39,6 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Check those sources before transplanting algorithms.
 
-1. `pw-mp-density-boundary` (cpu, cuda) — Continue
-   `autodev/pw-mp-density-boundary` at `0c164c499`. Preserve the signed
-   LSDA tangent and majority derivative, shared μ and negative control.
-   On skew H₃ MP1 (0.04 Ry), reference and ±0.002 xx passed accuracy;
-   CPU was at least 4.47x faster than QE, CUDA up to 2.06x slower than CPU.
-   Optimize device quadrature, transforms, reductions and frozen XC in
-   `device_density.cu`, `xc_frozen_virial.cu` and `xc_lsda.cu`, with their
-   unit tests and `regressions/pw/mp-density-boundary/` only. Leave solver
-   dispatch, Davidson and CPU XC untouched. The cancelled `autodev-wip/pw-mp-density-boundary-a11`
-   (`5c361b925`) changes CPU stress dispatch, not the CUDA bottleneck;
-   defer it to the analytic MP review. Follow `weights.f90:weights`,
-   `sum_band.f90:sum_band_gamma`, `v_of_rho.f90:v_xc`; the variational
-   extension is Atomiverse's, not QE's. Re-pin via `pin.py`; time
-   `/usr/local/bin/pw.x -in h3.in` and each native `BIN h3.in all` using
-   `measure.py CASE_DIR BIN` and fresh scratch, one rank and one thread.
-   Require joint residual ≤1e-9 in ≤250 steps, three electrons, all nine
-   force entries, six stresses and independent fixed-basis free-energy
-   derivative agreement for xx. Beat CPU on each deck, not only in XC.
-2. `pw-device-synchronization` (cpu, cuda) — Continue
-   `autodev/pw-device-synchronization` at `d815b7c3c`. Si₂ CPU was 1.21x
-   faster than QE; H₃ CPU was 10.45x faster than QE. Both archived medians
-   clear today's CPU gate. Reconfirm them before CUDA qualification; do not
-   require another CPU optimization if they hold. The cancelled
-   `autodev-wip/pw-device-synchronization-a11` (`ad094c649`) changes CPU
-   spectral XC projection; defer the shared XC edits. Own `davidson.cpp`, `frozen_operator_virial.cpp`,
-   `pw_solver.cpp`, `device_solver.cu`, `pw_solver.cu`, solver tests,
-   `benchmarks/perf/periodic/periodic_dft.cpp` and `regressions/pw/pbe-family/`.
-   Profile projected solves and orbital FFT reuse. Keep spectra, fillings,
-   certification and final sweep on device; trace the full loop for host
-   waits, transfers and allocations. See `electrons.f90:electrons_scf`,
-   `KS_Solvers/Davidson/cegterg.f90:cegterg`, `forces.f90:forces` and
-   `stress.f90:stress`. Time Γ FD Si₂ RKS and H₃ UKS PBEsol (0.02 Ry)
-   from `qe-inputs/{si2-rks-pbesol,h3-uks-pbesol}/input.in` using
-   `/usr/local/bin/pw.x -in input.in` and `atv_periodic_dft` with matching
-   `pw` and `pw.cuda` adapter stdin, one rank, four OpenMP threads and one BLAS thread.
-   Parse fresh output with `python -m tools.pw_oracle.pbesol CASE OUTPUT`.
-   Require both decks to pass independently; grid controls are diagnostic.
 3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
    at `e6190e29c` (draft #32). Displaced Γ PBE Si₂: preserve the separate
    six-component nonlocal block, total forces and omission control. See
@@ -211,14 +174,73 @@ qualified. Check those sources before transplanting algorithms.
 
 ## in_progress
 
-## done
+Wave 1 · 2026-12-13 · Continue both items next wave on their kept branches.
+Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
 
-## blocked
+- `pw-mp-density-boundary` (cpu, cuda) — attempt 1, simplify.
+  `autodev/pw-mp-density-boundary` at `c6b41bb90`. Shared CPU/CUDA VWN5
+  endpoint derivatives and benchmark execution; removed redundant mixer
+  forwarding, unused kernel arguments and profiling hooks. All 7 tests and
+  all three live QE 7.6 accuracy comparisons passed. On the reference deck
+  CPU was 9.35x faster than QE, but CUDA was 1.37x slower than CPU.
+  Optimize CUDA to beat CPU on every deck.
+  `mp-boundary-cpu-cuda-verify-r12`: `c-1193187b-551` completed;
+  post-edit `c-76a99fcb-26e` succeeded. Working tree clean.
+- `pw-device-synchronization` (cpu, cuda) — attempt 1, verify.
+  `autodev/pw-device-synchronization` at `6f86f6f0a`. All 11 scoped tests
+  and both live QE 7.6 PBEsol decks passed all numerical tolerances.
+  On Si₂ CPU was 1.57x faster than QE and CUDA was 3.86x slower than CPU.
+  On H₃ CPU was 12.28x faster than QE and CUDA was 14.19x slower than CPU.
+  CUDA must beat CPU and eliminate synchronization observed by CUPTI during
+  band solves, density reductions and final derivative evaluation.
+  `pw-device-synchronization-both-verify-6f86`: `c-057dd593-97f`
+  (`JOB_STATE_SUCCEEDED`), `.molq/jobs/90e75fcf3fe545899d7f5f38bb7f81a5/results.json`.
+  No verification edits; build directory and raw profiler artifacts removed.
 
-Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+### Original census scope (superseded starting commits and timings)
+
+1. `pw-mp-density-boundary` (cpu, cuda) — Continue
+   `autodev/pw-mp-density-boundary` at `0c164c499`. Preserve the signed
+   LSDA tangent and majority derivative, shared μ and negative control.
+   On skew H₃ MP1 (0.04 Ry), reference and ±0.002 xx passed accuracy;
+   CPU was at least 4.47x faster than QE, CUDA up to 2.06x slower than CPU.
+   Optimize device quadrature, transforms, reductions and frozen XC in
+   `device_density.cu`, `xc_frozen_virial.cu` and `xc_lsda.cu`, with their
+   unit tests and `regressions/pw/mp-density-boundary/` only. Leave solver
+   dispatch, Davidson and CPU XC untouched. The cancelled `autodev-wip/pw-mp-density-boundary-a11`
+   (`5c361b925`) changes CPU stress dispatch, not the CUDA bottleneck;
+   defer it to the analytic MP review. Follow `weights.f90:weights`,
+   `sum_band.f90:sum_band_gamma`, `v_of_rho.f90:v_xc`; the variational
+   extension is Atomiverse's, not QE's. Re-pin via `pin.py`; time
+   `/usr/local/bin/pw.x -in h3.in` and each native `BIN h3.in all` using
+   `measure.py CASE_DIR BIN` and fresh scratch, one rank and one thread.
+   Require joint residual ≤1e-9 in ≤250 steps, three electrons, all nine
+   force entries, six stresses and independent fixed-basis free-energy
+   derivative agreement for xx. Beat CPU on each deck, not only in XC.
+2. `pw-device-synchronization` (cpu, cuda) — Continue
+   `autodev/pw-device-synchronization` at `d815b7c3c`. Si₂ CPU was 1.21x
+   faster than QE; H₃ CPU was 10.45x faster than QE. Both archived medians
+   clear today's CPU gate. Reconfirm them before CUDA qualification; do not
+   require another CPU optimization if they hold. The cancelled
+   `autodev-wip/pw-device-synchronization-a11` (`ad094c649`) changes CPU
+   spectral XC projection; defer the shared XC edits. Own `davidson.cpp`, `frozen_operator_virial.cpp`,
+   `pw_solver.cpp`, `device_solver.cu`, `pw_solver.cu`, solver tests,
+   `benchmarks/perf/periodic/periodic_dft.cpp` and `regressions/pw/pbe-family/`.
+   Profile projected solves and orbital FFT reuse. Keep spectra, fillings,
+   certification and final sweep on device; trace the full loop for host
+   waits, transfers and allocations. See `electrons.f90:electrons_scf`,
+   `KS_Solvers/Davidson/cegterg.f90:cegterg`, `forces.f90:forces` and
+   `stress.f90:stress`. Time Γ FD Si₂ RKS and H₃ UKS PBEsol (0.02 Ry)
+   from `qe-inputs/{si2-rks-pbesol,h3-uks-pbesol}/input.in` using
+   `/usr/local/bin/pw.x -in input.in` and `atv_periodic_dft` with matching
+   `pw` and `pw.cuda` adapter stdin, one rank, four OpenMP threads and one BLAS thread.
+   Parse fresh output with `python -m tools.pw_oracle.pbesol CASE OUTPUT`.
+   Require both decks to pass independently; grid controls are diagnostic.
+
+### Earlier continuation evidence
 
 - `pw-device-synchronization` (cpu, cuda) — 2026-12-13, wave 1, implement.
-  **UNBLOCKED 2026-12-13: only speed is short; rescheduled in pending.**
+  **UNBLOCKED 2026-12-13: only speed is short; continued in progress.**
   Kept branch `autodev/pw-device-synchronization` at `d815b7c3c`.
   **Si₂ missed the CPU speed gate**: 1.21x faster than QE 7.6, below the
   required 1.50x faster than QE. Grid-controlled comparisons confirmed the
@@ -235,7 +257,7 @@ Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-auto
     `c-07ad1e33-0f9` failed during comparison, `c-c71b5b8a-0d7` succeeded.
 
 - `pw-mp-density-boundary` (cpu, cuda) — 2026-12-13, wave 1, port CUDA.
-  **UNBLOCKED 2026-12-13: only speed is short; rescheduled in pending.**
+  **UNBLOCKED 2026-12-13: only speed is short; continued in progress.**
   Kept branch `autodev/pw-mp-density-boundary` at `0c164c499`.
   **CUDA missed the speed gate**: 2.02x–2.06x slower than CPU. CPU was
   4.47x–4.52x faster than QE 7.6. Ported the analytic signed-density LSDA
@@ -262,23 +284,9 @@ Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-auto
   - `pw-device-synchronization-cuda-gate2` — `c-0dcce1cc-369` succeeded.
   - `pw-device-synchronization-cuda-gate` — `c-cba83104-862` cancelled to correct the test target.
 
-- `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — 2026-12-13, wave 2,
-  rank 1, verify. Kept branch `autodev/pw-analytic-stress-cuda-gamma-uks-fd`
-  at `e110193ad`; verification made no branch changes. **Device residency
-  failed** on NVIDIA A100 80GB PCIe: the final sweep recorded 1,826 D2H
-  transfers and 1,570 stream synchronizations. The contraction alone recorded
-  only 135 D2D copies. Blocking sites include
-  `src/cuda/planewave/internal/device_solver.cu:776`, `:1216` and
-  `src/cuda/planewave/pw_solver.cu:719`.
-
-  All 31 scoped unit tests, six live QE 7.6 cases on both backends,
-  CUDA-versus-CPU comparisons and native memchecks passed. Build cleanup
-  completed. Tack `pw-uksfd-cuda-verify21` — `c-d688d2c1-6f5`,
-  `JOB_STATE_SUCCEEDED`, run `b9547075b5c14ab5bfce78c41ab360a2`.
-
 - `pw-mp-density-boundary` (cpu, cuda) — 2026-12-13, wave 2, rank 2,
   research. No kept branch or compute job reported. **Algorithm provenance
-  resolved 2026-12-13 (own algorithm authorized; see ## pending):** authorize an Atomiverse-specific variational extension based
+  resolved 2026-12-13 (own algorithm authorized; see original census scope):** authorize an Atomiverse-specific variational extension based
   on the CUDA tangent prescription or identify a primary source implementing
   a consistent extension. The tangent continuation is not QE's algorithm.
 
@@ -316,6 +324,26 @@ Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-auto
   −[F(+δ)−F(−δ)]/(2δΩ₀) with xx stress at fixed reference integer basis.
   This full-SCF check is distinct from frozen-density numerical stress and
   does not certify closed-form MP stress.
+
+## done
+
+## blocked
+
+Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
+
+- `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — 2026-12-13, wave 2,
+  rank 1, verify. Kept branch `autodev/pw-analytic-stress-cuda-gamma-uks-fd`
+  at `e110193ad`; verification made no branch changes. **Device residency
+  failed** on NVIDIA A100 80GB PCIe: the final sweep recorded 1,826 D2H
+  transfers and 1,570 stream synchronizations. The contraction alone recorded
+  only 135 D2D copies. Blocking sites include
+  `src/cuda/planewave/internal/device_solver.cu:776`, `:1216` and
+  `src/cuda/planewave/pw_solver.cu:719`.
+
+  All 31 scoped unit tests, six live QE 7.6 cases on both backends,
+  CUDA-versus-CPU comparisons and native memchecks passed. Build cleanup
+  completed. Tack `pw-uksfd-cuda-verify21` — `c-d688d2c1-6f5`,
+  `JOB_STATE_SUCCEEDED`, run `b9547075b5c14ab5bfce78c41ab360a2`.
 
 - `pw-analytic-stress-cpu-mp` — 2026-12-13, wave 1, implement. Kept branch
   `autodev/pw-analytic-stress-cpu-mp`, commit `eac0d18ba`. CUDA remains
