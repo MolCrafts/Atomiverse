@@ -252,3 +252,39 @@ Z2Z transforms took 132.59 µs serially or 58.45 µs with `cufftPlanMany`.
 This excludes scatter and density accumulation; the solver owns a single
 orbital grid, not six contiguous grids. No batched FFT is assumed in the
 whole-process results.
+
+## Explicit-grid XC quadrature
+
+QE 7.6 `PW/src/v_of_rho.f90` (`v_xc`) evaluates XC on the dense grid.
+The live deck reports 60 × 60 × 60. Previously, even an explicit grid
+selected a separate 180³ PBE quadrature. In profile job `c-2e309355-693`,
+the nine FFT plan sets cost 0.024 s and the force assembly 0.044 s, while
+89 real forward transforms took 1.035 s. With explicit-grid quadrature the
+same 89 transforms took 0.037 s. These are instrumented intervals, not
+whole-process timings.
+
+An explicit `fft_grid` now fixes the density and XC mesh together. For
+N = nx ny nz, the discrete energy is Ω/N Σᵢ ρᵢ εxc(ρᵢ, ∇ρᵢ), with gradients
+from iGρ(G). The potential uses the adjoint Fourier projection and stress
+differentiates that same sum at fixed fractional nodes. Strain retains the
+mesh and mode indices. No density or orbital modes are dropped. Pointwise
+work and scratch scale as O(N), transforms as O(N log N); this removes
+26 of every 27 GGA quadrature points on this deck. Nonlinear quadrature
+error depends on the mesh: check convergence when specifying a grid.
+Automatic grids retain the 3/2 LDA and 3 GGA padding factors.
+
+Clean Tack job `c-995d82b9-bf4`, run `ad22ce46655a4d108b49e0ab0fece38c`,
+compared both builds without instrumentation on one A100, one MPI rank,
+four OpenMP threads and one OpenBLAS thread. Best of three after warmup:
+
+| Wall seconds | QE 7.6 | CPU | CUDA |
+| --- | ---: | ---: | ---: |
+| Before | 5.5561 | 15.8828 | 7.2583 |
+| Explicit XC grid | 5.5149 | 7.4977 | 7.2693 |
+
+CPU was 2.12x faster than before. CUDA time was effectively unchanged.
+CPU remained 1.36x slower than QE and CUDA 1.32x slower than QE.
+CUDA was 1.03x faster than CPU. Across both revised paths the maximum
+absolute errors against live QE were 3.63e−7 Ha in free energy, 5.75e−7
+Ha/Bohr in total force, 3.40e−7 Ha/Bohr in KB force and 3.42e−7 eV/Å³
+in stress (rounded up). Every omission control still failed as required.

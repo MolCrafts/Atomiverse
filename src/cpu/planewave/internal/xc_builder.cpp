@@ -172,24 +172,24 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
     if (ws.nr <= 0)
         return;
     // Fractional powers and low-density behaviour make both LDA and GGA
-    // non-polynomial. Use fixed numerical oversampling on both paths, with
+    // non-polynomial. Automatic grids use fixed oversampling, with
     // more points for the GGA gradient dependence. Keep these grids fixed
     // throughout energy/potential evaluation and response differences.
-    const int lx = xc_quadrature_dimension(ws.fft_nx, false),
-              ly = xc_quadrature_dimension(ws.fft_ny, false),
-              lz = xc_quadrature_dimension(ws.fft_nz, false);
+    const int lx = xc_quadrature_dimension(ws.fft_nx, false, ws.gvec),
+              ly = xc_quadrature_dimension(ws.fft_ny, false, ws.gvec),
+              lz = xc_quadrature_dimension(ws.fft_nz, false, ws.gvec);
     if (!local_quadrature_fft_ || local_quadrature_fft_->nx() != lx
         || local_quadrature_fft_->ny() != ly
         || local_quadrature_fft_->nz() != lz)
         local_quadrature_fft_ = std::make_unique<FFTPlan3D>(lx, ly, lz);
-    const int gx = xc_quadrature_dimension(ws.fft_nx, true),
-              gy = xc_quadrature_dimension(ws.fft_ny, true),
-              gz = xc_quadrature_dimension(ws.fft_nz, true);
+    const int gx = xc_quadrature_dimension(ws.fft_nx, true, ws.gvec),
+              gy = xc_quadrature_dimension(ws.fft_ny, true, ws.gvec),
+              gz = xc_quadrature_dimension(ws.fft_nz, true, ws.gvec);
     if (!gradient_quadrature_fft_ || gradient_quadrature_fft_->nx() != gx
         || gradient_quadrature_fft_->ny() != gy
         || gradient_quadrature_fft_->nz() != gz)
         gradient_quadrature_fft_ = std::make_unique<FFTPlan3D>(gx, gy, gz);
-    // One scratch allocation serves both plans; the GGA grid is larger.
+    // One scratch allocation serves both plans; the GGA grid is never smaller.
     const auto nr = static_cast<std::size_t>(gradient_quadrature_fft_->nr());
     const auto nc = static_cast<std::size_t>(gradient_quadrature_fft_->nc());
     restricted_vxc_r_.resize(nr);
@@ -223,17 +223,17 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
 void XCBuilder::check_prepared(const PWWorkspace& ws) const {
     if (!local_quadrature_fft_ || !gradient_quadrature_fft_
         || local_quadrature_fft_->nx()
-               != xc_quadrature_dimension(ws.fft_nx, false)
+               != xc_quadrature_dimension(ws.fft_nx, false, ws.gvec)
         || local_quadrature_fft_->ny()
-               != xc_quadrature_dimension(ws.fft_ny, false)
+               != xc_quadrature_dimension(ws.fft_ny, false, ws.gvec)
         || local_quadrature_fft_->nz()
-               != xc_quadrature_dimension(ws.fft_nz, false)
+               != xc_quadrature_dimension(ws.fft_nz, false, ws.gvec)
         || gradient_quadrature_fft_->nx()
-               != xc_quadrature_dimension(ws.fft_nx, true)
+               != xc_quadrature_dimension(ws.fft_nx, true, ws.gvec)
         || gradient_quadrature_fft_->ny()
-               != xc_quadrature_dimension(ws.fft_ny, true)
+               != xc_quadrature_dimension(ws.fft_ny, true, ws.gvec)
         || gradient_quadrature_fft_->nz()
-               != xc_quadrature_dimension(ws.fft_nz, true)
+               != xc_quadrature_dimension(ws.fft_nz, true, ws.gvec)
         || (ws.nspin == 2
             && rho_up_r_.size()
                    < static_cast<std::size_t>(gradient_quadrature_fft_->nr())))

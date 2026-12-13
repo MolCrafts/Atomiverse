@@ -6,6 +6,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #include "cpu/planewave/internal/pw_test_helpers.h"
@@ -262,6 +263,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws,
                      {16, 18, 20});
     EXPECT_EQ(reference_ws.nr, 16 * 18 * 20);
+    EXPECT_EQ(xc_quadrature_dimension(16, true, reference_ws.gvec), 16);
     ASSERT_EQ(provider->local_calls, 1);
     ASSERT_EQ(provider->projector_calls, 1);
 
@@ -278,6 +280,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
     EXPECT_EQ(sample_ws.nr, reference_ws.nr);
+    EXPECT_EQ(xc_quadrature_dimension(18, false, sample_ws.gvec), 18);
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);

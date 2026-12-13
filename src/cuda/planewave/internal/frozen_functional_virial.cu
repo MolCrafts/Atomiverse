@@ -548,11 +548,14 @@ struct FrozenFunctionalWorkspace::Impl {
             if (need_stress)
                 quad = std::make_unique<dev::FFTPlan3D>(
                     host::xc_quadrature_dimension(density_modes.nx,
-                                                  cpu::xc::is_gga(functional)),
+                                                  cpu::xc::is_gga(functional),
+                                                  &density_modes),
                     host::xc_quadrature_dimension(density_modes.ny,
-                                                  cpu::xc::is_gga(functional)),
+                                                  cpu::xc::is_gga(functional),
+                                                  &density_modes),
                     host::xc_quadrature_dimension(density_modes.nz,
-                                                  cpu::xc::is_gga(functional)),
+                                                  cpu::xc::is_gga(functional),
+                                                  &density_modes),
                     stream);
             blas_check(cublasCreate(&blas));
             blas_check(cublasSetStream(blas, stream));

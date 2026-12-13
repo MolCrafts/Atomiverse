@@ -496,6 +496,7 @@ static void setup_pw_problem_impl(
         gv0.nx = fft_grid[0];
         gv0.ny = fft_grid[1];
         gv0.nz = fft_grid[2];
+        gv0.explicit_fft_grid = true;
     }
     if (rank0) {
         ATV_DEBUG("[pw] --- G-vectors ---");

@@ -21,6 +21,8 @@ struct GVectorList {
     Vec3 kvec{};               // k-point of this sphere [1/Bohr]; nonlocal
                                // projectors and wfc live on q = k+G
 
+    bool explicit_fft_grid = false;
+
     int count() const { return static_cast<int>(g.size()); }
 };
 
