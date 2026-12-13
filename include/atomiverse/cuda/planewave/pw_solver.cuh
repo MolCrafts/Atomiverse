@@ -86,6 +86,11 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        for every other functional.
     const cpu::xc::XCType xc;
 
+    /// @brief Periodic PBE D3 damping law, disabled by default.
+    ATV::pw::D3Damping d3_damping = ATV::pw::D3Damping::none;
+    /// @brief Include Axilrod–Teller–Muto triples with D3.
+    bool d3_three_body = false;
+
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///
@@ -163,10 +168,11 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Device SCF plus analytic forces into `kAtom_f*` [eV/Å] and
     ///        `kEnergy` [eV].
     /// @param frame Geometry in, forces and energy out.
+    /// @param with_stress Also write the six virial components in eV.
     /// @return The complete SCF result that produced the forces, including
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
-    PWResult& forces(cpu::Frame& frame);
+    PWResult& forces(cpu::Frame& frame, bool with_stress = false);
 
     /// @brief One reference SCF plus six-component cell stress.
     ///        Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family use

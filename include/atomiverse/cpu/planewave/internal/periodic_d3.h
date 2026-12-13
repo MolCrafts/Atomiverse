@@ -3,26 +3,17 @@
 #include <array>
 #include <vector>
 
-#include "atomiverse/core/planewave/dispersion.h"
+#include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 namespace ATV::cpu::pw::internal {
 using ATV::pw::D3Damping;
 
 struct PeriodicD3 {
-    struct Coefficient {
-        double value, first, second;
-    };
-    struct Term {
-        double energy;
-        std::array<double, 3> derivative;
-    };
-    static Coefficient interpolate(int left, int right, double cn_left,
-                                   double cn_right);
-    static Term pair(D3Damping damping, double squared, double radius,
-                     double ratio);
-    static Term triangle(double first, double second, double third,
-                         double radius_product);
+    using Coefficient = ATV::pw::internal::d3::Coefficient;
+    static constexpr auto interpolate = ATV::pw::internal::d3::interpolate;
+    static constexpr auto pair = ATV::pw::internal::d3::pair;
+    static constexpr auto triangle = ATV::pw::internal::d3::triangle;
 
     PeriodicD3(const Frame& frame, D3Damping damping, bool three_body);
     double energy_ha = 0;

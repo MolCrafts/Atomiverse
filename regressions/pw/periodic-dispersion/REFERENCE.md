@@ -128,3 +128,47 @@ For N atoms, T candidate translations and m_i short forward neighbors,
 work is O(N²T + Σ m_i²), storage O(N² + T + Σ m_i). Triangles are streamed,
 not stored. Large lists use 16 interleaved OpenMP tiles with independent
 force, CN and virial sums merged in tile order.
+
+### CUDA translation and reduction
+
+Compile the same consumer with `PROBE_CUDA` defined for the CUDA executable.
+Pass the capture script's JSON lines as the second argument to `check.py`
+to compare each executable to live QE rather than the archived pins.
+
+The device partitions the forward list by ordered basis pair `i ≤ j`.
+For face heights `h` in bohr, each segment reserves
+`S = ∏ (2 ceil(40/h) + 1)` entries. Wrapping confines each fractional
+offset to (−1, 1), so no translation outside this bound can contribute
+to CN or ATM. A CUB block scan compacts each segment, retaining displacement,
+squared length, coordination weight and slope. A self-image contributes
+twice to CN. The longer 9000 bohr² pair traversal streams the shifts directly.
+
+For `i ≤ j ≤ k` a block streams 16 × 16 tiles of the `ij` and `ik` segments
+through shared memory. For `j = k` only the strict upper triangle survives.
+This is the same translation-orbit ordering as the CPU list; each surviving
+closing edge uses the shared analytic derivative above. Register sums of
+energy, six virial lanes, endpoint forces and CN adjoints are reduced with
+CUB before block-level FP64 atomic additions. The chain pass consumes the
+completed adjoints on the same stream. Segment counts stay on device.
+Storage is O(N²S + T), with no triple array. The pair scan costs O(N²T);
+ATM adds O(N³ + Σ m_i²) including the basis-triplet dispatch. This layout
+targets small periodic cells, not sparse large supercells.
+
+### A100 comparison
+
+Tack `c-c2280d6a-7f0`, run `91a54f1282314a51b84d3e49e66de697` under
+`pw-periodic-dispersion-cuda-port`, ran QE 7.6, CPU and CUDA in one pod
+with one rank, four OpenMP threads and four OpenBLAS threads. `live.jsonl`
+holds the 15 QE pins, and `results.json` includes the per-case timings and
+errors. All totals and correction differences passed on both backends.
+Maximum CUDA absolute errors rounded up were 1.05e-6 Ha, 8.67e-6 Ha/Bohr
+and 8.90e-6 eV/Å³. The unit comparison also detected a deliberately omitted
+ATM contribution before the correct test was restored.
+
+Wall seconds including startup, one joint solve per process:
+
+| Case | QE | CPU | CUDA | CUDA relative to CPU |
+| --- | ---: | ---: | ---: | --- |
+| water-bj-atm | 6.3377 | 2.1868 | 1.3643 | 1.60x faster than CPU |
+| hydrogen-zero-atm | 5.0551 | 1.6014 | 0.9301 | 1.72x faster than CPU |
+| dense-zero-atm | 10.1623 | 1.2780 | 1.0272 | 1.24x faster than CPU |

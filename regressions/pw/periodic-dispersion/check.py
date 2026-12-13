@@ -8,7 +8,10 @@ import sys
 import time
 
 root = Path(__file__).parent
-pins = [json.loads(line) for line in (root / 'pins.jsonl').read_text().splitlines()]
+source = Path(sys.argv[2]) if len(sys.argv) > 2 else root / 'pins.jsonl'
+pins = [json.loads(line) for line in source.read_text().splitlines()]
+if {pin['case'] for pin in pins} != {deck.stem for deck in (root / 'qe-inputs').glob('*.in')}:
+    raise ValueError('Incomplete QE pin set')
 observed = {}
 errors = {}
 failed = False
@@ -41,6 +44,6 @@ for pin in sorted(pins, key=lambda item: (not item['case'].endswith('-off'), ite
             deltas[base] = delta
             failed |= abs(values[0] - observed[base][0]) < 1e-9
             failed |= any(error > limit for error, limit in zip(delta, [1e-7, 1e-6, 2e-5]))
-    print(json.dumps(dict(case=name, seconds=seconds, qe_seconds=pin['seconds'],
+    print(json.dumps(dict(case=name, executable=sys.argv[1], seconds=seconds, qe_seconds=pin['seconds'],
                           total_errors=total, correction_errors=deltas)), flush=True)
 sys.exit(int(failed))

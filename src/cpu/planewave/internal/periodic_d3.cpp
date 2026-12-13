@@ -10,22 +10,7 @@
 
 namespace ATV::cpu::pw::internal {
 namespace {
-struct Element {
-    double covalent, moment;
-    int count;
-    double reference[3];
-};
-
-const Element& element(int number) {
-    static constexpr Element hydrogen{0.80628308, 2.00734898, 2, {0.9118, 0}};
-    static constexpr Element oxygen{
-        1.58736983, 2.59361680, 3, {0, 0.9925, 1.9887}};
-    if (number == 1)
-        return hydrogen;
-    if (number == 8)
-        return oxygen;
-    throw std::invalid_argument("PW D3 requires H or O atomic numbers");
-}
+using ATV::pw::internal::d3::element;
 
 struct Edge {
     int other;
@@ -46,103 +31,10 @@ struct TriangleSum {
     std::vector<double> lambda;
 };
 
-double cube(double value) { return value * value * value; }
-
 std::size_t key(std::size_t left, std::size_t right) {
     return right * (right + 1) / 2 + left;
 }
 } // namespace
-
-PeriodicD3::Coefficient
-PeriodicD3::interpolate(int left, int right, double cn_left, double cn_right) {
-    if (left > right) {
-        auto result = interpolate(right, left, cn_right, cn_left);
-        std::swap(result.first, result.second);
-        return result;
-    }
-    constexpr double hh[] = {3.0267, 4.7379, 4.7379, 7.5916};
-    constexpr double ho[] = {6.7180, 6.0575, 5.3717, 10.2371, 9.1812, 8.0848};
-    constexpr double oo[] = {15.5059, 14.0764, 12.6277, 14.0764, 12.8161,
-                             11.5009, 12.6277, 11.5009, 10.3708};
-    const auto& lhs = element(left);
-    const auto& rhs = element(right);
-    const auto* values = left == 8 ? oo : right == 8 ? ho : hh;
-    double nearest = std::numeric_limits<double>::infinity(), fallback = 0;
-    Coefficient total{}, weight{};
-    for (int row = 0; row < lhs.count; ++row) {
-        for (int col = 0; col < rhs.count; ++col) {
-            const double dx = cn_left - lhs.reference[row];
-            const double dy = cn_right - rhs.reference[col];
-            const double distance = dx * dx + dy * dy;
-            const double value = values[row * rhs.count + col];
-            if (distance < nearest) {
-                nearest = distance;
-                fallback = value;
-            }
-            const double factor = std::exp(-4 * distance);
-            weight.value += factor;
-            weight.first -= 8 * dx * factor;
-            weight.second -= 8 * dy * factor;
-            total.value += factor * value;
-            total.first -= 8 * dx * factor * value;
-            total.second -= 8 * dy * factor * value;
-        }
-    }
-    if (weight.value < 1e-99)
-        return {fallback, 0, 0};
-    const double value = total.value / weight.value;
-    return {value, (total.first - value * weight.first) / weight.value,
-            (total.second - value * weight.second) / weight.value};
-}
-
-PeriodicD3::Term PeriodicD3::pair(D3Damping damping, double squared,
-                                  double radius, double ratio) {
-    const double sixth = cube(squared), eighth = sixth * squared;
-    if (damping == D3Damping::bj) {
-        const double length = 0.4289 * std::sqrt(ratio) + 4.4407;
-        const double shift = length * length;
-        const double inv6 = 1 / (sixth + cube(shift));
-        const double inv8 = 1 / (eighth + cube(shift) * shift);
-        const double scale = 0.7875 * ratio;
-        return {-inv6 - scale * inv8,
-                {(3 * sixth * inv6 * inv6 + 4 * scale * eighth * inv8 * inv8)
-                 / squared}};
-    }
-    const double base = radius * radius / squared;
-    const double scaled = base * 1.217 * 1.217;
-    const double fourth = base * cube(base);
-    const double damp6 = 1 / (1 + 6 * scaled * cube(scaled) * cube(scaled));
-    const double damp8 = 1 / (1 + 6 * fourth * fourth);
-    const double term6 = damp6 / sixth, term8 = 0.722 * ratio * damp8 / eighth;
-    return {-term6 - term8,
-            {(term6 * (7 * damp6 - 4) + term8 * (8 * damp8 - 4)) / squared}};
-}
-
-PeriodicD3::Term PeriodicD3::triangle(double first, double second, double third,
-                                      double radius_product) {
-    const double product = first * second * third;
-    const double scale = 1 / (product * std::sqrt(product));
-    const double ratio =
-        radius_product * radius_product / (product * cube(0.75 * 0.75));
-    const double power = ratio * ratio * std::cbrt(ratio * ratio);
-    const double damping = 1 / (1 + 6 * power);
-    const double edges[] = {first, second, third};
-    const double opposite[] = {second + third - first, first + third - second,
-                               first + second - third};
-    const double numerator = opposite[0] * opposite[1] * opposite[2];
-    const double angle = 1 + 0.375 * numerator / product;
-    Term result{scale * damping * angle, {}};
-    for (int axis = 0; axis < 3; ++axis) {
-        const double other = opposite[(axis + 1) % 3];
-        const double last = opposite[(axis + 2) % 3];
-        const double slope = opposite[axis] * (other + last) - other * last;
-        result.derivative[axis] =
-            scale * damping
-            * (0.375 * (slope - numerator / edges[axis]) / product
-               + angle * ((8.0 / 3) * (1 - damping) - 1.5) / edges[axis]);
-    }
-    return result;
-}
 
 PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
     : forces_ha_bohr(frame.nlocal()) {
@@ -194,10 +86,8 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
             const auto& rhs = element(numbers[right]);
             const double covalent = lhs.covalent + rhs.covalent;
             auto& data = pairs[key(left, right)];
-            data.radius = (numbers[left] == numbers[right]
-                               ? (numbers[left] == 1 ? 2.1823 : 2.4817)
-                               : 2.1768)
-                          / 0.52917726;
+            data.radius =
+                ATV::pw::internal::d3::radius(numbers[left], numbers[right]);
             const Vec3 offset = positions[right] - positions[left];
             const auto begin = left == right ? shifts.size() / 2 + 1 : 0;
             for (auto image = begin; image < shifts.size(); ++image) {

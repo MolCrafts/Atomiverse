@@ -1,6 +1,6 @@
 # SCF on the CUDA backend
 
-The device RHF, UHF and MP2 methods and the CUDA evaluation entry points.
+The device RHF, UHF, MP2 and plane-wave methods and the CUDA evaluation entry points.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -12,6 +12,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::scf::MP2
 
 ::: ATV::cuda::scf::SCF
+
+::: ATV::cuda::pw::PW
 
 ::: ATV::cuda::Evaluate
 

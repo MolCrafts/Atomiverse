@@ -1,6 +1,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#ifdef PROBE_CUDA
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 #include <iomanip>
 #include <iostream>
 
@@ -33,7 +36,11 @@ int main() {
             "tests/data/pw/O_ONCV_PBE-1.2.upf"));
     potentials.push_back(
         std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"));
+#ifdef PROBE_CUDA
+    ATV::cuda::pw::PW method(std::move(potentials), 12., 1);
+#else
     PW method(std::move(potentials), 12., 1);
+#endif
     method.mix_beta = .3;
     method.max_iter = 200;
     method.tol = 1e-9;

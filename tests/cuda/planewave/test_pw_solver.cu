@@ -121,6 +121,13 @@ TEST(PW, RunRejectsUnsupportedXc) {
     EXPECT_THROW(pw.run(frame), std::invalid_argument);
 }
 
+TEST(PW, RunRejectsD3WithoutPbe) {
+    auto frame = make_h2_cubic(6.0);
+    auto method = make_supported(cpu::xc::XCType::PBEsol);
+    method.d3_damping = pw::D3Damping::bj;
+    EXPECT_THROW(method.run(frame), std::invalid_argument);
+}
+
 // Every supported functional passes the XC gate and reaches the numerical
 // validation, restricted and collinear, without an SCF or device work.
 TEST(PW, RunRejectsNonPositiveTolForEverySupportedXc) {
