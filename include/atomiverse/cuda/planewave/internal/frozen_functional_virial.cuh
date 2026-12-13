@@ -9,11 +9,6 @@
 #include <optional>
 namespace ATV::cuda::pw::internal {
 struct GammaState;
-struct FrozenLocalTable {
-    std::vector<double> value, slope;
-    FrozenLocalTable(const cpu::pw::internal::PWIons& ions,
-                     const cpu::pw::internal::GVectorList& modes, bool stress);
-};
 struct FrozenDerivativeCertificate {
     double max_antisymmetric_ha = 0, density_mismatch_squared = 0;
     int finite = 1, reference_unchanged = 1;
@@ -90,7 +85,7 @@ class FrozenFunctionalWorkspace {
         const cpu::pw::internal::GVectorList& gamma_modes, int bands,
         cpu::xc::XCType, electronic::Smearing, double width_ha,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
-        bool stress, std::optional<FrozenLocalTable> local = std::nullopt);
+        bool stress);
     ~FrozenFunctionalWorkspace();
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
                               xt::xarray<AccReal>& eigenvalues,

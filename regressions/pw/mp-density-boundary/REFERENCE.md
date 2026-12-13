@@ -320,39 +320,3 @@ absolute errors and individual wall times, including the slowest sample.
 | minus-xx | 19 | 1.5553e-7 / 2.1834e-6 / 1.2201e-6 | 5.7728 / 0.5731 / 0.8227 | 10.07x faster than QE | 1.44x slower than CPU |
 
 The energy, force and stress checks pass; the CUDA speed gate remains open.
-
-### CUDA device-controlled Γ loop, round 3
-
-Tack `c-b8d16c79-2f5` succeeded on 2026-12-13 in
-`/mdata/lijichen/molcrafts/.tack-autodev-runs/mp-boundary-cpu-cuda-opt3-r12`,
-run `fdc65dccf2e344a984fd100250450c70`. The starting tip `afa6af847`
-had reverted the earlier setup overlap. Its three reference profiles showed
-178–215 ms backend startup, 47–48 ms preparation, 82–84 ms frozen setup
-and 98–100 ms SCF submission. The before/after comparison includes restoring
-the round-two overlap of host problem and radial-table assembly with context
-startup; it does not isolate the graph change.
-
-The direct Γ path now submits one CUDA WHILE graph. The same Hamiltonian,
-MP1 occupations and joint spin Pulay update run until the unmixed residual
-passes tolerance after warmup, an error occurs or the budget expires.
-For zero-based iteration `i` and depth `d`, push into `i mod d`, then read
-`m = min(i+1,d)` entries starting at `(i+1-m) mod d`. This preserves the
-oldest-first sum `Σ c_j (ρ_j + β F_j)` with `c_0 = 1` for linear mixing.
-The Gram work for D spin-density coefficients falls from O(budget × D d²)
-to O(iterations × D d²); scratch is O(D d + d²) plus a preallocated 4 MiB
-cuBLAS workspace. The final unmixed band evaluation is unchanged.
-
-Best of three warm fresh-process `measure.py` calls in seconds, A100 sm_80,
-one rank and one OpenMP and BLAS thread, paired with live QE 7.6:
-
-| State | QE | CPU | CUDA before | CUDA after | CUDA vs CPU |
-| --- | ---: | ---: | ---: | ---: | --- |
-| reference | 5.3268 | 0.5650 | 0.8144 | 0.6146 | 1.09x slower than CPU |
-| plus-xx | 5.2540 | 0.5667 | 0.7599 | 0.5953 | 1.05x slower than CPU |
-| minus-xx | 5.3416 | 0.5788 | 0.7605 | 0.5987 | 1.03x slower than CPU |
-
-All seven scoped tests passed. Maximum CUDA errors against QE were
-1.83e-7 Ha including smearing, 2.40e-6 Ha/Bohr across nine forces and
-1.48e-6 eV/Å³ across six stresses. CPU parity and the fixed-basis stress
-check passed. Summed CUDA time was 1.29x faster than the starting tip but
-1.06x slower than CPU, so the speed gate remains open.

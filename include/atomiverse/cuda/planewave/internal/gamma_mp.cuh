@@ -17,11 +17,10 @@ class GammaMp {
     std::unique_ptr<Storage> data_;
     DeviceDensity& density_;
   public:
-    GammaMp(DeviceDensity& density, const cpu::pw::internal::PWSetup& problem,
-            int bands, double width);
+    GammaMp(DeviceDensity&, const cpu::pw::internal::PWSetup&, int bands, double width);
     ~GammaMp();
-    void prepare_loop(int budget, double tolerance);
-    void launch();
+    void diagonalize();
+    void mix(int iteration, double tolerance);
     GammaState retrieve(cpu::pw::PWResult&, double& residual);
 };
 }
