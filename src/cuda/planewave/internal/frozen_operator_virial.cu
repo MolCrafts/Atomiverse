@@ -1,8 +1,11 @@
 /// Device T/H/local/full-D NC virials on immutable input views and caller scratch.
+#include "atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 namespace ATV::cuda::pw::internal {
 namespace {
@@ -210,7 +213,7 @@ __global__ void apply_D(FrozenNonlocalDeviceGeometry geometry, int bands,
              ++colj) {
             const int j = geometry.columns[colj].projector;
             const double d = geometry.D[row + j];
-            const auto z = c[colj + b * geometry.column_count];
+            const auto z = c[colj + std::size_t(b) * geometry.column_count];
             sum.x += d * z.x;
             sum.y += d * z.y;
         }
@@ -366,26 +369,51 @@ void nonlocal_frozen_virial(FrozenNonlocalDeviceGeometry geometry,
 
 namespace ATV::cuda::pw::internal {
 namespace {
-__global__ void frozen_mul_q(FrozenReciprocalView q, int axis,
-                             const cufftDoubleComplex* C, int bands,
-                             cufftDoubleComplex* out) {
-    int i = blockIdx.x * block + threadIdx.x;
-    if (i >= q.count * bands)
-        return;
-    const double* v = axis == 0 ? q.x : axis == 1 ? q.y : q.z;
-    double scale = v[i % q.count];
-    out[i] = {scale * C[i].x, scale * C[i].y};
+__global__ void pack_moments(FrozenReciprocalView momentum,
+                             FrozenBandDeviceView state,
+                             cufftDoubleComplex* panel) {
+    const auto size = std::size_t(momentum.count) * state.bands;
+    for (std::size_t index = blockIdx.x * block + threadIdx.x; index < size;
+         index += gridDim.x * block) {
+        const auto mode = index % momentum.count;
+        const auto value = state.C[index];
+        const double scales[]{momentum.x[mode], momentum.y[mode],
+                              momentum.z[mode]};
+        for (int axis = 0; axis < 3; ++axis)
+            panel[axis * size + index] = {scales[axis] * value.x,
+                                          scales[axis] * value.y};
+    }
 }
-__global__ void
-frozen_force_overlap(const FrozenProjectorColumn* columns, int ncol, int bands,
-                     const cufftDoubleComplex* Dc, const cufftDoubleComplex* s,
-                     const double* f, double weight, int axis, double* out) {
-    int i = blockIdx.x * block + threadIdx.x;
-    if (i >= ncol * bands)
+
+__global__ void reduce_atom_moments(const FrozenProjectorColumn* columns,
+                                    int count, FrozenBandDeviceView state,
+                                    const cufftDoubleComplex* weighted,
+                                    const cufftDoubleComplex* moments,
+                                    double* forces) {
+    const int first = blockIdx.x;
+    const int atom = columns[first].atom;
+    if (first && columns[first - 1].atom == atom)
         return;
-    const auto a = Dc[i], b = s[i];
-    atomicAdd(out + 3 * columns[i % ncol].atom + axis,
-              2 * weight * f[i / ncol] * (a.x * b.y - a.y * b.x));
+    int width = 1;
+    while (first + width < count && columns[first + width].atom == atom)
+        ++width;
+    constexpr int lanes = warp::kSubgroupSize;
+    using Reduce = cub::WarpReduce<double, lanes>;
+    __shared__ Reduce::TempStorage storage[3];
+    const int axis = threadIdx.x / lanes;
+    const int lane = threadIdx.x % lanes;
+    moments += std::size_t(axis) * count * state.bands;
+    double sum = 0;
+    for (std::size_t item = lane; item < std::size_t(width) * state.bands;
+         item += lanes) {
+        const auto band = item / width;
+        const auto index = band * count + first + item % width;
+        const auto overlap = weighted[index], moment = moments[index];
+        sum += state.f[band] * (overlap.x * moment.y - overlap.y * moment.x);
+    }
+    const double total = Reduce(storage[axis]).Sum(sum);
+    if (!lane)
+        forces[3 * atom + axis] += 2 * state.k_weight * total;
 }
 } // namespace
 void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
@@ -396,22 +424,19 @@ void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
                                           cudaStream_t stream) {
     if (!geometry.column_count)
         return;
+    require(state.bands <= std::numeric_limits<int>::max() / 3,
+            "PW nonlocal force panel exceeds cuBLAS column limit");
     const cuDoubleComplex one{1, 0}, zero{0, 0};
-    for (int axis = 0; axis < 3; ++axis) {
-        frozen_mul_q<<<blocks(std::size_t(geometry.q.count) * state.bands),
-                       block, 0, stream>>>(geometry.q, axis, state.C,
-                                           state.bands, qC);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        checked(cublasZgemm(
-            blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
-            geometry.q.count, &one, scratch.B, geometry.q.count, qC,
-            geometry.q.count, &zero, scratch.eta, geometry.column_count));
-        frozen_force_overlap<<<blocks(std::size_t(geometry.column_count)
-                                      * state.bands),
-                               block, 0, stream>>>(
-            geometry.columns, geometry.column_count, state.bands, scratch.Dc,
-            scratch.eta, state.f, state.k_weight, axis, forces);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
+    const int modes = geometry.q.count;
+    pack_moments<<<blocks(std::size_t(modes) * state.bands), block, 0, stream>>>(
+        geometry.q, state, qC);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    checked(cublasZgemm(blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count,
+                        3 * state.bands, modes, &one, scratch.B, modes, qC,
+                        modes, &zero, scratch.eta, geometry.column_count));
+    reduce_atom_moments<<<geometry.column_count, 3 * warp::kSubgroupSize, 0,
+                          stream>>>(geometry.columns, geometry.column_count,
+                                    state, scratch.Dc, scratch.eta, forces);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace ATV::cuda::pw::internal

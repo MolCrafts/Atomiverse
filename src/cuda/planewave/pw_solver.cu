@@ -247,8 +247,8 @@ PW::~PW() {
 PW::PW(PW&& other)
     : cuda::Driver<ATV::pw::Phase>(std::move(other)),
       potentials(std::move(other.potentials)), ecut_ry(other.ecut_ry),
-      k_mesh(other.k_mesh), xc(other.xc), tol(other.tol),
-      max_iter(other.max_iter), mix_beta(other.mix_beta),
+      k_mesh(other.k_mesh), xc(other.xc), fft_grid(other.fft_grid),
+      tol(other.tol), max_iter(other.max_iter), mix_beta(other.mix_beta),
       pulay_depth(other.pulay_depth), spin_polarized(other.spin_polarized),
       multiplicity(other.multiplicity), smearing(other.smearing),
       degauss(other.degauss), mp_order(other.mp_order),
@@ -372,7 +372,7 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame,
                                 cpu::pw::internal::PWWorkspace& ws) const {
     // ── Shared problem assembly (identical to the CPU backend) ──
     cpu::pw::internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh,
-                                        prob, ws);
+                                        prob, ws, fft_grid);
 
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     const int n_elec = prob.ions.n_elec;

@@ -424,10 +424,12 @@ struct FrozenFunctionalWorkspace::Impl {
                         <= std::numeric_limits<std::size_t>::max()
                                / std::size_t(ng) / sizeof(cufftDoubleComplex),
                     "packed coefficient extent overflow");
-            if (fixed_spin && need_force)
-                require(1LL * ng * packed_bands
-                            <= std::numeric_limits<int>::max(),
-                        "packed force index overflow");
+            if (need_force)
+                require(packed_bands <= std::numeric_limits<int>::max() / 3
+                            && std::size_t(ng) * packed_bands
+                                   <= std::numeric_limits<std::size_t>::max()
+                                          / sizeof(cufftDoubleComplex) / 3,
+                        "packed force panel overflow");
             value.spin_channels = fixed_spin ? 2 : 1;
             if (fixed_spin) {
                 for (int channel = 0; channel < 2; ++channel)
@@ -570,16 +572,15 @@ struct FrozenFunctionalWorkspace::Impl {
                         int(columns.size()),
                         4 * M_PI / std::sqrt(ions.vol_bohr)};
             const auto bc = std::size_t(columns.size()) * packed_bands;
-            if (fixed_spin && need_force)
-                require(columns.size()
-                            <= std::size_t(std::numeric_limits<int>::max())
-                                   / packed_bands,
-                        "packed projector force index overflow");
+            if (need_force)
+                require(bc <= std::numeric_limits<std::size_t>::max()
+                                  / sizeof(cufftDoubleComplex) / 3,
+                        "packed projector moment overflow");
             nl_scratch = {
                 allocate<cufftDoubleComplex>(std::size_t(ng) * columns.size()),
                 allocate<cufftDoubleComplex>(bc),
                 allocate<cufftDoubleComplex>(bc),
-                allocate<cufftDoubleComplex>(bc)};
+                allocate<cufftDoubleComplex>(need_force ? 3 * bc : bc)};
             dh = upload(density_modes.h);
             dk = upload(density_modes.k);
             dl = upload(density_modes.l);
@@ -591,8 +592,8 @@ struct FrozenFunctionalWorkspace::Impl {
                 d_ionic_force = upload(ionic_force);
             }
             dC = allocate<cufftDoubleComplex>(std::size_t(ng) * packed_bands);
-            if (need_force)
-                qC = allocate<cufftDoubleComplex>(std::size_t(ng)
+            if (need_force && !columns.empty())
+                qC = allocate<cufftDoubleComplex>(3 * std::size_t(ng)
                                                   * packed_bands);
             residual_work =
                 allocate<cufftDoubleComplex>(std::size_t(ng) * bands);

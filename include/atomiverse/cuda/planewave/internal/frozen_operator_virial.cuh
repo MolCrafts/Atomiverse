@@ -102,7 +102,8 @@ void local_potential_frozen_virial(FrozenReciprocalView G,
 // forces and requires that value B; it leaves the shared projection reusable.
 // add_projected_nonlocal_virial overwrites B with derivative columns. Consume
 // force before this tensor call, or explicitly re-project before a later force.
-// qC scratch extent is countG*bands; the same nonalias/stream/lifetime contracts
+// Force requires contiguous columns per atom, qC of 3*countG*bands and eta
+// of 3*column_count*bands; the same nonalias/stream/lifetime contracts
 // above apply. Calls issue no explicit allocation, memcpy or synchronization;
 // vendor-library internal behavior is outside this source-level contract.
 // The force consumer requires nonempty q/bands and a successful projection

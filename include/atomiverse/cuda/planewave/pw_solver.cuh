@@ -87,6 +87,9 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     const cpu::xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
+    /// @brief Even base FFT dimensions (x, y, z) in grid points, at least
+    ///        the automatic extents. All zeros select automatic sizing.
+    std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///
     /// This is the SCF (outer) tolerance only. The device block-Davidson

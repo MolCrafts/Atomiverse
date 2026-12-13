@@ -5,7 +5,6 @@
 
 #include <iomanip>
 #include <iostream>
-#include <type_traits>
 
 using namespace ATV;
 
@@ -28,8 +27,7 @@ int displaced_si() {
     method.smearing = electronic::Smearing::fermi_dirac;
     method.degauss = 0.02;
     method.extra_bands = 2;
-    if constexpr (std::is_same_v<Method, cpu::pw::PW>)
-        method.fft_grid = {60, 60, 60};
+    method.fft_grid = {60, 60, 60};
     method.mix_beta = 0.2;
     method.tol = 1e-8;
     method.max_iter = 200;

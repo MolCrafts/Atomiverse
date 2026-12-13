@@ -575,9 +575,9 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         device.allocate<cufftDoubleComplex>(columns.size() * g.count()),
         device.allocate<cufftDoubleComplex>(bc),
         device.allocate<cufftDoubleComplex>(bc),
-        device.allocate<cufftDoubleComplex>(bc)};
+        device.allocate<cufftDoubleComplex>(3 * bc)};
     auto* force = device.allocate<double>(3 * atoms.size());
-    auto* qC = device.allocate<cufftDoubleComplex>(std::size_t(g.count())
+    auto* qC = device.allocate<cufftDoubleComplex>(3 * std::size_t(g.count())
                                                    * occupation.size());
     if (cudaMemsetAsync(force, 0, 3 * atoms.size() * sizeof(double),
                         device.stream)
@@ -816,11 +816,18 @@ TEST(FrozenOperatorVirial, AccumulateProjectedNonlocalForcesMatchesCpuBands) {
         const auto actual = packed::run_gpu(
             potential, grid, atoms, rho,
             {coefficients, bands.occupations, bands.k_weight}, volume);
+        const auto repeated = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume, 2);
         for (std::size_t atom = 0; atom < atoms.size(); ++atom) {
             ASSERT_GT(expected[atom].norm(), 1e-8);
-            for (int axis = 0; axis < 3; ++axis)
+            for (int axis = 0; axis < 3; ++axis) {
                 EXPECT_NEAR(actual.force[3 * atom + axis], expected[atom][axis],
                             1e-8 + 1e-7 * std::abs(expected[atom][axis]));
+                EXPECT_NEAR(repeated.force[3 * atom + axis],
+                            2 * expected[atom][axis],
+                            2e-8 + 2e-7 * std::abs(expected[atom][axis]));
+            }
         }
     }
 }

@@ -193,3 +193,62 @@ first invocation of each executable, not an OS cache flush.
 CPU was **2.53x slower than QE** by warm median. The speed target remains
 open. CUDA was not run in this CPU continuation; the earlier A100 results
 do not establish matched-grid performance or accuracy for a new CUDA port.
+
+## Matched-grid CUDA force contraction
+
+Both case drivers now request the same 60³ base grid. On the final device
+bands, write `G` for the number of modes, `P` for the number of projector
+columns, `N` for the number of bands and `q = G_vector + k`. Reuse the
+stress projection `C = B† Ψ` and `U = D C` before stress overwrites `B`.
+Instead of differentiating each projector as in `force_us` above, move
+the real diagonal momentum through the inner product. A grid-stride pass
+over contiguous mode rows packs `[qx Ψ | qy Ψ | qz Ψ]`. One complex FP64
+GEMM applies `B†` to this panel to give the three moments `S`.
+
+For atom `a` and direction `d`, the force increment in Ha/Bohr is
+`2 w Σ_n f_n Σ_{p in a} Im(conj(U_pn) S_dpn)`. The derivative of `B†`
+contributes `+i q`, and the negative energy gradient gives the positive
+imaginary part. No extra spin or Γ multiplier is applied. Only the first
+column in each contiguous atom segment starts a reduction. Three warps
+reduce channel/band pairs, one warp per direction, and each writes once
+into the existing accumulator. This costs `O(3 G P N)` for GEMM and
+`O(3 P N)` for reduction, with `3 G N + 3 P N` complex scratch entries
+allocated at setup. The virial reuses the first moment panel. The operator
+unit compares both one and two accumulations with CPU final-band forces at
+Γ and shifted k; the displaced case additionally checks the same-state
+omission control and the independent QE pin.
+
+### A100 measurements
+
+Clean Tack job `c-404ae863-6c9`, run `f8bc17da59f64ac4bba30ba4a7a46f2d`,
+built both drivers and passed all 28 selected CUDA units. Each of four
+fresh-process triples ran QE 7.6, CPU and CUDA in order, one MPI rank,
+four OpenMP threads and one OpenBLAS thread. `final-qe-3/run.out` is the
+last live oracle, parsed with `tools/qe_oracle/pin_nc_upf_kb_force.py`.
+All four triples passed `check.py` for CPU vs QE, CUDA vs QE and CUDA vs
+CPU, including the omission and assembly controls. Last CUDA free energy:
+−7.736828925651976 Ha (−TS = −0.06810244230474201 Ry), 15 iterations.
+
+| Last CUDA comparison | Energy (Ha) | Max total force (Ha/Bohr) | Max KB force (Ha/Bohr) | Max stress (eV/Å³) |
+| --- | ---: | ---: | ---: | ---: |
+| Absolute error vs QE | 7.507e−7 | 8.355e−6 | 1.300e−5 | 2.972e−7 |
+| Absolute error vs CPU | 1.275e−7 | 2.466e−7 | 1.306e−7 | 2.724e−8 |
+
+| Wall seconds | Cold | Warm 1 | Warm 2 | Warm 3 | Warm median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| QE | 6.0244 | 5.6991 | 6.0648 | 6.6845 | 6.0648 |
+| CPU | 15.1909 | 15.6914 | 15.8793 | 15.2763 | 15.6914 |
+| CUDA | 7.4378 | 7.3109 | 7.3003 | 7.3672 | 7.3109 |
+
+CUDA was **2.15x faster than CPU** but **1.21x slower than QE**. CPU was
+**2.59x slower than QE**. The end-to-end speed target remains open.
+
+The separate CUDA-event probe in `c-ae1dcd3f-4d0` compiled each operator
+directly, using zero-filled panels of 8217 modes, 36 columns and six bands.
+Median of nine groups of 200 calls after 20 warmups: 84.41 µs for three
+atomic passes and 35.20 µs for the wide reduction, **2.40x faster than the
+atomic path**. The clean job measured 35.84 µs. Six contiguous 60³ inverse
+Z2Z transforms took 132.59 µs serially or 58.45 µs with `cufftPlanMany`.
+This excludes scatter and density accumulation; the solver owns a single
+orbital grid, not six contiguous grids. No batched FFT is assumed in the
+whole-process results.
