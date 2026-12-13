@@ -11,10 +11,24 @@ Wave 2 census · 2026-12-13 · `dev` at `32629f89a` · **33 open gaps**.
 31 ranked candidates plus two excluded wave-1 blockers counted once each
 under `## blocked`: Si₂ CPU throughput and CUDA residency remain unqualified
 on `d815b7c3c`; the signed-density H₃ gate still misses CUDA speed on
-`0c164c499`. Neither is rescheduled. Only this ledger changed on dev since
+`0c164c499`. Both are rescheduled below (2026-12-13 override). Only this ledger changed on dev since
 the previous census; kept-branch results are not merged capabilities.
 
-Select **rank 1 only**. Both leading drafts change `pw_forces.cpp`,
+**Override 2026-12-13 (maintainer): speed shortfalls are Optimize work, not
+blocks.** Schedule these two continuations first, ahead of rank 1; neither
+touches the KB-force files' core contraction paths, so they may run alongside it:
+
+- `pw-mp-density-boundary` (cpu, cuda) — continue `autodev/pw-mp-density-boundary`
+  at `0c164c499`. Accuracy passed on all three H₃ decks; CPU is 4.47x–4.52x
+  faster than QE 7.6. Remaining work: make the CUDA path faster than CPU (now
+  2.02x–2.06x slower than CPU). Profile launches, host-device transfers and
+  cuFFT batching; keep the data device-resident.
+- `pw-device-synchronization` (cpu, cuda) — continue
+  `autodev/pw-device-synchronization` at `d815b7c3c`. Accuracy passed on Si₂
+  and H₃; Si₂ CPU is 1.21x faster than QE 7.6 and must reach 1.50x; then
+  port and validate CUDA.
+
+Then select rank 1. Both leading drafts change `pw_forces.cpp`,
 `pw_setup.cpp`, `xc_builder.cpp`, both PW entry points and the CUDA frozen
 functional virial. The next stress items also need those entry points.
 Do not run overlapping continuations in parallel. No new measurements.
@@ -169,6 +183,7 @@ qualified. Check those sources before transplanting algorithms.
 Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-autodev-runs/`.
 
 - `pw-device-synchronization` (cpu, cuda) — 2026-12-13, wave 1, implement.
+  **UNBLOCKED 2026-12-13: only speed is short; rescheduled in pending.**
   Kept branch `autodev/pw-device-synchronization` at `d815b7c3c`.
   **Si₂ missed the CPU speed gate**: 1.21x faster than QE 7.6, below the
   required 1.50x faster than QE. Grid-controlled comparisons confirmed the
@@ -185,6 +200,7 @@ Tack run directories below are relative to `/mdata/lijichen/molcrafts/.tack-auto
     `c-07ad1e33-0f9` failed during comparison, `c-c71b5b8a-0d7` succeeded.
 
 - `pw-mp-density-boundary` (cpu, cuda) — 2026-12-13, wave 1, port CUDA.
+  **UNBLOCKED 2026-12-13: only speed is short; rescheduled in pending.**
   Kept branch `autodev/pw-mp-density-boundary` at `0c164c499`.
   **CUDA missed the speed gate**: 2.02x–2.06x slower than CPU. CPU was
   4.47x–4.52x faster than QE 7.6. Ported the analytic signed-density LSDA
