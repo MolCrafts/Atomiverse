@@ -250,7 +250,7 @@ void XCBuilder::project_to_base(
     ws.fft->c2r(work, output.data());
 }
 
-void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
+void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, bool predictor) {
     const int ng = ws.n_g;
 
     if (!ws.fft || ws.nr <= 0) {
@@ -264,7 +264,8 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     check_prepared(ws);
     if (ws.rho_G.size() != static_cast<std::size_t>(ng))
         throw std::invalid_argument("PW XC: density does not match G-sphere");
-    FFTPlan3D& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
+    FFTPlan3D& fft = gga && !predictor ? *gradient_quadrature_fft_
+                                      : *local_quadrature_fft_;
     const int nr = fft.nr(), nc = fft.nc();
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
     const int nxc = nx / 2 + 1;
@@ -384,7 +385,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     virial_ha_ = virial;
 }
 
-void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
+void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, bool predictor) {
     int ng = ws.n_g;
     if (!ws.fft || ws.nr <= 0 || ws.nspin != 2 || ws.rho_spin_G.size() != 2) {
         for (int i = 0; i < ng; ++i)
@@ -401,7 +402,8 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
         if (channel.size() != static_cast<std::size_t>(ng))
             throw std::invalid_argument(
                 "PW XC: spin density does not match G-sphere");
-    FFTPlan3D& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
+    FFTPlan3D& fft = gga && !predictor ? *gradient_quadrature_fft_
+                                      : *local_quadrature_fft_;
     const int nr = fft.nr(), nc = fft.nc();
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
     const int nxc = nx / 2 + 1;

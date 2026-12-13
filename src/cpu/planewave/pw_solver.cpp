@@ -399,10 +399,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
     davidson_->set_tolerance(AccReal(tol) * AccReal(0.1));
     davidson_->prepare(ws);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
+    reset_built_driver_();
+    bool predictor = xc == cpu::xc::XCType::PBE && max_iter >= 10
+                     && this->criteria_.empty() && this->pending_.empty();
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
     const auto publish_metrics = [&](AccReal energy_ha, AccReal residual,
                                      int iteration) {
+        const bool converged = convergence.step(residual);
+        loop_converged_ = !predictor && converged;
+        if (predictor && (residual <= std::max(1e-7, 10.0 * tol)
+                          || iteration + 1 >= max_iter / 2)) {
+            density_->reset(ws);
+            predictor = false;
+        }
         const double previous = metrics_.energy;
         metrics_.energy = static_cast<double>(energy_ha) * units::kHartreeInEv;
         metrics_.residual = static_cast<double>(residual);
@@ -431,14 +441,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal entropy_sum = AccReal(0);
         int iter_log = 0;
 
-        reset_built_driver_();
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 for (int ig = 0; ig < ws.n_g; ++ig)
                     ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
                 poisson_->step(ws);
-                xc_->step_spin(ws, xc);
+                xc_->step_spin(ws, xc, predictor);
                 if (davidson_bands_ != n_bs) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
                         n_bs, AccReal(tol) * AccReal(0.1), 40);
@@ -614,7 +623,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 terms.total += e_ent_ha;
                 const auto residual =
                     density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                loop_converged_ = convergence.step(residual);
                 publish_metrics(terms.total, residual, iter_log);
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
@@ -655,12 +663,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal entropy_sum = AccReal(0);
         int iter_log = 0;
 
-        reset_built_driver_();
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 poisson_->step(ws);
-                xc_->step(ws, xc);
+                xc_->step(ws, xc, predictor);
                 veff_->step(ws);
             },
             /*diag=*/
@@ -796,7 +803,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
                 AccReal e_ha = terms.total;
                 AccReal e_ent_ha = AccReal(0);
                 e_ent_ha = -degauss_ha * entropy_sum;
@@ -835,14 +841,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
         int iter_log = 0;
         const int n_occ[2] = {n_alpha, n_beta};
 
-        reset_built_driver_();
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 for (int ig = 0; ig < ws.n_g; ++ig)
                     ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
                 poisson_->step(ws);
-                xc_->step_spin(ws, xc);
+                xc_->step_spin(ws, xc, predictor);
                 if (davidson_bands_ != n_bands_r) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
                         n_bands_r, AccReal(tol) * AccReal(0.1), 40);
@@ -914,7 +919,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual =
                     density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                loop_converged_ = convergence.step(residual);
                 publish_metrics(terms.total, residual, iter_log);
 
                 result_.energy_ha = static_cast<double>(terms.total);
@@ -941,12 +945,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal e_band = 0;
         int iter_log = 0;
 
-        reset_built_driver_();
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 poisson_->step(ws);
-                xc_->step(ws, xc);
+                xc_->step(ws, xc, predictor);
                 veff_->step(ws);
             },
             /*diag=*/
@@ -988,7 +991,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =

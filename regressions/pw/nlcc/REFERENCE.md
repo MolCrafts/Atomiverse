@@ -235,3 +235,41 @@ version and 8.132 µs for tiles (1.46x faster than the six-block version).
 An empty launch took 1.975 µs. The 13 host `cufftPlan3d` calls each took
 0.53–8.09 ms. The contraction runs once per stress request, so its gain
 does not establish a whole-solve speedup over the earlier implementation.
+
+## CPU PBE predictor (optimization round 1)
+
+Tack `c-63c03dd0-f1e` timed CPU stages across the four decks. Ordinary XC
+steps took 12.52 s of 25.83 s of solves, including 9.02 s in spin XC;
+Davidson took 5.65 s. The predictor changes the quadrature schedule, not
+the core augmentation or GGA derivative in QE 7.6 `PW/src/v_of_rho.f90:v_xc`
+and `PW/src/gradcorr.f90:gradcorr`.
+
+For the initial density guess iterations, evaluate
+`E_h = (Ω/N_h) Σ_r f(n+c, ∇(n+c))` and its spectral derivative on the
+existing 3/2-padded grid, splitting the core equally for spin. This uses
+roughly one eighth as many points as the 3-padded grid for both the
+`O(N_h)` point kernel and `O(N_h log N_h)` transforms. Keep the same
+physical G modes, band basis, occupations and spectral divergence.
+At `‖ρ_out − ρ_in‖₂ ≤ max(1e−7, 10 tol)` or half the iteration budget,
+discard the Pulay history and continue from the mixed density on the full
+grid. Only a full-grid residual can terminate successfully. Final energies,
+forces and stress therefore use the original functional and tolerance.
+Runs with user stages or criteria, fewer than ten iterations allowed, or
+functionals other than PBE use the original grid throughout.
+
+Tack `c-dfed1116-4e8` passed 11 CPU and 3 CUDA units, all live and archived
+comparisons and signed changes. Warm best of three per deck, seconds,
+one rank and one thread each for OpenMP and OpenBLAS:
+
+| Case | QE 7.6 | CPU before | CPU predictor | A100 |
+| --- | ---: | ---: | ---: | ---: |
+| RKS off | 4.222 | 4.238 | 3.321 | 1.992 |
+| RKS on | 4.243 | 4.328 | 3.383 | 2.006 |
+| UKS off | 6.318 | 9.535 | 6.899 | 2.550 |
+| UKS on | 6.055 | 8.558 | 6.383 | 2.493 |
+| Total | 20.839 | 26.658 | 19.987 | 9.041 |
+
+CPU was 1.33x faster than the baseline and 1.04x faster than QE, below
+the target of 1.20x faster than QE. A100 was 2.21x faster than CPU and
+2.30x faster than QE. Maximum CPU errors against QE were 7.780e−7 Ha,
+1.855e−6 Ha/Bohr and 4.162e−5 eV/Å³.

@@ -47,7 +47,8 @@ class XCBuilder {
     /// @brief Compute coarse `ws.V_xc_r`, `ws.E_xc`, and `ws.V_xc_G`.
     /// @param ws Plane-wave workspace [ρ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (`LSDA` = local; `PBE` = true GGA).
-    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+              bool predictor = false);
 
     /// @brief Collinear spin XC from `ws.rho_spin_G[0/1]`.
     ///        Writes `V_xc_spin_G`, `E_xc`, and `e_xc_int_spin`.
@@ -55,7 +56,8 @@ class XCBuilder {
     ///        `XCType::LSDA` remains local-only.
     /// @param ws Plane-wave workspace [ρ_σ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (default true GGA PBE).
-    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+                   bool predictor = false);
 
     /// Physical Fourier inputs and preallocated coarse-grid response output.
     struct ResponseChannel {
