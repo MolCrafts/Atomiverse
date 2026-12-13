@@ -96,6 +96,8 @@ void accumulate_local_forces(std::span<const Vec3> positions,
     }
 }
 
+} // namespace
+
 /// Nonlocal KB forces for one k-point from the accepted coefficients and projector view.
 ///
 /// E_nl = Σ_{b,a,lm} w_k f_b D_l |c_lm|^{2} with f_b = `occ_b` (scalar `occ`
@@ -158,8 +160,6 @@ void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
         }
     }
 }
-
-} // namespace
 
 std::vector<std::array<double, 3>>
 pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,

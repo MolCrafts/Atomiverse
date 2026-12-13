@@ -85,4 +85,39 @@ follow; the last column omits only the KB force accumulator.
 All six totals and all six KB values pass 1e−4 Ha/Bohr. All six omission
 controls fail it. Stress residuals (xx, yy, zz, xy, xz, yz) in eV/Å³ are
 (−6.634143e−8, −5.551008e−8, −2.893706e−7, +2.857410e−7, −4.094021e−8,
-+8.732119e−8), each within 2e−3 eV/Å³. No CUDA acceptance is inferred.
++8.732119e−8), each within 2e−3 eV/Å³.
+
+## A100 acceptance
+
+Tack job `c-58c51399-a3f`, run `0bf881ae7a8144f2915bde0b96fcf514`, ran
+both methods and live QE 7.6 together. `qe-kb/qe.out` SHA-256 was
+`3e204f604bb5d6563e5fb9d04f5dd484bfc177a361083ba0c4442f3da6f85c76`.
+The input and UPF hashes and all QE observables match `qe.json`.
+CUDA converged in 15 iterations to −7.73682892719155 Ha including
+−TS = −0.06810244225630294 Ry. Maximum absolute differences:
+
+| Comparison | Energy (Ha) | Total force (Ha/Bohr) | KB force (Ha/Bohr) | Stress (eV/Å³) |
+| --- | ---: | ---: | ---: | ---: |
+| CUDA vs QE | 7.522e−7 | 8.664e−6 | 1.345e−5 | 2.972e−7 |
+| CUDA vs CPU | 1.275e−7 | 2.466e−7 | 1.306e−7 | 2.723e−8 |
+
+`project_frozen_nonlocal` shares β, C and DC with the analytic virial.
+For the `force_us` contraction, `frozen_mul_q` and cuBLAS form β†(qαΨ);
+`frozen_force_overlap` accumulates the occupation-weighted imaginary part
+by atom. The diagnostic run retains KB and local + ionic panels separately
+until the normal final download. Without KB, all six CUDA force residuals
+against QE exceed 0.0092 Ha/Bohr. No second solve is involved.
+
+For the staged CUDA build, retain `kb_cpu` and add `kb_cuda` from `cuda.cu`
+in this directory, linking `atomiverse` with `CUDA_SEPARABLE_COMPILATION ON`.
+Configure PW and CUDA with architecture 80, then run from the staged root:
+
+```sh
+cmake --build build/autodev --target atv_tests_cuda test_cuda_planewave_internal_frozen_operator_virial kb_cpu kb_cuda -j16
+ctest --test-dir build/autodev -R 'FrozenOperatorVirial.AccumulateProjectedNonlocalForcesMatchesCpuBands' --no-tests=error --output-on-failure
+for backend in cpu cuda; do
+  OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 build/autodev/kb_$backend | grep '^{' > "$JOB/$backend.json"
+  python3 "$case_dir/check.py" "$JOB/$backend.json" "$JOB/qe.json"
+done
+python3 "$case_dir/check.py" "$JOB/cuda.json" "$JOB/cpu.json"
+```

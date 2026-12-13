@@ -19,6 +19,9 @@ namespace pw {
 namespace internal {
 
 struct FinalBandState;
+struct FinalBandBlock;
+void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
+                            std::vector<Vec3>& forces_ha_bohr);
 class EwaldSummation;
 
 struct ForceBreakdown {

@@ -57,6 +57,9 @@ struct PWWorkspace;
 namespace ATV {
 namespace cuda {
 namespace pw {
+namespace internal {
+struct ForceBreakdown;
+}
 
 /// @brief Result type shared verbatim with the CPU method (energy in Ry).
 using PWResult = ::ATV::cpu::pw::PWResult;
@@ -209,6 +212,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     void validate_components() const override {}
 
   private:
+    friend struct internal::ForceBreakdown;
     void validate_members() const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
@@ -222,10 +226,12 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
         cuda::Frame& frame, int budget,
         std::vector<std::array<double, 3>>* forces_out,
-        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr);
+        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr,
+        internal::ForceBreakdown* breakdown = nullptr);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
-                          std::array<double, 6>* stress_out);
+                          std::array<double, 6>* stress_out,
+                          internal::ForceBreakdown* breakdown = nullptr);
 
     bool built_ = false;
     PWResult result_;

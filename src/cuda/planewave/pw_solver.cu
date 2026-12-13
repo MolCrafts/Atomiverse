@@ -408,7 +408,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
               const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
               cuda::Frame& device, int budget,
               std::vector<std::array<double, 3>>* forces_out,
-              std::array<double, 6>* stress_out, cuda::Frame* force_target) {
+              std::array<double, 6>* stress_out, cuda::Frame* force_target,
+              internal::ForceBreakdown* breakdown) {
     struct ClearCallbacks {
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }
@@ -472,6 +473,9 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     const bool frozen_slice = frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
+    if (breakdown && (!frozen_slice || spin_polarized))
+        throw std::invalid_argument(
+            "CUDA PW force breakdown requires restricted frozen derivatives");
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
             frame, prob.ions, prob.gv0, prob.mesh.gv_k[0], n_bands, xc,
@@ -480,7 +484,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr);
+            den.stream(), forces_out || force_target, stress_out != nullptr,
+            breakdown);
     if (use_smear)
         solver.ensure_ritz_cache();
 
@@ -873,10 +878,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
 
 PWResult& PW::standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
-                          std::array<double, 6>* stress_out) {
+                          std::array<double, 6>* stress_out,
+                          internal::ForceBreakdown* breakdown) {
     if (units::needs_conversion(geometry, "electronic")) {
         auto native = units::convert(geometry, "electronic");
-        return standalone_(native, forces_out, stress_out);
+        return standalone_(native, forces_out, stress_out, breakdown);
     }
     result_ = PWResult{};
     validate_members();
@@ -899,7 +905,8 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     try {
         this->setup_pass(scratch);
         evaluate_(geometry, problem, ws, occupations, this->backend_->context(),
-                  this->backend_->frame(), max_iter, forces_out, stress_out);
+                  this->backend_->frame(), max_iter, forces_out, stress_out,
+                  nullptr, breakdown);
         release_backend_();
     } catch (...) {
         if (loop_)
