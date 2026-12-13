@@ -19,10 +19,6 @@ struct Packet {
     int iterations, error, stopped;
 };
 
-__global__ void active_iteration(cudaGraphConditionalHandle handle, const Packet* packet) {
-    cudaGraphSetConditional(handle, !packet->stopped && !packet->error);
-}
-
 __global__ void assemble(const Complex* potential, const Mode* modes,
                          const int2* differences, int size, double* matrix) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -178,16 +174,18 @@ __global__ void orbital_density(const Complex* grid, const double* weights,
     output[point] = total / volume;
 }
 
-__global__ void accept(Packet* packet, const double* terms, int iteration,
-                       double tolerance, double ionic, double width) {
-    if (iteration < 0) {
-        packet->energy = packet->band - terms[1] - terms[2] + terms[0] + ionic - width * packet->entropy;
-    } else if (!packet->stopped) {
-        packet->iterations = iteration + 1;
-        packet->residual = terms[4];
-        if (!isfinite(terms[4])) packet->error = 4;
-        packet->stopped = iteration >= 2 && terms[4] < tolerance;
-    }
+__global__ void advance(cudaGraphConditionalHandle handle, Packet* packet,
+                        const double* terms, int budget, double tolerance) {
+    ++packet->iterations;
+    packet->residual = terms[4];
+    if (!isfinite(terms[4])) packet->error = 4;
+    packet->stopped = packet->iterations >= 3 && terms[4] < tolerance;
+    cudaGraphSetConditional(handle, !packet->stopped && !packet->error
+                                       && packet->iterations < budget);
+}
+
+__global__ void final_energy(Packet* packet, const double* terms, double ionic, double width) {
+    packet->energy = packet->band - terms[1] - terms[2] + terms[0] + ionic - width * packet->entropy;
 }
 
 void check(cusolverStatus_t status) {
@@ -203,8 +201,8 @@ struct GammaMp::Storage {
     cufftHandle transform{};
     cudaGraph_t graph{};
     cudaGraphExec_t executable{};
-    GraphRing iterations;
-    cudaStream_t capture_stream{};
+    cudaGraph_t loop{};
+    cudaGraphExec_t iterations{};
     std::vector<void*> allocations;
     int electrons;
     size_t workspace{};
@@ -223,8 +221,8 @@ struct GammaMp::Storage {
         return memory;
     }
     ~Storage() {
-        iterations.reset();
-        if (capture_stream) cudaStreamDestroy(capture_stream);
+        if (iterations) cudaGraphExecDestroy(iterations);
+        if (loop) cudaGraphDestroy(loop);
         if (executable) cudaGraphExecDestroy(executable);
         if (graph) cudaGraphDestroy(graph);
         if (transform) cufftDestroy(transform);
@@ -344,42 +342,53 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     }
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &state.graph));
     ATV_CUDA_CHECK(cudaGraphInstantiate(&state.executable, state.graph, 0));
-    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&state.capture_stream, cudaStreamNonBlocking));
-    state.iterations.build([&] {
-        cudaGraph_t gated{};
-        ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-        try {
-            graph_capture::splice_if(stream, state.capture_stream,
-                [&](cudaGraphConditionalHandle handle) {
-                    active_iteration<<<1, 1, 0, stream>>>(handle, state.packet);
-                    ATV_CUDA_CHECK(cudaGetLastError());
-                }, [&](cudaStream_t side) { graph_capture::splice(side, state.graph); });
-        } catch (...) {
-            cudaStreamEndCapture(stream, &gated);
-            if (gated) cudaGraphDestroy(gated);
-            throw;
-        }
-        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &gated));
-        return gated;
-    });
 }
 
-void GammaMp::diagonalize() {
-    ATV_CUDA_CHECK(data_->iterations.launch(data_->stream));
-}
-
-void GammaMp::mix(int iteration, double tolerance) {
+void GammaMp::prepare_loop(int budget, double tolerance) {
     auto& state = *data_;
-    density_.mix_spin(iteration, &state.packet->stopped);
-    accept<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_, iteration, tolerance, state.ionic, state.width);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    const auto stream = state.stream;
+    constexpr size_t workspace_bytes = 4 * 1024 * 1024;
+    if (!density_.graph_workspace_)
+        ATV_CUDA_CHECK(cudaMalloc(&density_.graph_workspace_, workspace_bytes));
+    if (cublasSetWorkspace(density_.blas_, density_.graph_workspace_, workspace_bytes)
+        != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("Gamma MP mixer workspace setup");
+    ATV_CUDA_CHECK(cudaGraphCreate(&state.loop, 0));
+    cudaGraphConditionalHandle handle;
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, state.loop, budget > 0,
+                                                    cudaGraphCondAssignDefault));
+    cudaGraphNodeParams params{};
+    params.type = cudaGraphNodeTypeConditional;
+    params.conditional.handle = handle;
+    params.conditional.type = cudaGraphCondTypeWhile;
+    params.conditional.size = 1;
+    cudaGraphNode_t node{};
+    ATV_CUDA_CHECK(cudaGraphAddNode(&node, state.loop, nullptr, nullptr, 0, &params));
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, params.conditional.phGraph_out[0],
+        nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
+    cudaGraph_t body{};
+    try {
+        graph_capture::splice(stream, state.graph);
+        density_.mix_spin(0, &state.packet->iterations);
+        advance<<<1, 1, 0, stream>>>(handle, state.packet, density_.d_scalars_, budget, tolerance);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    } catch (...) {
+        cudaStreamEndCapture(stream, &body);
+        throw;
+    }
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&state.iterations, state.loop, 0));
+}
+
+void GammaMp::launch() {
+    ATV_CUDA_CHECK(cudaGraphLaunch(data_->iterations, data_->stream));
 }
 
 GammaState GammaMp::retrieve(cpu::pw::PWResult& result, double& residual) {
     auto& state = *data_;
     ATV_CUDA_CHECK(cudaGraphLaunch(state.executable, state.stream));
     density_.reduce_spin_device(state.volume);
-    accept<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_, -1, 0., state.ionic, state.width);
+    final_energy<<<1, 1, 0, state.stream>>>(state.packet, density_.d_scalars_, state.ionic, state.width);
     Packet host{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(&host, state.packet, sizeof(host), cudaMemcpyDeviceToHost, state.stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(state.stream));

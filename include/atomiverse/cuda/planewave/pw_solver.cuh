@@ -210,6 +210,11 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
 
   private:
     void validate_members() const;
+    int band_count_(const cpu::pw::internal::PWSetup& problem,
+                    const std::array<int, 2>& occupations) const;
+    bool direct_gamma_(const cpu::pw::internal::PWSetup& problem,
+                       const std::array<int, 2>& occupations,
+                       int budget) const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
     std::array<int, 2>

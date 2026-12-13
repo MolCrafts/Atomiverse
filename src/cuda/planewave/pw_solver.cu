@@ -62,6 +62,7 @@
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -202,6 +203,7 @@ __global__ void accumulate_scalars(SystemScalars* scalars,
 } // namespace
 
 struct PwLoopState {
+    std::optional<internal::FrozenLocalTable> local_table;
     Step veff, diagonalize, density, mix;
     std::function<void()> retrieve;
     bool gate = false;
@@ -212,6 +214,7 @@ struct PwLoopState {
     PwStage mix_stage{mix, ATV::pw::Phase::mix, "pw_mix_stage"};
     PwConverged criterion{gate};
     void clear() {
+        local_table.reset();
         veff = {};
         diagonalize = {};
         density = {};
@@ -413,6 +416,33 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame,
     return {n_alpha, n_beta};
 }
 
+int PW::band_count_(const cpu::pw::internal::PWSetup& prob,
+                    const std::array<int, 2>& occupations) const {
+    const int occupied = spin_polarized
+                             ? std::max({occupations[0], occupations[1], 1})
+                             : prob.n_bands;
+    if (smearing == electronic::Smearing::none)
+        return occupied;
+    const int minimum = std::max((prob.ions.n_elec + 1) / 2, 1);
+    return std::max(occupied, minimum + std::max(extra_bands, 0));
+}
+
+bool PW::direct_gamma_(const cpu::pw::internal::PWSetup& prob,
+                       const std::array<int, 2>& occupations, int budget) const {
+    return this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
+           && this->pending_.size() == 4 && budget != 0 && spin_polarized
+           && occupations[0] > 0 && occupations[1] > 0
+           && prob.mesh.kg.kpoints.size() == 1
+           && smearing == electronic::Smearing::methfessel_paxton
+           && mp_order == 1 && xc == cpu::xc::XCType::LSDA
+           && pulay_depth <= 8 && band_count_(prob, occupations) <= 16
+           && prob.mesh.gv_k[0].kvec.norm_squared() == 0
+           && prob.mesh.gv_k[0].count() <= 128
+           && std::all_of(prob.mesh.kb_proj_k[0].begin(),
+                          prob.mesh.kb_proj_k[0].end(),
+                          [](const auto& atom) { return atom.empty(); });
+}
+
 PW::DerivativePublication
 PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
               cpu::pw::internal::PWWorkspace& ws,
@@ -439,12 +469,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     // Band count: fixed occ uses n_elec/2 (or max spin channel); smear uses
     // ceil(n_e/2) + extra_bands so empty states sit near E_F for the μ search.
-    int n_bands =
-        spin_polarized ? std::max(std::max(n_alpha, n_beta), 1) : prob.n_bands;
-    if (use_smear) {
-        const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
-        n_bands = std::max({n_bands, n_occ_ceil + std::max(extra_bands, 0), 1});
-    }
+    const int n_bands = band_count_(prob, spin_occupations);
     const AccReal vol_bohr = prob.ions.vol_bohr;
     // The prepared cell volume is
     // stable for the whole run; the k-loop no longer touches ws at all.
@@ -482,17 +507,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     bool direct = false;
 #ifndef ATV_GPU_HIP
     std::unique_ptr<internal::GammaMp> gamma;
-    direct = this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
-             && this->pending_.size() == 4 && budget != 0 && spin_polarized
-             && n_alpha > 0 && n_beta > 0 && n_kpts == 1
-             && smearing == electronic::Smearing::methfessel_paxton
-             && mp_order == 1 && xc == cpu::xc::XCType::LSDA
-             && pulay_depth <= 8 && n_bands <= 16
-             && prob.mesh.gv_k[0].kvec.norm_squared() == 0
-             && prob.mesh.gv_k[0].count() <= 128
-             && std::all_of(prob.mesh.kb_proj_k[0].begin(),
-                            prob.mesh.kb_proj_k[0].end(),
-                            [](const auto& atom) { return atom.empty(); });
+    direct = direct_gamma_(prob, spin_occupations, budget);
     if (direct)
         gamma = std::make_unique<internal::GammaMp>(den, prob, n_bands,
                                                     degauss_ha);
@@ -511,7 +526,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr);
+            den.stream(), forces_out || force_target, stress_out != nullptr,
+            std::move(loop_->local_table));
     if (use_smear && !direct)
         solver.ensure_ritz_cache();
 
@@ -524,12 +540,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     AccReal mu_ha = 0, n_occ_total = 0;
 #ifndef ATV_GPU_HIP
     if (direct) {
-        loop_->diagonalize = [&](int) { gamma->diagonalize(); };
-        loop_->mix = [&](int iteration) { gamma->mix(iteration, tol); };
+        gamma->prepare_loop(budget < 0 ? max_iter : budget, tol);
+        loop_->diagonalize = [&](int) { gamma->launch(); };
         loop_->retrieve = [&] {
             final_gamma = gamma->retrieve(result_, this->metrics_.residual);
         };
-        drive_stages_(ctx, device, budget);
+        drive_stages_(ctx, device, 1);
     } else
 #endif
     if (spin_polarized && use_smear) {
@@ -933,13 +949,30 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     cuda::Driver<ATV::pw::Phase>::build();
     cpu::pw::internal::PWSetup problem;
     cpu::pw::internal::PWWorkspace ws;
-    const auto occupations = prepare_(geometry, problem, ws);
+    std::array<int, 2> occupations;
+    std::optional<internal::FrozenLocalTable> table;
+#if !defined(ATV_HAS_MPI) && !defined(ATV_GPU_HIP)
+    if ((forces_out || stress_out) && spin_polarized
+        && smearing == electronic::Smearing::methfessel_paxton
+        && xc == cpu::xc::XCType::LSDA && mp_order == 1) {
+        auto preparation = std::async(std::launch::async, [&] {
+            occupations = prepare_(geometry, problem, ws);
+            if (direct_gamma_(problem, occupations, max_iter))
+                table.emplace(problem.ions, problem.gv0, stress_out != nullptr);
+        });
+        const auto initialization = cudaFree(nullptr);
+        preparation.get();
+        ATV_CUDA_CHECK(initialization);
+    } else
+#endif
+        occupations = prepare_(geometry, problem, ws);
     built_ = true;
     // Materialize the actual input system, never an empty scheduling Frame.
     // The caller's arrays and metadata are published only by its chosen entry.
     cpu::Frame scratch(geometry);
     try {
         this->setup_pass(scratch);
+        loop_->local_table = std::move(table);
         evaluate_(geometry, problem, ws, occupations, this->backend_->context(),
                   this->backend_->frame(), max_iter, forces_out, stress_out);
         release_backend_();

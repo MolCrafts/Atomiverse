@@ -301,12 +301,13 @@ class DeviceDensity {
 
   private:
     friend class GammaMp;
-    void mix_spin(int iter, const int* stopped);
+    void mix_spin(int host_iter, const int* device_iter);
     void reduce_spin_device(double vol_bohr);
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count, bool resident = false);
+                     const cufftDoubleComplex* input, int count,
+                     const int* device_iter = nullptr);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;
@@ -321,6 +322,7 @@ class DeviceDensity {
     FFTPlan3D xc_fft_; ///< CPU-matched private padded XC quadrature.
     cufftHandle spin_forward_ = 0, spin_inverse_ = 0;
     cublasHandle_t blas_ = nullptr;
+    unsigned char* graph_workspace_ = nullptr;
 
     // Density-sphere arrays (ng0_)
     int* d_h_ = nullptr;
