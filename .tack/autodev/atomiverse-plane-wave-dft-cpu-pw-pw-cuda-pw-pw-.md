@@ -7,10 +7,21 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 3 · 2026-12-14 · `dev` at `0ce2b0601` · **41 open** after ranks 1 and 2 moved to done.
-Carry forward 42 unresolved items and add intersite Hubbard V. Count the
-verification blocks at ranks 3 and 6 once. The two wave 2 completions are
-branch results, not merged dev capability; neither is scheduled again.
+Wave 4 · 2026-12-14 · `dev` at `be7fe3227` · **44 open**. Retain 41
+unresolved entries, counting the two verification blocks once each, and
+add standalone PW92, slab sawtooth fields and charged gates. The four
+wave 2–3 results remain on kept branches, not merged dev functionality.
+Do not reschedule them or edit their files, including the WIP deltas.
+
+Ranks 1–2 are the independent build wave. Both corrections depend on
+geometry, not the orbitals: compose separate additive potentials with PW
+in the existing outer Driver. Use the CPU/CUDA potentials source globs
+(`CMakeLists.txt:557`, `:671`) with POTENTIALS and PW enabled. Keep separate
+stems, API pages, case directories and capture scripts. No solver, shared
+registration, roadmap or common harness edits. Measure one SCF plus all
+corrections, never a postprocessed sum or just the dispersion kernel.
+The higher-priority stress and Hamiltonian work below needs solver, setup,
+projector or density files owned by the kept branches.
 
 On dev `src/cpu/planewave/pw_solver.cpp:1114` limits analytic MP1 to
 actual Γ PBE; the fixed empty-spin exception is narrower still. Ranks 3–6
@@ -28,7 +39,30 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. CUDA must also be at least 1.20x faster than QE.
 Report speed separately from step status; only the workflow judges speed.
 Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
-qualified. Check those sources before transplanting algorithms.
+qualified. Source checked at tag `qe-7.6` (`9f93dde`). For ranks 1–2 use
+one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Run
+`/usr/local/bin/pw.x -in qe.in` in each variant directory and the matching
+`./<stem>_bench --backend cpu|cuda --input qe.in` (new case-local targets).
+Pin raw QE output offline. Require nonzero correction signals and compare
+on/off differences as well as absolute totals under the same gates.
+
+1. `pw-periodic-dispersion` (cpu, cuda) — Periodic D3 zero and BJ damping
+   on skew displaced PBE water dimers, with and without three-body terms.
+   Include coordination-number derivatives and direct triplet virials;
+   the private GPW tensor lacks the latter (roadmap §3). Follow
+   `electrons.f90:580` (`dftd3_pbc_dispersion`), `forces.f90:181` and
+   `stress.f90:140` (`dftd3_pbc_gdisp`). Own `periodic_d3` under each
+   backend's potentials tree, `docs/api/electronic.md`, `regressions/pw/d3/`
+   and `tools/qe_oracle/inputs/pw-d3/`. Reuse image and coordination work
+   across energy, Cartesian gradients and cell gradients.
+2. `pw-d2-dispersion` (cpu, cuda) — Periodic London D2 on skew displaced
+   PBE SiC with explicit species parameters, scaling and image cutoff.
+   Exercise unlike pairs across a boundary, self images and nonzero shear;
+   fuse energy, force and virial in one image traversal. Follow
+   `electrons.f90:565` (`energy_london`), `forces.f90:164` (`force_london`)
+   and `stress.f90:129` (`stres_london`). Own `periodic_d2` under each
+   backend's potentials tree, `docs/api/dynamics.md`, `regressions/pw/d2/`
+   and `tools/qe_oracle/inputs/pw-d2/`. No dependency on rank 1.
 
 3. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
@@ -97,9 +131,10 @@ qualified. Check those sources before transplanting algorithms.
 22. `pw-periodic-xc-provider` (cpu, cuda) — Admit batched external XC in
     PW with spin/sigma derivatives and matching energy-density units. Pin a
     provider-driven spin GGA against QE, proving the builtin was not used.
-23. `pw-periodic-dispersion` (cpu, cuda) — Qualify periodic D3 through PW
-    with matched damping and three-body settings, including image forces
-    and cell derivatives. Require a nonzero correction versus dispersion off.
+23. `pw-standalone-pw92` (cpu, cuda) — Expose Slater/PW92 independently
+    of VWN5 and PBE. Re-pin displaced Si and spin-polarized H₃ with QE's
+    printed XC identity and a VWN control. `regressions/pw/rks/REFERENCE.md:5`
+    rejects the historical Si timing twins; PBE's internal PW92 is not LDA.
 24. `pw-nonlocal-correlation` (cpu, cuda) — Bring self-consistent vdW-DF
     and rVV10 to PW. Check each on a skew layered cell with nonzero
     interlayer force and shear; neither GPW nor pairwise D3 qualifies.
@@ -138,9 +173,11 @@ qualified. Check those sources before transplanting algorithms.
 33. `pw-xdm` (cpu, cuda) — Match `vdw_corr='xdm'` with identical functional,
     damping parameters and free-atom data. Require a live correction-on/off
     pair, not the reimplementation pins flagged in roadmap §7.
-34. `pw-d2-dispersion` (cpu, cuda) — Match `Modules/mm_dispersion.f90`
-    on a mixed-species periodic cell with explicit London parameters and
-    cutoff. Exercise cross-boundary pairs and nonzero shear separately from D3.
+34. `pw-slab-electric-field` (cpu, cuda) — Match `tefield` and `dipfield`
+    on an asymmetric slab, with the sawtooth discontinuity in vacuum.
+    Compare opposite fields and dipole correction on/off. See `v_of_rho.f90:93`
+    and `forces.f90:281`. Require six live printed stresses; distinguish
+    the printed tensor from a full field derivative. Not Berry enthalpy.
 35. `pw-dfpt-cuda` (cuda) — Match CPU fixed/FD/Gaussian Γ and finite-q
     response separately from signed MP. Require independent dynamical
     matrices from QE phonons in addition to the ground-state gate.
@@ -161,9 +198,9 @@ qualified. Check those sources before transplanting algorithms.
     live QE. Requires a multi-device allocation beyond the one-A100 recipe.
 41. `pw-berry-electric-field` (cpu, cuda) — Match self-consistent `lelfield`
     electric enthalpy on a displaced insulating NC cell at zero and opposite
-    fields. Check ionic forces and electronic plus ionic field stress against
-    `forces.f90:forces` and `stress.f90:stress`. QE 7.6 returns without a
-    tensor for USPP with Berry fields. Frozen-potential polarization in
+    fields. Check ionic forces and the printed tensor. `stress.f90:169`
+    disables both explicit field stress calls; a match cannot certify those
+    terms. USPP with Berry fields returns no tensor. Frozen-potential polarization in
     `src/cpu/planewave/berry_polarization.cpp:118` and rank 37 do not feed
     the field back into the orbitals.
 42. `pw-3d-rism` (cpu, cuda) — Couple periodic PW density to a converged
@@ -178,6 +215,11 @@ qualified. Check those sources before transplanting algorithms.
     require a nonzero intersite signal, forces and shear. See QE 7.6
     `force_hub.f90:dngdtau_k` and `stres_hub.f90:dngdepsilon_k`.
     Use one OpenMP thread for the QE force path and both participants.
+44. `pw-charged-gate` (cpu, cuda) — After fixed charge, match QE's planar
+    countercharge at two `zgate` positions on a charged slab with orthogonal
+    z axis. Include ion–gate and gate self-energy and `forcegate` from
+    `add_gatefield.f90:add_gatefield`. Require all six printed stresses
+    before qualification. Uniform background alone does not reproduce it.
 
 ## in_progress
 
