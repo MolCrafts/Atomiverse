@@ -8,6 +8,7 @@
 /// Collinear spin-GGA (same as GPW `xc_grid_gga_spin`):
 ///   v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 
 #include <algorithm>
@@ -314,23 +315,47 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     const AccReal* gradients[3] = {grad_x_.data(), grad_y_.data(),
                                    grad_z_.data()};
     AccReal* fluxes[3] = {fx, fy, fz};
+    if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
+        throw std::invalid_argument("PW XC: expected a built-in functional");
+    auto* point_energy = div_r_.data();
+    constexpr int block_size = 2048;
+    const int blocks = 1 + (nr - 1) / block_size;
+#ifdef _OPENMP
+    const bool parallel = device::team_for(nr, block_size) > 1;
+#pragma omp parallel for schedule(static, 1) ordered if (parallel)
+#endif
+    for (int block = 0; block < blocks; ++block) {
+        std::array<AccReal, 6> block_virial{};
+        const int begin = block * block_size;
+        const int end = begin + std::min(block_size, nr - begin);
+        for (int index = begin; index < end; ++index) {
+            XcPointInput input;
+            input.rho[0] = input.rho[1] = static_cast<double>(rho_r[index]) / 2;
+            if (gga)
+                for (int axis = 0; axis < 3; ++axis)
+                    input.gradient[0][axis] = input.gradient[1][axis] =
+                        static_cast<double>(gradients[axis][index]) / 2;
+            const auto point = evaluate_point(xc, gga, input);
+            add_point_virial(input, point, dV, block_virial);
+            vxc_r[index] = point.potential[0];
+            point_energy[index] = point.energy;
+            if (gga)
+                for (int axis = 0; axis < 3; ++axis)
+                    fluxes[axis][index] = point.flux[0][axis];
+        }
+#ifdef _OPENMP
+#pragma omp ordered
+#endif
+        {
+            for (std::size_t lane = 0; lane < virial.size(); ++lane)
+                virial[lane] += block_virial[lane];
+        }
+    }
     for (int i = 0; i < nr; ++i) {
-        XcPointInput input;
-        input.rho[0] = input.rho[1] = static_cast<double>(rho_r[i]) / 2;
-        if (gga)
-            for (int d = 0; d < 3; ++d)
-                input.gradient[0][d] = input.gradient[1][d] =
-                    static_cast<double>(gradients[d][i]) / 2;
-        const auto point = evaluate_point(xc, gga, input);
-        add_point_virial(input, point, dV, virial);
-        vxc_r[i] = point.potential[0];
-        const AccReal contribution = point.energy * dV - energy_compensation;
+        const AccReal contribution = point_energy[i] * dV - energy_compensation;
         const AccReal updated_energy = E_xc + contribution;
         energy_compensation = (updated_energy - E_xc) - contribution;
         E_xc = updated_energy;
-        if (gga)
-            for (int d = 0; d < 3; ++d)
-                fluxes[d][i] = point.flux[0][d];
     }
     ws.E_xc = E_xc;
 
