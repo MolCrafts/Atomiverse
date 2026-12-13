@@ -577,8 +577,7 @@ Complete-method solves stay outside unit tests: archived cases go to
   are retained. The 1487-source CPU wave covers 84 groups/126 rank records,
   281 units and 16 private artifact identities, including relocated replay.
   Three original parser-helper exits remain failed; seven same-log strict
-  recollections pass without another SCF. The LSDA compressed-strain failure
-  and broader MP/response gaps remain open.
+  recollections pass without another SCF. This wave did not cover LSDA.
 - [x] `pw-analytic-stress-cpu-gamma-rks-mp1-pbe`: restricted MP1 PBE at
   actual Gamma passes the Si2 12-Ry/.02-Ry/six-band matched-QE envelope.
   Actual occupations below zero and above two retain degeneracy two,
@@ -590,8 +589,13 @@ Complete-method solves stay outside unit tests: archived cases go to
   Its current-library mathematical oracle is separately linked against the
   normal build's actual Rust/vendor/bridge dependencies. Independent review
   and relocated parser replay hide the original repository, molpy and SDK.
-  Earlier declaration/tool refusals remain recorded; other MP domains and
-  the LSDA signed-density boundary remain open.
+  Earlier declaration/tool refusals remain recorded.
+- [x] `pw-mp-density-boundary` (CPU): actual Γ populated UKS LSDA MP1
+  uses the signed endpoint tangent and final-band tensor. Skew H₃ at
+  0.04 Ry passes live QE 7.6 energy, all nine forces and six stresses at
+  reference and ±0.002 xx strain, plus an independent fixed-basis σxx
+  derivative. See `regressions/pw/mp-density-boundary/REFERENCE.md`.
+  CUDA speed, other MP settings and response remain separate.
 - [x] `pw-analytic-stress-cuda-gamma-uks`: two immutable final spin ensembles,
   shared total/spin densities, nonlocal force/tensor accumulation and one
   publication for fixed occupations and nonempty spin channels. The current
@@ -754,11 +758,11 @@ records LSDA/PBE × FD/Gaussian/MP1 at Γ on skew H₃. All six reference-cell
 energies and six-component stress tensors pass matched actual QE 7.6 pins:
 maximum errors 1.193e-6 Ha and 1.984e-5 eV/Å³. Five independent full-SCF
 simple-deformation checks pass within 4.162e-7 eV/Å³, and both FD rotation
-checks within 3.365e-7 eV/Å³. The LSDA-MP compressed sample does not converge;
-the complete matrix remains explicitly failed. Stress now retains the
-reference integer basis and FFT shape, accounts for both symmetric-shear
-lanes, and refills the two spin spectra at one chemical potential. This is
-still a numerical frozen-density strain derivative, not closed-form stress.
+checks within 3.365e-7 eV/Å³. The LSDA-MP compressed sample failed in that
+original matrix, before the signed endpoint repair. That calculation retained the
+reference integer basis and FFT shape, accounted for both symmetric-shear
+lanes, and refilled the two spin spectra at one chemical potential. This was
+a numerical frozen-density strain derivative, not closed-form stress.
 The same CPU record compares one and two MPI ranks on a 2×2×2 k mesh:
 energy and stress differences are 3.047e-12 Ha and 2.039e-9 eV/Å³. Its original
 source and cutoff-reselection negative controls retain their expected failures.
@@ -862,8 +866,8 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Capability | Status | Notes |
 | ---------- | :----: | ----- |
 | Analytic ionic forces | ✓ | [pw/rks][pw-rks]: local HF + Ewald symmetry gate; [external NC project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md): local + full off-diagonal KB, all six nonzero Si₂ force components against QE at 1e-4 Ha/Bohr. Broader elements/potentials remain unqualified |
-| Cell stress (one-SCF frozen-density strain FD) | ✓ | Current public diagnostic: fixed reference basis, physical shear and shared-μ spin/smearing free energy at strain step 2e-3. Six Γ reference-cell E/σ QE pins pass; five independent full-SCF deformation checks pass, with the LSDA-MP compressed sample explicitly failed. Not a closed-form tensor |
-| Closed-form analytic cell stress | ◐ | Fixed/FD/Gaussian scoped wave: Γ and supported general-k semilocal RKS/populated UKS share one final-band tensor, with serial/MPI2 and ARM checks. MP1 PBE Γ populated UKS and restricted Si2 additionally pass their declared signed-occupation envelopes. Fixed per-k band indices do not imply a global insulating gap. Other MP and nominally empty fixed/Gaussian channels retain numerical paths; Γ fixed-LSDA Na>0/Nb0 has its own zero-channel tangent qualification |
+| Cell stress (one-SCF frozen-density strain FD) | ✓ | Current public diagnostic: fixed reference basis, physical shear and shared-μ spin/smearing free energy at strain step 2e-3. Six Γ reference-cell E/σ QE pins pass; five independent full-SCF deformation checks pass, with the original LSDA-MP failure superseded by the signed endpoint rerun. Not a closed-form tensor |
+| Closed-form analytic cell stress | ◐ | Fixed/FD/Gaussian scoped wave: Γ and supported general-k semilocal RKS/populated UKS share one final-band tensor, with serial/MPI2 and ARM checks. MP1 PBE Γ populated UKS and restricted Si2 additionally pass their declared signed-occupation envelopes. Γ MP1 LSDA populated UKS passes the skew H₃ boundary case. Fixed per-k band indices do not imply a global insulating gap. Other MP and nominally empty fixed/Gaussian channels retain numerical paths; Γ fixed-LSDA Na>0/Nb0 has its own zero-channel tangent qualification |
 | True GGA PBE + collinear spin-GGA | ✓ | [pw/rks][pw-rks]: symmetry/activation gates; [pw/collinear-spin][pw-spin]: O₂ absolute energy pinned to an actual QE 7.5 run, alongside magnetization and GGA activation |
 | Metallic smearing | ✓ | Current shared implementation: FD/Gaussian/MP occupation, entropy and chemical-potential pins from real QE 7.6; nine variational/endpoint units. Full-SCF stress and response have separate qualification limits |
 | Bands / DOS | ✓ | [pw/bands-dos][pw-bands]; includes spin + metallic sections |
@@ -980,9 +984,9 @@ coverage gaps.
 | Pending matched-model qualification | DFT+U | Gross-Mulliken ATV occupation differs from CP2K's net-Mulliken block. Loose NiO comparisons and ATV finite differences do not close this gap. |
 | Verified model repair, limited scalar boundary parity | Standard CAM-B3LYP | New standard-model evidence passes molecular E/full F and normal-domain scalar/ITYH checks. The original four failed standard-CAM comparisons remain historical records. Three extreme scalar points still differ in underlying B88/LYP/VWN components; they are not marked passed. |
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
-| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ PBE MP1 RKS/populated UKS; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. Other MP, further empty-spin domains and CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
+| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ PBE MP1 RKS/populated UKS plus Γ LSDA MP1 populated UKS on skew H₃; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. Other MP, further empty-spin domains and CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
 | Missing response algorithm | Methfessel–Paxton DFPT | Correct MP ground-state quasi-occupations can be negative or exceed their spin degeneracy. DFPT occupation thresholds and occupied-space projectors assume probability weights; the public phonon interface rejects MP at all q and spin settings before SCF. Ground-state E/F/σ qualification does not extend to response. |
-| Unclosed convergence boundary | LSDA × MP signed density near zero | The H₃ MP1/.04-Ry simple −xx strain sample fails joint density tol 1e-9 at both 250 and 1000 iterations. A quadrature spin density crosses zero and its clipped-functional potential jumps between about −.0444 Ha and zero. Inner Ritz residuals meet 1e-10; 716 exact-spectrum QE replays and tighter-root checks exclude a chemical-potential branch/precision defect. This independent full-SCF FD row remains failed. Removing the potential clip would break the existing energy derivative; a consistent XC extension or constrained solver is still required. |
+| Verified repaired slice | LSDA × MP signed density near zero | The clipped H₃ −xx control still exhausts 250 iterations. The variational LSDA endpoint converges in 19 and the CPU analytic σxx differs from the fixed-basis full-SCF derivative by 4.06e-7 eV/Å³. This covers Γ UKS MP1 at 0.04 Ry only. |
 | Verified repaired slice | Molecular spherical XC forces and range-separated integrals | CPU evidence: correct Cartesian density dual, erf Rys-root mapping and analytic derivatives, and the missing UKS long-range term. The follow-up standard-CAM repair has its own separate evidence; the earlier native-composition FD checks do not substitute for standard-functional pins. |
 | Verified repaired slice | CUDA PW XC quadrature and derivative results | GH200 evidence: 37 actual units, public result/reuse checks, builtin Si₂ QE E/full-F pin, original-source negative control and zero-error padded-stage memcheck. Private LSDA/PBE quadrature now matches CPU; force/stress results carry their own SCF status. Spin×smearing stress rejects the missing occupation derivative path. No GPW or general device-residency qualification follows from these checks. |
 | Pending public-consumer coverage | GPW dispersion forces/stress | 17 CPU section sources across D3, TS, MBD, Hirshfeld and XDM still include `internal/`. Their energy pins do not certify the whole F/σ surface. |

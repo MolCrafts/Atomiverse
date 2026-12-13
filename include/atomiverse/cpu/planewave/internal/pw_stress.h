@@ -15,6 +15,9 @@ namespace internal {
 struct PWStrainReference;
 struct PWDensityView;
 
+bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
+                         int order, bool gamma_only);
+
 /// @brief Frozen-density NSCF strain-FD stress σ [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 ///
 /// One reference SCF then 12 NSCF evaluations under symmetric strain at

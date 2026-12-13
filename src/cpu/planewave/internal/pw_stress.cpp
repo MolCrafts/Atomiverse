@@ -443,6 +443,13 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
 
 } // namespace
 
+bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
+                         int order, bool gamma_only) {
+    return order == 1 && gamma_only
+           && (functional == cpu::xc::XCType::PBE
+               || (spin_polarized && functional == cpu::xc::XCType::LSDA));
+}
+
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
                                         const PW& method, double h) {
     if (frame.nlocal() <= 0)

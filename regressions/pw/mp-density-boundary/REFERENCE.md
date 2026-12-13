@@ -91,7 +91,7 @@ only the pre-loop setup call in the diagnostic build of `pw_solver.cpp`
 `MP_FIXED_REFERENCE` names the reference deck for those two extra SCFs.
 Without it the shim delegates to normal setup. This control is distinct from
 the native, independently enumerated E/F/σ comparisons and the production
-frozen-density stress epilogue. The stress workspace must load the two spin
+stress epilogue. The numerical fallback must load the two spin
 channels **before** XC prepares its channel-dependent FFT buffers.
 
 The diagnostic executable links `atomiverse`, C++20, with GCC
@@ -103,6 +103,24 @@ only iteration statistics; `all` requests the complete E/F/σ calculation.
 runs from the staged directory containing `diagnostics.json`; the timed build
 has neither the setup redirection nor instrumentation. Every repetition uses
 a new process and fresh QE scratch. No CTest entry runs this experiment.
+
+## Stationary MP1 derivative
+
+For actual Γ with initially populated UKS channels, use the converged LSDA
+spin densities and a single `extract_final_bands` for both derivatives.
+With `x = (μ − ε)/σ`, QE 7.6 `Modules/wgauss.f90:wgauss` and
+`Modules/w1gauss.f90:w1gauss` give `f = erfc(−x)/2 + x exp(−x²)/(2√π)`
+and `C = σ exp(−x²)(2x²−1)/(4√π)`. At fixed width, `dC = σ x df`, so
+`Σ wk (ε df + dC) = μ dN = 0` across **both** spins. No extra entropy
+virial enters `assemble_frozen_functional_virial`. Kinetic and projector
+terms use signed `wk f`; the LSDA pressure uses the signed contraction
+above. The remaining terms are local ionic, Hartree and ion-ion derivatives.
+The H deck has no nonlocal projectors. Reuse the ion sum for forces.
+For B spin orbitals, G wave modes and R quadrature points the kinetic
+contraction costs O(BG) and the LSDA point sum O(R) after FFTs. All six
+components share these passes instead of twelve strained NSCF evaluations.
+This does not extend the MP1 admission to restricted LSDA, shifted points,
+multi-k meshes or higher orders.
 
 ## 2026-12-13 CPU evidence
 
@@ -192,3 +210,29 @@ Under `/mdata/lijichen/molcrafts/.tack-autodev-runs/` both jobs ended in
   `run.sh` reproduces the comparison. The staged `negative.log` and
   `results.json` under `.molq/jobs/9dd9de207f6f4a03a99bb736a734653f/`
   retain the control, per-run times, native vectors and component errors.
+
+## 2026-12-13 CPU analytic tensor rerun
+
+Tack `c-93846cad-0e9` succeeded in
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/mp-boundary-cpu-r12`, run
+`20d59c7785084eabbf95c9d78971ac89`. Same image, one rank and one thread
+per library as above. `run.sh` and `probe.cmake` link the setup shim and
+instrumented solver, Davidson and XC objects into `mp_trace` separately;
+neither `atv_tests` nor timed `mp_boundary` links those objects. Disabling
+LSDA admission failed the new positive unit and reproduced numerical σxx
+−0.0452796988. Clipping the diagnostic XC exhausted 250 steps at 2.4811e-8
+with 40 crossings at alpha 7844 in the last 100 steps. Restoring the tensor
+and tangent passed 30 scoped tests and all five SCFs (18/18/19 native,
+18/19 fixed, maximum Ritz residual 8.898e-11).
+
+| State | Energy error (Ha) | Max force error (Ha/Bohr) | Max stress error (eV/Å³) | Median CPU / QE (s) | Comparison |
+| --- | ---: | ---: | ---: | ---: | --- |
+| reference | 1.6925e-7 | 2.3090e-6 | 1.4731e-6 | 0.4740 / 5.5937 | 11.80x faster than QE |
+| plus-xx | 1.8272e-7 | 2.3917e-6 | 1.4749e-6 | 0.4753 / 5.5416 | 11.66x faster than QE |
+| minus-xx | 1.5553e-7 | 2.1834e-6 | 1.2201e-6 | 0.4869 / 5.7729 | 11.86x faster than QE |
+
+Analytic σxx −0.04527921054 versus fixed-basis −0.04527961601 eV/Å³.
+`tensor/` holds fresh QE pins and hashes, diagnostic traces summarized by
+state, and JSON lines with all native vectors, three paired fresh-process
+times and both strain checks. No profiling was enabled (zero profile fields
+are placeholders). No CUDA measurement in this rerun.
