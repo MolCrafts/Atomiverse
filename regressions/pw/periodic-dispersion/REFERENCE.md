@@ -172,3 +172,30 @@ Wall seconds including startup, one joint solve per process:
 | water-bj-atm | 6.3377 | 2.1868 | 1.3643 | 1.60x faster than CPU |
 | hydrogen-zero-atm | 5.0551 | 1.6014 | 0.9301 | 1.72x faster than CPU |
 | dense-zero-atm | 10.1623 | 1.2780 | 1.0272 | 1.24x faster than CPU |
+
+### Exact radial reuse in shared PW setup
+
+For fixed species and volume the screened local transform in
+`nc_vloc_to_gspace` is radial: `V(G) = F(sqrt(G·G))`. The G list is sorted
+by squared norm. Reuse the preceding value only for exactly equal radii,
+including opposite vectors in skew cells. This preserves the quadrature
+and zero-mode convention without interpolation. For N vectors, S consecutive
+shells and R radial samples, work falls from O(NR) to O(N + SR) with O(1)
+extra storage. The D3 terms and SCF thresholds are unchanged.
+
+Tack `c-8f350f60-17d` (`pw-periodic-dispersion-both-opt1b`) used one rank,
+one OpenMP and one OpenBLAS thread on an A100 pod. The instrumented CPU
+process stopped early; 71 of 422 collected stacks included the local
+transform. Timings below are separate, uninstrumented wall seconds for
+complete dimer solves, best of three after warm-up.
+
+| Damping | QE 7.6 | CPU before | CPU after | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BJ | 7.5034 | 3.7166 | 3.4090 | 2.0447 | 1.8799 |
+| BJ + ATM | 8.8007 | 3.8637 | 3.5389 | 2.0236 | 1.9399 |
+| Zero | 7.6093 | 3.7388 | 3.4073 | 1.9978 | 1.8859 |
+| Zero + ATM | 8.6302 | 3.8604 | 3.5482 | 2.0202 | 1.9261 |
+
+Across the 15 archived inputs and five dimer decks, maximum absolute errors
+against live QE over both backends were below 1.79e-6 Ha, 8.67e-6 Ha/Bohr
+and 8.90e-6 eV/Å³. All correction differences passed separately.

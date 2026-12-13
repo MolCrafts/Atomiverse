@@ -291,9 +291,13 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
+    AccReal previous_radius = -1;
     for (int ig = 0; ig < gv.count(); ++ig) {
-        AccReal G = std::sqrt(gv.g[ig].norm_squared());
-        vg[ig] = nc_vloc_fourier_value(upf, G, omega);
+        const AccReal radius = std::sqrt(gv.g[ig].norm_squared());
+        vg[ig] = radius == previous_radius
+                     ? vg[ig - 1]
+                     : nc_vloc_fourier_value(upf, radius, omega);
+        previous_radius = radius;
     }
     return vg;
 }
