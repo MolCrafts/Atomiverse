@@ -166,6 +166,18 @@ void validate_density_modes(const PWWorkspace& ws) {
                                         "the base-grid Nyquist plane");
 }
 
+struct QuadratureGrid {
+    int nx, ny, nz;
+
+    QuadratureGrid(const PWWorkspace& ws, bool gga)
+        : nx(xc_quadrature_dimension(ws.fft_nx, gga, ws.gvec)),
+          ny(xc_quadrature_dimension(ws.fft_ny, gga, ws.gvec)),
+          nz(xc_quadrature_dimension(ws.fft_nz, gga, ws.gvec)) {}
+
+    bool matches(const std::unique_ptr<FFTPlan3D>& plan) const {
+        return plan && plan->nx() == nx && plan->ny() == ny && plan->nz() == nz;
+    }
+};
 } // namespace
 
 void XCBuilder::prepare(const PWWorkspace& ws) {
@@ -175,20 +187,13 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
     // non-polynomial. Automatic grids use fixed oversampling, with
     // more points for the GGA gradient dependence. Keep these grids fixed
     // throughout energy/potential evaluation and response differences.
-    const int lx = xc_quadrature_dimension(ws.fft_nx, false, ws.gvec),
-              ly = xc_quadrature_dimension(ws.fft_ny, false, ws.gvec),
-              lz = xc_quadrature_dimension(ws.fft_nz, false, ws.gvec);
-    if (!local_quadrature_fft_ || local_quadrature_fft_->nx() != lx
-        || local_quadrature_fft_->ny() != ly
-        || local_quadrature_fft_->nz() != lz)
-        local_quadrature_fft_ = std::make_unique<FFTPlan3D>(lx, ly, lz);
-    const int gx = xc_quadrature_dimension(ws.fft_nx, true, ws.gvec),
-              gy = xc_quadrature_dimension(ws.fft_ny, true, ws.gvec),
-              gz = xc_quadrature_dimension(ws.fft_nz, true, ws.gvec);
-    if (!gradient_quadrature_fft_ || gradient_quadrature_fft_->nx() != gx
-        || gradient_quadrature_fft_->ny() != gy
-        || gradient_quadrature_fft_->nz() != gz)
-        gradient_quadrature_fft_ = std::make_unique<FFTPlan3D>(gx, gy, gz);
+    const QuadratureGrid local(ws, false), gradient(ws, true);
+    if (!local.matches(local_quadrature_fft_))
+        local_quadrature_fft_ =
+            std::make_unique<FFTPlan3D>(local.nx, local.ny, local.nz);
+    if (!gradient.matches(gradient_quadrature_fft_))
+        gradient_quadrature_fft_ =
+            std::make_unique<FFTPlan3D>(gradient.nx, gradient.ny, gradient.nz);
     // One scratch allocation serves both plans; the GGA grid is never smaller.
     const auto nr = static_cast<std::size_t>(gradient_quadrature_fft_->nr());
     const auto nc = static_cast<std::size_t>(gradient_quadrature_fft_->nc());
@@ -221,19 +226,8 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
 }
 
 void XCBuilder::check_prepared(const PWWorkspace& ws) const {
-    if (!local_quadrature_fft_ || !gradient_quadrature_fft_
-        || local_quadrature_fft_->nx()
-               != xc_quadrature_dimension(ws.fft_nx, false, ws.gvec)
-        || local_quadrature_fft_->ny()
-               != xc_quadrature_dimension(ws.fft_ny, false, ws.gvec)
-        || local_quadrature_fft_->nz()
-               != xc_quadrature_dimension(ws.fft_nz, false, ws.gvec)
-        || gradient_quadrature_fft_->nx()
-               != xc_quadrature_dimension(ws.fft_nx, true, ws.gvec)
-        || gradient_quadrature_fft_->ny()
-               != xc_quadrature_dimension(ws.fft_ny, true, ws.gvec)
-        || gradient_quadrature_fft_->nz()
-               != xc_quadrature_dimension(ws.fft_nz, true, ws.gvec)
+    if (!QuadratureGrid(ws, false).matches(local_quadrature_fft_)
+        || !QuadratureGrid(ws, true).matches(gradient_quadrature_fft_)
         || (ws.nspin == 2
             && rho_up_r_.size()
                    < static_cast<std::size_t>(gradient_quadrature_fft_->nr())))

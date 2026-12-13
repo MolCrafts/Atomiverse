@@ -3,8 +3,27 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include <array>
+#include <type_traits>
+#include <unordered_map>
 
 namespace ATV::cpu::pw::internal {
+template <class Transform>
+class RadialShells {
+    using Value = std::invoke_result_t<Transform&, AccReal>;
+    Transform transform_;
+    std::unordered_map<AccReal, Value> values_;
+
+  public:
+    explicit RadialShells(Transform transform) : transform_(transform) {}
+
+    const Value& operator()(AccReal radius) {
+        auto [shell, inserted] = values_.try_emplace(radius);
+        if (inserted)
+            shell->second = transform_(radius);
+        return shell->second;
+    }
+};
+
 struct RegularizedBesselJet {
     AccReal value;        // j_l(x)/x^l, including its finite x=0 limit.
     AccReal slope_over_x; // [d/dx(j_l(x)/x^l)]/x, including x=0 limit.

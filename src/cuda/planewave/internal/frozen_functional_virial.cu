@@ -15,7 +15,6 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
-#include <unordered_map>
 namespace ATV::cuda::pw::internal {
 namespace dev = ::ATV::cuda::pw::internal;
 namespace host = ::ATV::cpu::pw::internal;
@@ -487,17 +486,16 @@ struct FrozenFunctionalWorkspace::Impl {
                 structure.resize(local_extent);
             }
             for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                std::unordered_map<AccReal, host::LocalFourierJet> shells;
+                host::RadialShells local([&](AccReal radius) {
+                    return host::nc_vloc_fourier_jet(*ions.species[kind], radius,
+                                                     ions.vol_bohr);
+                });
                 for (int i = 0; i < ng0; ++i) {
-                    const auto norm = density_modes.g[i].norm();
-                    auto [shell, inserted] = shells.try_emplace(norm);
-                    if (inserted)
-                        shell->second = host::nc_vloc_fourier_jet(
-                            *ions.species[kind], norm, ions.vol_bohr);
+                    const auto& jet = local(density_modes.g[i].norm());
                     const auto j = kind * ng0 + i;
-                    local_value[j] = shell->second.value;
+                    local_value[j] = jet.value;
                     if (need_stress)
-                        local_slope[j] = shell->second.slope;
+                        local_slope[j] = jet.slope;
                 }
             }
             for (int i = 0; i < ng0; ++i) {
@@ -524,16 +522,14 @@ struct FrozenFunctionalWorkspace::Impl {
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
                 for (int j = 0; j < nc->n_proj(); ++j) {
-                    std::unordered_map<AccReal, host::ProjectorRadialJet> shells;
+                    host::RadialShells radial([&](AccReal radius) {
+                        return host::nc_projector_radial_jet(*nc, j, radius);
+                    });
                     for (int i = 0; i < ng; ++i) {
-                        const auto norm = (gv.g[i] + gv.kvec).norm();
-                        auto [shell, inserted] = shells.try_emplace(norm);
-                        if (inserted)
-                            shell->second =
-                                host::nc_projector_radial_jet(*nc, j, norm);
-                        R.push_back(shell->second.value);
+                        const auto& jet = radial((gv.g[i] + gv.kvec).norm());
+                        R.push_back(jet.value);
                         if (need_stress)
-                            slope.push_back(shell->second.slope_over_q);
+                            slope.push_back(jet.slope_over_q);
                     }
                 }
             }
@@ -556,18 +552,15 @@ struct FrozenFunctionalWorkspace::Impl {
             }
             base = std::make_unique<dev::FFTPlan3D>(
                 density_modes.nx, density_modes.ny, density_modes.nz, stream);
-            if (need_stress)
+            if (need_stress) {
+                const bool gga = cpu::xc::is_gga(functional);
+                const auto extent = [&](int size) {
+                    return host::xc_quadrature_dimension(size, gga, &density_modes);
+                };
                 quad = std::make_unique<dev::FFTPlan3D>(
-                    host::xc_quadrature_dimension(density_modes.nx,
-                                                  cpu::xc::is_gga(functional),
-                                                  &density_modes),
-                    host::xc_quadrature_dimension(density_modes.ny,
-                                                  cpu::xc::is_gga(functional),
-                                                  &density_modes),
-                    host::xc_quadrature_dimension(density_modes.nz,
-                                                  cpu::xc::is_gga(functional),
-                                                  &density_modes),
-                    stream);
+                    extent(density_modes.nx), extent(density_modes.ny),
+                    extent(density_modes.nz), stream);
+            }
             blas_check(cublasCreate(&blas));
             blas_check(cublasSetStream(blas, stream));
             blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));

@@ -2,7 +2,6 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include <cmath>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 namespace ATV::cpu::pw::internal {
 namespace {
@@ -58,13 +57,12 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data,
     if (rho.size() != gv.g.size() || !(omega > 0))
         throw std::invalid_argument("local density G/volume mismatch");
     FrozenOperatorVirial out;
-    std::unordered_map<AccReal, LocalFourierJet> shells;
+    RadialShells local([&](AccReal radius) {
+        return nc_vloc_fourier_jet(data, radius, omega);
+    });
     for (int g = 0; g < gv.count(); ++g) {
         const auto norm = gv.g[g].norm();
-        auto [shell, inserted] = shells.try_emplace(norm);
-        if (inserted)
-            shell->second = nc_vloc_fourier_jet(data, norm, omega);
-        const auto& jet = shell->second;
+        const auto& jet = local(norm);
         C structure{};
         for (const auto& r : atoms)
             structure += std::polar(AccReal(1), -gv.g[g].dot(r));
@@ -100,15 +98,13 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
     std::vector<ProjectorCartesianJet> jets(static_cast<std::size_t>(np)
                                             * gv.count());
     for (int p = 0; p < np; ++p) {
-        std::unordered_map<AccReal, ProjectorRadialJet> shells;
+        RadialShells radial([&](AccReal radius) {
+            return nc_projector_radial_jet(data, p, radius);
+        });
         for (int g = 0; g < gv.count(); ++g) {
             const auto momentum = gv.g[g] + gv.kvec;
-            const auto radius = momentum.norm();
-            auto [shell, inserted] = shells.try_emplace(radius);
-            if (inserted)
-                shell->second = nc_projector_radial_jet(data, p, radius);
             jets[p * gv.count() + g] =
-                shell->second.cartesian(data.kb[p].l, momentum);
+                radial(momentum.norm()).cartesian(data.kb[p].l, momentum);
         }
     }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
