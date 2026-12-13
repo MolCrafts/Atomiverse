@@ -20,8 +20,8 @@ for spin in ['rks', 'uks']:
         process = subprocess.run([binary, spin, folder / name / f'Si-{mode}.upf'],
                                  stdout=subprocess.PIPE, text=True)
         elapsed = time.perf_counter() - start
-        print(process.stdout, file=sys.stderr)
         if process.returncode:
+            print(process.stdout, file=sys.stderr)
             passed = False
             continue
         actual = json.loads(process.stdout.strip().splitlines()[-1])

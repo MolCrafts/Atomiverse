@@ -25,6 +25,10 @@ struct FrozenCore {
     std::vector<std::vector<AccReal>> value, derivative;
     std::vector<std::complex<AccReal>> density, radial_over_q;
 
+    AccReal form_factor(std::size_t kind, std::size_t mode) const {
+        return value[kind].empty() ? AccReal(0) : value[kind][shell[mode]];
+    }
+
     void prepare(
         const GVectorList& modes,
         std::span<const std::shared_ptr<const NcPotentialData>> species,

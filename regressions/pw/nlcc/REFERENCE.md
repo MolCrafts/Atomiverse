@@ -121,6 +121,7 @@ Foundation and contributors:
 The CUDA transplant uses `DeviceDensity` for `v_xc` and `gradcorr`, with
 one geometry upload of `set_rhoc` coefficients. `orbital_core_xc` evaluates
 the final orbital density without replacing the SCF valence state.
-`core_tiles` implements `add_nlcc_force` and the radial part of `stres_cc`;
-`add_core_segments` sums atom or species tiles before publication. Only the
+`add_nlcc_force` reuses the local force kernel with the core form factor and
+XC potential. `add_core_virial` contracts the same phase-weighted radial
+derivative as the CPU for the radial part of `stres_cc`. Only the
 FFT uses half-complex storage; neither contraction doubles conjugate pairs.

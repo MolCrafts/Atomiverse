@@ -135,13 +135,14 @@ class DeviceDensity {
     ///        pointwise selected-family evaluation with flux assembly, and
     ///        v_xc −= ∇·flux via three r2c + one c2r transform.
     ///        Restricted path only — collinear uses `exchange_correlation_spin`.
-    void exchange_correlation();
+    void exchange_correlation(const cufftDoubleComplex* density = nullptr);
 
     /// @brief Collinear spin XC: ρ_σ(G)→ρ_σ(r), V_xc^σ / ε_xc / E_xc /
     ///        e_xc_int_spin, then V_xc_σ(G). Mirrors `XCBuilder::step_spin`
     ///        for LSDA and the pure PBE-family spin GGAs (spectral
     ///        ∇ρ_σ + flux divergence).
-    void exchange_correlation_spin();
+    void exchange_correlation_spin(const cufftDoubleComplex* up = nullptr,
+                                   const cufftDoubleComplex* down = nullptr);
 
     struct CoreXC {
         const cufftDoubleComplex *up, *down, *potential;
@@ -306,9 +307,8 @@ class DeviceDensity {
     cudaStream_t stream() const { return stream_; }
 
   private:
-    void evaluate_restricted(const cufftDoubleComplex* density);
-    void evaluate_spin(const cufftDoubleComplex* up,
-                       const cufftDoubleComplex* down);
+    const cufftDoubleComplex* xc_density(const cufftDoubleComplex* valence,
+                                         int channel);
     cufftDoubleComplex *core_ = nullptr, *augmented_ = nullptr;
     void free_all();
     void prepare_spin_mix();

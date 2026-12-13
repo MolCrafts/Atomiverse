@@ -40,13 +40,15 @@ std::string trim(std::string text) {
     return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
-void require_false_attribute(const std::string& line, const char* attribute) {
+bool boolean_attribute(const std::string& line, const char* attribute) {
     auto value = trim(extract_attr(line, attribute));
     for (char& c : value)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (!value.empty() && value != "f" && value != "false" && value != "0")
-        throw std::invalid_argument(std::string("UPF: unsupported channel ")
-                                    + attribute);
+    if (value.empty() || value == "f" || value == "false" || value == "0")
+        return false;
+    if (value == "t" || value == "true" || value == "1")
+        return true;
+    throw std::invalid_argument(std::string("UPF: invalid boolean ") + attribute);
 }
 
 double number_attribute(const std::string& line, const char* attribute) {
@@ -185,13 +187,10 @@ NcPotentialData read_upf_v1(const std::string& path) {
                     "UPF: require an explicitly declared scalar NC potential");
             for (const char* flag :
                  {"is_ultrasoft", "is_paw", "has_so"})
-                require_false_attribute(line, flag);
-            auto core = trim(extract_attr(line, "core_correction"));
-            for (char& letter : core)
-                letter = std::tolower(static_cast<unsigned char>(letter));
-            nlcc = core == "t" || core == "true" || core == "1";
-            if (!nlcc)
-                require_false_attribute(line, "core_correction");
+                if (boolean_attribute(line, flag))
+                    throw std::invalid_argument(
+                        std::string("UPF: unsupported channel ") + flag);
+            nlcc = boolean_attribute(line, "core_correction");
             if (nlcc && !extract_attr(line, "mesh_size").empty()) {
                 mesh_size = integral_attribute(line, "mesh_size", true);
                 if (mesh_size < 3)

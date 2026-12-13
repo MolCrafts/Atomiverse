@@ -611,15 +611,19 @@ void DeviceDensity::hartree() {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DeviceDensity::exchange_correlation() { evaluate_restricted(d_rho_G_); }
+const cufftDoubleComplex*
+DeviceDensity::xc_density(const cufftDoubleComplex* valence, int channel) {
+    if (!core_)
+        return valence;
+    auto* density = augmented_ + channel * ng0_;
+    pack_core<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        valence, core_, spin_ ? .5 : 1., ng0_, density);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    return density;
+}
 
-void DeviceDensity::evaluate_restricted(const cufftDoubleComplex* density) {
-    if (core_) {
-        pack_core<<<n_blocks(ng0_), kBlock, 0, stream_>>>(density, core_, 1.,
-                                                          ng0_, augmented_);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        density = augmented_;
-    }
+void DeviceDensity::exchange_correlation(const cufftDoubleComplex* density) {
+    density = xc_density(density ? density : d_rho_G_, 0);
     const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
     // Interpolate the unchanged density sphere onto private XC quadrature;
@@ -1061,28 +1065,24 @@ void DeviceDensity::sync_total_rho() {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DeviceDensity::exchange_correlation_spin() {
-    evaluate_spin(d_rho_spin_G_[0], d_rho_spin_G_[1]);
-}
-
 DeviceDensity::CoreXC
 DeviceDensity::orbital_core_xc(const cufftDoubleComplex* up,
                                const cufftDoubleComplex* down) {
     if (!core_ || !up || spin_ != (down != nullptr))
         throw std::invalid_argument("PW NLCC: inconsistent orbital density");
     if (spin_) {
-        evaluate_spin(up, down);
+        exchange_correlation_spin(up, down);
         average_potential<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
             d_V_xc_spin_G_[0], d_V_xc_spin_G_[1], ng0_, d_V_xc_G_);
         ATV_CUDA_CHECK(cudaGetLastError());
     } else {
-        evaluate_restricted(up);
+        exchange_correlation(up);
     }
     return {augmented_, spin_ ? augmented_ + ng0_ : nullptr, d_V_xc_G_};
 }
 
-void DeviceDensity::evaluate_spin(const cufftDoubleComplex* up,
-                                  const cufftDoubleComplex* down) {
+void DeviceDensity::exchange_correlation_spin(const cufftDoubleComplex* up,
+                                              const cufftDoubleComplex* down) {
     if (!spin_)
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
@@ -1097,15 +1097,13 @@ void DeviceDensity::evaluate_spin(const cufftDoubleComplex* up,
     const double dV = omega_ / static_cast<double>(nr);
 
     // ρ_σ(G) → ρ_σ(r)
-    const cufftDoubleComplex* valence[] = {up, down};
-    const cufftDoubleComplex* density[] = {up, down};
+    if ((up == nullptr) != (down == nullptr))
+        throw std::invalid_argument("PW XC: both spin densities required");
+    const cufftDoubleComplex* valence[] = {up ? up : d_rho_spin_G_[0],
+                                           down ? down : d_rho_spin_G_[1]};
+    const cufftDoubleComplex* density[2];
     for (int s = 0; s < 2; ++s) {
-        if (core_) {
-            pack_core<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                valence[s], core_, .5, ng0_, augmented_ + s * ng0_);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            density[s] = augmented_ + s * ng0_;
-        }
+        density[s] = xc_density(valence[s], s);
         scatter_g_to_halfcomplex(density[s], d_h_, d_k_, d_l_, ng0_, d_half_,
                                  nx, ny, nz, stream_);
         xc_fft_.c2r(d_half_, d_rho_spin_r_[s]);

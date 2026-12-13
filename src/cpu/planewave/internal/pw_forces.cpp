@@ -98,8 +98,8 @@ void accumulate_local_forces(std::span<const Vec3> positions,
 
             const AccReal vg_atom = nc_vg[atom_species[ia]][ig];
             AccReal scale = omega * vg_atom * (rho_r * sinph + rho_i * cosph);
-            if (!core.density.empty() && !core.value[atom_species[ia]].empty())
-                scale += omega * core.value[atom_species[ia]][core.shell[ig]]
+            if (!core.density.empty())
+                scale += omega * core.form_factor(atom_species[ia], ig)
                          * (vxc[ig].real() * sinph + vxc[ig].imag() * cosph);
             F_ha_bohr[static_cast<std::size_t>(ia)] =
                 F_ha_bohr[static_cast<std::size_t>(ia)]
