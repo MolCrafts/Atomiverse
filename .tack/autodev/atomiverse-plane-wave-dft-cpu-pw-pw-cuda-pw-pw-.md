@@ -7,27 +7,26 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 4 · 2026-12-14 · **42 pending** (original ranks 3–44). Census at
-`dev` commit `be7fe3227`: **44 open** before disposition. Retain 41
-unresolved entries, counting the two verification blocks once each, and
-add standalone PW92, slab sawtooth fields and charged gates. The four
-wave 2–3 results remain on kept branches, not merged dev functionality.
-Do not reschedule them or edit their files, including the WIP deltas.
+Wave 1 · 2026-12-14 · `dev` at `c57846220`: **46 open** = one kept
+continuation plus **45 pending**. Retain 42 unresolved slugs, including
+the two blocked items once each. Add independent-axis grids, explicit
+weighted points and automatic symmetry reduction. Exclude delivered PRs
+#32–36 even where dev still shows the gap; consume their work, not a rewrite.
 
-Ranks 1–2 are the independent build wave. Both corrections depend on
-geometry, not the orbitals: compose separate additive potentials with PW
-in the existing outer Driver. Use the CPU/CUDA potentials source globs
-(`CMakeLists.txt:557`, `:671`) with POTENTIALS and PW enabled. Keep separate
-stems, API pages, case directories and capture scripts. No solver, shared
-registration, roadmap or common harness edits. Measure one SCF plus all
-corrections, never a postprocessed sum or just the dispersion kernel.
-The higher-priority stress and Hamiltonian work below needs solver, setup,
-projector or density files owned by the kept branches.
+**Continue first:** `pw-d2-dispersion` stays in `## in_progress` on
+`autodev/pw-d2-dispersion` at `5576292b0`. Create the missing skew displaced
+PBE SiC on/off decks with explicit species parameters, extend the offline
+capture and add `periodic_d2_bench` there. Recheck the seven water controls;
+they cannot qualify SiC. Compare the London correction as well as totals
+(`forces.f90:force_london`, `stress.f90:stres_london`).
 
-On dev `src/cpu/planewave/pw_solver.cpp:1114` limits analytic MP1 to
-actual Γ PBE; the fixed empty-spin exception is narrower still. Ranks 3–6
-and 8–9 cover the stress backlog. Include CUDA MP1 in rank 6, not a second
-umbrella. A numerical strain result does not qualify an analytic tensor.
+**Parallel selection:** rank 1 only. D2 owns both PW public headers and
+solvers, CPU `internal/scf_loop.cpp`, London files, both CMake tables,
+public solver tests, common periodic harness, API and roadmap pages. Leave
+those untouched. The stress work needs public dispatch or integration of
+the kept solver branches. On dev see `src/cpu/planewave/pw_solver.cpp:1108`
+and `src/cuda/planewave/pw_solver.cu:82`. Ranks 2–5 and 8–9 partition
+that backlog; do not count umbrella items or numerical strain as closure.
 
 For every item use Tack/Lavas only (A100 sm_80), matched live QE 7.6 and
 same-settings CPU as the CUDA reference. Apply the gate above to converged
@@ -40,23 +39,37 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. CUDA must also be at least 1.20x faster than QE.
 Report speed separately from step status; only the workflow judges speed.
 Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
-qualified. Source checked at tag `qe-7.6` (`9f93dde`). For ranks 1–2 use
+qualified. Source checked at tag `qe-7.6` (`9f93dde`). For this wave use
 one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Run
 `/usr/local/bin/pw.x -in qe.in` in each variant directory and the matching
-`./<stem>_bench --backend cpu|cuda --input qe.in` (new case-local targets).
+`./periodic_d2_bench` or `./nc_f_bench` with `--backend cpu|cuda --input qe.in`
+(planned interfaces; build the f driver outside the common harness).
 Pin raw QE output offline. Require nonzero correction signals and compare
 on/off differences as well as absolute totals under the same gates.
 
-3. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
+1. `pw-nc-f-projectors` (cpu, cuda) — Carry scalar NC-UPF l=3 through
+   setup, Hamiltonian, forces and stress. `nc_potential.cpp:121` rejects it;
+   `pw_setup.cpp:208` and CUDA `device_solver.cu:223` lack the +i phase.
+   Extend the seven real harmonics, j₃ and small-q derivatives, Davidson
+   and frozen virial storage, including the CUDA contractions. Follow
+   `init_us_2.f90:init_us_2/gen_us_dj/gen_us_dy`, `force_us.f90:force_us`
+   and `stres_knl.f90:stres_knl`. Reuse existing internal unit files.
+   Own `regressions/pw/nc-f-projectors/` and `tools/qe_oracle/inputs/pw-nc-f-projectors/`.
+   Add a provenance-recorded scalar NC-UPF test fixture with an active f
+   channel and no core correction before submission. Use displaced skew PBE
+   Si₂ at Γ and full 2×2×2. Pin a matched f-removed control
+   in both codes and resolve a nonzero f contribution and shear. Reject an
+   insensitive fixture; a parser change or d-only potential cannot qualify.
+2. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
    and 1,570 stream synchronizations despite six passing live comparisons.
    Repeat the six live cases and trace the entire final sweep. Tensor-only
    residency and numerical agreement did not clear the previous trace.
-4. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
+3. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
    weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
    and full meshes, one global μ when smeared, and nonlocal projectors.
-5. `pw-analytic-stress-cpu-empty-spin` (cpu) — Use `autodev/pw-analytic-stress-cpu-empty-spin`
+4. `pw-analytic-stress-cpu-empty-spin` (cpu) — Use `autodev/pw-analytic-stress-cpu-empty-spin`
    (no implementation delta at `60b3b120a`). Extend the fixed Γ LSDA
    exception in `src/cpu/planewave/pw_solver.cpp:1118` to general k and
    PBE-family fixed spins and nominally empty Gaussian channels. Distinguish
@@ -66,17 +79,23 @@ on/off differences as well as absolute totals under the same gates.
    Own separate `regressions/pw/empty-spin/` decks and pin script; no CUDA
    solver or PBE-family fixture edits. Compare `stress.f90:stress` and
    `stres_knl.f90:stres_knl` with spin-resolved `sum_band.f90:sum_band`.
-6. `pw-analytic-stress-cpu-mp` (cpu, cuda) — Continue
+5. `pw-analytic-stress-cpu-mp` (cpu, cuda) — Continue
    `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba` after reconciling
    device residency and signed-density XC. On dev, `pw_solver.cpp:1114`
    restricts analytic MP1 to PBE at actual Γ. Preserve
    the qualified CPU MP1 matrix and reproduce it on device, including signed
    occupations, shared μ and entropy. Recheck all 20 live cases and controls; CPU accuracy alone did not clear speed.
-7. `pw-nc-f-projectors` (cpu, cuda) — Lift the scalar l≤2 ceiling in
-   `nc_potential.cpp:121`, PW setup, Davidson and radial derivatives.
-   Match `upflib/init_us_2_acc.f90:init_us_2_acc` and `ylmr2` for a displaced
-   scalar NC-UPF with l=3. Require a nonzero f-channel omission control,
-   general-k forces and shear, not just successful UPF ingestion.
+6. `pw-anisotropic-k-mesh` (cpu, cuda) — Expose QE `K_POINTS automatic`
+   dimensions and independent half shifts (`setup.f90:552`). The internal
+   generator accepts them but `pw_setup.cpp:561` repeats one integer and
+   `:591` checks its cube. Pin 2×3×1 with 1 0 1 shifts and unshifted control;
+   preserve fractional points under strain. This is input support, not the
+   analytic Bloch tensor of rank 3.
+7. `pw-explicit-k-weights` (cpu, cuda) — Accept QE `K_POINTS crystal`
+   lists (`setup.f90:558`), not just the equal weights of `kpoint.cpp:12`.
+   Check a non-grid list with unequal weights, a permutation and uniform
+   rescaling. Use normalized weights throughout shared-μ filling, density,
+   entropy and derivatives. This is distinct from fixed band populations.
 8. `pw-analytic-stress-cuda-gaussian` (cuda) — Gaussian RKS/UKS free-energy
    tensor at Γ and general k, not just smeared energies and numerical stress.
 9. `pw-analytic-stress-cuda-empty-spin` (cuda) — Match CPU endpoint and
@@ -203,6 +222,12 @@ on/off differences as well as absolute totals under the same gates.
     z axis. Include ion–gate and gate self-energy and `forcegate` from
     `add_gatefield.f90:add_gatefield`. Require all six printed stresses
     before qualification. Uniform background alone does not reproduce it.
+45. `pw-irreducible-k-mesh` (cpu, cuda) — Match `setup.f90:530` and
+    `kpoint_grid` star reduction with and without time reversal. On a
+    symmetry-preserving internal displacement verify fewer solved points,
+    multiplicities, reconstructed density and rotated vector/tensor sums
+    against a full mesh. Break the symmetry and check the stars change.
+    Supplying a manually reduced list does not implement symmetry discovery.
 
 ## in_progress
 
