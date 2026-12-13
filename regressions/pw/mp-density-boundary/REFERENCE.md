@@ -320,3 +320,29 @@ absolute errors and individual wall times, including the slowest sample.
 | minus-xx | 19 | 1.5553e-7 / 2.1834e-6 / 1.2201e-6 | 5.7728 / 0.5731 / 0.8227 | 10.07x faster than QE | 1.44x slower than CPU |
 
 The energy, force and stress checks pass; the CUDA speed gate remains open.
+
+### CUDA setup overlap, round 1
+
+Tack `c-131fdedd-876` succeeded on 2026-12-13 in
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/mp-boundary-cpu-cuda-opt1-r12`,
+run `613865f14e734a8bab61588906927cb8`. Three fresh reference profiles
+showed 200–237 ms in backend startup after 48 ms of host preparation,
+versus 98–100 ms submitting the bounded SCF loop. Standalone non-MPI CUDA
+now starts the same host assembly on one worker while the caller initializes
+its current CUDA context. The independent setup cost changes from
+`T_host + T_context` to approximately `max(T_host, T_context)` plus thread
+overhead. Both finish before materialization. MPI retains serial preparation
+because assembly queries the rank. No Hamiltonian or stopping rule changes.
+
+Best of three warm fresh-process `measure.py` runs, seconds, one rank,
+one OpenMP and BLAS thread, A100 sm_80, live QE 7.6:
+
+| State | QE | CPU | CUDA before | CUDA after | CUDA vs CPU |
+| --- | ---: | ---: | ---: | ---: | --- |
+| reference | 5.3039 | 0.5608 | 0.8064 | 0.7447 | 1.33x slower than CPU |
+| plus-xx | 5.3254 | 0.5685 | 0.7664 | 0.7103 | 1.25x slower than CPU |
+| minus-xx | 5.4096 | 0.5831 | 0.8181 | 0.6714 | 1.15x slower than CPU |
+
+All seven selected tests passed. Maximum CUDA errors versus QE across all
+repeats were 1.83e-7 Ha, 2.40e-6 Ha/Bohr and 1.48e-6 eV/Å³ over energy,
+nine forces and six stresses. The speed gate remains open.

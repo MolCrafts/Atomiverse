@@ -62,6 +62,7 @@
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -933,7 +934,16 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     cuda::Driver<ATV::pw::Phase>::build();
     cpu::pw::internal::PWSetup problem;
     cpu::pw::internal::PWWorkspace ws;
+#if defined(ATV_HAS_MPI) || defined(ATV_GPU_HIP)
     const auto occupations = prepare_(geometry, problem, ws);
+#else
+    auto preparation = std::async(std::launch::async, [&] {
+        return prepare_(geometry, problem, ws);
+    });
+    const auto initialization = cudaFree(nullptr);
+    const auto occupations = preparation.get();
+    ATV_CUDA_CHECK(initialization);
+#endif
     built_ = true;
     // Materialize the actual input system, never an empty scheduling Frame.
     // The caller's arrays and metadata are published only by its chosen entry.
