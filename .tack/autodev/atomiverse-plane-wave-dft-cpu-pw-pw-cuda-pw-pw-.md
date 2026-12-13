@@ -7,11 +7,19 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 census · 2026-12-13 · `dev` at `4f51de528` · **33 open gaps**.
-Select ranks 1 and 2 in parallel on their kept branches. Historical entries
-below are evidence, not current scheduling decisions. Count each slug once;
-neither a passing subset nor a branch-only implementation closes a gap.
-No new timings. QE references below come from the retained 7.6 pin records.
+Wave 1 census · 2026-12-13 · `dev` at `a7fce7442` · **35 open gaps**.
+Schedule only ranks 1 and 2, both capability continuations on their kept
+branches. Neither is blocked. Historical results below are not new timings;
+the old CPU threshold is superseded. A passing subset or unmerged branch
+does not close a gap on dev. Count each slug once.
+
+The kept diffs overlap in CPU `xc_builder.cpp` and its test. Freeze both
+files for this wave and reconcile the base changes at integration. Use
+separate worktrees and job directories. Neither cancelled attempt is a
+validated starting point: review individual hunks, never import either
+commit wholesale. The two new occupation entries distinguish the separate
+`lgcscf` and `twochem` branches of QE 7.6 `PW/src/weights.f90:weights`
+from fixed magnetization, fixed band weights and ordinary shared-μ filling.
 
 The CPU dispatch at `src/cpu/planewave/pw_solver.cpp:1114` restricts MP1
 to actual Γ PBE and has a narrow empty-spin exception. CUDA numerical
@@ -23,7 +31,7 @@ than counting higher orders or a second MP stress umbrella.
 For every item use Tack/Lavas only (A100 sm_80), matched live QE 7.6 and
 same-settings CPU as the CUDA reference. Apply the gate above to converged
 states, compression-positive xx, yy, zz, xy, xz, yz. Require CPU at least
-1.20x faster than QE (speed level medium, 2026-12-13) and CUDA faster than CPU. Record MPI ranks, OpenMP and
+1.20x faster than QE and CUDA faster than CPU on each deck. Record MPI ranks, OpenMP and
 BLAS threads, identical inputs, cold and warm whole-observable wall times,
 raw output and offline pin commands. Do not compare unequal thread counts,
 individual kernels or cached outputs against a fresh solve. Analytic stress
@@ -39,7 +47,9 @@ qualified. Check those sources before transplanting algorithms.
    Optimize device quadrature, transforms, reductions and frozen XC in
    `device_density.cu`, `xc_frozen_virial.cu` and `xc_lsda.cu`, with their
    unit tests and `regressions/pw/mp-density-boundary/` only. Leave solver
-   dispatch, Davidson and CPU XC untouched. Follow `weights.f90:weights`,
+   dispatch, Davidson and CPU XC untouched. The cancelled `autodev-wip/pw-mp-density-boundary-a11`
+   (`5c361b925`) changes CPU stress dispatch, not the CUDA bottleneck;
+   defer it to the analytic MP review. Follow `weights.f90:weights`,
    `sum_band.f90:sum_band_gamma`, `v_of_rho.f90:v_xc`; the variational
    extension is Atomiverse's, not QE's. Re-pin via `pin.py`; time
    `/usr/local/bin/pw.x -in h3.in` and each native `BIN h3.in all` using
@@ -49,8 +59,11 @@ qualified. Check those sources before transplanting algorithms.
    derivative agreement for xx. Beat CPU on each deck, not only in XC.
 2. `pw-device-synchronization` (cpu, cuda) — Continue
    `autodev/pw-device-synchronization` at `d815b7c3c`. Si₂ CPU was 1.21x
-   faster than QE; H₃ CPU was 10.45x faster than QE. Reach the CPU gate
-   first, then qualify CUDA. Own `davidson.cpp`, `frozen_operator_virial.cpp`,
+   faster than QE; H₃ CPU was 10.45x faster than QE. Both archived medians
+   clear today's CPU gate. Reconfirm them before CUDA qualification; do not
+   require another CPU optimization if they hold. The cancelled
+   `autodev-wip/pw-device-synchronization-a11` (`ad094c649`) changes CPU
+   spectral XC projection; defer the shared XC edits. Own `davidson.cpp`, `frozen_operator_virial.cpp`,
    `pw_solver.cpp`, `device_solver.cu`, `pw_solver.cu`, solver tests,
    `benchmarks/perf/periodic/periodic_dft.cpp` and `regressions/pw/pbe-family/`.
    Profile projected solves and orbital FFT reuse. Keep spectra, fillings,
@@ -60,7 +73,7 @@ qualified. Check those sources before transplanting algorithms.
    `stress.f90:stress`. Time Γ FD Si₂ RKS and H₃ UKS PBEsol (0.02 Ry)
    from `qe-inputs/{si2-rks-pbesol,h3-uks-pbesol}/input.in` using
    `/usr/local/bin/pw.x -in input.in` and `atv_periodic_dft` with matching
-   adapter stdin, one rank, four OpenMP threads and one BLAS thread.
+   `pw` and `pw.cuda` adapter stdin, one rank, four OpenMP threads and one BLAS thread.
    Parse fresh output with `python -m tools.pw_oracle.pbesol CASE OUTPUT`.
    Require both decks to pass independently; grid controls are diagnostic.
 3. `pw-nc-upf-kb-force` (cpu, cuda) — Continue `autodev/pw-nc-upf-kb-force`
@@ -101,7 +114,8 @@ qualified. Check those sources before transplanting algorithms.
 6. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
    weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
    and full meshes, one global μ when smeared, and nonlocal projectors.
-7. `pw-analytic-stress-cpu-empty-spin` (cpu) — Extend the fixed Γ LSDA
+7. `pw-analytic-stress-cpu-empty-spin` (cpu) — Use `autodev/pw-analytic-stress-cpu-empty-spin`
+   (no implementation delta at `60b3b120a`). Extend the fixed Γ LSDA
    exception in `src/cpu/planewave/pw_solver.cpp:1118` to general k and
    PBE-family fixed spins and nominally empty Gaussian channels. Distinguish
    exact zeros from finite tails in the functional virial. Include MP
@@ -168,22 +182,30 @@ qualified. Check those sources before transplanting algorithms.
     at one k point with prescribed fractional spin-band weights. Preserve
     them through SCF and derivatives without a thermal entropy term; integer
     band counts and a fitted smearing width do not reproduce this contract.
-28. `pw-dfpt-cuda` (cuda) — Match CPU fixed/FD/Gaussian Γ and finite-q
+28. `pw-two-chemical-potentials` (cpu, cuda) — Match `gweights_twochem`
+    on an excited semiconductor with a prescribed conduction population.
+    Check valence and conduction counts, separate chemical potentials and
+    both entropy contributions; use an equilibrium control at equal total charge.
+29. `pw-grand-canonical` (cpu, cuda) — Match `gweights_mix` at externally
+    fixed μ with variable electron count. Establish a QE-supported electrostatic
+    boundary and energy convention before pinning two potentials. Require a
+    charge change and all six printed stresses, not a fixed-N replay.
+30. `pw-dfpt-cuda` (cuda) — Match CPU fixed/FD/Gaussian Γ and finite-q
     response separately from signed MP. Require independent dynamical
     matrices from QE phonons in addition to the ground-state gate.
-29. `pw-bands-dos-cuda` (cuda) — Reuse accepted PW state for device NSCF
+31. `pw-bands-dos-cuda` (cuda) — Reuse accepted PW state for device NSCF
     bands and DOS; compare spin-resolved eigenvalues and integrated counts
     on matched meshes, not only gap character.
-30. `pw-berry-cuda` (cuda) — Reuse converged orbitals for string overlaps;
+32. `pw-berry-cuda` (cuda) — Reuse converged orbitals for string overlaps;
     match QE polarization changes modulo the polarization quantum.
-31. `pw-mlwf-cuda` (cuda) — Match CPU localized-orbital centers modulo
+33. `pw-mlwf-cuda` (cuda) — Match CPU localized-orbital centers modulo
     lattice translations and spreads with independent QE-linked Wannier
-    evidence. No implicit second SCF for ranks 29–31.
-32. `pw-aimd-reuse` (cpu, cuda) — Predict density and orbitals across geometry
+    evidence. No implicit second SCF for ranks 31–33.
+34. `pw-aimd-reuse` (cpu, cuda) — Predict density and orbitals across geometry
     and cell changes, preserving accepted history across rejected trials.
     Compare snapshots to fresh QE, then check drift and repeatability over
     a trajectory. A single BOMD example does not qualify state reuse.
-33. `pw-multi-gpu` (cuda) — Distribute PW work across devices without
+35. `pw-multi-gpu` (cuda) — Distribute PW work across devices without
     duplicating the full solve. Check single-device and CPU parity against
     live QE. Requires a multi-device allocation beyond the one-A100 recipe.
 
