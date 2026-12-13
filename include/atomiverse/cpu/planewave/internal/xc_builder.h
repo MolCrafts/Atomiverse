@@ -99,7 +99,6 @@ class XCBuilder {
     std::array<xt::xarray<std::complex<AccReal>>, 2> response_potential_G_;
     FFTWBuffer<fftw_complex> rho_g_half_;
     FFTWBuffer<AccReal> rho_r_;
-    FFTWBuffer<fftw_complex> vxc_g_half_;
     // GGA scratch (sized in prepare; unused for pure LDA).
     // Restricted step + spin-up channel of step_spin reuse these three.
     FFTWBuffer<AccReal> grad_x_;
@@ -108,7 +107,6 @@ class XCBuilder {
     FFTWBuffer<AccReal> flux_x_;
     FFTWBuffer<AccReal> flux_y_;
     FFTWBuffer<AccReal> flux_z_;
-    FFTWBuffer<AccReal> div_r_;
     FFTWBuffer<fftw_complex> work_g_half_;
     // Collinear spin real-space densities / potentials.
     FFTWBuffer<AccReal> rho_up_r_;
@@ -122,7 +120,6 @@ class XCBuilder {
     FFTWBuffer<AccReal> flux_dn_x_;
     FFTWBuffer<AccReal> flux_dn_y_;
     FFTWBuffer<AccReal> flux_dn_z_;
-    FFTWBuffer<AccReal> div_dn_r_;
 };
 
 } // namespace internal
