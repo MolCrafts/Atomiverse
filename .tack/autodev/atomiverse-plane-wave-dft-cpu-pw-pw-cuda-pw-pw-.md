@@ -71,11 +71,13 @@ qualified. Check those sources before transplanting algorithms.
 6. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
    weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
    and full meshes, one global μ when smeared, and nonlocal projectors.
-7. `pw-mp-density-boundary` (cpu, cuda, blocked) — Establish authorized
-   algorithm provenance before changing the LSDA endpoint. Converge the
+7. `pw-mp-density-boundary` (cpu, cuda) — UNBLOCKED 2026-12-13 by user
+   decision: our own algorithm is authorized (the CUDA tangent continuation
+   or a better variational extension; QE fixes only the observable and the
+   tolerances). Document the derivation, cost and observable in REFERENCE.md. Converge the
    H₃ MP1 reference and both xx strains to joint residual ≤1e-9 within 250
    steps. Require the independent full-SCF derivative and live gates, not
-   just a frozen tensor. See the blocked record for the unresolved choice.
+   just a frozen tensor. The CPU path must also beat QE by at least 1.5x.
 8. `pw-analytic-stress-cpu-mp` (cpu, cuda, blocked) — Continue
    `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba` after rank 3. Preserve
    the qualified CPU MP1 matrix and reproduce it on device, including signed
