@@ -5,6 +5,7 @@
 ///        correlation, rho < 1e-12 cutoff), and the fixed-tree `xc_energy`
 ///        reduction against a host Kahan sum.
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -224,6 +225,12 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
     // One fully polarized limit (β floored by correlation)
     rho_a.push_back(0.4);
     rho_b.push_back(0.0);
+    for (double majority : {1e-12, 3e-9, 1e-5, 0.4, 2.0}) {
+        for (double minority : {0., -0.03 * majority}) {
+            rho_a.insert(rho_a.end(), {majority, minority});
+            rho_b.insert(rho_b.end(), {minority, majority});
+        }
+    }
 
     const int nr = static_cast<int>(rho_a.size());
     auto* d_ra = static_cast<double*>(dmalloc(nr * sizeof(double)));
@@ -250,7 +257,13 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
         double ra = std::max(0.0, rho_a[i]);
         double rb = std::max(0.0, rho_b[i]);
         double ref_va = 0, ref_vb = 0, ref_exc = 0;
-        if (ra + rb >= 1e-12) {
+        if (ra + rb >= 1e-12 && (ra == 0 || rb == 0)) {
+            const auto point = ATV::cpu::xc::signed_lsda_endpoint(
+                ra + rb, std::min(rho_a[i], rho_b[i]));
+            ref_va = ra == 0 ? point.vrho_beta : point.vrho_alpha;
+            ref_vb = ra == 0 ? point.vrho_alpha : point.vrho_beta;
+            ref_exc = point.energy_density / (ra + rb);
+        } else if (ra + rb >= 1e-12) {
             auto out = evaluate_xc(XCType::LSDA, ra, rb);
             ref_va = out.vrho_alpha;
             ref_vb = out.vrho_beta;

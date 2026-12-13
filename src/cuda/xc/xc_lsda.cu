@@ -1,12 +1,9 @@
 /// @file cuda/xc/xc_lsda.cu
 /// @brief Device port of the LSDA XC path used by
 ///        `cpu::pw::internal::XCBuilder::step(ws, XCType::LSDA)` — Slater
-///        exchange + VWN5 correlation. Constants and formulas are transcribed
-///        verbatim from src/cpu/scf/xc_functional.cpp.
+///        exchange + VWN5 correlation from src/cpu/xc/xc_functional.cpp.
 ///
 /// NUMERICAL PARITY CONTRACT (device vs CPU, per grid point):
-///   * The algebra is identical term for term and in the same association,
-///     so no reordering error is introduced.
 ///   * `pow` / `log` / `atan2` / `sqrt` come from libdevice here and from
 ///     libm on the host. Both are accurate to ~1 ulp but are NOT bit-identical
 ///     implementations, so agreement is ~1e-15 relative per point, never
@@ -15,6 +12,7 @@
 ///     the host: reproducible run-to-run on each side, ~1e-16 relative apart
 ///     from each other, and (being a tree) slightly MORE accurate than the
 ///     host's serial accumulation.
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 
@@ -93,17 +91,15 @@ __device__ __forceinline__ double vwn5_dFdx(double x, double A, double x0,
     return A * (dterm1 + dterm2 + dterm3);
 }
 
-/// f(ζ) = [(1+ζ)^{4/3} + (1−ζ)^{4/3} − 2] / [2(2^{1/3} − 1)].
-__device__ __forceinline__ double spin_f(double zeta) {
-    const double denom = 2.0 * (pow(2.0, 1.0 / 3.0) - 1.0);
-    return (pow(1.0 + zeta, 4.0 / 3.0) + pow(1.0 - zeta, 4.0 / 3.0) - 2.0)
-           / denom;
-}
-
-__device__ __forceinline__ double spin_df(double zeta) {
-    const double denom = 2.0 * (pow(2.0, 1.0 / 3.0) - 1.0);
-    return (4.0 / 3.0)
-           * (pow(1.0 + zeta, 1.0 / 3.0) - pow(1.0 - zeta, 1.0 / 3.0)) / denom;
+__device__ double vwn5_curvature(double x, double amplitude, double shift,
+                                 double b, double c) {
+    const double base = x * x + b * x + c;
+    const double factor = -b * shift / (shift * shift + b * shift + c);
+    const auto term = [&](double offset) {
+        return -2 / ((x - offset) * (x - offset)) - 2 / base
+               + 2 * (x + b + offset) * (2 * x + b) / (base * base);
+    };
+    return amplitude * (term(0) + factor * term(shift));
 }
 
 /// VWN5 correlation at ζ = 0 (spin-unpolarized), matching
@@ -132,7 +128,9 @@ vwn5_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
 __device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
                                                       double rho_b, double& ec,
                                                       double& vc_a,
-                                                      double& vc_b) {
+                                                      double& vc_b,
+                                                      double minority) {
+    const bool endpoint = rho_b == 0;
     rho_a = fmax(rho_a, kSpinDensMin);
     rho_b = fmax(rho_b, kSpinDensMin);
 
@@ -145,7 +143,10 @@ __device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
     const double ecF = vwn5_F(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C);
     const double ac = vwn5_F(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C);
 
-    const double fz = spin_f(zeta);
+    const double za = 1 + zeta, zb = endpoint ? 2 * rho_b / rho : 1 - zeta;
+    const double root_a = cbrt(za), root_b = cbrt(zb);
+    const double denom = 2 * (cbrt(2.) - 1);
+    const double fz = (za * root_a + zb * root_b - 2) / denom;
     const double z4 = zeta * zeta * zeta * zeta;
     ec = ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
 
@@ -156,13 +157,30 @@ __device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
                           + (decF_dx - decP_dx) * fz * z4;
     const double rs3_dec = x / 6.0 * dec_dx;
 
-    const double dfz = spin_df(zeta);
+    const double dfz = (4. / 3.) * (root_a - root_b) / denom;
     const double dz4 = 4.0 * zeta * zeta * zeta;
     const double dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
                           + (ecF - ecP) * (dfz * z4 + fz * dz4);
 
     vc_a = ec - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = ec - rs3_dec - (zeta + 1.0) * dec_dz;
+    if (minority >= 0)
+        return;
+    const double radial2 =
+        vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C) * (1 - fz * z4)
+        + vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C) * fz * z4
+        + vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C) * fz
+              * (1 - z4) / kFppZero;
+    const double mixed = dac_dx / kFppZero * (dfz * (1 - z4) - fz * dz4)
+                         + (decF_dx - decP_dx) * (dfz * z4 + fz * dz4);
+    const double weighted = kFppZero / 2 * (zb / (root_a * root_a) + root_b);
+    const double stiffness = ac / kFppZero;
+    const double contrast = ecF - ecP - stiffness;
+    const double angular = weighted * (stiffness + contrast * z4)
+                           + zb * contrast * (2 * dfz * dz4 + 12 * fz * zeta * zeta);
+    const double slope = (-x / 6 * (5 * dec_dx / 6 - x * radial2 / 6 - za * mixed)
+                          - zb * x * mixed / 6 - za * angular) / rho;
+    vc_a += minority * slope;
 }
 
 /// One grid point: V_xc and ε_xc from the total density (restricted, ζ = 0).
@@ -197,25 +215,6 @@ __global__ void xc_lsda_kernel(const double* __restrict__ rho_r,
     vxc_r[i] = vx_a + vc_a;
 }
 
-/// Clipped collinear LSDA. `eps` is energy per particle; `va`/`vb` are
-/// potentials. Callers pass non-negative densities whose sum is at least
-/// `kRhoMin`.
-__device__ void lsda_spin_parts(double ra, double rb, double& eps, double& va,
-                                double& vb) {
-    const double rho = ra + rb;
-    const double Cx_spin = pow(2.0, 1.0 / 3.0) * kCx;
-    const double ex_a = -Cx_spin * pow(ra, 4.0 / 3.0);
-    const double ex_b = -Cx_spin * pow(rb, 4.0 / 3.0);
-    double ec, vc_a, vc_b;
-    vwn5_correlation_spin(ra, rb, ec, vc_a, vc_b);
-    eps = (ex_a + ex_b) / rho + ec;
-    va = -(4.0 / 3.0) * Cx_spin * pow(ra, 1.0 / 3.0) + vc_a;
-    vb = -(4.0 / 3.0) * Cx_spin * pow(rb, 1.0 / 3.0) + vc_b;
-}
-
-/// One grid point: collinear LSDA from (ρ_α, ρ_β). Negative samples keep the
-/// clipped-density potential and a linear energy extension, matching CPU
-/// `XCBuilder` LSDA. A hard zero on that side is a VWN step.
 __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
                                     const double* __restrict__ rho_b,
                                     double* __restrict__ vxc_a,
@@ -236,26 +235,18 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
         return;
     }
 
-    double eps, va, vb;
-    lsda_spin_parts(ra, rb, eps, va, vb);
-    double e_vol = rho * eps;
-    // Same step as CPU evaluate_point. Only one channel can be negative:
-    // both negative makes the clipped sum miss kRhoMin.
-    constexpr double h = 1e-8;
-    if (ra_raw < 0.0) {
-        e_vol += ra_raw * va;
-        double eps_up, va_up, vb_up;
-        lsda_spin_parts(ra, rb + h, eps_up, va_up, vb_up);
-        vb += ra_raw * (va_up - va) / h;
-    } else if (rb_raw < 0.0) {
-        e_vol += rb_raw * vb;
-        double eps_up, va_up, vb_up;
-        lsda_spin_parts(ra + h, rb, eps_up, va_up, vb_up);
-        va += rb_raw * (vb_up - vb) / h;
-    }
-    exc_r[i] = e_vol / rho;
-    vxc_a[i] = va;
-    vxc_b[i] = vb;
+    const bool swap = ra == 0;
+    const double first = swap ? rb : ra, second = swap ? ra : rb;
+    const double minority = fmin(0., swap ? ra_raw : rb_raw);
+    double ec, va, vb;
+    vwn5_correlation_spin(first, second, ec, va, vb, minority);
+    const double exchange = -cbrt(2.) * kCx;
+    const double ex_a = exchange * cbrt(first), ex_b = exchange * cbrt(second);
+    va += (4. / 3.) * ex_a;
+    vb += (4. / 3.) * ex_b;
+    exc_r[i] = ec + (first * ex_a + second * ex_b + minority * vb) / rho;
+    vxc_a[i] = swap ? vb : va;
+    vxc_b[i] = swap ? va : vb;
 }
 
 /// Stage 1: fixed grid of `kReduceBlocks` blocks, grid-stride over nr, one
@@ -285,7 +276,8 @@ __global__ void xc_energy_spin_stage1(const double* __restrict__ rho_a,
                                       const double* __restrict__ rho_b,
                                       const double* __restrict__ exc_r, int nr,
                                       double* __restrict__ partials) {
-    __shared__ double s[kBlock];
+    using Reduce = cub::BlockReduce<double, kBlock>;
+    __shared__ Reduce::TempStorage scratch;
     double acc = 0.0;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < nr;
          i += gridDim.x * blockDim.x) {
@@ -297,15 +289,9 @@ __global__ void xc_energy_spin_stage1(const double* __restrict__ rho_a,
             rb = 0.0;
         acc += (ra + rb) * exc_r[i];
     }
-    s[threadIdx.x] = acc;
-    __syncthreads();
-    for (int stride = kBlock / 2; stride > 0; stride >>= 1) {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
+    const double sum = Reduce(scratch).Sum(acc);
     if (threadIdx.x == 0)
-        partials[blockIdx.x] = s[0];
+        partials[blockIdx.x] = sum;
 }
 
 /// Stage 1: Σ (ρ_α V_xc^α + ρ_β V_xc^β) for e_xc_int_spin.
@@ -314,7 +300,8 @@ __global__ void xc_int_spin_stage1(const double* __restrict__ rho_a,
                                    const double* __restrict__ vxc_a,
                                    const double* __restrict__ vxc_b, int nr,
                                    double* __restrict__ partials) {
-    __shared__ double s[kBlock];
+    using Reduce = cub::BlockReduce<double, kBlock>;
+    __shared__ Reduce::TempStorage scratch;
     double acc = 0.0;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < nr;
          i += gridDim.x * blockDim.x) {
@@ -324,31 +311,19 @@ __global__ void xc_int_spin_stage1(const double* __restrict__ rho_a,
         const double rb = rho_b[i];
         acc += ra * vxc_a[i] + rb * vxc_b[i];
     }
-    s[threadIdx.x] = acc;
-    __syncthreads();
-    for (int stride = kBlock / 2; stride > 0; stride >>= 1) {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
+    const double sum = Reduce(scratch).Sum(acc);
     if (threadIdx.x == 0)
-        partials[blockIdx.x] = s[0];
+        partials[blockIdx.x] = sum;
 }
 
 /// Stage 2: one block reduces exactly `kReduceBlocks` partials, applies dV.
 __global__ void xc_energy_stage2(const double* __restrict__ partials, double dV,
                                  double* __restrict__ out) {
-    __shared__ double s[kReduceBlocks];
-    const int t = threadIdx.x;
-    s[t] = partials[t];
-    __syncthreads();
-    for (int stride = kReduceBlocks / 2; stride > 0; stride >>= 1) {
-        if (t < stride)
-            s[t] += s[t + stride];
-        __syncthreads();
-    }
-    if (t == 0)
-        *out = s[0] * dV;
+    using Reduce = cub::BlockReduce<double, kReduceBlocks>;
+    __shared__ Reduce::TempStorage scratch;
+    const double sum = Reduce(scratch).Sum(partials[threadIdx.x]);
+    if (threadIdx.x == 0)
+        *out = sum * dV;
 }
 
 } // namespace

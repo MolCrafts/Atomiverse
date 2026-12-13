@@ -96,7 +96,16 @@ __global__ void finish_w(const double* in, const double* energy, double dV,
             out->energy_ha = *energy;
     }
 }
-__global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga) {
+__global__ void finish_lsda_spin(FrozenSpinWorkspaceView workspace) {
+    const int component = threadIdx.x;
+    const double energy = *workspace.energy;
+    if (component == 0)
+        workspace.output->energy_ha = energy;
+    workspace.output->virial_ha[component] =
+        component % 4 == 0 ? *workspace.virial_partials - energy : 0.;
+}
+
+__global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n) {
     __shared__ double shared[block];
     int lane = blockIdx.y, a = lane / 3, b = lane % 3;
     double value = 0;
@@ -106,12 +115,10 @@ __global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga) {
         for (int s = 0; s < 2; ++s) {
             if (a == b)
                 point += w.rho[s][i] * w.v[s][i];
-            if (gga) {
-                point += w.raw_gradient[s][a][i] * w.flux[s][b][i];
-                if (a == b)
-                    for (int d = 0; d < 3; ++d)
-                        point += w.raw_gradient[s][d][i] * w.flux[s][d][i];
-            }
+            point += w.raw_gradient[s][a][i] * w.flux[s][b][i];
+            if (a == b)
+                for (int d = 0; d < 3; ++d)
+                    point += w.raw_gradient[s][d][i] * w.flux[s][d][i];
         }
         value += point;
     }
@@ -246,8 +253,15 @@ void evaluate_spin_frozen_virial(
     ATV::cuda::xc::xc_energy_spin(w.rho[0], w.rho[1], w.epsilon, fft.nr(), dV,
                                   w.energy, w.energy_partials, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
-    reduce_spin_w<<<dim3(partial_count, 9), block, 0, stream>>>(w, fft.nr(),
-                                                                gga);
+    if (!gga) {
+        ATV::cuda::xc::xc_int_spin(w.rho[0], w.rho[1], w.v[0], w.v[1], fft.nr(),
+                                   dV, w.virial_partials, w.energy_partials, stream);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        finish_lsda_spin<<<1, 9, 0, stream>>>(w);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    reduce_spin_w<<<dim3(partial_count, 9), block, 0, stream>>>(w, fft.nr());
     ATV_CUDA_CHECK(cudaGetLastError());
     finish_w<<<9, partial_count, 0, stream>>>(w.virial_partials, w.energy, dV,
                                               w.output);

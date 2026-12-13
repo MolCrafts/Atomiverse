@@ -520,10 +520,7 @@ TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
     }
 }
 
-// The atomic seed stays positive. A near-cutoff cosine that rings below zero
-// is what makes the clamp chain rule and the raw-density double counting
-// observable: a potential that ignores max(ρ, 0) diverges from XCBuilder.
-TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
+TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
                           XCType::RevPBE, XCType::RPBE}) {
         cpupw::PWSetup prob;
@@ -559,6 +556,11 @@ TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
         ASSERT_LT(lo, 0.0) << "xc=" << static_cast<int>(xc);
         ASSERT_GT(hi, 0.0) << "xc=" << static_cast<int>(xc);
 
+        if (xc == XCType::LSDA) {
+            std::vector<double> beta(channel.size(), 0.012);
+            den.load_rho_spin_r_scaled(channel.data(), beta.data(), ws.nr, 1.);
+        }
+        den.hartree();
         den.exchange_correlation_spin();
         ws.nspin = 2;
         ws.rho_spin_G.resize(2);
@@ -567,6 +569,11 @@ TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
             ws.rho_spin_G[spin] =
                 ws.rho_G * (spin == 0 ? 5.0 / 8.0 : 3.0 / 8.0);
             ws.V_xc_spin_G[spin].resize({static_cast<std::size_t>(ng)});
+        }
+        if (xc == XCType::LSDA) {
+            ws.rho_spin_G[1].fill(std::complex<AccReal>(0, 0));
+            ws.rho_spin_G[1][0] = 0.012;
+            ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
         }
         cpupw::XCBuilder xc_builder;
         xc_builder.prepare(ws);

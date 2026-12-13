@@ -274,6 +274,12 @@ T* device_alloc(size_t n) {
     return p;
 }
 
+void check_spin_fft(cufftResult status, const char* operation) {
+    if (status != CUFFT_SUCCESS)
+        throw std::runtime_error(std::string("PW spin quadrature: ") + operation
+                                 + " failed: " + std::to_string(status));
+}
+
 inline void check_cublas(cublasStatus_t s, const char* what) {
     if (s != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error(
@@ -368,7 +374,7 @@ DeviceDensity::DeviceDensity(
         d_gram_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(depth_)
                                                    * depth_);
         d_coeff_ = device_alloc<double>(static_cast<size_t>(depth_));
-        d_half_ = device_alloc<cufftDoubleComplex>(xc_nc);
+        d_half_ = device_alloc<cufftDoubleComplex>((spin_ ? 2 : 1) * xc_nc);
         d_rho_r_in_ = device_alloc<double>(xc_nr);
         d_rho_r_acc_ = device_alloc<double>(nr);
         d_V_xc_r_ = device_alloc<double>(xc_nr);
@@ -398,6 +404,19 @@ DeviceDensity::DeviceDensity(
         }
 
         if (spin_) {
+            int shape[] = {xc_fft_.nz(), xc_fft_.ny(), xc_fft_.nx()};
+            check_spin_fft(cufftPlanMany(&spin_forward_, 3, shape, nullptr, 1,
+                                         xc_fft_.nr(), nullptr, 1, xc_fft_.nc(),
+                                         CUFFT_D2Z, 2), "plan D2Z");
+            check_spin_fft(cufftPlanMany(&spin_inverse_, 3, shape, nullptr, 1,
+                                         xc_fft_.nc(), nullptr, 1, xc_fft_.nr(),
+                                         CUFFT_Z2D, 2), "plan Z2D");
+            check_spin_fft(cufftSetStream(spin_forward_, stream_), "bind D2Z");
+            check_spin_fft(cufftSetStream(spin_inverse_, stream_), "bind Z2D");
+            d_rho_spin_r_[0] = device_alloc<double>(2 * xc_nr);
+            d_rho_spin_r_[1] = d_rho_spin_r_[0] + xc_nr;
+            d_V_xc_spin_r_[0] = device_alloc<double>(2 * xc_nr);
+            d_V_xc_spin_r_[1] = d_V_xc_spin_r_[0] + xc_nr;
             d_spin_residual_ = device_alloc<cufftDoubleComplex>(2 * ng);
             d_spin_input_ = device_alloc<cufftDoubleComplex>(2 * ng);
             for (int s = 0; s < 2; ++s) {
@@ -405,8 +424,6 @@ DeviceDensity::DeviceDensity(
                 d_rho_spin_G_old_[s] = device_alloc<cufftDoubleComplex>(ng);
                 d_rho_spin_out_G_[s] = device_alloc<cufftDoubleComplex>(ng);
                 d_V_xc_spin_G_[s] = device_alloc<cufftDoubleComplex>(ng);
-                d_rho_spin_r_[s] = device_alloc<double>(xc_nr);
-                d_V_xc_spin_r_[s] = device_alloc<double>(xc_nr);
             }
         }
 
@@ -537,6 +554,10 @@ void DeviceDensity::free_all() {
     device_free(d_rho_hist_);
     device_free(d_gram_);
     device_free(d_coeff_);
+    if (spin_forward_)
+        cufftDestroy(spin_forward_);
+    if (spin_inverse_)
+        cufftDestroy(spin_inverse_);
     device_free(d_half_);
     device_free(d_rho_r_in_);
     device_free(d_rho_r_acc_);
@@ -565,9 +586,9 @@ void DeviceDensity::free_all() {
         device_free(d_rho_spin_G_old_[s]);
         device_free(d_rho_spin_out_G_[s]);
         device_free(d_V_xc_spin_G_[s]);
-        device_free(d_rho_spin_r_[s]);
-        device_free(d_V_xc_spin_r_[s]);
     }
+    device_free(d_rho_spin_r_[0]);
+    device_free(d_V_xc_spin_r_[0]);
     if (blas_) {
         cublasDestroy(blas_);
         blas_ = nullptr;
@@ -1042,9 +1063,10 @@ void DeviceDensity::exchange_correlation_spin() {
     // ρ_σ(G) → ρ_σ(r)
     for (int s = 0; s < 2; ++s) {
         scatter_g_to_halfcomplex(d_rho_spin_G_[s], d_h_, d_k_, d_l_, ng0_,
-                                 d_half_, nx, ny, nz, stream_);
-        xc_fft_.c2r(d_half_, d_rho_spin_r_[s]);
+                                 d_half_ + s * xc_fft_.nc(), nx, ny, nz, stream_);
     }
+    check_spin_fft(cufftExecZ2D(spin_inverse_, d_half_, d_rho_spin_r_[0]),
+                   "execute Z2D");
 
     if (gga_) {
         // ── Spectral ∇ρ_σ: ∂_d ρ_σ(r) = c2r[i G_d ρ_σ(G)] ──
@@ -1121,9 +1143,10 @@ void DeviceDensity::exchange_correlation_spin() {
     }
 
     // V_xc_σ(r) → V_xc_σ(G)
+    check_spin_fft(cufftExecD2Z(spin_forward_, d_V_xc_spin_r_[0], d_half_),
+                   "execute D2Z");
     for (int s = 0; s < 2; ++s) {
-        xc_fft_.r2c(d_V_xc_spin_r_[s], d_half_);
-        gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_,
+        gather_halfcomplex_to_g(d_half_ + s * xc_fft_.nc(), d_h_, d_k_, d_l_, ng0_,
                                 d_V_xc_spin_G_[s], nx, ny, nz,
                                 1.0 / static_cast<double>(nr), stream_);
         pw_zero_imag0_kernel<<<1, 1, 0, stream_>>>(d_V_xc_spin_G_[s]);

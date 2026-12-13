@@ -148,3 +148,47 @@ Run directories under `/mdata/lijichen/molcrafts/.tack-autodev-runs/`:
   with 36 point-7844 sign changes in the final 100. After restoring production
   sources, the scoped Release rebuild and all 25 selected tests passed. Each
   run directory retains its `run.sh`, `job.json` and staged job logs.
+
+## 2026-12-13 CUDA A100 comparison — speed gate failed
+
+The CUDA point kernel uses the same `g′` above, swapping the endpoint into
+the second channel. It stores `E / D` for `D = max(a,0) + max(b,0)` above
+the vacuum cutoff. Only the energy reduction multiplies by `D`; the CUB
+contraction uses the original `a va + b vb`. The LSDA frozen operator
+subtracts the energy from that integral once per diagonal and sets shear
+to zero. This does not change the full MP stress algorithm: it still uses
+frozen-density strain differences, not a closed-form MP tensor.
+
+The SCF quadrature uses two contiguous spin planes and setup-time batch-two
+Z2D and D2Z plans. The inverse consumes disposable scatter storage; the
+forward projection gathers with `1/nr`, the adjoint normalization. This
+costs O(nr log nr) for the transforms and O(nr) for points and reductions,
+with no new iteration allocations, host reads or waits in this stage.
+
+Same image and fresh-process protocol as the CPU evidence, one rank and
+one OMP/OpenBLAS/MKL thread for each participant. The job builds a copy of
+`main.cpp` using CUDA `PW::standalone_` for combined E/F/σ. Each row gives
+medians of three runs and CUDA absolute errors versus live QE 7.6, taking
+the maximum over nine force and six stress components respectively.
+
+| State | ΔF (Ha) | Force (Ha/Bohr) | Stress (eV/Å³) | QE / CPU / CUDA (s) | CPU comparison | CUDA comparison |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| reference | 1.6614e-7 | 2.2982e-6 | 1.5586e-6 | 5.4926 / 1.2251 / 2.4781 | 4.48x faster than QE | 2.02x slower than CPU |
+| plus-xx | 1.8019e-7 | 2.3803e-6 | 1.5072e-6 | 5.5162 / 1.2335 / 2.5445 | 4.47x faster than QE | 2.06x slower than CPU |
+| minus-xx | 1.4662e-7 | 2.1655e-6 | 1.4495e-6 | 5.5916 / 1.2374 / 2.5105 | 4.52x faster than QE | 2.03x slower than CPU |
+
+CUDA versus same-job CPU differences stayed below 9e-9 Ha, 1.84e-8 Ha/Bohr
+and 1.39e-9 eV/Å³. The speed requirement remains open. The spin-smearing
+loop in `src/cuda/planewave/pw_solver.cu` still solves each spectrum twice
+and computes the shared chemical potential on the host. This point-law
+change does not qualify device-only solver execution.
+
+Under `/mdata/lijichen/molcrafts/.tack-autodev-runs/` both jobs ended in
+`failed` on the CUDA speed check:
+
+- `mp-boundary-cuda-gate`, `c-81e95b79-dce`: seven tests passed before batching.
+- `mp-boundary-cuda-batch`, `c-3210dd2d-a38`: removing the majority correction
+  failed point parity; the restored build passed all nine scoped tests.
+  `run.sh` reproduces the comparison. The staged `negative.log` and
+  `results.json` under `.molq/jobs/9dd9de207f6f4a03a99bb736a734653f/`
+  retain the control, per-run times, native vectors and component errors.

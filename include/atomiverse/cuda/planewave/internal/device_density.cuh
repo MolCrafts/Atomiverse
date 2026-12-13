@@ -316,6 +316,7 @@ class DeviceDensity {
     bool owns_stream_ = false;
     FFTPlan3D fft_;    ///< Base density/band grid, never resized by XC.
     FFTPlan3D xc_fft_; ///< CPU-matched private padded XC quadrature.
+    cufftHandle spin_forward_ = 0, spin_inverse_ = 0;
     cublasHandle_t blas_ = nullptr;
 
     // Density-sphere arrays (ng0_)
