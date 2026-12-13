@@ -472,6 +472,48 @@ Si₂ ran 23 iterations. An untimed H₃ mixing change from 0.35 to 0.25
 changed 21 iterations to 25 with an identical sequence of 171 runtime
 launch calls and unchanged accuracy gates.
 
+### Parallel projected Jacobi on CUDA
+
+QE 7.6 `KS_Solvers/Davidson/regterg.f90:regterg` and
+`KS_Solvers/Davidson/cegterg.f90:cegterg` solve the reduced problem with
+`diaghg`. Here V is orthonormal, so the metric is I. For capacity ≤48,
+keep A = V†HV in shared memory. Pad the active order to even n with an
+idle index if necessary. In round r pair r with n−1 and pair r+j with
+r−j modulo n−1 for 1 ≤ j < n/2. Every unordered pair occurs once in
+n−1 rounds. Disjoint rotations commute; one warp per pair updates the
+columns of A and the Ritz coefficients, then the rows of A after a barrier.
+
+For pivot z = Aₚq, g = (Aqq−Aₚₚ)/2, take
+`t = |z| / (g + copysign(hypot(g, |z|), g))`, `c = 1/√(1+t²)`, `s = tc`.
+The unitary `U = diag(1, conj(z)/|z|) [[c,s],[-s,c]]` zeros the pivot in
+U†AU and changes the diagonal by ∓t|z|. Accumulating X ← XU preserves
+the projected eigenproblem and hence the Ritz states VX, up to phase
+and degenerate-space freedom. Work per sweep remains O(n³) with O(n²)
+storage and O(n) barrier rounds. The 1e−14 cutoff, 48-sweep failure gate,
+lowest-band selection and independent residual check remain in force.
+Larger capacities retain the serial pivot order.
+
+Tack `c-aaf86d41-a2c` succeeded in
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/pw-device-synchronization-both-opt1-a14`.
+Best of three after warm-up, A100 SM80, one rank, four OpenMP threads,
+one BLAS thread, affinity unset. CPU and QE columns are from the after run.
+
+| Deck | CUDA before (s) | CUDA after (s) | CPU (s) | QE (s) | CUDA vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Si₂ | 4.9969 | 2.6009 | 2.5283 | 3.9284 | 1.51x faster than QE | 1.03x slower than CPU |
+| H₃ | 3.1671 | 1.2296 | 0.5122 | 6.3584 | 5.17x faster than QE | 2.40x slower than CPU |
+
+All 18 selected tests passed before and after. Maximum CUDA errors against
+live QE were below 1.061e−6 Ha (free energy), 4.275e−6 Ha/Bohr (all forces)
+and 1.180e−5 eV/Å³ (six stresses). Separate CUPTI traces timed
+`diagonalize_projection` at 2802 → 385 ms (Si₂) and 2245 → 310 ms (H₃).
+Each trace had zero dropped records, one certificate and one result packet.
+The H₃ diagnostic retained 171 host launches for 21 and 25 iterations.
+Graph teardown merits further investigation: `cuGraphExecDestroy` occupied
+1106 and 761 ms of host time respectively, overlapping graph execution;
+the absence of explicit synchronization calls does not prove nonblocking
+teardown. The CUDA versus CPU speed gate remains open.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within
