@@ -62,6 +62,7 @@
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -933,7 +934,17 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     cuda::Driver<ATV::pw::Phase>::build();
     cpu::pw::internal::PWSetup problem;
     cpu::pw::internal::PWWorkspace ws;
-    const auto occupations = prepare_(geometry, problem, ws);
+    const auto occupations = [&] {
+        if (smearing != electronic::Smearing::methfessel_paxton)
+            return prepare_(geometry, problem, ws);
+        auto preparation = std::async(std::launch::async, [&] {
+            return prepare_(geometry, problem, ws);
+        });
+        const auto initialization = cudaFree(nullptr);
+        const auto split = preparation.get();
+        ATV_CUDA_CHECK(initialization);
+        return split;
+    }();
     built_ = true;
     // Materialize the actual input system, never an empty scheduling Frame.
     // The caller's arrays and metadata are published only by its chosen entry.

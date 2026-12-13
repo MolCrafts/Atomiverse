@@ -431,3 +431,26 @@ OpenMP/OpenBLAS/MKL thread. Maximum candidate errors against live QE 7.6:
 | reference | 0.7921 → 0.7047 | 0.5844 | 5.5687 | 7.90x faster than QE | 1.21x slower than CPU |
 | plus-xx | 0.7852 → 0.6791 | 0.5631 | 5.5586 | 8.18x faster than QE | 1.21x slower than CPU |
 | minus-xx | 0.7619 → 0.7145 | 0.5820 | 5.6561 | 7.92x faster than QE | 1.23x slower than CPU |
+
+### Standalone MP startup (A100, optimization round 2)
+
+Warm reference starts spent 195–196 ms in CUDA backend setup, 49 ms in
+`prepare_`, 104 ms in SCF and under 2 ms constructing `DeviceBandSolver`.
+Start the unchanged host problem assembly on one worker while `cudaFree(nullptr)`
+initializes the caller's current CUDA context. Join before component setup so
+the critical path for these independent tasks is approximately `max(T_host,
+T_context)` rather than their sum. This changes scheduling only: no SCF,
+occupation, force or stress arithmetic changes.
+
+Tack `pw-mp-density-boundary-cpu-cuda-opt2-r13` (`c-fe6003d8-666`, succeeded)
+passed eight units and both `compare_cuda.py` runs with one MPI rank and one
+OpenMP/OpenBLAS/MKL thread. Maximum CUDA errors against live QE 7.6 were
+1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr across nine force components and
+1.475e−6 eV/Å³ across six stresses. Fixed-basis xx differed by less than
+4.055e−7 eV/Å³. Whole-process medians of three warm starts in seconds:
+
+| State | CUDA before → after | CPU | QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- | --- |
+| reference | 0.6768 → 0.6177 | 0.5695 | 5.4707 | 8.86x faster than QE | 1.08x slower than CPU |
+| plus-xx | 0.6745 → 0.6211 | 0.5673 | 5.4685 | 8.80x faster than QE | 1.09x slower than CPU |
+| minus-xx | 0.6859 → 0.6397 | 0.5802 | 5.6254 | 8.79x faster than QE | 1.10x slower than CPU |
