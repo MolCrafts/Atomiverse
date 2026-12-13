@@ -129,35 +129,31 @@ __device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
     const double x = sqrt(rs);
     const double zeta = (rho_a - rho_b) / rho;
 
-    const double ecP = vwn5_F(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C);
-    const double ecF = vwn5_F(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C);
-    const double ac = vwn5_F(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C);
-
     const double za = 1 + zeta, zb = endpoint ? 2 * rho_b / rho : 1 - zeta;
     const double root_a = cbrt(za), root_b = cbrt(zb);
     const double denom = 2 * (cbrt(2.) - 1);
     const double fz = (za * root_a + zb * root_b - 2) / denom;
     const double dfz = (4. / 3.) * (root_a - root_b) / denom;
-    const electronic::internal::VwnSpin spin{zeta, fz, dfz, kFppZero};
-    ec = spin.interpolate(ecP, ecF, ac);
-    const double decP_dx = vwn5_dFdx(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C);
-    const double decF_dx = vwn5_dFdx(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C);
-    const double dac_dx = vwn5_dFdx(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C);
-    const double dec_dx = spin.interpolate(decP_dx, decF_dx, dac_dx);
-    const double rs3_dec = x / 6.0 * dec_dx;
-    const double dec_dz = spin.angular_derivative(ecP, ecF, ac);
-
-    vc_a = ec - rs3_dec - (zeta - 1.0) * dec_dz;
-    vc_b = ec - rs3_dec - (zeta + 1.0) * dec_dz;
+    using electronic::internal::VwnSpin;
+    const VwnSpin spin{zeta, fz, dfz, kFppZero};
+    const VwnSpin::Channels energy{
+        vwn5_F(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
+        vwn5_F(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
+        vwn5_F(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)};
+    const VwnSpin::Channels radial{
+        vwn5_dFdx(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
+        vwn5_dFdx(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
+        vwn5_dFdx(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)};
+    double dec_dx;
+    ec = spin.evaluate(x, energy, radial, vc_a, vc_b, dec_dx);
     if (minority >= 0)
         return;
     using electronic::internal::vwn5_curvature;
     vc_a += minority * spin.minority_slope(
-        rho, x, zb, root_a, root_b, dec_dx,
-        spin.angular_derivative(decP_dx, decF_dx, dac_dx), ecF - ecP, ac,
-        vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
-        vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
-        vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C));
+        rho, x, zb, root_a, root_b, dec_dx, energy, radial,
+        {vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
+         vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
+         vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)});
 }
 
 /// One grid point: V_xc and ε_xc from the total density (restricted, ζ = 0).

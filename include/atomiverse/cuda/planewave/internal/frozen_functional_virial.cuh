@@ -96,7 +96,7 @@ class FrozenFunctionalWorkspace {
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.
-    void commit_fallback(DeviceDensity&, const cpu::pw::PWResult&,
+    void commit_fallback(const cpu::pw::PWResult&,
                          const std::vector<std::array<double, 3>>& force_ev,
                          const std::array<double, 6>& sigma_ev_ang3,
                          cuda::Frame* parent);

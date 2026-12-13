@@ -300,11 +300,6 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
     double x = std::sqrt(rs);
     double zeta = (rho_a - rho_b) / rho;
 
-    // Evaluate the three VWN5 functions
-    double ecP = vwn5_F(x, kVWN5_P);
-    double ecF = vwn5_F(x, kVWN5_F);
-    double ac = vwn5_F(x, kVWN5_A);
-
     double fz, dfz;
     SpinPowers powers(zeta);
     if (empty_beta) {
@@ -316,19 +311,14 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
         powers.a13 = std::cbrt(powers.za);
     }
     powers.interpolation(fz, dfz);
-    const electronic::internal::VwnSpin spin{zeta, fz, dfz, kFppZero};
-    const double epsilon = spin.interpolate(ecP, ecF, ac);
-    double decP_dx = vwn5_dFdx(x, kVWN5_P);
-    double decF_dx = vwn5_dFdx(x, kVWN5_F);
-    double dac_dx = vwn5_dFdx(x, kVWN5_A);
-
-    const double dec_dx = spin.interpolate(decP_dx, decF_dx, dac_dx);
-    const double rs3_dec = x / 6.0 * dec_dx;
-    const double dec_dz = spin.angular_derivative(ecP, ecF, ac);
-
-    vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
-    vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
-    fc = physical_rho * epsilon;
+    using electronic::internal::VwnSpin;
+    const VwnSpin spin{zeta, fz, dfz, kFppZero};
+    const VwnSpin::Channels energy{vwn5_F(x, kVWN5_P), vwn5_F(x, kVWN5_F),
+                                   vwn5_F(x, kVWN5_A)};
+    const VwnSpin::Channels radial{vwn5_dFdx(x, kVWN5_P), vwn5_dFdx(x, kVWN5_F),
+                                   vwn5_dFdx(x, kVWN5_A)};
+    double dec_dx;
+    fc = physical_rho * spin.evaluate(x, energy, radial, vc_a, vc_b, dec_dx);
     if (!minority_slope)
         return;
 
@@ -338,8 +328,7 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
     };
     *minority_slope = spin.minority_slope(
         rho, x, powers.zb, powers.a13, powers.b13, dec_dx,
-        spin.angular_derivative(decP_dx, decF_dx, dac_dx), ecF - ecP, ac,
-        curvature(kVWN5_P), curvature(kVWN5_F), curvature(kVWN5_A));
+        energy, radial, {curvature(kVWN5_P), curvature(kVWN5_F), curvature(kVWN5_A)});
 }
 
 XCOutput signed_lsda_endpoint(double majority, double minority) {

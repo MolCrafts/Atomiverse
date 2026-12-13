@@ -891,7 +891,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 frame, den, *solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
                 ws.eigenvalues, n_alpha, n_beta, use_smear, n_elec, smear_kind,
                 static_cast<double>(degauss_ha), mp_order, nullptr);
-        frozen->commit_fallback(den, result_, legacy_force, legacy_sigma,
+        frozen->commit_fallback(result_, legacy_force, legacy_sigma,
                                 this->borrowed_backend_ ? &device : nullptr);
         if (forces_out)
             *forces_out = std::move(legacy_force);

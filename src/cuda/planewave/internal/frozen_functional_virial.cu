@@ -1076,7 +1076,7 @@ struct FrozenFunctionalWorkspace::Impl {
         value.published = true;
         return FrozenFinishResult::complete;
     }
-    void commit_fallback(DeviceDensity& den, const cpu::pw::PWResult& reference,
+    void commit_fallback(const cpu::pw::PWResult& reference,
                          const std::vector<std::array<double, 3>>& force_ev,
                          const std::array<double, 6>& sigma,
                          cuda::Frame* target) {
@@ -1177,10 +1177,10 @@ FrozenFinishResult FrozenFunctionalWorkspace::finish(
     return impl_->finish(solver, eigenvalues, r, f, w, target, gamma);
 }
 void FrozenFunctionalWorkspace::commit_fallback(
-    DeviceDensity& den, const cpu::pw::PWResult& result,
+    const cpu::pw::PWResult& result,
     const std::vector<std::array<double, 3>>& force,
     const std::array<double, 6>& sigma, cuda::Frame* target) {
-    impl_->commit_fallback(den, result, force, sigma, target);
+    impl_->commit_fallback(result, force, sigma, target);
 }
 FrozenCandidateView FrozenFunctionalWorkspace::candidate() const {
     require(impl_->value.computed && !impl_->value.legacy_fallback,
