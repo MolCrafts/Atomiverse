@@ -231,9 +231,10 @@ TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu) {
     cpu::pw::PW host{{std::make_shared<cpu::pw::GthPseudopotential>(
                          molrs::Element::H, "GTH-PBE-q1")},
                      5.0, 1, cpu::xc::XCType::LSDA};
-    EXPECT_THROW(cpu::pw::internal::forces_and_stress(host, frame),
+    using cpu::pw::internal::Derivatives;
+    EXPECT_THROW(Derivatives::evaluate(host, frame, Derivatives::both),
                  std::invalid_argument);
-    EXPECT_THROW(cuda::pw::internal::forces_and_stress(gpu, frame),
+    EXPECT_THROW(Derivatives::evaluate(gpu, frame, Derivatives::both),
                  std::invalid_argument);
 }
 

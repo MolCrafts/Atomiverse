@@ -1104,12 +1104,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
     int nb = n_bands_;
 
     eigenvalues.resize({static_cast<std::size_t>(nb)});
-    initialize_panel(max_iter);
-    if (sweeps_[bound_k_])
-        ATV_CUDA_CHECK(cudaGraphLaunch(sweeps_[bound_k_], stream_));
-    else
-        for (int round = 0; round < std::min(max_iter, 40); ++round)
-            enqueue_sweep();
+    enqueue_solve(max_iter);
     DavidsonState result{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(&result, d_state_, sizeof(result),
                                    cudaMemcpyDeviceToHost, stream_));
@@ -1120,6 +1115,15 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
     if (result.failure)
         throw std::runtime_error("CUDA Davidson projection failed: "
                                  + std::to_string(result.failure));
+}
+
+void DeviceBandSolver::enqueue_solve(int max_iter) {
+    initialize_panel(max_iter);
+    if (sweeps_[bound_k_])
+        ATV_CUDA_CHECK(cudaGraphLaunch(sweeps_[bound_k_], stream_));
+    else
+        for (int round = 0; round < std::min(max_iter, 40); ++round)
+            enqueue_sweep();
 }
 
 void DeviceBandSolver::initialize_panel(int max_iter) {
@@ -1752,12 +1756,7 @@ void DeviceBandSolver::enqueue_final_bands(FinalBandDestination out,
         || out.bands != n_bands_ || !out.coefficients || !out.residual_work
         || !out.device_norms || !spectrum || !status)
         throw std::invalid_argument("invalid device final-band destination");
-    initialize_panel(40);
-    if (sweeps_[bound_k_])
-        ATV_CUDA_CHECK(cudaGraphLaunch(sweeps_[bound_k_], stream_));
-    else
-        for (int round = 0; round < 40; ++round)
-            enqueue_sweep();
+    enqueue_solve(40);
     enqueue_norms(out);
     certify_bands<<<1, 1, 0, stream_>>>(reinterpret_cast<DavidsonState*>(d_state_),
         out.device_norms, n_bands_, tolerance_, status);

@@ -269,6 +269,7 @@ class DeviceBandSolver {
 
   private:
     void initialize_panel(int rounds);
+    void enqueue_solve(int max_iter);
     void enqueue_norms(FinalBandDestination out);
     FinalBandStatus retrieve_norms(FinalBandDestination out);
     void capture_sweep();

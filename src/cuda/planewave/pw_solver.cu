@@ -888,12 +888,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     return DerivativePublication::ordinary;
 }
 
-PWResult& PW::standalone_(const cpu::Frame& geometry,
+PWResult& PW::evaluate_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out) {
     if (units::needs_conversion(geometry, "electronic")) {
         auto native = units::convert(geometry, "electronic");
-        return standalone_(native, forces_out, stress_out);
+        return evaluate_(native, forces_out, stress_out);
     }
     result_ = PWResult{};
     validate_members();
@@ -930,74 +930,26 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     return result_;
 }
 PWResult& PW::run(const cpu::Frame& frame) {
-    return standalone_(frame, nullptr, nullptr);
+    return evaluate_(frame, nullptr, nullptr);
 }
 PWResult& PW::run(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return run(native); });
-    PWResult& res = standalone_(frame, nullptr, nullptr);
+    PWResult& res = evaluate_(frame, nullptr, nullptr);
     frame.meta.get(kEnergy) = res.energy * cpu::pw::qe_units::rydberg_to_ev;
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
-    derivatives_(frame, true, false);
+    using cpu::pw::internal::Derivatives;
+    Derivatives::evaluate(*this, frame, Derivatives::forces);
     return result_;
 }
+
 std::array<double, 6> PW::stress(cpu::Frame& frame) {
-    return derivatives_(frame, false, true);
-}
-std::array<double, 6> internal::forces_and_stress(PW& method, cpu::Frame& frame) {
-    return method.derivatives_(frame, true, true);
-}
-std::array<double, 6> PW::derivatives_(cpu::Frame& frame, bool want_force,
-                                       bool want_stress) {
-    if (units::needs_conversion(frame, "electronic")) {
-        auto result =
-            units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-                return derivatives_(native, want_force, want_stress);
-            });
-        if (!want_stress)
-            return result;
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-        return result;
-    }
-    std::array<double, 6> sigma{};
-    std::vector<std::array<double, 3>> force;
-    standalone_(frame, want_force ? &force : nullptr,
-                want_stress ? &sigma : nullptr);
-    if (want_force) {
-        if (force.size() != static_cast<std::size_t>(frame.nlocal()))
-            throw std::runtime_error("cuda::pw::PW: force count mismatch");
-        auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
-             fz = frame.span(kAtom_fz);
-        for (std::size_t atom = 0; atom < force.size(); ++atom) {
-            fx[atom] = force[atom][0];
-            fy[atom] = force[atom][1];
-            fz[atom] = force[atom][2];
-        }
-    }
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
-    if (!want_stress)
-        return sigma;
-    auto& virial = frame.meta.get(kStress);
-    for (std::size_t k = 0; k < sigma.size(); ++k)
-        virial[k] = sigma[k] * frame.box.volume();
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : sigma)
-            value = pressure(value);
-    }
-    return sigma;
+    using cpu::pw::internal::Derivatives;
+    return Derivatives::evaluate(*this, frame, Derivatives::stress);
 }
 
 void PW::build_on(cuda::Context& ctx, cuda::Frame& frame) {

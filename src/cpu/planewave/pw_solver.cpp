@@ -377,12 +377,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (log_rank0)
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
-                 "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={} "
-                 "fft={}x{}x{}",
+                 "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
                  frame.nlocal(), n_elec, n_bands_eff, ecut_ry, "NC provider",
                  k_mesh, layout.nprocs, spin_polarized ? 2 : 1, multiplicity,
-                 n_alpha, n_beta, use_smear ? 1 : 0, ws.fft_nx, ws.fft_ny,
-                 ws.fft_nz);
+                 n_alpha, n_beta, use_smear ? 1 : 0);
 
     // ── Step-helper preparation (grid-sized scratch) ──
     xc_->prepare(ws);
@@ -1186,68 +1184,14 @@ void PW::evaluate_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame) {
-    derivatives_(frame, true, false);
+    using internal::Derivatives;
+    Derivatives::evaluate(*this, frame, Derivatives::forces);
     return result_;
 }
 
 std::array<double, 6> PW::stress(Frame& frame) {
-    return derivatives_(frame, false, true);
-}
-
-std::array<double, 6> internal::forces_and_stress(PW& method, Frame& frame) {
-    return method.derivatives_(frame, true, true);
-}
-
-std::array<double, 6> PW::derivatives_(Frame& frame, bool want_forces,
-                                       bool want_stress) {
-    if (units::needs_conversion(frame, "electronic")) {
-        auto result = units::evaluate_in(frame, "electronic", [&](Frame& native) {
-            return derivatives_(native, want_forces, want_stress);
-        });
-        if (!want_stress)
-            return result;
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-        return result;
-    }
-    std::array<double, 6> sigma{};
-    std::vector<std::array<double, 3>> forces;
-    evaluate_(frame, want_forces ? &forces : nullptr,
-              want_stress ? &sigma : nullptr);
-    if (want_forces) {
-        if (forces.size() != static_cast<std::size_t>(frame.nlocal()))
-            throw std::runtime_error("PW: force count mismatch");
-        auto fx = frame.span(kAtom_fx);
-        auto fy = frame.span(kAtom_fy);
-        auto fz = frame.span(kAtom_fz);
-        for (std::size_t atom = 0; atom < forces.size(); ++atom) {
-            fx[atom] = static_cast<AccReal>(forces[atom][0]);
-            fy[atom] = static_cast<AccReal>(forces[atom][1]);
-            fz[atom] = static_cast<AccReal>(forces[atom][2]);
-        }
-    }
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
-    if (!want_stress)
-        return sigma;
-    // kStress is the extensive virial W = σΩ [eV] (core/frame_schema.h).
-    const double vol = frame.box.volume();
-    auto& st = frame.meta.get(kStress);
-    for (int k = 0; k < 6; ++k)
-        st[static_cast<std::size_t>(k)] =
-            sigma[static_cast<std::size_t>(k)] * vol;
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : sigma)
-            value = pressure(value);
-    }
-    return sigma;
+    using internal::Derivatives;
+    return Derivatives::evaluate(*this, frame, Derivatives::stress);
 }
 
 std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method,

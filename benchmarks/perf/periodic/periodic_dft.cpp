@@ -78,12 +78,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
              int expected_kpoints = 0,
              std::span<const std::array<double, 4>> reference_quadrature = {}) {
     std::array<double, 6> sigma{};
-    if constexpr (std::is_same_v<Method, cpu::pw::PW>)
-        sigma = cpu::pw::internal::forces_and_stress(method, frame);
-#ifdef ATV_HAS_CUDA
-    else if constexpr (std::is_same_v<Method, cuda::pw::PW>)
-        sigma = cuda::pw::internal::forces_and_stress(method, frame);
-#endif
+    using cpu::pw::internal::Derivatives;
+    constexpr bool is_pw = std::is_same_v<
+        std::remove_cvref_t<decltype(method.last_result())>, cpu::pw::PWResult>;
+    if constexpr (is_pw)
+        sigma = Derivatives::evaluate(method, frame, Derivatives::both);
     else
         method.forces(frame);
     const auto& force_result = method.last_result();
@@ -184,8 +183,7 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     for (std::size_t i = 0; i < forces.size(); ++i)
         forces[i] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
                      frame.span(kAtom_fz)[i]};
-    if constexpr (!std::is_same_v<std::remove_cvref_t<decltype(force_result)>,
-                                  cpu::pw::PWResult>)
+    if constexpr (!is_pw)
         sigma = method.stress(frame);
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
