@@ -22,7 +22,6 @@ class FFTPlan3D {
     int nr_, nc_; // real size, complex (half) size
     AccReal* rbuf_ = nullptr;
     fftw_complex* cbuf_ = nullptr;
-    fftw_complex* cbuf2_ = nullptr; // for c2c
   public:
     FFTPlan3D(int nx, int ny, int nz);
     ~FFTPlan3D();
@@ -31,6 +30,7 @@ class FFTPlan3D {
 
     void r2c(const AccReal* in, fftw_complex* out);
     void c2r(const fftw_complex* in, AccReal* out);
+    void c2r_consume(fftw_complex* scratch, AccReal* out);
     void c2c_fwd(fftw_complex* inout); // in-place c2c forward
     void c2c_bwd(fftw_complex* inout); // in-place c2c backward
     int nx() const { return nx_; }

@@ -277,7 +277,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
     internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh, *candidate,
-                               *scratch);
+                               *scratch, fft_grid);
     workspace_ = std::move(scratch);
     setup_ = std::move(candidate);
     result_ = PWResult{};
@@ -1150,9 +1150,10 @@ void PW::evaluate_(const Frame& frame,
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
         internal::XCBuilder xc_scratch;
+        std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(
             setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,
-            ws.density(), bands, xc, ionic, xc_scratch);
+            ws.density(), bands, xc, ionic, xc_scratch, local_kb);
         if (!std::isfinite(tensor.max_antisymmetric_ha)
             || tensor.max_antisymmetric_ha > AccReal(1e-9))
             throw std::runtime_error(
@@ -1172,8 +1173,8 @@ void PW::evaluate_(const Frame& frame,
         std::vector<std::array<double, 3>> forces;
         if (forces_out)
             forces = internal::pw_forces_from_bands(
-                frame, setup.ions, setup.gv0, setup.mesh.gv_k,
-                setup.mesh.kb_proj_k, bands, &ionic, breakdown);
+                frame, setup.ions, setup.gv0, setup.mesh.gv_k, {}, bands,
+                &ionic, breakdown, std::move(local_kb));
         *stress_out = stress;
         if (forces_out)
             *forces_out = std::move(forces);

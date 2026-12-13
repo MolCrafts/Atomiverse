@@ -54,6 +54,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
                                             const GVectorList& wave_vectors,
                                             std::span<const Vec3> atoms,
                                             FrozenBandView orbitals,
-                                            AccReal omega);
+                                            AccReal omega,
+                                            std::span<Vec3> kb_ha_bohr = {});
 
 } // namespace ATV::cpu::pw::internal

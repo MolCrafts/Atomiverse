@@ -60,8 +60,8 @@ def parse(text):
     forces = force_block(r"Forces acting on atoms \(cartesian axes, Ry/au\):")
     kb = force_block(r"The non-local contrib\.\s+to forces")
     mean_free = [(first - second) / 2 for first, second in zip(kb[:3], kb[3:])]
-    if max(map(abs, kb)) <= FORCE_LIMIT or max(map(abs, mean_free)) <= FORCE_LIMIT:
-        raise ValueError("omitting mean-free KB would not fail the force gate")
+    if not all(math.isfinite(value) and abs(value) > FORCE_LIMIT for value in kb + mean_free):
+        raise ValueError("each KB and mean-free KB component must exceed the force gate")
     start, _ = require(r"total\s+stress\s+\(Ry/bohr\*\*3\)")
     tensor = []
     for index in range(start + 1, start + 4):
@@ -89,6 +89,11 @@ def main():
     result["command"] = f"/usr/local/bin/pw.x -in {args.input.name} > {args.output.name}"
     result["sha256"] = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                         for path in (args.input, args.upf, args.output)}
+    archive = Path(__file__).resolve().parents[2] / "regressions/pw/nc-upf-kb-force/qe.json"
+    expected = json.loads(archive.read_text())["sha256"]
+    for name in ("input.in", "Si_lda_nc.upf"):
+        if result["sha256"].get(name) != expected[name]:
+            raise ValueError(f"{name} does not match the archived Si2 case")
     args.json.write_text(json.dumps(result, allow_nan=False) + "\n")
 
 

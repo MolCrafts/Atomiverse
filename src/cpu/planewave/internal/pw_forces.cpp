@@ -167,11 +167,13 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
                      std::span<const GVectorList> modes,
                      std::span<const KBProjectors> projectors,
                      const FinalBandState& bands, const EwaldSummation* ionic,
-                     ForceBreakdown* breakdown) {
+                     ForceBreakdown* breakdown, std::vector<Vec3> nonlocal) {
     const int n = frame.nlocal();
     if (n <= 0 || ions.atom_species.size() != static_cast<std::size_t>(n)
         || ions.positions.size() != static_cast<std::size_t>(n)
         || (!projectors.empty() && projectors.size() != modes.size())
+        || (!nonlocal.empty()
+            && (!projectors.empty() || nonlocal.size() != ions.positions.size()))
         || bands.orbital_density_G.size() != density_modes.g.size())
         throw std::invalid_argument(
             "PW band forces: inconsistent geometry/density");
@@ -192,7 +194,8 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
 
     // Only the distributed band contribution is reduced. Orbital density and
     // ionic geometry are already replicated on every participating rank.
-    std::vector<Vec3> nonlocal(static_cast<std::size_t>(n), Vec3::zeros());
+    if (nonlocal.empty())
+        nonlocal.assign(static_cast<std::size_t>(n), Vec3::zeros());
     for (const auto& block : bands.local_blocks) {
         if (block.occupations.empty())
             continue;
@@ -203,9 +206,8 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
             || block.coefficients.shape(0) != block.occupations.size()
             || block.coefficients.shape(1) != gv.g.size())
             throw std::invalid_argument("PW band forces: coefficient shape");
-        const KBProjectorView kb =
-            projectors.empty() ? KBProjectorView{} : projectors[block.ik];
-        accumulate_nl_forces_k(gv, kb, block, nonlocal);
+        if (!projectors.empty())
+            accumulate_nl_forces_k(gv, projectors[block.ik], block, nonlocal);
     }
 #ifdef ATV_HAS_MPI
     const auto mpi = mpi_layout();

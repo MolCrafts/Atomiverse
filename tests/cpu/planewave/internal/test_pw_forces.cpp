@@ -7,6 +7,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 
 #include "cpu/planewave/nc_gauge_fixture.h"
@@ -51,6 +52,17 @@ TEST(PwForces, PwForcesFromBandsContractsFullDAtNonzeroK) {
     ForceBreakdown parts;
     pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
                          setup.mesh.kb_proj_k, state, nullptr, &parts);
+    std::vector<Vec3> moments(1, Vec3::zeros());
+    nonlocal_frozen_virial(data, grid, setup.ions.positions,
+                           {coefficients, block.occupations, block.k_weight},
+                           setup.ions.vol_bohr, moments);
+    EXPECT_THROW(pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
+                                      setup.mesh.kb_proj_k, state, nullptr,
+                                      nullptr, moments),
+                 std::invalid_argument);
+    ForceBreakdown fused;
+    pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k, {}, state,
+                         nullptr, &fused, std::move(moments));
     const auto applied = full_d_h(data, setup, coefficients);
     for (int axis = 0; axis < 3; ++axis) {
         double expected = 0;
@@ -62,6 +74,7 @@ TEST(PwForces, PwForcesFromBandsContractsFullDAtNonzeroK) {
                         * std::imag(std::conj(applied[lane]) * coefficients[lane]);
         }
         EXPECT_NEAR(parts.kb_ha_bohr.at(0)[axis], expected, 1e-12);
+        EXPECT_NEAR(fused.kb_ha_bohr.at(0)[axis], expected, 1e-12);
     }
     setup.mesh.kb_proj_k[0][0][0].beta_G.resize({1, 1});
     EXPECT_THROW(pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,

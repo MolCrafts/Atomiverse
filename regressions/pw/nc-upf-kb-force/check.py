@@ -20,8 +20,12 @@ def compare(native, reference):
         if not all(map(math.isfinite, errors[key])):
             raise ValueError(f"nonfinite {key} residual")
     passed = all(max(map(abs, errors[key])) <= limit for key, limit in limits.items())
-    omitted = max(map(abs, errors["without_kb"])) > limits["forces"]
-    return {"residuals": errors, "omission_fails": omitted, "passed": passed and omitted}
+    omitted = all(abs(error) > limits["forces"] for error in errors["without_kb"])
+    errors["assembly"] = [total - (local_ionic + kb) for total, local_ionic, kb in
+                          zip(native["forces"], native["without_kb"], native["kb"])]
+    assembled = all(abs(error) <= 1e-12 for error in errors["assembly"])
+    return {"residuals": errors, "omission_fails": omitted,
+            "passed": passed and omitted and assembled}
 
 
 if __name__ == "__main__":

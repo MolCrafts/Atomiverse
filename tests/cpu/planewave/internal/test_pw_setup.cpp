@@ -232,6 +232,22 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
     }
 }
 
+TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    frame.box = cpu::Box::cubic(4);
+    for (int extent : {0, 2, 17, 10000000}) {
+        PWSetup setup;
+        PWWorkspace workspace;
+        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, 1,
+                                      setup, workspace, {16, extent, 20}),
+                     std::invalid_argument);
+    }
+}
+
 TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     const auto provider = std::make_shared<pwt::SampledNc>();
     const std::shared_ptr<const electronic::NormConservingPotential> nc =
@@ -243,7 +259,9 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     frame.box = cpu::Box::cubic(4);
     PWSetup reference;
     PWWorkspace reference_ws;
-    setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws);
+    setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws,
+                     {16, 18, 20});
+    EXPECT_EQ(reference_ws.nr, 16 * 18 * 20);
     ASSERT_EQ(provider->local_calls, 1);
     ASSERT_EQ(provider->projector_calls, 1);
 
@@ -259,6 +277,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(provider->local_calls, 1);
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
+    EXPECT_EQ(sample_ws.nr, reference_ws.nr);
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);

@@ -39,9 +39,10 @@ There is no augmentation term. The private breakdown takes the ionic + local
 sum and the reduced KB accumulator before addition, without changing the
 Hamiltonian, rerunning SCF or requesting another band solve.
 
-In the staged job copy, with one OpenMP and OpenBLAS thread for QE:
+In the staged job copy, with one MPI rank:
 
 ```sh
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
 case_dir=regressions/pw/nc-upf-kb-force
 mkdir -p "$JOB/qe-kb/scratch"
 cp "$case_dir/input.in" tests/data/pw/Si_lda_nc.upf "$JOB/qe-kb/"
@@ -121,3 +122,74 @@ for backend in cpu cuda; do
 done
 python3 "$case_dir/check.py" "$JOB/cuda.json" "$JOB/cpu.json"
 ```
+
+## CPU continuation: matched grid and shared overlaps
+
+The earlier native run used the automatically admitted 54³ base grid, not
+the deck's 60³. The CPU case now requests 60³ explicitly. This changes no
+Miller cutoff, band count, filling or SCF tolerance. The separate GGA
+quadrature retains its normal threefold oversampling in each dimension.
+The automatic grid remains the default for other callers.
+
+For a combined force/stress evaluation, the CPU now uses the original
+radial basis of the nonlocal virial instead of rotating the projectors a
+second time or running the force-only GEMMs. For each atom and band, let
+`q = G + k`, `t_i(G) = conj(B_Gi) Ψ_G`, `C_i = Σ_G t_i(G)` and
+`S_iα = Σ_G q_α t_i(G)`. The phase derivative gives `∂C_i/∂R_α = i S_iα`.
+Thus the force is `2 Σ_kn w_k f_kn Im[(D C)† S_α]`. The implementation
+contracts every same-l pair, including off-diagonal radial couplings, with
+the same C used for energy and strain derivatives. No half-sphere doubling,
+extra reciprocal scale, entropy correction or augmentation is applied.
+The affine strain derivative holds fractional positions fixed, so the
+atomic phase cancels there. See QE `PW/src/stress.f90:stress` and its
+kinetic/nonlocal, local, Hartree, gradient and Ewald terms. The reported
+stress is `−Ω⁻¹ ∂F/∂ε` in xx, yy, zz, xy, xz, yz order.
+
+For P projector components, G modes and N bands per atom, the moments add
+O(3PGN) multiply-adds to the existing jet traversal and O(3P) temporary
+complex values per band. Only the rank-local KB contribution is reduced,
+in frame order. Exact-radius reuse reduces radial quadratures per channel
+from G to the number of distinct floating-point norms; phases, harmonics
+and gradients remain direction-specific. `check.py` checks the converted
+sum to 1e−12 Ha/Bohr and requires **each** omission residual to exceed
+1e−4 Ha/Bohr. The independent pin rejects a weak raw or mean-free KB
+component and mismatched deck or UPF hashes.
+
+Tack `c-468817ed-54b`, run `5d0a49bec4a14d05b223b03ecc798fab`, captured
+QE 7.6 `qe-kb/qe.out` SHA-256
+`d82b2e4ff24a909cb816d05fc3459dc59854ead21461695f38c2be17f804ea34`.
+Input and UPF SHA-256 match `qe.json`. The energy and entropy (455, 457),
+total and KB forces (470–474), and stress (496–499) reproduce the archived
+numbers. Lines 14–15 confirm one rank and four OpenMP threads.
+
+The instrumented **automatic-grid baseline** measured setup 2.391 s,
+9 FFT plan sets 0.013 s, 89 forward/125 inverse real transforms 7.109 s,
+1021 forward/1123 inverse complex transforms 3.601 s, 1021 Hamiltonian
+applications 4.447 s, 17 Davidson calls 8.573 s and analytic virial 1.496 s.
+Intervals overlap. On the same final bands, median times over 11 trials
+for forming `B†[Ψ,qxΨ,qyΨ,qzΨ]` including packing were 7.839 ms by family,
+6.588 ms with all columns and sequential axes, and 6.554 ms with one wide
+GEMM. Those trials are not whole-run timings. The combined path instead
+avoids the separate panel construction. PW uses the existing size-based
+FFTW OpenMP policy and consumes disposable aligned XC spectra directly.
+
+The matched-grid CPU run converged in 16 iterations to −7.736828798204373
+Ha including −TS = −0.06810242833963759 Ry. Maximum absolute errors against
+the live QE run were 6.233e−7 Ha, 8.598e−6 Ha/Bohr total force, 1.287e−5
+Ha/Bohr KB force and 2.887e−7 eV/Å³ stress. The smallest omission error was
+0.00921103 Ha/Bohr; the maximum assembly residual was 1.05e−17 Ha/Bohr.
+
+Wall seconds from process launch through exit, including output, on the
+same worker with `OMP_NUM_THREADS=4`, `OPENBLAS_NUM_THREADS=1`, one rank
+and no binding overrides. Each warm pair ran QE then CPU, in fresh
+processes with fresh QE scratch and no saved SCF state. Cold denotes the
+first invocation of each executable, not an OS cache flush.
+
+| Executable | Cold | Warm 1 | Warm 2 | Warm 3 | Warm median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| QE 7.6 `pw.x` | 6.3364 | 6.2937 | 6.0014 | 5.7445 | 6.0014 |
+| `kb_cpu` | 15.3906 | 15.1849 | 15.1647 | 15.2773 | 15.1849 |
+
+CPU was **2.53x slower than QE** by warm median. The speed target remains
+open. CUDA was not run in this CPU continuation; the earlier A100 results
+do not establish matched-grid performance or accuracy for a new CUDA port.

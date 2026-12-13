@@ -137,11 +137,15 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
+        std::unordered_map<AccReal, AccReal> shells;
         for (int ig = 0; ig < ng; ++ig) {
             Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
                    gv.g[ig][2] + gv.kvec[2]};
             AccReal Q = std::sqrt(q.norm_squared());
-            fl_all[ip][ig] = nc_projector_radial_value(upf, ip, Q);
+            auto [shell, inserted] = shells.try_emplace(Q);
+            if (inserted)
+                shell->second = nc_projector_radial_value(upf, ip, Q);
+            fl_all[ip][ig] = shell->second;
         }
     }
 
@@ -251,13 +255,18 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         std::vector<AccReal> integrand(r.size());
 
         chi_g_all[iw].resize(ng, AccReal(0));
+        std::unordered_map<AccReal, AccReal> shells;
         for (int ig = 0; ig < ng; ++ig) {
             Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
                    gv.g[ig][2] + gv.kvec[2]};
             AccReal Q = std::sqrt(q.norm_squared());
-            for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * j_l(Q * r[ir]) * r[ir];
-            chi_g_all[iw][ig] = upf.integrate_radial(integrand) * pref;
+            auto [shell, inserted] = shells.try_emplace(Q);
+            if (inserted) {
+                for (std::size_t ir = 0; ir < r.size(); ++ir)
+                    integrand[ir] = chi_r[ir] * j_l(Q * r[ir]) * r[ir];
+                shell->second = upf.integrate_radial(integrand) * pref;
+            }
+            chi_g_all[iw][ig] = shell->second;
         }
     }
 
@@ -405,7 +414,8 @@ static void setup_pw_problem_impl(
     const cpu::Frame& frame,
     std::vector<std::shared_ptr<const NcPotentialData>> species,
     NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out,
-    PWWorkspace& ws, const PWStrainReference* reference) {
+    PWWorkspace& ws, const PWStrainReference* reference,
+    std::array<int, 3> fft_grid = {}) {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
             "PW setup requires a positive cutoff and k-mesh");
@@ -472,6 +482,21 @@ static void setup_pw_problem_impl(
                         : internal::enumerate_g_vectors(
                               box_bohr, AccReal(4) * ecut_ht, Vec3::zeros());
     auto& gv0 = out.gv0;
+    if (fft_grid != std::array<int, 3>{}) {
+        const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
+        int points = 1;
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto extent = fft_grid[axis];
+            if (extent < minimum[axis] || extent % 2 != 0
+                || extent > std::numeric_limits<int>::max() / points / 3)
+                throw std::invalid_argument(
+                    "PW fft_grid requires even dimensions at least as large as the automatic grid");
+            points *= 3 * extent;
+        }
+        gv0.nx = fft_grid[0];
+        gv0.ny = fft_grid[1];
+        gv0.nz = fft_grid[2];
+    }
     if (rank0) {
         ATV_DEBUG("[pw] --- G-vectors ---");
         ATV_DEBUG("[pw]   N_G={} G_min={} G_max={}", gv0.count(),
@@ -515,6 +540,7 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
+        std::unordered_map<AccReal, AccReal> density_shells;
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
             out.V_loc_G[ig] += vg[ig] * phase;
@@ -522,14 +548,18 @@ static void setup_pw_problem_impl(
                 continue;
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             const AccReal g = gv0.g[ig].norm();
-            for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
-                const AccReal gr = g * nc.r[ir];
-                const AccReal j0 = gr < AccReal(1e-8)
-                                       ? AccReal(1) - gr * gr / AccReal(6)
-                                       : std::sin(gr) / gr;
-                integrand[ir] = nc.rho_atom[ir] * j0;
+            auto [shell, inserted] = density_shells.try_emplace(g);
+            if (inserted) {
+                for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
+                    const AccReal gr = g * nc.r[ir];
+                    const AccReal j0 = gr < AccReal(1e-8)
+                                           ? AccReal(1) - gr * gr / AccReal(6)
+                                           : std::sin(gr) / gr;
+                    integrand[ir] = nc.rho_atom[ir] * j0;
+                }
+                shell->second = nc.integrate_radial(integrand) / vol_bohr;
             }
-            ws.rho_G[ig] += (nc.integrate_radial(integrand) / vol_bohr) * phase;
+            ws.rho_G[ig] += shell->second * phase;
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;
@@ -570,7 +600,7 @@ static void setup_pw_problem_impl(
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& ws) {
+                      PWWorkspace& ws, std::array<int, 3> fft_grid) {
     auto composition = assign_nc_species(frame, potentials);
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
@@ -580,7 +610,7 @@ void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));
     setup_pw_problem_impl(frame, std::move(species), std::move(composition),
-                          ecut_ry, k_mesh, out, ws, nullptr);
+                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid);
 }
 
 void setup_pw_problem_fixed_basis(const cpu::Frame& frame,

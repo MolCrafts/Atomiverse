@@ -51,7 +51,8 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(
     const cpu::Frame& frame, const PWIons& ions,
     const GVectorList& density_modes, std::span<const GVectorList> modes,
     std::span<const KBProjectors> projectors, const FinalBandState& bands,
-    const EwaldSummation* ionic = nullptr, ForceBreakdown* breakdown = nullptr);
+    const EwaldSummation* ionic = nullptr, ForceBreakdown* breakdown = nullptr,
+    std::vector<Vec3> local_kb_ha_bohr = {});
 
 } // namespace internal
 } // namespace pw

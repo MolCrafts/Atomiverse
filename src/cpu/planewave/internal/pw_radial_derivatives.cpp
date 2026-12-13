@@ -156,14 +156,20 @@ ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
             throw std::invalid_argument("NC reciprocal jet: nonfinite q");
     const AccReal norm = std::sqrt(q.norm_squared());
     const auto radial = nc_projector_radial_jet(data, projector, norm);
-    const int l = data.kb[projector].l;
-    ProjectorCartesianJet out{2 * l + 1};
+    return radial.cartesian(data.kb[projector].l, q);
+}
+
+ProjectorCartesianJet ProjectorRadialJet::cartesian(int angular,
+                                                    const Vec3& momentum) const {
+    if (angular < 0 || angular > 2)
+        throw std::invalid_argument("NC reciprocal jet: invalid angular momentum");
+    ProjectorCartesianJet out{2 * angular + 1};
     std::array<AccReal, 5> h{};
     std::array<std::array<AccReal, 3>, 5> dh{};
-    const AccReal x = q[0], y = q[1], z = q[2];
-    if (l == 0) {
+    const AccReal x = momentum[0], y = momentum[1], z = momentum[2];
+    if (angular == 0) {
         h[0] = 1 / std::sqrt(4 * pi);
-    } else if (l == 1) {
+    } else if (angular == 1) {
         const AccReal c = std::sqrt(3 / (4 * pi));
         h[0] = c * y;
         h[1] = c * z;
@@ -181,10 +187,10 @@ ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
         dh[4] = {c * x, -c * y, 0};
     }
     for (int m = 0; m < out.components; ++m) {
-        out.value[m] = radial.value * h[m];
+        out.value[m] = value * h[m];
         for (int k = 0; k < 3; ++k)
             out.gradient[m][k] =
-                radial.value * dh[m][k] + radial.slope_over_q * q[k] * h[m];
+                value * dh[m][k] + slope_over_q * momentum[k] * h[m];
     }
     return out;
 }

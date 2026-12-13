@@ -156,7 +156,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
     PWResult result{};
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws);
+                     prob, ws, method.fft_grid);
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const int ng0 = gv0.count();

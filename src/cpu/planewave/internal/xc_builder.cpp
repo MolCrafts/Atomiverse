@@ -282,7 +282,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                                     static_cast<double>(ws.rho_G[ig].imag()));
     });
     // FFTW does NOT normalize: c2r output = Σ_G input[G] exp(iGr)
-    fft.c2r(rho_g_half, rho_r);
+    fft.c2r_consume(rho_g_half, rho_r);
 
     auto* vxc_r = restricted_vxc_r_.data();
 
@@ -299,7 +299,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                     static_cast<double>(ws.rho_G[ig].imag()));
                 return std::complex<double>(0.0, gd) * rho;
             });
-            fft.c2r(work, grad_comp[d]);
+            fft.c2r_consume(work, grad_comp[d]);
         }
     }
 
@@ -393,7 +393,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                 static_cast<double>(ws.V_xc_G[ig].real()),
                 static_cast<double>(ws.V_xc_G[ig].imag()));
         });
-        fft.c2r(work, div_r_.data());
+        fft.c2r_consume(work, div_r_.data());
         for (int i = 0; i < nr; ++i)
             vxc_r[i] -= div_r_.data()[i];
     }
