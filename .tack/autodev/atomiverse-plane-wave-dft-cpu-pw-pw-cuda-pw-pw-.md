@@ -7,11 +7,10 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 2 census on `dev` (`a024efac0`), 2026-12-13: 25 open gaps, 24
-pending and one blocked. After wave 2, ranks 1 and 2 moved to blocked
-as well: 22 pending and three blocked. Original ranks are retained. The
-completed KB pin stays in done, not counted or reassigned. Neither that
-pin nor the kept CPU qualifications are evidence of a merge into `dev`.
+Wave 3 census on `dev` (`4d6198251`), 2026-12-13: 30 open gaps, 27
+ranked pending plus three blocked below. Only ranks 1–2 are selected.
+The blocked records retain their branches and are not new assignments.
+The completed KB pin is excluded; branch evidence does not imply a merge.
 Run only via Tack on Lavas A100 (sm_80), including CPU and live QE.
 
 Apply the live gate above to each backend and compare CUDA with same-settings
@@ -23,72 +22,90 @@ Record inputs, pin command and raw QE evidence alongside each REFERENCE.md.
 These are scope findings, not measurements. Fortran paths default to QEF/q-e
 `qe-7.6/PW/src/`.
 
-3. `pw-analytic-stress-cpu-mp` (cpu, cuda; blocked, not selected) — Keep
-   `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba`. CPU MP1 passed on
-   that branch; `dev` still restricts MP1 to PBE Γ at `pw_solver.cpp:1114`.
-   Reconcile the device solver after rank 1, then qualify the CUDA MP1
-   counterpart against CPU and live QE. See blocked for the full record.
-4. `pw-nlcc` (cpu, cuda) — Read UPF core charge and include it in XC,
-   ionic forces and cell derivatives (`v_xc`, `force_cc`, `stres_cc`).
-   Use a displaced cell with a measurable core contribution; parsing or
-   adding core charge to the valence electron count is not a solution.
-5. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
+1. `pw-device-synchronization` (cuda, selected) — Make the existing band
+   solve and final sweep device-resident. Wave 2 traced 1,826 D2H copies
+   and 1,570 stream waits despite passing numerical comparisons. This
+   blocks two stress branches. Own `device_solver.cu`/`.cuh` and CUDA
+   `pw_solver.cu`, not XC or UPF. Follow `c_bands.f90` and KS_Solvers
+   Davidson `cegterg`; keep Ritz decisions, occupations, convergence and
+   final-band handoff on device. Trace the full loop and final sweep on
+   Γ Si₂ and H₃ FD, not just contraction: zero host decisions, D2H,
+   waits or allocations inside either. Do not widen stress dispatch.
+2. `pw-nlcc` (cpu, cuda, selected) — Replace `upf_reader.cpp:195`'s
+   scalar NC rejection with a validated radial core density. Own NC data,
+   XC/density, force and virial kernels, not band solvers or PW drivers.
+   Follow `v_of_rho.f90:v_xc`, `force_cc.f90:force_cc` and
+   `stres_cc.f90:stres_cc`. Check displaced skew NC cells with and without
+   core correction, RKS and UKS, unchanged valence count and a resolvable
+   force and stress contribution. Keep USPP/PAW rejection separate.
+3. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
    weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
    and full meshes, one global μ when smeared, and nonlocal projectors.
-6. `pw-analytic-stress-cpu-empty-spin` (cpu) — Complete empty/nominally
+4. `pw-analytic-stress-cpu-empty-spin` (cpu) — Complete empty/nominally
    empty channel derivatives beyond fixed Γ LSDA, including GGA, general k
    and Gaussian/MP endpoints. FD already bypasses the nominal spin-count
    restriction. Distinguish actual empty channels from small tails.
-7. `pw-analytic-stress-cuda-mp` (cpu, cuda) — Beyond rank 3, qualify
+5. `pw-analytic-stress-cuda-mp` (cpu, cuda) — Beyond blocked MP1, qualify
    higher-order signed MP tensors on CPU first, then CUDA, including shifted
    general k and both spin modes. Require identical QE order, not MP1 pins.
-8. `pw-analytic-stress-cuda-gaussian` (cuda) — Gaussian RKS/UKS free-energy
+6. `pw-analytic-stress-cuda-gaussian` (cuda) — Gaussian RKS/UKS free-energy
    tensor at Γ and general k, not just smeared energies and numerical stress.
-9. `pw-analytic-stress-cuda-empty-spin` (cuda) — Match CPU endpoint and
+7. `pw-analytic-stress-cuda-empty-spin` (cuda) — Match CPU endpoint and
    finite spin-XC boundary derivatives without host numerical epilogues.
-10. `pw-uspp` (cpu, cuda) — Generalized overlap, augmentation charge and
+8. `pw-uspp` (cpu, cuda) — Generalized overlap, augmentation charge and
     potential, projector and augmentation derivatives; not UPF parsing alone.
-11. `pw-paw` (cpu, cuda) — PAW reconstruction, one-centre terms and their
+9. `pw-paw` (cpu, cuda) — PAW reconstruction, one-centre terms and their
     derivatives in addition to the ultrasoft machinery.
-12. `pw-periodic-hybrids` (cpu, cuda) — Periodic exact exchange including
+10. `pw-periodic-hybrids` (cpu, cuda) — Periodic exact exchange including
     k coupling, singularity treatment and derivatives for global and screened hybrids.
-13. `pw-noncollinear` (cpu, cuda) — Two-component spinors, vector
+11. `pw-noncollinear` (cpu, cuda) — Two-component spinors, vector
     magnetization and XC with a genuinely canted magnetic reference.
-14. `pw-soc` (cpu, cuda) — Fully relativistic spin-orbit projectors and
+12. `pw-soc` (cpu, cuda) — Fully relativistic spin-orbit projectors and
     derivatives on spinors; require an SOC-sensitive reference.
-15. `pw-periodic-meta-gga` (cpu, cuda) — Periodic kinetic-density dependent
+13. `pw-periodic-meta-gga` (cpu, cuda) — Periodic kinetic-density dependent
     XC operator and tensor, not just molecular functional support.
-16. `pw-hubbard` (cpu, cuda) — PW DFT+U with matched QE projectors and
+14. `pw-hubbard` (cpu, cuda) — PW DFT+U with matched QE projectors and
     occupation derivatives; GPW Mulliken results are not a PW pin.
-17. `pw-external-nc-cuda` (cuda) — Accept CPU's external scalar NC provider
+15. `pw-external-nc-cuda` (cuda) — Accept CPU's external scalar NC provider
     contract beyond builtins and qualify its off-diagonal KB tensor and forces.
-18. `pw-dfpt-mp` (cpu, cuda) — Replace probability-based response projectors
+16. `pw-dfpt-mp` (cpu, cuda) — Replace probability-based response projectors
     for signed MP occupations. The ground-state gate is necessary but cannot
     qualify response: require an independent QE phonon reference as well.
-19. `pw-cold-smearing` (cpu, cuda) — Add Marzari–Vanderbilt cold occupations
+17. `pw-cold-smearing` (cpu, cuda) — Add Marzari–Vanderbilt cold occupations
     and entropy (`Modules/wgauss.f90`, `Modules/w1gauss.f90`, index −1).
     Check a metal where Gaussian and cold fillings differ at equal width.
-20. `pw-constrained-spin-smearing` (cpu, cuda) — Support the two-Fermi-energy
+18. `pw-constrained-spin-smearing` (cpu, cuda) — Support the two-Fermi-energy
     branch of `weights.f90:weights` at fixed total magnetization. Verify both
     electron counts and distinct chemical potentials; multiplicity currently
     only seeds a shared-μ smeared calculation.
-21. `pw-tetrahedron-occupations` (cpu, cuda) — Implement `weights.f90:weights`
+19. `pw-tetrahedron-occupations` (cpu, cuda) — Implement `weights.f90:weights`
     tetrahedron integration on regular meshes. Qualify Blöchl, linear and
     optimized weights separately on a partially filled band, not by taking
     a small Gaussian width.
-22. `pw-periodic-xc-provider` (cpu, cuda) — Admit batched external XC in
+20. `pw-periodic-xc-provider` (cpu, cuda) — Admit batched external XC in
     PW with spin/sigma derivatives and matching energy-density units. Pin a
     provider-driven spin GGA against QE, proving the builtin was not used.
-23. `pw-periodic-dispersion` (cpu, cuda) — Qualify periodic D3 through PW
+21. `pw-periodic-dispersion` (cpu, cuda) — Qualify periodic D3 through PW
     with matched damping and three-body settings, including image forces
     and cell derivatives. Require a nonzero correction versus dispersion off.
-24. `pw-nonlocal-correlation` (cpu, cuda) — Bring self-consistent vdW-DF
+22. `pw-nonlocal-correlation` (cpu, cuda) — Bring self-consistent vdW-DF
     and rVV10 to PW. Check each on a skew layered cell with nonzero
     interlayer force and shear; neither GPW nor pairwise D3 qualifies.
-25. `pw-explicit-band-occupations` (cpu, cuda) — Match QE `occupations='from_input'`
+23. `pw-explicit-band-occupations` (cpu, cuda) — Match QE `occupations='from_input'`
     at one k point with prescribed fractional spin-band weights. Preserve
     them through SCF and derivatives without a thermal entropy term; integer
     band counts and a fitted smearing width do not reproduce this contract.
+24. `pw-dfpt-cuda` (cuda) — Match CPU fixed/FD/Gaussian Γ and finite-q
+    response separately from signed MP. Require independent dynamical
+    matrices from QE phonons in addition to the ground-state gate.
+25. `pw-bands-dos-cuda` (cuda) — Reuse accepted PW state for device NSCF
+    bands and DOS; compare spin-resolved eigenvalues and integrated counts
+    on matched meshes, not only gap character.
+26. `pw-berry-cuda` (cuda) — Reuse converged orbitals for string overlaps;
+    match QE polarization changes modulo the polarization quantum.
+27. `pw-mlwf-cuda` (cuda) — Match CPU localized-orbital centers modulo
+    lattice translations and spreads with independent QE-linked Wannier
+    evidence. No implicit second SCF for ranks 25–27.
 
 ## in_progress
 
