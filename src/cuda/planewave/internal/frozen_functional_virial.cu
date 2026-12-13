@@ -10,6 +10,7 @@
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 #include "atomiverse/cuda/planewave/internal/xc_frozen_virial.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -21,6 +22,91 @@ using namespace ATV;
 namespace {
 constexpr int block = 256;
 constexpr int aa[6] = {0, 1, 2, 0, 0, 1}, bb[6] = {0, 1, 2, 1, 2, 2};
+struct CoreTables {
+    const int* shell;
+    const double *value, *slope;
+    int shells;
+};
+
+template <bool stress>
+__global__ void core_tiles(CoreTables core, FrozenReciprocalView modes,
+                           const cufftDoubleComplex* potential,
+                           const cufftDoubleComplex* structure,
+                           const double* positions, const int* species,
+                           double volume, double* partials) {
+    constexpr int lanes = stress ? 6 : 3;
+    const int group = blockIdx.y;
+    const int index = blockIdx.x * block + threadIdx.x;
+    double contribution[lanes]{};
+    if (index < modes.count) {
+        const double gx = modes.x[index], gy = modes.y[index],
+                     gz = modes.z[index];
+        const auto field = potential[index];
+        const int kind = stress ? group : species[group];
+        const auto radial = std::size_t(kind) * core.shells + core.shell[index];
+        if constexpr (stress) {
+            const double norm2 = gx * gx + gy * gy + gz * gz;
+            if (norm2 > 0) {
+                const auto phase =
+                    structure[std::size_t(kind) * modes.count + index];
+                const double scale = volume
+                                     * (field.x * phase.x + field.y * phase.y)
+                                     * core.slope[radial] / sqrt(norm2);
+                contribution[0] = scale * gx * gx;
+                contribution[1] = scale * gy * gy;
+                contribution[2] = scale * gz * gz;
+                contribution[3] = scale * gx * gy;
+                contribution[4] = scale * gx * gz;
+                contribution[5] = scale * gy * gz;
+            }
+        } else {
+            const auto* position = positions + 3 * group;
+            double sine, cosine;
+            sincos(gx * position[0] + gy * position[1] + gz * position[2],
+                   &sine, &cosine);
+            const double scale = volume * core.value[radial]
+                                 * (field.x * sine + field.y * cosine);
+            contribution[0] = scale * gx;
+            contribution[1] = scale * gy;
+            contribution[2] = scale * gz;
+        }
+    }
+    using Reduce = cub::BlockReduce<double, block>;
+    __shared__ typename Reduce::TempStorage storage;
+    for (int lane = 0; lane < lanes; ++lane) {
+        const double sum = Reduce(storage).Sum(contribution[lane]);
+        if (threadIdx.x == 0)
+            partials[(std::size_t(group) * lanes + lane) * gridDim.x
+                     + blockIdx.x] = sum;
+        __syncthreads();
+    }
+}
+
+template <bool stress>
+__global__ void add_core_segments(const double* partials, int tiles, int groups,
+                                  double* forces, FrozenOperatorVirial* term) {
+    const int lane = blockIdx.x;
+    double sum = 0;
+    for (int group = 0; group < groups; ++group) {
+        const auto offset = (std::size_t(group) * 6 + lane) * tiles;
+        for (int tile = threadIdx.x; tile < tiles; tile += block)
+            sum += partials[offset + tile];
+    }
+    using Reduce = cub::BlockReduce<double, block>;
+    __shared__ typename Reduce::TempStorage storage;
+    const double total = Reduce(storage).Sum(sum);
+    if (threadIdx.x == 0) {
+        if constexpr (stress) {
+            constexpr int upper[] = {0, 4, 8, 1, 2, 5};
+            constexpr int lower[] = {0, 4, 8, 3, 6, 7};
+            term->virial_ha[upper[lane]] += total;
+            if (lane >= 3)
+                term->virial_ha[lower[lane]] += total;
+        } else {
+            forces[lane] += total;
+        }
+    }
+}
 void require(bool yes, const char* why) {
     if (!yes)
         throw std::runtime_error(why);
@@ -331,6 +417,10 @@ struct FrozenFunctionalWorkspace::Impl {
     cublasHandle_t blas = nullptr;
     dev::FrozenReciprocalView Gview{}, qview{};
     dev::FrozenLocalDeviceView local{};
+    CoreTables core{};
+    std::vector<double> core_value, core_slope;
+    double* core_partials = nullptr;
+    int core_tiles_count = 0;
     dev::FrozenNonlocalDeviceGeometry nonlocal{};
     dev::FrozenNonlocalDeviceScratch nl_scratch{};
     int *dh = nullptr, *dk = nullptr, *dl = nullptr, *d_atom_species = nullptr;
@@ -548,6 +638,31 @@ struct FrozenFunctionalWorkspace::Impl {
             qview = {upload(q[0]), upload(q[1]), upload(q[2]), ng};
             local = {upload(local_value), upload(local_slope),
                      upload(structure), int(ions.species.size())};
+            if (!ions.core.density.empty()) {
+                const auto& source = ions.core;
+                const int shells = 1
+                                   + *std::max_element(source.shell.begin(),
+                                                       source.shell.end());
+                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+                    for (int shell = 0; shell < shells; ++shell) {
+                        const bool absent = source.value[kind].empty();
+                        if (need_force)
+                            core_value.push_back(
+                                absent ? 0. : source.value[kind][shell]);
+                        if (need_stress)
+                            core_slope.push_back(
+                                absent ? 0. : source.derivative[kind][shell]);
+                    }
+                }
+                core = {upload(source.shell), upload(core_value),
+                        upload(core_slope), shells};
+                core_tiles_count = (ng0 + block - 1) / block;
+                const auto segments =
+                    std::max(need_force ? 3 * natoms : 0,
+                             need_stress ? 6 * local.species_count : 0);
+                core_partials =
+                    allocate<double>(std::size_t(segments) * core_tiles_count);
+            }
             nonlocal = {qview,
                         upload(R),
                         upload(slope),
@@ -800,6 +915,10 @@ struct FrozenFunctionalWorkspace::Impl {
                                  filling == electronic::Smearing::none);
         }
         const FrozenBandDeviceView state{dC, df, packed_bands, 1};
+        DeviceDensity::CoreXC fields{fixed_spin ? rho_orb_spin[0] : rho_orb,
+                                     rho_orb_spin[1], nullptr};
+        if (core.shell)
+            fields = den.orbital_core_xc(fields.up, fields.down);
         project_frozen_nonlocal(nonlocal, state, nl_scratch, blas, stream);
         if (need_force) {
             ATV_CUDA_CHECK(cudaMemsetAsync(
@@ -808,6 +927,16 @@ struct FrozenFunctionalWorkspace::Impl {
                                            local.value, nonlocal.positions,
                                            d_atom_species, ng0, natoms,
                                            volume_bohr, forces, stream);
+            if (core.shell) {
+                core_tiles<false>
+                    <<<dim3(core_tiles_count, natoms), block, 0, stream>>>(
+                        core, Gview, fields.potential, nullptr,
+                        nonlocal.positions, d_atom_species, volume_bohr,
+                        core_partials);
+                add_core_segments<false><<<3 * natoms, block, 0, stream>>>(
+                    core_partials, core_tiles_count, 1, forces, nullptr);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
             accumulate_projected_nonlocal_forces(nonlocal, state, nl_scratch,
                                                  qC, blas, forces, stream);
             add_ionic<<<(3 * natoms + block - 1) / block, block, 0, stream>>>(
@@ -827,15 +956,25 @@ struct FrozenFunctionalWorkspace::Impl {
             if (fixed_spin)
                 evaluate_spin_frozen_virial(functional, *quad, dh, dk, dl,
                                             Gview.x, Gview.y, Gview.z, ng0,
-                                            rho_orb_spin[0], rho_orb_spin[1], 1,
+                                            fields.up, fields.down, 1,
                                             volume_bohr, spin_xc, stream);
             else if (cpu::xc::is_gga(functional))
                 evaluate_pbe_frozen_virial(
                     functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z,
-                    ng0, rho_orb, 1, volume_bohr, gga, stream);
+                    ng0, fields.up, 1, volume_bohr, gga, stream);
             else
-                evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0, rho_orb, 1,
-                                            volume_bohr, xc, stream);
+                evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0, fields.up,
+                                            1, volume_bohr, xc, stream);
+            if (core.shell) {
+                core_tiles<true>
+                    <<<dim3(core_tiles_count, local.species_count), block, 0,
+                       stream>>>(core, Gview, fields.potential, local.structure,
+                                 nullptr, nullptr, volume_bohr, core_partials);
+                add_core_segments<true><<<6, block, 0, stream>>>(
+                    core_partials, core_tiles_count, local.species_count,
+                    nullptr, terms + 4);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
             sum_terms<<<1, 32, 0, stream>>>(terms);
             ATV_CUDA_CHECK(cudaGetLastError());
         }

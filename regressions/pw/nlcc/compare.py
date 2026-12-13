@@ -1,11 +1,13 @@
-"""Compare native CPU results with a fresh capture.py output directory."""
+"""Compare native results with a fresh capture.py output directory."""
 import json
 import math
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 binary, folder = map(Path, sys.argv[1:])
+backend = 'cuda' if binary.name.endswith('_cuda') else 'cpu'
 pins = json.loads((folder / 'reference.json').read_text())['cases']
 limits = dict(energy_ha=1e-5, forces_ha_bohr=1e-4, stress_ev_ang3=2e-3,
               electrons=1e-8, moment=1e-8)
@@ -14,8 +16,10 @@ passed = True
 for spin in ['rks', 'uks']:
     for mode in ['off', 'on']:
         name = f'{spin}-{mode}'
+        start = time.perf_counter()
         process = subprocess.run([binary, spin, folder / name / f'Si-{mode}.upf'],
                                  stdout=subprocess.PIPE, text=True)
+        elapsed = time.perf_counter() - start
         print(process.stdout, file=sys.stderr)
         if process.returncode:
             passed = False
@@ -31,8 +35,9 @@ for spin in ['rks', 'uks']:
                 raise ValueError(key)
             errors[key] = max(abs(left - right) for left, right in zip(values, expected))
             passed &= errors[key] <= limit and all(map(math.isfinite, values + expected))
-        print(json.dumps(dict(case=name, native=actual, max_errors=errors), allow_nan=False), flush=True)
-    for source, data in [('qe', pins), ('cpu', results)]:
+        print(json.dumps(dict(case=name, backend=backend, t_s=elapsed, native=actual,
+                              max_errors=errors), allow_nan=False), flush=True)
+    for source, data in [('qe', pins), (backend, results)]:
         if not all(f'{spin}-{mode}' in data for mode in ['on', 'off']):
             continue
         on, off = data[spin + '-on'], data[spin + '-off']

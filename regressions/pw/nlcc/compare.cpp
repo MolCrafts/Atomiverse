@@ -1,5 +1,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#ifdef NLCC_CUDA
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 #include <iomanip>
 #include <iostream>
 
@@ -27,7 +30,11 @@ int main(int argc, char** argv) {
         frame.span(kAtom_z)[atom] = atom ? 2.1 : 1.1;
     }
     auto potential = std::make_shared<cpu::pw::UpfPseudopotential>(argv[2]);
+#ifdef NLCC_CUDA
+    ATV::cuda::pw::PW method{{potential}, 12., 1, cpu::xc::XCType::PBE};
+#else
     cpu::pw::PW method{{potential}, 12., 1, cpu::xc::XCType::PBE};
+#endif
     method.spin_polarized = spin;
     method.multiplicity = spin ? 3 : 1;
     if (!spin) {

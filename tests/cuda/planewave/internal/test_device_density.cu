@@ -113,7 +113,8 @@ enum class Stage { hartree, exchange_correlation, assemble_veff };
 // output of `stage`. The tolerances are the LDA-parity bounds; the PBE run
 // reuses them unchanged — its extra FFT depth (3 gradient c2r + 3 flux r2c
 // + 1 divergence c2r on BOTH backends) stays well inside the same envelope.
-void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
+void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
+                         bool with_core = false) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
@@ -141,6 +142,10 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
         ws.rho_G[mode] = ws.rho_G[mirror] = 0.024;
     }
 
+    if (with_core) {
+        prob.ions.core.density.assign(ws.rho_G.begin(), ws.rho_G.end());
+        ws.core_G = prob.ions.core.density;
+    }
     // Device stages on the atomic seed density uploaded by the constructor.
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, xc);
     den.hartree();
@@ -250,6 +255,10 @@ TEST(DeviceDensity, ExchangeCorrelationMatchesCpuXcBuilder) {
         SCOPED_TRACE(static_cast<int>(xc));
         expect_stage_parity(xc, Stage::exchange_correlation);
     }
+}
+
+TEST(DeviceDensity, ExchangeCorrelationAugmentsOnlyXcWithCore) {
+    expect_stage_parity(XCType::PBE, Stage::assemble_veff, false, true);
 }
 
 // A positive density with a near-cutoff Fourier mode: the padded XC
@@ -482,41 +491,47 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable) {
 TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
                           XCType::RevPBE, XCType::RPBE}) {
-        cpupw::PWSetup prob;
-        cpupw::PWWorkspace ws;
-        build_problem(prob, ws);
-        const int ng = prob.gv0.count();
-        DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, xc,
-                          true, 5, 3, 8);
-        den.hartree();
-        den.exchange_correlation_spin();
-        ws.nspin = 2;
-        ws.rho_spin_G.resize(2);
-        ws.V_xc_spin_G.resize(2);
-        for (int spin = 0; spin < 2; ++spin) {
-            ws.rho_spin_G[spin] =
-                ws.rho_G * (spin == 0 ? 5.0 / 8.0 : 3.0 / 8.0);
-            ws.V_xc_spin_G[spin].resize({static_cast<std::size_t>(ng)});
+        for (const bool with_core : {false, true}) {
+            cpupw::PWSetup prob;
+            cpupw::PWWorkspace ws;
+            build_problem(prob, ws);
+            if (with_core) {
+                prob.ions.core.density.assign(ws.rho_G.begin(), ws.rho_G.end());
+                ws.core_G = prob.ions.core.density;
+            }
+            const int ng = prob.gv0.count();
+            DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth,
+                              xc, true, 5, 3, 8);
+            den.hartree();
+            den.exchange_correlation_spin();
+            ws.nspin = 2;
+            ws.rho_spin_G.resize(2);
+            ws.V_xc_spin_G.resize(2);
+            for (int spin = 0; spin < 2; ++spin) {
+                ws.rho_spin_G[spin] =
+                    ws.rho_G * (spin == 0 ? 5.0 / 8.0 : 3.0 / 8.0);
+                ws.V_xc_spin_G[spin].resize({static_cast<std::size_t>(ng)});
+            }
+            cpupw::XCBuilder xc_builder;
+            xc_builder.prepare(ws);
+            xc_builder.step_spin(ws, xc);
+            std::vector<std::complex<double>> got(static_cast<std::size_t>(ng));
+            for (int spin = 0; spin < 2; ++spin) {
+                den.assemble_veff_spin(spin);
+                den.fetch_g(GField::v_xc, got.data());
+                for (int i = 0; i < ng; ++i)
+                    EXPECT_NEAR(std::abs(got[static_cast<std::size_t>(i)]
+                                         - ws.V_xc_spin_G[spin][i]),
+                                0.0, 1e-10)
+                        << "xc=" << static_cast<int>(xc) << " spin=" << spin
+                        << " ig=" << i;
+            }
+            const auto scalars =
+                den.reduce_spin(static_cast<double>(prob.ions.vol_bohr));
+            EXPECT_NEAR(scalars.e_xc, static_cast<double>(ws.E_xc), 1e-10);
+            EXPECT_NEAR(scalars.e_xc_int, static_cast<double>(ws.e_xc_int_spin),
+                        1e-10);
         }
-        cpupw::XCBuilder xc_builder;
-        xc_builder.prepare(ws);
-        xc_builder.step_spin(ws, xc);
-        std::vector<std::complex<double>> got(static_cast<std::size_t>(ng));
-        for (int spin = 0; spin < 2; ++spin) {
-            den.assemble_veff_spin(spin);
-            den.fetch_g(GField::v_xc, got.data());
-            for (int i = 0; i < ng; ++i)
-                EXPECT_NEAR(std::abs(got[static_cast<std::size_t>(i)]
-                                     - ws.V_xc_spin_G[spin][i]),
-                            0.0, 1e-10)
-                    << "xc=" << static_cast<int>(xc) << " spin=" << spin
-                    << " ig=" << i;
-        }
-        const auto scalars =
-            den.reduce_spin(static_cast<double>(prob.ions.vol_bohr));
-        EXPECT_NEAR(scalars.e_xc, static_cast<double>(ws.E_xc), 1e-10);
-        EXPECT_NEAR(scalars.e_xc_int, static_cast<double>(ws.e_xc_int_spin),
-                    1e-10);
     }
 }
 

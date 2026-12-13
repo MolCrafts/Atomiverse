@@ -42,6 +42,24 @@ the NLCC sign deliberately reversed, then passed after restoration.
 | UKS off | 7.395e-8 | 1.334e-6 | 4.161e-5 |
 | UKS on | 5.261e-7 | 7.198e-7 | 3.911e-5 |
 
+Tack `c-2c7873cc-a00` repeated all four live QE captures and both native
+comparisons in one A100 job. The CUDA results below also passed the same
+componentwise limits against that job's CPU results. Times are single
+process wall times in seconds, including startup and separate `forces` and
+`stress` solves, not isolated kernel timings.
+
+| Case | CUDA vs QE energy (Ha) | Max force (Ha/Bohr) | Max stress (eV/Å³) | CPU s | CUDA s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RKS off | 1.051e-7 | 1.882e-6 | 4.521e-7 | 7.66 | 3.87 |
+| RKS on | 7.760e-7 | 2.601e-7 | 5.383e-7 | 8.16 | 3.44 |
+| UKS off | 7.528e-8 | 1.286e-6 | 4.159e-5 | 19.75 | 4.65 |
+| UKS on | 5.250e-7 | 6.911e-7 | 3.911e-5 | 17.87 | 4.57 |
+
+In Tack `c-8ddd8ff9-cdc`, deliberately omitting the core from device
+packing failed `DeviceDensity.ExchangeCorrelationAugmentsOnlyXcWithCore`
+on the effective potential. Restoring the implementation passed all five
+selected XC tests.
+
 ## Reproduction in the isolated Tack source copy
 
 With `JOB` pointing to the job directory, use the disconnected PW-only
@@ -60,6 +78,22 @@ python3 tools/qe_oracle/inputs/pw-nlcc/capture.py /usr/local/bin/pw.x --cases re
 cmake --build build/autodev --target nlcc_compare atv_tests -j 12
 python3 regressions/pw/nlcc/compare.py "$(find build/autodev -type f -name nlcc_compare)" "$JOB/qe-nlcc"
 ```
+
+For the same-job comparison, also copy `compare.cpp` to
+`build/autodev/compare.cu` in the isolated tree before configuring, enable
+`ATV_BUILD_CUDA` with `CMAKE_CUDA_ARCHITECTURES=80`, and append:
+
+```cmake
+add_executable(nlcc_compare_cuda build/autodev/compare.cu)
+target_compile_definitions(nlcc_compare_cuda PRIVATE NLCC_CUDA)
+target_link_libraries(nlcc_compare_cuda PRIVATE atomiverse CUDA::cufft)
+set_target_properties(nlcc_compare_cuda PROPERTIES CUDA_STANDARD 20)
+```
+
+Build `nlcc_compare_cuda`, `atv_tests_cuda` and
+`test_cuda_planewave_internal_device_density`. Run CTest with
+`-R 'DeviceDensity\.ExchangeCorrelation'`, then repeat `compare.py` with
+the `nlcc_compare_cuda` executable and the same capture directory.
 
 ## Algorithm provenance
 
@@ -83,3 +117,10 @@ Foundation and contributors:
   `PW/src/stres_cc.f90:stres_cc`: the augmented point virial already includes
   the core diagonal, including G=0. Only the radial derivative tensor is
   added to it, using full-sphere unit weights and the final XC potential.
+
+The CUDA transplant uses `DeviceDensity` for `v_xc` and `gradcorr`, with
+one geometry upload of `set_rhoc` coefficients. `orbital_core_xc` evaluates
+the final orbital density without replacing the SCF valence state.
+`core_tiles` implements `add_nlcc_force` and the radial part of `stres_cc`;
+`add_core_segments` sums atom or species tiles before publication. Only the
+FFT uses half-complex storage; neither contraction doubles conjugate pairs.

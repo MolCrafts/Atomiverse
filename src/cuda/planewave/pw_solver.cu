@@ -373,8 +373,6 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame,
     // ── Shared problem assembly (identical to the CPU backend) ──
     cpu::pw::internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh,
                                         prob, ws);
-    if (!prob.ions.core.density.empty())
-        throw std::invalid_argument("CUDA PW: NLCC requires the CPU solver");
 
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     const int n_elec = prob.ions.n_elec;
@@ -473,6 +471,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                          ws.wfc);
     const bool frozen_slice = frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
+    if (!prob.ions.core.density.empty() && !frozen_slice
+        && (forces_out || stress_out || force_target))
+        throw std::invalid_argument("CUDA PW NLCC derivatives require Gamma "
+                                    "RKS fixed/FD or populated fixed UKS");
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
@@ -834,6 +836,9 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
+        if (!prob.ions.core.density.empty())
+            throw std::runtime_error(
+                "CUDA PW NLCC: unsupported spin XC derivative domain");
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state

@@ -143,6 +143,12 @@ class DeviceDensity {
     ///        ∇ρ_σ + flux divergence).
     void exchange_correlation_spin();
 
+    struct CoreXC {
+        const cufftDoubleComplex *up, *down, *potential;
+    };
+    CoreXC orbital_core_xc(const cufftDoubleComplex* up,
+                           const cufftDoubleComplex* down);
+
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
     void assemble_veff();
@@ -300,6 +306,10 @@ class DeviceDensity {
     cudaStream_t stream() const { return stream_; }
 
   private:
+    void evaluate_restricted(const cufftDoubleComplex* density);
+    void evaluate_spin(const cufftDoubleComplex* up,
+                       const cufftDoubleComplex* down);
+    cufftDoubleComplex *core_ = nullptr, *augmented_ = nullptr;
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,

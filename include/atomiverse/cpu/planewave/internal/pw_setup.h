@@ -76,7 +76,9 @@ struct PWSetup {
     PWKMesh mesh;
     int n_bands = 0;
 
-    PWGridView grid() const& { return {gv0, V_loc_G, ions.vol_bohr}; }
+    PWGridView grid() const& {
+        return {gv0, V_loc_G, ions.vol_bohr, ions.core.density};
+    }
     PWGridView grid() const&& = delete;
     PWStrainReference strain_reference() const& {
         return {ions, gv0, mesh.kg, mesh.gv_k};
