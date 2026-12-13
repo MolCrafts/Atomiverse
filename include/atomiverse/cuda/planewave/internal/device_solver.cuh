@@ -278,8 +278,10 @@ class DeviceBandSolver {
     unsigned char* d_blas_work_ = nullptr;
     FinalBandStatus copy_final_bands(FinalBandDestination,
                                      std::span<const AccReal> eigenvalues);
-    /// H·ψ for one device vector (cuFFT + V_eff + KB projectors).
-    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi);
+    /// H·ψ for one vector or a full device panel (cuFFT + V_eff + KB projectors).
+    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
+                 int columns = 1);
+    void inverse_panel(const cufftDoubleComplex* psi, int columns);
     void ensure_subspace_capacity(int ng, int cap);
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
@@ -301,6 +303,9 @@ class DeviceBandSolver {
     bool owns_stream_ = false;      ///< True iff ctor created stream_.
 
     cufftHandle fft_plan_ = 0;
+    cufftHandle panel_plan_ = 0;
+    unsigned char* d_fft_work_ = nullptr;
+    int* d_destinations_ = nullptr;
     cublasHandle_t blas_ = nullptr;
     /// Second handle pinned to CUBLAS_POINTER_MODE_DEVICE for the residual
     /// norms and their reciprocal scales. A separate handle rather than
@@ -309,7 +314,7 @@ class DeviceBandSolver {
     cublasHandle_t blas_dev_ = nullptr;
 
     // Dense-grid buffers
-    cufftDoubleComplex* d_grid_ = nullptr; ///< nr c2c work grid (owned).
+    cufftDoubleComplex* d_grid_ = nullptr; ///< nr × n_bands_ c2c workspace.
     // Borrowed from internal::DeviceDensity — never allocated or freed here.
     double* rho_accum_ = nullptr;    ///< nr density accumulator (device).
     const double* veff_r_ = nullptr; ///< nr V_eff(r) [Hartree] (device).
@@ -324,7 +329,7 @@ class DeviceBandSolver {
 
     // Owned, sized to the largest k-sphere; contents rebuilt per bind_kpoint.
     cufftDoubleComplex* d_beta_ = nullptr;   ///< β matrix (ng × n_proj_).
-    cufftDoubleComplex* d_proj_c_ = nullptr; ///< ⟨β|ψ⟩ workspace (n_proj_).
+    cufftDoubleComplex* d_proj_c_ = nullptr;
 
     // ── Packed per-k tables (owned), built once by build_kpoints(). ──
     // Indexed via the offset vectors; k_goff_ addresses per-(k,G) arrays,

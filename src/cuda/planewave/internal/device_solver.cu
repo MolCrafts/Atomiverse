@@ -54,10 +54,10 @@ inline int n_blocks(int n) { return (n + kBlock - 1) / kBlock; }
 
 __global__ void k_scatter(const cufftDoubleComplex* __restrict__ psi,
                           const int* __restrict__ idx, int ng,
-                          cufftDoubleComplex* __restrict__ grid) {
+                          cufftDoubleComplex* __restrict__ grid, int nr = 0) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng)
-        grid[idx[i]] = psi[i];
+        grid[size_t(blockIdx.y) * nr + idx[i]] = psi[size_t(blockIdx.y) * ng + i];
 }
 
 __global__ void k_mul_veff(cufftDoubleComplex* __restrict__ grid,
@@ -65,6 +65,7 @@ __global__ void k_mul_veff(cufftDoubleComplex* __restrict__ grid,
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < nr) {
         double v = veff[i];
+        grid += size_t(blockIdx.y) * nr;
         grid[i].x *= v;
         grid[i].y *= v;
     }
@@ -76,9 +77,12 @@ __global__ void k_gather_combine(const cufftDoubleComplex* __restrict__ grid,
                                  const double* __restrict__ tg,
                                  const cufftDoubleComplex* __restrict__ psi,
                                  double inv_nr, int ng,
-                                 cufftDoubleComplex* __restrict__ hpsi) {
+                                 cufftDoubleComplex* __restrict__ hpsi, int nr) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng) {
+        grid += size_t(blockIdx.y) * nr;
+        psi += size_t(blockIdx.y) * ng;
+        hpsi += size_t(blockIdx.y) * ng;
         cufftDoubleComplex g = grid[idx[i]];
         hpsi[i].x = g.x * inv_nr + tg[i] * psi[i].x;
         hpsi[i].y = g.y * inv_nr + tg[i] * psi[i].y;
@@ -88,18 +92,24 @@ __global__ void k_gather_combine(const cufftDoubleComplex* __restrict__ grid,
 __global__ void k_accum_density(const cufftDoubleComplex* __restrict__ grid,
                                 double scale, int nr,
                                 double* __restrict__ rho,
-                                const double* occupation = nullptr) {
-    if (occupation)
-        scale *= *occupation;
+                                const double* occupation = nullptr, int bands = 1) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < nr)
-        rho[i] += scale * (grid[i].x * grid[i].x + grid[i].y * grid[i].y);
+    if (i >= nr)
+        return;
+    double density = rho[i];
+    for (int band = 0; band < bands; ++band) {
+        const auto value = grid[size_t(band) * nr + i];
+        const double weight = occupation ? scale * occupation[band] : scale;
+        density += weight * (value.x * value.x + value.y * value.y);
+    }
+    rho[i] = density;
 }
 
 __global__ void k_scale_cols(cufftDoubleComplex* __restrict__ c,
                              const double* __restrict__ d, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
+        c += size_t(blockIdx.y) * n;
         c[i].x *= d[i];
         c[i].y *= d[i];
     }
@@ -362,14 +372,25 @@ __global__ void accept_direction(const double* norms, DavidsonState* state,
 
 __global__ void append_direction(const DavidsonState* state, int ng,
                                  const cuDoubleComplex* delta,
-                                 const cuDoubleComplex* hdelta,
-                                 cuDoubleComplex* basis, cuDoubleComplex* image) {
+                                 cuDoubleComplex* trial, int* destination,
+                                 cuDoubleComplex* basis) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (!index)
+        *destination = state->destination;
+    if (index < ng)
+        trial[index] = state->destination >= 0 ? delta[index] : cuDoubleComplex{};
     if (index < ng && state->destination >= 0) {
         const auto offset = static_cast<size_t>(state->destination) * ng + index;
         basis[offset] = delta[index];
-        image[offset] = hdelta[index];
     }
+}
+
+__global__ void append_images(int ng, const int* destinations,
+                              const cuDoubleComplex* images, cuDoubleComplex* hsub) {
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    const int column = destinations[blockIdx.y];
+    if (index < ng && column >= 0)
+        hsub[size_t(column) * ng + index] = images[size_t(blockIdx.y) * ng + index];
 }
 
 __global__ void finish_round(DavidsonState* state) {
@@ -547,9 +568,23 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
         owns_stream_ = true;
     }
     // FFTW plans in fft.cpp are (nz, ny, nx) with x fastest; match exactly.
-    check_cufft(cufftPlan3d(&fft_plan_, nz_, ny_, nx_, CUFFT_Z2Z),
-                "cufftPlan3d");
-    check_cufft(cufftSetStream(fft_plan_, stream_), "cufftSetStream");
+    int shape[]{nz_, ny_, nx_};
+    size_t workspace = 0;
+    for (auto* plan : {&fft_plan_, &panel_plan_}) {
+        size_t bytes = 0;
+        check_cufft(cufftCreate(plan), "create band FFT");
+        check_cufft(cufftSetAutoAllocation(*plan, 0), "disable FFT allocation");
+        check_cufft(cufftMakePlanMany(*plan, 3, shape, nullptr, 1, nr_, nullptr, 1,
+                                     nr_, CUFFT_Z2Z, plan == &fft_plan_ ? 1 : n_bands_,
+                                     &bytes), "plan band FFT");
+        check_cufft(cufftSetStream(*plan, stream_), "band FFT stream");
+        workspace = std::max(workspace, bytes);
+    }
+    if (workspace) {
+        d_fft_work_ = device_alloc<unsigned char>(workspace);
+        for (auto plan : {fft_plan_, panel_plan_})
+            check_cufft(cufftSetWorkArea(plan, d_fft_work_), "band FFT workspace");
+    }
     check_cublas(cublasCreate(&blas_), "cublasCreate");
     check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
     check_cublas(cublasCreate(&blas_dev_), "cublasCreate device-pointer");
@@ -562,7 +597,8 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
     for (auto handle : {blas_, blas_dev_})
         check_cublas(cublasSetWorkspace(handle, d_blas_work_, work_bytes),
                      "Davidson workspace");
-    d_grid_ = device_alloc<cufftDoubleComplex>(nr_);
+    d_grid_ = device_alloc<cufftDoubleComplex>(size_t(nr_) * n_bands_);
+    d_destinations_ = device_alloc<int>(n_bands_);
     d_nrm_ = device_alloc<double>(3);
     d_inv_ = device_alloc<double>(2);
     d_state_ = device_alloc<unsigned char>(sizeof(DavidsonState));
@@ -630,6 +666,10 @@ DeviceBandSolver::~DeviceBandSolver() {
     device_free(d_blas_work_);
     if (fft_plan_)
         cufftDestroy(fft_plan_);
+    if (panel_plan_)
+        cufftDestroy(panel_plan_);
+    device_free(d_fft_work_);
+    device_free(d_destinations_);
     if (blas_)
         cublasDestroy(blas_);
     if (blas_dev_)
@@ -829,7 +869,7 @@ void DeviceBandSolver::build_kpoints(
     if (max_ncol > 0) {
         d_beta_ = device_alloc<cufftDoubleComplex>(
             static_cast<std::size_t>(max_ng) * max_ncol);
-        d_proj_c_ = device_alloc<cufftDoubleComplex>(max_ncol);
+        d_proj_c_ = device_alloc<cufftDoubleComplex>(size_t(max_ncol) * n_bands_);
     }
     sweeps_.resize(n_k);
     if (veff_r_) {
@@ -895,7 +935,7 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
     d_hsub_ = device_alloc<cufftDoubleComplex>(ngs * cap);
     d_ritz_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
     d_trial_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
-    d_hdelta_ = device_alloc<cufftDoubleComplex>(ngs);
+    d_hdelta_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
     d_hritz_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
     d_hs_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(cap) * cap);
     d_eig_ = device_alloc<double>(cap);
@@ -905,39 +945,42 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
     d_evd_work_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(cap) * cap);
 }
 
+void DeviceBandSolver::inverse_panel(const cufftDoubleComplex* psi, int columns) {
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_grid_, 0, size_t(columns) * nr_ * sizeof(*d_grid_),
+                                   stream_));
+    k_scatter<<<dim3(n_blocks(ng_), columns), kBlock, 0, stream_>>>(
+        psi, d_idx_, ng_, d_grid_, nr_);
+    check_cufft(cufftExecZ2Z(columns == 1 ? fft_plan_ : panel_plan_, d_grid_,
+                             d_grid_, CUFFT_INVERSE), "inverse band FFT");
+}
+
 void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
-                               cufftDoubleComplex* hpsi) {
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
-    k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(psi, d_idx_, ng_, d_grid_);
-    check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE),
-                "Z2Z inverse (H·psi)");
-    k_mul_veff<<<n_blocks(nr_), kBlock, 0, stream_>>>(d_grid_, veff_r_, nr_);
-    check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_FORWARD),
+                               cufftDoubleComplex* hpsi, int columns) {
+    inverse_panel(psi, columns);
+    k_mul_veff<<<dim3(n_blocks(nr_), columns), kBlock, 0, stream_>>>(
+        d_grid_, veff_r_, nr_);
+    check_cufft(cufftExecZ2Z(columns == 1 ? fft_plan_ : panel_plan_, d_grid_,
+                             d_grid_, CUFFT_FORWARD),
                 "Z2Z forward (H·psi)");
-    k_gather_combine<<<n_blocks(ng_), kBlock, 0, stream_>>>(
-        d_grid_, d_idx_, d_tg_, psi, 1.0 / static_cast<double>(nr_), ng_, hpsi);
+    k_gather_combine<<<dim3(n_blocks(ng_), columns), kBlock, 0, stream_>>>(
+        d_grid_, d_idx_, d_tg_, psi, 1.0 / static_cast<double>(nr_), ng_, hpsi, nr_);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     if (n_proj_ > 0) {
         const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
         // c = βᴴ ψ
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
-                        reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
-                        reinterpret_cast<const cuDoubleComplex*>(psi), 1, &zero,
-                        reinterpret_cast<cuDoubleComplex*>(d_proj_c_), 1),
-            "Zgemv beta^H psi");
-        k_scale_cols<<<n_blocks(n_proj_), kBlock, 0, stream_>>>(
+            cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_proj_, columns, ng_,
+                        &one, d_beta_, ng_, psi, ng_, &zero, d_proj_c_, n_proj_),
+            "Zgemm beta^H psi");
+        k_scale_cols<<<dim3(n_blocks(n_proj_), columns), kBlock, 0, stream_>>>(
             d_proj_c_, d_betad_, n_proj_);
         ATV_CUDA_CHECK(cudaGetLastError());
         // Hψ += β (D∘c)
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_N, ng_, n_proj_, &one,
-                        reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
-                        reinterpret_cast<const cuDoubleComplex*>(d_proj_c_), 1,
-                        &one, reinterpret_cast<cuDoubleComplex*>(hpsi), 1),
-            "Zgemv beta c");
+            cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng_, columns, n_proj_,
+                        &one, d_beta_, ng_, d_proj_c_, n_proj_, &one, hpsi, ng_),
+            "Zgemm beta c");
     }
 }
 
@@ -992,9 +1035,11 @@ void DeviceBandSolver::initialize_panel(int max_iter) {
     ATV_CUDA_CHECK(cudaMemsetAsync(d_hsub_, 0, capacity * bytes, stream_));
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, d_sub0_, n_sub0_ * bytes,
                                    cudaMemcpyDeviceToDevice, stream_));
-    for (int col = 0; col < n_sub0_; ++col) {
+    for (int col = 0; col < n_sub0_;) {
         const auto offset = static_cast<size_t>(col) * ng;
-        apply_h(d_sub_ + offset, d_hsub_ + offset);
+        const int columns = n_sub0_ - col >= nb ? nb : 1;
+        apply_h(d_sub_ + offset, d_hsub_ + offset, columns);
+        col += columns;
     }
 }
 
@@ -1151,15 +1196,10 @@ FermiState DeviceBandSolver::retrieve_fermi() {
 void DeviceBandSolver::accumulate_device_density(const cufftDoubleComplex* panel,
                                                   const double* occupations,
                                                   double volume) {
-    for (int band = 0; band < n_bands_; ++band) {
-        ATV_CUDA_CHECK(cudaMemsetAsync(d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
-        k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(
-            panel + static_cast<size_t>(band) * ng_, d_idx_, ng_, d_grid_);
-        check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE), "FD density");
-        k_accum_density<<<n_blocks(nr_), kBlock, 0, stream_>>>(
-            d_grid_, 1. / volume, nr_, rho_accum_, occupations + band);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
+    inverse_panel(panel, n_bands_);
+    k_accum_density<<<n_blocks(nr_), kBlock, 0, stream_>>>(
+        d_grid_, 1. / volume, nr_, rho_accum_, occupations, n_bands_);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void DeviceBandSolver::capture_sweep() {
@@ -1312,11 +1352,13 @@ void DeviceBandSolver::enqueue_sweep() {
 
         accept_direction<<<1, 1, 0, stream_>>>(d_nrm_, state, capacity,
                                                 tolerance_);
-        apply_h(d_work_, d_hdelta_);
         append_direction<<<n_blocks(ng), kBlock, 0, stream_>>>(
-            state, ng, d_work_, d_hdelta_, d_sub_, d_hsub_);
+            state, ng, d_work_, d_trial_ + size_t(b) * ng, d_destinations_ + b, d_sub_);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
+    apply_h(d_trial_, d_hdelta_, nb);
+    append_images<<<dim3(n_blocks(ng), nb), kBlock, 0, stream_>>>(
+        ng, d_destinations_, d_hdelta_, d_hsub_);
     finish_round<<<1, 1, 0, stream_>>>(state);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -1652,9 +1694,9 @@ DeviceBandSolver::copy_final_bands(FinalBandDestination out,
 }
 
 void DeviceBandSolver::enqueue_norms(FinalBandDestination out) {
+    apply_h(d_ritz_, out.residual_work, n_bands_);
     for (int b = 0; b < n_bands_; ++b) {
         const auto offset = static_cast<std::size_t>(b) * ng_;
-        apply_h(d_ritz_ + offset, out.residual_work + offset);
         final_residual_in_place<<<n_blocks(ng_), kBlock, 0, stream_>>>(
             out.residual_work + offset, d_ritz_ + offset, d_spectrum_ + b, ng_);
         ATV_CUDA_CHECK(cudaGetLastError());

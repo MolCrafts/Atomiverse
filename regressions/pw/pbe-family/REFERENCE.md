@@ -419,6 +419,59 @@ c3f1b746d3af14d54a4bccf5cbbdff08ac7dfa169ae6a28998727f19934a2872  staged diagnos
 e036078023a85a209a3b8f688b46a686f7c209039877227d30c0778790c7cf7d  h3-uks-pbesol/input.in
 ```
 
+### Γ FD CUDA band panels
+
+The Davidson expansion above keeps the order of the two projection passes
+and the drop test. Each accepted direction enters V immediately, so the next
+direction sees it. Only the image calculation moves: no expansion reads HV
+until the next Ritz projection. Store the accepted destination or −1 per
+band, zero rejected columns of the trial panel X and scatter the corresponding
+columns of HX to HV only for nonnegative destinations. For fixed potential,
+with S the plane-wave scatter and F the unnormalized forward transform,
+
+`HX = TX + S† F[V_eff (F† SX)] / N_r + β D (β† X)`.
+
+This is the same columnwise action as QE 7.6 `PW/src/h_psi.f90:h_psi`
+and `PW/src/add_vuspsi.f90:add_vuspsi` for the norm-conserving projectors
+here. Two batched complex FFTs and two complex matrix products cost
+O(B N_r log N_r + B N_G N_projector) per expansion. The single-column
+and full-panel plans share one work area on the solver stream. Extra grid
+storage is O(B N_r); retained Ritz vectors are not overwritten. Certification
+applies H again to the retained vectors. For each spin a single inverse
+batch gives `ρ(r) = Σ_b f_b |(F† SX)_rb|² / Ω`, accumulated in band order
+without a host read of the occupations.
+
+Tack `c-0f675e90-723` succeeded, run `1ad5d287615848c3a1afa8c3b917c63e`
+in `/mdata/lijichen/molcrafts/.tack-autodev-runs/pw-device-synchronization-cuda-port-a14c`.
+All 52 scoped CUDA units passed. Substituting the first image for every
+column broke the three-band CPU comparison; restoring the implementation
+passed it again. The uninstrumented participant SHA-256 was
+`380c1948144f9b26e5567828c6c8564c927125c70f65b002362a1e49d10534e0`.
+Three fresh-process medians on A100 SM80, one rank, four OpenMP threads,
+one BLAS thread, no affinity settings, unchanged decks and live QE 7.6:
+
+| Case | QE (s) | CPU (s) | CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Si₂ | 4.0156 | 2.5386 | 5.1716 | 1.58x faster than QE | 1.29x slower than QE | 2.04x slower than CPU |
+| H₃ | 6.2641 | 0.5066 | 3.2238 | 12.36x faster than QE | 1.94x faster than QE | 6.36x slower than CPU |
+
+Across both cases the maximum CUDA errors versus live `pw.x` were below
+1.061e−6 Ha in free energy, 4.275e−6 Ha/Bohr over all force components
+and 1.180e−5 eV/Å³ over all six stresses. Against CPU the respective bounds
+were 1.819e−8, 2.903e−8 and 9.498e−9. The GPU speed gate remains open.
+
+Separate CUPTI runs recorded zero dropped records. From the SCF launch to
+the final packet, no host transfers, waits, synchronous copies or clears,
+or device allocations/frees were observed. The Si₂ synchronization activity
+with correlation ID 4479 mapped to `cudaEventQuery` / `cuEventQuery`, a
+nonblocking query, not an event wait. Each trace executed one final
+`qualify_candidate` and retrieved one packet (424 bytes Si₂, 448 bytes H₃).
+The SCF WHILE uses `finish_iteration` to set the continuation on device;
+host code enqueues one final Davidson graph per spin, not per iteration.
+Si₂ ran 23 iterations. An untimed H₃ mixing change from 0.35 to 0.25
+changed 21 iterations to 25 with an identical sequence of 171 runtime
+launch calls and unchanged accuracy gates.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within

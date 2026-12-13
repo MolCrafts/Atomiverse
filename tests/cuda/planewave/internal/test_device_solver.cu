@@ -195,7 +195,7 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
     EXPECT_NE(own.stream(), gpu.stream);
 }
 
-static void compare_fourier_bands(int count, int extent, double amplitude) {
+static void compare_fourier_bands(int count, int extent, double amplitude, int bands = 1) {
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
     mesh.kb_proj_k.resize(1);
@@ -223,11 +223,11 @@ static void compare_fourier_bands(int count, int extent, double amplitude) {
         workspace.V_eff_r[point] =
             amplitude * (.3 * std::cos(angle) + .4 * std::sin(angle));
     }
-    host::DavidsonSolver reference(1, 1e-10, 40);
+    host::DavidsonSolver reference(bands, 1e-10, 40);
     reference.prepare(workspace);
     reference.step(workspace);
     Resources gpu;
-    dev::DeviceBandSolver solver(extent, 1, 1, 1, gpu.stream, 1e-10);
+    dev::DeviceBandSolver solver(extent, 1, 1, bands, gpu.stream, 1e-10);
     auto* potential = gpu.allocate<double>(extent);
     ATV_CUDA_CHECK(cudaMemcpyAsync(potential, workspace.V_eff_r.data(),
                                    extent * sizeof(double), cudaMemcpyHostToDevice,
@@ -235,15 +235,16 @@ static void compare_fourier_bands(int count, int extent, double amplitude) {
     solver.bind_grids(gpu.allocate<double>(extent), potential);
     solver.build_kpoints(mesh, {}, workspace.omega, {});
     solver.bind_kpoint(0);
-    std::array<double, 2> norms{};
-    dev::FinalBandDestination output{count, 1, gpu.allocate<cuDoubleComplex>(count),
-                                     gpu.allocate<cuDoubleComplex>(count),
-                                     gpu.allocate<double>(2), norms};
+    std::vector<double> norms(2 * bands);
+    dev::FinalBandDestination output{count, bands, gpu.allocate<cuDoubleComplex>(count * bands),
+                                     gpu.allocate<cuDoubleComplex>(count * bands),
+                                     gpu.allocate<double>(2 * bands), norms};
     xt::xarray<AccReal> spectrum;
     ASSERT_FALSE(solver.solve_final_bands(spectrum, output, 1).complete);
     const auto result = solver.solve_final_bands(spectrum, output, 40);
     ASSERT_TRUE(result.complete);
-    EXPECT_NEAR(spectrum[0], workspace.eigenvalues[0], 1e-10);
+    for (int band = 0; band < bands; ++band)
+        EXPECT_NEAR(spectrum[band], workspace.eigenvalues[band], 1e-10);
     EXPECT_LT(result.max_residual_ha, 1e-10);
     EXPECT_LT(result.max_normalization_error, 1e-12);
 }
@@ -254,6 +255,10 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuThroughLastFourierDirection) {
 
 TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuAfterRitzRestart) {
     compare_fourier_bands(24, 64, 6);
+}
+
+TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuForBatchedExpansion) {
+    compare_fourier_bands(32, 64, 6, 3);
 }
 
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
