@@ -80,33 +80,6 @@ inline void unpack_half_to_sphere(const GVectorList& gv, int ng, int nx, int ny,
     }
 }
 
-void project_xc_potential(FFTPlan3D& fft, const GVectorList& gv, int ng,
-                          const AccReal* local, const AccReal* const* flux,
-                          fftw_complex* work,
-                          xt::xarray<std::complex<AccReal>>& potential) {
-    const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz(), nxc = nx / 2 + 1;
-    const AccReal inv_nr = AccReal(1) / fft.nr();
-    fft.r2c(local, work);
-    unpack_half_to_sphere(gv, ng, nx, ny, nz, nxc, fft.nc(), work, inv_nr,
-                          potential);
-    if (!flux)
-        return;
-    for (int axis = 0; axis < 3; ++axis) {
-        fft.r2c(flux[axis], work);
-        for (int ig = 0; ig < ng; ++ig) {
-            bool conjugate = false;
-            const int index = pack_half_index(gv.h[ig], gv.k[ig], gv.l[ig],
-                                              nx, ny, nz, nxc, conjugate);
-            const AccReal real = work[index][0] * inv_nr;
-            const AccReal imag =
-                (conjugate ? -work[index][1] : work[index][1]) * inv_nr;
-            const AccReal component = gv.g[ig][axis];
-            potential[ig] -= std::complex<AccReal>(-component * imag,
-                                                   component * real);
-        }
-    }
-}
-
 // One point prescription for ordinary XC and its finite-difference response.
 // Gradients retain their spectral definition when a density sample is clipped.
 struct XcPointInput {
@@ -221,12 +194,14 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
     restricted_vxc_r_.resize(nr);
     rho_g_half_.resize(nc);
     rho_r_.resize(nr);
+    vxc_g_half_.resize(nc);
     grad_x_.resize(nr);
     grad_y_.resize(nr);
     grad_z_.resize(nr);
     flux_x_.resize(nr);
     flux_y_.resize(nr);
     flux_z_.resize(nr);
+    div_r_.resize(nr);
     work_g_half_.resize(nc);
     if (ws.nspin == 2) {
         rho_up_r_.resize(nr);
@@ -240,6 +215,7 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
         flux_dn_x_.resize(nr);
         flux_dn_y_.resize(nr);
         flux_dn_z_.resize(nr);
+        div_dn_r_.resize(nr);
     }
 }
 
@@ -355,8 +331,53 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
     ws.E_xc = E_xc;
 
-    project_xc_potential(fft, gv, ng, vxc_r, gga ? fluxes : nullptr,
-                         work_g_half_.data(), ws.V_xc_G);
+    // ── 2b. GGA: v_xc -= div(flux) ───────────────────────────────────
+    // div flux = Σ_d IFFT( i G_d · FFT(flux_d) ) with FFT normalized 1/N.
+    if (gga) {
+        auto* work = work_g_half_.data();
+        const AccReal inv_nr = AccReal(1) / static_cast<AccReal>(nr);
+        AccReal* flux_comp[3] = {fx, fy, fz};
+
+        // Build div(G) on the density sphere (reuse V_xc_G as scratch).
+        for (int ig = 0; ig < ng; ++ig)
+            ws.V_xc_G[ig] = std::complex<AccReal>(0, 0);
+
+        for (int d = 0; d < 3; ++d) {
+            fft.r2c(flux_comp[d], work);
+            for (int ig = 0; ig < ng; ++ig) {
+                bool conj = false;
+                const int idx = pack_half_index(gv.h[ig], gv.k[ig], gv.l[ig],
+                                                nx, ny, nz, nxc, conj);
+                if (idx < 0 || idx >= nc)
+                    continue;
+                const AccReal gd = gv.g[ig][d];
+                const AccReal re = static_cast<AccReal>(work[idx][0]) * inv_nr;
+                const AccReal im =
+                    static_cast<AccReal>(conj ? -work[idx][1] : work[idx][1])
+                    * inv_nr;
+                // i * G_d * flux_d(G) = (-G_d im, G_d re)
+                ws.V_xc_G[ig] += std::complex<AccReal>(-gd * im, gd * re);
+            }
+        }
+
+        pack_sphere_to_half(gv, ng, nx, ny, nz, nxc, nc, work, [&](int ig) {
+            return std::complex<double>(
+                static_cast<double>(ws.V_xc_G[ig].real()),
+                static_cast<double>(ws.V_xc_G[ig].imag()));
+        });
+        fft.c2r(work, div_r_.data());
+        for (int i = 0; i < nr; ++i)
+            vxc_r[i] -= div_r_.data()[i];
+    }
+
+    // ── 3. FFT V_xc(r) → V_xc(G) ─────────────────────────────────────
+    auto* vxc_g_half = vxc_g_half_.data();
+    fft.r2c(vxc_r, vxc_g_half);
+
+    const AccReal inv_nr = AccReal(1) / static_cast<AccReal>(nr);
+    unpack_half_to_sphere(gv, ng, nx, ny, nz, nxc, nc, vxc_g_half, inv_nr,
+                          ws.V_xc_G);
+
     ws.V_xc_r.resize({static_cast<std::size_t>(ws.nr)});
     project_to_base(ws, ws.V_xc_G,
                     {ws.V_xc_r.data(), static_cast<std::size_t>(ws.nr)});
@@ -470,11 +491,58 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
     ws.E_xc = E_xc;
 
+    // ── GGA: v_σ -= div(flux_σ) ───────────────────────────────────────
+    if (gga) {
+        auto* work = work_g_half_.data();
+        const AccReal inv_nr = AccReal(1) / static_cast<AccReal>(nr);
+        AccReal* flux_up[3] = {fx_up, fy_up, fz_up};
+        AccReal* flux_dn[3] = {fx_dn, fy_dn, fz_dn};
+        AccReal* vxc[2] = {vxc_up, vxc_dn};
+        AccReal* div_buf[2] = {div_r_.data(), div_dn_r_.data()};
+
+        for (int s = 0; s < 2; ++s) {
+            AccReal** flux = (s == 0) ? flux_up : flux_dn;
+            // Accumulate div(G) into V_xc_spin_G[s] scratch then IFFT.
+            for (int ig = 0; ig < ng; ++ig)
+                ws.V_xc_spin_G[s][ig] = std::complex<AccReal>(0, 0);
+
+            for (int d = 0; d < 3; ++d) {
+                fft.r2c(flux[d], work);
+                for (int ig = 0; ig < ng; ++ig) {
+                    bool conj = false;
+                    const int idx = pack_half_index(
+                        gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, nxc, conj);
+                    if (idx < 0 || idx >= nc)
+                        continue;
+                    const AccReal gd = gv.g[ig][d];
+                    const AccReal re =
+                        static_cast<AccReal>(work[idx][0]) * inv_nr;
+                    const AccReal im = static_cast<AccReal>(conj ? -work[idx][1]
+                                                                 : work[idx][1])
+                                       * inv_nr;
+                    // i * G_d * flux_d(G) = (-G_d im, G_d re)
+                    ws.V_xc_spin_G[s][ig] +=
+                        std::complex<AccReal>(-gd * im, gd * re);
+                }
+            }
+
+            pack_sphere_to_half(gv, ng, nx, ny, nz, nxc, nc, work, [&](int ig) {
+                return std::complex<double>(
+                    static_cast<double>(ws.V_xc_spin_G[s][ig].real()),
+                    static_cast<double>(ws.V_xc_spin_G[s][ig].imag()));
+            });
+            fft.c2r(work, div_buf[s]);
+            for (int i = 0; i < nr; ++i)
+                vxc[s][i] -= div_buf[s][i];
+        }
+    }
+
+    auto* vxc_g_half = vxc_g_half_.data();
     AccReal* potentials[2] = {vxc_up, vxc_dn};
     for (int spin = 0; spin < 2; ++spin) {
-        project_xc_potential(fft, gv, ng, potentials[spin],
-                             gga ? fluxes[spin] : nullptr, work_g_half_.data(),
-                             ws.V_xc_spin_G[spin]);
+        fft.r2c(potentials[spin], vxc_g_half);
+        unpack_half_to_sphere(gv, ng, nx, ny, nz, nxc, nc, vxc_g_half,
+                              AccReal(1) / nr, ws.V_xc_spin_G[spin]);
         ws.V_xc_spin_r[spin].resize({static_cast<std::size_t>(ws.nr)});
         project_to_base(
             ws, ws.V_xc_spin_G[spin],
@@ -641,11 +709,30 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc,
                         (positive.flux[s][d] - negative.flux[s][d]) * inverse;
         }
     }
+    const AccReal inv_nr = AccReal(1) / nr;
     for (std::size_t s = 0; s < channels.size(); ++s) {
         auto& potential = response_potential_G_[s];
         potential.resize({static_cast<std::size_t>(ng)});
-        project_xc_potential(fft, gv, ng, potential_delta[s],
-                             gga ? flux_delta[s] : nullptr, work, potential);
+        fft.r2c(potential_delta[s], work);
+        unpack_half_to_sphere(gv, ng, nx, ny, nz, nxc, nc, work, inv_nr,
+                              potential);
+        if (gga)
+            for (int d = 0; d < 3; ++d) {
+                fft.r2c(flux_delta[s][d], work);
+                for (int g = 0; g < ng; ++g) {
+                    bool conjugate = false;
+                    const int index = pack_half_index(
+                        gv.h[g], gv.k[g], gv.l[g], nx, ny, nz, nxc, conjugate);
+                    const AccReal re =
+                        static_cast<AccReal>(work[index][0]) * inv_nr;
+                    const AccReal im =
+                        static_cast<AccReal>(conjugate ? -work[index][1]
+                                                       : work[index][1])
+                        * inv_nr;
+                    const AccReal gd = gv.g[g][d];
+                    potential[g] -= std::complex<AccReal>(-gd * im, gd * re);
+                }
+            }
         project_to_base(ws, potential, channels[s].potential);
     }
 }
