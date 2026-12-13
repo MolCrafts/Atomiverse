@@ -9,6 +9,7 @@
 ///   v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
+#include "atomiverse/cpu/xc/xc_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,15 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
     const double rb = std::max(input.rho[1], 0.0);
     if (ra + rb < 1e-12)
         return result;
+    if (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0)) {
+        const int majority = ra > 0 ? 0 : 1;
+        const auto point = cpu::xc::signed_lsda_endpoint(
+            input.rho[majority], input.rho[1 - majority]);
+        result.energy = point.energy_density;
+        result.potential[majority] = point.vrho_alpha;
+        result.potential[1 - majority] = point.vrho_beta;
+        return result;
+    }
     double aa = 0, ab = 0, bb = 0;
     if (gga)
         for (int d = 0; d < 3; ++d) {
@@ -123,9 +133,6 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
     return result;
 }
 
-// Explicit cell derivative of the same point energy. Raw density partials
-// already carry the positive-part chain rule; gradients retain the existing
-// unclipped spectral definition, including a clipped channel's GGA flux.
 void add_point_virial(const XcPointInput& input, const XcPointOutput& point,
                       AccReal dV, std::array<AccReal, 6>& virial) {
     constexpr int aa[6] = {0, 1, 2, 0, 0, 1};

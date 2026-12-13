@@ -282,9 +282,13 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
 //
 // where r_s = (3/(4πρ))^{1/3}, ζ = (ρ_α - ρ_β)/ρ
 
+template <bool lsda>
 static void vwn5_correlation(double rho_a, double rho_b, double& fc,
-                             double& vc_a, double& vc_b) {
+                             double& vc_a, double& vc_b,
+                             double* minority_slope = nullptr) {
     const double physical_rho = rho_a + rho_b;
+    const bool empty_alpha = lsda && rho_a == 0;
+    const bool empty_beta = lsda && rho_b == 0;
     // Per-spin density floor matching libxc work_lda clamping.
     // Prevents exact zeta = +/-1 while keeping exchange unaffected.
     rho_a = std::max(rho_a, kSpinDensMin);
@@ -301,7 +305,16 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
     double ac = vwn5_F(x, kVWN5_A);
 
     double fz, dfz;
-    SpinPowers(zeta).interpolation(fz, dfz);
+    SpinPowers powers(zeta);
+    if (empty_beta) {
+        powers.zb = 2 * rho_b / rho;
+        powers.b13 = std::cbrt(powers.zb);
+    }
+    if (empty_alpha) {
+        powers.za = 2 * rho_a / rho;
+        powers.a13 = std::cbrt(powers.za);
+    }
+    powers.interpolation(fz, dfz);
     double z4 = zeta * zeta * zeta * zeta;
 
     // ε_c = ε_c^P + α_c f(ζ)/f''(0) (1 - ζ⁴) + [ε_c^F - ε_c^P] f(ζ) ζ⁴
@@ -335,6 +348,50 @@ static void vwn5_correlation(double rho_a, double rho_b, double& fc,
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
     fc = physical_rho * epsilon;
+    if (!minority_slope)
+        return;
+
+    const auto curvature = [x](const VWN5Params& params) {
+        const double base = x * x + params.b * x + params.c;
+        const double shift = params.x0;
+        const double factor = -params.b * shift
+                              / (shift * shift + params.b * shift + params.c);
+        const auto term = [&](double offset) {
+            return -2 / ((x - offset) * (x - offset)) - 2 / base
+                   + 2 * (x + params.b + offset) * (2 * x + params.b)
+                         / (base * base);
+        };
+        return params.A * (term(0) + factor * term(shift));
+    };
+    const double radial2 = curvature(kVWN5_P) * (1 - fz * z4)
+                           + curvature(kVWN5_F) * fz * z4
+                           + curvature(kVWN5_A) * fz * (1 - z4) / kFppZero;
+    const double mixed = dac_dx / kFppZero * (dfz * (1 - z4) - fz * dz4)
+                         + (decF_dx - decP_dx) * (dfz * z4 + fz * dz4);
+    const double tail = powers.zb;
+    const double weighted_second = kFppZero / 2
+                                   * (tail / (powers.a13 * powers.a13)
+                                      + powers.b13);
+    const double stiffness = ac / kFppZero;
+    const double contrast = ecF - ecP - stiffness;
+    const double angular = weighted_second * (stiffness + contrast * z4)
+                           + tail * contrast
+                                 * (2 * dfz * dz4 + 12 * fz * zeta * zeta);
+    *minority_slope = (-x / 6 * (5 * dec_dx / 6 - x * radial2 / 6
+                                 - (1 + zeta) * mixed)
+                       - tail * x * mixed / 6 - (1 + zeta) * angular)
+                      / rho;
+}
+
+XCOutput signed_lsda_endpoint(double majority, double minority) {
+    XCOutput point{};
+    double exchange, potential, empty, correlation, slope;
+    slater_exchange(majority, 0, exchange, potential, empty);
+    vwn5_correlation<true>(majority, 0, correlation, point.vrho_alpha,
+                           point.vrho_beta, &slope);
+    point.energy_density = exchange + correlation + minority * point.vrho_beta;
+    point.vrho_alpha += potential + minority * slope;
+    return point;
 }
 
 // ── VWN-RPA correlation ─────────────────────────────────────────────────
@@ -894,7 +951,7 @@ void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     b88_short_range_exchange_spin(ra, sa, cam.mu, sr_a, vr_a, vss_a);
     b88_short_range_exchange_spin(rb, sb, cam.mu, sr_b, vr_b, vss_b);
     double vwn, vwn_a, vwn_b;
-    vwn5_correlation(ra, rb, vwn, vwn_a, vwn_b);
+    vwn5_correlation<false>(ra, rb, vwn, vwn_a, vwn_b);
     double lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb;
     lyp_correlation(ra, rb, sa, sab, sb, lyp, lyp_a, lyp_b, lyp_aa, lyp_ab,
                     lyp_bb);
@@ -1020,7 +1077,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         slater_exchange(ra, rb, ex, vx_a, vx_b);
 
         double fc, vc_a, vc_b;
-        vwn5_correlation(ra, rb, fc, vc_a, vc_b);
+        vwn5_correlation<true>(ra, rb, fc, vc_a, vc_b);
 
         out.energy_density = ex + fc;
         out.vrho_alpha = static_cast<double>(vx_a + vc_a);

@@ -1,0 +1,78 @@
+"""Fresh-process E + forces + stress comparisons on the three H3 decks."""
+
+import json
+import math
+from pathlib import Path
+import shutil
+from statistics import median
+import subprocess
+import sys
+from time import perf_counter
+
+from pin import pin
+
+
+def timed(command, cwd, output):
+    with output.open('w') as stream:
+        start = perf_counter()
+        subprocess.run(command, cwd=cwd, stdout=stream, check=True)
+        return perf_counter() - start
+
+
+def errors(native, oracle):
+    differences = [abs(native['energy_ha'] - oracle['energy_ha'])]
+    for field, size in [('forces_ha_bohr', 9), ('stress_ev_ang3', 6)]:
+        if len(native[field]) != size or len(oracle[field]) != size:
+            raise ValueError(field)
+        differences.append(max(abs(left - right) for left, right in zip(native[field], oracle[field])))
+    return differences
+
+
+def main(case, executable):
+    energies = {}
+    diagnostics = json.loads(Path('diagnostics.json').read_text())
+    baseline = diagnostics['baseline']
+    passed = (not baseline['converged'] and baseline['iterations'] == 250
+              and baseline['alpha_7844_crossings'] > 0 and baseline['residual'] > 1e-9)
+    for state in ('reference', 'plus-xx', 'minus-xx', 'fixed-plus-xx', 'fixed-minus-xx'):
+        row = diagnostics[state]
+        passed &= (row['converged'] and 0 < row['iterations'] <= 250
+                   and 0 <= row['residual'] <= 1e-9 and row['ritz_max'] <= 1e-10
+                   and abs(row['electrons'] - 3) < 1e-8)
+    for state in ('reference', 'plus-xx', 'minus-xx'):
+        cpu_times, qe_times = [], []
+        for repeat in range(3):
+            work = Path.cwd() / f'{state}-{repeat}'
+            work.mkdir()
+            shutil.copy(case / state / 'h3.in', work)
+            shutil.copy(case / 'H_GTH_PBE_q1.gth', work)
+            cpu_times.append(timed([executable, 'h3.in', 'all'], work, work / 'native.out'))
+            qe_times.append(timed(['/usr/local/bin/pw.x', '-in', 'h3.in'], work, work / 'qe.out'))
+            output = (work / 'native.out').read_text()
+            native = json.loads(output[output.rindex('{"energy_ha":'):])
+            oracle = pin(work)
+            json.dumps([native, oracle], allow_nan=False)
+            delta = errors(native, oracle)
+            passed &= (native['converged'] and 0 < native['iterations'] <= 250
+                       and 0 <= native['residual'] <= 1e-9
+                       and abs(native['electrons'] - 3) < 1e-8
+                       and all(value <= limit for value, limit in zip(delta, (1e-5, 1e-4, 2e-3))))
+            energies[state] = native['energy_ha']
+            if state == 'reference':
+                stress = native['stress_ev_ang3'][0]
+        speed = median(qe_times) / median(cpu_times)
+        passed &= speed >= 1.5
+        comparison = (f'{speed:.2f}x faster than QE' if speed >= 1
+                      else f'{1 / speed:.2f}x slower than QE')
+        print(json.dumps(dict(state=state, native=native, errors=delta, cpu_seconds=cpu_times,
+                              qe_seconds=qe_times, comparison=comparison)), flush=True)
+    derivative = -(energies['plus-xx'] - energies['minus-xx']) * 27.211386245988 / (.004 * 4.2 * 4 * 3.8)
+    fixed = diagnostics['fixed_fd_xx']
+    passed &= math.isfinite(fixed) and abs(fixed - stress) <= 2e-3
+    print(json.dumps(dict(native_fd_xx=derivative, fixed_fd_xx=fixed,
+                          stress_xx=stress, passed=passed), allow_nan=False))
+    return 0 if passed else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(Path(sys.argv[1]), sys.argv[2]))

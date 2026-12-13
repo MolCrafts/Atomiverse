@@ -1,0 +1,150 @@
+# H₃ LSDA × MP1 signed-density boundary
+
+The historical failure is the **compressed** state of the `79f285c1e`
+`tools/diagnostics/pw-spin-smear-stress` experiment, not its shell-control
+probe. `main.cpp` there used `h = 0.002`; its archived `convergence/analysis.json`
+records 29 sign changes at alpha point 7844 in the last 100 iterations and a
+joint residual of 1.426e-8 to 7.992e-8. Neither changing mixing nor spending
+1000 iterations cured the discontinuity.
+
+## Independent oracle
+
+The inputs apply `diag(1 ± 0.002,1,1)` to **every** lattice vector and atom in
+Cartesian Å, preserving fractional coordinates. Each starts independently:
+Γ, 6/24 Ry, five bands per spin, MP1 width 0.04 Ry, three electrons, initial
+moment one, free magnetization, mixing 0.35, 250 iterations. The H GTH-PBE-q1
+file is from `tools/qe_oracle/inputs/pw-spin-smear-stress`. Run in the specified
+Tack image with one rank and one OMP/OpenBLAS thread, from `/src-copy`:
+
+```sh
+case_dir=$PWD/regressions/pw/mp-density-boundary
+for state in reference plus-xx minus-xx; do
+    work="$JOB/qe-$state"
+    mkdir -p "$work"
+    cp "$case_dir/$state/h3.in" "$case_dir/H_GTH_PBE_q1.gth" "$work/"
+    (cd "$work" && /usr/local/bin/pw.x -in h3.in > qe.out) || exit 1
+done
+python3 "$case_dir/pin.py" --root "$JOB" --out "$JOB/qe-pins.json"
+```
+
+`qe-pins.json` contains hashes of the inputs and raw `qe.out` files. QE 7.6
+(`9f93ddec427d2b9a45bb72d828c6d324f62fcabd`) uses `PW/src/weights.f90:weights`,
+`efermig.f90:efermig` and `gweights.f90:gweights_only` for one chemical
+potential across both spectra, with signed weights and the MP entropy term.
+`sum_band.f90:sum_band_gamma` accumulates signed squared amplitudes.
+`v_of_rho.f90:v_xc` uses `XClib/xc_wrapper_lda_lsda.f90:xc` and
+`XClib/qe_drivers_lda_lsda.f90:xc_lsda` with bounded polarization, **not**
+the continuation below. `PW/src/stress.f90:stress` includes the isotropic
+LSDA contribution. Divide the final energy (already including −TS) and
+forces by two; multiply stress by 13.605693122994 × 1.8897261245650618³,
+in xx, yy, zz, xy, xz, yz order with no shear factor. Acceptance: 1e-5 Ha,
+1e-4 Ha/Bohr on all nine components and 2e-3 eV/Å³ on all six components.
+
+## Native point law
+
+For majority `x > 0` and minority `y ≤ 0`, take `g(x)` to be the physical
+Slater/VWN5 minority potential at `(x,0)`. Use
+
+```text
+E = f(x,0) + y g(x)       vx = fx(x,0) + y g′(x)       vy = g(x)
+σxc = I Σ dV (x vx + y vy − E) / Ω
+```
+
+Spin exchange swaps the partials. Vacuum (positive-part sum below 1e-12)
+returns zero. The interior and GGA are unchanged. The stress follows from
+δρ = −ρ tr(δε) for both signed channels. The same point partials enter
+the adjoint FFT and the signed band double counting.
+
+For correlation per electron `c(u,z)`, `u = √rs`, minority exchange vanishes.
+Retain the native VWN spin floor `b = 1e-15`, `n = x + b`, `z = (x−b)/n`.
+Differentiate `g = c − u c_u/6 − (1+z)c_z` with `u′ = −u/(6n)` and
+`z′ = (1−z)/n`. Thus
+
+```text
+n g′ = −u/6 [5 c_u/6 − u c_uu/6 − (1+z)c_uz]
+       − (1−z) [u c_uz/6 + (1+z)c_zz].
+```
+
+Evaluate `(1−z)f″(z)` directly with cube roots so the `z=1` limit is finite.
+Each VWN radial curvature differentiates terms `2/(u−a) − 2(u+B+a)/X`,
+`X=u²+Bu+C`, for `a=0` and `a=x₀`. This costs constant extra arithmetic
+only on endpoint lanes; no new grid, FFT, radial stencil or occupation solve.
+The floor regularizes correlation potentials, not exchange or the physical
+density multiplying the per-electron energy.
+
+## Basis and controls
+
+`main.cpp` reads each deck's Cartesian geometry. `basis` builds the reference
+once, applies `setup_pw_problem_fixed_basis` to its `strain_reference()`, then
+compares sorted integer triples, FFT dimensions and k weights with a separate
+cutoff enumeration. The `.modes` files list the native density sphere then the
+wave sphere; each block starts with count and three FFT dimensions, followed by
+that many `(h,k,l)` rows in native order. The reference list defines the fixed
+basis for both strains. The wave sets all match (103 modes), **not** the
+density sets: 851 / 861 / 847 for reference / plus / minus. The native density
+FFT is 16×14×14 and its LSDA quadrature 24×22×22. QE's Γ half-sphere reports
+426 / 431 / 424 dense G-vectors on the separately prescribed 72³ grid.
+
+For the independent full-SCF derivative use the same iteration loop, replacing
+only the pre-loop setup call in the diagnostic build of `pw_solver.cpp`
+(`-Dsetup_pw_problem=diagnostic_setup` on that translation unit only).
+`MP_FIXED_REFERENCE` names the reference deck for those two extra SCFs.
+Without it the shim delegates to normal setup. This control is distinct from
+the native, independently enumerated E/F/σ comparisons and the production
+frozen-density stress epilogue. The stress workspace must load the two spin
+channels **before** XC prepares its channel-dependent FFT buffers.
+
+The diagnostic executable links `atomiverse`, C++20, with GCC
+`-fno-access-control` on `main.cpp` alone to call the same combined
+`PW::evaluate_` used by the nested evaluator and read the actual loop residual.
+No driver or solver options change for timing. The `scf` invocation records
+only iteration statistics; `all` requests the complete E/F/σ calculation.
+`diagnostics.py` summarizes the separate trace pass. `measure.py CASE_DIR BIN`
+runs from the staged directory containing `diagnostics.json`; the timed build
+has neither the setup redirection nor instrumentation. Every repetition uses
+a new process and fresh QE scratch. No CTest entry runs this experiment.
+
+## 2026-12-13 CPU evidence
+
+Tack/Lavas, image `molq-atomiverse-autodev` digest
+`sha256:b8608178b8f0332f7e8284db0bc499031d0c14758fceeedce18873dbb1eeb020`,
+one process (one rank), `OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=MKL_NUM_THREADS=1`
+for both participants. The timings are medians of three independent paired
+starts on the same allocation, including setup, SCF, forces and stress.
+`measurements.jsonl` includes the individual wall times, native vectors and
+maximum absolute component errors against fresh QE 7.6 runs.
+
+| State | Iterations | Joint residual | ΔF (Ha) | max force error (Ha/Bohr) | max stress error (eV/Å³) | CPU / QE (s) | Comparison |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| reference | 18 | 9.7833e-10 | 1.6925e-7 | 2.3090e-6 | 1.5582e-6 | 1.1314 / 5.3724 | 4.75x faster than QE |
+| plus-xx | 18 | 9.4448e-10 | 1.8272e-7 | 2.3917e-6 | 1.5067e-6 | 1.1420 / 5.3206 | 4.66x faster than QE |
+| minus-xx | 19 | 5.8071e-10 | 1.5553e-7 | 2.1834e-6 | 1.4495e-6 | 1.1425 / 5.4890 | 4.80x faster than QE |
+
+`diagnostics.json` retains extrema (alpha min/max then beta min/max),
+occupations per spin, chemical potential, −TS, electron and spin counts,
+Ritz maxima, and sign changes over the last min(100, iterations) samples.
+All corrected solves have maximum Ritz residual below 8.90e-11. At fixed
+reference labels the two strained SCFs took 18 and 19 iterations. Their
+`−[F(+)−F(−)]/(0.004 Ω₀)` is −0.0452796160 eV/Å³, versus reference σxx
+−0.0452796988 eV/Å³. The independently enumerated derivative agrees here
+despite unequal density lists; this is not a general cutoff-invariance claim.
+This qualifies neither closed-form MP stress nor a device implementation.
+
+The reference profile, separate from the timings, recorded 0.0556 s in SCF
+XC, 0.0407 s in Hamiltonian FFTs, 1.495 s in Davidson and 1.320 s in the
+derivative epilogue. These are overlapping instrumented intervals (including
+per-FFT trace overhead in Davidson), not an additive wall-time breakdown.
+The matched speed comparison is not a speedup attributed to XC alone.
+
+Run directories under `/mdata/lijichen/molcrafts/.tack-autodev-runs/`:
+
+- `mp-boundary-cpu-pins`, `c-232530ba-fc0`: succeeded, including `--mp-probe`.
+- `mp-boundary-cpu-check`, `c-da1ff180-1ec`: failed the initial identical-shell
+  assumption. The original clipped solve exhausted 250 steps at 1.485e-8.
+- `mp-boundary-cpu-validate`, `c-714aa8cf-459`: failed after the converged
+  SCFs exposed the numerical stress spin-buffer preparation error.
+- `mp-boundary-cpu-gate`, `c-ebe42acd-8cd`: succeeded. The negative control
+  disabled the tangent, failed the new endpoint unit, and exhausted 250 steps
+  with 36 point-7844 sign changes in the final 100. After restoring production
+  sources, the scoped Release rebuild and all 25 selected tests passed. Each
+  run directory retains its `run.sh`, `job.json` and staged job logs.

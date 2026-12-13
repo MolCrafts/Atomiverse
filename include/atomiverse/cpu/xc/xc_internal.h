@@ -27,6 +27,9 @@ namespace ATV {
 namespace cpu {
 namespace xc {
 
+struct XCOutput;
+XCOutput signed_lsda_endpoint(double majority, double minority);
+
 /// @brief Parameter set for one channel of a VWN Pade-approximant
 ///        correlation functional (paramagnetic / ferromagnetic /
 ///        spin-stiffness).

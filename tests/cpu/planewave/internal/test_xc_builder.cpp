@@ -98,12 +98,15 @@ double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type) {
                     ab += grad[0][axis] * grad[1][axis];
                     bb += grad[1][axis] * grad[1][axis];
                 }
-                rho[0] = std::max(rho[0], 0.0);
-                rho[1] = std::max(rho[1], 0.0);
-                if (rho[0] + rho[1] >= 1e-12)
-                    energy +=
-                        cpu::xc::evaluate_xc(type, rho[0], rho[1], aa, ab, bb)
-                            .energy_density;
+                const double alpha = std::max(rho[0], 0.0);
+                const double beta = std::max(rho[1], 0.0);
+                if (alpha + beta < 1e-12)
+                    continue;
+                const auto point = cpu::xc::evaluate_xc(type, alpha, beta, aa, ab, bb);
+                energy += point.energy_density;
+                if (type == cpu::xc::XCType::LSDA)
+                    energy += (rho[0] - alpha) * point.vrho_alpha
+                              + (rho[1] - beta) * point.vrho_beta;
             }
     return energy * ws.omega / (nx * ny * nz);
 }
@@ -473,6 +476,9 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc) {
                 const auto point = cpu::xc::evaluate_xc(xc, ra, rb, sigma[0],
                                                         sigma[1], sigma[2]);
                 out.energy += point.energy_density;
+                if (xc == cpu::xc::XCType::LSDA)
+                    out.energy += (rho[0] - ra) * point.vrho_alpha
+                                  + (rho[1] - rb) * point.vrho_beta;
                 if (rho[1] < 0) {
                     ++out.clipped_points;
                     double norm = 0;
@@ -655,7 +661,51 @@ TEST(XCBuilder, StepRejectsAliasedNyquistModes) {
     EXPECT_THROW(builder.step(ws, cpu::xc::XCType::PBE), std::invalid_argument);
 }
 
-TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingWhenClipping) {
+TEST(XCBuilder, StepSpinContinuesLsdaThroughEitherEmptyChannel) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto type = cpu::xc::XCType::LSDA;
+    for (int spin : {0, 1}) {
+        const auto sample = [&](double majority, double minority) {
+            ws.rho_spin_G[spin].fill(Complex(0));
+            ws.rho_spin_G[1 - spin].fill(Complex(0));
+            ws.rho_spin_G[spin][0] = majority;
+            ws.rho_spin_G[1 - spin][0] = minority;
+            ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+            builder.step_spin(ws, type);
+            return ws.E_xc / ws.omega;
+        };
+        EXPECT_EQ(sample(-.01, -.02), 0);
+        EXPECT_EQ(sample(0, 0), 0);
+        for (double majority : {1e-8, 1e-4, .05}) {
+            const auto edge = cpu::xc::evaluate_xc(type, majority, 0);
+            for (double fraction : {-.1, -1e-10, 0., 1e-10, .3}) {
+                const double minority = majority * fraction;
+                const auto ref = fraction > 0
+                                     ? cpu::xc::evaluate_xc(type, majority, minority)
+                                     : edge;
+                EXPECT_NEAR(sample(majority, minority),
+                            ref.energy_density + std::min(minority, 0.) * edge.vrho_beta,
+                            1e-13 * majority);
+                EXPECT_NEAR(ws.V_xc_spin_G[1 - spin][0].real(), ref.vrho_beta, 1e-12);
+                const double potential = ws.V_xc_spin_G[spin][0].real();
+                if (fraction >= 0)
+                    EXPECT_NEAR(potential, ref.vrho_alpha, 1e-12);
+                else {
+                    const double step = majority * 1e-5;
+                    const double plus = sample(majority + step, minority);
+                    const double minus = sample(majority - step, minority);
+                    EXPECT_NEAR(potential, (plus - minus) / (2 * step), 2e-8);
+                }
+            }
+        }
+    }
+}
+
+TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingForSignedFields) {
     for (auto type :
          {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
           cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE}) {
