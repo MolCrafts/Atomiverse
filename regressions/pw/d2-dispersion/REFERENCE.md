@@ -31,8 +31,10 @@ From a fresh writable job copy with the benchmark Python dependencies,
 ```sh
 export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1
 export ATV_BENCH_PERIODIC=$PWD/build/autodev/bin/atv_periodic_dft
+export ATV_BENCH_PERIODIC_CUDA=$ATV_BENCH_PERIODIC
 python3 tools/qe_oracle/inputs/pw-d2-dispersion/capture.py --pw /usr/local/bin/pw.x --cases regressions/pw/d2-dispersion --output "$JOB/results.json"
 python3 regressions/pw/d2-dispersion/check.py "$JOB/results.json"
+python3 regressions/pw/d2-dispersion/check.py "$JOB/results.json" cuda
 ```
 
 Each `qe/<sample>/qe.out` is stdout from `/usr/local/bin/pw.x -in qe.in`.
@@ -49,6 +51,23 @@ first sample and 3.03x faster than QE on the repeat).
 | Total gate | 1e-5 | 1e-4 | 2e-3 |
 | Difference from off | 3.770e-9 | 4.436e-9 | 8.661e-7 |
 | Difference gate (printed precision) | 1e-8 | 1e-8 | 1.1e-6 |
+
+## Same-job A100 comparison
+
+Tack `c-d2a94b53-3b7`, run `46cdce53ff12498dbe73578fc07bd85e`, ran
+the seven decks and an `on` repeat with one MPI rank, eight OpenMP threads
+and one OpenBLAS thread. Both native participants used the same executable.
+Times include process startup and the full E, nine forces and six stresses.
+
+| Sample | QE 7.6 (s) | CPU (s) | CUDA (s) | Comparison |
+|---|---:|---:|---:|---|
+| on | 5.985 | 2.189 | 1.683 | CPU 2.73x faster than QE; CUDA 3.56x faster than QE and 1.30x faster than CPU |
+| warm | 5.978 | 2.184 | 1.454 | CPU 2.74x faster than QE; CUDA 4.11x faster than QE and 1.50x faster than CPU |
+
+| Maximum absolute CUDA error vs live QE | Ha | Ha/Bohr | eV/Å³ |
+|---|---:|---:|---:|
+| Total | 9.769e-7 | 5.728e-7 | 6.380e-7 |
+| Difference from off | 3.770e-9 | 4.436e-9 | 8.661e-7 |
 
 ## Observable and implementation
 
@@ -74,3 +93,17 @@ Reject distances outside the inclusive sphere and r² ≤ 1e−10 |a|² before
 the square root. The fused pass needs O(S² + N² M) time and O(S² + N)
 storage for S species, N atoms and at most M candidate translations per
 pair. It neither sorts nor stores images and skips zero-strength pairs.
+
+The CUDA sum instead assigns a directed row to each central atom. A block
+reads the split device positions and cell, folds each pair and traverses
+consecutive integer images in parallel. After folding, |sₖ| ≤ ½, so the
+symmetric half-width floor(cutoff ‖rowₖ(H⁻¹)‖ + ½) encloses the same sphere.
+Both directions contribute half of u and half of −g d⊗d. Only the central
+atom receives gd, and only for distinct atoms. This doubles pair work but
+avoids endpoint atomics, including for wrapped pairs. CUB reduces the ten
+FP64 lanes per row and then the scalar totals across rows, preserving the
+first atom's force. A single atom needs only the first launch. Work remains
+O(S² + N² M) and scratch O(S² + N). The skew-cell unit comparison allows
+1e−13 absolute error in atomic units for the different summation orders.
+`forces_and_stress` shares one electronic state and adds D2 only after the
+electronic derivatives, never inside a strained electronic evaluation.

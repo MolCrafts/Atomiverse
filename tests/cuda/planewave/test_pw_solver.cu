@@ -96,6 +96,12 @@ void expect_forces_reaches_empty_frame_gate(cuda::pw::PW& method,
 
 } // namespace
 
+TEST(PW, ConstructorRejectsMissingLondonSpecies) {
+    const electronic::LondonD2 model(1, 10, {{2, 2}, {8, 3}});
+    EXPECT_THROW((cuda::pw::PW{make_supported().potentials, 6, 1,
+                               cpu::xc::XCType::PBE, model}), std::invalid_argument);
+}
+
 TEST(PW, ConstructorDefaultsXcToPbe) {
     cuda::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(
                         molrs::Element::H, "GTH-PBE-q1")},

@@ -232,7 +232,7 @@ def method_spec(method: str) -> Method:
         multigrid = fixture_id.endswith("-multigrid")
         kpoints = "-kpoints" in fixture_id
         silicon = fixture_id.startswith("si4-")
-        cpu_only = dispersion or (not pw and spin and kpoints and multigrid)
+        cpu_only = not pw and spin and kpoints and multigrid
         for xc in functionals:
             folder = f"{archive_id}-{xc.lower()}"
             if pw:
@@ -357,7 +357,7 @@ def method_spec(method: str) -> Method:
                                     id="atv.cuda",
                                     engine="atomiverse",
                                     backend="cuda",
-                                    cpu_reference=None if pw else "atv.cpu",
+                                    cpu_reference=None if pw and not dispersion else "atv.cpu",
                                     role="atv",
                                     entrypoint="benchmarks.periodic.adapters:atv_adapter",
                                 )

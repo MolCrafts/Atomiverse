@@ -31,6 +31,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::pw::PW::forces_and_stress
 
+::: ATV::cuda::pw::PW::forces_and_stress
+
 ::: ATV::electronic::LondonD2
 
 ::: ATV::cpu::gpw::GpwDft

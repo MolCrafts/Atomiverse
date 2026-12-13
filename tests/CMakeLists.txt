@@ -746,6 +746,7 @@ atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────
 atv_unit_test(cuda/planewave/test_pw_solver.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
+atv_unit_test(cuda/planewave/internal/test_london_sum.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_device_density.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_device_solver.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_fft.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)

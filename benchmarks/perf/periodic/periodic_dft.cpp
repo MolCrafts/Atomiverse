@@ -251,7 +251,7 @@ int main() {
             frame.span(kAtom_z)[i] = z;
         }
         if (representation == "pw" || representation == "pw.cuda"
-            || representation == "pw.d2") {
+            || representation == "pw.d2" || representation == "pw.cuda.d2") {
             const double cutoff = std::stod(cutoff_token);
             int expected_electrons = 0, extra_bands = 0;
             int fermi_dirac = 0, n_potentials = 0;
@@ -294,23 +294,23 @@ int main() {
                     2 * cpu::pw::qe_units::rydberg_to_ev, 6, spin,
                     expected_electrons);
             };
+            std::optional<electronic::LondonD2> london;
+            if (representation.ends_with(".d2")) {
+                double scale, radius;
+                std::cin >> scale >> radius;
+                std::vector<electronic::LondonD2::Species> species(n_potentials);
+                for (auto& item : species)
+                    std::cin >> item.c6_ry_bohr6 >> item.radius_bohr;
+                london.emplace(scale, radius, species);
+            }
             if (representation == "pw" || representation == "pw.d2") {
-                std::optional<electronic::LondonD2> london;
-                if (representation == "pw.d2") {
-                    double scale, radius;
-                    std::cin >> scale >> radius;
-                    std::vector<electronic::LondonD2::Species> species(n_potentials);
-                    for (auto& item : species)
-                        std::cin >> item.c6_ry_bohr6 >> item.radius_bohr;
-                    london.emplace(scale, radius, species);
-                }
                 cpu::pw::PW method{std::move(potentials), cutoff, 1,
                                    functional(xc), std::move(london)};
                 run_pw(method);
             } else {
 #ifdef ATV_HAS_CUDA
                 cuda::pw::PW method{std::move(potentials), cutoff, 1,
-                                    functional(xc)};
+                                    functional(xc), std::move(london)};
                 run_pw(method);
 #else
                 return cuda_unavailable(representation);

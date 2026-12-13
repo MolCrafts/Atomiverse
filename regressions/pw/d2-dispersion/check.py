@@ -20,9 +20,9 @@ def components(value):
         yield value
 
 
-def main(path):
+def main(path, backend):
     row = next(item for item in SPEC.rows if item.id == "pw.d2-dispersion.pbe")
-    participant = next(item for item in row.participants if item.id == "atv.cpu")
+    participant = next(item for item in row.participants if item.id == f"atv.{backend}")
     records = [json.loads(line) for line in path.read_text().splitlines()]
     pins = {item["sample"]: item for item in records if "sample" in item}
     errors = {}
@@ -49,7 +49,7 @@ def main(path):
                     components(actual[key]), components(pin[key]), strict=True)]
                 errors[name][key] = diff
                 failed |= max(map(abs, diff)) > check.atol
-            line = json.dumps({"cpu": name, "seconds": elapsed, **actual,
+            line = json.dumps({backend: name, "seconds": elapsed, **actual,
                                "max_errors": {key: max(map(abs, diff))
                                               for key, diff in errors[name].items()}}, allow_nan=False)
             print(line, flush=True)
@@ -67,4 +67,4 @@ def main(path):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "cpu")

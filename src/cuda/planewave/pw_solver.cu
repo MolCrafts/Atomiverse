@@ -50,6 +50,7 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
+#include "atomiverse/cuda/planewave/internal/london_sum.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_stress.cuh"
 #include "atomiverse/electronic/smearing.h"
@@ -220,9 +221,12 @@ struct PwLoopState {
 PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
-       double cutoff, int mesh, cpu::xc::XCType functional)
+       double cutoff, int mesh, cpu::xc::XCType functional,
+       std::optional<ATV::electronic::LondonD2> dispersion)
     : potentials(std::move(pp)), ecut_ry(cutoff), k_mesh(mesh), xc(functional),
-      loop_(std::make_unique<PwLoopState>()) {
+      london(std::move(dispersion)), loop_(std::make_unique<PwLoopState>()) {
+    if (london && london->size() != potentials.size())
+        throw std::invalid_argument("cuda::pw::PW: require one D2 entry per potential");
     if (potentials.empty()
         || std::any_of(potentials.begin(), potentials.end(), [](const auto& p) {
                return !dynamic_cast<const cpu::pw::GthPseudopotential*>(p.get())
@@ -247,7 +251,7 @@ PW::~PW() {
 PW::PW(PW&& other)
     : cuda::Driver<ATV::pw::Phase>(std::move(other)),
       potentials(std::move(other.potentials)), ecut_ry(other.ecut_ry),
-      k_mesh(other.k_mesh), xc(other.xc), tol(other.tol),
+      k_mesh(other.k_mesh), xc(other.xc), london(other.london), tol(other.tol),
       max_iter(other.max_iter), mix_beta(other.mix_beta),
       pulay_depth(other.pulay_depth), spin_polarized(other.spin_polarized),
       multiplicity(other.multiplicity), smearing(other.smearing),
@@ -469,6 +473,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // Davidson subspace) is geometry — built and uploaded once, here.
     solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
                          ws.wfc);
+    std::optional<internal::LondonSum> correction;
+    if (london)
+        correction.emplace(*london, frame.box.cell() * cpu::pw::qe_units::angstrom_to_bohr,
+                           prob.ions.atom_species, device, den.stream());
     const bool frozen_slice = frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
@@ -824,14 +832,35 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
 
+    const auto finish = [&](DerivativePublication publication) {
+        if (!correction)
+            return publication;
+        const bool committed = publication == DerivativePublication::device_committed;
+        const auto* terms = correction->retrieve(forces_out != nullptr);
+        result_.energy_ha += terms->energy_ha;
+        result_.energy = result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
+        if (forces_out)
+            for (std::size_t atom = 0; atom < forces_out->size(); ++atom)
+                for (int axis = 0; axis < 3; ++axis)
+                    (*forces_out)[atom][axis] += terms[atom].force_au[axis]
+                        * units::kHartreePerBohrInEvPerAngstrom;
+        if (stress_out && !committed)
+            for (int lane = 0; lane < 6; ++lane)
+                (*stress_out)[lane] += terms->virial_ha[lane] * units::kHartreeInEv
+                                       / frame.box.volume();
+        if (force_target || committed)
+            correction->publish(device, force_target != nullptr, committed, stress_out != nullptr);
+        return publication;
+    };
+
     if (frozen) {
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr);
         if (status == internal::FrozenFinishResult::complete)
-            return this->borrowed_backend_
+            return finish(this->borrowed_backend_
                        ? DerivativePublication::device_committed
-                       : DerivativePublication::ordinary;
+                       : DerivativePublication::ordinary);
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state
@@ -850,8 +879,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             *forces_out = std::move(legacy_force);
         if (stress_out)
             *stress_out = legacy_sigma;
-        return this->borrowed_backend_ ? DerivativePublication::device_committed
-                                       : DerivativePublication::ordinary;
+        return finish(this->borrowed_backend_ ? DerivativePublication::device_committed
+                                              : DerivativePublication::ordinary);
     }
     // Both derivatives consume this same solve, before its device state is freed.
     // The stress capture must precede the force epilogue's refreshed potentials.
@@ -868,7 +897,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (forces_out)
             *forces_out = std::move(force);
     }
-    return DerivativePublication::ordinary;
+    return finish(DerivativePublication::ordinary);
 }
 
 PWResult& PW::standalone_(const cpu::Frame& geometry,
@@ -925,12 +954,22 @@ PWResult& PW::run(cpu::Frame& frame) {
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
+    return publish_forces_(frame, false);
+}
+PWResult& PW::forces_and_stress(cpu::Frame& frame) {
+    return publish_forces_(frame, true);
+}
+PWResult& PW::publish_forces_(cpu::Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return forces(native); });
+            [&](cpu::Frame& native) -> PWResult& { return publish_forces_(native, with_stress); });
     std::vector<std::array<double, 3>> force;
-    standalone_(frame, &force, nullptr);
+    std::array<double, 6> sigma{};
+    standalone_(frame, &force, with_stress ? &sigma : nullptr);
+    if (with_stress)
+        for (int lane = 0; lane < 6; ++lane)
+            frame.meta.get(kStress)[lane] = sigma[lane] * frame.box.volume();
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i) {

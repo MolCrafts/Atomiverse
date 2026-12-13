@@ -1042,6 +1042,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/frozen_operator_virial.cu
             src/cuda/planewave/internal/xc_frozen_virial.cu
             src/cuda/planewave/internal/frozen_functional_virial.cu
+            src/cuda/planewave/internal/london_sum.cu
             src/cuda/planewave/internal/device_density.cu
             src/cuda/planewave/internal/pw_forces.cu
             src/cuda/planewave/internal/pw_stress.cu

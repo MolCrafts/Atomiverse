@@ -44,6 +44,7 @@
 #include "atomiverse/cuda/driver/driver_node.h"
 #include <array>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -85,6 +86,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
+    /// @brief Optional Grimme D2 constants in potential order [atomic units].
+    const std::optional<ATV::electronic::LondonD2> london;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
@@ -122,10 +125,12 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel.
+    /// @param dispersion Optional periodic D2 interaction [atomic units].
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
-       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+       std::optional<ATV::electronic::LondonD2> dispersion = std::nullopt);
     ~PW() override;
     /// @brief Move an unattached method; a live Runtime binding rejects moves.
     PW(PW&&);
@@ -167,6 +172,10 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
     PWResult& forces(cpu::Frame& frame);
+    /// @brief Publish energy, forces and extensive virial from one solve.
+    /// @param frame Geometry and results in the Frame's unit style.
+    /// @return Owned result with energy in Ry and Ha.
+    PWResult& forces_and_stress(cpu::Frame& frame);
 
     /// @brief One reference SCF plus six-component cell stress.
     ///        Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family use
@@ -209,6 +218,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     void validate_components() const override {}
 
   private:
+    PWResult& publish_forces_(cpu::Frame& frame, bool with_stress);
     void validate_members() const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
