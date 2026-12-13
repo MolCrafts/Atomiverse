@@ -199,3 +199,33 @@ complete dimer solves, best of three after warm-up.
 Across the 15 archived inputs and five dimer decks, maximum absolute errors
 against live QE over both backends were below 1.79e-6 Ha, 8.67e-6 Ha/Bohr
 and 8.90e-6 eV/Å³. All correction differences passed separately.
+
+### CPU Davidson projection and rotation
+
+On the BJ + ATM dimer, generic complex GEMM was the leading resolved CPU
+function (82 instruction samples). The Davidson basis and its Hamiltonian
+image already store each G-vector column contiguously. BLAS can therefore
+form `S = V†(HV)` without packing a conjugated basis. Its column-major
+upper triangle appears in the row-major lower triangle; move it to the
+upper triangle and reflect by conjugation before diagonalization. For the
+retained eigenvectors `C`, ordinary transpose of their row-major storage
+gives BLAS the physical coefficients. Write `VC` directly to the bands and
+`(HV)C` to the residual buffer, then subtract `(VC) ε`. For G plane waves,
+M basis vectors and B bands this retains O(G M² + G M B) work and avoids
+separate G × B Ritz matrices. The Hamiltonian and stopping test are unchanged.
+
+Tack `c-aa35e169-daf` (`pw-periodic-dispersion-both-opt2`), one rank and
+one thread each for OpenMP and OpenBLAS, A100. Seconds per complete solve,
+best of three after warm-up:
+
+| Damping | QE 7.6 | CPU before | CPU after | CUDA |
+| --- | ---: | ---: | ---: | ---: |
+| BJ | 7.6522 | 3.4073 | 3.0739 | 1.8740 |
+| BJ + ATM | 8.8522 | 3.5463 | 3.2189 | 1.8978 |
+| Zero | 7.6727 | 3.4153 | 3.0804 | 1.9865 |
+| Zero + ATM | 8.6644 | 3.5460 | 3.2254 | 1.8757 |
+
+All seven dispersion and six Davidson tests passed. Across 15 archived
+and five dimer decks, both backends passed the correction checks and the
+maximum absolute errors against live QE were below 1.79e-6 Ha, 8.67e-6
+Ha/Bohr per force component and 8.90e-6 eV/Å³ per stress component.

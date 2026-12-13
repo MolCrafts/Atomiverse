@@ -15,8 +15,12 @@
 #include <stdexcept>
 #include <vector>
 #include <xtensor-blas/xblas.hpp>
-#include <xtensor/containers/xadapt.hpp>
-#include <xtensor/views/xview.hpp>
+
+extern "C" void zgemm_(const char* transa, const char* transb, const int* rows,
+                       const int* cols, const int* inner, const double* alpha,
+                       const double* left, const int* lda, const double* right,
+                       const int* ldb, const double* beta, double* output,
+                       const int* ldc);
 
 namespace ATV {
 namespace cpu {
@@ -170,6 +174,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
     // ── Davidson iteration ──
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
+    constexpr double one[2]{1, 0}, zero[2]{};
+    std::vector<std::complex<AccReal>> residuals(static_cast<std::size_t>(nb)
+                                                 * ng);
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
@@ -183,15 +190,19 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
-        const std::array<std::size_t, 2> shape{static_cast<std::size_t>(n_sub),
-                                               static_cast<std::size_t>(ng)};
-        const auto V = xt::adapt(sub_vectors, shape);
-        const auto HV = xt::adapt(H_sub_vectors, shape);
-        linalg::CplxMatrix Hs = xt::linalg::dot(xt::conj(V), xt::transpose(HV));
+        const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
+        const auto* applied =
+            reinterpret_cast<const double*>(H_sub_vectors.data());
+        const auto size = static_cast<std::size_t>(n_sub);
+        auto Hs = linalg::CplxMatrix::from_shape({size, size});
+        zgemm_("C", "N", &n_sub, &n_sub, &ng, one, basis, &ng, applied, &ng,
+               zero, reinterpret_cast<double*>(Hs.data()), &n_sub);
         for (int mu = 0; mu < n_sub; ++mu) {
             Hs(mu, mu) = {Hs(mu, mu).real(), 0};
-            for (int nu = mu + 1; nu < n_sub; ++nu)
+            for (int nu = mu + 1; nu < n_sub; ++nu) {
+                Hs(mu, nu) = Hs(nu, mu);
                 Hs(nu, mu) = std::conj(Hs(mu, nu));
+            }
         }
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
@@ -199,28 +210,25 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
-        const linalg::CplxMatrix coefficients =
-            xt::transpose(xt::view(sub_vecs, xt::all(), xt::range(0, nb)));
-        const linalg::CplxMatrix ritz = xt::linalg::dot(coefficients, V);
-        const linalg::CplxMatrix hritz = xt::linalg::dot(coefficients, HV);
+        const auto* coefficients =
+            reinterpret_cast<const double*>(sub_vecs.data());
+        zgemm_("N", "T", &ng, &nb, &n_sub, one, basis, &ng, coefficients,
+               &n_sub, zero, reinterpret_cast<double*>(ws.wfc.data()), &ng);
+        zgemm_("N", "T", &ng, &nb, &n_sub, one, applied, &ng, coefficients,
+               &n_sub, zero, reinterpret_cast<double*>(residuals.data()), &ng);
 
         // Compute residuals and check convergence
-        std::vector<std::complex<AccReal>> residuals(nb * ng);
         std::vector<AccReal> residual_norm2(nb, 0);
         for (int b = 0; b < nb; ++b) {
             // R = H·ψ - ε·ψ
             for (int ig = 0; ig < ng; ++ig) {
                 auto& R = residuals[b * ng + ig];
-                R = hritz(b, ig) - sub_eig[b] * ritz(b, ig);
+                R -= sub_eig[b] * ws.wfc(b, ig);
                 residual_norm2[b] += std::norm(R);
             }
 
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
-
-            // Copy Ritz vector to wfc
-            for (int ig = 0; ig < ng; ++ig)
-                ws.wfc(b, ig) = ritz(b, ig);
         }
         if (*std::max_element(residual_norm2.begin(), residual_norm2.end())
             <= tolerance2)
