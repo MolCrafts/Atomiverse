@@ -57,9 +57,14 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data,
     if (rho.size() != gv.g.size() || !(omega > 0))
         throw std::invalid_argument("local density G/volume mismatch");
     FrozenOperatorVirial out;
+    AccReal previous = -1;
+    LocalFourierJet jet{};
     for (int g = 0; g < gv.count(); ++g) {
         const auto norm = gv.g[g].norm();
-        const auto jet = nc_vloc_fourier_jet(data, norm, omega);
+        if (norm != previous) {
+            jet = nc_vloc_fourier_jet(data, norm, omega);
+            previous = norm;
+        }
         C structure{};
         for (const auto& r : atoms)
             structure += std::polar(AccReal(1), -gv.g[g].dot(r));

@@ -12,6 +12,9 @@
 #include <complex>
 #include <cstring>
 #include <fftw3.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -68,9 +71,8 @@ void extract_from_fft(const PWWorkspace& ws, const fftw_complex* psi_fft,
 
 // ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
 
-void apply_hamiltonian(const PWWorkspace& ws,
-                       const std::complex<AccReal>* psi_g,
-                       std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
+void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
+                 std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
     int ng = ws.n_g, nr = ws.nr;
 
     // Step 1: IFFT ψ(G) → ψ(r)  (c2c backward)
@@ -93,8 +95,11 @@ void apply_hamiltonian(const PWWorkspace& ws,
     AccReal inv_N = AccReal(1) / AccReal(nr);
     for (int ig = 0; ig < ng; ++ig)
         Hpsi_g[ig] = Hpsi_g[ig] * inv_N + ws.gvec->ekin[ig] * psi_g[ig];
+}
 
-    // Step 5: Non-local KB potential: V_NL = Σ_a Σ_lm D_l β_lm^a ⟨β_lm^a|ψ⟩
+void add_nonlocal(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
+                  std::complex<AccReal>* Hpsi_g) {
+    const int ng = ws.n_g;
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
@@ -131,20 +136,30 @@ void apply_hamiltonian(const PWWorkspace& ws,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf);
+    apply_local(ws, psi_g, hpsi_g, work_buf);
+    add_nonlocal(ws, psi_g, hpsi_g);
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
-    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data());
+    pw_apply_h(ws, psi_g, hpsi_g, buf.data());
 }
 
 // ── Public interface ──
 
+static int fft_workers(int bands, int nr) {
+#ifdef _OPENMP
+    if (nr >= 2048 && nr % 4 == 0 && !omp_in_parallel())
+        return std::min(bands, omp_get_max_threads());
+#endif
+    return 1;
+}
+
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
     if (ws.nr > 0)
-        work_buf_.resize(static_cast<std::size_t>(ws.nr));
+        work_buf_.resize(static_cast<std::size_t>(ws.nr)
+                         * fft_workers(n_bands_, ws.nr));
 }
 
 void DavidsonSolver::step(PWWorkspace& ws) {
@@ -156,8 +171,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     // FFT work buffer for H·ψ — pre-allocated in prepare(); guard against
     // direct low-level use that skipped prepare().
-    if (work_buf_.size() < static_cast<std::size_t>(nr))
-        work_buf_.resize(static_cast<std::size_t>(nr));
+    const int workers = fft_workers(nb, nr);
+    if (work_buf_.size() < static_cast<std::size_t>(nr) * workers)
+        prepare(ws);
     auto* work_buf = work_buf_.data();
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
@@ -176,6 +192,10 @@ void DavidsonSolver::step(PWWorkspace& ws) {
         static_cast<std::size_t>(nb) * ng);
     std::vector<int> active;
     active.reserve(nb);
+    using Index = xt::blas_index_t;
+    using Complex = std::complex<AccReal>;
+    const Complex one(1, 0), zero(0, 0);
+    std::vector<Complex> overlaps(capacity);
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -183,10 +203,19 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && n_sub - cached > 1)
+#endif
         for (int j = cached; j < n_sub; ++j) {
-            apply_hamiltonian(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
-                              work_buf);
+            auto* scratch = work_buf;
+#ifdef _OPENMP
+            scratch += static_cast<std::size_t>(omp_get_thread_num()) * nr;
+#endif
+            apply_local(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
+                        scratch);
         }
+        for (int j = cached; j < n_sub; ++j)
+            add_nonlocal(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng]);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
@@ -194,17 +223,18 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                                                static_cast<std::size_t>(ng)};
         const auto V = xt::adapt(sub_vectors, shape);
         const auto HV = xt::adapt(H_sub_vectors, shape);
-        const std::array<std::size_t, 2> image_shape{
-            static_cast<std::size_t>(n_sub - cached), shape[1]};
-        const auto images = xt::adapt(H_sub_vectors.data() + cached * shape[1],
-                                      image_shape);
-        const linalg::CplxMatrix block =
-            xt::linalg::dot(xt::conj(V), xt::transpose(images));
-        auto next = linalg::CplxMatrix::from_shape({n_sub, n_sub});
+        auto block = linalg::CplxMatrix::from_shape(
+            {static_cast<std::size_t>(n_sub - cached), shape[0]});
+        cxxblas::gemm<Index>(cxxblas::ColMajor, cxxblas::ConjTrans,
+                             cxxblas::NoTrans, n_sub, n_sub - cached, ng, one,
+                             sub_vectors.data(), ng,
+                             H_sub_vectors.data() + cached * shape[1], ng,
+                             zero, block.data(), n_sub);
+        auto next = linalg::CplxMatrix::from_shape({shape[0], shape[0]});
         for (int col = 0; col < n_sub; ++col) {
             for (int row = 0; row <= col; ++row) {
                 const auto value = col < cached ? projected(row, col)
-                                                : block(row, col - cached);
+                                                : block(col - cached, row);
                 next(row, col) = value;
                 next(col, row) = std::conj(value);
             }
@@ -295,14 +325,12 @@ void DavidsonSolver::step(PWWorkspace& ws) {
             for (int ig = 0; ig < ng; ++ig)
                 delta[ig] *= inv_pre;
             for (int pass = 0; pass < 2; ++pass) {
-                for (int mu = 0; mu < n_sub; ++mu) {
-                    std::complex<AccReal> ovlp(0, 0);
-                    for (int ig = 0; ig < ng; ++ig)
-                        ovlp += std::conj(sub_vectors[mu * ng + ig])
-                                * delta[ig];
-                    for (int ig = 0; ig < ng; ++ig)
-                        delta[ig] -= ovlp * sub_vectors[mu * ng + ig];
-                }
+                cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::ConjTrans,
+                                     ng, n_sub, one, sub_vectors.data(), ng,
+                                     delta, 1, zero, overlaps.data(), 1);
+                cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::NoTrans, ng,
+                                     n_sub, -one, sub_vectors.data(), ng,
+                                     overlaps.data(), 1, one, delta, 1);
             }
 
             // Drop only true rounding-level remainders (the 2-pass

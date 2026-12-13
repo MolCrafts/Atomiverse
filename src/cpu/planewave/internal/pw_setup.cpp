@@ -291,9 +291,12 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
+    AccReal previous = -1;
     for (int ig = 0; ig < gv.count(); ++ig) {
-        AccReal G = std::sqrt(gv.g[ig].norm_squared());
-        vg[ig] = nc_vloc_fourier_value(upf, G, omega);
+        const AccReal radius = gv.g[ig].norm();
+        vg[ig] = radius == previous ? vg[ig - 1]
+                                    : nc_vloc_fourier_value(upf, radius, omega);
+        previous = radius;
     }
     return vg;
 }
@@ -510,6 +513,8 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
+        AccReal previous = -1;
+        AccReal charge = 0;
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
             out.V_loc_G[ig] += vg[ig] * phase;
@@ -517,14 +522,18 @@ static void setup_pw_problem_impl(
                 continue;
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             const AccReal g = gv0.g[ig].norm();
-            for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
-                const AccReal gr = g * nc.r[ir];
-                const AccReal j0 = gr < AccReal(1e-8)
-                                       ? AccReal(1) - gr * gr / AccReal(6)
-                                       : std::sin(gr) / gr;
-                integrand[ir] = nc.rho_atom[ir] * j0;
+            if (g != previous) {
+                for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
+                    const AccReal gr = g * nc.r[ir];
+                    const AccReal j0 = gr < AccReal(1e-8)
+                                           ? AccReal(1) - gr * gr / AccReal(6)
+                                           : std::sin(gr) / gr;
+                    integrand[ir] = nc.rho_atom[ir] * j0;
+                }
+                charge = nc.integrate_radial(integrand) / vol_bohr;
+                previous = g;
             }
-            ws.rho_G[ig] += (nc.integrate_radial(integrand) / vol_bohr) * phase;
+            ws.rho_G[ig] += charge * phase;
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;

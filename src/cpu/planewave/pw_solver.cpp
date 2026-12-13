@@ -377,10 +377,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (log_rank0)
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
-                 "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
+                 "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={} "
+                 "fft={}x{}x{}",
                  frame.nlocal(), n_elec, n_bands_eff, ecut_ry, "NC provider",
                  k_mesh, layout.nprocs, spin_polarized ? 2 : 1, multiplicity,
-                 n_alpha, n_beta, use_smear ? 1 : 0);
+                 n_alpha, n_beta, use_smear ? 1 : 0, ws.fft_nx, ws.fft_ny,
+                 ws.fft_nz);
 
     // ── Step-helper preparation (grid-sized scratch) ──
     xc_->prepare(ws);
@@ -460,15 +462,15 @@ PWResult& PW::run(const cpu::Frame& frame) {
                          ik += layout.nprocs) {
                         ws.bind(prob.mesh.point(ik));
 
-                        davidson_->step(ws);
-
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
+                        std::swap(ws.wfc, wfc_sk[sk]);
+                        davidson_->step(ws);
                         evals_sk[sk].assign(ws.eigenvalues.begin(),
                                             ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
                             evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
-                        wfc_sk[sk] = ws.wfc;
+                        std::swap(ws.wfc, wfc_sk[sk]);
                     }
                 }
                 ws.bind(saved_point);
@@ -669,7 +671,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
+                    auto& orbitals = wfc_k[static_cast<std::size_t>(ik)];
+                    std::swap(ws.wfc, orbitals);
                     davidson_->step(ws);
+                    std::swap(ws.wfc, orbitals);
 
                     evals_k[static_cast<std::size_t>(ik)].assign(
                         ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -678,7 +683,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         > n_bands_eff)
                         evals_k[static_cast<std::size_t>(ik)].resize(
                             static_cast<std::size_t>(n_bands_eff));
-                    wfc_k[static_cast<std::size_t>(ik)] = ws.wfc;
                 }
                 ws.bind(saved_point);
 
@@ -1182,31 +1186,26 @@ void PW::evaluate_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native); });
-
-    std::vector<std::array<double, 3>> F;
-    evaluate_(frame, &F, nullptr);
-    AccReal* __restrict fx = frame.span(kAtom_fx);
-    AccReal* __restrict fy = frame.span(kAtom_fy);
-    AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int n = frame.nlocal();
-    for (int i = 0; i < n; ++i) {
-        const auto& f = F[static_cast<std::size_t>(i)];
-        fx[i] = static_cast<AccReal>(f[0]);
-        fy[i] = static_cast<AccReal>(f[1]);
-        fz[i] = static_cast<AccReal>(f[2]);
-    }
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
+    derivatives_(frame, true, false);
     return result_;
 }
 
 std::array<double, 6> PW::stress(Frame& frame) {
+    return derivatives_(frame, false, true);
+}
+
+std::array<double, 6> internal::forces_and_stress(PW& method, Frame& frame) {
+    return method.derivatives_(frame, true, true);
+}
+
+std::array<double, 6> PW::derivatives_(Frame& frame, bool want_forces,
+                                       bool want_stress) {
     if (units::needs_conversion(frame, "electronic")) {
-        auto result = units::evaluate_in(
-            frame, "electronic", [&](Frame& native) { return stress(native); });
+        auto result = units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return derivatives_(native, want_forces, want_stress);
+        });
+        if (!want_stress)
+            return result;
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
         const auto native = units::PhysicalUnits::from_style("electronic");
@@ -1215,15 +1214,31 @@ std::array<double, 6> PW::stress(Frame& frame) {
             value = pressure(value);
         return result;
     }
-    std::array<double, 6> sigma;
-    evaluate_(frame, nullptr, &sigma);
+    std::array<double, 6> sigma{};
+    std::vector<std::array<double, 3>> forces;
+    evaluate_(frame, want_forces ? &forces : nullptr,
+              want_stress ? &sigma : nullptr);
+    if (want_forces) {
+        if (forces.size() != static_cast<std::size_t>(frame.nlocal()))
+            throw std::runtime_error("PW: force count mismatch");
+        auto fx = frame.span(kAtom_fx);
+        auto fy = frame.span(kAtom_fy);
+        auto fz = frame.span(kAtom_fz);
+        for (std::size_t atom = 0; atom < forces.size(); ++atom) {
+            fx[atom] = static_cast<AccReal>(forces[atom][0]);
+            fy[atom] = static_cast<AccReal>(forces[atom][1]);
+            fz[atom] = static_cast<AccReal>(forces[atom][2]);
+        }
+    }
+    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
+    if (!want_stress)
+        return sigma;
     // kStress is the extensive virial W = σΩ [eV] (core/frame_schema.h).
     const double vol = frame.box.volume();
     auto& st = frame.meta.get(kStress);
     for (int k = 0; k < 6; ++k)
         st[static_cast<std::size_t>(k)] =
             sigma[static_cast<std::size_t>(k)] * vol;
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
     if (units::has_frame_units(frame)) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));

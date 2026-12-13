@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <exception>
 #include <stdexcept>
 
 namespace ATV {
@@ -143,6 +144,51 @@ void add_point_virial(const XcPointInput& input, const XcPointOutput& point,
                 input.gradient[spin][aa[lane]] * point.flux[spin][bb[lane]];
         virial[lane] += dV * value;
     }
+}
+
+struct QuadratureSum {
+    AccReal energy = 0;
+    AccReal compensation = 0;
+    std::array<AccReal, 6> virial{};
+
+    void add_energy(AccReal value) {
+        const AccReal contribution = value - compensation;
+        const AccReal updated = energy + contribution;
+        compensation = (updated - energy) - contribution;
+        energy = updated;
+    }
+};
+
+template <class Evaluate>
+QuadratureSum integrate_points(int count, Evaluate evaluate) {
+    constexpr int max_blocks = 64;
+    const int blocks = std::min(max_blocks, 1 + (count - 1) / 4096);
+    std::array<QuadratureSum, max_blocks> sums{};
+    std::array<std::exception_ptr, max_blocks> errors{};
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (blocks >= 4)
+#endif
+    for (int block = 0; block < blocks; ++block) {
+        try {
+            QuadratureSum local;
+            const int start = static_cast<long long>(count) * block / blocks;
+            const int end = static_cast<long long>(count) * (block + 1) / blocks;
+            for (int point = start; point < end; ++point)
+                evaluate(point, local);
+            sums[block] = local;
+        } catch (...) {
+            errors[block] = std::current_exception();
+        }
+    }
+    QuadratureSum total;
+    for (int block = 0; block < blocks; ++block) {
+        if (errors[block])
+            std::rethrow_exception(errors[block]);
+        total.add_energy(sums[block].energy);
+        for (int lane = 0; lane < 6; ++lane)
+            total.virial[lane] += sums[block].virial[lane];
+    }
+    return total;
 }
 
 // The physical density sphere must be strictly below every even-grid
@@ -304,9 +350,6 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
 
     // ── 2. Pointwise XC (+ flux for GGA) ─────────────────────────────
     const AccReal dV = ws.omega / static_cast<AccReal>(nr);
-    AccReal E_xc = 0;
-    AccReal energy_compensation = 0;
-    std::array<AccReal, 6> virial{};
     auto* fx = flux_x_.data();
     auto* fy = flux_y_.data();
     auto* fz = flux_z_.data();
@@ -314,7 +357,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     const AccReal* gradients[3] = {grad_x_.data(), grad_y_.data(),
                                    grad_z_.data()};
     AccReal* fluxes[3] = {fx, fy, fz};
-    for (int i = 0; i < nr; ++i) {
+    const auto sum = integrate_points(nr, [&](int i, QuadratureSum& local) {
         XcPointInput input;
         input.rho[0] = input.rho[1] = static_cast<double>(rho_r[i]) / 2;
         if (gga)
@@ -322,17 +365,14 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                 input.gradient[0][d] = input.gradient[1][d] =
                     static_cast<double>(gradients[d][i]) / 2;
         const auto point = evaluate_point(xc, gga, input);
-        add_point_virial(input, point, dV, virial);
+        add_point_virial(input, point, dV, local.virial);
         vxc_r[i] = point.potential[0];
-        const AccReal contribution = point.energy * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
+        local.add_energy(point.energy * dV);
         if (gga)
             for (int d = 0; d < 3; ++d)
                 fluxes[d][i] = point.flux[0][d];
-    }
-    ws.E_xc = E_xc;
+    });
+    ws.E_xc = sum.energy;
 
     // ── 2b. GGA: v_xc -= div(flux) ───────────────────────────────────
     // div flux = Σ_d IFFT( i G_d · FFT(flux_d) ) with FFT normalized 1/N.
@@ -384,7 +424,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     ws.V_xc_r.resize({static_cast<std::size_t>(ws.nr)});
     project_to_base(ws, ws.V_xc_G,
                     {ws.V_xc_r.data(), static_cast<std::size_t>(ws.nr)});
-    virial_ha_ = virial;
+    virial_ha_ = sum.virial;
 }
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
@@ -459,9 +499,6 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
 
     AccReal dV = ws.omega / static_cast<AccReal>(nr);
-    AccReal E_xc = 0;
-    AccReal energy_compensation = 0;
-    std::array<AccReal, 6> virial{};
     auto* fx_up = flux_x_.data();
     auto* fy_up = flux_y_.data();
     auto* fz_up = flux_z_.data();
@@ -473,7 +510,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
         {grad_x_.data(), grad_y_.data(), grad_z_.data()},
         {grad_dn_x_.data(), grad_dn_y_.data(), grad_dn_z_.data()}};
     AccReal* fluxes[2][3] = {{fx_up, fy_up, fz_up}, {fx_dn, fy_dn, fz_dn}};
-    for (int i = 0; i < nr; ++i) {
+    const auto sum = integrate_points(nr, [&](int i, QuadratureSum& local) {
         XcPointInput input;
         input.rho[0] = static_cast<double>(rho_up[i]);
         input.rho[1] = static_cast<double>(rho_dn[i]);
@@ -483,19 +520,16 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
                     input.gradient[spin][d] =
                         static_cast<double>(gradients[spin][d][i]);
         const auto point = evaluate_point(xc, gga, input);
-        add_point_virial(input, point, dV, virial);
+        add_point_virial(input, point, dV, local.virial);
         vxc_up[i] = point.potential[0];
         vxc_dn[i] = point.potential[1];
-        const AccReal contribution = point.energy * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
+        local.add_energy(point.energy * dV);
         if (gga)
             for (int spin = 0; spin < 2; ++spin)
                 for (int d = 0; d < 3; ++d)
                     fluxes[spin][d][i] = point.flux[spin][d];
-    }
-    ws.E_xc = E_xc;
+    });
+    ws.E_xc = sum.energy;
 
     // ── GGA: v_σ -= div(flux_σ) ───────────────────────────────────────
     if (gga) {
@@ -569,7 +603,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     for (int ig = 0; ig < ng; ++ig)
         ws.V_xc_G[ig] =
             AccReal(0.5) * (ws.V_xc_spin_G[0][ig] + ws.V_xc_spin_G[1][ig]);
-    virial_ha_ = virial;
+    virial_ha_ = sum.virial;
 }
 
 void XCBuilder::cache_response_reference(

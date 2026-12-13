@@ -27,6 +27,18 @@ PW hydrogen_method() {
 }
 } // namespace
 
+TEST(PW, ForcesAndStressRejectsEmptyFrameBeforePublishing) {
+    PW method = hydrogen_method();
+    ATV::cpu::Frame frame(0);
+    frame.meta.get(ATV::kEnergy) = 3.25;
+    frame.meta.get(ATV::kStress).fill(7.5);
+    EXPECT_THROW(ATV::cpu::pw::internal::forces_and_stress(method, frame),
+                 std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(ATV::kEnergy), 3.25);
+    for (double value : frame.meta.get(ATV::kStress))
+        EXPECT_EQ(value, 7.5);
+}
+
 TEST(PW, BuildOnBindsNestedMethodToOneRuntimeUntilDestroyed) {
     PW method = hydrogen_method();
     ATV::cpu::Runtime runtime;

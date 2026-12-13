@@ -98,6 +98,36 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns) {
+    constexpr int grid = 2048;
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.nr = ws.fft_nx = grid;
+    ws.fft = std::make_unique<FFTPlan3D>(grid, 1, 1);
+    ws.V_eff_r = xt::ones<AccReal>({grid}) * 0.25;
+    for (int mode = 0; mode < ws.n_g; ++mode)
+        modes.ekin[mode] = 0.5 * modes.h[mode] * modes.h[mode];
+    ws.wfc = xt::zeros<Complex>({3, ws.n_g});
+    for (int band = 0; band < 3; ++band)
+        ws.wfc(band, 8) = 1;
+    DavidsonSolver solver(3, 1e-10, 40);
+    solver.prepare(ws);
+    solver.step(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], 0.25, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], 0.75, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[2], 0.75, 1e-12);
+    for (int row = 0; row < ws.n_g; ++row) {
+        for (int col = 0; col < ws.n_g; ++col) {
+            Complex projector{};
+            for (int band : {1, 2})
+                projector += ws.wfc(band, row) * std::conj(ws.wfc(band, col));
+            const double expected = row == col && std::abs(modes.h[row]) == 1;
+            EXPECT_LT(std::abs(projector - expected), 1e-12);
+        }
+    }
+}
+
 TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
     // A one-sweep budget returns its Ritz approximation without silently
     // doing the converged solve. The same independent H measures its residual.

@@ -103,6 +103,62 @@ absolute errors for the updated solver were:
 | Si₂ RKS | 1.079e−6 | 4.246e−6 | 4.647e−7 |
 | H₃ UKS | 1.766e−7 | 8.345e−7 | 1.180e−5 |
 
+### CPU single-state derivatives, 2026-12-13
+
+Tack job `c-4b28e387-808` (run `b55fe98e923149a3816f90c8afecc33f`,
+`pw-device-synchronization-cpu-xc76`) rebuilt `63aa0509b` as a control
+after testing the patch. `results.json` begins with both live pins from
+`tools.pw_oracle.pbesol`, unchanged from `pbesol-qe.jsonl`. The job retains
+`qe-CASE/pw.out`, `qe-CASE/provenance.sha256`, the native logs and each
+fresh `control-CASE-REP-GRID/pw.out`. Input and GTH SHA-256 respectively:
+
+- Si₂: `5e5d327864c51af9983f0a4a83ad96f87a91a9ae39826f1714355882c4214c2a`,
+  `222587513bae95c817cba4b9120d634876ce868ee08e019a284c04f109e297c8`.
+- H₃: `e036078023a85a209a3b8f688b46a686f7c209039877227d30c0778790c7cf7d`,
+  `a08012117c66d3f725ac5e672e1a061a22c41c4d16aa4d41b6863e1c9e634916`.
+
+QE `PW/src/electrons.f90:electrons_scf`, `forces.f90:forces` and
+`stress.f90:stress` use one converged state. The CPU participant requests
+both derivatives from one `evaluate_` call, sharing final band extraction
+and the ionic sum without retaining a state across runs. At fixed electron
+count, the FD occupation contribution to the differential of free energy
+is μ dN = 0. Thus the common occupations weight both −∂A/∂R and
+−(1/Ω)∂A/∂η; the Frame holds forces and the extensive virial Ωσ.
+
+As in `KS_Solvers/Davidson/cegterg.f90:cegterg`, new projected columns
+are V†(HΔV), using full complex vectors rather than `regterg`'s half
+sphere. For G modes, D basis columns and A additions this costs O(GDA).
+Two passes of δ ← δ − V(V†δ) remove the retained subspace. Independent
+orbital FFTs share plans but not scratch; only the matching spin/k trial
+panel survives between iterations. Equal consecutive |G| values share
+radial quadrature, never phases or tensor factors: O(SR + G) for S runs
+of equal radii and R radial samples. Fixed contiguous XC blocks sum
+energy with compensation and all six virials in grid order, then merge
+in block order, independent of worker count. This leaves the O(N) point
+functional and its spectral gradients unchanged.
+
+One MPI rank, four OpenMP threads, one BLAS thread, no affinity settings.
+Whole-process seconds include initialization and both derivatives. Each
+entry lists the first fresh process then two fresh repeats, without saved
+electronic states. The baseline column is a separate single run.
+
+| Case | Baseline | CPU | QE archived deck | QE base-grid control |
+| --- | ---: | --- | --- | --- |
+| Si₂ | 12.698 | 3.142, 3.154, 3.133 | 3.830, 3.807, 3.806 | 3.352, 3.338, 3.433 |
+| H₃ | 1.903 | 0.577, 0.584, 0.583 | 6.072, 6.094, 6.106 | 2.933, 2.929, 3.078 |
+
+Native base grids are 28³ and 16×14×14, with separate PBEsol quadrature
+84³ and 48×42×42. Archived QE grids are 40³ and 72³; the supplementary
+controls change only QE `nr1..3` and `nr1s..3s` to the native base grid,
+not the XC quadrature. Neither comparison implies identical FFT work.
+Both series passed all component checks. On the archived decks the maximum
+errors round to the table above. Si₂ converged in 25 iterations (six bands,
+eight electrons); H₃ in 21 (five bands per spin, three electrons, moment
+0.9775 from the 2:1 seed). Median CPU time was 1.21x faster than QE for
+Si₂ and 10.45x faster than QE for H₃; with base-grid controls, 1.07x
+faster than QE and 5.03x faster than QE respectively. Si₂ misses the
+1.50x speed gate. No CUDA timing or synchronization claim follows.
+
 ### Status
 
 Full family checked 2026-11-05 on CPU (Apple M4): all six pins pass, energy within
