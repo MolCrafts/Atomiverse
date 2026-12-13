@@ -296,7 +296,7 @@ No host eigenvalue, Gram matrix or residual is read during iteration.
 
 For G modes, B bands per spin, R orbital points, Q XC points, D density
 modes and history depth m, each active step costs
-`O(G³ + BG² + BR log R + Q log Q + Dm² + m³)`. Setup storage is
+`O(G³ + BG² + BR log R + Q log Q + Dm + m³)`. Setup storage is
 `O(G² + BG + BR + Q + Dm + m²)` plus vendor workspaces. The small-G
 limit bounds the cubic cost. A100 graph capture rejected `DsyevjBatched`
 even after warmup; `XsyevBatched` captured with zero host workspace.
@@ -454,3 +454,42 @@ OpenMP/OpenBLAS/MKL thread. Maximum CUDA errors against live QE 7.6 were
 | reference | 0.6768 → 0.6177 | 0.5695 | 5.4707 | 8.86x faster than QE | 1.08x slower than CPU |
 | plus-xx | 0.6745 → 0.6211 | 0.5673 | 5.4685 | 8.80x faster than QE | 1.09x slower than CPU |
 | minus-xx | 0.6859 → 0.6397 | 0.5802 | 5.6254 | 8.79x faster than QE | 1.10x slower than CPU |
+
+### Incremental spin Pulay matrix (A100, optimization round 3)
+
+The warm reference profile measured 105 ms in SCF including retrieval.
+Only 18 of 250 scheduled steps needed a density update, but the mixer
+still formed the full complex Gram matrix and solved for weights on each
+remaining step. The CUDA MP path now checks the device stop flag before
+the Gram update, coefficient solve and combination.
+
+For the concatenated unmixed spin residual `F = ρout − ρin`, only the
+newest history slot `s` changes. One CUB block per live slot `j` computes
+`Bⱼₛ = Bₛⱼ = Σᵢ (Re Fⱼᵢ Re Fₛᵢ + Im Fⱼᵢ Im Fₛᵢ)` in FP64. Other entries
+remain valid across ring wrap. This is exactly the real part of `FᴴF`
+used by the CPU Pulay solve; `√Bₛₛ` gives the undamped joint norm without
+another reduction. Work falls from `O(Dm²)` to `O(Dm)` with the same
+storage. This changes the summation tree, not the stopping tolerance,
+signed filling, or final energy, force and stress formulas.
+
+Tack `pw-mp-density-boundary-cpu-cuda-opt3-r13` (`c-620d0170-e41`, succeeded)
+passed eight units and all three live QE comparisons. CUDA best times
+improved on every deck (reference 0.6340 → 0.5648 s, plus-xx 0.6937 →
+0.5344 s, minus-xx 0.6319 → 0.5687 s), but medians were noisy: 0.6662 →
+0.6798 s, 1.1753 → 0.5843 s and 0.6588 → 0.5777 s respectively.
+
+The unchanged repeat `pw-mp-density-boundary-cpu-cuda-opt3-repeat-r13`
+(`c-1a239089-259`, succeeded) passed the same eight tests, pin, live QE 7.6,
+CPU parity and fixed-basis checks. Both jobs used one rank and one thread
+each for OpenMP, OpenBLAS and MKL. Maximum CUDA errors were below 1.828e−7 Ha
+including −TS, 2.392e−6 Ha/Bohr across nine forces and 1.475e−6 eV/Å³
+across six stresses. Whole-observable medians of three warm starts in seconds:
+
+| State | CUDA before → after | CPU | QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- | --- |
+| reference | 0.7059 → 0.5867 | 0.5690 | 5.4323 | 9.26x faster than QE | 1.03x slower than CPU |
+| plus-xx | 0.6654 → 0.6208 | 0.5749 | 5.3553 | 8.63x faster than QE | 1.08x slower than CPU |
+| minus-xx | 0.7628 → 0.6199 | 0.5822 | 5.4721 | 8.83x faster than QE | 1.06x slower than CPU |
+
+Reference best of three was 0.6997 → 0.5548 s. The CUDA median target
+against CPU remains open.

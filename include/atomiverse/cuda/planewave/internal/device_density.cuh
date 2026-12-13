@@ -305,7 +305,7 @@ class DeviceDensity {
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count, bool resident = false);
+                     const cufftDoubleComplex* input, int count, const int* stopped = nullptr);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;
