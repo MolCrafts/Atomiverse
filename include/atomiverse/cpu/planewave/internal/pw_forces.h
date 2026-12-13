@@ -20,7 +20,8 @@ namespace internal {
 
 struct FinalBandState;
 struct FinalBandBlock;
-void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
+void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors,
+                            const FinalBandBlock& bands,
                             std::vector<Vec3>& forces_ha_bohr);
 class EwaldSummation;
 
@@ -28,10 +29,18 @@ struct ForceBreakdown {
     std::vector<std::array<double, 3>> without_kb_ha_bohr;
     std::vector<std::array<double, 3>> kb_ha_bohr;
 
-    void evaluate(PW& method, const Frame& frame,
-                  std::vector<std::array<double, 3>>& forces_ev_angstrom,
-                  std::array<double, 6>& stress_ev_angstrom3) {
+    std::vector<std::array<double, 3>> forces_ev_angstrom;
+    std::array<double, 6> stress_ev_angstrom3{};
+
+    void resize(std::size_t atoms) {
+        without_kb_ha_bohr.resize(atoms);
+        kb_ha_bohr.resize(atoms);
+    }
+
+    template <class Method>
+    const PWResult& evaluate(Method& method, const Frame& frame) {
         method.evaluate_(frame, &forces_ev_angstrom, &stress_ev_angstrom3, this);
+        return method.last_result();
     }
 };
 

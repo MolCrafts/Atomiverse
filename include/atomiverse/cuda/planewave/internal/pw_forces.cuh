@@ -11,7 +11,6 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
-#include "atomiverse/cuda/planewave/pw_solver.cuh"
 #include "atomiverse/electronic/smearing.h"
 #include <array>
 #include <vector>
@@ -20,17 +19,6 @@ namespace ATV {
 namespace cuda {
 namespace pw {
 namespace internal {
-
-struct ForceBreakdown {
-    std::vector<std::array<double, 3>> without_kb_ha_bohr;
-    std::vector<std::array<double, 3>> kb_ha_bohr;
-
-    void evaluate(PW& method, const cpu::Frame& frame,
-                  std::vector<std::array<double, 3>>& forces_ev_angstrom,
-                  std::array<double, 6>& stress_ev_angstrom3) {
-        method.standalone_(frame, &forces_ev_angstrom, &stress_ev_angstrom3, this);
-    }
-};
 
 /// @brief Local Hellmann–Feynman forces on device: ρ(G) × v(G) × phase.
 ///

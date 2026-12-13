@@ -104,20 +104,21 @@ void accumulate_local_forces(std::span<const Vec3> positions,
 /// for fixed closed shell / spin, or per-band metallic occupations in
 /// \([0,2]\)), c = Σ_G β* ψ, β ∝ exp(−i q·R).
 /// F_Iα = −∂E/∂R_Iα = −Σ 2 D Re(c* ∂c/∂R_α),  ∂c/∂R_α = i Σ q_α β* ψ.
-void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
+void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors,
+                            const FinalBandBlock& bands,
                             std::vector<Vec3>& F_ha_bohr) {
-    if (op.projectors.empty())
+    if (projectors.empty())
         return;
 
     using Complex = std::complex<AccReal>;
     using Index = xt::blas_index_t;
-    const Index ng = op.modes.count();
+    const Index ng = modes.count();
     const Index nb = static_cast<Index>(bands.occupations.size());
-    if (op.projectors.size() != F_ha_bohr.size() || ng <= 0)
+    if (projectors.size() != F_ha_bohr.size() || ng <= 0)
         throw std::invalid_argument("PW forces: inconsistent KB geometry");
     std::vector<Complex> derivative, weighted, gradient;
-    for (std::size_t atom = 0; atom < op.projectors.size(); ++atom) {
-        for (const auto& projector : op.projectors[atom]) {
+    for (std::size_t atom = 0; atom < projectors.size(); ++atom) {
+        for (const auto& projector : projectors[atom]) {
             if (projector.d == 0)
                 continue;
             const Index channels = n_m_for_l(projector.l);
@@ -146,8 +147,7 @@ void accumulate_nl_forces_k(PWProjectorView op, const FinalBandBlock& bands,
                 for (Index channel = 0; channel < channels; ++channel)
                     for (Index mode = 0; mode < ng; ++mode) {
                         const auto offset = channel * ng + mode;
-                        const auto momentum = op.modes.g[mode][axis]
-                                              + op.modes.kvec[axis];
+                        const auto momentum = modes.g[mode][axis] + modes.kvec[axis];
                         derivative[offset] = Complex(0, -momentum)
                                              * beta.data()[offset];
                     }
@@ -205,8 +205,7 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
             throw std::invalid_argument("PW band forces: coefficient shape");
         const KBProjectorView kb =
             projectors.empty() ? KBProjectorView{} : projectors[block.ik];
-        accumulate_nl_forces_k({gv, kb, ions.positions, ions.vol_bohr}, block,
-                               nonlocal);
+        accumulate_nl_forces_k(gv, kb, block, nonlocal);
     }
 #ifdef ATV_HAS_MPI
     const auto mpi = mpi_layout();
@@ -229,8 +228,7 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
                             bands.orbital_density_G, ions.atom_species, vloc,
                             forces);
     if (breakdown) {
-        breakdown->without_kb_ha_bohr.resize(n);
-        breakdown->kb_ha_bohr.resize(n);
+        breakdown->resize(n);
         for (int atom = 0; atom < n; ++atom)
             for (int axis = 0; axis < 3; ++axis) {
                 breakdown->without_kb_ha_bohr[atom][axis] = forces[atom][axis];

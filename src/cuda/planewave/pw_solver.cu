@@ -409,7 +409,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
               cuda::Frame& device, int budget,
               std::vector<std::array<double, 3>>* forces_out,
               std::array<double, 6>* stress_out, cuda::Frame* force_target,
-              internal::ForceBreakdown* breakdown) {
+              cpu::pw::internal::ForceBreakdown* breakdown) {
     struct ClearCallbacks {
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }
@@ -876,13 +876,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     return DerivativePublication::ordinary;
 }
 
-PWResult& PW::standalone_(const cpu::Frame& geometry,
-                          std::vector<std::array<double, 3>>* forces_out,
-                          std::array<double, 6>* stress_out,
-                          internal::ForceBreakdown* breakdown) {
+PWResult& PW::evaluate_(const cpu::Frame& geometry,
+                        std::vector<std::array<double, 3>>* forces_out,
+                        std::array<double, 6>* stress_out,
+                        cpu::pw::internal::ForceBreakdown* breakdown) {
     if (units::needs_conversion(geometry, "electronic")) {
         auto native = units::convert(geometry, "electronic");
-        return standalone_(native, forces_out, stress_out, breakdown);
+        return evaluate_(native, forces_out, stress_out, breakdown);
     }
     result_ = PWResult{};
     validate_members();
@@ -920,14 +920,14 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     return result_;
 }
 PWResult& PW::run(const cpu::Frame& frame) {
-    return standalone_(frame, nullptr, nullptr);
+    return evaluate_(frame, nullptr, nullptr);
 }
 PWResult& PW::run(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return run(native); });
-    PWResult& res = standalone_(frame, nullptr, nullptr);
+    PWResult& res = evaluate_(frame, nullptr, nullptr);
     frame.meta.get(kEnergy) = res.energy * cpu::pw::qe_units::rydberg_to_ev;
     return res;
 }
@@ -937,7 +937,7 @@ PWResult& PW::forces(cpu::Frame& frame) {
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return forces(native); });
     std::vector<std::array<double, 3>> force;
-    standalone_(frame, &force, nullptr);
+    evaluate_(frame, &force, nullptr);
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i) {
@@ -963,7 +963,7 @@ std::array<double, 6> PW::stress(cpu::Frame& frame) {
         return result;
     }
     std::array<double, 6> sigma{};
-    standalone_(frame, nullptr, &sigma);
+    evaluate_(frame, nullptr, &sigma);
     auto& virial = frame.meta.get(kStress);
     for (std::size_t k = 0; k < sigma.size(); ++k)
         virial[k] = sigma[k] * frame.box.volume();

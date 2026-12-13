@@ -811,8 +811,7 @@ TEST(FrozenOperatorVirial, AccumulateProjectedNonlocalForcesMatchesCpuBands) {
         KBProjectors projectors;
         setup_kb_projectors(projectors, grid, potential, atoms, volume);
         std::vector<Vec3> expected(atoms.size());
-        accumulate_nl_forces_k({grid, projectors, atoms, volume}, bands,
-                               expected);
+        accumulate_nl_forces_k(grid, projectors, bands, expected);
         const std::vector<C> rho(grid.g.size());
         const auto actual = packed::run_gpu(
             potential, grid, atoms, rho,

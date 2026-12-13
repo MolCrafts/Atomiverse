@@ -1,5 +1,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/internal/pw_forces.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -309,7 +310,7 @@ struct FrozenFunctionalWorkspace::Impl {
     electronic::Smearing filling;
     double width_ha;
     bool need_force, need_stress;
-    ForceBreakdown* breakdown;
+    host::ForceBreakdown* breakdown;
     std::size_t bytes = 0;
     bool used = false;
     // Cold host sources and all readback destinations outlive release()'s drain.
@@ -389,7 +390,7 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& gamma_modes, int nb, cpu::xc::XCType type,
          electronic::Smearing kind, double width,
          std::optional<FixedSpinOccupations> spin, cudaStream_t s,
-         bool want_force, bool want_stress, ForceBreakdown* parts)
+         bool want_force, bool want_stress, host::ForceBreakdown* parts)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), fixed_spin(spin), ng(gamma_modes.count()),
           ng0(density_modes.count()), natoms(f.nlocal()), functional(type),
@@ -446,8 +447,7 @@ struct FrozenFunctionalWorkspace::Impl {
                 force_values.resize((breakdown ? 9ULL : 3ULL) * natoms);
             if (breakdown) {
                 require(need_force, "force breakdown requires forces");
-                breakdown->kb_ha_bohr.resize(natoms);
-                breakdown->without_kb_ha_bohr.resize(natoms);
+                breakdown->resize(natoms);
             }
             occupation.assign(
                 packed_bands,
@@ -943,9 +943,9 @@ struct FrozenFunctionalWorkspace::Impl {
         if (force_out)
             for (int i = 0; i < natoms; ++i)
                 for (int a = 0; a < 3; ++a) {
-                    forces_ev[i][a] = force_values[3 * i + a] * conversion;
+                    const auto index = 3 * i + a;
+                    forces_ev[i][a] = force_values[index] * conversion;
                     if (breakdown) {
-                        const auto index = 3 * i + a;
                         breakdown->kb_ha_bohr[i][a] =
                             force_values[3ULL * natoms + index];
                         breakdown->without_kb_ha_bohr[i][a] =
@@ -1064,7 +1064,7 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& gamma_modes, int b, cpu::xc::XCType type,
     electronic::Smearing kind, double width,
     std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
-    bool stress, ForceBreakdown* breakdown)
+    bool stress, host::ForceBreakdown* breakdown)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, gamma_modes, b, type,
                                    kind, width, spin, stream, force, stress,
                                    breakdown)) {}

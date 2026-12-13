@@ -8,7 +8,7 @@
 
 using namespace ATV;
 
-template <class Method, class Breakdown>
+template <class Method>
 int displaced_si() {
     cpu::Frame frame(2);
     Mat3 cell;
@@ -30,11 +30,8 @@ int displaced_si() {
     method.mix_beta = 0.2;
     method.tol = 1e-8;
     method.max_iter = 200;
-    Breakdown parts;
-    std::vector<std::array<double, 3>> forces;
-    std::array<double, 6> stress;
-    parts.evaluate(method, frame, forces, stress);
-    const auto& result = method.last_result();
+    cpu::pw::internal::ForceBreakdown parts;
+    const auto& result = parts.evaluate(method, frame);
     if (!result.converged || !(result.e_entropy < 0))
         return 1;
     const auto factor = units::convert(1., units::Force::eVPerAngstrom,
@@ -52,10 +49,10 @@ int displaced_si() {
             }
         std::cout << ']';
     };
-    emit("forces", forces, factor);
+    emit("forces", parts.forces_ev_angstrom, factor);
     emit("kb", parts.kb_ha_bohr, 1);
     emit("without_kb", parts.without_kb_ha_bohr, 1);
-    emit("stress", std::array<std::array<double, 6>, 1>{stress}, 1);
+    emit("stress", std::array<std::array<double, 6>, 1>{parts.stress_ev_angstrom3}, 1);
     std::cout << "}\n";
     return 0;
 }

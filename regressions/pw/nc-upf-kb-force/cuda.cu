@@ -1,7 +1,6 @@
-#include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
 #include "case.h"
 
 int main() {
-    return displaced_si<ATV::cuda::pw::PW,
-                        ATV::cuda::pw::internal::ForceBreakdown>();
+    return displaced_si<ATV::cuda::pw::PW>();
 }

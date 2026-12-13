@@ -8,7 +8,6 @@
 #include <memory>
 #include <optional>
 namespace ATV::cuda::pw::internal {
-struct ForceBreakdown;
 struct FrozenDerivativeCertificate {
     double max_antisymmetric_ha = 0, density_mismatch_squared = 0;
     int finite = 1, reference_unchanged = 1;
@@ -85,7 +84,7 @@ class FrozenFunctionalWorkspace {
         const cpu::pw::internal::GVectorList& gamma_modes, int bands,
         cpu::xc::XCType, electronic::Smearing, double width_ha,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
-        bool stress, ForceBreakdown* breakdown = nullptr);
+        bool stress, cpu::pw::internal::ForceBreakdown* breakdown = nullptr);
     ~FrozenFunctionalWorkspace();
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
                               xt::xarray<AccReal>& eigenvalues,
