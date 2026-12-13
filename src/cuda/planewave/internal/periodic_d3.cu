@@ -1,5 +1,5 @@
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/planewave/internal/d3.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -33,7 +33,7 @@ struct View {
     double3* shifts;
     Pair* pairs;
     Edge* edges;
-    double2* coordination;
+    math::Coordination* coordination;
     double* cn;
     double* lambda;
     double* output;
@@ -72,7 +72,7 @@ __global__ void compact(View data) {
         const double norm = squared(delta);
         if (image < data.images && norm == 0)
             atomicExch(data.error, 1);
-        const int keep = norm > 0 && norm <= 1600;
+        const int keep = norm > 0 && norm <= math::coordination_cutoff2;
         int prefix, total;
         Scan(scan).ExclusiveSum(keep, prefix, total);
         __syncthreads();
@@ -84,12 +84,7 @@ __global__ void compact(View data) {
         if (keep) {
             const auto slot = size_t(index) * data.capacity + size + prefix;
             data.edges[slot] = {delta.x, delta.y, delta.z, norm};
-            const double distance = sqrt(norm);
-            const double weight =
-                1 / (1 + exp(-16 * (covalent / distance - 1)));
-            data.coordination[slot] = {weight, -16 * covalent * weight
-                                                   * (1 - weight)
-                                                   / (norm * distance)};
+            data.coordination[slot] = math::coordination(covalent, norm);
         }
         size += total;
     }
@@ -107,7 +102,7 @@ __global__ void coordination(View data) {
         for (int entry = threadIdx.x; entry < data.pairs[index].size;
              entry += threads) {
             cn += (atom == other ? 2. : 1.)
-                  * data.coordination[size_t(index) * data.capacity + entry].x;
+                  * data.coordination[size_t(index) * data.capacity + entry].weight;
         }
     }
     using Reduce = cub::BlockReduce<double, threads>;
@@ -201,14 +196,14 @@ __global__ void pairs(View data, D3Damping damping) {
         if constexpr (Chain) {
             const auto slot = size_t(index) * data.capacity + item;
             const double radial = (data.lambda[left] + data.lambda[right])
-                                  * data.coordination[slot].y;
+                                  * data.coordination[slot].slope;
             sum.edge(0, 1, xyz(data.edges[slot]), radial, {}, 0);
         } else {
             const auto shift = data.shifts[item];
             const double3 delta{offset.x + shift.x, offset.y + shift.y,
                                 offset.z + shift.z};
             const double norm = squared(delta);
-            if (norm > 9000 || norm == 0)
+            if (norm > math::pair_cutoff2 || norm == 0)
                 continue;
             const auto term = math::pair(damping, norm, pair.radius, ratio);
             sum.energy += pair.coefficient.value * term.energy;
@@ -261,7 +256,7 @@ __global__ void triangles(View data) {
                 const auto side = rows[down], next = columns[across];
                 const auto delta = difference(xyz(next), xyz(side));
                 const double norm = squared(delta);
-                if (norm <= 1600 && norm > 0) {
+                if (norm <= math::coordination_cutoff2 && norm > 0) {
                     const auto term = math::triangle(side.squared, next.squared, norm,
                                                      base.radius * alt.radius
                                                          * closing.radius);
@@ -313,7 +308,7 @@ struct PeriodicD3::Storage {
     thrust::device_vector<double3> shifts;
     thrust::device_vector<Pair> pairs;
     thrust::device_vector<Edge> edges;
-    thrust::device_vector<double2> coordination;
+    thrust::device_vector<math::Coordination> coordination;
     thrust::device_vector<double> cn, lambda, output;
     thrust::device_vector<int> error;
     double* host = nullptr;
@@ -331,42 +326,20 @@ PeriodicD3::PeriodicD3(const cpu::Frame& frame, D3Damping damping, bool atm,
     auto& buffers = *storage_;
     buffers.stream = stream;
     const int count = frame.nlocal();
-    const auto& box = frame.box;
-    if (count <= 0 || count > 46340 || !(box.volume() > 0))
+    if (count <= 0 || count > 46340)
         throw std::invalid_argument("PW D3 requires a bounded periodic system");
+    const cpu::pw::internal::D3Geometry geometry(frame);
+    const int images = geometry.shifts.size(), capacity = geometry.capacity;
+    const auto numbers = frame.span(kAtom_atomic_number);
     std::vector<Site> sites(count);
     for (int atom = 0; atom < count; ++atom) {
-        const int number = frame.span(kAtom_atomic_number)[atom];
-        math::element(number);
-        auto frac = box.to_fractional({frame.span(kAtom_x)[atom],
-                                       frame.span(kAtom_y)[atom],
-                                       frame.span(kAtom_z)[atom]});
-        for (int axis = 0; axis < 3; ++axis)
-            frac[axis] -= std::floor(frac[axis]);
-        const auto pos = box.to_cartesian(frac) * units::kAngstromInBohr;
-        sites[atom] = {{pos[0], pos[1], pos[2]}, number};
-    }
-    int bounds[3], capacity = 1, images = 1;
-    for (int axis = 0; axis < 3; ++axis) {
-        const double inverse = units::kBohrInAngstrom / box.face_height(axis);
-        const double bound = std::ceil(std::sqrt(9000.) * inverse);
-        if (!(bound > 0 && (2 * bound + 1) * images < INT_MAX / 2))
-            throw std::length_error("PW D3 image bounds exceeded");
-        bounds[axis] = int(bound);
-        images *= 2 * bounds[axis] + 1;
-        capacity *= 2 * int(std::ceil(40 * inverse)) + 1;
+        const auto& pos = geometry.positions[atom];
+        sites[atom] = {{pos[0], pos[1], pos[2]}, int(numbers[atom])};
     }
     std::vector<double3> shifts;
     shifts.reserve(images);
-    for (int first = -bounds[0]; first <= bounds[0]; ++first)
-        for (int second = -bounds[1]; second <= bounds[1]; ++second)
-            for (int third = -bounds[2]; third <= bounds[2]; ++third) {
-                const auto shift =
-                    box.to_cartesian(
-                        {double(first), double(second), double(third)})
-                    * units::kAngstromInBohr;
-                shifts.push_back({shift[0], shift[1], shift[2]});
-            }
+    for (const auto& shift : geometry.shifts)
+        shifts.push_back({shift[0], shift[1], shift[2]});
     const int size = count * count;
     buffers.sites = sites;
     buffers.shifts = shifts;

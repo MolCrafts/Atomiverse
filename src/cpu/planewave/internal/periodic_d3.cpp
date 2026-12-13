@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <climits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -10,7 +10,8 @@
 
 namespace ATV::cpu::pw::internal {
 namespace {
-using ATV::pw::internal::d3::element;
+namespace math = ATV::pw::internal::d3;
+using math::element;
 
 struct Edge {
     int other;
@@ -19,7 +20,7 @@ struct Edge {
 };
 
 struct PairData {
-    PeriodicD3::Coefficient coefficient;
+    math::Coefficient coefficient;
     double radius, root, inverse;
 };
 
@@ -36,14 +37,12 @@ std::size_t key(std::size_t left, std::size_t right) {
 }
 } // namespace
 
-PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
-    : forces_ha_bohr(frame.nlocal()) {
+D3Geometry::D3Geometry(const Frame& frame) : positions(frame.nlocal()) {
     const int count = frame.nlocal();
     const auto numbers = frame.span(kAtom_atomic_number);
     const auto& box = frame.box;
     if (!(box.volume() > 0))
         throw std::invalid_argument("PW D3 requires a periodic cell");
-    std::vector<Vec3> positions(count);
     for (int atom = 0; atom < count; ++atom) {
         element(numbers[atom]);
         auto frac = box.to_fractional({frame.span(kAtom_x)[atom],
@@ -53,11 +52,17 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
             frac[axis] -= std::floor(frac[axis]);
         positions[atom] = box.to_cartesian(frac) * units::kAngstromInBohr;
     }
-    int bounds[3];
-    for (int axis = 0; axis < 3; ++axis)
-        bounds[axis] = std::ceil(std::sqrt(9000.) * units::kBohrInAngstrom
-                                 / box.face_height(axis));
-    std::vector<Vec3> shifts;
+    int bounds[3], images = 1;
+    for (int axis = 0; axis < 3; ++axis) {
+        const double inverse = units::kBohrInAngstrom / box.face_height(axis);
+        const double bound = std::ceil(std::sqrt(math::pair_cutoff2) * inverse);
+        if (!(bound > 0 && (2 * bound + 1) * images < INT_MAX / 2))
+            throw std::length_error("PW D3 image bounds exceeded");
+        bounds[axis] = int(bound);
+        images *= 2 * bounds[axis] + 1;
+        capacity *= 2 * int(std::ceil(math::coordination_cutoff * inverse)) + 1;
+    }
+    shifts.reserve(images);
     for (int first = -bounds[0]; first <= bounds[0]; ++first)
         for (int second = -bounds[1]; second <= bounds[1]; ++second)
             for (int third = -bounds[2]; third <= bounds[2]; ++third)
@@ -66,6 +71,15 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
                         {double(first), double(second), double(third)})
                     * units::kAngstromInBohr);
 
+}
+
+PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
+    : forces_ha_bohr(frame.nlocal()) {
+    const int count = frame.nlocal();
+    const auto numbers = frame.span(kAtom_atomic_number);
+    const D3Geometry geometry(frame);
+    const auto& positions = geometry.positions;
+    const auto& shifts = geometry.shifts;
     std::vector<double> cn(count), lambda(count);
     std::vector<std::vector<Edge>> neighbors(count);
     std::vector<PairData> pairs(key(0, count));
@@ -87,32 +101,28 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
             const double covalent = lhs.covalent + rhs.covalent;
             auto& data = pairs[key(left, right)];
             data.radius =
-                ATV::pw::internal::d3::radius(numbers[left], numbers[right]);
+                math::radius(numbers[left], numbers[right]);
             const Vec3 offset = positions[right] - positions[left];
             const auto begin = left == right ? shifts.size() / 2 + 1 : 0;
             for (auto image = begin; image < shifts.size(); ++image) {
                 const auto delta = offset + shifts[image];
                 const double squared = delta.norm_squared();
-                if (squared > 1600)
+                if (squared > math::coordination_cutoff2)
                     continue;
                 if (squared == 0)
                     throw std::invalid_argument("PW D3: coincident atoms");
-                const double distance = std::sqrt(squared);
-                const double value =
-                    1 / (1 + std::exp(-16 * (covalent / distance - 1)));
-                cn[left] += value;
-                cn[right] += value;
-                neighbors[left].push_back({right, delta, squared,
-                                           -16 * covalent * value * (1 - value)
-                                               / (squared * distance)});
+                const auto term = math::coordination(covalent, squared);
+                cn[left] += term.weight;
+                cn[right] += term.weight;
+                neighbors[left].push_back({right, delta, squared, term.slope});
             }
         }
     }
     for (int left = 0; left < count; ++left) {
         for (int right = left; right < count; ++right) {
             auto& data = pairs[key(left, right)];
-            data.coefficient =
-                interpolate(numbers[left], numbers[right], cn[left], cn[right]);
+            data.coefficient = math::interpolate(numbers[left], numbers[right],
+                                                 cn[left], cn[right]);
             const double value = data.coefficient.value;
             data.root = std::sqrt(value);
             data.inverse = 0.5 / value;
@@ -124,9 +134,9 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
             for (auto image = begin; image < shifts.size(); ++image) {
                 const auto delta = offset + shifts[image];
                 const double squared = delta.norm_squared();
-                if (squared > 9000)
+                if (squared > math::pair_cutoff2)
                     continue;
-                const auto term = pair(damping, squared, data.radius, ratio);
+                const auto term = math::pair(damping, squared, data.radius, ratio);
                 energy_ha += value * term.energy;
                 adjoint += term.energy;
                 accumulate(forces_ha_bohr, virial_ha, left, right, delta,
@@ -163,14 +173,14 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
                         const auto& next = list[second];
                         const auto closing = next.delta - side.delta;
                         const double squared = closing.norm_squared();
-                        if (squared > 1600)
+                        if (squared > math::coordination_cutoff2)
                             continue;
                         auto& alt = pairs[key(left, next.other)];
                         auto& last = pairs[key(side.other, next.other)];
                         const double factor = base.root * alt.root * last.root;
-                        const auto term =
-                            triangle(side.squared, next.squared, squared,
-                                     base.radius * alt.radius * last.radius);
+                        const auto term = math::triangle(
+                            side.squared, next.squared, squared,
+                            base.radius * alt.radius * last.radius);
                         const double energy = factor * term.energy;
                         sum.energy += energy;
                         edge(left, side.other, side.delta, base, energy,

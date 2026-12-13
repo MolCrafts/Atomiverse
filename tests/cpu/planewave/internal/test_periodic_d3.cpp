@@ -4,12 +4,13 @@
 
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
+namespace d3 = ATV::pw::internal::d3;
 
 TEST(PeriodicD3, InterpolateDifferentiatesBothCentersAndHandlesUnderflow) {
     constexpr double step = 1e-5;
-    const auto result = PeriodicD3::interpolate(8, 1, 1.2, 0.6);
+    const auto result = d3::interpolate(8, 1, 1.2, 0.6);
     auto value = [](double left, double right) {
-        return PeriodicD3::interpolate(8, 1, left, right).value;
+        return d3::interpolate(8, 1, left, right).value;
     };
     EXPECT_NEAR(result.first,
                 (value(1.2 + step, 0.6) - value(1.2 - step, 0.6)) / (2 * step),
@@ -23,7 +24,7 @@ TEST(PeriodicD3, InterpolateDifferentiatesBothCentersAndHandlesUnderflow) {
 TEST(PeriodicD3, PairDifferentiatesBothDampingLaws) {
     for (auto damping : {D3Damping::zero, D3Damping::bj}) {
         auto term = [=](double squared) {
-            return PeriodicD3::pair(damping, squared, 4.5, 15);
+            return d3::pair(damping, squared, 4.5, 15);
         };
         EXPECT_NEAR(term(30).derivative[0],
                     (term(30.001).energy - term(29.999).energy) / .002, 1e-13);
@@ -33,7 +34,7 @@ TEST(PeriodicD3, PairDifferentiatesBothDampingLaws) {
 TEST(PeriodicD3, TriangleDifferentiatesAllTranslatedEdges) {
     std::array<double, 3> sides{30, 35, 40};
     auto term = [&] {
-        return PeriodicD3::triangle(sides[0], sides[1], sides[2], 90);
+        return d3::triangle(sides[0], sides[1], sides[2], 90);
     };
     const auto result = term();
     for (int axis = 0; axis < 3; ++axis) {

@@ -12,6 +12,21 @@
 #endif
 
 namespace ATV::pw::internal::d3 {
+inline constexpr double pair_cutoff2 = 9000;
+inline constexpr double coordination_cutoff = 40;
+inline constexpr double coordination_cutoff2 =
+    coordination_cutoff * coordination_cutoff;
+
+struct Coordination {
+    double weight, slope;
+};
+
+ATV_D3_HD inline Coordination coordination(double covalent, double squared) {
+    const double distance = std::sqrt(squared);
+    const double weight = 1 / (1 + std::exp(-16 * (covalent / distance - 1)));
+    return {weight, -16 * covalent * weight * (1 - weight) / (squared * distance)};
+}
+
 struct Coefficient {
     double value, first, second;
 };
