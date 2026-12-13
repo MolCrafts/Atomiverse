@@ -396,3 +396,38 @@ three fresh starts per deck, one rank and one OpenMP/BLAS thread:
 | reference | 5.6881 / 0.5665 / 0.7375 | 10.04x faster than QE | 7.71x faster than QE | 1.30x slower than CPU |
 | plus-xx | 5.4567 / 0.5670 / 0.7492 | 9.62x faster than QE | 7.28x faster than QE | 1.32x slower than CPU |
 | minus-xx | 5.6447 / 0.5800 / 0.7308 | 9.73x faster than QE | 7.72x faster than QE | 1.26x slower than CPU |
+
+### MP1 local-potential quadrature (A100, optimization round 1)
+
+On the warm reference deck, host stage timers measured 82–83 ms for frozen
+derivative setup, 104–105 ms for SCF including retrieval, and only 1.6–1.8 ms
+for the unused Davidson solver constructor. The change targets setup, not SCF.
+For the local contribution to QE `PW/src/stress.f90:stress`, retain the
+`upflib/simpsn.f90:simpson` weights (including even-mesh corrections) used by
+`NcPotentialData::integrate_radial`. Factor the CPU `nc_vloc_fourier_jet`
+integrand once per species into samples
+`Aᵢ = wᵢ rᵢ [rᵢ Vᵢ + Z erf(rᵢ)]`, where `wᵢ` includes the radial Jacobian.
+For `g = |G|`, `xᵢ = g rᵢ`, `S = Z exp(−g²/4)` and `P = 4π/Ω`, reduce
+both sums in one CUDA block per mode:
+
+- `V(g) = P [Σ Aᵢ sinc(xᵢ) − S/g²]`.
+- `V′(g) = P [Σ Aᵢ (cos(xᵢ) − sinc(xᵢ)) + S (1/2 + 2/g²)] / g`.
+
+The second expression follows by differentiating the first at fixed volume.
+Use the CPU zero-mode convention and Taylor series below `x = 0.01` to
+avoid cancellation. For M radial points and N modes per species this moves
+O(MN) integration work to the device with O(M) host preparation and upload.
+The same value and slope arrays feed the force and stress contractions.
+
+Tack `pw-mp-density-boundary-cpu-cuda-opt1-r13` (`c-941a862a-7a6`, succeeded)
+passed eight scoped units and both `compare_cuda.py` runs, one rank and one
+OpenMP/OpenBLAS/MKL thread. Maximum candidate errors against live QE 7.6:
+1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr over nine force components and
+1.475e−6 eV/Å³ over six stresses. The fixed-basis xx discrepancy was below
+4.055e−7 eV/Å³. Whole-process medians of three starts, in seconds:
+
+| State | CUDA before → after | CPU | QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- | --- |
+| reference | 0.7921 → 0.7047 | 0.5844 | 5.5687 | 7.90x faster than QE | 1.21x slower than CPU |
+| plus-xx | 0.7852 → 0.6791 | 0.5631 | 5.5586 | 8.18x faster than QE | 1.21x slower than CPU |
+| minus-xx | 0.7619 → 0.7145 | 0.5820 | 5.6561 | 7.92x faster than QE | 1.23x slower than CPU |
