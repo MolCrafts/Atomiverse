@@ -396,12 +396,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
             n_dav, AccReal(tol) * AccReal(0.1), 40);
         davidson_bands_ = n_dav;
     }
-    davidson_->set_tolerance(AccReal(tol) * AccReal(0.1));
     davidson_->prepare(ws);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     reset_built_driver_();
     bool predictor = xc == cpu::xc::XCType::PBE && max_iter >= 10
                      && this->criteria_.empty() && this->pending_.empty();
+    const AccReal final_tolerance = AccReal(tol) * AccReal(0.1);
+    AccReal predictor_tolerance = std::max(final_tolerance, AccReal(1e-3));
+    davidson_->set_tolerance(predictor ? predictor_tolerance : final_tolerance);
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
     const auto publish_metrics = [&](AccReal energy_ha, AccReal residual,
@@ -412,6 +414,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
                           || iteration + 1 >= max_iter / 2)) {
             density_->reset(ws);
             predictor = false;
+            davidson_->set_tolerance(final_tolerance);
+        } else if (predictor) {
+            predictor_tolerance = std::clamp(residual * AccReal(0.5),
+                                             final_tolerance, predictor_tolerance);
+            davidson_->set_tolerance(predictor_tolerance);
         }
         const double previous = metrics_.energy;
         metrics_.energy = static_cast<double>(energy_ha) * units::kHartreeInEv;

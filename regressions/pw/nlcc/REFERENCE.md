@@ -305,3 +305,38 @@ CPU was 1.08x faster than before and 1.11x faster than QE, below the
 target of 1.20x faster than QE. A100 was 1.99x faster than CPU and 2.21x
 faster than QE. Maximum CPU errors against QE were 7.780e−7 Ha,
 1.855e−6 Ha/Bohr and 4.162e−5 eV/Å³.
+
+## Adaptive predictor diagonalization (optimization round 3)
+
+Tack `c-52f9d44c-a06` measured 4.44 s in 147 CPU Davidson calls and
+5.94 s in XC across the four decks. Even provisional PBE Hamiltonians
+used the final eigenvector residual threshold. QE 7.6 adjusts `ethr` in
+`PW/src/electrons.f90:electrons_scf` before `PW/src/c_bands.f90:c_bands`.
+Here the stopping quantity is instead the maximum band norm of `Hψ − εψ`.
+
+For the small-grid predictor only, set `τ_final = 0.1 tol`,
+`τ₀ = max(τ_final, 1e−3)` and
+`τ_{j+1} = max(τ_final, min(τ_j, 0.5 ‖ρ_out − ρ_in‖₂))` in native units.
+This constant-time update uses the unmixed density residual already measured
+by the solver. Each avoided trial vector saves two `O(N log N)` grid FFTs
+and the associated subspace work. Restore `τ_final` when clearing the
+predictor history, before the first full-grid iteration. Only full-grid
+iterations can converge; final bands, occupations, energy including −TS,
+forces and stress retain their original definitions and tolerances.
+
+Tack `c-6b7b927e-751` passed 11 CPU and 3 CUDA tests, live and archived
+checks and signed NLCC differences. Seconds, one warmup then best of three
+per deck, one MPI rank, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`:
+
+| Case | QE 7.6 | CPU before | CPU after | A100 |
+| --- | ---: | ---: | ---: | ---: |
+| RKS off | 4.221 | 3.335 | 3.005 | 1.985 |
+| RKS on | 4.343 | 3.398 | 3.054 | 2.006 |
+| UKS off | 6.275 | 6.106 | 5.328 | 2.551 |
+| UKS on | 6.041 | 5.639 | 4.891 | 2.529 |
+| Total | 20.880 | 18.478 | 16.278 | 9.072 |
+
+Across the four decks CPU was 1.14x faster than before and 1.28x faster
+than QE. UKS off alone was 1.18x faster than QE. A100 was 1.79x faster
+than CPU and 2.30x faster than QE. Maximum errors against QE across both
+backends were 7.780e−7 Ha, 1.882e−6 Ha/Bohr and 4.162e−5 eV/Å³.
