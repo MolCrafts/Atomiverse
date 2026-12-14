@@ -151,12 +151,13 @@ class DeviceBandSolver {
     /// including its fixed |R|² residual threshold. Writes the host eigenvalues;
     /// band wavefunctions stay device-resident.
     ///
-    /// The starting subspace is copied device→device from the table
-    /// `build_kpoints` produced, so no O(n_G) array crosses PCIe here.
+    /// A cached SCF channel starts from its last Ritz vectors after the
+    /// first solve. Independent solves always use the geometry seed.
     ///
     /// @param eigenvalues Output eigenvalues for the bound k-point.
     /// @param max_iter Maximum Davidson expansion rounds (capped at 20).
-    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    /// @param scf_spin Cache channel for SCF reuse, or −1 for a fresh solve.
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, int scf_spin = -1);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -191,16 +192,17 @@ class DeviceBandSolver {
 
     /// @brief Allocate the per-k Ritz cache (metallic multi-k density rebuild).
     ///
-    /// Call after `build_kpoints`. Size = Σ_k n_G(k)·n_bands complex doubles.
-    /// No-op if already allocated for this run.
-    void ensure_ritz_cache();
+    /// Call after `build_kpoints`. Size per spin = Σ_k n_G(k)·n_bands complex doubles.
+    /// @param spins Number of independent spin blocks to reserve at setup.
+    void ensure_ritz_cache(int spins = 1);
 
     /// @brief Device→device stash of the bound k-point's Ritz vectors.
     ///
     /// After `solve()`, copies `d_ritz_` into the packed cache for
     /// `bound_k_`. Occupations that depend on the full Brillouin zone need
     /// every k's wavefunctions after the spectrum is known.
-    void stash_ritz();
+    /// @param spin Destination spin block.
+    void stash_ritz(int spin = 0);
 
     /// @brief Restore cached Ritz vectors for k-point `ik` into `d_ritz_`.
     ///
@@ -333,6 +335,8 @@ class DeviceBandSolver {
     // Indexed by k_ritz_off_[ik]; each block is n_G(k) × n_bands column-major.
     std::vector<std::size_t> k_ritz_off_;
     cufftDoubleComplex* d_ritz_cache_ = nullptr;
+    std::size_t ritz_stride_ = 0;
+    std::vector<unsigned char> ritz_valid_; // spin-major, then k-point
 
     // Davidson buffers
     cufftDoubleComplex* d_sub_ = nullptr;   ///< subspace V (ng × cap_sub).

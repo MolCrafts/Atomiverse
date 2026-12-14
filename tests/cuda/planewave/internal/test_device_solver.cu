@@ -132,8 +132,20 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
     EXPECT_NE(own.stream(), gpu.stream);
 }
 
-// An isolated tiny occupation survives the exact final density (to grid and
-// integral precision) while the legacy path drops it entirely.
+TEST(DeviceBandSolver, SolveKeepsSpinSeedsSeparateAndAppliesNewPotential) {
+    FinalDensityCase c;
+    c.solver.ensure_ritz_cache(2);
+    c.solver.solve(c.eigenvalues, 20, 1);
+    EXPECT_THROW(c.solver.load_ritz(0), std::logic_error);
+    c.solver.solve(c.eigenvalues, 20, 0);
+    const auto initial = c.eigenvalues;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(c.veff, c.sentinel.data(), kNr * sizeof(double),
+                                   cudaMemcpyHostToDevice, c.gpu.stream));
+    c.solver.solve(c.eigenvalues, 20, 0);
+    for (int band = 0; band < 2; ++band)
+        EXPECT_NEAR(c.eigenvalues[band], initial[band] + .125, 1e-12);
+}
+
 TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
     FinalDensityCase fixture;
     const double amplitude = std::sqrt(.5);
@@ -151,6 +163,8 @@ TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
         EXPECT_NEAR((alpha[point] + beta[point]) * kVolume / kTiny, 2., 1e-12);
 }
 
+// An isolated tiny occupation survives the exact final density (to grid and
+// integral precision) while the legacy path drops it entirely.
 TEST(DeviceBandSolver, AccumulateFinalDensityRetainsIsolatedTinyTails) {
     FinalDensityCase c;
     for (double tail : {kTiny, -kTiny, 1e-16}) {

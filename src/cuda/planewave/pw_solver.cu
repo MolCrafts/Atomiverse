@@ -482,8 +482,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                                                  n_beta}}
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr);
+    const bool gamma_fd =
+        frozen_slice && smear_kind == electronic::Smearing::fermi_dirac;
     if (use_smear)
-        solver.ensure_ritz_cache();
+        solver.ensure_ritz_cache(spin_polarized && gamma_fd ? 2 : 1);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
@@ -493,7 +495,6 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
     AccReal mu_ha = 0, n_occ_total = 0;
     if (spin_polarized && use_smear) {
-        const bool gamma_fd = frozen_slice && smear_kind == electronic::Smearing::fermi_dirac;
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
         loop_->veff = [&](int iter) {
@@ -506,9 +507,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
-                    if (gamma_fd && s == 0)
-                        solver.stash_ritz();
+                    solver.solve(ws.eigenvalues, 40, gamma_fd ? s : -1);
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -677,7 +676,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         loop_->diagonalize = [&](int iter) {
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, gamma_fd ? 0 : -1);
                 evals_k[static_cast<std::size_t>(ik)].assign(
                     ws.eigenvalues.begin(), ws.eigenvalues.end());
                 if (static_cast<int>(
@@ -685,7 +684,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                     > n_bands)
                     evals_k[static_cast<std::size_t>(ik)].resize(
                         static_cast<std::size_t>(n_bands));
-                solver.stash_ritz();
+                if (!gamma_fd)
+                    solver.stash_ritz();
             }
 
             std::vector<AccReal> all_evals;

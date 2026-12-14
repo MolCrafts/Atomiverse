@@ -341,6 +341,8 @@ void DeviceBandSolver::free_tables() {
     d_betad_ = nullptr;
     d_sub0_ = nullptr;
     k_ritz_off_.clear();
+    ritz_valid_.clear();
+    ritz_stride_ = 0;
     ng_ = 0;
     n_proj_ = 0;
     n_sub0_ = 0;
@@ -677,7 +679,8 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
     }
 }
 
-void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
+void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
+                             int scf_spin) {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
         throw std::runtime_error(
@@ -688,16 +691,20 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
 
     eigenvalues.resize({static_cast<std::size_t>(nb)});
 
-    // ── Initial subspace ──
-    // Identical to the CPU solver, but built once per k-point by
-    // build_kpoints() rather than per SCF iteration: init_subspace() is a
-    // pure function of the geometry, so this copy is device→device and no
-    // O(n_G) array crosses PCIe here.
+    // Reuse only the orthonormal vectors. H changes with the density, so
+    // every column needs a fresh H application even on a warm start.
+    const auto* seed = d_sub0_;
     int n_sub = n_sub0_;
+    if (scf_spin >= 0) {
+        if (ritz_valid_.at(std::size_t(scf_spin) * n_kpts_ + bound_k_)) {
+            seed = d_ritz_cache_ + scf_spin * ritz_stride_ + k_ritz_off_[bound_k_];
+            n_sub = nb;
+        }
+    }
     int max_david = std::min(max_iter, 20);
     int cap = std::min(ng, n_sub + nb * max_david);
     ensure_subspace_capacity(ng, cap);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, d_sub0_,
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, seed,
                                    static_cast<size_t>(n_sub) * ng
                                        * sizeof(cufftDoubleComplex),
                                    cudaMemcpyDeviceToDevice, stream_));
@@ -909,6 +916,8 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 break; // all bands converged / spanned — done
         }
     }
+    if (scf_spin >= 0)
+        stash_ritz(scf_spin);
 }
 
 void DeviceBandSolver::apply_h_host(const std::complex<AccReal>* psi,
@@ -1018,9 +1027,14 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight,
     }
 }
 
-void DeviceBandSolver::ensure_ritz_cache() {
-    if (d_ritz_cache_)
+void DeviceBandSolver::ensure_ritz_cache(int spins) {
+    if (spins != 1 && spins != 2)
+        throw std::invalid_argument("Ritz cache requires one or two spins");
+    if (d_ritz_cache_) {
+        if (ritz_valid_.size() < std::size_t(spins) * n_kpts_)
+            throw std::logic_error("Reserve both Ritz spin blocks at setup");
         return;
+    }
     if (n_kpts_ <= 0 || n_bands_ <= 0 || k_ng_.empty())
         throw std::runtime_error(
             "DeviceBandSolver::ensure_ritz_cache: build_kpoints() must run "
@@ -1035,28 +1049,31 @@ void DeviceBandSolver::ensure_ritz_cache() {
     if (total == 0)
         throw std::runtime_error(
             "DeviceBandSolver::ensure_ritz_cache: empty Ritz pack");
-    d_ritz_cache_ = device_alloc<cufftDoubleComplex>(total);
+    ritz_stride_ = total;
+    ritz_valid_.assign(std::size_t(spins) * n_kpts_, false);
+    d_ritz_cache_ = device_alloc<cufftDoubleComplex>(total * spins);
 }
 
-void DeviceBandSolver::stash_ritz() {
+void DeviceBandSolver::stash_ritz(int spin) {
     if (bound_k_ < 0 || !d_ritz_ || ng_ <= 0)
         throw std::runtime_error(
             "DeviceBandSolver::stash_ritz: bind_kpoint() and solve() must "
             "run first");
     ensure_ritz_cache();
-    const std::size_t n =
-        static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
+    auto& valid = ritz_valid_.at(std::size_t(spin) * n_kpts_ + bound_k_);
+    const std::size_t n = static_cast<std::size_t>(ng_) * n_bands_;
     ATV_CUDA_CHECK(cudaMemcpyAsync(
-        d_ritz_cache_ + k_ritz_off_[static_cast<std::size_t>(bound_k_)],
-        d_ritz_, n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice,
-        stream_));
+        d_ritz_cache_ + spin * ritz_stride_ + k_ritz_off_[bound_k_], d_ritz_,
+        n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice, stream_));
+    valid = true;
 }
 
 void DeviceBandSolver::load_ritz(int ik) {
     if (ik < 0 || ik >= n_kpts_)
         throw std::invalid_argument(
             "DeviceBandSolver::load_ritz: ik out of range");
-    ensure_ritz_cache();
+    if (!d_ritz_cache_ || !ritz_valid_[ik])
+        throw std::logic_error("No Ritz vectors saved for this k-point");
     bind_kpoint(ik);
     // solve() allocates d_ritz_ via ensure_subspace_capacity; unit tests that
     // only stash/load still need a live buffer.

@@ -395,3 +395,57 @@ four OpenMP threads and one OpenBLAS thread.
 Neither deck meets the CUDA speed target. The direct projection runs
 asynchronously on the density stream. Davidson eigenvalue readback,
 Pulay mixing and convergence checks still involve the host.
+
+### CUDA Davidson restart, 2026-12-14
+
+A100 job `c-38665490-ff4` timed the unchanged executable, then replayed
+both decks with stream events in a disposable build. The Si₂ replay took
+261 Davidson rounds in 21 solves. The H₃ replay took 311 rounds in 42
+solves. Aggregate times in ms include first-use library overhead and
+host launch gaps between events.
+
+| Deck | H applications | Projection | Eigensolve and readback | Ritz rotation and expansion |
+|---|---:|---:|---:|---:|
+| Si₂ | 132.5 | 16.7 | 321.4 | 217.8 |
+| H₃ | 73.6 | 42.5 | 214.6 | 184.5 |
+
+The reference is QE 7.6 `PW/src/c_bands.f90` (`c_bands`) and
+`KS_Solvers/Davidson/cegterg.f90` (`cegterg`). For Γ-point Fermi–Dirac
+SCF with analytic derivatives, CUDA retains the previous orthonormal
+Ritz columns separately for each spin. The first solve uses the geometry
+seed. At iteration j + 1 the starting basis is V = Ψⱼ and the solver
+forms W = H[ρⱼ₊₁]V anew. It diagonalizes V†W, rotates both V and W by
+the eigenvectors X and expands with the preconditioned residual
+WX − VXε. This preserves the current Hamiltonian and the original
+residual test. The independent final derivative sweep still starts from
+the geometry seed and certifies the resulting states.
+
+The device cache costs O(Nspin Nbands NG) complex numbers and a
+device copy of O(Nbands NG) per channel. Each avoided expansion saves
+Hamiltonian applications, O(NG S²) projection and O(S³) diagonalization
+for subspace dimension S. The joint Fermi fill, entropy, force and
+strain contractions are unchanged.
+
+Job `c-7f504359-e52` passed 70 scoped tests, the Python adapter test and
+the live QE 7.6 comparisons including PBE controls. Job `c-dad22fbe-d48`
+passed the libxc check. In `c-e20833cc-b22`, deliberately saving both
+spins to slot zero failed the new unit test, then all eight band solver
+tests passed after restoration. The cache now rejects an unwritten
+slot instead of reading uninitialized device memory.
+
+One rank, four OpenMP threads, one OpenBLAS thread, one warmup and
+three measured samples per PW86PBE deck. All columns are medians in
+seconds. QE and CPU ran alongside the updated CUDA path in the same job.
+
+| Deck | CUDA before | CUDA after | CPU | QE | CUDA vs CPU | CUDA vs QE |
+|---|---:|---:|---:|---:|---|---|
+| Si₂ | 2.7437 | 2.4285 | 4.7393 | 3.8650 | 1.95x faster than CPU | 1.59x faster than QE |
+| H₃ | 1.0841 | 0.8781 | 0.8179 | 6.3228 | 1.07x slower than CPU | 7.20x faster than QE |
+
+Summing the two CUDA times at each repeat, the best fell from 3.7874 s
+to 3.2944 s and the median from 3.8278 s to 3.3071 s. Neither deck
+meets the CUDA target of 2.00x faster than CPU. Across all four decks
+the maximum absolute CUDA errors against QE were below 1.421e−6 Ha
+including −TS, 6.499e−6 Ha/Bohr over all force components and
+1.187e−5 eV/Å³ over all six stresses. Against CPU the corresponding
+bounds were 2.610e−8, 5.655e−7 and 9.933e−8 in the same units.
