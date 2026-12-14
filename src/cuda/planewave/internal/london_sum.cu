@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include <cub/block/block_reduce.cuh>
+#include "atomiverse/electronic/internal/london_images.h"
 #include <limits>
 
 namespace ATV::cuda::pw::internal {
@@ -72,12 +73,8 @@ __global__ void sum_images(Frame frame, Images images, int count,
             }
             if (distance2 > images.cutoff2 || distance2 <= images.zero2)
                 continue;
-            const double scaled = pair.slope * sqrt(distance2);
-            const double tail = scaled >= 60 ? 0 : exp(20 - scaled);
-            const double damping = 1 / (1 + tail);
-            const double inverse2 = 1 / distance2;
-            const double attraction = pair.strength * damping * inverse2 * inverse2 * inverse2;
-            const double gradient = attraction * inverse2 * (6 - scaled * tail * damping);
+            const auto [attraction, gradient] =
+                electronic::internal::london_interaction(pair, distance2);
             term.energy_ha -= 0.5 * attraction;
             if (first != second)
                 for (int axis = 0; axis < 3; ++axis)
@@ -138,27 +135,21 @@ LondonSum::LondonSum(const electronic::LondonD2& model, const Mat3& cell,
             throw std::invalid_argument("LondonD2: invalid species");
     Images images{};
     images.count = 1;
-    images.zero2 = 1e-10 * (cell * Vec3{1, 0, 0}).norm_squared();
-    images.cutoff2 = model.cutoff() * model.cutoff();
-    const auto inverse = cell.inverse();
+    const electronic::internal::LondonImages geometry(
+        cell, model.cutoff(), std::numeric_limits<int>::max() / 2 - 2);
+    images.zero2 = geometry.zero2;
+    images.cutoff2 = geometry.cutoff2;
     for (int axis = 0; axis < 3; ++axis) {
-        const Vec3 row{inverse(axis, 0), inverse(axis, 1), inverse(axis, 2)};
-        const double bound = model.cutoff() * row.norm();
-        if (!std::isfinite(bound) || bound > (std::numeric_limits<int>::max() / 2 - 2))
-            throw std::invalid_argument("LondonD2: invalid image extent");
-        const int width = 2 * int(std::floor(bound + 0.5 + 16 * std::numeric_limits<AccReal>::epsilon() * (1 + bound))) + 1;
+        const int width = 2 * int(std::floor(geometry.bounds[axis] + 0.5)) + 1;
         if (images.count > (std::numeric_limits<long long>::max() - threads) / width)
             throw std::invalid_argument("LondonD2: image count overflow");
         images.extent[axis] = width;
         images.count *= width;
         for (int col = 0; col < 3; ++col)
-            images.inverse[3 * axis + col] = row[col];
+            images.inverse[3 * axis + col] = geometry.inverse(axis, col);
     }
-    std::vector<electronic::LondonD2::Pair> pairs;
-    for (std::size_t first = 0; first < model.size(); ++first)
-        for (std::size_t second = 0; second < model.size(); ++second)
-            pairs.push_back(model.pair(first, second));
-    const auto bytes = pairs.size() * sizeof(*pairs_);
+    const auto pairs = model.pairs();
+    const auto bytes = pairs.size_bytes();
     try {
         ATV_CUDA_CHECK(cudaMallocHost(&host_, count_ * sizeof(*host_)));
         ATV_CUDA_CHECK(cudaMallocAsync(&device_, count_ * sizeof(*device_), stream));

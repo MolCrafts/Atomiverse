@@ -43,6 +43,7 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/pw_publication.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -837,17 +838,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             return publication;
         const bool committed = publication == DerivativePublication::device_committed;
         const auto* terms = correction->retrieve(forces_out != nullptr);
-        result_.energy_ha += terms->energy_ha;
-        result_.energy = result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
-        if (forces_out)
-            for (std::size_t atom = 0; atom < forces_out->size(); ++atom)
-                for (int axis = 0; axis < 3; ++axis)
-                    (*forces_out)[atom][axis] += terms[atom].force_au[axis]
-                        * units::kHartreePerBohrInEvPerAngstrom;
-        if (stress_out && !committed)
-            for (int lane = 0; lane < 6; ++lane)
-                (*stress_out)[lane] += terms->virial_ha[lane] * units::kHartreeInEv
-                                       / frame.box.volume();
+        cpu::pw::internal::add_london(
+            result_, terms->energy_ha, terms->virial_ha, frame.box.volume(), forces_out,
+            committed ? nullptr : stress_out,
+            [&](std::size_t atom, int axis) { return terms[atom].force_au[axis]; });
         if (force_target || committed)
             correction->publish(device, force_target != nullptr, committed, stress_out != nullptr);
         return publication;
@@ -960,25 +954,10 @@ PWResult& PW::forces_and_stress(cpu::Frame& frame) {
     return publish_forces_(frame, true);
 }
 PWResult& PW::publish_forces_(cpu::Frame& frame, bool with_stress) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return publish_forces_(native, with_stress); });
-    std::vector<std::array<double, 3>> force;
-    std::array<double, 6> sigma{};
-    standalone_(frame, &force, with_stress ? &sigma : nullptr);
-    if (with_stress)
-        for (int lane = 0; lane < 6; ++lane)
-            frame.meta.get(kStress)[lane] = sigma[lane] * frame.box.volume();
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
-         fz = frame.span(kAtom_fz);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        fx[i] = force[i][0];
-        fy[i] = force[i][1];
-        fz[i] = force[i][2];
-    }
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
-    return result_;
+    return cpu::pw::internal::publish_forces(
+        frame, with_stress, [&](cpu::Frame& native, auto* forces, auto* stress) -> PWResult& {
+            return standalone_(native, forces, stress);
+        });
 }
 std::array<double, 6> PW::stress(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {

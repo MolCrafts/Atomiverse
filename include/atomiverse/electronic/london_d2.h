@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -52,6 +53,9 @@ class LondonD2 {
     /// @brief Number of parameterized species.
     /// @return Species count.
     std::size_t size() const { return count_; }
+    /// @brief Contiguous mixed coefficients in row-major species order.
+    /// @return Borrowed pair table [Ha Bohr⁶, 1/Bohr].
+    std::span<const Pair> pairs() const { return pairs_; }
     /// @brief Mixed interaction for two potential indices.
     /// @param first First species index.
     /// @param second Second species index.

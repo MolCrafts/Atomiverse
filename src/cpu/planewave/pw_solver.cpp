@@ -40,6 +40,7 @@
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/planewave/internal/pw_publication.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/smearing.h"
 
@@ -1114,17 +1115,9 @@ void PW::evaluate_(const Frame& frame,
     const internal::LondonSum correction(
         *london, frame.box.cell() * qe_units::angstrom_to_bohr,
         ions.positions, ions.atom_species);
-    result_.energy_ha += correction.energy_ha;
-    result_.energy = result_.energy_ha / qe_units::rydberg_to_hartree;
-    if (forces_out)
-        for (std::size_t atom = 0; atom < forces_out->size(); ++atom)
-            for (int axis = 0; axis < 3; ++axis)
-                (*forces_out)[atom][axis] += correction.forces_au[atom][axis]
-                                             * units::kHartreePerBohrInEvPerAngstrom;
-    if (stress_out)
-        for (int lane = 0; lane < 6; ++lane)
-            (*stress_out)[lane] += correction.virial_ha[lane]
-                                   * units::kHartreeInEv / frame.box.volume();
+    internal::add_london(result_, correction.energy_ha, correction.virial_ha.data(),
+                         frame.box.volume(), forces_out, stress_out,
+                         [&](std::size_t atom, int axis) { return correction.forces_au[atom][axis]; });
 }
 
 void PW::electronic_derivatives_(const Frame& frame,
@@ -1222,29 +1215,11 @@ PWResult& PW::forces_and_stress(Frame& frame) {
 }
 
 PWResult& PW::publish_forces_(Frame& frame, bool with_stress) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> PWResult& { return publish_forces_(native, with_stress); });
-
-    std::vector<std::array<double, 3>> F;
-    std::array<double, 6> sigma;
-    evaluate_(frame, &F, with_stress ? &sigma : nullptr);
-    if (with_stress)
-        for (int lane = 0; lane < 6; ++lane)
-            frame.meta.get(kStress)[lane] = sigma[lane] * frame.box.volume();
-    AccReal* __restrict fx = frame.span(kAtom_fx);
-    AccReal* __restrict fy = frame.span(kAtom_fy);
-    AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int n = frame.nlocal();
-    for (int i = 0; i < n; ++i) {
-        const auto& f = F[static_cast<std::size_t>(i)];
-        fx[i] = static_cast<AccReal>(f[0]);
-        fy[i] = static_cast<AccReal>(f[1]);
-        fz[i] = static_cast<AccReal>(f[2]);
-    }
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
-    return result_;
+    return cpu::pw::internal::publish_forces(
+        frame, with_stress, [&](cpu::Frame& native, auto* forces, auto* stress) -> PWResult& {
+            evaluate_(native, forces, stress);
+            return result_;
+        });
 }
 
 std::array<double, 6> PW::stress(Frame& frame) {
