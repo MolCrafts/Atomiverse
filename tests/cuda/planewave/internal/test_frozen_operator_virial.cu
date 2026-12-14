@@ -838,6 +838,42 @@ TEST(FrozenOperatorVirial, ProjectFrozenNonlocalMatchesCoupledPositionalUpf) {
     }
 }
 
+TEST(FrozenOperatorVirial,
+     AccumulateProjectedNonlocalForcesIncludesLastBandBeyondGridLimit) {
+    const auto root = std::filesystem::path(__FILE__).parent_path()
+                          .parent_path().parent_path().parent_path().parent_path();
+    const auto potential = read_upf_v1(
+        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+    const auto g = nc_gauge_test::modes(true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}};
+    const auto psi = wave(g);
+    const std::array<double, 3> f{0., 0., .71};
+    const Orbitals reference{psi, f, .125};
+
+    // Leave only the final band occupied. Its nine modes and eighteen
+    // projector overlaps both lie beyond the first 4096 blocks.
+    const std::size_t bands = 4096 * 256 / g.count() + 2;
+    std::vector<C> coefficients(bands * g.count());
+    std::copy(psi.begin(), psi.end(), coefficients.end() - psi.size());
+    std::vector<double> occupations(bands);
+    occupations.back() = f.back();
+    const auto actual = packed::run_gpu(
+        potential, g, atoms, density(), {coefficients, occupations, .125}, 125.);
+    double largest = 0.;
+    for (int axis = 0; axis < 3; ++axis) {
+        auto moved = atoms;
+        constexpr double step = 1e-5;
+        moved[0][axis] += step;
+        const double plus = nonlocal(potential, g, moved, reference, 125.).energy;
+        moved[0][axis] -= 2 * step;
+        const double minus = nonlocal(potential, g, moved, reference, 125.).energy;
+        const double expected = (minus - plus) / (2 * step);
+        largest = std::max(largest, std::abs(expected));
+        close(actual.force[axis], expected, "last occupied UPF v1 band");
+    }
+    EXPECT_GT(largest, 1e-6);
+}
+
 // Packed α/β orbitals through project_frozen_nonlocal →
 // accumulate_projected_nonlocal_forces → add_projected_nonlocal_virial (one
 // shared scratch contract) equal the sum of independent per-spin launches,

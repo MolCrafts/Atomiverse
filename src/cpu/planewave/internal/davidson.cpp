@@ -152,7 +152,8 @@ void DavidsonSolver::prepare(const PWWorkspace& ws) {
         work_buf_.resize(static_cast<std::size_t>(ws.nr));
 }
 
-void DavidsonSolver::step(PWWorkspace& ws) {
+void DavidsonSolver::step(PWWorkspace& ws,
+                          std::vector<std::complex<AccReal>>* seeds) {
     int ng = ws.n_g;
     int nb = n_bands_;
     int nr = ws.nr;
@@ -168,7 +169,7 @@ void DavidsonSolver::step(PWWorkspace& ws) {
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
     std::vector<std::complex<AccReal>> sub_vectors;
     int n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
-                                        ws.wfc, nb, sub_vectors);
+                                        ws.wfc, nb, sub_vectors, seeds);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
     int computed = 0;

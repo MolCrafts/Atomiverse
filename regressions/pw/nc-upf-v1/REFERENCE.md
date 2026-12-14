@@ -1,7 +1,7 @@
 # Positional UPF v1: a non-diagonal Si₂ operator
 
 `qe.json` contains eight independent Quantum ESPRESSO 7.6 `pw.x` pins.
-The producing Tack job was `c-b0b512f6-8b2` (`pw-nc-upf-v1-cpu-grid`);
+The producing Tack job was `c-b5fab0b6-935` (`pw-nc-upf-v1-cuda-implement1`);
 `qe/0/<case>/pw.out` in its job directory is the raw output. Each entry
 records SHA-256 for the input, UPF and output and one-based output line
 numbers. The stress line locates the heading immediately before its three
@@ -417,3 +417,65 @@ On the warm coupled v1 total, CPU was 4.23x slower than QE. CUDA was
 open. The CUDA advantage on the coupled decks does not extend to the
 same margin on the diagonal controls. On the warm 2×2×2 v1 diagonal
 control, CUDA took 6.298 s and QE took 6.865 s.
+
+## Reusing initial vectors and covering large force arrays
+
+QE 7.6 dispatches the band solve in `PW/src/c_bands.f90` to
+`KS_Solvers/Davidson/{regterg,cegterg}.f90`. In the restricted smeared CPU
+loop, the initial atomic or kinetic vectors depend on the fixed geometry,
+k-sphere and band count. Let Q be the independent orthonormal columns
+obtained from those vectors. Store Q once per local k-point for this SCF
+run. Each new trial column v undergoes two sweeps of
+`v ← v − q(q†v)` over Q and previously accepted trial directions. Drop
+columns with squared norm below 1e−12. Rebuild deficient seed pools so
+the kinetic top-up still follows the joint rank check. The span and
+projection order are unchanged, including at band crossings. Every sweep
+recomputes H on the full basis with its current potential. For G modes
+and s seeds, copying Q costs O(Gs) per sweep and saves O(G log G + Gs²)
+sorting and orthogonalization work after the first sweep.
+
+For the phase derivative in QE `PW/src/force_us.f90:force_us`, write
+`T = D B†Ψ` and `Sₐ = B† diag(Gₐ + kₐ) Ψ`. Each projector i on an atom
+contributes `2 wₖ fₙ Im(conj(Tᵢₙ) Sₐᵢₙ)` to its force along a. CUDA
+visits both the G × bands scaling array and the projectors × bands
+reduction array with a grid stride. Each index has one owner even past
+4,096 blocks of 256 threads. The two linear passes still cost
+O((G + P) bands) for P projector columns, around the same cuBLAS
+contraction. The unit case places all occupation in the last band beyond
+both launch bounds and compares each axis to a centered displacement
+of the three-band CPU reference.
+
+### Four matched repeats
+
+Tack job `c-b5fab0b6-935`, run `9d9c787128fa4b3b8f9584f0d1cfe0ef`,
+succeeded on the A100. All 102 scoped CTests and two parser tests passed.
+In the disposable copy, disabling seed storage left the pool empty and
+disabling both grid strides returned zero instead of −0.00126043805
+Ha/Bohr for the last band's x force. Both new tests failed as expected.
+
+The standalone QE pass reproduced all eight archived pins exactly apart
+from the raw output hashes. The matched command above used `--repeats 4`,
+one rank, one OpenMP thread and one OpenBLAS thread. Each repeat passed
+every energy, Cartesian force and Voigt stress comparison for both
+encodings and both meshes, including CUDA against CPU and each backend's
+coupled-minus-diagonal differences against QE. The cold positional cases
+had absolute errors below 1.415e−6 Ha, 3.177e−6 Ha/Bohr and 1.003e−6
+eV/Å³ against QE. The corresponding difference errors were below
+3.15e−8 Ha, 4.74e−6 Ha/Bohr and 6.86e−7 eV/Å³. See `results.json` for
+signed component errors and `matched/{0,1,2,3}/pins.json` for live pins.
+
+Full process wall seconds in order from cold through three warm repeats,
+including startup, reading, SCF, force and stress evaluation:
+
+| Positional case | QE 7.6 | CPU | CUDA |
+| --- | --- | --- | --- |
+| Γ coupled | 3.871, 3.799, 3.807, 4.076 | 18.776, 18.754, 18.726, 19.555 | 1.816, 1.743, 1.705, 1.691 |
+| Γ diagonal | 4.269, 4.179, 4.157, 4.182 | 19.809, 19.777, 19.790, 19.814 | 1.724, 1.742, 1.817, 1.757 |
+| 2×2×2 coupled | 7.721, 7.700, 7.474, 7.737 | 29.914, 29.781, 30.027, 29.811 | 5.352, 5.380, 5.419, 5.456 |
+| 2×2×2 diagonal | 6.633, 6.747, 6.743, 6.815 | 30.724, 30.842, 30.795, 30.696 | 6.194, 6.264, 6.309, 6.253 |
+| Coupled total | 11.592, 11.499, 11.281, 11.813 | 48.690, 48.535, 48.753, 49.366 | 7.168, 7.124, 7.124, 7.148 |
+
+On the final warm coupled total, CPU was 4.18x slower than QE. CUDA was
+1.65x faster than QE and 6.91x faster than CPU. CPU remains below target
+on both meshes. CUDA on the final warm 2×2×2 diagonal control was only
+1.09x faster than QE.

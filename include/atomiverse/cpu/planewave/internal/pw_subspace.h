@@ -53,7 +53,8 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   std::span<const Vec3> positions,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
-                  std::vector<std::complex<AccReal>>& sub_vectors);
+                  std::vector<std::complex<AccReal>>& sub_vectors,
+                  std::vector<std::complex<AccReal>>* seeds = nullptr);
 
 } // namespace internal
 } // namespace pw

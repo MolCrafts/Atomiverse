@@ -53,7 +53,10 @@ class DavidsonSolver {
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
-    void step(PWWorkspace& ws);
+    /// @param seeds Optional orthonormal seed pool owned by one fixed
+    /// geometry, k-sphere and band count for the duration of an SCF solve.
+    void step(PWWorkspace& ws,
+              std::vector<std::complex<AccReal>>* seeds = nullptr);
 
   private:
     int n_bands_ = 4;

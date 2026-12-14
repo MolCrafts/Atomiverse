@@ -30,7 +30,7 @@
     "sha256": {
       "input": "89163fdc1f08665f79b1e335faa33b4ed0f3750f0e09baef2b7b03598c60c7b6",
       "upf": "c50027e6305e2a7adf9e08009b729f679e2f27e302bdcf964231b1531806a4a1",
-      "output": "846a89348ebc954ee49e229f0ec71e7c76c2e2878ce6b1e057c15bf534e5595a"
+      "output": "0fab88343ebd9e357836ce1cdb63b3f4a59ab4ce41cb440023b6d2410e0415f0"
     }
   },
   "gamma-v1-diagonal": {
@@ -64,7 +64,7 @@
     "sha256": {
       "input": "89163fdc1f08665f79b1e335faa33b4ed0f3750f0e09baef2b7b03598c60c7b6",
       "upf": "901c7b7aa00c3a6e008191a786c0013133dad5432a87bfd4dee637f9ba06678e",
-      "output": "29ceab79a3d3b8906dcf3543357408c9181b74c7965b5c2ec8a0ecc95b43ebb3"
+      "output": "b4fdf8a8040e8894ec1e6731078be37acf37fabc35a91e31e8f43bb8900204de"
     }
   },
   "gamma-xml-coupled": {
@@ -98,7 +98,7 @@
     "sha256": {
       "input": "89163fdc1f08665f79b1e335faa33b4ed0f3750f0e09baef2b7b03598c60c7b6",
       "upf": "cc257884157ef109852aa4bb085c7db7a3b5cde817c70eaf461e968d0cc05e1c",
-      "output": "9e3213fbbf367f6542718dd5b5ef030c49bc67b1b8ac7a0572930a4b8856fb2f"
+      "output": "0eda3830df3569df2c83e12995f661a0fbb1065e6a7ae0965ccca7169b583ad7"
     }
   },
   "gamma-xml-diagonal": {
@@ -132,7 +132,7 @@
     "sha256": {
       "input": "89163fdc1f08665f79b1e335faa33b4ed0f3750f0e09baef2b7b03598c60c7b6",
       "upf": "430483a4734b94f3abae21aa7bf6d43db6387b4faefcd5ccb23fb3e5e8fbb890",
-      "output": "39a2f6364fdee7ad58b016ebf4676a6be72f4051acec570bf214fee91c24b03d"
+      "output": "8586d2aa4b673a48f35ad1ba80d8e1a45b42521e6254fea36d87114942487588"
     }
   },
   "k222-v1-coupled": {
@@ -166,7 +166,7 @@
     "sha256": {
       "input": "0c3e88a32cf2218d49821d8e6fb2b00f561e1387bdbd5bff9e737e42fc53499f",
       "upf": "c50027e6305e2a7adf9e08009b729f679e2f27e302bdcf964231b1531806a4a1",
-      "output": "cea5481374ef1ea267400b7c40e2e0681ed243a4600cae1786b00245ad48f442"
+      "output": "95826794bd9f37c5d82c37ce191c6e65a43efd01ed69099a0c8058e7510b588e"
     }
   },
   "k222-v1-diagonal": {
@@ -200,7 +200,7 @@
     "sha256": {
       "input": "0c3e88a32cf2218d49821d8e6fb2b00f561e1387bdbd5bff9e737e42fc53499f",
       "upf": "901c7b7aa00c3a6e008191a786c0013133dad5432a87bfd4dee637f9ba06678e",
-      "output": "a9cafef3bdd2df0056c9001e81fbc58aae7020c5dbf599500214a0e48cd96792"
+      "output": "ea167b6c063e78dde99bb63a16d26d35a5ce2fb5ecd3a2930d4ac0f0261d1683"
     }
   },
   "k222-xml-coupled": {
@@ -234,7 +234,7 @@
     "sha256": {
       "input": "0c3e88a32cf2218d49821d8e6fb2b00f561e1387bdbd5bff9e737e42fc53499f",
       "upf": "cc257884157ef109852aa4bb085c7db7a3b5cde817c70eaf461e968d0cc05e1c",
-      "output": "4d17cb6f3fda106454f16a760d3729fdc3fd3e6cb9790816c2d3125b823a7e21"
+      "output": "ef15ec0081076621d550e41158980008410e8d8c0a1ecb94c8fae2ba42ea288c"
     }
   },
   "k222-xml-diagonal": {
@@ -268,7 +268,7 @@
     "sha256": {
       "input": "0c3e88a32cf2218d49821d8e6fb2b00f561e1387bdbd5bff9e737e42fc53499f",
       "upf": "430483a4734b94f3abae21aa7bf6d43db6387b4faefcd5ccb23fb3e5e8fbb890",
-      "output": "17e19cc669e2e68ff11c169c2529bab970dbd5b4eb684e9d47c7da0a615adbcf"
+      "output": "2f9476c86050b55f8ecab9c61866e62ebc1c19f95ebe0c6dad5d00c3b7713149"
     }
   }
 }

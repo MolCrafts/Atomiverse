@@ -107,6 +107,24 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    DavidsonSolver solver(2, 1e-9, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.step(ws, &seeds);
+    ASSERT_EQ(seeds.size(), 8u * ws.n_g);
+    const auto initial = seeds;
+    const auto previous = ws.eigenvalues;
+    ws.V_eff_r += .375;
+    solver.step(ws, &seeds);
+    EXPECT_EQ(seeds, initial);
+    for (int band = 0; band < 2; ++band)
+        EXPECT_NEAR(ws.eigenvalues[band], previous[band] + .375, 1e-9);
+}
+
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
     GVectorList modes;
     PWWorkspace ws;

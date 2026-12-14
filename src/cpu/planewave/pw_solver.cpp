@@ -649,6 +649,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // problems. Only a full-accuracy sweep may satisfy the SCF test.
         const AccReal band_target = AccReal(tol) * AccReal(.1);
         bool final_accuracy = davidson_->schedule_scf(1, band_target);
+        // A new geometry gets new pools, even when sphere sizes agree.
+        std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
         std::vector<std::vector<AccReal>> evals_k(
@@ -673,7 +675,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
                     ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
-                    davidson_->step(ws);
+                    davidson_->step(ws, &seeds[ik]);
 
                     evals_k[static_cast<std::size_t>(ik)].assign(
                         ws.eigenvalues.begin(), ws.eigenvalues.end());

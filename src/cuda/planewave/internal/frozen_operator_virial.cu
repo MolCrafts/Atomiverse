@@ -369,23 +369,28 @@ namespace {
 __global__ void frozen_mul_q(FrozenReciprocalView q, int axis,
                              const cufftDoubleComplex* C, int bands,
                              cufftDoubleComplex* out) {
-    int i = blockIdx.x * block + threadIdx.x;
-    if (i >= q.count * bands)
-        return;
     const double* v = axis == 0 ? q.x : axis == 1 ? q.y : q.z;
-    double scale = v[i % q.count];
-    out[i] = {scale * C[i].x, scale * C[i].y};
+    const auto count = std::size_t(q.count) * bands;
+    for (std::size_t i = std::size_t(blockIdx.x) * block + threadIdx.x;
+         i < count; i += std::size_t(block) * gridDim.x) {
+        const double scale = v[i % q.count];
+        out[i] = {scale * C[i].x, scale * C[i].y};
+    }
 }
 __global__ void
 frozen_force_overlap(const FrozenProjectorColumn* columns, int ncol, int bands,
                      const cufftDoubleComplex* Dc, const cufftDoubleComplex* s,
                      const double* f, double weight, int axis, double* out) {
-    int i = blockIdx.x * block + threadIdx.x;
-    if (i >= ncol * bands)
-        return;
-    const auto a = Dc[i], b = s[i];
-    atomicAdd(out + 3 * columns[i % ncol].atom + axis,
-              2 * weight * f[i / ncol] * (a.x * b.y - a.y * b.x));
+    const auto count = std::size_t(ncol) * bands;
+    for (std::size_t i = std::size_t(blockIdx.x) * block + threadIdx.x;
+         i < count; i += std::size_t(block) * gridDim.x) {
+        const double occupation = f[i / ncol];
+        if (occupation == 0.)
+            continue;
+        const auto a = Dc[i], b = s[i];
+        atomicAdd(out + 3 * columns[i % ncol].atom + axis,
+                  2 * weight * occupation * (a.x * b.y - a.y * b.x));
+    }
 }
 } // namespace
 void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
@@ -394,7 +399,7 @@ void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
                                           cufftDoubleComplex* qC,
                                           cublasHandle_t blas, double* forces,
                                           cudaStream_t stream) {
-    if (!geometry.column_count)
+    if (!geometry.q.count || !geometry.column_count || !state.bands)
         return;
     const cuDoubleComplex one{1, 0}, zero{0, 0};
     for (int axis = 0; axis < 3; ++axis) {
