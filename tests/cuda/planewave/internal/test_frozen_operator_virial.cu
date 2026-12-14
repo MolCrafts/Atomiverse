@@ -591,7 +591,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         ATV::cuda::pw::internal::local_potential_frozen_virial(
             G, density, volume, lv, output + 2, device.stream);
         // Force consumes the value projection B; the subsequent W call reuses B
-        // for derivative columns, so this order is part of the shared contract.
+        // for the band adjoint, so this order is part of the shared contract.
         ATV::cuda::pw::internal::project_frozen_nonlocal(
             nl, orbital, scratch, device.blas, device.stream);
         ATV::cuda::pw::internal::accumulate_projected_nonlocal_forces(
@@ -836,6 +836,25 @@ TEST(FrozenOperatorVirial, ProjectFrozenNonlocalMatchesCoupledPositionalUpf) {
             close(actual.force[component], (minus - plus) / (2 * step), "UPF v1 force");
         }
     }
+}
+
+TEST(FrozenOperatorVirial, AddProjectedNonlocalVirialMatchesSignedUpfBands) {
+    const auto root = std::filesystem::path(__FILE__).parent_path()
+                          .parent_path().parent_path().parent_path().parent_path();
+    const auto potential = read_upf_v1(
+        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+    const auto sphere = nc_gauge_test::modes(true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
+    const auto coefficients = wave(sphere);
+    // A zero middle band and a negative tail exclude sqrt(f) factorizations.
+    const std::array<double, 3> occupations{1.3, 0., -.08};
+    const Orbitals state{coefficients, occupations, .375};
+    const auto expected = nonlocal(potential, sphere, atoms, state, 125.);
+    const auto actual =
+        packed::run_gpu(potential, sphere, atoms, density(), state, 125.);
+    close(actual.terms[3].energy, expected.energy, "signed UPF energy");
+    for (int ab = 0; ab < 9; ++ab)
+        close(actual.terms[3].W[ab], expected.W[ab], "signed UPF virial");
 }
 
 TEST(FrozenOperatorVirial,

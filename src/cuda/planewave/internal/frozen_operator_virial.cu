@@ -166,8 +166,12 @@ __device__ void solid(int l, int m, const double q[3], double& h,
         dh[1] = -c * y;
     }
 }
-__global__ void build_operator(FrozenNonlocalDeviceGeometry geometry, int ab,
-                               cufftDoubleComplex* B) {
+// The second pass consumes the band adjoint in the original B workspace.
+template <bool strain>
+__global__ void build_operator(FrozenNonlocalDeviceGeometry geometry,
+                               cufftDoubleComplex* B,
+                               FrozenOperatorVirial* output) {
+    FrozenOperatorVirial value{};
     const std::size_t size =
         std::size_t(geometry.q.count) * geometry.column_count;
     for (std::size_t index = std::size_t(blockIdx.x) * block + threadIdx.x;
@@ -180,19 +184,24 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry, int ab,
         const auto kind = geometry.species[c.species];
         const auto radial =
             (kind.radial_offset + c.projector) * geometry.q.count + g;
-        double amplitude = geometry.R[radial] * h;
-        if (ab >= 0) {
-            const int a = ab / 3, b = ab % 3;
-            amplitude = q[a]
-                        * (geometry.R[radial] * dh[b]
-                           + geometry.slope_over_q[radial] * q[b] * h);
-        }
         const double* pos = geometry.positions + 3 * c.atom;
         const auto p =
             phase(c.l, q[0] * pos[0] + q[1] * pos[1] + q[2] * pos[2]);
-        B[index] = {geometry.prefactor * amplitude * p.x,
-                    geometry.prefactor * amplitude * p.y};
+        if constexpr (strain) {
+            const double scale = 2 * geometry.prefactor * inner(p, B[index]);
+            for (int b = 0; b < 3; ++b) {
+                const double gradient = geometry.R[radial] * dh[b]
+                                        + geometry.slope_over_q[radial] * q[b] * h;
+                for (int a = 0; a < 3; ++a)
+                    value.virial_ha[3 * a + b] += scale * q[a] * gradient;
+            }
+        } else {
+            const double amplitude = geometry.prefactor * geometry.R[radial] * h;
+            B[index] = {amplitude * p.x, amplitude * p.y};
+        }
     }
+    if constexpr (strain)
+        reduce(value, output);
 }
 __global__ void apply_D(FrozenNonlocalDeviceGeometry geometry, int bands,
                         const cufftDoubleComplex* c, cufftDoubleComplex* Dc) {
@@ -220,7 +229,7 @@ __global__ void apply_D(FrozenNonlocalDeviceGeometry geometry, int bands,
 __global__ void nl_reduce(int columns, FrozenBandDeviceView state,
                           const cufftDoubleComplex* c,
                           const cufftDoubleComplex* Dc,
-                          const cufftDoubleComplex* eta, int ab,
+                          cufftDoubleComplex* weighted_Dc,
                           FrozenOperatorVirial* output) {
     FrozenOperatorVirial value{};
     const std::size_t size = std::size_t(columns) * state.bands;
@@ -228,13 +237,11 @@ __global__ void nl_reduce(int columns, FrozenBandDeviceView state,
          index < size; index += std::size_t(block) * gridDim.x) {
         const int b = index / columns;
         const double w = state.k_weight * state.f[b];
-        if (ab < 0) {
-            const double e = w * inner(c[index], Dc[index]);
-            value.energy_ha += e;
-            for (int a = 0; a < 3; ++a)
-                value.virial_ha[4 * a] += e;
-        } else
-            value.virial_ha[ab] += 2 * w * inner(Dc[index], eta[index]);
+        weighted_Dc[index] = {w * Dc[index].x, w * Dc[index].y};
+        const double e = w * inner(c[index], Dc[index]);
+        value.energy_ha += e;
+        for (int a = 0; a < 3; ++a)
+            value.virial_ha[4 * a] += e;
     }
     reduce(value, output);
 }
@@ -302,15 +309,13 @@ void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,
             "PW frozen nonlocal: BLAS stream or pointer mode mismatch");
     const cuDoubleComplex one{1, 0}, zero{0, 0};
     const auto size = std::size_t(geometry.q.count) * geometry.column_count;
-    build_operator<<<blocks(size), block, 0, stream>>>(geometry, -1, scratch.B);
+    build_operator<false><<<blocks(size), block, 0, stream>>>(
+        geometry, scratch.B, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
-    auto project = [&](cufftDoubleComplex* result) {
-        checked(cublasZgemm(
-            blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
-            geometry.q.count, &one, scratch.B, geometry.q.count, state.C,
-            geometry.q.count, &zero, result, geometry.column_count));
-    };
-    project(scratch.c);
+    checked(cublasZgemm(
+        blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
+        geometry.q.count, &one, scratch.B, geometry.q.count, state.C,
+        geometry.q.count, &zero, scratch.c, geometry.column_count));
     const auto reduced = std::size_t(geometry.column_count) * state.bands;
     apply_D<<<blocks(reduced), block, 0, stream>>>(geometry, state.bands,
                                                    scratch.c, scratch.Dc);
@@ -329,26 +334,18 @@ void add_projected_nonlocal_virial(FrozenNonlocalDeviceGeometry geometry,
     const cuDoubleComplex one{1, 0}, zero{0, 0};
     const auto size = std::size_t(geometry.q.count) * geometry.column_count;
     const auto reduced = std::size_t(geometry.column_count) * state.bands;
-    auto project = [&](cufftDoubleComplex* result) {
-        checked(cublasZgemm(
-            blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
-            geometry.q.count, &one, scratch.B, geometry.q.count, state.C,
-            geometry.q.count, &zero, result, geometry.column_count));
-    };
     nl_reduce<<<blocks(reduced), block, 0, stream>>>(
-        geometry.column_count, state, scratch.c, scratch.Dc, nullptr, -1,
-        output);
+        geometry.column_count, state, scratch.c, scratch.Dc, scratch.eta, output);
     ATV_CUDA_CHECK(cudaGetLastError());
-    for (int ab = 0; ab < 9; ++ab) {
-        build_operator<<<blocks(size), block, 0, stream>>>(geometry, ab,
-                                                           scratch.B);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        project(scratch.eta);
-        nl_reduce<<<blocks(reduced), block, 0, stream>>>(
-            geometry.column_count, state, scratch.c, scratch.Dc, scratch.eta,
-            ab, output);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
+    // A = Psi diag(w f) (D c)^H. Contract each dB with A instead of
+    // projecting Psi separately for every Cartesian strain component.
+    checked(cublasZgemm(
+        blas, CUBLAS_OP_N, CUBLAS_OP_C, geometry.q.count, geometry.column_count,
+        state.bands, &one, state.C, geometry.q.count, scratch.eta,
+        geometry.column_count, &zero, scratch.B, geometry.q.count));
+    build_operator<true><<<blocks(size), block, 0, stream>>>(
+        geometry, scratch.B, output);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 void nonlocal_frozen_virial(FrozenNonlocalDeviceGeometry geometry,
                             FrozenBandDeviceView state,

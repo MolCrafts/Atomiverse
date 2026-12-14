@@ -479,3 +479,52 @@ On the final warm coupled total, CPU was 4.18x slower than QE. CUDA was
 1.65x faster than QE and 6.91x faster than CPU. CPU remains below target
 on both meshes. CUDA on the final warm 2×2×2 diagonal control was only
 1.09x faster than QE.
+
+## CUDA contraction over bands for strain
+
+For the scalar NC contribution corresponding to QE 7.6
+`PW/src/stres_us.f90:stres_us`, CUDA changes the order of the sums.
+At each k point, write q = G + k, C = B†Ψ, T = DC and
+F = diag(wₖ fₙ). The energy reduction also stores TF, including the
+sign of each occupation. Once forces have consumed B, one complex FP64
+GEMM overwrites it with A = Ψ(TF)†. The remaining contraction is
+
+```
+E = Re Tr(F C† T)
+W_ab = δ_ab E + 2 Re Σ_Gi conj(A_Gi) p_Gi q_a
+                         [R_i ∂_b h_i + (R′_i / |q|) q_b h_i].
+```
+
+Here B_Gi = p_Gi R_i h_i with p containing normalization and phase,
+R the radial factor and h the real solid harmonic. The diagonal term
+comes from volume normalization. At fixed fractional positions the
+phase is strain invariant. Cyclic permutation of the trace gives the
+same contraction as projecting each derivative against Ψ. One thread
+handles each (G,i) entry in a grid-stride pass, sharing the phase and
+three gradient entries across all nine Cartesian components before
+block reduction. This preserves the full tensor for operator checks.
+For G modes, P projector columns and b bands the strain step costs
+one O(GPb) product and O(Pb + 9GP) scalar work, replacing nine O(GPb)
+products. It reuses the existing GP and Pb scratch on the caller stream.
+
+Tack job `c-0c7e7198-840` succeeded in `pw-nc-upf-v1-cuda-port-adjoint1`,
+run `7f76600d54c245719b96a9d526bf8639`. All 103 scoped CTests and both
+parser tests passed. Removing the occupation and k weights from TF in
+the disposable source copy made the signed-band test fail on the first
+virial entry (0.279464878 versus 0.283483215 Ha).
+
+With one rank, one OpenMP thread and one OpenBLAS thread, one cold
+repeat passed all eight live QE 7.6 cases, CUDA against CPU and the
+coupling differences. The job's `results.json` records each component.
+
+| Positional case | QE (s) | CPU (s) | A100 (s) |
+| --- | ---: | ---: | ---: |
+| Γ coupled | 3.873 | 18.819 | 1.789 |
+| Γ diagonal | 4.251 | 20.212 | 1.700 |
+| 2×2×2 coupled | 7.549 | 30.035 | 5.324 |
+| 2×2×2 diagonal | 6.705 | 31.127 | 6.198 |
+
+Across the coupled decks CUDA was 6.87x faster than CPU and 1.61x faster
+than QE. CPU was 4.28x slower than QE. On the 2×2×2 diagonal control
+CUDA was 1.08x faster than QE, below the target. These whole-process
+times do not isolate the cost of the strain contraction.

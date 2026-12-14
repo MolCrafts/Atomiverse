@@ -62,7 +62,7 @@ struct FrozenNonlocalDeviceGeometry {
 };
 struct FrozenNonlocalDeviceScratch {
     cufftDoubleComplex*
-        B; // countG x column_count; also reused for eta operator
+        B; // countG x column_count; reused for the band adjoint
     cufftDoubleComplex* c; // column_count x bands
     cufftDoubleComplex* Dc;
     cufftDoubleComplex* eta;
@@ -100,7 +100,7 @@ void local_potential_frozen_virial(FrozenReciprocalView G,
 // no inter-spin orthogonality or bands<=countG restriction is imposed here.
 // project initializes value B, c and Dc. The force consumer adds to caller-zeroed
 // forces and requires that value B; it leaves the shared projection reusable.
-// add_projected_nonlocal_virial overwrites B with derivative columns. Consume
+// add_projected_nonlocal_virial reuses B for the band adjoint. Consume
 // force before this tensor call, or explicitly re-project before a later force.
 // qC scratch extent is countG*bands; the same nonalias/stream/lifetime contracts
 // above apply. Calls issue no explicit allocation, memcpy or synchronization;
