@@ -940,6 +940,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // ── Restricted fixed-occupation path — Driver stages ──
         AccReal e_band = 0;
         int iter_log = 0;
+        const AccReal final_tol = AccReal(tol) * AccReal(0.1);
+        AccReal trial_tol = std::max(final_tol, AccReal(1e-3));
         std::vector<decltype(ws.wfc)> local_trials(result_.n_kpts_local);
 
         reset_built_driver_();
@@ -955,6 +957,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto saved_point = ws.point();
                 density_->begin(ws);
                 e_band = 0;
+                davidson_->set_tolerance(trial_tol);
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
@@ -992,7 +995,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                loop_converged_ = convergence.step(residual)
+                                  && trial_tol == final_tol;
+                trial_tol = std::clamp(AccReal(0.02) * residual, final_tol,
+                                       trial_tol);
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =

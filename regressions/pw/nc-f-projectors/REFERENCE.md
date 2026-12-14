@@ -354,3 +354,39 @@ passed. Maximum errors versus live QE across both backends were below
 8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³. The gamma-no-f warm2
 QE forces differed from the pin by 5e−9 Ha/Bohr. Raw outputs are under
 `before/` and `samples/` in the job directory.
+
+### Round 6: residual-driven CPU Davidson tolerance
+
+Tack `c-622c156e-420` sampled 897 full222-f CPU stacks: 578 in SCF,
+287 in the SCF Davidson call, 190 in XC, 34 in the Hermitian eigensolve
+and 132 in the final nonlocal virial. Davidson applied the FFT-based
+Hamiltonian to final accuracy even while the input density was changing.
+QE 7.6 `PW/src/electrons.f90:electrons_scf` tightens `ethr` as SCF
+progresses (`PW/src/c_bands.f90:c_bands`); the live deck starts at
+0.01 Ry. Atomiverse instead controls the orbital residual in Hartree.
+
+For restricted fixed occupations let `f = 0.1 tol`, `τ₁ = max(f, 1e-3)`
+and `τ_next = max(f, min(τ, 0.02 ‖ρ_out − ρ_in‖₂))` in atomic units.
+This costs O(1) using the existing unmixed residual and avoids early
+subspace expansions, each requiring two O(N log N) grid FFTs per new
+direction. Only a sweep at `τ = f` can pass the density convergence test.
+The Hamiltonian, energy functional and independent final-band residual
+check for forces and stress are unchanged. Both full222-f solves took
+ten SCF iterations.
+
+One MPI rank, one OMP and OpenBLAS thread, A100. Complete wall times:
+
+| Deck | Cold QE / CPU / CUDA (s) | Best of three warm QE / CPU / CUDA (s) |
+|---|---|---|
+| full222-f before | 3.781 / 3.514 / 2.548 | 3.674 / 3.511 / 2.517 |
+| full222-f after | 3.678 / 3.005 / 2.498 | 3.620 / 2.984 / 2.485 |
+| full222-no-f after | 3.539 / 2.756 / 2.380 | 3.526 / 2.748 / 2.340 |
+| gamma-f after | 3.454 / 1.791 / 1.146 | 3.401 / 1.774 / 1.151 |
+| gamma-no-f after | 3.436 / 1.744 / 1.119 | 3.409 / 1.735 / 1.122 |
+
+On full222-f CPU was 1.18x faster than before and 1.21x faster than QE.
+CUDA was 1.46x faster than QE and 1.20x faster than CPU. All 27 scoped
+tests and 24 comparisons passed. Maximum errors across both backends
+versus QE were below 8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³.
+All post-change QE samples matched the archived pins exactly. Raw outputs
+are in `before/` and `samples/` under job `cb86951648f54423a32a8684d295d71f`.
