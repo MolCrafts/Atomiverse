@@ -252,8 +252,8 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
 }
 
 namespace {
-void bind_cosine(dev::DeviceBandSolver& solver, Resources& gpu,
-                 const host::GVectorList& g) {
+double* bind_cosine(dev::DeviceBandSolver& solver, Resources& gpu,
+                    const host::GVectorList& g) {
     host::PWKMesh mesh;
     mesh.gv_k = {g};
     mesh.kb_proj_k.resize(1);
@@ -268,6 +268,7 @@ void bind_cosine(dev::DeviceBandSolver& solver, Resources& gpu,
     solver.bind_grids(gpu.allocate<double>(nr), veff);
     solver.build_kpoints(mesh, {}, kVolume, {});
     solver.bind_kpoint(0);
+    return veff;
 }
 } // namespace
 
@@ -299,10 +300,34 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     std::fill(g.ekin.begin(), g.ekin.end(), 0.);
     Resources gpu;
     dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 1, gpu.stream);
-    bind_cosine(solver, gpu, g);
+    auto* veff = bind_cosine(solver, gpu, g);
     // The nine-mode open chain has eigenvalues 2 cos(jπ/10). Four
     // independent seeds cannot span the ground state.
     xt::xarray<AccReal> eigenvalues;
     solver.solve(eigenvalues, 10);
     EXPECT_NEAR(eigenvalues[0], -2 * std::cos(M_PI / 10), 1e-10);
+
+    // A uniform shift changes H but preserves the converged eigenvector.
+    // A single warm sweep must recover the shifted root without corrections.
+    solver.stash_ritz();
+    std::vector<double> potential(g.nx * g.ny * g.nz);
+    auto upload = [&] {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(
+            veff, potential.data(), potential.size() * sizeof(double),
+            cudaMemcpyHostToDevice, gpu.stream));
+    };
+    for (std::size_t i = 0; i < potential.size(); ++i)
+        potential[i] = 3 + 2 * std::cos(2 * M_PI * (i % g.nx) / g.nx);
+    upload();
+    solver.solve(eigenvalues, 1, true);
+    EXPECT_NEAR(eigenvalues[0], 3 - 2 * std::cos(M_PI / 10), 1e-10);
+
+    // A vector already spanned by the seed pool must not introduce a
+    // spurious zero below a positive spectrum.
+    std::fill(potential.begin(), potential.end(), 3.);
+    upload();
+    solver.solve(eigenvalues, 1);
+    solver.stash_ritz();
+    solver.solve(eigenvalues, 1, true);
+    EXPECT_NEAR(eigenvalues[0], 3., 1e-12);
 }

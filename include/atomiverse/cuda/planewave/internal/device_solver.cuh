@@ -145,17 +145,14 @@ class DeviceBandSolver {
     /// @param ik k-point index into the mesh (0-based).
     void bind_kpoint(int ik);
 
-    /// @brief Block-Davidson diagonalization for the bound k-point,
-    /// algorithmically identical to `cpu::pw::internal::DavidsonSolver::step`,
-    /// including its fixed |R|² residual threshold. Writes the host eigenvalues;
-    /// band wavefunctions stay device-resident.
-    ///
-    /// The starting subspace is copied device→device from the table
-    /// `build_kpoints` produced, so no O(n_G) array crosses PCIe here.
-    ///
-    /// @param eigenvalues Output eigenvalues for the bound k-point.
+    /// @brief Diagonalize the current Hamiltonian with block Davidson.
+    /// @param eigenvalues Output eigenvalues for the bound k-point [Ha].
     /// @param max_iter Maximum Davidson expansion rounds (capped at 20).
-    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    /// @param reuse Enrich the independent seeds with this k-point's
+    ///              previously stashed orbitals from the same SCF run.
+    /// @param tolerance Band residual threshold [Ha].
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
+               bool reuse = false, double tolerance = 1e-6);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -354,7 +351,7 @@ class DeviceBandSolver {
     int evd_lwork_ = 0;                        ///< Allocated Zheevd workspace.
     cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch (R / δ).
     // Residual-expansion scalars, device-resident for a whole band step.
-    double* d_nrm_ = nullptr; ///< [3]: ‖R‖, ‖precond‖, ‖δ‖.
+    double* d_nrm_ = nullptr; ///< ‖R‖, ‖precond‖, ‖δ‖, then seed norms.
     int* d_accept_ = nullptr; ///< 1 = append this band's δ to the subspace.
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
 };

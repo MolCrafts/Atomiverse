@@ -1178,3 +1178,75 @@ Best warm CPU was 1.16x faster than baseline and 1.19x faster than QE.
 CUDA was 1.76x faster than QE and 1.48x faster than CPU. The targets
 of CPU running 1.20x faster than QE and CUDA running 2.00x faster than
 CPU remain open.
+
+## CUDA Davidson restart for restricted smeared SCF
+
+The A100 profile in Tack job `c-85bc83db-2b1` on `11c8c9f9a` measured
+30 Γ solves (330 sweeps, 0.643 s) and 192 mesh solves (2,060 sweeps,
+3.356 s). Applying H, forming the projected Hamiltonian and diagonalizing
+it consumed 1.778 s on the mesh through the eigenvalue readback. Timings
+below use fresh processes without instrumentation.
+
+Following the SCF and band loops in QE 7.6 `PW/src/electrons.f90`
+(`electrons`), `PW/src/c_bands.f90` (`c_bands`) and
+`KS_Solvers/Davidson/cegterg.f90` (`cegterg`), reuse coefficients from
+the previous iteration at the same k point. The existing device cache
+already holds them for the occupation pass. Start with the independent
+atomic or kinetic seeds S even when the cached Ritz vectors U are exact
+eigenvectors. A crossing can put a lower root outside span(U).
+
+For each column u of U, project twice with u ← u − V(V†u), starting
+with V = S and appending normalized independent columns. Recompute HV
+with the new potential. The first projector product now needs space for
+s + b columns for s seeds and b bands. With G plane waves, enrichment
+costs O(Gb(s + b)) and saves repeated Davidson sweeps with O(Gm²)
+projection and O(m³) diagonalization for subspace dimension m. Small
+spheres without room for the entire expansion keep the independent start.
+
+A projected norm ≤ 1e−12 leaves a zero column. To avoid a device-to-host
+rank check, assign its decoupled diagonal entry 2B + 1 Ha on each sweep,
+where B is the maximum column sum of |Re| + |Im| in S†HS in Ha. This
+bounds the seed spectrum in magnitude. By the variational principle
+at least b physical eigenvalues lie below the replacement diagonal.
+The CUDA test checks both a positive spectrum with a redundant guess
+and a shifted cosine Hamiltonian in one warm sweep. Disabling enrichment
+missed the shifted root by 0.284079 Ha.
+
+With the built-in loop, the first trial threshold is 1e−4 Ha. While
+the previous unmixed density residual d exceeds the density tolerance τ,
+use min(1e−4, d) in Ha. At d ≤ τ or on the last allowed iteration,
+switch permanently to min(1e−6, τ/10) Ha. Custom stages or criteria
+use that final target throughout. Only a full-accuracy iteration can
+satisfy the density check. Occupations, entropy and the independent
+final-band derivative calculation are unchanged.
+
+The first candidate overran the projector workspace in the Γ regression.
+After sizing the workspace for the enriched block, Tack A100 job
+`c-9a1f2d8a-b40` in `pw-nc-upf-v1-both-opt4-11c8c9f9a-retry` succeeded.
+All 24 scoped CTests and both parser tests passed. Two invocations of
+`check.py --repeats 2` passed all 32 cases per pairing and all 16
+coupling differences per backend. All four sets of live QE 7.6 pins
+matched the archive excluding raw output hashes. Maximum absolute errors
+include −TS, every force component and all six stress components.
+
+| Comparison | Free energy (Ha) | Force (Ha/Bohr) | Stress (eV/Å³) |
+| --- | --- | --- | --- |
+| CPU vs QE | 1.415e−6 | 3.177e−6 | 9.928e−7 |
+| CUDA vs QE | 1.415e−6 | 3.030e−6 | 9.928e−7 |
+| CUDA vs CPU | 4.078e−11 | 1.477e−7 | 7.735e−8 |
+
+Coupled v1 wall seconds in the same job, one MPI rank,
+OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Each entry gives the
+first fresh process followed by three warm samples. The baseline used
+the same CUDA probe directly. Totals pair both meshes within a repeat.
+
+| Mesh | CUDA before | CUDA after | CPU | QE |
+| --- | --- | --- | --- | --- |
+| Γ | 1.641, 1.464, 1.430, 1.440 | 1.165, 1.159, 1.164, 1.182 | 2.608, 2.596, 2.614, 2.610 | 3.966, 3.963, 4.025, 3.972 |
+| 2×2×2 | 4.834, 4.805, 4.813, 4.788 | 2.994, 2.945, 2.971, 2.966 | 6.881, 6.897, 6.917, 6.871 | 7.688, 7.895, 7.738, 7.661 |
+| Total | 6.475, 6.270, 6.244, 6.229 | 4.158, 4.104, 4.135, 4.147 | 9.489, 9.493, 9.531, 9.481 | 11.655, 11.858, 11.763, 11.633 |
+
+Best warm total CUDA was 1.52x faster than baseline, 2.31x faster than
+CPU and 2.83x faster than QE. CUDA was 2.24x faster than CPU at Γ and
+2.33x faster than CPU on the mesh. CPU was 1.23x faster than QE overall
+and 1.12x faster than QE on the mesh alone.

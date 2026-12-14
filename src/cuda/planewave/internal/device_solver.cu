@@ -1,9 +1,9 @@
 /// @file cuda/planewave/internal/device_solver.cu
 /// @brief Device-resident plane-wave band solver (block Davidson).
 ///
-/// Follows cpu/planewave/internal/davidson.cpp step for step: same subspace
-/// initialization (shared host helper), same preconditioner and residual
-/// policy, eigenpairs ascending. The per-G hot loops run as CUDA kernels;
+/// Shares the CPU independent seed pool and preconditioner. Restricted
+/// smeared SCF also retains per-k Ritz vectors and tightens the residual
+/// target as the density settles. The per-G hot loops run as CUDA kernels;
 /// subspace algebra runs as cuBLAS ZGEMM/ZGEMV on column-major matrices whose
 /// column j is subspace vector j; the dense subspace eigenproblem runs as
 /// cuSOLVER `Zheevd` in place on that same column-major buffer.
@@ -117,22 +117,45 @@ __global__ void k_scale_cols(cufftDoubleComplex* __restrict__ c,
 
 // Keep rejected directions finite. The projection is unconditional.
 __global__ void k_normalize(cufftDoubleComplex* delta, const double* norm,
-                            int ng) {
+                            int ng, double cutoff = 0.) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng) {
-        const double scale = *norm > 0 ? 1. / *norm : 0.;
+        const double scale = *norm > cutoff ? 1. / *norm : 0.;
         delta[i].x *= scale;
         delta[i].y *= scale;
     }
 }
 
+// Keep the projected matrix a fixed size without reading rank back to the
+// host. A dependent guess is a zero column. Move its decoupled eigenvalue
+// above the entire seed spectrum using the seed block's infinity norm.
+// By Rayleigh-Ritz at least nb physical roots lie below that bound.
+constexpr double kSeedCutoff = 1e-12;
+__global__ void k_exclude_dependent(cufftDoubleComplex* h, int ld, int seeds,
+                                    int guesses, const double* norms) {
+    const int b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= guesses || norms[b] > kSeedCutoff)
+        return;
+    double bound = 0;
+    for (int j = 0; j < seeds; ++j) {
+        double sum = 0;
+        for (int i = 0; i < seeds; ++i) {
+            const auto z = h[j * ld + i];
+            sum += fabs(z.x) + fabs(z.y);
+        }
+        bound = fmax(bound, sum);
+    }
+    h[(seeds + b) * (ld + 1)] = {2 * bound + 1, 0};
+}
+
 // The next unused basis slot is private to this correction until accepted.
 // Normalize directly into that slot, avoiding a scale and a separate copy.
 __global__ void k_append(const cufftDoubleComplex* delta, const double* norms,
-                         int ng, cufftDoubleComplex* slot, int* accept) {
+                         int ng, cufftDoubleComplex* slot, int* accept,
+                         double tolerance) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double r = norms[0], p = norms[1], d = norms[2];
-    const bool keep = r >= 1e-6 && p * p >= 1e-24 && d * d >= 1e-24;
+    const bool keep = r >= tolerance && p * p >= 1e-24 && d * d >= 1e-24;
     if (i == 0)
         *accept = keep;
     if (keep && i < ng) {
@@ -336,7 +359,7 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
                    "cusolverDnSetStream");
     d_grid_ = device_alloc<cufftDoubleComplex>(
         std::size_t(nr_) * (quartet_plan_ ? 4 : pair_plan_ ? 2 : 1));
-    d_nrm_ = device_alloc<double>(3);
+    d_nrm_ = device_alloc<double>(3 + n_bands_);
     d_accept_ = device_alloc<int>(1);
 }
 
@@ -591,7 +614,7 @@ void DeviceBandSolver::build_kpoints(
         d_beta_ = device_alloc<cufftDoubleComplex>(
             static_cast<std::size_t>(max_ng) * max_ncol);
         d_proj_c_ = device_alloc<cufftDoubleComplex>(
-            std::size_t(max_ncol) * std::max(max_seed, n_bands_));
+            std::size_t(max_ncol) * (max_seed + n_bands_));
     }
     bound_k_ = -1;
 }
@@ -717,7 +740,8 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
     }
 }
 
-void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
+void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
+                             bool reuse, double tolerance) {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
         throw std::runtime_error(
@@ -743,6 +767,39 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
 
     const cuDoubleComplex c_one{1.0, 0.0}, c_zero{0.0, 0.0}, c_mone{-1.0, 0.0};
 
+    auto project = [&](cuDoubleComplex* column, double* norm) {
+        for (int pass = 0; pass < 2; ++pass) {
+            check_cublas(cublasZgemv(blas_, CUBLAS_OP_C, ng, n_sub, &c_one,
+                                     d_sub_, ng, column, 1, &c_zero, d_ovlp_, 1),
+                         "Zgemv ovlp");
+            check_cublas(cublasZgemv(blas_, CUBLAS_OP_N, ng, n_sub, &c_mone,
+                                     d_sub_, ng, d_ovlp_, 1, &c_one, column, 1),
+                         "Zgemv project-out");
+        }
+        check_cublas(cublasDznrm2(blas_dev_, ng, column, 1, norm),
+                     "Dznrm2 projected column");
+    };
+
+    // Retain the independent pool even at a crossing. Only coefficients
+    // survive a potential update, so computed stays zero for the whole block.
+    // Reserve room for all corrections even if every guess is dependent.
+    const bool room = max_david > 0 && nb > 0 && (ng - n_sub) / nb >= max_david;
+    const int guesses = reuse && room ? nb : 0;
+    if (guesses > 0) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(
+            d_sub_ + std::size_t(n_sub) * ng, cached_ritz(bound_k_),
+            std::size_t(guesses) * ng * sizeof(cufftDoubleComplex),
+            cudaMemcpyDeviceToDevice, stream_));
+        for (int b = 0; b < guesses; ++b) {
+            auto* column = d_sub_ + std::size_t(n_sub) * ng;
+            project(column, d_nrm_ + 3 + b);
+            k_normalize<<<n_blocks(ng), kBlock, 0, stream_>>>(
+                column, d_nrm_ + 3 + b, ng, kSeedCutoff);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            ++n_sub;
+        }
+    }
+
     // Only the nb lowest eigenvalues come back to the host: they are kernel
     // scalar arguments (residual shift, preconditioner) and the caller's
     // eigenvalue output. Everything else stays on device.
@@ -762,6 +819,11 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng, &c_zero,
                 reinterpret_cast<cuDoubleComplex*>(d_hs_), n_sub),
             "Zgemm V^H HV");
+        if (guesses > 0) {
+            k_exclude_dependent<<<n_blocks(guesses), kBlock, 0, stream_>>>(
+                d_hs_, n_sub, n_sub0_, guesses, d_nrm_ + 3);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
         // ── Subspace eigenproblem, in place on device ──
         // cuBLAS wrote Hs column-major with ld = n_sub, so element (mu, nu) =
         // ⟨v_mu|H|v_nu⟩ sits at d_hs_[nu*n_sub + mu]. CUBLAS_FILL_MODE_UPPER
@@ -869,36 +931,10 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 k_normalize<<<n_blocks(ng), kBlock, 0, stream_>>>(
                     d_work_, d_nrm_ + 1, ng);
                 ATV_CUDA_CHECK(cudaGetLastError());
-                for (int pass = 0; pass < 2; ++pass) {
-                    check_cublas(
-                        cublasZgemv(
-                            blas_, CUBLAS_OP_C, ng, n_sub, &c_one,
-                            reinterpret_cast<const cuDoubleComplex*>(d_sub_),
-                            ng,
-                            reinterpret_cast<const cuDoubleComplex*>(d_work_),
-                            1, &c_zero,
-                            reinterpret_cast<cuDoubleComplex*>(d_ovlp_), 1),
-                        "Zgemv ovlp");
-                    check_cublas(
-                        cublasZgemv(
-                            blas_, CUBLAS_OP_N, ng, n_sub, &c_mone,
-                            reinterpret_cast<const cuDoubleComplex*>(d_sub_),
-                            ng,
-                            reinterpret_cast<const cuDoubleComplex*>(d_ovlp_),
-                            1, &c_one,
-                            reinterpret_cast<cuDoubleComplex*>(d_work_), 1),
-                        "Zgemv project-out");
-                }
-
-                check_cublas(
-                    cublasDznrm2(
-                        blas_dev_, ng,
-                        reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
-                        d_nrm_ + 2),
-                    "Dznrm2 delta");
+                project(d_work_, d_nrm_ + 2);
                 k_append<<<n_blocks(ng), kBlock, 0, stream_>>>(
                     d_work_, d_nrm_, ng, d_sub_ + std::size_t(n_sub) * ng,
-                    d_accept_);
+                    d_accept_, tolerance);
                 ATV_CUDA_CHECK(cudaGetLastError());
                 int accept = 0;
                 ATV_CUDA_CHECK(cudaMemcpyAsync(&accept, d_accept_, sizeof(int),

@@ -666,10 +666,26 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             den.exchange_correlation();
             den.assemble_veff();
         };
-        loop_->diagonalize = [&](int) {
+        // Tighten the retained block as the density settles. Only a
+        // full-accuracy sweep may satisfy the unmixed density test.
+        const double final_target = std::min(1e-6, .1 * tol);
+        const int limit = budget < 0 ? max_iter : budget;
+        // Only the four built-in phases and the default convergence check
+        // can guarantee that a trial density is never published as final.
+        const bool trial = criteria_.size() == 1 && this->mounted().size() == 4;
+        double target = trial ? 1e-4 : final_target;
+        loop_->diagonalize = [&](int iter) {
+            // Use the previous iteration's published residual. Once full
+            // refinement starts, keep it even if the residual rebounds.
+            if (iter + 1 >= limit)
+                target = final_target;
+            else if (iter > 0 && target != final_target) {
+                const double d = this->metrics_.residual;
+                target = d <= tol ? final_target : std::min(1e-4, d);
+            }
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, iter > 0, target);
                 bands.store(ik, ws.eigenvalues, n_bands);
                 solver.stash_ritz();
             }
@@ -718,7 +734,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                 / cpu::pw::qe_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid));
+            loop_->gate = conv.step(AccReal(s.resid)) && target == final_target;
         };
         drive_stages_(ctx, device, budget);
     } else {
