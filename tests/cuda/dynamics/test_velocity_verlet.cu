@@ -80,8 +80,6 @@ cpu::Frame movers(const cpu::Box& box) {
     return f;
 }
 
-constexpr bool kMixedIntegration = !std::is_same_v<cuda::mixed_t, float>;
-
 /// @brief Host frame of `n` atoms in an orthorhombic box of edge `L`.
 cpu::Frame precision_frame(int n, double L) {
     cpu::Frame f(n);
@@ -160,8 +158,6 @@ TEST(VelocityVerlet, LaunchWrapsAndCountsImagesInTriclinicCell) {
 }
 
 TEST(VelocityVerlet, LaunchWrapKeepsSubUlpOffset) {
-    if constexpr (!kMixedIntegration)
-        GTEST_SKIP() << "single mode integrates in FP32 by contract";
     constexpr double L = 40.0, dt = 1.0, v = 5.0e-7;
     cpu::Frame host = precision_frame(1, L);
     host.span(kAtom_x)[0] = L - 2.0e-7;
@@ -177,9 +173,13 @@ TEST(VelocityVerlet, LaunchWrapKeepsSubUlpOffset) {
     vv.launch({ctx, d, slot_of(md::Phase::initial_integrate), 0});
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     cuda::to_cpu(d, host);
-    // Crossing the face wraps to 3e-7 A; the correction column keeps it.
-    EXPECT_NEAR(host.span(kAtom_x)[0], 3.0e-7, 1.0e-12);
-    EXPECT_EQ(host.span(kAtom_vx)[0], v); // zero force: velocity untouched
+    // FP64 integration retains the offset. In FP32 the input rounds to L;
+    // the drift is below half an ulp there and wraps exactly to zero.
+    const cuda::mixed_t after = cuda::mixed_t(L - 2.0e-7) + cuda::mixed_t(v);
+    EXPECT_EQ(host.span(kAtom_image)(0, 0), 1);
+    EXPECT_NEAR(host.span(kAtom_x)[0], after - L, 1.0e-12);
+    EXPECT_EQ(host.span(kAtom_vx)[0],
+              cuda::mixed_t(v)); // zero force: velocity untouched
     cudaStreamDestroy(stream);
     cuda::destroy(d);
 }
