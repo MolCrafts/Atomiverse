@@ -46,6 +46,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "atomiverse/core/force_tolerances.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
@@ -90,21 +91,10 @@ class ForceConverged : public Criterion {
     /// @param s Iteration index, frame, context, metrics.
     /// @return `Converged` if every criterion holds, else `Continue`.
     Verdict verdict(const LoopState& s) override {
-        const ConvergenceMetrics& m = s.metrics;
-        // Judge the METRICS — never the iteration counter. Whether a displacement is
-        // meaningful is a fact only the component knows (it has the previous geometry),
-        // and it says so in `has_displacement`. A criterion that second-guesses this with
-        // `iteration == 0` gets it wrong, and I know because I wrote that first: in the
-        // minimizer phase order the optimizer has ALREADY taken a step by the time
-        // `convergence_check` runs, so driver-iteration 0 is not the optimizer's first
-        // step. Skipping the displacement test there declared an untouched lattice
-        // converged, having moved nothing.
-        const bool disp_ok = !m.has_displacement
-                             || (m.max_displacement < max_dtol_
-                                 && m.rms_displacement < rms_dtol_);
-        const bool ok = m.max_force < ftol_ && m.rms_force < rms_ftol_
-                        && disp_ok && m.energy_change < etol_;
-        return ok ? Verdict::Converged : Verdict::Continue;
+        return meets_force_tolerances(s.metrics, ftol_, rms_ftol_, max_dtol_,
+                                      rms_dtol_, etol_)
+                   ? Verdict::Converged
+                   : Verdict::Continue;
     }
 
   private:
