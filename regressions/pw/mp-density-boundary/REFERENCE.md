@@ -591,3 +591,65 @@ against the diagnostic solver. The retry restored the production solver
 before that rebuild. In the first job CUDA was 1.14x slower than CPU on
 reference, 1.07x slower than CPU on plus-xx and 1.15x slower than CPU on
 minus-xx. A consistent CUDA advantage over CPU remains unverified.
+
+### Warp reduction for the common chemical potential (A100)
+
+The second lazy-loading reference process in Tack `c-545c5679-a80`
+(`mp-boundary-cuda-profile-a1r`, succeeded) took 545 ms overall. CUDA
+context creation took 231 ms and the remaining wait for host preparation
+was under 1 ms. Density setup took 7 ms. Of 50 ms for Γ setup, cuSOLVER
+creation and workspace sizing took 0.93 ms, orbital FFT planning 0.65 ms,
+capture including first library calls 45.73 ms and instantiation of the
+unconditional graph 0.74 ms. SCF and retrieval took 32 ms. The eager-loading
+process took 1585 ms overall, including 742 ms for density setup. These
+instrumented runs include loader diagnostics and are separate from the
+acceptance measurements. The production path leaves module loading to CUDA
+and retains the density resources used by fallback paths.
+
+QE 7.6 `PW/src/efermig.f90` uses a common root for both spins.
+For B retained bands per spin, lane i holds level εᵢ for i < 2B and
+contributes zero otherwise. With aᵢ = (εᵢ − μ)/σ and
+kᵢ = exp(−aᵢ²)/√π, the warp reduces
+
+```text
+r   = Σ [erfc(aᵢ)/2 − aᵢ kᵢ/2] − N
+r′  = Σ (3/2 − aᵢ²) kᵢ/σ
+r″  = Σ aᵢ (5 − 2 aᵢ²) kᵢ/σ².
+```
+
+The Gaussian seed omits the MP term. All lanes receive the same FP64 sums,
+so they follow the same safeguarded Newton steps on r² and the same fallback
+bisection. This evaluates the signed weights of QE `PW/src/gweights.f90`
+and `Modules/wgauss.f90` with O(B) work per trial and a five-stage reduction
+for at most 32 levels. The final count, moment, band energy and entropy
+retain their serial order and the count check remains 1e−10 electrons.
+The unit checks the ten-level deck and a 32-level spectrum at σ = 0.25 Ha
+against the CPU Hamiltonian, Davidson eigenvalues and signed filling.
+
+Tack `c-5c2d1615-b9d` (`mp-boundary-cuda-implement-a1r`, succeeded)
+passed 59 scoped tests. Excluding lane 31 in a separate build triggered the
+electron-count check. The clipped compressed control exhausted 250 steps
+with 36 late sign crossings at point 7844. All five signed CPU solves had
+maximum Ritz residual below 8.90e−11 Ha. Both strains preserved the wave
+sphere and changed the density sphere. The fixed-basis xx derivatives were
+−0.0452796160071 on CPU and −0.0452796160065 on CUDA, compared with the
+analytic reference −0.0452792105381 eV/Å³.
+
+Across all nine samples, maximum absolute differences from live QE 7.6 for
+either backend were below 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr
+over nine forces and 1.475e−6 eV/Å³ over six stresses. CPU–CUDA differences
+were below 3.56e−15, 1.43e−13 and 1.18e−13 in the same units.
+See `tensor/warp-qe-pins.json`, `tensor/warp-diagnostics.json` and
+`tensor/warp-measurements.jsonl` for the hashes, diagnostics, full vectors
+and individual samples.
+
+Whole-process medians in seconds for three fresh processes per deck, one MPI
+rank and one thread each for OpenMP, OpenBLAS and MKL follow.
+
+| State | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.5547 / 0.5608 / 0.5190 | 9.91x faster than QE | 10.70x faster than QE | 1.08x faster than CPU |
+| plus-xx | 5.5794 / 0.5601 / 0.5335 | 9.96x faster than QE | 10.46x faster than QE | 1.05x faster than CPU |
+| minus-xx | 5.5951 / 0.5755 / 0.5371 | 9.72x faster than QE | 10.42x faster than QE | 1.07x faster than CPU |
+
+CUDA remains below the target of 2.00x faster than CPU on every deck.

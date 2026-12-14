@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/planewave/internal/veff.cuh"
 #include <cusolverDn.h>
+#include <cooperative_groups/reduce.h>
 #include <cub/block/block_reduce.cuh>
 #include <cmath>
 #include <stdexcept>
@@ -91,38 +92,42 @@ __device__ double occupation(double arg, bool mp) {
     return mp && fabs(arg) <= 40. ? gaussian - .5 * arg * exp(-arg * arg) / sqrt(M_PI) : gaussian;
 }
 
-__device__ double count_error(const double* spectrum, int count, double width,
-                              double mu, int target, bool mp) {
-    double total = 0.;
-    for (int index = 0; index < count; ++index)
-        total += occupation((spectrum[index] - mu) / width, mp);
-    return total - target;
+// One warp covers both spin spectra. Inactive lanes contribute zero and
+// participate in every collective so the root search takes one common path.
+namespace cg = cooperative_groups;
+using SpectrumWarp = cg::thread_block_tile<32>;
+
+__device__ double count_error(SpectrumWarp warp, double level, bool active,
+                              double width, double mu, int target, bool mp) {
+    const double weight = active ? occupation((level - mu) / width, mp) : 0.;
+    return cg::reduce(warp, weight, cg::plus<double>{}) - target;
 }
 
-__device__ double shared_mu(const double* spectrum, int count, double width,
-                            int target, double lower, double upper) {
+__device__ double shared_mu(SpectrumWarp warp, double level, bool active,
+                            double width, int target, double lower, double upper) {
     double mu = 0.;
     for (int pass = 0; pass < 2; ++pass) {
         double low = lower, high = upper;
         for (int step = 0; step < 200; ++step) {
             mu = .5 * low + .5 * high;
-            const double error = count_error(spectrum, count, width, mu, target, pass);
+            const double error = count_error(warp, level, active, width, mu, target, pass);
             if (fabs(error) <= 1e-10 || mu == low || mu == high) break;
             if (error < 0.) low = mu;
             else high = mu;
         }
         if (pass) return mu;
         for (int step = 0; step < 100; ++step) {
-            const double error = count_error(spectrum, count, width, mu, target, true);
+            const double error = count_error(warp, level, active, width, mu, target, true);
             if (fabs(error) <= 1e-10) return mu;
-            double first = 0., second = 0.;
-            for (int index = 0; index < count; ++index) {
-                const double arg = (spectrum[index] - mu) / width;
-                if (fabs(arg) > 40.) continue;
+            const double arg = (level - mu) / width;
+            double slope = 0., curvature = 0.;
+            if (active && fabs(arg) <= 40.) {
                 const double kernel = exp(-arg * arg) / sqrt(M_PI);
-                first += (1.5 - arg * arg) * kernel / width;
-                second += arg * (5. - 2. * arg * arg) * kernel / (width * width);
+                slope = (1.5 - arg * arg) * kernel / width;
+                curvature = arg * (5. - 2. * arg * arg) * kernel / (width * width);
             }
+            const double first = cg::reduce(warp, slope, cg::plus<double>{});
+            const double second = cg::reduce(warp, curvature, cg::plus<double>{});
             const double denominator = fabs(first * first + error * second);
             if (!(denominator > 0.) || !isfinite(denominator)) break;
             double delta = error * first / denominator;
@@ -130,7 +135,7 @@ __device__ double shared_mu(const double* spectrum, int count, double width,
             for (int trial = 0; trial < 30; ++trial, delta *= .5) {
                 const double next = mu - delta;
                 if (next >= lower && next <= upper &&
-                    fabs(count_error(spectrum, count, width, next, target, true)) < fabs(error)) {
+                    fabs(count_error(warp, level, active, width, next, target, true)) < fabs(error)) {
                     mu = next;
                     accepted = true;
                     break;
@@ -145,24 +150,25 @@ __device__ double shared_mu(const double* spectrum, int count, double width,
 __global__ void fill(const double* values, const double2* diagnostics,
                      const int* info, int size, int bands, double width,
                      int electrons, double* weights, Packet* packet) {
-    __shared__ double spectrum[32];
-    const int lane = threadIdx.x, count = 2 * bands;
-    if (lane < count) spectrum[lane] = values[lane / bands * size + lane % bands];
-    __syncthreads();
+    const auto warp = cg::tiled_partition<32>(cg::this_thread_block());
+    const int lane = warp.thread_rank(), count = 2 * bands;
+    const bool active = lane < count;
+    const double level = active ? values[lane / bands * size + lane % bands] : 0.;
+    const double lower = fmin(values[0], values[size]) - 10. * width;
+    const double upper = fmax(values[bands - 1], values[size + bands - 1]) + 10. * width;
+    const double mu = shared_mu(warp, level, active, width, electrons, lower, upper);
     if (lane) return;
     if (info[0] || info[1]) packet->error = 1;
-    const double lower = fmin(spectrum[0], spectrum[bands]) - 10. * width;
-    const double upper = fmax(spectrum[bands - 1], spectrum[count - 1]) + 10. * width;
-    const double mu = shared_mu(spectrum, count, width, electrons, lower, upper);
     packet->mu = mu;
     packet->count = packet->moment = packet->entropy = packet->band = 0.;
     for (int index = 0; index < count; ++index) {
-        const double arg = (spectrum[index] - mu) / width;
+        const double energy = values[index / bands * size + index % bands];
+        const double arg = (energy - mu) / width;
         const double weight = occupation(arg, true);
         weights[index] = weight;
         packet->count += weight;
         packet->moment += index < bands ? weight : -weight;
-        packet->band += weight * spectrum[index];
+        packet->band += weight * energy;
         if (fabs(arg) <= 40.)
             packet->entropy += (.25 - .5 * arg * arg) * exp(-arg * arg) / sqrt(M_PI);
         const auto errors = diagnostics[index];

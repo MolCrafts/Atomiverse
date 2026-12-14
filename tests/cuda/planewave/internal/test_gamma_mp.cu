@@ -8,7 +8,8 @@
 #include "atomiverse/electronic/smearing.h"
 #include <gtest/gtest.h>
 
-TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
+namespace {
+void check_signed_filling(int bands, double width) {
     using namespace ATV;
     namespace host = cpu::pw::internal;
     namespace device = ATV::cuda::pw::internal;
@@ -33,8 +34,6 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     host::PWSetup problem;
     host::PWWorkspace workspace;
     host::setup_pw_problem(frame, std::span{&hydrogen, 1}, 6., 1, problem, workspace);
-    constexpr int bands = 5;
-    constexpr double width = .02;
     constexpr auto xc = cpu::xc::XCType::LSDA;
     device::DeviceDensity density(problem.grid(), workspace.density().total, .35, 5,
                                   xc, true, 2, 1, 3);
@@ -127,4 +126,12 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
                 << spin << " CPU mode " << mode;
         }
     }
+}
+} // namespace
+
+TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
+    // Partial warp on the regression deck, then all 32 lanes with a broad
+    // distribution so even the upper retained levels enter the count.
+    check_signed_filling(5, .02);
+    check_signed_filling(16, .25);
 }
