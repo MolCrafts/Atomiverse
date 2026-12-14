@@ -149,12 +149,15 @@ class DeviceBandSolver {
     /// including its fixed |R|² residual threshold. Writes the host eigenvalues;
     /// band wavefunctions stay device-resident.
     ///
-    /// The starting subspace is copied device→device from the table
-    /// `build_kpoints` produced, so no O(n_G) array crosses PCIe here.
+    /// The starting subspace is copied device→device from the geometry
+    /// table or the preceding solve. H is reapplied with the new potential.
     ///
     /// @param eigenvalues Output eigenvalues for the bound k-point.
     /// @param max_iter Maximum Davidson expansion rounds (capped at 20).
-    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    /// @param reuse_ritz Restart from the preceding solve of the same
+    ///        single-k, fixed-occupation spin channel without rebinding grids.
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
+               bool reuse_ritz = false);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is

@@ -784,7 +784,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, n_kpts == 1 && iter > 0);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;

@@ -677,7 +677,8 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
     }
 }
 
-void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
+void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
+                             bool reuse_ritz) {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
         throw std::runtime_error(
@@ -688,16 +689,14 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
 
     eigenvalues.resize({static_cast<std::size_t>(nb)});
 
-    // ── Initial subspace ──
-    // Identical to the CPU solver, but built once per k-point by
-    // build_kpoints() rather than per SCF iteration: init_subspace() is a
-    // pure function of the geometry, so this copy is device→device and no
-    // O(n_G) array crosses PCIe here.
-    int n_sub = n_sub0_;
+    int n_sub = reuse_ritz ? nb : n_sub0_;
     int max_david = std::min(max_iter, 20);
     int cap = std::min(ng, n_sub + nb * max_david);
+    if (reuse_ritz
+        && (n_kpts_ != 1 || !d_ritz_ || cap > cap_sub_ || ng > ng_cap_))
+        throw std::logic_error("DeviceBandSolver::solve: invalid Ritz restart");
     ensure_subspace_capacity(ng, cap);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, d_sub0_,
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, reuse_ritz ? d_ritz_ : d_sub0_,
                                    static_cast<size_t>(n_sub) * ng
                                        * sizeof(cufftDoubleComplex),
                                    cudaMemcpyDeviceToDevice, stream_));
@@ -801,7 +800,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
             eigenvalues[b] = sub_eig[b];
 
         // Append preconditioned residuals (same policy/order as CPU).
-        if (idavid < max_david - 1 && n_sub < ng - 1) {
+        if (idavid < max_david - 1 && n_sub < ng) {
             int n_added = 0;
             for (int b = 0; b < nb && n_sub < ng && n_sub < cap_sub_; ++b) {
                 double eps = static_cast<double>(sub_eig[b]);

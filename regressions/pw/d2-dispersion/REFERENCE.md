@@ -183,3 +183,13 @@ O(S² + N² M) and scratch O(S² + N). The skew-cell unit comparison allows
 1e−13 absolute error in atomic units for the different summation orders.
 `forces_and_stress` shares one electronic state and adds D2 only after the
 electronic derivatives, never inside a strained electronic evaluation.
+
+For single-k restricted fixed occupations, CUDA starts the first Davidson
+solve from the geometry table. At SCF iteration t > 0 the trial basis is
+V = Ψ(t−1), the previous orthonormal Ritz columns. Copying these costs
+O(N_G N_band) on device and needs no extra storage. Recompute H(t)V and
+diagonalize V†H(t)V, expanding with the same preconditioned residuals and
+stopping tests as before. Only the starting basis changes, not the operator,
+occupations or density criterion. This avoids transforming all initial
+geometry vectors again as the potential settles. The final derivative
+solve still starts independently from the geometry table.

@@ -131,6 +131,24 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
     EXPECT_NE(own.stream(), gpu.stream);
 }
 
+TEST(DeviceBandSolver, SolveRitzRestartExpandsIntoLastModeForNewPotential) {
+    FinalDensityCase sample;
+    constexpr double coupling = 0.25;
+    std::array<double, kNr> potential;
+    for (int index = 0; index < kNr; ++index)
+        potential[index] =
+            2 * coupling * std::cos(2 * M_PI * (index % kN) / kN);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(sample.veff, potential.data(),
+                                   kNr * sizeof(double), cudaMemcpyHostToDevice,
+                                   sample.gpu.stream));
+    sample.solver.solve(sample.eigenvalues, 20, true);
+    const auto& kinetic = sample.mesh.gv_k[0].ekin;
+    const double lowest =
+        0.5 * (kinetic[1] - std::hypot(kinetic[1], 2 * coupling));
+    EXPECT_NEAR(sample.eigenvalues[0], lowest, 1e-12);
+    EXPECT_NEAR(sample.eigenvalues[1], kinetic[2], 1e-12);
+}
+
 // An isolated tiny occupation survives the exact final density (to grid and
 // integral precision) while the legacy path drops it entirely.
 TEST(DeviceBandSolver, AccumulateFinalDensityRetainsIsolatedTinyTails) {
