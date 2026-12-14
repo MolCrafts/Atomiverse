@@ -7,24 +7,14 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 · 2026-12-14 · `dev` at `78d30e253`: **50 open** = one kept
-continuation plus **49 ranked pending**. Count the two blocked stress
+Wave 1 · 2026-12-14 · `dev` at `78d30e253`: **49 open** = one kept
+continuation plus **48 ranked pending** (original ranks 2–49). Count the two blocked stress
 branches once each, not again for their historical attempts. Exclude
 PRs #32–37 (KB force, NLCC, MP density boundary, device synchronization,
 periodic dispersion and f projectors). Rank 49 adds a distinct PZ81
 Hamiltonian; it is neither the VWN5 default for LSDA nor rank 23's PW92.
 
-**Continue first:** `pw-d2-dispersion` stays in `## in_progress` on
-`autodev/pw-d2-dispersion` at `5576292b0`. Create the missing skew displaced
-PBE SiC on/off decks with explicit species parameters, extend the offline
-capture and add `periodic_d2_bench` there. Recheck the seven water controls;
-they cannot qualify SiC. Compare the London correction as well as totals
-(`forces.f90:force_london`, `stress.f90:stres_london`).
-
-**Parallel selection:** rank 1 alongside D2. D2 owns both PW public headers and
-solvers, CPU `internal/scf_loop.cpp`, London files, both CMake tables,
-public solver tests, common periodic harness, API and roadmap pages. Leave
-those untouched. The stress work needs public dispatch or integration of
+The stress work needs public dispatch or integration of
 the kept solver branches. On dev see `src/cpu/planewave/pw_solver.cpp:1108`
 and `src/cuda/planewave/pw_solver.cu:82`. Ranks 2–5 and 8–9 partition
 that backlog; do not count umbrella items or numerical strain as closure.
@@ -40,29 +30,9 @@ requires proof of no strain fallback, plus independent full-SCF deformation
 and rotation checks. CUDA must also be at least 1.20x faster than QE.
 Report speed separately from step status; only the workflow judges speed.
 Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
-qualified. Source checked at tag `qe-7.6` (`9f93dde`). For this wave use
-one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Run
-`/usr/local/bin/pw.x -in qe.in` in each variant directory and the matching
-`./periodic_d2_bench` or `./nc_upf_v1_bench` with `--backend cpu|cuda --input qe.in`
-(planned interfaces; build the legacy reader driver outside the common harness).
-Pin raw QE output offline. For D2 check nonzero on/off differences as well
-as absolute totals. For rank 1 compare both file encodings to live QE.
+qualified. Source checked at tag `qe-7.6` (`9f93dde`). Use one MPI rank,
+OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Pin raw QE output offline.
 
-1. `pw-nc-upf-v1` (cpu, cuda) — Read positional scalar NC UPF v1 directly
-   through the existing builtin provider. Despite its name, `read_upf_v1`
-   requires XML attributes at `src/cpu/planewave/internal/upf_reader.cpp:179`
-   and on beta records. Follow `upflib/read_upf_v1.f90:read_pseudo_header`,
-   `read_pseudo_nl` and `read_pseudo_pswfc`: preserve projector lengths,
-   symmetric sparse DIJ, orbitals and units. Reject malformed or unsupported
-   channels. Own only that reader, its registered `test_upf_reader.cpp`,
-   `regressions/pw/nc-upf-v1/` and `tools/qe_oracle/inputs/pw-nc-upf-v1/`.
-   Use displaced skew PBE Si₂ at Γ and 2×2×2 with equivalent positional
-   and XML files, nonzero off-diagonal coupling, forces and shear. Time
-   direct v1 solves, not preconversion; verify CUDA consumes the same data.
-   The provider calls the reader at `norm_conserving_potential.cpp:71`;
-   the unit is registered at `tests/CMakeLists.txt:457`. Keep the standalone
-   benchmark source in the case directory. Pin both encodings independently
-   and check that dropping the cross term changes the result.
 2. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
@@ -257,10 +227,27 @@ as absolute totals. For rank 1 compare both file encodings to live QE.
 
 ## in_progress
 
-- `pw-d2-dispersion` (cpu, cuda) — 2026-12-14, wave 4, rank 2, attempt 1
-  (verify). Continue next wave on `autodev/pw-d2-dispersion` at `5576292b0`.
-  Add the missing skew displaced PBE SiC deck with explicit species parameters
-  and `periodic_d2_bench`, then verify SiC. The water results do not qualify SiC.
+- `pw-nc-upf-v1` (cpu, cuda) — 2026-12-14, wave 1, rank 1, attempt 1.
+  Continue next wave on `autodev/pw-nc-upf-v1` at `4deb2dfd7`. The speed
+  gate remains open. CPU was 6.05x slower than QE 7.6. CUDA was 5.17x faster
+  than CPU and 1.17x slower than QE. Both must be at least 1.20x faster
+  than QE. Retain the positional and XML Si₂ comparisons at Γ and 2×2×2
+  in `regressions/pw/nc-upf-v1/` and time direct v1 solves.
+  - Tack `pw-nc-upf-v1-both-verify` — `c-9fa79bf4-742`,
+    `JOB_STATE_SUCCEEDED`, run `df507ac9922a4079be09d3b45ce3a7e3`.
+
+## done
+
+- `pw-d2-dispersion` (cpu, cuda) — 2026-12-14, wave 1.
+  Kept branch `autodev/pw-d2-dispersion` at `9a7ac8038`, still unmerged.
+  Verified skew displaced PBE SiC. Accuracy was exact. CPU was 2.89x faster
+  than QE 7.6. CUDA was 1.50x faster than CPU and 4.32x faster than QE.
+  Both cleared the target of 1.20x faster than QE. CUDA ran 1.14x faster
+  than its first optimization baseline and 1.07x faster than its second.
+  - Tack `pw-d2-dispersion-both-verify3` — `c-798a78be-eef`,
+    `JOB_STATE_SUCCEEDED`, run `5234920f91f343ac922f9fb33f4a7fb5`.
+
+  Earlier wave 4 water verification at `5576292b0` on 2026-12-14.
   All eight scoped unit tests passed. CPU and CUDA passed all seven D2 decks,
   covering cross-boundary pairs, scaling, cutoff, self images, shear and
   dispersion-off controls. Live QE 7.6 reproduced the archived pins exactly.
@@ -270,8 +257,6 @@ as absolute totals. For rank 1 compare both file encodings to live QE.
   - D2 off: CPU 3.53x faster than QE; CUDA 5.19x faster than QE and 1.47x faster than CPU.
   - Tack `pw-d2-dispersion-cuda-verify` — `c-39c789a4-086`, `JOB_STATE_SUCCEEDED`.
     Build tree cleaned; verification left the worktree unchanged.
-
-## done
 
 - `pw-nc-f-projectors` (cpu, cuda) — 2026-12-14, wave 1, rank 1.
   Kept branch `autodev/pw-nc-f-projectors` at `5097c9929`, not merged into
