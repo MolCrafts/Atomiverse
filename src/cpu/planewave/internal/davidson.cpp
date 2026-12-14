@@ -5,6 +5,7 @@
 /// internal/pw_subspace.cpp, shared with the CUDA band solver.
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include <algorithm>
 #include <array>
@@ -15,8 +16,6 @@
 #include <stdexcept>
 #include <vector>
 #include <xtensor-blas/xblas.hpp>
-#include <xtensor/containers/xadapt.hpp>
-#include <xtensor/views/xview.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -183,15 +182,20 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
-        const std::array<std::size_t, 2> shape{static_cast<std::size_t>(n_sub),
-                                               static_cast<std::size_t>(ng)};
-        const auto V = xt::adapt(sub_vectors, shape);
-        const auto HV = xt::adapt(H_sub_vectors, shape);
-        linalg::CplxMatrix Hs = xt::linalg::dot(xt::conj(V), xt::transpose(HV));
+        constexpr double one[] = {1, 0}, zero[] = {0, 0};
+        const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
+        const auto* applied =
+            reinterpret_cast<const double*>(H_sub_vectors.data());
+        const auto size = static_cast<std::size_t>(n_sub);
+        auto Hs = linalg::CplxMatrix::from_shape({size, size});
+        zgemm_("C", "N", &n_sub, &n_sub, &ng, one, basis, &ng, applied, &ng,
+               zero, reinterpret_cast<double*>(Hs.data()), &n_sub);
         for (int mu = 0; mu < n_sub; ++mu) {
             Hs(mu, mu) = {Hs(mu, mu).real(), 0};
-            for (int nu = mu + 1; nu < n_sub; ++nu)
+            for (int nu = mu + 1; nu < n_sub; ++nu) {
+                Hs(mu, nu) = Hs(nu, mu);
                 Hs(nu, mu) = std::conj(Hs(mu, nu));
+            }
         }
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
@@ -199,28 +203,27 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
-        const linalg::CplxMatrix coefficients =
-            xt::transpose(xt::view(sub_vecs, xt::all(), xt::range(0, nb)));
-        const linalg::CplxMatrix ritz = xt::linalg::dot(coefficients, V);
-        const linalg::CplxMatrix hritz = xt::linalg::dot(coefficients, HV);
+        const auto rotate = [&](const double* vectors, auto* output) {
+            zgemm_("N", "T", &ng, &nb, &n_sub, one, vectors, &ng,
+                   reinterpret_cast<const double*>(sub_vecs.data()), &n_sub,
+                   zero, reinterpret_cast<double*>(output), &ng);
+        };
+        rotate(basis, ws.wfc.data());
 
         // Compute residuals and check convergence
         std::vector<std::complex<AccReal>> residuals(nb * ng);
+        rotate(applied, residuals.data());
         std::vector<AccReal> residual_norm2(nb, 0);
         for (int b = 0; b < nb; ++b) {
             // R = H·ψ - ε·ψ
             for (int ig = 0; ig < ng; ++ig) {
                 auto& R = residuals[b * ng + ig];
-                R = hritz(b, ig) - sub_eig[b] * ritz(b, ig);
+                R -= sub_eig[b] * ws.wfc(b, ig);
                 residual_norm2[b] += std::norm(R);
             }
 
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
-
-            // Copy Ritz vector to wfc
-            for (int ig = 0; ig < ng; ++ig)
-                ws.wfc(b, ig) = ritz(b, ig);
         }
         if (*std::max_element(residual_norm2.begin(), residual_norm2.end())
             <= tolerance2)

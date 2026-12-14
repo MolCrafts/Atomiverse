@@ -227,3 +227,26 @@ is one fresh process in the same job, one rank, four OpenMP and BLAS threads.
 For coupled v1, CUDA was 4.74x faster than CPU at Γ and 5.36x faster than
 CPU on the full mesh, but 1.66x slower than QE and 1.01x slower than QE
 respectively. Neither backend meets the QE speed target.
+
+## CPU Davidson projection and rotation
+
+The CPU profile of the coupled 2³ case (`c-fcb07445-91f`) attributed 4,715
+samples to generic complex GEMM. The replacement preserves the existing
+Atomiverse Davidson solver's Rayleigh–Ritz operations: for
+`g` plane waves, `s` subspace vectors and `b` retained bands, form
+`V†(HV)` and rotate both `V` and `HV` by the first `b` eigenvectors `C`.
+The work remains O(g s² + g s b). ZGEMM reads each contiguous basis vector
+as a column. The projected upper triangle therefore appears in the lower
+triangle of the row-major buffer. The rotations use ordinary transpose on
+the row-major coefficient storage, not conjugate transpose, and write `VC`
+and `(HV)C` directly into the wavefunction and residual buffers. The residual
+is still `(HV)C − (VC)ε`; neither the Hamiltonian nor the stopping rule changes.
+
+Tack `c-0a4ea50d-4a3` used one MPI rank, one OpenMP and one OpenBLAS thread
+on an A100 job. Each total sums the four coupled cases (both encodings and
+meshes) in one repeat, including process startup, UPF reading, SCF, forces
+and stress. Discarding the cold repeat, the best of three totals was
+172.522 s for CPU, 33.900 s for CUDA and 22.704 s for QE. The CPU path was
+1.25x faster than the same-job baseline (215.812 s), but still 7.60x slower
+than QE. CUDA was 5.09x faster than CPU and 1.49x slower than QE. All eight
+cases and coupling differences passed on every repeat.
