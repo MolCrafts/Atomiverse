@@ -646,18 +646,18 @@ TEST(DeviceDensity, MixSpinDeviceStopPreservesAcceptedChannelsAndTotal) {
     DeviceDensity density(problem.grid(), workspace.density().total, kMixBeta,
                           kDepth, XCType::LSDA, true, 5, 3, 8);
     int* stopped = nullptr;
-    ASSERT_EQ(cudaMalloc(&stopped, sizeof(int)), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&stopped, 2 * sizeof(int)), cudaSuccess);
     std::unique_ptr<int, decltype(&cudaFree)> flag(stopped, cudaFree);
     const auto stream = density.stream();
-    ASSERT_EQ(cudaMemsetAsync(stopped, 0, sizeof(int), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(stopped, 0, 2 * sizeof(int), stream), cudaSuccess);
     for (int spin = 0; spin < 2; ++spin) {
         ASSERT_EQ(cudaMemsetAsync(density.density_accumulator(), 0,
                                   workspace.nr * sizeof(double), stream), cudaSuccess);
         density.collect_spin_out(spin);
     }
-    density.mix_spin(0, stopped);
+    density.mix_spin_device(stopped + 1, stopped);
     ASSERT_EQ(cudaMemsetAsync(stopped, 1, sizeof(int), stream), cudaSuccess);
-    density.mix_spin(1, stopped);
+    density.mix_spin_device(stopped + 1, stopped);
     const auto view = density.spin_density_device_view();
     std::vector<std::complex<double>> modes(view.count);
     for (int channel = 0; channel < 3; ++channel) {

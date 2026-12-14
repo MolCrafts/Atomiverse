@@ -22,10 +22,8 @@
 /// Synchronization: everything runs on one non-default stream owned by this
 /// object (`stream_`). Kernels, cuFFT and cuBLAS are stream-ordered; no
 /// `cudaDeviceSynchronize` is issued. The only host waits are the two
-/// stream-scoped D2H fences documented at their call sites (`mix`'s Gram
-/// readback and `reduce`'s 5-scalar readback); both are unavoidable because
-/// the Pulay coefficient solve and the SCF convergence/energy report are
-/// host decisions.
+/// stream-scoped D2H fences of the host-driven mixer and reduction.
+/// GammaMp uses mix_spin_device and reduce_spin_device instead.
 
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
@@ -150,9 +148,9 @@ __global__ void
 pw_linear_mix_kernel(cufftDoubleComplex* __restrict__ rho,
                      const cufftDoubleComplex* __restrict__ rho_old,
                      const cufftDoubleComplex* __restrict__ res, double beta,
-                     int n_g, const int* stopped) {
+                     int n_g) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n_g || (stopped && *stopped))
+    if (i >= n_g)
         return;
     rho[i].x = rho_old[i].x + beta * res[i].x;
     rho[i].y = rho_old[i].y + beta * res[i].y;
@@ -166,9 +164,13 @@ pw_pulay_combine_kernel(cufftDoubleComplex* __restrict__ rho,
                         const cufftDoubleComplex* __restrict__ res_hist,
                         const double* __restrict__ c, double beta, int n_g,
                         int m, int hist_start, int max_depth,
-                        const int* stopped) {
+                        const int* iteration, const int* stopped) {
     if (stopped && *stopped)
         return;
+    if (iteration) {
+        m = min(*iteration + 1, max_depth);
+        hist_start = (*iteration + 1 - m) % max_depth;
+    }
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
@@ -715,10 +717,11 @@ void DeviceDensity::mix(int iter) {
 
 namespace {
 __global__ void update_spin_gram(const cufftDoubleComplex* history, int count,
-                                 int depth, int newest, cufftDoubleComplex* gram,
+                                 int depth, const int* iteration, cufftDoubleComplex* gram,
                                  double* norm, const int* stopped) {
-    if (*stopped)
+    if (*stopped || blockIdx.x > *iteration)
         return;
+    const int newest = *iteration % depth;
     using Sum = cub::BlockReduce<double, kBlock>;
     __shared__ Sum::TempStorage scratch;
     const int slot = blockIdx.x;
@@ -738,10 +741,16 @@ __global__ void update_spin_gram(const cufftDoubleComplex* history, int count,
 }
 
 __global__ void joint_coefficients(const cufftDoubleComplex* gram, int depth,
-                                   int start, int size, double* coeff,
+                                   const int* iteration, double* coeff,
                                    const int* stopped) {
     if (*stopped)
         return;
+    const int size = min(*iteration + 1, depth);
+    if (size == 1) {
+        coeff[0] = 1.;
+        return;
+    }
+    const int start = (*iteration + 1 - size) % depth;
     double bordered[9][10];
     for (int skip = 0; skip < size; ++skip) {
         const int order = size - skip;
@@ -793,10 +802,13 @@ __global__ void push_spin_history(
     const cufftDoubleComplex* alpha, const cufftDoubleComplex* beta,
     const cufftDoubleComplex* out_alpha, const cufftDoubleComplex* out_beta,
     cufftDoubleComplex* inputs, cufftDoubleComplex* residuals, int count,
-    const int* stopped) {
+    int depth, const int* iteration, const int* stopped) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index >= count || *stopped)
         return;
+    const size_t offset = static_cast<size_t>(*iteration % depth) * 2 * count;
+    inputs += offset;
+    residuals += offset;
     inputs[index] = alpha[index];
     inputs[index + count] = beta[index];
     residuals[index] = {out_alpha[index].x - alpha[index].x,
@@ -825,8 +837,7 @@ __global__ void commit_spin(
 }
 
 void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
-                                const cufftDoubleComplex* input, int count,
-                                const int* stopped) {
+                                const cufftDoubleComplex* input, int count) {
     if (iter < 0 || iter == std::numeric_limits<int>::max())
         throw std::invalid_argument("PW mixer: invalid iteration");
     const size_t ng = static_cast<size_t>(count);
@@ -837,34 +848,14 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     const int hist_start = (iter + 1 > depth_) ? (iter + 1) % depth_ : 0;
 
     const auto offset = static_cast<size_t>(slot_push) * ng;
-    if (stopped) {
-        push_spin_history<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-            d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_spin_out_G_[0],
-            d_rho_spin_out_G_[1], d_rho_hist_ + offset, d_res_hist_ + offset,
-            ng0_, stopped);
-        input = d_rho_hist_ + offset;
-        update_spin_gram<<<m, kBlock, 0, stream_>>>(
-            d_res_hist_, count, depth_, slot_push, d_gram_, d_scalars_ + 4, stopped);
-    } else {
-        pw_push_history_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-            output, input, count, d_res_hist_ + offset, d_rho_hist_ + offset);
-    }
+    pw_push_history_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
+        output, input, count, d_res_hist_ + offset, d_rho_hist_ + offset);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     if (m < 2) {
         // CPU's `depth < 2` branch: plain linear mixing.
         pw_linear_mix_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-            output, input, d_res_hist_ + offset, mix_beta_, count, stopped);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        return;
-    }
-
-    if (stopped) {
-        joint_coefficients<<<1, 1, 0, stream_>>>(
-            d_gram_, depth_, hist_start, m, d_coeff_, stopped);
-        pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-            output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, m,
-            hist_start, depth_, stopped);
+            output, input, d_res_hist_ + offset, mix_beta_, count);
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -926,7 +917,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
 
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
         output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, m,
-        hist_start, depth_, nullptr);
+        hist_start, depth_, nullptr, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1353,22 +1344,35 @@ void DeviceDensity::prepare_spin_mix() {
                  "restore pointer mode");
 }
 
-void DeviceDensity::mix_spin(int iter, const int* stopped) {
+void DeviceDensity::mix_spin_device(const int* iteration, const int* stopped) {
+    if (!spin_ || depth_ > 8 || !iteration || !stopped)
+        throw std::invalid_argument("PW device spin mixer: invalid state or depth");
+    // A captured launch has fixed dimensions. Ignore unfilled Gram slots
+    // during warmup, then overwrite only the oldest column and its transpose.
+    const int count = 2 * ng0_;
+    push_spin_history<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_spin_out_G_[0],
+        d_rho_spin_out_G_[1], d_rho_hist_, d_res_hist_, ng0_, depth_,
+        iteration, stopped);
+    update_spin_gram<<<depth_, kBlock, 0, stream_>>>(
+        d_res_hist_, count, depth_, iteration, d_gram_, d_scalars_ + 4, stopped);
+    joint_coefficients<<<1, 1, 0, stream_>>>(
+        d_gram_, depth_, iteration, d_coeff_, stopped);
+    pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
+        d_spin_residual_, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count,
+        0, 0, depth_, iteration, stopped);
+    commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_,
+        d_rho_spin_G_old_[0], d_rho_spin_G_old_[1], d_rho_G_old_,
+        d_spin_residual_, ng0_, stopped);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void DeviceDensity::mix_spin(int iter) {
     if (iter < 0 || iter == std::numeric_limits<int>::max())
         throw std::invalid_argument("PW spin mixer: invalid iteration");
     if (!spin_)
         throw std::runtime_error("PW spin mixer: not a spin density object");
-    if (stopped) {
-        if (depth_ > 8)
-            throw std::invalid_argument("PW device spin mixer: depth exceeds 8");
-        mix_density(iter, d_spin_residual_, nullptr, 2 * ng0_, stopped);
-        commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-            d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_,
-            d_rho_spin_G_old_[0], d_rho_spin_G_old_[1], d_rho_G_old_,
-            d_spin_residual_, ng0_, stopped);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        return;
-    }
     prepare_spin_mix();
 
     // Preserve the previous total density for the existing energy bookkeeping;

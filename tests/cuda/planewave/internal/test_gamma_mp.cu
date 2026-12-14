@@ -37,7 +37,7 @@ void check_signed_filling(int bands, double width) {
     constexpr auto xc = cpu::xc::XCType::LSDA;
     device::DeviceDensity density(problem.grid(), workspace.density().total, .35, 5,
                                   xc, true, 2, 1, 3);
-    device::GammaMp solver(density, problem, bands, width);
+    device::GammaMp solver(density, problem, bands, width, 1, 1e-9);
     cpu::pw::PWResult result;
     double residual = 0.;
     const auto state = solver.retrieve(result, residual);
@@ -98,6 +98,7 @@ void check_signed_filling(int bands, double width) {
     const auto& wave = problem.mesh.gv_k[0];
     const auto& sphere = problem.gv0;
     std::vector<std::complex<double>> density_modes(sphere.count());
+    std::vector<std::complex<double>> mixed(2 * sphere.count());
     for (int spin = 0; spin < 2; ++spin) {
         ASSERT_EQ(cudaMemcpy(density_modes.data(), state.density[spin],
                              density_modes.size() * sizeof(density_modes[0]),
@@ -120,11 +121,30 @@ void check_signed_filling(int bands, double width) {
                     }
                 }
             }
+            const auto initial = workspace.rho_spin_G[spin][mode];
+            mixed[spin * sphere.count() + mode] =
+                initial + .35 * (cpu_sum / problem.ions.vol_bohr - initial);
             EXPECT_LT(std::abs(density_modes[mode] - sum / problem.ions.vol_bohr), 1e-12)
                 << spin << " mode " << mode;
             EXPECT_LT(std::abs(density_modes[mode] - cpu_sum / problem.ions.vol_bohr), 1e-10)
                 << spin << " CPU mode " << mode;
         }
+    }
+
+    // One bounded step tests the WHILE exit and the first joint commit.
+    // The unconditional refresh must leave the accepted channels untouched.
+    solver.launch();
+    solver.retrieve(result, residual);
+    EXPECT_EQ(result.iterations, 1);
+    EXPECT_FALSE(result.converged);
+    const auto accepted = density.spin_density_device_view();
+    for (int spin = 0; spin < 2; ++spin) {
+        ASSERT_EQ(cudaMemcpy(density_modes.data(), accepted.rho[spin],
+                             density_modes.size() * sizeof(density_modes[0]),
+                             cudaMemcpyDeviceToHost), cudaSuccess);
+        for (int mode = 0; mode < sphere.count(); ++mode)
+            EXPECT_LT(std::abs(density_modes[mode] - mixed[spin * sphere.count() + mode]),
+                      1e-10) << spin << " mixed CPU mode " << mode;
     }
 }
 } // namespace

@@ -300,9 +300,8 @@ The Gaussian seed, safeguarded squared-count refinement and sign-bracket
 fallback follow the CPU `find_fermi_level` convention corresponding to QE
 `efermig` above. The orbital density is `Σ f |FFT⁻¹ C|² / Ω` per spin,
 including negative tails. Convergence uses the undamped joint spin norm,
-two warmup steps and the original tolerance. After acceptance the device
-conditional graph skips the band and XC work; remaining bounded mixer
-launches cannot overwrite the accepted density. One unconditional graph
+two warmup steps and the original tolerance. The device WHILE graph exits
+after committing the accepted density or reaching the iteration limit. One unconditional graph
 refresh at this density supplies the energy, both spin counts, signed
 kinetic weights, orbital densities, forces and all six virial components.
 No host eigenvalue, Gram matrix or residual is read during iteration.
@@ -653,3 +652,51 @@ rank and one thread each for OpenMP, OpenBLAS and MKL follow.
 | minus-xx | 5.5951 / 0.5755 / 0.5371 | 9.72x faster than QE | 10.42x faster than QE | 1.07x faster than CPU |
 
 CUDA remains below the target of 2.00x faster than CPU on every deck.
+
+### Device-controlled Γ MP1 iteration
+
+The default bounded solver launches one CUDA WHILE graph. At zero-based
+step t the first child evaluates the two Hamiltonians, shared chemical
+potential and signed orbital densities. The mixer writes the concatenated
+input and residual to slot `t mod d` for history depth d. The active length
+is `m = min(t + 1, d)` and the oldest slot is `(t + 1 − m) mod d`.
+Only m blocks contribute to the newest Gram row. For m = 1 the coefficient
+is exactly one. Otherwise the same bordered solve and oldest-first sum as
+the CPU mixer give the next input. Thus ring wrap does not change the
+ordering or the undamped norm used by the CPU convergence check.
+
+After the commit the device increments the completed step count and
+continues only while there is no error, the count is below the caller's
+limit (250 here), and convergence has not been reached. The first eligible
+stop is step three. The unconditional child runs once more outside the loop
+to refresh orbitals at the accepted density without advancing the ring.
+This keeps the active-step cost above and reduces host iteration launches
+from O(limit) to O(1). The one-step unit compares the committed spin modes
+with the linear mix of the initial density and the independent CPU Davidson
+convolution, including after the refresh.
+
+Tack A100 job `c-16bdbfcb-263` (`pw-mp-density-boundary-cuda-port-a16`,
+succeeded) passed eight scoped units. Changing the loop bound from `<` to
+`<=` in a separate build made the one-step unit report two iterations and
+a wrong mixed density. In five instrumented reference processes per graph,
+median Γ setup took 48.65 ms for WHILE and 49.45 ms for the IF graph at
+`d37d3b1ff`. SCF through retrieval took 20.45 ms and 28.59 ms respectively.
+WHILE was 1.40x faster than IF for that interval.
+
+Both backends converged in 18, 18 and 19 steps respectively. Across nine
+fresh-process comparisons, maximum absolute CUDA errors against live QE 7.6
+were below 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr over nine force
+components and 1.475e−6 eV/Å³ over six stresses. Against CPU the respective
+bounds were 3.56e−15, 1.43e−13 and 1.18e−13. The fixed-basis CUDA xx
+derivative was −0.0452796160065 eV/Å³.
+
+Whole-process medians in seconds for three production runs per cell used
+one MPI rank and one thread each for OpenMP, OpenBLAS and MKL.
+
+| Cell | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.3746 / 0.5652 / 0.5691 | 9.51x faster than QE | 9.44x faster than QE | 1.01x slower than CPU |
+| plus-xx | 5.3655 / 0.5702 / 0.6332 | 9.41x faster than QE | 8.47x faster than QE | 1.11x slower than CPU |
+| minus-xx | 5.4918 / 0.5858 / 0.5479 | 9.37x faster than QE | 10.02x faster than QE | 1.07x faster than CPU |
+
+The whole-process target of 2.00x faster than CPU remains open on all cells.

@@ -361,7 +361,7 @@ void PW::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         else
             this->step_borrowed_(ctx, frame, iter);
         if (loop_->retrieve)
-            continue;
+            break; // One graph launch owns the entire device iteration budget.
         this->metrics_.energy = result_.energy_ha * units::kHartreeInEv;
         this->metrics_.energy_change =
             iter == 0 ? std::numeric_limits<double>::infinity()
@@ -490,8 +490,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                             prob.mesh.kb_proj_k[0].end(),
                             [](const auto& atom) { return atom.empty(); });
     if (direct)
-        gamma = std::make_unique<internal::GammaMp>(den, prob, n_bands,
-                                                    degauss_ha);
+        gamma = std::make_unique<internal::GammaMp>(
+            den, prob, n_bands, degauss_ha, budget < 0 ? max_iter : budget, tol);
 #endif
     std::unique_ptr<internal::DeviceBandSolver> solver;
     auto prepare_solver = [&] {
@@ -527,8 +527,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     AccReal mu_ha = 0, n_occ_total = 0;
 #ifndef ATV_GPU_HIP
     if (direct) {
-        loop_->diagonalize = [&](int) { gamma->diagonalize(); };
-        loop_->mix = [&](int iteration) { gamma->mix(iteration, tol); };
+        loop_->diagonalize = [&](int) { gamma->launch(); };
         loop_->retrieve = [&] {
             final_gamma = gamma->retrieve(result_, this->metrics_.residual);
         };
