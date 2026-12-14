@@ -13,10 +13,14 @@
 #include <cstring>
 #include <fftw3.h>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <xtensor-blas/xblas.hpp>
-#include <xtensor/containers/xadapt.hpp>
-#include <xtensor/views/xview.hpp>
+
+extern "C" void zgemm_(const char*, const char*, const int*, const int*,
+                       const int*, const double*, const double*, const int*,
+                       const double*, const int*, const double*, double*,
+                       const int*);
 
 namespace ATV {
 namespace cpu {
@@ -165,7 +169,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                                         ws.wfc, nb, sub_vectors);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
-    std::vector<bool> H_computed(n_sub, false);
+    linalg::CplxMatrix projected;
+    int computed = 0;
+    constexpr double one[] = {1., 0.}, zero[] = {0., 0.};
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -173,63 +179,71 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
-        for (int j = 0; j < n_sub; ++j) {
-            if (H_computed[j])
-                continue;
+        for (int j = computed; j < n_sub; ++j) {
             apply_hamiltonian(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
                               work_buf);
-            H_computed[j] = true;
         }
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
-        const std::array<std::size_t, 2> shape{static_cast<std::size_t>(n_sub),
-                                               static_cast<std::size_t>(ng)};
-        const auto V = xt::adapt(sub_vectors, shape);
-        const auto HV = xt::adapt(H_sub_vectors, shape);
-        linalg::CplxMatrix Hs = xt::linalg::dot(xt::conj(V), xt::transpose(HV));
-        for (int mu = 0; mu < n_sub; ++mu) {
-            Hs(mu, mu) = {Hs(mu, mu).real(), 0};
-            for (int nu = mu + 1; nu < n_sub; ++nu)
-                Hs(nu, mu) = std::conj(Hs(mu, nu));
+        const auto size = static_cast<std::size_t>(n_sub);
+        const int added = n_sub - computed;
+        auto Hs = linalg::CplxMatrix::from_shape({size, size});
+        for (int row = 0; row < computed; ++row)
+            std::copy_n(projected.data() + row * computed, computed,
+                        Hs.data() + row * size);
+        const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
+        const auto* new_action = H_sub_vectors.data() + computed * std::size_t(ng);
+        zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
+               reinterpret_cast<const double*>(new_action), &ng, zero,
+               reinterpret_cast<double*>(Hs.data() + computed * size), &n_sub);
+        for (int col = computed; col < n_sub; ++col) {
+            Hs(col, col) = {Hs(col, col).real(), 0};
+            for (int row = 0; row < col; ++row) {
+                Hs(row, col) = Hs(col, row);
+                Hs(col, row) = std::conj(Hs(row, col));
+            }
         }
+        projected = std::move(Hs);
+        computed = n_sub;
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
-        linalg::eigh_hermitian(Hs, sub_eig, sub_vecs);
+        linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
-        const linalg::CplxMatrix coefficients =
-            xt::transpose(xt::view(sub_vecs, xt::all(), xt::range(0, nb)));
-        const linalg::CplxMatrix ritz = xt::linalg::dot(coefficients, V);
-        const linalg::CplxMatrix hritz = xt::linalg::dot(coefficients, HV);
+        const auto* coefficients =
+            reinterpret_cast<const double*>(sub_vecs.data());
+        const auto* action =
+            reinterpret_cast<const double*>(H_sub_vectors.data());
+        std::vector<std::complex<AccReal>> residuals(nb * ng);
+        zgemm_("N", "T", &ng, &nb, &n_sub, one, basis, &ng, coefficients,
+               &n_sub, zero, reinterpret_cast<double*>(ws.wfc.data()), &ng);
+        zgemm_("N", "T", &ng, &nb, &n_sub, one, action, &ng, coefficients,
+               &n_sub, zero, reinterpret_cast<double*>(residuals.data()), &ng);
 
         // Compute residuals and check convergence
-        std::vector<std::complex<AccReal>> residuals(nb * ng);
         std::vector<AccReal> residual_norm2(nb, 0);
         for (int b = 0; b < nb; ++b) {
             // R = H·ψ - ε·ψ
             for (int ig = 0; ig < ng; ++ig) {
                 auto& R = residuals[b * ng + ig];
-                R = hritz(b, ig) - sub_eig[b] * ritz(b, ig);
+                R -= sub_eig[b] * ws.wfc(b, ig);
                 residual_norm2[b] += std::norm(R);
             }
 
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
-
-            // Copy Ritz vector to wfc
-            for (int ig = 0; ig < ng; ++ig)
-                ws.wfc(b, ig) = ritz(b, ig);
         }
-        if (*std::max_element(residual_norm2.begin(), residual_norm2.end())
-            <= tolerance2)
+        if (n_sub == ng
+            || *std::max_element(residual_norm2.begin(), residual_norm2.end())
+                   <= tolerance2)
             break;
 
         // Always add residuals to build crystal field (QE approach)
 
         // Add preconditioned residuals for unconverged bands
-        if (idavid < max_david - 1 && n_sub < ng) {
+        if (idavid < max_david - 1) {
             int n_added = 0;
             for (int b = 0; b < nb && n_sub < ng; ++b) {
                 // Converged band: appending its residual would only
@@ -298,7 +312,6 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
                 for (int ig = 0; ig < ng; ++ig)
                     sub_vectors[j * ng + ig] = delta[ig];
-                H_computed.push_back(false);
                 ++n_added;
             }
             if (n_added == 0)

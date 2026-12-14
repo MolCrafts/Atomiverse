@@ -247,3 +247,37 @@ and comparisons are under `before/` and `samples/` in the same job.
 On full222-f, CUDA was 1.32x faster than before and 1.26x faster than CPU.
 CPU was 1.02x faster than before. CPU remained 1.36x slower than QE and
 CUDA 1.08x slower than QE, so the full-mesh speed targets remain open.
+
+### Round 3: CPU Davidson projection
+
+Tack `c-59a415a8-2ee` (A100, one MPI rank, OMP and OpenBLAS threads
+both 1) sampled the conjugated projection in 166 of 1,025 full222-f CPU
+stacks. CUDA instead spent 474 of 799 samples in the two stress probe
+call sites. This round changes only the CPU subspace products.
+
+For the full complex sphere (the ZGEMM convention of QE 7.6
+`Modules/becmod.f90:calbec`), let V = [U W] contain the old and appended
+basis columns. H is fixed within one Davidson solve, so U†HU is unchanged.
+Compute only V†(HW), complete the opposite triangle by Hermiticity, and
+discard the cache at the end of the solve. For N plane waves, S columns and
+A additions this costs O(NSA + S²) rather than O(NS²) per expansion.
+The contiguous band rows already store column-major V and HV. Rotate them
+by the same retained eigenvectors C directly into Ψ = VC and the buffer
+for (HV)C − Ψε, without conjugating C or doubling Γ. The residual test,
+occupations and observable definitions are unchanged.
+
+| Deck | Cold QE / CPU / CUDA (s) | Best of three warm QE / CPU / CUDA (s) |
+|---|---|---|
+| full222-f before | 3.714 / 5.107 / 4.033 | 3.631 / 5.031 / 4.022 |
+| full222-f after | 3.737 / 4.059 / 4.013 | 3.691 / 4.046 / 4.000 |
+| full222-no-f after | 3.556 / 3.701 / 3.947 | 3.535 / 3.719 / 3.910 |
+| gamma-f after | 3.384 / 1.768 / 1.219 | 3.431 / 1.754 / 1.200 |
+| gamma-no-f after | 3.377 / 1.728 / 1.178 | 3.357 / 1.714 / 1.150 |
+
+On full222-f CPU was 1.24x faster than before but 1.10x slower than QE.
+CUDA was 1.01x faster than CPU and 1.08x slower than QE. All 27 scoped
+tests, four Davidson step tests and 24 comparisons passed. Maximum errors
+against live QE were below 8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³.
+Only the cold gamma-no-f QE forces differed from the archived post-change
+comparison pins (one printed digit, 5e−9 Ha/Bohr); all warm pins matched.
+Raw outputs are in the job's `before/` and `samples/` directories.
