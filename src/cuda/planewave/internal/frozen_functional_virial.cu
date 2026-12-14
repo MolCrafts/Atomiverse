@@ -483,19 +483,18 @@ struct FrozenFunctionalWorkspace::Impl {
                 local_slope.resize(local_extent);
                 structure.resize(local_extent);
             }
+            for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+                const auto offset = kind * ng0;
+                host::nc_vloc_fourier_grid(
+                    *ions.species[kind], density_modes.g, ions.vol_bohr,
+                    std::span(local_value).subspan(offset, ng0),
+                    need_stress ? std::span(local_slope).subspan(offset, ng0)
+                                : std::span<AccReal>{});
+            }
             for (int i = 0; i < ng0; ++i) {
                 const auto& g = density_modes.g[i];
                 for (int a = 0; a < 3; ++a)
                     G[a].push_back(g[a]);
-                const auto norm = g.norm();
-                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                    const auto j = kind * ng0 + i;
-                    const auto jet = host::nc_vloc_fourier_jet(
-                        *ions.species[kind], norm, ions.vol_bohr);
-                    local_value[j] = jet.value;
-                    if (need_stress)
-                        local_slope[j] = jet.slope;
-                }
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);

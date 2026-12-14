@@ -291,10 +291,7 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
-    for (int ig = 0; ig < gv.count(); ++ig) {
-        AccReal G = std::sqrt(gv.g[ig].norm_squared());
-        vg[ig] = nc_vloc_fourier_value(upf, G, omega);
-    }
+    nc_vloc_fourier_grid(upf, gv.g, omega, vg);
     return vg;
 }
 

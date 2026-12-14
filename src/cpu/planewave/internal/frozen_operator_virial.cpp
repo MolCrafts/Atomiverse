@@ -57,19 +57,20 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data,
     if (rho.size() != gv.g.size() || !(omega > 0))
         throw std::invalid_argument("local density G/volume mismatch");
     FrozenOperatorVirial out;
+    std::vector<AccReal> values(gv.count()), slopes(gv.count());
+    nc_vloc_fourier_grid(data, gv.g, omega, values, slopes);
     for (int g = 0; g < gv.count(); ++g) {
         const auto norm = gv.g[g].norm();
-        const auto jet = nc_vloc_fourier_jet(data, norm, omega);
         C structure{};
         for (const auto& r : atoms)
             structure += std::polar(AccReal(1), -gv.g[g].dot(r));
         const auto scalar = omega * std::real(std::conj(rho[g]) * structure);
-        out.energy_ha += scalar * jet.value;
+        out.energy_ha += scalar * values[g];
         if (norm > 0)
             for (int a = 0; a < 3; ++a)
                 for (int b = 0; b < 3; ++b)
                     out.virial_ha[3 * a + b] +=
-                        scalar * jet.slope * gv.g[g][a] * gv.g[g][b] / norm;
+                        scalar * slopes[g] * gv.g[g][a] * gv.g[g][b] / norm;
     }
     for (int a = 0; a < 3; ++a)
         out.virial_ha[4 * a] += out.energy_ha;

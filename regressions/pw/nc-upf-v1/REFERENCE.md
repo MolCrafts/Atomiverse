@@ -45,6 +45,25 @@ projectors with supports Kᵢ, this takes O((4+W)M + ΣKᵢ + P²) work and
 storage. Only Vlocal and D are halved from Ry to Ha. The shared NC owner
 retains Bohr r and rab, r p, r R, and 4πr²ρ unchanged.
 
+For the local term (QE 7.6 `upflib/vloc_mod.f90`, `init_tab_vloc`,
+`interp_vloc`, `vloc_of_g` and `dvloc_of_g`), CPU and CUDA setup use
+direct radial quadrature instead of interpolating a uniform momentum
+table. Within one species, volume Ω and grid, tabulate
+`A(r) = r [r Vloc(r) + Z erf(r)]` once. For each distinct nonzero `g = |G|`,
+evaluate in Hartree units:
+
+```
+V(g)  = (4π/Ω) [∫ A(r) j₀(gr) dr − Z exp(−g²/4)/g²]
+V′(g) = (4π/Ω) [∫ A(r) r j₀′(gr) dr + Z exp(−g²/4) (1/(2g) + 2/g³)]
+```
+
+The same Bessel evaluation supplies `j₀` and `j₀′(x)/x = −j₁(x)/x`.
+The zero mode retains the finite `r [r Vloc(r) + Z]` integral and zero
+slope. Only exactly equal floating-point norms share results; phases and
+stress directions still use each original vector. With N vectors, S shells
+and M radial samples, expected work is O(N + SM) instead of O(NM), with
+O(N + M) auxiliary storage. Force-only grids omit slope quadrature.
+
 The restricted smeared loop retains its existing band arrays by k-point
 through the final force/stress sweep. A trial is used only on its own
 G sphere, alongside the independent atomic/kinetic seed pool. All H images

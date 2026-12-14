@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace ATV::cpu::pw::internal {
@@ -64,7 +65,8 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
 namespace {
 template <bool NeedDerivative>
 LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
-                                        AccReal omega) {
+                                        AccReal omega,
+                                        std::span<const AccReal> screened = {}) {
     require_nonnegative_finite(g);
     if (!(omega > 0) || !std::isfinite(omega))
         throw std::invalid_argument("NC reciprocal jet: invalid volume");
@@ -82,10 +84,13 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
             continue;
         }
         const AccReal x = g * r;
-        const AccReal a = r * (r * data.v_loc[ir] + z * std::erf(r));
-        value[ir] = a * regularized_bessel_jet(0, x).value;
+        const AccReal amplitude = screened.empty()
+                                      ? r * (r * data.v_loc[ir] + z * std::erf(r))
+                                      : screened[ir];
+        const auto bessel = regularized_bessel_jet(0, x);
+        value[ir] = amplitude * bessel.value;
         if constexpr (NeedDerivative)
-            derivative[ir] = -r * a * x * regularized_bessel_jet(1, x).value;
+            derivative[ir] = r * amplitude * x * bessel.slope_over_x;
     }
     const AccReal pref = 4 * pi / omega;
     const AccReal integral = data.integrate_radial(value);
@@ -134,9 +139,32 @@ LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega) {
     return local_fourier_transform<true>(data, g, omega);
 }
-AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
-                              AccReal omega) {
-    return local_fourier_transform<false>(data, g, omega).value;
+void nc_vloc_fourier_grid(const NcPotentialData& data, std::span<const Vec3> grid,
+                          AccReal omega, std::span<AccReal> values,
+                          std::span<AccReal> slopes) {
+    if (values.size() != grid.size() || (!slopes.empty() && slopes.size() != grid.size()))
+        throw std::invalid_argument("NC reciprocal grid: output size mismatch");
+    if (data.v_loc.size() != data.r.size())
+        throw std::invalid_argument("NC reciprocal jet: local mesh mismatch");
+    std::vector<AccReal> screened(data.r.size());
+    for (std::size_t index = 0; index < screened.size(); ++index) {
+        const auto radius = data.r[index];
+        screened[index] = radius * (radius * data.v_loc[index]
+                                    + data.z_val * std::erf(radius));
+    }
+    std::unordered_map<AccReal, LocalFourierJet> shells;
+    shells.reserve(grid.size() / 2);
+    for (std::size_t index = 0; index < grid.size(); ++index) {
+        const auto norm = grid[index].norm();
+        auto [entry, inserted] = shells.try_emplace(norm);
+        if (inserted)
+            entry->second = slopes.empty()
+                ? local_fourier_transform<false>(data, norm, omega, screened)
+                : local_fourier_transform<true>(data, norm, omega, screened);
+        values[index] = entry->second.value;
+        if (!slopes.empty())
+            slopes[index] = entry->second.slope;
+    }
 }
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q) {

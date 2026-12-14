@@ -17,9 +17,9 @@ struct LocalFourierJet {
 };
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega);
-/// Same local transform without derivative scratch or derivative quadrature.
-AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
-                              AccReal omega);
+void nc_vloc_fourier_grid(const NcPotentialData& data, std::span<const Vec3> grid,
+                          AccReal omega, std::span<AccReal> values,
+                          std::span<AccReal> slopes = {});
 
 struct ProjectorRadialJet {
     AccReal value;        // R_l(q)=f_l(q)/q^l.
