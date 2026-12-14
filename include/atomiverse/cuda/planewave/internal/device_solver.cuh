@@ -5,7 +5,7 @@
 /// Owned by the CUDA PW method object, never registered in any Driver Plan
 /// (same internal-helper contract as `cuda::scf::internal::*`). All
 /// per-band hot loops run on the GPU: H·ψ via cuFFT Z2Z + V_eff(r)
-/// multiply + Kleinman-Bylander projector GEMVs, subspace algebra via
+/// multiply + Kleinman-Bylander projector GEMMs, subspace algebra via
 /// cuBLAS ZGEMM, and the dense subspace eigenproblem via cuSOLVER
 /// `Zheevd` in place. What still reaches the host per Davidson round is
 /// the `devInfo` flag, the n_bands lowest eigenvalues (kernel scalar
@@ -33,6 +33,7 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <complex>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace ATV {
@@ -205,6 +206,12 @@ class DeviceBandSolver {
     /// @param ik k-point index (0-based).
     void load_ritz(int ik);
 
+    const cufftDoubleComplex* cached_ritz(std::size_t point) const {
+        if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_))
+            throw std::logic_error("missing cached PW orbitals");
+        return d_ritz_cache_ + k_ritz_off_.at(point);
+    }
+
     /// @brief Add Kleinman–Bylander nonlocal Hellmann–Feynman forces for the
     ///        most recent `solve()` on the bound k-point into a device force
     ///        buffer.
@@ -254,7 +261,8 @@ class DeviceBandSolver {
     FinalBandStatus copy_final_bands(FinalBandDestination,
                                      std::span<const AccReal> eigenvalues);
     /// H·ψ for one device vector (cuFFT + V_eff + KB projectors).
-    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi);
+    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
+                 int columns = 1);
     void ensure_subspace_capacity(int ng, int cap);
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
@@ -300,7 +308,7 @@ class DeviceBandSolver {
 
     // Owned, sized to the largest k-sphere; contents rebuilt per bind_kpoint.
     cufftDoubleComplex* d_beta_ = nullptr;   ///< β matrix (ng × n_proj_).
-    cufftDoubleComplex* d_proj_c_ = nullptr; ///< ⟨β|ψ⟩ workspace (n_proj_).
+    cufftDoubleComplex* d_proj_c_ = nullptr; ///< Projector by trial column.
 
     // ── Packed per-k tables (owned), built once by build_kpoints(). ──
     // Indexed via the offset vectors; k_goff_ addresses per-(k,G) arrays,

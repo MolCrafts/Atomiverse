@@ -105,8 +105,9 @@ __global__ void k_scale_cols(cufftDoubleComplex* __restrict__ c,
                              const double* __restrict__ d, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
-        c[i].x *= d[i];
-        c[i].y *= d[i];
+        const auto index = std::size_t(blockIdx.y) * n + i;
+        c[index].x *= d[i];
+        c[index].y *= d[i];
     }
 }
 
@@ -444,8 +445,7 @@ void DeviceBandSolver::build_kpoints(
         }
 
         // ── KB projector columns ──
-        // Flatten (atom, projector, m) into β columns; skip |D| < 1e-16
-        // projectors exactly like the CPU apply_hamiltonian. f_G offsets are
+        // Flatten (atom, projector, m) into β columns. f_G offsets are
         // relative to this k's block, so the kernel receives a base pointer.
         k_coff_[ik] = h_cl.size();
         k_fgoff_[ik] = h_fg.size();
@@ -559,10 +559,13 @@ void DeviceBandSolver::build_kpoints(
 
     // β and its ⟨β|ψ⟩ workspace are rebuilt per bind_kpoint, so one
     // allocation at the largest k-point serves every k.
+    const int max_seed = *std::max_element(k_nsub_.begin(), k_nsub_.end());
+    ensure_subspace_capacity(max_ng, std::min(max_ng, max_seed + 20 * n_bands_));
     if (max_ncol > 0) {
         d_beta_ = device_alloc<cufftDoubleComplex>(
             static_cast<std::size_t>(max_ng) * max_ncol);
-        d_proj_c_ = device_alloc<cufftDoubleComplex>(max_ncol);
+        d_proj_c_ = device_alloc<cufftDoubleComplex>(
+            std::size_t(max_ncol) * std::max(max_seed, n_bands_));
     }
     bound_k_ = -1;
 }
@@ -642,38 +645,39 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
 }
 
 void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
-                               cufftDoubleComplex* hpsi) {
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
-    k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(psi, d_idx_, ng_, d_grid_);
-    check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE),
-                "Z2Z inverse (H·psi)");
-    k_mul_veff<<<n_blocks(nr_), kBlock, 0, stream_>>>(d_grid_, veff_r_, nr_);
-    check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_FORWARD),
-                "Z2Z forward (H·psi)");
-    k_gather_combine<<<n_blocks(ng_), kBlock, 0, stream_>>>(
-        d_grid_, d_idx_, d_tg_, psi, 1.0 / static_cast<double>(nr_), ng_, hpsi);
-    ATV_CUDA_CHECK(cudaGetLastError());
+                               cufftDoubleComplex* hpsi, int columns) {
+    for (int column = 0; column < columns; ++column) {
+        const auto offset = std::size_t(column) * ng_;
+        ATV_CUDA_CHECK(cudaMemsetAsync(
+            d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
+        k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(
+            psi + offset, d_idx_, ng_, d_grid_);
+        check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE),
+                    "Z2Z inverse (H·psi)");
+        k_mul_veff<<<n_blocks(nr_), kBlock, 0, stream_>>>(d_grid_, veff_r_, nr_);
+        check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_FORWARD),
+                    "Z2Z forward (H·psi)");
+        k_gather_combine<<<n_blocks(ng_), kBlock, 0, stream_>>>(
+            d_grid_, d_idx_, d_tg_, psi + offset, 1. / nr_, ng_, hpsi + offset);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
 
     if (n_proj_ > 0) {
         const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
         // c = βᴴ ψ
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
-                        reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
-                        reinterpret_cast<const cuDoubleComplex*>(psi), 1, &zero,
-                        reinterpret_cast<cuDoubleComplex*>(d_proj_c_), 1),
-            "Zgemv beta^H psi");
-        k_scale_cols<<<n_blocks(n_proj_), kBlock, 0, stream_>>>(
+            cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_proj_, columns,
+                        ng_, &one, d_beta_, ng_, psi, ng_, &zero, d_proj_c_, n_proj_),
+            "Zgemm beta^H psi");
+        k_scale_cols<<<dim3(n_blocks(n_proj_), columns), kBlock, 0, stream_>>>(
             d_proj_c_, d_betad_, n_proj_);
         ATV_CUDA_CHECK(cudaGetLastError());
         // Hψ += β (D∘c)
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_N, ng_, n_proj_, &one,
-                        reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
-                        reinterpret_cast<const cuDoubleComplex*>(d_proj_c_), 1,
-                        &one, reinterpret_cast<cuDoubleComplex*>(hpsi), 1),
-            "Zgemv beta c");
+            cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng_, columns,
+                        n_proj_, &one, d_beta_, ng_, d_proj_c_, n_proj_, &one,
+                        hpsi, ng_),
+            "Zgemm beta c");
     }
 }
 
@@ -701,7 +705,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                                    static_cast<size_t>(n_sub) * ng
                                        * sizeof(cufftDoubleComplex),
                                    cudaMemcpyDeviceToDevice, stream_));
-    std::vector<bool> h_computed(n_sub, false);
+    int computed = 0;
 
     const cuDoubleComplex c_one{1.0, 0.0}, c_zero{0.0, 0.0}, c_mone{-1.0, 0.0};
 
@@ -712,13 +716,9 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // H·v for vectors that don't have it yet
-        for (int j = 0; j < n_sub; ++j) {
-            if (h_computed[j])
-                continue;
-            apply_h(d_sub_ + static_cast<size_t>(j) * ng,
-                    d_hsub_ + static_cast<size_t>(j) * ng);
-            h_computed[j] = true;
-        }
+        const auto offset = std::size_t(computed) * ng;
+        apply_h(d_sub_ + offset, d_hsub_ + offset, n_sub - computed);
+        computed = n_sub;
 
         // Subspace Hamiltonian Hs = Vᴴ (HV)
         check_cublas(
@@ -801,7 +801,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
             eigenvalues[b] = sub_eig[b];
 
         // Append preconditioned residuals (same policy/order as CPU).
-        if (idavid < max_david - 1 && n_sub < ng - 1) {
+        if (idavid < max_david - 1 && n_sub < ng) {
             int n_added = 0;
             for (int b = 0; b < nb && n_sub < ng && n_sub < cap_sub_; ++b) {
                 double eps = static_cast<double>(sub_eig[b]);
@@ -901,12 +901,13 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                     cudaMemcpyAsync(d_sub_ + static_cast<size_t>(n_sub) * ng,
                                     d_work_, ng * sizeof(cufftDoubleComplex),
                                     cudaMemcpyDeviceToDevice, stream_));
-                h_computed.push_back(false);
                 ++n_sub;
                 ++n_added;
             }
             if (n_added == 0)
                 break; // all bands converged / spanned — done
+        } else {
+            break;
         }
     }
 }
@@ -1194,9 +1195,9 @@ DeviceBandSolver::copy_final_bands(FinalBandDestination out,
         || !out.coefficients || !out.residual_work || !out.device_norms)
         throw std::invalid_argument(
             "final-band destination or bound state mismatch");
+    apply_h(d_ritz_, out.residual_work, n_bands_);
     for (int b = 0; b < n_bands_; ++b) {
         const auto offset = static_cast<std::size_t>(b) * ng_;
-        apply_h(d_ritz_ + offset, out.residual_work + offset);
         final_residual_in_place<<<n_blocks(ng_), kBlock, 0, stream_>>>(
             out.residual_work + offset, d_ritz_ + offset, eigenvalues[b], ng_);
         ATV_CUDA_CHECK(cudaGetLastError());

@@ -84,8 +84,11 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
                  || filling == electronic::Smearing::fermi_dirac))
             || nonempty_fixed_spin)
            && (type == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(type))
-           && p.mesh.kg.kpoints.size() == 1 && p.mesh.gv_k.size() == 1
-           && p.mesh.gv_k[0].kvec.norm_squared() == 0;
+           && p.mesh.kg.kpoints.size() == p.mesh.gv_k.size()
+           && ((p.mesh.gv_k.size() == 1
+                && p.mesh.gv_k[0].kvec.norm_squared() == 0)
+               || (!spin && filling == electronic::Smearing::fermi_dirac
+                   && p.mesh.gv_k.size() > 1));
 }
 using Step = std::function<void(int)>;
 class PwStage final : public cuda::Component {
@@ -474,7 +477,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
-            frame, prob.ions, prob.gv0, prob.mesh.gv_k[0], n_bands, xc,
+            frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc,
             smearing, degauss_ha,
             spin_polarized
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
@@ -491,6 +494,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
     AccReal mu_ha = 0, n_occ_total = 0;
+    std::vector<std::vector<AccReal>> occ_k;
     if (spin_polarized && use_smear) {
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
@@ -656,6 +660,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         };
         drive_stages_(ctx, device, budget);
     } else if (use_smear) {
+        occ_k.resize(n_kpts, std::vector<AccReal>(n_bands));
         std::vector<std::vector<AccReal>> evals_k(n_kpts);
         loop_->veff = [&](int iter) {
             den.hartree();
@@ -697,8 +702,6 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
 
             n_occ_total = 0;
             entropy_sum = 0;
-            std::vector<std::vector<AccReal>> occ_k(
-                static_cast<std::size_t>(n_kpts));
             for (int ik = 0; ik < n_kpts; ++ik) {
                 const AccReal w =
                     prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
@@ -827,7 +830,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (frozen) {
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
-            this->borrowed_backend_ ? &device : nullptr);
+            this->borrowed_backend_ ? &device : nullptr, occ_k);
         if (status == internal::FrozenFinishResult::complete)
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed

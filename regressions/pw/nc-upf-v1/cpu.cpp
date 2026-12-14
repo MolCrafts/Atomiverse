@@ -5,14 +5,24 @@
 #include <iomanip>
 #include <iostream>
 
+#ifdef __CUDACC__
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
+
 using namespace ATV;
 
+#ifndef __CUDACC__
 class StressRequest final : public cpu::Component {
   public:
     std::string name() const override { return "stress-request"; }
     bool requires_system_stress() const override { return true; }
     void launch(const cpu::LaunchContext&) override {}
 };
+#endif
 
 int main(int argc, char** argv) {
     if (argc != 3)
@@ -32,7 +42,7 @@ int main(int argc, char** argv) {
         frame.span(kAtom_y)[atom] = atom ? 2.2 : 1;
         frame.span(kAtom_z)[atom] = atom ? 2.0 : 1;
     }
-    cpu::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>(argv[1])},
+    backend::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>(argv[1])},
                        48, std::stoi(argv[2]), cpu::xc::XCType::PBE};
     method.smearing = electronic::Smearing::fermi_dirac;
     method.degauss = .02;
@@ -40,10 +50,12 @@ int main(int argc, char** argv) {
     method.mix_beta = .2;
     method.tol = 1e-11;
     method.max_iter = 200;
-    cpu::Evaluate driver;
+    backend::Evaluate driver;
     driver.set_units("metal");
     driver.on(evaluate::Phase::evaluate).add_ref(method);
+#ifndef __CUDACC__
     driver.on(evaluate::Phase::finalize).add(StressRequest{});
+#endif
     driver.build();
     driver.run(frame);
     const auto& result = method.last_result();

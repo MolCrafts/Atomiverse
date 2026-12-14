@@ -12,9 +12,11 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
@@ -804,6 +806,36 @@ TEST(FrozenOperatorVirial,
 }
 TEST(FrozenOperatorVirial, NonlocalFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(3);
+}
+
+TEST(FrozenOperatorVirial, ProjectFrozenNonlocalMatchesCoupledPositionalUpf) {
+    const auto root = std::filesystem::path(__FILE__).parent_path()
+                          .parent_path().parent_path().parent_path().parent_path();
+    const auto potential = read_upf_v1(
+        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+    ASSERT_NE(potential.d_ij.at(1), 0.);
+    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
+    const std::array<double, 3> occupations{2., .71, .13};
+    for (bool shifted : {false, true}) {
+        const auto sphere = nc_gauge_test::modes(shifted);
+        const auto coefficients = wave(sphere);
+        const Orbitals state{coefficients, occupations, .125};
+        const auto expected = nonlocal(potential, sphere, atoms, state, 125.);
+        const auto actual = packed::run_gpu(potential, sphere, atoms, density(),
+                                            state, 125.);
+        close(actual.terms[3].energy, expected.energy, "UPF v1 energy");
+        for (int axis = 0; axis < 9; ++axis)
+            close(actual.terms[3].W[axis], expected.W[axis], "UPF v1 virial");
+        for (int component = 0; component < 6; ++component) {
+            auto moved = atoms;
+            constexpr double step = 1e-5;
+            moved[component / 3][component % 3] += step;
+            const double plus = nonlocal(potential, sphere, moved, state, 125.).energy;
+            moved[component / 3][component % 3] -= 2 * step;
+            const double minus = nonlocal(potential, sphere, moved, state, 125.).energy;
+            close(actual.force[component], (minus - plus) / (2 * step), "UPF v1 force");
+        }
+    }
 }
 
 // Packed α/β orbitals through project_frozen_nonlocal →

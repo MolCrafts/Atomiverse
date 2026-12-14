@@ -138,3 +138,73 @@ final bands, derivatives and process overhead. FFTW execution accounted
 for 6.12/20.49 s within those totals. Direct projector-loop instrumentation
 in `c-4e52d6b6-b11` measured 0.73/4.92 s over 2,165/14,632 Hamiltonian
 applications. These instrumented times are not acceptance samples.
+
+## CUDA operator and multi-k audit
+
+The positional and XML files enter the same host reader. For a real symmetric
+same-l block D = UΛUᵀ, `PWSetup` rotates the radial columns to B̃ = BU.
+`DeviceBandSolver::apply_h` applies B̃ΛB̃†Ψ = BDB†Ψ with two complex FP64
+GEMMs per new Davidson block and an intervening row scaling. Plane waves
+are contiguous within each column. For G plane waves, P expanded projector
+columns and b new trials, the contractions take O(GPb), with O(Pb) overlap
+scratch. The local term reuses the stream's cuFFT plan.
+
+For restricted FD meshes with more than one point, `PW::evaluate_` retains
+the occupations from the common chemical potential. `FrozenFunctionalWorkspace`
+uses those occupations and each point's last cached Ritz vectors, **not** a
+Γ solve or `pw_stress_from_state`. It packs q = G+k and radial values and
+slopes by sphere, sharing the original unrotated D, positions and channel
+descriptors. The device constructs B and its derivatives. With C = B†Ψ and
+T = DC, each nonlocal derivative is
+
+```
+∂E_NL = 2 Σ_kb w_k f_kb Re[(∂B† Ψ)_kb† T_kb].
+```
+
+The force and compression-positive virial use the negative position and
+strain derivatives respectively. Stationarity of the FD free energy at fixed
+electron count cancels the occupation variation against the entropy term.
+The same T serves forces and strain. For radial block sizes p_j the extra
+coupling work is O(b Σ_j p_j²) per point. Scratch fits the largest sphere;
+the stream serializes its reuse. Kinetic and nonlocal terms accumulate with
+the k weights. The last SCF real-space density accumulator already contains
+Σ_kb w_k f_kb |ψ_kb|², so its FFT, local, Hartree, XC and ionic terms run
+once per cell. The original Γ route retains its fresh final-band residual
+check. The existing Davidson and SCF control loops still read host scalars;
+this is not evidence of a synchronization-free solver.
+
+Configure as above with CUDA enabled and architecture 80, then run:
+
+```sh
+cmake --build build/autodev --target atv_tests atv_tests_cuda upf_v1 upf_v1_cuda \
+  test_cuda_planewave_internal_device_solver test_cuda_planewave_internal_frozen_operator_virial \
+  test_cuda_planewave_internal_frozen_functional_virial -j16
+ctest --test-dir build/autodev -R 'UpfReader|FrozenOperatorVirial|FrozenFunctionalVirial|DeviceBandSolver' --no-tests=error --output-on-failure
+python3 regressions/pw/nc-upf-v1/check.py build/autodev/upf_v1 "$JOB/matched" --cuda build/autodev/upf_v1_cuda --repeats 1
+```
+
+## CUDA evidence
+
+Tack `pw-nc-upf-v1-cuda-port2`, `c-6e5fe41e-ddf`, succeeded on an A100
+(sm_80). The focused positional test and all 54 scoped tests (27 CUDA)
+passed. The eight live QE 7.6 comparisons, CPU/CUDA comparisons and all
+coupling controls passed. Maximum absolute CUDA errors against QE, rounded
+up, were 1.415e-6 Ha, 3.092e-6 Ha/Bohr and 1.003e-6 eV/Å³. For coupled
+minus diagonal they were 3.146e-8 Ha, 4.740e-6 Ha/Bohr and 6.846e-7 eV/Å³.
+The job's `results.json` holds all components and hashes. Each time below
+is one fresh process in the same job, one rank, four OpenMP and BLAS threads.
+
+| Mesh and input | QE (s) | CPU (s) | CUDA (s) |
+| --- | ---: | ---: | ---: |
+| Γ v1 coupled | 4.152 | 32.666 | 6.887 |
+| Γ v1 diagonal | 4.461 | 32.358 | 6.835 |
+| Γ XML coupled | 4.164 | 32.240 | 6.729 |
+| Γ XML diagonal | 4.701 | 31.682 | 6.871 |
+| 2³ v1 coupled | 15.953 | 85.996 | 16.054 |
+| 2³ v1 diagonal | 17.264 | 95.869 | 16.673 |
+| 2³ XML coupled | 16.360 | 88.909 | 15.832 |
+| 2³ XML diagonal | 13.884 | 93.381 | 18.419 |
+
+For coupled v1, CUDA was 4.74x faster than CPU at Γ and 5.36x faster than
+CPU on the full mesh, but 1.66x slower than QE and 1.01x slower than QE
+respectively. Neither backend meets the QE speed target.
