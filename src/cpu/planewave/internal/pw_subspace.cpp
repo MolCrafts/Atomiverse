@@ -268,7 +268,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   std::span<const Vec3> positions,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
                   std::vector<std::complex<AccReal>>& sub_vectors,
-                  std::vector<std::complex<AccReal>>* seeds) {
+                  std::vector<std::complex<AccReal>>* seeds,
+                  std::span<const int> partner) {
     int ng = modes.count();
     int nb = n_bands;
     const bool have_wavefunctions =
@@ -357,9 +358,15 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                     // (deterministic per state index — see TinyRng).
                     TinyRng rng(static_cast<std::uint32_t>(j + 1));
                     for (int ig = 0; ig < ng; ++ig) {
-                        AccReal rnd = rng.next();
-                        sub_vectors[j * ng + ig] += std::complex<AccReal>(
-                            rnd * AccReal(1e-4), AccReal(0));
+                        const AccReal rnd = rng.next() * AccReal(1e-4);
+                        if (partner.empty() || partner[ig] == ig) {
+                            sub_vectors[j * ng + ig] += rnd;
+                        } else if (ig < partner[ig]) {
+                            const std::complex<AccReal> noise(
+                                rnd, rng.next() * AccReal(1e-4));
+                            sub_vectors[j * ng + ig] += noise;
+                            sub_vectors[j * ng + partner[ig]] += std::conj(noise);
+                        }
                     }
                     ++j;
                 }

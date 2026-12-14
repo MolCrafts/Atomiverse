@@ -49,12 +49,14 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 /// joint pool is orthogonalized so a warm occupied subspace cannot hide
 /// lower roots. `sub_vectors` is resized to n_sub × ws.n_g (row-major).
 ///
+/// @param partner Optional conjugate indices for real Bloch seed noise.
 /// @return n_sub, the number of initial subspace vectors.
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   std::span<const Vec3> positions,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
                   std::vector<std::complex<AccReal>>& sub_vectors,
-                  std::vector<std::complex<AccReal>>* seeds = nullptr);
+                  std::vector<std::complex<AccReal>>* seeds = nullptr,
+                  std::span<const int> partner = {});
 
 } // namespace internal
 } // namespace pw

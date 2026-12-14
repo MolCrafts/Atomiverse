@@ -670,3 +670,64 @@ Coupled v1 seconds, cold then three warm repeats, with totals paired by repeat.
 Best warm CPU total was 1.21x faster than the baseline and 1.86x slower
 than QE. CUDA was 3.01x faster than CPU and 1.61x faster than QE.
 The CPU target remains open.
+
+## Paired CPU Davidson transforms at time-reversal invariant k
+
+The starting points are QE 7.6 `PW/src/vloc_psi.f90` (`vloc_psi`) and
+`KS_Solvers/Davidson/cegterg.f90` (`cegterg`). On the coupled positional
+decks, FFTW took at least 635 of 1,552 Γ samples and 1,681 of 3,720
+2×2×2 samples in the round-five CPU baseline.
+
+For a real scalar potential and reciprocal 2k, define
+
+    p(G) = −G − 2k,    (Jc)[G] = conj(c[p(G)]).
+
+The Bloch phase is included in p. Conjugating exp(i(G+k)·r) replaces
+G+k by p(G)+k. Both the kinetic diagonal and the projected local potential
+commute with J. For each integer axis a closed sphere has constant pair
+sum min + max. Check every reflected index, Cartesian wavevector and
+kinetic energy, and require the normalized conjugacy error of every
+projector and initial basis vector to be at most 1e−13. If these checks
+fail, use the complex solver. Keep all k points, weights and coefficients.
+
+For Ja=a and Jb=b, compute y=(T+V)(a+i b) with the existing translated
+FFT. Extract (y+Jy)/2 and (y−Jy)/(2i) into the two output columns.
+Self partners give the real and imaginary parts. Apply an odd last
+column separately and add the usual KB contraction to the unpacked
+columns. A block of m columns now takes ceil(m/2) transform pairs and
+O(mG) packing work for G modes. The index lookup uses O(N+G) work and
+storage for grid size N, once per solve. No extra FFT grids are needed.
+
+Conjugate atomic seed noise, real symmetric Ritz diagonalization and
+real rotations of the interleaved coefficients keep the basis J-invariant
+even in degenerate eigenspaces. Project out antisymmetric roundoff after
+orthogonalization. In the free-electron limit the preconditioned residual
+can be exactly the negative Ritz vector. If projection drops that direction,
+retry the unpreconditioned residual with the same two passes and rank
+threshold. The zone-boundary unit case exposed this failure in Tack job
+`c-1f4e4e17-8d5` after the disabled-pairing negative control failed as
+expected. The second eigenvalue was 0.684068 instead of 0.125 Ha.
+
+Tack job `c-a848f280-76f` succeeded in `pw-nc-upf-v1-cpu-opt5-d8db10da`
+(run `6e7e41d8dff3412cb941a02aee492532`). Both builds used the same A100
+pod with one MPI rank, one OpenMP thread and one OpenBLAS thread. All
+38 baseline and 39 candidate CTests passed, including the corrected
+doublet on the candidate. Both parser tests passed. The two invocations
+of `check.py` with `--repeats 2` passed all 32 comparisons each for CPU
+against live QE 7.6, CUDA against QE and CUDA against CPU, plus all
+coupling and encoding controls. Maximum candidate CPU errors against QE
+were 1.415e−6 Ha in free energy, 3.177e−6 Ha/Bohr across force components
+and 9.928e−7 eV/Å³ across the six stress components.
+
+Coupled positional decks in seconds, cold then three warm runs. Totals
+pair the meshes within each repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 6.306, 6.286, 6.341, 6.367 | 5.859, 5.866, 5.847, 5.856 | 3.895, 3.832, 3.712, 3.818 | 1.658, 1.781, 1.725, 1.734 |
+| 2×2×2 | 14.998, 15.013, 15.098, 15.015 | 12.293, 12.697, 12.273, 12.219 | 7.557, 7.520, 7.532, 7.535 | 5.414, 5.403, 5.333, 5.444 |
+| Total | 21.303, 21.299, 21.439, 21.382 | 18.152, 18.563, 18.120, 18.075 | 11.452, 11.352, 11.244, 11.353 | 7.072, 7.185, 7.058, 7.178 |
+
+The best warm CPU total was 1.18x faster than the baseline and 1.61x
+slower than QE. CUDA was 2.56x faster than CPU and 1.59x faster than
+QE. The CPU speed target remains open.
