@@ -30,11 +30,43 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
 namespace pw {
 namespace internal {
+
+void RestrictedBands::store(int point, const xt::xarray<AccReal>& eigenvalues,
+                            int bands) {
+    auto& row = energies[point];
+    const auto count = std::min(eigenvalues.size(), std::size_t(bands));
+    row.assign(eigenvalues.begin(), eigenvalues.begin() + count);
+}
+
+void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
+                           AccReal width_ha, electronic::Smearing kind, int order) {
+    std::vector<AccReal> spectrum, band_weights;
+    for (std::size_t k = 0; k < energies.size(); ++k) {
+        const auto& row = energies[k];
+        spectrum.insert(spectrum.end(), row.begin(), row.end());
+        band_weights.insert(band_weights.end(), row.size(), weights[k]);
+    }
+    mu_ha = electronic::find_fermi_level(spectrum, band_weights, electrons,
+                                         width_ha, kind, order);
+    n_occ = entropy = 0;
+    occupations.resize(energies.size());
+    // Preserve the per-k reduction order for both thermodynamic sums.
+    for (std::size_t k = 0; k < energies.size(); ++k) {
+        const auto& row = energies[k];
+        auto fill = electronic::fill_occupations(
+            row, std::vector<AccReal>(row.size(), weights[k]), mu_ha, width_ha,
+            kind, order);
+        occupations[k] = std::move(fill.occ);
+        n_occ += fill.n_occ;
+        entropy += fill.entropy;
+    }
+}
 
 namespace {
 

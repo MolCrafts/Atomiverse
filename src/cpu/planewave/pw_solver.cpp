@@ -653,12 +653,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
         std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
-        std::vector<std::vector<AccReal>> evals_k(
-            static_cast<std::size_t>(n_kpts));
+        internal::RestrictedBands bands;
+        bands.energies.resize(n_kpts);
         AccReal e_band = 0;
-        AccReal mu_ha = AccReal(0);
-        AccReal n_occ = AccReal(0);
-        AccReal entropy_sum = AccReal(0);
         int iter_log = 0;
 
         reset_built_driver_();
@@ -689,13 +686,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                                             && iter_log + 1 < max_iter;
                     davidson_->step(ws, &seeds[ik], trial_only);
 
-                    evals_k[static_cast<std::size_t>(ik)].assign(
-                        ws.eigenvalues.begin(), ws.eigenvalues.end());
-                    if (static_cast<int>(
-                            evals_k[static_cast<std::size_t>(ik)].size())
-                        > n_bands_eff)
-                        evals_k[static_cast<std::size_t>(ik)].resize(
-                            static_cast<std::size_t>(n_bands_eff));
+                    bands.store(ik, ws.eigenvalues, n_bands_eff);
                     wfc_k[static_cast<std::size_t>(ik)] = ws.wfc;
                 }
                 ws.bind(saved_point);
@@ -707,7 +698,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         AccReal(0));
                     for (int ik = layout.rank; ik < n_kpts;
                          ik += layout.nprocs) {
-                        const auto& ev = evals_k[static_cast<std::size_t>(ik)];
+                        const auto& ev = bands.energies[ik];
                         for (int b = 0;
                              b < n_bands_eff && b < static_cast<int>(ev.size());
                              ++b)
@@ -718,10 +709,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                                   n_kpts * n_bands_eff, mpi_real_type(),
                                   MPI_SUM, MPI_COMM_WORLD);
                     for (int ik = 0; ik < n_kpts; ++ik) {
-                        evals_k[static_cast<std::size_t>(ik)].resize(
+                        bands.energies[ik].resize(
                             static_cast<std::size_t>(n_bands_eff));
                         for (int b = 0; b < n_bands_eff; ++b)
-                            evals_k[static_cast<std::size_t>(ik)][b] =
+                            bands.energies[ik][b] =
                                 pack[static_cast<std::size_t>(ik * n_bands_eff
                                                               + b)];
                     }
@@ -731,64 +722,21 @@ PWResult& PW::run(const cpu::Frame& frame) {
             /*density=*/
             [&]() {
                 const auto saved_point = ws.point();
-                std::vector<AccReal> all_evals;
-                std::vector<AccReal> all_weights;
-                all_evals.reserve(
-                    static_cast<std::size_t>(n_kpts * n_bands_eff));
-                all_weights.reserve(
-                    static_cast<std::size_t>(n_kpts * n_bands_eff));
-
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    const AccReal w =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-                    for (int b = 0;
-                         b < n_bands_eff && b < static_cast<int>(ev.size());
-                         ++b) {
-                        all_evals.push_back(ev[static_cast<std::size_t>(b)]);
-                        all_weights.push_back(w);
-                    }
-                }
-
-                mu_ha = ATV::electronic::find_fermi_level(
-                    all_evals, all_weights, AccReal(prob.ions.n_elec),
-                    degauss_ha, smear_kind, mp_order);
-                n_occ = AccReal(0);
-                entropy_sum = AccReal(0);
-                std::vector<std::vector<AccReal>> occ_k(
-                    static_cast<std::size_t>(n_kpts));
-
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    const AccReal w =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-                    std::vector<AccReal> w_one(ev.size(), w);
-                    auto fill = ATV::electronic::fill_occupations(
-                        ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order);
-                    occ_k[static_cast<std::size_t>(ik)].resize(ev.size());
-                    for (std::size_t b = 0; b < ev.size(); ++b)
-                        occ_k[static_cast<std::size_t>(ik)][b] =
-                            ATV::electronic::smear_f_band(
-                                ev[b], mu_ha, degauss_ha, smear_kind, mp_order);
-                    n_occ += fill.n_occ;
-                    entropy_sum += fill.entropy;
-                }
+                bands.fill(prob.mesh.kg.weights, prob.ions.n_elec, degauss_ha,
+                           smear_kind, mp_order);
 
                 density_->begin(ws);
                 e_band = 0;
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
                     ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
-                    ws.eigenvalues.resize(
-                        {evals_k[static_cast<std::size_t>(ik)].size()});
-                    for (std::size_t b = 0;
-                         b < evals_k[static_cast<std::size_t>(ik)].size(); ++b)
-                        ws.eigenvalues[b] =
-                            evals_k[static_cast<std::size_t>(ik)][b];
+                    const auto& row = bands.energies[ik];
+                    ws.eigenvalues.resize({row.size()});
+                    std::copy(row.begin(), row.end(), ws.eigenvalues.begin());
 
                     const AccReal weight =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto& occ = occ_k[static_cast<std::size_t>(ik)];
+                    const auto& occ = bands.occupations[ik];
                     const int nb = static_cast<int>(occ.size());
                     for (int b = 0; b < nb; ++b)
                         e_band += weight * ws.eigenvalues[b]
@@ -822,17 +770,15 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 if (final_accuracy || residual <= AccReal(1e-7)
                     || iter_log + 1 >= max_iter / 2)
                     predict = false;
-                AccReal e_ha = terms.total;
-                AccReal e_ent_ha = AccReal(0);
-                e_ent_ha = -degauss_ha * entropy_sum;
-                e_ha += e_ent_ha;
+                const AccReal e_ent_ha = -degauss_ha * bands.entropy;
+                const AccReal e_ha = terms.total + e_ent_ha;
                 publish_metrics(e_ha, residual, iter_log);
                 result_.energy_ha = static_cast<double>(e_ha);
                 result_.energy =
                     result_.energy_ha / qe_units::rydberg_to_hartree;
                 result_.e_fermi =
-                    static_cast<double>(mu_ha) / qe_units::rydberg_to_hartree;
-                result_.n_elec_occ = static_cast<double>(n_occ);
+                    static_cast<double>(bands.mu_ha) / qe_units::rydberg_to_hartree;
+                result_.n_elec_occ = static_cast<double>(bands.n_occ);
                 result_.e_entropy = static_cast<double>(e_ent_ha)
                                     / qe_units::rydberg_to_hartree;
 

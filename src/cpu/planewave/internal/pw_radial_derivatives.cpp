@@ -139,18 +139,14 @@ ProjectorTransform::ProjectorTransform(const NcPotentialData& data,
 
 ProjectorRadialJet ProjectorTransform::radial(AccReal momentum) {
     require_nonnegative_finite(momentum);
-    if (const auto found = shells_.find(momentum); found != shells_.end())
-        return found->second;
     for (std::size_t ir = 0; ir < weights_.size(); ++ir) {
         const AccReal radius = data_.r[ir];
         const auto bessel = regularized_bessel_jet(angular_, momentum * radius);
         values_[ir] = weights_[ir] * bessel.value;
         derivatives_[ir] = weights_[ir] * radius * radius * bessel.slope_over_x;
     }
-    const ProjectorRadialJet jet{data_.integrate_validated_mesh(values_),
-                                 data_.integrate_validated_mesh(derivatives_)};
-    shells_.emplace(momentum, jet);
-    return jet;
+    return {data_.integrate_validated_mesh(values_),
+            data_.integrate_validated_mesh(derivatives_)};
 }
 
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,

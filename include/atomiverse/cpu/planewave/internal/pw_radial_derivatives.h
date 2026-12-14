@@ -4,7 +4,7 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <array>
-#include <unordered_map>
+#include <span>
 #include <vector>
 
 namespace ATV::cpu::pw::internal {
@@ -70,6 +70,5 @@ private:
     const NcPotentialData& data_;
     int angular_;
     std::vector<AccReal> weights_, values_, derivatives_;
-    std::unordered_map<AccReal, ProjectorRadialJet> shells_;
 };
 } // namespace ATV::cpu::pw::internal

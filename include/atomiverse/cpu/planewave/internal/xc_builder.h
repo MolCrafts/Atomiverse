@@ -22,7 +22,6 @@
 #include <array>
 #include <memory>
 #include <span>
-#include <type_traits>
 #include <vector>
 
 namespace ATV {
@@ -87,13 +86,8 @@ class XCBuilder {
     // Only density-sphere modes enter or leave a padded quadrature.
     // All arrays are FFTW-aligned scratch. The inverse consumes its input.
     class QuadratureFFT {
-        struct DestroyPlan {
-            void operator()(fftw_plan plan) const { fftw_destroy_plan(plan); }
-        };
-        using Plan =
-            std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyPlan>;
-        Plan forward_x_, forward_y_, forward_z_;
-        Plan backward_x_, backward_y_, backward_z_;
+        FFTWPlan forward_x_, forward_y_, forward_z_;
+        FFTWPlan backward_x_, backward_y_, backward_z_;
         int nx_, ny_, nz_;
 
       public:

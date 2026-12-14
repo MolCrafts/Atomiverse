@@ -8,7 +8,6 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <algorithm>
 #include <array>
-#include <type_traits>
 
 namespace ATV {
 namespace cpu {
@@ -29,11 +28,7 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 /// Complex FFT restricted to a translated box enclosing the current k-sphere.
 /// An unprepared instance uses the workspace's full transform.
 class WaveFFT {
-    struct DestroyPlan {
-        void operator()(fftw_plan plan) const { fftw_destroy_plan(plan); }
-    };
-    using Plan = std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyPlan>;
-    std::array<Plan, 3> forward_, backward_;
+    std::array<FFTWPlan, 3> forward_, backward_;
     int nx_ = 0, ny_ = 0, nz_ = 0;
     std::vector<int> indices_;
 

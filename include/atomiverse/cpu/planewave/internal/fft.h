@@ -5,13 +5,20 @@
 #include "atomiverse/core/precision.h"
 #include <cstddef>
 #include <fftw3.h>
+#include <memory>
 #include <new>
 #include <stdexcept>
+#include <type_traits>
 
 namespace ATV {
 namespace cpu {
 namespace pw {
 namespace internal {
+
+struct DestroyFFTWPlan {
+    void operator()(fftw_plan plan) const { fftw_destroy_plan(plan); }
+};
+using FFTWPlan = std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyFFTWPlan>;
 
 class FFTPlan3D {
     fftw_plan fwd_ = nullptr;    // r2c: real → complex (Hermitian)

@@ -37,6 +37,7 @@ static_assert(std::is_same<AccReal, double>::value,
 namespace {
 
 constexpr int kBlock = 256;
+constexpr int kMaxDavidsonSweeps = 20;
 
 inline void check_cufft(cufftResult r, const char* what) {
     if (r != CUFFT_SUCCESS)
@@ -560,7 +561,8 @@ void DeviceBandSolver::build_kpoints(
     // β and its ⟨β|ψ⟩ workspace are rebuilt per bind_kpoint, so one
     // allocation at the largest k-point serves every k.
     const int max_seed = *std::max_element(k_nsub_.begin(), k_nsub_.end());
-    ensure_subspace_capacity(max_ng, std::min(max_ng, max_seed + 20 * n_bands_));
+    ensure_subspace_capacity(
+        max_ng, std::min(max_ng, max_seed + kMaxDavidsonSweeps * n_bands_));
     if (max_ncol > 0) {
         d_beta_ = device_alloc<cufftDoubleComplex>(
             static_cast<std::size_t>(max_ng) * max_ncol);
@@ -698,9 +700,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
     // pure function of the geometry, so this copy is device→device and no
     // O(n_G) array crosses PCIe here.
     int n_sub = n_sub0_;
-    int max_david = std::min(max_iter, 20);
-    int cap = std::min(ng, n_sub + nb * max_david);
-    ensure_subspace_capacity(ng, cap);
+    int max_david = std::min(max_iter, kMaxDavidsonSweeps);
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, d_sub0_,
                                    static_cast<size_t>(n_sub) * ng
                                        * sizeof(cufftDoubleComplex),
@@ -1056,7 +1056,7 @@ void DeviceBandSolver::load_ritz(int ik) {
             "DeviceBandSolver::load_ritz: ik out of range");
     ensure_ritz_cache();
     bind_kpoint(ik);
-    // solve() allocates d_ritz_ via ensure_subspace_capacity; unit tests that
+    // build_kpoints() allocates d_ritz_ via ensure_subspace_capacity; tests that
     // only stash/load still need a live buffer.
     ensure_subspace_capacity(ng_, std::max(n_bands_ + 2, 2));
     const std::size_t n =
