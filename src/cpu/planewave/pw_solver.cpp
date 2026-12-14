@@ -666,8 +666,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // their full-grid semantics. Otherwise use the smaller padded grid
         // only to predict the density while the band solve is inexact.
         using Quadrature = internal::XCBuilder::Quadrature;
+        const bool can_predict = criteria_.empty() && pending_.empty();
         bool predict = xc == cpu::xc::XCType::PBE && !final_accuracy
-                       && criteria_.empty() && pending_.empty() && max_iter > 1;
+                       && can_predict && max_iter > 1;
         ensure_driver_built_(
             /*veff=*/
             [&]() {
@@ -682,7 +683,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
                     ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
-                    davidson_->step(ws, &seeds[ik]);
+                    // Even a zero residual can hide a crossing. Restore the
+                    // independent pool before any potentially accepted step.
+                    const bool trial_only = can_predict && !final_accuracy
+                                            && iter_log + 1 < max_iter;
+                    davidson_->step(ws, &seeds[ik], trial_only);
 
                     evals_k[static_cast<std::size_t>(ik)].assign(
                         ws.eigenvalues.begin(), ws.eigenvalues.end());

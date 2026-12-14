@@ -285,7 +285,8 @@ void DavidsonSolver::prepare(const PWWorkspace& ws) {
 }
 
 void DavidsonSolver::step(PWWorkspace& ws,
-                          std::vector<std::complex<AccReal>>* seeds) {
+                          std::vector<std::complex<AccReal>>* seeds,
+                          bool predict) {
     int ng = ws.n_g;
     int nb = n_bands_;
     int nr = ws.nr;
@@ -302,7 +303,18 @@ void DavidsonSolver::step(PWWorkspace& ws,
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
     std::vector<std::complex<AccReal>> sub_vectors;
     auto partner = conjugate_indices(ws);
-    int n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
+    // Only a fixed-geometry SCF predictor may omit the independent pool.
+    // Reorthogonalize the retained Ritz block and always recompute H(V).
+    int n_sub = 0;
+    if (predict && seeds && !seeds->empty() && ws.wfc.dimension() == 2
+        && ws.wfc.shape()[0] == static_cast<std::size_t>(nb)
+        && ws.wfc.shape()[1] == static_cast<std::size_t>(ng)) {
+        sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
+        n_sub = orthonormalize(sub_vectors, ng, 0, nb);
+    }
+    const bool warm = n_sub > 0 && n_sub == nb;
+    if (!warm)
+        n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
                                         ws.wfc, nb, sub_vectors, seeds, partner);
     // Arbitrary complex warm starts and unpaired kinetic seeds stay general.
     for (int b = 0; b < n_sub && !partner.empty(); ++b)
@@ -400,8 +412,13 @@ void DavidsonSolver::step(PWWorkspace& ws,
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
         }
-        if (*std::max_element(residual_norm2.begin(), residual_norm2.end())
-            <= tolerance2)
+        const auto worst =
+            *std::max_element(residual_norm2.begin(), residual_norm2.end());
+        if (worst <= tolerance2)
+            return;
+        // A first residual above 0.01 Ha indicates a poor predictor.
+        // Retry with the full seed pool, as for a stalled expansion below.
+        if (warm && idavid == 0 && worst > AccReal(1e-4))
             break;
 
         // Add preconditioned residuals for unconverged bands
@@ -494,6 +511,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
                 break; // all bands converged / spanned — done
         }
     }
+    if (warm)
+        step(ws, seeds, false);
 }
 
 } // namespace internal

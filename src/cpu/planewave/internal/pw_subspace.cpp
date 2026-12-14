@@ -232,7 +232,6 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
         vecs[i] = vecs_s[i];
 }
 
-namespace {
 // The prefix has already passed both projection sweeps. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
@@ -262,7 +261,6 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
     }
     return kept;
 }
-} // namespace
 
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   std::span<const Vec3> positions,

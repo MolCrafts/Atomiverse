@@ -852,3 +852,49 @@ Totals pair Γ and mesh within each repeat.
 Best warm CPU total was 1.04x faster than baseline and 1.21x slower
 than QE. CUDA was 1.66x faster than QE and 2.01x faster than CPU overall,
 but only 1.94x faster than CPU on the mesh. The CPU target remains open.
+
+## CPU Davidson predictors from retained Ritz vectors
+
+Round eight sampled FFTW in at least 325 of 886 Γ samples and 1,040
+of 2,616 mesh samples. To reduce applications of the local potential in
+the band solve (QE 7.6 `PW/src/c_bands.f90`, `c_bands`, and
+`KS_Solvers/Davidson/cegterg.f90`, `cegterg`), use the previous SCF
+Ritz block from the same k point and geometry for intermediate restricted
+smeared SCF iterations. For b bands, reorthogonalize the block twice to
+obtain U, recompute W = H[current density] U, and diagonalize U†W.
+For each Ritz pair (c, ε), check ‖Wc − εUc‖. The first residual limit
+of 0.01 Ha is a heuristic for retrying with the independent pool.
+Rank loss, stalled expansion or exhausting the predictor budget also
+trigger enrichment. The ordinary residual tolerance still applies.
+
+For s independent seeds and G modes, a successful prediction saves s
+initial Hamiltonian applications and O(Gsb) projection work, retaining
+O(Gb²) reorthogonalization. A crossing can leave an excited invariant
+subspace with zero residual. All potentially accepting sweeps, the last
+allowed sweep and solves with user stages or criteria therefore use the
+full independent pool. The final density, occupations, free energy and
+derivatives retain their original definitions.
+
+Tack job `c-183ad8f7-d78` confirmed the new test fails without the retry
+and passed 33 tests after restoration. Job `c-ab90359c-75d` in
+`pw-nc-upf-v1-cpu-opt8-6ea48b9a` ran both builds on one A100 pod with
+one MPI rank, one OpenMP thread and one OpenBLAS thread. All 40 baseline
+and 46 candidate CTests and both parser tests per build passed. Two
+`check.py --repeats 2` runs per build passed all encoding and coupling
+controls and all 32 comparisons each of CPU with live QE, CUDA with QE
+and CUDA with CPU. Maximum CPU errors against QE were 1.415e−6 Ha in
+free energy, 3.177e−6 Ha/Bohr across force components and 9.928e−7
+eV/Å³ across the six stress components.
+
+Coupled positional timings in seconds, cold then three warm runs.
+Totals pair Γ and mesh within each repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 3.702, 3.694, 3.691, 3.687 | 3.650, 3.685, 3.639, 3.664 | 4.014, 3.943, 3.937, 3.940 | 1.635, 1.664, 1.615, 1.620 |
+| 2×2×2 | 10.619, 10.772, 10.494, 10.559 | 10.031, 10.034, 9.999, 9.997 | 7.642, 7.731, 7.669, 7.615 | 5.424, 5.376, 5.356, 5.413 |
+| Total | 14.321, 14.466, 14.185, 14.246 | 13.681, 13.719, 13.638, 13.662 | 11.657, 11.675, 11.607, 11.554 | 7.059, 7.041, 6.970, 7.033 |
+
+Best warm CPU total was 1.04x faster than baseline and 1.18x slower
+than QE. CUDA was 1.66x faster than QE and 1.96x faster than CPU.
+The CPU versus QE and CUDA versus CPU targets remain open.

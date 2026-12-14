@@ -41,6 +41,15 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs,
 void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
                            std::complex<AccReal>* vecs, int max_sweep = 30);
 
+/// @brief Reorthogonalize new columns against an orthonormal prefix.
+/// @param sub_vectors Contiguous columns of Fourier coefficients.
+/// @param ng Number of modes per column.
+/// @param kept Number of independent prefix columns.
+/// @param n_sub Total number of input columns.
+/// @return Rank after compacting independent directions in place.
+int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
+                   int kept, int n_sub);
+
 /// @brief Build the initial Davidson subspace for the current k-point.
 ///
 /// Uses atomic wavefunctions (QE startingwfc='atomic+random') when the

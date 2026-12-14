@@ -75,8 +75,11 @@ class DavidsonSolver {
     /// @param ws Plane-wave workspace (bound to the current k-point).
     /// @param seeds Optional orthonormal seed pool owned by one fixed
     /// geometry, k-sphere and band count for the duration of an SCF solve.
+    /// @param predict Permit a trial-only start for an intermediate SCF
+    /// density. An accepting sweep must always include independent seeds.
     void step(PWWorkspace& ws,
-              std::vector<std::complex<AccReal>>* seeds = nullptr);
+              std::vector<std::complex<AccReal>>* seeds = nullptr,
+              bool predict = false);
 
   private:
     int n_bands_ = 4;

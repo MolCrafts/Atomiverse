@@ -234,6 +234,28 @@ TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
         EXPECT_NEAR(ws.eigenvalues[band], previous[band] + .375, 1e-9);
 }
 
+TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    DavidsonSolver solver(2, 1e-9, 1);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.step(ws, &seeds);
+    const auto reference = ws.eigenvalues;
+
+    // Both guesses lie inside the kinetic seed span. One sweep with
+    // enrichment must recover the same Ritz values as the cold solve.
+    for (int second : {8, 9}) {
+        ws.wfc.fill(Complex{});
+        ws.wfc(0, 8) = 1;
+        ws.wfc(1, second) = 1;
+        solver.step(ws, &seeds, true);
+        for (int band = 0; band < 2; ++band)
+            EXPECT_NEAR(ws.eigenvalues[band], reference[band], 1e-12);
+    }
+}
+
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
     GVectorList modes;
     PWWorkspace ws;
