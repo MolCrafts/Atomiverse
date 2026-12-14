@@ -15,7 +15,6 @@
 #include <fftw3.h>
 #include <stdexcept>
 #include <vector>
-#include <xtensor-blas/xblas.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -66,9 +65,8 @@ void extract_from_fft(const PWWorkspace& ws, const fftw_complex* psi_fft,
 
 // ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
 
-void apply_hamiltonian(const PWWorkspace& ws,
-                       const std::complex<AccReal>* psi_g,
-                       std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
+void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
+                 std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
     int ng = ws.n_g, nr = ws.nr;
 
     // Step 1: IFFT ψ(G) → ψ(r)  (c2c backward)
@@ -91,8 +89,19 @@ void apply_hamiltonian(const PWWorkspace& ws,
     AccReal inv_N = AccReal(1) / AccReal(nr);
     for (int ig = 0; ig < ng; ++ig)
         Hpsi_g[ig] = Hpsi_g[ig] * inv_N + ws.gvec->ekin[ig] * psi_g[ig];
+}
 
-    // Step 5: Non-local KB potential: V_NL = Σ_a Σ_lm D_l β_lm^a ⟨β_lm^a|ψ⟩
+void apply_hamiltonian(const PWWorkspace& ws,
+                       const std::complex<AccReal>* psi_g,
+                       std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
+                       int columns = 1) {
+    const int ng = ws.n_g;
+    for (int band = 0; band < columns; ++band)
+        apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, work_buf);
+
+    constexpr int block = 8;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    std::array<double, 2 * 5 * block> overlaps;
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
@@ -106,21 +115,19 @@ void apply_hamiltonian(const PWWorkspace& ws,
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
-            std::array<std::complex<AccReal>, 5> c_lm{};
-            const auto* beta = projector.beta_G.data();
-            // The m-major table is an ng-by-nm column-major B matrix:
-            // c = B†ψ, then Hψ += D Bc, without packing or another table.
-            using Index = xt::blas_index_t;
-            const Index rows = static_cast<Index>(ng);
-            const Index columns = static_cast<Index>(nm);
-            const std::complex<AccReal> one(1, 0), zero(0, 0);
-            cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::ConjTrans, rows,
-                                 columns, one, beta, rows, psi_g, Index(1),
-                                 zero, c_lm.data(), Index(1));
-            cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::NoTrans, rows,
-                                 columns, std::complex<AccReal>(D, 0), beta,
-                                 rows, c_lm.data(), Index(1), one, Hpsi_g,
-                                 Index(1));
+            const auto* beta =
+                reinterpret_cast<const double*>(projector.beta_G.data());
+            const double scale[] = {D, 0};
+            for (int first = 0; first < columns; first += block) {
+                const int count = std::min(block, columns - first);
+                const auto offset = static_cast<std::size_t>(first) * ng;
+                zgemm_("C", "N", &nm, &count, &ng, one, beta, &ng,
+                       reinterpret_cast<const double*>(psi_g + offset), &ng,
+                       zero, overlaps.data(), &nm);
+                zgemm_("N", "N", &ng, &count, &nm, scale, beta, &ng,
+                       overlaps.data(), &nm, one,
+                       reinterpret_cast<double*>(Hpsi_g + offset), &ng);
+            }
         }
     }
 }
@@ -164,7 +171,7 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                                         ws.wfc, nb, sub_vectors);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
-    std::vector<bool> H_computed(n_sub, false);
+    int computed = 0;
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -172,13 +179,11 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
-        for (int j = 0; j < n_sub; ++j) {
-            if (H_computed[j])
-                continue;
-            apply_hamiltonian(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
-                              work_buf);
-            H_computed[j] = true;
-        }
+        const auto offset = static_cast<std::size_t>(computed) * ng;
+        apply_hamiltonian(ws, sub_vectors.data() + offset,
+                          H_sub_vectors.data() + offset, work_buf,
+                          n_sub - computed);
+        computed = n_sub;
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
@@ -301,7 +306,6 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
                 for (int ig = 0; ig < ng; ++ig)
                     sub_vectors[j * ng + ig] = delta[ig];
-                H_computed.push_back(false);
                 ++n_added;
             }
             if (n_added == 0)

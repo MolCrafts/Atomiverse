@@ -250,3 +250,24 @@ and stress. Discarding the cold repeat, the best of three totals was
 1.25x faster than the same-job baseline (215.812 s), but still 7.60x slower
 than QE. CUDA was 5.09x faster than CPU and 1.49x slower than QE. All eight
 cases and coupling differences passed on every repeat.
+
+## CPU projector batches
+
+Tack profile `c-b9807edf-f50` found 1,216 samples in generic complex GEMV
+on the coupled 2³ mesh and 165 at Γ. Following the band batching in QE 7.6
+`PW/src/add_vuspsi.f90` (`add_vuspsi`), the CPU Davidson solver now applies
+each prepared projector block B to the newly appended columns Ψ in tiles
+of at most eight. Two ZGEMMs form `C = B†Ψ` and `HΨ += D B C`. Each column
+therefore receives the same nonlocal operator as before. The complex path
+also handles Γ. For g modes, m magnetic channels and b new columns, work
+is O(g m b) and scratch is at most 8m complex numbers. The local FFT still
+uses one work buffer. No H image survives a change of Hamiltonian.
+
+Tack `c-8bcdba49-213` used one MPI rank and one thread each for OpenMP and
+OpenBLAS. Best of three warm coupled totals after a cold repeat: CPU
+155.788 s, CUDA 34.045 s, QE 23.039 s. CPU was 1.04x faster than the
+same-job baseline (162.285 s) but 6.76x slower than QE. Unchanged CUDA was
+4.58x faster than CPU and 1.48x slower than QE. All eight cases passed
+on all four repeats. Across both backends the largest absolute deviations
+from live QE were below 1.415e-6 Ha, 3.182e-6 Ha/Bohr per force component
+and 1.003e-6 eV/Å³ per stress component.
