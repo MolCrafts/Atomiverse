@@ -7,11 +7,12 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 2 · 2026-12-14 · `dev` at `8a28a3bb8`: **49 open** = one kept
-continuation plus **48 pending**. The 44 carried ranks include the two
-blocked stress branches once each. New: legacy NC input, independent
-density cutoff, same-element species and bare Coulomb ions. Exclude the
-completed f-projector work and PRs #32–36, even if absent from dev.
+Wave 1 · 2026-12-14 · `dev` at `78d30e253`: **50 open** = one kept
+continuation plus **49 ranked pending**. Count the two blocked stress
+branches once each, not again for their historical attempts. Exclude
+PRs #32–37 (KB force, NLCC, MP density boundary, device synchronization,
+periodic dispersion and f projectors). Rank 49 adds a distinct PZ81
+Hamiltonian; it is neither the VWN5 default for LSDA nor rank 23's PW92.
 
 **Continue first:** `pw-d2-dispersion` stays in `## in_progress` on
 `autodev/pw-d2-dispersion` at `5576292b0`. Create the missing skew displaced
@@ -20,7 +21,7 @@ capture and add `periodic_d2_bench` there. Recheck the seven water controls;
 they cannot qualify SiC. Compare the London correction as well as totals
 (`forces.f90:force_london`, `stress.f90:stres_london`).
 
-**Parallel selection:** rank 1 only. D2 owns both PW public headers and
+**Parallel selection:** rank 1 alongside D2. D2 owns both PW public headers and
 solvers, CPU `internal/scf_loop.cpp`, London files, both CMake tables,
 public solver tests, common periodic harness, API and roadmap pages. Leave
 those untouched. The stress work needs public dispatch or integration of
@@ -58,6 +59,10 @@ as absolute totals. For rank 1 compare both file encodings to live QE.
    Use displaced skew PBE Si₂ at Γ and 2×2×2 with equivalent positional
    and XML files, nonzero off-diagonal coupling, forces and shear. Time
    direct v1 solves, not preconversion; verify CUDA consumes the same data.
+   The provider calls the reader at `norm_conserving_potential.cpp:71`;
+   the unit is registered at `tests/CMakeLists.txt:457`. Keep the standalone
+   benchmark source in the case directory. Pin both encodings independently
+   and check that dropping the cross term changes the result.
 2. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
@@ -72,14 +77,14 @@ as absolute totals. For rank 1 compare both file encodings to live QE.
    exception in `src/cpu/planewave/pw_solver.cpp:1118` to general k and
    PBE-family fixed spins and nominally empty Gaussian channels. Distinguish
    exact zeros from finite tails in the functional virial. Include MP
-   endpoints once the signed-density boundary is resolved; do not count a
+   endpoints with PR #34 integrated; do not count a
    fixed-only pass as closure. FD already bypasses the nominal count guard.
    Own separate `regressions/pw/empty-spin/` decks and pin script; no CUDA
    solver or PBE-family fixture edits. Compare `stress.f90:stress` and
    `stres_knl.f90:stres_knl` with spin-resolved `sum_band.f90:sum_band`.
 5. `pw-analytic-stress-cpu-mp` (cpu, cuda) — Continue
    `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba` after reconciling
-   device residency and signed-density XC. On dev, `pw_solver.cpp:1114`
+   PR #35's device residency and PR #34's signed-density XC. On dev, `pw_solver.cpp:1114`
    restricts analytic MP1 to PBE at actual Γ. Preserve
    the qualified CPU MP1 matrix and reproduce it on device, including signed
    occupations, shared μ and entropy. Recheck all 20 live cases and controls; CPU accuracy alone did not clear speed.
@@ -241,6 +246,14 @@ as absolute totals. For rank 1 compare both file encodings to live QE.
     provider contract cannot represent a singular point ion by sampling.
     Pin displaced periodic H₂ at two cutoffs with QE reporting a 1/r pseudo;
     check the zero mode, Ewald cancellation, force and shear against live QE.
+49. `pw-standalone-pz81` (cpu, cuda) — Expose Slater exchange with
+    Perdew–Zunger correlation for both unpolarized and spin densities.
+    QE `XClib/qe_dft_refs.f90:375` and `XClib/qe_drivers_lda_lsda.f90:277`
+    distinguish this model. `regressions/pw/rks/REFERENCE.md:7` identifies
+    native LSDA as VWN5. Compare displaced skew Al with FD occupations and
+    magnetic H₃ against explicit QE PZ and VWN controls, holding the NC
+    files fixed. Capture printed XC identities, spin populations and the
+    full observable gate; a filename containing `pz` is not XC selection.
 
 ## in_progress
 
