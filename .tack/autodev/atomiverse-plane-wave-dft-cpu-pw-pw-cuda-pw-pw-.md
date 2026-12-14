@@ -24,19 +24,6 @@ workflow judges speed. Document equations, cost and equivalence for new
 algorithms. Analytic tensors require zero strain fallback, full-SCF strain
 and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
 
-1. `pw-nc-upf-v1` (cpu, cuda) — In progress this wave on
-   `autodev/pw-nc-upf-v1` at `2325559c3`. CPU was 1.18x slower than QE
-   and CUDA was 1.95x faster than CPU on coupled positional Si₂ at Γ and
-   2×2×2. Keep the full-D and diagonal v1/XML controls. Already assigned.
-2. `pw-mp-density-boundary` (cpu, cuda) — PR #34, `autodev/pw-mp-density-boundary`
-   at `40670ab32`. CUDA was 1.02x faster than CPU. Retain skew MP1 H₃
-   and both ±0.002 xx strains, signed LSDA derivatives and joint convergence.
-   This wave's independent continuation owns only CUDA GammaMp, DeviceDensity,
-   LSDA kernels, their existing unit files and `regressions/pw/mp-density-boundary/`.
-   Leave rank 1's solver, virial, CPU and build files untouched. Profile
-   fresh-process setup including FFT plans and diagonalization workspace.
-   Repeat `compare_cuda.py` on one rank and one thread per library, keeping
-   startup in the measured time and checking each strain separately.
 3. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
    at `a18c0949e`. CUDA was 1.03x faster than CPU. Recheck Si₂ and H₃
    separately and trace Davidson, occupation and final-state residency.
@@ -275,7 +262,16 @@ designed for the GPU; results must match the CPU path within tolerance, the
 CPU path is the reference. These delivered PRs miss the new CUDA gate, are
 back to draft, and continue on their branches (only CUDA speed is short):
 
-- `pw-mp-density-boundary` (cpu, cuda) — PR #34, `autodev/pw-mp-density-boundary`. CUDA 1.02x faster than CPU; needs 2x.
+- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-15, wave 2, rank 2, attempt 1.
+  Continue PR #34 on `autodev/pw-mp-density-boundary` at `bf48a6be2`.
+  CPU ran 9.81x faster than QE 7.6. CUDA ran 1.11x faster than CPU
+  against a target of 2.00x faster than CPU.
+  Retain skew MP1 H₃, both ±0.002 xx strains, signed LSDA derivatives
+  and joint convergence. Repeat `compare_cuda.py` on one rank and one
+  thread per library, including startup and checking each strain separately.
+  Profile FFT plans and diagonalization workspace in a fresh process.
+  - Tack `pw-mp-density-boundary-cuda-simplify-a16` — `c-e3e139c3-caa`,
+    `JOB_STATE_SUCCEEDED`, run `9ecd145417de4372aca4194f21c04e4f`.
 - `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`. CUDA 1.03x faster than CPU; needs 2x.
 - `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`. CUDA 1.19x faster than CPU; needs 2x. CPU 1.23x faster than QE.
 - `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`. CUDA 1.50x faster than CPU; needs 2x.
@@ -284,12 +280,16 @@ back to draft, and continue on their branches (only CUDA speed is short):
 
 PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
 
-- `pw-nc-upf-v1` (cpu, cuda) — 2026-12-15, wave 1, rank 1, attempt 1.
-  Continue next wave on `autodev/pw-nc-upf-v1` at `2325559c3`. On the coupled
-  positional Si₂ Γ and 2×2×2 benchmark, CPU was 1.18x slower than QE 7.6
-  and CUDA was 1.95x faster than CPU. CPU must run at least 1.20x faster
-  than QE and CUDA at least 2.00x faster than CPU. Retain the full-D and
-  diagonal v1/XML controls in `regressions/pw/nc-upf-v1/`.
+- `pw-nc-upf-v1` (cpu, cuda) — 2026-12-15, wave 2, rank 1, attempt 2.
+  Continue on `autodev/pw-nc-upf-v1` at `abe883dd2`. On coupled positional
+  Si₂ at Γ and 2×2×2, CPU ran 1.18x faster than QE 7.6 against a target
+  of 1.20x faster than QE. CUDA ran 2.27x faster than CPU and 2.69x
+  faster than QE. Retain the full-D and diagonal v1/XML controls in
+  `regressions/pw/nc-upf-v1/`.
+  - Tack `pw-nc-upf-v1-both-simplify-df72b7c0c` — `c-b84542c6-f91`,
+    `JOB_STATE_SUCCEEDED`, run `2d4a3057b07c458985a6da9457f87188`.
+  - Wave 1, attempt 1 at `2325559c3`. CPU was 1.18x slower than QE
+    and CUDA was 1.95x faster than CPU.
   - Tack `pw-nc-upf-v1-cuda-simplify-ede4f996` — `c-5cc58d99-a17`,
     `JOB_STATE_SUCCEEDED`, run `ff408a3a436145ce905a552c1b4b0947`.
   - Earlier verification in `pw-nc-upf-v1-both-verify` — `c-9fa79bf4-742`,
