@@ -528,3 +528,54 @@ Across the coupled decks CUDA was 6.87x faster than CPU and 1.61x faster
 than QE. CPU was 4.28x slower than QE. On the 2×2×2 diagonal control
 CUDA was 1.08x faster than QE, below the target. These whole-process
 times do not isolate the cost of the strain contraction.
+
+## CPU restricted PBE quadrature
+
+For the unpolarized gradient correction corresponding to QE 7.6
+`PW/src/gradcorr.f90` (`gradcorr`), evaluate independent points of the
+unchanged padded grid in xsimd batches. Write n for total density,
+σ = |∇n|², kF = (3π²n)^(1/3), s² = σ/(4kF²n²) and t² = πσ/(16kF n²).
+A single cube root supplies exchange, kF and the PW92 radius. At equal
+spin densities the spin scaling factor is one and its first variation
+vanishes. With ε from the paramagnetic PW92 channel, use
+
+```
+A = (β/γ)/(exp(-ε/γ) - 1)
+u = A t², Q = 1 + u + u²
+H = γ log(1 + (β/γ) t² (1+u)/Q)
+f = n [-Cx n^(1/3) Fx(s²) + ε + H].
+```
+
+The density partial uses n ∂s²/∂n = −8s²/3, n ∂t²/∂n = −7t²/3 and
+∂A/∂ε = A² exp(−ε/γ)/β. The flux is 2(∂f/∂σ)∇n. This gives the same
+energy, potential and strain integrand as summing the two equal spin
+channels. Whole batches mask vacuum below 1e−12 Bohr⁻³. The scalar
+kernel handles the tail. For N points and vector width W the point
+math takes O(N/W) batches, with O(N) scalar accumulation in grid order.
+Energy density temporarily occupies the existing divergence buffer.
+
+Tack job `c-581118b3-762` succeeded in `pw-nc-upf-v1-cpu-opt2-b3b8b974`
+(run `f061b383d8204825b0a99ea25b327803`). One MPI rank, one OpenMP
+thread and one OpenBLAS thread ran both versions in the same A100 pod.
+The baseline profile attributed 1762 of 4695 Γ samples and 1461 of
+7497 mesh samples to PBE exchange, correlation, PW92 G and cube roots.
+The 16 scoped CTests and two parser tests passed before and after.
+Job `c-a91e818d-d08` also passed all 16 XCBuilder tests.
+
+All 32 comparisons per backend against live QE 7.6 passed, as did
+CUDA against CPU and all coupling controls. Maximum CPU errors were
+1.415e−6 Ha, 3.177e−6 Ha/Bohr and 9.928e−7 eV/Å³ across energy, every
+force component and the six stress components.
+
+Coupled positional decks in seconds, cold followed by three warm runs.
+Each total pairs the two meshes from the same repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 18.857, 18.791, 18.799, 18.840 | 9.242, 9.222, 9.248, 9.315 | 3.776, 3.819, 4.068, 4.050 | 3.925, 1.713, 1.724, 1.681 |
+| 2×2×2 | 30.084, 29.920, 30.080, 29.907 | 22.101, 22.064, 21.884, 21.875 | 7.578, 7.943, 7.591, 7.537 | 5.507, 5.904, 5.386, 5.498 |
+| Total | 48.941, 48.711, 48.879, 48.747 | 31.342, 31.286, 31.132, 31.190 | 11.355, 11.762, 11.659, 11.586 | 9.432, 7.617, 7.109, 7.179 |
+
+Best warm total CPU was 1.56x faster than the baseline and 2.69x
+slower than QE. CUDA was 4.38x faster than CPU and 1.63x faster than QE.
+The CPU speed target remains open.

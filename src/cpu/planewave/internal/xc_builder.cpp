@@ -9,6 +9,7 @@
 ///   v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
+#include "atomiverse/cpu/xc/xc_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -314,7 +315,35 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     const AccReal* gradients[3] = {grad_x_.data(), grad_y_.data(),
                                    grad_z_.data()};
     AccReal* fluxes[3] = {fx, fy, fz};
-    for (int i = 0; i < nr; ++i) {
+    auto accumulate = [&](const XcPointInput& input, const XcPointOutput& point) {
+        add_point_virial(input, point, dV, virial);
+        const AccReal contribution = point.energy * dV - energy_compensation;
+        const AccReal updated_energy = E_xc + contribution;
+        energy_compensation = (updated_energy - E_xc) - contribution;
+        E_xc = updated_energy;
+    };
+
+    // The divergence buffer is free until the flux FFTs. Keep the scalar
+    // compensated energy sum and virial order across SIMD widths.
+    int i = 0;
+    if (xc == cpu::xc::XCType::PBE) {
+        const int end = cpu::xc::restricted_pbe_batches(
+            nr, rho_r, gradients, div_r_.data(), vxc_r, fluxes);
+        for (; i < end; ++i) {
+            XcPointInput input;
+            XcPointOutput point;
+            input.rho[0] = input.rho[1] = rho_r[i] / 2;
+            point.energy = div_r_.data()[i];
+            point.potential[0] = point.potential[1] = vxc_r[i];
+            for (int d = 0; d < 3; ++d) {
+                input.gradient[0][d] = input.gradient[1][d] =
+                    gradients[d][i] / 2;
+                point.flux[0][d] = point.flux[1][d] = fluxes[d][i];
+            }
+            accumulate(input, point);
+        }
+    }
+    for (; i < nr; ++i) {
         XcPointInput input;
         input.rho[0] = input.rho[1] = static_cast<double>(rho_r[i]) / 2;
         if (gga)
@@ -322,12 +351,8 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                 input.gradient[0][d] = input.gradient[1][d] =
                     static_cast<double>(gradients[d][i]) / 2;
         const auto point = evaluate_point(xc, gga, input);
-        add_point_virial(input, point, dV, virial);
+        accumulate(input, point);
         vxc_r[i] = point.potential[0];
-        const AccReal contribution = point.energy * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
         if (gga)
             for (int d = 0; d < 3; ++d)
                 fluxes[d][i] = point.flux[0][d];

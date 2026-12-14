@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -196,26 +197,29 @@ static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
                                        3.6231,    0.88026, 0.49671};
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
-static void pw92_G(double rs, const PW92Params& p, double& G, double& dG_drs) {
-    double sqrt_rs = std::sqrt(rs);
-    double rs_3_2 = rs * sqrt_rs;
-    const double rs2 = rs * rs; // Every published PW92 channel has p=1.
+template <typename T>
+static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
+    using std::log;
+    using std::sqrt;
+    T sqrt_rs = sqrt(rs);
+    T rs_3_2 = rs * sqrt_rs;
+    const T rs2 = rs * rs; // Every published PW92 channel has p=1.
 
     // q1 = 2A(β1 √rs + β2 rs + β3 rs^{3/2} + β4 rs^{p+1})
-    double q1 =
+    T q1 =
         2.0 * p.A
         * (p.beta1 * sqrt_rs + p.beta2 * rs + p.beta3 * rs_3_2 + p.beta4 * rs2);
-    double dq1_drs = 2.0 * p.A
+    T dq1_drs = 2.0 * p.A
                      * (0.5 * p.beta1 / sqrt_rs + p.beta2
                         + 1.5 * p.beta3 * sqrt_rs + 2.0 * p.beta4 * rs);
 
     // q2 = ln(1 + 1/q1)
-    double q2 = std::log(1.0 + 1.0 / q1);
+    T q2 = log(1.0 + 1.0 / q1);
     // dq2/drs = -1/q1² * dq1/drs / (1 + 1/q1) = -dq1/drs / (q1 * (q1 + 1))
-    double dq2_drs = -dq1_drs / (q1 * (q1 + 1.0));
+    T dq2_drs = -dq1_drs / (q1 * (q1 + 1.0));
 
     // G = -2A(1 + α1 rs) q2
-    double prefactor = 1.0 + p.alpha1 * rs;
+    T prefactor = 1.0 + p.alpha1 * rs;
     G = -2.0 * p.A * prefactor * q2;
     dG_drs = -2.0 * p.A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
@@ -686,6 +690,72 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
     // Final: v_c^sigma = d(rho*(ec_lda + H))/drho_sigma = vc_lda_sigma + H + rho * dH/drho_sigma
     vc_a = vc_lda_a + H + rho * dH_drho_a;
     vc_b = vc_lda_b + H + rho * dH_drho_b;
+}
+
+// Closed-shell specialization of pbe_exchange_spin and pbe_correlation.
+// With zeta=0, phi=1 and dphi/dzeta=0. Work in total density and
+// sigma=|grad rho|^2, sharing one cube root between rs, kF and exchange.
+int restricted_pbe_batches(int n, const double* rho, const double* const grad[3],
+                           double* energy, double* potential,
+                           double* const flux[3]) {
+    using B = xsimd::batch<double>;
+    constexpr int width = B::size;
+    constexpr auto p = electronic::kPbeParameters;
+    constexpr double gamma = kPBE_gamma;
+    constexpr double b = p.beta / gamma;
+    const double kf_scale = std::cbrt(3.0 * units::pi * units::pi);
+    const double rs_scale = std::cbrt(3.0 / (4.0 * units::pi));
+    int i = 0;
+    for (; i <= n - width; i += width) {
+        const B raw = B::load_unaligned(rho + i);
+        const auto active = raw >= B(kRhoMin);
+        const B r = xsimd::select(active, raw, B(1.0));
+        const B root = xsimd::cbrt(r);
+        const B kf = kf_scale * root;
+        const B gx = B::load_unaligned(grad[0] + i);
+        const B gy = B::load_unaligned(grad[1] + i);
+        const B gz = B::load_unaligned(grad[2] + i);
+        const B sigma = gx * gx + gy * gy + gz * gz;
+
+        const B ds = 0.25 / (kf * kf * r * r);
+        const B s2 = sigma * ds;
+        const B inv = 1.0 / (1.0 + (p.mu / p.kappa) * s2);
+        const B fx = 1.0 + p.kappa - p.kappa * inv;
+        const B dfx = p.mu * inv * inv;
+        const B ex = -kCx * root;
+        const B vx = ex * ((4.0 / 3.0) * fx - (8.0 / 3.0) * s2 * dfx);
+
+        const B rs = rs_scale / root;
+        B ec, dec;
+        pw92_G(rs, kPW92_P, ec, dec);
+        const B scaled_dec = (-1.0 / 3.0) * rs * dec; // rho d(ec)/d(rho)
+        const B dt = (units::pi / 16.0) / (kf * r * r);
+        const B t2 = sigma * dt;
+        const B e = xsimd::exp(-ec / gamma);
+        const B a = b / (e - 1.0);
+        const B u = a * t2;
+        const B q = 1.0 / (1.0 + u + u * u);
+        const B ratio = b * t2 * (1.0 + u) * q;
+        const B h = gamma * xsimd::log(1.0 + ratio);
+        // Differentiate t²(1+u)/(1+u+u²) with u=A t².
+        const B scale = p.beta * q * q / (1.0 + ratio);
+        const B dh_dt2 = scale * (1.0 + 2.0 * u);
+        const B dh_da = -scale * t2 * t2 * u * (2.0 + u);
+        const B da_dec = a * a * e / p.beta;
+        const B vc = ec + h + scaled_dec * (1.0 + dh_da * da_dec)
+                     - (7.0 / 3.0) * t2 * dh_dt2;
+
+        const B zero(0.0);
+        xsimd::select(active, r * (ex * fx + ec + h), zero)
+            .store_unaligned(energy + i);
+        xsimd::select(active, vx + vc, zero).store_unaligned(potential + i);
+        const B factor = xsimd::select(
+            active, 2.0 * r * (ex * dfx * ds + dh_dt2 * dt), zero);
+        (factor * gx).store_unaligned(flux[0] + i);
+        (factor * gy).store_unaligned(flux[1] + i);
+        (factor * gz).store_unaligned(flux[2] + i);
+    }
+    return i;
 }
 
 // ── Hybrid metadata ─────────────────────────────────────────────────────
