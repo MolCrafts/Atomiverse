@@ -229,7 +229,6 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         cuda::Frame& frame, int budget,
         std::vector<std::array<double, 3>>* forces_out,
         std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr);
-    PWResult& publish_forces_(cpu::Frame& frame, bool with_stress);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);

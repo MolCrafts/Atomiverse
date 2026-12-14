@@ -284,7 +284,6 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const PWResult& last_result() const { return result_; }
 
   private:
-    PWResult& publish_forces_(Frame& frame, bool with_stress);
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
                    std::array<double, 6>* stress);

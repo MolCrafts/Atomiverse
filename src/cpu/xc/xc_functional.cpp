@@ -396,68 +396,8 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 //
 // Implementation: compute per-spin exchange with enhancement.
 
-// Compute PBE-family exchange for a single spin channel.
-// Returns: (energy density contribution, v_rho, v_sigma) for this spin.
-static void pbe_exchange_spin(double rho_s, double rho13, double sigma_ss,
-                              double& ex_s, double& vrho_s, double& vsigma_ss,
-                              const ATV::electronic::PbeParameters& params =
-                                  ATV::electronic::kPbeParameters) {
-    if (rho_s < kRhoMin * 0.5) {
-        ex_s = 0;
-        vrho_s = 0;
-        vsigma_ss = 0;
-        return;
-    }
+using ATV::electronic::internal::pbe_exchange_spin;
 
-    double Cx_spin = std::pow(2.0, 1.0 / 3.0) * kCx;
-
-    // LSDA exchange for this spin (energy per volume = -Cx_spin * ρ_σ^{4/3})
-    const double rs43 = rho_s * rho13;
-    double ex_lda = -Cx_spin * rs43; // per volume
-
-    // Reduced gradient s
-    const double kf = std::pow(6.0 * units::pi * units::pi, 1.0 / 3.0) * rho13;
-    const double gradient_scale = 2.0 * kf * rho_s;
-    const double ds2_dsigma = 1.0 / (gradient_scale * gradient_scale);
-    const double s2 = std::max(sigma_ss, 0.0) * ds2_dsigma;
-
-    // Enhancement factor F_x(s) and dF_x/ds²
-    double Fx;
-    double dFx_ds2;
-    const double mu = params.mu, kappa = params.kappa;
-    using ATV::electronic::ExchangeEnhancement;
-    if (params.enhancement == ExchangeEnhancement::PW86) {
-        ATV::electronic::internal::pw86_enhancement(rho_s, sigma_ss, s2, Fx,
-                                                     dFx_ds2);
-    } else if (params.enhancement == ExchangeEnhancement::Exponential) {
-        // RPBE: F = 1 + κ (1 − exp(−μ s² / κ));  dF/ds² = μ exp(−μ s² / κ)
-        const double expm = std::exp(-mu * s2 / kappa);
-        Fx = 1.0 + kappa * (1.0 - expm);
-        dFx_ds2 = mu * expm;
-    } else {
-        // PBE / revPBE: F = 1 + κ − κ / (1 + μ s² / κ)
-        const double denom = 1.0 + mu * s2 / kappa;
-        Fx = 1.0 + kappa - kappa / denom;
-        dFx_ds2 = mu / (denom * denom);
-    }
-
-    // Energy density (per volume) for this spin
-    ex_s = ex_lda * Fx;
-
-    // ds²/dρ_σ: s² = σ / (4 k_f² ρ²), k_f = (6π²)^{1/3} ρ^{1/3}
-    // s² = σ / (4 (6π²)^{2/3} ρ^{2/3} ρ²) = σ / (4 (6π²)^{2/3} ρ^{8/3})
-    // ds²/dρ = -(8/3) s² / ρ
-    double ds2_drho = -(8.0 / 3.0) * s2 / rho_s;
-
-    // ds²/dσ = 1 / (4 (6π²)^{2/3} ρ^{8/3})
-
-    // v_rho = d(ex_lda * Fx)/dρ = (d ex_lda/dρ) Fx + ex_lda * dFx/dρ
-    double dex_lda_drho = -(4.0 / 3.0) * Cx_spin * rho13;
-    vrho_s = dex_lda_drho * Fx + ex_lda * dFx_ds2 * ds2_drho;
-
-    // v_sigma = ex_lda * dFx/dσ
-    vsigma_ss = ex_lda * dFx_ds2 * ds2_dsigma;
-}
 
 // ── PBE correlation ─────────────────────────────────────────────────────
 

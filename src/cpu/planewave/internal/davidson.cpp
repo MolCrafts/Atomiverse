@@ -149,8 +149,7 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
-    validate_projectors(ws);
-    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data());
+    pw_apply_h(ws, psi_g, hpsi_g, buf.data());
 }
 
 // ── Public interface ──

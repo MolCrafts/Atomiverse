@@ -448,7 +448,7 @@ struct FrozenFunctionalWorkspace::Impl {
     FrozenOperatorVirial ionic_term{}, host_total{};
     FrozenDerivativeCertificate host_certificate{};
     FrozenDerivativeCertificate* device_certificate = nullptr;
-    std::vector<double> force_values, final_norms;
+    std::vector<double> force_values, nonlocal_forces, final_norms;
     std::array<std::vector<double>, 2> spin_final_norms;
     FrozenSpinDomainStatus host_domain{};
     FrozenSpinDomainStatus* device_domain = nullptr;
@@ -574,7 +574,7 @@ struct FrozenFunctionalWorkspace::Impl {
             final_norms.resize(2 * bands);
             if (need_force) {
                 force_values.resize(3 * natoms);
-                value.nonlocal_forces.resize(3 * natoms);
+                nonlocal_forces.resize(3 * natoms);
             }
             if (filling == electronic::Smearing::fermi_dirac) {
                 spectrum = allocate<double>(packed_bands);
@@ -836,7 +836,7 @@ struct FrozenFunctionalWorkspace::Impl {
     ~Impl() { release(); }
     FrozenFinishResult finish(DeviceDensity& den, DeviceBandSolver& solver,
                               xt::xarray<AccReal>& eigenvalues,
-                              const cpu::pw::PWResult& reference,
+                              cpu::pw::PWResult& reference,
                               std::vector<std::array<double, 3>>* force_out,
                               std::array<double, 6>* stress_out,
                               cuda::Frame* target) {
@@ -1102,15 +1102,13 @@ struct FrozenFunctionalWorkspace::Impl {
         value.certificate = host_certificate;
         std::vector<std::array<double, 3>> forces_ev(force_out ? natoms : 0);
         if (force_out) {
-            ATV_CUDA_CHECK(cudaMemcpyAsync(value.nonlocal_forces.data(),
+            ATV_CUDA_CHECK(cudaMemcpyAsync(nonlocal_forces.data(),
                                            forces + 3 * natoms,
                                            3 * natoms * sizeof(double),
                                            cudaMemcpyDeviceToHost, stream));
             ATV_CUDA_CHECK(cudaMemcpyAsync(force_values.data(), forces,
                                            3 * natoms * sizeof(double),
                                            cudaMemcpyDeviceToHost, stream));
-        } else {
-            value.nonlocal_forces.clear();
         }
         if (stress_out && !target)
             ATV_CUDA_CHECK(cudaMemcpyAsync(&host_total, terms + 6,
@@ -1143,6 +1141,11 @@ struct FrozenFunctionalWorkspace::Impl {
         if (stress_out && !target)
             *stress_out = sigma;
         value.published = true;
+        reference.analytic_stress = value.stress_requested;
+        reference.final_spin_solves = value.final_spin_solves;
+        reference.shared_fills = value.shared_fills;
+        if (force_out)
+            reference.nonlocal_forces = std::move(nonlocal_forces);
         return FrozenFinishResult::complete;
     }
     void commit_fallback(DeviceDensity& den, const cpu::pw::PWResult& reference,
@@ -1240,7 +1243,7 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
     DeviceDensity& den, DeviceBandSolver& solver,
-    xt::xarray<AccReal>& eigenvalues, const cpu::pw::PWResult& r,
+    xt::xarray<AccReal>& eigenvalues, cpu::pw::PWResult& r,
     std::vector<std::array<double, 3>>* f, std::array<double, 6>* w,
     cuda::Frame* target) {
     return impl_->finish(den, solver, eigenvalues, r, f, w, target);

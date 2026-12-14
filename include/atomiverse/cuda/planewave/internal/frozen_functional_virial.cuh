@@ -48,7 +48,6 @@ struct FrozenFunctionalOutcome {
     FrozenSpinDomainStatus spin_domain{};
     bool spin_domain_evaluated = false, legacy_fallback = false;
     int spin_channels = 1, final_spin_solves = 0, shared_fills = 0;
-    std::vector<double> nonlocal_forces;
     std::array<FinalBandStatus, 2> spin_auxiliary{};
     std::array<double, 2> spin_device_f_count{}, spin_orbital_electrons{},
         spin_rho_G0_electrons{};
@@ -96,7 +95,7 @@ class FrozenFunctionalWorkspace {
     ~FrozenFunctionalWorkspace();
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
                               xt::xarray<AccReal>& eigenvalues,
-                              const cpu::pw::PWResult&,
+                              cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,
                               cuda::Frame* parent);

@@ -38,22 +38,52 @@ inline constexpr PbeParameters kPw86PbeParameters = {
     0.0, 0.0, kPbeParameters.beta, ExchangeEnhancement::PW86};
 
 namespace internal {
-// QE 7.6 XClib/qe_funct_exch_gga.f90, PW86. Differentiate with
-// respect to t = s² to avoid division by the gradient at uniform density.
+// One spin channel, with rho13 supplied by the caller so the CPU can reuse
+// the cube root from correlation. Differentiate in t = s², never in |∇ρ|.
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline void pw86_enhancement(double rho_s, double sigma_ss, double t,
-                             double& value, double& derivative) {
-    // QE gcx_spin masks only the gradient correction, keeping Slater exchange.
-    if (rho_s <= 1e-10 || sigma_ss <= 1e-20) {
-        value = 1.0;
-        derivative = 0.0;
+inline void pbe_exchange_spin(double rho, double rho13, double sigma,
+                              double& energy, double& vrho, double& vsigma,
+                              PbeParameters params = kPbeParameters) {
+    if (rho < 0.5e-12) {
+        energy = vrho = vsigma = 0.0;
         return;
     }
-    const double p = 1.0 + t * (1.296 + t * (14.0 + 0.2 * t));
-    value = std::pow(p, 1.0 / 15.0);
-    derivative = (value / p) * (1.296 + t * (28.0 + 0.6 * t)) / 15.0;
+    constexpr double pi = 3.14159265358979323846;
+    const double cx = std::pow(2.0, 1.0 / 3.0) * 0.7385587663820224;
+    const double lda = -cx * (rho * rho13);
+    const double kf = std::pow(6.0 * pi * pi, 1.0 / 3.0) * rho13;
+    const double scale = 2.0 * kf * rho;
+    const double dt_dsigma = 1.0 / (scale * scale);
+    const double t = (sigma < 0.0 ? 0.0 : sigma) * dt_dsigma;
+
+    double value, derivative;
+    const double mu = params.mu, kappa = params.kappa;
+    if (params.enhancement == ExchangeEnhancement::PW86) {
+        // QE 7.6 XClib/qe_funct_exch_gga.f90, PW86. gcx_spin masks
+        // only the gradient correction, keeping Slater exchange.
+        if (rho <= 1e-10 || sigma <= 1e-20) {
+            value = 1.0;
+            derivative = 0.0;
+        } else {
+            const double p = 1.0 + t * (1.296 + t * (14.0 + 0.2 * t));
+            value = std::pow(p, 1.0 / 15.0);
+            derivative = (value / p) * (1.296 + t * (28.0 + 0.6 * t)) / 15.0;
+        }
+    } else if (params.enhancement == ExchangeEnhancement::Exponential) {
+        const double expm = std::exp(-mu * t / kappa);
+        value = 1.0 + kappa * (1.0 - expm);
+        derivative = mu * expm;
+    } else {
+        const double denom = 1.0 + mu * t / kappa;
+        value = 1.0 + kappa - kappa / denom;
+        derivative = mu / (denom * denom);
+    }
+    const double dt_drho = -(8.0 / 3.0) * t / rho;
+    energy = lda * value;
+    vrho = -(4.0 / 3.0) * cx * rho13 * value + lda * derivative * dt_drho;
+    vsigma = lda * derivative * dt_dsigma;
 }
 } // namespace internal
 

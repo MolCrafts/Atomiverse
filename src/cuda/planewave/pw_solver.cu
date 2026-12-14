@@ -41,6 +41,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/pw_forces.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -840,16 +841,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr);
-        if (status == internal::FrozenFinishResult::complete) {
-            auto outcome = frozen->candidate().outcome;
-            result_.analytic_stress = outcome.stress_requested && outcome.published;
-            result_.final_spin_solves = outcome.final_spin_solves;
-            result_.shared_fills = outcome.shared_fills;
-            result_.nonlocal_forces = std::move(outcome.nonlocal_forces);
+        if (status == internal::FrozenFinishResult::complete)
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
-        }
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state
@@ -947,34 +942,15 @@ PWResult& PW::run(cpu::Frame& frame) {
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
-    return publish_forces_(frame, false);
+    return cpu::pw::internal::publish_forces(frame, false, *this,
+                                             &PW::standalone_, result_);
 }
+
 PWResult& PW::forces_and_stress(cpu::Frame& frame) {
-    return publish_forces_(frame, true);
+    return cpu::pw::internal::publish_forces(frame, true, *this,
+                                             &PW::standalone_, result_);
 }
-PWResult& PW::publish_forces_(cpu::Frame& frame, bool with_stress) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& {
-                return publish_forces_(native, with_stress);
-            });
-    std::vector<std::array<double, 3>> force;
-    std::array<double, 6> sigma{};
-    standalone_(frame, &force, with_stress ? &sigma : nullptr);
-    if (with_stress)
-        for (std::size_t i = 0; i < sigma.size(); ++i)
-            frame.meta.get(kStress)[i] = sigma[i] * frame.box.volume();
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
-         fz = frame.span(kAtom_fz);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        fx[i] = force[i][0];
-        fy[i] = force[i][1];
-        fz[i] = force[i][2];
-    }
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
-    return result_;
-}
+
 std::array<double, 6> PW::stress(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic")) {
         auto result =

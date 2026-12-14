@@ -1191,39 +1191,13 @@ void PW::evaluate_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame) {
-    return publish_forces_(frame, false);
+    return cpu::pw::internal::publish_forces(frame, false, *this,
+                                             &PW::evaluate_, result_);
 }
 
 PWResult& PW::forces_and_stress(Frame& frame) {
-    return publish_forces_(frame, true);
-}
-
-PWResult& PW::publish_forces_(Frame& frame, bool with_stress) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> PWResult& {
-                return publish_forces_(native, with_stress);
-            });
-
-    std::vector<std::array<double, 3>> F;
-    std::array<double, 6> sigma;
-    evaluate_(frame, &F, with_stress ? &sigma : nullptr);
-    if (with_stress)
-        for (std::size_t i = 0; i < sigma.size(); ++i)
-            frame.meta.get(kStress)[i] = sigma[i] * frame.box.volume();
-    AccReal* __restrict fx = frame.span(kAtom_fx);
-    AccReal* __restrict fy = frame.span(kAtom_fy);
-    AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int n = frame.nlocal();
-    for (int i = 0; i < n; ++i) {
-        const auto& f = F[static_cast<std::size_t>(i)];
-        fx[i] = static_cast<AccReal>(f[0]);
-        fy[i] = static_cast<AccReal>(f[1]);
-        fz[i] = static_cast<AccReal>(f[2]);
-    }
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
-    return result_;
+    return cpu::pw::internal::publish_forces(frame, true, *this,
+                                             &PW::evaluate_, result_);
 }
 
 std::array<double, 6> PW::stress(Frame& frame) {
