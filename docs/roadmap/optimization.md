@@ -11,7 +11,7 @@ flag. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
+| L-BFGS | ✓ | ✓ | CUDA/HIP judges convergence and Armijo trials on device. Exhaustion restores the origin and stops with `lbfgs_line_search_failed`. CPU retries steepest descent first. CUDA captures eligible force phases in a WHILE graph. HIP, profiling and non-capturable force phases enqueue all `max_ls` evaluations, including at the frozen geometry after acceptance. |
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear; Fletcher–Reeves not shipped |
 | FIRE | ✓ | ○ | |
 | Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |

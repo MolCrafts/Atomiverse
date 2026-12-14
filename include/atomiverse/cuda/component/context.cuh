@@ -117,7 +117,7 @@ struct LoopServices {
     IterationStatus* status = nullptr;
 
     /// @brief Where components publish what they measured, for handlers to judge.
-    /// `cuda::minimizer::ConvCheck` writes it after its one pinned D2H per iteration.
+    /// Used by host-polled loops. Device judges use the termination record.
     ConvergenceMetrics* metrics = nullptr;
     Termination* termination = nullptr;
 };

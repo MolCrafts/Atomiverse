@@ -22,7 +22,7 @@
 /// Algorithms are hot-swappable components, not driver subclasses:
 /// `cuda::minimizer::SteepestDescent`, `cuda::minimizer::CG` and
 /// `cuda::minimizer::LBFGS` are Optimizer components plugged in via `add()`. Each of
-/// them **measures and publishes** into `ctx.runtime.loop.metrics` (via the shared
+/// them **measures and publishes** into the loop’s device metrics (via the shared
 /// `cuda::minimizer::ConvCheck`) and **decides nothing** — the handler decides. This
 /// mirrors `cpu::minimizer::Minimize` exactly.
 ///
@@ -86,9 +86,10 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
 
     /// @brief Iterate to convergence, or up to `max_iter` iterations.
     ///
-    /// The Optimizer PUBLISHED its metrics during the step; the handlers judge them
-    /// here. Neither `CG` nor `LBFGS` decides its own convergence any more — which is
-    /// why a nested optimizer can no longer stop this loop.
+    /// The optimizer publishes metrics on the stream. Criteria judge them
+    /// there, and the loop counts and latches its first terminal iteration.
+    /// Queued iterations preserve the latched geometry. The host retrieves
+    /// the count and reason at the end of the run.
     ///
     /// @param frame Host-resident system state; transferred H2D, minimized
     ///        on the device, retrieved D2H, updated in place.

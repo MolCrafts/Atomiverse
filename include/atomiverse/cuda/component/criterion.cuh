@@ -34,21 +34,21 @@ class Criterion : public Component {
     /// @return False for stop-only guards; convergence criteria override this.
     virtual bool contributes_to_convergence() const { return false; }
 
-    /// @brief Identifier, used in the stop reason the driver reports.
     /// @brief Verdict-only policies have no scheduled measurement.
     void launch(const LaunchContext&) override {}
 
     /// @brief Judge the iteration just completed.
     /// @param state Iteration index, frame, context, metrics.
     /// @return `Continue`, `Converged` or `Stop`. @see ATV::Verdict
-    virtual Verdict verdict(const LoopState&) {
+    virtual Verdict verdict(const LoopState& state) {
         throw std::logic_error(name() + " is judged on the device");
     }
     /// @brief Whether this criterion enqueues its judgment on the loop stream.
+    /// @return True when the loop should enqueue judge().
     virtual bool judged_on_device() const { return false; }
     /// @brief Enqueue a graph-capturable verdict for this iteration.
     /// @param ctx Device iteration, metrics and destination slot.
-    virtual void judge(const JudgeContext&) {
+    virtual void judge(const JudgeContext& ctx) {
         throw std::logic_error(name() + " is judged on the host");
     }
 };

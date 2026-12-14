@@ -578,6 +578,9 @@ void AsyncConsumer::setup_output(const LaunchContext& ctx) {
 void AsyncConsumer::final_output(const LaunchContext& ctx) {
     // LAMMPS src/min.cpp Min::run, e8c4c278a8: the final state of a
     // minimization stopped early, unless already written.
+    // Equality with the terminal count guarantees this consumer's last
+    // admission was live. Its ledger slot may still be open and being read.
+    // After any later admission the device compares the last live label.
     if (ctx.step == last_step_)
         return;
     capture_now(ctx, ctx.step, CaptureKind::final_state);

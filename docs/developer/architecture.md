@@ -306,13 +306,16 @@ line-search trials, rather than only at one-time setup.
 
 Minimizer budgets, completed counts, and diagnostic record steps use 64-bit
 `BigInt`; Python and task transport preserve that width. Optimization records
-are declared in `core/optimization_record.h`, shared by CPU and CUDA.
+for CPU optimizers are declared in `core/optimization_record.h`. CUDA recorders capture per-iteration samples.
 
 Both minimizers ask their execution backend to prepare initial forces before
 searching. A zero iteration budget performs preparation without advancing the
 optimizer or ordinary output; a negative budget is rejected before setup.
-On both backends a Criterion is a Component: its phase bindings measure, while
-its `verdict()` is polled by the loop. Unscheduled criteria still participate in
+A Criterion is a Component. CPU polls its `verdict()`. In a CUDA minimization
+each criterion enqueues `judge()` against device metrics. The driver composes the
+slots on the stream, counts the terminal iteration and latches its reason.
+Queued optimizer moves honor that latch. The host retrieves the count and
+metrics when the run finishes. Unscheduled criteria still participate in
 Plan build/destroy; repeated bindings build one instance.
 Convergence requires all declared requirements to succeed. Stop-only guards
 are neutral unless they request a stop, which takes precedence over success.

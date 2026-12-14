@@ -99,10 +99,11 @@ awaiting migration. See [Methods](methods.md) for the current binding contract.
 
 Termination is a **policy**, not a hard-coded `if` inside a driver class.
 
-- **`Criterion`** (plural) — *should we stop?* A Component the driver polls
-  once per iteration. Compose with
+- **`Criterion`** (plural) — *should we stop?* A Component that judges each iteration. Compose with
   `add_criterion(...)`. Severity: **Stop > Converged > Continue**.
   Built-ins: `ForceConverged`, `StopOnNaN`, `AllReplicasConverged`.
+  CUDA Minimize accepts device-judged criteria, including `cuda::ForceConverged`
+  and `cuda::StopOnNaN`. CUDA MD accepts host-polled criteria.
   You can write your own outside the library (LAMMPS-style `fix halt`).
 - **`OutcomePolicy`** (singular) — *does this iteration count?*
   `Commit` / `Rollback`. MC attaches `Metropolis`; reject undoes the trial.

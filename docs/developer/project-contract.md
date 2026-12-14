@@ -340,8 +340,9 @@ infrastructure — defaults, not semantics.
 | `cpu::PathDriver` | `path::Phase` | criterion `AllReplicasConverged` |
 | Gaussian SCF (`MeanFieldMethod<D>`, `cuda::scf::RHF`) | `scf::Phase` | residual / ΔE criteria |
 
-- **`Criterion`** — *should the loop stop?* `add_criterion(…)`, plural; sees a
-  `LoopState`, never a phase, so one criterion serves every preset. CPU
+- **`Criterion`** — *should the loop stop?* `add_criterion(…)`, plural; host-polled
+  policies read a `LoopState`. Device-judged loops enqueue each policy through
+  `judge(JudgeContext)`. Build checks that each criterion matches its loop. CPU
   criteria declare `contributes_to_convergence()`: success = every declared
   requirement `Converged` on **every rank of the driver domain** (one MPI
   reduction); stop-only guards are neutral; an undeclared `Converged` is an
@@ -755,7 +756,7 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   `cpu::Driver::unfix`, MPI-reduced declared-convergence criteria). CUDA:
   `cuda::Backend` + core `Plan::prepare_forces` (from `post_integrate`, flag on
   `LaunchContext`) + core `detail::ComponentLifecycle` + core `Driver::unmount_`
-  + single-rank declared-convergence criteria. The `core/plan.h` helpers have one backend
+  + single-rank host or device composition of declared convergence criteria. The `core/plan.h` helpers have one backend
   user — re-unify CPU onto them or move them to `cuda/driver/`; never call them
   shared.
 - **Input refresh coverage:** direct CUDA MD checks host input changes at chunk
@@ -763,12 +764,10 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   the changed fields; PME/Ewald charge and identity changes currently reject.
   QM/MM private-frame forwarding and arbitrary mid-chunk thermostat/RNG rollback
   are not covered by the direct NDDO input-refresh contract.
-- **CUDA minimizer host waits.** At `src/cuda/minimize/lbfgs.cu:620`, each
-  Armijo trial waits for the device verdict (stream synchronization on CUDA,
-  verdict polling on HIP) before the host replays forces. At
-  `src/cuda/minimize/conv_check.cu:131`, each iteration waits for metrics used
-  by the host Criterion. Removing these waits requires a device-side criterion
-  verdict and device-gated force replay, as in the MD step graph.
+- **Electronic evaluators in CUDA minimization.** At
+  `src/cuda/driver/driver.cu:610`, a step with evaluation-history participants
+  synchronizes before accepting its transaction. NDDO also waits inside its
+  solve, for example at `src/cuda/semiempirical/am1_solver.cu:239`.
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
   (partition/halo/`run_nve*`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,

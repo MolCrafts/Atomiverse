@@ -19,7 +19,13 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::ConvergenceMetrics
 
+::: ATV::meets_force_tolerances
+
 ::: ATV::IterationStatus
+
+::: ATV::cuda::Criterion::judged_on_device
+
+::: ATV::cuda::Criterion::judge
 
 ::: ATV::cpu::Criterion
 

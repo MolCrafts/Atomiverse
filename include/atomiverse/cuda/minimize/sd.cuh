@@ -13,14 +13,13 @@
 ///   search_direction (SD step) -> line_search -> force ->
 ///   convergence_check -> end_of_step
 ///
-/// At step 0 forces are zero (from initialization), so no movement
-/// occurs. From step 1 onward, atoms move downhill using forces from the
-/// previous iteration.
+/// The first move uses the prepared forces. Later moves use forces evaluated
+/// at the previous iteration’s geometry.
 ///
 /// ## It measures, it does not decide
 ///
 /// At `convergence_check` it runs the shared `ConvCheck` reduction and PUBLISHES the
-/// force + energy metrics into `ctx.runtime.loop.metrics`, where the loop's
+/// force + energy metrics into the loop’s device metrics, where the loop's
 /// `cuda::Criterion`s judge them. It keeps no previous geometry (the step is applied
 /// in place, with nothing to roll back to), so it measures **no displacement** and says
 /// so — `has_displacement = false` — and `cuda::ForceConverged` then simply leaves the

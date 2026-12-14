@@ -13,17 +13,9 @@
 /// one. The recursion launches a fixed `2 memory + 1` vector passes (each
 /// update fused with the next inner product, y·y cached per pair; passes
 /// beyond the stored count exit at once), so the launch sequence does not
-/// depend on device state. Host touch points per iteration:
-///   - `convergence_check` runs the shared `ConvCheck` bridge (the
-///     metrics must reach the host, where the driver polls its
-///     handlers).
-///   - The optional Armijo line search decides on the device: the
-///     direction graph opens it (origin slope and energy), and each bounded
-///     trial — one force evaluation, then the device verdict and the next
-///     trial's move, replayed as a graph — ends in one stream sync after
-///     which the host reads the verdict from a mapped host word (the CUDA
-///     RHF convergence-flag pattern). No scalar is copied back; all
-///     geometry and force arrays stay on device.
+/// depend on device state.
+/// Armijo trials accept, contract or restore the origin on the device.
+/// Exhausting the trial budget requests an unconverged loop stop.
 ///
 /// **Tolerances are not here.** They belong to the termination policy —
 /// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and
@@ -111,7 +103,7 @@ class LBFGS : public cuda::Optimizer {
     /// @brief Dispatch direction, finite Armijo search, or convergence measurement.
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Release all device + pinned buffers.
+    /// @brief Release the history, graphs and device scratch.
     void destroy(const DestroyContext& ctx) override;
 
   private:

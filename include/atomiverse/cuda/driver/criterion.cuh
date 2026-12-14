@@ -1,14 +1,8 @@
 /// @file cuda/driver/criterion.cuh
 /// @brief Built-in termination criteria for CUDA staged workflows.
 ///
-/// Criteria are Components (cuda/component/criterion.cuh). The driver builds
-/// and destroys each instance through its Plan, executes any measurement
-/// bindings, then polls verdict(). All declared convergence requirements must
-/// succeed; stop-only guards are neutral unless they request Stop.
-///
-/// These policies currently judge host ConvergenceMetrics. ConvCheck publishes
-/// those metrics after a device reduction and readback. Whole-loop device
-/// termination requires a separate device-executable policy contract.
+/// Each policy enqueues a verdict on the minimizer stream. The loop
+/// composes verdicts after every iteration and publishes the first stop.
 #pragma once
 
 #include "atomiverse/core/precision.h"
@@ -59,10 +53,11 @@ class ForceConverged : public Criterion {
     /// @return `"force_converged"`.
     std::string name() const override { return "force_converged"; }
 
-    /// @brief Declare convergence when all five criteria hold.
-    /// @param s Iteration index, frame, context, metrics.
-    /// @return `Converged` if every criterion holds, else `Continue`.
+    /// @brief Choose device judgment for force convergence.
+    /// @return True.
     bool judged_on_device() const override { return true; }
+    /// @brief Publish Converged when all measured norms satisfy their bounds.
+    /// @param ctx Device metrics, verdict slot and execution stream.
     void judge(const JudgeContext& ctx) override;
 
   private:
@@ -75,18 +70,18 @@ class ForceConverged : public Criterion {
 /// blown-up system has zero force on every atom (they are all NaN, and NaN fails every
 /// `<` comparison), so reporting success for it would be worse than crashing.
 ///
-/// Reads only `ConvergenceMetrics::energy`, i.e. what a component already brought back to the
-/// host. It does not — and on this backend must not — read the device frame.
+/// Reads the energy published in the loop’s device metrics.
 class StopOnNaN : public Criterion {
   public:
     /// @brief Identifier reported as the stop reason.
     /// @return `"stop_on_nan"`.
     std::string name() const override { return "stop_on_nan"; }
 
-    /// @brief Abandon the run when the measured energy is not finite.
-    /// @param s Iteration index, frame, context, metrics.
-    /// @return `Stop` if `metrics.energy` [eV] is NaN or infinite, else `Continue`.
+    /// @brief Choose device judgment for the energy guard.
+    /// @return True.
     bool judged_on_device() const override { return true; }
+    /// @brief Publish Stop when the measured energy is nonfinite.
+    /// @param ctx Device metrics, verdict slot and execution stream.
     void judge(const JudgeContext& ctx) override;
 };
 
