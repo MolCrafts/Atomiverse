@@ -110,10 +110,9 @@ enum class Stage { hartree, exchange_correlation, assemble_veff };
 // ── Stage parity: Poisson, XC (LSDA or PBE), V_eff ───────────────────────
 // Shared body: run the device stages hartree → exchange_correlation →
 // assemble_veff and the CPU stage helpers for one functional, then check the
-// output of `stage`. The tolerances are the LDA-parity bounds; the PBE run
-// reuses them unchanged — its extra FFT depth (3 gradient c2r + 3 flux r2c
-// + 1 divergence c2r on BOTH backends) stays well inside the same envelope.
-void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
+// output of `stage`. The GPU projects the divergence directly in G space.
+void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
+                         bool phased = false) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
@@ -141,7 +140,23 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
         ws.rho_G[mode] = ws.rho_G[mirror] = 0.024;
     }
 
-    // Device stages on the atomic seed density uploaded by the constructor.
+    if (phased) {
+        // A sine along each Miller axis exercises both folded h<0 and
+        // independently stored h=0 partners on this nonorthogonal cell.
+        ws.rho_G.fill(std::complex<AccReal>(0, 0));
+        ws.rho_G[0] = 0.05;
+        int modes = 0;
+        for (int i = 1; i < ng; ++i) {
+            const int h = prob.gv0.h[i], k = prob.gv0.k[i], l = prob.gv0.l[i];
+            if (std::abs(h) + std::abs(k) + std::abs(l) == 1) {
+                ws.rho_G[i] = std::complex<AccReal>(0, 0.003 * h + 0.004 * k + 0.005 * l);
+                ++modes;
+            }
+        }
+        ASSERT_EQ(modes, 6);
+    }
+
+    // Device stages on the density uploaded by the constructor.
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, xc);
     den.hartree();
     den.exchange_correlation();
@@ -259,6 +274,10 @@ TEST(DeviceDensity, ExchangeCorrelationResolvesHighFrequencyDensity) {
         SCOPED_TRACE(static_cast<int>(xc));
         expect_stage_parity(xc, Stage::exchange_correlation, true);
     }
+}
+
+TEST(DeviceDensity, ExchangeCorrelationProjectsPhasedPw86PbeModes) {
+    expect_stage_parity(XCType::PW86PBE, Stage::exchange_correlation, false, true);
 }
 
 TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder) {

@@ -130,15 +130,14 @@ class DeviceDensity {
     /// @brief ρ(G)→ρ(r), V_xc(r)/ε_xc(r), E_xc, then V_xc(G) [Hartree].
     ///        Mirrors `cpu::pw::internal::XCBuilder::step(ws, xc)` for the
     ///        constructor's functional, including the ρ < 1e-12 cutoff and
-    ///        zeroing Im[V_xc(G = 0)]. PBE-family XC adds the CPU's
-    ///        GGA passes in the same order: spectral ∇ρ from i G ρ(G), the
-    ///        pointwise selected-family evaluation with flux assembly, and
-    ///        v_xc −= ∇·flux via three r2c + one c2r transform.
+    ///        zeroing Im[V_xc(G = 0)]. For a PBE-family GGA, transform
+    ///        i G ρ(G) to gradients, evaluate the local potential and flux,
+    ///        then project their four transforms as v_rho(G) − i G·flux(G).
     ///        Restricted path only — collinear uses `exchange_correlation_spin`.
     void exchange_correlation();
 
     /// @brief Collinear spin XC: ρ_σ(G)→ρ_σ(r), V_xc^σ / ε_xc / E_xc /
-    ///        e_xc_int_spin, then V_xc_σ(G). Mirrors `XCBuilder::step_spin`
+    ///        V_xc_σ(G) and e_xc_int_spin. Mirrors `XCBuilder::step_spin`
     ///        for LSDA and the pure PBE-family spin GGAs (spectral
     ///        ∇ρ_σ + flux divergence).
     void exchange_correlation_spin();
@@ -302,8 +301,7 @@ class DeviceDensity {
   private:
     void free_all();
     void gradients(const cufftDoubleComplex* density, double* fields);
-    void subtract_divergence(double* flux, cufftDoubleComplex* spectrum,
-                             double* divergence, double* potential);
+    void project_gga(double* fields, cufftDoubleComplex* potential);
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
                      const cufftDoubleComplex* input, int count);
@@ -363,19 +361,16 @@ class DeviceDensity {
 
     // GGA-only scratch (allocated only when is_gga(xc_); else null).
     // Restricted PBE-family XC uses the α (unsigned) set only; collinear spin-GGA
-    // also allocates the β (dn) gradients / div.
+    // also allocates the β (dn) gradient and potential planes.
     double* d_gx_ = nullptr; ///< Cartesian G_x per sphere entry [1/Bohr].
     double* d_gy_ = nullptr; ///< Cartesian G_y per sphere entry [1/Bohr].
     double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
-    cufftDoubleComplex* d_sph_ = nullptr; ///< ng0_ G-sphere staging
-                                          ///< (i·G_d·ρ and flux_d(G)).
-    // Three contiguous Cartesian planes per spin. The same half-spectrum
-    // staging serves both spins in stream order.
+    // Negative offsets encode a conjugated half-spectrum entry as ~index.
+    int* d_xc_offset_ = nullptr;
+    // Three Cartesian gradients become fluxes. Plane four holds local v_rho.
     cufftHandle gradient_plan_ = 0, flux_plan_ = 0;
     double* d_grad_r_ = nullptr;
     double* d_grad_dn_r_ = nullptr;
-    double* d_div_r_ = nullptr;
-    double* d_div_dn_r_ = nullptr; ///< ∇·flux_β (spin-GGA).
 
     // Reduction scratch and outputs
     double* d_partials_ = nullptr;    ///< 4 × kReduceBlocks stage-1 partials.

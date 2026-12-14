@@ -161,10 +161,26 @@ The launch selects the original PW86 law before processing the grid. Each
 thread evaluates one double-precision point and replaces its three gradient
 components per spin with the corresponding flux. The density workspace
 stores Cartesian fields as contiguous planes. Per spin, a batch of three
-inverse cuFFT transforms evaluates iGρ and a batch of three forward
-transforms returns the flux to reciprocal space. Only the projected modes
-enter the divergence. The two plans share a stream and reuse three
-half-spectra across spins. Storage is O(N) and the FFT cost is O(N log N).
+inverse cuFFT transforms evaluates iGρ. A single forward batch transforms
+the three fluxes and the local potential. For the unnormalized forward
+transform F on N points, the device gathers
+
+    Vσ(G) = [F(f_nσ)(G) − i G · F(hσ)(G)] / N.
+
+This is the Fourier projection of QE’s `gradcorr` potential above. The
+inverse and forward transforms of the divergence cancel on every retained
+mode. The result saves one inverse FFT per spin and avoids a real-space
+subtraction. A signed offset table maps each of M modes to its stored
+half-spectrum entry. Only h ≥ 0 writes gradients. For h < 0 the gather
+conjugates all four coefficients before applying the physical G vector.
+Both partners on the h = 0 plane have their own slots. The origin is real.
+
+For the spin double-counting integral, Parseval gives
+Ω Σσ,G Re[ρσ(G)* Vσ(G)]. The full sphere already includes both signs,
+so an interleaved real dot product needs no extra factor of two. The
+density has no coefficients outside that sphere, even when it rings
+negative in real space. Two stream-bound plans share four half-spectra
+across spins. Per spin the work is O(N log N + M) with O(N + M) storage.
 
 The frozen XC virial retains the input gradients for contraction. Its
 mixed term is proportional to ∇nα ⊗ ∇nβ + ∇nβ ⊗ ∇nα, so the six independent
@@ -351,3 +367,31 @@ and 1.72x faster than CPU. For H₃, CPU was 7.57x faster than QE.
 CUDA was 5.55x faster than QE and 1.36x slower than CPU.
 At these CPU medians the CUDA ceilings are 2.3502 s and 0.4087 s.
 The Si₂ CPU ceiling against QE is 3.1720 s.
+
+### Direct CUDA projection check, 2026-12-14
+
+Tack job `c-625192c0-c9f` on A100 passed six DeviceDensity tests.
+Disabling conjugation for negative h in the private job copy caused
+`ExchangeCorrelationProjectsPhasedPw86PbeModes` to fail. Fresh QE 7.6
+captures and the matched PBE controls passed the same checker. The
+PW86PBE CUDA maximum absolute errors below cover the Mermin energy,
+every force coordinate and all six stress components.
+
+| Deck | Reference | Energy (Ha) | Force (Ha/Bohr) | Stress (eV/Å³) |
+|---|---|---:|---:|---:|
+| Si₂ | QE | 1.404e-6 | 6.243e-6 | 1.055e-6 |
+| Si₂ | CPU | 2.369e-9 | 7.026e-9 | 1.305e-8 |
+| H₃ | QE | 1.344e-7 | 1.455e-6 | 1.159e-5 |
+| H₃ | CPU | 3.618e-9 | 1.386e-8 | 3.408e-8 |
+
+Same-job medians after one warmup and three measured runs used one rank,
+four OpenMP threads and one OpenBLAS thread.
+
+| Deck | QE (s) | CPU (s) | CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+|---|---:|---:|---:|---|---|---|
+| Si₂ | 3.7254 | 4.6827 | 2.8242 | 1.26x slower than QE | 1.32x faster than QE | 1.66x faster than CPU |
+| H₃ | 6.1132 | 0.8195 | 1.2207 | 7.46x faster than QE | 5.01x faster than QE | 1.49x slower than CPU |
+
+Neither deck meets the CUDA speed target. The direct projection runs
+asynchronously on the density stream. Davidson eigenvalue readback,
+Pulay mixing and convergence checks still involve the host.
