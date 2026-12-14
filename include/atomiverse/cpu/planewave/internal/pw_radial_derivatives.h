@@ -2,10 +2,13 @@
 #pragma once
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ATV::cpu::pw::internal {
@@ -49,6 +52,19 @@ class RadialTransformTable {
 
     bool empty() const { return samples_.empty(); }
     AccReal operator()(AccReal radius) const;
+
+    template <class Transform>
+    void tabulate_density_grid(std::span<const Vec3> modes, AccReal support,
+                               Transform transform) {
+        std::unordered_set<AccReal> shells;
+        AccReal maximum = 0;
+        for (const auto& mode : modes) {
+            const auto radius = mode.norm();
+            shells.insert(radius);
+            maximum = std::max(maximum, radius);
+        }
+        tabulate(0, support, maximum, shells.size(), transform);
+    }
 };
 
 struct RegularizedBesselJet {
@@ -65,7 +81,11 @@ LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega);
 /// Same local transform without derivative scratch or derivative quadrature.
 AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
-                              AccReal omega);
+                              AccReal omega,
+                              const RadialTransformTable& table = {});
+void tabulate_local_potential(RadialTransformTable& table,
+                              const NcPotentialData& data,
+                              std::span<const Vec3> modes);
 
 struct ProjectorCartesianJet;
 struct ProjectorRadialJet {

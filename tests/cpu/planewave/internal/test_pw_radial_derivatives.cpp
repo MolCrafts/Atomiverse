@@ -306,6 +306,15 @@ TEST(PwRadialDerivatives,
 TEST(PwRadialDerivatives, NcVlocFourierJetCutsOnlyTheUpfLocalTail) {
     auto data = gaussian_data();
     data.upf_mesh = true;
+    std::vector<Vec3> modes;
+    for (int index = 0; index < 200; ++index)
+        modes.push_back({.013 * index, 0, 0});
+    RadialTransformTable table;
+    tabulate_local_potential(table, data, modes);
+    ASSERT_FALSE(table.empty());
+    for (double radius : {0., .017, .537, 2.587})
+        EXPECT_NEAR(nc_vloc_fourier_value(data, radius, 64, table),
+                    nc_vloc_fourier_jet(data, radius, 64).value, 1e-12);
     for (double radius : {0., .53}) {
         const auto expected = nc_vloc_fourier_jet(data, radius, 64);
         data.v_loc[2001] += 1;

@@ -211,3 +211,39 @@ both backends were 8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³ or less
 Against the full222-f baseline `c-a07ade4a-218` (5.807 s CPU, 13.266 s
 CUDA), CPU was 1.12x faster than before and CUDA was 2.51x faster than
 before. CPU remained 1.41x slower than QE and CUDA 1.43x slower than QE.
+
+## Density-grid radial tabulation
+
+Tack `c-91299933-63b`, run `7c9750a8dec548d1af10ca458586986d`, A100,
+one rank, `OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=1`. Before the change,
+`nc_vloc_to_gspace` appeared in 236 of 1,061 CUDA wall samples and 33 of
+1,054 CPU samples on full222-f. CUDA rebuilds the density grid for each
+of twelve strains. CPU spent more time in Davidson subspace operations.
+
+Following QE 7.6 `upflib/vloc_mod.f90:init_tab_vloc`, tabulate only the
+smooth integral `I(g) = ∫ r [r V(r) + Z erf(r)] j₀(gr) dr`. For nonzero g
+restore `4π [I(g) − Z exp(−g²/4)/g²] / Ω` analytically. The interpolation
+node at zero uses the smooth limit, **not** the physical G=0 coefficient,
+which retains its separate direct quadrature. The atomic seed uses the
+same interpolator for `∫ PP_RHOATOM(r) j₀(gr) dr / Ω` on its full mesh.
+Both are even sums of j₀ with the error bound above. For S distinct radii
+and M radial points, use O(TM + 16S) instead of O(SM) if T table nodes
+fit within S; otherwise keep exact shell quadrature. Stress jets remain
+direct. The UPF cutoff unit compares the table with direct quadrature.
+
+All 27 scoped tests and 24 comparisons passed. All four live QE decks
+matched the pins exactly after the change. Maximum absolute errors were
+8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³ or less. Raw QE output
+and comparisons are under `before/` and `samples/` in the same job.
+
+| Deck | Cold QE / CPU / CUDA (s) | Best of three warm QE / CPU / CUDA (s) |
+|---|---|---|
+| full222-f before | 3.657 / 5.219 / 5.325 | 3.727 / 5.181 / 5.307 |
+| full222-f after | 3.789 / 5.077 / 4.028 | 3.715 / 5.060 / 4.013 |
+| full222-no-f after | 3.674 / 4.755 / 3.953 | 3.603 / 4.720 / 3.919 |
+| gamma-f after | 3.445 / 1.835 / 1.261 | 3.517 / 1.815 / 1.216 |
+| gamma-no-f after | 3.464 / 1.774 / 1.144 | 3.385 / 1.782 / 1.174 |
+
+On full222-f, CUDA was 1.32x faster than before and 1.26x faster than CPU.
+CPU was 1.02x faster than before. CPU remained 1.36x slower than QE and
+CUDA 1.08x slower than QE, so the full-mesh speed targets remain open.

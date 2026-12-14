@@ -95,16 +95,10 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
 }
 
 namespace {
-template <bool NeedDerivative>
-LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
-                                        AccReal omega) {
-    require_nonnegative_finite(g);
-    if (!(omega > 0) || !std::isfinite(omega))
-        throw std::invalid_argument("NC reciprocal jet: invalid volume");
+std::size_t local_points(const NcPotentialData& data) {
     data.validate_radial_mesh();
     if (data.v_loc.size() != data.r.size())
         throw std::invalid_argument("NC reciprocal jet: local mesh mismatch");
-    const bool zero = g * g < AccReal(1e-16); // same branch as current operator
     auto points = data.r.size();
     if (data.upf_mesh) {
         const auto beyond = std::upper_bound(data.r.begin(), data.r.end(), 10);
@@ -113,6 +107,12 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
         if (points % 2 == 0)
             --points;
     }
+    return points;
+}
+
+template <bool NeedDerivative>
+LocalFourierJet local_integral(const NcPotentialData& data, AccReal g,
+                               std::size_t points, bool zero) {
     std::vector<AccReal> value(points), derivative(NeedDerivative ? points : 0);
     const AccReal z = static_cast<AccReal>(data.z_val);
     for (std::size_t ir = 0; ir < points; ++ir) {
@@ -127,18 +127,33 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
         if constexpr (NeedDerivative)
             derivative[ir] = -r * a * x * regularized_bessel_jet(1, x).value;
     }
+    return {data.integrate_radial(value),
+            NeedDerivative && !zero ? data.integrate_radial(derivative) : 0};
+}
+
+template <bool NeedDerivative>
+LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
+                                        AccReal omega,
+                                        const RadialTransformTable& table = {}) {
+    require_nonnegative_finite(g);
+    if (!(omega > 0) || !std::isfinite(omega))
+        throw std::invalid_argument("NC reciprocal jet: invalid volume");
+    const bool zero = g * g < AccReal(1e-16);
+    const auto integral = !NeedDerivative && !zero && !table.empty()
+                              ? LocalFourierJet{table(g), 0}
+                              : local_integral<NeedDerivative>(
+                                    data, g, local_points(data), zero);
     const AccReal pref = 4 * pi / omega;
-    const AccReal integral = data.integrate_radial(value);
     if (zero)
-        return {pref * integral, 0};
+        return {pref * integral.value, 0};
     const AccReal g2 = g * g;
-    const AccReal screen = z * std::exp(-g2 / 4);
+    const AccReal screen = data.z_val * std::exp(-g2 / 4);
     AccReal slope = 0;
     if constexpr (NeedDerivative)
         slope = pref
-                * (data.integrate_radial(derivative)
+                * (integral.slope
                    + screen * (AccReal(.5) / g + 2 / (g2 * g)));
-    return {pref * (integral - screen / g2), slope};
+    return {pref * (integral.value - screen / g2), slope};
 }
 
 template <bool NeedDerivative>
@@ -174,9 +189,17 @@ LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega) {
     return local_fourier_transform<true>(data, g, omega);
 }
+void tabulate_local_potential(RadialTransformTable& table,
+                              const NcPotentialData& data,
+                              std::span<const Vec3> modes) {
+    const auto points = local_points(data);
+    table.tabulate_density_grid(modes, data.r[points - 1], [&](AccReal radius) {
+        return local_integral<false>(data, radius, points, false).value;
+    });
+}
 AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
-                              AccReal omega) {
-    return local_fourier_transform<false>(data, g, omega).value;
+                              AccReal omega, const RadialTransformTable& table) {
+    return local_fourier_transform<false>(data, g, omega, table).value;
 }
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q) {

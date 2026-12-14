@@ -311,8 +311,10 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
+    RadialTransformTable table;
+    tabulate_local_potential(table, upf, gv.g);
     RadialShells local([&](AccReal radius) {
-        return nc_vloc_fourier_value(upf, radius, omega);
+        return nc_vloc_fourier_value(upf, radius, omega, table);
     });
     for (int ig = 0; ig < gv.count(); ++ig)
         vg[ig] = local(gv.g[ig].norm());
@@ -543,7 +545,7 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
-        RadialShells density([&](AccReal radius) {
+        const auto transform = [&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
                 const AccReal gr = radius * nc.r[ir];
@@ -553,6 +555,13 @@ static void setup_pw_problem_impl(
                 integrand[ir] = nc.rho_atom[ir] * j0;
             }
             return nc.integrate_radial(integrand) / vol_bohr;
+        };
+        RadialTransformTable density_table;
+        if (!integrand.empty())
+            density_table.tabulate_density_grid(gv0.g, nc.r.back(), transform);
+        RadialShells density([&](AccReal radius) {
+            return density_table.empty() ? transform(radius)
+                                         : density_table(radius);
         });
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
