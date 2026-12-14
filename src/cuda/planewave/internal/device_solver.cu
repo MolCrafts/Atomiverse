@@ -1062,7 +1062,7 @@ void DeviceBandSolver::load_ritz(int ik) {
     const std::size_t n =
         static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
     ATV_CUDA_CHECK(cudaMemcpyAsync(
-        d_ritz_, d_ritz_cache_ + k_ritz_off_[static_cast<std::size_t>(ik)],
+        d_ritz_, cached_ritz(ik),
         n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice, stream_));
 }
 

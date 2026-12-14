@@ -34,7 +34,8 @@ def compare(name, left, right):
     errors = difference(left, right)
     failures = [index for index, (error, limit) in enumerate(zip(errors, LIMITS, strict=True))
                 if abs(error) > limit]
-    print(json.dumps(dict(comparison=name, errors=errors, failed=failures)), flush=True)
+    if failures:
+        print(json.dumps(dict(comparison=name, errors=errors, failed=failures)), flush=True)
     return not failures
 
 

@@ -47,6 +47,14 @@ public:
     ProjectorRadialJet radial(AccReal momentum);
     ProjectorCartesianJet cartesian(const Vec3& momentum);
 
+    template <class Store>
+    void radial_grid(std::span<const Vec3> grid, const Vec3& kvec, Store store) {
+        for (const auto& mode : grid) {
+            const auto momentum = (mode + kvec).norm();
+            store(momentum, radial(momentum));
+        }
+    }
+
 private:
     const NcPotentialData& data_;
     int angular_;

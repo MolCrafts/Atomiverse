@@ -122,27 +122,16 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
 
     // Precompute f_l(q) for each projector (radial integral, same for all atoms)
     int n_proj = upf.n_proj();
-    upf.validate_radial_mesh();
-    for (const auto& projector : upf.kb) {
-        if (projector.radial_points < 3
-            || projector.radial_points > projector.beta.size()
-            || projector.beta.size() > upf.r.size())
-            throw std::invalid_argument("KB projectors: declare a valid radial "
-                                        "integration domain within PP_R");
-    }
+    if (upf.kb.empty())
+        upf.validate_radial_mesh();
     std::vector<std::vector<AccReal>> fl_all(n_proj);
-    std::vector<int> proj_l(n_proj);
     for (size_t ip = 0; ip < upf.kb.size(); ++ip) {
-        auto& kb = upf.kb[ip];
-        proj_l[ip] = kb.l;
-        fl_all[ip].resize(ng, AccReal(0));
+        auto& values = fl_all[ip];
+        values.reserve(ng);
         ProjectorTransform transform(upf, ip);
-        for (int ig = 0; ig < ng; ++ig) {
-            Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
-                   gv.g[ig][2] + gv.kvec[2]};
-            AccReal Q = std::sqrt(q.norm_squared());
-            fl_all[ip][ig] = std::pow(Q, kb.l) * transform.radial(Q).value;
-        }
+        transform.radial_grid(gv.g, gv.kvec, [&](AccReal momentum, auto jet) {
+            values.push_back(std::pow(momentum, upf.kb[ip].l) * jet.value);
+        });
     }
 
     // D is a real symmetric matrix in Ha. Distinct angular momenta cannot
@@ -158,14 +147,14 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
                 || value != upf.d_ij[static_cast<std::size_t>(j) * n_proj + i])
                 throw std::invalid_argument(
                     "KB projectors: D_ij must be finite and symmetric");
-            if (proj_l[i] != proj_l[j] && value != AccReal(0))
+            if (upf.kb[i].l != upf.kb[j].l && value != AccReal(0))
                 throw std::invalid_argument(
                     "KB projectors: D_ij couples different angular momenta");
         }
 
     std::map<int, std::vector<int>> angular_blocks;
     for (int ip = 0; ip < n_proj; ++ip)
-        angular_blocks[proj_l[ip]].push_back(ip);
+        angular_blocks[upf.kb[ip].l].push_back(ip);
     std::vector<AccReal> eff_D(n_proj);
     std::vector<int> rotated_l(n_proj);
     std::vector<std::vector<AccReal>> fl_trans(n_proj);

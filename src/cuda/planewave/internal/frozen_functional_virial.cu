@@ -333,7 +333,6 @@ struct FrozenFunctionalWorkspace::Impl {
     std::vector<dev::FrozenNonlocalDeviceGeometry> geometries;
     std::vector<AccReal> weights;
     dev::FrozenLocalDeviceView local{};
-    dev::FrozenNonlocalDeviceGeometry nonlocal{};
     dev::FrozenNonlocalDeviceScratch nl_scratch{};
     int *dh = nullptr, *dk = nullptr, *dl = nullptr, *d_atom_species = nullptr;
     cufftDoubleComplex *dC = nullptr, *rho_orb = nullptr, *rho_ref = nullptr,
@@ -520,13 +519,12 @@ struct FrozenFunctionalWorkspace::Impl {
                 for (const auto& nc : ions.species)
                     for (int proj = 0; proj < nc->n_proj(); ++proj) {
                         host::ProjectorTransform transform(*nc, proj);
-                        for (const auto& mode : modes.g) {
-                            const auto jet =
-                                transform.radial((mode + modes.kvec).norm());
-                            R.push_back(jet.value);
-                            if (need_stress)
-                                slope.push_back(jet.slope_over_q);
-                        }
+                        transform.radial_grid(
+                            modes.g, modes.kvec, [&](AccReal, auto jet) {
+                                R.push_back(jet.value);
+                                if (need_stress)
+                                    slope.push_back(jet.slope_over_q);
+                            });
                     }
             }
             for (int atom = 0; atom < natoms; ++atom) {
@@ -565,16 +563,11 @@ struct FrozenFunctionalWorkspace::Impl {
                 upload(q[0]), upload(q[1]), upload(q[2]), mesh.gv_k.front().count()};
             local = {upload(local_value), upload(local_slope),
                      upload(structure), int(ions.species.size())};
-            nonlocal = {qview,
-                        upload(R),
-                        upload(slope),
-                        upload(couplings),
-                        upload(positions),
-                        upload(columns),
-                        upload(projector_species),
-                        int(projector_species.size()),
-                        int(columns.size()),
-                        4 * M_PI / std::sqrt(ions.vol_bohr)};
+            const dev::FrozenNonlocalDeviceGeometry nonlocal{
+                qview, upload(R), upload(slope), upload(couplings),
+                upload(positions), upload(columns), upload(projector_species),
+                int(projector_species.size()), int(columns.size()),
+                4 * M_PI / std::sqrt(ions.vol_bohr)};
             std::size_t offset = 0;
             for (const auto& modes : mesh.gv_k) {
                 auto geometry = nonlocal;
@@ -849,7 +842,7 @@ struct FrozenFunctionalWorkspace::Impl {
             ATV_CUDA_CHECK(cudaMemsetAsync(
                 forces, 0, 3 * natoms * sizeof(double), stream));
             accumulate_local_forces_device(rho_orb, Gview.x, Gview.y, Gview.z,
-                                           local.value, nonlocal.positions,
+                                           local.value, geometries.front().positions,
                                            d_atom_species, ng0, natoms,
                                            volume_bohr, forces, stream);
         }

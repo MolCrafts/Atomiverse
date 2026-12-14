@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
     const auto factor = units::convert(1., units::Force::eVPerAngstrom,
                                        units::Force::HartreePerBohr);
     std::cout << std::setprecision(16) << "{\"energy\":" << result.energy_ha
-              << ",\"iterations\":" << result.iterations << ",\"forces\":[";
+              << ",\"forces\":[";
     for (int atom = 0; atom < 2; ++atom)
         std::cout << (atom ? "," : "") << frame.span(kAtom_fx)[atom] * factor
                   << ',' << frame.span(kAtom_fy)[atom] * factor << ','
