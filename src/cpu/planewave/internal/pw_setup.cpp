@@ -104,7 +104,11 @@ SphBesselFn sph_bessel_for_l(int l) {
     }
 }
 
-} // namespace
+struct SpeciesTables {
+    AccReal max_q = 0;
+    std::size_t modes = 0;
+    std::vector<RadialTransformTable> projectors, orbitals;
+};
 
 /// Build Kleinman-Bylander non-local projectors in G-space for one
 /// k-sphere. The radial table is evaluated at q = |k+G| — the projector
@@ -112,7 +116,8 @@ SphBesselFn sph_bessel_for_l(int l) {
 /// be rebuilt per k-point (size gv.count(), which also differs per k).
 void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
                          const internal::NcPotentialData& upf,
-                         const std::vector<Vec3>& pos_bohr, AccReal omega) {
+                         const std::vector<Vec3>& pos_bohr, AccReal omega,
+                         SpeciesTables& tables) {
     if (!(omega > AccReal(0)) || !std::isfinite(omega))
         throw std::invalid_argument(
             "KB projectors: cell volume must be finite and positive");
@@ -138,8 +143,14 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
-        RadialShells radial([&](AccReal radius) {
+        auto transform = [&](AccReal radius) {
             return nc_projector_radial_value(upf, ip, radius);
+        };
+        auto& table = tables.projectors[ip];
+        table.tabulate(kb.l, upf.r[kb.radial_points - 1], tables.max_q,
+                       tables.modes, transform);
+        RadialShells radial([&](AccReal radius) {
+            return table.empty() ? transform(radius) : table(radius);
         });
         for (int ig = 0; ig < ng; ++ig)
             fl_all[ip][ig] = radial((gv.g[ig] + gv.kvec).norm());
@@ -227,14 +238,12 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
     }
 }
 
-namespace {
-
 /// Build atomic wavefunctions in G-space for the initial guess on one
 /// k-sphere; the radial transform is evaluated at q = |k+G|
 /// (QE atwfc_mod.f90: chi_G = (4π/√Ω) ∫ χ(r)·j_l(qr)·r dr).
 void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
                       const internal::NcPotentialData& upf, int n_atoms,
-                      AccReal omega) {
+                      AccReal omega, SpeciesTables& tables) {
     int ng = gv.count();
     AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
 
@@ -249,10 +258,15 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         std::vector<AccReal> integrand(r.size());
 
         chi_g_all[iw].resize(ng, AccReal(0));
-        RadialShells orbital([&](AccReal radius) {
+        auto transform = [&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
                 integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
             return upf.integrate_radial(integrand) * pref;
+        };
+        auto& table = tables.orbitals[iw];
+        table.tabulate(l, r.back(), tables.max_q, tables.modes, transform);
+        RadialShells orbital([&](AccReal radius) {
+            return table.empty() ? transform(radius) : table(radius);
         });
         for (int ig = 0; ig < ng; ++ig)
             chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
@@ -273,6 +287,14 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
 }
 
 } // namespace
+
+void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
+                         const NcPotentialData& upf,
+                         const std::vector<Vec3>& pos_bohr, AccReal omega) {
+    SpeciesTables tables;
+    tables.projectors.resize(upf.kb.size());
+    setup_kb_projectors(out, gv, upf, pos_bohr, omega, tables);
+}
 
 /// Radial → G-space transform of the local pseudopotential, QE-style
 /// (vloc_mod.f90): V_loc(r) → −Z/r at large r, so the bare integrand
@@ -321,7 +343,15 @@ static void setup_species_k_tables(PWKMesh& out, const PWIons& ions) {
     const auto n_k = out.gv_k.size();
     out.kb_proj_k.assign(n_k, {});
     out.atom_wfc_k.assign(n_k, {});
+    AccReal max_q = 0;
+    std::size_t modes = 0;
     for (std::size_t ik = 0; ik < n_k; ++ik) {
+        if (n_k > 1) {
+            const auto& sphere = out.gv_k[ik];
+            modes += sphere.count();
+            for (const auto& mode : sphere.g)
+                max_q = std::max(max_q, (mode + sphere.kvec).norm());
+        }
         out.kb_proj_k[ik].resize(n_atoms);
         out.atom_wfc_k[ik].resize(n_atoms);
     }
@@ -337,16 +367,20 @@ static void setup_species_k_tables(PWKMesh& out, const PWIons& ions) {
         }
         if (atoms.empty())
             continue;
+        SpeciesTables tables{max_q, modes, {}, {}};
+        tables.projectors.resize(nc.kb.size());
+        tables.orbitals.resize(nc.nwfc);
         for (std::size_t ik = 0; ik < n_k; ++ik) {
             KBProjectors projectors;
             setup_kb_projectors(projectors, out.gv_k[ik], nc, positions,
-                                ions.vol_bohr);
+                                ions.vol_bohr, tables);
             for (std::size_t j = 0; j < atoms.size(); ++j)
                 out.kb_proj_k[ik][atoms[j]] = std::move(projectors[j]);
             if (nc.nwfc > 0) {
                 AtomicOrbitals orbitals;
                 setup_atomic_wfc(orbitals, out.gv_k[ik], nc,
-                                 static_cast<int>(atoms.size()), ions.vol_bohr);
+                                 static_cast<int>(atoms.size()), ions.vol_bohr,
+                                 tables);
                 for (std::size_t j = 0; j < atoms.size(); ++j)
                     out.atom_wfc_k[ik][atoms[j]] = std::move(orbitals[j]);
             }

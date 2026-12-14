@@ -14,6 +14,34 @@ void require_nonnegative_finite(AccReal value) {
 }
 } // namespace
 
+AccReal RadialTransformTable::operator()(AccReal radius) const {
+    require_nonnegative_finite(radius);
+    const AccReal coordinate = radius * scale_;
+    if (coordinate >= samples_.size() - AccReal(8))
+        throw std::out_of_range("NC radial table: momentum outside mesh");
+    const auto center = static_cast<std::ptrdiff_t>(coordinate);
+    const AccReal fraction = coordinate - center;
+    if (fraction <= std::numeric_limits<AccReal>::epsilon())
+        return samples_[center];
+    static constexpr auto weights = [] {
+        std::array<AccReal, 16> result{};
+        result[0] = 1;
+        for (int index = 1; index < 16; ++index)
+            result[index] = -result[index - 1] * (16 - index) / index;
+        return result;
+    }();
+    AccReal numerator = 0, denominator = 0;
+    for (int offset = -7; offset <= 8; ++offset) {
+        const auto index = center + offset;
+        const AccReal sample = index < 0 ? parity_ * samples_[-index]
+                                         : samples_[index];
+        const AccReal weight = weights[offset + 7] / (fraction - offset);
+        numerator += weight * sample;
+        denominator += weight;
+    }
+    return numerator / denominator;
+}
+
 RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
     if (l < 0 || l > 3)
         throw std::invalid_argument("NC reciprocal jet: scalar l<=3 only");

@@ -54,10 +54,31 @@ For q = G+k and atom a the full-complex columns are
 For f, the phase is +i. The seven real cubics use m = −3…3 and satisfy
 Σ H² = 7|q|⁶/(4π). The regular series gives 1/105 and −1/945 at zero.
 The Cartesian derivative is `(∂H)R + H q_b R'/q`, without angular division
-at the origin. Direct quadrature at distinct radii avoids interpolation
-error. The exact-shell caches and accepted-panel layout come from #32
-(`cca1b64db`). For S shells, P radial projectors and M radial samples,
-quadrature costs O(SPM); the radial jets are shared across atoms and bands.
+at the origin. The exact-shell caches and accepted-panel layout come from
+#32 (`cca1b64db`). Stress jets still use direct quadrature at distinct
+radii and are shared across atoms and bands.
+
+### Multi-k radial setup
+
+The A100 full222-f profile sampled fixed-basis setup in 1,923 of 2,669
+stacks, including repeated β and starting-orbital transforms in the twelve
+strain probes. Like QE's `init_tab_beta`, both backends now tabulate the
+discrete Simpson transform once per species and channel per geometry,
+not once per k sphere. For β and atomic orbitals the transform is a sum
+`f(q) = Σ_i a_i j_l(q r_i)` with the original prefix, Jacobian and endpoint
+weights. For support radius R, sample at `h = 0.2/R` in reciprocal Bohr.
+At `q/h = n + u`, `0 ≤ u < 1`, use barycentric Lagrange interpolation on
+`n−7,…,n+8` with weights `(-1)^j binom(15,j)` for `j = 0,…,15`. Reflection
+uses `f(−q) = (−1)^l f(q)`, so the origin needs no one-sided extrapolation.
+
+The plane-wave integral of the Legendre polynomial gives `|j_l^(16)| ≤ 1`.
+Thus the exact-arithmetic interpolation error is bounded by
+`Σ_i |a_i| (hR)^16 ∏_{s=−7}^8 |u−s| / 16!`, below `2.1e−17 Σ_i |a_i|`.
+The radial unit compares off-grid values with direct quadrature for s–f.
+For M radial points, S distinct shell queries across k and T table nodes,
+work per channel changes from O(SM) to O(TM + 16S), with O(T) extra
+storage. Single-k and channels needing more nodes than modes retain direct
+quadrature. No strain, band, phase or D-matrix data cross geometries.
 
 For the **local** transform only, QE `Modules/read_pseudo.f90:readpp`
 chooses the prefix ending at the first r > 10 Bohr or the mesh end, rounded
@@ -169,3 +190,24 @@ process times in seconds, one rank and one thread for all participants.
 The full222 performance target remains open on both backends. The CUDA
 multi-k replay uses the existing strained-state stress path, not a fused
 multi-k analytic contraction.
+
+## Multi-k tabulation replay
+
+Tack `c-b040195a-f41`, run `b459abaa411d4e5b94130b09fee30651`, A100,
+one rank, `OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=1`. All 27 scoped units
+and 24 comparisons passed. Raw QE outputs and per-component comparisons
+are in `samples/{cold,warm1,warm2,warm3}/<variant>/qe.out` and
+`samples/comparison.json`. Only gamma-no-f warm2 differed from the QE
+pin, by one printed force increment (5e−9 Ha/Bohr). Maximum errors across
+both backends were 8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³ or less.
+
+| Deck | Cold QE / CPU / CUDA (s) | Best of three warm QE / CPU / CUDA (s) |
+|---|---|---|
+| gamma-f | 3.413 / 1.950 / 1.282 | 3.431 / 1.969 / 1.294 |
+| gamma-no-f | 3.388 / 1.940 / 1.236 | 3.383 / 1.928 / 1.249 |
+| full222-f | 3.735 / 5.226 / 5.350 | 3.697 / 5.204 / 5.281 |
+| full222-no-f | 3.578 / 4.862 / 5.256 | 3.521 / 4.821 / 5.199 |
+
+Against the full222-f baseline `c-a07ade4a-218` (5.807 s CPU, 13.266 s
+CUDA), CPU was 1.12x faster than before and CUDA was 2.51x faster than
+before. CPU remained 1.41x slower than QE and CUDA 1.43x slower than QE.

@@ -99,6 +99,22 @@ TEST(PwRadialDerivatives,
         }
     }
 }
+TEST(PwRadialDerivatives, NcProjectorRadialValueMatchesMultiKInterpolation) {
+    auto data = gaussian_data();
+    for (int angular = 0; angular <= 3; ++angular) {
+        const int channel = 2 * angular;
+        data.kb[channel].radial_points = 801;
+        auto direct = [&](AccReal radius) {
+            return nc_projector_radial_value(data, channel, radius);
+        };
+        RadialTransformTable table;
+        table.tabulate(angular, data.r[800], 5.1, 1000, direct);
+        ASSERT_FALSE(table.empty());
+        for (double radius : {0., 1e-10, .025, .05, .133, .375, 1.747, 5.1})
+            EXPECT_NEAR(table(radius), direct(radius), 2e-13);
+    }
+}
+
 TEST(PwRadialDerivatives,
      NcProjectorRadialJetMatchesGaussianValueAndSlopeIncludingOrigin) {
     const auto data = gaussian_data();

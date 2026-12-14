@@ -3,8 +3,10 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include <array>
+#include <cmath>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 namespace ATV::cpu::pw::internal {
 template <class Transform>
@@ -22,6 +24,31 @@ class RadialShells {
             shell->second = transform_(radius);
         return shell->second;
     }
+};
+
+class RadialTransformTable {
+    std::vector<AccReal> samples_;
+    AccReal scale_ = 0;
+    int parity_ = 1;
+
+  public:
+    template <class Transform>
+    void tabulate(int angular, AccReal support, AccReal max_q,
+                  std::size_t modes, Transform transform) {
+        if (!samples_.empty())
+            return;
+        scale_ = 5 * support;
+        parity_ = angular % 2 ? -1 : 1;
+        const auto count = std::floor(max_q * scale_) + 9;
+        if (!(count <= modes))
+            return;
+        samples_.resize(static_cast<std::size_t>(count));
+        for (std::size_t index = 0; index < samples_.size(); ++index)
+            samples_[index] = transform(index / scale_);
+    }
+
+    bool empty() const { return samples_.empty(); }
+    AccReal operator()(AccReal radius) const;
 };
 
 struct RegularizedBesselJet {
