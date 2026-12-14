@@ -528,37 +528,3 @@ Across the coupled decks CUDA was 6.87x faster than CPU and 1.61x faster
 than QE. CPU was 4.28x slower than QE. On the 2×2×2 diagonal control
 CUDA was 1.08x faster than QE, below the target. These whole-process
 times do not isolate the cost of the strain contraction.
-
-## CPU GGA potential on the density sphere
-
-The coupled CPU profile in Tack `c-8068aa2b-d4e` attributed 1,235 of
-4,751 Γ samples and 2,891 of 7,535 full-mesh samples to FFTW. For the
-GGA potential in QE 7.6 `PW/src/gradcorr.f90` (`gradcorr`), the CPU
-ordinary and response paths now share the same discrete adjoint. With
-local density derivative v and flux F per channel, the projected result is
-
-    V(G) = [FFT(v)(G) − i Σ_d G_d FFT(F_d)(G)] / N.
-
-The density sphere excludes Nyquist planes. On its modes the forward
-transform of the normalized inverse transform is the identity, so the
-divergence can be subtracted before projecting to the base grid. This
-saves one O(N log N) inverse transform and an O(N) subtraction per GGA
-channel, plus a real divergence buffer per channel and one shared
-half-complex grid. Quadrature, spectral gradients and virial are unchanged.
-
-Tack `c-d1edf1a2-2e3` passed 16 scoped CTests, all 16 XCBuilder tests,
-both parser tests and all eight live QE cases across four repeats.
-Maximum CPU errors were 1.415e−6 Ha, 3.177e−6 Ha/Bohr and 9.928e−7
-eV/Å³ (rounded up). CUDA against QE and CPU and both coupling differences
-also passed. One MPI rank, one OpenMP thread and one OpenBLAS thread
-were used with an A100. Times are full process seconds, cold then warm.
-
-| Coupled v1 | Original CPU rebuilt in same job | CPU | QE 7.6 | CUDA |
-| --- | --- | --- | --- | --- |
-| Γ | 19.170, 18.777, 18.889, 19.048 | 18.184, 18.380, 18.448, 18.199 | 3.961, 3.759, 3.815, 4.073 | 1.793, 1.605, 1.645, 1.706 |
-| 2×2×2 | 30.236, 30.028, 30.469, 29.958 | 29.463, 30.978, 29.269, 29.382 | 7.790, 7.587, 7.601, 7.559 | 5.414, 5.468, 6.823, 5.429 |
-
-Best of three warm sums across the two meshes was 47.582 s for CPU,
-1.03x faster than the original CPU (48.805 s) and 4.19x slower than
-QE (11.345 s). CUDA (7.073 s) was 6.73x faster than CPU and 1.60x
-faster than QE. The CPU speed target remains open.
