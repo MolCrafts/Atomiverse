@@ -1,0 +1,8 @@
+function(add_upf_probe)
+    add_executable(upf_v1 regressions/pw/nc-upf-v1/cpu.cpp)
+    target_link_libraries(upf_v1 PRIVATE atomiverse)
+    target_compile_features(upf_v1 PRIVATE cxx_std_20)
+endfunction()
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    cmake_language(DEFER CALL add_upf_probe)
+endif()

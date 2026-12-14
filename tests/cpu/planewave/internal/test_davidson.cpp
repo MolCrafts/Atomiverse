@@ -98,6 +98,24 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    for (int point = 0; point < ws.nr; ++point)
+        ws.V_eff_r[point] = 4e-12 * std::cos(2 * std::acos(-1.) * 5 * point / ws.nr);
+    DavidsonSolver solver(1, 1e-13, 10);
+    solver.prepare(ws);
+    solver.step(ws);
+    const auto center = ws.wfc(0, 8);
+    for (int side : {3, 13}) {
+        const auto residual = (modes.ekin[side] - ws.eigenvalues[0])
+                                  * ws.wfc(0, side)
+                              + 2e-12 * center;
+        EXPECT_LE(std::abs(residual), 1e-13);
+    }
+}
+
 TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
     // A one-sweep budget returns its Ritz approximation without silently
     // doing the converged solve. The same independent H measures its residual.

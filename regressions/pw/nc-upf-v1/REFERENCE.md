@@ -1,0 +1,140 @@
+# Positional UPF v1: a non-diagonal Si₂ operator
+
+`qe.json` contains eight independent Quantum ESPRESSO 7.6 `pw.x` pins.
+The producing Tack job was `c-b0b512f6-8b2` (`pw-nc-upf-v1-cpu-grid`);
+`qe/0/<case>/pw.out` in its job directory is the raw output. Each entry
+records SHA-256 for the input, UPF and output and one-based output line
+numbers. The stress line locates the heading immediately before its three
+rows. `pin_nc_upf_v1.py` also checks the UPF against the MD5 printed by QE.
+
+## Operator and provenance
+
+The parent `tests/data/pw/Si_lda_nc.upf` is D. R. Hamann's ONCVPSP 3.3.0
+scalar Si PZ potential, not a PBE-generated potential. The original XML
+information block contains its generation input. Both engines explicitly
+use PBE for the calculation. `fixtures.py` reads only the parent; run it in
+an empty directory to regenerate the four archived files. It does not run
+either solver or compute any reference observable.
+
+The six projectors are three same-angular-momentum pairs with 196 samples
+each, and the parent D is diagonal. For the s pair only, write
+
+```
+R = [ 3 -4 ] / 5       B' = B R       D' = Rᵀ D R
+    [ 4  3 ]
+D'12 = D'21 = 12 (D22 - D11) / 25
+```
+
+This takes linear work in the two radial columns and constant work for the
+2 × 2 block. Since R is orthogonal, B′D′B′† = BDB†. XML stores the full
+matrix and zero tails; v1 stores only nonzero upper-triangle entries and
+the exact prefixes. The diagonal control deletes *only* D′12 and D′21.
+For C = B′†Ψ the deleted term is 2 D′12 Re(C₁* C₂) per band before
+k-point and occupation weighting. It contributes to both derivatives;
+the control is a separate self-consistent calculation, not a subtraction
+from a frozen band energy.
+
+The record layout follows QEF/q-e `qe-7.6` (`9f93dde`),
+`upflib/read_upf_v1.f90`: `read_pseudo_header`, `read_pseudo_mesh`,
+`read_pseudo_local`, `read_pseudo_nl`, `read_pseudo_pswfc`, and
+`read_pseudo_rhoatom`. See also `upflib/init_us_1.f90:init_us_1` and
+`PW/src/{add_vuspsi,force_us,stres_us}.f90` (Γ and general-k applications,
+forces and stress). The reader streams radial records in file order and
+expands sparse D symmetrically once. For M mesh samples, W orbitals, P
+projectors with supports Kᵢ, this takes O((4+W)M + ΣKᵢ + P²) work and
+storage. Only Vlocal and D are halved from Ry to Ha. The shared NC owner
+retains Bohr r and rab, r p, r R, and 4πr²ρ unchanged.
+
+The restricted smeared loop retains its existing band arrays by k-point
+through the final force/stress sweep. A trial is used only on its own
+G sphere, alongside the independent atomic/kinetic seed pool. All H images
+are recomputed. For a nonzero preconditioned Davidson correction δ, the
+independence test is on the twice-projected δ/‖δ‖, not its original size:
+a high kinetic denominator can make ‖δ‖ tiny despite a failing residual.
+The final solve targets half the acceptance residual to leave room for
+roundoff in the independent Hψ check; its 40-sweep budget is unchanged.
+
+## Matched runs
+
+`gamma.in` and `k222.in` differ only in the k mesh (Γ or all eight unshifted
+points). No symmetry or inversion reduction. The skew cell and displaced
+positions are in Å. Six bands, 48/192 Ry cutoffs, 42³ FFT grids, FD width
+0.02 Ry, mixing 0.2, 200 steps maximum. PW chooses 42³ from the padded
+density sphere; QE specifies both grids explicitly. Both thresholds are
+1e-11 (density-change norm in PW, estimated energy error in Ry in QE).
+
+Inside a disconnected Tack job, configure the PW-only build with
+`-DCMAKE_PROJECT_INCLUDE=/src-copy/regressions/pw/nc-upf-v1/probe.cmake`.
+The probe is not registered with CTest. From `/src-copy`:
+
+```sh
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
+cmake --build build/autodev --target atv_tests upf_v1 -j 14
+ctest --test-dir build/autodev -R 'UpfReader|DavidsonSolver|PwFinalState|^PW\.' --no-tests=error --output-on-failure
+python3 tools/qe_oracle/test_pin_nc_upf_v1.py
+python3 regressions/pw/nc-upf-v1/check.py "$JOB/qe" --repeats 1
+python3 regressions/pw/nc-upf-v1/check.py build/autodev/upf_v1 "$JOB/matched"
+```
+
+The first invocation produces oracle-only `qe/0/pins.json`. To repin one
+case, in its work directory run `/usr/local/bin/pw.x -in input.in > pw.out`
+with fresh `scratch/` and `Si.upf`, then:
+
+```sh
+python3 /src-copy/tools/qe_oracle/pin_nc_upf_v1.py --input input.in \
+    --upf Si.upf --output pw.out --json qe.json
+```
+
+The second invocation runs one cold and one warm repeat, fresh processes
+and scratch each time, one rank each. Wall times include startup and all
+three observables, excluding file staging and parsing. A backend executable
+accepts `Si.upf` and mesh size `1` or `2`, returning one JSON record with
+`energy`, six atom-major `forces`, and six `stress` values. `--cuda EXE`
+adds comparison to both live QE and the same-run CPU result.
+
+## Oracle sensitivity
+
+The last `! total energy` already includes −TS. Divide that and the total
+Cartesian force table by two. Multiply the first three columns of the
+compression-positive stress table by 13.605693 / 0.5291772083³; use
+xx, yy, zz, xy, xz, yz. The two encodings agree at QE print precision for
+each coupled and diagonal run. Coupled minus diagonal:
+
+| Mesh | ΔF_total (Ha) | Δforce on atom 1 (Ha/Bohr; atom 2 opposite) | Δstress (eV/Å³) |
+| --- | ---: | --- | --- |
+| Γ | −0.53735843 | +0.002837615, −0.025582060, −0.018987755 | +0.07618689, +0.00259839, −0.00585601, −0.00233212, −0.00058303, +0.01774615 |
+| 2³ | −0.53390313 | −0.000585085, −0.016800690, −0.020683580 | +0.04763127, +0.01384765, +0.00643169, −0.00586244, +0.00155628, +0.00741963 |
+
+`check.py` requires a resolvable change in every observable family and
+gates each individual value and control difference at 1e-5 Ha, 1e-4
+Ha/Bohr, and 2e-3 eV/Å³, without averaging.
+
+## CPU evidence
+
+Tack `pw-nc-upf-v1-cpu-residual`, `c-0e4791bc-c57`, succeeded. All 34
+scoped C++ tests and both pin-parser tests passed. Across 16 live pairs,
+the largest absolute differences were 1.415e-6 Ha, 3.177e-6 Ha/Bohr and
+9.928e-7 eV/Å³ (rounded up). The largest errors in the *differences*
+between coupled and diagonal runs were 3.147e-8 Ha, 4.728e-6 Ha/Bohr and
+6.860e-7 eV/Å³. The job's `results.json` records the individual errors,
+input/output hashes and elapsed seconds for each fresh process.
+
+| Mesh and input | Cold QE (s) | Cold CPU (s) | Warm QE (s) | Warm CPU (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Γ v1 coupled | 4.233 | 31.896 | 4.323 | 31.899 |
+| Γ v1 diagonal | 4.419 | 31.169 | 4.494 | 31.301 |
+| Γ XML coupled | 4.234 | 31.920 | 4.186 | 32.059 |
+| Γ XML diagonal | 4.642 | 31.149 | 4.248 | 31.199 |
+| 2³ v1 coupled | 14.964 | 86.025 | 15.124 | 84.800 |
+| 2³ v1 diagonal | 12.388 | 93.841 | 12.812 | 93.060 |
+| 2³ XML coupled | 14.686 | 85.232 | 17.349 | 85.216 |
+| 2³ XML diagonal | 12.447 | 93.315 | 13.686 | 93.077 |
+
+The speed target is **not met**. Warm coupled v1 was 7.38x slower than
+QE at Γ and 5.61x slower than QE on the full mesh. In separate diagnostic
+runs of these two cases, `c-f34e26a0-a74` measured 2.76/6.32 s setup,
+23.54/69.35 s SCF (31/26 iterations), and 5.76/8.86 s remaining for
+final bands, derivatives and process overhead. FFTW execution accounted
+for 6.12/20.49 s within those totals. Direct projector-loop instrumentation
+in `c-4e52d6b6-b11` measured 0.73/4.92 s over 2,165/14,632 Hamiltonian
+applications. These instrumented times are not acceptance samples.

@@ -67,6 +67,7 @@ struct PWWorkspace {
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
+    std::vector<xt::xarray<std::complex<AccReal>>> wfc_k;
 
     // ── Collinear spin channel (nspin=2); empty when restricted ─────────
     int nspin = 1; ///< 1 = restricted, 2 = collinear spin-polarized.

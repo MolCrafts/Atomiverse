@@ -85,7 +85,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
                                    PWDensityView density_ref,
                                    const xt::xarray<Complex>& trial,
                                    const PW& method, const PWResult& reference,
-                                   int final_band_count) {
+                                   int final_band_count,
+                                   std::span<const xt::xarray<Complex>> trial_k) {
     const AccReal target = AccReal(method.tol) * AccReal(.1);
     if (!(target > 0) || !std::isfinite(target))
         throw std::invalid_argument(
@@ -93,6 +94,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
     const bool spin = method.spin_polarized;
     const bool smear = method.smearing != electronic::Smearing::none;
     const int nk = static_cast<int>(mesh.kg.kpoints.size());
+    if (!trial_k.empty() && (spin || trial_k.size() != mesh.kg.kpoints.size()))
+        throw std::invalid_argument("PW final bands: invalid restricted k seeds");
     if (nk < 1 || mesh.gv_k.size() != static_cast<std::size_t>(nk)
         || mesh.kg.weights.size() != static_cast<std::size_t>(nk)
         || ions.species.empty()
@@ -150,7 +153,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
     PoissonSolver poisson;
     XCBuilder xc;
     VeffBuilder veff;
-    DavidsonSolver davidson(bands, target, 40);
+    DavidsonSolver davidson(bands, target * AccReal(.5), 40);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;
@@ -184,6 +187,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
                     continue;
                 }
                 ws.bind(mesh.point(ik));
+                if (!trial_k.empty())
+                    ws.wfc = trial_k[ik];
                 davidson.step(ws);
                 ++result.local_band_solves;
                 if (ws.eigenvalues.size() != static_cast<std::size_t>(bands)

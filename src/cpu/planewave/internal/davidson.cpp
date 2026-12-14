@@ -261,7 +261,7 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 AccReal pre_norm = 0;
                 for (int ig = 0; ig < ng; ++ig)
                     pre_norm += std::norm(delta[ig]);
-                if (pre_norm < AccReal(1e-24))
+                if (pre_norm == AccReal(0))
                     continue;
                 AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
                 for (int ig = 0; ig < ng; ++ig)

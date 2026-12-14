@@ -1,16 +1,19 @@
 /// @file cpu/planewave/internal/upf_reader.cpp
-/// @brief UPF v1 XML-like format parser.
+/// @brief Positional UPF v1 and attributed XML UPF reader.
 
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "atomiverse/molpy.hpp"
 #include <cctype>
+#include <charconv>
 #include <cmath>
-#include <cstdio>
+#include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace ATV {
 namespace cpu {
@@ -117,6 +120,16 @@ bool tag_close(const std::string& line, const std::string& tag) {
     return line.find("</" + tag) != std::string::npos;
 }
 
+void reject_unsupported(const std::string& line) {
+    if (line.find("<PP_") == std::string::npos)
+        return;
+    for (const char* tag : {"PP_NLCC", "PP_ADDINFO", "PP_PAW", "PP_COULOMB",
+                            "PP_QIJ", "PP_QIJL", "PP_AUGMENTATION",
+                            "PP_SPIN_ORB", "PP_Q", "PP_RELBETA", "PP_RELWFC"})
+        if (tag_open(line, tag, true))
+            throw std::invalid_argument(std::string("UPF: unsupported ") + tag);
+}
+
 // UPF v2 writers (ONCVPSP, pslibrary) put one attribute per line in the
 // opening tag. Join lines until the '>' that ends the opening tag so
 // attribute extraction sees the full tag and value parsing starts after
@@ -125,7 +138,9 @@ std::string join_open_tag(std::istream& in, std::string line) {
     while (line.find('>') == std::string::npos) {
         std::string next;
         if (!std::getline(in, next))
-            break;
+            throw std::invalid_argument("UPF: truncated opening tag");
+        if (next.find('<') != std::string::npos)
+            throw std::invalid_argument("UPF: malformed opening tag");
         line += ' ';
         line += next;
     }
@@ -137,8 +152,9 @@ std::vector<AccReal> parse_values(std::istream& in,
     std::vector<AccReal> vals;
     std::string line;
     while (std::getline(in, line)) {
-        if (line.find(end_tag) != std::string::npos)
-            break;
+        reject_unsupported(line);
+        if (tag_close(line, end_tag))
+            return vals;
         // trim
         auto s = line;
         while (!s.empty() && (s[0] == ' ' || s[0] == '\t'))
@@ -156,8 +172,198 @@ std::vector<AccReal> parse_values(std::istream& in,
             ss >> std::ws;
         }
     }
-    return vals;
+    throw std::invalid_argument("UPF: missing closing tag for " + end_tag);
 }
+
+class PositionalReader {
+    std::istream& input;
+    std::string line;
+
+    static void require(bool valid) {
+        if (!valid)
+            throw std::invalid_argument("UPF: invalid positional record");
+    }
+
+    std::string_view record() {
+        while (std::getline(input, line)) {
+            const auto start = line.find_first_not_of(" \t\r");
+            if (start != std::string::npos) {
+                require(line.find('<', start + 1) == std::string::npos);
+                return std::string_view(line).substr(
+                    start, line.find_last_not_of(" \t\r") - start + 1);
+            }
+        }
+        throw std::invalid_argument("UPF: truncated positional section");
+    }
+
+    static std::string_view token(std::string_view& row) {
+        require(!row.empty());
+        const auto end = row.find_first_of(" \t");
+        const auto value = row.substr(0, end);
+        const auto next = row.find_first_not_of(" \t", end);
+        row = next == row.npos ? std::string_view{} : row.substr(next);
+        require(value.front() != '<');
+        return value;
+    }
+
+    template <typename Number>
+    static Number number(std::string_view& row) {
+        auto value = token(row);
+        if (value.front() == '+') {
+            value.remove_prefix(1);
+            require(!value.empty() && value.front() != '-');
+        }
+        std::string normalized;
+        const auto exponent = value.find_first_of("dD");
+        if (exponent != value.npos) {
+            normalized = value;
+            normalized[exponent] = 'E';
+            value = normalized;
+        }
+        Number result{};
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, result);
+        require(parsed.ec == std::errc{} && parsed.ptr == end
+                && std::isfinite(result));
+        return result;
+    }
+
+    template <typename Number> Number scalar() {
+        auto row = record();
+        return number<Number>(row);
+    }
+
+    std::vector<AccReal> samples(int count) {
+        std::vector<AccReal> values(count);
+        auto dest = values.begin();
+        while (dest != values.end()) {
+            auto row = record();
+            while (!row.empty()) {
+                require(dest != values.end());
+                *dest++ = number<AccReal>(row);
+            }
+        }
+        return values;
+    }
+
+    void nonlocal(NcPotentialData& data, int count, int mesh) {
+        require(record() == "<PP_NONLOCAL>");
+        for (int index = 0; index < count; ++index) {
+            require(record() == "<PP_BETA>");
+            auto row = record();
+            require(number<int>(row) == index + 1);
+            const int angular = number<int>(row);
+            const int support = scalar<int>();
+            require(support >= 3 && support <= mesh);
+            data.kb.push_back({angular, samples(support),
+                               static_cast<std::size_t>(support)});
+            row = record();
+            if (row != "</PP_BETA>") {
+                number<AccReal>(row);
+                if (!row.empty())
+                    number<AccReal>(row);
+                require(row.empty());
+                row = record();
+                if (row != "</PP_BETA>") {
+                    token(row);
+                    require(row.empty());
+                    row = record();
+                }
+            }
+            require(row == "</PP_BETA>");
+        }
+        if (count) {
+            require(record() == "<PP_DIJ>");
+            const int entries = scalar<int>();
+            require(entries >= 0 && entries <= count * (count + 1LL) / 2);
+            data.d_ij.resize(count * count);
+            std::vector<bool> seen(data.d_ij.size());
+            for (int entry = 0; entry < entries; ++entry) {
+                auto row = record();
+                const int left = number<int>(row);
+                const int right = number<int>(row);
+                require(left >= 1 && left <= count && right >= 1
+                        && right <= count);
+                const int direct = (left - 1) * count + right - 1;
+                const int reverse = (right - 1) * count + left - 1;
+                require(!seen[direct]);
+                seen[direct] = seen[reverse] = true;
+                data.d_ij[direct] = data.d_ij[reverse] = number<AccReal>(row);
+                require(row.empty());
+            }
+            require(record() == "</PP_DIJ>");
+        }
+        require(record() == "</PP_NONLOCAL>");
+    }
+
+  public:
+    explicit PositionalReader(std::istream& stream) : input(stream) {}
+
+    void read(NcPotentialData& data, std::uintmax_t bytes) {
+        const int version = scalar<int>();
+        require(version == 0 || version == 1);
+        auto row = record();
+        data.atomic_number = atomic_number(std::string(token(row)));
+        row = record();
+        require(token(row) == "NC");
+        row = record();
+        const auto core = token(row);
+        require(core == "F" || core == "f" || core == ".FALSE."
+                || core == ".false.");
+        row = record();
+        require(row.find('<') == row.npos);
+        const auto valence = scalar<double>();
+        require(valence >= 1 && valence <= data.atomic_number
+                && valence == std::round(valence));
+        data.z_val = static_cast<int>(valence);
+        scalar<AccReal>();
+        row = record();
+        number<AccReal>(row);
+        number<AccReal>(row);
+        data.l_max = scalar<int>();
+        const int mesh = scalar<int>();
+        require(mesh >= 3 && static_cast<std::uintmax_t>(mesh) <= bytes / 8);
+        row = record();
+        data.nwfc = number<int>(row);
+        const int count = number<int>(row);
+        require(data.nwfc >= 0 && count >= 0
+                && count * 1LL * count <= std::numeric_limits<int>::max());
+        row = record();
+        require(row.find('<') == row.npos);
+        for (int index = 0; index < data.nwfc; ++index) {
+            row = record();
+            token(row);
+            data.lchi.push_back(number<int>(row));
+            data.oc.push_back(number<AccReal>(row));
+            require(row.empty());
+        }
+        require(record() == "</PP_HEADER>");
+        require(record() == "<PP_MESH>");
+        require(record() == "<PP_R>");
+        data.r = samples(mesh);
+        require(record() == "</PP_R>");
+        require(record() == "<PP_RAB>");
+        data.rab = samples(mesh);
+        require(record() == "</PP_RAB>");
+        require(record() == "</PP_MESH>");
+        require(record() == "<PP_LOCAL>");
+        data.v_loc = samples(mesh);
+        require(record() == "</PP_LOCAL>");
+        nonlocal(data, count, mesh);
+        require(record() == "<PP_PSWFC>");
+        for (int index = 0; index < data.nwfc; ++index) {
+            row = record();
+            require(row.find('<') == row.npos);
+            data.chi.push_back(samples(mesh));
+        }
+        require(record() == "</PP_PSWFC>");
+        require(record() == "<PP_RHOATOM>");
+        data.rho_atom = samples(mesh);
+        require(record() == "</PP_RHOATOM>");
+        input >> std::ws;
+        require(input.eof());
+    }
+};
 
 } // namespace
 
@@ -168,19 +374,46 @@ NcPotentialData read_upf_v1(const std::string& path) {
 
     NcPotentialData upf;
     bool header_seen = false;
+    bool xml_root = false;
     std::string line;
 
     while (std::getline(f, line)) {
+        if (tag_open(line, "PP_INFO", true)) {
+            if (trim(line) == "<PP_INFO/>")
+                continue;
+            while (line.find("</PP_INFO>") == std::string::npos)
+                if (!std::getline(f, line))
+                    throw std::invalid_argument("UPF: unterminated PP_INFO");
+            line.erase(0, line.find("</PP_INFO>") + std::strlen("</PP_INFO>"));
+            if (trim(line).empty())
+                continue;
+        }
+        reject_unsupported(line);
+        if (tag_open(line, "UPF", true))
+            xml_root = true;
+        if (!header_seen && line.find("<PP_") != std::string::npos
+            && line.find("<PP_HEADER") == std::string::npos)
+            throw std::invalid_argument("UPF: section before header");
         // Admission fixes the chemical identity and representation before
         // reading radial tables; a scalar NC operator cannot emulate NLCC,
         // spin-orbit, ultrasoft or PAW physics.
         if (line.find("<PP_HEADER") != std::string::npos) {
+            if (header_seen)
+                throw std::invalid_argument("UPF: duplicate header");
+            if (trim(line) == "<PP_HEADER>") {
+                if (xml_root)
+                    throw std::invalid_argument("UPF: missing XML attributes");
+                PositionalReader(f).read(upf, std::filesystem::file_size(path));
+                header_seen = true;
+                break;
+            }
             line = join_open_tag(f, line);
             if (trim(extract_attr(line, "pseudo_type")) != "NC")
                 throw std::invalid_argument(
                     "UPF: require an explicitly declared scalar NC potential");
             for (const char* flag :
-                 {"is_ultrasoft", "is_paw", "has_so", "core_correction"})
+                 {"is_ultrasoft", "is_paw", "has_so", "core_correction",
+                  "is_coulomb"})
                 require_false_attribute(line, flag);
             const auto relativistic = trim(extract_attr(line, "relativistic"));
             if (!relativistic.empty() && relativistic != "no"
@@ -192,16 +425,10 @@ NcPotentialData read_upf_v1(const std::string& path) {
             upf.l_max = integral_attribute(line, "l_max", false);
             header_seen = true;
         }
-        if (tag_open(line, "PP_NLCC", true)
-            || tag_open(line, "PP_AUGMENTATION", true)
-            || tag_open(line, "PP_SPIN_ORB", true)
-            || tag_open(line, "PP_Q", true))
-            throw std::invalid_argument(
-                "UPF: core correction, augmentation and spin-orbit channels "
-                "are unsupported");
         // PP_MESH
         if (tag_open(line, "PP_MESH")) {
             while (std::getline(f, line)) {
+                reject_unsupported(line);
                 if (tag_open(line, "PP_R")) {
                     line = join_open_tag(f, line);
                     upf.r = parse_values(f, "PP_R");
@@ -224,6 +451,7 @@ NcPotentialData read_upf_v1(const std::string& path) {
         // PP_NONLOCAL
         if (tag_open(line, "PP_NONLOCAL")) {
             while (std::getline(f, line)) {
+                reject_unsupported(line);
                 if (tag_close(line, "PP_NONLOCAL"))
                     break;
                 // Read PP_BETA sections
@@ -263,12 +491,6 @@ NcPotentialData read_upf_v1(const std::string& path) {
                 if (tag_open(line, "PP_DIJ")) {
                     upf.d_ij = parse_values(f, "PP_DIJ");
                 }
-                if (tag_open(line, "PP_AUGMENTATION", true)
-                    || tag_open(line, "PP_Q", true)
-                    || tag_open(line, "PP_NLCC", true)
-                    || tag_open(line, "PP_SPIN_ORB", true))
-                    throw std::invalid_argument(
-                        "UPF: augmentation channels are unsupported");
                 // Read PP_RHOATOM (may appear inside or outside PP_NONLOCAL)
                 if (tag_open(line, "PP_RHOATOM")) {
                     upf.rho_atom = parse_values(f, "PP_RHOATOM");

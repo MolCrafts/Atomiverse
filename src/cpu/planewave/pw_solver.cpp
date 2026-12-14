@@ -645,8 +645,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
-        std::vector<xt::xarray<std::complex<AccReal>>> wfc_k(
-            static_cast<std::size_t>(n_kpts));
+        auto& wfc_k = ws.wfc_k;
+        wfc_k.resize(static_cast<std::size_t>(n_kpts));
         std::vector<std::vector<AccReal>> evals_k(
             static_cast<std::size_t>(n_kpts));
         AccReal e_band = 0;
@@ -668,7 +668,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto saved_point = ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
-
+                    ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
                     davidson_->step(ws);
 
                     evals_k[static_cast<std::size_t>(ik)].assign(
@@ -1138,7 +1138,8 @@ void PW::evaluate_(const Frame& frame,
             result_.iterations);
     const auto bands =
         internal::extract_final_bands(setup.grid(), setup.ions, setup.mesh,
-                                      ws.density(), ws.wfc, *this, result_);
+                                      ws.density(), ws.wfc, *this, result_, 0,
+                                      ws.wfc_k);
     if (closed_form) {
         std::vector<Vec3> positions(static_cast<std::size_t>(frame.nlocal()));
         for (int i = 0; i < frame.nlocal(); ++i)
