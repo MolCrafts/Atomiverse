@@ -239,6 +239,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
         // Add preconditioned residuals for unconverged bands
         if (idavid < max_david - 1 && n_sub < ng) {
             int n_added = 0;
+            constexpr int stride = 1;
+            constexpr double minus_one[] = {-1, 0};
+            std::vector<double> overlaps(2 * (size + nb));
             for (int b = 0; b < nb && n_sub < ng; ++b) {
                 // Converged band: appending its residual would only
                 // inject rounding noise into the subspace.
@@ -274,15 +277,14 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
                 for (int ig = 0; ig < ng; ++ig)
                     delta[ig] *= inv_pre;
+                const auto* columns =
+                    reinterpret_cast<const double*>(sub_vectors.data());
+                auto* correction = reinterpret_cast<double*>(delta.data());
                 for (int pass = 0; pass < 2; ++pass) {
-                    for (int mu = 0; mu < n_sub; ++mu) {
-                        std::complex<AccReal> ovlp(0, 0);
-                        for (int ig = 0; ig < ng; ++ig)
-                            ovlp += std::conj(sub_vectors[mu * ng + ig])
-                                    * delta[ig];
-                        for (int ig = 0; ig < ng; ++ig)
-                            delta[ig] -= ovlp * sub_vectors[mu * ng + ig];
-                    }
+                    zgemv_("C", &ng, &n_sub, one, columns, &ng, correction,
+                           &stride, zero, overlaps.data(), &stride);
+                    zgemv_("N", &ng, &n_sub, minus_one, columns, &ng,
+                           overlaps.data(), &stride, one, correction, &stride);
                 }
 
                 // Drop only true rounding-level remainders (the 2-pass

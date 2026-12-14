@@ -303,3 +303,26 @@ the same-job baseline of 155.759 s; CUDA 26.565 s, 1.27x faster than
 was 6.54x slower than QE and CUDA was 1.17x slower than QE. Maximum absolute
 errors across both backends were below 1.415e-6 Ha, 3.177e-6 Ha/Bohr per
 force component and 1.003e-6 eV/Å³ per stress component.
+
+## CPU Davidson correction projection
+
+Tack profile `c-ac175ed8-3c9` recorded 1,963 samples in `DavidsonSolver::step`
+on the coupled 2³ mesh, behind FFTW (3,073). For the complex Davidson
+subspace expansion (QE 7.6 `KS_Solvers/Davidson/cegterg.f90`, `cegterg`),
+Atomiverse keeps an orthonormal basis for its ordinary Ritz solve. Starting
+with the normalized preconditioned residual `d`, each of two classical
+Gram–Schmidt passes computes `c = V†d`, then `d ← d − Vc` using ZGEMV.
+For orthonormal columns this removes the same span as successive scalar
+projections. The second pass removes roundoff leakage. Each new band sees
+all previously accepted columns, including those from the current sweep.
+With g modes and s current columns each pass costs O(g s) work and O(s)
+complex scratch. Neither the independence cutoff nor the solver tolerances
+change.
+
+Tack `c-baa97832-b4d` (A100, one MPI rank, one OpenMP and one OpenBLAS
+thread) passed all eight cases on the cold and three warm repeats. The
+best warm coupled CPU total was 137.941 s, 1.08x faster than the same-job
+baseline of 148.367 s and 6.14x slower than QE (22.481 s). Unchanged CUDA
+(26.490 s) was 5.21x faster than CPU and 1.18x slower than QE. Across both
+backends maximum absolute live QE errors were below 1.415e-6 Ha,
+3.177e-6 Ha/Bohr per force component and 1.003e-6 eV/Å³ per stress component.
