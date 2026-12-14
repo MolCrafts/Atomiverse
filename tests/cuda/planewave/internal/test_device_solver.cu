@@ -6,6 +6,7 @@
 ///        Hamiltonian under a rescaled NC projector gauge. No SCF.
 #include "../../../cpu/planewave/nc_gauge_fixture.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
+#include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -248,6 +250,50 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
                     << "component " << i;
             }
         }
+    }
+}
+
+TEST(DeviceBandSolver, BindKpointRestoresCoupledUpfAcrossUnequalSpheres) {
+    using namespace nc_gauge_test;
+    const auto root = std::filesystem::path(__FILE__).parent_path()
+                          .parent_path().parent_path().parent_path().parent_path();
+    const auto d = read_upf_v1(
+        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+    ASSERT_NE(d.d_ij.at(1), 0.);
+    PWSetup gamma, shifted;
+    PWWorkspace a, b;
+    auto g = modes(false);
+    const auto x = wave(g);
+    prepare(gamma, a, d, g, x);
+    const auto hx = full_d_h(d, gamma, x);
+    auto k = modes(true);
+    k.g.pop_back();
+    k.h.pop_back();
+    k.k.pop_back();
+    k.l.pop_back();
+    k.ekin.pop_back();
+    const auto y = wave(k);
+    prepare(shifted, b, d, k, y);
+    const auto hy = full_d_h(d, shifted, y);
+    auto& mesh = gamma.mesh;
+    mesh.gv_k.push_back(k);
+    mesh.kb_proj_k.push_back(shifted.mesh.kb_proj_k.front());
+    mesh.atom_wfc_k.resize(2);
+
+    Resources gpu;
+    dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 3, gpu.stream);
+    auto* veff = gpu.allocate<double>(a.nr);
+    ATV_CUDA_CHECK(cudaMemsetAsync(veff, 0, a.nr * sizeof(double), gpu.stream));
+    solver.bind_grids(gpu.allocate<double>(a.nr), veff);
+    solver.build_kpoints(mesh, gamma.ions.positions, gamma.ions.vol_bohr, {});
+    for (int ik : {1, 0, 1}) {
+        SCOPED_TRACE(ik);
+        solver.bind_kpoint(ik);
+        const auto& expected = ik ? hy : hx;
+        std::vector<C> actual(expected.size());
+        solver.apply_h_host((ik ? y : x).data(), actual.data(), 3);
+        for (std::size_t i = 0; i < actual.size(); ++i)
+            EXPECT_NEAR(std::abs(actual[i] - expected[i]), 0., 1e-8) << i;
     }
 }
 

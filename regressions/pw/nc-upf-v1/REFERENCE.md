@@ -1328,3 +1328,50 @@ repeats CUDA was 1.98x, 2.05x, 2.07x and 1.95x faster than CPU.
 The mesh alone still missed the CPU target on best warm times
 (6.3575 s versus the 6.3331 s needed). On the diagonal mesh CPU was
 1.05x slower than QE. These timings include parsing, SCF and derivatives.
+
+### CUDA projector reuse across k-point switches
+
+For the operator applied by QE 7.6 `PW/src/add_vuspsi.f90`
+(`add_vuspsi_k`), each rotated projector block B̃ₖ depends on geometry
+and k alone. The CUDA solver builds it in column-major order with G
+contiguous and starts sphere k at complex element Σⱼ<ₖ GⱼPⱼ. Each
+Davidson block still computes C = B̃ₖ†Ψ and HₙₗΨ = B̃ₖΛC. Since the
+rotation diagonalizes the full same-l coupling, this preserves the
+off-diagonal entries of the positional UPF. The force and strain path
+continues to contract the original D.
+
+With S sweeps of the mesh, constructing the columns once reduces the
+number of phase and harmonic evaluations from O(S Σₖ GₖPₖ) to
+O(Σₖ GₖPₖ). Selecting a cached sphere costs one pointer change for β.
+The packed blocks occupy 16 Σₖ GₖPₖ bytes. If this exceeds the original
+single-sphere allocation by more than 64 MiB, each bind regenerates
+its block in the shared workspace. Both paths use the solver stream.
+The cache changes neither Davidson stopping decisions nor SCF transfers.
+
+`DeviceBandSolver.BindKpointRestoresCoupledUpfAcrossUnequalSpheres`
+visits the shifted sphere, Γ and the shifted sphere again. It checks
+every complex coefficient of three bands against an independent CPU
+contraction of the original full D with two Si atoms.
+
+Tack A100 job `c-f04754e3-29b` succeeded in
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/pw-nc-upf-v1-cuda-port-a3-cache`.
+Under `.molq/jobs/dfd30d6802fc4a3ca2fdbd5568c7e4dd/`, `mutation.log`
+shows a coefficient error of 0.1116 when both spheres use offset zero.
+After restoring the correct offset, all 24 scoped CUDA tests passed.
+Both runs of all eight decks passed the CPU, CUDA and live QE 7.6
+comparisons, including the coupling controls. See `results.json` for
+component errors and `matched/{0,1}/pins.json` for live pins.
+
+Coupled positional UPF full-process seconds, one MPI rank,
+`OMP_NUM_THREADS=1` and `OPENBLAS_NUM_THREADS=1`.
+
+| Input | QE | CPU | CUDA |
+| --- | --- | --- | --- |
+| Γ | 3.963, 3.928 | 2.534, 2.555 | 1.344, 1.177 |
+| 2×2×2 | 7.752, 7.683 | 6.447, 6.404 | 3.006, 2.988 |
+| Total | 11.715, 11.611 | 8.981, 8.959 | 4.349, 4.166 |
+
+On these totals CPU was 1.30x faster than QE in both repeats.
+CUDA was 2.69x and 2.79x faster than QE and 2.06x and 2.15x faster
+than CPU. The first Γ run alone was 1.89x faster than CPU. These
+measurements compare backends and do not isolate the cache speedup.

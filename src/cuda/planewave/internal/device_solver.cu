@@ -228,8 +228,7 @@ __device__ double ylm_single(int l, int m, double x, double y, double z,
 }
 
 /// β_{j}(G_i) = (4π/√Ω)·(−i)^l·Y_lm(Ĝ)·f_l(G)·exp(−iG·R_a), column-major
-/// (ng × ncol). Zero where the radial table is negligible or absent —
-/// identical to the CPU `continue` on |f_l| < 1e-30.
+/// (ng × ncol). Zero outside the radial table. Retain every nonzero amplitude.
 __global__ void
 k_build_beta(const double* __restrict__ gx, const double* __restrict__ gy,
              const double* __restrict__ gz, const int* __restrict__ col_l,
@@ -379,7 +378,8 @@ void DeviceBandSolver::free_tables() {
     device_free(d_fg_all_);
     device_free(d_sub0_all_);
     device_free(d_ritz_cache_);
-    device_free(d_beta_);
+    device_free(d_beta_storage_);
+    d_beta_ = nullptr;
     device_free(d_proj_c_);
     // Views into what was just freed.
     d_idx_ = nullptr;
@@ -537,16 +537,33 @@ void DeviceBandSolver::build_kpoints(
         h_sub0.insert(h_sub0.end(), sub_host.begin(), sub_host.end());
     }
 
+    // Cache immutable, rotated KB columns for small meshes. Limit extra
+    // storage to 64 MiB so a dense mesh retains the single-sphere footprint.
+    const auto largest = std::size_t(max_ng) * max_ncol;
+    constexpr std::size_t extra = (64u << 20) / sizeof(cufftDoubleComplex);
+    k_beta_offset_.resize(n_k);
+    std::size_t beta_count = 0;
+    for (int ik = 0; ik < n_k; ++ik) {
+        const auto count = std::size_t(k_ng_[ik]) * k_ncol_[ik];
+        if (count > largest + extra - beta_count) {
+            k_beta_offset_.clear();
+            beta_count = largest;
+            break;
+        }
+        k_beta_offset_[ik] = beta_count;
+        beta_count += count;
+    }
+
     // Fail with the figure rather than a bare cudaMalloc error. The subspace
     // block dominates; k-batching is the answer if a cell ever exceeds this.
     const std::size_t bytes =
         h_idx.size() * sizeof(int) + h_tg.size() * sizeof(double)
         + (h_qx.size() + h_qy.size() + h_qz.size()) * sizeof(double)
-        + (h_cl.size() + h_cm.size() + h_co.size() + h_cn.size()) * sizeof(int)
+        + (h_cl.size() + h_cm.size() + h_co.size() + h_cn.size()
+           + h_cia.size()) * sizeof(int)
         + (h_cd.size() + h_cp.size() + h_fg.size()) * sizeof(double)
         + h_sub0.size() * sizeof(cufftDoubleComplex)
-        + static_cast<std::size_t>(max_ng) * max_ncol
-              * sizeof(cufftDoubleComplex);
+        + beta_count * sizeof(cufftDoubleComplex);
     std::size_t free_b = 0, total_b = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_b, &total_b));
     if (bytes >= free_b)
@@ -605,14 +622,16 @@ void DeviceBandSolver::build_kpoints(
     // Host vectors go out of scope after this call — fence before return.
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
 
-    // β and its ⟨β|ψ⟩ workspace are rebuilt per bind_kpoint, so one
-    // allocation at the largest k-point serves every k.
+    // Only the overlap workspace changes with the trial block.
     const int max_seed = *std::max_element(k_nsub_.begin(), k_nsub_.end());
     ensure_subspace_capacity(
         max_ng, std::min(max_ng, max_seed + kMaxDavidsonSweeps * n_bands_));
     if (max_ncol > 0) {
-        d_beta_ = device_alloc<cufftDoubleComplex>(
-            static_cast<std::size_t>(max_ng) * max_ncol);
+        d_beta_storage_ = device_alloc<cufftDoubleComplex>(beta_count);
+        if (!k_beta_offset_.empty())
+            for (int ik = 0; ik < n_k; ++ik)
+                if (k_ncol_[ik])
+                    build_beta(ik, d_beta_storage_ + k_beta_offset_[ik]);
         d_proj_c_ = device_alloc<cufftDoubleComplex>(
             std::size_t(max_ncol) * (max_seed + n_bands_));
     }
@@ -637,16 +656,23 @@ void DeviceBandSolver::bind_kpoint(int ik) {
     d_betad_ = d_cd_all_ ? d_cd_all_ + co : nullptr;
     d_sub0_ = d_sub0_all_ ? d_sub0_all_ + k_soff_[ik] : nullptr;
 
+    d_beta_ = nullptr;
     if (n_proj_ > 0) {
-        // Inputs are already resident: one launch, no alloc, no H2D, and no
-        // sync (the following kernels are ordered behind it on stream_).
-        const dim3 grid(n_blocks(ng_), n_proj_);
-        k_build_beta<<<grid, kBlock, 0, stream_>>>(
-            d_qx_all_ + go, d_qy_all_ + go, d_qz_all_ + go, d_cl_all_ + co,
-            d_cm_all_ + co, d_cp_all_ + 3 * co, d_co_all_ + co, d_cn_all_ + co,
-            d_fg_all_ + k_fgoff_[ik], pref_, ng_, n_proj_, d_beta_);
-        ATV_CUDA_CHECK(cudaGetLastError());
+        if (k_beta_offset_.empty())
+            build_beta(ik, d_beta_storage_);
+        d_beta_ = d_beta_storage_ + (k_beta_offset_.empty() ? 0 : k_beta_offset_[ik]);
     }
+}
+
+void DeviceBandSolver::build_beta(int ik, cufftDoubleComplex* destination) {
+    const auto go = k_goff_[ik], co = k_coff_[ik];
+    const dim3 grid(n_blocks(k_ng_[ik]), k_ncol_[ik]);
+    k_build_beta<<<grid, kBlock, 0, stream_>>>(
+        d_qx_all_ + go, d_qy_all_ + go, d_qz_all_ + go, d_cl_all_ + co,
+        d_cm_all_ + co, d_cp_all_ + 3 * co, d_co_all_ + co, d_cn_all_ + co,
+        d_fg_all_ ? d_fg_all_ + k_fgoff_[ik] : nullptr, pref_, k_ng_[ik],
+        k_ncol_[ik], destination);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {

@@ -75,7 +75,7 @@ struct FinalBandStatus {
 ///     den.hartree(); den.exchange_correlation(); den.assemble_veff();
 ///     den.zero_accumulator();
 ///     for each k-point ik:
-///       solver.bind_kpoint(ik);   // pointer swap + one β launch
+///       solver.bind_kpoint(ik);   // select cached β or rebuild into scratch
 ///       solver.solve(ws, max_dav);                 // ws.eigenvalues filled
 ///       solver.accumulate_density(weight, ws.omega);
 ///     den.collect(); den.mix(iter); den.reduce(vol);
@@ -136,11 +136,9 @@ class DeviceBandSolver {
 
     /// @brief Select a k-point built by `build_kpoints`.
     ///
-    /// Moves pointers into the packed tables and relaunches the β build
-    /// kernel from already-resident inputs. No allocation, no host↔device
-    /// copy, no synchronization. β itself is recomputed rather than cached
-    /// because it is the one \f$O(n_G n_\mathrm{proj})\f$ array here, and
-    /// caching it over all k would dominate device memory on any real cell.
+    /// Selects the packed β block when the mesh fits the setup budget.
+    /// Larger meshes rebuild one sphere in shared scratch on the same stream.
+    /// Neither path allocates, transfers data across PCIe or synchronizes.
     ///
     /// @param ik k-point index into the mesh (0-based).
     void bind_kpoint(int ik);
@@ -304,8 +302,12 @@ class DeviceBandSolver {
     const cufftDoubleComplex* d_sub0_ =
         nullptr; ///< initial subspace (bound k).
 
-    // Owned, sized to the largest k-sphere; contents rebuilt per bind_kpoint.
-    cufftDoubleComplex* d_beta_ = nullptr;   ///< β matrix (ng × n_proj_).
+    const cufftDoubleComplex* d_beta_ = nullptr; ///< Bound β matrix.
+
+    void build_beta(int ik, cufftDoubleComplex* destination);
+    // Empty offsets select one reusable sphere instead of the packed cache.
+    std::vector<std::size_t> k_beta_offset_;
+    cufftDoubleComplex* d_beta_storage_ = nullptr;
     cufftDoubleComplex* d_proj_c_ = nullptr; ///< Projector by trial column.
 
     // ── Packed per-k tables (owned), built once by build_kpoints(). ──
