@@ -76,6 +76,26 @@ The total and difference gates below apply independently to each system.
 The water tables describe the original water-only jobs; the four-band job
 also stayed within their reported error bounds.
 
+## CUDA image indexing and device publication
+
+For image widths (a,b,c), decode index i as (i mod a, q mod b, ⌊q/b⌋),
+where q = ⌊i/a⌋, before subtracting the half-widths and pair shift. Since
+i < abc, the final coordinate needs no modulo. Use unsigned 32-bit division
+when abc plus a block stride fits, otherwise 64-bit. This changes neither
+the image set nor the O(N² M) traversal. `LondonSum.PublishAddsCpuSiCTermsToDeviceFrame`
+checks device energy and extensive virial accumulation and all six decoded
+force components against the CPU sum before any volume normalization.
+
+Tack `c-0b85f6a6-d56` (`pw-d2-dispersion-cuda-port1`) repeated the same
+one-rank, eight-thread protocol on A100. Maximum CUDA errors against live
+QE 7.6 across SiC runs were 2.851e−6 Ha, 5.016e−5 Ha/Bohr and 6.860e−5 eV/Å³.
+The CUDA lead over CPU did not persist on repeat.
+
+| SiC | QE (s) | CPU (s) | CUDA (s) | Comparison |
+|---|---:|---:|---:|---|
+| on | 2.9997 | 1.3265 | 1.3109 | CPU 2.26x faster than QE; CUDA 2.29x faster than QE and 1.01x faster than CPU |
+| on repeat | 2.9335 | 1.3184 | 1.3245 | CPU 2.23x faster than QE; CUDA 2.21x faster than QE but 6.1 ms behind CPU |
+
 ## Reproduction
 
 From a fresh writable job copy with the benchmark Python dependencies,

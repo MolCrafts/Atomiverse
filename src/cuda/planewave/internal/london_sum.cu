@@ -34,6 +34,7 @@ __device__ void position(const Frame& frame, int atom, double* value) {
 }
 
 using Reduce = cub::BlockReduce<LondonTerm, threads>;
+template <typename Index>
 __global__ void sum_images(Frame frame, Images images, int count,
                            const electronic::LondonD2::Pair* pairs,
                            const std::size_t* species, std::size_t stride,
@@ -56,14 +57,12 @@ __global__ void sum_images(Frame frame, Images images, int count,
             const auto row = images.inverse + 3 * axis;
             shift[axis] = round(row[0] * delta[0] + row[1] * delta[1] + row[2] * delta[2]);
         }
-        for (long long index = threadIdx.x; index < images.count; index += threads) {
-            long long quotient = index;
-            double image[3];
-            for (int axis = 0; axis < 3; ++axis) {
-                const int width = images.extent[axis];
-                image[axis] = quotient % width - width / 2 - shift[axis];
-                quotient /= width;
-            }
+        for (Index index = threadIdx.x; index < Index(images.count); index += threads) {
+            const Index width = images.extent[0], height = images.extent[1];
+            const Index plane = index / width;
+            const double image[] = {int(index % width) - images.extent[0] / 2 - shift[0],
+                                    int(plane % height) - images.extent[1] / 2 - shift[1],
+                                    int(plane / height) - images.extent[2] / 2 - shift[2]};
             double displacement[3], distance2 = 0;
             for (int axis = 0; axis < 3; ++axis) {
                 const auto row = cell + 3 * axis;
@@ -167,7 +166,12 @@ LondonSum::LondonSum(const electronic::LondonD2& model, const Mat3& cell,
         ATV_CUDA_CHECK(cudaMallocAsync(&species_, species.size_bytes(), stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(pairs_, pairs.data(), bytes, cudaMemcpyHostToDevice, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(species_, species.data(), species.size_bytes(), cudaMemcpyHostToDevice, stream));
-        sum_images<<<count_, threads, 0, stream>>>(frame, images, count_, pairs_, species_, model.size(), device_);
+        if (images.count <= std::numeric_limits<unsigned>::max() - threads)
+            sum_images<unsigned><<<count_, threads, 0, stream>>>(
+                frame, images, count_, pairs_, species_, model.size(), device_);
+        else
+            sum_images<unsigned long long><<<count_, threads, 0, stream>>>(
+                frame, images, count_, pairs_, species_, model.size(), device_);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (count_ > 1) {
             sum_scalars<<<1, threads, 0, stream>>>(device_, count_);
