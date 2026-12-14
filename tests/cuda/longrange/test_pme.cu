@@ -44,6 +44,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/longrange/pme.cuh"
+#include "cuda/precision_helpers.h"
 
 #include "core/pppm_lammps_reference.h"
 #include "cuda/longrange/kspace_virial_helpers.h"
@@ -53,8 +54,6 @@ namespace ref = ATV::test::lammps_pppm;
 namespace lr = atv_test::longrange;
 
 namespace {
-
-constexpr bool kFloatMesh = std::is_same_v<cuda::force_t, float>;
 
 // ── KSpacePPPM against the direct Ewald sum ────────────────────────────────
 
@@ -176,7 +175,9 @@ void check_against_ewald(const std::array<double, 9>& cell, bool neutral,
     // ≤ 5e-11 relative in energy and ≤ 5e-10 of the largest force / virial
     // component on all three cells, so 1e-8 leaves a 20× margin. FP32
     // mesh/spline: single-precision spreading and FFT over ~10⁵ points.
-    const double rel = kFloatMesh ? 2.0e-4 : 1.0e-8;
+    // Spreading, transform and interpolation compound order-seven weight errors across the FFT stages.
+    const double rel =
+        atv_test::tolerance<ATV::cuda::force_t>(1.0e-8, 7 * 7 * 32);
     EXPECT_NEAR(pppm.energy, ewald.energy, rel * std::abs(ewald.energy))
         << label;
     for (std::size_t i = 0; i < ewald.force.size(); ++i)
@@ -310,8 +311,12 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
     const ref::Result lammps =
         ref::solve(cell.data(), frac, q, K, kStencilAlpha, order);
     // FP64: fixed-point force columns and atomics; FP32 mesh: float splines.
-    const double e_tol = kFloatMesh ? 2e-5 : 1e-11;
-    const double f_tol = kFloatMesh ? 2e-5 : 1e-10;
+    // The three-dimensional spread and gather use up to seventh-order spline weights.
+    const double e_tol =
+        atv_test::tolerance<ATV::cuda::force_t>(1e-11, 3 * 7 * 7);
+    // Bound interpolation error relative to the largest force component.
+    const double f_tol =
+        atv_test::tolerance<ATV::cuda::force_t>(1e-10, 3 * 7 * 7);
     double fmax = 0.0, dfmax = 0.0;
     for (int k = 0; k < 3 * kStencilAtoms; ++k) {
         fmax = std::max(fmax, std::abs(lammps.force[k]));

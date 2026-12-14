@@ -26,12 +26,14 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
-constexpr double kTol = std::is_same_v<ATV::cuda::pos_t, float> ? 1e-5 : 1e-12;
+// The wrapped result combines two three-component translations in the 10 Å cell.
+constexpr double kTol = atv_test::tolerance<ATV::cuda::pos_t>(1e-12, 6 * 10);
 
 double unwrapped(const cpu::Frame& f, int i, int a) {
     double u = a == 0   ? f.span(kAtom_x)[i]

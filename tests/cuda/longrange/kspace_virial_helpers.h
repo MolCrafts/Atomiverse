@@ -31,6 +31,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
+#include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cuda/longrange/pme.cuh"
 #endif
@@ -230,7 +231,9 @@ void check_virial(const std::array<double, 9>& cell, bool neutral,
     double scale = 0;
     for (double w : base.virial)
         scale = std::max(scale, std::abs(w));
-    const double tolerance = (kFloatMesh ? 1.0e-3 : 1.0e-7) * scale;
+    // A strain derivative amplifies the mesh energy rounding by 1/h.
+    const double tolerance =
+        atv_test::tolerance<ATV::cuda::force_t>(1.0e-7, 80 / h) * scale;
     for (int k = 0; k < 6; ++k) {
         const int a = pairs[k][0], b = pairs[k][1];
         auto energy = [&](double step) {
@@ -266,7 +269,8 @@ void check_changed_cell() {
     Harness<Solver> rebuilt(other, false);
     ASSERT_EQ(rebuilt.mesh(), continuous.mesh());
     const Result fresh = rebuilt.evaluate();
-    const double tol = kFloatMesh ? 1.0e-5 : 1.0e-10;
+    // Three-dimensional fifth-order spline weights are used to spread and gather.
+    const double tol = atv_test::tolerance<ATV::cuda::force_t>(1.0e-10, 3 * 25);
     auto expect_same = [&](const Result& a, const Result& b, const char* what) {
         EXPECT_NEAR(a.energy, b.energy, tol * std::abs(b.energy)) << what;
         for (int k = 0; k < 6; ++k)

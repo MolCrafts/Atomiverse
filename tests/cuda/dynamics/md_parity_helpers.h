@@ -93,16 +93,19 @@ namespace atv_test::dynamics {
 
 using namespace ATV;
 
-inline constexpr bool kDouble = std::is_same_v<cuda::force_t, double>
-                                && std::is_same_v<cuda::pos_t, double>;
-
 /// Relative tolerances of one case (scaled by 1 + |reference|).
 struct Tolerance {
     double step; ///< After one step (summation order only in FP64).
     double traj; ///< After the trajectory (order noise grows with time).
 };
-inline constexpr Tolerance kExact{kDouble ? 1e-9 : 1e-4, kDouble ? 1e-7 : 1e-2};
-inline constexpr Tolerance kMesh{kDouble ? 1e-6 : 1e-3, kDouble ? 1e-5 : 1e-2};
+// A pair derivative amplifies primary-coordinate error by up to r^-12;
+// the largest stencil sums over dozens of atoms and up to eight mesh stages.
+inline constexpr Tolerance kExact{
+    atv_test::tolerance<cuda::force_t>(1e-9, 12 * 64),
+    atv_test::tolerance<cuda::force_t>(1e-7, 50 * 12 * 64)};
+inline constexpr Tolerance kMesh{
+    atv_test::tolerance<cuda::force_t>(1e-6, 8 * 12 * 64),
+    atv_test::tolerance<cuda::force_t>(1e-5, 50 * 12 * 64)};
 inline constexpr int kTrajectorySteps = 50;
 
 // ── Systems ───────────────────────────────────────────────────────────────
