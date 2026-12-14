@@ -183,13 +183,18 @@ void NcPotentialData::validate_radial_mesh() const {
 
 AccReal
 NcPotentialData::integrate_radial(std::span<const AccReal> values) const {
+    validate_radial_mesh();
+    return integrate_validated_mesh(values);
+}
+
+AccReal NcPotentialData::integrate_validated_mesh(
+    std::span<const AccReal> values) const {
     // Ported from Quantum ESPRESSO qe-7.5 upflib/simpsn.f90, simpson,
     // revision 770a0b2d12928a67048e2f3da8d10d057e52179e,
     // source blob a9cfb5b33810860f53abbc30a85cb9a8a8618434.
     // Copyright (C) 2001-2012 Quantum ESPRESSO group.
     // GNU General Public License; see QE License and this repository LICENSE.
     // Even meshes use QE's endpoint correction over the full domain.
-    validate_radial_mesh();
     const std::size_t n = values.size();
     if (n < 3 || n > r.size())
         throw std::invalid_argument("NC radial integral: provide at least "

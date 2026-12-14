@@ -62,6 +62,10 @@ struct NcPotentialData {
     void validate_radial_mesh() const;
     /// QE Simpson quadrature over the full mesh or an exact prefix.
     AccReal integrate_radial(std::span<const AccReal> values) const;
+
+private:
+    friend class ProjectorTransform;
+    AccReal integrate_validated_mesh(std::span<const AccReal> values) const;
 };
 
 /// Resolve a new geometry against already admitted radial data.

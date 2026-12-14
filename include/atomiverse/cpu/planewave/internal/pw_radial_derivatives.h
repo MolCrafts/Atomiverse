@@ -3,6 +3,8 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include <array>
+#include <unordered_map>
+#include <vector>
 
 namespace ATV::cpu::pw::internal {
 struct RegularizedBesselJet {
@@ -27,9 +29,6 @@ struct ProjectorRadialJet {
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q);
-/// f_l(q), using the same regularized transform as the jet. No slope scratch.
-AccReal nc_projector_radial_value(const NcPotentialData& data,
-                                  std::size_t projector, AccReal q);
 
 struct ProjectorCartesianJet {
     int components;
@@ -41,4 +40,17 @@ struct ProjectorCartesianJet {
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
                                                  std::size_t projector,
                                                  const Vec3& q);
+
+class ProjectorTransform {
+public:
+    ProjectorTransform(const NcPotentialData& data, std::size_t projector);
+    ProjectorRadialJet radial(AccReal momentum);
+    ProjectorCartesianJet cartesian(const Vec3& momentum);
+
+private:
+    const NcPotentialData& data_;
+    int angular_;
+    std::vector<AccReal> weights_, values_, derivatives_;
+    std::unordered_map<AccReal, ProjectorRadialJet> shells_;
+};
 } // namespace ATV::cpu::pw::internal

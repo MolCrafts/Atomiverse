@@ -518,14 +518,16 @@ struct FrozenFunctionalWorkspace::Impl {
                     for (int axis = 0; axis < 3; ++axis)
                         q[axis].push_back((mode + modes.kvec)[axis]);
                 for (const auto& nc : ions.species)
-                    for (int proj = 0; proj < nc->n_proj(); ++proj)
+                    for (int proj = 0; proj < nc->n_proj(); ++proj) {
+                        host::ProjectorTransform transform(*nc, proj);
                         for (const auto& mode : modes.g) {
-                            const auto jet = host::nc_projector_radial_jet(
-                                *nc, proj, (mode + modes.kvec).norm());
+                            const auto jet =
+                                transform.radial((mode + modes.kvec).norm());
                             R.push_back(jet.value);
                             if (need_stress)
                                 slope.push_back(jet.slope_over_q);
                         }
+                    }
             }
             for (int atom = 0; atom < natoms; ++atom) {
                 const int kind = atom_species[atom];

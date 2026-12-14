@@ -271,3 +271,35 @@ same-job baseline (162.285 s) but 6.76x slower than QE. Unchanged CUDA was
 on all four repeats. Across both backends the largest absolute deviations
 from live QE were below 1.415e-6 Ha, 3.182e-6 Ha/Bohr per force component
 and 1.003e-6 eV/Å³ per stress component.
+
+## Prepared projector transforms
+
+In Tack profile `c-4c147adf-c8f`, FFTW led the coupled 2³ CPU run, but
+593 samples were in radial mesh validation alone. Each 196-point projector
+repeatedly checked the entire 1,510-point mesh. CPU and CUDA now share one
+host transform per projector and k sphere in setup and virial preparation.
+For the operator in QE 7.6 `upflib/init_us_1.f90:init_us_1` and
+`PW/src/stres_us.f90:stres_us`, define `K_l(x) = j_l(x)/x^l` and prepare
+`w_i = r_i^(l+1) beta_i` on the declared prefix. With `S` the existing
+Jacobian-weighted Simpson rule including its even endpoint correction,
+
+```
+R(q)     = S[w_i K_l(q r_i)]
+R′(q)/q  = S[w_i r_i² K′_l(q r_i)/(q r_i)]
+```
+
+The regular limits apply at zero. Only exactly equal `q = |G+k|` reuse
+these two scalars. Setup uses `q^l R(q)`; Cartesian derivatives retain the
+direction-dependent solid harmonics for each mode. For M mesh points,
+K support samples, G modes and U distinct norms, expected work is
+O(M + UK + G) with O(K + U) scratch. No interpolation or support trimming
+is involved.
+
+Tack `c-564cdfd5-92a` (A100, one MPI rank, one OpenMP and one OpenBLAS
+thread) passed all eight cases on all four repeats. Best of three warm
+coupled totals after one cold repeat: CPU 148.602 s, 1.05x faster than
+the same-job baseline of 155.759 s; CUDA 26.565 s, 1.27x faster than
+33.740 s and 5.59x faster than CPU. Against live QE 7.6 (22.706 s), CPU
+was 6.54x slower than QE and CUDA was 1.17x slower than QE. Maximum absolute
+errors across both backends were below 1.415e-6 Ha, 3.177e-6 Ha/Bohr per
+force component and 1.003e-6 eV/Å³ per stress component.

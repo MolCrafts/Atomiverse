@@ -92,10 +92,12 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
     // Geometry-only jets are cached across bands; D stays full in the original radial representation.
     std::vector<ProjectorCartesianJet> jets(static_cast<std::size_t>(np)
                                             * gv.count());
-    for (int p = 0; p < np; ++p)
+    for (int p = 0; p < np; ++p) {
+        ProjectorTransform transform(data, p);
         for (int g = 0; g < gv.count(); ++g)
             jets[p * gv.count() + g] =
-                nc_projector_cartesian_jet(data, p, gv.g[g] + gv.kvec);
+                transform.cartesian(gv.g[g] + gv.kvec);
+    }
     for (const auto& r : atoms)
         for (std::size_t band = 0; band < o.occupations.size(); ++band) {
             const auto weight =

@@ -136,11 +136,12 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
+        ProjectorTransform transform(upf, ip);
         for (int ig = 0; ig < ng; ++ig) {
             Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
                    gv.g[ig][2] + gv.kvec[2]};
             AccReal Q = std::sqrt(q.norm_squared());
-            fl_all[ip][ig] = nc_projector_radial_value(upf, ip, Q);
+            fl_all[ip][ig] = std::pow(Q, kb.l) * transform.radial(Q).value;
         }
     }
 

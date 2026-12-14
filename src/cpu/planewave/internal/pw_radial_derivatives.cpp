@@ -106,11 +106,11 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
     return {pref * (integral - screen / g2), slope};
 }
 
-template <bool NeedDerivative>
-ProjectorRadialJet projector_radial_transform(const NcPotentialData& data,
-                                              std::size_t projector,
-                                              AccReal q) {
-    require_nonnegative_finite(q);
+} // namespace
+
+ProjectorTransform::ProjectorTransform(const NcPotentialData& data,
+                                       std::size_t projector)
+    : data_(data) {
     data.validate_radial_mesh();
     if (projector >= data.kb.size())
         throw std::invalid_argument("NC reciprocal jet: invalid projector");
@@ -118,22 +118,29 @@ ProjectorRadialJet projector_radial_transform(const NcPotentialData& data,
     if (p.l < 0 || p.l > 2 || p.radial_points < 3
         || p.radial_points > p.beta.size() || p.beta.size() > data.r.size())
         throw std::invalid_argument("NC reciprocal jet: invalid radial prefix");
-    std::vector<AccReal> value(p.radial_points),
-        derivative(NeedDerivative ? p.radial_points : 0);
-    for (std::size_t ir = 0; ir < p.radial_points; ++ir) {
-        const AccReal r = data.r[ir];
-        const auto bessel = regularized_bessel_jet(p.l, q * r);
-        const AccReal weight = std::pow(r, p.l + 1) * p.beta[ir];
-        value[ir] = weight * bessel.value;
-        if constexpr (NeedDerivative)
-            derivative[ir] = weight * r * r * bessel.slope_over_x;
-    }
-    AccReal slope_over_q = 0;
-    if constexpr (NeedDerivative)
-        slope_over_q = data.integrate_radial(derivative);
-    return {data.integrate_radial(value), slope_over_q};
+    angular_ = p.l;
+    weights_.resize(p.radial_points);
+    values_.resize(p.radial_points);
+    derivatives_.resize(p.radial_points);
+    for (std::size_t ir = 0; ir < p.radial_points; ++ir)
+        weights_[ir] = std::pow(data.r[ir], p.l + 1) * p.beta[ir];
 }
-} // namespace
+
+ProjectorRadialJet ProjectorTransform::radial(AccReal momentum) {
+    require_nonnegative_finite(momentum);
+    if (const auto found = shells_.find(momentum); found != shells_.end())
+        return found->second;
+    for (std::size_t ir = 0; ir < weights_.size(); ++ir) {
+        const AccReal radius = data_.r[ir];
+        const auto bessel = regularized_bessel_jet(angular_, momentum * radius);
+        values_[ir] = weights_[ir] * bessel.value;
+        derivatives_[ir] = weights_[ir] * radius * radius * bessel.slope_over_x;
+    }
+    const ProjectorRadialJet jet{data_.integrate_validated_mesh(values_),
+                                 data_.integrate_validated_mesh(derivatives_)};
+    shells_.emplace(momentum, jet);
+    return jet;
+}
 
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega) {
@@ -168,23 +175,22 @@ void nc_vloc_fourier_grid(const NcPotentialData& data, std::span<const Vec3> gri
 }
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q) {
-    return projector_radial_transform<true>(data, projector, q);
-}
-AccReal nc_projector_radial_value(const NcPotentialData& data,
-                                  std::size_t projector, AccReal q) {
-    const auto radial = projector_radial_transform<false>(data, projector, q);
-    return std::pow(q, data.kb[projector].l) * radial.value;
+    return ProjectorTransform(data, projector).radial(q);
 }
 
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
                                                  std::size_t projector,
                                                  const Vec3& q) {
+    return ProjectorTransform(data, projector).cartesian(q);
+}
+
+ProjectorCartesianJet ProjectorTransform::cartesian(const Vec3& q) {
     for (int k = 0; k < 3; ++k)
         if (!std::isfinite(q[k]))
             throw std::invalid_argument("NC reciprocal jet: nonfinite q");
     const AccReal norm = std::sqrt(q.norm_squared());
-    const auto radial = nc_projector_radial_jet(data, projector, norm);
-    const int l = data.kb[projector].l;
+    const auto radial = this->radial(norm);
+    const int l = angular_;
     ProjectorCartesianJet out{2 * l + 1};
     std::array<AccReal, 5> h{};
     std::array<std::array<AccReal, 3>, 5> dh{};
