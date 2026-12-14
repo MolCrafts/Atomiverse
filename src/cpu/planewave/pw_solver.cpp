@@ -662,11 +662,18 @@ PWResult& PW::run(const cpu::Frame& frame) {
         int iter_log = 0;
 
         reset_built_driver_();
+        // User stages and criteria may consume or accept any iterate. Keep
+        // their full-grid semantics. Otherwise use the smaller padded grid
+        // only to predict the density while the band solve is inexact.
+        using Quadrature = internal::XCBuilder::Quadrature;
+        bool predict = xc == cpu::xc::XCType::PBE && !final_accuracy
+                       && criteria_.empty() && pending_.empty() && max_iter > 1;
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 poisson_->step(ws);
-                xc_->step(ws, xc);
+                xc_->step(ws, xc, predict ? Quadrature::predictor
+                                         : Quadrature::full);
                 veff_->step(ws);
             },
             /*diag=*/
@@ -802,8 +809,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual) && final_accuracy;
+                loop_converged_ =
+                    convergence.step(residual) && final_accuracy && !predict;
                 final_accuracy = davidson_->schedule_scf(residual, band_target);
+                // Switch permanently before tight residuals, reserving at
+                // least half the iteration budget for full-grid refinement.
+                if (final_accuracy || residual <= AccReal(1e-7)
+                    || iter_log + 1 >= max_iter / 2)
+                    predict = false;
                 AccReal e_ha = terms.total;
                 AccReal e_ent_ha = AccReal(0);
                 e_ent_ha = -degauss_ha * entropy_sum;

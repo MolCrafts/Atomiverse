@@ -64,9 +64,11 @@ void configure(PWWorkspace& ws, GVectorList& modes, int spin,
 
 // Independent analytic Fourier interpolation/gradient and direct trapezoid
 // integration. Uses current Cartesian G vectors, not the builder's FFT map.
-double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type) {
-    const auto pad = [type](int n) {
-        return cpu::xc::is_gga(type) ? 3 * n : 2 * ((3 * n + 3) / 4);
+double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type,
+                         bool predictor = false) {
+    const auto pad = [type, predictor](int n) {
+        return cpu::xc::is_gga(type) && !predictor ? 3 * n
+                                                   : 2 * ((3 * n + 3) / 4);
     };
     const int nx = pad(ws.fft_nx), ny = pad(ws.fft_ny), nz = pad(ws.fft_nz);
     const auto& gv = *ws.gvec;
@@ -590,6 +592,21 @@ TEST(XCBuilder, StepSpinMatchesSinglePointValueForUniformDensity) {
         SCOPED_TRACE(static_cast<int>(type));
         expect_uniform_single_point(type, true);
     }
+}
+
+TEST(XCBuilder, StepUsesSmallerPbeGridOnlyForRequestedPredictor) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto pbe = cpu::xc::XCType::PBE;
+    const double coarse = quadrature_energy(ws, pbe, true);
+    const double full = quadrature_energy(ws, pbe);
+    ASSERT_GT(std::abs(coarse - full), 1e-9);
+    builder.step(ws, pbe, XCBuilder::Quadrature::predictor);
+    EXPECT_NEAR(ws.E_xc, coarse, 2e-11);
+    expect_energy_adjoint(ws, builder, pbe);
 }
 
 TEST(XCBuilder, StepMatchesQuadratureEnergyAndAdjointNearNyquist) {

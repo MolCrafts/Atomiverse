@@ -46,10 +46,15 @@ class XCBuilder {
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);
 
+    enum class Quadrature { full, predictor };
+
     /// @brief Compute coarse `ws.V_xc_r`, `ws.E_xc`, and `ws.V_xc_G`.
     /// @param ws Plane-wave workspace [ρ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (`LSDA` = local; `PBE` = true GGA).
-    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    /// @param quadrature Only non-accepting SCF predictors may use the
+    /// smaller LDA grid for GGA. The functional and gradients are unchanged.
+    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+              Quadrature quadrature = Quadrature::full);
 
     /// @brief Collinear spin XC from `ws.rho_spin_G[0/1]`.
     ///        Writes `V_xc_spin_G`, `E_xc`, and `e_xc_int_spin`.

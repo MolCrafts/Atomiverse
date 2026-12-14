@@ -731,3 +731,67 @@ pair the meshes within each repeat.
 The best warm CPU total was 1.18x faster than the baseline and 1.61x
 slower than QE. CUDA was 2.56x faster than CPU and 1.59x faster than
 QE. The CPU speed target remains open.
+
+## CPU restricted PBE predictor quadrature
+
+In Tack job `c-4930794e-b63`, FFTW accounted for at least 544 of 1,436
+Γ samples and 1,095 of 3,029 mesh samples. The restricted PBE point kernel
+alone added 316 and 269 samples. The following density predictor reduces
+both costs. Its starting points are the inexact SCF iterations of QE 7.6
+`PW/src/electrons.f90` (`electrons`) and the gradient contribution in
+`PW/src/gradcorr.f90` (`gradcorr`). The quadrature schedule is specific
+to Atomiverse.
+
+For the restricted smeared PBE solve, let Q be the integration grid and
+P the unchanged density sphere. At each iterate evaluate
+
+    n_Q = F_Q⁻¹ P n,    ∇n_Q = F_Q⁻¹ iG P n,
+    V_Q = P [F_Q f_n − iG · F_Q f_∇n],
+
+where the forward transform includes 1/|Q| and f is the PBE energy
+density at the interpolated density and gradient. During prediction use
+the existing even-rounded 3/2 grid (64³ here). This preserves every
+input Fourier mode but changes nonlinear quadrature error. Point work
+is O(|Q|) and transform work at most O(|Q| log |Q|), with about 13%
+as many predictor points as on the full 126³ grid. No new plans or
+buffers are required.
+
+Switch permanently to full quadrature when the unmixed density residual
+falls to 1e−7, the next band solve requires full accuracy, or half the
+iteration budget is spent, whichever happens first. Keep the Pulay
+history as an initial approximation. Only a full-grid iteration with
+the final band target can pass the ordinary density test. Thus the
+accepted fixed-point equation, free energy including −TS, forces and
+stress use the original full quadrature. Custom stages or criteria
+retain full quadrature throughout.
+
+Waiting until 1e−8 increased mesh iterations from 26 to 33. In the CPU
+threshold sweep (`c-c055a8e8-8b0`), 1e−4, 1e−5, 1e−6 and 1e−7 took
+31/26, 31/25, 29/29 and 26/26 iterations (Γ/mesh). The last gave the
+lowest combined time. In `c-3b6baf11-a46`, forcing full quadrature
+during prediction failed the independent near-Nyquist energy test as
+expected. Restoring the selector passed all 17 XCBuilder tests.
+
+Final Tack job `c-1ddbed60-c0a` succeeded in
+`pw-nc-upf-v1-cpu-opt6-0c8decae-final` (run
+`c70a7c8056474c8ba2a1bea5e46ea39a`). Baseline and candidate shared
+one A100 pod, one MPI rank, one OpenMP thread and one OpenBLAS thread.
+All 44 baseline and 45 candidate CTests and both parser tests passed.
+The two runs of `check.py --repeats 2` per build passed every live
+QE 7.6, CPU, CUDA, encoding and coupling comparison. Maximum candidate
+CPU errors against QE over 32 comparisons were 1.415e−6 Ha in free energy,
+3.177e−6 Ha/Bohr across forces and 9.928e−7 eV/Å³ across six stress
+components.
+
+Coupled positional timings in seconds, cold then three warm repeats.
+Totals combine Γ and mesh within each repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 5.862, 5.869, 5.878, 5.869 | 3.752, 3.752, 3.745, 3.747 | 3.841, 3.796, 3.901, 3.820 | 1.976, 1.681, 1.755, 1.666 |
+| 2×2×2 | 12.258, 12.268, 12.258, 12.495 | 10.992, 11.034, 11.020, 11.068 | 7.504, 7.478, 7.520, 7.542 | 5.366, 5.357, 5.456, 5.395 |
+| Total | 18.120, 18.136, 18.137, 18.363 | 14.744, 14.785, 14.765, 14.814 | 11.345, 11.274, 11.421, 11.362 | 7.342, 7.038, 7.211, 7.061 |
+
+Best warm CPU total was 1.23x faster than baseline and 1.31x slower
+than QE. CUDA was 2.10x faster than CPU and 1.60x faster than QE.
+The CPU speed target remains open.

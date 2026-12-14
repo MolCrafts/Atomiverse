@@ -301,7 +301,8 @@ void XCBuilder::project_to_base(
     ws.fft->c2r(work, output.data());
 }
 
-void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
+void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
+                     Quadrature quadrature) {
     const int ng = ws.n_g;
 
     if (!ws.fft || ws.nr <= 0) {
@@ -315,7 +316,9 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     check_prepared(ws);
     if (ws.rho_G.size() != static_cast<std::size_t>(ng))
         throw std::invalid_argument("PW XC: density does not match G-sphere");
-    auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
+    auto& fft = gga && quadrature == Quadrature::full
+                    ? *gradient_quadrature_fft_
+                    : *local_quadrature_fft_;
     const int nr = fft.nr(), nc = fft.nc();
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
     const int nxc = nx / 2 + 1;
