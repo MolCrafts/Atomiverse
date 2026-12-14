@@ -940,6 +940,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // ── Restricted fixed-occupation path — Driver stages ──
         AccReal e_band = 0;
         int iter_log = 0;
+        std::vector<decltype(ws.wfc)> local_trials(result_.n_kpts_local);
 
         reset_built_driver_();
         ensure_driver_built_(
@@ -957,6 +958,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
+                    auto& trial = local_trials[ik / layout.nprocs];
+                    std::swap(ws.wfc, trial);
                     davidson_->step(ws);
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
@@ -964,6 +967,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         e_band += weight * ws.eigenvalues[b] * AccReal(2);
 
                     density_->accumulate_kpoint(ws, weight, n_bands_r);
+                    std::swap(ws.wfc, trial);
 
                     ws.bind(saved_point);
                 }
@@ -999,6 +1003,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
             });
 
         const bool conv = drive_stage_loop_(max_iter, result_, frame);
+        if (!local_trials.empty())
+            ws.wfc = std::move(local_trials.back());
         if (conv) {
             if (log_rank0)
                 ATV_INFO("[pw] converged iter={} energy_ry={:.8f} mag={}",

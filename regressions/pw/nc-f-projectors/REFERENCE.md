@@ -324,3 +324,33 @@ All 27 scoped tests and 24 comparisons passed. Maximum errors across
 both backends versus live QE were below 8.48e−7 Ha, 8.09e−6 Ha/Bohr
 and 1.38e−6 eV/Å³. Only cold gamma-no-f QE forces differed from the
 archived pins, by 5e−9 Ha/Bohr; all warm observables matched.
+
+### Round 5: CPU Davidson starts by k-point
+
+Tack `c-06c7506a-c18` sampled Davidson inside SCF in 387 of 1,023
+full222-f CPU stacks. A single trial buffer previously held the preceding
+k-point's coefficients, often with an incompatible plane-wave count.
+Following the per-k wavefunction reuse in QE 7.6 `PW/src/c_bands.f90:c_bands`,
+the restricted fixed-occupation solve now starts iteration t+1 with
+`orth([atomic or kinetic seeds, Ψ_k(t)])`. Each rank swaps its own panels
+into the solver in O(1) per point, storing O(Σ_local N_G(k) N_band) complex
+numbers. Only the initial span changes: Davidson recomputes H[ρ(t+1)]Ψ,
+retains independent seed directions and uses the same residual test.
+Final forces and stress still use the separately certified bands.
+
+One MPI rank, one OMP and OpenBLAS thread, A100. Complete wall times:
+
+| Deck | Cold QE / CPU / CUDA (s) | Best of three warm QE / CPU / CUDA (s) |
+|---|---|---|
+| gamma-f | 3.435 / 1.779 / 1.231 | 3.285 / 1.761 / 1.221 |
+| gamma-no-f | 3.262 / 1.722 / 1.185 | 3.270 / 1.716 / 1.112 |
+| full222-f | 3.612 / 3.557 / 2.565 | 3.564 / 3.537 / 2.531 |
+| full222-no-f | 3.520 / 3.248 / 2.399 | 3.518 / 3.235 / 2.396 |
+
+On full222-f CPU was 1.15x faster than before (4.059 s), but only
+1.01x faster than QE, below the 1.20x target. CUDA was 1.41x faster than
+QE and 1.40x faster than CPU. All 27 scoped tests and 24 comparisons
+passed. Maximum errors versus live QE across both backends were below
+8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³. The gamma-no-f warm2
+QE forces differed from the pin by 5e−9 Ha/Bohr. Raw outputs are under
+`before/` and `samples/` in the job directory.
