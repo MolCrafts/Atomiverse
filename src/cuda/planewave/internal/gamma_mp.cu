@@ -39,6 +39,166 @@ __global__ void assemble(const Complex* potential, const Mode* modes,
     matrix[index] = element + (row == col ? modes[row].kinetic : 0.);
 }
 
+// For small real Gamma problems each spin fits in one block. Reduce the
+// symmetric matrix by Householder similarities, saving the unit reflectors
+// in the output buffer until the retained eigenvectors are back-transformed.
+__global__ void small_symmetric(const double* matrix, int n, int bands, double* vectors,
+                                double* values, int* info) {
+    using Sum = cub::BlockReduce<double, 128>;
+    __shared__ typename Sum::TempStorage scratch;
+    __shared__ double diagonal[4][128], off[4][128], v[128], w[128], scalar;
+    extern __shared__ double a[];
+    const int row = threadIdx.x, spin = blockIdx.x;
+    const int warp = row / 32, lane = row % 32;
+    auto* d = diagonal[warp];
+    auto* e = off[warp];
+    matrix += spin * n * n;
+    vectors += spin * n * n;
+    values += spin * n;
+    if (!row) info[spin] = 0;
+    // Use the same lower triangle as cuSOLVER.
+    for (int i = row; i < n * n; i += 128) {
+        const int r = i % n, c = i / n;
+        a[i] = matrix[r >= c ? i : r * n + c];
+    }
+    __syncthreads();
+    for (int k = 0; k < n - 1; ++k) {
+        const bool active = row > k && row < n;
+        const double x = active ? a[k * n + row] : 0.;
+        const double norm2 = Sum(scratch).Sum(x * x);
+        if (!row) {
+            const double first = a[k * n + k + 1];
+            const double beta = -copysign(sqrt(norm2), first);
+            off[0][k] = beta;
+            scalar = norm2 > 0. ? rsqrt(2. * (norm2 - beta * first)) : 0.;
+        }
+        __syncthreads();
+        v[row] = (x - (row == k + 1 ? off[0][k] : 0.)) * scalar;
+        if (active) vectors[k * n + row] = v[row];
+        __syncthreads();
+        double av = 0.;
+        if (active) {
+#pragma unroll 4
+            for (int j = k + 1; j < n; ++j) av += a[j * n + row] * v[j];
+        }
+        const double dot = Sum(scratch).Sum(v[row] * av);
+        if (!row) scalar = dot;
+        __syncthreads();
+        w[row] = 2. * (av - scalar * v[row]);
+        __syncthreads();
+        if (active) {
+#pragma unroll 4
+            for (int j = k + 1; j < n; ++j)
+                a[j * n + row] -= v[row] * w[j] + w[row] * v[j];
+        }
+        __syncthreads();
+    }
+    if (row < n) {
+        for (int i = 0; i < 4; ++i) {
+            diagonal[i][row] = a[row * n + row];
+            if (row + 1 == n) off[i][row] = 0.;
+            else if (i) off[i][row] = off[0][row];
+        }
+    }
+    __syncthreads();
+    for (int i = row; i < n * n; i += 128) a[i] = i % (n + 1) == 0;
+    __syncthreads();
+
+    // Implicit shifted QL. Replicate the tridiagonal per warp so each
+    // row of Q follows the same rotations without block-wide barriers.
+    for (int l = 0; l < n - 1; ++l) {
+        for (int step = 0;; ++step) {
+            // Find the first deflated subdiagonal in warp-sized tiles.
+            int m = l;
+            for (;;) {
+                const int i = m + lane;
+                const bool split = i >= n - 1
+                    || fabs(e[i]) <= 0x1p-52 * (fabs(d[i]) + fabs(d[i + 1]));
+                const unsigned mask = __ballot_sync(0xffffffff, split);
+                if (mask) {
+                    m += __ffs(mask) - 1;
+                    break;
+                }
+                m += 32;
+            }
+            if (m == l) break;
+            if (step == 64) {
+                if (!row) info[spin] = 1;
+                if (row < bands) values[row] = 0.;
+                for (int i = row; i < n * bands; i += 128) vectors[i] = 0.;
+                return;
+            }
+            const double delta = .5 * (d[l + 1] - d[l]);
+            double g = d[m] - d[l] + e[l] * e[l] / (delta + copysign(hypot(delta, e[l]), delta));
+            double c = 1., s = 1., p = 0.;
+            double right = d[m];
+            double q = row < n ? a[m * n + row] : 0.;
+            for (int i = m - 1; i >= l; --i) {
+                const double left = d[i], f = s * e[i], b = c * e[i];
+                // One reciprocal square root drives both rotation entries.
+                const double squared = f * f + g * g;
+                const double inv = squared > 0. ? rsqrt(squared) : 0.;
+                const double r = squared * inv;
+                s = f * inv;
+                c = squared > 0. ? g * inv : 1.;
+                const double h = right - p;
+                const double t = (left - h) * s + 2. * c * b;
+                p = s * t;
+                g = c * t - b;
+                __syncwarp();
+                if (!lane) {
+                    e[i + 1] = r;
+                    d[i + 1] = h + p;
+                }
+                right = left;
+                if (row < n) {
+                    const double prev = a[i * n + row];
+                    a[(i + 1) * n + row] = s * prev + c * q;
+                    q = c * prev - s * q;
+                }
+            }
+            if (row < n) a[l * n + row] = q;
+            if (!lane) {
+                d[l] = right - p;
+                e[l] = g;
+                e[m] = 0.;
+            }
+            __syncwarp();
+        }
+    }
+    __syncthreads();
+    // Select only the requested columns before applying the reflectors.
+    for (int band = 0; band < bands; ++band) {
+        int best = band;
+        for (int j = band + 1; j < n; ++j)
+            if (d[j] < d[best]) best = j;
+        __syncwarp();
+        if (row < n) {
+            const double tmp = a[band * n + row];
+            a[band * n + row] = a[best * n + row];
+            a[best * n + row] = tmp;
+        }
+        if (!lane) {
+            if (!warp) values[band] = d[best];
+            d[best] = d[band];
+        }
+        __syncwarp();
+    }
+    __syncthreads();
+    for (int k = n - 2; k >= 0; --k) {
+        const double u = row > k && row < n ? vectors[k * n + row] : 0.;
+        for (int band = 0; band < bands; ++band) {
+            auto* column = a + band * n;
+            const double dot = Sum(scratch).Sum(row < n ? u * column[row] : 0.);
+            if (!row) scalar = 2. * dot;
+            __syncthreads();
+            if (row < n) column[row] -= scalar * u;
+            __syncthreads();
+        }
+    }
+    for (int i = row; i < n * bands; i += 128) vectors[i] = a[i];
+}
+
 __device__ Complex coefficient(const double* column, int row, int partner) {
     Complex value{column[row], 0.};
     if (partner != row) {
@@ -318,15 +478,31 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     state.packet = state.reserve<Packet>(1);
     state.coefficients = state.reserve<Complex>(2 * bands * size);
     auto* grid = state.reserve<Complex>(bands * points);
-    check(cusolverDnCreate(&state.solver));
-    check(cusolverDnSetStream(state.solver, stream));
-    check(cusolverDnCreateParams(&state.params));
-    size_t workspace = 0, host_bytes = 0;
-    check(cusolverDnXsyevBatched_bufferSize(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
-        CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
-        CUDA_R_64F, &workspace, &host_bytes, 2));
-    if (host_bytes) throw std::runtime_error("Gamma MP requires device-only eigensolver workspace");
-    auto* work = state.reserve<double>((workspace + sizeof(double) - 1) / sizeof(double));
+    int device = 0, limit_bytes = 0;
+    cudaFuncAttributes attributes{};
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(&limit_bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin,
+                                          device));
+    ATV_CUDA_CHECK(cudaFuncGetAttributes(&attributes, small_symmetric));
+    const size_t matrix_bytes = size * size * sizeof(double);
+    const bool shared = matrix_bytes + attributes.sharedSizeBytes <= size_t(limit_bytes);
+    size_t workspace = 0;
+    double* work = nullptr;
+    if (shared) {
+        // Use the device limit for all concurrent instances, irrespective of order.
+        ATV_CUDA_CHECK(cudaFuncSetAttribute(small_symmetric, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                           limit_bytes - int(attributes.sharedSizeBytes)));
+    } else {
+        check(cusolverDnCreate(&state.solver));
+        check(cusolverDnSetStream(state.solver, stream));
+        check(cusolverDnCreateParams(&state.params));
+        size_t host_bytes = 0;
+        check(cusolverDnXsyevBatched_bufferSize(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
+            CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
+            CUDA_R_64F, &workspace, &host_bytes, 2));
+        if (host_bytes) throw std::runtime_error("Gamma MP requires device-only eigensolver workspace");
+        work = state.reserve<double>((workspace + sizeof(double) - 1) / sizeof(double));
+    }
     int dimensions[] = {sphere.nz, sphere.ny, sphere.nx};
     if (cufftPlanMany(&state.transform, 3, dimensions, nullptr, 1, points, nullptr, 1, points, CUFFT_Z2Z, bands) != CUFFT_SUCCESS ||
         cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
@@ -345,10 +521,14 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(den.d_V_eff_G_, device_modes,
                 device_differences, size, matrix + spin * size * size);
         }
-        ATV_CUDA_CHECK(cudaMemcpyAsync(vectors, matrix, 2 * size * size * sizeof(double), cudaMemcpyDeviceToDevice, stream));
-        check(cusolverDnXsyevBatched(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
-            CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
-            CUDA_R_64F, work, workspace, nullptr, 0, info, 2));
+        if (shared) {
+            small_symmetric<<<2, 128, matrix_bytes, stream>>>(matrix, size, bands, vectors, values, info);
+        } else {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(vectors, matrix, 2 * size * size * sizeof(double), cudaMemcpyDeviceToDevice, stream));
+            check(cusolverDnXsyevBatched(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
+                CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
+                CUDA_R_64F, work, workspace, nullptr, 0, info, 2));
+        }
         check_ritz<<<2 * bands, 128, 0, stream>>>(matrix, vectors, values, size, bands, errors);
         fill<<<1, 32, 0, stream>>>(values, errors, info, size, bands, width,
                                    problem.ions.n_elec, state.weights, state.packet);

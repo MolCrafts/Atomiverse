@@ -700,3 +700,43 @@ one MPI rank and one thread each for OpenMP, OpenBLAS and MKL.
 | minus-xx | 5.4918 / 0.5858 / 0.5479 | 9.37x faster than QE | 10.02x faster than QE | 1.07x faster than CPU |
 
 The whole-process target of 2.00x faster than CPU remains open on all cells.
+
+### Shared-memory Γ eigensolve (A100, optimization round 2)
+
+Tack job `c-6b5787d6-541` (`pw-mp-density-boundary-cuda-opt2-a16`,
+succeeded) measured 71 ms before main, 180–297 ms creating the CUDA
+context and 45 ms capturing the first batched cuSOLVER solve with lazy
+loading. Host preparation finished within context creation. Instantiating
+both graphs took less than 1 ms combined. Eager loading took 1.574 s for
+the reference process versus 0.490–0.609 s with lazy loading.
+
+For each real symmetric spin Hamiltonian H that fits in opt-in shared
+memory, one block reduces H to tridiagonal form. With unit Householder
+vector v, use w = 2(Hv − v(vᵀHv)) and H ← H − vwᵀ − wvᵀ. Each warp
+replicates the tridiagonal and accumulates implicit shifted QL rotations
+on distinct rows of the identity. A ballot finds the first negligible
+subdiagonal. Each rotation uses one reciprocal square root of f² + g²
+to normalize (f,g). Sort only the lowest b columns and apply the saved
+reflectors in reverse order. Orthogonal similarities preserve the spectrum
+and back-transformation gives the same Ritz vectors up to signs and
+degenerate rotations. The work is O(n³) with O(n²) storage and O(bn²)
+back-transformation. Larger footprints retain the batched cuSOLVER path.
+Both paths check the original Hamiltonian residual and vector norms.
+
+One MPI rank and one thread each for OpenMP, OpenBLAS and MKL. Times
+include startup and exit, best of three fresh processes per deck in seconds.
+
+| Deck | CUDA before | CUDA after | CPU | QE 7.6 |
+| --- | ---: | ---: | ---: | ---: |
+| reference | 0.557728 | 0.510135 | 0.562384 | 5.341704 |
+| plus-xx | 0.533393 | 0.557148 | 0.567127 | 5.295312 |
+| minus-xx | 0.553258 | 0.572465 | 0.575556 | 5.476815 |
+
+CUDA totaled 1.639748 s versus 1.644379 s before, 1.04x faster than CPU
+and 9.83x faster than QE. All three CUDA medians decreased, but two deck
+minima increased and the aggregate gain is within startup variation.
+The target of 2.00x faster than CPU remains open. All 14 scoped tests
+passed. Maximum CUDA errors against live QE were 1.828e−7 Ha including
+−TS, 2.392e−6 Ha/Bohr across nine forces and 1.475e−6 eV/Å³ across six
+stresses. The fixed-basis xx error was below 4.055e−7 eV/Å³. Clipping
+gave 36 crossings and failed to converge in 250 iterations.
