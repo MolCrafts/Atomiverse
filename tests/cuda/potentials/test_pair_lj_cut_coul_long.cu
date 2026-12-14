@@ -9,6 +9,7 @@
 ///        MD step on a charged LJ lattice (with Ewald or PME) against the CPU
 ///        style in every units style. The analytic references live in
 ///        `core/typed_lj_cases.h`.
+#include "cuda/precision_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -232,8 +233,13 @@ TEST(PairLJCutCoulLong, SetSpecialBondsCoulombWeightRemovesPlainCoulombShare) {
     const TypedResult on = coul_long(dimer(0, 0, r, true, q, -q), make(1.0));
     const TypedResult off = coul_long(dimer(0, 0, r, true, q, -q), make(0.0));
     const double qq = units::UnitSystem::lj().coulomb_constant() * q * -q;
-    EXPECT_NEAR(on.energy - off.energy, qq / r, 1e-10);
-    EXPECT_NEAR(on.fx1 - off.fx1, qq / (r * r), 1e-10);
+    // The reciprocal, pair products and subtraction each round at the Coulomb scale.
+    EXPECT_NEAR(
+        on.energy - off.energy, qq / r,
+        atv_test::tolerance<cuda::force_t>(1e-10, 8 * std::abs(qq / r)));
+    EXPECT_NEAR(
+        on.fx1 - off.fx1, qq / (r * r),
+        atv_test::tolerance<cuda::force_t>(1e-10, 8 * std::abs(qq / (r * r))));
 }
 
 // ── set_type_coeff / set_tail_correction ──────────────────────────────────
