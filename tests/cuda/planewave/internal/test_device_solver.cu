@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
+#include <algorithm>
 #include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -248,4 +249,60 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
             }
         }
     }
+}
+
+namespace {
+void bind_cosine(dev::DeviceBandSolver& solver, Resources& gpu,
+                 const host::GVectorList& g) {
+    host::PWKMesh mesh;
+    mesh.gv_k = {g};
+    mesh.kb_proj_k.resize(1);
+    mesh.atom_wfc_k.resize(1);
+    const int nr = g.nx * g.ny * g.nz;
+    auto* veff = gpu.allocate<double>(nr);
+    std::vector<double> potential(nr);
+    for (int j = 0; j < nr; ++j)
+        potential[j] = 2 * std::cos(2 * M_PI * (j % g.nx) / g.nx);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(veff, potential.data(), nr * sizeof(double),
+                                   cudaMemcpyHostToDevice, gpu.stream));
+    solver.bind_grids(gpu.allocate<double>(nr), veff);
+    solver.build_kpoints(mesh, {}, kVolume, {});
+    solver.bind_kpoint(0);
+}
+} // namespace
+
+TEST(DeviceBandSolver, ApplyHHostConvolvesDistinctBandsAcrossBatchBoundaries) {
+    const auto g = nc_gauge_test::modes(true);
+    Resources gpu;
+    constexpr int bands = 7;
+    dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, bands, gpu.stream);
+    bind_cosine(solver, gpu, g);
+    using C = std::complex<AccReal>;
+    std::vector<C> psi(bands * g.count()), actual(psi.size());
+    for (int b = 0; b < bands; ++b)
+        psi[b * g.count() + b] = C(b + 1, .5 - b);
+    solver.apply_h_host(psi.data(), actual.data(), bands);
+    // 2 cos(x) shifts a single Fourier mode to both adjacent modes.
+    for (int b = 0; b < bands; ++b)
+        for (int j = 0; j < g.count(); ++j) {
+            const double factor = j == b ? g.ekin[j] : std::abs(j - b) == 1;
+            const auto expected = factor * psi[b * g.count() + b];
+            EXPECT_NEAR(std::abs(actual[b * g.count() + j] - expected), 0,
+                        1e-12);
+        }
+    EXPECT_THROW(solver.apply_h_host(psi.data(), actual.data(), bands + 1),
+                 std::invalid_argument);
+}
+
+TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
+    auto g = nc_gauge_test::modes(false);
+    std::fill(g.ekin.begin(), g.ekin.end(), 0.);
+    Resources gpu;
+    dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 1, gpu.stream);
+    bind_cosine(solver, gpu, g);
+    // The nine-mode open chain has eigenvalues 2 cos(jπ/10). Four
+    // independent seeds cannot span the ground state.
+    xt::xarray<AccReal> eigenvalues;
+    solver.solve(eigenvalues, 10);
+    EXPECT_NEAR(eigenvalues[0], -2 * std::cos(M_PI / 10), 1e-10);
 }

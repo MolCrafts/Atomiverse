@@ -31,13 +31,20 @@ class WaveFFT {
     std::array<FFTWPlan, 3> forward_, backward_;
     int nx_ = 0, ny_ = 0, nz_ = 0;
     std::vector<int> indices_;
+    int index(const PWWorkspace& ws, int i) const;
 
   public:
     void prepare(const PWWorkspace& ws, fftw_complex* scratch);
     void bind(const PWWorkspace& ws);
+    // The translated inverse preserves magnitudes and relative phases.
+    void inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi,
+                 fftw_complex* grid) const;
     void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi,
                      std::complex<AccReal>* result, fftw_complex* grid) const;
 };
+
+// Integer reflection about the center of the Fourier support.
+std::vector<int> reflected_modes(const PWWorkspace& ws);
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///

@@ -80,21 +80,20 @@ void WaveFFT::bind(const PWWorkspace& ws) {
                       + nx_ * (g.k[i] - *k0 + ny_ * wrap(g.l[i], nz_));
 }
 
-void WaveFFT::apply_local(const PWWorkspace& ws,
-                          const std::complex<AccReal>* psi,
-                          std::complex<AccReal>* result,
-                          fftw_complex* grid) const {
+int WaveFFT::index(const PWWorkspace& ws, int i) const {
+    if (!indices_.empty())
+        return indices_[i];
     const auto& g = *ws.gvec;
-    const auto index = [&](int i) {
-        if (!indices_.empty())
-            return indices_[i];
-        return wrap(g.h[i], ws.fft_nx)
-               + ws.fft_nx * (wrap(g.k[i], ws.fft_ny)
-                              + ws.fft_ny * wrap(g.l[i], ws.fft_nz));
-    };
+    return wrap(g.h[i], ws.fft_nx)
+           + ws.fft_nx * (wrap(g.k[i], ws.fft_ny)
+                          + ws.fft_ny * wrap(g.l[i], ws.fft_nz));
+}
+
+void WaveFFT::inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi,
+                      fftw_complex* grid) const {
     std::memset(grid, 0, ws.nr * sizeof(fftw_complex));
     for (int i = 0; i < ws.n_g; ++i) {
-        auto& value = grid[index(i)];
+        auto& value = grid[index(ws, i)];
         value[0] = psi[i].real();
         value[1] = psi[i].imag();
     }
@@ -105,6 +104,14 @@ void WaveFFT::apply_local(const PWWorkspace& ws,
     else
         for (int axis = 2; axis >= 0; --axis)
             fftw_execute_dft(backward_[axis].get(), grid, grid);
+}
+
+void WaveFFT::apply_local(const PWWorkspace& ws,
+                          const std::complex<AccReal>* psi,
+                          std::complex<AccReal>* result,
+                          fftw_complex* grid) const {
+    const auto& g = *ws.gvec;
+    inverse(ws, psi, grid);
     for (int i = 0; i < ws.nr; ++i) {
         grid[i][0] *= ws.V_eff_r[i];
         grid[i][1] *= ws.V_eff_r[i];
@@ -117,7 +124,7 @@ void WaveFFT::apply_local(const PWWorkspace& ws,
 
     const AccReal inv_n = AccReal(1) / ws.nr;
     for (int i = 0; i < ws.n_g; ++i) {
-        const auto& value = grid[index(i)];
+        const auto& value = grid[index(ws, i)];
         result[i] = std::complex<AccReal>(value[0], value[1]) * inv_n
                     + g.ekin[i] * psi[i];
     }
@@ -148,10 +155,9 @@ void project_real(Complex* v, std::span<const int> partner) {
     }
 }
 
-// G' = -G - 2k. A closed sphere fixes the sum of the two integer
-// coordinates to min + max along each axis. Check Cartesian q as well:
-// a displaced sphere may have the same integer support as Γ.
-std::vector<int> conjugate_indices(const PWWorkspace& ws) {
+} // namespace
+
+std::vector<int> reflected_modes(const PWWorkspace& ws) {
     const auto& g = *ws.gvec;
     const int ng = ws.n_g;
     if (!ng || ws.fft_nx <= 0 || ws.fft_ny <= 0 || ws.fft_nz <= 0
@@ -177,13 +183,30 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws) {
     for (int i = 0; i < ng; ++i) {
         const int j = lookup[index(h - g.h[i], k - g.k[i], l - g.l[i])];
         if (j < 0 || g.h[i] + g.h[j] != h || g.k[i] + g.k[j] != k
-            || g.l[i] + g.l[j] != l || std::abs(g.ekin[i] - g.ekin[j]) > 1e-13)
+            || g.l[i] + g.l[j] != l)
+            return {};
+        partner[i] = j;
+    }
+    return partner;
+}
+
+namespace {
+
+// Check Cartesian q too. A displaced sphere may share Γ's integer support.
+std::vector<int> conjugate_indices(const PWWorkspace& ws) {
+    auto partner = reflected_modes(ws);
+    if (partner.empty())
+        return {};
+    const auto& g = *ws.gvec;
+    const int ng = ws.n_g;
+    for (int i = 0; i < ng; ++i) {
+        const int j = partner[i];
+        if (std::abs(g.ekin[i] - g.ekin[j]) > 1e-13)
             return {};
         for (int axis = 0; axis < 3; ++axis)
             if (std::abs(g.g[i][axis] + g.g[j][axis] + 2 * g.kvec[axis])
                 > 1e-13)
                 return {};
-        partner[i] = j;
     }
     for (const auto& atom : ws.kb_proj)
         for (const auto& p : atom) {

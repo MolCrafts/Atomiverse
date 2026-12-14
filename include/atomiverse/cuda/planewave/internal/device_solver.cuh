@@ -246,11 +246,11 @@ class DeviceBandSolver {
     void accumulate_nl_forces(double weight, int n_atoms, double* d_forces,
                               const double* occ, int n_use);
 
-    /// @brief Test hook: H·ψ for one host vector on the bound k-point
+    /// @brief Test hook: H·ψ for a host band block on the bound k-point
     /// (H2D → apply_h → D2H). Used by the band-parity diagnostics to
     /// compute residual norms of candidate eigenpairs.
     void apply_h_host(const std::complex<AccReal>* psi,
-                      std::complex<AccReal>* hpsi);
+                      std::complex<AccReal>* hpsi, int columns = 1);
 
     // Reapply the actual bound physical H, certify the existing 1e-6-Ha
     // residual policy, then D2D-copy the completed block. No new solver flag.
@@ -284,16 +284,17 @@ class DeviceBandSolver {
     bool owns_stream_ = false;      ///< True iff ctor created stream_.
 
     cufftHandle fft_plan_ = 0;
+    cufftHandle pair_plan_ = 0, quartet_plan_ = 0;
     cublasHandle_t blas_ = nullptr;
     /// Second handle pinned to CUBLAS_POINTER_MODE_DEVICE for the residual
-    /// norms and their reciprocal scales. A separate handle rather than
+    /// norms. A separate handle avoids
     /// toggling `blas_`: the mode also governs GEMM's alpha/beta, and a
     /// throw between set and reset would leave the shared handle wrong.
     cublasHandle_t blas_dev_ = nullptr;
     cusolverDnHandle_t solver_ = nullptr;
 
     // Dense-grid buffers
-    cufftDoubleComplex* d_grid_ = nullptr; ///< nr c2c work grid (owned).
+    cufftDoubleComplex* d_grid_ = nullptr; ///< Up to four contiguous FFT grids.
     // Borrowed from internal::DeviceDensity — never allocated or freed here.
     double* rho_accum_ = nullptr;    ///< nr density accumulator (device).
     const double* veff_r_ = nullptr; ///< nr V_eff(r) [Hartree] (device).
@@ -354,7 +355,6 @@ class DeviceBandSolver {
     cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch (R / δ).
     // Residual-expansion scalars, device-resident for a whole band step.
     double* d_nrm_ = nullptr; ///< [3]: ‖R‖, ‖precond‖, ‖δ‖.
-    double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
     int* d_accept_ = nullptr; ///< 1 = append this band's δ to the subspace.
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
 };

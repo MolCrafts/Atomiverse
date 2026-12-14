@@ -570,8 +570,7 @@ static void setup_pw_problem_impl(
     ws.rho_r.resize({static_cast<std::size_t>(ws.nr)});
     ws.V_xc_r.resize({static_cast<std::size_t>(ws.nr)});
     ws.fft = std::make_unique<internal::FFTPlan3D>(
-        ws.fft_nx, ws.fft_ny, ws.fft_nz,
-        internal::FFTPlan3D::ComplexPlanning::measure);
+        ws.fft_nx, ws.fft_ny, ws.fft_nz);
 
     if (rank0)
         ATV_DEBUG("[pw]   Density FFT grid: {}x{}x{} (nr={})", ws.fft_nx,

@@ -898,3 +898,79 @@ Totals pair Γ and mesh within each repeat.
 Best warm CPU total was 1.04x faster than baseline and 1.18x slower
 than QE. CUDA was 1.66x faster than QE and 1.96x faster than CPU.
 The CPU versus QE and CUDA versus CPU targets remain open.
+
+## Weighted density transforms and CUDA band batches
+
+The density observable is the weighted band sum in QE 7.6
+`PW/src/sum_band.f90` (`sum_band`). For a closed integer support let
+S be the componentwise sum of the extrema. If both columns obey
+u[S−G] = conj(u[G]) and v[S−G] = conj(v[G]), their inverse transforms
+share the phase exp(i S·r/2) times real amplitudes. A common translation
+of the Fourier support preserves this property. For positive occupations
+f and g the CPU therefore accumulates
+
+    ρ += (w/Ω) |IFFT(√f u + i √g v)|²
+       = (w/Ω) (f |IFFT(u)|² + g |IFFT(v)|²).
+
+This saves one inverse transform per eligible pair for O(G) work.
+The density uses the pruned transform described above. Full-grid complex
+plans for wide supports and isolated H applications use FFTW_ESTIMATE.
+The reflection check is exact and independent of the projector gauge.
+Negative weights, unmatched columns and odd tails retain their own
+transforms. Zero occupations contribute nothing.
+
+For the local operator in QE 7.6 `PW/src/vloc_psi.f90` (`vloc_psi`),
+CUDA applies FFT[Veff IFFT(Ψ)]/N to contiguous blocks of four, two or
+one columns. Each cuFFT transform has its own N-element grid. The second
+launch dimension selects the column, sharing the mode map, potential and
+kinetic diagonal. The cost remains O(b N log N) for b columns, with
+at most four grids plus plan workspaces. The NC projector GEMMs still
+span the entire block. In the Davidson expansion corresponding to
+`KS_Solvers/Davidson/cegterg.f90` (`cegterg`), CUDA normalizes accepted
+corrections directly into the next available basis column. This removes
+one O(G) device copy per acceptance. Projection still uses two passes
+and the same three norm thresholds. The solver still reads acceptance
+flags and projected eigenvalues on the host.
+
+Tack job `c-4f7860f0-225` generated the eight live QE 7.6 pins under
+`pw-nc-upf-v1-both-a2-implement`, run `596818988b8e4e2eabd58900c1850feb`.
+Only output hashes changed. Baseline coupled v1 took 11.843 s for QE,
+13.687 s for CPU and 7.273 s for CUDA. The job was cancelled when
+preserved source timestamps caused the incremental build to reuse
+baseline objects. No candidate evidence comes from that build.
+
+Clean Tack job `c-5e45bead-2f7` succeeded in
+`pw-nc-upf-v1-both-a2-implement-clean`, run
+`519235cf3ae440248d738e83046ff889`. All 111 scoped CTests and both
+parser tests passed. Substituting equal occupation factors, reusing
+the first input column and rejecting all Davidson corrections each
+failed its targeted test. The three passed after restoration and rebuild.
+
+Four repeats of all eight cases passed on one A100, one MPI rank,
+OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Maximum absolute errors
+over 32 direct comparisons per row and 16 coupled-minus-diagonal
+comparisons per backend follow. Forces and stresses cover six entries each.
+
+| Comparison | Free energy (Ha) | Force (Ha/Bohr) | Stress (eV/Å³) |
+| --- | ---: | ---: | ---: |
+| CPU vs QE | 1.415e-6 | 3.177e-6 | 9.928e-7 |
+| CUDA vs QE | 1.415e-6 | 3.092e-6 | 1.003e-6 |
+| CUDA vs CPU | 3.721e-11 | 8.555e-8 | 5.696e-8 |
+| CPU difference vs QE | 3.147e-8 | 4.728e-6 | 6.860e-7 |
+| CUDA difference vs QE | 3.146e-8 | 4.740e-6 | 6.846e-7 |
+
+Fresh process wall seconds for positional UPF, cold then three warm
+samples, including startup, input, SCF, forces and stress.
+
+| Case | QE | CPU | CUDA |
+| --- | --- | --- | --- |
+| Γ coupled | 3.806, 3.764, 3.760, 3.793 | 3.549, 3.554, 3.551, 3.576 | 1.713, 1.492, 1.654, 1.479 |
+| Γ diagonal | 4.155, 4.203, 4.217, 4.325 | 3.840, 3.821, 3.814, 3.845 | 1.687, 1.590, 1.623, 2.114 |
+| 2×2×2 coupled | 7.729, 7.641, 7.571, 7.652 | 9.534, 9.604, 9.579, 9.753 | 4.873, 4.946, 4.946, 4.956 |
+| 2×2×2 diagonal | 6.713, 6.661, 6.788, 6.628 | 10.357, 10.224, 10.284, 10.260 | 5.648, 5.744, 5.673, 5.626 |
+| Coupled total | 11.535, 11.405, 11.331, 11.445 | 13.084, 13.158, 13.130, 13.329 | 6.587, 6.438, 6.600, 6.435 |
+
+Comparing each engine's best warm coupled total, CPU was 1.16x slower
+than QE. CUDA was 1.76x faster than QE and 2.04x faster than CPU.
+CUDA was 2.40x faster than CPU at Γ and 1.94x faster than CPU on
+the coupled mesh. The CPU target and mesh speed target remain open.
