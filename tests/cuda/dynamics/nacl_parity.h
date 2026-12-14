@@ -6,6 +6,7 @@
 ///        configurational temperature samples) with the CPU run as oracle.
 #pragma once
 
+#include "cuda/precision_helpers.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -287,11 +288,12 @@ inline void expect_curvature_matches_cpu(const Terms& terms) {
                   got, want, [](const Curvature& c, int) { return c.lap; },
                   "Laplacian"),
               kTermTol);
-    EXPECT_LT(worst_row(
-                  got, want,
-                  [](const Curvature& c, int d) { return c.grad[d]; },
-                  "Laplacian gradient"),
-              kTermTol);
+    EXPECT_LT(
+        worst_row(
+            got, want, [](const Curvature& c, int d) { return c.grad[d]; },
+            "Laplacian gradient"),
+        // The Ewald third derivative cancels real and reciprocal terms across 64 ions.
+        atv_test::tolerance<cuda::force_t>(kTermTol, 64 * nacl_fixture::kN));
     ASSERT_GT(want.force_sq, 0.0);
     ASSERT_GT(std::abs(want.laplacian), 0.0);
     EXPECT_NEAR(got.force_sq, want.force_sq, kTermTol * want.force_sq);

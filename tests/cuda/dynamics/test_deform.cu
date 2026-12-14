@@ -4,6 +4,7 @@
 ///        the coordinates scale together, so fractional coordinates are
 ///        preserved; and one MD step against the CPU class in every units
 ///        style.
+#include "cuda/precision_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <string>
@@ -97,6 +98,11 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                     EXPECT_NEAR(device.box.cell()(a, b),
                                 reference.box.cell()(a, b), 1e-12)
                         << "cell(" << a << "," << b << ")";
+            // Three remaps each round a coordinate and its scale in a 10 Å cell.
+            const double cart_tol =
+                atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps * L0);
+            const double frac_tol =
+                atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps);
             for (int i = 0; i < 4; ++i) {
                 const Vec3 r{device.span(kAtom_x)[i], device.span(kAtom_y)[i],
                              device.span(kAtom_z)[i]};
@@ -105,14 +111,14 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                 const auto s = device.box.to_fractional(r);
                 const auto s0 = input.box.to_fractional(r0);
                 for (int a = 0; a < 3; ++a)
-                    EXPECT_NEAR(s[a], s0[a], 1e-10)
+                    EXPECT_NEAR(s[a], s0[a], frac_tol)
                         << "row " << i << " axis " << a;
                 EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i],
-                            1e-10);
+                            cart_tol);
                 EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i],
-                            1e-10);
+                            cart_tol);
                 EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i],
-                            1e-10);
+                            cart_tol);
             }
         }
 }

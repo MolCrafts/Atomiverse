@@ -8,6 +8,7 @@
 /// Every physical run style is checked against an `electronic` reference
 /// frame; the native solver result is written by a one-thread kernel.
 
+#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
@@ -106,7 +107,9 @@ TEST(ElectronicFrame, ScopePresentsParentInElectronicUnits) {
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
         cuda::to_cpu(scope.frame(), native);
         EXPECT_NEAR(native.span(kAtom_x)[0], 1., 1.e-10);
-        EXPECT_NEAR(native.span(kAtom_charge)[0], 1., 1.e-10);
+        // Unit conversion rounds the uploaded charge and the converted charge.
+        EXPECT_NEAR(native.span(kAtom_charge)[0], 1.,
+                    atv_test::tolerance<cuda::force_t>(1.e-10, 2 * 1.0));
         EXPECT_NEAR(native.box.cell()(0, 0), 20., 1.e-10);
     }
 }
@@ -134,7 +137,9 @@ TEST(ElectronicFrame, PublishConvertsResultsIntoParentAllocations) {
         auto result = units::convert(source, "electronic");
         EXPECT_NEAR(result.meta.get(kEnergy), 3., 1.e-10);
         EXPECT_NEAR(result.meta.get(kStress)[0], 4., 1.e-10);
-        EXPECT_NEAR(result.span(kAtom_charge)[0], -.25, 1.e-10);
+        // Converting back to electronic units propagates rounding at |q|=1/4.
+        EXPECT_NEAR(result.span(kAtom_charge)[0], -.25,
+                    atv_test::tolerance<cuda::force_t>(1.e-10, 2 * .25));
         const auto u = units::PhysicalUnits::from_style(style);
         const auto e = units::PhysicalUnits::from_style("electronic");
         const double resolution = units::Conversion(u.force(), e.force())(

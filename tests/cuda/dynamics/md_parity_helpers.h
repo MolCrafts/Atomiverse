@@ -14,6 +14,7 @@
 ///        `expect_one_step_matches_cpu("<case>")` for the cases it owns.
 #pragma once
 
+#include "cuda/precision_helpers.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -985,7 +986,8 @@ inline double scale_of(const std::map<std::int64_t, Row>& rows,
 /// Every compared quantity within `tol * (1 + scale)`, where the scale of a
 /// per-atom field is its largest reference magnitude.
 inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want,
-                              double tol, bool forces) {
+                              double tol, double force_error,
+                              double virial_error) {
     const auto g = rows(got), w = rows(want);
     ASSERT_EQ(g.size(), w.size());
     const double sx = 1.0 + scale_of(w, &Row::unwrapped);
@@ -1000,7 +1002,7 @@ inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want,
             const bool ok =
                 std::abs(gr.unwrapped[a] - wr.unwrapped[a]) <= tol * sx
                 && std::abs(gr.v[a] - wr.v[a]) <= tol * sv
-                && (!forces || std::abs(gr.f[a] - wr.f[a]) <= tol * sf);
+                && (std::abs(gr.f[a] - wr.f[a]) <= tol * sf + force_error);
             if (!ok && reported++ < 4) {
                 ADD_FAILURE() << "tag " << tag << " axis " << a << ": x "
                               << gr.unwrapped[a] << " vs " << wr.unwrapped[a]
@@ -1021,7 +1023,8 @@ inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want,
     for (int k = 0; k < 6; ++k)
         ss = std::max(ss, std::abs(sw[k]));
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(sg[k], sw[k], tol * (1.0 + ss)) << "virial " << k;
+        EXPECT_NEAR(sg[k], sw[k], tol * (1.0 + ss) + virial_error)
+            << "virial " << k;
     for (int a = 0; a < 3; ++a)
         for (int b = 0; b < 3; ++b)
             EXPECT_NEAR(got.box.cell()(a, b), want.box.cell()(a, b),
@@ -1059,24 +1062,33 @@ inline void expect_one_step_matches_cpu(const std::string& name) {
         const cpu::Frame want = run_cpu(c, 1, u);
         const cpu::Frame got = run_cuda(c, 1, /*eager=*/false, u);
         ASSERT_GT(std::abs(want.meta.get(kEnergy)), 1e-8) << "vacuous energy";
-        expect_same_state(got, want, c.tol.step, /*forces=*/true);
+        double force_error = 0, virial_error = 0;
+        if (name.starts_with("Shake") || name == "RattleNPTRamp") {
+            // Two projected H positions per bond, F = 2 m Δx/dt² (dt in LJ units).
+            constexpr double dt = 2 * kFs;
+            force_error = atv_test::tolerance<cuda::mixed_t>(
+                0, 4 * 1.008 * (15 + 64 * kCH) / (dt * dt));
+            // The six C-H impulses of each ethane contribute r F to its virial.
+            virial_error = 6 * (want.nlocal() / 8) * kCH * force_error;
+        }
+        expect_same_state(got, want, c.tol.step, force_error, virial_error);
     }
 }
 
 /// @brief One sweep cannot converge a CH3 cluster (three bonds through one
-///        carbon) to 1e-10: the CPU twin throws, the device raises the
+///        carbon) to the integration precision floor or 1e-10: the CPU twin throws, the device raises the
 ///        constraint fault and the run's retrieve throws.
 template <class CpuFix, class CudaFix>
 void expect_unconverged_cluster_faults_like_cpu() {
     auto cpu_setup = [](cpu::md::MD& s, const Style&) {
         s.set_integrator(cpu::md::VelocityVerlet{2.0 * kFs});
-        CpuFix fix{2.0 * kFs, 1e-10, 1};
+        CpuFix fix{2.0 * kFs, CudaFix::default_tolerance(), 1};
         fix.constrain_bond(1, kCH);
         s.set_observer(std::move(fix));
     };
     auto cuda_setup = [](cuda::md::MD& s, const Style&) {
         s.set_integrator(cuda::md::VelocityVerlet{2.0 * kFs});
-        CudaFix fix{2.0 * kFs, 1e-10, 1};
+        CudaFix fix{2.0 * kFs, CudaFix::default_tolerance(), 1};
         fix.constrain_bond(1, kCH);
         s.set_observer(std::move(fix));
     };

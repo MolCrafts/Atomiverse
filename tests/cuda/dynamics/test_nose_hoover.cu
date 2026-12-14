@@ -3,6 +3,7 @@
 ///        the chain half step over every block, the integrator-pushed
 ///        timestep, parameter validation, a system without thermal degrees of
 ///        freedom, and one MD step against the CPU class.
+#include "cuda/precision_helpers.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -45,8 +46,8 @@ TEST(NoseHoover, LaunchReducesEveryBlockBeforeScalingVelocities) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     thermostat.destroy({input.context, input.frame});
-    constexpr double tolerance =
-        std::is_same_v<ATV::cuda::mixed_t, float> ? 2e-9 : 1e-14;
+    constexpr double tolerance = atv_test::tolerance<ATV::cuda::mixed_t>(
+        1e-14, 4 * 0.005) /* upload, scale, store */;
     for (int i = 0; i < host.nlocal(); ++i)
         EXPECT_NEAR(host.span(kAtom_vx)[i], scale * 0.001 * (1 + i % 5),
                     tolerance);
@@ -78,8 +79,11 @@ TEST(NoseHoover, SetTimestepOverridesConstructorTimestep) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     thermostat.destroy({input.context, input.frame});
+    // Upload, thermostat scaling and storage round velocities below 0.007.
+    const double tol =
+        atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 4 * 0.007);
     for (int i = 0; i < host.nlocal(); ++i)
-        EXPECT_NEAR(host.span(kAtom_vy)[i], scale * 0.002 * (1 + i % 3), 1e-12);
+        EXPECT_NEAR(host.span(kAtom_vy)[i], scale * 0.002 * (1 + i % 3), tol);
 }
 
 TEST(NoseHoover, ConstructorRejectsNonPositiveParameters) {
@@ -110,7 +114,7 @@ TEST(NoseHoover, LaunchLeavesZeroDofSystemUntouched) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     thermostat.destroy({input.context, input.frame});
-    EXPECT_EQ(host.span(kAtom_vx)[0], 0.01);
+    EXPECT_EQ(host.span(kAtom_vx)[0], ATV::cuda::mixed_t(0.01));
 }
 
 TEST(NoseHoover, LaunchMatchesCpuAfterOneMdStep) {
