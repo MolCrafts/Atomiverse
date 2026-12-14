@@ -88,6 +88,8 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
+#include "atomiverse/cuda/driver/termination.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -173,6 +175,13 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     void build() {
         this->require_mutable_();
         install_defaults();
+        for (auto* criterion : criteria_)
+            if (criterion->judged_on_device() != judges_on_device_())
+                throw std::invalid_argument(
+                    criterion->name()
+                    + (judges_on_device_()
+                           ? ": attach a device-judged criterion to this loop"
+                           : ": attach a host-judged criterion to this loop"));
         validate_long_range_contract_();
         validate_components();
         negotiate_curvature_();
@@ -395,10 +404,17 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         // Point the Context at THIS loop's status + metrics. The loop owns them; the
         // Context only borrows. A nested driver would re-point them at its own, which
         // is what makes a nested loop physically unable to stop its parent.
-        this->backend_->context().loop.status = &status_;
-        this->backend_->context().loop.metrics = &metrics_;
+        auto& ctx = this->backend_->context();
+        if (judges_on_device_()) {
+            termination_ = std::make_unique<Termination>(criteria_);
+            ctx.loop = {nullptr, nullptr, termination_.get()};
+        } else {
+            ctx.loop = {&status_, &metrics_};
+        }
         publish_schedule_(this->backend_->context());
         this->backend_->build_components();
+        if (termination_)
+            termination_->arm(ctx.stream);
         mark_built_from_pending_();
         status_.reset();
         metrics_ = ConvergenceMetrics{};
@@ -535,6 +551,49 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///
     /// @param iteration Index of the iteration just completed.
     /// @return The reduced verdict.
+    struct DispatchGuard {
+        bool& launching;
+        const bool*& lock;
+        bool saved;
+        const bool* saved_lock;
+        DispatchGuard(bool& active, const bool*& mutation_lock)
+            : launching(active), lock(mutation_lock), saved(active),
+              saved_lock(mutation_lock) {
+            launching = true;
+            lock = &launching;
+        }
+        ~DispatchGuard() {
+            launching = saved;
+            lock = saved_lock;
+        }
+    };
+    virtual bool judges_on_device_() const { return false; }
+    void judge_on_device_() {
+        DispatchGuard guard{launching_, this->mutation_lock_};
+        auto& frame = this->backend_->frame();
+        auto& ctx = this->backend_->context();
+        for (size_t i = 0; i < criteria_.size(); ++i)
+            criteria_[i]->judge(
+                {ctx, frame, &termination_->record()->iterations,
+                 termination_->metrics(), termination_->slot(i)});
+        termination_->compose(frame.force_fault, ctx.stream);
+    }
+    BigInt read_termination_() {
+        const auto record = termination_->read(metrics_);
+        if (record.state == Termination::failed) {
+            if (record.code == Termination::force_fault)
+                throw_if_force_fault(this->backend_->frame());
+            if (record.code == Termination::guard_converged)
+                throw std::logic_error(
+                    "Criterion returned Converged without declaring "
+                    "contributes_to_convergence()");
+            throw std::runtime_error(termination_->message(record.code));
+        }
+        status_.converged = record.state == Termination::converged;
+        status_.stop_requested = record.state == Termination::stopped;
+        status_.reason = termination_->message(record.code);
+        return record.iterations;
+    }
     Verdict poll_criteria_(BigInt iteration) {
         return poll_criteria_(iteration, this->backend_->frame(),
                               this->backend_->context());
@@ -545,19 +604,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        instead of `this->backend_`.
     Verdict poll_criteria_(BigInt iteration, const cuda::Frame& frame,
                            const cuda::Context& ctx) {
-        struct DispatchGuard {
-            bool& launching;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~DispatchGuard() {
-                launching = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{launching_, this->mutation_lock_};
         const cuda::LoopState st{iteration, frame, ctx, metrics_};
         bool stop = status_.stop_requested;
         bool satisfied = has_convergence_criterion();
@@ -933,6 +980,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// This loop's own status and metrics. **Not on the Context** — see LoopServices.
     IterationStatus status_{};
     ConvergenceMetrics metrics_{};
+    std::unique_ptr<Termination> termination_;
     /// Termination policies — plural, composed by severity. @see poll_criteria_
     std::vector<cuda::Criterion*> criteria_;
     std::vector<std::unique_ptr<cuda::Criterion>> criteria_owned_;

@@ -3,6 +3,7 @@
 #pragma once
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/component/component.cuh"
+#include <stdexcept>
 namespace ATV::cuda {
 /// @brief Everything a handler is allowed to look at.
 struct LoopState {
@@ -13,6 +14,15 @@ struct LoopState {
     const ConvergenceMetrics&
         metrics; ///< What this loop's components measured.
                  ///< @see facade/loop.h
+};
+
+/// @brief Device pointers remain valid for the active loop.
+struct JudgeContext {
+    const cuda::Context& runtime;
+    const cuda::Frame& frame;
+    const long long* iteration;
+    const ConvergenceMetrics* metrics;
+    int* verdict;
 };
 
 /// @brief A termination policy, asked once after every iteration of the loop it is on.
@@ -31,7 +41,16 @@ class Criterion : public Component {
     /// @brief Judge the iteration just completed.
     /// @param state Iteration index, frame, context, metrics.
     /// @return `Continue`, `Converged` or `Stop`. @see ATV::Verdict
-    virtual Verdict verdict(const LoopState& state) = 0;
+    virtual Verdict verdict(const LoopState&) {
+        throw std::logic_error(name() + " is judged on the device");
+    }
+    /// @brief Whether this criterion enqueues its judgment on the loop stream.
+    virtual bool judged_on_device() const { return false; }
+    /// @brief Enqueue a graph-capturable verdict for this iteration.
+    /// @param ctx Device iteration, metrics and destination slot.
+    virtual void judge(const JudgeContext&) {
+        throw std::logic_error(name() + " is judged on the host");
+    }
 };
 
 } // namespace ATV::cuda

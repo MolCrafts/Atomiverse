@@ -666,6 +666,7 @@ atv_unit_test(cuda/device/test_timer.cu)
 atv_unit_test(cuda/driver/test_backend.cu)
 atv_unit_test(cuda/driver/test_backend_traits.cu)
 atv_unit_test(cuda/driver/test_driver.cu REQUIRES MD MINIMIZER)
+atv_unit_test(cuda/driver/test_termination.cu)
 
 # ── cuda/dynamics ─────────────────────────────────────────────────────
 atv_unit_test(cuda/dynamics/test_barostat.cu REQUIRES MD NEIGHBOR POTENTIALS)

@@ -31,6 +31,7 @@ namespace cuda {
 struct PairList;
 class Backend;
 class CaptureBuffer;
+class Termination;
 
 /// @brief Classical force-pipeline services (publishers: `NeighborList`,
 ///        `PairLJCut::build`, the multi-GPU comm layer). Mirrors
@@ -119,6 +120,7 @@ struct LoopServices {
     /// @brief Where components publish what they measured, for handlers to judge.
     /// `cuda::minimizer::ConvCheck` writes it after its one pinned D2H per iteration.
     ConvergenceMetrics* metrics = nullptr;
+    Termination* termination = nullptr;
 };
 
 /// @brief Requests inherited by a nested loop on the same Backend.
