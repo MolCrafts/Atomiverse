@@ -16,6 +16,7 @@
 /// does not evaluate). Sub-second, tmp files only.
 #pragma once
 
+#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -168,7 +169,8 @@ read_xyz(const std::string& path) {
 /// @brief Every written atom sits on a distinct oracle atom.
 inline void expect_positions_are(const std::vector<std::array<double, 3>>& pos,
                                  const cpu::Frame& ref) {
-    const double tol = sizeof(cuda::pos_t) == 8 ? 1e-9 : 1e-5;
+    // XYZ distance sums three coordinate errors within the 30 Å box.
+    const double tol = atv_test::tolerance<cuda::pos_t>(1e-9, 3 * kBox);
     ASSERT_EQ(pos.size(), static_cast<std::size_t>(kN));
     std::vector<bool> used(kN, false);
     for (int i = 0; i < kN; ++i) {

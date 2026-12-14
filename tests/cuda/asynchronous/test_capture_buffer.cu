@@ -10,6 +10,7 @@
 /// (the consumers' captures are graph-captured), so these runs exercise the
 /// zero-sync fast path and the host-side admission together.
 
+#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -102,7 +103,8 @@ Positions state_after(int steps) {
     return p;
 }
 
-double tolerance() { return sizeof(cuda::pos_t) == 8 ? 1e-9 : 1e-5; }
+// Capture and replay round positions over a box of tens of ångströms.
+double tolerance() { return atv_test::tolerance<cuda::pos_t>(1e-9, 2 * 40.0); }
 
 void expect_positions(const Positions& got, const Positions& want) {
     ASSERT_EQ(got.size(), want.size());

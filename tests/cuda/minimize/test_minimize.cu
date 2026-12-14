@@ -15,6 +15,7 @@
 /// independent CUDA minimization of exactly that many iterations.
 /// Deterministic LJ, tmp files only.
 
+#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -91,11 +92,12 @@ class StubForce : public cuda::Component {
 // ── Output convention fixture ──────────────────────────────────────────────
 
 constexpr int kN = 10;
-constexpr double kEps = 0.0104;                             // [eV]
-constexpr double kSigma = 3.4;                              // [Å]
-constexpr double kCutoff = 6.0;                             // [Å]
-constexpr double kSkin = 0.3;                               // [Å]
-const double kTol = sizeof(cuda::pos_t) == 8 ? 1e-8 : 1e-4; // [Å]
+constexpr double kEps = 0.0104; // [eV]
+constexpr double kSigma = 3.4;  // [Å]
+constexpr double kCutoff = 6.0; // [Å]
+constexpr double kSkin = 0.3;   // [Å]
+const double kTol = atv_test::tolerance<cuda::pos_t>(
+    1e-8, 2 * 24.0); // Two coordinate roundings at |x| < 24 Å.
 
 /// @brief Ten argon atoms on a compressed, slightly sheared 3.5 Å lattice:
 ///        far from the minimum, so every iteration moves the geometry.
