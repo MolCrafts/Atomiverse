@@ -781,7 +781,8 @@ inline std::vector<Case> cases() {
         {"ShakeXH", System::ethane,
          [](cpu::md::MD& s, const Style& u) {
              s.set_integrator(cpu::md::VelocityVerlet{u.time(kDt2fs)});
-             cpu::md::FixShake c{u.time(kDt2fs)};
+             cpu::md::FixShake c{u.time(kDt2fs),
+                                 cuda::md::FixShake::default_tolerance()};
              c.constrain_bond(1, kCH);
              s.set_observer(std::move(c));
          },
@@ -795,7 +796,8 @@ inline std::vector<Case> cases() {
         {"ShakeXHAngles", System::ethane,
          [](cpu::md::MD& s, const Style& u) {
              s.set_integrator(cpu::md::VelocityVerlet{u.time(kDt2fs)});
-             cpu::md::FixShake c{u.time(kDt2fs)};
+             cpu::md::FixShake c{u.time(kDt2fs),
+                                 cuda::md::FixShake::default_tolerance()};
              c.constrain_bond(1, kCH);
              c.constrain_angle(1, ethane_hh());
              s.set_observer(std::move(c));
@@ -824,11 +826,15 @@ inline std::vector<Case> cases() {
                            npt.set_run_span(0, kTrajectorySteps);
                            s.set_integrator(std::move(npt));
                            if (rattle) {
-                               cpu::md::FixRattle c{u.time(kDt2fs)};
+                               cpu::md::FixRattle c{
+                                   u.time(kDt2fs),
+                                   cuda::md::FixRattle::default_tolerance()};
                                c.constrain_bond(1, kCH);
                                s.set_observer(std::move(c));
                            } else {
-                               cpu::md::FixShake c{u.time(kDt2fs)};
+                               cpu::md::FixShake c{
+                                   u.time(kDt2fs),
+                                   cuda::md::FixShake::default_tolerance()};
                                c.constrain_bond(1, kCH);
                                s.set_observer(std::move(c));
                            }
@@ -989,8 +995,8 @@ inline double scale_of(const std::map<std::int64_t, Row>& rows,
 /// Every compared quantity within `tol * (1 + scale)`, where the scale of a
 /// per-atom field is its largest reference magnitude.
 inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want,
-                              double tol, double force_error,
-                              double virial_error) {
+                              double tol, double velocity_error,
+                              double force_error, double virial_error) {
     const auto g = rows(got), w = rows(want);
     ASSERT_EQ(g.size(), w.size());
     const double sx = 1.0 + scale_of(w, &Row::unwrapped);
@@ -1004,7 +1010,7 @@ inline void expect_same_state(const cpu::Frame& got, const cpu::Frame& want,
         for (int a = 0; a < 3; ++a) {
             const bool ok =
                 std::abs(gr.unwrapped[a] - wr.unwrapped[a]) <= tol * sx
-                && std::abs(gr.v[a] - wr.v[a]) <= tol * sv
+                && std::abs(gr.v[a] - wr.v[a]) <= tol * sv + velocity_error
                 && (std::abs(gr.f[a] - wr.f[a]) <= tol * sf + force_error);
             if (!ok && reported++ < 4) {
                 ADD_FAILURE() << "tag " << tag << " axis " << a << ": x "
@@ -1065,16 +1071,26 @@ inline void expect_one_step_matches_cpu(const std::string& name) {
         const cpu::Frame want = run_cpu(c, 1, u);
         const cpu::Frame got = run_cuda(c, 1, /*eager=*/false, u);
         ASSERT_GT(std::abs(want.meta.get(kEnergy)), 1e-8) << "vacuous energy";
-        double force_error = 0, virial_error = 0;
+        double velocity_error = 0, force_error = 0, virial_error = 0;
         if (name.starts_with("Shake") || name == "RattleNPTRamp") {
-            // Two projected H positions per bond, F = 2 m Δx/dt² (dt in LJ units).
             constexpr double dt = 2 * kFs;
-            force_error = atv_test::tolerance<cuda::mixed_t>(
-                0, 4 * 1.008 * (15 + 64 * kCH) / (dt * dt));
-            // The six C-H impulses of each ethane contribute r F to its virial.
-            virial_error = 6 * (want.nlocal() / 8) * kCH * force_error;
+            const bool angles = name == "ShakeXHAngles";
+            const double length = angles ? ethane_hh() : kCH;
+            // Each projected separation rounds two 15 Å coordinates and stops at 64 ε in r².
+            const double dx =
+                atv_test::tolerance<cuda::mixed_t>(0, 2 * 15 + 64 * length);
+            const double bond_force = 2 * 1.008 * dx / (dt * dt);
+            const int bonds = (angles ? 12 : 6) * (want.nlocal() / 8);
+            virial_error = bonds * length * bond_force;
+            if (name.starts_with("Shake")) {
+                // Three incident impulses per atom; H-H angle constraints couple both ends.
+                force_error = (angles ? 6 : 3) * bond_force;
+                // Two half kicks convert the force error to velocity in the active time unit.
+                velocity_error = force_error * dt / (1.008 * u.t);
+            }
         }
-        expect_same_state(got, want, c.tol.step, force_error, virial_error);
+        expect_same_state(got, want, c.tol.step, velocity_error, force_error,
+                          virial_error);
     }
 }
 
