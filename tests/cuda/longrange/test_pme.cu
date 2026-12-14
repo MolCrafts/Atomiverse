@@ -79,7 +79,7 @@ EwaldComparison evaluate(Solver solver, const std::array<double, 9>& cell,
             h(i, j) = cell[3 * i + j];
     host.box.set_cell(h);
     for (int i = 0; i < kEwaldAtoms; ++i) {
-        const double s[3] = {std::fmod(0.137 + x_shift + 0.618034 * i, 1.0),
+        const double s[3] = {std::fmod(0.137 + 0.618034 * i, 1.0),
                              std::fmod(0.291 + 0.414214 * i, 1.0),
                              std::fmod(0.533 + 0.732051 * i, 1.0)};
         const ColKey<StorageReal>* keys[3] = {&kAtom_x, &kAtom_y, &kAtom_z};
