@@ -1,3 +1,4 @@
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
 #include "atomiverse/cuda/planewave/internal/xc_frozen_virial.cuh"
@@ -54,12 +55,19 @@ __global__ void derivative(const cufftDoubleComplex* in, const double* g, int n,
     if (i < n)
         out[i] = {-g[i] * in[i].y, g[i] * in[i].x};
 }
+// The mixed spin derivative multiplies both cross terms equally, so
+// the summed gradient-flux tensor is symmetric even for collinear spins.
+__device__ constexpr int tensor_index[] = {0, 4, 8, 1, 2, 5};
+using VirialReduce = cub::BlockReduce<double, block>;
+using PartialReduce = cub::BlockReduce<double, partial_count>;
+
 __global__ void reduce_w(const double* rho, const double* v, const double* gx,
                          const double* gy, const double* gz, const double* px,
                          const double* py, const double* pz, int n,
                          double* out) {
-    __shared__ double shared[block];
-    const int lane = blockIdx.y, a = lane / 3, b = lane % 3;
+    __shared__ VirialReduce::TempStorage storage;
+    const int lane = blockIdx.y;
+    const int a = tensor_index[lane] / 3, b = tensor_index[lane] % 3;
     double sum = 0;
     for (int i = blockIdx.x * block + threadIdx.x; i < n;
          i += gridDim.x * block) {
@@ -69,36 +77,30 @@ __global__ void reduce_w(const double* rho, const double* v, const double* gx,
             value += rho[i] * v[i] + g[0] * p[0] + g[1] * p[1] + g[2] * p[2];
         sum += value;
     }
-    shared[threadIdx.x] = sum;
-    __syncthreads();
-    for (int s = block / 2; s; s /= 2) {
-        if (threadIdx.x < s)
-            shared[threadIdx.x] += shared[threadIdx.x + s];
-        __syncthreads();
-    }
+    const double total = VirialReduce(storage).Sum(sum);
     if (threadIdx.x == 0)
-        out[lane * partial_count + blockIdx.x] = shared[0];
+        out[lane * partial_count + blockIdx.x] = total;
 }
 __global__ void finish_w(const double* in, const double* energy, double dV,
                          FrozenOperatorVirial* out) {
-    __shared__ double shared[partial_count];
-    const int lane = blockIdx.x, t = threadIdx.x;
-    shared[t] = in[lane * partial_count + t];
-    __syncthreads();
-    for (int s = partial_count / 2; s; s /= 2) {
-        if (t < s)
-            shared[t] += shared[t + s];
-        __syncthreads();
-    }
-    if (t == 0) {
-        out->virial_ha[lane] = shared[0] * dV - (lane % 4 == 0 ? *energy : 0);
+    __shared__ PartialReduce::TempStorage storage;
+    const int lane = blockIdx.x;
+    const double sum =
+        PartialReduce(storage).Sum(in[lane * partial_count + threadIdx.x]);
+    if (threadIdx.x == 0) {
+        const int index = tensor_index[lane];
+        const double value = sum * dV - (lane < 3 ? *energy : 0.);
+        out->virial_ha[index] = value;
+        if (lane >= 3)
+            out->virial_ha[(index % 3) * 3 + index / 3] = value;
         if (lane == 0)
             out->energy_ha = *energy;
     }
 }
 __global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga) {
-    __shared__ double shared[block];
-    int lane = blockIdx.y, a = lane / 3, b = lane % 3;
+    __shared__ VirialReduce::TempStorage storage;
+    const int lane = blockIdx.y;
+    const int a = tensor_index[lane] / 3, b = tensor_index[lane] % 3;
     double value = 0;
     for (int i = blockIdx.x * block + threadIdx.x; i < n;
          i += gridDim.x * block) {
@@ -115,15 +117,9 @@ __global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga) {
         }
         value += point;
     }
-    shared[threadIdx.x] = value;
-    __syncthreads();
-    for (int stride = block / 2; stride; stride /= 2) {
-        if (threadIdx.x < stride)
-            shared[threadIdx.x] += shared[threadIdx.x + stride];
-        __syncthreads();
-    }
+    const double total = VirialReduce(storage).Sum(value);
     if (threadIdx.x == 0)
-        w.virial_partials[lane * partial_count + blockIdx.x] = shared[0];
+        w.virial_partials[lane * partial_count + blockIdx.x] = total;
 }
 } // namespace
 void evaluate_lsda_frozen_virial(FFTPlan3D& quadrature, const int* h,
@@ -163,7 +159,7 @@ void evaluate_pbe_frozen_virial(ATV::cpu::xc::XCType type, FFTPlan3D& fft,
                                 const cufftDoubleComplex* rho,
                                 double density_scale, double omega,
                                 FrozenPbeWorkspaceView w, cudaStream_t stream) {
-    if (!ATV::cpu::xc::is_pbe_family(type) || ng < 1 || !std::isfinite(omega)
+    if (!ATV::cpu::xc::has_pbe_correlation(type) || ng < 1 || !std::isfinite(omega)
         || omega <= 0 || !std::isfinite(density_scale) || density_scale <= 0)
         throw std::invalid_argument("PBE frozen XC admission");
     scale_density<<<(ng + block - 1) / block, block, 0, stream>>>(
@@ -191,11 +187,11 @@ void evaluate_pbe_frozen_virial(ATV::cpu::xc::XCType type, FFTPlan3D& fft,
     ATV::cuda::xc::xc_energy(w.rho, w.epsilon, fft.nr(), dV, w.energy,
                              w.energy_partials, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
-    reduce_w<<<dim3(partial_count, 9), block, 0, stream>>>(
+    reduce_w<<<dim3(partial_count, 6), block, 0, stream>>>(
         w.rho, w.v, w.raw_gradient[0], w.raw_gradient[1], w.raw_gradient[2],
         w.flux[0], w.flux[1], w.flux[2], fft.nr(), w.virial_partials);
     ATV_CUDA_CHECK(cudaGetLastError());
-    finish_w<<<9, partial_count, 0, stream>>>(w.virial_partials, w.energy, dV,
+    finish_w<<<6, partial_count, 0, stream>>>(w.virial_partials, w.energy, dV,
                                               w.output);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -205,7 +201,7 @@ void evaluate_spin_frozen_virial(
     const cufftDoubleComplex* alpha, const cufftDoubleComplex* beta,
     double density_scale, double omega, FrozenSpinWorkspaceView w,
     cudaStream_t stream) {
-    const bool gga = cpu::xc::is_pbe_family(type);
+    const bool gga = cpu::xc::has_pbe_correlation(type);
     if ((type != cpu::xc::XCType::LSDA && !gga) || ng < 1
         || !std::isfinite(omega) || omega <= 0 || !std::isfinite(density_scale)
         || density_scale <= 0)
@@ -246,10 +242,10 @@ void evaluate_spin_frozen_virial(
     ATV::cuda::xc::xc_energy_spin(w.rho[0], w.rho[1], w.epsilon, fft.nr(), dV,
                                   w.energy, w.energy_partials, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
-    reduce_spin_w<<<dim3(partial_count, 9), block, 0, stream>>>(w, fft.nr(),
+    reduce_spin_w<<<dim3(partial_count, 6), block, 0, stream>>>(w, fft.nr(),
                                                                 gga);
     ATV_CUDA_CHECK(cudaGetLastError());
-    finish_w<<<9, partial_count, 0, stream>>>(w.virial_partials, w.energy, dV,
+    finish_w<<<6, partial_count, 0, stream>>>(w.virial_partials, w.energy, dV,
                                               w.output);
     ATV_CUDA_CHECK(cudaGetLastError());
 }

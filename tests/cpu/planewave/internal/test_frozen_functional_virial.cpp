@@ -95,8 +95,9 @@ cpu::Frame deform(cpu::Frame f, const Mat3& F) {
     }
     return f;
 }
-double primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s,
-              bool spin, double scale, XCBuilder& xc) {
+using Energies = std::array<double, 7>;
+Energies primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s,
+                bool spin, double scale, XCBuilder& xc) {
     PWSetup p;
     PWWorkspace ws;
     setup_pw_problem_fixed_basis(f, ref.strain_reference(), kCutoffRy, 1, p,
@@ -122,19 +123,21 @@ double primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s,
         xc.step_spin(w, cpu::xc::XCType::PBEsol);
     else
         xc.step(w, cpu::xc::XCType::PBEsol);
-    double e = w.E_xc + p.ions.ew_total;
+    double kinetic = 0, nonlocal = 0;
     for (const auto& b : s.local_blocks) {
         FrozenBandView v{{b.coefficients.data(), b.coefficients.size()},
                          b.occupations,
                          b.k_weight};
-        e += pwt::value_t(p.mesh.gv_k[0], v)
-             + pwt::value_nl(*p.ions.species.front(), p.mesh.gv_k[0],
-                             w.atom_pos_bohr, v, w.omega);
+        kinetic += pwt::value_t(p.mesh.gv_k[0], v);
+        nonlocal += pwt::value_nl(*p.ions.species.front(), p.mesh.gv_k[0],
+                                  w.atom_pos_bohr, v, w.omega);
     }
     const auto rho = std::span<const C>{w.rho_G.data(), w.rho_G.size()};
-    return e + pwt::value_h(p.gv0, rho, w.omega)
-           + pwt::value_local(*p.ions.species.front(), p.gv0, w.atom_pos_bohr,
-                              rho, w.omega);
+    const double hartree = pwt::value_h(p.gv0, rho, w.omega);
+    const double local = pwt::value_local(*p.ions.species.front(), p.gv0,
+                                         w.atom_pos_bohr, rho, w.omega);
+    return {kinetic, nonlocal, hartree, local, w.E_xc, p.ions.ew_total,
+            kinetic + nonlocal + hartree + local + w.E_xc + p.ions.ew_total};
 }
 void run(bool spin) {
     auto f = silicon();
@@ -190,7 +193,7 @@ void run(bool spin) {
     require(result.max_antisymmetric_ha < 1e-9, "unprojected W9");
     require(std::abs(result.nonlocal.energy_ha) > 1e-3,
             "nontrivial Si nonlocal");
-    close(primal(f, p, bands, spin, 1, scratch), result.total.energy_ha, 1e-11,
+    close(primal(f, p, bands, spin, 1, scratch).back(), result.total.energy_ha, 1e-11,
           "internal functional energy primal");
     auto metadata = bands;
     metadata.auxiliary_entropy += 2.75;
@@ -236,27 +239,37 @@ void run(bool spin) {
         }
     }
     require(rejects == (spin ? 3 : 1), "shape/spin admission rejects");
-    constexpr int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
+    const FrozenOperatorVirial* terms[] = {
+        &result.kinetic, &result.nonlocal, &result.hartree, &result.local,
+        &result.xc, &result.ionic, &result.total};
     double maxerr = 0;
     int energies = 0;
-    for (double h : {3e-5, 1e-5})
-        for (int k = 0; k < 6; ++k) {
-            double e[2];
+    for (int entry = 0; entry < 9; ++entry) {
+        Energies coarse{};
+        for (double step : {3e-5, 1e-5}) {
+            Energies samples[2];
             for (int sign = 0; sign < 2; ++sign) {
                 auto F = identity();
-                F(a[k], b[k]) += sign == 0 ? h : -h;
-                e[sign] =
+                F(entry / 3, entry % 3) += sign == 0 ? step : -step;
+                samples[sign] =
                     primal(deform(f, F), p, bands, spin, 1 / F.det(), scratch);
                 ++energies;
             }
-            const double fd = -(e[0] - e[1]) / (2 * h),
-                         want = .5
-                                * (result.total.virial_ha[3 * a[k] + b[k]]
-                                   + result.total.virial_ha[3 * b[k] + a[k]]);
-            maxerr = std::max(maxerr, std::abs(fd - want));
-            close(fd, want, 1e-8 + 1e-7 * std::abs(want),
-                  "total frozen-functional affine derivative");
+            for (std::size_t term = 0; term < coarse.size(); ++term) {
+                SCOPED_TRACE(::testing::Message() << entry << ":" << term);
+                const double derivative =
+                    (samples[1][term] - samples[0][term]) / (2 * step);
+                const double want = terms[term]->virial_ha[entry];
+                const double tolerance = 1e-8 + 1e-7 * std::abs(want);
+                EXPECT_NEAR(derivative, want, tolerance);
+                if (step == 3e-5)
+                    coarse[term] = derivative;
+                else
+                    EXPECT_NEAR(derivative, coarse[term], tolerance);
+                maxerr = std::max(maxerr, std::abs(derivative - want));
+            }
         }
+    }
     require(
         before == snapshot(ws) && fft == ws.fft.get() && binding == ws.gvec,
         "reference arrays/cache/bindings unchanged on success/rejection/FD");

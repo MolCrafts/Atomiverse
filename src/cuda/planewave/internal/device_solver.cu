@@ -960,19 +960,22 @@ void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega,
 
 void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega,
                                           const AccReal* occ, int n_use) {
-    accumulate_fractional_density_(weight, omega, occ, n_use, false);
+    accumulate_fractional_density_(weight, omega, occ, n_use, false, d_ritz_);
 }
 void DeviceBandSolver::accumulate_final_density(
-    AccReal weight, AccReal omega, std::span<const AccReal> occupations) {
+    AccReal weight, AccReal omega, std::span<const AccReal> occupations,
+    const cufftDoubleComplex* saved) {
     if (occupations.size() > static_cast<std::size_t>(n_bands_))
         throw std::invalid_argument("final-density occupation shape");
     accumulate_fractional_density_(weight, omega, occupations.data(),
-                                   static_cast<int>(occupations.size()), true);
+                                   static_cast<int>(occupations.size()), true,
+                                   saved ? saved : d_ritz_);
 }
 void DeviceBandSolver::accumulate_fractional_density_(AccReal weight,
                                                       AccReal omega,
                                                       const AccReal* occ,
-                                                      int n_use, bool exact) {
+                                                      int n_use, bool exact,
+                                                      const cufftDoubleComplex* coefficients) {
     require_bound(rho_accum_, veff_r_);
     if (!d_ritz_ || !d_idx_ || ng_ <= 0)
         throw std::runtime_error(
@@ -1006,7 +1009,7 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight,
         ATV_CUDA_CHECK(cudaMemsetAsync(
             d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
         k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(
-            d_ritz_ + static_cast<size_t>(b) * ng_, d_idx_, ng_, d_grid_);
+            coefficients + static_cast<size_t>(b) * ng_, d_idx_, ng_, d_grid_);
         check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE),
                     "Z2Z inverse (density, fractional occ)");
         k_accum_density<<<n_blocks(nr_), kBlock, 0, stream_>>>(d_grid_, scale,

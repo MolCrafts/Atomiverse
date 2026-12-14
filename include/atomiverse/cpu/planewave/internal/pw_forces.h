@@ -28,7 +28,8 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(
     const cpu::Frame& frame, const PWIons& ions,
     const GVectorList& density_modes, std::span<const GVectorList> modes,
     std::span<const KBProjectors> projectors, const FinalBandState& bands,
-    const EwaldSummation* ionic = nullptr);
+    const EwaldSummation* ionic = nullptr,
+    std::vector<double>* nonlocal_out = nullptr);
 
 } // namespace internal
 } // namespace pw

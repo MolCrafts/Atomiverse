@@ -85,7 +85,14 @@ constexpr bool is_pbe_family(XCType type) noexcept {
            || type == XCType::RevPBE || type == XCType::RPBE;
 }
 
-/// @brief Select immutable parameters for one pure PBE-family functional.
+/// @brief Identify GGAs evaluated by the shared PBE correlation kernels.
+/// @param type Functional identity.
+/// @return True for the four PBE variants and PW86 exchange with PBE correlation.
+constexpr bool has_pbe_correlation(XCType type) noexcept {
+    return is_pbe_family(type) || type == XCType::PW86PBE;
+}
+
+/// @brief Select immutable parameters for exchange with PBE-family correlation.
 /// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE.
 /// @return Physical exchange/correlation parameters, usable by either backend.
 /// @throws std::invalid_argument for any other functional, including hybrids.

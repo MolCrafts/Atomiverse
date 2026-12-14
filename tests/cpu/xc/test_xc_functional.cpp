@@ -665,6 +665,20 @@ TEST(XcFunctional, EvaluateXcPw86PbeMatchesOriginalExchange) {
     }
 }
 
+TEST(XcFunctional, EvaluateXcPw86PbeMasksOnlyGradientCorrection) {
+    for (double g : {0.0, 1e-20, 1.01e-20}) {
+        const auto x = evaluate_xc(XCType::PW86PBE, 0.2, 0.2, g, g, g);
+        const auto local = evaluate_xc(XCType::PBE, 0.2, 0.2, 0, 0, 0);
+        EXPECT_NEAR(x.energy_density, local.energy_density, 1e-14);
+        EXPECT_NEAR(x.vrho_alpha, local.vrho_alpha, 1e-14);
+        const double exchange = x.vsigma_aa - 0.5 * x.vsigma_ab;
+        if (g <= 1e-20)
+            EXPECT_NEAR(exchange, 0.0, 1e-14);
+        else
+            EXPECT_LT(exchange, -1e-4);
+    }
+}
+
 TEST(XcFunctional, EvaluateXcPw86PbePreservesSpinInterchangeAtEndpoints) {
     for (double b : {0.0, 5e-11, 0.07}) {
         const double bb = b * b;

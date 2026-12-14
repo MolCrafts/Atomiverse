@@ -77,8 +77,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes,
               const EwaldSummation& ionic, const Layout& mpi) {
     const auto ng = density_modes.g.size();
     require(functional == cpu::xc::XCType::LSDA
-                || cpu::xc::is_pbe_family(functional)
-                || functional == cpu::xc::XCType::PW86PBE,
+                || cpu::xc::has_pbe_correlation(functional),
             "PW frozen functional: only qualified LSDA/PBE-family semilocal "
             "models");
     require(

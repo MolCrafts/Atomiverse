@@ -101,7 +101,7 @@ class DeviceDensity {
     /// @param pulay_depth Pulay history window ≥ 1 (dimensionless).
     /// @param xc          Functional `exchange_correlation()` evaluates. Only
     ///                    LSDA and the pure PBE family (PBE, PBEsol, RevPBE,
-    ///                    RPBE) have device kernels; anything else throws.
+    ///                    RPBE, PW86PBE) have device kernels; anything else throws.
     /// @param spin_polarized Collinear UKS (nspin=2). Supports LSDA and the
     ///                    pure PBE-family spin GGAs; seeds ρ_↑/ρ_↓
     ///                    from the atomic total density with fractions
@@ -301,6 +301,9 @@ class DeviceDensity {
 
   private:
     void free_all();
+    void gradients(const cufftDoubleComplex* density, double* fields);
+    void subtract_divergence(double* flux, cufftDoubleComplex* spectrum,
+                             double* divergence, double* potential);
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
                      const cufftDoubleComplex* input, int count);
@@ -366,13 +369,12 @@ class DeviceDensity {
     double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
     cufftDoubleComplex* d_sph_ = nullptr; ///< ng0_ G-sphere staging
                                           ///< (i·G_d·ρ and flux_d(G)).
-    double* d_grad_x_r_ = nullptr;        ///< ∂ρ/∂x or ∂ρ_α/∂x → flux.
-    double* d_grad_y_r_ = nullptr;
-    double* d_grad_z_r_ = nullptr;
-    double* d_div_r_ = nullptr;       ///< ∇·flux (restricted or α).
-    double* d_grad_dn_x_r_ = nullptr; ///< ∂ρ_β/∂x → flux_β (spin-GGA).
-    double* d_grad_dn_y_r_ = nullptr;
-    double* d_grad_dn_z_r_ = nullptr;
+    // Three contiguous Cartesian planes per spin. The same half-spectrum
+    // staging serves both spins in stream order.
+    cufftHandle gradient_plan_ = 0, flux_plan_ = 0;
+    double* d_grad_r_ = nullptr;
+    double* d_grad_dn_r_ = nullptr;
+    double* d_div_r_ = nullptr;
     double* d_div_dn_r_ = nullptr; ///< ∇·flux_β (spin-GGA).
 
     // Reduction scratch and outputs

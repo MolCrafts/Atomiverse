@@ -62,9 +62,9 @@ AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order) {
             "smear_f_spinless: Smearing::none is fixed filling, not a law");
     case Smearing::fermi_dirac: {
         // f = 1 / (1 + exp(x)); stable limits
-        if (x > AccReal(36))
+        if (x > AccReal(200))
             return AccReal(0);
-        if (x < AccReal(-36))
+        if (x < AccReal(-200))
             return AccReal(1);
         return AccReal(1) / (AccReal(1) + std::exp(x));
     }
@@ -110,6 +110,8 @@ AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss,
         throw std::invalid_argument(
             "smear_entropy_band: Smearing::none is fixed filling, not a law");
     case Smearing::fermi_dirac: {
+        if (std::abs(x) > AccReal(36))
+            return AccReal(0);
         return AccReal(2) * fd_entropy(smear_f_spinless(x, kind, mp_order));
     }
     case Smearing::gaussian: {
@@ -207,7 +209,8 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals,
         if (count(lower, mode) > n_elec || count(upper, mode) < n_elec)
             throw std::runtime_error(
                 "find_fermi_level: cannot bracket electron count");
-        for (int it = 0; it < 200; ++it) {
+        const int limit = mode == Smearing::fermi_dirac ? 300 : 200;
+        for (int it = 0; it < limit; ++it) {
             const AccReal mid = AccReal(0.5) * lower + AccReal(0.5) * upper;
             const AccReal residual = count(mid, mode) - n_elec;
             // Stop on N, including an exactly filled gap plateau. Shrinking

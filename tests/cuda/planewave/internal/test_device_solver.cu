@@ -90,11 +90,12 @@ struct FinalDensityCase {
 
     /// Density of occupations `f` through `accumulate_final_density`
     /// (`exact`) or the legacy `accumulate_density`, from a zeroed grid.
-    std::vector<double> capture(bool exact, const std::array<double, 2>& f) {
+    std::vector<double> capture(bool exact, const std::array<double, 2>& f,
+                                const cufftDoubleComplex* saved = nullptr) {
         ATV_CUDA_CHECK(
             cudaMemsetAsync(rho, 0, kNr * sizeof(double), gpu.stream));
         if (exact)
-            solver.accumulate_final_density(1., kVolume, f);
+            solver.accumulate_final_density(1., kVolume, f, saved);
         else
             solver.accumulate_density(1., kVolume, f.data(), 2);
         ATV_CUDA_CHECK(cudaMemcpyAsync(actual.data(), rho, kNr * sizeof(double),
@@ -133,6 +134,23 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
 
 // An isolated tiny occupation survives the exact final density (to grid and
 // integral precision) while the legacy path drops it entirely.
+TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
+    FinalDensityCase fixture;
+    const double amplitude = std::sqrt(.5);
+    std::array<cufftDoubleComplex, 12> coefficients{};
+    coefficients[0].x = coefficients[1].x = coefficients[6].x = amplitude;
+    coefficients[7].x = -amplitude;
+    auto* saved = fixture.gpu.allocate<cufftDoubleComplex>(coefficients.size());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(saved, coefficients.data(), sizeof(coefficients),
+                                   cudaMemcpyHostToDevice, fixture.gpu.stream));
+    const auto alpha = fixture.capture(true, {kTiny, 0}, saved);
+    const auto beta = fixture.capture(true, {kTiny, 0}, saved + 6);
+    EXPECT_NEAR(alpha.front() * kVolume / kTiny, 2., 1e-12);
+    EXPECT_NEAR(beta.front() * kVolume / kTiny, 0., 1e-12);
+    for (int point = 0; point < kNr; ++point)
+        EXPECT_NEAR((alpha[point] + beta[point]) * kVolume / kTiny, 2., 1e-12);
+}
+
 TEST(DeviceBandSolver, AccumulateFinalDensityRetainsIsolatedTinyTails) {
     FinalDensityCase c;
     for (double tail : {kTiny, -kTiny, 1e-16}) {

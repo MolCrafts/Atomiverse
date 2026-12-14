@@ -145,6 +145,45 @@ void add_point_virial(const XcPointInput& input, const XcPointOutput& point,
     }
 }
 
+// Fixed partitions keep the energy and virial reduction independent of
+// OpenMP scheduling. Each point writes its own potential and flux in place.
+struct GridIntegral {
+    AccReal energy = 0, compensation = 0;
+    std::array<AccReal, 6> virial{};
+
+    void add_energy(AccReal value) {
+        const AccReal contribution = value - compensation;
+        const AccReal updated = energy + contribution;
+        compensation = (updated - energy) - contribution;
+        energy = updated;
+    }
+};
+
+template <class Evaluate>
+GridIntegral integrate_grid(int nr, AccReal dV, Evaluate evaluate) {
+    constexpr int partitions = 64;
+    std::array<GridIntegral, partitions> partial{};
+    const int count = nr < 4096 ? 1 : partitions;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (count > 1)
+#endif
+    for (int k = 0; k < count; ++k) {
+        GridIntegral local;
+        const int begin = static_cast<long long>(nr) * k / count;
+        const int end = static_cast<long long>(nr) * (k + 1) / count;
+        for (int i = begin; i < end; ++i)
+            local.add_energy(dV * evaluate(i, local.virial));
+        partial[k] = local;
+    }
+    GridIntegral total;
+    for (int k = 0; k < count; ++k) {
+        total.add_energy(partial[k].energy);
+        for (int d = 0; d < 6; ++d)
+            total.virial[d] += partial[k].virial[d];
+    }
+    return total;
+}
+
 // The physical density sphere must be strictly below every even-grid
 // Nyquist plane. This is the PW setup contract; folding two distinct edge
 // modes into one real-grid sample would not be an adjoint projection.
@@ -260,6 +299,8 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
 
     validate_density_modes(ws);
+    if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
+        throw std::invalid_argument("PW XC: select a built-in functional");
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
     if (ws.rho_G.size() != static_cast<std::size_t>(ng))
@@ -304,9 +345,6 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
 
     // ── 2. Pointwise XC (+ flux for GGA) ─────────────────────────────
     const AccReal dV = ws.omega / static_cast<AccReal>(nr);
-    AccReal E_xc = 0;
-    AccReal energy_compensation = 0;
-    std::array<AccReal, 6> virial{};
     auto* fx = flux_x_.data();
     auto* fy = flux_y_.data();
     auto* fz = flux_z_.data();
@@ -314,7 +352,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     const AccReal* gradients[3] = {grad_x_.data(), grad_y_.data(),
                                    grad_z_.data()};
     AccReal* fluxes[3] = {fx, fy, fz};
-    for (int i = 0; i < nr; ++i) {
+    const auto integral = integrate_grid(nr, dV, [&](int i, auto& virial) {
         XcPointInput input;
         input.rho[0] = input.rho[1] = static_cast<double>(rho_r[i]) / 2;
         if (gga)
@@ -324,15 +362,12 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
         const auto point = evaluate_point(xc, gga, input);
         add_point_virial(input, point, dV, virial);
         vxc_r[i] = point.potential[0];
-        const AccReal contribution = point.energy * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
         if (gga)
             for (int d = 0; d < 3; ++d)
                 fluxes[d][i] = point.flux[0][d];
-    }
-    ws.E_xc = E_xc;
+        return point.energy;
+    });
+    ws.E_xc = integral.energy;
 
     // ── 2b. GGA: v_xc -= div(flux) ───────────────────────────────────
     // div flux = Σ_d IFFT( i G_d · FFT(flux_d) ) with FFT normalized 1/N.
@@ -384,7 +419,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     ws.V_xc_r.resize({static_cast<std::size_t>(ws.nr)});
     project_to_base(ws, ws.V_xc_G,
                     {ws.V_xc_r.data(), static_cast<std::size_t>(ws.nr)});
-    virial_ha_ = virial;
+    virial_ha_ = integral.virial;
 }
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
@@ -398,6 +433,8 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
 
     validate_density_modes(ws);
+    if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
+        throw std::invalid_argument("PW XC: select a built-in functional");
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
     for (const auto& channel : ws.rho_spin_G)
@@ -459,9 +496,6 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
 
     AccReal dV = ws.omega / static_cast<AccReal>(nr);
-    AccReal E_xc = 0;
-    AccReal energy_compensation = 0;
-    std::array<AccReal, 6> virial{};
     auto* fx_up = flux_x_.data();
     auto* fy_up = flux_y_.data();
     auto* fz_up = flux_z_.data();
@@ -473,7 +507,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
         {grad_x_.data(), grad_y_.data(), grad_z_.data()},
         {grad_dn_x_.data(), grad_dn_y_.data(), grad_dn_z_.data()}};
     AccReal* fluxes[2][3] = {{fx_up, fy_up, fz_up}, {fx_dn, fy_dn, fz_dn}};
-    for (int i = 0; i < nr; ++i) {
+    const auto integral = integrate_grid(nr, dV, [&](int i, auto& virial) {
         XcPointInput input;
         input.rho[0] = static_cast<double>(rho_up[i]);
         input.rho[1] = static_cast<double>(rho_dn[i]);
@@ -486,16 +520,13 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
         add_point_virial(input, point, dV, virial);
         vxc_up[i] = point.potential[0];
         vxc_dn[i] = point.potential[1];
-        const AccReal contribution = point.energy * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
         if (gga)
             for (int spin = 0; spin < 2; ++spin)
                 for (int d = 0; d < 3; ++d)
                     fluxes[spin][d][i] = point.flux[spin][d];
-    }
-    ws.E_xc = E_xc;
+        return point.energy;
+    });
+    ws.E_xc = integral.energy;
 
     // ── GGA: v_σ -= div(flux_σ) ───────────────────────────────────────
     if (gga) {
@@ -569,7 +600,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     for (int ig = 0; ig < ng; ++ig)
         ws.V_xc_G[ig] =
             AccReal(0.5) * (ws.V_xc_spin_G[0][ig] + ws.V_xc_spin_G[1][ig]);
-    virial_ha_ = virial;
+    virial_ha_ = integral.virial;
 }
 
 void XCBuilder::cache_response_reference(

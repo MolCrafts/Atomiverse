@@ -5,6 +5,7 @@
 ///        frozen-functional path may qualify) and `certify_frozen_derivatives`
 ///        (which force/stress candidates may be published). No SCF.
 #include "atomiverse/core/units.h"
+#include "atomiverse/electronic/smearing.h"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include <algorithm>
 #include <array>
@@ -128,6 +129,69 @@ struct CertificateResources {
     }
 };
 } // namespace
+
+TEST(FrozenFunctionalVirial, FillFinalFdSharesMuAndRetainsSpinTails) {
+    Resources gpu;
+    d::FinalFdStatus outcome{};
+    const std::vector<double> spectrum{-201., -200., -37., -1., 1., 37., 200., 201.};
+    std::vector<double> occupations(8);
+    auto* status = gpu.allocate<d::FinalFdStatus>(1);
+    auto* weights = gpu.allocate<double>(8);
+    d::fill_final_fd({gpu.upload(spectrum), 8}, 4, 2, 4, 1., {weights, 8}, status, gpu.stream);
+    ASSERT_EQ(cudaMemcpyAsync(&outcome, status, sizeof(outcome), cudaMemcpyDeviceToHost, gpu.stream), cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(occupations.data(), weights, 8 * sizeof(double), cudaMemcpyDeviceToHost, gpu.stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(gpu.stream), cudaSuccess);
+    EXPECT_EQ(outcome.converged, 1);
+    EXPECT_DOUBLE_EQ(outcome.mu_ha, 0.);
+    EXPECT_NEAR(outcome.electrons, 4., 1e-10);
+    EXPECT_NEAR(occupations[4], 1. / (1. + std::exp(1.)), 1e-15);
+    EXPECT_NEAR(occupations[5] * std::exp(37.), 1., 1e-14);
+    EXPECT_NEAR(occupations[6] * std::exp(200.), 1., 1e-14);
+    EXPECT_EQ(occupations[7], 0.);
+    EXPECT_NEAR(outcome.entropy,
+                2 * (std::log1p(std::exp(-1.)) + occupations[4]), 1e-14);
+}
+
+TEST(FrozenFunctionalVirial, FillFinalFdRejectsInvalidSpinCapacityBeforeWrite) {
+    Resources gpu;
+    auto* status = gpu.allocate<d::FinalFdStatus>(1);
+    const std::vector<double> spectrum{-.1, .2};
+    auto* levels = gpu.upload(spectrum);
+    std::vector<double> occupations(2, -1.);
+    auto* weights = gpu.upload(occupations);
+    EXPECT_THROW(d::fill_final_fd({levels, 2}, 1, 2, 3, .01, {weights, 2}, status, gpu.stream),
+                 std::runtime_error);
+    EXPECT_THROW(d::fill_final_fd({levels, 1}, 1, 2, 1, .01, {weights, 2}, status, gpu.stream),
+                 std::runtime_error);
+    ASSERT_EQ(cudaMemcpyAsync(occupations.data(), weights, 2 * sizeof(double), cudaMemcpyDeviceToHost, gpu.stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(gpu.stream), cudaSuccess);
+    EXPECT_EQ(occupations, std::vector<double>(2, -1.));
+}
+
+TEST(FrozenFunctionalVirial, FillFinalFdMatchesCpuAcrossStridedSpinSpectra) {
+    constexpr int bands = 301, count = 2 * bands;
+    std::vector<double> levels(count), weights(count, 1.), actual(count);
+    for (int index = 0; index < count; ++index)
+        levels[index] = .003 * (index % bands) + (index < bands ? -.4 : -.25);
+    constexpr auto kind = ATV::electronic::Smearing::fermi_dirac;
+    const double mu = ATV::electronic::find_fermi_level(levels, weights, 245, .01, kind, 1, 1);
+    const auto expected = ATV::electronic::fill_occupations(levels, weights, mu, .01, kind, 1, 1);
+    Resources gpu;
+    auto* status = gpu.allocate<d::FinalFdStatus>(1);
+    auto* occupations = gpu.allocate<double>(count);
+    d::fill_final_fd({gpu.upload(levels), count}, bands, 2, 245, .01,
+                     {occupations, count}, status, gpu.stream);
+    d::FinalFdStatus result{};
+    ASSERT_EQ(cudaMemcpyAsync(&result, status, sizeof(result), cudaMemcpyDeviceToHost, gpu.stream), cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(actual.data(), occupations, count * sizeof(double), cudaMemcpyDeviceToHost, gpu.stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(gpu.stream), cudaSuccess);
+    ASSERT_EQ(result.converged, 1);
+    EXPECT_NEAR(result.mu_ha, mu, 1e-12);
+    EXPECT_NEAR(result.electrons, 245., 1e-10);
+    EXPECT_NEAR(result.entropy, expected.entropy, 1e-10);
+    for (int index = 0; index < count; ++index)
+        EXPECT_NEAR(actual[index], expected.occ[index], 1e-11) << index;
+}
 
 TEST(FrozenFunctionalVirial, ClassifyFrozenSpinDomainAcceptsInteriorDensity) {
     Input interior;

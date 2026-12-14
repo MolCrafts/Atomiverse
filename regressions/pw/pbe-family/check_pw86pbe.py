@@ -1,5 +1,6 @@
-"""Check the four fresh QE captures and time complete periodic participants."""
+"""Check fresh QE captures and time complete CPU and optional CUDA participants."""
 
+import argparse
 from contextlib import redirect_stderr
 from io import StringIO
 import json
@@ -16,62 +17,96 @@ from benchmarks.periodic.adapters import atv_adapter, oracle_adapter
 from benchmarks.periodic.bench_pw import SPEC
 
 
-def sample(run, pattern):
+def sample(run, pattern, spin):
     log = StringIO()
     with redirect_stderr(log):
         start = perf_counter()
-        result = run()
+        try:
+            result = run()
+        except Exception:
+            print(log.getvalue(), file=sys.__stderr__)
+            raise
         elapsed = perf_counter() - start
     iterations = int(re.findall(pattern, log.getvalue())[-1])
+    if spin is not None:
+        match = re.search(r"ATV_PW_DERIVATIVES (\d+) (\d+) (\d+) (\d+)", log.getvalue())
+        if not match or match.groups()[:2] != ("1", "0") or (spin and match.groups()[2:] != ("2", "1")):
+            raise ValueError(f"Expected analytic stress and joint UKS fill, got {match}")
     return result["observables"], elapsed, iterations
 
 
+def speed(elapsed, reference, name):
+    if elapsed <= reference:
+        return f"{reference / elapsed:.2f}x faster than {name}"
+    return f"{elapsed / reference:.2f}x slower than {name}"
+
+
 def main():
-    pins = json.loads(Path(sys.argv[1]).read_text())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pins", type=Path)
+    parser.add_argument("--cuda", action="store_true")
+    args = parser.parse_args()
+    pins = json.loads(args.pins.read_text())
     threads = int(os.environ["OMP_NUM_THREADS"])
     rows = {row.id: row for row in SPEC.rows}
     failures = []
+    backends = ["cpu", "cuda"] if args.cuda else ["cpu"]
     for system in ("si2-rks", "h3-uks"):
-        energies = {}
+        energies = {backend: {} for backend in backends}
         for xc in ("pbe", "pw86pbe"):
             row = rows[f"pw.{system}.{xc}"]
             pin = pins[f"{system}-{xc}"]
             if pin["threads"] != threads or pin["ranks"] != 1:
                 raise ValueError("Inconsistent capture parallelism")
             participants = {p.id: p for p in row.participants}
-            cpu = atv_adapter(row, row.systems[0], participants["atv.cpu"], threads)
-            qe = oracle_adapter(row, row.systems[0], participants["qe.cpu"], threads)
-            times = {"cpu": [], "qe": []}
+            runs = {"qe": oracle_adapter(row, row.systems[0], participants["qe.cpu"], threads)}
+            for backend in backends:
+                runs[backend] = atv_adapter(
+                    row, row.systems[0], participants[f"atv.{backend}"], threads
+                )
+            times = {name: [] for name in runs}
             for repeat in range(4 if xc == "pw86pbe" else 1):
-                reference, tq, iq = sample(qe, r"convergence has been achieved in\s+(\d+)")
-                native, tc, ic = sample(cpu, r"ATV_PW_ITERATIONS (\d+)")
-                delta = {}
-                for check in row.checks:
-                    key = check.observable
-                    for actual, target in ((reference, pin), (native, reference)):
-                        result = compare_values(actual[key], target[key], check.atol, 0)
-                        if not result["pass"]:
-                            failures.append((row.id, repeat, key, result))
-                    delta[key] = result["max_abs_error"]
-                print(json.dumps(dict(case=row.id, repeat=repeat, errors=delta,
-                                      native=native, cpu_s=tc, qe_s=tq,
-                                      cpu_iterations=ic, qe_iterations=iq)), flush=True)
-                if repeat:
-                    times["cpu"].append(tc)
-                    times["qe"].append(tq)
-                energies[xc] = native["energy_hartree"]
+                values = {"pin": pin}
+                for name, run in runs.items():
+                    pattern = (r"convergence has been achieved in\s+(\d+)"
+                               if name == "qe" else r"ATV_PW_ITERATIONS (\d+)")
+                    actual, elapsed, iterations = sample(
+                        run, pattern, None if name == "qe" else system.endswith("uks")
+                    )
+                    values[name] = actual
+                    if repeat:
+                        times[name].append(elapsed)
+                    if name != "qe":
+                        energies[name][xc] = actual["energy_hartree"]
+                    targets = {"qe": ["pin"], "cpu": ["qe"], "cuda": ["qe", "cpu"]}
+                    errors = {}
+                    for target in targets[name]:
+                        errors[target] = {}
+                        for check in row.checks:
+                            key = check.observable
+                            result = compare_values(actual[key], values[target][key], check.atol, 0)
+                            if not result["pass"]:
+                                failures.append((row.id, repeat, name, target, key, result))
+                            errors[target][key] = result["max_abs_error"]
+                    print(json.dumps(dict(case=row.id, repeat=repeat, backend=name,
+                                          errors=errors, values=actual, t_s=elapsed,
+                                          iterations=iterations)), flush=True)
             if xc == "pw86pbe":
-                tc, tq = median(times["cpu"]), median(times["qe"])
-                speed = (f"{tq/tc:.2f}x faster than" if tq >= tc
-                         else f"{tc/tq:.2f}x slower than")
-                print(json.dumps(dict(case=row.id, cpu_median_s=tc, qe_median_s=tq,
-                                      speed=f"{speed} QE", ranks=1, threads=threads)))
+                medians = {name: median(samples) for name, samples in times.items()}
+                speeds = {name: speed(medians[name], medians["qe"], "QE") for name in backends}
+                if args.cuda:
+                    speeds["cuda_vs_cpu"] = speed(medians["cuda"], medians["cpu"], "CPU")
+                print(json.dumps(dict(case=row.id, median_s=medians, speed=speeds,
+                                      ranks=1, threads=threads,
+                                      openblas_threads=os.environ.get("OPENBLAS_NUM_THREADS"))))
         expected = (pins[f"{system}-pw86pbe"]["energy_hartree"]
                     - pins[f"{system}-pbe"]["energy_hartree"])
-        actual = energies["pw86pbe"] - energies["pbe"]
-        print(json.dumps(dict(system=system, qe_delta_ha=expected, cpu_delta_ha=actual)))
-        if abs(expected) <= 2e-5 or actual * expected <= 0 or abs(actual - expected) > 2e-5:
-            failures.append((system, "PW86PBE minus PBE"))
+        for name, energy in energies.items():
+            actual = energy["pw86pbe"] - energy["pbe"]
+            print(json.dumps(dict(system=system, backend=name, qe_delta_ha=expected,
+                                  delta_ha=actual)))
+            if expected >= -2e-5 or actual >= 0 or abs(actual - expected) > 2e-5:
+                failures.append((system, name, "PW86PBE minus PBE"))
     if failures:
         raise SystemExit(f"Failed gates: {failures}")
 

@@ -38,6 +38,7 @@ struct FinalBandState {
     AccReal density_mismatch_l2 = 0;
     AccReal max_local_eigen_residual_ha = 0;
     int local_band_solves = 0;
+    int shared_fills = 0;
     // Call-scoped producer declaration; independent of reference verdict/markers.
     std::optional<FixedSpinOccupations> fixed_spin_occupations;
 };

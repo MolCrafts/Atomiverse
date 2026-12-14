@@ -89,12 +89,20 @@ python3 tools/qe_oracle/inputs/pw-pw86pbe/capture.py --pw /usr/local/bin/pw.x \
 python3 regressions/pw/pbe-family/check_pw86pbe.py "$JOB/pw-pw86pbe-pins.json"
 ```
 
+For a joint CPU and CUDA run, use the CUDA-enabled executable for both
+participants. Set `ATV_BENCH_PERIODIC_CUDA="$ATV_BENCH_PERIODIC"` in the
+environment and append `--cuda` to the checker command. The checker compares
+each CUDA sample with both the CPU result and the live QE result, including
+all Cartesian forces and all six Voigt components.
+
 Wall time covers adapter preparation, process startup, SCF, derivatives,
 output parsing and cleanup in fresh directories. Each PW86PBE participant
 gets one warmup and three measured samples. Report the median. Each PBE
 control gets one sample. Every sample must pass the three absolute gates
-above. PW86PBE minus PBE must exceed 2e−5 Ha in magnitude in QE, agree
-in sign and match within 2e−5 Ha, the sum of the two energy bounds.
+above. The final QE PW86PBE report must include numeric IDs, allowing a
+trailing zero. The QE shift PW86PBE minus PBE must be below −2e−5 Ha.
+Both participants must reproduce its sign and agree within 2e−5 Ha,
+the sum of the two energy bounds.
 
 ### Exchange and derivatives
 
@@ -127,6 +135,52 @@ The strain derivative combines (Vtxc − Exc)/Ω with the grid average of
 `PW/src/stres_gradcorr.f90:stres_gradcorr`. The local law is O(N) on N
 grid points and the spectral operations remain O(N log N). The joint
 force and stress call shares the final bands and ionic sum from one SCF.
+
+### CPU work distribution
+
+Tack profile `c-106c10f4-823` measured 7.976 s for the Si₂ participant
+before CPU optimization. The 23 restricted XC calls took 3.536 s.
+The 256 Davidson sweeps took 2.298 s, including 1.642 s for subspace
+work and 0.654 s for 1840 Hamiltonian applications. Complex FFTs took
+0.547 s. The final derivative phase took 1.798 s and overlaps these counts.
+
+The CPU partitions large XC grids into 64 contiguous ranges. A worker
+accumulates compensated energy and six virial entries while writing the
+potential and flux. Combining partials in range order makes the reduction
+independent of the thread count. For M modes, S subspace vectors and b
+new vectors, the projected matrix only needs the columns V† H V_new.
+The old block is unchanged at fixed H and the remaining rows follow by
+Hermitian symmetry. This costs O(M S b) per expansion instead of O(M S²).
+Independent H applications reuse one aligned complex grid per worker and
+execute the same FFTW plans. The solver retains the residual tolerances,
+two orthogonalization passes and iteration limit.
+
+### CUDA evaluation
+
+The launch selects the original PW86 law before processing the grid. Each
+thread evaluates one double-precision point and replaces its three gradient
+components per spin with the corresponding flux. The density workspace
+stores Cartesian fields as contiguous planes. Per spin, a batch of three
+inverse cuFFT transforms evaluates iGρ and a batch of three forward
+transforms returns the flux to reciprocal space. Only the projected modes
+enter the divergence. The two plans share a stream and reuse three
+half-spectra across spins. Storage is O(N) and the FFT cost is O(N log N).
+
+The frozen XC virial retains the input gradients for contraction. Its
+mixed term is proportional to ∇nα ⊗ ∇nβ + ∇nβ ⊗ ∇nα, so the six independent
+entries determine the full symmetric tensor. Fixed-size CUB block
+reductions accumulate energy and tensor partials and finish them on device.
+For Γ Fermi–Dirac UKS, the SCF saves the first spin’s Ritz vectors and
+accumulates the second spin before restoring the first. This avoids a
+second pair of solves at each iteration. At the final density, solve both
+spin Hamiltonians once and find one μ from Σᵢσ fᵢσ = N. Reconstruct
+nσ(r) = Σᵢ fᵢσ |ψᵢσ(r)|² including the Fermi tails. At stationarity the
+occupation contribution to the Mermin derivative is μ Σᵢσ δfᵢσ = 0.
+Contract the explicit kinetic, Hartree, local, nonlocal, ionic and XC strain
+derivatives once. For B bands and M Fourier modes per spin the saved
+coefficients cost O(BM), and the density transforms cost O(B N log N).
+The checker rejects any numerical stress call and requires two final
+spin solves and one joint fill on H₃.
 
 ### Live QE 7.6 pins, 2026-12-14
 
@@ -246,3 +300,54 @@ Mermin shifts are −0.017399425 Ha for Si₂ and −0.008578015 Ha for H₃.
 - Energy -1.45937915
 - Forces `[[-0.02601218, -0.03908191, -0.02953294], [0.00597687, 0.01476918, 0.012822115], [0.02003531, 0.02431273, 0.016710825]]`
 - Stress `[-0.048858842898461506, 0.015310279350017771, -0.043632689371606866, 0.015100939398485296, 0.00602862334106247, 0.02219462565085335]`
+
+### A100 verification, 2026-12-14
+
+Tack job `c-853991d2-1f8` completed on Lavas with the image above.
+The [fresh capture](pw-pw86pbe-pins.json) includes the input, output and
+executable hashes. Both participants used the same CUDA-enabled executable.
+Every live QE repeat reproduced the captured observables. All participants
+used one rank, four OpenMP threads and one OpenBLAS thread. All 184 scoped
+CTest cases and the adapter unit passed. The 20 Davidson and XCBuilder
+checks also passed with four threads. Removing the gradient mask and
+allowing a name-only QE report each caused its designated unit to fail.
+
+Maximum absolute errors over all samples and coordinates, rounded up.
+The columns use Ha, Ha/Bohr and eV/Å³ respectively. Each stress comparison
+covers xx, yy, zz, xy, xz and yz. No numerical stress call was used.
+
+| Deck | Comparison | Mermin energy | Force | Stress |
+|---|---|---:|---:|---:|
+| Si₂ PBE | CPU vs QE | 1.130e-6 | 5.933e-6 | 3.996e-7 |
+| Si₂ PBE | CUDA vs QE | 1.130e-6 | 5.942e-6 | 3.927e-7 |
+| Si₂ PBE | CUDA vs CPU | 4.295e-10 | 8.536e-9 | 1.373e-8 |
+| Si₂ PW86PBE | CPU vs QE | 1.401e-6 | 6.243e-6 | 1.045e-6 |
+| Si₂ PW86PBE | CUDA vs QE | 1.404e-6 | 6.243e-6 | 1.055e-6 |
+| Si₂ PW86PBE | CUDA vs CPU | 2.369e-9 | 7.026e-9 | 1.305e-8 |
+| H₃ PBE | CPU vs QE | 1.270e-7 | 9.161e-7 | 1.189e-5 |
+| H₃ PBE | CUDA vs QE | 1.192e-7 | 9.127e-7 | 1.187e-5 |
+| H₃ PBE | CUDA vs CPU | 7.770e-9 | 1.123e-8 | 2.744e-8 |
+| H₃ PW86PBE | CPU vs QE | 1.380e-7 | 1.452e-6 | 1.162e-5 |
+| H₃ PW86PBE | CUDA vs QE | 1.344e-7 | 1.455e-6 | 1.159e-5 |
+| H₃ PW86PBE | CUDA vs CPU | 3.618e-9 | 1.386e-8 | 3.408e-8 |
+
+PW86PBE minus PBE shifts in Ha, in QE, CPU and CUDA order, were
+−0.017399425, −0.017399153 and −0.017399151 for Si₂ and
+−0.008578015, −0.008578004 and −0.008578000 for H₃.
+The PBE controls took 35, 22 and 22 iterations for Si₂ and 14, 20 and 20
+for H₃ in the same order.
+
+| PW86PBE | Participant | Iterations | Warmup (s) | Three measured runs (s) | Median (s) |
+|---|---|---:|---:|---|---:|
+| Si₂ | QE | 21 | 3.7437 | 3.7700, 3.8064, 3.8135 | 3.8064 |
+| Si₂ | CPU | 21 | 4.7143 | 4.7145, 4.6914, 4.7003 | 4.7003 |
+| Si₂ | CUDA | 20 | 2.7633 | 2.7414, 2.7399, 2.7288 | 2.7399 |
+| H₃ | QE | 14 | 6.3256 | 6.1245, 6.1851, 6.5850 | 6.1851 |
+| H₃ | CPU | 20 | 0.8138 | 0.8155, 0.8264, 0.8174 | 0.8174 |
+| H₃ | CUDA | 20 | 1.1196 | 1.1335, 1.0892, 1.1139 | 1.1139 |
+
+For Si₂, CPU was 1.23x slower than QE. CUDA was 1.39x faster than QE
+and 1.72x faster than CPU. For H₃, CPU was 7.57x faster than QE.
+CUDA was 5.55x faster than QE and 1.36x slower than CPU.
+At these CPU medians the CUDA ceilings are 2.3502 s and 0.4087 s.
+The Si₂ CPU ceiling against QE is 3.1720 s.

@@ -61,13 +61,14 @@ def _observables(energy: float, forces: list, stress: list, n: int, lanes: int) 
 
 
 def check_qe_xc(output: str, xc: str) -> str:
-    """Validate the final XC report, including QE's optional six numeric IDs."""
+    """Validate the final XC report, require numeric IDs for PW86PBE."""
     reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.I)
     if not reports or reports[-1].split()[0].upper() != xc.upper():
         raise ScientificFailure(f"Expected final QE functional {xc}, got {reports[-1:]}")
     report = reports[-1].strip()
     ids = {"PW86PBE": [1, 4, 21, 4, 0, 0], "PBE": [1, 4, 3, 4, 0, 0]}
-    if xc in ids and "(" in report:
+    xc = xc.upper()
+    if xc == "PW86PBE" or (xc in ids and "(" in report):
         actual = [int(i) for i in re.findall(r"\d+", report.partition("(")[2])]
         if actual not in (ids[xc], [*ids[xc], 0]):
             raise ScientificFailure(f"Unexpected QE functional IDs in {report}")

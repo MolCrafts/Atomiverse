@@ -306,10 +306,10 @@ DeviceDensity::DeviceDensity(
     if (pulay_depth < 1)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: pulay_depth must be >= 1");
-    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::is_pbe_family(xc_))
+    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc_))
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: device XC supports LSDA, "
-            "PBE, PBEsol, revPBE and RPBE");
+            "PBE, PBEsol, revPBE, RPBE and PW86PBE");
     if (ng0_ <= 0 || nr_ <= 0 || nc_ <= 0)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: the assembled problem has an "
@@ -368,7 +368,7 @@ DeviceDensity::DeviceDensity(
         d_gram_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(depth_)
                                                    * depth_);
         d_coeff_ = device_alloc<double>(static_cast<size_t>(depth_));
-        d_half_ = device_alloc<cufftDoubleComplex>(xc_nc);
+        d_half_ = device_alloc<cufftDoubleComplex>((gga_ ? 3 : 1) * xc_nc);
         d_rho_r_in_ = device_alloc<double>(xc_nr);
         d_rho_r_acc_ = device_alloc<double>(nr);
         d_V_xc_r_ = device_alloc<double>(xc_nr);
@@ -385,14 +385,19 @@ DeviceDensity::DeviceDensity(
             d_gy_ = device_alloc<double>(ng);
             d_gz_ = device_alloc<double>(ng);
             d_sph_ = device_alloc<cufftDoubleComplex>(ng);
-            d_grad_x_r_ = device_alloc<double>(xc_nr);
-            d_grad_y_r_ = device_alloc<double>(xc_nr);
-            d_grad_z_r_ = device_alloc<double>(xc_nr);
+            int dims[] = {xc_fft_.nz(), xc_fft_.ny(), xc_fft_.nx()};
+            int half[] = {dims[0], dims[1], dims[2] / 2 + 1};
+            if (cufftPlanMany(&gradient_plan_, 3, dims, half, 1, xc_fft_.nc(),
+                              dims, 1, xc_fft_.nr(), CUFFT_Z2D, 3) != CUFFT_SUCCESS
+                || cufftPlanMany(&flux_plan_, 3, dims, dims, 1, xc_fft_.nr(),
+                                 half, 1, xc_fft_.nc(), CUFFT_D2Z, 3) != CUFFT_SUCCESS
+                || cufftSetStream(gradient_plan_, stream_) != CUFFT_SUCCESS
+                || cufftSetStream(flux_plan_, stream_) != CUFFT_SUCCESS)
+                throw std::runtime_error("PW Cartesian XC FFT plan setup failed");
+            d_grad_r_ = device_alloc<double>(3 * xc_nr);
             d_div_r_ = device_alloc<double>(xc_nr);
             if (spin_) {
-                d_grad_dn_x_r_ = device_alloc<double>(xc_nr);
-                d_grad_dn_y_r_ = device_alloc<double>(xc_nr);
-                d_grad_dn_z_r_ = device_alloc<double>(xc_nr);
+                d_grad_dn_r_ = device_alloc<double>(3 * xc_nr);
                 d_div_dn_r_ = device_alloc<double>(xc_nr);
             }
         }
@@ -550,13 +555,13 @@ void DeviceDensity::free_all() {
     device_free(d_gy_);
     device_free(d_gz_);
     device_free(d_sph_);
-    device_free(d_grad_x_r_);
-    device_free(d_grad_y_r_);
-    device_free(d_grad_z_r_);
+    if (gradient_plan_)
+        cufftDestroy(gradient_plan_);
+    if (flux_plan_)
+        cufftDestroy(flux_plan_);
+    device_free(d_grad_r_);
+    device_free(d_grad_dn_r_);
     device_free(d_div_r_);
-    device_free(d_grad_dn_x_r_);
-    device_free(d_grad_dn_y_r_);
-    device_free(d_grad_dn_z_r_);
     device_free(d_div_dn_r_);
     device_free(d_spin_residual_);
     device_free(d_spin_input_);
@@ -583,6 +588,44 @@ void DeviceDensity::hartree() {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+void DeviceDensity::gradients(const cufftDoubleComplex* density, double* fields) {
+    const double* g[] = {d_gx_, d_gy_, d_gz_};
+    const size_t nc = xc_fft_.nc();
+    for (int d = 0; d < 3; ++d) {
+        pw_mul_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+            density, g[d], ng0_, d_sph_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        scatter_g_to_halfcomplex(d_sph_, d_h_, d_k_, d_l_, ng0_, d_half_ + d * nc,
+                                 xc_fft_.nx(), xc_fft_.ny(), xc_fft_.nz(), stream_);
+    }
+    // All three spectra are disposable, so Z2D can overwrite them directly.
+    if (cufftExecZ2D(gradient_plan_, d_half_, fields) != CUFFT_SUCCESS)
+        throw std::runtime_error("PW XC gradient FFT failed");
+}
+
+void DeviceDensity::subtract_divergence(double* flux, cufftDoubleComplex* spectrum,
+                                        double* divergence, double* potential) {
+    const double* g[] = {d_gx_, d_gy_, d_gz_};
+    const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
+    const size_t nc = xc_fft_.nc();
+    const int nr = xc_fft_.nr();
+    if (cufftExecD2Z(flux_plan_, flux, d_half_) != CUFFT_SUCCESS)
+        throw std::runtime_error("PW XC flux FFT failed");
+    ATV_CUDA_CHECK(cudaMemsetAsync(spectrum, 0, ng0_ * sizeof(*spectrum), stream_));
+    for (int d = 0; d < 3; ++d) {
+        gather_halfcomplex_to_g(d_half_ + d * nc, d_h_, d_k_, d_l_, ng0_, d_sph_,
+                                nx, ny, nz, 1.0 / nr, stream_);
+        pw_axpy_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+            d_sph_, g[d], ng0_, spectrum);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+    scatter_g_to_halfcomplex(spectrum, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny,
+                             nz, stream_);
+    xc_fft_.c2r(d_half_, divergence);
+    pw_sub_kernel<<<n_blocks(nr), kBlock, 0, stream_>>>(potential, divergence, nr);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
 void DeviceDensity::exchange_correlation() {
     const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
@@ -596,50 +639,20 @@ void DeviceDensity::exchange_correlation() {
     xc_fft_.c2r(d_half_, d_rho_r_in_);
 
     if (gga_) {
-        // ── Spectral ∇ρ: ∂_dρ(r) = c2r[ i G_d ρ(G) ], per axis ──
-        double* grad_r[3] = {d_grad_x_r_, d_grad_y_r_, d_grad_z_r_};
-        const double* gcart[3] = {d_gx_, d_gy_, d_gz_};
-        for (int d = 0; d < 3; ++d) {
-            pw_mul_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                d_rho_G_, gcart[d], ng0_, d_sph_);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            scatter_g_to_halfcomplex(d_sph_, d_h_, d_k_, d_l_, ng0_, d_half_,
-                                     nx, ny, nz, stream_);
-            xc_fft_.c2r(d_half_, grad_r[d]);
-        }
+        gradients(d_rho_G_, d_grad_r_);
 
         // Pointwise closed-shell PBE: local v_ρ, ε_xc, and the flux written
         // over the gradient arrays. E_xc quadrature exactly as the LSDA path
         // (dV = Ω/nr); the CPU accumulates it in the same grid loop, BEFORE
         // the divergence correction, and ε_xc is untouched by it.
-        ::ATV::cuda::xc::xc_pbe_grid(xc_, d_rho_r_in_, d_grad_x_r_, d_grad_y_r_,
-                                     d_grad_z_r_, d_V_xc_r_, d_exc_r_, nr,
+        ::ATV::cuda::xc::xc_pbe_grid(xc_, d_rho_r_in_, d_grad_r_, d_grad_r_ + nr,
+                                     d_grad_r_ + 2ULL * nr, d_V_xc_r_, d_exc_r_, nr,
                                      stream_);
         ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr,
                                    omega_ / static_cast<double>(nr),
                                    d_scalars_ + 0, d_xc_partials_, stream_);
 
-        // ── v_xc −= ∇·flux, via div(G) = Σ_d i G_d flux_d(G) ──
-        // d_V_xc_G_ is the accumulation scratch here, exactly as the CPU
-        // reuses ws.V_xc_G — it is overwritten by the final r2c gather below.
-        ATV_CUDA_CHECK(cudaMemsetAsync(
-            d_V_xc_G_, 0,
-            static_cast<size_t>(ng0_) * sizeof(cufftDoubleComplex), stream_));
-        for (int d = 0; d < 3; ++d) {
-            xc_fft_.r2c(grad_r[d], d_half_); // grad_r now holds flux_d
-            gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, d_sph_, nx,
-                                    ny, nz, 1.0 / static_cast<double>(nr),
-                                    stream_);
-            pw_axpy_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                d_sph_, gcart[d], ng0_, d_V_xc_G_);
-            ATV_CUDA_CHECK(cudaGetLastError());
-        }
-        scatter_g_to_halfcomplex(d_V_xc_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx,
-                                 ny, nz, stream_);
-        xc_fft_.c2r(d_half_, d_div_r_);
-        pw_sub_kernel<<<n_blocks(nr), kBlock, 0, stream_>>>(d_V_xc_r_, d_div_r_,
-                                                            nr);
-        ATV_CUDA_CHECK(cudaGetLastError());
+        subtract_divergence(d_grad_r_, d_V_xc_G_, d_div_r_, d_V_xc_r_);
     } else {
         // Pointwise LSDA + the E_xc quadrature (dV = Ω/nr, as on the CPU).
         ::ATV::cuda::xc::xc_lsda_grid(d_rho_r_in_, d_V_xc_r_, d_exc_r_, nr,
@@ -1030,7 +1043,7 @@ void DeviceDensity::exchange_correlation_spin() {
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
             "not a spin density object");
-    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::is_pbe_family(xc_))
+    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc_))
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
             "only LSDA and the PBE family are implemented");
@@ -1047,59 +1060,23 @@ void DeviceDensity::exchange_correlation_spin() {
     }
 
     if (gga_) {
-        // ── Spectral ∇ρ_σ: ∂_d ρ_σ(r) = c2r[i G_d ρ_σ(G)] ──
-        // α → d_grad_*; β → d_grad_dn_*.
-        double* grad_up[3] = {d_grad_x_r_, d_grad_y_r_, d_grad_z_r_};
-        double* grad_dn[3] = {d_grad_dn_x_r_, d_grad_dn_y_r_, d_grad_dn_z_r_};
-        const double* gcart[3] = {d_gx_, d_gy_, d_gz_};
-        for (int s = 0; s < 2; ++s) {
-            double** gcomp = (s == 0) ? grad_up : grad_dn;
-            for (int d = 0; d < 3; ++d) {
-                pw_mul_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                    d_rho_spin_G_[s], gcart[d], ng0_, d_sph_);
-                ATV_CUDA_CHECK(cudaGetLastError());
-                scatter_g_to_halfcomplex(d_sph_, d_h_, d_k_, d_l_, ng0_,
-                                         d_half_, nx, ny, nz, stream_);
-                xc_fft_.c2r(d_half_, gcomp[d]);
-            }
-        }
+        gradients(d_rho_spin_G_[0], d_grad_r_);
+        gradients(d_rho_spin_G_[1], d_grad_dn_r_);
 
         // Pointwise collinear PBE + flux assembly (grads → fluxes).
         // E_xc uses local ε_xc before the divergence correction (CPU order).
         ::ATV::cuda::xc::xc_pbe_spin_grid(
-            xc_, d_rho_spin_r_[0], d_rho_spin_r_[1], d_grad_x_r_, d_grad_y_r_,
-            d_grad_z_r_, d_grad_dn_x_r_, d_grad_dn_y_r_, d_grad_dn_z_r_,
+            xc_, d_rho_spin_r_[0], d_rho_spin_r_[1], d_grad_r_, d_grad_r_ + nr,
+            d_grad_r_ + 2ULL * nr, d_grad_dn_r_, d_grad_dn_r_ + nr, d_grad_dn_r_ + 2ULL * nr,
             d_V_xc_spin_r_[0], d_V_xc_spin_r_[1], d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy_spin(d_rho_spin_r_[0], d_rho_spin_r_[1],
                                         d_exc_r_, nr, dV, d_scalars_ + 0,
                                         d_xc_partials_, stream_);
 
-        // ── v_σ −= ∇·flux_σ ──
-        double* flux_up[3] = {d_grad_x_r_, d_grad_y_r_, d_grad_z_r_};
-        double* flux_dn[3] = {d_grad_dn_x_r_, d_grad_dn_y_r_, d_grad_dn_z_r_};
-        double* div_buf[2] = {d_div_r_, d_div_dn_r_};
-        for (int s = 0; s < 2; ++s) {
-            double** flux = (s == 0) ? flux_up : flux_dn;
-            ATV_CUDA_CHECK(cudaMemsetAsync(d_V_xc_spin_G_[s], 0,
-                                           static_cast<size_t>(ng0_)
-                                               * sizeof(cufftDoubleComplex),
-                                           stream_));
-            for (int d = 0; d < 3; ++d) {
-                xc_fft_.r2c(flux[d], d_half_);
-                gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, d_sph_,
-                                        nx, ny, nz,
-                                        1.0 / static_cast<double>(nr), stream_);
-                pw_axpy_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                    d_sph_, gcart[d], ng0_, d_V_xc_spin_G_[s]);
-                ATV_CUDA_CHECK(cudaGetLastError());
-            }
-            scatter_g_to_halfcomplex(d_V_xc_spin_G_[s], d_h_, d_k_, d_l_, ng0_,
-                                     d_half_, nx, ny, nz, stream_);
-            xc_fft_.c2r(d_half_, div_buf[s]);
-            pw_sub_kernel<<<n_blocks(nr), kBlock, 0, stream_>>>(
-                d_V_xc_spin_r_[s], div_buf[s], nr);
-            ATV_CUDA_CHECK(cudaGetLastError());
-        }
+        subtract_divergence(d_grad_r_, d_V_xc_spin_G_[0], d_div_r_,
+                            d_V_xc_spin_r_[0]);
+        subtract_divergence(d_grad_dn_r_, d_V_xc_spin_G_[1], d_div_dn_r_,
+                            d_V_xc_spin_r_[1]);
 
         // Double-counting ∫(ρ↑V↑+ρ↓V↓) uses the FULL functional derivative
         // (local + div), matching CPU step_spin after the GGA correction.

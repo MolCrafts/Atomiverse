@@ -270,6 +270,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
         const auto fill = electronic::fill_occupations(
             spectrum, weights, result.auxiliary_mu_ha, width, method.smearing,
             method.mp_order, degeneracy);
+        ++result.shared_fills;
         result.auxiliary_entropy = fill.entropy;
         result.auxiliary_electron_count = fill.n_occ;
         for (auto& block : result.local_blocks) {

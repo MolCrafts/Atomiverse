@@ -427,13 +427,8 @@ static void pbe_exchange_spin(double rho_s, double rho13, double sigma_ss,
     const double mu = params.mu, kappa = params.kappa;
     using ATV::electronic::ExchangeEnhancement;
     if (params.enhancement == ExchangeEnhancement::PW86) {
-        // QE gcx_spin masks only the correction. Keep Slater exchange.
-        if (rho_s <= 1e-10 || sigma_ss <= 1e-20) {
-            Fx = 1.0;
-            dFx_ds2 = 0.0;
-        } else {
-            ATV::electronic::internal::pw86_enhancement(s2, Fx, dFx_ds2);
-        }
+        ATV::electronic::internal::pw86_enhancement(rho_s, sigma_ss, s2, Fx,
+                                                     dFx_ds2);
     } else if (params.enhancement == ExchangeEnhancement::Exponential) {
         // RPBE: F = 1 + κ (1 − exp(−μ s² / κ));  dF/ds² = μ exp(−μ s² / κ)
         const double expm = std::exp(-mu * s2 / kappa);
@@ -1040,7 +1035,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         out.energy_density = p.energy_density;
         out.vrho_alpha = p.vrho_a;
         out.vrho_beta = p.vrho_b;
-    } else if (is_pbe_family(type) || type == XCType::PW86PBE) {
+    } else if (has_pbe_correlation(type)) {
         // PBE family = PW92 LDA base + gradient corrections. Do NOT clamp
         // per-spin densities to kRhoMin here -- inflating rho_s = 0 to 1e-12
         // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has

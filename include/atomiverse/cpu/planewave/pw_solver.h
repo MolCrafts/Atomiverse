@@ -74,6 +74,16 @@ struct PWResult {
     /// @brief k-points owned by THIS rank under the round-robin MPI
     ///        distribution. Serial (or MPI inactive): equals `n_kpts`.
     int n_kpts_local = 0;
+    /// @brief Projector forces [Ha/Bohr], atom-major xyz, on host band-force requests.
+    std::vector<double> nonlocal_forces;
+    /// @brief Whether the request completed an analytic stress contraction.
+    bool analytic_stress = false;
+    /// @brief Numerical stress evaluations for this request.
+    int numerical_stress_calls = 0;
+    /// @brief Certified spin solves in the auxiliary Gamma sweep.
+    int final_spin_solves = 0;
+    /// @brief Joint Fermi fills in the auxiliary Gamma sweep.
+    int shared_fills = 0;
 };
 
 /// @brief Concrete plane-wave DFT method — `cpu::Driver<pw::Phase>` loop node.

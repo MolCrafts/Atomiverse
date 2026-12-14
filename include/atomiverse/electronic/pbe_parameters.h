@@ -43,7 +43,14 @@ namespace internal {
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline void pw86_enhancement(double t, double& value, double& derivative) {
+inline void pw86_enhancement(double rho_s, double sigma_ss, double t,
+                             double& value, double& derivative) {
+    // QE gcx_spin masks only the gradient correction, keeping Slater exchange.
+    if (rho_s <= 1e-10 || sigma_ss <= 1e-20) {
+        value = 1.0;
+        derivative = 0.0;
+        return;
+    }
     const double p = 1.0 + t * (1.296 + t * (14.0 + 0.2 * t));
     value = std::pow(p, 1.0 / 15.0);
     derivative = (value / p) * (1.296 + t * (28.0 + 0.6 * t)) / 15.0;

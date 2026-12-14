@@ -331,7 +331,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only or xc == "PW86PBE"
+                            if cpu_only
                             else [
                                 Participant(
                                     id="atv.cuda",

@@ -74,16 +74,16 @@ namespace {
 bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
                                 cpu::xc::XCType type,
                                 const cpu::pw::internal::PWSetup& p,
-                                int multiplicity) noexcept {
+                                int multiplicity, double width_ha) noexcept {
     const long long mag = static_cast<long long>(multiplicity) - 1;
     const bool nonempty_fixed_spin =
         spin && filling == electronic::Smearing::none && mag >= 0
         && mag < p.ions.n_elec && (p.ions.n_elec + mag) % 2 == 0;
-    return ((!spin
-             && (filling == electronic::Smearing::none
-                 || filling == electronic::Smearing::fermi_dirac))
+    return ((!spin && filling == electronic::Smearing::none)
+            || (filling == electronic::Smearing::fermi_dirac
+                && std::isfinite(width_ha) && width_ha > 0)
             || nonempty_fixed_spin)
-           && (type == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(type))
+           && (type == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(type))
            && p.mesh.kg.kpoints.size() == 1 && p.mesh.gv_k.size() == 1
            && p.mesh.gv_k[0].kvec.norm_squared() == 0;
 }
@@ -263,10 +263,10 @@ void PW::validate_members() const {
         throw std::logic_error("cuda::pw::PW: moved-from method has no loop");
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
-    if (xc != cpu::xc::XCType::LSDA && !cpu::xc::is_pbe_family(xc))
+    if (xc != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
             "cuda::pw::PW::run: device XC supports LSDA, PBE, PBEsol, "
-            "revPBE and RPBE");
+            "revPBE, RPBE and PW86PBE");
     if (spin_polarized && multiplicity < 1)
         throw std::invalid_argument(
             "cuda::pw::PW::run: multiplicity must be >= 1 when "
@@ -275,7 +275,8 @@ void PW::validate_members() const {
         throw std::invalid_argument(
             "cuda::pw::PW::run: multiplicity != 1 requires spin_polarized. "
             "Set spin_polarized=true for collinear UKS, or multiplicity=1.");
-    if (smearing != ATV::electronic::Smearing::none && !(degauss > 0.0))
+    if (smearing != ATV::electronic::Smearing::none
+        && (!std::isfinite(degauss) || !(degauss > 0.0)))
         throw std::invalid_argument(
             "cuda::pw::PW::run: degauss must be > 0 [Ry] when smearing is "
             "enabled");
@@ -470,13 +471,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
                          ws.wfc);
     const bool frozen_slice = frozen_functional_admitted(
-        spin_polarized, smearing, xc, prob, multiplicity);
+        spin_polarized, smearing, xc, prob, multiplicity, degauss_ha);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
             frame, prob.ions, prob.gv0, prob.mesh.gv_k[0], n_bands, xc,
-            smearing, degauss_ha,
-            spin_polarized
+            smearing, degauss_ha, spin_polarized,
+            spin_polarized && !use_smear
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
@@ -492,6 +493,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
     AccReal mu_ha = 0, n_occ_total = 0;
     if (spin_polarized && use_smear) {
+        const bool gamma_fd = frozen_slice && smear_kind == electronic::Smearing::fermi_dirac;
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
         loop_->veff = [&](int iter) {
@@ -505,6 +507,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
                     solver.solve(ws.eigenvalues, 40);
+                    if (gamma_fd && s == 0)
+                        solver.stash_ritz();
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -538,12 +542,18 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             entropy_sum = 0;
             n_up = 0;
             n_dn = 0;
-            for (int s = 0; s < 2; ++s) {
-                den.assemble_veff_spin(s);
+            for (int channel = 0; channel < 2; ++channel) {
+                const int s = gamma_fd ? 1 - channel : channel;
+                if (!gamma_fd)
+                    den.assemble_veff_spin(s);
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    if (!gamma_fd) {
+                        solver.bind_kpoint(ik);
+                        solver.solve(ws.eigenvalues, 40);
+                    } else if (s == 0) {
+                        solver.load_ritz(ik);
+                    }
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =
@@ -564,8 +574,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                         n_up += n_s;
                     else
                         n_dn += n_s;
-                    solver.accumulate_density(w, omega_bohr, fill.occ.data(),
-                                              nb);
+                    if (gamma_fd)
+                        solver.accumulate_final_density(w, omega_bohr, fill.occ);
+                    else
+                        solver.accumulate_density(w, omega_bohr, fill.occ.data(), nb);
                 }
                 den.collect_spin_out(s);
             }
@@ -828,17 +840,25 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr);
-        if (status == internal::FrozenFinishResult::complete)
+        if (status == internal::FrozenFinishResult::complete) {
+            auto outcome = frozen->candidate().outcome;
+            result_.analytic_stress = outcome.stress_requested && outcome.published;
+            result_.final_spin_solves = outcome.final_spin_solves;
+            result_.shared_fills = outcome.shared_fills;
+            result_.nonlocal_forces = std::move(outcome.nonlocal_forces);
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
+        }
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state
         // stress then force ordering, and stage both candidates before commit.
-        if (stress_out)
+        if (stress_out) {
+            ++result_.numerical_stress_calls;
             legacy_sigma = internal::pw_stress_from_state(
                 frame, *this, prob.strain_reference(), den, n_alpha, n_beta);
+        }
         if (forces_out || force_target)
             legacy_force = internal::pw_forces_analytic_impl(
                 frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
@@ -855,10 +875,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     }
     // Both derivatives consume this same solve, before its device state is freed.
     // The stress capture must precede the force epilogue's refreshed potentials.
-    if (stress_out)
+    if (stress_out) {
+        ++result_.numerical_stress_calls;
         *stress_out = internal::pw_stress_from_state(
             frame, *this, prob.strain_reference(), den,
             spin_polarized ? n_alpha : -1, spin_polarized ? n_beta : -1);
+    }
     if (forces_out || force_target) {
         auto force = internal::pw_forces_analytic_impl(
             frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
@@ -925,12 +947,24 @@ PWResult& PW::run(cpu::Frame& frame) {
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
+    return publish_forces_(frame, false);
+}
+PWResult& PW::forces_and_stress(cpu::Frame& frame) {
+    return publish_forces_(frame, true);
+}
+PWResult& PW::publish_forces_(cpu::Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return forces(native); });
+            [&](cpu::Frame& native) -> PWResult& {
+                return publish_forces_(native, with_stress);
+            });
     std::vector<std::array<double, 3>> force;
-    standalone_(frame, &force, nullptr);
+    std::array<double, 6> sigma{};
+    standalone_(frame, &force, with_stress ? &sigma : nullptr);
+    if (with_stress)
+        for (std::size_t i = 0; i < sigma.size(); ++i)
+            frame.meta.get(kStress)[i] = sigma[i] * frame.box.volume();
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i) {

@@ -99,6 +99,8 @@ class DeviceBandSolver {
 
     /// @brief Stream every band-side launch uses (never the default stream).
     cudaStream_t stream() const { return stream_; }
+    const double* device_eigenvalues() const { return d_eig_; }
+    const int* device_grid_indices() const { return d_idx_; }
 
     /// @brief Bind the device grids owned by `internal::DeviceDensity`.
     ///
@@ -184,7 +186,8 @@ class DeviceBandSolver {
     // Final-state density: every nonzero finite occupation participates,
     // including tails below the legacy SCF accumulation threshold.
     void accumulate_final_density(AccReal weight, AccReal omega,
-                                  std::span<const AccReal> occupations);
+                                  std::span<const AccReal> occupations,
+                                  const cufftDoubleComplex* saved = nullptr);
 
     /// @brief Allocate the per-k Ritz cache (metallic multi-k density rebuild).
     ///
@@ -263,7 +266,8 @@ class DeviceBandSolver {
     int n_bands_;
     void accumulate_fractional_density_(AccReal weight, AccReal omega,
                                         const AccReal* occupations, int count,
-                                        bool exact);
+                                        bool exact,
+                                        const cufftDoubleComplex* coefficients);
 
     int ng_ = 0;       ///< G-sphere size of the bound k-point.
     int n_proj_ = 0;   ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).

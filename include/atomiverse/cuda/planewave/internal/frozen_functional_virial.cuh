@@ -47,12 +47,20 @@ struct FrozenFunctionalOutcome {
          published = false;
     FrozenSpinDomainStatus spin_domain{};
     bool spin_domain_evaluated = false, legacy_fallback = false;
-    int spin_channels = 1;
+    int spin_channels = 1, final_spin_solves = 0, shared_fills = 0;
+    std::vector<double> nonlocal_forces;
     std::array<FinalBandStatus, 2> spin_auxiliary{};
-    std::array<double, 2> fixed_device_f_count{}, spin_orbital_electrons{},
+    std::array<double, 2> spin_device_f_count{}, spin_orbital_electrons{},
         spin_rho_G0_electrons{};
     bool fixed_spin_prefix_exact = false;
 };
+struct FinalFdStatus {
+    double mu_ha, electrons, entropy;
+    int converged;
+};
+void fill_final_fd(std::span<const double> spectrum, int bands, int channels,
+                   int electrons, double width_ha, std::span<double> occupation,
+                   FinalFdStatus* status, cudaStream_t stream);
 // Method-private bounded read-only views. Buffers are owned by this workspace;
 // all views expire before solver/density/borrowed stream destruction. Never Frame state.
 struct FrozenCandidateView {
@@ -66,7 +74,7 @@ struct FrozenCandidateView {
     std::optional<FixedSpinOccupations> fixed_spin;
     int live_bands = 0;
 };
-// Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family only. The caller skips construction entirely for energy-only.
+// Gamma RKS/UKS fixed or FD LSDA/PBE-family only. Fixed UKS needs both channels.
 // Cold radial/Ewald preparation is host work. finish performs one fresh final
 // band sweep plus its actual Hpsi certification, then requested force/virial work.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
@@ -82,7 +90,7 @@ class FrozenFunctionalWorkspace {
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
         const cpu::pw::internal::GVectorList& gamma_modes, int bands,
-        cpu::xc::XCType, electronic::Smearing, double width_ha,
+        cpu::xc::XCType, electronic::Smearing, double width_ha, bool polarized,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
         bool stress);
     ~FrozenFunctionalWorkspace();

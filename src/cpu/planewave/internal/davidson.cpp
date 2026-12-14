@@ -12,6 +12,9 @@
 #include <complex>
 #include <cstring>
 #include <fftw3.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <stdexcept>
 #include <vector>
 #include <xtensor-blas/xblas.hpp>
@@ -65,6 +68,22 @@ void extract_from_fft(const PWWorkspace& ws, const fftw_complex* psi_fft,
     }
 }
 
+// Reject malformed projectors before entering the parallel band loop.
+void validate_projectors(const PWWorkspace& ws) {
+    const int ng = ws.n_g;
+    for (const auto& atom_proj : ws.kb_proj)
+        for (const auto& projector : atom_proj) {
+            const int nm = n_m_for_l(projector.l);
+            if (projector.l < 0 || projector.l > 2
+                || projector.beta_G.dimension() != 2
+                || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
+                || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))
+                throw std::invalid_argument(
+                    "PW Hamiltonian: KB columns must be prepared for the "
+                    "current k-sphere");
+        }
+}
+
 // ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
 
 void apply_hamiltonian(const PWWorkspace& ws,
@@ -97,13 +116,6 @@ void apply_hamiltonian(const PWWorkspace& ws,
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
-            if (projector.l < 0 || projector.l > 2
-                || projector.beta_G.dimension() != 2
-                || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
-                || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))
-                throw std::invalid_argument(
-                    "PW Hamiltonian: KB columns must be prepared for the "
-                    "current k-sphere");
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
@@ -130,20 +142,29 @@ void apply_hamiltonian(const PWWorkspace& ws,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
+    validate_projectors(ws);
     apply_hamiltonian(ws, psi_g, hpsi_g, work_buf);
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
+    validate_projectors(ws);
     apply_hamiltonian(ws, psi_g, hpsi_g, buf.data());
 }
 
 // ── Public interface ──
 
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
-    if (ws.nr > 0)
-        work_buf_.resize(static_cast<std::size_t>(ws.nr));
+    if (ws.nr <= 0)
+        return;
+    int workers = 1;
+#ifdef _OPENMP
+    workers = std::min(n_bands_, omp_get_max_threads());
+#endif
+    work_buf_.resize(workers);
+    for (auto& buffer : work_buf_)
+        buffer.resize(static_cast<std::size_t>(ws.nr));
 }
 
 void DavidsonSolver::step(PWWorkspace& ws) {
@@ -155,9 +176,9 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     // FFT work buffer for H·ψ — pre-allocated in prepare(); guard against
     // direct low-level use that skipped prepare().
-    if (work_buf_.size() < static_cast<std::size_t>(nr))
-        work_buf_.resize(static_cast<std::size_t>(nr));
-    auto* work_buf = work_buf_.data();
+    if (work_buf_.empty() || work_buf_.front().size() != std::size_t(nr))
+        prepare(ws);
+    validate_projectors(ws);
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
     std::vector<std::complex<AccReal>> sub_vectors;
@@ -165,37 +186,55 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                                         ws.wfc, nb, sub_vectors);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
-    std::vector<bool> H_computed(n_sub, false);
+    int computed = 0;
+    linalg::CplxMatrix projected;
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
-        // Compute H·v_j for new subspace vectors
-        for (int j = 0; j < n_sub; ++j) {
-            if (H_computed[j])
-                continue;
+        // New basis columns form a contiguous block. FFTW new-array
+        // execution shares a read-only plan, with one aligned grid per worker.
+        const int added = n_sub - computed;
+#ifdef _OPENMP
+        const int workers = std::min(added, int(work_buf_.size()));
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
+#endif
+        for (int j = computed; j < n_sub; ++j) {
+            int worker = 0;
+#ifdef _OPENMP
+            worker = omp_get_thread_num();
+#endif
             apply_hamiltonian(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
-                              work_buf);
-            H_computed[j] = true;
+                              work_buf_[worker].data());
         }
 
-        // Rows hold basis vectors. Hs = V^dagger H V in the physical
-        // column-vector convention; only the first factor is conjugated.
+        // H is fixed within a step. Reuse the old Hermitian block and
+        // project only HV_new against the full basis, including V_new.
         const std::array<std::size_t, 2> shape{static_cast<std::size_t>(n_sub),
                                                static_cast<std::size_t>(ng)};
         const auto V = xt::adapt(sub_vectors, shape);
         const auto HV = xt::adapt(H_sub_vectors, shape);
-        linalg::CplxMatrix Hs = xt::linalg::dot(xt::conj(V), xt::transpose(HV));
-        for (int mu = 0; mu < n_sub; ++mu) {
-            Hs(mu, mu) = {Hs(mu, mu).real(), 0};
-            for (int nu = mu + 1; nu < n_sub; ++nu)
+        const std::array<std::size_t, 2> block_shape{std::size_t(added), shape[1]};
+        const auto fresh = xt::adapt(H_sub_vectors.data() + computed * shape[1],
+                                     block_shape);
+        const auto columns = xt::linalg::dot(xt::conj(V), xt::transpose(fresh));
+        auto Hs = linalg::CplxMatrix::from_shape({shape[0], shape[0]});
+        for (int mu = 0; mu < computed; ++mu)
+            std::copy_n(&projected(mu, 0), computed, &Hs(mu, 0));
+        for (int nu = computed; nu < n_sub; ++nu) {
+            Hs(nu, nu) = {columns(nu, nu - computed).real(), 0};
+            for (int mu = 0; mu < nu; ++mu) {
+                Hs(mu, nu) = columns(mu, nu - computed);
                 Hs(nu, mu) = std::conj(Hs(mu, nu));
+            }
         }
+        projected = std::move(Hs);
+        computed = n_sub;
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
-        linalg::eigh_hermitian(Hs, sub_eig, sub_vecs);
+        linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
@@ -298,7 +337,6 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
                 for (int ig = 0; ig < ng; ++ig)
                     sub_vectors[j * ng + ig] = delta[ig];
-                H_computed.push_back(false);
                 ++n_added;
             }
             if (n_added == 0)

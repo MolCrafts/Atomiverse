@@ -352,7 +352,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         spin_polarized ? std::max(n_bands_a, n_bands_b) : prob.n_bands;
     // Restricted band count stays n_elec/2 from setup.
     const int n_bands_r = spin_polarized ? n_bands : prob.n_bands;
-    if (use_smear && !(degauss > 0.0))
+    if (use_smear && (!std::isfinite(degauss) || !(degauss > 0.0)))
         throw std::invalid_argument(
             "PW::run: degauss must be > 0 [Ry] when smearing is enabled");
     int n_bands_eff = n_bands_r;
@@ -1106,8 +1106,7 @@ void PW::evaluate_(const Frame& frame,
     // Other empty fixed/Gaussian channels and MP settings keep earlier paths.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
-        xc == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(xc)
-        || xc == cpu::xc::XCType::PW86PBE;
+        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac
@@ -1128,9 +1127,11 @@ void PW::evaluate_(const Frame& frame,
                              && qualified_spin_occupations && setup_;
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
-    if (!closed_form && stress_out)
+    if (!closed_form && stress_out) {
+        ++result_.numerical_stress_calls;
         *stress_out = internal::pw_stress_from_density(
             frame, *this, setup.strain_reference(), ws.density(), result_);
+    }
     if (!closed_form && !forces_out)
         return;
     if (forces_out && !result_.converged)
@@ -1140,6 +1141,11 @@ void PW::evaluate_(const Frame& frame,
     const auto bands =
         internal::extract_final_bands(setup.grid(), setup.ions, setup.mesh,
                                       ws.density(), ws.wfc, *this, result_);
+    if (spin_polarized && setup.mesh.gv_k.size() == 1
+        && setup.mesh.gv_k[0].kvec.norm_squared() == 0) {
+        result_.final_spin_solves = bands.local_band_solves;
+        result_.shared_fills = bands.shared_fills;
+    }
     if (closed_form) {
         std::vector<Vec3> positions(static_cast<std::size_t>(frame.nlocal()));
         for (int i = 0; i < frame.nlocal(); ++i)
@@ -1171,7 +1177,8 @@ void PW::evaluate_(const Frame& frame,
         if (forces_out)
             forces = internal::pw_forces_from_bands(
                 frame, setup.ions, setup.gv0, setup.mesh.gv_k,
-                setup.mesh.kb_proj_k, bands, &ionic);
+                setup.mesh.kb_proj_k, bands, &ionic, &result_.nonlocal_forces);
+        result_.analytic_stress = true;
         *stress_out = stress;
         if (forces_out)
             *forces_out = std::move(forces);
@@ -1179,7 +1186,8 @@ void PW::evaluate_(const Frame& frame,
     }
     *forces_out = internal::pw_forces_from_bands(frame, setup.ions, setup.gv0,
                                                  setup.mesh.gv_k,
-                                                 setup.mesh.kb_proj_k, bands);
+                                                 setup.mesh.kb_proj_k, bands,
+                                                 nullptr, &result_.nonlocal_forces);
 }
 
 PWResult& PW::forces(Frame& frame) {

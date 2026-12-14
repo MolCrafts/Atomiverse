@@ -136,6 +136,7 @@ TEST_P(PwFinalState,
     const int nk = c.mesh * c.mesh * c.mesh;
     ASSERT_EQ(state.local_blocks.size(), std::size_t(nk * (c.style ? 2 : 1)));
     EXPECT_EQ(state.local_band_solves, nk * (c.style == 1 ? 2 : 1));
+    EXPECT_EQ(state.shared_fills, c.smearing == electronic::Smearing::none ? 0 : 1);
     double number = 0, magnetization = 0, min_f = 0;
     for (const auto& block : state.local_blocks) {
         ASSERT_GE(block.ik, 0);
@@ -160,6 +161,24 @@ TEST_P(PwFinalState,
                              std::abs(overlap - (a == b ? 1. : 0.)));
             }
         EXPECT_LT(orthogonality_error, 1e-10);
+        if (c.style == 1 && c.smearing == electronic::Smearing::fermi_dirac) {
+            EXPECT_FALSE(state.fixed_spin_occupations.has_value());
+            double charge = 0;
+            for (std::size_t band = 0; band < block.occupations.size(); ++band) {
+                const double offset =
+                    (block.epsilon_ha[band] - state.auxiliary_mu_ha)
+                    / (method.degauss * .5);
+                EXPECT_DOUBLE_EQ(block.occupations[band],
+                                 1 / (1 + std::exp(offset)));
+                charge += block.occupations[band];
+            }
+            if (nk == 1) {
+                ASSERT_EQ(state.orbital_spin_density_G.size(), 2);
+                EXPECT_NEAR(state.orbital_spin_density_G[block.spin][0].real()
+                                * ws.omega,
+                            charge, 1e-9);
+            }
+        }
         for (auto f : block.occupations) {
             number += block.k_weight * f;
             magnetization += (block.spin ? -1 : 1) * block.k_weight * f;

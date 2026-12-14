@@ -1,6 +1,6 @@
 /// @file cuda/xc/xc_pbe.cu
 /// @brief Device PBE-family exchange and PW92-based gradient correlation.
-///        The shared model parameters select PBE, PBEsol, revPBE or RPBE;
+///        The shared model parameters select PBE, PBEsol, revPBE, RPBE or PW86PBE;
 ///        restricted and collinear paths share the exchange implementation.
 ///
 /// NUMERICAL PARITY CONTRACT (device vs CPU, per grid point):
@@ -92,8 +92,8 @@ pw92_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
     vc_a = ec - (rs / 3.0) * decP_drs;
 }
 
-/// PBE exchange for one spin channel — verbatim `pbe_exchange_spin(rho_s,
-/// sigma_ss, …)` with shared μ/κ and rational or RPBE exponential form.
+/// Spin-scaled exchange with the same reduced gradient as the CPU evaluator.
+template <bool Pw86>
 __device__ __forceinline__ void pbe_exchange_spin(double rho_s, double sigma_ss,
                                                   double& ex_s, double& vrho_s,
                                                   double& vsigma_ss,
@@ -110,16 +110,18 @@ __device__ __forceinline__ void pbe_exchange_spin(double rho_s, double sigma_ss,
 
     const double Cx_spin = pow(2.0, 1.0 / 3.0) * kCx;
 
-    const double rs43 = pow(rho_s, 4.0 / 3.0);
-    const double ex_lda = -Cx_spin * rs43; // per volume
-
-    const double kf = pow(6.0 * kPi * kPi, 1.0 / 3.0) * pow(rho_s, 1.0 / 3.0);
-    const double grad = sqrt(fmax(sigma_ss, 0.0));
-    const double s = grad / (2.0 * kf * rho_s);
-    const double s2 = s * s;
+    const double rho13 = cbrt(rho_s);
+    const double ex_lda = -Cx_spin * (rho_s * rho13);
+    const double kf = pow(6.0 * kPi * kPi, 1.0 / 3.0) * rho13;
+    const double scale = 2.0 * kf * rho_s;
+    const double ds2_dsigma = 1.0 / (scale * scale);
+    const double s2 = fmax(sigma_ss, 0.0) * ds2_dsigma;
 
     double Fx, dFx_ds2;
-    if (parameters.enhancement
+    if constexpr (Pw86) {
+        ATV::electronic::internal::pw86_enhancement(rho_s, sigma_ss, s2, Fx,
+                                                     dFx_ds2);
+    } else if (parameters.enhancement
         == ATV::electronic::ExchangeEnhancement::Exponential) {
         const double expm = exp(-parameters.mu * s2 / parameters.kappa);
         Fx = 1.0 + parameters.kappa * (1.0 - expm);
@@ -133,11 +135,7 @@ __device__ __forceinline__ void pbe_exchange_spin(double rho_s, double sigma_ss,
     ex_s = ex_lda * Fx;
 
     const double ds2_drho = -(8.0 / 3.0) * s2 / rho_s;
-    const double kf2_fac =
-        4.0 * pow(6.0 * kPi * kPi, 2.0 / 3.0) * pow(rho_s, 8.0 / 3.0);
-    const double ds2_dsigma = 1.0 / kf2_fac;
-
-    const double dex_lda_drho = -(4.0 / 3.0) * Cx_spin * pow(rho_s, 1.0 / 3.0);
+    const double dex_lda_drho = -(4.0 / 3.0) * Cx_spin * rho13;
     vrho_s = dex_lda_drho * Fx + ex_lda * dFx_ds2 * ds2_drho;
     vsigma_ss = ex_lda * dFx_ds2 * ds2_dsigma;
 }
@@ -207,6 +205,7 @@ pbe_correlation_zeta0(double rho, double ec_lda, double vc_lda,
 /// Mirrors the `evaluate_xc(PBE, ρ/2, ρ/2, σ/4, σ/4, σ/4)` call plus the
 /// `vsig_eff = vσ_aa + ½ vσ_ab; flux_d = vsig_eff·∂_dρ` lines of
 /// XCBuilder::step's GGA grid loop. Overwrites the gradient with the flux.
+template <bool Pw86>
 __global__ void
 xc_pbe_kernel(const double* __restrict__ rho_r, double* __restrict__ gx_r,
               double* __restrict__ gy_r, double* __restrict__ gz_r,
@@ -238,7 +237,7 @@ xc_pbe_kernel(const double* __restrict__ rho_r, double* __restrict__ gx_r,
 
     // PBE-family exchange, both spin channels identical.
     double ex_s, vrho_x, vsig_x;
-    pbe_exchange_spin(ra, sig4, ex_s, vrho_x, vsig_x, parameters);
+    pbe_exchange_spin<Pw86>(ra, sig4, ex_s, vrho_x, vsig_x, parameters);
     const double ex_pbe = (ex_s + ex_s) / rho; // (ex_a + ex_b)/ρ, per electron
 
     // PW92 LSDA correlation base (NOT VWN5 — see xc_functional.cpp).
@@ -268,13 +267,18 @@ xc_pbe_kernel(const double* __restrict__ rho_r, double* __restrict__ gx_r,
 void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r,
                  double* d_gy_r, double* d_gz_r, double* d_vxc_r,
                  double* d_exc_r, int nr, cudaStream_t stream) {
-    if (type == cpu::xc::XCType::PW86PBE)
-        throw std::invalid_argument("CUDA XC: unsupported PW86PBE exchange");
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;
-    xc_pbe_kernel<<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-        d_rho_r, d_gx_r, d_gy_r, d_gz_r, d_vxc_r, d_exc_r, nr, parameters);
+    const auto launch = [&]<bool Pw86>() {
+        xc_pbe_kernel<Pw86>
+            <<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
+                d_rho_r, d_gx_r, d_gy_r, d_gz_r, d_vxc_r, d_exc_r, nr, parameters);
+    };
+    if (type == cpu::xc::XCType::PW86PBE)
+        launch.operator()<true>();
+    else
+        launch.operator()<false>();
 }
 
 // ── Collinear spin-GGA PBE ────────────────────────────────────────────────
@@ -485,7 +489,7 @@ pbe_correlation_spin(double rho_a, double rho_b, double ec_lda, double vc_lda_a,
     vc_b = vc_lda_b + H + rho * dH_drho_b;
 }
 
-template <SpinDensityPolicy Policy>
+template <SpinDensityPolicy Policy, bool Pw86>
 __global__ void
 xc_pbe_spin_kernel(const double* __restrict__ rho_a,
                    const double* __restrict__ rho_b, double* __restrict__ gax,
@@ -535,8 +539,8 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     // PBE exchange per spin (per volume).
     double ex_a, vrho_x_a, vsig_x_aa;
     double ex_b, vrho_x_b, vsig_x_bb;
-    pbe_exchange_spin(ra, saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
-    pbe_exchange_spin(rb, sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
+    pbe_exchange_spin<Pw86>(ra, saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
+    pbe_exchange_spin<Pw86>(rb, sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
     const double ex_pbe = (ex_a + ex_b) / rtot;
 
     // PW92 LSDA base + PBE H (full ζ).
@@ -580,25 +584,28 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
                       double* d_gbz_r, double* d_vxc_a, double* d_vxc_b,
                       double* d_exc_r, int nr, cudaStream_t stream,
                       SpinDensityPolicy policy) {
-    if (type == cpu::xc::XCType::PW86PBE)
-        throw std::invalid_argument("CUDA XC: unsupported PW86PBE exchange");
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;
-    if (policy == SpinDensityPolicy::PositivePart) {
-        xc_pbe_spin_kernel<SpinDensityPolicy::PositivePart>
+    const auto launch = [&]<SpinDensityPolicy Policy, bool Pw86>() {
+        xc_pbe_spin_kernel<Policy, Pw86>
             <<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
                 d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
                 d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr, parameters);
-    } else if (policy == SpinDensityPolicy::RawFunctional) {
-        xc_pbe_spin_kernel<SpinDensityPolicy::RawFunctional>
-            <<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-                d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
-                d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr, parameters);
-    } else {
+    };
+    const auto select = [&]<SpinDensityPolicy Policy>() {
+        if (type == cpu::xc::XCType::PW86PBE)
+            launch.operator()<Policy, true>();
+        else
+            launch.operator()<Policy, false>();
+    };
+    if (policy == SpinDensityPolicy::PositivePart)
+        select.operator()<SpinDensityPolicy::PositivePart>();
+    else if (policy == SpinDensityPolicy::RawFunctional)
+        select.operator()<SpinDensityPolicy::RawFunctional>();
+    else
         throw std::invalid_argument(
             "xc_pbe_spin_grid: unsupported density policy");
-    }
 }
 
 } // namespace xc

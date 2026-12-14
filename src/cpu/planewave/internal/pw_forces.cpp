@@ -206,7 +206,8 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
                      const GVectorList& density_modes,
                      std::span<const GVectorList> modes,
                      std::span<const KBProjectors> projectors,
-                     const FinalBandState& bands, const EwaldSummation* ionic) {
+                     const FinalBandState& bands, const EwaldSummation* ionic,
+                     std::vector<double>* nonlocal_out) {
     const int n = frame.nlocal();
     if (n <= 0 || ions.atom_species.size() != static_cast<std::size_t>(n)
         || ions.positions.size() != static_cast<std::size_t>(n)
@@ -261,6 +262,12 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
                 nonlocal[i][d] = packed[3 * i + d];
     }
 #endif
+    if (nonlocal_out) {
+        nonlocal_out->resize(3 * n);
+        for (int atom = 0; atom < n; ++atom)
+            for (int axis = 0; axis < 3; ++axis)
+                (*nonlocal_out)[3 * atom + axis] = nonlocal[atom][axis];
+    }
     auto forces = ionic->forces_bohr();
     const auto vloc =
         nc_vloc_to_gspace(ions.species, density_modes, ions.vol_bohr);

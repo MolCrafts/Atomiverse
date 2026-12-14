@@ -6,6 +6,7 @@
 #pragma once
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <vector>
 
 namespace ATV {
 namespace cpu {
@@ -51,7 +52,7 @@ class DavidsonSolver {
     int n_bands_ = 4;
     AccReal tol_ = AccReal(1e-8);
     int max_iter_ = 50;
-    FFTWBuffer<fftw_complex> work_buf_;
+    std::vector<FFTWBuffer<fftw_complex>> work_buf_;
 };
 
 } // namespace internal

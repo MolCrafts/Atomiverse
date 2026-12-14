@@ -1,6 +1,6 @@
 /// @file cuda/xc/xc_pbe.cuh
 /// @brief Real-space PBE-family XC mirroring the CPU point evaluator. Shared physical parameters select
-///        PBE, PBEsol, revPBE or RPBE without a separate grid pipeline.
+///        PBE, PBEsol, revPBE, RPBE or PW86PBE without a separate grid pipeline.
 #pragma once
 
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -19,7 +19,8 @@ namespace xc {
 /// ρ/2, σ/4, σ/4, σ/4)` with σ = |∇ρ|² — PBE exchange (κ = 0.804,
 /// μ = 0.21951…) over a PW92 LSDA correlation base plus the PBE H gradient
 /// correction. PBEsol changes mu/beta, revPBE changes kappa and RPBE uses
-/// exponential exchange; shared PbeParameters supply those choices.
+/// exponential exchange. PW86PBE uses original PW86 exchange, including
+/// the QE small-density and small-gradient masks.
 /// The `ρ < 1e-12` cutoff zeroes every output.
 /// Spin-unpolarized (ζ = 0 exactly, since ρ_α = ρ_β = ρ/2 bitwise): the spin
 /// interpolation f(ζ), its derivative, ζ⁴ and dφ/dρ_σ all vanish identically
@@ -39,7 +40,7 @@ namespace xc {
 /// divergence of the flux (`v_xc = v_ρ − ∇·flux`) after its own FFT pass,
 /// exactly as `XCBuilder::step` does.
 ///
-/// @param type PBE, PBEsol, RevPBE or RPBE. Other functionals throw before
+/// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE. Other functionals throw before
 ///        touching device outputs or launching work, including empty grids.
 /// @param d_rho_r  Real-space total density ρ(r), nr reals [electrons/Bohr³].
 /// @param d_gx_r   In: ∂ρ/∂x [Bohr⁻⁴]; out: flux_x = vσ_eff·∂ρ/∂x [Hartree·Bohr⁻¹·Bohr⁻³].
@@ -70,7 +71,7 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// derivative at nonpositive raw spins, and retains raw-gradient fluxes.
 /// RawFunctional uses its inputs as supplied with unmasked local derivatives.
 /// Both policies zero all outputs when their total density is below 1e-12.
-/// @param type PBE, PBEsol, RevPBE or RPBE, checked before device work.
+/// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE, checked before device work.
 /// @param d_rho_a   Real-space α density [electrons/Bohr³].
 /// @param d_rho_b   Real-space β density [electrons/Bohr³].
 /// @param d_gax_r   In: ∂ρ_α/∂x; out: flux_α,x.

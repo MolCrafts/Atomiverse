@@ -228,7 +228,7 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
 }
 
 constexpr XCType kDeviceXc[] = {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                                XCType::RevPBE, XCType::RPBE};
+                                XCType::RevPBE, XCType::RPBE, XCType::PW86PBE};
 
 } // namespace
 
@@ -481,7 +481,7 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable) {
 // projection as the restricted path. One XC stage, no SCF solve.
 TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE}) {
+                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
@@ -525,7 +525,7 @@ TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
 // observable: a potential that ignores max(ρ, 0) diverges from XCBuilder.
 TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE}) {
+                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
