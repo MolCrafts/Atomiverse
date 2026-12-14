@@ -9,6 +9,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -292,8 +293,22 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
         }
         const mixed_t along =
             e[c][0] * rel[0] + e[c][1] * rel[1] + e[c][2] * rel[2];
-        const mixed_t r = fabs(along) / sqrt(norm2 + mixed_t(1e-300));
-        worst = fmax(worst, isfinite(r) ? r : mixed_t(1e300));
+        if constexpr (std::is_same_v<mixed_t, float>) {
+            // Adding the projection to either lab velocity rounds at its
+            // absolute scale, even when the relative velocity nearly vanishes.
+            mixed_t scale = 0;
+            for (int d = 0; d < 3; ++d)
+                scale += fabs(e[c][d])
+                         * (fabs(vnew[pc[c]][d]) + fabs(vnew[qc[c]][d])
+                            + fabs(dv[pc[c]][d]) + fabs(dv[qc[c]][d]));
+            const mixed_t bound =
+                16 * std::numeric_limits<mixed_t>::epsilon() * scale;
+            if (!isfinite(along) || !isfinite(bound) || fabs(along) > bound)
+                raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
+        } else {
+            const mixed_t r = fabs(along) / sqrt(norm2 + mixed_t(1e-300));
+            worst = fmax(worst, isfinite(r) ? r : mixed_t(1e300));
+        }
     }
     if (!(worst < mixed_t(1e-8)))
         raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
