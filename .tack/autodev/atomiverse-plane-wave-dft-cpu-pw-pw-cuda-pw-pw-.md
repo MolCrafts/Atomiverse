@@ -7,8 +7,8 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 · 2026-12-14 · `dev` at `c57846220`: **46 open** = one kept
-continuation plus **45 pending**. Retain 42 unresolved slugs, including
+Wave 1 · 2026-12-14 · Census at `c57846220`, after rank 1: **45 open** = one kept
+continuation plus **44 pending**. Retain 42 unresolved slugs, including
 the two blocked items once each. Add independent-axis grids, explicit
 weighted points and automatic symmetry reduction. Exclude delivered PRs
 #32–36 even where dev still shows the gap; consume their work, not a rewrite.
@@ -47,19 +47,6 @@ one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Run
 Pin raw QE output offline. Require nonzero correction signals and compare
 on/off differences as well as absolute totals under the same gates.
 
-1. `pw-nc-f-projectors` (cpu, cuda) — Carry scalar NC-UPF l=3 through
-   setup, Hamiltonian, forces and stress. `nc_potential.cpp:121` rejects it;
-   `pw_setup.cpp:208` and CUDA `device_solver.cu:223` lack the +i phase.
-   Extend the seven real harmonics, j₃ and small-q derivatives, Davidson
-   and frozen virial storage, including the CUDA contractions. Follow
-   `init_us_2.f90:init_us_2/gen_us_dj/gen_us_dy`, `force_us.f90:force_us`
-   and `stres_knl.f90:stres_knl`. Reuse existing internal unit files.
-   Own `regressions/pw/nc-f-projectors/` and `tools/qe_oracle/inputs/pw-nc-f-projectors/`.
-   Add a provenance-recorded scalar NC-UPF test fixture with an active f
-   channel and no core correction before submission. Use displaced skew PBE
-   Si₂ at Γ and full 2×2×2. Pin a matched f-removed control
-   in both codes and resolve a nonzero f contribution and shear. Reject an
-   insensitive fixture; a parser change or d-only potential cannot qualify.
 2. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
@@ -246,6 +233,17 @@ on/off differences as well as absolute totals under the same gates.
     Build tree cleaned; verification left the worktree unchanged.
 
 ## done
+
+- `pw-nc-f-projectors` (cpu, cuda) — 2026-12-14, wave 1, rank 1.
+  Kept branch `autodev/pw-nc-f-projectors` at `5097c9929`, not merged into
+  `dev`. Accuracy: exact. CPU 1.23x faster than QE 7.6; CUDA 1.19x faster
+  than CPU and 1.47x faster than QE 7.6. Both meet the requirement to run
+  at least 1.20x faster than QE. Optimization rounds in order, each against
+  its own baseline: CUDA 2.51x faster than baseline, CUDA 1.32x faster than
+  baseline, CPU 1.24x faster than baseline, CUDA 1.59x faster than baseline,
+  CPU 1.15x faster than baseline and CPU 1.18x faster than baseline.
+  - Tack `pw-nc-f-projectors-cuda-verify` (simplify) — `c-20355211-619`,
+    `JOB_STATE_SUCCEEDED`, run `4e11d1f6f3f24d7a860907f4cd08a5c8`.
 
 - `pw-periodic-dispersion` (cpu, cuda) — 2026-12-14, wave 4, rank 1.
   Kept branch `autodev/pw-periodic-dispersion` at `12566a8eb`, not merged
@@ -563,6 +561,8 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   does not certify closed-form MP stress.
 
 ## blocked
+
+Wave 1 · 2026-12-14 · No new blocks or build-only backends.
 
 Wave 4 · 2026-12-14 · No new blocks or build-only backends.
 
