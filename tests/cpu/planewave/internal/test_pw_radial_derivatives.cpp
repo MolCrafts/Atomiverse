@@ -360,3 +360,16 @@ TEST(PwRadialDerivatives,
         }
 }
 } // namespace
+
+TEST(PwRadialDerivatives, NcVlocFourierGridKeepsFinitePartSeparateFromPole) {
+    const auto data = gaussian_data();
+    const std::array<Vec3, 64> grid{
+        {{0, 0, 0}, {.001, 0, 0}, {.32, -.12, .41}, {0, 0, 0}, {4.115, 0, 0}}};
+    std::array<AccReal, 64> values, slopes;
+    nc_vloc_fourier_grid(data, grid, 64, values, slopes);
+    for (std::size_t i = 0; i < grid.size(); ++i) {
+        const auto direct = nc_vloc_fourier_jet(data, grid[i].norm(), 64);
+        EXPECT_NEAR(values[i], direct.value, 1e-12);
+        EXPECT_NEAR(slopes[i], direct.slope, 1e-12);
+    }
+}

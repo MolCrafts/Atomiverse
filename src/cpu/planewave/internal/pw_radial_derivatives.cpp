@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -66,34 +67,44 @@ namespace {
 template <bool NeedDerivative>
 LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
                                         AccReal omega,
-                                        std::span<const AccReal> screened = {}) {
+                                        std::span<const AccReal> screened = {},
+                                        RadialTable<2>* table = nullptr) {
     require_nonnegative_finite(g);
     if (!(omega > 0) || !std::isfinite(omega))
         throw std::invalid_argument("NC reciprocal jet: invalid volume");
-    data.validate_radial_mesh();
+    if (!table)
+        data.validate_radial_mesh();
     if (data.v_loc.size() != data.r.size())
         throw std::invalid_argument("NC reciprocal jet: local mesh mismatch");
-    const bool zero = g * g < AccReal(1e-16); // same branch as current operator
-    std::vector<AccReal> value(data.r.size()),
-        derivative(NeedDerivative ? data.r.size() : 0);
+    const bool zero = g * g < AccReal(1e-16);
     const AccReal z = static_cast<AccReal>(data.z_val);
-    for (std::size_t ir = 0; ir < data.r.size(); ++ir) {
-        const AccReal r = data.r[ir];
-        if (zero) {
-            value[ir] = r * (r * data.v_loc[ir] + z);
-            continue;
-        }
-        const AccReal x = g * r;
-        const AccReal amplitude = screened.empty()
-                                      ? r * (r * data.v_loc[ir] + z * std::erf(r))
-                                      : screened[ir];
-        const auto bessel = regularized_bessel_jet(0, x);
-        value[ir] = amplitude * bessel.value;
-        if constexpr (NeedDerivative)
-            derivative[ir] = r * amplitude * x * bessel.slope_over_x;
-    }
     const AccReal pref = 4 * pi / omega;
-    const AccReal integral = data.integrate_radial(value);
+    // Keep the finite G=0 convention and the Coulomb pole outside the
+    // interpolant. Its node at q=0 is the smooth screened integral.
+    const auto integrate = [&](AccReal q) {
+        std::vector<AccReal> value(data.r.size()),
+            derivative(NeedDerivative ? data.r.size() : 0);
+        for (std::size_t ir = 0; ir < data.r.size(); ++ir) {
+            const AccReal r = data.r[ir];
+            if (zero) {
+                value[ir] = r * (r * data.v_loc[ir] + z);
+                continue;
+            }
+            const AccReal x = q * r;
+            const AccReal amplitude = screened.empty()
+                ? r * (r * data.v_loc[ir] + z * std::erf(r))
+                : screened[ir];
+            const auto bessel = regularized_bessel_jet(0, x);
+            value[ir] = amplitude * bessel.value;
+            if constexpr (NeedDerivative)
+                derivative[ir] = r * amplitude * x * bessel.slope_over_x;
+        }
+        return RadialTable<2>::Sample{
+            data.integrate_radial(value),
+            NeedDerivative && !zero ? data.integrate_radial(derivative) : 0};
+    };
+    const auto [integral, gradient] =
+        table && !zero ? table->lookup(g, integrate) : integrate(g);
     if (zero)
         return {pref * integral, 0};
     const AccReal g2 = g * g;
@@ -101,7 +112,7 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
     AccReal slope = 0;
     if constexpr (NeedDerivative)
         slope = pref
-                * (data.integrate_radial(derivative)
+                * (gradient
                    + screen * (AccReal(.5) / g + 2 / (g2 * g)));
     return {pref * (integral - screen / g2), slope};
 }
@@ -153,6 +164,8 @@ void nc_vloc_fourier_grid(const NcPotentialData& data, std::span<const Vec3> gri
         throw std::invalid_argument("NC reciprocal grid: output size mismatch");
     if (data.v_loc.size() != data.r.size())
         throw std::invalid_argument("NC reciprocal jet: local mesh mismatch");
+    data.validate_radial_mesh();
+    RadialTable<2> table(data.r.back(), {1, -1}, grid.size());
     std::vector<AccReal> screened(data.r.size());
     for (std::size_t index = 0; index < screened.size(); ++index) {
         const auto radius = data.r[index];
@@ -166,8 +179,8 @@ void nc_vloc_fourier_grid(const NcPotentialData& data, std::span<const Vec3> gri
         auto [entry, inserted] = shells.try_emplace(norm);
         if (inserted)
             entry->second = slopes.empty()
-                ? local_fourier_transform<false>(data, norm, omega, screened)
-                : local_fourier_transform<true>(data, norm, omega, screened);
+                ? local_fourier_transform<false>(data, norm, omega, screened, &table)
+                : local_fourier_transform<true>(data, norm, omega, screened, &table);
         values[index] = entry->second.value;
         if (!slopes.empty())
             slopes[index] = entry->second.slope;

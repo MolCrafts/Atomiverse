@@ -34,8 +34,7 @@ def compare(name, left, right):
     errors = difference(left, right)
     failures = [index for index, (error, limit) in enumerate(zip(errors, LIMITS, strict=True))
                 if abs(error) > limit]
-    if failures:
-        print(json.dumps(dict(comparison=name, errors=errors, failed=failures)), flush=True)
+    print(json.dumps(dict(comparison=name, errors=errors, failed=failures)), flush=True)
     return not failures
 
 
@@ -50,6 +49,7 @@ def run(args, repeat):
     passed = True
     results = {}
     pins = {}
+    v1_times = {mesh: {} for mesh in ('gamma', 'k222')}
     folder = args.output.resolve() / str(repeat)
     for mesh, encoding, variant in itertools.product(('gamma', 'k222'), ('v1', 'xml'),
                                                      ('coupled', 'diagonal')):
@@ -81,8 +81,22 @@ def run(args, repeat):
             for reference, expected in results[name].items():
                 passed &= compare(f'{name}:{backend}-{reference}', values, expected)
             results[name][backend] = values
+        if encoding == 'v1' and variant == 'coupled':
+            v1_times[mesh] = times
         print(json.dumps(dict(case=name, repeat=repeat, seconds=times,
                               sha256=oracle['sha256'])), flush=True)
+    if args.cpu:
+        totals = {backend: sum(sample[backend] for sample in v1_times.values())
+                  for backend in v1_times['gamma']}
+        comparisons = {}
+        for candidate, reference in [('cpu', 'qe'), ('cuda', 'qe'), ('cuda', 'cpu')]:
+            if candidate in totals:
+                ratio = totals[reference] / totals[candidate]
+                speed = (f'{ratio:.2f}x faster than' if ratio >= 1
+                         else f'{1 / ratio:.2f}x slower than')
+                comparisons[candidate + '-' + reference] = f'{speed} {reference}'
+        print(json.dumps(dict(repeat=repeat, coupled_v1_seconds=totals,
+                              speed=comparisons)), flush=True)
     (folder / 'pins.json').write_text(json.dumps(pins, indent=2) + '\n')
     for mesh in ('gamma', 'k222'):
         for variant in ('coupled', 'diagonal'):

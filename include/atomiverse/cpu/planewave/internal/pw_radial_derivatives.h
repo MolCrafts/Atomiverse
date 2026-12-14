@@ -2,6 +2,7 @@
 #pragma once
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <array>
 #include <unordered_map>
 #include <vector>
@@ -49,9 +50,15 @@ public:
 
     template <class Store>
     void radial_grid(std::span<const Vec3> grid, const Vec3& kvec, Store store) {
+        // Both j_l(x)/x^l and its derivative divided by x are even.
+        RadialTable<2> table(data_.r[weights_.size() - 1], {1, 1}, grid.size());
         for (const auto& mode : grid) {
             const auto momentum = (mode + kvec).norm();
-            store(momentum, radial(momentum));
+            const auto pair = table.lookup(momentum, [&](AccReal q) {
+                const auto jet = radial(q);
+                return RadialTable<2>::Sample{jet.value, jet.slope_over_q};
+            });
+            store(momentum, ProjectorRadialJet{pair[0], pair[1]});
         }
     }
 

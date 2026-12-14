@@ -326,3 +326,94 @@ baseline of 148.367 s and 6.14x slower than QE (22.481 s). Unchanged CUDA
 (26.490 s) was 5.21x faster than CPU and 1.18x slower than QE. Across both
 backends maximum absolute live QE errors were below 1.415e-6 Ha,
 3.177e-6 Ha/Bohr per force component and 1.003e-6 eV/Å³ per stress component.
+
+## Attempt 2 — radial tables and CPU band solves
+
+This revision supersedes the direct grid quadrature and full projected
+matrix rebuild described above. The potentials, FFT grids, occupations,
+electronic convergence criterion and final residual tests are unchanged.
+
+QE 7.6 tabulates radial functions in `upflib/vloc_mod.f90`
+(`init_tab_vloc`, `interp_vloc`) and uses atomic orbitals and beta functions
+in `PW/src/atomic_wfc.f90` and `upflib/init_us_1.f90`. Here each smooth
+integral uses a lazy uniform table with spacing h = 0.09/R, where R is the
+last mesh radius of the particular integral, including each projector's
+own prefix. For x = q/h, i = floor(x) and t = x − i, evaluate
+
+```
+F(q) ≈ Σ_{j=-5}^6 F((i+j)h) Π_{k=-5,k≠j}^6 (t-k)/(j-k).
+```
+
+Negative nodes use the parity of the integrand. Atomic orbitals have
+parity (−1)^l, the density is even, and the smooth local value and its
+derivative are even and odd respectively. Both regularized projector
+quantities are even. The discrete Simpson sums at the nodes retain every
+radial sample. The Fourier representation of j_l as an integral of
+exp(iqrt) against a Legendre polynomial on [−1,1] bounds the twelfth
+q derivative by R¹². Thus the interpolation remainder per unit absolute
+quadrature weight is bounded by 0.09¹² times the absolute nodal product
+divided by 12!, with an extra radius for a first derivative. The regularized
+kernels have the same bound from the integral representation with weight
+proportional to (1−t²)^l. The Coulomb pole is evaluated analytically at
+the requested q. The finite zero mode never enters the screened table.
+For M radial samples, N momenta and T visited nodes, work is O(MT + N)
+at fixed stencil width and table storage is O(T). CPU and CUDA consume
+the same host tables. The CPU Cartesian virial retains direct projector
+quadrature as an independent check.
+
+Following QE 7.6 `KS_Solvers/Davidson/cegterg.f90:cegterg`, a CPU Davidson
+expansion retains the existing Hermitian block of V†HV and forms only
+[V ΔV]†HΔV. For g modes, s expanded columns and a additions, projection
+costs O(gsa + s²) per sweep including copying the old block. No block
+survives a change to H. As in `PW/src/electrons.f90`, intermediate
+diagonalization accuracy tracks SCF progress. In the restricted smeared
+loop the next residual target in Ha is max(0.1 tol, min(1e−4, 0.01 d)),
+where d is the previous unmixed density residual in native units and the
+initial ceiling is 1e−4 Ha. A sweep can pass only at the original 0.1 tol
+band target and with the original unmixed density test. The independent
+final band solve and Hψ check remain in force.
+
+For grids of fewer than 64 vectors the transform integrates each queried
+momentum directly. In Tack `c-bdb8c531-49a`, constructing a stencil per
+isolated momentum pushed the nine-vector packed-spin test past 10 s.
+The direct path avoids that work without changing the test or timeout.
+In `c-252a79bb-adc` the radial unit tests passed, then deliberately
+removing odd parity in a disposable copy failed the interpolation test.
+
+The clean verification uses the following commands after the disconnected
+PW and CUDA configuration above, with one rank, one OpenMP thread and
+one OpenBLAS thread. Each repeat uses fresh processes and QE scratch.
+The direct v1 total sums the two coupled meshes in the same repeat.
+XML and diagonal runs are separately timed controls.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+cmake --build build/autodev --target atv_tests atv_tests_cuda upf_v1 upf_v1_cuda \
+  test_cuda_planewave_internal_device_solver test_cuda_planewave_internal_frozen_operator_virial \
+  test_cuda_planewave_internal_frozen_functional_virial -j14
+ctest --test-dir build/autodev -R 'UpfReader|Davidson|PwFinalState|FrozenOperatorVirial|FrozenFunctionalVirial|DeviceBandSolver|RadialTable|PwRadialDerivatives|PwSetup|^PW\.' --no-tests=error --output-on-failure
+python3 tools/qe_oracle/test_pin_nc_upf_v1.py
+python3 regressions/pw/nc-upf-v1/check.py build/autodev/upf_v1 "$JOB/matched" --cuda build/autodev/upf_v1_cuda --repeats 2
+```
+
+Tack `pw-nc-upf-v1-cuda-verify2` (`c-afde80e5-829`, run
+`c3150a3030c7467785f8d7425a26568f`) succeeded. All 100 scoped tests
+passed, including the packed-spin test in 2.03 s, and both pin-parser
+tests passed. All eight cases passed on both repeats against live QE
+7.6 and between backends, including all coupling differences. Cold v1
+errors for both backends were below 1.42e−6 Ha, 3.18e−6 Ha/Bohr and
+1.01e−6 eV/Å³. The job's `results.json` holds component errors and hashes,
+and `matched/{0,1}/pins.json` holds the corresponding live QE pins.
+
+| Coupled v1 wall time | QE (s) | CPU (s) | CUDA (s) |
+| --- | ---: | ---: | ---: |
+| Cold Γ | 3.945 | 18.821 | 1.817 |
+| Cold 2×2×2 | 7.936 | 30.833 | 5.460 |
+| Warm Γ | 4.022 | 18.905 | 1.655 |
+| Warm 2×2×2 | 7.729 | 30.744 | 5.402 |
+
+On the warm coupled v1 total, CPU was 4.23x slower than QE. CUDA was
+1.66x faster than QE and 7.03x faster than CPU. The CPU target remains
+open. The CUDA advantage on the coupled decks does not extend to the
+same margin on the diagonal controls. On the warm 2×2×2 v1 diagonal
+control, CUDA took 6.298 s and QE took 6.865 s.

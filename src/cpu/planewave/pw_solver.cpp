@@ -645,6 +645,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
+        // As in QE electrons.f90, avoid oversolving intermediate band
+        // problems. Only a full-accuracy sweep may satisfy the SCF test.
+        const AccReal band_target = AccReal(tol) * AccReal(.1);
+        bool final_accuracy = davidson_->schedule_scf(1, band_target);
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
         std::vector<std::vector<AccReal>> evals_k(
@@ -796,7 +800,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                loop_converged_ = convergence.step(residual) && final_accuracy;
+                final_accuracy = davidson_->schedule_scf(residual, band_target);
                 AccReal e_ha = terms.total;
                 AccReal e_ent_ha = AccReal(0);
                 e_ent_ha = -degauss_ha * entropy_sum;

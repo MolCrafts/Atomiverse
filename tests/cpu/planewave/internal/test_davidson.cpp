@@ -62,6 +62,15 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
 }
 } // namespace
 
+TEST(DavidsonSolver, ScheduleScfRequiresFullAccuracyBeforeAcceptance) {
+    DavidsonSolver solver(2);
+    EXPECT_FALSE(solver.schedule_scf(.1, 1e-12));
+    EXPECT_FALSE(solver.schedule_scf(2e-10, 1e-12));
+    EXPECT_TRUE(solver.schedule_scf(1e-11, 1e-12));
+    EXPECT_TRUE(solver.schedule_scf(0, 1e-12));
+    EXPECT_FALSE(solver.schedule_scf(.1, 1e-12));
+}
+
 TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     constexpr int ng = 16, bands = 2;
     GVectorList modes;

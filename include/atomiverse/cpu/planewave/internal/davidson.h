@@ -6,6 +6,7 @@
 #pragma once
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <algorithm>
 
 namespace ATV {
 namespace cpu {
@@ -42,6 +43,13 @@ class DavidsonSolver {
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
+
+    /// Adjust intermediate solves to the previous unmixed density error.
+    /// Return true only when the next solve uses the final residual target.
+    bool schedule_scf(AccReal residual, AccReal target) noexcept {
+        tol_ = std::max(target, std::min(AccReal(1e-4), residual * AccReal(.01)));
+        return tol_ == target;
+    }
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).

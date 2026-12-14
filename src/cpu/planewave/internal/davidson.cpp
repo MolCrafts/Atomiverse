@@ -172,6 +172,7 @@ void DavidsonSolver::step(PWWorkspace& ws) {
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
     int computed = 0;
+    linalg::CplxMatrix projected;
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -183,7 +184,6 @@ void DavidsonSolver::step(PWWorkspace& ws) {
         apply_hamiltonian(ws, sub_vectors.data() + offset,
                           H_sub_vectors.data() + offset, work_buf,
                           n_sub - computed);
-        computed = n_sub;
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
@@ -193,18 +193,27 @@ void DavidsonSolver::step(PWWorkspace& ws) {
             reinterpret_cast<const double*>(H_sub_vectors.data());
         const auto size = static_cast<std::size_t>(n_sub);
         auto Hs = linalg::CplxMatrix::from_shape({size, size});
-        zgemm_("C", "N", &n_sub, &n_sub, &ng, one, basis, &ng, applied, &ng,
-               zero, reinterpret_cast<double*>(Hs.data()), &n_sub);
-        for (int mu = 0; mu < n_sub; ++mu) {
-            Hs(mu, mu) = {Hs(mu, mu).real(), 0};
-            for (int nu = mu + 1; nu < n_sub; ++nu) {
-                Hs(mu, nu) = Hs(nu, mu);
-                Hs(nu, mu) = std::conj(Hs(mu, nu));
+        // During one solve neither H nor the old columns change. Only
+        // V† H ΔV is new. BLAS writes its columns as rows of the C++ array.
+        for (int i = 0; i < computed; ++i)
+            std::copy_n(projected.data() + i * computed, computed,
+                        Hs.data() + i * n_sub);
+        const int added = n_sub - computed;
+        zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
+               applied + 2 * offset, &ng, zero,
+               reinterpret_cast<double*>(Hs.data() + computed * size), &n_sub);
+        for (int j = computed; j < n_sub; ++j) {
+            Hs(j, j) = {Hs(j, j).real(), 0};
+            for (int i = 0; i < j; ++i) {
+                Hs(i, j) = Hs(j, i);
+                Hs(j, i) = std::conj(Hs(i, j));
             }
         }
+        computed = n_sub;
+        projected = std::move(Hs);
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
-        linalg::eigh_hermitian(Hs, sub_eig, sub_vecs);
+        linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.

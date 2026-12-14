@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -239,14 +240,16 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
             throw std::invalid_argument("Atomic wavefunction must match PP_R");
         std::vector<AccReal> integrand(r.size());
 
+        RadialTable<1> orbital(r.back(), {l % 2 ? -1. : 1.}, ng);
         chi_g_all[iw].resize(ng, AccReal(0));
         for (int ig = 0; ig < ng; ++ig) {
             Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
                    gv.g[ig][2] + gv.kvec[2]};
-            AccReal Q = std::sqrt(q.norm_squared());
-            for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * j_l(Q * r[ir]) * r[ir];
-            chi_g_all[iw][ig] = upf.integrate_radial(integrand) * pref;
+            chi_g_all[iw][ig] = orbital.lookup(q.norm(), [&](AccReal momentum) {
+                for (std::size_t ir = 0; ir < r.size(); ++ir)
+                    integrand[ir] = chi_r[ir] * j_l(momentum * r[ir]) * r[ir];
+                return RadialTable<1>::Sample{upf.integrate_radial(integrand) * pref};
+            })[0];
         }
     }
 
@@ -496,6 +499,7 @@ static void setup_pw_problem_impl(
         // Providers without an atomic pseudocharge seed a uniform share.
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
+        RadialTable<1> density(nc.r.back(), {1}, gv0.g.size());
         std::vector<AccReal> integrand(nc.rho_atom.size());
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
@@ -503,15 +507,12 @@ static void setup_pw_problem_impl(
             if (integrand.empty())
                 continue;
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
-            const AccReal g = gv0.g[ig].norm();
-            for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
-                const AccReal gr = g * nc.r[ir];
-                const AccReal j0 = gr < AccReal(1e-8)
-                                       ? AccReal(1) - gr * gr / AccReal(6)
-                                       : std::sin(gr) / gr;
-                integrand[ir] = nc.rho_atom[ir] * j0;
-            }
-            ws.rho_G[ig] += (nc.integrate_radial(integrand) / vol_bohr) * phase;
+            const auto rho = density.lookup(gv0.g[ig].norm(), [&](AccReal g) {
+                for (std::size_t ir = 0; ir < integrand.size(); ++ir)
+                    integrand[ir] = nc.rho_atom[ir] * sph_bessel_j0(g * nc.r[ir]);
+                return RadialTable<1>::Sample{nc.integrate_radial(integrand)};
+            });
+            ws.rho_G[ig] += (rho[0] / vol_bohr) * phase;
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;
