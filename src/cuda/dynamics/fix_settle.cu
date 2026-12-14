@@ -36,6 +36,9 @@ struct FixSettle::State {
 
 namespace {
 
+constexpr mixed_t kVelocityRoundoff =
+    16 * std::numeric_limits<mixed_t>::epsilon();
+
 struct V3 {
     mixed_t x, y, z;
 };
@@ -301,8 +304,7 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
                 scale += fabs(e[c][d])
                          * (fabs(vnew[pc[c]][d]) + fabs(vnew[qc[c]][d])
                             + fabs(dv[pc[c]][d]) + fabs(dv[qc[c]][d]));
-            const mixed_t bound =
-                16 * std::numeric_limits<mixed_t>::epsilon() * scale;
+            const mixed_t bound = kVelocityRoundoff * scale;
             if (!isfinite(along) || !isfinite(bound) || fabs(along) > bound)
                 raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
         } else {
