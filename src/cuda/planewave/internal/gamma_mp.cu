@@ -113,6 +113,166 @@ __device__ double occupation(double arg, bool mp) {
 namespace cg = cooperative_groups;
 using SpectrumWarp = cg::thread_block_tile<32>;
 
+// One block per spin. Save the Householder vectors below the diagonal
+// until the retained tridiagonal eigenvectors have been back-transformed.
+__global__ void lowest_symmetric(const double* matrix, int n, int bands,
+                                 double* vectors, double* values, int* info) {
+    using Sum = cub::BlockReduce<double, 128>;
+    __shared__ typename Sum::TempStorage scratch;
+    __shared__ double diagonal[128], off[128], v[128], w[128], scalar;
+    extern __shared__ double a[];
+    const int row = threadIdx.x, spin = blockIdx.x;
+    matrix += spin * n * n;
+    vectors += spin * n * n;
+    values += spin * n;
+    if (!row)
+        info[spin] = 0;
+    for (int i = row; i < n * n; i += 128) {
+        const int r = i % n, c = i / n;
+        a[i] = matrix[r >= c ? i : r * n + c];
+    }
+    __syncthreads();
+    for (int k = 0; k < n - 1; ++k) {
+        const bool active = row > k && row < n;
+        const double x = active ? a[k * n + row] : 0.;
+        const double norm2 = Sum(scratch).Sum(x * x);
+        if (!row) {
+            const double first = a[k * n + k + 1];
+            const double beta = -copysign(sqrt(norm2), first);
+            off[k] = beta;
+            scalar = norm2 > 0. ? rsqrt(2. * (norm2 - beta * first)) : 0.;
+        }
+        __syncthreads();
+        v[row] = (x - (row == k + 1 ? off[k] : 0.)) * scalar;
+        if (active)
+            vectors[k * n + row] = v[row];
+        __syncthreads();
+        double av = 0.;
+        if (active) {
+#pragma unroll 4
+            for (int j = k + 1; j < n; ++j)
+                av += a[j * n + row] * v[j];
+        }
+        const double dot = Sum(scratch).Sum(v[row] * av);
+        if (!row)
+            scalar = dot;
+        __syncthreads();
+        w[row] = 2. * (av - scalar * v[row]);
+        __syncthreads();
+        if (active) {
+#pragma unroll 4
+            for (int j = k + 1; j < n; ++j)
+                a[j * n + row] -= v[row] * w[j] + w[row] * v[j];
+        }
+        __syncthreads();
+    }
+    if (row < n)
+        diagonal[row] = a[row * n + row];
+    if (!row)
+        off[n - 1] = 0.;
+    __syncthreads();
+
+    // Gershgorin enclosure. Each half warp brackets one ordered eigenvalue
+    // by counting negative LDL pivots at 15 interior points per round.
+    double radius = 0.;
+    for (int i = 0; i < n; ++i)
+        radius = fmax(radius, fabs(diagonal[i]) + fabs(off[i])
+                                  + (i ? fabs(off[i - 1]) : 0.));
+    const double scale = fmax(radius, 1.);
+    const int band = row / 16, lane = row % 16;
+    double lo = -scale, hi = scale;
+    const auto tile = cg::tiled_partition<16>(cg::this_thread_block());
+    if (band < bands) {
+        for (int step = 0; step < 16; ++step) {
+            const double dx = (hi - lo) / 16.;
+            const double shift = lo + lane * dx;
+            double correction = 0.;
+            int below = 0;
+            for (int i = 0; i < n; ++i) {
+                double pivot = diagonal[i] - shift - correction;
+                if (fabs(pivot) < 1.e-280)
+                    pivot = -1.e-280;
+                below += pivot < 0.;
+                correction = off[i] * off[i] / pivot;
+            }
+            const int left = __popc(tile.ballot(lane && below <= band));
+            hi = lo + (left + 1) * dx;
+            lo += left * dx;
+        }
+        if (!lane)
+            values[band] = lo;
+    }
+    __syncthreads();
+
+    // Inverse iteration with independent starting columns. Reuse the
+    // reduced matrix for the columns and their shifted LDL factors.
+    double* pivots = a + n * bands;
+    if (row < bands) {
+        unsigned seed = row + 1;
+        for (int i = 0; i < n; ++i) {
+            seed = 1664525u * seed + 1013904223u;
+            a[row * n + i] = double(seed) * 0x1p-32 - .5;
+        }
+    }
+    __syncthreads();
+    for (int iteration = 0; iteration < 2; ++iteration) {
+        if (row < bands) {
+            double* q = a + row * n;
+            double* inv = pivots + row * n;
+            const double shift = values[row];
+            const double floor = scale * 0x1p-48;
+            for (int i = 0; i < n; ++i) {
+                const double l = i ? off[i - 1] * inv[i - 1] : 0.;
+                const double p =
+                    diagonal[i] - shift - (i ? l * off[i - 1] : 0.);
+                inv[i] = 1. / (fabs(p) < floor ? copysign(floor, p) : p);
+                if (i)
+                    q[i] -= l * q[i - 1];
+            }
+            double next = 0.;
+            for (int i = n - 1; i >= 0; --i)
+                q[i] = next = (q[i] - off[i] * next) * inv[i];
+        }
+        __syncthreads();
+        // Deflate earlier columns, including repeated eigenvalues.
+        for (int j = 0; j < bands; ++j) {
+            double x = row < n ? a[j * n + row] : 0.;
+            for (int k = 0; k < j; ++k) {
+                const double y = row < n ? a[k * n + row] : 0.;
+                const double dot = Sum(scratch).Sum(x * y);
+                if (!row)
+                    scalar = dot;
+                __syncthreads();
+                x -= scalar * y;
+                __syncthreads();
+            }
+            const double squared = Sum(scratch).Sum(x * x);
+            if (!row)
+                scalar = rsqrt(squared);
+            __syncthreads();
+            if (row < n)
+                a[j * n + row] = x * scalar;
+            __syncthreads();
+        }
+    }
+    const auto warp = cg::tiled_partition<32>(cg::this_thread_block());
+    for (int j = row / 32; j < bands; j += 4) {
+        auto* q = a + j * n;
+        for (int k = n - 2; k >= 0; --k) {
+            double dot = 0.;
+            for (int i = k + 1 + row % 32; i < n; i += 32)
+                dot += vectors[k * n + i] * q[i];
+            dot = cg::reduce(warp, dot, cg::plus<double>{});
+            for (int i = k + 1 + row % 32; i < n; i += 32)
+                q[i] -= 2. * dot * vectors[k * n + i];
+            warp.sync();
+        }
+    }
+    __syncthreads();
+    for (int i = row; i < n * bands; i += 128)
+        vectors[i] = a[i];
+}
+
 __device__ double count_error(SpectrumWarp warp, double level, bool active,
                               double width, double mu, int target, bool mp) {
     const double weight = active ? occupation((level - mu) / width, mp) : 0.;
@@ -338,14 +498,34 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     state.packet = state.reserve<Packet>(1);
     state.coefficients = state.reserve<Complex>(2 * bands * size);
     auto* grid = state.reserve<Complex>(bands * points);
-    check(cusolverDnCreate(&state.solver));
-    check(cusolverDnSetStream(state.solver, stream));
-    check(cusolverDnCreateParams(&state.params));
-    size_t workspace = 0, host_bytes = 0;
-    check(cusolverDnXsyevBatched_bufferSize(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
-        CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
-        CUDA_R_64F, &workspace, &host_bytes, 2));
-    if (host_bytes) throw std::runtime_error("Gamma MP requires device-only eigensolver workspace");
+    const size_t matrix_bytes = size_t(size) * size * sizeof(double);
+    int device = 0, limit_bytes = 0;
+    cudaFuncAttributes attributes{};
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+        &limit_bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin, device));
+    ATV_CUDA_CHECK(cudaFuncGetAttributes(&attributes, lowest_symmetric));
+    const bool partial =
+        bands <= 8 && 2 * bands <= size
+        && matrix_bytes + attributes.sharedSizeBytes <= size_t(limit_bytes);
+    size_t workspace = 0;
+    if (partial) {
+        ATV_CUDA_CHECK(cudaFuncSetAttribute(
+            lowest_symmetric, cudaFuncAttributeMaxDynamicSharedMemorySize,
+            limit_bytes - int(attributes.sharedSizeBytes)));
+    } else {
+        size_t host_bytes = 0;
+        check(cusolverDnCreate(&state.solver));
+        check(cusolverDnSetStream(state.solver, stream));
+        check(cusolverDnCreateParams(&state.params));
+        check(cusolverDnXsyevBatched_bufferSize(
+            state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
+            CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F,
+            values, CUDA_R_64F, &workspace, &host_bytes, 2));
+        if (host_bytes)
+            throw std::runtime_error(
+                "Gamma MP requires device-only eigensolver workspace");
+    }
     // Diagonalization and inverse transforms are ordered on the same
     // stream in both graphs. Their scratch lifetimes never overlap.
     size_t fft_bytes = 0;
@@ -371,11 +551,19 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         den.hartree();
         den.exchange_correlation_spin();
         assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(
-            den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[0], den.d_V_xc_spin_G_[1],
-            device_modes, device_differences, size, matrix, vectors);
-        check(cusolverDnXsyevBatched(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
-            CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
-            CUDA_R_64F, work, workspace, nullptr, 0, info, 2));
+            den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[0],
+            den.d_V_xc_spin_G_[1], device_modes, device_differences, size,
+            matrix, vectors);
+        if (partial) {
+            lowest_symmetric<<<2, 128, matrix_bytes, stream>>>(
+                matrix, size, bands, vectors, values, info);
+        } else {
+            check(cusolverDnXsyevBatched(
+                state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
+                CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size,
+                CUDA_R_64F, values, CUDA_R_64F, work, workspace, nullptr, 0,
+                info, 2));
+        }
         check_ritz<<<2 * bands, 128, 0, stream>>>(matrix, vectors, values, size, bands, errors);
         fill<<<1, 32, 0, stream>>>(values, errors, info, size, bands, width,
                                    problem.ions.n_elec, state.weights, state.packet);

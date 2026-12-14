@@ -805,3 +805,56 @@ CUDA launch took 2.885 s and is included in the three samples.
 | minus-xx | 5.7221 / 0.5736 / 0.5196 | 9.98x faster than QE | 11.01x faster than QE | 1.10x faster than CPU |
 
 All three cells remain below the target of 2.00x faster than CPU.
+
+### Low-band Γ eigensolve on A100
+
+In Tack job `c-4a5e8bcc-276`, warm reference processes with default or
+lazy module loading took 65–67 ms to enter main, 189–199 ms to create the
+CUDA context and 137–146 ms to exit. Host preparation overlapped context
+creation and the join took under 0.03 ms. Solver setup took under 0.7 ms,
+but capturing the first batched eigensolve took 43–45 ms. Both graph
+instantiations together took under 0.8 ms. Eager loading raised wall time
+to 1.442 s from 0.480–0.489 s. The loader reported about 2.75 million
+startup cycles. These instrumented intervals do not measure the production
+speedup. In particular, context creation and exit alone exceeded half
+the CPU time on this deck.
+
+QE 7.6 dispatches Γ Davidson from `PW/src/c_bands.f90:c_bands` to
+`KS_Solvers/Davidson/regterg.f90:regterg`. For the same real Γ Hamiltonian
+described above, one CUDA block per spin now solves for the lowest b bands
+of the n by n matrix when b ≤ 8, 2b ≤ n and the matrix fits in shared
+memory. Other shapes retain batched cuSOLVER. In both cases the original
+matrix remains available for the same Ritz and normalization checks.
+
+Each unit Householder vector v gives w = 2(Hv − v(vᵀHv)) and the update
+H ← H − vwᵀ − wvᵀ. These orthogonal similarities yield a tridiagonal
+matrix T with diagonal d and off-diagonal e. Start with the symmetric
+interval bounded by max(1, ‖T‖∞). For each requested eigenvalue a half warp
+tests 15 interior shifts s in parallel. The number of negative pivots
+p₁ = d₁ − s, pᵢ = dᵢ − s − eᵢ₋₁²/pᵢ₋₁ counts eigenvalues below s by
+inertia, with tiny pivots taken negative at a tie. Sixteen subdivisions
+by a factor of 16 give 64 bits of interval refinement before rounding.
+Two shifted inverse iterations with protected pivots and Gram–Schmidt
+orthogonalization recover the retained columns. Applying the saved
+reflectors in reverse maps these columns back to H. Work is O(n³) for
+reduction, O(bn) for fixed-depth searches, O(b²n) for orthogonalization
+and O(bn²) for back-transformation. Storage is O(n²). The SCF loop stays
+on device and the signed occupations and derivative formulas are unchanged.
+
+Tack job `c-5415dd2f-47f` passed all 13 scoped units, including five-band
+solves with either majority spin and the 16-band cuSOLVER path. Best of
+three warm, fresh processes per cell in seconds, including startup and
+exit, with one MPI rank and one thread each for OpenMP, OpenBLAS and MKL:
+
+| Cell | CUDA before | CUDA after | CPU | QE 7.6 | CUDA vs CPU | CUDA vs QE |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| reference | 0.500197 | 0.410284 | 0.551799 | 5.326592 | 1.34x faster than CPU | 12.98x faster than QE |
+| plus-xx | 0.519172 | 0.402930 | 0.553297 | 5.324809 | 1.37x faster than CPU | 13.22x faster than QE |
+| minus-xx | 0.524583 | 0.434814 | 0.566403 | 5.382898 | 1.30x faster than CPU | 12.38x faster than QE |
+
+Both backends converged in 18, 18 and 19 iterations. Across nine comparisons
+the maximum CUDA errors against live QE were below 1.828e−7 Ha including
+−TS, 2.392e−6 Ha/Bohr over all nine force components and 1.475e−6 eV/Å³
+over all six stresses. Against CPU the bounds were 5.78e−15, 1.42e−13 and
+1.18e−13 respectively. The fixed-basis CUDA xx derivative was
+−0.04527961600664 eV/Å³. The target of 2.00x faster than CPU remains open.
