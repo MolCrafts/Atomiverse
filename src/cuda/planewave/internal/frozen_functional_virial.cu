@@ -336,7 +336,7 @@ struct FrozenFunctionalWorkspace::Impl {
     dev::FrozenNonlocalDeviceScratch nl_scratch{};
     int *dh = nullptr, *dk = nullptr, *dl = nullptr, *d_atom_species = nullptr;
     cufftDoubleComplex *dC = nullptr, *rho_orb = nullptr, *rho_ref = nullptr,
-                       *half = nullptr, *qC = nullptr, *residual_work = nullptr;
+                       *half = nullptr, *residual_work = nullptr;
     double *rho_acc = nullptr, *df = nullptr, *forces = nullptr,
            *d_ionic_force = nullptr, *device_norms = nullptr;
     dev::FrozenOperatorVirial* terms = nullptr;
@@ -427,10 +427,6 @@ struct FrozenFunctionalWorkspace::Impl {
                         <= std::numeric_limits<std::size_t>::max()
                                / std::size_t(ng) / sizeof(cufftDoubleComplex),
                     "packed coefficient extent overflow");
-            if (fixed_spin && need_force)
-                require(1LL * ng * packed_bands
-                            <= std::numeric_limits<int>::max(),
-                        "packed force index overflow");
             value.spin_channels = fixed_spin ? 2 : 1;
             if (fixed_spin) {
                 for (int channel = 0; channel < 2; ++channel)
@@ -581,11 +577,6 @@ struct FrozenFunctionalWorkspace::Impl {
                 offset += modes.count();
             }
             const auto bc = std::size_t(columns.size()) * packed_bands;
-            if (fixed_spin && need_force)
-                require(columns.size()
-                            <= std::size_t(std::numeric_limits<int>::max())
-                                   / packed_bands,
-                        "packed projector force index overflow");
             nl_scratch = {
                 allocate<cufftDoubleComplex>(std::size_t(ng) * columns.size()),
                 allocate<cufftDoubleComplex>(bc),
@@ -607,9 +598,6 @@ struct FrozenFunctionalWorkspace::Impl {
                 device_norms = allocate<double>(2 * bands);
                 rho_acc = allocate<double>(base->nr());
             }
-            if (need_force)
-                qC = allocate<cufftDoubleComplex>(std::size_t(ng)
-                                                  * packed_bands);
             rho_orb = allocate<cufftDoubleComplex>(ng0);
             rho_ref = allocate<cufftDoubleComplex>(ng0);
             if (fixed_spin) {
@@ -851,15 +839,14 @@ struct FrozenFunctionalWorkspace::Impl {
             const FrozenBandDeviceView state{
                 weights.size() == 1 ? dC : solver.cached_ritz(point),
                 df + point * bands, packed_bands, weights[point]};
+            if (!need_force && !need_stress)
+                break;
             project_frozen_nonlocal(geometry, state, nl_scratch, blas, stream);
-            if (need_force)
-                accumulate_projected_nonlocal_forces(geometry, state, nl_scratch,
-                                                     qC, blas, forces, stream);
-            if (need_stress) {
+            add_projected_nonlocal_derivatives(
+                geometry, state, nl_scratch, blas, need_stress ? terms + 3 : nullptr,
+                need_force ? forces : nullptr, stream);
+            if (need_stress)
                 kinetic_frozen_virial(geometry.q, state, terms, stream);
-                add_projected_nonlocal_virial(geometry, state, nl_scratch, blas,
-                                              terms + 3, stream);
-            }
         }
         if (need_force) {
             add_ionic<<<(3 * natoms + block - 1) / block, block, 0, stream>>>(

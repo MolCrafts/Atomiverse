@@ -473,7 +473,7 @@ void run_all_configurations(int term) {
     run(term, false, false, 1e-35);
 }
 
-// Packed two-spin nonlocal path (project → forces → virial) and its
+// Packed two-spin nonlocal path (project → derivatives) and its
 // independent per-spin references.
 namespace packed {
 struct PackedOutput {
@@ -482,7 +482,8 @@ struct PackedOutput {
 };
 PackedOutput run_gpu(const internal_data& d, const GList& g,
                      std::span<const Vec3> atoms, std::span<const C> rho,
-                     Orbitals state, double volume, int repeats = 1) {
+                     Orbitals state, double volume, int repeats = 1,
+                     bool with_virial = true) {
     using namespace ATV::cuda::pw::internal;
     d.validate();
     require(g.count() > 0
@@ -577,8 +578,8 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         device.allocate<cufftDoubleComplex>(bc),
         device.allocate<cufftDoubleComplex>(bc)};
     auto* force = device.allocate<double>(3 * atoms.size());
-    auto* qC = device.allocate<cufftDoubleComplex>(std::size_t(g.count())
-                                                   * occupation.size());
+    if (!with_virial)
+        nl.slope_over_q = nullptr;
     if (cudaMemsetAsync(force, 0, 3 * atoms.size() * sizeof(double),
                         device.stream)
         != cudaSuccess)
@@ -590,14 +591,11 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
             G, density, volume, output + 1, device.stream);
         ATV::cuda::pw::internal::local_potential_frozen_virial(
             G, density, volume, lv, output + 2, device.stream);
-        // Force consumes the value projection B; the subsequent W call reuses B
-        // for the band adjoint, so this order is part of the shared contract.
         ATV::cuda::pw::internal::project_frozen_nonlocal(
             nl, orbital, scratch, device.blas, device.stream);
-        ATV::cuda::pw::internal::accumulate_projected_nonlocal_forces(
-            nl, orbital, scratch, qC, device.blas, force, device.stream);
-        ATV::cuda::pw::internal::add_projected_nonlocal_virial(
-            nl, orbital, scratch, device.blas, output + 3, device.stream);
+        ATV::cuda::pw::internal::add_projected_nonlocal_derivatives(
+            nl, orbital, scratch, device.blas, with_virial ? output + 3 : nullptr,
+            force, device.stream);
     }
     if (cudaMemcpyAsync(downloaded_force.data(), force,
                         downloaded_force.size() * sizeof(double),
@@ -838,7 +836,7 @@ TEST(FrozenOperatorVirial, ProjectFrozenNonlocalMatchesCoupledPositionalUpf) {
     }
 }
 
-TEST(FrozenOperatorVirial, AddProjectedNonlocalVirialMatchesSignedUpfBands) {
+TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedUpfBands) {
     const auto root = std::filesystem::path(__FILE__).parent_path()
                           .parent_path().parent_path().parent_path().parent_path();
     const auto potential = read_upf_v1(
@@ -855,10 +853,24 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalVirialMatchesSignedUpfBands) {
     close(actual.terms[3].energy, expected.energy, "signed UPF energy");
     for (int ab = 0; ab < 9; ++ab)
         close(actual.terms[3].W[ab], expected.W[ab], "signed UPF virial");
+    // Force-only calls omit radial slopes and accumulate across launches.
+    const auto twice = packed::run_gpu(potential, sphere, atoms, density(), state,
+                                       125., 2, false);
+    for (int i = 0; i < 6; ++i) {
+        auto moved = atoms;
+        constexpr double step = 1e-5;
+        moved[i / 3][i % 3] += step;
+        const double plus = nonlocal(potential, sphere, moved, state, 125.).energy;
+        moved[i / 3][i % 3] -= 2 * step;
+        const double minus = nonlocal(potential, sphere, moved, state, 125.).energy;
+        const double force = (minus - plus) / (2 * step);
+        close(actual.force[i], force, "signed UPF force");
+        close(twice.force[i], 2 * force, "accumulated slope-free UPF force");
+    }
 }
 
 TEST(FrozenOperatorVirial,
-     AccumulateProjectedNonlocalForcesIncludesLastBandBeyondGridLimit) {
+     AddProjectedNonlocalDerivativesIncludeLastBandBeyondGridLimit) {
     const auto root = std::filesystem::path(__FILE__).parent_path()
                           .parent_path().parent_path().parent_path().parent_path();
     const auto potential = read_upf_v1(
@@ -894,7 +906,7 @@ TEST(FrozenOperatorVirial,
 }
 
 // Packed α/β orbitals through project_frozen_nonlocal →
-// accumulate_projected_nonlocal_forces → add_projected_nonlocal_virial (one
+// add_projected_nonlocal_derivatives (one
 // shared scratch contract) equal the sum of independent per-spin launches,
 // the CPU raw full-D reference and finite differences; beta-only and
 // coherent-sum counterfactuals are distinguishable.

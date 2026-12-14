@@ -974,3 +974,60 @@ Comparing each engine's best warm coupled total, CPU was 1.16x slower
 than QE. CUDA was 1.76x faster than QE and 2.04x faster than CPU.
 CUDA was 2.40x faster than CPU at Γ and 1.94x faster than CPU on
 the coupled mesh. The CPU target and mesh speed target remain open.
+
+## CUDA force and strain from one band contraction
+
+The position derivative in QE 7.6 `PW/src/force_us.f90:force_us` and
+the cell derivative in `PW/src/stres_us.f90:stres_us` use the same
+nonlocal energy. With the full symmetric coupling D, define C = B†Ψ,
+T = DC, and A = Ψ diag(wₖ fₙ) T† as in the strain derivation above.
+For a column i on atom I, ∂B_Gi/∂R_Ia = −i q_a B_Gi. Differentiating
+both projector factors in the energy gives
+
+    F_Ia = −2 Re Σ_{G,i∈I} conj(A_Gi) (−i q_a B_Gi)
+         =  2 Σ_{G,i∈I} q_a Im(conj(B_Gi) A_Gi).
+
+One FP64 complex GEMM overwrites B with A after projection. Each CUDA
+block spans contiguous G entries of one projector column. It reconstructs
+B from the same phase, radial value and solid harmonic used for strain.
+The imaginary part supplies all three forces while the real contraction
+supplies the full cell tensor. CUB reduces each Cartesian force within
+the block before one atomic addition per axis to the owning atom.
+Both grid dimensions stride over excess entries. Force-only calls omit
+radial slopes and the tensor reduction. Signed occupations enter A once.
+
+For G modes, P columns and b bands, the joint derivative after projection
+costs one O(GPb) product and O(Pb + GP) scalar work. This removes three
+additional O(GPb) force products and the 16 Gb bytes used to store one
+complex q_a Ψ array. The derivative kernels and GEMM enqueue on the
+caller stream with no allocation or host readback. The surrounding
+Davidson solver still reads back Ritz values and acceptance flags.
+
+Tack job `c-3909fce5-6ac` succeeded in
+`pw-nc-upf-v1-cuda-port-adjoint`, run `daaee840e45846ebb000f1068f11877f`.
+All 23 scoped CUDA tests passed before and after reversing the force
+sign and restoring the source. With the sign reversed, the signed-band
+test reported −0.00554342459 versus +0.00554342459 Ha/Bohr from the CPU
+energy derivative. Both QE parser tests passed.
+
+The A100 job used one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1.
+Both repeats passed all eight live QE 7.6 cases, including positional and
+XML UPF, full and diagonal D, Γ and the 2×2×2 mesh. CPU and CUDA each
+matched QE and each other within 1e-5 Ha in free energy, 1e-4 Ha/Bohr
+in every force component and 2e-3 eV/Å³ in all six stress components.
+The coupled-minus-diagonal controls passed the same limits against QE.
+The job's `results.json` records each component error and input hash.
+
+Fresh-process wall seconds for coupled positional UPF, cold then warm,
+including input, SCF, forces and stress.
+
+| Mesh | QE | CPU | CUDA |
+| --- | --- | --- | --- |
+| Γ | 3.932, 3.929 | 3.538, 3.539 | 1.652, 1.478 |
+| 2×2×2 | 7.707, 7.752 | 9.598, 9.550 | 4.862, 4.904 |
+| Total | 11.638, 11.682 | 13.136, 13.089 | 6.514, 6.382 |
+
+On the warm total CUDA was 2.05x faster than CPU and 1.83x faster
+than QE. CPU was 1.12x slower than QE. CUDA was 2.40x faster than
+CPU at Γ and 1.95x faster than CPU on the coupled 2×2×2 mesh.
+The CPU and mesh speed targets remain open.
