@@ -245,6 +245,22 @@ OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Pin raw QE output offline.
 
 ## in_progress
 
+**2026-12-14 maintainer rule: CUDA must run at least 2.00x faster than CPU**
+(and CPU at least 1.20x faster than QE 7.6). CUDA may use its own algorithm
+designed for the GPU; results must match the CPU path within tolerance, the
+CPU path is the reference. These delivered PRs miss the new CUDA gate, are
+back to draft, and continue on their branches (only CUDA speed is short):
+
+- `pw-mp-density-boundary` (cpu, cuda) — PR #34, `autodev/pw-mp-density-boundary`. CUDA 1.02x faster than CPU; needs 2x.
+- `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`. CUDA 1.03x faster than CPU; needs 2x.
+- `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`. CUDA 1.19x faster than CPU; needs 2x. CPU 1.23x faster than QE.
+- `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`. CUDA 1.50x faster than CPU; needs 2x.
+- `pw-periodic-dispersion` (cpu, cuda) — PR #36, `autodev/pw-periodic-dispersion`. CUDA 1.63x faster than CPU; needs 2x.
+- `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc`. CUDA 1.76x faster than CPU; needs 2x.
+- `pw-pw86pbe` (cpu, cuda) — `autodev/pw-pw86pbe` (CPU committed; the cancelled CUDA port is on `autodev-wip/pw-pw86pbe-a15`, unverified).
+
+PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
+
 - `pw-nc-upf-v1` (cpu, cuda) — 2026-12-14, wave 1, rank 1, attempt 1.
   Continue next wave on `autodev/pw-nc-upf-v1` at `4deb2dfd7`. The speed
   gate remains open. CPU was 6.05x slower than QE 7.6. CUDA was 5.17x faster
