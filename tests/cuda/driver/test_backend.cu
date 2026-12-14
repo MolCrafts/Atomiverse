@@ -7,6 +7,7 @@
 ///        slot, in-place refresh of host inputs (`refresh_inputs`), and the
 ///        per-step energy / virial demand of consumers and of the report step.
 
+#include "atomiverse/cuda/device/error.cuh"
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -695,4 +696,65 @@ TEST(Backend, RefreshInputsRestoresCheckpointAfterFailedRefresh) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 0.25);
     EXPECT_EQ(probe.invalidations, 2);
     backend.shutdown();
+}
+
+namespace {
+__global__ void trial_count_k(int* count) { ++*count; }
+__global__ void trial_pending_k(int* state, int threshold) {
+    state[1] = state[0] < threshold;
+}
+int trial_pass_count(bool capturable, int threshold, int limit) {
+    class ForcePass : public ATV::cuda::Component {
+      public:
+        bool capturable;
+        int* state;
+        std::string name() const override { return "trial_counter"; }
+        bool graph_capturable() const override { return capturable; }
+        void launch(const ATV::cuda::LaunchContext& ctx) override {
+            trial_count_k<<<1, 1, 0,
+                            static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+                state);
+        }
+    } force;
+    force.capturable = capturable;
+    ATV::cuda::Backend backend;
+    backend.init();
+    Plan<ATV::cuda::Component> plan;
+    int phase = slot_of(minimizer::Phase::force);
+    plan.slots.resize(phase + 1);
+    plan.slots[phase] = {phase, {{&force}}};
+    backend.load(plan);
+    ATV_CUDA_CHECK(cudaMalloc(&force.state, 2 * sizeof(int)));
+    int values[]{0, 1};
+    ATV_CUDA_CHECK(cudaMemcpy(force.state, values, sizeof(values),
+                              cudaMemcpyHostToDevice));
+    struct Tail {
+        int* state;
+        int threshold;
+    } data{force.state, threshold};
+    auto tail = [](void* owner, void* stream) {
+        auto& d = *static_cast<Tail*>(owner);
+        trial_pending_k<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            d.state, d.threshold);
+    };
+    backend.prepare_trial_loop(limit, force.state + 1, tail, &data);
+    backend.trial_loop(limit, force.state + 1, tail, &data);
+    backend.sync();
+    ATV_CUDA_CHECK(cudaMemcpy(values, force.state, sizeof(values),
+                              cudaMemcpyDeviceToHost));
+    backend.shutdown();
+    cudaFree(force.state);
+    return values[0];
+}
+} // namespace
+#ifndef ATV_GPU_HIP
+TEST(Backend, TrialLoopStopsForcePassesWhenTailClearsPending) {
+    EXPECT_EQ(trial_pass_count(true, 2, 5), 2);
+}
+#endif
+TEST(Backend, TrialLoopRunsEveryPassWithoutCapturableForcePhase) {
+    EXPECT_EQ(trial_pass_count(false, 2, 5), 5);
+}
+TEST(Backend, TrialLoopNeverExceedsMaxTrials) {
+    EXPECT_EQ(trial_pass_count(true, 100, 3), 3);
 }

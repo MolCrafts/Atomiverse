@@ -142,6 +142,9 @@ struct ExecServices {
 };
 
 struct OptimizationServices {
+    using Tail = void (*)(void*, void*);
+    void (*trial_loop)(void*, int, const int*, Tail, void*) = nullptr;
+    void* backend = nullptr;
     /// Reentrant force-phase service owned by the active minimizer: enqueues
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).

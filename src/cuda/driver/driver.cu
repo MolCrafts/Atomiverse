@@ -419,6 +419,124 @@ void Backend::output_pass_(BigInt step_idx, bool final) {
     }
 }
 
+#ifndef ATV_GPU_HIP
+namespace {
+__global__ void trial_gate_k(cudaGraphConditionalHandle handle,
+                             const int* pending, int* remaining, int limit) {
+    if (limit)
+        *remaining = limit;
+    else
+        --*remaining;
+    cudaGraphSetConditional(handle, *remaining > 0 && *pending);
+}
+} // namespace
+#endif
+
+void Backend::prepare_trial_loop(int max_trials, const int* pending,
+                                 OptimizationServices::Tail tail, void* owner) {
+#ifndef ATV_GPU_HIP
+    const int phase = slot_of(ATV::minimizer::Phase::force);
+    const auto& ops = plan_->slots.at(phase).ops;
+    trial_graph_.reset();
+    trial_epochs_.clear();
+    if (timer_ || max_trials <= 0)
+        return;
+    for (const auto& op : ops) {
+        if (!op.component->graph_capturable()
+            || op.scheduling == Scheduling::deferrable)
+            return;
+        trial_epochs_.push_back(op.component->graph_epoch());
+    }
+    if (!trial_remaining_)
+        ATV_CUDA_CHECK(cudaMalloc(&trial_remaining_, sizeof(int)));
+    const auto main = static_cast<cudaStream_t>(context_.stream);
+    const auto side = static_cast<cudaStream_t>(context_.defer_stream);
+    trial_graph_.build([&] {
+        cudaGraph_t graph = nullptr;
+        ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
+        cudaStream_t capturing = nullptr;
+        try {
+            cudaGraphConditionalHandle handle;
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                &handle, graph, 0, cudaGraphCondAssignDefault));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                side, graph, nullptr, nullptr, 0,
+                cudaStreamCaptureModeThreadLocal));
+            capturing = side;
+            trial_gate_k<<<1, 1, 0, side>>>(handle, pending, trial_remaining_,
+                                            max_trials);
+            cudaGraph_t captured;
+            ATV_CUDA_CHECK(cudaStreamEndCapture(side, &captured));
+            capturing = nullptr;
+            cudaGraphNode_t gate;
+            size_t count = 1;
+            ATV_CUDA_CHECK(cudaGraphGetRootNodes(graph, &gate, &count));
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.handle = handle;
+            params.conditional.type = cudaGraphCondTypeWhile;
+            params.conditional.size = 1;
+            cudaGraphNode_t node;
+            ATV_CUDA_CHECK(
+                cudaGraphAddNode(&node, graph, &gate, nullptr, 1, &params));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                main, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                cudaStreamCaptureModeThreadLocal));
+            capturing = main;
+            execute_phases(0, phase, phase + 1);
+            tail(owner, main);
+            trial_gate_k<<<1, 1, 0, main>>>(handle, pending, trial_remaining_,
+                                            0);
+            ATV_CUDA_CHECK(cudaStreamEndCapture(main, &captured));
+            capturing = nullptr;
+            return graph;
+        } catch (...) {
+            if (capturing) {
+                cudaGraph_t discard;
+                cudaStreamEndCapture(capturing, &discard);
+            }
+            cudaGraphDestroy(graph);
+            throw;
+        }
+    });
+    trial_requests_ = {context_.exec.forces_requested,
+                       context_.exec.energy_requested,
+                       context_.exec.stress_requested};
+    trial_owner_ = owner;
+    trial_pending_ = pending;
+    trial_tail_ = tail;
+    trial_limit_ = max_trials;
+#endif
+}
+
+void Backend::trial_loop(int max_trials, const int* pending,
+                         OptimizationServices::Tail tail, void* owner) {
+    const int phase = slot_of(ATV::minimizer::Phase::force);
+#ifndef ATV_GPU_HIP
+    const auto& ops = plan_->slots.at(phase).ops;
+    const std::array requests{context_.exec.forces_requested,
+                              context_.exec.energy_requested,
+                              context_.exec.stress_requested};
+    if (!timer_ && trial_graph_.ready() && requests == trial_requests_
+        && !graph_capture::active(static_cast<cudaStream_t>(context_.stream))
+        && trial_pending_ == pending && trial_tail_ == tail
+        && trial_owner_ == owner && trial_limit_ == max_trials
+        && trial_epochs_.size() == ops.size()
+        && std::equal(ops.begin(), ops.end(), trial_epochs_.begin(),
+                      [](const auto& op, auto epoch) {
+                          return op.component->graph_epoch() == epoch;
+                      })) {
+        ATV_CUDA_CHECK(
+            trial_graph_.launch(static_cast<cudaStream_t>(context_.stream)));
+        return;
+    }
+#endif
+    for (int i = 0; i < max_trials; ++i) {
+        execute_phases(0, phase, phase + 1);
+        tail(owner, context_.stream);
+    }
+}
+
 void Backend::execute_phases(BigInt step_idx, int first_phase, int end_phase) {
     if (!plan_)
         throw std::invalid_argument("CUDA Backend has no loaded plan");
@@ -519,6 +637,10 @@ void Backend::advance_device_step_(cudaStream_t stream) {
 }
 
 void Backend::forget_graphs_() noexcept {
+    trial_graph_.reset();
+    if (trial_remaining_)
+        cudaFree(trial_remaining_);
+    trial_remaining_ = nullptr;
     segment_memo_.clear();
     step_graphs_.clear();
 }

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
 #include <map>
@@ -84,6 +85,13 @@ class Backend {
     /// Nested dispatch is included in its parent's timer entry, not timed twice.
     void execute_phases(const Plan<Component>& plan, BigInt step_idx,
                         int first_phase, int end_phase);
+
+    /// @brief Prepare a bounded device WHILE graph at setup when the force phase permits capture.
+    void prepare_trial_loop(int max_trials, const int* pending,
+                            OptimizationServices::Tail tail, void* owner);
+    /// @brief Enqueue a prepared trial search, or its bounded eager passes.
+    void trial_loop(int max_trials, const int* pending,
+                    OptimizationServices::Tail tail, void* owner);
 
     /// Stable mutation lock borrowed by mounted child drivers.
     const bool* mutation_lock() const { return &dispatching_; }
@@ -203,6 +211,14 @@ class Backend {
     /// One eager launch with the timer bracket of `execute_phases`.
     void launch_eager_(const Operation<Component>& op, LaunchContext& ctx,
                        bool timed);
+    GraphRing trial_graph_;
+    int* trial_remaining_ = nullptr;
+    std::array<bool, 3> trial_requests_{};
+    int trial_limit_ = 0;
+    const int* trial_pending_ = nullptr;
+    OptimizationServices::Tail trial_tail_ = nullptr;
+    void* trial_owner_ = nullptr;
+    std::vector<std::uint64_t> trial_epochs_;
     bool walk_graphed_ = false;
     bool walk_timed_ = false;
     std::size_t walk_ordinal_ = 0;
