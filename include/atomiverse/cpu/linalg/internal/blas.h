@@ -9,6 +9,9 @@
 #pragma once
 
 extern "C" {
+void dgemv_(const char* trans, const int* m, const int* n, const double* alpha,
+            const double* a, const int* lda, const double* x, const int* incx,
+            const double* beta, double* y, const int* incy);
 void zgemv_(const char* trans, const int* m, const int* n, const double* alpha,
             const double* a, const int* lda, const double* x, const int* incx,
             const double* beta, double* y, const int* incy);

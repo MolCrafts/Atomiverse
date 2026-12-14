@@ -1250,3 +1250,81 @@ Best warm total CUDA was 1.52x faster than baseline, 2.31x faster than
 CPU and 2.83x faster than QE. CUDA was 2.24x faster than CPU at Γ and
 2.33x faster than CPU on the mesh. CPU was 1.23x faster than QE overall
 and 1.12x faster than QE on the mesh alone.
+
+## Real inner products for time-reversal invariant spheres
+
+QE 7.6 (`9f93ddec4`) uses DGEMM in
+`KS_Solvers/Davidson/regterg.f90` (`regterg`) and
+`PW/src/add_vuspsi.f90` (`add_vuspsi_gamma`). Its Γ half-sphere
+contraction doubles the sum and subtracts the extra origin term.
+Here the CPU solver retains the full sphere at Γ and at mesh points
+where the existing symmetry checks admit the map P(G) = −G−2k.
+
+For x and y satisfying x(P(G)) = conj(x(G)) and likewise for y,
+imaginary contributions to x†y cancel between partners. A fixed point
+contributes one real product. With R(x) the interleaved real and
+imaginary parts already stored in memory,
+
+    x†y = R(x)ᵀ R(y)
+    R(B D B† Ψ) = R(B) D [R(B)ᵀ R(Ψ)]
+    V† H ΔV = R(V)ᵀ R(H ΔV).
+
+Thus each new projected block and both passes of correction projection
+use real BLAS, as do the two projector products. For G modes, p projector
+columns, s basis vectors and b new columns, the contraction cost remains
+O(G b (s + p)). Each inner product uses 2G real multiply-adds and the
+projected matrix stores one double per entry. The complex path remains
+available for unpaired modes, seeds or projectors. The test starts with
+just the origin and checks that an imaginary projector pair generates
+the exact missing direction in one expansion. The SCF thresholds, final
+orbital check and derivatives are unchanged.
+
+### Attempt 3 measurements
+
+Tack A100 job `c-87da7927-a36` in `pw-nc-upf-v1-both-a3-abe883`
+succeeded. The incremental refresh preserved older source timestamps
+and Ninja reused the baseline objects. Only baseline results from this
+job are used. The two direct coupled CPU runs on `abe883dd2` took
+2.640 and 2.619 s at Γ and 6.869 and 6.932 s on the mesh.
+
+Clean job `c-ce5538a7-3ef` in `pw-nc-upf-v1-both-a3-abe883-clean`
+succeeded. Both directories are under
+`/mdata/lijichen/molcrafts/.tack-autodev-runs/`. Suppressing the real
+KB contribution in a disposable build made the new unit test miss the
+ground energy by 0.5 Ha. After restoring and recompiling Davidson, all
+106 scoped CTests passed. Both QE parser tests passed. Live QE 7.6 pins
+are in `qe/0/pins.json` and `matched/{0,1,2,3}/pins.json` under
+`.molq/jobs/8f44a983dfef45fc8ec6849a2d367af0/` in the clean directory.
+The archived fixtures and pins are unchanged.
+
+Maximum absolute errors over four repeats of eight cases, including
+−TS, all six Cartesian force entries and six Voigt stress entries.
+The last two rows compare coupled minus diagonal differences to QE.
+QE gave identical observables for both encodings.
+
+| Comparison | Free energy (Ha) | Force (Ha/Bohr) | Stress (eV/Å³) |
+| --- | --- | --- | --- |
+| CPU vs QE | 1.415e−6 | 3.177e−6 | 9.928e−7 |
+| CUDA vs QE | 1.415e−6 | 3.030e−6 | 9.928e−7 |
+| CUDA vs CPU | 4.080e−11 | 1.477e−7 | 7.735e−8 |
+| CPU difference | 3.147e−8 | 4.728e−6 | 6.859e−7 |
+| CUDA difference | 3.146e−8 | 4.728e−6 | 6.859e−7 |
+
+Full process seconds for positional input with one MPI rank,
+OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. First sample then three
+warm repeats. Totals pair meshes within each repeat.
+
+| Input | QE | CPU | CUDA |
+| --- | --- | --- | --- |
+| Γ coupled | 3.859, 3.880, 3.896, 3.780 | 2.552, 2.554, 2.556, 2.549 | 1.442, 1.294, 1.274, 1.210 |
+| 2×2×2 coupled | 7.539, 7.600, 7.654, 8.016 | 6.403, 6.412, 6.405, 6.357 | 3.070, 3.072, 3.054, 3.364 |
+| Coupled total | 11.398, 11.479, 11.550, 11.796 | 8.955, 8.966, 8.961, 8.907 | 4.513, 4.366, 4.329, 4.574 |
+| Γ diagonal | 4.134, 4.155, 4.071, 4.050 | 2.847, 2.674, 2.681, 2.679 | 1.221, 1.281, 1.233, 1.268 |
+| 2×2×2 diagonal | 6.644, 6.617, 6.763, 8.776 | 6.958, 6.920, 6.953, 6.965 | 2.975, 3.070, 3.119, 3.014 |
+
+Comparing best warm coupled totals, CPU was 1.29x faster than QE.
+CUDA was 2.65x faster than QE and 2.06x faster than CPU. Within individual
+repeats CUDA was 1.98x, 2.05x, 2.07x and 1.95x faster than CPU.
+The mesh alone still missed the CPU target on best warm times
+(6.3575 s versus the 6.3331 s needed). On the diagonal mesh CPU was
+1.05x slower than QE. These timings include parsing, SCF and derivatives.

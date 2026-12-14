@@ -217,6 +217,39 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
     }
 }
 
+TEST(DavidsonSolver, StepExpandsSelfModeThroughImaginaryProjectorPair) {
+    GVectorList modes;
+    modes.h = {-1, 0, 1};
+    modes.k = modes.l = {0, 0, 0};
+    modes.g = {{-1, 0, 0}, {0, 0, 0}, {1, 0, 0}};
+    modes.ekin = {.5, 0, .5};
+    PWWorkspace ws;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+    ws.V_eff_r = xt::zeros<AccReal>({8});
+    KBProjectors projectors(1);
+    projectors[0].push_back({0, -.25, {}, xt::zeros<Complex>({1, 3})});
+    auto& beta = projectors[0][0].beta_G;
+    beta(0, 0) = Complex(0, 1);
+    beta(0, 1) = 1;
+    beta(0, 2) = Complex(0, -1);
+    AtomicOrbitals orbitals;
+    ws.bind({modes, projectors, orbitals});
+
+    // Starting from G=0 requires one correction. T - ββ†/4 has the
+    // ground state (i,2,-i)/sqrt(6), with eigenvalue -1/2 Ha.
+    std::vector<Complex> seeds{0., 1., 0.};
+    DavidsonSolver solver(1, 1e-12, 2);
+    solver.prepare(ws);
+    solver.step(ws, &seeds);
+    EXPECT_NEAR(ws.eigenvalues[0], -.5, 1e-12);
+    EXPECT_NEAR(std::norm(ws.wfc(0, 1)), 2. / 3., 1e-12);
+    for (int i : {0, 2})
+        EXPECT_LT(std::abs(ws.wfc(0, i) - .5 * beta(0, i) * ws.wfc(0, 1)),
+                  1e-12);
+}
+
 TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
     GVectorList modes;
     PWWorkspace ws;

@@ -252,6 +252,11 @@ void apply_hamiltonian(const PWWorkspace& ws,
     for (; band < columns; ++band)
         fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, work_buf);
 
+    // For J-real columns the imaginary terms cancel in pairs. Interleaved
+    // real and imaginary parts already form the 2G-row real matrix.
+    const auto gemm = partner.empty() ? zgemm_ : dgemm_;
+    const char* adjoint = partner.empty() ? "C" : "T";
+    const int rows = partner.empty() ? ng : 2 * ng;
     constexpr int block = 8;
     constexpr double one[] = {1, 0}, zero[] = {0, 0};
     std::array<double, 2 * 5 * block> overlaps;
@@ -274,12 +279,12 @@ void apply_hamiltonian(const PWWorkspace& ws,
             for (int first = 0; first < columns; first += block) {
                 const int count = std::min(block, columns - first);
                 const auto offset = static_cast<std::size_t>(first) * ng;
-                zgemm_("C", "N", &nm, &count, &ng, one, beta, &ng,
-                       reinterpret_cast<const double*>(psi_g + offset), &ng,
-                       zero, overlaps.data(), &nm);
-                zgemm_("N", "N", &ng, &count, &nm, scale, beta, &ng,
-                       overlaps.data(), &nm, one,
-                       reinterpret_cast<double*>(Hpsi_g + offset), &ng);
+                gemm(adjoint, "N", &nm, &count, &rows, one, beta, &rows,
+                     reinterpret_cast<const double*>(psi_g + offset), &rows,
+                     zero, overlaps.data(), &nm);
+                gemm("N", "N", &rows, &count, &nm, scale, beta, &rows,
+                     overlaps.data(), &nm, one,
+                     reinterpret_cast<double*>(Hpsi_g + offset), &rows);
             }
         }
     }
@@ -350,6 +355,9 @@ void DavidsonSolver::step(PWWorkspace& ws,
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
     int computed = 0;
     linalg::CplxMatrix projected;
+    linalg::RealMatrix real_projected;
+    std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
+    std::vector<Complex> delta(ng);
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -369,40 +377,49 @@ void DavidsonSolver::step(PWWorkspace& ws,
         const auto* applied =
             reinterpret_cast<const double*>(H_sub_vectors.data());
         const auto size = static_cast<std::size_t>(n_sub);
-        auto Hs = linalg::CplxMatrix::from_shape({size, size});
-        // During one solve neither H nor the old columns change. Only
-        // V† H ΔV is new. BLAS writes its columns as rows of the C++ array.
-        for (int i = 0; i < computed; ++i)
-            std::copy_n(projected.data() + i * computed, computed,
-                        Hs.data() + i * n_sub);
         const int added = n_sub - computed;
-        zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
-               applied + 2 * offset, &ng, zero,
-               reinterpret_cast<double*>(Hs.data() + computed * size), &n_sub);
-        for (int j = computed; j < n_sub; ++j) {
-            Hs(j, j) = {Hs(j, j).real(), 0};
-            for (int i = 0; i < j; ++i) {
-                Hs(i, j) = Hs(j, i);
-                Hs(j, i) = std::conj(Hs(i, j));
-            }
-        }
-        computed = n_sub;
-        projected = std::move(Hs);
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
         linalg::RealMatrix real_vecs;
         if (partner.empty()) {
+            auto Hs = linalg::CplxMatrix::from_shape({size, size});
+            // During one solve neither H nor the old columns change. Only
+            // V† H ΔV is new. BLAS writes its columns as rows of the C++ array.
+            for (int i = 0; i < computed; ++i)
+                std::copy_n(projected.data() + i * computed, computed,
+                            Hs.data() + i * n_sub);
+            zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
+                   applied + 2 * offset, &ng, zero,
+                   reinterpret_cast<double*>(Hs.data() + computed * size),
+                   &n_sub);
+            for (int j = computed; j < n_sub; ++j) {
+                Hs(j, j) = {Hs(j, j).real(), 0};
+                for (int i = 0; i < j; ++i) {
+                    Hs(i, j) = Hs(j, i);
+                    Hs(j, i) = std::conj(Hs(i, j));
+                }
+            }
+            projected = std::move(Hs);
             linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
         } else {
-            // A real rotation preserves J even inside degenerate eigenspaces.
+            // Keep V†HV real throughout. The real matrix is column-major.
+            const int rows = 2 * ng;
             auto symmetric = linalg::RealMatrix::from_shape({size, size});
-            for (int j = 0; j < n_sub; ++j)
-                for (int i = 0; i < n_sub; ++i)
-                    symmetric(i, j) = projected(i, j).real();
-            auto [values, vectors] = xt::linalg::eigh(symmetric);
+            for (int j = 0; j < computed; ++j)
+                std::copy_n(real_projected.data() + j * computed, computed,
+                            symmetric.data() + j * n_sub);
+            dgemm_("T", "N", &n_sub, &added, &rows, one, basis, &rows,
+                   applied + 2 * offset, &rows, zero,
+                   symmetric.data() + computed * size, &n_sub);
+            for (int j = computed; j < n_sub; ++j)
+                for (int i = 0; i < j; ++i)
+                    symmetric(j, i) = symmetric(i, j);
+            real_projected = std::move(symmetric);
+            auto [values, vectors] = xt::linalg::eigh(real_projected);
             sub_eig.assign(values.begin(), values.end());
             real_vecs = std::move(vectors);
         }
+        computed = n_sub;
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
@@ -421,7 +438,6 @@ void DavidsonSolver::step(PWWorkspace& ws,
         rotate(basis, ws.wfc.data());
 
         // Compute residuals and check convergence
-        std::vector<std::complex<AccReal>> residuals(nb * ng);
         rotate(applied, residuals.data());
         std::vector<AccReal> residual_norm2(nb, 0);
         for (int b = 0; b < nb; ++b) {
@@ -460,7 +476,6 @@ void DavidsonSolver::step(PWWorkspace& ws,
                 // the T(G) ≈ ε crossing from amplifying residual noise by
                 // orders of magnitude (the preconditioner only needs to be
                 // roughly right for Davidson to converge).
-                std::vector<std::complex<AccReal>> delta(ng);
                 AccReal eps = sub_eig[b];
                 for (int ig = 0; ig < ng; ++ig) {
                     AccReal denom = ws.gvec->ekin[ig] - eps;
@@ -489,11 +504,15 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     const auto* columns =
                         reinterpret_cast<const double*>(sub_vectors.data());
                     auto* correction = reinterpret_cast<double*>(delta.data());
+                    const int rows = partner.empty() ? ng : 2 * ng;
+                    const auto gemv = partner.empty() ? zgemv_ : dgemv_;
+                    const char* adjoint = partner.empty() ? "C" : "T";
                     for (int pass = 0; pass < 2; ++pass) {
-                        zgemv_("C", &ng, &n_sub, one, columns, &ng, correction,
-                               &stride, zero, overlaps.data(), &stride);
-                        zgemv_("N", &ng, &n_sub, minus_one, columns, &ng,
-                               overlaps.data(), &stride, one, correction, &stride);
+                        gemv(adjoint, &rows, &n_sub, one, columns, &rows,
+                             correction, &stride, zero, overlaps.data(),
+                             &stride);
+                        gemv("N", &rows, &n_sub, minus_one, columns, &rows,
+                             overlaps.data(), &stride, one, correction, &stride);
                     }
 
                     // Remove antisymmetric roundoff before normalizing tiny
