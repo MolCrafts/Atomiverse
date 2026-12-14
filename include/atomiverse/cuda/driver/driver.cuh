@@ -175,13 +175,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     void build() {
         this->require_mutable_();
         install_defaults();
-        for (auto* criterion : criteria_)
-            if (criterion->judged_on_device() != judges_on_device_())
-                throw std::invalid_argument(
-                    criterion->name()
-                    + (judges_on_device_()
-                           ? ": attach a device-judged criterion to this loop"
-                           : ": attach a host-judged criterion to this loop"));
+        validate_criteria_();
         validate_long_range_contract_();
         validate_components();
         negotiate_curvature_();
@@ -375,7 +369,18 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        Context before any component builds; mirrors the CPU hook.
     virtual void publish_schedule_(cuda::Context&) {}
 
+    void validate_criteria_() const {
+        for (auto* criterion : criteria_)
+            if (criterion->judged_on_device() != judges_on_device_())
+                throw std::invalid_argument(
+                    criterion->name()
+                    + (judges_on_device_()
+                           ? ": attach a device-judged criterion to this loop"
+                           : ": attach a host-judged criterion to this loop"));
+    }
+
     void setup_pass(cpu::Frame& frame) {
+        validate_criteria_();
         if (!units::has_frame_units(frame))
             units::annotate(frame, uses_electronic_frame()
                                        ? "electronic"
@@ -881,6 +886,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     }
 
     void rebind_from_live_table_() {
+        validate_criteria_();
         PlanBuilder<cuda::Component> builder;
         for (auto& pb : this->pending_) {
             typename PlanBuilder<cuda::Component>::Entry e;

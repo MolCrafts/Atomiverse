@@ -433,8 +433,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                      accumulate);
     loop_->slot.cycle->begin(ctx.stream);
 
-    ctx.loop.status = &this->status_;
-    ctx.loop.metrics = &this->metrics_;
+    ctx.loop = {&this->status_, &this->metrics_};
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
 

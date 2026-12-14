@@ -667,6 +667,7 @@ atv_unit_test(cuda/driver/test_backend.cu)
 atv_unit_test(cuda/driver/test_backend_traits.cu)
 atv_unit_test(cuda/driver/test_driver.cu REQUIRES MD MINIMIZER)
 atv_unit_test(cuda/driver/test_termination.cu)
+atv_unit_test(cuda/driver/test_criterion.cu)
 
 # ── cuda/dynamics ─────────────────────────────────────────────────────
 atv_unit_test(cuda/dynamics/test_barostat.cu REQUIRES MD NEIGHBOR POTENTIALS)
@@ -727,6 +728,7 @@ atv_unit_test(cuda/longrange/test_pme.cu REQUIRES KSPACE)
 
 # ── cuda/minimize ─────────────────────────────────────────────────────
 atv_unit_test(cuda/minimize/test_cg.cu REQUIRES MINIMIZER)
+atv_unit_test(cuda/minimize/test_conv_check.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)

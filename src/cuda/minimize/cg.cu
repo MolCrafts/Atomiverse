@@ -1,7 +1,9 @@
 /// @file cuda/minimize/cg.cu
 /// @brief Polak-Ribière+ CG kernels: device-resident β + fused step.
 
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/driver/termination.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -66,8 +68,9 @@ __global__ void pr_beta(acc_t* __restrict__ pr) {
 /// counts the crossing into the image flags. CG has no rollback: the step is
 /// always accepted. A faulted force is never consumed.
 __global__ void
-cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
-        pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
+cg_step(const Termination::Record* record, pos_t* __restrict__ x,
+        pos_t* __restrict__ y, pos_t* __restrict__ z, pos_t* __restrict__ xc,
+        pos_t* __restrict__ yc, pos_t* __restrict__ zc,
         const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
         const fixed_t* __restrict__ fz, mixed_t* __restrict__ x_prev,
         mixed_t* __restrict__ g_prev, mixed_t* __restrict__ d_prev,
@@ -75,6 +78,8 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         ImageInt* __restrict__ image, ForceFault* fault,
         const std::int64_t* __restrict__ tag, long long step, cuda::Box box,
         int n) {
+    if (!live(record))
+        return;
     if (!forces_consumable(fault, tag, step))
         return;
     box = box.current();
@@ -106,28 +111,30 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
 } // anonymous namespace
 
 void CG::build(const BuildContext& ctx) {
+    if (!ctx.runtime.loop.termination)
+        throw std::invalid_argument(
+            "Attach CG to a device-judged Minimize loop");
     n_ = ctx.frame.n_atoms();
     const size_t bytes3n = static_cast<size_t>(3) * n_ * sizeof(mixed_t);
-    cudaMalloc(&d_xprev_, bytes3n);
-    cudaMalloc(&d_gprev_, bytes3n);
-    cudaMalloc(&d_dprev_, bytes3n);
-    cudaMalloc(&d_pr_, 3 * sizeof(acc_t));
+    ATV_CUDA_CHECK(cudaMalloc(&d_xprev_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_gprev_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_dprev_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_pr_, 3 * sizeof(acc_t)));
     // Zeroed g_prev/d_prev reproduce the CPU step-0 path: den = 0 → β = 0
     // → d = −g (steepest descent on the first moving step).
-    cudaMemset(d_xprev_, 0, bytes3n);
-    cudaMemset(d_gprev_, 0, bytes3n);
-    cudaMemset(d_dprev_, 0, bytes3n);
-    cudaMemset(d_pr_, 0, 3 * sizeof(acc_t));
+    ATV_CUDA_CHECK(cudaMemset(d_xprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_gprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_dprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_pr_, 0, 3 * sizeof(acc_t)));
 
     step_ = 0;
-    trace_.clear();
     conv_.build(n_);
 }
 
 void CG::launch(const LaunchContext& ctx) {
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         // Measure and publish. The Verdict is the loop's, through its handlers.
-        conv_.measure(ctx, d_xprev_, step_, trace_);
+        conv_.measure(ctx, d_xprev_, step_);
         return;
     }
 
@@ -139,16 +146,18 @@ void CG::launch(const LaunchContext& ctx) {
     int grid = cuda::grid_size(n);
     constexpr int shmem = 0;
 
-    cudaMemsetAsync(d_pr_, 0, 2 * sizeof(acc_t), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_pr_, 0, 2 * sizeof(acc_t), stream));
     pr_dots<<<grid, block, shmem, stream>>>(frame.atoms.fx, frame.atoms.fy,
                                             frame.atoms.fz, d_gprev_, d_pr_, n);
     pr_beta<<<1, 1, 0, stream>>>(d_pr_);
     const auto& a = frame.atoms;
     cg_step<<<grid, block, 0, stream>>>(
-        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_xprev_,
-        d_gprev_, d_dprev_, d_pr_, static_cast<mixed_t>(alpha0_), a.image,
-        frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box, n);
+        ctx.runtime.loop.termination->record(), a.x, a.y, a.z, a.x_corr,
+        a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_xprev_, d_gprev_, d_dprev_,
+        d_pr_, static_cast<mixed_t>(alpha0_), a.image, frame.force_fault, a.tag,
+        ctx.step, ctx.runtime.host_box, n);
 
+    ATV_CUDA_CHECK(cudaGetLastError());
     ++step_;
 }
 

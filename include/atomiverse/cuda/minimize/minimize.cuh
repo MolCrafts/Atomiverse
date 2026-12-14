@@ -115,23 +115,14 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
             // it whatever the cadence (`samples_final_step`).
             this->backend_->setup_output(0);
             this->backend_->set_report_step(max_iter - 1);
-            BigInt iters = 0;
-            bool stopped = false;
-            for (BigInt s = 0; s < max_iter; ++s) {
-                this->mutable_outer_status().reset();
+            for (BigInt s = 0; s < max_iter && !termination_->observed(); ++s) {
                 step_once(s);
-                ++iters;
-                if (this->poll_criteria_(s) != Verdict::Continue) {
-                    stopped = true;
-                    break;
-                }
+                judge_on_device_();
             }
             this->backend_->set_report_step(-1);
-            // LAMMPS Min::run: a stop before MAXITER forces output of the
-            // final state (dumps and thermo, each unless already written).
-            // The verdict is host-side already; this enqueues device work
-            // and reads nothing back.
-            if (stopped)
+            this->backend_->sync();
+            const auto iters = read_termination_();
+            if (status_.converged || status_.stop_requested)
                 this->backend_->final_output(iters);
             teardown_pass(frame);
             return iters;
@@ -170,6 +161,7 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     Minimize& set_optimizer(O&) = delete;
 
   protected:
+    bool judges_on_device_() const override { return true; }
     /// @brief Optimizer + energy or force plugin.
     void validate_components() const override {
         this->require_optimizer();

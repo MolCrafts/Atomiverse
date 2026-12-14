@@ -2,7 +2,9 @@
 /// @brief cuda::minimizer::SteepestDescent kernel: x += alpha * f / m * ftm2v.
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/driver/termination.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -25,13 +27,16 @@ namespace {
 /// mixed_t on the reconstructed coordinate (primary + correction) with
 /// decoded fixed-point forces; a faulted force is never consumed.
 __global__ void
-sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
-        pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
+sd_step(const Termination::Record* record, pos_t* __restrict__ x,
+        pos_t* __restrict__ y, pos_t* __restrict__ z, pos_t* __restrict__ xc,
+        pos_t* __restrict__ yc, pos_t* __restrict__ zc,
         const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
         const fixed_t* __restrict__ fz, const mixed_t* __restrict__ mass,
         ImageInt* __restrict__ image, ForceFault* fault,
         const std::int64_t* __restrict__ tag, long long step, cuda::Box box,
         mixed_t alpha, mixed_t ftm2v, int n) {
+    if (!live(record))
+        return;
     if (!forces_consumable(fault, tag, step))
         return;
     box = box.current();
@@ -55,8 +60,10 @@ sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
 } // anonymous namespace
 
 void SteepestDescent::build(const BuildContext& ctx) {
+    if (!ctx.runtime.loop.termination)
+        throw std::invalid_argument(
+            "Attach SteepestDescent to a device-judged Minimize loop");
     step_ = 0;
-    trace_.clear();
     conv_.build(ctx.frame.n_atoms());
 }
 
@@ -68,7 +75,7 @@ void SteepestDescent::launch(const LaunchContext& ctx) {
     // `has_displacement = false`, and the handler leaves the displacement criteria out
     // of its test rather than judging a zero it was never given.
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
-        conv_.measure(ctx, /*x_prev=*/nullptr, step_, trace_);
+        conv_.measure(ctx, /*x_prev=*/nullptr, step_);
         return;
     }
 
@@ -79,10 +86,12 @@ void SteepestDescent::launch(const LaunchContext& ctx) {
     int block = cuda::kDefaultBlock;
     int grid = cuda::grid_size(static_cast<int>(n));
     sd_step<<<grid, block, 0, stream>>>(
-        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.mass,
-        a.image, frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
+        ctx.runtime.loop.termination->record(), a.x, a.y, a.z, a.x_corr,
+        a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.mass, a.image,
+        frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
         mixed_t(alpha_), mixed_t(ctx.runtime.units.velocity_impulse.scale()),
         n);
+    ATV_CUDA_CHECK(cudaGetLastError());
     ++step_;
 }
 

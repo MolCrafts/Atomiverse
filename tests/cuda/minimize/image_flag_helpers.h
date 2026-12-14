@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/driver/termination.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/precision_helpers.h"
@@ -46,8 +47,11 @@ inline ATV::cpu::Frame edge_atom(double x0) {
 struct EdgeDevice {
     ATV::cuda::Frame frame;
     ATV::cuda::Context context;
+    ATV::cuda::Termination termination{std::vector<ATV::cuda::Criterion*>{}};
     explicit EdgeDevice(const ATV::cpu::Frame& host)
         : frame(ATV::cpu::to_cuda(host)) {
+        context.loop.termination = &termination;
+        termination.arm(nullptr);
         ATV::cuda::geom_t cell[9];
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
@@ -107,4 +111,44 @@ void expect_step_counts_crossing(Optimizer optimizer, double expected_dx) {
     expect_crossed_once(host, u0 + expected_dx);
 }
 
+template <class Optimizer>
+void expect_capturable(Optimizer optimizer) {
+    auto host = edge_atom(9.95);
+    EdgeDevice dev(host);
+    cudaStream_t stream;
+    ATV_CUDA_CHECK(cudaStreamCreate(&stream));
+    dev.context.stream = stream;
+    optimizer.build({dev.context, dev.frame});
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cudaGraph_t graph;
+    ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
+    optimizer.launch(dev.at(ATV::minimizer::Phase::search_direction));
+    if constexpr (requires { optimizer.line_search(); })
+        optimizer.launch(dev.at(ATV::minimizer::Phase::line_search));
+    optimizer.launch(dev.at(ATV::minimizer::Phase::convergence_check));
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+    cudaGraphExec_t executable;
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, graph, 0));
+    ATV_CUDA_CHECK(cudaGraphLaunch(executable, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    cudaGraphExecDestroy(executable);
+    cudaGraphDestroy(graph);
+    optimizer.destroy({dev.context, dev.frame});
+    cudaStreamDestroy(stream);
+}
+template <class Optimizer>
+void expect_frozen(Optimizer optimizer) {
+    auto host = edge_atom(9.95);
+    EdgeDevice dev(host);
+    optimizer.build({dev.context, dev.frame});
+    ATV::cuda::Termination::Record record{};
+    record.state = ATV::cuda::Termination::stopped;
+    ATV_CUDA_CHECK(cudaMemcpy(dev.termination.record(), &record, sizeof(record),
+                              cudaMemcpyHostToDevice));
+    optimizer.launch(dev.at(ATV::minimizer::Phase::search_direction));
+    dev.retrieve(host);
+    EXPECT_NEAR(host.span(ATV::kAtom_x)[0], 9.95, kImageTol);
+    EXPECT_EQ(host.span(ATV::kAtom_image)(0, 0), 127);
+    optimizer.destroy({dev.context, dev.frame});
+}
 } // namespace atv_test::minimize

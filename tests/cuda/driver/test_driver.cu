@@ -182,6 +182,14 @@ class Requirement : public cuda::Criterion {
     Verdict value;
 };
 
+class HostGuard : public cuda::Criterion {
+  public:
+    std::string name() const override { return "host_guard"; }
+    Verdict verdict(const cuda::LoopState& s) override {
+        return std::isfinite(s.metrics.energy) ? Verdict::Continue
+                                               : Verdict::Stop;
+    }
+};
 class BadGuard : public cuda::Criterion {
   public:
     std::string name() const override { return "bad_guard"; }
@@ -210,7 +218,7 @@ class MutatingCriterion : public cuda::Criterion {
     explicit MutatingCriterion(CriterionDriver& p) : driver(p) {}
     std::string name() const override { return "mutating_criterion"; }
     Verdict verdict(const cuda::LoopState&) override {
-        driver.add_criterion(cuda::StopOnNaN{});
+        driver.add_criterion(HostGuard{});
         return Verdict::Continue;
     }
     CriterionDriver& driver;
@@ -622,6 +630,18 @@ TEST(Driver, AddCriterionRefBuildsAndDestroysOnceAcrossPhases) {
     EXPECT_TRUE(driver.plan().components().empty());
 }
 
+TEST(Driver, BuildRejectsHostCriterionOnDeviceJudgedLoop) {
+    class DeviceLoop : public CriterionDriver {
+        bool judges_on_device_() const override { return true; }
+    } loop;
+    loop.add_criterion(HostGuard{});
+    EXPECT_THROW(loop.build(), std::invalid_argument);
+}
+TEST(Driver, BuildRejectsDeviceCriterionOnHostPolledLoop) {
+    CriterionDriver loop;
+    loop.add_criterion(cuda::StopOnNaN{});
+    EXPECT_THROW(loop.build(), std::invalid_argument);
+}
 TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
     CriterionDriver p;
     p.add_criterion(Requirement{Verdict::Converged});
@@ -633,7 +653,7 @@ TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
 TEST(Driver, PollCriteriaIgnoresContinuingGuardForSuccess) {
     CriterionDriver p;
     p.add_criterion(Requirement{Verdict::Converged});
-    p.add_criterion(cuda::StopOnNaN{});
+    p.add_criterion(HostGuard{});
     EXPECT_EQ(p.poll(), Verdict::Converged);
 }
 
@@ -653,7 +673,7 @@ TEST(Driver, PollCriteriaRejectsConvergedFromGuard) {
 
 TEST(Driver, PollCriteriaDoesNotConvergeWithoutConvergenceCriterion) {
     CriterionDriver p;
-    p.add_criterion(cuda::StopOnNaN{});
+    p.add_criterion(HostGuard{});
     EXPECT_EQ(p.poll(), Verdict::Continue);
 }
 
@@ -661,7 +681,7 @@ TEST(Driver, PollCriteriaRejectsStructuralMutation) {
     CriterionDriver driver;
     driver.add_criterion(MutatingCriterion{driver});
     EXPECT_THROW(driver.poll(), std::logic_error);
-    EXPECT_NO_THROW(driver.add_criterion(cuda::StopOnNaN{}));
+    EXPECT_NO_THROW(driver.add_criterion(HostGuard{}));
 }
 
 // ── unfix ───────────────────────────────────────────────────────────────────
@@ -733,8 +753,8 @@ TEST(Driver, UnfixRejectsRemovingLastForceSource) {
 
 TEST(Driver, UnfixRemovesCriterionBeforeBuild) {
     CriterionDriver driver;
-    driver.add_criterion(cuda::StopOnNaN{});
-    driver.unfix("stop_on_nan");
+    driver.add_criterion(HostGuard{});
+    driver.unfix("host_guard");
     EXPECT_FALSE(driver.has_criterion());
     EXPECT_TRUE(driver.plan().components().empty());
 }

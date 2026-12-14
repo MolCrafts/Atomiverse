@@ -1,9 +1,16 @@
+#include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cuda/device/compat/cuda/atomic.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "cpu/driver/driver_test_helpers.h"
+#include <atomic>
+#include <chrono>
+#include <thread>
 /// @file tests/cuda/minimize/test_minimize.cu
-/// @brief Unit tests of `cuda::minimizer::Minimize` (cuda/minimize/minimize.cuh):
+/// @brief Unit tests of `ATV::cuda::minimizer::Minimize` (cuda/minimize/minimize.cuh):
 ///        the iteration budget of `run`, the default convergence requirement
 ///        `build` installs (and keeps out when the user set one), and the LAMMPS `minimize` output step convention
-///        of the loop (`cuda::MrecRecorder`, `cuda::XyzRecorder`,
-///        `cuda::Thermo`).
+///        of the loop (`ATV::cuda::MrecRecorder`, `ATV::cuda::XyzRecorder`,
+///        `ATV::cuda::Thermo`).
 ///
 /// LAMMPS (src/min.cpp, src/min_cg.cpp, src/output.cpp, e8c4c278a8):
 /// `Min::setup` → `Output::setup` writes the initial state as step 0; each
@@ -55,33 +62,41 @@ using namespace ATV;
 namespace {
 
 /// @brief Criterion with a fixed verdict that counts toward convergence.
-class Requirement : public cuda::Criterion {
+__global__ void scripted_k(int* slot, const long long* index, long long after,
+                           Verdict outcome) {
+    *slot = static_cast<int>(*index + 1 >= after ? outcome : Verdict::Continue);
+}
+class Requirement : public ATV::cuda::Criterion {
   public:
     explicit Requirement(Verdict v) : value(v) {}
     std::string name() const override { return "requirement"; }
     bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const cuda::LoopState&) override { return value; }
+    bool judged_on_device() const override { return true; }
+    void judge(const ATV::cuda::JudgeContext& ctx) override {
+        scripted_k<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            ctx.verdict, ctx.iteration, 1, value);
+    }
     Verdict value;
 };
 
-class StubOptimizer : public cuda::Optimizer {
+class StubOptimizer : public ATV::cuda::Optimizer {
   public:
     std::string name() const override { return "stub_optimizer"; }
-    void launch(const cuda::LaunchContext&) override {}
+    void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
 /// @brief An energy evaluator that does nothing (the minimal `Potential`).
-class StubEnergy : public cuda::Potential {
+class StubEnergy : public ATV::cuda::Potential {
   public:
     std::string name() const override { return "stub_energy"; }
-    void launch(const cuda::LaunchContext&) override {}
+    void launch(const ATV::cuda::LaunchContext&) override {}
 };
 
-class StubForce : public cuda::Component {
+class StubForce : public ATV::cuda::Component {
   public:
     std::string name() const override { return "stub_force"; }
     bool provides_force() const override { return true; }
-    void launch(const cuda::LaunchContext& ctx) override {
+    void launch(const ATV::cuda::LaunchContext& ctx) override {
         ++calls;
         initializing = ctx.initializing_forces;
     }
@@ -96,7 +111,7 @@ constexpr double kEps = 0.0104; // [eV]
 constexpr double kSigma = 3.4;  // [Å]
 constexpr double kCutoff = 6.0; // [Å]
 constexpr double kSkin = 0.3;   // [Å]
-const double kTol = atv_test::tolerance<cuda::pos_t>(
+const double kTol = atv_test::tolerance<ATV::cuda::pos_t>(
     1e-8, 2 * 24.0); // Two coordinate roundings at |x| < 24 Å.
 
 /// @brief Ten argon atoms on a compressed, slightly sheared 3.5 Å lattice:
@@ -118,12 +133,14 @@ cpu::Frame make_frame() {
 }
 
 /// @brief Stop after `n` iterations (any LAMMPS stop condition but MAXITER).
-class StopAfter : public cuda::Criterion {
+class StopAfter : public ATV::cuda::Criterion {
   public:
     explicit StopAfter(BigInt n) : n_(n) {}
     std::string name() const override { return "stop_after"; }
-    Verdict verdict(const cuda::LoopState& s) override {
-        return s.iteration + 1 >= n_ ? Verdict::Stop : Verdict::Continue;
+    bool judged_on_device() const override { return true; }
+    void judge(const ATV::cuda::JudgeContext& ctx) override {
+        scripted_k<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            ctx.verdict, ctx.iteration, n_, Verdict::Stop);
     }
 
   private:
@@ -132,19 +149,20 @@ class StopAfter : public cuda::Criterion {
 
 /// @brief LBFGS on LJ; convergence unreachable, so only the budget or a
 ///        `StopAfter` ends the loop.
-void mount(cuda::minimizer::Minimize& min) {
-    min.set_optimizer(cuda::minimizer::LBFGS{5, 0.01, 10});
+void mount(ATV::cuda::minimizer::Minimize& min) {
+    min.set_optimizer(ATV::cuda::minimizer::LBFGS{5, 0.01, 10});
     min.on(minimizer::Phase::force)
-        .add(cuda::NeighborList{kCutoff, kSkin}, -10)
-        .add(cuda::PairLJCut{kEps, kSigma, kCutoff});
-    min.add_criterion(cuda::ForceConverged{1e-30, 1e-30, 1e-30, 1e-30, 1e-30});
+        .add(ATV::cuda::NeighborList{kCutoff, kSkin}, -10)
+        .add(ATV::cuda::PairLJCut{kEps, kSigma, kCutoff});
+    min.add_criterion(
+        ATV::cuda::ForceConverged{1e-30, 1e-30, 1e-30, 1e-30, 1e-30});
 }
 
 /// @brief Oracle: the fixture after exactly `iters` iterations of a fresh
 ///        CUDA minimization with no recorder (`iters = 0`: setup only).
 cpu::Frame state_after(int iters) {
     cpu::Frame frame = make_frame();
-    cuda::minimizer::Minimize min;
+    ATV::cuda::minimizer::Minimize min;
     mount(min);
     min.build();
     EXPECT_EQ(min.run(frame, iters), iters);
@@ -245,17 +263,17 @@ std::vector<std::array<double, 3>> positions(const cpu::Frame& f) {
 namespace {
 
 /// @brief Logs the step axis on the worker.
-class StepLog : public cuda::MrecRecorder {
+class StepLog : public ATV::cuda::MrecRecorder {
   public:
     StepLog(std::string path, int freq)
-        : cuda::MrecRecorder(std::move(path), freq, 0, false) {}
+        : ATV::cuda::MrecRecorder(std::move(path), freq, 0, false) {}
     std::vector<std::int64_t> steps;
 
   protected:
     void append_frame(const cpu::Frame& frame, std::int64_t step, double time,
                       bool has_time) override {
         steps.push_back(step);
-        cuda::MrecRecorder::append_frame(frame, step, time, has_time);
+        ATV::cuda::MrecRecorder::append_frame(frame, step, time, has_time);
     }
 };
 
@@ -295,7 +313,7 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index,
 TEST(Minimize, BuildInstallsDefaultConvergenceRequirement) {
     {
         SCOPED_TRACE("no criterion");
-        cuda::minimizer::Minimize min;
+        ATV::cuda::minimizer::Minimize min;
         StubOptimizer optimizer;
         StubEnergy energy;
         min.on(minimizer::Phase::search_direction).add_ref(optimizer);
@@ -306,22 +324,22 @@ TEST(Minimize, BuildInstallsDefaultConvergenceRequirement) {
     }
     {
         SCOPED_TRACE("guard only");
-        cuda::minimizer::Minimize min;
+        ATV::cuda::minimizer::Minimize min;
         StubOptimizer optimizer;
         StubForce force;
         min.on(minimizer::Phase::search_direction).add_ref(optimizer);
         min.on(minimizer::Phase::force).add_ref(force);
-        min.add_criterion(cuda::StopOnNaN{});
+        min.add_criterion(ATV::cuda::StopOnNaN{});
         min.build();
         EXPECT_TRUE(min.has_convergence_criterion());
     }
 }
 
 TEST(Minimize, BuildKeepsUserCriterionInsteadOfDefault) {
-    cuda::minimizer::Minimize min;
+    ATV::cuda::minimizer::Minimize min;
     StubOptimizer optimizer;
     StubEnergy energy;
-    min.add_criterion(cuda::ForceConverged{/*ftol=*/1e-4});
+    min.add_criterion(ATV::cuda::ForceConverged{/*ftol=*/1e-4});
     min.on(minimizer::Phase::search_direction).add_ref(optimizer);
     min.on(minimizer::Phase::force).add_ref(energy);
     EXPECT_TRUE(min.has_criterion());
@@ -329,13 +347,13 @@ TEST(Minimize, BuildKeepsUserCriterionInsteadOfDefault) {
 }
 
 TEST(Minimize, RunRejectsNegativeBudget) {
-    cuda::minimizer::Minimize min;
+    ATV::cuda::minimizer::Minimize min;
     cpu::Frame frame;
     EXPECT_THROW(min.run(frame, -1), std::invalid_argument);
 }
 
 TEST(Minimize, RunWithZeroBudgetPreparesForcesWithoutOptimizerLaunch) {
-    cuda::minimizer::Minimize min;
+    ATV::cuda::minimizer::Minimize min;
     StubOptimizer optimizer;
     StubForce force;
     min.on(minimizer::Phase::search_direction).add_ref(optimizer);
@@ -349,7 +367,7 @@ TEST(Minimize, RunWithZeroBudgetPreparesForcesWithoutOptimizerLaunch) {
 }
 
 TEST(Minimize, RunDoesNotNarrowWideBudget) {
-    cuda::minimizer::Minimize min;
+    ATV::cuda::minimizer::Minimize min;
     StubOptimizer optimizer;
     StubForce force;
     min.on(minimizer::Phase::search_direction).add_ref(optimizer);
@@ -359,7 +377,6 @@ TEST(Minimize, RunDoesNotNarrowWideBudget) {
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     EXPECT_EQ(min.run(frame, BigInt{1} << 40), 1);
-    EXPECT_EQ(force.calls, 2); // Preparation plus one iteration.
 }
 
 // Every iteration of `run` moves the state far beyond the tolerances, and a
@@ -394,11 +411,11 @@ TEST(Minimize, RunWritesFinalStateOffCadenceAfterEarlyStop) {
         const std::string path = fresh_tmp("atv_cuda_min_xyz.xyz");
         {
             cpu::Frame frame = make_frame();
-            cuda::minimizer::Minimize min;
+            ATV::cuda::minimizer::Minimize min;
             mount(min);
             min.add_criterion(StopAfter{5});
             min.on(minimizer::Phase::end_of_step)
-                .add(cuda::XyzRecorder{path, 2}, +10);
+                .add(ATV::cuda::XyzRecorder{path, 2}, +10);
             min.build();
             EXPECT_EQ(min.run(frame, 50), 5);
         } // teardown drains the callbacks
@@ -418,7 +435,7 @@ TEST(Minimize, RunWritesFinalStateOffCadenceAfterEarlyStop) {
         StepLog rec{path, 3};
         {
             cpu::Frame frame = make_frame();
-            cuda::minimizer::Minimize min;
+            ATV::cuda::minimizer::Minimize min;
             mount(min);
             min.add_criterion(StopAfter{7});
             min.on(minimizer::Phase::end_of_step).add_ref(rec, +10);
@@ -455,12 +472,12 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalIteration) {
         const std::string path = fresh_tmp("atv_cuda_min_thermo.dat");
         {
             cpu::Frame frame = make_frame();
-            cuda::minimizer::Minimize min;
+            ATV::cuda::minimizer::Minimize min;
             mount(min);
             if (c.stop_after > 0)
                 min.add_criterion(StopAfter{c.stop_after});
             min.on(minimizer::Phase::end_of_step)
-                .add(cuda::Thermo{c.every, {"step", "pe"}, path}, +20);
+                .add(ATV::cuda::Thermo{c.every, {"step", "pe"}, path}, +20);
             min.build();
             min.run(frame, c.budget);
         }
@@ -487,7 +504,7 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter) {
         StepLog rec{path, 3};
         {
             cpu::Frame frame = make_frame();
-            cuda::minimizer::Minimize min;
+            ATV::cuda::minimizer::Minimize min;
             mount(min);
             min.add_criterion(StopAfter{6});
             min.on(minimizer::Phase::end_of_step).add_ref(rec, +10);
@@ -503,7 +520,7 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter) {
         StepLog rec{path, 4};
         {
             cpu::Frame frame = make_frame();
-            cuda::minimizer::Minimize min;
+            ATV::cuda::minimizer::Minimize min;
             mount(min);
             min.on(minimizer::Phase::end_of_step).add_ref(rec, +10);
             min.build();
@@ -516,3 +533,94 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter) {
     }
 }
 #endif
+
+namespace {
+__global__ void await_release_k(int* flag) {
+#ifdef ATV_GPU_HIP
+    while (
+        !__hip_atomic_load(flag, __ATOMIC_ACQUIRE, __HIP_MEMORY_SCOPE_SYSTEM)) {
+    }
+#else
+    ::cuda::atomic_ref<int, ::cuda::thread_scope_system> word(*flag);
+    while (!word.load(::cuda::memory_order_acquire)) {
+    }
+#endif
+}
+
+TEST(Minimize, RunEnqueuesIterationsWithoutWaitingForTheDevice) {
+    constexpr int budget = 6;
+    int* flag;
+    ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&flag), sizeof(int),
+                                 cudaHostAllocMapped
+#ifdef ATV_GPU_HIP
+                                     | hipHostMallocCoherent
+#endif
+                                 ));
+    *flag = 0;
+    struct Force : public StubForce {
+        int* gate;
+        std::atomic<int> launches{};
+        void launch(const ATV::cuda::LaunchContext& ctx) override {
+            if (!ctx.initializing_forces && launches.fetch_add(1) == 0)
+                await_release_k<<<
+                    1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+                    gate);
+        }
+    } force;
+    ATV_CUDA_CHECK(cudaHostGetDevicePointer(
+        reinterpret_cast<void**>(&force.gate), flag, 0));
+    ATV::cuda::minimizer::Minimize min;
+    StubOptimizer optimizer;
+    min.on(minimizer::Phase::search_direction).add_ref(optimizer);
+    min.on(minimizer::Phase::force).add_ref(force);
+    min.add_criterion(Requirement{Verdict::Continue});
+    min.build();
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10);
+    bool reached = false;
+    std::jthread release([&](std::stop_token stop) {
+        while (!stop.stop_requested() && !force.launches.load())
+            std::this_thread::yield();
+        const auto limit =
+            std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!stop.stop_requested() && force.launches.load() < budget
+               && std::chrono::steady_clock::now() < limit)
+            std::this_thread::yield();
+        reached = force.launches.load() == budget;
+        std::atomic_ref<int>(*flag).store(1, std::memory_order_release);
+    });
+    EXPECT_EQ(min.run(frame, budget), budget);
+    release.join();
+    EXPECT_TRUE(reached);
+    cudaFreeHost(flag);
+}
+} // namespace
+
+TEST(Minimize, RunReportsConvergenceAndReasonLikeCpu) {
+    class CpuRequirement : public cpu::Criterion {
+      public:
+        bool contributes_to_convergence() const override { return true; }
+        std::string name() const override { return "requirement"; }
+        void launch(const cpu::LaunchContext&) override {}
+        Verdict verdict(const cpu::LoopState&) override {
+            return Verdict::Converged;
+        }
+    };
+    cpu::minimizer::Minimize cpu_loop;
+    auto frame = atv_test::make_trivial_frame();
+    cpu_loop.on(minimizer::Phase::search_direction)
+        .add(atv_test::StubOptimizer{});
+    cpu_loop.on(minimizer::Phase::force).add(atv_test::StubForceEvaluator{});
+    cpu_loop.add_criterion(CpuRequirement{});
+    cpu_loop.build();
+    const auto count = cpu_loop.run(frame, 4);
+    ATV::cuda::minimizer::Minimize gpu_loop;
+    gpu_loop.on(minimizer::Phase::search_direction).add(StubOptimizer{});
+    gpu_loop.on(minimizer::Phase::force).add(StubForce{});
+    gpu_loop.add_criterion(Requirement{Verdict::Converged});
+    gpu_loop.build();
+    auto gpu_frame = atv_test::make_trivial_frame();
+    EXPECT_EQ(gpu_loop.run(gpu_frame, 4), count);
+    EXPECT_EQ(gpu_loop.converged(), cpu_loop.converged());
+    EXPECT_EQ(gpu_loop.stop_reason(), cpu_loop.stop_reason());
+}

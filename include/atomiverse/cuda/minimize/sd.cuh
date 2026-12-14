@@ -96,20 +96,11 @@ class SteepestDescent : public cuda::Optimizer {
     /// @return alpha [fs].
     double alpha() const { return alpha_; }
 
-    /// @brief Max force magnitude at the latest convergence check [eV/Angstrom].
-    double max_force() const { return conv_.max_force(); }
-
-    /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
-
   private:
     double alpha_;    ///< Step size (pseudo-timestep) [fs].
     BigInt step_ = 0; ///< Optimizer step counter.
 
     ConvCheck conv_; ///< Metric reduction (publishes; never decides).
-    std::vector<ATV::minimizer::OptRecord> trace_; ///< Per-step diagnostics.
 };
 
 } // namespace minimizer

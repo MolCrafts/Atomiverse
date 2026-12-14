@@ -13,3 +13,11 @@ TEST(CG, LaunchWrapsAtomAndCountsImageCrossing) {
     atv_test::minimize::expect_step_counts_crossing(
         ATV::cuda::minimizer::CG(0.2), 0.2);
 }
+
+TEST(CG, LaunchIsGraphCapturableWithoutHostReadback) {
+    atv_test::minimize::expect_capturable(ATV::cuda::minimizer::CG{});
+}
+
+TEST(CG, LaunchIsNoOpAfterLoopLatched) {
+    atv_test::minimize::expect_frozen(ATV::cuda::minimizer::CG{});
+}

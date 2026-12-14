@@ -12,6 +12,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/driver/termination.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -148,7 +149,10 @@ sy_dot(const mixed_t* __restrict__ xc, const mixed_t* __restrict__ gc,
 /// @brief Curvature test on the device: an accepted spare pair joins the
 ///        ring (evicting the oldest when full, whose buffer becomes the
 ///        spare); a rejected one leaves the stored history intact.
-__global__ void ring_accept(Ring ring, const acc_t* __restrict__ dots) {
+__global__ void ring_accept(Ring ring, const acc_t* __restrict__ dots,
+                            const Termination::Record* record) {
+    if (!live(record))
+        return;
     const acc_t ys = dots[kYs];
     if (!(ys > acc_t(1e-10)))
         return;
@@ -263,7 +267,8 @@ __global__ void forward_pass(mixed_t* __restrict__ q,
 /// forces of this Frame, so a faulted force is never consumed: the step
 /// (and its history save) is skipped.
 __global__ void
-apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
+apply_step(const Termination::Record* record, pos_t* __restrict__ x,
+           pos_t* __restrict__ y, pos_t* __restrict__ z,
            pos_t* __restrict__ xcorr, pos_t* __restrict__ ycorr,
            pos_t* __restrict__ zcorr, const mixed_t* __restrict__ xc,
            const mixed_t* __restrict__ gc, const mixed_t* __restrict__ r,
@@ -273,6 +278,8 @@ apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
            mixed_t alpha0, acc_t* __restrict__ ls, bool line_search,
            ForceFault* fault, const std::int64_t* __restrict__ tag,
            const long long* step_ptr, long long step, cuda::Box box, int n) {
+    if (!live(record))
+        return;
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     box = box.current();
@@ -493,6 +500,9 @@ void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue) {
 } // anonymous namespace
 
 void LBFGS::build(const BuildContext& ctx) {
+    if (!ctx.runtime.loop.termination)
+        throw std::invalid_argument(
+            "Attach LBFGS to a device-judged Minimize loop");
     if (memory_ <= 0 || max_ls_ <= 0 || !std::isfinite(alpha0_) || alpha0_ <= 0
         || (ls_enabled_
             && (!std::isfinite(ls_c1_) || ls_c1_ <= 0 || ls_c1_ >= 1
@@ -505,31 +515,35 @@ void LBFGS::build(const BuildContext& ctx) {
     n3_ = 3 * n_;
     const size_t bytes3n = static_cast<size_t>(n3_) * sizeof(mixed_t);
 
-    cudaMalloc(&d_x_, bytes3n);
-    cudaMalloc(&d_g_, bytes3n);
-    cudaMalloc(&d_xprev_, bytes3n);
-    cudaMalloc(&d_gprev_, bytes3n);
-    cudaMalloc(&d_q_, bytes3n);
-    cudaMalloc(&d_dir_, bytes3n);
+    ATV_CUDA_CHECK(cudaMalloc(&d_x_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_g_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_xprev_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_gprev_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_q_, bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_dir_, bytes3n));
     // memory + 1 pair buffers: the ring plus the staging spare.
-    cudaMalloc(&d_s_, static_cast<size_t>(memory_ + 1) * bytes3n);
-    cudaMalloc(&d_y_, static_cast<size_t>(memory_ + 1) * bytes3n);
-    cudaMalloc(&d_alpha_, memory_ * sizeof(mixed_t));
-    cudaMalloc(&d_image_prev_, static_cast<size_t>(n3_) * sizeof(ImageInt));
-    cudaMemset(d_image_prev_, 0, static_cast<size_t>(n3_) * sizeof(ImageInt));
+    ATV_CUDA_CHECK(
+        cudaMalloc(&d_s_, static_cast<size_t>(memory_ + 1) * bytes3n));
+    ATV_CUDA_CHECK(
+        cudaMalloc(&d_y_, static_cast<size_t>(memory_ + 1) * bytes3n));
+    ATV_CUDA_CHECK(cudaMalloc(&d_alpha_, memory_ * sizeof(mixed_t)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_image_prev_,
+                              static_cast<size_t>(n3_) * sizeof(ImageInt)));
+    ATV_CUDA_CHECK(cudaMemset(d_image_prev_, 0,
+                              static_cast<size_t>(n3_) * sizeof(ImageInt)));
     n_dots_ = kFirstPass + 2 * memory_;
-    cudaMalloc(&d_dot_, n_dots_ * sizeof(acc_t));
-    cudaMalloc(&d_ring_state_, (3 + memory_) * sizeof(int));
-    cudaMemset(d_ring_state_, 0, (3 + memory_) * sizeof(int));
-    cudaMalloc(&d_rho_, 2 * (memory_ + 1) * sizeof(acc_t));
-    cudaMemset(d_rho_, 0, 2 * (memory_ + 1) * sizeof(acc_t));
-    cudaMalloc(&d_ls_, 3 * sizeof(acc_t));
-    cudaMemset(d_xprev_, 0, bytes3n);
-    cudaMemset(d_gprev_, 0, bytes3n);
-    cudaMemset(d_dir_, 0, bytes3n);
-    cudaMemset(d_ls_, 0, 3 * sizeof(acc_t));
-    cudaMalloc(&d_line_state_, sizeof(LineState));
-    cudaMemset(d_line_state_, 0, sizeof(LineState));
+    ATV_CUDA_CHECK(cudaMalloc(&d_dot_, n_dots_ * sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_ring_state_, (3 + memory_) * sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemset(d_ring_state_, 0, (3 + memory_) * sizeof(int)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_rho_, 2 * (memory_ + 1) * sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMemset(d_rho_, 0, 2 * (memory_ + 1) * sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_ls_, 3 * sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMemset(d_xprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_gprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_dir_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_ls_, 0, 3 * sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_line_state_, sizeof(LineState)));
+    ATV_CUDA_CHECK(cudaMemset(d_line_state_, 0, sizeof(LineState)));
     ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_verdict_),
                                  sizeof(int),
                                  cudaHostAllocMapped
@@ -546,7 +560,6 @@ void LBFGS::build(const BuildContext& ctx) {
 
     step_ = 0;
     has_prev_ = false;
-    trace_.clear();
     conv_.build(n_);
 }
 
@@ -554,7 +567,7 @@ void LBFGS::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
 
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
-        conv_.measure(ctx, d_xprev_, step_, trace_);
+        conv_.measure(ctx, d_xprev_, step_);
         return;
     }
     if (ctx.at(ATV::minimizer::Phase::line_search)) {
@@ -677,7 +690,8 @@ void LBFGS::launch(const LaunchContext& ctx) {
             sy_dot<<<grid, block, 0, stream>>>(d_x_, d_g_, d_xprev_, d_gprev_,
                                                d_s_, d_y_, ring,
                                                ctx.runtime.host_box, d_dot_, n);
-            ring_accept<<<1, 1, 0, stream>>>(ring, d_dot_);
+            ring_accept<<<1, 1, 0, stream>>>(
+                ring, d_dot_, ctx.runtime.loop.termination->record());
         }
         q_init<<<grid3, block, 0, stream>>>(d_g_, d_q_, d_s_, ring, d_dot_, n3);
         for (int k = memory_ - 1; k >= 0; --k)
@@ -687,9 +701,10 @@ void LBFGS::launch(const LaunchContext& ctx) {
             forward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring,
                                                       d_alpha_, d_dot_, k, n3);
         apply_step<<<grid, block, 0, stream>>>(
-            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, d_x_, d_g_, d_q_,
-            d_dir_, d_xprev_, d_gprev_, a.image, d_image_prev_,
-            d_dot_ + kDirMax, static_cast<mixed_t>(alpha0_), d_ls_, ls_enabled_,
+            ctx.runtime.loop.termination->record(), a.x, a.y, a.z, a.x_corr,
+            a.y_corr, a.z_corr, d_x_, d_g_, d_q_, d_dir_, d_xprev_, d_gprev_,
+            a.image, d_image_prev_, d_dot_ + kDirMax,
+            static_cast<mixed_t>(alpha0_), d_ls_, ls_enabled_,
             frame.force_fault, a.tag, ctx.runtime.device_step,
             static_cast<long long>(ctx.step), ctx.runtime.host_box, n);
         if (ls_enabled_) {

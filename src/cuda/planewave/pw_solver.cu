@@ -345,8 +345,7 @@ void PW::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     loop_->gate = false;
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
-    ctx.loop.status = &this->status_;
-    ctx.loop.metrics = &this->metrics_;
+    ctx.loop = {&this->status_, &this->metrics_};
     const int cap = budget < 0 ? max_iter : budget;
     double previous_energy = 0;
     for (int iter = 0; iter < cap; ++iter) {

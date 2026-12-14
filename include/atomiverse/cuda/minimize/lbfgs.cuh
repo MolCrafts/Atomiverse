@@ -114,14 +114,6 @@ class LBFGS : public cuda::Optimizer {
     /// @brief Release all device + pinned buffers.
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief Max force magnitude at the latest convergence check.
-    double max_force() const { return conv_.max_force(); }
-
-    /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
-
   private:
     int memory_;    ///< Correction-pair capacity.
     double alpha0_; ///< Initial step size [Angstrom^2/eV].
@@ -175,7 +167,6 @@ class LBFGS : public cuda::Optimizer {
     double ls_min_alpha_ = 1e-6;
 
     ConvCheck conv_;
-    std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
 } // namespace minimizer

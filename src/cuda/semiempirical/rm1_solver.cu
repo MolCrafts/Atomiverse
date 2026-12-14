@@ -214,8 +214,7 @@ int RM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     active_ = true;
     this->launching_ = true;
     this->mutation_lock_ = &this->launching_;
-    ctx.loop.status = &this->status_;
-    ctx.loop.metrics = &this->metrics_;
+    ctx.loop = {&this->status_, &this->metrics_};
     const auto stream = static_cast<cudaStream_t>(ctx.stream);
     last_stream_ = ctx.stream;
     workspace_->criterion.density_tol = density_tol;

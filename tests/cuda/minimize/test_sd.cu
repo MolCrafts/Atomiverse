@@ -16,3 +16,13 @@ TEST(SteepestDescent, LaunchWrapsAtomAndCountsImageCrossing) {
             0.2 / units::UnitSystem::lj().velocity_impulse.scale()),
         0.2);
 }
+
+TEST(SteepestDescent, LaunchIsGraphCapturableWithoutHostReadback) {
+    atv_test::minimize::expect_capturable(
+        ATV::cuda::minimizer::SteepestDescent{0.1});
+}
+
+TEST(SteepestDescent, LaunchIsNoOpAfterLoopLatched) {
+    atv_test::minimize::expect_frozen(
+        ATV::cuda::minimizer::SteepestDescent{0.1});
+}

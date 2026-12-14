@@ -945,8 +945,7 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     status_.reset();
     metrics_ = ConvergenceMetrics{};
     loop_->gate = false;
-    ctx.loop.status = &status_;
-    ctx.loop.metrics = &metrics_;
+    ctx.loop = {&status_, &metrics_};
     const int cap = budget < 0 ? max_iter : std::min(budget, max_iter);
     double previous = 0;
     for (int iter = 0; iter < cap; ++iter) {

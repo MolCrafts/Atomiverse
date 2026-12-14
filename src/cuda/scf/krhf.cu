@@ -1043,8 +1043,7 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
     loop_->owned->open(host, basis, k_mesh, charge, stream);
 
     const cuda::LoopServices saved = ctx.loop;
-    ctx.loop.status = &this->status_;
-    ctx.loop.metrics = &this->metrics_;
+    ctx.loop = {&this->status_, &this->metrics_};
     struct Restore {
         cuda::Context& ctx;
         cuda::LoopServices saved;

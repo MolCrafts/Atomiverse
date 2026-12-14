@@ -39,6 +39,9 @@ std::pair<std::string, double> one_trial(Trial trial) {
     cuda::Backend backend;
     backend.init();
     backend.materialize(frame);
+    cuda::Termination termination({});
+    backend.context().loop.termination = &termination;
+    termination.arm(backend.context().stream);
     double* d_force = nullptr;
     EXPECT_EQ(cudaMalloc(&d_force, 3 * sizeof(double)), cudaSuccess);
     const double force[3] = {1.0, 0.0, 0.0};
@@ -86,6 +89,9 @@ TEST(LBFGS, LaunchLineSearchComparesFirstTrialWithPreparedOriginEnergy) {
     cuda::Backend backend;
     backend.init();
     backend.materialize(frame);
+    cuda::Termination termination({});
+    backend.context().loop.termination = &termination;
+    termination.arm(backend.context().stream);
     // materialize zeroes device forces; the origin force goes on explicitly.
     double* d_force = nullptr;
     ASSERT_EQ(cudaMalloc(&d_force, 3 * sizeof(double)), cudaSuccess);
@@ -137,6 +143,9 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginAndClearsTrialFlag) {
     cuda::Backend backend;
     backend.init();
     backend.materialize(frame);
+    cuda::Termination termination({});
+    backend.context().loop.termination = &termination;
+    termination.arm(backend.context().stream);
     double* d_force = nullptr;
     ASSERT_EQ(cudaMalloc(&d_force, 3 * sizeof(double)), cudaSuccess);
     const double force[3] = {1.0, 0.0, 0.0};
@@ -257,4 +266,8 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginImage) {
     EXPECT_EQ(host.span(kAtom_image)(0, 0), 127);
     EXPECT_EQ(host.span(kAtom_image)(0, 1), -3);
     EXPECT_NEAR(host.span(kAtom_x)[0], 9.95, kImageTol);
+}
+
+TEST(LBFGS, LaunchIsNoOpAfterLoopLatched) {
+    atv_test::minimize::expect_frozen(ATV::cuda::minimizer::LBFGS{});
 }

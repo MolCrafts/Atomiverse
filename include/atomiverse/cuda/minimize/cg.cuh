@@ -98,14 +98,6 @@ class CG : public cuda::Optimizer {
     /// @brief Release all device buffers.
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief Max force magnitude at the latest convergence check.
-    double max_force() const { return conv_.max_force(); }
-
-    /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
-
   private:
     double alpha0_; ///< Step size [Angstrom^2/eV].
 
@@ -122,7 +114,6 @@ class CG : public cuda::Optimizer {
     acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta} reductions.
 
     ConvCheck conv_;
-    std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
 } // namespace minimizer
