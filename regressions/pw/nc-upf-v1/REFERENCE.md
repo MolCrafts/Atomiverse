@@ -1129,3 +1129,52 @@ the two meshes within a repeat.
 Best warm CPU was 1.14x faster than baseline and 1.02x faster than QE.
 CUDA was 1.75x faster than QE and 1.71x faster than CPU. CPU still needs
 to run 1.20x faster than QE and CUDA 2.00x faster than CPU.
+
+## CPU trial band accuracy and full-grid handoff
+
+On 3f083517d, sampling the coupled positional inputs attributed at least
+227 Γ and 625 mesh samples to FFTW. Restricted PBE batches and point
+virials added 155 and 141 samples. The restricted smeared SCF loop
+(QE 7.6 `PW/src/electrons.f90`, `electrons`, and
+`KS_Solvers/Davidson/cegterg.f90`, `cegterg`) now uses the same numerical
+ratio for trial and final band targets. For previous unmixed density
+residual d in native units and density tolerance τ, the next band
+residual target in Ha is
+
+    η = max(τ/10, min(1e−4, d/10)).
+
+This replaces d/100. With the ceiling inactive, the solver now starts
+full refinement at d ≤ τ instead of d ≤ 10τ. Each avoided local
+Hamiltonian transform pair saves O(N log N) on an N-point band grid.
+Deferring full quadrature also reduces the number of large PBE transforms.
+The predictor cannot accept a solution. Acceptance still requires full
+quadrature, independent seed enrichment, the original final band target
+and a fresh unmixed density test. Final occupations, free energy including
+−TS, force and stress assembly and the independent Hψ check are unchanged.
+
+Tack A100 job `c-c0efb7b5-4c2` in `pw-nc-upf-v1-both-opt3-3f083517d`
+ran one MPI rank with OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1.
+All 24 scoped CTests and both parser tests passed. Two runs of
+`check.py --repeats 2` passed all 32 comparisons per pairing and all
+coupling and encoding controls. Maximum CPU errors against live QE were
+1.415e−6 Ha, 3.182e−6 Ha/Bohr and 9.928e−7 eV/Å³ across energy, all
+forces and six stress components. The job failed at the subsequent
+archive diff. In additional/1, QE's Γ v1 diagonal forces differed by
+at most 2.5e−8 Ha/Bohr. Job `c-3ed94212-507` in the sibling directory
+with suffix `-pins` succeeded. All 32 live records met tolerance, 31
+matched exactly excluding output hashes, and a fresh QE run reproduced
+the remaining archived record exactly excluding its output hash.
+
+Fresh process seconds, first run then three warm runs. Totals pair
+meshes within each repeat. The baseline used the coupled v1 decks directly.
+
+| Mesh | CPU before | CPU after | QE | CUDA |
+| --- | --- | --- | --- | --- |
+| Γ | 2.897, 2.899, 2.919, 2.908 | 2.611, 2.623, 2.607, 2.611 | 3.921, 3.933, 3.852, 3.763 | 1.733, 1.525, 1.472, 1.919 |
+| 2×2×2 | 8.145, 8.163, 8.160, 8.197 | 6.866, 6.906, 6.898, 6.908 | 7.535, 7.489, 7.440, 7.553 | 4.960, 4.902, 5.478, 5.442 |
+| Total | 11.042, 11.062, 11.079, 11.104 | 9.477, 9.529, 9.505, 9.519 | 11.457, 11.422, 11.292, 11.316 | 6.693, 6.427, 6.949, 7.361 |
+
+Best warm CPU was 1.16x faster than baseline and 1.19x faster than QE.
+CUDA was 1.76x faster than QE and 1.48x faster than CPU. The targets
+of CPU running 1.20x faster than QE and CUDA running 2.00x faster than
+CPU remain open.
