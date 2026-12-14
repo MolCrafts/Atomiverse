@@ -58,7 +58,8 @@ struct LaunchContext;
 ///        for is null; values are FP64 (positions primary + correction,
 ///        forces decoded). Rows are in device order.
 struct CaptureView {
-    long long step = 0;                   ///< [completed steps]
+    bool omitted = false; ///< Consumer has no sample in this slot.
+    long long step = 0;   ///< [completed steps]
     CaptureKind kind = CaptureKind::step; ///< Why it was captured.
     int n_atoms = 0;
     const double* cell = nullptr; ///< 3×3 row-major [run length].
@@ -129,7 +130,8 @@ class CaptureBuffer {
     ///        otherwise the first launch of a label packs and later launches
     ///        of the same label only publish. Device work only.
     void launch(AsyncConsumer& consumer, const LaunchContext& ctx,
-                const long long* step, long long offset, bool force);
+                const long long* step, long long offset, bool force,
+                bool final = false);
 
     /// @brief View of @p ticket's slot for @p consumer (worker side).
     CaptureView view(const AsyncConsumer& consumer,
