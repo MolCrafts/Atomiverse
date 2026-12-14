@@ -10,7 +10,25 @@ from benchmarks.periodic import adapters
 
 from benchmarks.periodic.adapters import atv_observables, check_cp2k_grid_levels, cp2k_observables
 from benchmarks.periodic.bench_gpw import SPEC
+from benchmarks.periodic.cases import ROOT
+from benchmarks.periodic.d2 import d2_row
 from benchmarks.scf.hf import BindingMissing, ScientificFailure
+
+
+def test_d2_row_keeps_sic_species_order_and_removes_only_dispersion():
+    cases = ROOT / "regressions/pw/d2-dispersion"
+    enabled = d2_row(cases / "sic-on.in")
+    control = d2_row(cases / "sic-off.in")
+    assert enabled.systems == control.systems
+    assert enabled.systems[0].atomic_numbers == [14, 6]
+    assert enabled.model["nc_potentials"] == [(14, "gth", "GTH-PBE-q4"), (6, "gth", "GTH-PBE-q4")]
+    assert enabled.model["london_d2"]["species"] == [[120, 3.1], [32, 2.6]]
+    assert not enabled.model["fermi_dirac"]
+    assert "london_d2" not in control.model
+    ignored = {"oracle_input", "oracle_input_sha256", "london_d2"}
+    assert {key: value for key, value in enabled.model.items() if key not in ignored} == {
+        key: value for key, value in control.model.items() if key not in ignored
+    }
 
 
 @pytest.mark.parametrize(("cuda", "exit_code", "error"), [

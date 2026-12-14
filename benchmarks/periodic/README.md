@@ -17,7 +17,7 @@ for that setting.
 
 | Method | Scope | Energy | Every force component | Stress |
 | --- | --- | ---: | ---: | ---: |
-| PW / QE 7.6 | Six Γ Si₂ RKS and skew H₃ UKS cases, 0.02 Ry Fermi–Dirac, plus skew Γ H₂O at fixed PBE occupations | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
+| PW / QE 7.6 | Six Γ Si₂ RKS and skew H₃ UKS cases, 0.02 Ry Fermi–Dirac, plus fixed-occupation skew Γ PBE H₂O and London D2 H₂O and SiC | 1e-5 Ha, including −TS for smeared cases | 1e-4 Ha/Bohr | 2e-3 eV/Å³, six Voigt components |
 | GPW / CP2K 2026.2 | Nine Γ single-grid cases, Γ multigrid H₂ with explicit and default progression, two-k-point Si₄ RKS single-grid and multigrid, and single-grid H₃ UKS with two k points or with the full and inversion-reduced four-point meshes. Two-k-point H₃ UKS multigrid runs on CPU. All use integer occupations. | 5e-6 Ha | 5e-5 Ha/Bohr | 5e-5 Ha/Bohr³, xx/yy/zz |
 
 For each implemented GPW CUDA case, every cold and warm sample is compared
@@ -42,6 +42,12 @@ components and all six stresses with the original PW tolerances.
 `pw.d2-dispersion.pbe` uses [wrapped H₂O with explicit London D2](../../regressions/pw/d2-dispersion/REFERENCE.md).
 The archived controls also check differences from the same geometry without
 dispersion, including oxygen-only self images above and below the first shell.
+`pw.sic-d2.pbe` uses displaced SiC with two GTH-PBE-q4 providers in Si,C order.
+Build `periodic_d2_bench` with `ATV_BUILD_BENCHMARKS=ON`; the executable
+`bin/periodic_d2_bench --backend cpu --input regressions/pw/d2-dispersion/sic-on.in`
+accepts `cpu` or `cuda` and any exact copy of an archived D2 deck, including
+`qe.in` from a capture directory. It invokes `atv_periodic_dft` and reports
+the complete native process time in `metadata.process_seconds`.
 
 The GPW periodic-image H₂ case reuses the archived 12 × 11 × 10 Bohr H₂
 PBEsol deck. The native participant also evaluates the same system after

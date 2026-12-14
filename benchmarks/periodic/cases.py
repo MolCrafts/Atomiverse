@@ -12,7 +12,7 @@ from benchmarks.scf.hf import BOHR_IN_ANGSTROM
 
 ROOT = Path(__file__).resolve().parents[2]
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
-ATOMIC_NUMBERS = {"H": 1, "O": 8, "Si": 14}
+ATOMIC_NUMBERS = {"H": 1, "C": 6, "O": 8, "Si": 14}
 
 
 def _fixture(
@@ -37,14 +37,13 @@ def _fixture(
         for symbol, _, name in species:
             z = ATOMIC_NUMBERS[symbol]
             asset = path.with_name(name)
-            if fixture_id in {"h2o-rks-skew", "d2-dispersion"}:
-                asset = (
-                    ROOT / "tests/data/pw" / name
-                    if symbol == "O"
-                    else ROOT
-                    / "regressions/pw/pbe-family/qe-inputs/h3-uks-pbesol"
-                    / name
-                )
+            if fixture_id in {"h2o-rks-skew", "d2-dispersion", "sic-d2"}:
+                asset = ROOT / {
+                    "O": "tests/data/pw",
+                    "H": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbesol",
+                    "Si": "regressions/pw/pbe-family/qe-inputs/si2-rks-pbesol",
+                    "C": "regressions/pw/d2-dispersion",
+                }[symbol] / name
             relative = str(asset.relative_to(ROOT))
             assets.append(relative)
             if asset.suffix.lower() == ".upf":
@@ -52,7 +51,7 @@ def _fixture(
             else:
                 _, family, functional, charge = asset.stem.split("_")
                 potentials.append((z, "gth", f"{family}-{functional}-{charge}"))
-        if fixture_id == "d2-dispersion" and "grimme-d2" in deck:
+        if fixture_id in {"d2-dispersion", "sic-d2"} and "grimme-d2" in deck:
             def london(key: str) -> float:
                 match = re.search(rf"london_{re.escape(key)}\s*=\s*([0-9.]+)", deck)
                 if not match:
@@ -152,6 +151,7 @@ def _fixture(
             "si2-rks": "Si₂ RKS Γ",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "d2-dispersion": "H₂O RKS Γ, wrapped, Grimme D2",
+            "sic-d2": "SiC RKS Γ, displaced skew cell, Grimme D2",
             "h3-uks-skew": "H₃ UKS Γ, skew",
             "h2-rks-ortho": "H₂ RKS Γ",
             "h2-rks-boundary": "H₂ RKS Γ across a periodic boundary",
@@ -195,6 +195,7 @@ def method_spec(method: str) -> Method:
             ("h3-uks-skew", 1, PBE_VARIANTS),
             ("h2o-rks-skew", 0, ("PBE",)),
             ("d2-dispersion", 0, ("PBE",)),
+            ("sic-d2", 0, ("PBE",)),
         ]
         if pw
         else [
@@ -225,7 +226,7 @@ def method_spec(method: str) -> Method:
     )
     for fixture_id, spin, functionals in fixtures:
         archive_id = fixture_id.removesuffix("-ortho").removesuffix("-skew")
-        dispersion = fixture_id == "d2-dispersion"
+        dispersion = fixture_id in {"d2-dispersion", "sic-d2"}
         mixed = fixture_id == "h2o-rks-skew" or dispersion
         boundary = fixture_id == "h2-rks-boundary"
         moved = fixture_id == "h2-rks-moved"
@@ -242,9 +243,10 @@ def method_spec(method: str) -> Method:
                     else reference_dir / "qe-inputs" / folder / "input.in"
                 )
                 if dispersion:
-                    path = reference_dir.parent / "d2-dispersion/on.in"
+                    deck = "sic-on.in" if fixture_id == "sic-d2" else "on.in"
+                    path = reference_dir.parent / "d2-dispersion" / deck
                 controls = {
-                    "cutoff_ry": 6.0 if spin else 12.0,
+                    "cutoff_ry": 16.0 if fixture_id == "sic-d2" else (6.0 if spin else 12.0),
                     "tol": 1e-9,
                     "max_iter": 250 if spin else 200,
                     "fermi_dirac": not mixed,

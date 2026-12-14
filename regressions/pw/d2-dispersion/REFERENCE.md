@@ -1,8 +1,8 @@
-# Periodic London D2: skew Γ PBE water
+# Periodic London D2: skew Γ PBE water and SiC
 
 `qe-7.6.jsonl` contains the live PWSCF 7.6 records, not an Atomiverse
 baseline. Each line includes SHA-256 of the input, raw output and both
-potentials, the printed correction in Ry, total energy in Ha, ordered H–O–H
+potentials, the printed correction in Ry, total energy in Ha, deck-ordered
 forces in Ha/Bohr and compression-positive xx, yy, zz, xy, xz, yz stress in
 eV/Å³. The decks translate the mixed NC H₂O fixture by 2.67 Å along x and
 wrap the first H by −a. O precedes H in the potential list. The capture
@@ -23,6 +23,59 @@ Radii are 2.7 and 2.1 Bohr. `self` has only O self images: nonzero energy
 and stress, zero force difference on every atom. `below` removes those
 images as well. No electronic potential or occupation changes between decks.
 
+## Displaced SiC
+
+`sic-on.in` and `sic-off.in` use the same distorted zincblende primitive
+cell, with C displaced from the quarter-sum of the lattice vectors along
+all three axes. Both use four doubly occupied Γ bands, 16/64 Ry cutoffs,
+a 16³ FFT mesh, no symmetry or inversion reduction, and PBE. Only the
+London lines differ: s6 = 0.82, cutoff 17.3 Bohr, C6 = (120, 32) Ry Bohr⁶
+and radii (3.1, 2.6) Bohr in Si,C order. These are fixture parameters,
+not recommended material defaults.
+
+Both scalar GTH-PBE-q4 potentials are from Krack, TCA 114, 145 (2005),
+[CP2K v2025.1 data/GTH_POTENTIALS](https://github.com/cp2k/cp2k/blob/v2025.1/data/GTH_POTENTIALS).
+The Si asset is shared with `pbe-family/qe-inputs/si2-rks-pbesol`.
+For C, the published local radius and coefficients are 0.33847124,
+−8.80367398 and 1.33921085. The only projector is s (radius 0.30257575,
+h₁₁ = 9.62248665); the p entry has zero projectors, so neither scalar
+representation stores that empty channel. The native lookup units check
+both species' radii and all local and nonlocal coefficients.
+
+## Four-band SiC qualification
+
+The checked-in QE-only records come from Tack `c-784f5cd5-2cd`, run
+`ee5a23090c184ef98b4fcf93712d7400`, in `pw-d2-sic-both-final1`. The same
+job rechecked all seven water controls and repeated each on deck in a new
+process. QE used one MPI rank; every participant used eight OpenMP threads
+and one OpenBLAS thread. The native CPU and A100 CUDA runs used the same
+executable. Times span process launch through exit for a fresh SCF, energy,
+all forces and all six stresses, excluding asset staging and hashing. QE
+converged in 20 iterations and both native backends in 19 on each SiC run.
+
+| SiC | QE (s) | CPU (s) | CUDA (s) | Comparison |
+|---|---:|---:|---:|---|
+| on | 3.0701 | 1.3290 | 1.3091 | CPU 2.31x faster than QE; CUDA 2.35x faster than QE and 1.02x faster than CPU |
+| off | 3.1974 | 1.3347 | 1.1844 | CPU 2.40x faster than QE; CUDA 2.70x faster than QE and 1.13x faster than CPU |
+| on repeat | 3.0576 | 1.3281 | 1.1975 | CPU 2.30x faster than QE; CUDA 2.55x faster than QE and 1.11x faster than CPU |
+
+QE printed −8.66837188 Ha on and −8.65884964 Ha off after Ry conversion.
+Twice the difference is its printed −0.01904448 Ry dispersion correction.
+The largest absolute change in force was 6.219e−5 Ha/Bohr and in shear
+1.469e−4 eV/Å³. Checking differences at print precision is essential:
+the force change by itself is smaller than the absolute force tolerance.
+
+| Maximum absolute SiC error | Ha | Ha/Bohr | eV/Å³ |
+|---|---:|---:|---:|
+| CPU vs QE | 2.852e−6 | 5.007e−5 | 6.854e−5 |
+| CUDA vs QE | 2.851e−6 | 5.016e−5 | 6.860e−5 |
+| CUDA vs CPU | 1.022e−9 | 8.988e−8 | 9.288e−8 |
+| On minus off vs QE, both backends | 7.273e−10 | 2.338e−9 | 6.504e−7 |
+
+The total and difference gates below apply independently to each system.
+The water tables describe the original water-only jobs; the four-band job
+also stayed within their reported error bounds.
+
 ## Reproduction
 
 From a fresh writable job copy with the benchmark Python dependencies,
@@ -33,8 +86,11 @@ export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1
 export ATV_BENCH_PERIODIC=$PWD/build/autodev/bin/atv_periodic_dft
 export ATV_BENCH_PERIODIC_CUDA=$ATV_BENCH_PERIODIC
 python3 tools/qe_oracle/inputs/pw-d2-dispersion/capture.py --pw /usr/local/bin/pw.x --cases regressions/pw/d2-dispersion --output "$JOB/results.json"
+cp "$JOB/results.json" "$JOB/qe-7.6.jsonl"
 python3 regressions/pw/d2-dispersion/check.py "$JOB/results.json"
 python3 regressions/pw/d2-dispersion/check.py "$JOB/results.json" cuda
+build/autodev/bin/periodic_d2_bench --backend cpu --input "$JOB/qe/sic-on/qe.in"
+build/autodev/bin/periodic_d2_bench --backend cuda --input "$JOB/qe/sic-on/qe.in"
 ```
 
 Each `qe/<sample>/qe.out` is stdout from `/usr/local/bin/pw.x -in qe.in`.

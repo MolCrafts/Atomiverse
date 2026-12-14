@@ -31,6 +31,10 @@ if(ATV_BUILD_PW)
     else()
         atv_add_bench(atv_periodic_dft periodic/periodic_dft.cpp)
     endif()
+    configure_file(periodic/periodic_d2_bench.in ${CMAKE_BINARY_DIR}/bin/periodic_d2_bench
+        FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+        @ONLY)
+    add_custom_target(periodic_d2_bench DEPENDS atv_periodic_dft)
 endif()
 
 # ── md ──────────────────────────────────────────────────────────────────────

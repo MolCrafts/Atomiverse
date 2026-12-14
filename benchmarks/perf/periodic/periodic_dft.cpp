@@ -92,6 +92,7 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
 
     if constexpr (std::is_same_v<std::remove_cvref_t<decltype(force_result)>,
                                  cpu::pw::PWResult>) {
+        std::cout << "ATV_PW_ITERATIONS " << force_result.iterations << '\n';
         require_close(force_result.n_elec_occ, expected_electrons, 1e-8,
                       "Incorrect occupied electron count");
         if (method.smearing == electronic::Smearing::none) {

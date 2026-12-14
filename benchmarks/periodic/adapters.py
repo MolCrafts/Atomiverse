@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -417,7 +418,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     tokens.extend(("inversion" if model["inversion_only"] else "full", len(quadrature)))
                     tokens.extend(value for point in quadrature for value in point)
             text = " ".join(map(str, tokens)) + "\n"
+            start = time.perf_counter()
             output = _run(binary, cwd=scratch, stdin=text, cuda=cuda)
+            elapsed = time.perf_counter() - start
+        iterations = re.search(r"^ATV_PW_ITERATIONS (\d+)$", output, re.M)
         return {
             "observables": atv_observables(output, row, system),
             "metadata": {
@@ -426,6 +430,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 "requested_threads": threads,
                 "engine": participant.engine,
                 "native_input_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "process_seconds": elapsed,
+                **({"iterations": int(iterations[1])} if iterations else {}),
             },
         }
 

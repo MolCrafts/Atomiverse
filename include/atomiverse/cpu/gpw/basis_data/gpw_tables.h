@@ -460,6 +460,15 @@ inline constexpr GaussianBasisSetRow kBas_O_SZV_GTH_PADE_sets[] = {
 inline constexpr GaussianBasisRow kBas_O_SZV_GTH_PADE = {
     8, "O", "SZV-GTH-PADE", kBas_O_SZV_GTH_PADE_sets, 1};
 
+inline constexpr double kPot_C_GTH_PBE_q4_cloc[] = {-8.80367398, 1.33921085};
+inline constexpr double kPot_C_GTH_PBE_q4_h0[] = {9.62248665};
+inline constexpr GthChannelRow kPot_C_GTH_PBE_q4_ch[] = {
+    {0, 0.30257575, 1, kPot_C_GTH_PBE_q4_h0, 1},
+};
+inline constexpr GthPotentialRow kPot_C_GTH_PBE_q4 = {
+    6, "C", "GTH-PBE-q4", 4, 0.33847124, kPot_C_GTH_PBE_q4_cloc, 2,
+    kPot_C_GTH_PBE_q4_ch, 1};
+
 // Si GTH-PBE-q4 — Krack, TCA 114, 145 (2005); CP2K GTH_POTENTIALS.
 //   2 2  (s p valence) → zion 4
 //   rloc=0.44, nexp_ppl=1, C1=-6.26928833
@@ -509,7 +518,7 @@ inline constexpr const GthPotentialRow* kGthPotentials[] = {
     &kPot_H_GTH_PBE_q1,   &kPot_O_GTH_PBE_q6,    &kPot_Na_GTH_PBE_q9,
     &kPot_Cl_GTH_PBE_q7,  &kPot_Zn_GTH_PBE_q12,  &kPot_H_GTH_PADE_q1,
     &kPot_Ar_GTH_PADE_q8, &kPot_Ni_GTH_PADE_q18, &kPot_O_GTH_PADE_q6,
-    &kPot_Si_GTH_PBE_q4,
+    &kPot_Si_GTH_PBE_q4,  &kPot_C_GTH_PBE_q4,
 };
 
 inline constexpr const GaussianBasisRow* kGaussianBases[] = {

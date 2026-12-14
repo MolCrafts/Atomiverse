@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "@CMAKE_SOURCE_DIR@")
+from benchmarks.periodic.d2 import main
+
+binary = str(Path(__file__).resolve().with_name("atv_periodic_dft"))
+os.environ.update(ATV_BENCH_PERIODIC=binary, ATV_BENCH_PERIODIC_CUDA=binary)
+main()
