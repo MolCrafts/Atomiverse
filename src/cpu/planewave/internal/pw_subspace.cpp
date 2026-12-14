@@ -2,11 +2,11 @@
 /// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
-#include <stdexcept>
+#include "atomiverse/core/pw_projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 namespace ATV {
 namespace cpu {
@@ -80,9 +80,9 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
         break;
     case 3: {
         const auto inverse = r > 0 ? 1 / r : 0;
-        const auto solid = ProjectorRadialJet{1, 0}.cartesian(
-            3, {x * inverse, y * inverse, z * inverse});
-        std::copy(solid.value.begin(), solid.value.end(), out);
+        for (int magnetic = 0; magnetic < n_m_for_l(l); ++magnetic)
+            out[magnetic] = ATV::pw::internal::solid_f(
+                magnetic, x * inverse, y * inverse, z * inverse).value;
         break;
     }
     default:

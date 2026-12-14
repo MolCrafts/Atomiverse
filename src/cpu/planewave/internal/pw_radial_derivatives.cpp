@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/core/pw_projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -249,23 +250,11 @@ ProjectorCartesianJet ProjectorRadialJet::cartesian(int angular,
         dh[3] = {c * z, 0, c * x};
         dh[4] = {c * x, -c * y, 0};
     } else {
-        const auto sector = std::sqrt(35 / (32 * pi));
-        const auto mixed = std::sqrt(105 / (4 * pi));
-        const auto polar = std::sqrt(21 / (32 * pi));
-        const auto axial = std::sqrt(7 / (16 * pi));
-        const auto diff = x * x - y * y;
-        const auto cone = 4 * z * z - x * x - y * y;
-        h = {sector * y * (3 * x * x - y * y), mixed * x * y * z,
-             polar * y * cone, axial * z * (2 * z * z - 3 * (x * x + y * y)),
-             polar * x * cone, mixed * z * diff / 2, sector * x * (x * x - 3 * y * y)};
-        dh[0] = {6 * sector * x * y, 3 * sector * diff, 0};
-        dh[1] = {mixed * y * z, mixed * x * z, mixed * x * y};
-        dh[2] = {-2 * polar * x * y, polar * (cone - 2 * y * y), 8 * polar * y * z};
-        dh[3] = {-6 * axial * x * z, -6 * axial * y * z,
-                 3 * axial * (2 * z * z - x * x - y * y)};
-        dh[4] = {polar * (cone - 2 * x * x), -2 * polar * x * y, 8 * polar * x * z};
-        dh[5] = {mixed * x * z, -mixed * y * z, mixed * diff / 2};
-        dh[6] = {3 * sector * diff, -6 * sector * x * y, 0};
+        for (int magnetic = 0; magnetic < out.components; ++magnetic) {
+            const auto cubic = ATV::pw::internal::solid_f(magnetic, x, y, z);
+            h[magnetic] = cubic.value;
+            dh[magnetic] = {cubic.dx, cubic.dy, cubic.dz};
+        }
     }
     for (int m = 0; m < out.components; ++m) {
         out.value[m] = value * h[m];

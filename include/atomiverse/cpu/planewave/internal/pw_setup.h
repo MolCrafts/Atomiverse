@@ -109,6 +109,8 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(
     std::span<const std::shared_ptr<const NcPotentialData>> species,
     const GVectorList& gv, AccReal omega);
 
+struct SpeciesTables;
+
 /// @brief Transform a spherical NC nonlocal potential to diagonal KB channels.
 /// @param out Per-atom projectors: angular momentum, strength [Hartree], and
 ///        radial Fourier integrals and normalized complex β_lm(G) columns.
@@ -116,11 +118,13 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(
 /// @param upf Radial beta=r*p(r) tables and complete symmetric D_ij [Ha].
 /// @param pos_bohr Atomic positions [Bohr]; determines the number of outputs.
 /// @param omega Cell volume [Bohr^3], for physical projector normalization.
+/// @param tables Optional radial transform cache shared across k points.
 /// @throws std::invalid_argument for incomplete/nonfinite/asymmetric D_ij or
 ///         couplings between distinct angular momenta.
 void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
                          const NcPotentialData& upf,
-                         const std::vector<Vec3>& pos_bohr, AccReal omega);
+                         const std::vector<Vec3>& pos_bohr, AccReal omega,
+                         SpeciesTables* tables = nullptr);
 
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,

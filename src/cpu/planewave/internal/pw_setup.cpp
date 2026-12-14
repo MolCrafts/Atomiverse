@@ -104,10 +104,26 @@ SphBesselFn sph_bessel_for_l(int l) {
     }
 }
 
+} // namespace
+
 struct SpeciesTables {
     AccReal max_q = 0;
     std::size_t modes = 0;
     std::vector<RadialTransformTable> projectors, orbitals;
+
+    template <class Transform>
+    std::vector<AccReal> sample(const GVectorList& gv, RadialTransformTable& table,
+                                int angular, AccReal support, Transform transform) const {
+        table.tabulate(angular, support, max_q, modes, transform);
+        RadialShells radial([&](AccReal radius) {
+            return table.empty() ? transform(radius) : table(radius);
+        });
+        std::vector<AccReal> values;
+        values.reserve(gv.count());
+        for (const auto& mode : gv.g)
+            values.push_back(radial((mode + gv.kvec).norm()));
+        return values;
+    }
 };
 
 /// Build Kleinman-Bylander non-local projectors in G-space for one
@@ -117,7 +133,7 @@ struct SpeciesTables {
 void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
                          const internal::NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega,
-                         SpeciesTables& tables) {
+                         SpeciesTables* tables) {
     if (!(omega > AccReal(0)) || !std::isfinite(omega))
         throw std::invalid_argument(
             "KB projectors: cell volume must be finite and positive");
@@ -137,23 +153,15 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
             throw std::invalid_argument("KB projectors: declare a valid radial "
                                         "integration domain within PP_R");
     }
+    SpeciesTables single;
+    auto& cache = tables ? *tables : single;
+    cache.projectors.resize(n_proj);
     std::vector<std::vector<AccReal>> fl_all(n_proj);
-    std::vector<int> proj_l(n_proj);
     for (size_t ip = 0; ip < upf.kb.size(); ++ip) {
-        auto& kb = upf.kb[ip];
-        proj_l[ip] = kb.l;
-        fl_all[ip].resize(ng, AccReal(0));
-        auto transform = [&](AccReal radius) {
-            return nc_projector_radial_value(upf, ip, radius);
-        };
-        auto& table = tables.projectors[ip];
-        table.tabulate(kb.l, upf.r[kb.radial_points - 1], tables.max_q,
-                       tables.modes, transform);
-        RadialShells radial([&](AccReal radius) {
-            return table.empty() ? transform(radius) : table(radius);
-        });
-        for (int ig = 0; ig < ng; ++ig)
-            fl_all[ip][ig] = radial((gv.g[ig] + gv.kvec).norm());
+        const auto& kb = upf.kb[ip];
+        fl_all[ip] = cache.sample(
+            gv, cache.projectors[ip], kb.l, upf.r[kb.radial_points - 1],
+            [&](AccReal radius) { return nc_projector_radial_value(upf, ip, radius); });
     }
 
     // D is a real symmetric matrix in Ha. Distinct angular momenta cannot
@@ -169,14 +177,14 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
                 || value != upf.d_ij[static_cast<std::size_t>(j) * n_proj + i])
                 throw std::invalid_argument(
                     "KB projectors: D_ij must be finite and symmetric");
-            if (proj_l[i] != proj_l[j] && value != AccReal(0))
+            if (upf.kb[i].l != upf.kb[j].l && value != AccReal(0))
                 throw std::invalid_argument(
                     "KB projectors: D_ij couples different angular momenta");
         }
 
     std::map<int, std::vector<int>> angular_blocks;
     for (int ip = 0; ip < n_proj; ++ip)
-        angular_blocks[proj_l[ip]].push_back(ip);
+        angular_blocks[upf.kb[ip].l].push_back(ip);
     std::vector<AccReal> eff_D(n_proj);
     std::vector<int> rotated_l(n_proj);
     std::vector<std::vector<AccReal>> fl_trans(n_proj);
@@ -238,6 +246,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
     }
 }
 
+namespace {
 /// Build atomic wavefunctions in G-space for the initial guess on one
 /// k-sphere; the radial transform is evaluated at q = |k+G|
 /// (QE atwfc_mod.f90: chi_G = (4π/√Ω) ∫ χ(r)·j_l(qr)·r dr).
@@ -257,19 +266,13 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
             throw std::invalid_argument("Atomic wavefunction must match PP_R");
         std::vector<AccReal> integrand(r.size());
 
-        chi_g_all[iw].resize(ng, AccReal(0));
         auto transform = [&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
                 integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
             return upf.integrate_radial(integrand) * pref;
         };
-        auto& table = tables.orbitals[iw];
-        table.tabulate(l, r.back(), tables.max_q, tables.modes, transform);
-        RadialShells orbital([&](AccReal radius) {
-            return table.empty() ? transform(radius) : table(radius);
-        });
-        for (int ig = 0; ig < ng; ++ig)
-            chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
+        chi_g_all[iw] = tables.sample(gv, tables.orbitals[iw], l, r.back(),
+                                      transform);
     }
 
     // Store for each atom (radial part shared; structure factor applied later)
@@ -287,14 +290,6 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
 }
 
 } // namespace
-
-void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
-                         const NcPotentialData& upf,
-                         const std::vector<Vec3>& pos_bohr, AccReal omega) {
-    SpeciesTables tables;
-    tables.projectors.resize(upf.kb.size());
-    setup_kb_projectors(out, gv, upf, pos_bohr, omega, tables);
-}
 
 /// Radial → G-space transform of the local pseudopotential, QE-style
 /// (vloc_mod.f90): V_loc(r) → −Z/r at large r, so the bare integrand
@@ -370,12 +365,11 @@ static void setup_species_k_tables(PWKMesh& out, const PWIons& ions) {
         if (atoms.empty())
             continue;
         SpeciesTables tables{max_q, modes, {}, {}};
-        tables.projectors.resize(nc.kb.size());
         tables.orbitals.resize(nc.nwfc);
         for (std::size_t ik = 0; ik < n_k; ++ik) {
             KBProjectors projectors;
             setup_kb_projectors(projectors, out.gv_k[ik], nc, positions,
-                                ions.vol_bohr, tables);
+                                ions.vol_bohr, &tables);
             for (std::size_t j = 0; j < atoms.size(); ++j)
                 out.kb_proj_k[ik][atoms[j]] = std::move(projectors[j]);
             if (nc.nwfc > 0) {
