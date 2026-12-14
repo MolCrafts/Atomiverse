@@ -397,7 +397,49 @@ PWResult& PW::run(const cpu::Frame& frame) {
         davidson_bands_ = n_dav;
     }
     davidson_->set_tolerance(AccReal(tol) * AccReal(0.1));
-    davidson_->prepare(ws);
+    // V(G-G') needs only the actual Fourier support, whereas nonlinear
+    // XC quadrature retains the padded setup grid. Use a smaller smooth
+    // even length only if both V and every k-sphere difference fit strictly
+    // below Nyquist. Transform the new potential once per SCF sweep.
+    internal::PWWorkspace compact;
+    if (use_smear && !spin_polarized) {
+        const auto length = [&](int full, auto axis) {
+            int extent = 0;
+            for (int x : prob.gv0.*axis)
+                extent = std::max(extent, std::abs(x));
+            for (const auto& modes : prob.mesh.gv_k) {
+                const auto& indices = modes.*axis;
+                if (indices.empty())
+                    continue;
+                const auto [lo, hi] =
+                    std::minmax_element(indices.begin(), indices.end());
+                extent = std::max(extent, *hi - *lo);
+            }
+            for (int n = 2 * (extent + 1); n < full; n += 2) {
+                int rest = n;
+                for (int factor : {2, 3, 5})
+                    while (rest % factor == 0)
+                        rest /= factor;
+                if (rest == 1)
+                    return n;
+            }
+            return full;
+        };
+        using internal::GVectorList;
+        compact.fft_nx = length(ws.fft_nx, &GVectorList::h);
+        compact.fft_ny = length(ws.fft_ny, &GVectorList::k);
+        compact.fft_nz = length(ws.fft_nz, &GVectorList::l);
+        if (compact.fft_nx * compact.fft_ny * compact.fft_nz < ws.nr) {
+            compact.fft = std::make_unique<internal::FFTPlan3D>(
+                compact.fft_nx, compact.fft_ny, compact.fft_nz);
+            compact.nr = compact.fft->nr();
+            compact.nc = compact.fft->nc();
+            compact.atom_pos_bohr = ws.atom_pos_bohr;
+            compact.bind(ws.point());
+        }
+    }
+    auto& band_ws = compact.fft ? compact : ws;
+    davidson_->prepare(band_ws);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
@@ -672,24 +714,24 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 poisson_->step(ws);
                 xc_->step(ws, xc, predict ? Quadrature::predictor
                                          : Quadrature::full);
-                veff_->step(ws);
+                veff_->step(ws, &band_ws);
             },
             /*diag=*/
             [&]() {
-                const auto saved_point = ws.point();
+                const auto saved_point = band_ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
-                    ws.bind(prob.mesh.point(ik));
-                    ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
+                    band_ws.bind(prob.mesh.point(ik));
+                    band_ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
                     // Even a zero residual can hide a crossing. Restore the
                     // independent pool before any potentially accepted step.
                     const bool trial_only = can_predict && !final_accuracy
                                             && iter_log + 1 < max_iter;
-                    davidson_->step(ws, &seeds[ik], trial_only);
+                    davidson_->step(band_ws, &seeds[ik], trial_only);
 
-                    bands.store(ik, ws.eigenvalues, n_bands_eff);
-                    wfc_k[static_cast<std::size_t>(ik)] = ws.wfc;
+                    bands.store(ik, band_ws.eigenvalues, n_bands_eff);
+                    wfc_k[static_cast<std::size_t>(ik)] = band_ws.wfc;
                 }
-                ws.bind(saved_point);
+                band_ws.bind(saved_point);
 
 #ifdef ATV_HAS_MPI
                 if (layout.active) {

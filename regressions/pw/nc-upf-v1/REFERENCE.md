@@ -1031,3 +1031,51 @@ On the warm total CUDA was 2.05x faster than CPU and 1.83x faster
 than QE. CPU was 1.12x slower than QE. CUDA was 2.40x faster than
 CPU at Γ and 1.95x faster than CPU on the coupled 2×2×2 mesh.
 The CPU and mesh speed targets remain open.
+
+## CPU band-grid support in restricted smeared SCF
+
+The baseline profile at `ea823d0e3` attributed at least 283 Γ and 828
+2×2×2 samples to FFTW, the largest group on each mesh. For the local
+operator in QE 7.6 `PW/src/vloc_psi.f90` (`vloc_psi`), the requested
+coefficients satisfy
+
+    (Vψ)(G) = Σ_G' V(G − G') ψ(G').
+
+For each lattice axis let M be the larger of the maximum absolute
+density index and the widest index span (max minus min) of any one
+k-sphere. Both the potential support and every queried difference lie
+in [−M,M]. They map injectively modulo N for N > 2M. Choose the smallest
+even such length with prime factors 2, 3 and 5 if it shortens the setup
+grid. Otherwise retain the original length. This gives 40³ for the band
+solve on these decks. Each new potential is transformed once for all k
+points. The density grid remains 42³, with unchanged XC quadrature,
+projectors, final residual checks and derivatives. Scanning the indices
+costs O(Gρ + Σₖ Gₖ) once. For N grid points the band transforms cost
+O(N log N) per orbital pair with O(N) scratch.
+
+Tack job `c-db1541e5-5fe` in `pw-nc-upf-v1-both-opt1-ea823d0e3`
+ran both versions in one A100 pod with one MPI rank and one thread each
+for OpenMP and OpenBLAS. Baseline timings ran the CPU executable directly
+on the coupled v1 file. Two candidate runs of `check.py --repeats 2`
+used live QE 7.6 and both backends. All 24 CTests and two parser tests
+passed. The job failed during aggregation because profiling added log
+lines to the JSON stream. Job `c-bae670eb-020` in the sibling directory
+with suffix `-pins` succeeded using the original records. All four pin
+sets matched the archive except raw-output hashes. All 32 comparisons
+each of CPU against QE, CUDA against QE and CUDA against CPU passed,
+including all encoding and coupling controls. Maximum CPU errors against
+QE were 1.415e−6 Ha, 3.177e−6 Ha/Bohr and 9.928e−7 eV/Å³ over free
+energy, every force component and six stress components respectively.
+
+Fresh process wall seconds, cold then three warm samples, paired by repeat.
+
+| Mesh | CPU before | CPU after | QE | CUDA |
+| --- | --- | --- | --- | --- |
+| Γ | 3.527, 3.529, 3.528, 3.548 | 3.788, 3.885, 3.656, 3.654 | 3.882, 3.749, 3.885, 3.847 | 1.870, 1.504, 1.712, 1.655 |
+| 2×2×2 | 9.529, 9.615, 9.527, 9.536 | 9.071, 9.017, 9.048, 9.000 | 7.828, 7.622, 7.652, 8.226 | 4.864, 4.834, 4.846, 4.861 |
+| Total | 13.056, 13.144, 13.055, 13.084 | 12.859, 12.902, 12.704, 12.654 | 11.709, 11.371, 11.537, 12.073 | 6.734, 6.339, 6.559, 6.515 |
+
+Best warm CPU was 1.03x faster than baseline overall, with a 0.125 s
+regression at Γ and a 0.526 s saving on the mesh. CPU was 1.11x slower
+than QE. CUDA was 1.79x faster than QE. Its 6.33854 s narrowly missed
+the 6.32696 s limit for running 2.00x faster than CPU.

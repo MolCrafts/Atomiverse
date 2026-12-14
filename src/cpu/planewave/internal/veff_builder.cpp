@@ -13,7 +13,7 @@ void VeffBuilder::prepare(const PWWorkspace& ws) {
     vg_.resize(static_cast<std::size_t>(ws.nc));
 }
 
-void VeffBuilder::step(PWWorkspace& ws) {
+void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
     int ng = ws.n_g;
 
     // Assemble in G-space
@@ -21,9 +21,12 @@ void VeffBuilder::step(PWWorkspace& ws) {
         ws.V_eff_G[i] = ws.V_loc_G[i] + ws.V_H_G[i] + ws.V_xc_G[i];
 
     // FFT V_eff(G) → V_eff(r) for use in FFT-based H·ψ
-    if (ws.fft && ws.nr > 0) {
-        int nr = ws.nr, nc = ws.nc;
-        int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
+    auto& grid = bands ? *bands : ws;
+    if (grid.fft && grid.nr > 0) {
+        int nr = grid.nr, nc = grid.nc;
+        if (static_cast<std::size_t>(nc) > vg_.size())
+            throw std::logic_error("PW: prepare VeffBuilder for the band grid");
+        int nx = grid.fft_nx, ny = grid.fft_ny, nz = grid.fft_nz;
         int nxc = nx / 2 + 1;
         auto& gv = *ws.gvec;
 
@@ -52,12 +55,12 @@ void VeffBuilder::step(PWWorkspace& ws) {
         }
 
         // Resize V_eff_r if needed
-        if (ws.V_eff_r.size() != static_cast<std::size_t>(nr))
-            ws.V_eff_r.resize({static_cast<std::size_t>(nr)});
+        if (grid.V_eff_r.size() != static_cast<std::size_t>(nr))
+            grid.V_eff_r.resize({static_cast<std::size_t>(nr)});
 
         // c2r: V_eff(G) → V_eff(r). FFTW does NOT normalize.
         // V_eff(r) = Σ_G V_eff(G) exp(iGr)
-        ws.fft->c2r(vg, ws.V_eff_r.data());
+        grid.fft->c2r(vg, grid.V_eff_r.data());
     }
 }
 
