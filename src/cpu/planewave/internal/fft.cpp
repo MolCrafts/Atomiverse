@@ -9,7 +9,8 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
-FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
+FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, ComplexPlanning planning)
+    : nx_(nx), ny_(ny), nz_(nz) {
     nr_ = nx * ny * nz;
     nc_ = (nx / 2 + 1) * ny * nz;
     rbuf_ = fftw_alloc_real(static_cast<size_t>(nr_));
@@ -26,10 +27,10 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
     }
     fwd_ = fftw_plan_dft_r2c_3d(nz, ny, nx, rbuf_, cbuf_, FFTW_ESTIMATE);
     bwd_ = fftw_plan_dft_c2r_3d(nz, ny, nx, cbuf_, rbuf_, FFTW_ESTIMATE);
-    fwd_cc_ = fftw_plan_dft_3d(nz, ny, nx, cbuf2_, cbuf2_, FFTW_FORWARD,
-                               FFTW_ESTIMATE);
-    bwd_cc_ = fftw_plan_dft_3d(nz, ny, nx, cbuf2_, cbuf2_, FFTW_BACKWARD,
-                               FFTW_ESTIMATE);
+    const unsigned flags = planning == ComplexPlanning::measure ? FFTW_MEASURE
+                                                                : FFTW_ESTIMATE;
+    fwd_cc_ = fftw_plan_dft_3d(nz, ny, nx, cbuf2_, cbuf2_, FFTW_FORWARD, flags);
+    bwd_cc_ = fftw_plan_dft_3d(nz, ny, nx, cbuf2_, cbuf2_, FFTW_BACKWARD, flags);
 }
 
 FFTPlan3D::~FFTPlan3D() {

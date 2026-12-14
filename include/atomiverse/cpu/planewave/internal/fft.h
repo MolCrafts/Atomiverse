@@ -24,7 +24,9 @@ class FFTPlan3D {
     fftw_complex* cbuf_ = nullptr;
     fftw_complex* cbuf2_ = nullptr; // for c2c
   public:
-    FFTPlan3D(int nx, int ny, int nz);
+    enum class ComplexPlanning { estimate, measure };
+    FFTPlan3D(int nx, int ny, int nz,
+              ComplexPlanning planning = ComplexPlanning::estimate);
     ~FFTPlan3D();
     FFTPlan3D(const FFTPlan3D&) = delete;
     FFTPlan3D& operator=(const FFTPlan3D&) = delete;
