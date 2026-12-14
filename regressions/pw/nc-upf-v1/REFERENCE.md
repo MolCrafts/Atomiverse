@@ -1079,3 +1079,53 @@ Best warm CPU was 1.03x faster than baseline overall, with a 0.125 s
 regression at Γ and a 0.526 s saving on the mesh. CPU was 1.11x slower
 than QE. CUDA was 1.79x faster than QE. Its 6.33854 s narrowly missed
 the 6.32696 s limit for running 2.00x faster than CPU.
+
+## CPU correction to intermediate PBE quadrature
+
+Tack job `c-f6289ee4-c7d` on `6aedb9ddc` found at least 330 Γ and
+699 mesh samples in FFTW. Restricted PBE batches and point virials
+together accounted for another 250 and 263 samples. To reduce both
+costs in the SCF loop corresponding to QE 7.6 `PW/src/electrons.f90`
+(`electrons`) and `PW/src/gradcorr.f90` (`gradcorr`), Atomiverse uses
+a first-order correction to the smaller-grid predictor described above.
+
+Let ΔE = E_full − E_small and ΔV = V_full − V_small. At the first
+predictor density n₀ after the unmixed residual reaches 1e−7, evaluate
+both grids and use the full result. For subsequent predictions use
+
+    E(n) = E_small(n) + ΔE(n₀) + Ω Re Σ_G (n(G) − n₀(G))* ΔV(n₀,G)
+    V(n) = V_small(n) + ΔV(n₀).
+
+The potential is the derivative of this approximate energy under the
+density-sphere inner product. The constant term absorbs the n₀ contraction.
+After one extra small-grid evaluation, each corrected sweep replaces
+full-grid transforms and PBE evaluation with small-grid work plus O(Gρ)
+time and storage. The correction expires permanently when the band target
+reaches full accuracy or half the iteration budget is spent. Only an
+uncorrected full-grid sweep can converge. The final energy including −TS,
+forces and virial use the original full-grid functional. Custom stages
+and criteria continue to bypass prediction.
+
+Job `c-f6289ee4-c7d` succeeded in `pw-nc-upf-v1-both-opt2-6aedb9ddc`
+(run `d9292788e17b4d2993aa912bf8461c9d`). Baseline and candidate ran in
+one A100 pod with one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1.
+The baseline executable ran directly on the two coupled positional decks.
+Two candidate invocations of `check.py --repeats 2` ran both backends
+and live QE 7.6. All 24 CTests, two parser tests and four archived pin
+checks excluding output hashes passed. All 32 comparisons per pairing
+and all coupling and encoding controls passed. Maximum CPU errors against
+QE were 1.415e−6 Ha, 3.177e−6 Ha/Bohr and 9.928e−7 eV/Å³ over free
+energy, all forces and all six stress components.
+
+Fresh process wall seconds, cold then three warm runs. Each total pairs
+the two meshes within a repeat.
+
+| Mesh | CPU before | CPU after | QE | CUDA |
+| --- | --- | --- | --- | --- |
+| Γ | 3.631, 3.610, 3.621, 3.613 | 2.866, 2.890, 2.902, 2.884 | 3.791, 3.864, 3.795, 3.804 | 1.865, 1.524, 1.660, 1.500 |
+| 2×2×2 | 8.921, 8.981, 8.953, 8.970 | 8.177, 8.209, 8.177, 8.143 | 7.701, 7.651, 7.572, 7.466 | 4.991, 4.951, 4.927, 4.934 |
+| Total | 12.551, 12.591, 12.574, 12.583 | 11.043, 11.099, 11.079, 11.027 | 11.491, 11.515, 11.366, 11.271 | 6.856, 6.476, 6.588, 6.434 |
+
+Best warm CPU was 1.14x faster than baseline and 1.02x faster than QE.
+CUDA was 1.75x faster than QE and 1.71x faster than CPU. CPU still needs
+to run 1.20x faster than QE and CUDA 2.00x faster than CPU.

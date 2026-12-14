@@ -708,12 +708,37 @@ PWResult& PW::run(const cpu::Frame& frame) {
         const bool can_predict = criteria_.empty() && pending_.empty();
         bool predict = xc == cpu::xc::XCType::PBE && !final_accuracy
                        && can_predict && max_iter > 1;
+        // Near self-consistency, linearize the full-minus-predictor PBE
+        // energy at one common density. Its derivative is the frozen
+        // potential difference. Both are local to this geometry and solve.
+        bool anchor = false;
+        std::vector<std::complex<AccReal>> delta_v;
+        AccReal energy_offset = 0;
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 poisson_->step(ws);
                 xc_->step(ws, xc, predict ? Quadrature::predictor
                                          : Quadrature::full);
+                if (predict && anchor) {
+                    delta_v.assign(ws.V_xc_G.begin(), ws.V_xc_G.end());
+                    const AccReal coarse_energy = ws.E_xc;
+                    xc_->step(ws, xc, Quadrature::full);
+                    energy_offset = ws.E_xc - coarse_energy;
+                    for (int i = 0; i < ws.n_g; ++i) {
+                        delta_v[i] = ws.V_xc_G[i] - delta_v[i];
+                        energy_offset -= vol_bohr * std::real(
+                            std::conj(ws.rho_G[i]) * delta_v[i]);
+                    }
+                    anchor = false;
+                } else if (predict && !delta_v.empty()) {
+                    ws.E_xc += energy_offset;
+                    for (int i = 0; i < ws.n_g; ++i) {
+                        ws.V_xc_G[i] += delta_v[i];
+                        ws.E_xc += vol_bohr * std::real(
+                            std::conj(ws.rho_G[i]) * delta_v[i]);
+                    }
+                }
                 veff_->step(ws, &band_ws);
             },
             /*diag=*/
@@ -809,9 +834,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 final_accuracy = davidson_->schedule_scf(residual, band_target);
                 // Switch permanently before tight residuals, reserving at
                 // least half the iteration budget for full-grid refinement.
-                if (final_accuracy || residual <= AccReal(1e-7)
-                    || iter_log + 1 >= max_iter / 2)
+                if (final_accuracy || iter_log + 1 >= max_iter / 2)
                     predict = false;
+                else if (predict && delta_v.empty() && residual <= AccReal(1e-7))
+                    anchor = true;
                 const AccReal e_ent_ha = -degauss_ha * bands.entropy;
                 const AccReal e_ha = terms.total + e_ent_ha;
                 publish_metrics(e_ha, residual, iter_log);
