@@ -27,7 +27,11 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::xc::XCType
 
+::: ATV::electronic::ExchangeEnhancement
+
 ::: ATV::cpu::pw::PW
+
+::: ATV::cpu::pw::PW::forces_and_stress
 
 ::: ATV::cpu::gpw::GpwDft
 

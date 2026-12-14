@@ -1106,7 +1106,8 @@ void PW::evaluate_(const Frame& frame,
     // Other empty fixed/Gaussian channels and MP settings keep earlier paths.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
-        xc == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(xc);
+        xc == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(xc)
+        || xc == cpu::xc::XCType::PW86PBE;
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac
@@ -1182,13 +1183,27 @@ void PW::evaluate_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame) {
+    return publish_forces_(frame, false);
+}
+
+PWResult& PW::forces_and_stress(Frame& frame) {
+    return publish_forces_(frame, true);
+}
+
+PWResult& PW::publish_forces_(Frame& frame, bool with_stress) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native); });
+            [&](Frame& native) -> PWResult& {
+                return publish_forces_(native, with_stress);
+            });
 
     std::vector<std::array<double, 3>> F;
-    evaluate_(frame, &F, nullptr);
+    std::array<double, 6> sigma;
+    evaluate_(frame, &F, with_stress ? &sigma : nullptr);
+    if (with_stress)
+        for (std::size_t i = 0; i < sigma.size(); ++i)
+            frame.meta.get(kStress)[i] = sigma[i] * frame.box.volume();
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);

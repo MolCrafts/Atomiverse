@@ -398,10 +398,6 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 
 // Compute PBE-family exchange for a single spin channel.
 // Returns: (energy density contribution, v_rho, v_sigma) for this spin.
-// The shared parameters select PBE/PBEsol/revPBE exchange and correlation.
-// When `params.exponential` is true, use
-// the Hammer–Hansen–Nørskov exponential enhancement (RPBE) instead of the
-// rational PBE/revPBE form.
 static void pbe_exchange_spin(double rho_s, double rho13, double sigma_ss,
                               double& ex_s, double& vrho_s, double& vsigma_ss,
                               const ATV::electronic::PbeParameters& params =
@@ -429,7 +425,16 @@ static void pbe_exchange_spin(double rho_s, double rho13, double sigma_ss,
     double Fx;
     double dFx_ds2;
     const double mu = params.mu, kappa = params.kappa;
-    if (params.exponential) {
+    using ATV::electronic::ExchangeEnhancement;
+    if (params.enhancement == ExchangeEnhancement::PW86) {
+        // QE gcx_spin masks only the correction. Keep Slater exchange.
+        if (rho_s <= 1e-10 || sigma_ss <= 1e-20) {
+            Fx = 1.0;
+            dFx_ds2 = 0.0;
+        } else {
+            ATV::electronic::internal::pw86_enhancement(s2, Fx, dFx_ds2);
+        }
+    } else if (params.enhancement == ExchangeEnhancement::Exponential) {
         // RPBE: F = 1 + κ (1 − exp(−μ s² / κ));  dF/ds² = μ exp(−μ s² / κ)
         const double expm = std::exp(-mu * s2 / kappa);
         Fx = 1.0 + kappa * (1.0 - expm);
@@ -702,8 +707,9 @@ double hybrid_exchange_fraction(XCType type) {
         return 0.0;
     case XCType::RevPBE:
         return 0.0; // pure GGA (κ-revised PBE exchange + PBE correlation)
+    case XCType::PW86PBE:
     case XCType::RPBE:
-        return 0.0; // pure GGA (HHN exponential exchange + PBE correlation)
+        return 0.0; // pure GGA with PBE correlation
     case XCType::BLYP:
         return 0.0; // pure GGA (B88 + LYP); no exact exchange
     case XCType::OptB88VdW:
@@ -740,6 +746,7 @@ double hybrid_pt2_fraction(XCType type) {
     case XCType::PBE:
     case XCType::PBEsol:
     case XCType::RevPBE:
+    case XCType::PW86PBE:
     case XCType::RPBE:
     case XCType::BLYP:
     case XCType::OptB88VdW:
@@ -765,6 +772,7 @@ bool is_gga(XCType type) {
         return true;
     case XCType::RevPBE:
         return true;
+    case XCType::PW86PBE:
     case XCType::RPBE:
         return true;
     case XCType::BLYP:
@@ -1032,7 +1040,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         out.energy_density = p.energy_density;
         out.vrho_alpha = p.vrho_a;
         out.vrho_beta = p.vrho_b;
-    } else if (is_pbe_family(type)) {
+    } else if (is_pbe_family(type) || type == XCType::PW86PBE) {
         // PBE family = PW92 LDA base + gradient corrections. Do NOT clamp
         // per-spin densities to kRhoMin here -- inflating rho_s = 0 to 1e-12
         // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has
@@ -1105,6 +1113,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
 }
 
 BuiltinXc::BuiltinXc(XCType type) : type_(type) {
+    if (type == XCType::PW86PBE)
+        throw std::invalid_argument("BuiltinXc: PW86PBE requires the PW grid");
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("BuiltinXc: invalid built-in functional");
 }

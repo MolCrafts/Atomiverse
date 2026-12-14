@@ -2,7 +2,7 @@
 /// @brief Exchange-correlation functional evaluator for KS / UKS.
 ///
 /// Supports LSDA (Slater exchange + VWN5 correlation), pure GGAs (PBE,
-/// PBEsol, revPBE, RPBE, BLYP), the B3LYP / PBE0 global hybrids, the
+/// PBEsol, revPBE, RPBE, PW86PBE, BLYP), the B3LYP / PBE0 global hybrids, the
 /// CAM-B3LYP range-separated hybrid, and the B2PLYP double hybrid.
 /// A global hybrid mixes a functional-specific fraction of exact
 /// Hartree-Fock exchange (see `hybrid_exchange_fraction`) on top of a
@@ -29,6 +29,8 @@
 ///   - BLYP: B88 (Becke, Phys. Rev. A 38, 3098 (1988)) + LYP (Lee-Yang-Parr,
 ///     Phys. Rev. B 37, 785 (1988); Miehlich et al., Chem. Phys. Lett. 157,
 ///     200 (1989))
+///   - PW86PBE: Perdew and Wang, PRB 33, 8800 (1986), original PW86
+///     exchange with PBE correlation, evaluated on the plane-wave grid.
 ///   - OptB88VdW semi-local: optimized B88 exchange (Klimeš et al., J. Phys.:
 ///     Condens. Matter 22, 022201 (2010); libxc GGA_X_OPTB88_VDW) + PW92 LDA
 ///     correlation. Pair with GPW `vdw_df` (DRSLL) for full optB88-vdW.
@@ -48,7 +50,7 @@ namespace xc {
 
 /// @brief XC functional type selector.
 ///
-/// `LSDA`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP` and `OptB88VdW` are pure
+/// `LSDA`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
 /// (semi-local) functionals. `B3LYP` and `PBE0` are global hybrids: their semi-local part
 /// is evaluated by `evaluate_xc` while a fixed fraction of exact HF exchange
 /// (`hybrid_exchange_fraction`) is added by the Fock builder. `CAMB3LYP` is
@@ -72,6 +74,7 @@ enum class XCType {
     B2PLYP,
     CAMB3LYP, ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
     PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
+    PW86PBE, ///< Original PW86 exchange and PBE correlation (QE exchange 21).
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
@@ -83,7 +86,7 @@ constexpr bool is_pbe_family(XCType type) noexcept {
 }
 
 /// @brief Select immutable parameters for one pure PBE-family functional.
-/// @param type PBE, PBEsol, RevPBE or RPBE.
+/// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE.
 /// @return Physical exchange/correlation parameters, usable by either backend.
 /// @throws std::invalid_argument for any other functional, including hybrids.
 constexpr ATV::electronic::PbeParameters pbe_parameters(XCType type) {
@@ -97,6 +100,8 @@ constexpr ATV::electronic::PbeParameters pbe_parameters(XCType type) {
         return kRevPbeParameters;
     case XCType::RPBE:
         return kRpbeParameters;
+    case XCType::PW86PBE:
+        return kPw86PbeParameters;
     default:
         throw std::invalid_argument("XC: functional is not a pure PBE variant");
     }
@@ -126,7 +131,7 @@ RshExchangeParams rsh_exchange_params(XCType type);
 ///
 /// Returns the global-hybrid exact-exchange admixture: `0.20` for B3LYP,
 /// `0.25` for PBE0, `0.53` for B2PLYP, and `0.0` for every pure functional
-/// (`LSDA`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
+/// (`LSDA`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
 /// signal "pure functional, no exchange-matrix build".
 ///
 /// @param type XC functional type.
@@ -147,7 +152,7 @@ double hybrid_pt2_fraction(XCType type);
 
 /// @brief Whether a functional has a gradient (GGA) dependence.
 ///
-/// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
+/// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
 /// `PBE0`, `CAMB3LYP` and `B2PLYP` (all carry a semi-local GGA term); false for the pure-LDA
 /// `LSDA` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
 /// basis-function gradients.
@@ -174,7 +179,7 @@ struct XCOutput {
 ///
 /// Applies density cutoff: if rho_total < 1e-12, returns zero for all outputs.
 ///
-/// @param type  Functional type (LSDA, PBE, PBEsol, RevPBE, RPBE, BLYP,
+/// @param type  Functional type (LSDA, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
 ///              OptB88VdW, B3LYP, PBE0, CAMB3LYP, B2PLYP or PADE).
 /// @param rho_a Alpha density at grid point [electrons/Bohr^3].
 /// @param rho_b Beta density at grid point [electrons/Bohr^3].
@@ -190,7 +195,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
 class BuiltinXc final : public ATV::electronic::XcFunctional {
   public:
     /// @brief Select a built-in functional's semi-local part.
-    /// @param type Built-in identity; Custom and invalid identities reject.
+    /// @param type Molecular functional identity. Custom and PW86PBE reject.
     explicit BuiltinXc(XCType type);
     /// @brief Built-in identity, including its separately applied exact exchange.
     /// @return Selected built-in functional.

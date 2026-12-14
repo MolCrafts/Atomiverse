@@ -199,6 +199,11 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///         on an odd valence-electron count.
     PWResult& forces(Frame& frame);
 
+    /// @brief Publish forces and extensive virial from a single SCF.
+    /// @param frame Geometry and result fields in the run's unit style.
+    /// @return Owned result with total energy [Ry and Ha].
+    PWResult& forces_and_stress(Frame& frame);
+
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
     /// Admitted LSDA/PBE-family RKS/UKS fixed, FD or Gaussian ensembles use
@@ -269,6 +274,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const PWResult& last_result() const { return result_; }
 
   private:
+    PWResult& publish_forces_(Frame& frame, bool with_stress);
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
                    std::array<double, 6>* stress);

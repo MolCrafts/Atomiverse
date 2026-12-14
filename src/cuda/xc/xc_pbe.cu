@@ -119,7 +119,8 @@ __device__ __forceinline__ void pbe_exchange_spin(double rho_s, double sigma_ss,
     const double s2 = s * s;
 
     double Fx, dFx_ds2;
-    if (parameters.exponential) {
+    if (parameters.enhancement
+        == ATV::electronic::ExchangeEnhancement::Exponential) {
         const double expm = exp(-parameters.mu * s2 / parameters.kappa);
         Fx = 1.0 + parameters.kappa * (1.0 - expm);
         dFx_ds2 = parameters.mu * expm;
@@ -267,6 +268,8 @@ xc_pbe_kernel(const double* __restrict__ rho_r, double* __restrict__ gx_r,
 void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r,
                  double* d_gy_r, double* d_gz_r, double* d_vxc_r,
                  double* d_exc_r, int nr, cudaStream_t stream) {
+    if (type == cpu::xc::XCType::PW86PBE)
+        throw std::invalid_argument("CUDA XC: unsupported PW86PBE exchange");
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;
@@ -577,6 +580,8 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
                       double* d_gbz_r, double* d_vxc_a, double* d_vxc_b,
                       double* d_exc_r, int nr, cudaStream_t stream,
                       SpinDensityPolicy policy) {
+    if (type == cpu::xc::XCType::PW86PBE)
+        throw std::invalid_argument("CUDA XC: unsupported PW86PBE exchange");
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;

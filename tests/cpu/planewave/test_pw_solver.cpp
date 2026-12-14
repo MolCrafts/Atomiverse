@@ -49,3 +49,9 @@ TEST(PW, ProvidesForceIsTrue) {
     const PW method = hydrogen_method();
     EXPECT_TRUE(method.provides_force());
 }
+
+TEST(PW, ForcesAndStressRejectsEmptyFrameBeforeScf) {
+    auto method = hydrogen_method();
+    ATV::cpu::Frame frame;
+    EXPECT_THROW(method.forces_and_stress(frame), std::invalid_argument);
+}

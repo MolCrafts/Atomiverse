@@ -328,6 +328,11 @@ Complete-method solves stay outside unit tests: archived cases go to
   PBEsol/revPBE/RPBE × Si₂ RKS/skew H₃ UKS at Γ with FD smearing. Absolute
   Mermin energy, every force and six numerical strain-FD stress components
   pass the original gates.
+- [x] `pw-pw86pbe` CPU accuracy at Γ with FD smearing. Si₂ RKS and skew
+  H₃ UKS pass live QE 7.6 Mermin energy, every force component and all six
+  analytic stress components, including matched PBE controls
+  ([pins and method](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/pbe-family/REFERENCE.md#pw86pbe-and-matched-pbe-controls)).
+  Si₂ performance and CUDA qualification remain open.
 - [x] `pw-cpu-multispecies`: assemble NC providers by element on the
   CPU PW operator path. The skew PBE H₂O benchmark combines H GTH with
   O NC-UPF and checks energy, all nine forces and all six stresses against
