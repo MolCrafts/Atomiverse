@@ -613,19 +613,34 @@ struct FrozenFunctionalWorkspace::Impl {
                 local_slope.resize(local_extent);
                 structure.resize(local_extent);
             }
+            // As in QE gshells/stres_loc, only the radial factors are
+            // shared. At Gamma both lists are sorted by |G|². Require
+            // identical radii so even nearly degenerate shells stay exact.
+            const auto for_shells = [](const host::GVectorList& modes,
+                                       auto visit) {
+                for (int first = 0; first < modes.count();) {
+                    const auto radius = modes.g[first].norm();
+                    int end = first + 1;
+                    while (end < modes.count() && modes.g[end].norm() == radius)
+                        ++end;
+                    visit(first, end - first, radius);
+                    first = end;
+                }
+            };
+            for_shells(density_modes, [&](int first, int count, AccReal radius) {
+                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+                    const auto j = kind * ng0 + first;
+                    const auto jet = host::nc_vloc_fourier_jet(
+                        *ions.species[kind], radius, ions.vol_bohr);
+                    std::fill_n(local_value.begin() + j, count, jet.value);
+                    if (need_stress)
+                        std::fill_n(local_slope.begin() + j, count, jet.slope);
+                }
+            });
             for (int i = 0; i < ng0; ++i) {
                 const auto& g = density_modes.g[i];
                 for (int a = 0; a < 3; ++a)
                     G[a].push_back(g[a]);
-                const auto norm = g.norm();
-                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                    const auto j = kind * ng0 + i;
-                    const auto jet = host::nc_vloc_fourier_jet(
-                        *ions.species[kind], norm, ions.vol_bohr);
-                    local_value[j] = jet.value;
-                    if (need_stress)
-                        local_slope[j] = jet.slope;
-                }
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);
@@ -646,13 +661,13 @@ struct FrozenFunctionalWorkspace::Impl {
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
                 for (int j = 0; j < nc->n_proj(); ++j)
-                    for (int i = 0; i < ng; ++i) {
-                        const auto jet = host::nc_projector_radial_jet(
-                            *nc, j, (gv.g[i] + gv.kvec).norm());
-                        R.push_back(jet.value);
+                    for_shells(gv, [&](int, int count, AccReal radius) {
+                        const auto jet =
+                            host::nc_projector_radial_jet(*nc, j, radius);
+                        R.insert(R.end(), count, jet.value);
                         if (need_stress)
-                            slope.push_back(jet.slope_over_q);
-                    }
+                            slope.insert(slope.end(), count, jet.slope_over_q);
+                    });
             }
             for (int atom = 0; atom < natoms; ++atom) {
                 const int kind = atom_species[atom];

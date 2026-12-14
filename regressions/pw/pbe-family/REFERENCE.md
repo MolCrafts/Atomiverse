@@ -449,3 +449,47 @@ the maximum absolute CUDA errors against QE were below 1.421e−6 Ha
 including −TS, 6.499e−6 Ha/Bohr over all force components and
 1.187e−5 eV/Å³ over all six stresses. Against CPU the corresponding
 bounds were 2.610e−8, 5.655e−7 and 9.933e−8 in the same units.
+
+### CUDA radial tables for analytic derivatives, 2026-12-14
+
+A100 job `c-86ed49e4-190` timed setup stages in a disposable build.
+On the warm Si₂ call, preparing the local and projector tables took
+0.741 s and 0.215 s of 2.433 s. H₃ took 0.077 s for the local table
+and had no projector work. In a separate replay in `c-77f6040a-f55`,
+all Davidson rounds together took about 0.370 s and 0.283 s respectively.
+
+QE 7.6 [`gshells`](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/Modules/recvec.f90)
+groups reciprocal vectors by length. [`stres_loc`](https://gitlab.com/QEF/q-e/-/blob/qe-7.6/PW/src/stres_loc.f90)
+calls `dvloc_of_g` on shells and indexes the derivative by `igtongl`.
+During CUDA Γ workspace setup, consecutive modes with exactly equal
+computed radii share the same radial quadrature. For each species and
+radius g = |G| we expand (V(g), V′(g)) into the original mode order.
+At Γ, |k + G| = g, so each nonlocal projector can likewise share
+(Rₗ(g), R′ₗ(g)/g), including the regularized zero limit. Each mode keeps
+its own vector, atomic phase and angular factors. No interpolation or
+tolerance-based merging enters the force or stress.
+
+For N modes, S runs of equal radii and M radial samples per transform,
+setup costs O(SM + N) per radial table instead of O(NM). The scan uses
+constant extra space. Device layout and SCF work are unchanged.
+
+Job `c-1cd9f070-43f` passed 70 scoped CTests, the Python adapter test
+and the live QE 7.6 and CPU comparisons on both PW86PBE decks and their
+PBE controls. Job `c-b2745532-19f` passed the libxc test. Maximum CUDA
+errors against QE were 1.421e−6 Ha including −TS, 6.499e−6 Ha/Bohr per
+force component and 1.187e−5 eV/Å³ over six stresses (rounded up).
+Against CPU the bounds were 2.610e−8, 5.655e−7 and 9.933e−8 respectively.
+
+One rank, four OpenMP threads, one OpenBLAS thread, one warmup and three
+measured samples. Times are medians in seconds. Only CUDA before comes
+from the baseline job `c-77f6040a-f55`.
+
+| Deck | CUDA before | CUDA after | CPU | QE | CUDA vs CPU | CUDA vs QE |
+|---|---:|---:|---:|---:|---|---|
+| Si₂ | 2.4121 | 1.5371 | 4.6924 | 3.7316 | 3.05x faster than CPU | 2.43x faster than QE |
+| H₃ | 0.8742 | 0.8318 | 0.8140 | 6.0699 | 1.02x slower than CPU | 7.30x faster than QE |
+| Sum per repeat | 3.2863 | 2.3688 | 5.5056 | 9.8015 | 2.32x faster than CPU | 4.14x faster than QE |
+
+The best warm CUDA sum fell from 3.2746 s to 2.3620 s. The combined
+benchmark clears the CUDA targets. H₃ still misses the individual CUDA
+target against CPU, and Si₂ CPU remains 1.26x slower than QE.
