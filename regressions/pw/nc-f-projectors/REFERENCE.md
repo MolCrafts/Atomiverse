@@ -281,3 +281,46 @@ against live QE were below 8.48e−7 Ha, 8.09e−6 Ha/Bohr and 1.38e−6 eV/Å³
 Only the cold gamma-no-f QE forces differed from the archived post-change
 comparison pins (one printed digit, 5e−9 Ha/Bohr); all warm pins matched.
 Raw outputs are in the job's `before/` and `samples/` directories.
+
+### Round 4: one fixed-occupation k sweep
+
+The full222-f baseline in A100 job `c-8f9ba62a-1b9` sampled the two
+`pw_stress_from_state` strain call sites in 479 of 814 CUDA wall stacks
+(5 ms interval). The CPU profile instead showed Hamiltonian applications
+inside Davidson. This change targets only the CUDA stress epilogue.
+
+Use the fixed-Miller derivative above, as in QE 7.6
+`PW/src/stres_knl.f90:stres_knl`, with one residual-certified final solve
+per k. At fixed occupations the stationary orbital variation vanishes.
+For normalized mesh weights w, accumulate
+
+    ρ(r) = Σ_k w_k Σ_n 2 |ψ_nk(r)|²
+    W = Σ_k w_k (W_kin,k + W_NL,k) + W_H[ρ] + W_loc[ρ] + W_XC[ρ] + W_ion.
+
+Compute the nonlocal force from the same projected bands before replacing
+the value columns with their strain derivatives. Transform the summed
+density once, not one density per k: Hartree and XC are nonlinear.
+For N_k modes, L columns and B bands, the projection work is
+O(Σ_k N_k L B) for a fixed number of derivatives. Reuse O(max_k N_k
+(L+B) + LB) scratch, keeping only geometry per sphere and sharing exact
+radial shells across the mesh. This removes the twelve strained mesh
+solves without changing the SCF, Γ normalization or residual threshold.
+
+One MPI rank, `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`; complete
+SCF, forces and stress. Raw QE outputs and comparisons are in `before/`
+and `samples/` of the same job.
+
+| Deck | Cold QE / CPU / CUDA (s) | Best of three warm QE / CPU / CUDA (s) |
+|---|---|---|
+| full222-f before | 3.577 / 4.057 / 4.270 | 3.559 / 4.040 / 4.112 |
+| full222-f after | 3.670 / 4.054 / 2.568 | 3.559 / 4.057 / 2.581 |
+| full222-no-f after | 3.469 / 3.730 / 2.437 | 3.518 / 3.733 / 2.446 |
+| gamma-f after | 3.426 / 1.768 / 1.207 | 3.372 / 1.764 / 1.219 |
+| gamma-no-f after | 3.306 / 1.716 / 1.213 | 3.257 / 1.715 / 1.212 |
+
+On full222-f CUDA was 1.59x faster than before, 1.38x faster than QE
+and 1.57x faster than CPU. CPU remained 1.14x slower than QE.
+All 27 scoped tests and 24 comparisons passed. Maximum errors across
+both backends versus live QE were below 8.48e−7 Ha, 8.09e−6 Ha/Bohr
+and 1.38e−6 eV/Å³. Only cold gamma-no-f QE forces differed from the
+archived pins, by 5e−9 Ha/Bohr; all warm observables matched.

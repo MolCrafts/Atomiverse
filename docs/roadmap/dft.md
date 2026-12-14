@@ -879,7 +879,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | LSDA + PBE energy | ✓ | Current GH200 diagnostic: shared CPU/device padded XC quadrature; builtin GTH Si₂ PBE/Γ/FD-smearing Mermin energy pinned to actual QE 7.5. Broader LSDA/PBE evidence remains the archived CPU-twin/symmetry envelope |
 | Analytic forces + cell stress (closed-shell) | ◐ | Current scoped wave: Γ fixed/FD LSDA/PBE-family has certified device force/tensor assembly and matched actual-QE full-force/six-stress pins. The new FD scope has five matched actual-QE references; broader spin/smear/k settings remain separate |
 | Collinear spin forces / cell stress | ✓ | [pw/collinear-spin][pw-spin]; includes spin-PBE CPU twins; stress uses NSCF strain FD; general external-vector qualification remains open |
-| Closed-form analytic cell stress | ◐ | Γ RKS fixed/FD LSDA/PBE-family and fixed nonempty UKS pass their matched-QE/public/native scopes. The UKS owner shares independent spin band sums and one publication with the current joint mixer; finite unsupported XC fields retain numerical epilogues. UKS FD, Gaussian/MP, multiple k points and empty endpoints remain open |
+| Closed-form analytic cell stress | ◐ | Γ RKS fixed/FD LSDA/PBE-family and fixed nonempty UKS pass their matched-QE/public/native scopes. Fixed RKS also sums analytic derivatives over k: A100 job `c-8f9ba62a-1b9` matched QE 7.6 energy, all forces and six stresses for the `nc-f-projectors` PBE Si₂ 2×2×2 mesh with and without f projectors. UKS FD, Gaussian/MP, smeared or spin-polarized multi-k and empty endpoints remain open |
 | Metallic smear energy + F/σ | ◐ | Current Γ RKS FD LSDA/PBE-family has matched actual-QE E/full-F/six-stress pins and closed-form tensors. Earlier spin/Gaussian/MP settings retain their separate numerical-stress and qualification limits |
 | Host Ritz + SCF control | — | Hot path (H·ψ, FFT, Poisson, V_eff) on device |
 
@@ -947,7 +947,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Periodic analytic forces | ✓ | ◐ | [pw/rks][pw-rks], [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; quantity limits in §4 |
-| Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian and CUDA Γ fixed/FD LSDA/PBE-family tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
+| Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian, CUDA Γ fixed/FD LSDA/PBE-family and CUDA fixed RKS multi-k PBE tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
 | DFPT | ✓ | ○ | [response/dfpt][dfpt], PW only |
 | FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes |
 | Berry polarization | ✓ | ○ | [pw/berry-phase][pw-berry], [gpw/berry-phase][gpw-berry]; spin |

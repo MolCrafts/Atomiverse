@@ -307,9 +307,16 @@ struct FrozenFunctionalWorkspace::Impl {
     std::size_t bytes = 0;
     bool used = false;
     // Cold host sources and all readback destinations outlive release()'s drain.
-    std::array<std::vector<double>, 3> G, q;
-    std::vector<double> R, slope, couplings, local_value, local_slope,
-        positions, occupation, ionic_force;
+    struct Sphere {
+        std::array<std::vector<double>, 3> momentum;
+        std::vector<double> radial, slope;
+        dev::FrozenNonlocalDeviceGeometry geometry{};
+        double weight;
+    };
+    std::vector<Sphere> spheres;
+    std::array<std::vector<double>, 3> G;
+    std::vector<double> couplings, local_value, local_slope, positions,
+        occupation, ionic_force;
     std::vector<cufftDoubleComplex> structure;
     std::vector<dev::FrozenProjectorColumn> columns;
     std::vector<dev::FrozenProjectorSpecies> projector_species;
@@ -329,9 +336,8 @@ struct FrozenFunctionalWorkspace::Impl {
     std::vector<void*> memory;
     std::unique_ptr<dev::FFTPlan3D> base, quad;
     cublasHandle_t blas = nullptr;
-    dev::FrozenReciprocalView Gview{}, qview{};
+    dev::FrozenReciprocalView Gview{};
     dev::FrozenLocalDeviceView local{};
-    dev::FrozenNonlocalDeviceGeometry nonlocal{};
     dev::FrozenNonlocalDeviceScratch nl_scratch{};
     int *dh = nullptr, *dk = nullptr, *dl = nullptr, *d_atom_species = nullptr;
     cufftDoubleComplex *dC = nullptr, *rho_orb = nullptr, *rho_ref = nullptr,
@@ -380,16 +386,28 @@ struct FrozenFunctionalWorkspace::Impl {
     }
     Impl(const cpu::Frame& f, const host::PWIons& ions,
          const host::GVectorList& density_modes,
-         const host::GVectorList& gamma_modes, int nb, cpu::xc::XCType type,
+         const host::PWKMesh& mesh, int nb, cpu::xc::XCType type,
          electronic::Smearing kind, double width,
          std::optional<FixedSpinOccupations> spin, cudaStream_t s,
          bool want_force, bool want_stress)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
-          bands(nb), fixed_spin(spin), ng(gamma_modes.count()),
-          ng0(density_modes.count()), natoms(f.nlocal()), functional(type),
+          bands(nb), ng(0), ng0(density_modes.count()), natoms(f.nlocal()),
+          fixed_spin(spin), functional(type),
           filling(kind), width_ha(width), need_force(want_force),
           need_stress(want_stress) {
         try {
+            require(!mesh.gv_k.empty()
+                        && mesh.gv_k.size() == mesh.kg.weights.size()
+                        && mesh.gv_k.size() == mesh.kg.kpoints.size(),
+                    "invalid frozen k mesh");
+            if (fixed_spin || filling != electronic::Smearing::none)
+                require(mesh.gv_k.size() == 1
+                            && mesh.gv_k.front().kvec.norm_squared() == 0,
+                        "frozen spin or smeared state requires Gamma");
+            for (const auto& modes : mesh.gv_k) {
+                require(modes.count() >= bands, "undersized frozen k sphere");
+                ng = std::max(ng, modes.count());
+            }
             const bool filling_valid =
                 fixed_spin
                     ? (filling == electronic::Smearing::none
@@ -407,7 +425,6 @@ struct FrozenFunctionalWorkspace::Impl {
             require((functional == cpu::xc::XCType::LSDA
                      || cpu::xc::is_pbe_family(functional))
                         && stream && bands > 0 && bands <= ng
-                        && gamma_modes.kvec.norm_squared() == 0 && ng > 0
                         && ng0 > 0 && filling_valid,
                     "frozen functional admission");
             require(!fixed_spin || bands <= std::numeric_limits<int>::max() / 2,
@@ -495,23 +512,41 @@ struct FrozenFunctionalWorkspace::Impl {
                         S.y += std::sin(phase);
                     }
             }
-            const auto& gv = gamma_modes;
-            for (int i = 0; i < ng; ++i)
-                for (int a = 0; a < 3; ++a)
-                    q[a].push_back((gv.g[i] + gv.kvec)[a]);
+            spheres.resize(mesh.gv_k.size());
+            for (std::size_t index = 0; index < spheres.size(); ++index) {
+                auto& sphere = spheres[index];
+                sphere.weight = mesh.kg.weights[index];
+                const auto& modes = mesh.gv_k[index];
+                for (const auto& mode : modes.g) {
+                    const auto momentum = mode + modes.kvec;
+                    for (int axis = 0; axis < 3; ++axis)
+                        sphere.momentum[axis].push_back(momentum[axis]);
+                }
+            }
+            std::size_t radial_offset = 0;
             for (const auto& nc : ions.species) {
                 projector_species.push_back(
-                    {R.size() / ng, couplings.size(), nc->n_proj()});
+                    {radial_offset, couplings.size(), nc->n_proj()});
+                radial_offset += nc->n_proj();
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
-                for (int j = 0; j < nc->n_proj(); ++j)
-                    for (int i = 0; i < ng; ++i) {
-                        const auto jet = host::nc_projector_radial_jet(
-                            *nc, j, (gv.g[i] + gv.kvec).norm());
-                        R.push_back(jet.value);
-                        if (need_stress)
-                            slope.push_back(jet.slope_over_q);
+                for (int projector = 0; projector < nc->n_proj(); ++projector) {
+                    host::RadialShells jets([&](double radius) {
+                        return host::nc_projector_radial_jet(*nc, projector,
+                                                             radius);
+                    });
+                    for (std::size_t index = 0; index < spheres.size();
+                         ++index) {
+                        auto& sphere = spheres[index];
+                        const auto& modes = mesh.gv_k[index];
+                        for (const auto& mode : modes.g) {
+                            const auto& jet = jets((mode + modes.kvec).norm());
+                            sphere.radial.push_back(jet.value);
+                            if (need_stress)
+                                sphere.slope.push_back(jet.slope_over_q);
+                        }
                     }
+                }
             }
             for (int atom = 0; atom < natoms; ++atom) {
                 const int kind = atom_species[atom];
@@ -545,19 +580,23 @@ struct FrozenFunctionalWorkspace::Impl {
             blas_check(cublasSetStream(blas, stream));
             blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
             Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
-            qview = {upload(q[0]), upload(q[1]), upload(q[2]), ng};
             local = {upload(local_value), upload(local_slope),
                      upload(structure), int(ions.species.size())};
-            nonlocal = {qview,
-                        upload(R),
-                        upload(slope),
-                        upload(couplings),
-                        upload(positions),
-                        upload(columns),
-                        upload(projector_species),
-                        int(projector_species.size()),
-                        int(columns.size()),
-                        4 * M_PI / std::sqrt(ions.vol_bohr)};
+            const auto* device_couplings = upload(couplings);
+            const auto* device_positions = upload(positions);
+            const auto* device_columns = upload(columns);
+            const auto* device_species = upload(projector_species);
+            for (auto& sphere : spheres) {
+                const auto& momentum = sphere.momentum;
+                sphere.geometry = {
+                    {upload(momentum[0]), upload(momentum[1]),
+                     upload(momentum[2]), int(momentum[0].size())},
+                    upload(sphere.radial), upload(sphere.slope),
+                    device_couplings, device_positions, device_columns,
+                    device_species,
+                    int(projector_species.size()), int(columns.size()),
+                    4 * M_PI / std::sqrt(ions.vol_bohr)};
+            }
             const auto bc = std::size_t(columns.size()) * packed_bands;
             if (fixed_spin && need_force)
                 require(columns.size()
@@ -693,17 +732,39 @@ struct FrozenFunctionalWorkspace::Impl {
         ATV_CUDA_CHECK(cudaMemcpyAsync(rho_ref, den.device_rho_G(),
                                        ng0 * sizeof(cufftDoubleComplex),
                                        cudaMemcpyDeviceToDevice, stream));
+        if (need_force)
+            ATV_CUDA_CHECK(cudaMemsetAsync(
+                forces, 0, 3 * natoms * sizeof(double), stream));
+        if (need_stress)
+            ATV_CUDA_CHECK(cudaMemsetAsync(
+                terms, 0, 5 * sizeof(FrozenOperatorVirial), stream));
+        auto accumulate_operators = [&](const Sphere& sphere) {
+            const auto& geometry = sphere.geometry;
+            const FrozenBandDeviceView state{dC, df, packed_bands,
+                                             sphere.weight};
+            project_frozen_nonlocal(geometry, state, nl_scratch, blas, stream);
+            if (need_force)
+                accumulate_projected_nonlocal_forces(
+                    geometry, state, nl_scratch, qC, blas, forces, stream);
+            if (need_stress) {
+                kinetic_frozen_virial(geometry.q, state, terms, stream);
+                add_projected_nonlocal_virial(geometry, state, nl_scratch, blas,
+                                              terms + 3, stream);
+            }
+        };
         auto density_from_current = [&](cufftDoubleComplex* target,
                                         std::span<const double> f,
-                                        bool restricted_fixed) {
-            ATV_CUDA_CHECK(cudaMemsetAsync(
-                rho_acc, 0, base->nr() * sizeof(double), stream));
+                                        std::size_t index) {
+            if (index == 0)
+                ATV_CUDA_CHECK(cudaMemsetAsync(
+                    rho_acc, 0, base->nr() * sizeof(double), stream));
             solver.bind_grids(rho_acc, den.effective_potential());
             try {
-                if (restricted_fixed)
-                    solver.accumulate_density(1., volume_bohr, bands, 2.);
+                const auto weight = spheres[index].weight;
+                if (!fixed_spin && filling == electronic::Smearing::none)
+                    solver.accumulate_density(weight, volume_bohr, bands, 2.);
                 else
-                    solver.accumulate_final_density(1., volume_bohr, f);
+                    solver.accumulate_final_density(weight, volume_bohr, f);
             } catch (...) {
                 solver.bind_grids(den.density_accumulator(),
                                   den.effective_potential());
@@ -711,6 +772,8 @@ struct FrozenFunctionalWorkspace::Impl {
             }
             solver.bind_grids(den.density_accumulator(),
                               den.effective_potential());
+            if (index + 1 != spheres.size())
+                return;
             base->r2c(rho_acc, half);
             gather_halfcomplex_to_g(half, dh, dk, dl, ng0, target, base->nx(),
                                     base->ny(), base->nz(), 1. / base->nr(),
@@ -744,7 +807,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     rho_orb_spin[channel],
                     std::span<const double>(occupation)
                         .subspan(std::size_t(channel) * bands, bands),
-                    false);
+                    0);
             }
             value.auxiliary = {
                 value.spin_auxiliary[0].complete
@@ -757,18 +820,13 @@ struct FrozenFunctionalWorkspace::Impl {
             sum_spin_density<<<(ng0 + block - 1) / block, block, 0, stream>>>(
                 rho_orb_spin[0], rho_orb_spin[1], rho_orb, ng0);
             ATV_CUDA_CHECK(cudaGetLastError());
+            accumulate_operators(spheres.front());
         } else {
             den.hartree();
             den.exchange_correlation();
             den.assemble_veff();
-            solver.bind_kpoint(0);
-            value.auxiliary = solver.solve_final_bands(
-                eigenvalues,
-                {ng, bands, dC, residual_work, device_norms, final_norms}, 20);
-            require(value.auxiliary.complete,
-                    "auxiliary final eigenstate residual incomplete");
             value.auxiliary_electron_count = n_elec;
-            if (filling == electronic::Smearing::fermi_dirac) {
+            auto fill_fermi = [&] {
                 const std::vector<AccReal> spectrum(eigenvalues.begin(),
                                                     eigenvalues.end());
                 require(spectrum.size() == static_cast<std::size_t>(bands),
@@ -794,36 +852,44 @@ struct FrozenFunctionalWorkspace::Impl {
                 ATV_CUDA_CHECK(cudaMemcpyAsync(df, occupation.data(),
                                                bands * sizeof(double),
                                                cudaMemcpyHostToDevice, stream));
+            };
+            for (std::size_t index = 0; index < spheres.size(); ++index) {
+                const auto& sphere = spheres[index];
+                const int point = static_cast<int>(index);
+                solver.bind_kpoint(point);
+                const auto status = solver.solve_final_bands(
+                    eigenvalues,
+                    {sphere.geometry.q.count, bands, dC, residual_work,
+                     device_norms, final_norms, point},
+                    20);
+                require(status.complete,
+                        "auxiliary final eigenstate residual incomplete");
+                value.auxiliary.max_residual_ha = std::max(
+                    value.auxiliary.max_residual_ha, status.max_residual_ha);
+                value.auxiliary.max_normalization_error = std::max(
+                    value.auxiliary.max_normalization_error,
+                    status.max_normalization_error);
+                if (filling == electronic::Smearing::fermi_dirac)
+                    fill_fermi();
+                density_from_current(rho_orb, occupation, index);
+                accumulate_operators(sphere);
             }
-
-            density_from_current(rho_orb, occupation,
-                                 filling == electronic::Smearing::none);
+            value.auxiliary.complete = true;
         }
-        const FrozenBandDeviceView state{dC, df, packed_bands, 1};
-        project_frozen_nonlocal(nonlocal, state, nl_scratch, blas, stream);
         if (need_force) {
-            ATV_CUDA_CHECK(cudaMemsetAsync(
-                forces, 0, 3 * natoms * sizeof(double), stream));
-            accumulate_local_forces_device(rho_orb, Gview.x, Gview.y, Gview.z,
-                                           local.value, nonlocal.positions,
-                                           d_atom_species, ng0, natoms,
-                                           volume_bohr, forces, stream);
-            accumulate_projected_nonlocal_forces(nonlocal, state, nl_scratch,
-                                                 qC, blas, forces, stream);
+            accumulate_local_forces_device(
+                rho_orb, Gview.x, Gview.y, Gview.z, local.value,
+                spheres.front().geometry.positions, d_atom_species, ng0, natoms,
+                volume_bohr, forces, stream);
             add_ionic<<<(3 * natoms + block - 1) / block, block, 0, stream>>>(
                 forces, d_ionic_force, natoms);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
         if (need_stress) {
-            ATV_CUDA_CHECK(cudaMemsetAsync(
-                terms, 0, 5 * sizeof(FrozenOperatorVirial), stream));
-            kinetic_frozen_virial(qview, state, terms, stream);
             hartree_frozen_virial(Gview, rho_orb, volume_bohr, terms + 1,
                                   stream);
             local_potential_frozen_virial(Gview, rho_orb, volume_bohr, local,
                                           terms + 2, stream);
-            add_projected_nonlocal_virial(nonlocal, state, nl_scratch, blas,
-                                          terms + 3, stream);
             if (fixed_spin)
                 evaluate_spin_frozen_virial(functional, *quad, dh, dk, dl,
                                             Gview.x, Gview.y, Gview.z, ng0,
@@ -1041,11 +1107,11 @@ struct FrozenFunctionalWorkspace::Impl {
 FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const cpu::Frame& f, const host::PWIons& ions,
     const host::GVectorList& density_modes,
-    const host::GVectorList& gamma_modes, int b, cpu::xc::XCType type,
+    const host::PWKMesh& mesh, int b, cpu::xc::XCType type,
     electronic::Smearing kind, double width,
     std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
     bool stress)
-    : impl_(std::make_unique<Impl>(f, ions, density_modes, gamma_modes, b, type,
+    : impl_(std::make_unique<Impl>(f, ions, density_modes, mesh, b, type,
                                    kind, width, spin, stream, force, stress)) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
@@ -1062,7 +1128,8 @@ void FrozenFunctionalWorkspace::commit_fallback(
     impl_->commit_fallback(den, result, force, sigma, target);
 }
 FrozenCandidateView FrozenFunctionalWorkspace::candidate() const {
-    require(impl_->value.computed && !impl_->value.legacy_fallback,
+    require(impl_->spheres.size() == 1 && impl_->value.computed
+                && !impl_->value.legacy_fallback,
             "native candidate is not certified");
     FrozenCandidateView view{{impl_->dC, impl_->df, impl_->packed_bands, 1},
                              impl_->rho_ref,

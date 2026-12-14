@@ -74,7 +74,7 @@ namespace {
 bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
                                 cpu::xc::XCType type,
                                 const cpu::pw::internal::PWSetup& p,
-                                int multiplicity) noexcept {
+                                int multiplicity, bool need_stress) noexcept {
     const long long mag = static_cast<long long>(multiplicity) - 1;
     const bool nonempty_fixed_spin =
         spin && filling == electronic::Smearing::none && mag >= 0
@@ -84,8 +84,9 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
                  || filling == electronic::Smearing::fermi_dirac))
             || nonempty_fixed_spin)
            && (type == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(type))
-           && p.mesh.kg.kpoints.size() == 1 && p.mesh.gv_k.size() == 1
-           && p.mesh.gv_k[0].kvec.norm_squared() == 0;
+           && ((need_stress && !spin && filling == electronic::Smearing::none)
+               || (p.mesh.kg.kpoints.size() == 1 && p.mesh.gv_k.size() == 1
+                   && p.mesh.gv_k[0].kvec.norm_squared() == 0));
 }
 using Step = std::function<void(int)>;
 class PwStage final : public cuda::Component {
@@ -470,11 +471,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
                          ws.wfc);
     const bool frozen_slice = frozen_functional_admitted(
-        spin_polarized, smearing, xc, prob, multiplicity);
+        spin_polarized, smearing, xc, prob, multiplicity, stress_out != nullptr);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
-            frame, prob.ions, prob.gv0, prob.mesh.gv_k[0], n_bands, xc,
+            frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc,
             smearing, degauss_ha,
             spin_polarized
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,

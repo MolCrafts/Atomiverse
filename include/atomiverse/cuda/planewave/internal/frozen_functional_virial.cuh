@@ -66,7 +66,7 @@ struct FrozenCandidateView {
     std::optional<FixedSpinOccupations> fixed_spin;
     int live_bands = 0;
 };
-// Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family only. The caller skips construction entirely for energy-only.
+// Fixed RKS on the full mesh; FD RKS and nonempty fixed UKS at Gamma only.
 // Cold radial/Ewald preparation is host work. finish performs one fresh final
 // band sweep plus its actual Hpsi certification, then requested force/virial work.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
@@ -81,7 +81,7 @@ class FrozenFunctionalWorkspace {
     FrozenFunctionalWorkspace(
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
-        const cpu::pw::internal::GVectorList& gamma_modes, int bands,
+        const cpu::pw::internal::PWKMesh& mesh, int bands,
         cpu::xc::XCType, electronic::Smearing, double width_ha,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
         bool stress);
