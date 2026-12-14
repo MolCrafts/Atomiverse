@@ -27,6 +27,25 @@ using atv_test::minimize::unwrapped_x;
 
 namespace {
 
+// A deterministic stand-in for the backend's bounded force-phase walk.
+template <class Trial>
+struct TrialPasses {
+    cuda::Context& context;
+    Trial force;
+    TrialPasses(cuda::Context& ctx, Trial callback)
+        : context(ctx), force(callback) {
+        ctx.opt.backend = this;
+        ctx.opt.trial_loop = [](void* user, int limit, const int*,
+                                cuda::OptimizationServices::Tail tail,
+                                void* owner) {
+            auto& fixture = *static_cast<TrialPasses*>(user);
+            for (int i = 0; i < limit; ++i) {
+                fixture.force();
+                tail(owner, fixture.context.stream);
+            }
+        };
+    }
+};
 /// One atom with a downhill origin force, an L-BFGS line search after its
 /// first direction, and a trial evaluation that `trial` fakes on the device.
 /// Returns the line-search exception text ("" when none) and the atom's x.
@@ -56,15 +75,23 @@ std::pair<std::string, double> one_trial(Trial trial) {
     optimizer.build({ctx, device});
     optimizer.launch(
         {ctx, device, slot_of(minimizer::Phase::search_direction), 0});
-    ctx.opt.reeval_forces = [&](bool) { trial(device, ctx); };
-    std::string what;
-    try {
-        optimizer.launch(
-            {ctx, device, slot_of(minimizer::Phase::line_search), 0});
-    } catch (const std::runtime_error& e) {
-        what = e.what();
-    }
+    TrialPasses passes(ctx, [&] { trial(device, ctx); });
+    optimizer.launch({ctx, device, slot_of(minimizer::Phase::line_search), 0});
+    termination.compose(device.force_fault, ctx.stream);
     backend.sync();
+    ConvergenceMetrics metrics;
+    const auto record = termination.read(metrics);
+    EXPECT_EQ(record.state, cuda::Termination::failed);
+    std::string what;
+    if (record.code == cuda::Termination::force_fault) {
+        try {
+            cuda::throw_if_force_fault(device);
+        } catch (const std::runtime_error& e) {
+            what = e.what();
+        }
+    } else {
+        what = termination.message(record.code);
+    }
     // The retrieve would rethrow a recorded fault; read x directly.
     cuda::pos_t x = 0;
     EXPECT_EQ(cudaMemcpy(&x, device.atoms.x, sizeof(x), cudaMemcpyDeviceToHost),
@@ -116,12 +143,12 @@ TEST(LBFGS, LaunchLineSearchComparesFirstTrialWithPreparedOriginEnergy) {
                               sizeof(double), cudaMemcpyHostToDevice, stream),
               cudaSuccess);
     int trials = 0;
-    ctx.opt.reeval_forces = [&](bool) {
+    TrialPasses passes(ctx, [&] {
         ++trials;
         EXPECT_TRUE(ctx.exec.trial_evaluation);
-    };
+    });
     optimizer.launch({ctx, device, slot_of(minimizer::Phase::line_search), 0});
-    EXPECT_EQ(trials, 1);
+    EXPECT_EQ(trials, 10); // All unrolled passes see the accepted point.
     EXPECT_FALSE(ctx.exec.trial_evaluation);
     optimizer.launch(
         {ctx, device, slot_of(minimizer::Phase::convergence_check), 0});
@@ -135,7 +162,7 @@ TEST(LBFGS, LaunchLineSearchComparesFirstTrialWithPreparedOriginEnergy) {
     backend.shutdown();
 }
 
-TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginAndClearsTrialFlag) {
+TEST(LBFGS, LaunchLineSearchExhaustedBudgetRequestsStopAndRestoresOrigin) {
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_x)[0] = 1.0;
@@ -162,17 +189,21 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginAndClearsTrialFlag) {
         {ctx, device, slot_of(minimizer::Phase::search_direction), 0});
     int trials = 0;
     const double rejected_energy = 101.0;
-    ctx.opt.reeval_forces = [&](bool) {
+    TrialPasses passes(ctx, [&] {
         ++trials;
         EXPECT_TRUE(ctx.exec.trial_evaluation);
         EXPECT_EQ(cudaMemcpyAsync(&device.scalars->energy, &rejected_energy,
                                   sizeof(double), cudaMemcpyHostToDevice,
                                   static_cast<cudaStream_t>(ctx.stream)),
                   cudaSuccess);
-    };
-    EXPECT_THROW(optimizer.launch(
-                     {ctx, device, slot_of(minimizer::Phase::line_search), 0}),
-                 std::runtime_error);
+    });
+    optimizer.launch({ctx, device, slot_of(minimizer::Phase::line_search), 0});
+    termination.compose(device.force_fault, ctx.stream);
+    backend.sync();
+    ConvergenceMetrics metrics;
+    const auto record = termination.read(metrics);
+    EXPECT_EQ(record.state, cuda::Termination::stopped);
+    EXPECT_EQ(termination.message(record.code), "lbfgs_line_search_failed");
     EXPECT_EQ(trials, 3);
     EXPECT_FALSE(ctx.exec.trial_evaluation);
     backend.sync();
@@ -183,7 +214,7 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginAndClearsTrialFlag) {
     backend.shutdown();
 }
 
-TEST(LBFGS, LaunchLineSearchRejectsNonfiniteTrialEnergyAndRestoresOrigin) {
+TEST(LBFGS, LaunchLineSearchFailsLoopOnNonfiniteTrialEnergyAndRestoresOrigin) {
     const auto [what, x] =
         one_trial([](cuda::Frame& device, cuda::Context& ctx) {
             const double nan = std::numeric_limits<double>::quiet_NaN();
@@ -196,7 +227,7 @@ TEST(LBFGS, LaunchLineSearchRejectsNonfiniteTrialEnergyAndRestoresOrigin) {
     EXPECT_DOUBLE_EQ(x, 1.0);
 }
 
-TEST(LBFGS, LaunchLineSearchThrowsTrialForceFaultAndRestoresOrigin) {
+TEST(LBFGS, LaunchLineSearchLeavesTrialForceFaultToLoopAndRestoresOrigin) {
     // The device verdict sees the trial's fault; the host then reports it.
     const auto [what, x] =
         one_trial([](cuda::Frame& device, cuda::Context& ctx) {
@@ -233,12 +264,12 @@ TEST(LBFGS, LaunchLineSearchRestoresImageOfRejectedTrial) {
         lbfgs.build({dev.context, dev.frame});
         lbfgs.launch(dev.at(minimizer::Phase::search_direction));
         int trials = 0;
-        dev.context.opt.reeval_forces = [&](bool) {
+        TrialPasses passes(dev.context, [&] {
             // Reject the first trial (energy rises), accept the second.
             dev.set_energy(++trials == 1 ? 1.0e3 : -1.0e3);
-        };
+        });
         lbfgs.launch(dev.at(minimizer::Phase::line_search));
-        EXPECT_EQ(trials, 2);
+        EXPECT_EQ(trials, 10);
         dev.retrieve(host);
         lbfgs.destroy({dev.context, dev.frame});
     }
@@ -250,24 +281,33 @@ TEST(LBFGS, LaunchLineSearchRestoresImageOfRejectedTrial) {
 
 // An exhausted search restores the origin: position and image both.
 TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginImage) {
-    cpu::Frame host = edge_atom(9.95);
-    {
-        EdgeDevice dev(host);
-        ATV::cuda::minimizer::LBFGS lbfgs(5, 1.0, /*max_ls=*/3);
-        lbfgs.line_search(1e-4, 0.5, 1e-6);
-        lbfgs.build({dev.context, dev.frame});
-        lbfgs.launch(dev.at(minimizer::Phase::search_direction));
-        dev.context.opt.reeval_forces = [&](bool) { dev.set_energy(1.0e3); };
-        EXPECT_THROW(lbfgs.launch(dev.at(minimizer::Phase::line_search)),
-                     std::runtime_error);
-        dev.retrieve(host);
-        lbfgs.destroy({dev.context, dev.frame});
+    for (double origin : {9.95, -0.05}) {
+        cpu::Frame host = edge_atom(origin);
+        {
+            EdgeDevice dev(host);
+            ATV::cuda::minimizer::LBFGS lbfgs(5, 1.0, /*max_ls=*/3);
+            lbfgs.line_search(1e-4, 0.5, 1e-6);
+            lbfgs.build({dev.context, dev.frame});
+            lbfgs.launch(dev.at(minimizer::Phase::search_direction));
+            TrialPasses passes(dev.context, [&] { dev.set_energy(1.0e3); });
+            lbfgs.launch(dev.at(minimizer::Phase::line_search));
+            dev.termination.compose(nullptr, nullptr);
+            ConvergenceMetrics metrics;
+            EXPECT_EQ(dev.termination.read(metrics).state,
+                      cuda::Termination::stopped);
+            dev.retrieve(host);
+            lbfgs.destroy({dev.context, dev.frame});
+        }
+        EXPECT_EQ(host.span(kAtom_image)(0, 0), 127);
+        EXPECT_EQ(host.span(kAtom_image)(0, 1), -3);
+        EXPECT_NEAR(host.span(kAtom_x)[0], origin, kImageTol);
     }
-    EXPECT_EQ(host.span(kAtom_image)(0, 0), 127);
-    EXPECT_EQ(host.span(kAtom_image)(0, 1), -3);
-    EXPECT_NEAR(host.span(kAtom_x)[0], 9.95, kImageTol);
 }
 
 TEST(LBFGS, LaunchIsNoOpAfterLoopLatched) {
     atv_test::minimize::expect_frozen(ATV::cuda::minimizer::LBFGS{});
+}
+
+TEST(LBFGS, LaunchIsGraphCapturableWithoutHostReadback) {
+    atv_test::minimize::expect_capturable(ATV::cuda::minimizer::LBFGS{});
 }

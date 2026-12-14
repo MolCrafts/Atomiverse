@@ -380,10 +380,13 @@ void line_search_transaction(const ModernMopacPin& pin) {
     opt.on(minimizer::Phase::force).add_ref(method);
     opt.on(minimizer::Phase::force).add_ref(reject, 100);
     opt.build();
-    rejects([&] { opt.run(frame, 1); }, "exhausted Armijo search rejects");
+    require(opt.run(frame, 1) == 1 && !opt.converged()
+                && opt.stop_reason() == "lbfgs_line_search_failed",
+            "exhausted Armijo search stops at the origin");
     require(reject.trials > 0 && reject.trials <= 3,
             "line search obeys its per-step budget");
-    require(!method.has_density(), "rejected trials leave no accepted guess");
+    require(method.has_density(),
+            "normal force pass commits the restored origin");
     for (int i = 0; i < pin.count; ++i) {
         near("rejected search restores x", frame.span(kAtom_x)[i],
              pin.xyz[i][0], 0);

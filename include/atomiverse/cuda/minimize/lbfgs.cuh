@@ -149,13 +149,14 @@ class LBFGS : public cuda::Optimizer {
     acc_t* d_ls_ =
         nullptr; ///< Device {trial α, g·d, origin energy} line-search scalars.
     void* d_line_state_ = nullptr; ///< Device line-search state.
-    int* h_verdict_ = nullptr;     ///< Mapped host word: the device verdict.
-    int* d_verdict_ = nullptr;     ///< Device alias of `h_verdict_`.
+    int origin_error_ = 0, energy_error_ = 0, exhausted_ = 0;
+    Frame* frame_ = nullptr;
+    Context* runtime_ = nullptr;
+    static void trial_tail_(void* owner, void* stream);
+    void direction_(const LaunchContext& ctx, bool with_pair);
     /// The search-direction iteration, captured once without and once with
     /// a candidate pair.
     GraphRing graphs_[2];
-    /// One line-search verdict (judge + next trial's move).
-    GraphRing trial_graph_;
 
     BigInt step_ = 0;
     bool has_prev_ = false;

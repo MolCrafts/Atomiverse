@@ -101,12 +101,15 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
         try {
             setup_pass(frame);
             this->backend_->prepare_run();
-            // Enqueue only: the caller (the L-BFGS line search) judges the
-            // trial on the device, the force fault included.
-            this->backend_->context().opt.reeval_forces = [this](bool) {
-                const int phase = slot_of(ATV::minimizer::Phase::force);
-                this->backend_->execute_phases(0, phase, phase + 1);
+            auto& opt = this->backend_->context().opt;
+            opt.backend = this->backend_.get();
+            opt.trial_loop = [](void* backend, int limit, const int* pending,
+                                OptimizationServices::Tail tail, void* owner) {
+                static_cast<Backend*>(backend)->trial_loop(limit, pending, tail,
+                                                           owner);
             };
+            if (opt.prepare)
+                opt.prepare(opt.owner, *this->backend_);
             // LAMMPS src/min.cpp Min::setup → Output::setup, e8c4c278a8
             // (Copyright (2003) Sandia Corporation, GPL-2.0-only): the
             // initial state is written as step 0; iteration s ends at

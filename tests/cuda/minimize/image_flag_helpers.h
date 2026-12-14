@@ -118,6 +118,19 @@ void expect_capturable(Optimizer optimizer) {
     cudaStream_t stream;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     dev.context.stream = stream;
+    if constexpr (requires { optimizer.line_search(); }) {
+        optimizer.line_search();
+        dev.context.opt.backend = &dev;
+        dev.context.opt.trial_loop =
+            [](void* arg, int, const int*,
+               ATV::cuda::OptimizationServices::Tail tail, void* owner) {
+                auto& device = *static_cast<EdgeDevice*>(arg);
+                auto stream = static_cast<cudaStream_t>(device.context.stream);
+                ATV_CUDA_CHECK(cudaMemsetAsync(&device.frame.scalars->energy, 0,
+                                               sizeof(double), stream));
+                tail(owner, stream);
+            };
+    }
     optimizer.build({dev.context, dev.frame});
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     cudaGraph_t graph;

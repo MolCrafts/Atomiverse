@@ -1,9 +1,3 @@
-#ifdef ATV_GPU_HIP
-#include <atomic>
-#include <chrono>
-#include <thread>
-#endif
-
 /// @file cuda/minimize/lbfgs.cu
 /// @brief L-BFGS kernels: device-resident two-loop recursion, device-side
 ///        Armijo line search, multi-criteria convergence via the shared
@@ -12,6 +6,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/termination.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -315,135 +310,75 @@ apply_step(const Termination::Record* record, pos_t* __restrict__ x,
         block_sum_into(gd, &ls[1]);
 }
 
-/// @brief Armijo rollback: re-take the trial from x_prev with the
-///        contracted α along the SAME stored direction, then wrap.
-///
-/// x_prev is the reconstructed coordinate, so the split store restores the
-/// primary and correction columns together; the image flags restart from
-/// their x_prev values, so the rejected trial's crossings are undone.
-__global__ void
-rollback(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
-         pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
-         ImageInt* __restrict__ image, const ImageInt* __restrict__ image_prev,
-         const mixed_t* __restrict__ x_prev, const mixed_t* __restrict__ dir,
-         mixed_t alpha, cuda::Box box, int n) {
-    box = box.current();
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
-        return;
-    mixed_t pos[3];
-#pragma unroll
-    for (int c = 0; c < 3; ++c)
-        pos[c] = x_prev[c * n + i] + alpha * dir[c * n + i];
-    ImageInt* row = nullptr;
-    if (image != nullptr) {
-        row = image + 3 * i;
-#pragma unroll
-        for (int c = 0; c < 3; ++c)
-            row[c] = image_prev[3 * i + c];
-    }
-    wrap_store(x, y, z, xc, yc, zc, row, i, pos, box);
-}
-
-/// Line-search verdicts, written by the device into the mapped host word.
-enum LineVerdict : int {
-    kSearching = 0,       ///< Rejected: the next trial is in place.
-    kAccepted = 1,        ///< Armijo holds at the current trial.
-    kNoDescent = 2,       ///< g·d ≥ 0: back at the origin, no search.
-    kNonfiniteOrigin = 3, ///< Origin energy or slope is not finite.
-    kNonfiniteEnergy = 4, ///< A trial energy is not finite.
-    kExhausted = 5,       ///< Trial budget or α floor reached.
-    kFault = 6,           ///< A trial evaluation raised a force fault.
-};
-
-/// Device state of one line search (the α of the trial is `ls[0]`).
 struct LineState {
-    int verdict;
+    int pending;
     int attempt;
-    int move;     ///< 1: `line_move` re-takes the trial at `target`.
-    acc_t target; ///< α of that trial from x_prev (0 = the origin).
+    int move;
+    acc_t target;
 };
 
-/// @brief Open the search at the tail of the direction phase: classify the
-///        origin (finite energy and slope, g·d < 0). A search that cannot
-///        start is sent back to the origin by the following `line_move`.
-__global__ void line_begin(const acc_t* __restrict__ ls, LineState* state,
-                           volatile int* verdict) {
-    const acc_t gd = ls[1], e0 = ls[2];
-    int v = kSearching;
-    if (!isfinite(e0) || !isfinite(gd))
-        v = kNonfiniteOrigin;
-    else if (!(gd < acc_t(0)))
-        v = kNoDescent;
-    state->verdict = v;
-    state->attempt = 0;
-    state->move = v != kSearching;
-    state->target = acc_t(0);
-#ifndef ATV_GPU_HIP
-    *verdict = v;
-#endif
-}
-
-/// @brief Armijo acceptance of the evaluated trial on the device: accept
-///        `E − E0 <= c1 α g·d`, or contract α (to the floor) and schedule the
-///        next trial, or stop at the budget / floor, a nonfinite energy or a
-///        force fault. Publishes the verdict to the mapped host word.
-__global__ void line_judge(const acc_t* __restrict__ energy,
-                           const ForceFault* __restrict__ fault, acc_t* ls,
-                           LineState* state, acc_t c1, acc_t contract,
-                           acc_t min_alpha, int max_ls, volatile int* verdict) {
-    if (state->verdict != kSearching) {
-        // line_begin decided; its move to the origin already ran.
-        state->move = 0;
-#ifndef ATV_GPU_HIP
-        *verdict = state->verdict;
-#endif
+__global__ void line_begin(const acc_t* ls, LineState* state,
+                           Termination::Record* record, const ForceFault* fault,
+                           int origin_error) {
+    *state = {};
+    if (!live(record) || (fault && fault->kinds))
+        return;
+    if (!isfinite(ls[1]) || !isfinite(ls[2]))
+        raise(record, origin_error);
+    else if (ls[1] < 0) {
+        state->pending = 1;
         return;
     }
-    const acc_t e = *energy;
-    int v = kSearching;
-    if (fault != nullptr && fault->kinds != 0)
-        v = kFault;
-    else if (!isfinite(e))
-        v = kNonfiniteEnergy;
-    else if (e - ls[2] <= c1 * ls[0] * ls[1])
-        v = kAccepted;
-    else if (ls[0] <= min_alpha || state->attempt + 1 == max_ls)
-        v = kExhausted;
-    state->move = 0;
-    if (v == kSearching) {
-        ls[0] = fmax(min_alpha, ls[0] * contract);
-        ++state->attempt;
-        state->move = 1;
-        state->target = ls[0];
-    }
-    state->verdict = v;
-#ifndef ATV_GPU_HIP
-    *verdict = v;
-#endif
+    state->move = 1;
 }
 
-/// @brief Re-take the scheduled trial (`LineState::move`) from x_prev with
-///        α = `target` along the stored direction — the rollback below with
-///        a device-decided α.
+__global__ void line_judge(const acc_t* energy, const ForceFault* fault,
+                           acc_t* ls, LineState* state, acc_t c1,
+                           acc_t contract, acc_t min_alpha, int max_ls,
+                           Termination::Record* record, int energy_error,
+                           int exhausted) {
+    state->move = 0;
+    if (!state->pending)
+        return;
+    state->pending = 0;
+    if (fault && fault->kinds) {
+        // Compose reads the sticky fault after the accepted geometry is restored.
+    } else if (!isfinite(*energy)) {
+        raise(record, energy_error);
+    } else if (*energy - ls[2] <= c1 * ls[0] * ls[1]) {
+        return;
+    } else if (ls[0] <= min_alpha || ++state->attempt == max_ls) {
+        request_stop(record, exhausted);
+    } else {
+        state->pending = 1;
+        ls[0] = fmax(min_alpha, ls[0] * contract);
+    }
+    state->target = state->pending ? ls[0] : 0;
+    state->move = 1;
+}
+
+/// @brief Restore the saved origin and images, then apply any contracted step.
+/// A null state selects unconditional rollback on a host-side launch error.
 __global__ void
 line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
           pos_t* __restrict__ xc, pos_t* __restrict__ yc,
           pos_t* __restrict__ zc, ImageInt* __restrict__ image,
           const ImageInt* __restrict__ image_prev,
           const mixed_t* __restrict__ x_prev, const mixed_t* __restrict__ dir,
-          const LineState* __restrict__ state, cuda::Box box, int n) {
-    if (!state->move)
+          const LineState* __restrict__ state,
+          const Termination::Record* record, cuda::Box box, int n) {
+    if (!live(record) || (state && !state->move))
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    const mixed_t alpha = mixed_t(state->target);
+    const mixed_t alpha = state ? mixed_t(state->target) : 0;
     mixed_t pos[3];
 #pragma unroll
     for (int c = 0; c < 3; ++c)
-        pos[c] = x_prev[c * n + i] + alpha * dir[c * n + i];
+        pos[c] = alpha == 0 ? x_prev[c * n + i]
+                            : x_prev[c * n + i] + alpha * dir[c * n + i];
     ImageInt* row = nullptr;
     if (image != nullptr) {
         row = image + 3 * i;
@@ -451,50 +386,11 @@ line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         for (int c = 0; c < 3; ++c)
             row[c] = image_prev[3 * i + c];
     }
-    wrap_store(x, y, z, xc, yc, zc, row, i, pos, box);
-}
-
-#ifdef ATV_GPU_HIP
-constexpr int kVerdictPending = -1;
-
-__global__ void publish_line_verdict(const LineState* state, int* verdict) {
-    __hip_atomic_store(verdict, state->verdict, __ATOMIC_RELEASE,
-                       __HIP_MEMORY_SCOPE_SYSTEM);
-}
-#endif
-
-/// Enqueue directly on the legacy default stream or inside an enclosing
-/// capture; otherwise capture once into `ring` and replay.
-template <class Enqueue>
-void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue) {
-#ifdef ATV_GPU_HIP
-    enqueue();
-#else
-    cudaStreamCaptureStatus capturing = cudaStreamCaptureStatusNone;
-    if (stream != nullptr)
-        ATV_CUDA_CHECK(cudaStreamIsCapturing(stream, &capturing));
-    if (stream == nullptr || capturing != cudaStreamCaptureStatusNone) {
-        enqueue();
-        return;
-    }
-    if (!ring.ready())
-        ring.build([&]() -> cudaGraph_t {
-            cudaGraph_t graph = nullptr;
-            ATV_CUDA_CHECK(cudaStreamBeginCapture(
-                stream, cudaStreamCaptureModeThreadLocal));
-            try {
-                enqueue();
-            } catch (...) {
-                cudaStreamEndCapture(stream, &graph);
-                if (graph)
-                    cudaGraphDestroy(graph);
-                throw;
-            }
-            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-            return graph;
-        });
-    ATV_CUDA_CHECK(ring.launch(stream));
-#endif
+    if (alpha != 0)
+        box.wrap_position(pos[0], pos[1], pos[2], row);
+    store_position(x, xc, i, pos[0]);
+    store_position(y, yc, i, pos[1]);
+    store_position(z, zc, i, pos[2]);
 }
 
 } // anonymous namespace
@@ -544,20 +440,54 @@ void LBFGS::build(const BuildContext& ctx) {
     ATV_CUDA_CHECK(cudaMemset(d_ls_, 0, 3 * sizeof(acc_t)));
     ATV_CUDA_CHECK(cudaMalloc(&d_line_state_, sizeof(LineState)));
     ATV_CUDA_CHECK(cudaMemset(d_line_state_, 0, sizeof(LineState)));
-    ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_verdict_),
-                                 sizeof(int),
-                                 cudaHostAllocMapped
-#ifdef ATV_GPU_HIP
-                                     | hipHostMallocCoherent
+    frame_ = &ctx.frame;
+    runtime_ = &ctx.runtime;
+    auto& termination = *ctx.runtime.loop.termination;
+    if (ls_enabled_) {
+        origin_error_ =
+            termination.error("CUDA LBFGS nonfinite line-search origin");
+        energy_error_ = termination.error("CUDA LBFGS nonfinite trial energy");
+        exhausted_ = termination.reason("lbfgs_line_search_failed");
+        ctx.runtime.opt.owner = this;
+        ctx.runtime.opt.prepare = [](void* owner, Backend& backend) {
+            auto& opt = *static_cast<LBFGS*>(owner);
+            auto* state = static_cast<LineState*>(opt.d_line_state_);
+            auto& exec = backend.context().exec;
+            struct Restore {
+                bool& flag;
+                bool saved;
+                ~Restore() { flag = saved; }
+            } guard{exec.trial_evaluation, exec.trial_evaluation};
+            exec.trial_evaluation = true;
+            backend.prepare_trial_loop(opt.max_ls_, &state->pending,
+                                       trial_tail_, owner);
+        };
+    }
+#ifndef ATV_GPU_HIP
+    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    if (stream && ctx.runtime.device_step) {
+        for (int pair = 0; pair < 2; ++pair) {
+            graphs_[pair].build([&] {
+                cudaGraph_t graph = nullptr;
+                ATV_CUDA_CHECK(cudaStreamBeginCapture(
+                    stream, cudaStreamCaptureModeThreadLocal));
+                try {
+                    direction_(
+                        {ctx.runtime, ctx.frame,
+                         slot_of(ATV::minimizer::Phase::search_direction), 0},
+                        pair != 0);
+                } catch (...) {
+                    cudaStreamEndCapture(stream, &graph);
+                    if (graph)
+                        cudaGraphDestroy(graph);
+                    throw;
+                }
+                ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+                return graph;
+            });
+        }
+    }
 #endif
-                                 ));
-    *h_verdict_ = kSearching;
-    ATV_CUDA_CHECK(cudaHostGetDevicePointer(
-        reinterpret_cast<void**>(&d_verdict_), h_verdict_, 0));
-    for (auto& g : graphs_)
-        g.reset();
-    trial_graph_.reset();
-
     step_ = 0;
     has_prev_ = false;
     conv_.build(n_);
@@ -573,105 +503,66 @@ void LBFGS::launch(const LaunchContext& ctx) {
     if (ctx.at(ATV::minimizer::Phase::line_search)) {
         if (!ls_enabled_)
             return;
-        if (!ctx.runtime.opt.reeval_forces)
+        if (!ctx.runtime.opt.trial_loop)
             throw std::logic_error(
-                "CUDA LBFGS line search requires Minimize force replay");
+                "Attach LBFGS to Minimize to evaluate line-search trials");
         struct RestoreTrial {
-            cuda::Context& context;
+            bool& flag;
             bool saved;
-            ~RestoreTrial() { context.exec.trial_evaluation = saved; }
-        } guard{ctx.runtime, ctx.runtime.exec.trial_evaluation};
+            ~RestoreTrial() { flag = saved; }
+        } guard{ctx.runtime.exec.trial_evaluation,
+                ctx.runtime.exec.trial_evaluation};
         ctx.runtime.exec.trial_evaluation = true;
-        auto& frame = ctx.frame;
-        auto& a = frame.atoms;
+        auto& a = ctx.frame.atoms;
         auto* state = static_cast<LineState*>(d_line_state_);
-        // The search opened at the tail of the direction graph (line_begin);
-        // each trial is one force evaluation and the device verdict
-        // (line_judge, then the next trial's move), replayed as a graph.
-        // The only host exchange per trial is the stream sync that makes
-        // the mapped verdict visible.
-        auto judge = [&] {
-            line_judge<<<1, 1, 0, stream>>>(
-                &frame.scalars->energy, frame.force_fault, d_ls_, state,
-                acc_t(ls_c1_), acc_t(ls_contract_), acc_t(ls_min_alpha_),
-                max_ls_, d_verdict_);
-            line_move<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
-                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
-                d_image_prev_, d_xprev_, d_dir_, state, ctx.runtime.host_box,
-                n_);
-        };
-        auto restore_origin = [&] {
-            rollback<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
-                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
-                d_image_prev_, d_xprev_, d_dir_, mixed_t(0),
-                ctx.runtime.host_box, n_);
-        };
         try {
-            // line_judge stops the search by the budget at the latest.
-            for (int trial = 0; trial < max_ls_; ++trial) {
-                ctx.runtime.opt.reeval_forces(true);
-#ifdef ATV_GPU_HIP
-                auto verdict = std::atomic_ref(*h_verdict_);
-                verdict.store(kVerdictPending, std::memory_order_relaxed);
-                judge();
-                publish_line_verdict<<<1, 1, 0, stream>>>(state, d_verdict_);
-                ATV_CUDA_CHECK(cudaGetLastError());
-                int result = verdict.load(std::memory_order_acquire);
-                while (result == kVerdictPending) {
-                    const auto status = hipStreamQuery(stream);
-                    if (status != hipErrorNotReady) {
-                        ATV_CUDA_CHECK(status);
-                    } else if (hipPeekAtLastError() == hipErrorNotReady) {
-                        (void)hipGetLastError();
-                    }
-                    std::this_thread::sleep_for(std::chrono::microseconds(20));
-                    result = verdict.load(std::memory_order_acquire);
-                }
-                switch (result) {
-#else
-                replay(trial_graph_, stream, judge);
-                ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-                switch (*h_verdict_) {
-#endif
-                case kSearching:
-                    continue;
-                case kAccepted:
-                case kNoDescent:
-                    // The normal force phase evaluates this accepted point
-                    // (the origin after a non-descent direction).
-                    return;
-                case kFault:
-                    cuda::throw_if_force_fault(frame);
-                    throw std::logic_error(
-                        "CUDA LBFGS line search: fault verdict without a "
-                        "device fault");
-                case kNonfiniteOrigin:
-                    throw std::runtime_error(
-                        "CUDA LBFGS nonfinite line-search origin");
-                case kNonfiniteEnergy:
-                    throw std::runtime_error(
-                        "CUDA LBFGS nonfinite trial energy");
-                default:
-                    throw std::runtime_error(
-                        "CUDA LBFGS line search exhausted its trial budget or "
-                        "alpha floor");
-                }
-            }
-            throw std::logic_error("CUDA LBFGS line search: no verdict within "
-                                   "the trial budget");
+            ctx.runtime.opt.trial_loop(ctx.runtime.opt.backend, max_ls_,
+                                       &state->pending, trial_tail_, this);
+            return;
         } catch (...) {
             // No failed candidate is returned. The outer driver discards device
             // results and the evaluation-history transaction on this exception.
-            restore_origin();
+            line_move<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
+                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
+                d_image_prev_, d_xprev_, d_dir_, nullptr,
+                ctx.runtime.loop.termination->record(), ctx.runtime.host_box,
+                n_);
             cudaStreamSynchronize(stream);
             throw;
         }
     }
 
-    // ── Search direction phase ───────────────────────────────────────
-    // One fixed launch sequence per history state (the device decides the
-    // curvature test and the stored count), replayed as a graph: no
-    // device-to-host exchange in the iteration.
+#ifndef ATV_GPU_HIP
+    auto& graph = graphs_[has_prev_ ? 1 : 0];
+    if (graph.ready() && !graph_capture::active(stream))
+        ATV_CUDA_CHECK(graph.launch(stream));
+    else
+#endif
+        direction_(ctx, has_prev_);
+    has_prev_ = true;
+    ++step_;
+}
+
+void LBFGS::trial_tail_(void* owner, void* raw_stream) {
+    auto& opt = *static_cast<LBFGS*>(owner);
+    const auto stream = static_cast<cudaStream_t>(raw_stream);
+    auto& frame = *opt.frame_;
+    auto& a = frame.atoms;
+    auto* state = static_cast<LineState*>(opt.d_line_state_);
+    line_judge<<<1, 1, 0, stream>>>(
+        &frame.scalars->energy, frame.force_fault, opt.d_ls_, state,
+        acc_t(opt.ls_c1_), acc_t(opt.ls_contract_), acc_t(opt.ls_min_alpha_),
+        opt.max_ls_, opt.runtime_->loop.termination->record(),
+        opt.energy_error_, opt.exhausted_);
+    line_move<<<cuda::grid_size(opt.n_), cuda::kDefaultBlock, 0, stream>>>(
+        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image, opt.d_image_prev_,
+        opt.d_xprev_, opt.d_dir_, state,
+        opt.runtime_->loop.termination->record(), opt.runtime_->host_box,
+        opt.n_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+void LBFGS::direction_(const LaunchContext& ctx, bool with_pair) {
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = n_;
     const int n3 = n3_;
@@ -681,54 +572,48 @@ void LBFGS::launch(const LaunchContext& ctx) {
     const auto& a = frame.atoms;
     const Ring ring{d_ring_state_, d_ring_state_ + 3, d_rho_,
                     d_rho_ + memory_ + 1, memory_};
-    const bool with_pair = has_prev_;
-    auto enqueue = [&] {
-        pack_xg<<<grid, block, 0, stream>>>(
-            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_x_,
-            d_g_, d_dot_, n_dots_, d_ls_, &frame.scalars->energy, n);
-        if (with_pair) {
-            sy_dot<<<grid, block, 0, stream>>>(d_x_, d_g_, d_xprev_, d_gprev_,
-                                               d_s_, d_y_, ring,
-                                               ctx.runtime.host_box, d_dot_, n);
-            ring_accept<<<1, 1, 0, stream>>>(
-                ring, d_dot_, ctx.runtime.loop.termination->record());
-        }
-        q_init<<<grid3, block, 0, stream>>>(d_g_, d_q_, d_s_, ring, d_dot_, n3);
-        for (int k = memory_ - 1; k >= 0; --k)
-            backward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring,
-                                                       d_alpha_, d_dot_, k, n3);
-        for (int k = 0; k < memory_; ++k)
-            forward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring,
-                                                      d_alpha_, d_dot_, k, n3);
-        apply_step<<<grid, block, 0, stream>>>(
-            ctx.runtime.loop.termination->record(), a.x, a.y, a.z, a.x_corr,
-            a.y_corr, a.z_corr, d_x_, d_g_, d_q_, d_dir_, d_xprev_, d_gprev_,
-            a.image, d_image_prev_, d_dot_ + kDirMax,
-            static_cast<mixed_t>(alpha0_), d_ls_, ls_enabled_,
-            frame.force_fault, a.tag, ctx.runtime.device_step,
-            static_cast<long long>(ctx.step), ctx.runtime.host_box, n);
-        if (ls_enabled_) {
-            auto* state = static_cast<LineState*>(d_line_state_);
-            line_begin<<<1, 1, 0, stream>>>(d_ls_, state, d_verdict_);
-            line_move<<<grid, block, 0, stream>>>(
-                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
-                d_image_prev_, d_xprev_, d_dir_, state, ctx.runtime.host_box,
-                n);
-        }
-    };
-    // The legacy default stream cannot be captured (component tests drive
-    // the optimizer on it); an enclosing capture records the kernels itself.
-    replay(graphs_[with_pair ? 1 : 0], stream, enqueue);
-    ATV_CUDA_CHECK(cudaGetLastError());
 
-    has_prev_ = true;
-    ++step_;
+    pack_xg<<<grid, block, 0, stream>>>(
+        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_x_,
+        d_g_, d_dot_, n_dots_, d_ls_, &frame.scalars->energy, n);
+    if (with_pair) {
+        sy_dot<<<grid, block, 0, stream>>>(d_x_, d_g_, d_xprev_, d_gprev_, d_s_,
+                                           d_y_, ring, ctx.runtime.host_box,
+                                           d_dot_, n);
+        ring_accept<<<1, 1, 0, stream>>>(
+            ring, d_dot_, ctx.runtime.loop.termination->record());
+    }
+    q_init<<<grid3, block, 0, stream>>>(d_g_, d_q_, d_s_, ring, d_dot_, n3);
+    for (int k = memory_ - 1; k >= 0; --k)
+        backward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring,
+                                                   d_alpha_, d_dot_, k, n3);
+    for (int k = 0; k < memory_; ++k)
+        forward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring,
+                                                  d_alpha_, d_dot_, k, n3);
+    apply_step<<<grid, block, 0, stream>>>(
+        ctx.runtime.loop.termination->record(), a.x, a.y, a.z, a.x_corr,
+        a.y_corr, a.z_corr, d_x_, d_g_, d_q_, d_dir_, d_xprev_, d_gprev_,
+        a.image, d_image_prev_, d_dot_ + kDirMax, static_cast<mixed_t>(alpha0_),
+        d_ls_, ls_enabled_, frame.force_fault, a.tag, ctx.runtime.device_step,
+        static_cast<long long>(ctx.step), ctx.runtime.host_box, n);
+    if (ls_enabled_) {
+        auto* state = static_cast<LineState*>(d_line_state_);
+        line_begin<<<1, 1, 0, stream>>>(d_ls_, state,
+                                        ctx.runtime.loop.termination->record(),
+                                        frame.force_fault, origin_error_);
+        line_move<<<grid, block, 0, stream>>>(
+            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image, d_image_prev_,
+            d_xprev_, d_dir_, state, ctx.runtime.loop.termination->record(),
+            ctx.runtime.host_box, n);
+    }
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void LBFGS::destroy(const DestroyContext& ctx) {
     for (auto& g : graphs_)
         g.reset();
-    trial_graph_.reset();
+    if (ctx.runtime.opt.owner == this)
+        ctx.runtime.opt = {};
     cudaFree(d_x_);
     cudaFree(d_g_);
     cudaFree(d_xprev_);
@@ -745,13 +630,13 @@ void LBFGS::destroy(const DestroyContext& ctx) {
     cudaFree(d_rho_);
     cudaFree(d_ls_);
     cudaFree(d_line_state_);
-    cudaFreeHost(h_verdict_);
     d_x_ = d_g_ = d_xprev_ = d_gprev_ = d_q_ = d_dir_ = nullptr;
     d_s_ = d_y_ = d_alpha_ = nullptr;
     d_dot_ = d_rho_ = d_ls_ = nullptr;
     d_ring_state_ = nullptr;
     d_line_state_ = nullptr;
-    h_verdict_ = d_verdict_ = nullptr;
+    frame_ = nullptr;
+    runtime_ = nullptr;
     conv_.destroy();
 }
 
