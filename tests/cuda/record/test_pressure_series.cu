@@ -5,6 +5,7 @@
 ///        and lab-frame kinetic tensor through the shared row formula; see
 ///        step_convention_helpers.h.
 
+#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <string>
@@ -19,13 +20,26 @@
 using namespace ATV;
 using namespace atv_test::record;
 
+namespace {
+cpu::Frame pressure_input() {
+    cpu::Frame f = make_frame();
+    // Tilt both lattice directions to give the shear virials a resolved signal.
+    for (int i = 0; i < kN; ++i) {
+        f.span(kAtom_y)[i] += 0.2 * (i % 5);
+        f.span(kAtom_z)[i] += 0.3 * (i % 5) + 0.4 * (i / 5);
+        f.span(kAtom_vx)[i] += 0.01 * (i % 5);
+    }
+    return f;
+}
+} // namespace
+
 // A fresh 6-step run at every 2 writes rows for steps 0, 2, 4, 6, each the
 // −P* of the state after that many steps: the CPU oracle's pair virial and
 // lab-frame kinetic tensor through the shared row formula.
 TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep) {
     const std::string path = fresh_tmp("atv_cuda_pressure_series.dat");
     {
-        cpu::Frame frame = make_frame();
+        cpu::Frame frame = pressure_input();
         cuda::md::MD sim;
         mount_cuda_lj(sim);
         sim.on(md::Phase::end_of_step)
@@ -35,7 +49,9 @@ TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep) {
     }
     const auto rows = read_rows(path);
     ASSERT_EQ(rows.size(), 4u);
-    const double tol = sizeof(cuda::force_t) == 8 ? 1e-6 : 1e-3;
+    // LJ powers amplify coordinate subtraction by ~12*box/r per step, over six steps.
+    const double tol =
+        atv_test::tolerance<cuda::force_t>(1e-6, 12 * kBox / kSigma * 6);
     double previous = 0.0;
     for (std::size_t f = 0; f < rows.size(); ++f) {
         const auto& r = rows[f];
@@ -44,7 +60,8 @@ TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep) {
         SCOPED_TRACE("row " + std::to_string(f) + " step "
                      + std::to_string(step));
         EXPECT_EQ(step, static_cast<long long>(2 * f));
-        const cpu::Frame ref = cpu_state_after(static_cast<int>(step));
+        const cpu::Frame ref =
+            cpu_state_after(pressure_input(), static_cast<int>(step));
         double stress[6], kinetic[6] = {};
         for (int a = 0; a < 6; ++a)
             stress[a] = ref.meta.get(kStress)[a];

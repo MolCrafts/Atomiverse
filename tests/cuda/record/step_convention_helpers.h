@@ -93,8 +93,7 @@ inline cpu::Frame cuda_state_after(int steps) {
 }
 
 /// @brief CPU oracle (evaluates the pair virial every step).
-inline cpu::Frame cpu_state_after(int steps) {
-    cpu::Frame frame = make_frame();
+inline cpu::Frame cpu_state_after(cpu::Frame frame, int steps) {
     cpu::md::MD sim;
     sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);

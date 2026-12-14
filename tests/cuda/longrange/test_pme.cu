@@ -80,7 +80,7 @@ EwaldComparison evaluate(Solver solver, const std::array<double, 9>& cell,
             h(i, j) = cell[3 * i + j];
     host.box.set_cell(h);
     for (int i = 0; i < kEwaldAtoms; ++i) {
-        const double s[3] = {std::fmod(0.137 + 0.618034 * i, 1.0),
+        const double s[3] = {std::fmod(0.137 + x_shift + 0.618034 * i, 1.0),
                              std::fmod(0.291 + 0.414214 * i, 1.0),
                              std::fmod(0.533 + 0.732051 * i, 1.0)};
         const ColKey<StorageReal>* keys[3] = {&kAtom_x, &kAtom_y, &kAtom_z};
@@ -293,13 +293,13 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
 }
 
 void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
-                   const std::array<int, 3>& mesh) {
+                   const std::array<int, 3>& mesh, double x_shift = 0.0) {
     SCOPED_TRACE("order " + std::to_string(order) + ", mesh "
                  + std::to_string(mesh[0]) + "x" + std::to_string(mesh[1]) + "x"
                  + std::to_string(mesh[2]));
     std::vector<double> frac(3 * kStencilAtoms), q(kStencilAtoms);
     for (int i = 0; i < kStencilAtoms; ++i) {
-        frac[3 * i + 0] = std::fmod(0.137 + 0.618034 * i, 1.0);
+        frac[3 * i + 0] = std::fmod(0.137 + x_shift + 0.618034 * i, 1.0);
         frac[3 * i + 1] = std::fmod(0.291 + 0.414214 * i, 1.0);
         frac[3 * i + 2] = std::fmod(0.533 + 0.732051 * i, 1.0);
         q[i] = i % 2 ? -0.8 : 0.8;
@@ -392,8 +392,9 @@ TEST(KSpacePPPM, LaunchMatchesLammpsStencilOnTriclinicCell) {
 // conjugate pair's energy and virial.
 TEST(KSpacePPPM, LaunchMatchesLammpsNyquistPlanesOnEvenMesh) {
     const std::array<double, 9> cell = {6.4, 0, 0, 0, 6.4, 0, 0, 0, 9.6};
+    // A 3/4-cell translation separates the order-seven stencils by 1.09e-3.
     for (int order : {3, 4, 5, 6, 7})
-        check_stencil(cell, order, 0.8, {8, 8, 12});
+        check_stencil(cell, order, 0.8, {8, 8, 12}, 0.75 / 8);
 }
 
 TEST(KSpacePPPM, LaunchMatchesLammpsNyquistPlanesOnEvenTriclinicMesh) {
