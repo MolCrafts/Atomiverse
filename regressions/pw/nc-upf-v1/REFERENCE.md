@@ -579,3 +579,47 @@ Each total pairs the two meshes from the same repeat.
 Best warm total CPU was 1.56x faster than the baseline and 2.69x
 slower than QE. CUDA was 4.38x faster than CPU and 1.63x faster than QE.
 The CPU speed target remains open.
+
+## CPU pruned XC quadrature transforms
+
+In the gradient correction corresponding to QE 7.6
+`PW/src/gradcorr.f90` (`gradcorr`), the padded quadrature needs only
+density-sphere Fourier inputs and outputs. Factor the forward transform
+as Fz Fy Fx, with x contiguous. For base dimensions bx, by let
+H = ceil(bx/2), K = ceil(by/2). After the real x transform, apply Fy
+only for 0 ≤ h < H and Fz only there and for −K ≤ k < K. Negative k
+wraps to the last K rows. Strict base-grid Nyquist exclusion places
+every folded density mode in this box. Later axes never mix earlier
+frequencies, so this projection gives exactly the requested coefficients.
+Reverse the stages for the inverse with zero-filled off-sphere input.
+FFTW executes directly on aligned quadrature scratch, consuming the
+packed input. The quadrature dimensions, nonlinear point evaluations,
+normalization and derivative operators are unchanged.
+
+For padded dimensions X,Y,Z the work per transform is
+O(XYZ log X + HYZ log Y + 2HKZ log Z). No extra field copies are needed
+during execution. The baseline profile recorded at least 1,201 of 2,293
+Γ samples and 2,877 of 5,449 mesh samples in FFTW across the full solve.
+
+Tack job `c-e912a8a5-6b3` succeeded in `pw-nc-upf-v1-cpu-opt3-4cbab38b`
+(run `7daa9bcc4300407cbef079c369919d25`). Both builds ran in the same
+A100 pod with one MPI rank, one OpenMP thread and one OpenBLAS thread.
+All 16 scoped CTests and both parser tests passed before and after.
+Job `c-5f4b870c-79f` passed all 16 XCBuilder tests. All 32 comparisons
+per backend against live QE 7.6, CUDA against CPU and the coupling and
+encoding controls passed. Maximum CPU errors were 1.415e−6 Ha in free
+energy, 3.177e−6 Ha/Bohr over force components and 9.928e−7 eV/Å³ over
+six stress components.
+
+Coupled positional decks in seconds, cold followed by three warm runs.
+Totals pair the meshes within each repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 9.272, 9.246, 9.251, 9.234 | 6.824, 6.830, 6.851, 6.851 | 3.947, 3.784, 4.217, 3.761 | 2.123, 1.702, 1.667, 1.633 |
+| 2×2×2 | 21.995, 21.958, 21.940, 21.900 | 19.056, 18.857, 18.982, 18.813 | 7.590, 7.478, 9.235, 7.633 | 5.436, 5.376, 5.429, 5.426 |
+| Total | 31.267, 31.205, 31.191, 31.134 | 25.880, 25.687, 25.834, 25.665 | 11.536, 11.262, 13.452, 11.394 | 7.560, 7.078, 7.096, 7.059 |
+
+Best warm CPU total was 1.21x faster than the baseline and 2.28x slower
+than QE. CUDA was 3.64x faster than CPU and 1.60x faster than QE.
+The CPU speed target remains open.

@@ -168,6 +168,54 @@ void validate_density_modes(const PWWorkspace& ws) {
 
 } // namespace
 
+XCBuilder::QuadratureFFT::QuadratureFFT(int nx, int ny, int nz, int base_x,
+                                        int base_y)
+    : nx_(nx), ny_(ny), nz_(nz) {
+    FFTWBuffer<AccReal> field(nr());
+    FFTWBuffer<fftw_complex> modes(nc());
+    auto* r = field.data();
+    auto* g = modes.data();
+    const int pitch = nx / 2 + 1;
+    const int plane = pitch * ny;
+    forward_x_.reset(fftw_plan_many_dft_r2c(1, &nx, ny * nz, r, nullptr, 1,
+                                            nx, g, nullptr, 1, pitch,
+                                            FFTW_ESTIMATE));
+    backward_x_.reset(fftw_plan_many_dft_c2r(1, &nx, ny * nz, g, nullptr, 1,
+                                             pitch, r, nullptr, 1, nx,
+                                             FFTW_ESTIMATE));
+
+    // After transforming x, no later axis mixes different h. Likewise
+    // after y, only the two wrapped k intervals need a z transform.
+    // validate_density_modes guarantees 2|h| < base_x and 2|k| < base_y.
+    const int hx = (base_x + 1) / 2, ky = (base_y + 1) / 2;
+    const fftw_iodim y{ny, pitch, pitch}, z{nz, plane, plane};
+    const fftw_iodim rows[] = {{hx, 1, 1}, {nz, plane, plane}};
+    const int wrap = (ny - ky) * pitch;
+    const fftw_iodim sticks[] = {{hx, 1, 1}, {ky, pitch, pitch},
+                                 {2, wrap, wrap}};
+    for (int sign : {FFTW_FORWARD, FFTW_BACKWARD}) {
+        auto& py = sign == FFTW_FORWARD ? forward_y_ : backward_y_;
+        auto& pz = sign == FFTW_FORWARD ? forward_z_ : backward_z_;
+        py.reset(fftw_plan_guru_dft(1, &y, 2, rows, g, g, sign, FFTW_ESTIMATE));
+        pz.reset(fftw_plan_guru_dft(1, &z, 3, sticks, g, g, sign, FFTW_ESTIMATE));
+        if (!forward_x_ || !backward_x_ || !py || !pz)
+            throw std::runtime_error("PW XC: quadrature FFT planning failed");
+    }
+}
+
+void XCBuilder::QuadratureFFT::r2c(AccReal* field, fftw_complex* modes) const {
+    fftw_execute_dft_r2c(forward_x_.get(), field, modes);
+    fftw_execute_dft(forward_y_.get(), modes, modes);
+    fftw_execute_dft(forward_z_.get(), modes, modes);
+}
+
+void XCBuilder::QuadratureFFT::c2r(fftw_complex* modes, AccReal* field) const {
+    // pack_sphere_to_half zeroes all omitted modes before every inverse.
+    fftw_execute_dft(backward_z_.get(), modes, modes);
+    fftw_execute_dft(backward_y_.get(), modes, modes);
+    fftw_execute_dft_c2r(backward_x_.get(), modes, field);
+}
+
 void XCBuilder::prepare(const PWWorkspace& ws) {
     if (ws.nr <= 0)
         return;
@@ -181,14 +229,16 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
     if (!local_quadrature_fft_ || local_quadrature_fft_->nx() != lx
         || local_quadrature_fft_->ny() != ly
         || local_quadrature_fft_->nz() != lz)
-        local_quadrature_fft_ = std::make_unique<FFTPlan3D>(lx, ly, lz);
+        local_quadrature_fft_ = std::make_unique<QuadratureFFT>(
+            lx, ly, lz, ws.fft_nx, ws.fft_ny);
     const int gx = xc_quadrature_dimension(ws.fft_nx, true),
               gy = xc_quadrature_dimension(ws.fft_ny, true),
               gz = xc_quadrature_dimension(ws.fft_nz, true);
     if (!gradient_quadrature_fft_ || gradient_quadrature_fft_->nx() != gx
         || gradient_quadrature_fft_->ny() != gy
         || gradient_quadrature_fft_->nz() != gz)
-        gradient_quadrature_fft_ = std::make_unique<FFTPlan3D>(gx, gy, gz);
+        gradient_quadrature_fft_ = std::make_unique<QuadratureFFT>(
+            gx, gy, gz, ws.fft_nx, ws.fft_ny);
     // One scratch allocation serves both plans; the GGA grid is larger.
     const auto nr = static_cast<std::size_t>(gradient_quadrature_fft_->nr());
     const auto nc = static_cast<std::size_t>(gradient_quadrature_fft_->nc());
@@ -265,7 +315,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     check_prepared(ws);
     if (ws.rho_G.size() != static_cast<std::size_t>(ng))
         throw std::invalid_argument("PW XC: density does not match G-sphere");
-    FFTPlan3D& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
+    auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr(), nc = fft.nc();
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
     const int nxc = nx / 2 + 1;
@@ -429,7 +479,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
         if (channel.size() != static_cast<std::size_t>(ng))
             throw std::invalid_argument(
                 "PW XC: spin density does not match G-sphere");
-    FFTPlan3D& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
+    auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr(), nc = fft.nc();
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
     const int nxc = nx / 2 + 1;
@@ -600,8 +650,8 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
 void XCBuilder::cache_response_reference(
     const PWWorkspace& ws, cpu::xc::XCType xc,
     std::span<const ResponseChannel> channels) {
-    FFTPlan3D& fft = cpu::xc::is_gga(xc) ? *gradient_quadrature_fft_
-                                         : *local_quadrature_fft_;
+    auto& fft = cpu::xc::is_gga(xc) ? *gradient_quadrature_fft_
+                                    : *local_quadrature_fft_;
     const std::array<int, 3> shape{fft.nx(), fft.ny(), fft.nz()};
     const auto& gv = *ws.gvec;
     bool same = response_channels_ == static_cast<int>(channels.size())
@@ -681,7 +731,7 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc,
     }
     cache_response_reference(ws, xc, channels);
     const bool gga = cpu::xc::is_gga(xc);
-    FFTPlan3D& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
+    auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr(), nc = fft.nc(), ng = ws.n_g;
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz(), nxc = nx / 2 + 1;
     const auto& gv = *ws.gvec;
