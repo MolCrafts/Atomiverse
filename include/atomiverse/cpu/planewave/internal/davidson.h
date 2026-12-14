@@ -7,6 +7,8 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <algorithm>
+#include <array>
+#include <type_traits>
 
 namespace ATV {
 namespace cpu {
@@ -23,6 +25,24 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 /// @brief Convenience overload allocating its own FFT scratch per call.
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g);
+
+/// Complex FFT restricted to a translated box enclosing the current k-sphere.
+/// An unprepared instance uses the workspace's full transform.
+class WaveFFT {
+    struct DestroyPlan {
+        void operator()(fftw_plan plan) const { fftw_destroy_plan(plan); }
+    };
+    using Plan = std::unique_ptr<std::remove_pointer_t<fftw_plan>, DestroyPlan>;
+    std::array<Plan, 3> forward_, backward_;
+    int nx_ = 0, ny_ = 0, nz_ = 0;
+    std::vector<int> indices_;
+
+  public:
+    void prepare(const PWWorkspace& ws, fftw_complex* scratch);
+    void bind(const PWWorkspace& ws);
+    void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi,
+                     std::complex<AccReal>* result, fftw_complex* grid) const;
+};
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
@@ -63,6 +83,7 @@ class DavidsonSolver {
     AccReal tol_ = AccReal(1e-8);
     int max_iter_ = 50;
     FFTWBuffer<fftw_complex> work_buf_;
+    WaveFFT wave_fft_;
 };
 
 } // namespace internal

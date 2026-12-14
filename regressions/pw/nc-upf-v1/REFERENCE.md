@@ -623,3 +623,50 @@ Totals pair the meshes within each repeat.
 Best warm CPU total was 1.21x faster than the baseline and 2.28x slower
 than QE. CUDA was 3.64x faster than CPU and 1.60x faster than QE.
 The CPU speed target remains open.
+
+## CPU Davidson wavefunction transforms
+
+QE 7.6 applies the local potential in real space in
+`PW/src/vloc_psi.f90` (`vloc_psi`, called from `PW/src/h_psi.f90`).
+For the reciprocal-space input and output restricted to the same sphere,
+
+    (Vψ)[G] = Σ_G' V̂[G − G'] ψ[G'].
+
+Subtract the minimum h and k of this sphere from both indices. This
+translation leaves every difference unchanged, including modulo the FFT
+dimensions. Equivalently, the phase multiplying the inverse transform
+commutes with the pointwise potential and cancels on extraction. The
+kinetic and projector terms still use the original G and Bloch k.
+
+For grid X,Y,Z use H = min(X, 2 ceil(X/4)) and K = min(Y, 2 ceil(Y/4)).
+Rebind the translated index map once per k-point solve. When the support
+fits, the zero-padded inverse needs just HK z transforms, HZ y transforms
+and YZ x transforms. Reverse these steps for the selected forward outputs.
+Work per transform is O(HKZ log Z + HYZ log Y + XYZ log X), with O(G)
+index storage and the existing full complex grid. Wider supports use the
+full FFT. Measured plans are reused across k points and SCF iterations.
+No symmetry, real-orbital assumption or band pairing is required.
+
+Tack job `c-13cae374-a67` succeeded in `pw-nc-upf-v1-cpu-opt4-d736ada9`
+(run `f8d8ad6c87724fec80ee086ac4add891`). FFTW accounted for at least
+740 of 1,680 Γ samples and 2,564 of 4,716 mesh samples on the baseline.
+Both builds used the same A100 pod, one MPI rank, one OpenMP thread and
+one OpenBLAS thread. All 37 baseline and 38 candidate CTests passed,
+including the new analytic test of changing Fourier supports on the
+candidate. Both pin-parser tests passed. Each of CPU against live QE 7.6,
+CUDA against QE and CUDA against CPU passed 32 comparisons. All coupling
+and encoding controls passed. Maximum CPU errors against QE were
+1.415e−6 Ha in free energy, 3.177e−6 Ha/Bohr over every force component
+and 9.928e−7 eV/Å³ over six stress components.
+
+Coupled v1 seconds, cold then three warm repeats, with totals paired by repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 6.848, 6.904, 6.864, 6.844 | 6.314, 6.324, 6.321, 6.305 | 3.790, 3.895, 3.767, 3.869 | 1.675, 1.688, 1.709, 1.748 |
+| 2×2×2 | 19.146, 19.173, 19.023, 18.933 | 15.074, 15.078, 14.965, 15.036 | 7.666, 8.301, 7.649, 7.570 | 5.388, 5.391, 5.514, 5.441 |
+| Total | 25.994, 26.077, 25.888, 25.777 | 21.388, 21.402, 21.286, 21.341 | 11.456, 12.196, 11.416, 11.439 | 7.063, 7.079, 7.223, 7.189 |
+
+Best warm CPU total was 1.21x faster than the baseline and 1.86x slower
+than QE. CUDA was 3.01x faster than CPU and 1.61x faster than QE.
+The CPU target remains open.

@@ -25,79 +25,113 @@ using internal::n_m_for_l;
 
 namespace {
 
-// ── Pad G-sphere vector to full c2c FFT grid ──
+// The density grid usually spans twice the wavefunction bandwidth.
+// Round the active width up to an even number for FFTW vector batches.
+int wave_width(int n) { return std::min(n, 2 * ((n + 3) / 4)); }
 
-void pad_to_fft(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                fftw_complex* psi_fft) {
-    int nr = ws.nr;
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    for (int i = 0; i < nr; ++i)
-        psi_fft[i][0] = psi_fft[i][1] = 0;
-    for (int ig = 0; ig < ws.n_g; ++ig) {
-        int ix = ((gv.h[ig] % nx) + nx) % nx;
-        int iy = ((gv.k[ig] % ny) + ny) % ny;
-        int iz = ((gv.l[ig] % nz) + nz) % nz;
-        int idx = ix + nx * (iy + ny * iz);
-        if (idx >= 0 && idx < nr) {
-            psi_fft[idx][0] = static_cast<double>(psi_g[ig].real());
-            psi_fft[idx][1] = static_cast<double>(psi_g[ig].imag());
-        }
+int wrap(int i, int n) { return (i % n + n) % n; }
+
+} // namespace
+
+void WaveFFT::prepare(const PWWorkspace& ws, fftw_complex* scratch) {
+    const int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
+    if (nx == nx_ && ny == ny_ && nz == nz_)
+        return;
+    if (nx <= 0 || ny <= 0 || nz <= 0 || nx * ny * nz != ws.nr)
+        throw std::invalid_argument("PW: inconsistent wavefunction FFT grid");
+    nx_ = ny_ = nz_ = 0;
+    indices_.clear();
+    const int plane = nx * ny;
+    const int hx = wave_width(nx), ky = wave_width(ny);
+    const fftw_iodim y{ny, nx, nx}, z{nz, plane, plane};
+    const fftw_iodim rows[] = {{hx, 1, 1}, {nz, plane, plane}};
+    const fftw_iodim sticks[] = {{hx, 1, 1}, {ky, nx, nx}};
+    for (int sign : {FFTW_FORWARD, FFTW_BACKWARD}) {
+        auto& plans = sign == FFTW_FORWARD ? forward_ : backward_;
+        plans[0].reset(fftw_plan_many_dft(1, &nx, ny * nz, scratch, nullptr, 1,
+                                          nx, scratch, nullptr, 1, nx, sign,
+                                          FFTW_MEASURE));
+        plans[1].reset(fftw_plan_guru_dft(1, &y, 2, rows, scratch, scratch,
+                                          sign, FFTW_MEASURE));
+        plans[2].reset(fftw_plan_guru_dft(1, &z, 2, sticks, scratch, scratch,
+                                          sign, FFTW_MEASURE));
+        if (!plans[0] || !plans[1] || !plans[2])
+            throw std::runtime_error("PW: wavefunction FFT planning failed");
+    }
+    nx_ = nx;
+    ny_ = ny;
+    nz_ = nz;
+}
+
+void WaveFFT::bind(const PWWorkspace& ws) {
+    indices_.clear();
+    if (ws.fft_nx != nx_ || ws.fft_ny != ny_ || ws.fft_nz != nz_ || !ws.n_g)
+        return;
+    const auto& g = *ws.gvec;
+    const auto [h0, h1] = std::minmax_element(g.h.begin(), g.h.end());
+    const auto [k0, k1] = std::minmax_element(g.k.begin(), g.k.end());
+    if (*h1 - *h0 >= wave_width(nx_) || *k1 - *k0 >= wave_width(ny_))
+        return;
+    // Shift both sides of <G|V|G'> by the same reciprocal vector.
+    // V depends only on G-G', so the real-space phase cancels exactly.
+    indices_.resize(ws.n_g);
+    for (int i = 0; i < ws.n_g; ++i)
+        indices_[i] = g.h[i] - *h0
+                      + nx_ * (g.k[i] - *k0 + ny_ * wrap(g.l[i], nz_));
+}
+
+void WaveFFT::apply_local(const PWWorkspace& ws,
+                          const std::complex<AccReal>* psi,
+                          std::complex<AccReal>* result,
+                          fftw_complex* grid) const {
+    const auto& g = *ws.gvec;
+    const auto index = [&](int i) {
+        if (!indices_.empty())
+            return indices_[i];
+        return wrap(g.h[i], ws.fft_nx)
+               + ws.fft_nx * (wrap(g.k[i], ws.fft_ny)
+                              + ws.fft_ny * wrap(g.l[i], ws.fft_nz));
+    };
+    std::memset(grid, 0, ws.nr * sizeof(fftw_complex));
+    for (int i = 0; i < ws.n_g; ++i) {
+        auto& value = grid[index(i)];
+        value[0] = psi[i].real();
+        value[1] = psi[i].imag();
+    }
+    // Inverse z and y only on populated sticks and rows. After the
+    // potential product, reverse the order to retain just those outputs.
+    if (indices_.empty())
+        ws.fft->c2c_bwd(grid);
+    else
+        for (int axis = 2; axis >= 0; --axis)
+            fftw_execute_dft(backward_[axis].get(), grid, grid);
+    for (int i = 0; i < ws.nr; ++i) {
+        grid[i][0] *= ws.V_eff_r[i];
+        grid[i][1] *= ws.V_eff_r[i];
+    }
+    if (indices_.empty())
+        ws.fft->c2c_fwd(grid);
+    else
+        for (const auto& plan : forward_)
+            fftw_execute_dft(plan.get(), grid, grid);
+
+    const AccReal inv_n = AccReal(1) / ws.nr;
+    for (int i = 0; i < ws.n_g; ++i) {
+        const auto& value = grid[index(i)];
+        result[i] = std::complex<AccReal>(value[0], value[1]) * inv_n
+                    + g.ekin[i] * psi[i];
     }
 }
 
-// ── Extract from FFT grid back to G-sphere ──
-
-void extract_from_fft(const PWWorkspace& ws, const fftw_complex* psi_fft,
-                      std::complex<AccReal>* psi_g) {
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    for (int ig = 0; ig < ws.n_g; ++ig) {
-        int ix = ((gv.h[ig] % nx) + nx) % nx;
-        int iy = ((gv.k[ig] % ny) + ny) % ny;
-        int iz = ((gv.l[ig] % nz) + nz) % nz;
-        int idx = ix + nx * (iy + ny * iz);
-        psi_g[ig] =
-            std::complex<AccReal>(static_cast<AccReal>(psi_fft[idx][0]),
-                                  static_cast<AccReal>(psi_fft[idx][1]));
-    }
-}
-
-// ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
-
-void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                 std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
-    int ng = ws.n_g, nr = ws.nr;
-
-    // Step 1: IFFT ψ(G) → ψ(r)  (c2c backward)
-    pad_to_fft(ws, psi_g, work_buf);
-    ws.fft->c2c_bwd(work_buf); // now work_buf = ψ(r)
-
-    // Step 2: ψ(r) *= V_eff(r)
-    for (int i = 0; i < nr; ++i) {
-        AccReal V = ws.V_eff_r[i];
-        work_buf[i][0] *= V;
-        work_buf[i][1] *= V;
-    }
-
-    // Step 3: FFT V_eff(r)·ψ(r) → (Vψ)(G)  (c2c forward)
-    ws.fft->c2c_fwd(work_buf); // now work_buf = FFT[V_eff·ψ]
-
-    // QE: tgwave_r2g divides by N. FFTW c2c_fwd does not → divide by N.
-    // This gives the correct off-diagonal V_eff for density development.
-    extract_from_fft(ws, work_buf, Hpsi_g);
-    AccReal inv_N = AccReal(1) / AccReal(nr);
-    for (int ig = 0; ig < ng; ++ig)
-        Hpsi_g[ig] = Hpsi_g[ig] * inv_N + ws.gvec->ekin[ig] * psi_g[ig];
-}
+namespace {
 
 void apply_hamiltonian(const PWWorkspace& ws,
                        const std::complex<AccReal>* psi_g,
                        std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
-                       int columns = 1) {
+                       int columns, const WaveFFT& fft) {
     const int ng = ws.n_g;
     for (int band = 0; band < columns; ++band)
-        apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, work_buf);
+        fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, work_buf);
 
     constexpr int block = 8;
     constexpr double one[] = {1, 0}, zero[] = {0, 0};
@@ -136,20 +170,22 @@ void apply_hamiltonian(const PWWorkspace& ws,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf);
+    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{});
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
-    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data());
+    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data(), 1, WaveFFT{});
 }
 
 // ── Public interface ──
 
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
-    if (ws.nr > 0)
+    if (ws.nr > 0) {
         work_buf_.resize(static_cast<std::size_t>(ws.nr));
+        wave_fft_.prepare(ws, work_buf_.data());
+    }
 }
 
 void DavidsonSolver::step(PWWorkspace& ws,
@@ -165,6 +201,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     if (work_buf_.size() < static_cast<std::size_t>(nr))
         work_buf_.resize(static_cast<std::size_t>(nr));
     auto* work_buf = work_buf_.data();
+    wave_fft_.bind(ws);
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
     std::vector<std::complex<AccReal>> sub_vectors;
@@ -184,7 +221,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
         const auto offset = static_cast<std::size_t>(computed) * ng;
         apply_hamiltonian(ws, sub_vectors.data() + offset,
                           H_sub_vectors.data() + offset, work_buf,
-                          n_sub - computed);
+                          n_sub - computed, wave_fft_);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.

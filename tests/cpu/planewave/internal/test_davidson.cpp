@@ -107,6 +107,46 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports) {
+    constexpr int nx = 8, ny = 12, nz = 5;
+    GVectorList modes;
+    modes.h = {-2, 1};
+    modes.l = {1, -1};
+    modes.ekin = {1, 2};
+    PWWorkspace ws;
+    ws.n_g = 2;
+    ws.gvec = &modes;
+    ws.fft_nx = nx;
+    ws.fft_ny = ny;
+    ws.fft_nz = nz;
+    ws.nr = nx * ny * nz;
+    ws.fft = std::make_unique<FFTPlan3D>(nx, ny, nz);
+    ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
+    DavidsonSolver solver(1, 1e-12, 4);
+    solver.prepare(ws);
+    // Only the middle sphere exceeds the pruned y bandwidth. The same
+    // harmonic in V couples each pair with <1|V|0> = -i/2.
+    for (int dy : {2, 7, 5}) {
+        SCOPED_TRACE(dy);
+        modes.k = {-3, dy - 3};
+        modes.g = {{-2, -3, 1}, {1, double(dy - 3), -1}};
+        for (int z = 0; z < nz; ++z)
+            for (int y = 0; y < ny; ++y)
+                for (int x = 0; x < nx; ++x) {
+                    const double phase = 3.0 * x / nx + double(dy * y) / ny
+                                         - 2.0 * z / nz;
+                    ws.V_eff_r[x + nx * (y + ny * z)] =
+                        std::sin(2 * std::acos(-1.) * phase);
+                }
+        solver.step(ws);
+        const double energy = 1.5 - std::sqrt(.5);
+        EXPECT_NEAR(ws.eigenvalues[0], energy, 1e-12);
+        EXPECT_LT(std::abs((1 - energy) * ws.wfc(0, 0)
+                           + Complex(0, .5) * ws.wfc(0, 1)),
+                  1e-12);
+    }
+}
+
 TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
     GVectorList modes;
     PWWorkspace ws;
