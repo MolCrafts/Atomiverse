@@ -25,9 +25,9 @@ using ATV::md::TemperatureBias;
 
 namespace {
 
-// Velocities are FP64 in the double and mixed modes, FP32 in single.
-constexpr double kTol = atv_test::tolerance<ATV::cuda::mixed_t>(
-    1e-12, 25 * 1.0) /* 25 rescalings of order-one velocities */;
+// At most 25 velocity stores, each within half an epsilon at unit speed.
+constexpr double kTol =
+    atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 25 * 0.5);
 
 /// 300 free atoms (lj units), types 1/2/3 in turn, masses 1..3, a drift
 /// along x on type 3; deterministic pseudo-random velocities.

@@ -46,8 +46,9 @@ TEST(NoseHoover, LaunchReducesEveryBlockBeforeScalingVelocities) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     thermostat.destroy({input.context, input.frame});
-    constexpr double tolerance = atv_test::tolerance<ATV::cuda::mixed_t>(
-        1e-14, 4 * 0.005) /* upload, scale, store */;
+    // Upload, scale and storage round velocities below 0.0051.
+    constexpr double tolerance =
+        atv_test::tolerance<ATV::cuda::mixed_t>(1e-14, 3 * 0.0051);
     for (int i = 0; i < host.nlocal(); ++i)
         EXPECT_NEAR(host.span(kAtom_vx)[i], scale * 0.001 * (1 + i % 5),
                     tolerance);
