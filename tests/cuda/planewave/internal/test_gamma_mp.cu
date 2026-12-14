@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-void check_signed_filling(int bands, double width) {
+void check_signed_filling(int bands, double width, int alpha) {
     using namespace ATV;
     namespace host = cpu::pw::internal;
     namespace device = ATV::cuda::pw::internal;
@@ -36,7 +36,7 @@ void check_signed_filling(int bands, double width) {
     host::setup_pw_problem(frame, std::span{&hydrogen, 1}, 6., 1, problem, workspace);
     constexpr auto xc = cpu::xc::XCType::LSDA;
     device::DeviceDensity density(problem.grid(), workspace.density().total, .35, 5,
-                                  xc, true, 2, 1, 3);
+                                  xc, true, alpha, 3 - alpha, 3);
     device::GammaMp solver(density, problem, bands, width, 1, 1e-9);
     cpu::pw::PWResult result;
     double residual = 0.;
@@ -53,7 +53,7 @@ void check_signed_filling(int bands, double width) {
     workspace.rho_spin_G.resize(2);
     workspace.V_xc_spin_G.resize(2);
     for (int spin = 0; spin < 2; ++spin) {
-        workspace.rho_spin_G[spin] = workspace.rho_G * ((2. - spin) / 3.);
+        workspace.rho_spin_G[spin] = workspace.rho_G * ((spin ? 3 - alpha : alpha) / 3.);
         workspace.V_xc_spin_G[spin].resize({workspace.rho_G.size()});
     }
     host::PoissonSolver{}.step(workspace);
@@ -152,6 +152,7 @@ void check_signed_filling(int bands, double width) {
 TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     // Partial warp on the regression deck, then all 32 lanes with a broad
     // distribution so even the upper retained levels enter the count.
-    check_signed_filling(5, .02);
-    check_signed_filling(16, .25);
+    check_signed_filling(5, .02, 2);
+    check_signed_filling(5, .02, 1);
+    check_signed_filling(16, .25, 2);
 }

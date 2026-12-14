@@ -761,3 +761,47 @@ On this grid S was 2,824,096 bytes and F was zero, so workspace sharing
 saved no bytes here. Eliminating FFT setup alone cannot close the measured
 gap. A separate negative build made both complex calls on a real-only
 plan silently return. The FFT round-trip unit caught both missing errors.
+
+### Joint Γ Hamiltonian assembly
+
+For the local action in QE 7.6 `PW/src/h_psi.f90` (`h_psi`), the
+bounded Γ solver uses the real block above. Each CUDA thread owns one
+(row, column) pair in both column-major matrices. For each of the two
+mapped bins q it computes
+
+```text
+U(q) = Vloc(q) + VH(q)
+Vσ(q) = U(q) + Vxc,σ(q)
+```
+
+A missing bin contributes zero to both channels. The real block selects
+the same component, sign and zero-mode normalization for each spin.
+The kinetic diagonal is shared. Each thread writes both the solver input
+and the preserved Ritz matrix before cuSOLVER overwrites the input.
+For M orbital modes this takes O(M²) work and one kernel launch per
+Hamiltonian pair. It removes two full potential passes, the intermediate
+potential reads and a copy of 2M² doubles. Repeated bins now require
+repeated additions. The same kernel runs in the WHILE body and refresh.
+
+The one-step CPU comparison uses both (2,1) and (1,2) initial electron
+splits on the compressed cell, so either channel can carry the majority.
+
+Tack A100 job `c-1441b1f6-5b5` passed the Γ unit in 0.91 s. Replacing
+the beta matrix with the alpha matrix in a separate build made the unit
+fail on the chemical potential. Across nine comparisons with live QE 7.6,
+maximum CUDA differences were below 1.828e−7 Ha including −TS,
+2.392e−6 Ha/Bohr across nine force components and 1.475e−6 eV/Å³
+across six stresses. Differences from CPU were below 4.89e−15,
+1.43e−13 and 1.18e−13 respectively in the same units.
+
+Whole-process medians in seconds used three launches per cell, one MPI
+rank and one thread each for OpenMP, OpenBLAS and MKL. The first reference
+CUDA launch took 2.885 s and is included in the three samples.
+
+| Cell | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.4672 / 0.5563 / 0.5161 | 9.83x faster than QE | 10.59x faster than QE | 1.08x faster than CPU |
+| plus-xx | 5.5083 / 0.5603 / 0.5261 | 9.83x faster than QE | 10.47x faster than QE | 1.06x faster than CPU |
+| minus-xx | 5.7221 / 0.5736 / 0.5196 | 9.98x faster than QE | 11.01x faster than QE | 1.10x faster than CPU |
+
+All three cells remain below the target of 2.00x faster than CPU.

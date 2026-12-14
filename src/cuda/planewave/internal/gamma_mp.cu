@@ -1,7 +1,6 @@
 #include "atomiverse/cuda/planewave/internal/gamma_mp.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
-#include "atomiverse/cuda/planewave/internal/veff.cuh"
 #include <cusolverDn.h>
 #include <cooperative_groups/reduce.h>
 #include <cub/block/block_reduce.cuh>
@@ -21,23 +20,43 @@ struct Packet {
     int iterations, error, stopped;
 };
 
-__global__ void assemble(const Complex* potential, const Mode* modes,
-                         const int2* differences, int size, double* matrix) {
+// Both spins use the same Miller pair and electrostatic potential.
+struct SpinPair {
+    Complex alpha, beta;
+};
+
+__device__ SpinPair potentials(int bin, const Complex* local, const Complex* hartree,
+                               const Complex* alpha, const Complex* beta) {
+    if (bin < 0) return {};
+    const double x = local[bin].x + hartree[bin].x;
+    const double y = local[bin].y + hartree[bin].y;
+    return {{x + alpha[bin].x, y + alpha[bin].y},
+            {x + beta[bin].x, y + beta[bin].y}};
+}
+
+__global__ void assemble(const Complex* local, const Complex* hartree,
+                         const Complex* alpha, const Complex* beta, const Mode* modes,
+                         const int2* differences, int size, double* matrix, double* vectors) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index >= size * size) return;
     const int row = index % size, col = index / size;
     const int other_row = modes[row].partner, other_col = modes[col].partner;
     const auto bins = differences[index];
-    const auto minus = bins.x < 0 ? Complex{} : potential[bins.x];
-    const auto plus = bins.y < 0 ? Complex{} : potential[bins.y];
+    const auto minus = potentials(bins.x, local, hartree, alpha, beta);
+    const auto plus = potentials(bins.y, local, hartree, alpha, beta);
     const double sign = col > other_col ? -1. : 1.;
-    const double real = minus.x + sign * plus.x;
-    const double imag = minus.y + sign * plus.y;
-    double element = row > other_row ? (col > other_col ? real : -imag)
-                                      : (col > other_col ? imag : real);
-    if (row == other_row) element *= M_SQRT1_2;
-    if (col == other_col) element *= M_SQRT1_2;
-    matrix[index] = element + (row == col ? modes[row].kinetic : 0.);
+    const bool imaginary = (row > other_row) != (col > other_col);
+    double scale = imaginary && row > other_row ? -1. : 1.;
+    if (row == other_row) scale *= M_SQRT1_2;
+    if (col == other_col) scale *= M_SQRT1_2;
+    const double kinetic = row == col ? modes[row].kinetic : 0.;
+    const auto element = [&](Complex a, Complex b) {
+        return kinetic + scale * (imaginary ? a.y + sign * b.y : a.x + sign * b.x);
+    };
+    // cuSOLVER overwrites its input. Keep the other copy for the Ritz check.
+    const int second = index + size * size;
+    matrix[index] = vectors[index] = element(minus.alpha, plus.alpha);
+    matrix[second] = vectors[second] = element(minus.beta, plus.beta);
 }
 
 __device__ Complex coefficient(const double* column, int row, int partner) {
@@ -351,12 +370,9 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     try {
         den.hartree();
         den.exchange_correlation_spin();
-        for (int spin = 0; spin < 2; ++spin) {
-            veff_assemble_g(den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[spin], den.d_V_eff_G_, den.ng0_, stream);
-            assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(den.d_V_eff_G_, device_modes,
-                device_differences, size, matrix + spin * size * size);
-        }
-        ATV_CUDA_CHECK(cudaMemcpyAsync(vectors, matrix, 2 * size * size * sizeof(double), cudaMemcpyDeviceToDevice, stream));
+        assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(
+            den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[0], den.d_V_xc_spin_G_[1],
+            device_modes, device_differences, size, matrix, vectors);
         check(cusolverDnXsyevBatched(state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
             CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
             CUDA_R_64F, work, workspace, nullptr, 0, info, 2));
