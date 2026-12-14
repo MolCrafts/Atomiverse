@@ -7,6 +7,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <random>
+#include <stdexcept>
 #include <vector>
 
 using ATV::cuda::pw::internal::FFTPlan3D;
@@ -22,7 +23,7 @@ void* dmalloc(size_t bytes) {
 // r2c -> c2r round trip recovers the input up to the unnormalized nr factor.
 TEST(FFTPlan3D, R2cThenC2rRecoversInputTimesNr) {
     int nx = 12, ny = 12, nz = 12;
-    FFTPlan3D plan(nx, ny, nz);
+    FFTPlan3D plan(nx, ny, nz, nullptr, FFTPlan3D::Transforms::real);
     int nr = plan.nr();
     int nc = plan.nc();
     ASSERT_EQ(nr, nx * ny * nz);
@@ -42,6 +43,8 @@ TEST(FFTPlan3D, R2cThenC2rRecoversInputTimesNr) {
     ASSERT_EQ(cudaMemcpy(d_real, orig.data(), nr * sizeof(double),
                          cudaMemcpyHostToDevice),
               cudaSuccess);
+    EXPECT_THROW(plan.c2c_fwd(d_cplx), std::logic_error);
+    EXPECT_THROW(plan.c2c_bwd(d_cplx), std::logic_error);
     plan.r2c(d_real, d_cplx);
     plan.c2r(d_cplx, d_back);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);

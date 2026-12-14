@@ -5,6 +5,7 @@
 #include <cusolverDn.h>
 #include <cooperative_groups/reduce.h>
 #include <cub/block/block_reduce.cuh>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -326,11 +327,21 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F, values,
         CUDA_R_64F, &workspace, &host_bytes, 2));
     if (host_bytes) throw std::runtime_error("Gamma MP requires device-only eigensolver workspace");
-    auto* work = state.reserve<double>((workspace + sizeof(double) - 1) / sizeof(double));
+    // Diagonalization and inverse transforms are ordered on the same
+    // stream in both graphs. Their scratch lifetimes never overlap.
+    size_t fft_bytes = 0;
     int dimensions[] = {sphere.nz, sphere.ny, sphere.nx};
-    if (cufftPlanMany(&state.transform, 3, dimensions, nullptr, 1, points, nullptr, 1, points, CUFFT_Z2Z, bands) != CUFFT_SUCCESS ||
-        cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
+    if (cufftCreate(&state.transform) != CUFFT_SUCCESS ||
+        cufftSetAutoAllocation(state.transform, 0) != CUFFT_SUCCESS ||
+        cufftMakePlanMany(state.transform, 3, dimensions, nullptr, 1, points,
+                          nullptr, 1, points, CUFFT_Z2Z, bands,
+                          &fft_bytes) != CUFFT_SUCCESS)
         throw std::runtime_error("Gamma MP orbital FFT setup");
+    auto* work = state.reserve<unsigned char>(
+        std::max({workspace, fft_bytes, size_t{1}}));
+    if (cufftSetWorkArea(state.transform, work) != CUFFT_SUCCESS ||
+        cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
+        throw std::runtime_error("Gamma MP orbital FFT workspace");
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_bins, density_bins.data(), density_bins.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), size * size * sizeof(int2), cudaMemcpyHostToDevice, stream));

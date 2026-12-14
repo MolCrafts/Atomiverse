@@ -34,12 +34,17 @@ class FFTPlan3D {
     cufftDoubleComplex* d_cbuf_ = nullptr; ///< nc scratch (preserves c2r in)
 
   public:
-    /// @brief Build the three plans for an nx×ny×nz grid.
+    /// @brief Transform families needed by the grid.
+    enum class Transforms { all, real };
+
+    /// @brief Build plans for an nx×ny×nz grid.
     /// @param nx Fast (contiguous) grid dimension.
     /// @param ny Middle grid dimension.
     /// @param nz Slow grid dimension.
     /// @param stream CUDA stream the plans execute on (default stream if null).
-    FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream = nullptr);
+    /// @param transforms Omit the complex plan for real-only quadrature.
+    FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream = nullptr,
+              Transforms transforms = Transforms::all);
     ~FFTPlan3D();
     FFTPlan3D(const FFTPlan3D&) = delete;
     FFTPlan3D& operator=(const FFTPlan3D&) = delete;

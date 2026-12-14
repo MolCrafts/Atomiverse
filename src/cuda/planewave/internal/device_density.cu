@@ -314,7 +314,8 @@ DeviceDensity::DeviceDensity(
       fft_(grid.modes.nx, grid.modes.ny, grid.modes.nz),
       xc_fft_(cpu::pw::internal::xc_quadrature_dimension(grid.modes.nx, gga_),
               cpu::pw::internal::xc_quadrature_dimension(grid.modes.ny, gga_),
-              cpu::pw::internal::xc_quadrature_dimension(grid.modes.nz, gga_)) {
+              cpu::pw::internal::xc_quadrature_dimension(grid.modes.nz, gga_),
+              nullptr, FFTPlan3D::Transforms::real) {
     if (pulay_depth < 1)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: pulay_depth must be >= 1");

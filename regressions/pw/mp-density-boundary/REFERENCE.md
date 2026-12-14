@@ -700,3 +700,64 @@ one MPI rank and one thread each for OpenMP, OpenBLAS and MKL.
 | minus-xx | 5.4918 / 0.5858 / 0.5479 | 9.37x faster than QE | 10.02x faster than QE | 1.07x faster than CPU |
 
 The whole-process target of 2.00x faster than CPU remains open on all cells.
+
+### CUDA FFT plans and shared Γ workspace
+
+The padded XC grid transforms real spin densities and potentials. Its
+Hermitian half spectrum has (⌊Nx/2⌋ + 1) Ny Nz entries. Only D2Z and Z2D
+plans are needed there, including for the real gradient and flux fields.
+The base grid still has a Z2Z plan for paired spin projection. The separate
+batched inverse Z2Z plan transforms the packed orbital pair ψα + iψβ. As
+in QE 7.6 `PW/src/sum_band.f90` (`sum_band_gamma`), the two real orbitals
+contribute separately weighted squares. Neither the signed weights nor
+the O(B N log N) orbital transform work changes for B bands and N points.
+
+Both the WHILE body and the final refresh order the batched real symmetric
+solve, Ritz check, orbital packing and inverse FFT on one stream. The
+eigenvectors and orbital grid remain separate from scratch. If cuSOLVER
+requests S bytes and cuFFT requests F bytes, one device allocation of
+max(S, F, 1) bytes suffices because packing consumes the solved vectors
+before the FFT begins. Both graph executables and the plan are destroyed
+before the allocation is freed. No allocation or host decision enters SCF.
+
+Tack A100 job `c-f0e76092-c74` passed 61 scoped tests. The reference,
+expanded and compressed cells converged in 18, 18 and 19 iterations.
+Clipping the compressed density exhausted 250 iterations with 35 late
+alpha sign crossings at point 7844. The five signed CPU solves had Ritz
+residuals below 8.90e−11 Ha. The fixed-basis xx derivatives were
+−0.0452796160072 on CPU and −0.0452796160067 eV/Å³ on CUDA.
+
+Across all nine samples, errors against live QE 7.6 on either backend
+were below 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr across nine forces
+and 1.475e−6 eV/Å³ across six stresses. CUDA differences from CPU were
+below 4.89e−15, 1.42e−13 and 1.18e−13 in the same units. The files
+`tensor/workspace-qe-pins.json`, `tensor/workspace-diagnostics.json`
+and `tensor/workspace-measurements.jsonl` record the input and output
+hashes, controls, component values and individual timings.
+
+Whole-process medians in seconds use three independent launches per cell,
+one MPI rank and one thread each for OpenMP, OpenBLAS and MKL.
+
+| Cell | QE / CPU / CUDA (s) | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- | --- |
+| reference | 5.6213 / 0.5503 / 0.5096 | 10.22x faster than QE | 11.03x faster than QE | 1.08x faster than CPU |
+| plus-xx | 5.5376 / 0.5591 / 0.5222 | 9.90x faster than QE | 10.60x faster than QE | 1.07x faster than CPU |
+| minus-xx | 5.6208 / 0.5751 / 0.5368 | 9.77x faster than QE | 10.47x faster than QE | 1.07x faster than CPU |
+
+CUDA remains below the target of 2.00x faster than CPU on all three cells.
+
+In three separate instrumented reference launches with lazy CUDA module
+loading, median context initialization took 199.11 ms. Host preparation
+overlapped it and the join took 0.34 ms. Density setup took 6.57 ms,
+cuSOLVER setup and workspace sizing 0.79 ms, orbital FFT setup including
+scratch allocation 0.94 ms, graph capture 42.49 ms and SCF through
+retrieval 20.66 ms. The two graph instantiations each took under 0.73 ms.
+Wall time was 486 ms at the median. About 200 ms fell outside the measured
+stages, including process teardown. The loader reported about 2.76 million
+cycles at startup. These intervals include instrumentation and do not
+replace the production timings above.
+
+On this grid S was 2,824,096 bytes and F was zero, so workspace sharing
+saved no bytes here. Eliminating FFT setup alone cannot close the measured
+gap. A separate negative build made both complex calls on a real-only
+plan silently return. The FFT round-trip unit caught both missing errors.
