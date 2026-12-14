@@ -37,64 +37,6 @@ __device__ constexpr double kSpinDensMin = 1e-15; // per-spin density floor
 // Slater exchange constant C_x = (3/4)(3/π)^{1/3}.
 __device__ constexpr double kCx = 0.7385587663820224;
 
-// VWN5 channels {A, x0, b, c}, Hartree convention (A_Ha = A_Ry/2). Held as
-// scalars rather than a struct so no aggregate device global is needed.
-// Paramagnetic (ζ = 0), ferromagnetic (ζ = 1), spin-stiffness α_c.
-__device__ constexpr double kVwnP_A = 0.0310907;
-__device__ constexpr double kVwnP_X0 = -0.10498;
-__device__ constexpr double kVwnP_B = 3.72744;
-__device__ constexpr double kVwnP_C = 12.9352;
-__device__ constexpr double kVwnF_A = 0.01554535;
-__device__ constexpr double kVwnF_X0 = -0.32500;
-__device__ constexpr double kVwnF_B = 7.06042;
-__device__ constexpr double kVwnF_C = 18.0578;
-__device__ constexpr double kVwnA_A = -1.0 / (6.0 * kPi * kPi);
-__device__ constexpr double kVwnA_X0 = -0.0047584;
-__device__ constexpr double kVwnA_B = 1.13107;
-__device__ constexpr double kVwnA_C = 13.0045;
-// f''(0) = 4 / (9 (2^{1/3} − 1)) — spin-interpolation second derivative.
-// Numeric value matches CPU `4.0 / (9.0 * (pow(2,1/3) - 1))` to double.
-__device__ constexpr double kFppZero = 1.7099209341613654;
-
-/// F(x) = A { ln(x²/X) + 2b/Q atan(Q/(2x+b))
-///          − b x0/X(x0) [ ln((x−x0)²/X) + 2(b+2x0)/Q atan(Q/(2x+b)) ] }
-/// with X(x) = x² + bx + c, Q = √(4c − b²).
-__device__ __forceinline__ double vwn5_F(double x, double A, double x0,
-                                         double b, double c) {
-    const double X = x * x + b * x + c;
-    const double X0 = x0 * x0 + b * x0 + c;
-    const double Q = sqrt(4.0 * c - b * b);
-    const double atanQ = atan2(Q, 2.0 * x + b);
-
-    const double term1 = log(x * x / X);
-    const double term2 = 2.0 * b / Q * atanQ;
-    const double term3 =
-        -b * x0 / X0
-        * (log((x - x0) * (x - x0) / X) + 2.0 * (b + 2.0 * x0) / Q * atanQ);
-
-    return A * (term1 + term2 + term3);
-}
-
-/// dF/dx. The identity (2x+b)² + Q² = 4X collapses both arctan derivatives,
-/// so Q never appears — the same simplification the CPU function uses.
-__device__ __forceinline__ double vwn5_dFdx(double x, double A, double x0,
-                                            double b, double c) {
-    const double X = x * x + b * x + c;
-    const double X0 = x0 * x0 + b * x0 + c;
-
-    const double dterm1 = 2.0 / x - (2.0 * x + b) / X;
-    const double dterm2 = -4.0 * b / (4.0 * X);
-    const double fac = -b * x0 / X0;
-    const double dlog = 2.0 / (x - x0) - (2.0 * x + b) / X;
-    const double datan = -4.0 * (b + 2.0 * x0) / (4.0 * X);
-    const double dterm3 = fac * (dlog + datan);
-
-    return A * (dterm1 + dterm2 + dterm3);
-}
-
-/// VWN5 correlation at ζ = 0 (spin-unpolarized), matching
-/// `vwn5_correlation(rho/2, rho/2, ...)` in xc_functional.cpp.
-///
 /// At ζ = 0 the CPU evaluates f(0) = 0, f'(0) = 0 and ζ⁴ = 0 **exactly** in
 /// IEEE arithmetic, so `ac·f/f''(0)·(1−ζ⁴)`, `(ecF−ecP)·f·ζ⁴` and ∂ε_c/∂ζ are
 /// all exactly zero: the ferromagnetic and spin-stiffness channels cancel out
@@ -109,51 +51,10 @@ vwn5_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
     const double rs = pow(3.0 / (4.0 * kPi * rho), 1.0 / 3.0);
     const double x = sqrt(rs);
 
-    ec = vwn5_F(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C);
+    constexpr auto para = electronic::internal::kVwnPara;
+    ec = para.energy(x);
     // (r_s/3)·∂ε_c/∂r_s = (x/6)·∂ε_c/∂x because x = √r_s.
-    vc_a = ec - x / 6.0 * vwn5_dFdx(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C);
-}
-
-/// Full spin-polarized VWN5 correlation — `vwn5_correlation` twin.
-__device__ __forceinline__ void vwn5_correlation_spin(double rho_a,
-                                                      double rho_b, double& ec,
-                                                      double& vc_a,
-                                                      double& vc_b,
-                                                      double minority) {
-    const bool endpoint = rho_b == 0;
-    rho_a = fmax(rho_a, kSpinDensMin);
-    rho_b = fmax(rho_b, kSpinDensMin);
-
-    const double rho = rho_a + rho_b;
-    const double rs = pow(3.0 / (4.0 * kPi * rho), 1.0 / 3.0);
-    const double x = sqrt(rs);
-    const double zeta = (rho_a - rho_b) / rho;
-
-    const double za = 1 + zeta, zb = endpoint ? 2 * rho_b / rho : 1 - zeta;
-    const double root_a = cbrt(za), root_b = cbrt(zb);
-    const double denom = 2 * (cbrt(2.) - 1);
-    const double fz = (za * root_a + zb * root_b - 2) / denom;
-    const double dfz = (4. / 3.) * (root_a - root_b) / denom;
-    using electronic::internal::VwnSpin;
-    const VwnSpin spin{zeta, fz, dfz, kFppZero};
-    const VwnSpin::Channels energy{
-        vwn5_F(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
-        vwn5_F(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
-        vwn5_F(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)};
-    const VwnSpin::Channels radial{
-        vwn5_dFdx(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
-        vwn5_dFdx(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
-        vwn5_dFdx(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)};
-    double dec_dx;
-    ec = spin.evaluate(x, energy, radial, vc_a, vc_b, dec_dx);
-    if (minority >= 0)
-        return;
-    using electronic::internal::vwn5_curvature;
-    vc_a += minority * spin.minority_slope(
-        rho, x, zb, root_a, root_b, dec_dx, energy, radial,
-        {vwn5_curvature(x, kVwnP_A, kVwnP_X0, kVwnP_B, kVwnP_C),
-         vwn5_curvature(x, kVwnF_A, kVwnF_X0, kVwnF_B, kVwnF_C),
-         vwn5_curvature(x, kVwnA_A, kVwnA_X0, kVwnA_B, kVwnA_C)});
+    vc_a = ec - x / 6.0 * para.radial(x);
 }
 
 /// One grid point: V_xc and ε_xc from the total density (restricted, ζ = 0).
@@ -211,8 +112,11 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
     const bool swap = ra == 0;
     const double first = swap ? rb : ra, second = swap ? ra : rb;
     const double minority = fmin(0., swap ? ra_raw : rb_raw);
-    double ec, va, vb;
-    vwn5_correlation_spin(first, second, ec, va, vb, minority);
+    double va, vb, slope;
+    const double ec = electronic::internal::VwnSpin::correlation<true>(
+        first, second, va, vb, minority < 0 ? &slope : nullptr);
+    if (minority < 0)
+        va += minority * slope;
     const double exchange = -cbrt(2.) * kCx;
     const double ex_a = exchange * cbrt(first), ex_b = exchange * cbrt(second);
     va += (4. / 3.) * ex_a;

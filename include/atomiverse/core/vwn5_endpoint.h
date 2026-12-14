@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_VWN_HD __host__ __device__
 #else
@@ -8,17 +10,42 @@
 
 namespace ATV::electronic::internal {
 
-ATV_VWN_HD inline double vwn5_curvature(double root, double amplitude,
-                                        double shift, double linear,
-                                        double constant) {
-    const double base = root * root + linear * root + constant;
-    const double factor = -linear * shift / (shift * shift + linear * shift + constant);
-    const auto term = [&](double offset) {
-        return -2 / ((root - offset) * (root - offset)) - 2 / base
-               + 2 * (root + linear + offset) * (2 * root + linear) / (base * base);
-    };
-    return amplitude * (term(0) + factor * term(shift));
-}
+// VWN Padé channel at x = sqrt(r_s). A is in Hartree (libxc maple/vwn.mpl).
+struct VwnChannel {
+    double A, x0, b, c;
+
+    ATV_VWN_HD double energy(double x) const {
+        const double X = x * x + b * x + c;
+        const double X0 = x0 * x0 + b * x0 + c;
+        const double Q = sqrt(4.0 * c - b * b);
+        const double angle = atan2(Q, 2.0 * x + b);
+        return A * (log(x * x / X) + 2.0 * b / Q * angle
+                    - b * x0 / X0
+                          * (log((x - x0) * (x - x0) / X)
+                             + 2.0 * (b + 2.0 * x0) / Q * angle));
+    }
+
+    ATV_VWN_HD double radial(double x) const {
+        // (2x+b)^2 + Q^2 = 4X cancels Q in the arctan derivatives.
+        const double X = x * x + b * x + c;
+        const double X0 = x0 * x0 + b * x0 + c;
+        const double dlog = 2.0 / (x - x0) - (2.0 * x + b) / X;
+        return A * (2.0 / x - (2.0 * x + b) / X - b / X
+                    - b * x0 / X0 * (dlog - (b + 2.0 * x0) / X));
+    }
+
+    ATV_VWN_HD double curvature(double x) const {
+        const double X = x * x + b * x + c;
+        const double X0 = x0 * x0 + b * x0 + c;
+        const auto term = [&](double offset) {
+            return -2 / ((x - offset) * (x - offset)) - 2 / X
+                   + 2 * (x + b + offset) * (2 * x + b) / (X * X);
+        };
+        return A * (term(0) - b * x0 / X0 * term(x0));
+    }
+};
+
+inline constexpr VwnChannel kVwnPara{0.0310907, -0.10498, 3.72744, 12.9352};
 
 struct VwnSpin {
     double zeta, fz, dfz, fpp_zero;
@@ -27,14 +54,42 @@ struct VwnSpin {
         double para, ferro, spin;
     };
 
-    ATV_VWN_HD double evaluate(double root, Channels energy, Channels radial,
-                               double& alpha, double& beta, double& dec_dx) const {
-        const double epsilon = interpolate(energy);
-        dec_dx = interpolate(radial);
-        const double common = epsilon - root / 6.0 * dec_dx;
-        const double angular = angular_derivative(energy);
-        alpha = common - (zeta - 1.0) * angular;
-        beta = common - (zeta + 1.0) * angular;
+    // Energy per electron and both potentials. Only the signed continuation
+    // needs the mixed derivative at the empty beta channel.
+    template <bool lsda>
+    ATV_VWN_HD static double correlation(double ra, double rb, double& alpha,
+                                         double& beta, double* slope = nullptr) {
+        constexpr double pi = 3.14159265358979323846;
+        constexpr double floor = 1e-15; // libxc per-spin density threshold
+        const double up = ra < floor ? floor : ra;
+        const double down = rb < floor ? floor : rb;
+        const double rho = up + down;
+        const double x = sqrt(pow(3.0 / (4.0 * pi * rho), 1.0 / 3.0));
+        const double z = (up - down) / rho;
+        // Avoid cancellation in 1 ± z at an empty LSDA channel. Hybrid
+        // functionals retain the original spin interpolation.
+        const double za = lsda && ra == 0 ? 2 * up / rho : 1 + z;
+        const double zb = lsda && rb == 0 ? 2 * down / rho : 1 - z;
+        const double a13 = z == 0 ? 1 : cbrt(za);
+        const double b13 = z == 0 ? 1 : cbrt(zb);
+        constexpr double denom = 2 * (1.2599210498948732 - 1); // 2(cbrt(2)-1)
+        const VwnSpin spin{z, (za * a13 + zb * b13 - 2) / denom,
+                           (4.0 / 3.0) * (a13 - b13) / denom, 8 / (9 * denom)};
+        constexpr auto p = kVwnPara;
+        constexpr VwnChannel f{0.01554535, -0.32500, 7.06042, 18.0578};
+        constexpr VwnChannel a{-1.0 / (6.0 * pi * pi), -0.0047584, 1.13107,
+                               13.0045};
+        const Channels energy{p.energy(x), f.energy(x), a.energy(x)};
+        const Channels radial{p.radial(x), f.radial(x), a.radial(x)};
+        const double epsilon = spin.interpolate(energy);
+        const double dec_dx = spin.interpolate(radial);
+        const double common = epsilon - x / 6.0 * dec_dx;
+        const double angular = spin.angular_derivative(energy);
+        alpha = common - (z - 1.0) * angular;
+        beta = common - (z + 1.0) * angular;
+        if (slope)
+            *slope = spin.minority_slope(rho, x, zb, a13, b13, dec_dx, energy, radial,
+                                    {p.curvature(x), f.curvature(x), a.curvature(x)});
         return epsilon;
     }
 
