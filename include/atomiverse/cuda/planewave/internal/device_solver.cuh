@@ -257,9 +257,9 @@ class DeviceBandSolver {
   private:
     FinalBandStatus copy_final_bands(FinalBandDestination,
                                      std::span<const AccReal> eigenvalues);
-    /// H·ψ for one device vector (cuFFT + V_eff + KB projectors).
+    /// H·ψ for a device band block (cuFFT + V_eff + KB projectors).
     void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
-                 int columns = 1);
+                 int columns);
     void ensure_subspace_capacity(int ng, int cap);
     /// Release the packed per-k tables and null the views into them.
     void free_tables();

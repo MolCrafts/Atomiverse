@@ -695,9 +695,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
-        internal::RestrictedBands bands;
-        bands.energies.resize(n_kpts);
-        AccReal e_band = 0;
+        internal::RestrictedBands bands(n_kpts);
         int iter_log = 0;
 
         reset_built_driver_();
@@ -793,7 +791,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                            smear_kind, mp_order);
 
                 density_->begin(ws);
-                e_band = 0;
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
                     ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
@@ -805,10 +802,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& occ = bands.occupations[ik];
                     const int nb = static_cast<int>(occ.size());
-                    for (int b = 0; b < nb; ++b)
-                        e_band += weight * ws.eigenvalues[b]
-                                  * occ[static_cast<std::size_t>(b)];
-
                     density_->accumulate_kpoint(ws, weight, nb, occ.data());
                 }
                 ws.bind(saved_point);
@@ -817,8 +810,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 if (layout.active) {
                     MPI_Allreduce(MPI_IN_PLACE, density_->accumulation(), ws.nr,
                                   mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
-                    MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(),
-                                  MPI_SUM, MPI_COMM_WORLD);
                 }
 #endif
             },
@@ -827,7 +818,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 // Band energies and potentials were formed at the input
                 // density; finish() replaces rho_G with the mixed update.
                 const auto terms = internal::iteration_energy(
-                    ws, e_band, prob.ions.ew_total, vol_bohr);
+                    ws, bands.energy_ha, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
                 loop_converged_ =
                     convergence.step(residual) && final_accuracy && !predict;
@@ -838,17 +829,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     predict = false;
                 else if (predict && delta_v.empty() && residual <= AccReal(1e-7))
                     anchor = true;
-                const AccReal e_ent_ha = -degauss_ha * bands.entropy;
-                const AccReal e_ha = terms.total + e_ent_ha;
-                publish_metrics(e_ha, residual, iter_log);
-                result_.energy_ha = static_cast<double>(e_ha);
-                result_.energy =
-                    result_.energy_ha / qe_units::rydberg_to_hartree;
-                result_.e_fermi =
-                    static_cast<double>(bands.mu_ha) / qe_units::rydberg_to_hartree;
-                result_.n_elec_occ = static_cast<double>(bands.n_occ);
-                result_.e_entropy = static_cast<double>(e_ent_ha)
-                                    / qe_units::rydberg_to_hartree;
+                bands.publish(result_, terms.total);
+                publish_metrics(result_.energy_ha, residual, iter_log);
 
                 internal::log_iteration_energy(terms, ws, prob.ions.ew_total,
                                                iter_log);

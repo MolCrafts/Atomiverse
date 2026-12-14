@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -54,9 +55,11 @@ void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
     }
     mu_ha = electronic::find_fermi_level(spectrum, band_weights, electrons,
                                          width_ha, kind, order);
-    n_occ = entropy = 0;
+    AccReal entropy = 0;
+    n_occ = energy_ha = 0;
     occupations.resize(energies.size());
-    // Preserve the per-k reduction order for both thermodynamic sums.
+    // Every rank has the full spectrum after the k-point gather. Sum in
+    // mesh order here so the density stage only reduces the density.
     for (std::size_t k = 0; k < energies.size(); ++k) {
         const auto& row = energies[k];
         auto fill = electronic::fill_occupations(
@@ -65,7 +68,18 @@ void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
         occupations[k] = std::move(fill.occ);
         n_occ += fill.n_occ;
         entropy += fill.entropy;
+        for (std::size_t b = 0; b < row.size(); ++b)
+            energy_ha += weights[k] * row[b] * occupations[k][b];
     }
+    entropy_energy_ha = -width_ha * entropy;
+}
+
+void RestrictedBands::publish(PWResult& result, AccReal ks_energy_ha) const {
+    result.energy_ha = ks_energy_ha + entropy_energy_ha;
+    result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
+    result.e_fermi = mu_ha / qe_units::rydberg_to_hartree;
+    result.n_elec_occ = n_occ;
+    result.e_entropy = entropy_energy_ha / qe_units::rydberg_to_hartree;
 }
 
 namespace {

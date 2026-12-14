@@ -492,10 +492,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     cpu::pw::internal::ConvergenceCheck conv{AccReal(tol), 2};
 
     // Cross-phase scalars retain the original association and spin bookkeeping.
-    AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
-    AccReal mu_ha = 0;
-    cpu::pw::internal::RestrictedBands bands;
+    AccReal e_band = 0;
+    cpu::pw::internal::RestrictedBands bands(
+        use_smear && !spin_polarized ? n_kpts : 0);
     if (spin_polarized && use_smear) {
+        AccReal mu_ha = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
         loop_->veff = [&](int iter) {
@@ -660,7 +661,6 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         };
         drive_stages_(ctx, device, budget);
     } else if (use_smear) {
-        bands.energies.resize(n_kpts);
         loop_->veff = [&](int) {
             den.hartree();
             den.exchange_correlation();
@@ -693,17 +693,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             bands.fill(prob.mesh.kg.weights, n_elec, degauss_ha, smear_kind,
                        mp_order);
             den.zero_accumulator();
-            e_band = 0;
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.load_ritz(ik);
                 const AccReal weight =
                     prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                 const auto& occ = bands.occupations[ik];
-                const auto& ev = bands.energies[ik];
                 const int nb = static_cast<int>(occ.size());
-                for (int b = 0; b < nb; ++b)
-                    e_band += weight * ev[static_cast<std::size_t>(b)]
-                              * occ[static_cast<std::size_t>(b)];
                 solver.accumulate_density(weight, omega_bohr, occ.data(), nb);
             }
         };
@@ -714,24 +709,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             ws.E_xc = AccReal(s.e_xc);
 
             const auto terms = cpu::pw::internal::combine_energy_terms(
-                e_band, AccReal(s.e_h), AccReal(s.e_xc_int), AccReal(s.e_loc),
-                ws.E_xc, prob.ions.ew_total);
-            // Mermin free energy: F = E_KS − σ · S  (σ = degauss in Ha).
-            const AccReal e_ent_ha = -degauss_ha * bands.entropy;
-            const AccReal e_ha = terms.total + e_ent_ha;
-
+                bands.energy_ha, AccReal(s.e_h), AccReal(s.e_xc_int),
+                AccReal(s.e_loc), ws.E_xc, prob.ions.ew_total);
             cpu::pw::internal::log_iteration_energy(terms, ws,
                                                     prob.ions.ew_total, iter);
 
             result_.iterations = iter + 1;
-            result_.energy_ha = static_cast<double>(e_ha);
-            result_.energy =
-                result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
-            result_.e_fermi = static_cast<double>(bands.mu_ha)
-                              / cpu::pw::qe_units::rydberg_to_hartree;
-            result_.n_elec_occ = static_cast<double>(bands.n_occ);
-            result_.e_entropy = static_cast<double>(e_ent_ha)
-                                / cpu::pw::qe_units::rydberg_to_hartree;
+            bands.publish(result_, terms.total);
 
             this->metrics_.residual = s.resid;
             loop_->gate = conv.step(AccReal(s.resid)) && target == final_target;

@@ -22,17 +22,24 @@
 namespace ATV {
 namespace cpu {
 namespace pw {
+struct PWResult;
 namespace internal {
 
 // Restricted SCF uses one chemical potential across the entire k mesh.
 // Occupations exclude k weights, which enter the density and band sum once.
 struct RestrictedBands {
     std::vector<std::vector<AccReal>> energies, occupations;
-    AccReal mu_ha = 0, n_occ = 0, entropy = 0;
+    AccReal energy_ha = 0;
+
+    explicit RestrictedBands(std::size_t points) : energies(points) {}
 
     void store(int point, const xt::xarray<AccReal>& eigenvalues, int bands);
     void fill(std::span<const AccReal> weights, int electrons, AccReal width_ha,
               electronic::Smearing kind, int order);
+    void publish(PWResult& result, AccReal ks_energy_ha) const;
+
+  private:
+    AccReal mu_ha = 0, n_occ = 0, entropy_energy_ha = 0;
 };
 
 struct PWWorkspace {
