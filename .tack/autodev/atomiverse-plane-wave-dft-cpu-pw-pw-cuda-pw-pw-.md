@@ -7,11 +7,11 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 · 2026-12-14 · Census at `c57846220`, after rank 1: **45 open** = one kept
-continuation plus **44 pending**. Retain 42 unresolved slugs, including
-the two blocked items once each. Add independent-axis grids, explicit
-weighted points and automatic symmetry reduction. Exclude delivered PRs
-#32–36 even where dev still shows the gap; consume their work, not a rewrite.
+Wave 2 · 2026-12-14 · `dev` at `8a28a3bb8`: **49 open** = one kept
+continuation plus **48 pending**. The 44 carried ranks include the two
+blocked stress branches once each. New: legacy NC input, independent
+density cutoff, same-element species and bare Coulomb ions. Exclude the
+completed f-projector work and PRs #32–36, even if absent from dev.
 
 **Continue first:** `pw-d2-dispersion` stays in `## in_progress` on
 `autodev/pw-d2-dispersion` at `5576292b0`. Create the missing skew displaced
@@ -42,11 +42,22 @@ Fortran paths refer to QEF/q-e `qe-7.6/PW/src/` unless
 qualified. Source checked at tag `qe-7.6` (`9f93dde`). For this wave use
 one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1. Run
 `/usr/local/bin/pw.x -in qe.in` in each variant directory and the matching
-`./periodic_d2_bench` or `./nc_f_bench` with `--backend cpu|cuda --input qe.in`
-(planned interfaces; build the f driver outside the common harness).
-Pin raw QE output offline. Require nonzero correction signals and compare
-on/off differences as well as absolute totals under the same gates.
+`./periodic_d2_bench` or `./nc_upf_v1_bench` with `--backend cpu|cuda --input qe.in`
+(planned interfaces; build the legacy reader driver outside the common harness).
+Pin raw QE output offline. For D2 check nonzero on/off differences as well
+as absolute totals. For rank 1 compare both file encodings to live QE.
 
+1. `pw-nc-upf-v1` (cpu, cuda) — Read positional scalar NC UPF v1 directly
+   through the existing builtin provider. Despite its name, `read_upf_v1`
+   requires XML attributes at `src/cpu/planewave/internal/upf_reader.cpp:179`
+   and on beta records. Follow `upflib/read_upf_v1.f90:read_pseudo_header`,
+   `read_pseudo_nl` and `read_pseudo_pswfc`: preserve projector lengths,
+   symmetric sparse DIJ, orbitals and units. Reject malformed or unsupported
+   channels. Own only that reader, its registered `test_upf_reader.cpp`,
+   `regressions/pw/nc-upf-v1/` and `tools/qe_oracle/inputs/pw-nc-upf-v1/`.
+   Use displaced skew PBE Si₂ at Γ and 2×2×2 with equivalent positional
+   and XML files, nonzero off-diagonal coupling, forces and shear. Time
+   direct v1 solves, not preconversion; verify CUDA consumes the same data.
 2. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
@@ -215,6 +226,21 @@ on/off differences as well as absolute totals under the same gates.
     multiplicities, reconstructed density and rotated vector/tensor sums
     against a full mesh. Break the symmetry and check the stars change.
     Supplying a manually reduced list does not implement symmetry discovery.
+46. `pw-density-cutoff` (cpu, cuda) — Match `input.f90:set_cutoff` for
+    explicit `ecutrho`. `internal/pw_setup.cpp:467` fixes the density sphere
+    to four times the wavefunction cutoff. Hold `ecutwfc` fixed and verify
+    default and enlarged density mode sets, FFT maps, XC and derivatives
+    on a skew NC cell. Padding the same retained sphere is not sufficient.
+47. `pw-same-element-species` (cpu, cuda) — Match `input.f90:pos_iosys`
+    species labels independently of Z. `internal/nc_potential.cpp:41`
+    rejects a second potential for one element. Use distinct scalar NC
+    files for two Si labels, swap assignments and permute rows; check the
+    energy change, tag-resolved forces and stress without inventing Z values.
+48. `pw-bare-coulomb-ions` (cpu, cuda) — Match the `tcoulombp` branches of
+    `upflib/vloc_mod.f90:vloc_of_g` and `dvloc_of_g`. The smooth-origin
+    provider contract cannot represent a singular point ion by sampling.
+    Pin displaced periodic H₂ at two cutoffs with QE reporting a 1/r pseudo;
+    check the zero mode, Ewald cancellation, force and shear against live QE.
 
 ## in_progress
 
