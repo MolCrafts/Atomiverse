@@ -7,11 +7,11 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 1 · 2026-12-14 · dev `86decbd0c` · **55 pending** after ranks 1–2 moved.
-Six PR continuations take precedence over 48 carried gaps and one additional
-BLYP gap. Count the two blocked stress branches once each. PR #32 closes
-the nonzero KB force pin. The newer in_progress rule supersedes historical
-done entries for PRs #33–38.
+Wave 2 · 2026-12-15 · dev `14ea0e16b` · **57 open**. Ranks 1–7 are
+in progress, followed by 49 carried gaps and one additional QE kinetic
+functional. Count each blocked stress continuation once. PR #32 and
+`pw-pw86pbe` have cleared their gates and are excluded. The current
+in_progress rule supersedes historical done entries for PRs #33–38.
 
 Use Tack/Lavas A100 sm_80 for all execution. Match input, MPI ranks, OpenMP
 and BLAS threads across live QE 7.6, CPU and CUDA. Record fresh cold and
@@ -24,39 +24,49 @@ workflow judges speed. Document equations, cost and equivalence for new
 algorithms. Analytic tensors require zero strain fallback, full-SCF strain
 and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
 
-3. `pw-mp-density-boundary` (cpu, cuda) — PR #34, `autodev/pw-mp-density-boundary`
+1. `pw-nc-upf-v1` (cpu, cuda) — In progress this wave on
+   `autodev/pw-nc-upf-v1` at `2325559c3`. CPU was 1.18x slower than QE
+   and CUDA was 1.95x faster than CPU on coupled positional Si₂ at Γ and
+   2×2×2. Keep the full-D and diagonal v1/XML controls. Already assigned.
+2. `pw-mp-density-boundary` (cpu, cuda) — PR #34, `autodev/pw-mp-density-boundary`
    at `40670ab32`. CUDA was 1.02x faster than CPU. Retain skew MP1 H₃
    and both ±0.002 xx strains, signed LSDA derivatives and joint convergence.
-4. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
+   This wave's independent continuation owns only CUDA GammaMp, DeviceDensity,
+   LSDA kernels, their existing unit files and `regressions/pw/mp-density-boundary/`.
+   Leave rank 1's solver, virial, CPU and build files untouched. Profile
+   fresh-process setup including FFT plans and diagonalization workspace.
+   Repeat `compare_cuda.py` on one rank and one thread per library, keeping
+   startup in the measured time and checking each strain separately.
+3. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
    at `a18c0949e`. CUDA was 1.03x faster than CPU. Recheck Si₂ and H₃
    separately and trace Davidson, occupation and final-state residency.
-5. `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc` at `9495ac014`.
+4. `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc` at `9495ac014`.
    CUDA was 1.76x faster than CPU. Preserve core XC, forces and virial
    on the matched NLCC inputs and controls.
-6. `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`
+5. `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`
    at `5097c9929`. CUDA was 1.19x faster than CPU. Retain l=3 harmonics,
    radial derivatives and the independent projector controls.
-7. `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`
+6. `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`
    at `9a7ac8038`. CUDA was 1.50x faster than CPU on skew SiC. Retain
    the water image, cutoff, shear and dispersion-off controls.
-8. `pw-periodic-dispersion` (cpu, cuda) — PR #36, `autodev/pw-periodic-dispersion`
+7. `pw-periodic-dispersion` (cpu, cuda) — PR #36, `autodev/pw-periodic-dispersion`
    at `12566a8eb`. CUDA was 1.63x faster than CPU. Preserve periodic D3
    coordination derivatives and the branch's matched QE matrix.
 
-For ranks 3–8 only CUDA speed remains open. Keep the CPU reference fixed.
+For ranks 2–7 only CUDA speed remains open. Keep the CPU reference fixed.
 After qualification update the existing PR, mark it ready and comment the
 new numbers. Do not open duplicate PRs.
 
-9. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
+8. `pw-analytic-stress-cuda-gamma-uks-fd` (cuda) — Requalify
    `autodev/pw-analytic-stress-cuda-gamma-uks-fd` at `e110193ad` after
    device residency is restored. The A100 trace found 1,826 D2H transfers
    and 1,570 stream synchronizations despite six passing live comparisons.
    Repeat the six live cases and trace the entire final sweep. Tensor-only
    residency and numerical agreement did not clear the previous trace.
-10. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
+9. `pw-analytic-stress-cuda-multik` (cuda) — Replace Γ-only assembly with
    weighted Bloch RKS/UKS tensors for fixed and FD fillings; include shifted
    and full meshes, one global μ when smeared, and nonlocal projectors.
-11. `pw-analytic-stress-cpu-empty-spin` (cpu) — Use `autodev/pw-analytic-stress-cpu-empty-spin`
+10. `pw-analytic-stress-cpu-empty-spin` (cpu) — Use `autodev/pw-analytic-stress-cpu-empty-spin`
    (no implementation delta at `60b3b120a`). Extend the fixed Γ LSDA
    exception in `src/cpu/planewave/pw_solver.cpp:1118` to general k and
    PBE-family fixed spins and nominally empty Gaussian channels. Distinguish
@@ -66,171 +76,171 @@ new numbers. Do not open duplicate PRs.
    Own separate `regressions/pw/empty-spin/` decks and pin script; no CUDA
    solver or PBE-family fixture edits. Compare `stress.f90:stress` and
    `stres_knl.f90:stres_knl` with spin-resolved `sum_band.f90:sum_band`.
-12. `pw-analytic-stress-cpu-mp` (cpu, cuda) — Continue
+11. `pw-analytic-stress-cpu-mp` (cpu, cuda) — Continue
    `autodev/pw-analytic-stress-cpu-mp` at `eac0d18ba` after reconciling
    PR #35's device residency and PR #34's signed-density XC. On dev, `pw_solver.cpp:1114`
    restricts analytic MP1 to PBE at actual Γ. Preserve
    the qualified CPU MP1 matrix and reproduce it on device, including signed
    occupations, shared μ and entropy. Recheck all 20 live cases and controls; CPU accuracy alone did not clear speed.
-13. `pw-anisotropic-k-mesh` (cpu, cuda) — Expose QE `K_POINTS automatic`
+12. `pw-anisotropic-k-mesh` (cpu, cuda) — Expose QE `K_POINTS automatic`
    dimensions and independent half shifts (`setup.f90:552`). The internal
    generator accepts them but `pw_setup.cpp:561` repeats one integer and
    `:591` checks its cube. Pin 2×3×1 with 1 0 1 shifts and unshifted control;
    preserve fractional points under strain. This is input support, not the
-   analytic Bloch tensor of rank 10.
-14. `pw-explicit-k-weights` (cpu, cuda) — Accept QE `K_POINTS crystal`
+   analytic Bloch tensor of rank 9.
+13. `pw-explicit-k-weights` (cpu, cuda) — Accept QE `K_POINTS crystal`
    lists (`setup.f90:558`), not just the equal weights of `kpoint.cpp:12`.
    Check a non-grid list with unequal weights, a permutation and uniform
    rescaling. Use normalized weights throughout shared-μ filling, density,
    entropy and derivatives. This is distinct from fixed band populations.
-15. `pw-analytic-stress-cuda-gaussian` (cuda) — Gaussian RKS/UKS free-energy
+14. `pw-analytic-stress-cuda-gaussian` (cuda) — Gaussian RKS/UKS free-energy
    tensor at Γ and general k, not just smeared energies and numerical stress.
-16. `pw-analytic-stress-cuda-empty-spin` (cuda) — Match CPU endpoint and
+15. `pw-analytic-stress-cuda-empty-spin` (cuda) — Match CPU endpoint and
    finite spin-XC boundary derivatives without host numerical epilogues.
-17. `pw-uspp` (cpu, cuda) — Generalized overlap, augmentation charge and
+16. `pw-uspp` (cpu, cuda) — Generalized overlap, augmentation charge and
     potential, projector and augmentation derivatives; not UPF parsing alone.
-18. `pw-paw` (cpu, cuda) — PAW reconstruction, one-centre terms and their
+17. `pw-paw` (cpu, cuda) — PAW reconstruction, one-centre terms and their
     derivatives in addition to the ultrasoft machinery.
-19. `pw-periodic-hybrids` (cpu, cuda) — Periodic exact exchange including
+18. `pw-periodic-hybrids` (cpu, cuda) — Periodic exact exchange including
     k coupling, singularity treatment and derivatives for global and screened hybrids.
-20. `pw-noncollinear` (cpu, cuda) — Two-component spinors, vector
+19. `pw-noncollinear` (cpu, cuda) — Two-component spinors, vector
     magnetization and XC with a genuinely canted magnetic reference.
-21. `pw-soc` (cpu, cuda) — Fully relativistic spin-orbit projectors and
+20. `pw-soc` (cpu, cuda) — Fully relativistic spin-orbit projectors and
     derivatives on spinors; require an SOC-sensitive reference.
-22. `pw-periodic-meta-gga` (cpu, cuda) — Periodic kinetic-density dependent
+21. `pw-periodic-meta-gga` (cpu, cuda) — Periodic kinetic-density dependent
     XC operator and tensor, not just molecular functional support.
-23. `pw-hubbard` (cpu, cuda) — PW DFT+U with matched QE projectors and
+22. `pw-hubbard` (cpu, cuda) — PW DFT+U with matched QE projectors and
     occupation derivatives; GPW Mulliken results are not a PW pin.
-24. `pw-external-nc-cuda` (cuda) — Accept CPU's external scalar NC provider
+23. `pw-external-nc-cuda` (cuda) — Accept CPU's external scalar NC provider
     contract beyond builtins and qualify its off-diagonal KB tensor and forces.
-25. `pw-dfpt-mp` (cpu, cuda) — Replace probability-based response projectors
+24. `pw-dfpt-mp` (cpu, cuda) — Replace probability-based response projectors
     for signed MP occupations. The ground-state gate is necessary but cannot
     qualify response: require an independent QE phonon reference as well.
-26. `pw-cold-smearing` (cpu, cuda) — Add Marzari–Vanderbilt cold occupations
+25. `pw-cold-smearing` (cpu, cuda) — Add Marzari–Vanderbilt cold occupations
     and entropy (`Modules/wgauss.f90`, `Modules/w1gauss.f90`, index −1).
     Check a metal where Gaussian and cold fillings differ at equal width.
-27. `pw-constrained-spin-smearing` (cpu, cuda) — Support the two-Fermi-energy
+26. `pw-constrained-spin-smearing` (cpu, cuda) — Support the two-Fermi-energy
     branch of `weights.f90:weights` at fixed total magnetization. Verify both
     electron counts and distinct chemical potentials; multiplicity currently
     only seeds a shared-μ smeared calculation.
-28. `pw-tetrahedron-occupations` (cpu, cuda) — Implement `weights.f90:weights`
+27. `pw-tetrahedron-occupations` (cpu, cuda) — Implement `weights.f90:weights`
     tetrahedron integration on regular meshes. Qualify Blöchl, linear and
     optimized weights separately on a partially filled band, not by taking
     a small Gaussian width.
-29. `pw-periodic-xc-provider` (cpu, cuda) — Admit batched external XC in
+28. `pw-periodic-xc-provider` (cpu, cuda) — Admit batched external XC in
     PW with spin/sigma derivatives and matching energy-density units. Pin a
     provider-driven spin GGA against QE, proving the builtin was not used.
-30. `pw-standalone-pw92` (cpu, cuda) — Expose Slater/PW92 independently
+29. `pw-standalone-pw92` (cpu, cuda) — Expose Slater/PW92 independently
     of VWN5 and PBE. Re-pin displaced Si and spin-polarized H₃ with QE's
     printed XC identity and a VWN control. `regressions/pw/rks/REFERENCE.md:5`
     rejects the historical Si timing twins; PBE's internal PW92 is not LDA.
-31. `pw-nonlocal-correlation` (cpu, cuda) — Bring self-consistent vdW-DF
+30. `pw-nonlocal-correlation` (cpu, cuda) — Bring self-consistent vdW-DF
     and rVV10 to PW. Check each on a skew layered cell with nonzero
     interlayer force and shear; neither GPW nor pairwise D3 qualifies.
-32. `pw-explicit-band-occupations` (cpu, cuda) — Match QE `occupations='from_input'`
+31. `pw-explicit-band-occupations` (cpu, cuda) — Match QE `occupations='from_input'`
     at one k point with prescribed fractional spin-band weights. Preserve
     them through SCF and derivatives without a thermal entropy term; integer
     band counts and a fitted smearing width do not reproduce this contract.
-33. `pw-two-chemical-potentials` (cpu, cuda) — Match `gweights_twochem`
+32. `pw-two-chemical-potentials` (cpu, cuda) — Match `gweights_twochem`
     on an excited semiconductor with a prescribed conduction population.
     Check valence and conduction counts, separate chemical potentials and
     both entropy contributions; use an equilibrium control at equal total charge.
-34. `pw-fixed-charge` (cpu, cuda) — Support QE `tot_charge` in a periodic
+33. `pw-fixed-charge` (cpu, cuda) — Support QE `tot_charge` in a periodic
     cell with a compensating background. `src/cpu/planewave/internal/nc_potential.cpp:62`
     sums neutral valences and `src/cpu/planewave/internal/pw_setup.cpp:427`
     uses that count unchanged. Check neutral and oppositely charged displaced
     cells, N = ΣZval − charge, the G=0 convention and the volume derivative.
     Do not change ionic valences or fit a chemical potential to emulate charge.
-35. `pw-grand-canonical` (cpu, cuda) — Match `gweights_mix` at externally
+34. `pw-grand-canonical` (cpu, cuda) — Match `gweights_mix` at externally
     fixed μ with variable electron count. Establish a QE-supported electrostatic
     boundary and energy convention before pinning two potentials. Require a
     charge change and all six printed stresses, not a fixed-N replay.
-36. `pw-2d-coulomb-cutoff` (cpu, cuda) — Match `assume_isolated='2D'`
+35. `pw-2d-coulomb-cutoff` (cpu, cuda) — Match `assume_isolated='2D'`
     on a displaced polar slab at two vacuum heights. Include truncated
     Hartree, local ionic and Ewald terms and their derivatives. A larger
     three-dimensional vacuum box is not the same Hamiltonian.
-37. `pw-esm` (cpu, cuda) — Match `assume_isolated='esm'` at fixed charge
-    before coupling to rank 35. Compare vacuum and metallic boundaries on
+36. `pw-esm` (cpu, cuda) — Match `assume_isolated='esm'` at fixed charge
+    before coupling to rank 34. Compare vacuum and metallic boundaries on
     an asymmetric slab; require a nonzero image response. Do not substitute
     zeroes for any stress entries the oracle does not supply.
-38. `pw-ts-dispersion` (cpu, cuda) — Match `vdw_corr='TS'` with periodic
+37. `pw-ts-dispersion` (cpu, cuda) — Match `vdw_corr='TS'` with periodic
     density-dependent Hirshfeld volumes. Compare two inequivalent sites
     under displacement and shear; fixed free-atom coefficients do not qualify.
-39. `pw-mbd-dispersion` (cpu, cuda) — Match `vdw_corr='MBD'` on a periodic
+38. `pw-mbd-dispersion` (cpu, cuda) — Match `vdw_corr='MBD'` on a periodic
     molecular crystal. Resolve the many-body contribution against a pairwise
     control and verify the oracle build supplies all derivatives before pinning.
-40. `pw-xdm` (cpu, cuda) — Match `vdw_corr='xdm'` with identical functional,
+39. `pw-xdm` (cpu, cuda) — Match `vdw_corr='xdm'` with identical functional,
     damping parameters and free-atom data. Require a live correction-on/off
     pair, not the reimplementation pins flagged in roadmap §7.
-41. `pw-slab-electric-field` (cpu, cuda) — Match `tefield` and `dipfield`
+40. `pw-slab-electric-field` (cpu, cuda) — Match `tefield` and `dipfield`
     on an asymmetric slab, with the sawtooth discontinuity in vacuum.
     Compare opposite fields and dipole correction on/off. See `v_of_rho.f90:93`
     and `forces.f90:281`. Require six live printed stresses; distinguish
     the printed tensor from a full field derivative. Not Berry enthalpy.
-42. `pw-dfpt-cuda` (cuda) — Match CPU fixed/FD/Gaussian Γ and finite-q
+41. `pw-dfpt-cuda` (cuda) — Match CPU fixed/FD/Gaussian Γ and finite-q
     response separately from signed MP. Require independent dynamical
     matrices from QE phonons in addition to the ground-state gate.
-43. `pw-bands-dos-cuda` (cuda) — Reuse accepted PW state for device NSCF
+42. `pw-bands-dos-cuda` (cuda) — Reuse accepted PW state for device NSCF
     bands and DOS; compare spin-resolved eigenvalues and integrated counts
     on matched meshes, not only gap character.
-44. `pw-berry-cuda` (cuda) — Reuse converged orbitals for string overlaps;
+43. `pw-berry-cuda` (cuda) — Reuse converged orbitals for string overlaps;
     match QE polarization changes modulo the polarization quantum.
-45. `pw-mlwf-cuda` (cuda) — Match CPU localized-orbital centers modulo
+44. `pw-mlwf-cuda` (cuda) — Match CPU localized-orbital centers modulo
     lattice translations and spreads with independent QE-linked Wannier
-    evidence. No implicit second SCF for ranks 43–45.
-46. `pw-aimd-reuse` (cpu, cuda) — Predict density and orbitals across geometry
+    evidence. No implicit second SCF for ranks 42–44.
+45. `pw-aimd-reuse` (cpu, cuda) — Predict density and orbitals across geometry
     and cell changes, preserving accepted history across rejected trials.
     Compare snapshots to fresh QE, then check drift and repeatability over
     a trajectory. A single BOMD example does not qualify state reuse.
-47. `pw-multi-gpu` (cuda) — Distribute PW work across devices without
+46. `pw-multi-gpu` (cuda) — Distribute PW work across devices without
     duplicating the full solve. Check single-device and CPU parity against
     live QE. Requires a multi-device allocation beyond the one-A100 recipe.
-48. `pw-berry-electric-field` (cpu, cuda) — Match self-consistent `lelfield`
+47. `pw-berry-electric-field` (cpu, cuda) — Match self-consistent `lelfield`
     electric enthalpy on a displaced insulating NC cell at zero and opposite
     fields. Check ionic forces and the printed tensor. `stress.f90:169`
     disables both explicit field stress calls; a match cannot certify those
     terms. USPP with Berry fields returns no tensor. Frozen-potential polarization in
-    `src/cpu/planewave/berry_polarization.cpp:118` and rank 44 do not feed
+    `src/cpu/planewave/berry_polarization.cpp:118` and rank 43 do not feed
     the field back into the orbitals.
-49. `pw-3d-rism` (cpu, cuda) — Couple periodic PW density to a converged
+48. `pw-3d-rism` (cpu, cuda) — Couple periodic PW density to a converged
     solvent distribution. Pin solvent data, closure and temperature for a
     displaced polar solute and a solvent-off control. Require a nonzero
     solvation free-energy change and the contributions from `force_rism`
     (`forces.f90:216`) and `stres_rism` (`stress.f90:200`) in the totals.
     Verify the job image supplies the required model before qualification.
-50. `pw-hubbard-intersite` (cpu, cuda) — Beyond rank 23's on-site U,
+49. `pw-hubbard-intersite` (cpu, cuda) — Beyond rank 22's on-site U,
     match QE DFT+U+V generalized occupations across periodic images.
     Use a displaced multi-k cell with atomic projectors, fixed U and V on/off;
     require a nonzero intersite signal, forces and shear. See QE 7.6
     `force_hub.f90:dngdtau_k` and `stres_hub.f90:dngdepsilon_k`.
     Use one OpenMP thread for the QE force path and both participants.
-51. `pw-charged-gate` (cpu, cuda) — After fixed charge, match QE's planar
+50. `pw-charged-gate` (cpu, cuda) — After fixed charge, match QE's planar
     countercharge at two `zgate` positions on a charged slab with orthogonal
     z axis. Include ion–gate and gate self-energy and `forcegate` from
     `add_gatefield.f90:add_gatefield`. Require all six printed stresses
     before qualification. Uniform background alone does not reproduce it.
-52. `pw-irreducible-k-mesh` (cpu, cuda) — Match `setup.f90:530` and
+51. `pw-irreducible-k-mesh` (cpu, cuda) — Match `setup.f90:530` and
     `kpoint_grid` star reduction with and without time reversal. On a
     symmetry-preserving internal displacement verify fewer solved points,
     multiplicities, reconstructed density and rotated vector/tensor sums
     against a full mesh. Break the symmetry and check the stars change.
     Supplying a manually reduced list does not implement symmetry discovery.
-53. `pw-density-cutoff` (cpu, cuda) — Match `input.f90:set_cutoff` for
+52. `pw-density-cutoff` (cpu, cuda) — Match `input.f90:set_cutoff` for
     explicit `ecutrho`. `internal/pw_setup.cpp:467` fixes the density sphere
     to four times the wavefunction cutoff. Hold `ecutwfc` fixed and verify
     default and enlarged density mode sets, FFT maps, XC and derivatives
     on a skew NC cell. Padding the same retained sphere is not sufficient.
-54. `pw-same-element-species` (cpu, cuda) — Match `input.f90:pos_iosys`
+53. `pw-same-element-species` (cpu, cuda) — Match `input.f90:pos_iosys`
     species labels independently of Z. `internal/nc_potential.cpp:41`
     rejects a second potential for one element. Use distinct scalar NC
     files for two Si labels, swap assignments and permute rows; check the
     energy change, tag-resolved forces and stress without inventing Z values.
-55. `pw-bare-coulomb-ions` (cpu, cuda) — Match the `tcoulombp` branches of
+54. `pw-bare-coulomb-ions` (cpu, cuda) — Match the `tcoulombp` branches of
     `upflib/vloc_mod.f90:vloc_of_g` and `dvloc_of_g`. The smooth-origin
     provider contract cannot represent a singular point ion by sampling.
     Pin displaced periodic H₂ at two cutoffs with QE reporting a 1/r pseudo;
     check the zero mode, Ewald cancellation, force and shear against live QE.
-56. `pw-standalone-pz81` (cpu, cuda) — Expose Slater exchange with
+55. `pw-standalone-pz81` (cpu, cuda) — Expose Slater exchange with
     Perdew–Zunger correlation for both unpolarized and spin densities.
     QE `XClib/qe_dft_refs.f90:375` and `XClib/qe_drivers_lda_lsda.f90:277`
     distinguish this model. `regressions/pw/rks/REFERENCE.md:7` identifies
@@ -239,7 +249,7 @@ new numbers. Do not open duplicate PRs.
     files fixed. Capture printed XC identities, spin populations and the
     full observable gate; a filename containing `pz` is not XC selection.
 
-57. `pw-periodic-blyp` (cpu, cuda) — Qualify periodic BLYP on displaced Si₂
+56. `pw-periodic-blyp` (cpu, cuda) — Qualify periodic BLYP on displaced Si₂
     and spin-polarized skew H₃, with matched PBE controls. CUDA rejects
     BLYP at `src/cuda/planewave/pw_solver.cu:266` and in device density.
     Verify QE `XClib/qe_dft_list.f90:120–122` IDs 1,3,1,3,0,0, B88
@@ -247,6 +257,15 @@ new numbers. Do not open duplicate PRs.
     Require live CPU qualification and all CUDA derivatives. CPU analytic
     dispatch at `pw_solver.cpp:1109` also excludes BLYP, so qualify a
     closed-form CPU tensor separately within this item's reference work.
+57. `pw-modified-kinetic-energy` (cpu, cuda) — Match QE's variable-cell
+    kinetic functional at nonzero `qcutz`. In Ry, `g2_kin.f90:g2_kin`
+    adds qcutz × [1 + erf((|G+k|² − ecfixed)/q2sigma)] to the diagonal.
+    `stres_knl.f90:63–66` weights kinetic stress by its full derivative.
+    `src/cpu/planewave/internal/frozen_operator_virial.cpp:16–30` uses
+    only the quadratic dispersion. Pin displaced skew Si₂ with a populated
+    shell in the transition region and a zero-qcutz control, holding basis
+    and density cutoffs fixed. Require a resolved energy and stress change
+    and check shear against full-SCF strains.
 
 ## in_progress
 
