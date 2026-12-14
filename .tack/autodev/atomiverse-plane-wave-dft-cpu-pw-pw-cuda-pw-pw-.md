@@ -7,11 +7,12 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 2 · 2026-12-15 · dev `14ea0e16b` · **57 open**. Ranks 1–7 are
-in progress, followed by 49 carried gaps and one additional QE kinetic
-functional. Count each blocked stress continuation once. PR #32 and
-`pw-pw86pbe` have cleared their gates and are excluded. The current
-in_progress rule supersedes historical done entries for PRs #33–38.
+Wave 3 · 2026-12-15 · dev `89368c132` · **58 open**. Ranks 1–2 are
+already assigned this wave. Ranks 3–7 remain in progress on their existing
+PR branches. No independent items are selected. Ranks 8–57 retain the
+previous order, including the two blocked stress branches counted once
+each. Rank 58 adds variable-cell relaxation. PR #32 and the qualified
+PW86PBE branch remain closed.
 
 Use Tack/Lavas A100 sm_80 for all execution. Match input, MPI ranks, OpenMP
 and BLAS threads across live QE 7.6, CPU and CUDA. Record fresh cold and
@@ -24,6 +25,20 @@ workflow judges speed. Document equations, cost and equivalence for new
 algorithms. Analytic tensors require zero strain fallback, full-SCF strain
 and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
 
+1. `pw-nc-upf-v1` (cpu, cuda) — In progress on `autodev/pw-nc-upf-v1`
+   at `abe883dd2`. CPU ran 1.18x faster than QE, short of the target of
+   1.20x faster than QE. CUDA ran 2.27x faster than CPU and 2.69x faster
+   than QE. Improve CPU time and recheck both backends on coupled positional
+   Si₂ at Γ and 2×2×2. Retain full-D and diagonal v1/XML controls in
+   `regressions/pw/nc-upf-v1/`.
+2. `pw-mp-density-boundary` (cpu, cuda) — In progress on PR #34,
+   `autodev/pw-mp-density-boundary` at `bf48a6be2`. CPU ran 9.81x faster
+   than QE. CUDA ran 1.11x faster than CPU. Profile fresh-process FFT plans
+   and diagonalization workspace. Repeat `compare_cuda.py` with one rank
+   and one thread per library, including startup. Check skew MP1 H₃ and
+   each ±0.002 xx strain separately, retaining signed LSDA derivatives
+   and joint convergence. Keep CUDA changes separate from rank 1's solver,
+   virial and build files.
 3. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
    at `a18c0949e`. CUDA was 1.03x faster than CPU. Recheck Si₂ and H₃
    separately and trace Davidson, occupation and final-state residency.
@@ -253,6 +268,17 @@ new numbers. Do not open duplicate PRs.
     shell in the transition region and a zero-qcutz control, holding basis
     and density cutoffs fixed. Require a resolved energy and stress change
     and check shear against full-SCF strains.
+58. `pw-variable-cell-cuda` (cuda) — Bring CPU PW isotropic cell relaxation
+    to CUDA Minimize. QE `move_ions.f90:117–121` adds external pressure
+    work and calls `cell_force`. The CPU case in
+    `regressions/pw/variable-cell/REFERENCE.md:38–65` uses an internal
+    equilibrium pin. Requalify CPU against live QE before CUDA parity.
+    Use expanded Si₂ with fixed fractional coordinates and isotropic
+    `vc-relax` at zero and nonzero pressure. Compare E, forces and stress
+    on identical starting, intermediate and final cells from single-point
+    decks. Check pressure sign, volume response and the same stopping
+    tolerance. Time the complete relaxation and verify device-resident
+    cell updates with one accepted SCF state supplying forces and stress.
 
 ## in_progress
 
