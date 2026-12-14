@@ -47,6 +47,8 @@ public:
     ProjectorTransform(const NcPotentialData& data, std::size_t projector);
     ProjectorRadialJet radial(AccReal momentum);
     ProjectorCartesianJet cartesian(const Vec3& momentum);
+    void cartesian_grid(std::span<const Vec3> grid, const Vec3& kvec,
+                        std::span<ProjectorCartesianJet> output);
 
     template <class Store>
     void radial_grid(std::span<const Vec3> grid, const Vec3& kvec, Store store) {
@@ -63,6 +65,8 @@ public:
     }
 
 private:
+    ProjectorCartesianJet cartesian(const Vec3& q, ProjectorRadialJet radial) const;
+
     const NcPotentialData& data_;
     int angular_;
     std::vector<AccReal> weights_, values_, derivatives_;

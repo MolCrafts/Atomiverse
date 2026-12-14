@@ -795,3 +795,60 @@ Totals combine Γ and mesh within each repeat.
 Best warm CPU total was 1.23x faster than baseline and 1.31x slower
 than QE. CUDA was 2.10x faster than CPU and 1.60x faster than QE.
 The CPU speed target remains open.
+
+## CPU Cartesian projector derivatives on the radial table
+
+In round seven the CPU profile counted 165 of 2,730 mesh samples in
+`regularized_bessel_jet` alone (49 of 903 at Γ). FFTW was the largest
+cost, with at least 971 and 326 samples respectively. In a disposable
+Davidson experiment (`c-2697b084-ceb`), the smooth denominator from QE
+7.6 `PW/src/g_psi.f90` (`g_psi`) at 0.5 Ha only reduced mesh FFT pairs
+from 4,957 to 4,898. The solver is unchanged.
+
+The CPU nonlocal stress now uses the same 12-node radial interpolation
+as projector setup and CUDA. For the operator in QE 7.6
+`upflib/init_us_1.f90` (`init_us_1`) and `PW/src/stres_us.f90`
+(`stres_us`), let **q** = **G** + **k**, q = |**q**| and
+Hₗₘ(**q**) = qˡ Yₗₘ(**q**/q), evaluated as a Cartesian polynomial.
+With the regularized Simpson integrals R and R′/q defined above,
+
+    Bₗₘ = R Hₗₘ
+    ∂ᵦ Bₗₘ = R ∂ᵦ Hₗₘ + (R′/q) qᵦ Hₗₘ.
+
+Only R and R′/q depend solely on the radius. Interpolate both even
+functions, including their regular limits at zero, then evaluate each
+polynomial and its gradient at the original vector. The strain contraction
+with qₐ, atom phase, volume term, full coupling matrix and signed band
+weights are unchanged. For K prefix samples, U unique radii, T visited
+table nodes and G modes, work per projector changes from O(KU + G) to
+O(KT + G) with O(K + T) scratch beyond the output. Grids below 64 modes
+retain direct integration.
+
+Tack job `c-f1d0f297-42a` confirmed that removing the slope fails the
+shifted-grid test. With the slope restored, all 28 radial and virial tests
+passed, including comparison of s, p and d values and every Cartesian
+gradient component against direct quadrature to 1e−12.
+
+Tack job `c-02c2ce36-1c1` succeeded in
+`pw-nc-upf-v1-cpu-opt7-81ff8e09`, run `e74460a7726a4e4c8598d731e5d1668c`.
+Both builds shared one A100 pod, one MPI rank, one OpenMP thread and
+one OpenBLAS thread. All 40 baseline and 45 candidate CTests passed,
+as did both parser tests for each build. Two runs of
+`check.py --repeats 2` per build passed all encoding and coupling controls
+and all 32 comparisons each of CPU with live QE 7.6, CUDA with QE and
+CUDA with CPU. Maximum CPU errors against QE were 1.415e−6 Ha in free
+energy, 3.177e−6 Ha/Bohr across force components and 9.928e−7 eV/Å³
+across the six stress components.
+
+Coupled positional timings in seconds, cold then three warm runs.
+Totals pair Γ and mesh within each repeat.
+
+| Mesh | CPU before | CPU after | QE after | CUDA after |
+| --- | --- | --- | --- | --- |
+| Γ | 3.833, 3.750, 3.730, 3.711 | 3.697, 3.686, 3.698, 3.674 | 3.894, 4.289, 4.023, 4.046 | 1.655, 1.642, 1.643, 1.648 |
+| 2×2×2 | 11.026, 11.051, 11.428, 11.265 | 10.641, 10.508, 10.519, 10.538 | 7.844, 7.672, 7.672, 7.734 | 5.441, 5.411, 5.473, 5.404 |
+| Total | 14.859, 14.801, 15.158, 14.976 | 14.339, 14.193, 14.216, 14.211 | 11.738, 11.962, 11.695, 11.780 | 7.096, 7.053, 7.115, 7.052 |
+
+Best warm CPU total was 1.04x faster than baseline and 1.21x slower
+than QE. CUDA was 1.66x faster than QE and 2.01x faster than CPU overall,
+but only 1.94x faster than CPU on the mesh. The CPU target remains open.

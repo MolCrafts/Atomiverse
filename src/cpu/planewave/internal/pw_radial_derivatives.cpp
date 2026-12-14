@@ -201,8 +201,25 @@ ProjectorCartesianJet ProjectorTransform::cartesian(const Vec3& q) {
     for (int k = 0; k < 3; ++k)
         if (!std::isfinite(q[k]))
             throw std::invalid_argument("NC reciprocal jet: nonfinite q");
-    const AccReal norm = std::sqrt(q.norm_squared());
-    const auto radial = this->radial(norm);
+    return cartesian(q, radial(q.norm()));
+}
+
+void ProjectorTransform::cartesian_grid(std::span<const Vec3> grid,
+                                        const Vec3& kvec,
+                                        std::span<ProjectorCartesianJet> output) {
+    if (output.size() != grid.size())
+        throw std::invalid_argument("NC projector grid: output size mismatch");
+    // Interpolate only the regular radial factors. Equal shells can have
+    // different solid harmonics and Cartesian gradients.
+    std::size_t i = 0;
+    radial_grid(grid, kvec, [&](AccReal, ProjectorRadialJet jet) {
+        output[i] = cartesian(grid[i] + kvec, jet);
+        ++i;
+    });
+}
+
+ProjectorCartesianJet
+ProjectorTransform::cartesian(const Vec3& q, ProjectorRadialJet radial) const {
     const int l = angular_;
     ProjectorCartesianJet out{2 * l + 1};
     std::array<AccReal, 5> h{};

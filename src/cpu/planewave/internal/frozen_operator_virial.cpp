@@ -94,9 +94,9 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
                                             * gv.count());
     for (int p = 0; p < np; ++p) {
         ProjectorTransform transform(data, p);
-        for (int g = 0; g < gv.count(); ++g)
-            jets[p * gv.count() + g] =
-                transform.cartesian(gv.g[g] + gv.kvec);
+        const auto count = gv.g.size();
+        transform.cartesian_grid(gv.g, gv.kvec,
+                                 std::span(jets).subspan(p * count, count));
     }
     for (const auto& r : atoms)
         for (std::size_t band = 0; band < o.occupations.size(); ++band) {
