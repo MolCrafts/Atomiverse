@@ -27,8 +27,7 @@ void DestroyFFTWPlan::operator()(fftw_plan plan) const {
     fftw_destroy_plan(plan);
 }
 
-FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, ComplexPlanning planning)
-    : nx_(nx), ny_(ny), nz_(nz) {
+FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz) {
     nr_ = nx * ny * nz;
     nc_ = (nx / 2 + 1) * ny * nz;
     FFTWBuffer<fftw_complex> planning_grid(static_cast<size_t>(nr_));
