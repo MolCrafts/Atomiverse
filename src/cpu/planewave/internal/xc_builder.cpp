@@ -8,6 +8,7 @@
 /// Collinear spin-GGA (same as GPW `xc_grid_gga_spin`):
 ///   v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 
 #include <algorithm>
@@ -165,30 +166,41 @@ void validate_density_modes(const PWWorkspace& ws) {
                                         "the base-grid Nyquist plane");
 }
 
+struct QuadratureGrid {
+    int nx, ny, nz;
+
+    QuadratureGrid(const PWWorkspace& ws, bool gga)
+        : nx(xc_quadrature_dimension(ws.fft_nx, gga, density_modes(ws))),
+          ny(xc_quadrature_dimension(ws.fft_ny, gga, density_modes(ws))),
+          nz(xc_quadrature_dimension(ws.fft_nz, gga, density_modes(ws))) {}
+
+    static const GVectorList& density_modes(const PWWorkspace& ws) {
+        if (!ws.gvec)
+            throw std::invalid_argument("PW XC: workspace has no G-sphere");
+        return *ws.gvec;
+    }
+
+    bool matches(const std::unique_ptr<FFTPlan3D>& plan) const {
+        return plan && plan->nx() == nx && plan->ny() == ny && plan->nz() == nz;
+    }
+};
 } // namespace
 
 void XCBuilder::prepare(const PWWorkspace& ws) {
     if (ws.nr <= 0)
         return;
     // Fractional powers and low-density behaviour make both LDA and GGA
-    // non-polynomial. Use fixed numerical oversampling on both paths, with
+    // non-polynomial. Automatic grids use fixed oversampling, with
     // more points for the GGA gradient dependence. Keep these grids fixed
     // throughout energy/potential evaluation and response differences.
-    const int lx = xc_quadrature_dimension(ws.fft_nx, false),
-              ly = xc_quadrature_dimension(ws.fft_ny, false),
-              lz = xc_quadrature_dimension(ws.fft_nz, false);
-    if (!local_quadrature_fft_ || local_quadrature_fft_->nx() != lx
-        || local_quadrature_fft_->ny() != ly
-        || local_quadrature_fft_->nz() != lz)
-        local_quadrature_fft_ = std::make_unique<FFTPlan3D>(lx, ly, lz);
-    const int gx = xc_quadrature_dimension(ws.fft_nx, true),
-              gy = xc_quadrature_dimension(ws.fft_ny, true),
-              gz = xc_quadrature_dimension(ws.fft_nz, true);
-    if (!gradient_quadrature_fft_ || gradient_quadrature_fft_->nx() != gx
-        || gradient_quadrature_fft_->ny() != gy
-        || gradient_quadrature_fft_->nz() != gz)
-        gradient_quadrature_fft_ = std::make_unique<FFTPlan3D>(gx, gy, gz);
-    // One scratch allocation serves both plans; the GGA grid is larger.
+    const QuadratureGrid local(ws, false), gradient(ws, true);
+    if (!local.matches(local_quadrature_fft_))
+        local_quadrature_fft_ =
+            std::make_unique<FFTPlan3D>(local.nx, local.ny, local.nz);
+    if (!gradient.matches(gradient_quadrature_fft_))
+        gradient_quadrature_fft_ =
+            std::make_unique<FFTPlan3D>(gradient.nx, gradient.ny, gradient.nz);
+    // One scratch allocation serves both plans; the GGA grid is never smaller.
     const auto nr = static_cast<std::size_t>(gradient_quadrature_fft_->nr());
     const auto nc = static_cast<std::size_t>(gradient_quadrature_fft_->nc());
     restricted_vxc_r_.resize(nr);
@@ -220,19 +232,8 @@ void XCBuilder::prepare(const PWWorkspace& ws) {
 }
 
 void XCBuilder::check_prepared(const PWWorkspace& ws) const {
-    if (!local_quadrature_fft_ || !gradient_quadrature_fft_
-        || local_quadrature_fft_->nx()
-               != xc_quadrature_dimension(ws.fft_nx, false)
-        || local_quadrature_fft_->ny()
-               != xc_quadrature_dimension(ws.fft_ny, false)
-        || local_quadrature_fft_->nz()
-               != xc_quadrature_dimension(ws.fft_nz, false)
-        || gradient_quadrature_fft_->nx()
-               != xc_quadrature_dimension(ws.fft_nx, true)
-        || gradient_quadrature_fft_->ny()
-               != xc_quadrature_dimension(ws.fft_ny, true)
-        || gradient_quadrature_fft_->nz()
-               != xc_quadrature_dimension(ws.fft_nz, true)
+    if (!QuadratureGrid(ws, false).matches(local_quadrature_fft_)
+        || !QuadratureGrid(ws, true).matches(gradient_quadrature_fft_)
         || (ws.nspin == 2
             && rho_up_r_.size()
                    < static_cast<std::size_t>(gradient_quadrature_fft_->nr())))
@@ -281,7 +282,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                                     static_cast<double>(ws.rho_G[ig].imag()));
     });
     // FFTW does NOT normalize: c2r output = Σ_G input[G] exp(iGr)
-    fft.c2r(rho_g_half, rho_r);
+    fft.c2r_consume(rho_g_half, rho_r);
 
     auto* vxc_r = restricted_vxc_r_.data();
 
@@ -298,7 +299,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                     static_cast<double>(ws.rho_G[ig].imag()));
                 return std::complex<double>(0.0, gd) * rho;
             });
-            fft.c2r(work, grad_comp[d]);
+            fft.c2r_consume(work, grad_comp[d]);
         }
     }
 
@@ -314,23 +315,54 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     const AccReal* gradients[3] = {grad_x_.data(), grad_y_.data(),
                                    grad_z_.data()};
     AccReal* fluxes[3] = {fx, fy, fz};
+    if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
+        throw std::invalid_argument("PW XC: expected a built-in functional");
+    // div_r_ is free until the GGA divergence below overwrites it; it holds
+    // the per-point energy density between the parallel pass and the
+    // compensated serial energy sum.
+    auto* point_energy = div_r_.data();
+    // Fixed point blocks make the virial reduction order (one ordered block
+    // sum each) independent of the thread count, so results are bitwise
+    // reproducible; 2048 points (16 KiB per double stream) keep a block's
+    // inputs in L1 while leaving many blocks per thread on PW grids.
+    constexpr int block_size = 2048;
+    const int blocks = 1 + (nr - 1) / block_size;
+#ifdef _OPENMP
+    const bool parallel = device::team_for(nr, block_size) > 1;
+#pragma omp parallel for schedule(static, 1) ordered if (parallel)
+#endif
+    for (int block = 0; block < blocks; ++block) {
+        std::array<AccReal, 6> block_virial{};
+        const int begin = block * block_size;
+        const int end = begin + std::min(block_size, nr - begin);
+        for (int index = begin; index < end; ++index) {
+            XcPointInput input;
+            input.rho[0] = input.rho[1] = static_cast<double>(rho_r[index]) / 2;
+            if (gga)
+                for (int axis = 0; axis < 3; ++axis)
+                    input.gradient[0][axis] = input.gradient[1][axis] =
+                        static_cast<double>(gradients[axis][index]) / 2;
+            const auto point = evaluate_point(xc, gga, input);
+            add_point_virial(input, point, dV, block_virial);
+            vxc_r[index] = point.potential[0];
+            point_energy[index] = point.energy;
+            if (gga)
+                for (int axis = 0; axis < 3; ++axis)
+                    fluxes[axis][index] = point.flux[0][axis];
+        }
+#ifdef _OPENMP
+#pragma omp ordered
+#endif
+        {
+            for (std::size_t lane = 0; lane < virial.size(); ++lane)
+                virial[lane] += block_virial[lane];
+        }
+    }
     for (int i = 0; i < nr; ++i) {
-        XcPointInput input;
-        input.rho[0] = input.rho[1] = static_cast<double>(rho_r[i]) / 2;
-        if (gga)
-            for (int d = 0; d < 3; ++d)
-                input.gradient[0][d] = input.gradient[1][d] =
-                    static_cast<double>(gradients[d][i]) / 2;
-        const auto point = evaluate_point(xc, gga, input);
-        add_point_virial(input, point, dV, virial);
-        vxc_r[i] = point.potential[0];
-        const AccReal contribution = point.energy * dV - energy_compensation;
+        const AccReal contribution = point_energy[i] * dV - energy_compensation;
         const AccReal updated_energy = E_xc + contribution;
         energy_compensation = (updated_energy - E_xc) - contribution;
         E_xc = updated_energy;
-        if (gga)
-            for (int d = 0; d < 3; ++d)
-                fluxes[d][i] = point.flux[0][d];
     }
     ws.E_xc = E_xc;
 
@@ -368,7 +400,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
                 static_cast<double>(ws.V_xc_G[ig].real()),
                 static_cast<double>(ws.V_xc_G[ig].imag()));
         });
-        fft.c2r(work, div_r_.data());
+        fft.c2r_consume(work, div_r_.data());
         for (int i = 0; i < nr; ++i)
             vxc_r[i] -= div_r_.data()[i];
     }

@@ -5,6 +5,7 @@
 ///        Closed-shell (f=2) and collinear-spin (f=1 per channel).
 
 #include "atomiverse/cpu/planewave/berry_polarization.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
@@ -126,7 +127,7 @@ double string_phase_for_channel(const internal::PWKMesh& mesh,
     const int n_k = static_cast<int>(kf.size());
     std::vector<std::vector<std::complex<AccReal>>> coef(
         static_cast<std::size_t>(n_k));
-    DavidsonSolver davidson(n_occ, AccReal(tol) * AccReal(0.1), 50);
+    DavidsonSolver davidson(n_occ, internal::band_residual_target(tol), 50);
     davidson.prepare(ws);
     const auto saved_point = ws.point();
     for (int ik = 0; ik < n_k; ++ik) {

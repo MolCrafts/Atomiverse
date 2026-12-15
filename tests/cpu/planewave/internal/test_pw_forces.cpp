@@ -7,6 +7,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 
 #include "cpu/planewave/nc_gauge_fixture.h"
@@ -18,6 +19,71 @@
 
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
+
+TEST(PwForces, PwForcesFromBandsContractsFullDAtNonzeroK) {
+    using namespace nc_gauge_test;
+    const auto grid = modes(true);
+    const auto coefficients = wave(grid);
+    const auto data = potential(1, true);
+    PWSetup setup;
+    PWWorkspace workspace;
+    prepare(setup, workspace, data, grid, coefficients);
+    setup.ions.positions.resize(1);
+    setup.ions.atom_species.resize(1);
+    setup.ions.ionic_charges.resize(1);
+    setup.mesh.kb_proj_k[0].resize(1);
+    cpu::Frame frame(1);
+    const double bohr =
+        units::convert(1., units::Length::Bohr, units::Length::Angstrom);
+    Mat3 cell;
+    for (int axis = 0; axis < 3; ++axis)
+        cell(axis, axis) = 5 * bohr;
+    frame.box.set_cell(cell);
+    frame.span(kAtom_x)[0] = setup.ions.positions[0][0] * bohr;
+    frame.span(kAtom_y)[0] = setup.ions.positions[0][1] * bohr;
+    frame.span(kAtom_z)[0] = setup.ions.positions[0][2] * bohr;
+    frame.span(kAtom_atomic_number)[0] = 1;
+    FinalBandState state;
+    state.orbital_density_G.resize(grid.g.size());
+    auto& block = state.local_blocks.emplace_back();
+    block.k_weight = .37;
+    block.coefficients = workspace.wfc;
+    block.occupations = {1.8, .42, -.03};
+    // Zero orbital density and no Ewald term: the total is the KB force.
+    const double to_ha_bohr = units::convert(1., units::Force::eVPerAngstrom,
+                                             units::Force::HartreePerBohr);
+    const auto projected = pw_forces_from_bands(
+        frame, setup.ions, grid, setup.mesh.gv_k, setup.mesh.kb_proj_k, state);
+    std::vector<Vec3> moments(1, Vec3::zeros());
+    nonlocal_frozen_virial(data, grid, setup.ions.positions,
+                           {coefficients, block.occupations, block.k_weight},
+                           setup.ions.vol_bohr, moments);
+    EXPECT_THROW(pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
+                                      setup.mesh.kb_proj_k, state, nullptr,
+                                      moments),
+                 std::invalid_argument);
+    const auto fused =
+        pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k, {},
+                             state, nullptr, std::move(moments));
+    const auto applied = full_d_h(data, setup, coefficients);
+    for (int axis = 0; axis < 3; ++axis) {
+        double expected = 0;
+        for (std::size_t lane = 0; lane < applied.size(); ++lane) {
+            const auto band = lane / grid.g.size();
+            const auto mode = lane % grid.g.size();
+            expected +=
+                2 * block.k_weight * block.occupations[band]
+                * (grid.g[mode][axis] + grid.kvec[axis])
+                * std::imag(std::conj(applied[lane]) * coefficients[lane]);
+        }
+        EXPECT_NEAR(projected.at(0)[axis] * to_ha_bohr, expected, 1e-12);
+        EXPECT_NEAR(fused.at(0)[axis] * to_ha_bohr, expected, 1e-12);
+    }
+    setup.mesh.kb_proj_k[0][0][0].beta_G.resize({1, 1});
+    EXPECT_THROW(pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
+                                      setup.mesh.kb_proj_k, state),
+                 std::invalid_argument);
+}
 
 // No SCF or XC point law: force is linear in the supplied occupation when its
 // orbital density scales with that occupation. One ion avoids a large ionic

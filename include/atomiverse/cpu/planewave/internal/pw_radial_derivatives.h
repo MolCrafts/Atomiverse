@@ -21,9 +21,17 @@ LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
 AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
                               AccReal omega);
 
+struct ProjectorCartesianJet;
 struct ProjectorRadialJet {
     AccReal value;        // R_l(q)=f_l(q)/q^l.
     AccReal slope_over_q; // R'_l(q)/q; a regular function at q=0.
+    /// @brief Combine this radial jet with the real harmonics of one
+    ///        momentum (the Cartesian half of nc_projector_cartesian_jet,
+    ///        for callers that cache the radial part by |q|).
+    /// @param angular Projector angular momentum l (0, 1 or 2).
+    /// @param momentum q = G + k [1/Bohr] whose norm gave this jet.
+    /// @return f_l(q) Y_lm(q̂) and its q gradient for every m.
+    ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q);

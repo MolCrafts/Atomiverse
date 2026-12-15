@@ -255,6 +255,13 @@ class TestPwKnobRoundTrip:
         assert pw.mp_order == 2
         assert pw.extra_bands == 8
 
+    def test_fft_grid_roundtrip(self) -> None:
+        """Explicit density/XC grid (QE nr1/nr2/nr3); (0, 0, 0) is automatic."""
+        pw = _si2_method()
+        assert tuple(pw.fft_grid) == (0, 0, 0)
+        pw.fft_grid = (60, 64, 72)
+        assert tuple(pw.fft_grid) == (60, 64, 72)
+
     def test_spin_knobs_roundtrip(self) -> None:
         """Collinear switch + multiplicity (pw_solver.h:126-130)."""
         pw = _si2_method()

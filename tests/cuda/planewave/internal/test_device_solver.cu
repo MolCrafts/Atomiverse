@@ -84,7 +84,7 @@ struct FinalDensityCase {
         solver.bind_grids(rho, veff);
         solver.build_kpoints(mesh, {}, kVolume, {});
         solver.bind_kpoint(0);
-        solver.solve(eigenvalues, 20);
+        solver.solve(eigenvalues, 20, 1e-10);
         require(eigenvalues.size() == 2, "free-electron two-band shape");
     }
 

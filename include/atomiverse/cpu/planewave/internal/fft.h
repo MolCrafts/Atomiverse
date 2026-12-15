@@ -13,6 +13,12 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
+/// @brief One 3D FFTW plan set (r2c, c2r, in-place c2c) for an nx·ny·nz grid.
+///
+/// Plans are created and destroyed under `device::fftw_planner_mutex()`.
+/// Executions use FFTW's new-array interface on caller arrays: an array that
+/// is not `fftw_malloc`-aligned is staged through the plan's own buffers for
+/// r2c/c2r, and rejected for c2c (which has no staging buffer).
 class FFTPlan3D {
     fftw_plan fwd_ = nullptr;    // r2c: real → complex (Hermitian)
     fftw_plan bwd_ = nullptr;    // c2r: complex (Hermitian) → real
@@ -22,17 +28,39 @@ class FFTPlan3D {
     int nr_, nc_; // real size, complex (half) size
     AccReal* rbuf_ = nullptr;
     fftw_complex* cbuf_ = nullptr;
-    fftw_complex* cbuf2_ = nullptr; // for c2c
+
   public:
+    /// @brief Plan the transforms (FFTW_ESTIMATE, threads sized by grid).
+    /// @param nx Fastest-varying grid extent (points).
+    /// @param ny Middle grid extent (points).
+    /// @param nz Slowest-varying grid extent (points).
     FFTPlan3D(int nx, int ny, int nz);
     ~FFTPlan3D();
     FFTPlan3D(const FFTPlan3D&) = delete;
     FFTPlan3D& operator=(const FFTPlan3D&) = delete;
 
+    /// @brief Unnormalized forward real→half-complex transform.
+    /// @param in Real grid of nr() samples; preserved.
+    /// @param out Half-complex spectrum of nc() entries.
     void r2c(const AccReal* in, fftw_complex* out);
+    /// @brief Unnormalized backward half-complex→real transform.
+    /// @param in Half-complex spectrum of nc() entries; preserved.
+    /// @param out Real grid of nr() samples.
     void c2r(const fftw_complex* in, AccReal* out);
-    void c2c_fwd(fftw_complex* inout); // in-place c2c forward
-    void c2c_bwd(fftw_complex* inout); // in-place c2c backward
+    /// @brief c2r() without the defensive input copy.
+    /// @param scratch Half-complex spectrum of nc() entries; overwritten
+    ///        (FFTW c2r destroys its input). A misaligned array is first
+    ///        staged into the plan's own buffer and is then left intact.
+    /// @param out Real grid of nr() samples.
+    void c2r_consume(fftw_complex* scratch, AccReal* out);
+    /// @brief Unnormalized in-place forward complex transform.
+    /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
+    ///        (e.g. an FFTWBuffer); throws std::invalid_argument otherwise.
+    void c2c_fwd(fftw_complex* inout);
+    /// @brief Unnormalized in-place backward complex transform.
+    /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
+    ///        (e.g. an FFTWBuffer); throws std::invalid_argument otherwise.
+    void c2c_bwd(fftw_complex* inout);
     int nx() const { return nx_; }
     int ny() const { return ny_; }
     int nz() const { return nz_; }

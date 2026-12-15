@@ -277,7 +277,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
     internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh, *candidate,
-                               *scratch);
+                               *scratch, fft_grid);
     workspace_ = std::move(scratch);
     setup_ = std::move(candidate);
     result_ = PWResult{};
@@ -393,10 +393,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
         spin_polarized ? (use_smear ? n_bands_eff : n_bands_r) : n_bands_eff;
     if (!davidson_ || davidson_bands_ != n_dav) {
         davidson_ = std::make_unique<internal::DavidsonSolver>(
-            n_dav, AccReal(tol) * AccReal(0.1), 40);
+            n_dav, internal::band_residual_target(tol), 40);
         davidson_bands_ = n_dav;
     }
-    davidson_->set_tolerance(AccReal(tol) * AccReal(0.1));
+    davidson_->set_tolerance(internal::band_residual_target(tol));
     davidson_->prepare(ws);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     // Publish the actual accepted-iteration energy and mixing residual before
@@ -441,7 +441,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 xc_->step_spin(ws, xc);
                 if (davidson_bands_ != n_bs) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
-                        n_bs, AccReal(tol) * AccReal(0.1), 40);
+                        n_bs, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bs;
                     davidson_->prepare(ws);
                 }
@@ -645,6 +645,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
+        internal::BandTolerance band_tol{tol};
         std::vector<xt::xarray<std::complex<AccReal>>> wfc_k(
             static_cast<std::size_t>(n_kpts));
         std::vector<std::vector<AccReal>> evals_k(
@@ -665,6 +666,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
             },
             /*diag=*/
             [&]() {
+                davidson_->set_tolerance(band_tol.current());
                 const auto saved_point = ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
@@ -796,7 +798,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                loop_converged_ =
+                    convergence.step(residual) && band_tol.at_target();
+                band_tol.tighten(residual);
                 AccReal e_ha = terms.total;
                 AccReal e_ent_ha = AccReal(0);
                 e_ent_ha = -degauss_ha * entropy_sum;
@@ -845,7 +849,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 xc_->step_spin(ws, xc);
                 if (davidson_bands_ != n_bands_r) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
-                        n_bands_r, AccReal(tol) * AccReal(0.1), 40);
+                        n_bands_r, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bands_r;
                     davidson_->prepare(ws);
                 }
@@ -1147,9 +1151,10 @@ void PW::evaluate_(const Frame& frame,
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
         internal::XCBuilder xc_scratch;
+        std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(
             setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,
-            ws.density(), bands, xc, ionic, xc_scratch);
+            ws.density(), bands, xc, ionic, xc_scratch, local_kb);
         if (!std::isfinite(tensor.max_antisymmetric_ha)
             || tensor.max_antisymmetric_ha > AccReal(1e-9))
             throw std::runtime_error(
@@ -1169,8 +1174,8 @@ void PW::evaluate_(const Frame& frame,
         std::vector<std::array<double, 3>> forces;
         if (forces_out)
             forces = internal::pw_forces_from_bands(
-                frame, setup.ions, setup.gv0, setup.mesh.gv_k,
-                setup.mesh.kb_proj_k, bands, &ionic);
+                frame, setup.ions, setup.gv0, setup.mesh.gv_k, {}, bands,
+                &ionic, std::move(local_kb));
         *stress_out = stress;
         if (forces_out)
             *forces_out = std::move(forces);

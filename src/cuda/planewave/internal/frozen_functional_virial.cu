@@ -1,6 +1,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/internal/radial_shells.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -304,6 +305,7 @@ struct FrozenFunctionalWorkspace::Impl {
     electronic::Smearing filling;
     double width_ha;
     bool need_force, need_stress;
+    double band_tolerance; // final-band solve and certification [Ha]
     std::size_t bytes = 0;
     bool used = false;
     // Cold host sources and all readback destinations outlive release()'s drain.
@@ -383,12 +385,12 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& gamma_modes, int nb, cpu::xc::XCType type,
          electronic::Smearing kind, double width,
          std::optional<FixedSpinOccupations> spin, cudaStream_t s,
-         bool want_force, bool want_stress)
+         bool want_force, bool want_stress, double band_target)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), fixed_spin(spin), ng(gamma_modes.count()),
           ng0(density_modes.count()), natoms(f.nlocal()), functional(type),
           filling(kind), width_ha(width), need_force(want_force),
-          need_stress(want_stress) {
+          need_stress(want_stress), band_tolerance(band_target) {
         try {
             const bool filling_valid =
                 fixed_spin
@@ -417,10 +419,12 @@ struct FrozenFunctionalWorkspace::Impl {
                         <= std::numeric_limits<std::size_t>::max()
                                / std::size_t(ng) / sizeof(cufftDoubleComplex),
                     "packed coefficient extent overflow");
-            if (fixed_spin && need_force)
-                require(1LL * ng * packed_bands
-                            <= std::numeric_limits<int>::max(),
-                        "packed force index overflow");
+            if (need_force)
+                require(packed_bands <= std::numeric_limits<int>::max() / 3
+                            && std::size_t(ng) * packed_bands
+                                   <= std::numeric_limits<std::size_t>::max()
+                                          / sizeof(cufftDoubleComplex) / 3,
+                        "packed force panel overflow");
             value.spin_channels = fixed_spin ? 2 : 1;
             if (fixed_spin) {
                 for (int channel = 0; channel < 2; ++channel)
@@ -472,19 +476,23 @@ struct FrozenFunctionalWorkspace::Impl {
                 local_slope.resize(local_extent);
                 structure.resize(local_extent);
             }
-            for (int i = 0; i < ng0; ++i) {
-                const auto& g = density_modes.g[i];
-                for (int a = 0; a < 3; ++a)
-                    G[a].push_back(g[a]);
-                const auto norm = g.norm();
-                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+            for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
+                host::RadialShells local([&](AccReal radius) {
+                    return host::nc_vloc_fourier_jet(*ions.species[kind],
+                                                     radius, ions.vol_bohr);
+                });
+                for (int i = 0; i < ng0; ++i) {
+                    const auto& jet = local(density_modes.g[i].norm());
                     const auto j = kind * ng0 + i;
-                    const auto jet = host::nc_vloc_fourier_jet(
-                        *ions.species[kind], norm, ions.vol_bohr);
                     local_value[j] = jet.value;
                     if (need_stress)
                         local_slope[j] = jet.slope;
                 }
+            }
+            for (int i = 0; i < ng0; ++i) {
+                const auto& g = density_modes.g[i];
+                for (int a = 0; a < 3; ++a)
+                    G[a].push_back(g[a]);
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);
@@ -504,14 +512,17 @@ struct FrozenFunctionalWorkspace::Impl {
                     {R.size() / ng, couplings.size(), nc->n_proj()});
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
-                for (int j = 0; j < nc->n_proj(); ++j)
+                for (int j = 0; j < nc->n_proj(); ++j) {
+                    host::RadialShells radial([&](AccReal radius) {
+                        return host::nc_projector_radial_jet(*nc, j, radius);
+                    });
                     for (int i = 0; i < ng; ++i) {
-                        const auto jet = host::nc_projector_radial_jet(
-                            *nc, j, (gv.g[i] + gv.kvec).norm());
+                        const auto& jet = radial((gv.g[i] + gv.kvec).norm());
                         R.push_back(jet.value);
                         if (need_stress)
                             slope.push_back(jet.slope_over_q);
                     }
+                }
             }
             for (int atom = 0; atom < natoms; ++atom) {
                 const int kind = atom_species[atom];
@@ -530,17 +541,25 @@ struct FrozenFunctionalWorkspace::Impl {
                     }
                 }
             }
+            // reduce_atom_moments lets only the first column of each atom
+            // segment write that atom's force: every atom's columns must be
+            // one contiguous run (accumulate_projected_nonlocal_forces).
+            for (std::size_t column = 1; column < columns.size(); ++column)
+                require(
+                    columns[column - 1].atom <= columns[column].atom,
+                    "PW nonlocal force columns must be contiguous per atom");
             base = std::make_unique<dev::FFTPlan3D>(
                 density_modes.nx, density_modes.ny, density_modes.nz, stream);
-            if (need_stress)
+            if (need_stress) {
+                const bool gga = cpu::xc::is_gga(functional);
+                const auto extent = [&](int size) {
+                    return host::xc_quadrature_dimension(size, gga,
+                                                         density_modes);
+                };
                 quad = std::make_unique<dev::FFTPlan3D>(
-                    host::xc_quadrature_dimension(density_modes.nx,
-                                                  cpu::xc::is_gga(functional)),
-                    host::xc_quadrature_dimension(density_modes.ny,
-                                                  cpu::xc::is_gga(functional)),
-                    host::xc_quadrature_dimension(density_modes.nz,
-                                                  cpu::xc::is_gga(functional)),
-                    stream);
+                    extent(density_modes.nx), extent(density_modes.ny),
+                    extent(density_modes.nz), stream);
+            }
             blas_check(cublasCreate(&blas));
             blas_check(cublasSetStream(blas, stream));
             blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
@@ -559,16 +578,15 @@ struct FrozenFunctionalWorkspace::Impl {
                         int(columns.size()),
                         4 * M_PI / std::sqrt(ions.vol_bohr)};
             const auto bc = std::size_t(columns.size()) * packed_bands;
-            if (fixed_spin && need_force)
-                require(columns.size()
-                            <= std::size_t(std::numeric_limits<int>::max())
-                                   / packed_bands,
-                        "packed projector force index overflow");
+            if (need_force)
+                require(bc <= std::numeric_limits<std::size_t>::max()
+                                  / sizeof(cufftDoubleComplex) / 3,
+                        "packed projector moment overflow");
             nl_scratch = {
                 allocate<cufftDoubleComplex>(std::size_t(ng) * columns.size()),
                 allocate<cufftDoubleComplex>(bc),
                 allocate<cufftDoubleComplex>(bc),
-                allocate<cufftDoubleComplex>(bc)};
+                allocate<cufftDoubleComplex>(need_force ? 3 * bc : bc)};
             dh = upload(density_modes.h);
             dk = upload(density_modes.k);
             dl = upload(density_modes.l);
@@ -580,8 +598,8 @@ struct FrozenFunctionalWorkspace::Impl {
                 d_ionic_force = upload(ionic_force);
             }
             dC = allocate<cufftDoubleComplex>(std::size_t(ng) * packed_bands);
-            if (need_force)
-                qC = allocate<cufftDoubleComplex>(std::size_t(ng)
+            if (need_force && !columns.empty())
+                qC = allocate<cufftDoubleComplex>(3 * std::size_t(ng)
                                                   * packed_bands);
             residual_work =
                 allocate<cufftDoubleComplex>(std::size_t(ng) * bands);
@@ -598,7 +616,7 @@ struct FrozenFunctionalWorkspace::Impl {
             half = allocate<cufftDoubleComplex>(base->nc());
             rho_acc = allocate<double>(base->nr());
             if (need_force)
-                forces = allocate<double>(3 * natoms);
+                forces = allocate<double>(force_values.size());
             if (need_stress) {
                 terms = allocate<dev::FrozenOperatorVirial>(7);
                 ATV_CUDA_CHECK(cudaMemcpyAsync(
@@ -737,7 +755,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     eigenvalues,
                     {ng, bands, dC + std::size_t(channel) * ng * bands,
                      residual_work, device_norms, spin_final_norms[channel]},
-                    20);
+                    band_tolerance, 20);
                 require(value.spin_auxiliary[channel].complete,
                         "independent spin auxiliary eigenstate incomplete");
                 density_from_current(
@@ -764,7 +782,8 @@ struct FrozenFunctionalWorkspace::Impl {
             solver.bind_kpoint(0);
             value.auxiliary = solver.solve_final_bands(
                 eigenvalues,
-                {ng, bands, dC, residual_work, device_norms, final_norms}, 20);
+                {ng, bands, dC, residual_work, device_norms, final_norms},
+                band_tolerance, 20);
             require(value.auxiliary.complete,
                     "auxiliary final eigenstate residual incomplete");
             value.auxiliary_electron_count = n_elec;
@@ -803,7 +822,7 @@ struct FrozenFunctionalWorkspace::Impl {
         project_frozen_nonlocal(nonlocal, state, nl_scratch, blas, stream);
         if (need_force) {
             ATV_CUDA_CHECK(cudaMemsetAsync(
-                forces, 0, 3 * natoms * sizeof(double), stream));
+                forces, 0, force_values.size() * sizeof(double), stream));
             accumulate_local_forces_device(rho_orb, Gview.x, Gview.y, Gview.z,
                                            local.value, nonlocal.positions,
                                            d_atom_species, ng0, natoms,
@@ -920,7 +939,7 @@ struct FrozenFunctionalWorkspace::Impl {
         std::vector<std::array<double, 3>> forces_ev(force_out ? natoms : 0);
         if (force_out)
             ATV_CUDA_CHECK(cudaMemcpyAsync(force_values.data(), forces,
-                                           3 * natoms * sizeof(double),
+                                           force_values.size() * sizeof(double),
                                            cudaMemcpyDeviceToHost, stream));
         if (stress_out && !target)
             ATV_CUDA_CHECK(cudaMemcpyAsync(&host_total, terms + 6,
@@ -1044,9 +1063,10 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& gamma_modes, int b, cpu::xc::XCType type,
     electronic::Smearing kind, double width,
     std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
-    bool stress)
+    bool stress, double band_tolerance)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, gamma_modes, b, type,
-                                   kind, width, spin, stream, force, stress)) {}
+                                   kind, width, spin, stream, force, stress,
+                                   band_tolerance)) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
     DeviceDensity& den, DeviceBandSolver& solver,

@@ -88,6 +88,7 @@ void KSpacePME::ensure_grid(const cpu::Frame& frame, bool initial_build) {
     }
 
     if (shape_changed) {
+        std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)
@@ -263,10 +264,13 @@ void KSpacePME::compute(const LaunchContext& ctx) {
 }
 
 void KSpacePME::release_storage() noexcept {
-    if (plan_fwd_)
-        fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
-    if (plan_bwd_)
-        fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
+    {
+        std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+        if (plan_fwd_)
+            fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
+        if (plan_bwd_)
+            fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
+    }
     plan_fwd_ = nullptr;
     plan_bwd_ = nullptr;
 

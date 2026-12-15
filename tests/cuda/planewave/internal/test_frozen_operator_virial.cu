@@ -10,6 +10,8 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/pw_forces.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
@@ -573,9 +575,9 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         device.allocate<cufftDoubleComplex>(columns.size() * g.count()),
         device.allocate<cufftDoubleComplex>(bc),
         device.allocate<cufftDoubleComplex>(bc),
-        device.allocate<cufftDoubleComplex>(bc)};
+        device.allocate<cufftDoubleComplex>(3 * bc)};
     auto* force = device.allocate<double>(3 * atoms.size());
-    auto* qC = device.allocate<cufftDoubleComplex>(std::size_t(g.count())
+    auto* qC = device.allocate<cufftDoubleComplex>(3 * std::size_t(g.count())
                                                    * occupation.size());
     if (cudaMemsetAsync(force, 0, 3 * atoms.size() * sizeof(double),
                         device.stream)
@@ -791,6 +793,44 @@ void packing_case(bool shifted, double amplitude, int kind,
 }
 } // namespace packed
 } // namespace
+
+TEST(FrozenOperatorVirial, AccumulateProjectedNonlocalForcesMatchesCpuBands) {
+    const auto potential = nc_gauge_test::potential(1., true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
+    constexpr double volume = 125;
+    for (bool shifted : {false, true}) {
+        const auto grid = nc_gauge_test::modes(shifted);
+        const auto coefficients = wave(grid);
+        FinalBandBlock bands;
+        bands.k_weight = .37;
+        bands.occupations = {1.91, .86, .23};
+        bands.coefficients.resize({bands.occupations.size(), grid.g.size()});
+        ASSERT_EQ(coefficients.size(), bands.coefficients.size());
+        std::copy(coefficients.begin(), coefficients.end(),
+                  bands.coefficients.begin());
+        KBProjectors projectors;
+        setup_kb_projectors(projectors, grid, potential, atoms, volume);
+        std::vector<Vec3> expected(atoms.size());
+        accumulate_nl_forces_k(grid, projectors, bands, expected);
+        const std::vector<C> rho(grid.g.size());
+        const auto actual = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume);
+        const auto repeated = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume, 2);
+        for (std::size_t atom = 0; atom < atoms.size(); ++atom) {
+            ASSERT_GT(expected[atom].norm(), 1e-8);
+            for (int axis = 0; axis < 3; ++axis) {
+                EXPECT_NEAR(actual.force[3 * atom + axis], expected[atom][axis],
+                            1e-8 + 1e-7 * std::abs(expected[atom][axis]));
+                EXPECT_NEAR(repeated.force[3 * atom + axis],
+                            2 * expected[atom][axis],
+                            2e-8 + 2e-7 * std::abs(expected[atom][axis]));
+            }
+        }
+    }
+}
 
 TEST(FrozenOperatorVirial, KineticFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(0);
