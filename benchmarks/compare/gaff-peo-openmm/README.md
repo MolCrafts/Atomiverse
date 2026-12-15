@@ -34,7 +34,7 @@ All scripts take the build directory as their argument and write under
 |---|---|---|
 | `run.sh` | fragment check, then timed comparison per replication | `PRECISION`, `STEPS` [100], `REPLICAS` ["1 3"], `SKEW_REPLICAS`, `REFERENCE_CHECK_DATA` |
 | `run_drift.sh` | NVE energy-drift comparison | `DT` [0.25], `DRIFT_TIME` [4000], `SEEDS`, `REPLICAS`, `BUDGET` |
-| `run_scaling.sh` | step time + memory, replications 1–4 | `REPLICAS`, `PRECISION` |
+| `run_scaling.sh` | step time + memory, replications 1–4 | `REPLICAS`, `PRECISION`, `STEPS` [30], `SAMPLES` [3], `MEASURE_MEMORY` [1], `OUT_ROOT` |
 | `diagnose.sh` | per-term force comparison (nonbonded/bond/angle/dihedral) | — |
 
 ```sh
@@ -102,6 +102,10 @@ dominated because the unshifted cutoff makes the energy jump, so the seeds
 define the distribution.
 
 **Memory** (`--measure-memory`, used by `run_scaling.sh`):
+- Step times never run under the monitor: each engine is timed unmonitored,
+  then run again as a separate memory probe with its own output files
+  (`memory-atv.txt`, `memory-openmm/`). `summary.json` records
+  `throughput_monitor: none` and `resource_measurement: separate_process`.
 - GPU peak comes from PID-filtered `nvidia-smi` samples every 100 ms. It
   includes the CUDA context and can miss short transients.
 - Host peak is the largest observed `VmHWM` of the engine process.

@@ -1,11 +1,13 @@
 /// @file cuda/record/density_recorder.cuh
 /// @brief DensityRecorder -- header-only electron density grid recorder (an
-///        asynchronous consumer of the shared capture buffer).
+///        asynchronous consumer of the shared capture buffer) writing one
+///        Gaussian cube file per sampled step.
 ///
 /// @see cpu::eval_density_grid (cpu/observe/density.h)
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -17,6 +19,9 @@
 
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/record/cube.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/scf/scf_evaluator.cuh"
 
 namespace ATV {
@@ -33,17 +38,23 @@ namespace cuda {
 /// density from its SCF workspace. Register the evaluator borrowed (lvalue
 /// `add`) so the reference stays valid for the whole run.
 ///
+/// Each captured step freezes positions [Angstrom] and P; the host consumer
+/// evaluates rho(r) on the STO-3G AOs and writes
+/// `<prefix>.step-<step>.cube` (a trailing `.cube` on the given path is
+/// dropped; missing parent directories are created at build). Z comes from
+/// the device frame's atomic_number column.
+///
 /// @code{.cpp}
-/// cuda::scf::SCF scf{integrals, tol, max_iter};
+/// cuda::scf::SCF scf{n_occ, alpha, tol, max_iter};
 /// cuda::Evaluate eval;
-/// eval.set_observer(scf);                          // lvalue -> borrowed
+/// eval.set_evaluator_ref(scf);                     // borrowed
 /// eval.on(evaluate::Phase::finalize).add(
-///     DensityRecorder{"density.zarr", scf, 20, 20, 20});
+///     DensityRecorder{"out/density", scf, 20, 20, 20});
 /// @endcode
 class DensityRecorder : public AsyncRecorder {
   public:
     /// @brief Construct an electron-density grid recorder.
-    /// @param store_path Output store path.
+    /// @param store_path Output file prefix (one cube file per sampled step).
     /// @param evaluator  SCF evaluator whose converged workspace supplies
     ///                    the density matrix (borrowed -- must outlive this).
     /// @param nx,ny,nz   Grid dimensions.
@@ -81,6 +92,12 @@ class DensityRecorder : public AsyncRecorder {
                 std::string("cuda::DensityRecorder: device frame has no "
                             "species column; ")
                 + atom_field_how_to("atomic_number"));
+        auto prefix = std::filesystem::path(store_path_);
+        if (prefix.extension() == ".cube")
+            prefix.replace_extension();
+        if (prefix.has_parent_path())
+            std::filesystem::create_directories(prefix.parent_path());
+        prefix_ = prefix.string();
     }
 
     bool can_run(const LaunchContext&) const override {
@@ -97,18 +114,35 @@ class DensityRecorder : public AsyncRecorder {
         hx_.assign(v.x, v.x + na);
         hy_.assign(v.y, v.y + na);
         hz_.assign(v.z, v.z + na);
-        auto grid = cpu::eval_density_grid(
+        const auto grid = cpu::eval_density_grid(
             species_, hx_, hy_, hz_, reinterpret_cast<const double*>(v.payload),
             n_basis_, nx_, ny_, nz_, padding_);
-        // NOTE (cuda-resurrect): the zarr density store was removed CPU-side
-        // (cpu/record/zarr.h + cpu::zarr_append_density deleted). The grid is
-        // evaluated per captured step; the file sink stays disconnected until
-        // a cube-writer equivalent is wired in (out of this file's scope).
-        (void)grid;
+        if (grid.empty())
+            throw std::runtime_error(
+                "cuda::DensityRecorder: atomic numbers / AO count are not "
+                "covered by the STO-3G density evaluator");
+        cpu::Frame geometry(v.n_atoms);
+        auto z_col = geometry.span(kAtom_atomic_number);
+        auto gx = geometry.span(kAtom_x);
+        auto gy = geometry.span(kAtom_y);
+        auto gz = geometry.span(kAtom_z);
+        for (std::size_t i = 0; i < na; ++i) {
+            z_col[i] = species_[i];
+            gx[i] = static_cast<StorageReal>(hx_[i]);
+            gy[i] = static_cast<StorageReal>(hy_[i]);
+            gz[i] = static_cast<StorageReal>(hz_[i]);
+        }
+        units::annotate(geometry, "metal"); // positions are Angstrom
+        const auto step = std::to_string(v.step);
+        cpu::recorder::write_cube(prefix_ + ".step-" + step + ".cube",
+                                  "Electron density from Atomiverse",
+                                  "rho(r) in e/Bohr^3; step " + step, geometry,
+                                  grid);
     }
 
   private:
     std::string store_path_;
+    std::string prefix_; ///< store_path_ without `.cube` (set at build).
     const scf::SCF* evaluator_ =
         nullptr; ///< Borrowed SCF evaluator (density source).
     int nx_, ny_, nz_, every_;
