@@ -655,3 +655,45 @@ against live QE were below 1.801e-6 Ha, 8.552e-6 Ha/Bohr and
 8.716e-6 eV/Å³. CUDA–CPU differences were below 1.280e-8 Ha,
 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. All pair and three-body
 correction checks passed against live and archived pins.
+
+### A100 Jacobi pivot scheduling, round 7
+
+Tack job `c-2778caf6-925` measured 153.2 ms for the projection copy
+and Jacobi diagonalization over 176 Davidson sweeps on dimer BJ+ATM.
+Direction construction took 35.5 ms. These device timestamps were
+collected in a separate instrumented build of `b034d8ef0`.
+
+For ring length R, round r and active warp p, the two rotating indices
+are \((r+p)\bmod R\) and \((r-p)\bmod R\). Since \(0\le r<R\) and
+\(0\le p\le\lfloor R/2\rfloor\), at most one subtraction or addition
+of R is needed. Warp zero retains the fixed second index R. This
+removes two runtime integer remainders per pair per round, preserving
+pivot order, dummy-column handling, rotations and the O(m³) sweep cost
+for active order m.
+
+The same job alternated uninstrumented CUDA probes and ran CPU and
+live QE 7.6 with one MPI rank, one OpenMP thread and one OpenBLAS
+thread. Times in seconds are the best of three complete passes after
+warm-up, using the public forces call with stress for Atomiverse.
+
+| Decks | QE 7.6 | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 118.0356 | 21.1433 | 5.6895 | 5.7809 |
+| Five dimers | 40.3496 | 15.0564 | 2.6837 | 2.6027 |
+| Original 20 | 158.4565 | 36.2014 | 8.4878 | 8.4328 |
+| All 23 including skew cells | 174.8190 | 41.1305 | 9.4571 | 9.4029 |
+
+On the original 20, CUDA was 1.01x faster than before, 4.29x faster
+than CPU and 18.79x faster than QE. CPU was 4.38x faster than QE.
+The paired CUDA times improved on all three passes, though the best
+gain was small relative to run-to-run variation. The five dimers
+improved on every pass. The original 15 alone took 0.0914 s longer
+at best. All 23 decks individually met the CUDA targets.
+
+Both test selections passed (17 and 32 tests, one overlap). All 23
+input sets matched the archived hashes. Across both backends the
+maximum absolute errors against live QE were below 1.801e-6 Ha,
+8.552e-6 Ha/Bohr and 8.716e-6 eV/Å³ for energy, all force components
+and six stresses. CUDA–CPU differences were below 1.280e-8 Ha,
+5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. Pair and three-body correction
+checks passed against both live and archived pins.

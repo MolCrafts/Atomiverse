@@ -317,8 +317,11 @@ __device__ void parallel_jacobi(const cuDoubleComplex* matrix, int width,
     for (int sweep = 0; sweep < 48; ++sweep) {
         bool changed = false;
         for (int round = 0; round < ring; ++round) {
-            const int first = (round + pair) % ring;
-            const int second = pair ? (round + ring - pair) % ring : ring;
+            // Active pairs span at most half the ring, so each index
+            // wraps at most once. Pair zero keeps the fixed pivot.
+            const int sum = round + pair, diff = round - pair;
+            const int first = sum >= ring ? sum - ring : sum;
+            const int second = pair ? (diff < 0 ? diff + ring : diff) : ring;
             const bool valid = pair <= ring / 2 && second < active;
             double cosine = 1, sine = 0;
             cuDoubleComplex phase{};
