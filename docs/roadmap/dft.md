@@ -958,9 +958,10 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Monkhorst–Pack k-mesh | ✓ | ✓ | [pw/rks][pw-rks], [gpw/rks][gpw-rks] |
-| Block Davidson | ✓ | ✓ | [pw/rks][pw-rks]; exercised inside the method, no standalone product claim |
-| NC-UPF (KB) | ✓ | ✓ | [Displaced Si₂](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-kb-force/REFERENCE.md): restricted Γ PBE/FD on CPU and A100 vs QE 7.6, free energy, all six total and KB forces, six stresses and same-state KB omission control |
+| Block Davidson | ✓ | ✓ | [pw/rks][pw-rks]; exercised inside the method, no standalone product claim. CPU and CUDA share one band-residual policy: target 0.1·`tol` (CUDA previously fixed 1e-6 Ha), and restricted smeared SCF loosens early solves from 1e-3 Ha, tightening to 0.1× the best SCF residual (QE `ethr` schedule) |
+| NC-UPF (KB) | ✓ | ✓ | [Displaced Si₂](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-kb-force/REFERENCE.md): restricted Γ PBE/FD on CPU and A100 vs QE 7.6 on its explicit 60³ grid: free energy, all six total forces (KB components ≥0.0092 Ha/Bohr) and six stresses. CPU contracts KB moments with one GEMM per projector panel; CUDA with one ZGEMM and a per-atom warp reduction |
 | GTH PP | ✓ | ◐ | CPU PW uses the public NC protocol and canonical radial operators; [external Si₂ project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md) pins E/full F. CUDA builtin Si₂ now has a matched QE PBE/Γ/smearing E/full-F pin. CPU GPW retains its Gaussian-projector path; CUDA GPW remains partial |
+| Explicit PW FFT grid | ✓ | ✓ | `PW::fft_grid` (C++ CPU/CUDA and Python) fixes the dense grid like QE `nr1/nr2/nr3`; XC is then evaluated on that grid instead of the padded 3/2 (LDA) / 3× (GGA) quadrature. Default `{0,0,0}` keeps the automatic grid |
 | FFT Poisson | ✓ | ✓ | [pw/rks][pw-rks], [gpw/rks][gpw-rks] |
 | Martyna–Tuckerman Poisson | ✓ | ○ | [gpw/rks][gpw-rks], `gpw-water-pbe-mt` |
 | OT minimizer | ✓ | ○ | [gpw/orbital-transformation][gpw-ot]; CPU DIIS/OT now share typed Driver execution, with current scoped lifecycle/MPI checks above. CUDA OT remains unsupported |
