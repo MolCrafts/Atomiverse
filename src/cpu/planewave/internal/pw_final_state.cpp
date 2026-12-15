@@ -156,7 +156,8 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
     // with the shared final-solve margin (convergence.h).
-    DavidsonSolver davidson(bands, final_band_solve_target(target), 40);
+    DavidsonSolver davidson(bands, final_band_solve_target(target),
+                            kFinalSolveSweeps);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;

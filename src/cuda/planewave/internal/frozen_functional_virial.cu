@@ -1,4 +1,5 @@
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/radial_shells.h"
@@ -12,6 +13,7 @@
 #include "atomiverse/cuda/planewave/internal/xc_frozen_virial.cuh"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -772,7 +774,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     eigenvalues,
                     {ng, bands, dC + std::size_t(channel) * ng * bands,
                      residual_work, device_norms, spin_final_norms[channel]},
-                    band_tolerance, 20);
+                    band_tolerance, cpu::pw::internal::kFinalSolveSweeps);
                 require(value.spin_auxiliary[channel].complete,
                         "independent spin auxiliary eigenstate incomplete");
                 density_from_current(
@@ -810,9 +812,17 @@ struct FrozenFunctionalWorkspace::Impl {
             value.auxiliary = solver.solve_final_bands(
                 eigenvalues,
                 {ng, bands, dC, residual_work, device_norms, final_norms},
-                band_tolerance, 20);
-            require(value.auxiliary.complete,
-                    "auxiliary final eigenstate residual incomplete");
+                band_tolerance, cpu::pw::internal::kFinalSolveSweeps);
+            if (!value.auxiliary.complete) {
+                char why[160];
+                std::snprintf(why, sizeof why,
+                              "auxiliary final eigenstate residual "
+                              "incomplete: max residual %.3e Ha (certified "
+                              "at %.3e Ha), normalization error %.3e",
+                              value.auxiliary.max_residual_ha, band_tolerance,
+                              value.auxiliary.max_normalization_error);
+                throw std::runtime_error(why);
+            }
             value.auxiliary_electron_count = n_elec;
             if (filling == electronic::Smearing::fermi_dirac) {
                 const std::vector<AccReal> spectrum(eigenvalues.begin(),

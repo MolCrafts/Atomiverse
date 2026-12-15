@@ -151,8 +151,9 @@ __global__ void k_exclude_dependent(cufftDoubleComplex* h, int ld, int seeds,
     h[(seeds + b) * (ld + 1)] = {2 * bound + 1, 0};
 }
 
-/// Squared norm below which a projected correction (or its denominator) is
-/// numerically zero: 1e-12 in norm, a few ulps of a unit band.
+/// Squared norm below which a normalized, projected correction is
+/// numerically dependent on the basis: 1e-12 in norm, a few ulps of a unit
+/// band.
 constexpr double kNullCorrection2 = 1e-24;
 
 // The next unused basis slot is private to this correction until accepted.
@@ -162,8 +163,11 @@ __global__ void k_append(const cufftDoubleComplex* delta, const double* norms,
                          double tolerance) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double r = norms[0], p = norms[1], d = norms[2];
-    const bool keep = r >= tolerance && p * p >= kNullCorrection2
-                      && d * d >= kNullCorrection2;
+    // As on the CPU, only the normalized, twice-projected norm d decides
+    // independence; the raw size p only has to be nonzero to normalize. An
+    // absolute floor on p (kinetic preconditioning makes it ~r/|T|) stalled
+    // residuals near 1e-12 Ha.
+    const bool keep = r >= tolerance && p > 0 && d * d >= kNullCorrection2;
     if (i == 0)
         *accept = keep;
     if (keep && i < ng) {

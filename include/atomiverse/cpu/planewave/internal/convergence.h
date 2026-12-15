@@ -44,6 +44,12 @@ inline AccReal band_residual_target(double scf_tolerance) {
 /// recheck. Used by the CPU and CUDA final-band solves.
 inline constexpr AccReal kFinalSolveMargin = AccReal(0.5);
 
+/// @brief Davidson expansion budget of a final (post-SCF) band solve, CPU and
+///        CUDA. A fresh solve from the converged potential needs no more;
+///        exhausting it fails the residual certification instead of
+///        returning unconverged bands.
+inline constexpr int kFinalSolveSweeps = 40;
+
 /// @brief Stopping residual of a final band solve certified at `certified`.
 /// @param certified Band residual norm the solve is checked against [Ha].
 /// @return kFinalSolveMargin · certified [Ha].
