@@ -258,8 +258,7 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
     // a negative minority is the central difference of that continuation.
     const auto continued = [](double majority, double minority) {
         const auto edge = evaluate_xc(XCType::LSDA, majority, 0.0);
-        return edge.energy_density
-               + std::min(minority, 0.0) * edge.vrho_beta;
+        return edge.energy_density + std::min(minority, 0.0) * edge.vrho_beta;
     };
     for (int i = 0; i < nr; ++i) {
         double ra = std::max(0.0, rho_a[i]);
@@ -294,12 +293,10 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
             ref_exc = out.energy_density / (ra + rb);
         }
         const double t = 1e-12 * std::fmax(1.0, std::abs(ref_exc));
-        const double ta =
-            std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_va)),
-                      rho_a[i] > 0 ? fd_slack : 0.0);
-        const double tb =
-            std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_vb)),
-                      rho_b[i] > 0 ? fd_slack : 0.0);
+        const double ta = std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_va)),
+                                    rho_a[i] > 0 ? fd_slack : 0.0);
+        const double tb = std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_vb)),
+                                    rho_b[i] > 0 ? fd_slack : 0.0);
         EXPECT_NEAR(exc[i], ref_exc, t)
             << "exc at ra=" << rho_a[i] << " rb=" << rho_b[i];
         EXPECT_NEAR(va[i], ref_va, ta)

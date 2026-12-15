@@ -53,21 +53,21 @@ TEST(VwnChannel, CurvatureMatchesFiniteDifferenceOfRadial) {
 // ── VwnSpin ───────────────────────────────────────────────────────────────
 
 TEST(VwnSpin, CorrelationPotentialsMatchFiniteDifference) {
-    for (const auto [ra, rb] : {std::pair{0.03, 0.01}, std::pair{0.2, 0.19},
-                                std::pair{1e-3, 4e-3}}) {
+    for (const auto [ra, rb] :
+         {std::pair{0.03, 0.01}, std::pair{0.2, 0.19}, std::pair{1e-3, 4e-3}}) {
         double alpha, beta;
         VwnSpin::correlation<true>(ra, rb, alpha, beta);
         const double h = 1e-6 * (ra + rb);
-        EXPECT_NEAR(alpha,
-                    (correlation_energy(ra + h, rb)
-                     - correlation_energy(ra - h, rb))
-                        / (2 * h),
-                    1e-8);
-        EXPECT_NEAR(beta,
-                    (correlation_energy(ra, rb + h)
-                     - correlation_energy(ra, rb - h))
-                        / (2 * h),
-                    1e-8);
+        EXPECT_NEAR(
+            alpha,
+            (correlation_energy(ra + h, rb) - correlation_energy(ra - h, rb))
+                / (2 * h),
+            1e-8);
+        EXPECT_NEAR(
+            beta,
+            (correlation_energy(ra, rb + h) - correlation_energy(ra, rb - h))
+                / (2 * h),
+            1e-8);
     }
 }
 
@@ -128,9 +128,9 @@ TEST(Vwn5Endpoint, SpinInterpolationMatchesClosedFormAndDerivative) {
     EXPECT_EQ(f(0), 0.0);
     EXPECT_NEAR(f(1), 1.0, 1e-15);
     for (double zeta : {-0.5, 0.3, 0.8}) {
-        const double closed = (std::pow(1 + zeta, 4.0 / 3.0)
-                               + std::pow(1 - zeta, 4.0 / 3.0) - 2)
-                              / (2 * (std::cbrt(2.0) - 1));
+        const double closed =
+            (std::pow(1 + zeta, 4.0 / 3.0) + std::pow(1 - zeta, 4.0 / 3.0) - 2)
+            / (2 * (std::cbrt(2.0) - 1));
         EXPECT_NEAR(f(zeta), closed, 1e-14);
         const double h = 1e-6;
         EXPECT_NEAR(blend(zeta).dfz, (f(zeta + h) - f(zeta - h)) / (2 * h),
@@ -155,8 +155,7 @@ TEST(Vwn5Endpoint, SignedLsdaPointContinuesBoundaryLinearlyInEitherChannel) {
     const auto boundary = signed_lsda_point(majority, 0.0);
     const auto point = signed_lsda_point(majority, minority);
     EXPECT_NEAR(point.energy_density,
-                boundary.energy_density + minority * boundary.vrho_beta,
-                1e-15);
+                boundary.energy_density + minority * boundary.vrho_beta, 1e-15);
     EXPECT_EQ(point.vrho_beta, boundary.vrho_beta);
     const auto plus = signed_lsda_point(majority + step, minority);
     const auto minus = signed_lsda_point(majority - step, minority);

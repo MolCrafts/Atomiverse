@@ -44,7 +44,8 @@ static constexpr VwnChannel kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
 
 // f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)],
 // f''(0) = 4 / (9 * (2^{1/3} - 1)); both shared with VWN5.
-static constexpr double kFppZero = electronic::internal::kSpinInterpolationCurvature;
+static constexpr double kFppZero =
+    electronic::internal::kSpinInterpolationCurvature;
 
 // Reuse only roots with identical arguments within one point. In particular,
 // keeping the actual 1 +/- zeta arguments retains their rounding at extreme
@@ -793,7 +794,8 @@ void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     b88_short_range_exchange_spin(ra, sa, cam.mu, sr_a, vr_a, vss_a);
     b88_short_range_exchange_spin(rb, sb, cam.mu, sr_b, vr_b, vss_b);
     double vwn_a, vwn_b;
-    const double vwn = (ra + rb) * VwnSpin::correlation<false>(ra, rb, vwn_a, vwn_b);
+    const double vwn =
+        (ra + rb) * VwnSpin::correlation<false>(ra, rb, vwn_a, vwn_b);
     double lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb;
     lyp_correlation(ra, rb, sa, sab, sb, lyp, lyp_a, lyp_b, lyp_aa, lyp_ab,
                     lyp_bb);
@@ -921,7 +923,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         slater_exchange(ra, rb, ex, vx_a, vx_b);
 
         double vc_a, vc_b;
-        const double fc = (ra + rb) * VwnSpin::correlation<true>(ra, rb, vc_a, vc_b);
+        const double fc =
+            (ra + rb) * VwnSpin::correlation<true>(ra, rb, vc_a, vc_b);
 
         out.energy_density = ex + fc;
         out.vrho_alpha = static_cast<double>(vx_a + vc_a);

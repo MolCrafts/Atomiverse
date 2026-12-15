@@ -156,8 +156,7 @@ struct VwnSpin {
                                          double* slope = nullptr) {
         constexpr double pi = 3.14159265358979323846;
         const double up = ra < kSpinDensityFloor ? kSpinDensityFloor : ra;
-        const double down =
-            rb < kSpinDensityFloor ? kSpinDensityFloor : rb;
+        const double down = rb < kSpinDensityFloor ? kSpinDensityFloor : rb;
         const double rho = up + down;
         const double x = std::sqrt(std::pow(3.0 / (4.0 * pi * rho), 1.0 / 3.0));
         const double z = (up - down) / rho;

@@ -104,7 +104,8 @@ double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type,
                 const double beta = std::max(rho[1], 0.0);
                 if (alpha + beta < 1e-12)
                     continue;
-                const auto point = cpu::xc::evaluate_xc(type, alpha, beta, aa, ab, bb);
+                const auto point =
+                    cpu::xc::evaluate_xc(type, alpha, beta, aa, ab, bb);
                 energy += point.energy_density;
                 if (type == cpu::xc::XCType::LSDA)
                     energy += (rho[0] - alpha) * point.vrho_alpha
@@ -701,13 +702,16 @@ TEST(XCBuilder, StepSpinContinuesLsdaThroughEitherEmptyChannel) {
             const auto edge = cpu::xc::evaluate_xc(type, majority, 0);
             for (double fraction : {-.1, -1e-10, 0., 1e-10, .3}) {
                 const double minority = majority * fraction;
-                const auto ref = fraction > 0
-                                     ? cpu::xc::evaluate_xc(type, majority, minority)
-                                     : edge;
+                const auto ref =
+                    fraction > 0
+                        ? cpu::xc::evaluate_xc(type, majority, minority)
+                        : edge;
                 EXPECT_NEAR(sample(majority, minority),
-                            ref.energy_density + std::min(minority, 0.) * edge.vrho_beta,
+                            ref.energy_density
+                                + std::min(minority, 0.) * edge.vrho_beta,
                             1e-13 * majority);
-                EXPECT_NEAR(ws.V_xc_spin_G[1 - spin][0].real(), ref.vrho_beta, 1e-12);
+                EXPECT_NEAR(ws.V_xc_spin_G[1 - spin][0].real(), ref.vrho_beta,
+                            1e-12);
                 const double potential = ws.V_xc_spin_G[spin][0].real();
                 if (fraction >= 0)
                     EXPECT_NEAR(potential, ref.vrho_alpha, 1e-12);

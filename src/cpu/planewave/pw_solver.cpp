@@ -1135,8 +1135,7 @@ void PW::electronic_derivatives_(const Frame& frame,
         || (setup_ && setup_->ions.n_elec > multiplicity - 1)
         || (smearing == electronic::Smearing::none
             && xc == cpu::xc::XCType::LSDA && setup_ && setup_->ions.n_elec > 0
-            && setup_->ions.n_elec == multiplicity - 1
-            && gamma_only);
+            && setup_->ions.n_elec == multiplicity - 1 && gamma_only);
     const bool closed_form = stress_out && qualified_model && qualified_filling
                              && qualified_spin_occupations && setup_;
     const auto& setup = *setup_;
