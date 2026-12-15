@@ -1,181 +1,119 @@
-# Atomiverse
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/atomiverse-wordmark-on-dark.svg">
+    <img src="docs/assets/brand/atomiverse-wordmark.svg" alt="Atomiverse" width="360">
+  </picture>
+</h1>
 
-Atomiverse is an engine for multiscale, multiphysics atomistic simulation.
-Classical molecular dynamics, Monte Carlo, geometry optimization, vibrational
-analysis and electronic structure are not separate codes bolted together: they
-are one staged loop over one system object, so changing the physics of a run
-means changing which energy source you attach, not rewriting the run.
+## Vision
 
-Two backends — CPU and CUDA — sit behind that one API. C++20, with a Python
-package on top.
+A new way to calculate forces should open up new experiments. A researcher
+who develops a better model of a material should be able to use it to find
+an equilibrium structure, study vibrations or follow atoms in motion.
 
-## What it computes
+Atomiverse is an atomistic simulation engine built around that goal. It
+lets researchers combine physical models with the algorithms that use them.
+To study how a model changes a prediction, keep the system, integrator and
+measurements fixed and change the source of the forces.
 
-- **Classical molecular dynamics** — Lennard-Jones, Morse, Buckingham,
-  Born-Mayer-Huggins, Yukawa, DPD and bonded force fields; Ewald/PME/PPPM
-  electrostatics; NVE/NVT/NPT/NPH with Nose-Hoover, Parrinello-Rahman, Langevin,
-  CSVR and Berendsen; RATTLE/SETTLE constraints and general virtual sites;
-  EAM and Stillinger-Weber many-body potentials.
-- **Gaussian-basis electronic structure** — RHF, UHF, ROHF, GHF, RKS, UKS, ROKS
-  with analytic gradients; CPHF Hessians and polarizabilities; MP2 through MP4,
-  CCSD, CCSD(T), CASCI/CASSCF, NEVPT2; TDHF/TDA/full LR-TDDFT, spin-flip,
-  ADC(2), EOM-CC, G0W0, RPA, BSE and GF2; implicit solvent (C-PCM / COSMO /
-  IEF-PCM), ECPs, RI-J/RI-JK, CFMM and x2c-1e.
-- **Plane-wave DFT** — norm-conserving pseudopotentials, LDA and GGA, collinear
-  spin, k-points, metallic smearing, analytic forces and Nielsen-Martin stress,
-  bands/DOS, Wannier functions, Berry-phase polarization and DFPT phonons.
-- **Gaussian-and-plane-waves (GPW) DFT** — RKS and UKS at Gamma and on a
-  k-mesh, diagonalization or orbital transformation, DFT+U, metallic smearing,
-  a large dispersion/vdW set (D3, D3-BJ, D4, TS, MBD, XDM, vdW-DF, rVV10,
-  optB88-vdW), analytic forces and stress, CELL_OPT, and periodic MP2/RPA/GW.
-- **Semiempirical and tight binding** — NDDO (AM1, RM1), DFTB0/2/3 on mio-1-1
-  and 3ob-3-1 tables with analytic forces and stress, TD-DFTB, and the
-  extended tight-binding family GFN0/GFN1/GFN2/IPEA-xTB.
-- **Ab-initio molecular dynamics** — Born-Oppenheimer MD, Car-Parrinello,
-  second-generation CPMD and XL-BOMD, over any of the electronic methods above.
-- **Sampling, paths and free energy** — Monte Carlo (NVT/NPT/uVT, Widom),
-  umbrella sampling, well-tempered metadynamics, WHAM, thermodynamic
-  integration, REMD and H-REMD, NEB, dimer, string, IRC and PIMD.
-- **Electrochemistry** — constant-potential and constant-charge electrodes,
-  MaZe charge dynamics, Thomas-Fermi metallicity and the electrode observers.
-- **Multiscale and properties** — QM/MM (mechanical, electrostatic and
-  polarizable, with H link atoms), population and ESP charges, vibrational
-  analysis and thermochemistry, RDF/MSD/VACF and density cubes.
+[User guide](docs/user-guide/index.md) · [Examples](examples/README.md) ·
+[Architecture](docs/developer/architecture.md) · [Tutorials](docs/tutorial/index.md)
 
-## How far to trust it
+## From a single point to molecular dynamics
 
-A capability is listed above only when an end-to-end case under `regressions/`
-proves it. Each case is an out-of-library consumer that links the public
-headers and nothing else, runs in under a minute, and is checked against a
-number some other code printed — PySCF, CP2K, Quantum ESPRESSO, DFTB+, xtb,
-LAMMPS, MetalWalls — or against an analytic result. There are 564 of them.
+Displace one atom in a silicon crystal by 0.08 Å. What happens when you let
+it go? Use [molpy](https://github.com/MolCrafts/molpy) to read the primitive
+cell, then run a plane-wave density functional theory (DFT) calculation.
+Pass the same solver to the dynamics driver and follow the first 1.5 fs of motion.
 
-**Coverage is uneven between the backends, and the CPU side is far ahead.**
-The CUDA backend is a production classical-MD engine and a much narrower
-electronic-structure one: `cuda::scf::RHF` and `cuda::scf::UHF` on STO-3G
-s/p shells (l ≤ 1). `UHF` throws outside that envelope (`launch_eri_sp`)
-rather than filling ERIs on the host; `RHF` forces throw there too.
-[`docs/roadmap/`](docs/roadmap/index.md) states this method by method —
-what runs on CPU, what runs on CUDA, and what is not implemented at all.
-Read it before planning work around a method.
+This example uses the [Python interface](docs/user-guide/python.md) with
+the `pw` and `md` modules enabled.
 
-## Quickstart
+```python
+import molpy as mp
+import atomiverse as av
+from atomiverse.pw import PW, GthPseudopotential
 
-```bash
-git clone --recursive <repo-url> && cd Atomiverse
-# Use the local molpy checkout (default ../molpy): export ATV_MOLPY_PATH=/path/to/molpy
+silicon = mp.io.read_xyz(mp.io.Text("""2
+Lattice="0 2.715 2.715 2.715 0 2.715 2.715 2.715 0"
+Si 0       0       0
+Si 1.4375  1.3575  1.3575
+"""))
+mp.Element.fill_atomic_numbers(silicon)
+mp.Element.fill_masses(silicon)
 
-cmake -B build -DCMAKE_BUILD_TYPE=Release \
-      -DATV_BUILD_CUDA=OFF -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON
-cmake --build build --target 01_rhf -j
-./build/examples/01_rhf
+potential = GthPseudopotential(14, "GTH-PBE-q4")
+dft = PW(potentials=[potential], ecut_ry=8.0, k_mesh=1)
+dft.tol = 1e-6
+initial = dft.run(silicon)
+assert initial.converged
+print(f"Initial energy: {initial.energy_ha:.6f} Ha")
+
+md = av.MD(units="metal")
+md.set_evaluator(dft)
+md.set_integrator(av.VelocityVerlet(0.0005))  # 0.5 fs
+md.run(silicon, 3)
+print(f"Kinetic energy after 3 steps: {silicon.meta['kinetic']:.6f} eV")
 ```
 
-HF uses OpenMP threads by default. `OMP_NUM_THREADS` or `set_threads(n)` sets
-the count. CUDA and MPI default to OFF and are independent build features:
+The atoms start at rest. After three steps, their kinetic energy reaches
+about **0.00324 eV** as the crystal releases some of the energy stored in
+the displacement. The 8 Ry cutoff and single k-point keep this example
+small. For quantitative work, check convergence with respect to both.
 
-| Build | Options |
-| --- | --- |
-| CPU HF | `-DATV_BUILD_HF=ON` |
-| CPU HF + MPI | `-DATV_BUILD_HF=ON -DATV_USE_MPI=ON` |
-| CPU + CUDA HF | `-DATV_BUILD_HF=ON -DATV_BUILD_CUDA=ON` |
-| CPU + CUDA HF + MPI | `-DATV_BUILD_HF=ON -DATV_BUILD_CUDA=ON -DATV_USE_MPI=ON` |
+## How the solver fits into the simulation
 
-The Python build CLI supports the same combinations: `python -m atomiverse
-config --hf`, adding `--mpi`, `--cuda`, or both. Positional `hf cuda` also
-remains supported.
+The key line is `md.set_evaluator(dft)`. Each time the integrator needs
+forces at a new geometry, the solver converges the electron density and
+computes forces on the nuclei. That nested loop gives you Born–Oppenheimer
+molecular dynamics.
 
-CPU molecular HF exposes one automatic exact J/K strategy: eightfold-symmetric
-integrals are cached when the process memory budget permits; otherwise the
-engine contracts screened density differences. `max_memory_mb` defaults to
-4000 MB. The old `integral_mode` and `compute_eri` SCF switches are removed.
-Post-HF methods materialize their required integrals internally after SCF.
+- **Compose a calculation.** The dynamics driver schedules force evaluation,
+  integration, and observation. A classical pair potential and a full
+  electronic solver can occupy the same force stage. Each method owns its
+  parameters and working memory.
+- **Build the execution plan once.** The driver orders the components by
+  stage before the first step. Subsequent steps reuse that plan. You can
+  add a temperature observer or a trajectory recorder independently of the
+  integrator.
+- **Choose where the work runs.** CPU and GPU backends share the same
+  execution model. Each controls its own memory layout and scheduling,
+  so a GPU simulation can keep its working data on the device between steps.
 
-With an MPI build, `method.mpi = true` distributes CPU exact HF J/K. Initialize
-MPI first and call the solve on every `MPI_COMM_WORLD` rank with the same full
-molecular Frame and controls. The s8 cache is replicated; J/K work is divided
-between ranks and matrices are summed collectively. Default `mpi = false`
-keeps independent solves local. CUDA HF retains its existing method envelope;
-enabling MPI does not make CUDA HF a distributed GPU implementation.
+[Execution model](docs/developer/md-execution-model.md) ·
+[Writing a component](docs/developer/extending-components.md) ·
+[Backend coverage](docs/roadmap/index.md#backends)
 
-That prints the restricted Hartree-Fock energy of H₂ at **E_total ≈ -1.1168
-Hartree**, the textbook value (Szabo & Ostlund, Table 3.7) — a complete
-electronic-structure calculation from coordinates to total energy.
+## Working with molpy
 
-On an HPC system with Lmod you must load the toolchain **and** mirror its
-link-time path into the runtime path, or binaries fail on `libopenblas.so.0`;
-[Getting Started](docs/user-guide/getting-started.md) gives the exact
-incantation. On a machine with GCC, OpenBLAS and CMake already on `PATH`, the
-block above is all you need.
+molpy handles structure preparation, topology, force-field assignment,
+and trajectory analysis. Atomiverse runs the calculation and writes the
+updated positions, forces, and observables back to the system you passed in.
+In the example above, you can inspect `silicon["atoms"]["x"]` immediately
+after the run to see how far each atom moved.
 
-Everything in this README targets the **C++ API**. The Python package
-(`pip install`, then an on-demand native build via `python -m atomiverse
-install`) is documented in [`docs/user-guide/python.md`](docs/user-guide/python.md).
+For a molecular example, follow the [parameterization workflow](examples/python/gaff_parameterize.py)
+to combine atom types assigned by molpy with partial charges calculated by
+Atomiverse.
 
-## Documentation
+## Documentation and validation
 
-| Read | For |
-|---|---|
-| [User guide](docs/user-guide/index.md) | Install, build, and the Driver / Component / Frame vocabulary every run uses |
-| [Tutorials](docs/tutorial/index.md) | One method per chapter: the theory, the API that implements it, and the runnable example beside it |
-| [Roadmap](docs/roadmap/index.md) | What is implemented, on which backend, with what still missing |
-| [Developer manual](docs/developer/index.md) | Internals and how to extend the engine |
-| [API reference](docs/api/index.md) | Task map into the C++ reference rendered from the headers |
+- [Build Atomiverse](docs/user-guide/getting-started.md) · [Python guide](docs/user-guide/python.md) · [API reference](docs/api/index.md)
+- [Regression cases](regressions) check physical results against reference values. [Benchmarks](benchmarks) report accuracy and timing for specific systems and hardware.
+- [Developer manual](docs/developer/index.md) · [Source](src) · [Tests](tests) · [GNU General Public License v2.0 only](LICENSE)
 
-The site is built with [Zensical](https://zensical.org) from `zensical.toml`.
+## Methods
 
-```bash
-uv run --with zensical --with molcrafts-zensical-theme zensical serve  # live preview
-```
+This index groups the method families. Each linked chapter records the
+current validation status and backend limits.
 
-Project architecture and build conventions: [project contract](docs/developer/project-contract.md).
-
-## Repository layout
-
-| Path | Contents |
-|---|---|
-| `include/atomiverse/`, `src/` | Mirrored header and implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
-| `tests/` | Unit tests only — one function or method each, the whole suite in seconds |
-| `regressions/` | Archived scientific case sources and oracle records; no executable runner |
-| `benchmarks/` | Standing performance harnesses; never registered with ctest |
-| `examples/` | The numbered tutorial programs |
-| `docs/` | The manual |
-| `app/`, `python/` | The `atomiverse` CLI and the nanobind wheel |
-| `tools/` | Data generators, oracle pin scripts, batch-job templates |
-
-## Example programs
-
-`examples/` is split by audience: `cpp/` (numbered C++ API examples, one
-concept each), `python/`, `cli/` (input decks) and `extensions/` (out-of-tree
-projects). The full index and the build flag each example needs are in
-[`examples/README.md`](examples/README.md).
-
-## Requirements
-
-C++20, CMake ≥ 3.18, BLAS/LAPACK (OpenBLAS), and a Rust toolchain for the
-molpy CXX bridge (`molcxx`). The Gaussian-SCF kernels need `-march=native`.
-Plane-wave DFT (`ATV_BUILD_PW`) and reciprocal-space electrostatics
-(`ATV_BUILD_KSPACE`) need FFTW3. The CUDA backend needs the CUDA toolkit and a
-GPU. xtensor is fetched automatically.
-
-Every method domain has its own `ATV_BUILD_<DOMAIN>` flag, and turning one off
-excludes its sources, headers, tests and regressions rather than merely hiding
-a symbol — so working on one method never means compiling the whole engine.
-
-**molpy** supplies the shared Frame, I/O and analysis APIs. Build against the
-local MolCrafts/molpy checkout (default: the sibling `../molpy`), or point
-`-DATV_MOLPY_PATH=/path/to/molpy` / the `ATV_MOLPY_PATH` environment variable
-at another one. The C++ bridge is `molcxx/`; the Python wheel is `molpy/`. Both must
-come from the same checkout. No molpy source revision or release is pinned.
-
-## License
-
-**GPL-2.0-only** — the same license as [LAMMPS](https://www.lammps.org); see
-[LICENSE](LICENSE).
-
-That choice is deliberate rather than incidental. It makes Atomiverse
-license-compatible with LAMMPS source, so the parallel machinery — domain
-decomposition, halo and reverse communication, buffer pack/unpack, k-space FFT
-decomposition — is **ported from LAMMPS rather than independently rederived**.
-Every such file carries a provenance header naming the originating LAMMPS
-source file and retains the Sandia copyright notice.
+- **[Force fields](docs/roadmap/force-fields.md)** · Lennard–Jones, Buckingham, Morse, bonded and class II terms, EAM, Stillinger–Weber, Ewald, PME, PPPM, and constraints.
+- **[Molecular dynamics](docs/roadmap/molecular-dynamics.md)** · Velocity Verlet, Langevin and Brownian dynamics, thermostats, barostats, rRESPA, ab initio dynamics, and path integrals.
+- **[Molecular electronic structure](docs/roadmap/hartree-fock.md)** · Gaussian-basis Hartree–Fock and [DFT](docs/roadmap/dft.md), from LDA and GGA to hybrid functionals, with gradients, Hessians, and continuum solvation.
+- **[Correlation](docs/roadmap/post-hf.md) and [excited states](docs/roadmap/excited-states.md)** · MPn, coupled cluster, FCI, CASSCF, NEVPT2, TDHF, TDDFT, ADC, EOM-CCSD, and many-body approaches.
+- **[Periodic electronic structure](docs/roadmap/dft.md)** · Plane-wave and GPW DFT, k-point sampling, stress, bands, Berry-phase polarization, and phonons.
+- **[Semiempirical and tight binding](docs/roadmap/semiempirical.md)** · MNDO, AM1, PM3, RM1, DFTB, and GFN-xTB.
+- **[Sampling and free energy](docs/roadmap/sampling.md)** · Equilibrium and kinetic Monte Carlo, umbrella sampling, metadynamics, replica exchange, and thermodynamic integration.
+- **[Optimization and reaction paths](docs/roadmap/optimization.md)** · L-BFGS, conjugate gradient, FIRE, NEB, dimer, growing string, and IRC.
+- **[Electrochemistry](docs/roadmap/electrodes.md) and [multiscale methods](docs/roadmap/multiscale.md)** · Constant-potential and constant-charge electrodes, electric fields, QM/MM, and ONIOM.
+- **[Properties](docs/roadmap/observables.md)** · Atomic charges, vibrational modes, thermochemistry, and trajectory observables.
