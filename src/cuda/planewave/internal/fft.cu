@@ -25,8 +25,7 @@ void check_cuda(cudaError_t e, const char* what) {
 }
 } // namespace
 
-FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream,
-                     Transforms transforms)
+FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream)
     : nx_(nx), ny_(ny), nz_(nz), stream_(stream) {
     nr_ = nx * ny * nz;
     nc_ = (nx / 2 + 1) * ny * nz;
@@ -39,9 +38,8 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream,
                     "cufftPlan3d D2Z");
         check_cufft(cufftPlan3d(&c2r_, nz, ny, nx, CUFFT_Z2D),
                     "cufftPlan3d Z2D");
-        if (transforms == Transforms::all)
-            check_cufft(cufftPlan3d(&c2c_, nz, ny, nx, CUFFT_Z2Z),
-                        "cufftPlan3d Z2Z");
+        check_cufft(cufftPlan3d(&c2c_, nz, ny, nx, CUFFT_Z2Z),
+                    "cufftPlan3d Z2Z");
         check_cuda(cudaMalloc(&d_cbuf_, static_cast<size_t>(nc_)
                                             * sizeof(cufftDoubleComplex)),
                    "cudaMalloc scratch");
@@ -74,8 +72,7 @@ void FFTPlan3D::set_stream(cudaStream_t stream) {
     stream_ = stream;
     check_cufft(cufftSetStream(r2c_, stream_), "cufftSetStream r2c");
     check_cufft(cufftSetStream(c2r_, stream_), "cufftSetStream c2r");
-    if (c2c_)
-        check_cufft(cufftSetStream(c2c_, stream_), "cufftSetStream c2c");
+    check_cufft(cufftSetStream(c2c_, stream_), "cufftSetStream c2c");
 }
 
 void FFTPlan3D::r2c(const double* d_in, cufftDoubleComplex* d_out) {
@@ -96,15 +93,11 @@ void FFTPlan3D::c2r(const cufftDoubleComplex* d_in, double* d_out) {
 }
 
 void FFTPlan3D::c2c_fwd(cufftDoubleComplex* d_inout) {
-    if (!c2c_)
-        throw std::logic_error("FFTPlan3D: complex transform on real grid");
     check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_FORWARD),
                 "cufftExecZ2Z forward");
 }
 
 void FFTPlan3D::c2c_bwd(cufftDoubleComplex* d_inout) {
-    if (!c2c_)
-        throw std::logic_error("FFTPlan3D: complex transform on real grid");
     check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_INVERSE),
                 "cufftExecZ2Z inverse");
 }

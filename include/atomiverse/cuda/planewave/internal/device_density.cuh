@@ -110,7 +110,6 @@ class DeviceDensity {
     /// @param n_beta      Occupied ↓ bands (spin path only; may be 0).
     /// @param n_elec      Valence electron count used for the spin seed.
     /// @param borrowed_stream Parent execution stream; null creates an owned one.
-    /// @param device_spin_mix Use only the device-stopped spin mixer.
     /// @throws std::invalid_argument if `pulay_depth < 1`, the problem has
     ///         an empty G-sphere / FFT grid, or `xc` has no device kernel.
     /// @throws std::runtime_error on any CUDA / cuFFT / cuBLAS failure.
@@ -118,8 +117,7 @@ class DeviceDensity {
                   std::span<const std::complex<AccReal>> initial_density,
                   double mix_beta, int pulay_depth, cpu::xc::XCType xc,
                   bool spin_polarized = false, int n_alpha = 0, int n_beta = 0,
-                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr,
-                  bool device_spin_mix = false);
+                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
     ~DeviceDensity();
     DeviceDensity(const DeviceDensity&) = delete;
     DeviceDensity& operator=(const DeviceDensity&) = delete;
@@ -172,11 +170,6 @@ class DeviceDensity {
     /// equal-opposite spin updates cannot cancel the stopping test.
     /// @param iter Zero-based SCF iteration; selects the history ring slot.
     void mix_spin(int iter);
-
-    /// @brief Mix both channels using the device-resident SCF counter.
-    /// @param iteration Zero-based iteration in device memory.
-    /// @param stopped Device flag guarding accepted densities.
-    void mix_spin_device(const int* iteration, const int* stopped);
 
     /// @brief Collinear: ρ_total(G) = ρ_↑(G) + ρ_↓(G) into d_rho_G_ for
     ///        Poisson / energy. Call at the top of every SCF iteration.
@@ -306,9 +299,6 @@ class DeviceDensity {
     cudaStream_t stream() const { return stream_; }
 
   private:
-    friend class GammaMp;
-    friend class FrozenFunctionalWorkspace;
-    void reduce_spin_device(double vol_bohr);
     void free_all();
     /// @brief Real-space Cartesian gradients of one density.
     /// @param density ρ(G) on the density sphere (ng0 entries).
@@ -335,7 +325,6 @@ class DeviceDensity {
     bool owns_stream_ = false;
     FFTPlan3D fft_;    ///< Base density/band grid, never resized by XC.
     FFTPlan3D xc_fft_; ///< CPU-matched private padded XC quadrature.
-    cufftHandle spin_forward_ = 0, spin_inverse_ = 0;
     cublasHandle_t blas_ = nullptr;
 
     // Density-sphere arrays (ng0_)
