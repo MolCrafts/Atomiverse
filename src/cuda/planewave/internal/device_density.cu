@@ -84,6 +84,27 @@ struct FinalizeSpec {
 
 /// Zero the imaginary part of the G = 0 component. Mirrors the CPU's
 /// `ws.V_xc_G[0] = {V_xc_G[0].real(), 0}` closing line of XCBuilder::step.
+/// NLCC XC input: valence + weight·core on the density sphere.
+__global__ void
+pw_add_core_kernel(const cufftDoubleComplex* __restrict__ valence,
+                   const cufftDoubleComplex* __restrict__ core, double weight,
+                   int n, cufftDoubleComplex* __restrict__ out) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        out[i] = {valence[i].x + weight * core[i].x,
+                  valence[i].y + weight * core[i].y};
+}
+
+/// ½(V↑ + V↓): the potential the NLCC force contracts on the spin path.
+__global__ void
+pw_average_spin_kernel(const cufftDoubleComplex* __restrict__ up,
+                       const cufftDoubleComplex* __restrict__ down, int n,
+                       cufftDoubleComplex* __restrict__ out) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        out[i] = {.5 * (up[i].x + down[i].x), .5 * (up[i].y + down[i].y)};
+}
+
 __global__ void pw_zero_imag0_kernel(cufftDoubleComplex* __restrict__ v) {
     v[0].y = 0.0;
 }
@@ -316,6 +337,8 @@ DeviceDensity::DeviceDensity(
             "cuda::pw::internal::DeviceDensity: the assembled problem has an "
             "empty density G-sphere or FFT grid");
     if (grid.local_potential.size() != std::size_t(ng0_)
+        || (!grid.core_density.empty()
+            && grid.core_density.size() != std::size_t(ng0_))
         || initial_density.size() != std::size_t(ng0_))
         throw std::invalid_argument(
             "PW device density: inconsistent input modes");
@@ -365,6 +388,11 @@ DeviceDensity::DeviceDensity(
         d_V_xc_G_ = device_alloc<cufftDoubleComplex>(ng);
         d_V_loc_G_ = device_alloc<cufftDoubleComplex>(ng);
         d_V_eff_G_ = device_alloc<cufftDoubleComplex>(ng);
+        if (!grid.core_density.empty()) {
+            d_core_G_ = device_alloc<cufftDoubleComplex>(ng);
+            d_xc_input_G_ =
+                device_alloc<cufftDoubleComplex>((spin_ ? 2 : 1) * ng);
+        }
         d_res_hist_ = device_alloc<cufftDoubleComplex>(ring);
         d_rho_hist_ = device_alloc<cufftDoubleComplex>(ring);
         d_gram_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(depth_)
@@ -452,6 +480,10 @@ DeviceDensity::DeviceDensity(
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_V_loc_G_, grid.local_potential.data(),
                                        ng * sizeof(cufftDoubleComplex),
                                        cudaMemcpyHostToDevice, stream_));
+        if (d_core_G_)
+            ATV_CUDA_CHECK(cudaMemcpyAsync(d_core_G_, grid.core_density.data(),
+                                           ng * sizeof(cufftDoubleComplex),
+                                           cudaMemcpyHostToDevice, stream_));
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, initial_density.data(),
                                        ng * sizeof(cufftDoubleComplex),
                                        cudaMemcpyHostToDevice, stream_));
@@ -556,6 +588,8 @@ void DeviceDensity::free_all() {
     device_free(d_V_xc_G_);
     device_free(d_V_loc_G_);
     device_free(d_V_eff_G_);
+    device_free(d_core_G_);
+    device_free(d_xc_input_G_);
     device_free(d_res_hist_);
     device_free(d_rho_hist_);
     device_free(d_gram_);
@@ -626,20 +660,34 @@ void DeviceDensity::project_gga(double* fields, cufftDoubleComplex* potential) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DeviceDensity::exchange_correlation() {
+const cufftDoubleComplex*
+DeviceDensity::xc_input(const cufftDoubleComplex* valence, int channel) {
+    if (!d_core_G_)
+        return valence;
+    auto* input = d_xc_input_G_ + static_cast<size_t>(channel) * ng0_;
+    pw_add_core_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        valence, d_core_G_, spin_ ? .5 : 1., ng0_, input);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    return input;
+}
+
+void DeviceDensity::exchange_correlation() { restricted_xc(d_rho_G_); }
+
+void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence) {
     const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
+    const auto* density = xc_input(valence, 0);
     // Interpolate the unchanged density sphere onto private XC quadrature;
     // the final normalized gather is the adjoint projection to that sphere.
 
     // ρ(G) → ρ(r). c2r is UNNORMALIZED on both backends:
     // ρ(r) = Σ_G ρ(G) e^{iGr}.
-    scatter_g_to_halfcomplex(d_rho_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny,
+    scatter_g_to_halfcomplex(density, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny,
                              nz, stream_);
     xc_fft_.c2r(d_half_, d_rho_r_in_);
 
     if (gga_) {
-        gradients(d_rho_G_, d_grad_r_);
+        gradients(density, d_grad_r_);
 
         // Pointwise closed-shell PBE: local v_ρ, ε_xc, and the flux written
         // over the gradient arrays. E_xc quadrature exactly as the LSDA path
@@ -1039,7 +1087,29 @@ void DeviceDensity::sync_total_rho() {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+DeviceDensity::CoreXc
+DeviceDensity::core_exchange_correlation(const cufftDoubleComplex* up,
+                                         const cufftDoubleComplex* down) {
+    if (!d_core_G_ || !up || spin_ != (down != nullptr))
+        throw std::invalid_argument(
+            "PW NLCC: core XC needs a core density and matching channels");
+    if (!spin_) {
+        restricted_xc(up);
+        return {{d_xc_input_G_, nullptr}, d_V_xc_G_};
+    }
+    spin_xc(up, down);
+    pw_average_spin_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        d_V_xc_spin_G_[0], d_V_xc_spin_G_[1], ng0_, d_V_xc_G_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    return {{d_xc_input_G_, d_xc_input_G_ + ng0_}, d_V_xc_G_};
+}
+
 void DeviceDensity::exchange_correlation_spin() {
+    spin_xc(d_rho_spin_G_[0], d_rho_spin_G_[1]);
+}
+
+void DeviceDensity::spin_xc(const cufftDoubleComplex* up,
+                            const cufftDoubleComplex* down) {
     if (!spin_)
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
@@ -1053,16 +1123,19 @@ void DeviceDensity::exchange_correlation_spin() {
     const int nr = xc_fft_.nr();
     const double dV = omega_ / static_cast<double>(nr);
 
-    // ρ_σ(G) → ρ_σ(r)
+    // ρ_σ(G) (+ ρ_c/2) → ρ_σ(r)
+    const cufftDoubleComplex* valence[2] = {up, down};
+    const cufftDoubleComplex* density[2];
     for (int s = 0; s < 2; ++s) {
-        scatter_g_to_halfcomplex(d_rho_spin_G_[s], d_h_, d_k_, d_l_, ng0_,
-                                 d_half_, nx, ny, nz, stream_);
+        density[s] = xc_input(valence[s], s);
+        scatter_g_to_halfcomplex(density[s], d_h_, d_k_, d_l_, ng0_, d_half_,
+                                 nx, ny, nz, stream_);
         xc_fft_.c2r(d_half_, d_rho_spin_r_[s]);
     }
 
     if (gga_) {
-        gradients(d_rho_spin_G_[0], d_grad_r_);
-        gradients(d_rho_spin_G_[1], d_grad_dn_r_);
+        gradients(density[0], d_grad_r_);
+        gradients(density[1], d_grad_dn_r_);
 
         // Pointwise collinear PBE + flux assembly (grads → fluxes).
         // E_xc uses local ε_xc before the divergence correction (CPU order).
@@ -1077,39 +1150,34 @@ void DeviceDensity::exchange_correlation_spin() {
 
         project_gga(d_grad_r_, d_V_xc_spin_G_[0]);
         project_gga(d_grad_dn_r_, d_V_xc_spin_G_[1]);
-
-        // Parseval on the full sphere: interleaved real and imaginary
-        // products give Re(conj(rho) V). Both signs occur exactly once.
-        ::ATV::cuda::xc::xc_int_spin(
-            reinterpret_cast<const double*>(d_rho_spin_G_[0]),
-            reinterpret_cast<const double*>(d_rho_spin_G_[1]),
-            reinterpret_cast<const double*>(d_V_xc_spin_G_[0]),
-            reinterpret_cast<const double*>(d_V_xc_spin_G_[1]), 2 * ng0_,
-            omega_, d_scalars_ + 2, d_xc_partials_, stream_);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        return;
     } else {
-        // Pointwise collinear LSDA + E_xc + e_xc_int_spin (real-space).
+        // Pointwise collinear LSDA + E_xc (real-space).
         ::ATV::cuda::xc::xc_lsda_spin_grid(d_rho_spin_r_[0], d_rho_spin_r_[1],
                                            d_V_xc_spin_r_[0], d_V_xc_spin_r_[1],
                                            d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy_spin(d_rho_spin_r_[0], d_rho_spin_r_[1],
                                         d_exc_r_, nr, dV, d_scalars_ + 0,
                                         d_xc_partials_, stream_);
-        // e_xc_int into scalars[2] temporarily (reduce_spin remaps).
-        ::ATV::cuda::xc::xc_int_spin(
-            d_rho_spin_r_[0], d_rho_spin_r_[1], d_V_xc_spin_r_[0],
-            d_V_xc_spin_r_[1], nr, dV, d_scalars_ + 2, d_xc_partials_, stream_);
+        // V_xc_σ(r) → V_xc_σ(G)
+        for (int s = 0; s < 2; ++s) {
+            xc_fft_.r2c(d_V_xc_spin_r_[s], d_half_);
+            gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_,
+                                    d_V_xc_spin_G_[s], nx, ny, nz,
+                                    1.0 / static_cast<double>(nr), stream_);
+            pw_zero_imag0_kernel<<<1, 1, 0, stream_>>>(d_V_xc_spin_G_[s]);
+        }
     }
 
-    // V_xc_σ(r) → V_xc_σ(G)
-    for (int s = 0; s < 2; ++s) {
-        xc_fft_.r2c(d_V_xc_spin_r_[s], d_half_);
-        gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_,
-                                d_V_xc_spin_G_[s], nx, ny, nz,
-                                1.0 / static_cast<double>(nr), stream_);
-        pw_zero_imag0_kernel<<<1, 1, 0, stream_>>>(d_V_xc_spin_G_[s]);
-    }
+    // e_xc_int_spin into scalars[2] (reduce_spin remaps): Parseval of the
+    // valence channels on the full sphere, as the CPU step_spin, so an NLCC
+    // core never enters the double counting. Interleaved real and imaginary
+    // products give Re(conj(rho) V); both signs occur exactly once.
+    ::ATV::cuda::xc::xc_int_spin(
+        reinterpret_cast<const double*>(up),
+        reinterpret_cast<const double*>(down),
+        reinterpret_cast<const double*>(d_V_xc_spin_G_[0]),
+        reinterpret_cast<const double*>(d_V_xc_spin_G_[1]), 2 * ng0_, omega_,
+        d_scalars_ + 2, d_xc_partials_, stream_);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
