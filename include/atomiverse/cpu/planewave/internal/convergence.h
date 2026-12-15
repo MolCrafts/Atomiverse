@@ -15,6 +15,92 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
+/// @brief Final Davidson band-residual norm per unit SCF density tolerance.
+///
+/// Every PW band solve on both backends (CPU `DavidsonSolver`, CUDA
+/// `DeviceBandSolver`) stops a band at ‖Hψ − εψ‖₂ < 0.1·tol [Ha], where tol is
+/// the SCF tolerance on the unmixed density L2 residual. The factor keeps the
+/// band error an order of magnitude under the density error it feeds, the
+/// same ratio QE applies between `ethr` and the density error
+/// (`PW/src/electrons.f90`, `electrons_scf`: `ethr = MIN(ethr, 0.1*dr2/...)`).
+inline constexpr AccReal kBandResidualPerScfTolerance = AccReal(0.1);
+
+/// @brief Final band-residual threshold paired with an SCF tolerance.
+/// @param scf_tolerance SCF tolerance on the unmixed density-residual L2 norm
+///        (dimensionless).
+/// @return Band residual norm threshold [Ha].
+inline AccReal band_residual_target(double scf_tolerance) {
+    return AccReal(scf_tolerance) * kBandResidualPerScfTolerance;
+}
+
+/// @brief Ratio of a final band solve's stopping residual to the residual it is
+///        certified at (dimensionless).
+///
+/// Davidson judges residuals of its Ritz vectors before the final
+/// Rayleigh–Ritz rotation, and the post-solve check recomputes Hψ − εψ
+/// independently. Solving to half the certified threshold leaves that
+/// recheck a fixed roundoff margin; without it a solve at
+/// band_residual_target(1e-11) = 1e-12 Ha can pass its own test and fail the
+/// recheck. Used by the CPU and CUDA final-band solves.
+inline constexpr AccReal kFinalSolveMargin = AccReal(0.5);
+
+/// @brief Davidson expansion budget of a final (post-SCF) band solve, CPU and
+///        CUDA. A fresh solve from the converged potential needs no more;
+///        exhausting it fails the residual certification instead of
+///        returning unconverged bands.
+inline constexpr int kFinalSolveSweeps = 40;
+
+/// @brief Stopping residual of a final band solve certified at `certified`.
+/// @param certified Band residual norm the solve is checked against [Ha].
+/// @return kFinalSolveMargin · certified [Ha].
+inline AccReal final_band_solve_target(AccReal certified) {
+    return certified * kFinalSolveMargin;
+}
+
+/// @brief Adaptive Davidson residual schedule for SCF iterations.
+///
+/// Early SCF iterations do not need converged bands. Following QE's ethr
+/// schedule (`PW/src/electrons.f90` `electrons_scf`, `PW/src/c_bands.f90`),
+/// the threshold starts loose and tightens with the measured density
+/// residual r_i:
+///
+///     τ_0     = max(τ_final, kInitialHa)
+///     τ_{i+1} = max(τ_final, min(τ_i, kTightening · r_i))
+///
+/// with τ_final = band_residual_target(tol). The SCF may only finish after a
+/// band solve at τ_final (`at_target()`), so the converged state is the one
+/// a fixed τ_final would give. Used identically by the CPU and CUDA
+/// restricted smeared SCF loops.
+class BandTolerance {
+  public:
+    /// @brief Loose starting threshold [Ha]: the ethr QE 7.6 prints on the
+    ///        second SCF step of the archived displaced-Si₂ deck (1.03e-3).
+    static constexpr AccReal kInitialHa = AccReal(1e-3);
+    /// @brief Residual-to-threshold ratio, QE's 0.1 factor in
+    ///        `ethr = MIN(ethr, 0.1*dr2/MAX(1,nelec))` (dimensionless).
+    static constexpr AccReal kTightening = AccReal(0.1);
+
+    /// @brief Start the schedule for one SCF run.
+    /// @param scf_tolerance SCF tolerance on the unmixed density-residual L2
+    ///        norm (dimensionless); sets τ_final.
+    explicit BandTolerance(double scf_tolerance);
+
+    /// @brief Threshold for the next band solve.
+    /// @return Band residual norm threshold [Ha].
+    AccReal current() const noexcept { return current_; }
+    /// @brief Whether the next band solve uses the final threshold.
+    /// @return true once current() equals band_residual_target(tol).
+    bool at_target() const noexcept { return current_ == target_; }
+    /// @brief Tighten after an SCF iteration (never loosens).
+    /// @param density_residual Unmixed density-residual L2 norm of the
+    ///        iteration just finished (dimensionless).
+    void tighten(AccReal density_residual);
+
+  private:
+    AccReal target_;
+    AccReal current_;
+};
+
 /// @brief Converged when ‖ρ_out(G) − ρ_in(G)‖₂ < tol after warmup.
 class ConvergenceCheck {
   public:

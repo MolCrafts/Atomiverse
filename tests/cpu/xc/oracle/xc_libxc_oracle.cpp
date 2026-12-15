@@ -146,12 +146,12 @@ void run_lda_single(int func_id, double rho_a, double rho_b,
 
 ::ATV::cpu::xc::XCOutput evaluate_pbe(double rho_a, double rho_b,
                                       double sigma_aa, double sigma_ab,
-                                      double sigma_bb) {
+                                      double sigma_bb, bool pw86) {
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
-    run_gga_pair(XC_GGA_X_PBE, XC_GGA_C_PBE, rho_a, rho_b, sigma_aa, sigma_ab,
-                 sigma_bb, out);
+    run_gga_pair(pw86 ? XC_GGA_X_PW86 : XC_GGA_X_PBE, XC_GGA_C_PBE, rho_a,
+                 rho_b, sigma_aa, sigma_ab, sigma_bb, out);
     return out;
 }
 

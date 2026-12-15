@@ -61,8 +61,6 @@ MPI_Datatype mpi_real_type() {
 PW copy_pw_params(const PW& m) {
     // Share immutable potential physics; never share electronic solve state.
     PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc);
-    p.d3_damping = m.d3_damping;
-    p.d3_three_body = m.d3_three_body;
     // SCF control
     p.tol = m.tol;
     p.max_iter = m.max_iter;
@@ -75,6 +73,7 @@ PW copy_pw_params(const PW& m) {
     p.degauss = m.degauss;
     p.mp_order = m.mp_order;
     p.extra_bands = m.extra_bands;
+    p.fft_grid = m.fft_grid;
     return p;
 }
 
@@ -87,7 +86,7 @@ PWResult run_scf_fixed_occ(const cpu::Frame& frame, const PW& method,
     const auto layout = mpi_layout();
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws);
+                     prob, ws, method.fft_grid);
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const int n_bands = prob.n_bands;
@@ -179,7 +178,7 @@ PWResult run_scf_smear_restricted(const cpu::Frame& frame, const PW& method,
     const auto layout = mpi_layout();
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws);
+                     prob, ws, method.fft_grid);
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const AccReal vol_bohr = prob.ions.vol_bohr;

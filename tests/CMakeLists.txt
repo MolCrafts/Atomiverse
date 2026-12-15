@@ -29,7 +29,8 @@ set(ATV_TEST_THREAD_PROPERTIES
 # one test per function and direction.
 #
 #   atv_unit_test(<file>
-#       [REQUIRES <domain>...]   skipped unless every ATV_BUILD_<domain> is ON
+#       [REQUIRES <domain>...]   skipped unless every ATV_BUILD_<domain> is ON;
+#                                "<a>|<b>" is satisfied by either domain
 #       [RANKS <n>...]           files under mpi/: the rank counts to run at
 #       [SERIAL]                 ctest runs the suites of this file alone
 #       [OWN_EXE                 own executable instead of the shared one, with
@@ -43,8 +44,15 @@ function(atv_unit_test file)
     if(T_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "atv_unit_test(${file}): unknown arguments ${T_UNPARSED_ARGUMENTS}")
     endif()
-    foreach(domain IN LISTS T_REQUIRES)
-        if(NOT ATV_BUILD_${domain})
+    foreach(requirement IN LISTS T_REQUIRES)
+        string(REPLACE "|" ";" alternatives "${requirement}")
+        set(satisfied OFF)
+        foreach(domain IN LISTS alternatives)
+            if(ATV_BUILD_${domain})
+                set(satisfied ON)
+            endif()
+        endforeach()
+        if(NOT satisfied)
             return()
         endif()
     endforeach()
@@ -437,6 +445,7 @@ atv_unit_test(cpu/path/test_string_method.cpp REQUIRES PATH)
 atv_unit_test(cpu/planewave/test_dfpt_phonon.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/test_norm_conserving_potential.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/test_pw_solver.cpp REQUIRES PW)
+atv_unit_test(cpu/planewave/internal/test_convergence.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_davidson.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_density_builder.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_dfpt.cpp REQUIRES PW)
@@ -452,11 +461,14 @@ atv_unit_test(cpu/planewave/internal/test_pw_final_state.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_pw_forces.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_pw_radial_derivatives.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_pw_setup.cpp REQUIRES PW)
-atv_unit_test(cpu/planewave/internal/test_periodic_d3.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_pw_workspace.cpp REQUIRES PW)
+atv_unit_test(cpu/planewave/internal/test_radial_table.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_response_mixer.cpp REQUIRES PW)
+atv_unit_test(cpu/planewave/internal/test_restricted_bands.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_upf_reader.cpp REQUIRES PW)
+atv_unit_test(cpu/planewave/internal/test_wave_fft.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/internal/test_xc_builder.cpp REQUIRES PW)
+atv_unit_test(cpu/planewave/internal/test_xc_quadrature.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/stages/test_density_stage.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/stages/test_diagonalize_stage.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/stages/test_mix_stage.cpp REQUIRES PW)
@@ -504,6 +516,7 @@ atv_unit_test(cpu/potentials/test_pim_xl_dipole.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_sw.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 
 # ── cpu/record ────────────────────────────────────────────────────────
+atv_unit_test(cpu/record/test_cube.cpp REQUIRES HF)
 atv_unit_test(cpu/record/test_density_cube_writer.cpp REQUIRES HF MINIMIZER)
 atv_unit_test(cpu/record/test_mrec.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_mrec_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
@@ -641,7 +654,7 @@ atv_unit_test(cpu/vibration/test_phonon_dispersion.cpp REQUIRES VIB)
 atv_unit_test(cpu/vibration/test_supercell.cpp REQUIRES VIB)
 
 # ── cpu/xc ────────────────────────────────────────────────────────────
-atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES HF)
+atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES "HF|PW")
 atv_unit_test(cpu/xc/test_xc_internal.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────
@@ -745,7 +758,6 @@ atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────
 atv_unit_test(cuda/planewave/test_pw_solver.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
-atv_unit_test(cuda/planewave/internal/test_periodic_d3.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_device_density.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_device_solver.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_fft.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
@@ -783,6 +795,7 @@ atv_unit_test(cuda/potentials/test_pair_lj_cut_coul_long.cu
 atv_unit_test(cuda/potentials/test_periodic_torsion.cu REQUIRES MD NEIGHBOR POTENTIALS)
 
 # ── cuda/record ───────────────────────────────────────────────────────
+atv_unit_test(cuda/record/test_density_recorder.cu REQUIRES HF EVALUATE)
 atv_unit_test(cuda/record/test_mrec_recorder.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/record/test_pressure_series.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/record/test_recorder.cu REQUIRES MD IO NEIGHBOR POTENTIALS)

@@ -55,3 +55,15 @@ TEST(XcFunctional, EvaluateXcPbeMatchesLibxc) {
         }
     }
 }
+
+TEST(XcFunctional, EvaluateXcPw86PbeMatchesLibxcAtFiniteGradient) {
+    // At zero gradient QE masks the correction, including its sigma derivative.
+    for (const auto& pt : parity::kPoints) {
+        for (double g : {0.01, 0.1, 1.0}) {
+            const auto native =
+                evaluate_xc(XCType::PW86PBE, pt.rho_a, pt.rho_b, g, g, g);
+            const auto oracle = evaluate_pbe(pt.rho_a, pt.rho_b, g, g, g, true);
+            parity::compare_gga(native, oracle, pt.label, pt.rho_a + pt.rho_b);
+        }
+    }
+}

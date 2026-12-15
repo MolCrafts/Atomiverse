@@ -42,6 +42,7 @@
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -327,6 +328,11 @@ void bind_pw(nb::module_& m) {
             "xc", [](const PW& solver) { return xc_name(solver.xc); },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).")
+        .def_rw("fft_grid", &PW::fft_grid,
+                "Explicit density/XC FFT grid (nx, ny, nz) in points, like "
+                "QE nr1/nr2/nr3; each even and at least the automatic grid. "
+                "XC is then integrated on this grid. Default (0, 0, 0) "
+                "selects automatic sizing with padded XC quadrature.")
         .def_rw("tol", &PW::tol,
                 "SCF convergence threshold on the L2 norm of the "
                 "density change between two iterations (dimensionless), "

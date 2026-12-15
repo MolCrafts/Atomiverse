@@ -12,8 +12,8 @@
 /// rebinds to the wavefunction sphere around every band solve.
 ///
 /// After construction the host `PWWorkspace` arrays (rho_G, V_H_G, V_xc_G,
-/// V_eff_r, …) are NEVER updated again: device seeding leaves the host
-/// density empty. The host side of the loop may read `ws` solely for
+/// V_eff_r, …) are NEVER updated again: the host copies hold the initial
+/// atomic density only. The host side of the loop may read `ws` solely for
 /// per-k table binding and for `ws.E_xc` (written back from `reduce()` so the
 /// shared `log_iteration_energy` formatter keeps working).
 ///
@@ -21,7 +21,8 @@
 /// `cudaStream_t`, and runs every
 /// density-side kernel, cuFFT transform and cuBLAS call on it. The band
 /// solver borrows the same stream via `stream()` so density and band work
-/// stay strictly ordered without events.
+/// stay strictly ordered without events. Host decisions (Pulay coefficients,
+/// SCF residual) synchronize that stream only — never the default stream.
 ///
 /// NUMERICAL PARITY CONTRACT vs `cpu::pw::PW`
 /// ------------------------------------------
@@ -40,8 +41,8 @@
 /// `nr` / `n_g`, because the launch geometry and therefore the summation
 /// partition are fixed constants, not functions of the problem size.
 /// The one catastrophic-cancellation site of the energy expression,
-/// `e_one = e_band − 2·e_h − e_xc_int`, uses the same term order in the device
-/// SCF graph and in the host driver.
+/// `e_one = e_band − 2·e_h − e_xc_int`, stays on the host in the CPU's exact
+/// arithmetic order and is never reassociated on device.
 #pragma once
 
 #include "atomiverse/core/precision.h"
@@ -85,7 +86,7 @@ class DeviceDensity {
         double e_h = 0;      ///< Ω Σ_G ½ Re[ρ*(G) V_H(G)] [Hartree].
         double e_xc_int = 0; ///< Ω Σ_G Re[ρ*(G) V_xc(G)] [Hartree].
         double e_loc = 0;    ///< Ω Σ_G Re[ρ*(G) V_loc(G)] [Hartree].
-        double resid = 0; ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
+        double resid = 0;    ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
     };
 
     /// @brief Allocate and seed every density-side device buffer.
@@ -100,7 +101,7 @@ class DeviceDensity {
     /// @param pulay_depth Pulay history window ≥ 1 (dimensionless).
     /// @param xc          Functional `exchange_correlation()` evaluates. Only
     ///                    LSDA and the pure PBE family (PBE, PBEsol, RevPBE,
-    ///                    RPBE) have device kernels; anything else throws.
+    ///                    RPBE, PW86PBE) have device kernels; anything else throws.
     /// @param spin_polarized Collinear UKS (nspin=2). Supports LSDA and the
     ///                    pure PBE-family spin GGAs; seeds ρ_↑/ρ_↓
     ///                    from the atomic total density with fractions
@@ -109,8 +110,6 @@ class DeviceDensity {
     /// @param n_beta      Occupied ↓ bands (spin path only; may be 0).
     /// @param n_elec      Valence electron count used for the spin seed.
     /// @param borrowed_stream Parent execution stream; null creates an owned one.
-    /// @param ions Compute both atomic fields on device when supplied in place
-    ///             of host local potential and density arrays.
     /// @throws std::invalid_argument if `pulay_depth < 1`, the problem has
     ///         an empty G-sphere / FFT grid, or `xc` has no device kernel.
     /// @throws std::runtime_error on any CUDA / cuFFT / cuBLAS failure.
@@ -118,8 +117,7 @@ class DeviceDensity {
                   std::span<const std::complex<AccReal>> initial_density,
                   double mix_beta, int pulay_depth, cpu::xc::XCType xc,
                   bool spin_polarized = false, int n_alpha = 0, int n_beta = 0,
-                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr,
-                  const cpu::pw::internal::PWIons* ions = nullptr);
+                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
     ~DeviceDensity();
     DeviceDensity(const DeviceDensity&) = delete;
     DeviceDensity& operator=(const DeviceDensity&) = delete;
@@ -132,15 +130,14 @@ class DeviceDensity {
     /// @brief ρ(G)→ρ(r), V_xc(r)/ε_xc(r), E_xc, then V_xc(G) [Hartree].
     ///        Mirrors `cpu::pw::internal::XCBuilder::step(ws, xc)` for the
     ///        constructor's functional, including the ρ < 1e-12 cutoff and
-    ///        zeroing Im[V_xc(G = 0)]. PBE-family XC adds the CPU's
-    ///        GGA passes in the same order: spectral ∇ρ from i G ρ(G), the
-    ///        pointwise selected-family evaluation with flux assembly, and
-    ///        v_xc −= ∇·flux via three r2c + one c2r transform.
+    ///        zeroing Im[V_xc(G = 0)]. For a PBE-family GGA, transform
+    ///        i G ρ(G) to gradients, evaluate the local potential and flux,
+    ///        then project their four transforms as v_rho(G) − i G·flux(G).
     ///        Restricted path only — collinear uses `exchange_correlation_spin`.
     void exchange_correlation();
 
     /// @brief Collinear spin XC: ρ_σ(G)→ρ_σ(r), V_xc^σ / ε_xc / E_xc /
-    ///        e_xc_int_spin, then V_xc_σ(G). Mirrors `XCBuilder::step_spin`
+    ///        V_xc_σ(G) and e_xc_int_spin. Mirrors `XCBuilder::step_spin`
     ///        for LSDA and the pure PBE-family spin GGAs (spectral
     ///        ∇ρ_σ + flux divergence).
     void exchange_correlation_spin();
@@ -172,7 +169,7 @@ class DeviceDensity {
     /// UNMIXED output-input norm, independent of damping and Pulay weights;
     /// equal-opposite spin updates cannot cancel the stopping test.
     /// @param iter Zero-based SCF iteration; selects the history ring slot.
-    void mix_spin(int iter, const int* step = nullptr);
+    void mix_spin(int iter);
 
     /// @brief Collinear: ρ_total(G) = ρ_↑(G) + ρ_↓(G) into d_rho_G_ for
     ///        Poisson / energy. Call at the top of every SCF iteration.
@@ -183,15 +180,14 @@ class DeviceDensity {
     /// Pushes F = ρ − ρ_old and ρ_old onto a circular history of
     /// `pulay_depth` slots (same sliding-window ordering as the CPU's
     /// front-trimmed vector), builds B_ij = Re⟨F_i|F_j⟩ with one
-    /// `cublasZgemm`, solves the scaled bordered system on device, and
+    /// `cublasZgemm`, solves the augmented Lagrangian system with the SHARED
+    /// host helper `cpu::pw::internal::solve_pulay_coefficients`, and
     /// recombines ρ = Σ_i c_i(ρ_in^i + β F^i). Falls back to
     /// ρ = ρ_old + β F when the history holds fewer than 2 entries, exactly
     /// like the CPU.
     ///
     /// @param iter Zero-based SCF iteration index (selects the ring slot).
-    void mix(int iter, const int* step = nullptr);
-    const double* reduce_device(double vol_bohr);
-    const double* reduce_spin_device(double vol_bohr);
+    void mix(int iter);
 
     /// @brief Device reductions producing every per-iteration scalar.
     ///
@@ -303,14 +299,20 @@ class DeviceDensity {
     cudaStream_t stream() const { return stream_; }
 
   private:
-    void seed_atomic_fields(const cpu::pw::internal::GVectorList& modes,
-                            const cpu::pw::internal::PWIons& ions);
-
     void free_all();
+    /// @brief Real-space Cartesian gradients of one density.
+    /// @param density ρ(G) on the density sphere (ng0 entries).
+    /// @param fields Three contiguous nr planes ∂ρ/∂x, ∂ρ/∂y, ∂ρ/∂z
+    ///        (one batched c2r transform).
+    void gradients(const cufftDoubleComplex* density, double* fields);
+    /// @brief GGA potential on the sphere, V(G) = [F(v_ρ) − i G·F(flux)]/N.
+    /// @param fields Four nr planes: the three flux components, then the
+    ///        local v_ρ; one batched r2c transform consumes them.
+    /// @param potential Output V_xc(G) on the density sphere (ng0 entries).
+    void project_gga(double* fields, cufftDoubleComplex* potential);
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count,
-                     const int* step);
+                     const cufftDoubleComplex* input, int count);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;
@@ -324,7 +326,6 @@ class DeviceDensity {
     FFTPlan3D fft_;    ///< Base density/band grid, never resized by XC.
     FFTPlan3D xc_fft_; ///< CPU-matched private padded XC quadrature.
     cublasHandle_t blas_ = nullptr;
-    unsigned char* d_blas_work_ = nullptr;
 
     // Density-sphere arrays (ng0_)
     int* d_h_ = nullptr;
@@ -352,8 +353,8 @@ class DeviceDensity {
     cufftDoubleComplex* d_res_hist_ = nullptr;
     cufftDoubleComplex* d_rho_hist_ = nullptr;
     cufftDoubleComplex* d_gram_ = nullptr; ///< depth_ × depth_, column-major.
-    double* d_bordered_ = nullptr;
-    int* d_retained_ = nullptr;
+    // Fixed host upload storage outlives asynchronous copies; teardown drains stream.
+    std::vector<double> host_coefficients_;
     double* d_coeff_ = nullptr; ///< depth_ mixing coefficients.
 
     // Grids
@@ -366,22 +367,20 @@ class DeviceDensity {
     double* d_exc_r_ = nullptr;
     double* d_V_eff_r_ = nullptr;
 
-    // GGA-only scratch (allocated only when is_gga(xc_); else null).
-    // Restricted PBE-family XC uses the α (unsigned) set only; collinear spin-GGA
-    // also allocates the β (dn) gradients / div.
-    double* d_gx_ = nullptr; ///< Cartesian G_x per sphere entry [1/Bohr].
-    double* d_gy_ = nullptr; ///< Cartesian G_y per sphere entry [1/Bohr].
-    double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
-    cufftDoubleComplex* d_sph_ = nullptr; ///< ng0_ G-sphere staging
-                                          ///< (i·G_d·ρ and flux_d(G)).
-    double* d_grad_x_r_ = nullptr; ///< ∂ρ/∂x or ∂ρ_α/∂x → flux.
-    double* d_grad_y_r_ = nullptr;
-    double* d_grad_z_r_ = nullptr;
-    double* d_div_r_ = nullptr;       ///< ∇·flux (restricted or α).
-    double* d_grad_dn_x_r_ = nullptr; ///< ∂ρ_β/∂x → flux_β (spin-GGA).
-    double* d_grad_dn_y_r_ = nullptr;
-    double* d_grad_dn_z_r_ = nullptr;
-    double* d_div_dn_r_ = nullptr; ///< ∇·flux_β (spin-GGA).
+    // GGA-only scratch (allocated only when is_gga(xc_); else null). Each
+    // set holds four contiguous nr planes: three Cartesian gradients that the
+    // point kernel overwrites with the fluxes, then the local v_ρ. Restricted
+    // PBE-family XC uses the α (unsigned) set only; collinear spin-GGA also
+    // allocates the β (dn) set.
+    double* d_gx_ = nullptr;     ///< Cartesian G_x per sphere entry [1/Bohr].
+    double* d_gy_ = nullptr;     ///< Cartesian G_y per sphere entry [1/Bohr].
+    double* d_gz_ = nullptr;     ///< Cartesian G_z per sphere entry [1/Bohr].
+    int* d_xc_offset_ = nullptr; ///< Half-spectrum slot per sphere entry;
+                                 ///< ~index marks a conjugated (h < 0) entry.
+    cufftHandle gradient_plan_ = 0; ///< Batched c2r of three gradients.
+    cufftHandle flux_plan_ = 0;     ///< Batched r2c of three fluxes and v_ρ.
+    double* d_grad_r_ = nullptr;    ///< Four nr planes, α or unsigned density.
+    double* d_grad_dn_r_ = nullptr; ///< Four nr planes, β density (spin GGA).
 
     // Reduction scratch and outputs
     double* d_partials_ = nullptr;    ///< 4 × kReduceBlocks stage-1 partials.

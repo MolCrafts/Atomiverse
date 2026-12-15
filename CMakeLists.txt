@@ -992,16 +992,17 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/scf_loop.cpp
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
-        src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
         src/cpu/planewave/internal/pw_subspace.cpp
         src/cpu/planewave/internal/poisson.cpp
         src/cpu/planewave/internal/xc_builder.cpp
         src/cpu/planewave/internal/veff_builder.cpp
         src/cpu/planewave/internal/davidson.cpp
+        src/cpu/planewave/internal/wave_fft.cpp
         src/cpu/planewave/internal/density_builder.cpp
         src/cpu/planewave/internal/convergence.cpp
         src/cpu/electronic/smearing.cpp
+        src/cpu/planewave/internal/restricted_bands.cpp
         src/cpu/planewave/internal/restricted_scf.cpp
         src/cpu/planewave/pw_solver.cpp
         src/cpu/planewave/bands_dos.cpp
@@ -1046,7 +1047,6 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/pw_forces.cu
             src/cuda/planewave/internal/pw_stress.cu
             src/cuda/planewave/pw_solver.cu
-            src/cuda/planewave/internal/periodic_d3.cu
         )
         if(ATV_BUILD_CUDA)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)

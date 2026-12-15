@@ -1,5 +1,5 @@
 /// @file regressions/pw/pbe-family/pbe-family-qe.cpp
-/// @brief END-TO-END: Plane-wave PBEsol/revPBE/RPBE (Si2 RKS, H3 UKS) vs actual QE 7.6 output.
+/// @brief END-TO-END: Plane-wave PBEsol/revPBE/RPBE/PW86PBE/PBE (Si2 RKS, H3 UKS) vs actual QE 7.6 output.
 ///
 /// See REFERENCE.md. Pins are parsed from the independent engine's own stdout
 /// (never from Atomiverse); the engine inputs are under this directory.
@@ -66,9 +66,9 @@ cpu::Frame frame(const pbe_periodic_qe::Pin& pin) {
     return f;
 }
 cpu::xc::XCType xc(const pbe_periodic_qe::Pin& pin) {
-    constexpr cpu::xc::XCType models[] = {cpu::xc::XCType::PBEsol,
-                                          cpu::xc::XCType::RevPBE,
-                                          cpu::xc::XCType::RPBE};
+    constexpr cpu::xc::XCType models[] = {
+        cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE,
+        cpu::xc::XCType::PW86PBE, cpu::xc::XCType::PBE};
     return models[pin.functional];
 }
 template <class Method>

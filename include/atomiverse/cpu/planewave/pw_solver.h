@@ -27,7 +27,6 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -48,8 +47,8 @@ namespace pw {
 namespace internal {
 struct PWSetup;
 struct PWWorkspace;
+struct FinalStateCache;
 class PoissonSolver;
-struct PeriodicD3;
 class XCBuilder;
 class VeffBuilder;
 class DavidsonSolver;
@@ -106,13 +105,16 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        density gradients (true GGA) for restricted and collinear spin
     ///        paths; pure LDA is `XCType::LSDA`.
     const cpu::xc::XCType xc;
-    /// @brief Geometry-only PBE D3 correction for H and O (off by default).
-    ATV::pw::D3Damping d3_damping = ATV::pw::D3Damping::none;
-    /// @brief Include Axilrod–Teller–Muto triples when D3 is selected.
-    bool d3_three_body = false;
 
     // ── Knobs ──────────────────────────────────────────────────────────
+    /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
+    ///        at least the automatic base extents. Zeros select automatic
+    ///        sizing with additional XC padding.
+    std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
+    ///        Davidson bands stop at the residual norm
+    ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
+    ///        restricted smeared SCF reaches it through `BandTolerance`.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
@@ -198,14 +200,12 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// the gradient of. A non-converged SCF still yields forces at the last
     /// density (with a warning); read `converged` on the returned result.
     /// @param frame Atom positions [Å], types (Z), and simulation cell.
-    /// @param with_stress Publish the extensive virial [eV] to kStress using
-    ///        the same final bands as the forces on closed-form paths.
     /// @return Owned `PWResult` of that SCF (also `last_result()`).
     /// @throws std::invalid_argument on an empty frame; on `degauss <= 0`
     ///         with smearing on; on a `multiplicity` incompatible with the
     ///         electron count; and, on the restricted fixed-occupation path,
     ///         on an odd valence-electron count.
-    PWResult& forces(Frame& frame, bool with_stress = false);
+    PWResult& forces(Frame& frame);
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
@@ -277,15 +277,15 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const PWResult& last_result() const { return result_; }
 
   private:
-    std::unique_ptr<internal::PeriodicD3> dispersion_;
-    void electronic_derivatives_(const Frame& frame,
-                                 std::vector<std::array<double, 3>>* forces,
-                                 std::array<double, 6>* stress);
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
                    std::array<double, 6>* stress);
     std::unique_ptr<const internal::PWSetup> setup_;
     std::unique_ptr<internal::PWWorkspace> workspace_;
+    /// @brief Final state of the last derivative request; a following
+    ///        request with an equal `internal::SolveKey` reuses it instead
+    ///        of another SCF. Every `run()` drops it.
+    std::unique_ptr<internal::FinalStateCache> final_state_;
     /// @brief Wire path-local stage StepFns + compile Plan (rebuilds each drive).
     void ensure_driver_built_(VeffStage::StepFn veff,
                               DiagonalizeStage::StepFn diag,

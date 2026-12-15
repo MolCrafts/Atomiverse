@@ -5,7 +5,6 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
-#include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
 #include <memory>
 #include <optional>
 namespace ATV::cuda::pw::internal {
@@ -38,6 +37,11 @@ void classify_frozen_spin_domain(FrozenSpinDomainInput, FrozenSpinDomainStatus*,
 struct FixedSpinOccupations {
     int alpha = 0, beta = 0;
 };
+// Collinear spin request: fixed per-channel band counts, or (empty) one
+// Fermi–Dirac chemical potential shared by both channels.
+struct CollinearSpin {
+    std::optional<FixedSpinOccupations> fixed;
+};
 struct FrozenFunctionalOutcome {
     FinalBandStatus auxiliary;
     double auxiliary_mu_ha = 0, auxiliary_entropy = 0,
@@ -50,7 +54,7 @@ struct FrozenFunctionalOutcome {
     bool spin_domain_evaluated = false, legacy_fallback = false;
     int spin_channels = 1;
     std::array<FinalBandStatus, 2> spin_auxiliary{};
-    std::array<double, 2> fixed_device_f_count{}, spin_orbital_electrons{},
+    std::array<double, 2> spin_device_f_count{}, spin_orbital_electrons{},
         spin_rho_G0_electrons{};
     bool fixed_spin_prefix_exact = false;
 };
@@ -67,8 +71,9 @@ struct FrozenCandidateView {
     std::optional<FixedSpinOccupations> fixed_spin;
     int live_bands = 0;
 };
-// Cold radial/Ewald preparation is host work. finish performs one fresh final
-// band sweep plus its actual Hpsi certification, then requested force/virial work.
+// Multi-k restricted FD uses the last SCF Ritz cache and global occupations.
+// Gamma (RKS fixed/FD, UKS fixed or FD with one shared chemical potential)
+// performs a fresh final band sweep with Hpsi certification.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
 // branch performs no orbital/density host readback; requested host-output
 // boundaries remain explicit. A finite unsupported XC domain delegates to the
@@ -81,18 +86,17 @@ class FrozenFunctionalWorkspace {
     FrozenFunctionalWorkspace(
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
-        const cpu::pw::internal::GVectorList& gamma_modes, int bands,
-        cpu::xc::XCType, electronic::Smearing, double width_ha,
-        std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
-        bool stress, bool spin_fermi = false);
+        const cpu::pw::internal::PWKMesh&, int bands, cpu::xc::XCType,
+        electronic::Smearing, double width_ha, std::optional<CollinearSpin>,
+        cudaStream_t, bool forces, bool stress, double band_tolerance);
     ~FrozenFunctionalWorkspace();
-    FermiState* scf_destination(D3DeviceView correction);
-    FermiState scf_result() const;
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
+                              xt::xarray<AccReal>& eigenvalues,
                               const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,
-                              cuda::Frame* parent);
+                              cuda::Frame* parent,
+                              std::span<const AccReal> occupations);
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.

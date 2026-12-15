@@ -22,13 +22,16 @@
 #include "atomiverse/cuda/potentials/class2/bond_class2.cuh"
 #include "atomiverse/cuda/potentials/class2/dihedral_class2.cuh"
 #include "atomiverse/cuda/potentials/class2/improper_class2.cuh"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
-constexpr bool kFloat = std::is_same_v<cuda::force_t, float>;
-constexpr double kParity = kFloat ? 1e-4 : 1e-9;
+// Torsions combine three bond differences from a 14 Å cell in polynomial cross
+// terms.
+constexpr double kParity =
+    atv_test::tolerance<ATV::cuda::force_t>(1e-9, 14 * 3 * 16);
 constexpr double kBox = 14.0;
 constexpr int kTypeA = 3, kTypeB = 17; // sparse topology type IDs
 

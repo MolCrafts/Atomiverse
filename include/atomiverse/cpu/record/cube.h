@@ -17,6 +17,7 @@
 namespace ATV {
 namespace cpu {
 class Frame;
+struct DensityGrid;
 namespace recorder {
 
 /// @brief Uniform Cartesian grid in Bohr (cube-file native units).
@@ -54,10 +55,32 @@ CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells,
 /// @param grid     Grid description (all Bohr).
 /// @param values   Grid values in row-major order (ix, iy, iz) with
 ///                 iz the fastest axis -- cube-file convention.
-/// @throws std::runtime_error if the file cannot be opened.
+/// @throws std::runtime_error if the file cannot be opened or a write or
+///         the final close fails.
 void write_cube(const std::string& filename, const std::string& title1,
                 const std::string& title2, const Frame& frame,
                 const CubeGrid& grid, const std::vector<double>& values);
+
+/// @brief Write an evaluated `DensityGrid` as a Gaussian cube file without
+///        moving its samples.
+///
+/// `eval_density_grid` samples the half-open box [origin, origin + extent)
+/// with `extent / N` spacing per axis; the cube header reproduces exactly
+/// those sample locations (Angstrom -> Bohr).
+///
+/// @param filename Output path.
+/// @param title1   First title line.
+/// @param title2   Second title line.
+/// @param frame    Nuclear geometry + Z in the atomic_number column (units
+///                 resolved as in the CubeGrid overload).
+/// @param density  Density grid: Angstrom origin/extents, e/Bohr^3 values.
+/// @throws std::invalid_argument for non-positive dimensions, non-finite or
+///         non-positive extents, a value-count mismatch or a non-finite
+///         value (checked before the file is created).
+/// @throws std::runtime_error as the CubeGrid overload.
+void write_cube(const std::string& filename, const std::string& title1,
+                const std::string& title2, const Frame& frame,
+                const DensityGrid& density);
 
 } // namespace recorder
 } // namespace cpu

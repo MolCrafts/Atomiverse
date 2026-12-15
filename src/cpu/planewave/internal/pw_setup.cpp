@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -136,11 +137,14 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
+        // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
+        // analytically: both paths then share every interpolated value.
+        RadialTable radial([&](AccReal radius) {
+            return nc_projector_reduced_value(upf, ip, radius);
+        });
         for (int ig = 0; ig < ng; ++ig) {
-            Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
-                   gv.g[ig][2] + gv.kvec[2]};
-            AccReal Q = std::sqrt(q.norm_squared());
-            fl_all[ip][ig] = nc_projector_radial_value(upf, ip, Q);
+            const AccReal q = (gv.g[ig] + gv.kvec).norm();
+            fl_all[ip][ig] = std::pow(q, kb.l) * radial(q);
         }
     }
 
@@ -250,14 +254,13 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         std::vector<AccReal> integrand(r.size());
 
         chi_g_all[iw].resize(ng, AccReal(0));
-        for (int ig = 0; ig < ng; ++ig) {
-            Vec3 q{gv.g[ig][0] + gv.kvec[0], gv.g[ig][1] + gv.kvec[1],
-                   gv.g[ig][2] + gv.kvec[2]};
-            AccReal Q = std::sqrt(q.norm_squared());
+        RadialTable orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * j_l(Q * r[ir]) * r[ir];
-            chi_g_all[iw][ig] = upf.integrate_radial(integrand) * pref;
-        }
+                integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
+            return upf.integrate_radial(integrand) * pref;
+        });
+        for (int ig = 0; ig < ng; ++ig)
+            chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
     }
 
     // Store for each atom (radial part shared; structure factor applied later)
@@ -291,14 +294,9 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
-    AccReal previous_radius = -1;
-    for (int ig = 0; ig < gv.count(); ++ig) {
-        const AccReal radius = std::sqrt(gv.g[ig].norm_squared());
-        vg[ig] = radius == previous_radius
-                     ? vg[ig - 1]
-                     : nc_vloc_fourier_value(upf, radius, omega);
-        previous_radius = radius;
-    }
+    LocalFourierTable local(upf, omega, false);
+    for (int ig = 0; ig < gv.count(); ++ig)
+        vg[ig] = local(gv.g[ig].norm()).value;
     return vg;
 }
 
@@ -404,7 +402,8 @@ static void setup_pw_problem_impl(
     const cpu::Frame& frame,
     std::vector<std::shared_ptr<const NcPotentialData>> species,
     NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out,
-    PWWorkspace& ws, const PWStrainReference* reference) {
+    PWWorkspace& ws, const PWStrainReference* reference,
+    std::array<int, 3> fft_grid = {}) {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
             "PW setup requires a positive cutoff and k-mesh");
@@ -471,6 +470,23 @@ static void setup_pw_problem_impl(
                         : internal::enumerate_g_vectors(
                               box_bohr, AccReal(4) * ecut_ht, Vec3::zeros());
     auto& gv0 = out.gv0;
+    if (fft_grid != std::array<int, 3>{}) {
+        const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
+        int points = 1;
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto extent = fft_grid[axis];
+            if (extent < minimum[axis] || extent % 2 != 0
+                || extent > std::numeric_limits<int>::max() / points)
+                throw std::invalid_argument(
+                    "PW fft_grid requires even dimensions at least as large as "
+                    "the automatic grid");
+            points *= extent;
+        }
+        gv0.nx = fft_grid[0];
+        gv0.ny = fft_grid[1];
+        gv0.nz = fft_grid[2];
+        gv0.explicit_fft_grid = true;
+    }
     if (rank0) {
         ATV_DEBUG("[pw] --- G-vectors ---");
         ATV_DEBUG("[pw]   N_G={} G_min={} G_max={}", gv0.count(),
@@ -485,61 +501,17 @@ static void setup_pw_problem_impl(
     ws.wfc = xt::xarray<std::complex<AccReal>>{};
     ws.bind({gv0});
     auto ng = static_cast<std::size_t>(ws.n_g);
-    ws.rho_G.resize({std::size_t(0)});
+    ws.rho_G.resize({ng});
     ws.rho_G_old.resize({ng});
     ws.V_H_G.resize({ng});
     ws.V_xc_G.resize({ng});
     ws.V_eff_G.resize({ng});
-    out.V_loc_G.clear();
+    out.V_loc_G.assign(ng, {});
     ws.V_loc_G = out.V_loc_G;
     ws.mix_beta = AccReal(0.7); // QE default: mixing_beta = 0.7
     ws.omega = vol_bohr;        // cell volume for real-space integration
     ws.atom_pos_bohr =
         pos_bohr; // atom positions for local/nonlocal structure factors
-
-    // gv0 is the density sphere (4*ecut) and its dimensions already cover
-    // every density Fourier index. They also avoid aliasing G-G' between
-    // retained wavefunctions; a second doubling only oversamples the XC grid.
-    ws.fft_nx = gv0.nx;
-    ws.fft_ny = gv0.ny;
-    ws.fft_nz = gv0.nz;
-    ws.nr = ws.fft_nx * ws.fft_ny * ws.fft_nz;
-    ws.nc = (ws.fft_nx / 2 + 1) * ws.fft_ny * ws.fft_nz;
-    ws.rho_r.resize({static_cast<std::size_t>(ws.nr)});
-    ws.V_xc_r.resize({static_cast<std::size_t>(ws.nr)});
-    ws.fft =
-        std::make_unique<internal::FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
-
-    out.mesh = assemble_k_mesh(
-        out.ions, box_bohr, ecut_ht,
-        reference ? reference->grid : generate_mp_mesh(k_mesh, k_mesh, k_mesh),
-        reference ? reference->wavefunction_modes
-                  : std::span<const GVectorList>{});
-}
-
-void setup_pw_basis(const cpu::Frame& frame, NcProviders potentials,
-                    double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws) {
-    auto composition = assign_nc_species(frame, potentials);
-    if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
-        throw std::invalid_argument(
-            "PW setup requires a positive cutoff and k-mesh");
-    std::vector<std::shared_ptr<const NcPotentialData>> species;
-    species.reserve(potentials.size());
-    for (const auto& potential : potentials)
-        species.push_back(std::make_shared<const NcPotentialData>(*potential));
-    setup_pw_problem_impl(frame, std::move(species), std::move(composition),
-                          ecut_ry, k_mesh, out, ws, nullptr);
-}
-
-static void seed_density(PWSetup& out, PWWorkspace& ws) {
-    const auto& gv0 = out.gv0;
-    const auto& pos_bohr = out.ions.positions;
-    const auto vol_bohr = out.ions.vol_bohr;
-    const auto n_elec = out.ions.n_elec;
-    const auto ng = static_cast<std::size_t>(ws.n_g);
-    ws.rho_G.resize({ng});
-    out.V_loc_G.assign(ng, {});
-    ws.V_loc_G = out.V_loc_G;
 
     // Assemble local potential and starting density with the same phases.
     for (int ig = 0; ig < ws.n_g; ++ig) {
@@ -558,21 +530,23 @@ static void seed_density(PWSetup& out, PWWorkspace& ws) {
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
-        for (int ig = 0; ig < ws.n_g; ++ig) {
-            const auto phase = structure_factor(gv0.g[ig], positions);
-            out.V_loc_G[ig] += vg[ig] * phase;
-            if (integrand.empty())
-                continue;
+        RadialTable density([&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
-            const AccReal g = gv0.g[ig].norm();
             for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
-                const AccReal gr = g * nc.r[ir];
+                const AccReal gr = radius * nc.r[ir];
                 const AccReal j0 = gr < AccReal(1e-8)
                                        ? AccReal(1) - gr * gr / AccReal(6)
                                        : std::sin(gr) / gr;
                 integrand[ir] = nc.rho_atom[ir] * j0;
             }
-            ws.rho_G[ig] += (nc.integrate_radial(integrand) / vol_bohr) * phase;
+            return nc.integrate_radial(integrand) / vol_bohr;
+        });
+        for (int ig = 0; ig < ws.n_g; ++ig) {
+            const auto phase = structure_factor(gv0.g[ig], positions);
+            out.V_loc_G[ig] += vg[ig] * phase;
+            if (integrand.empty())
+                continue;
+            ws.rho_G[ig] += density(gv0.g[ig].norm()) * phase;
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;
@@ -583,13 +557,81 @@ static void seed_density(PWSetup& out, PWWorkspace& ws) {
     } else {
         ws.rho_G[0] = AccReal(n_elec) / vol_bohr;
     }
+
+    if (rank0)
+        ATV_DEBUG("[pw]   V_loc(G=0)={}", ws.V_loc_G[0].real());
+
+    // gv0 is the density sphere (4*ecut) and its dimensions already cover
+    // every density Fourier index. They also avoid aliasing G-G' between
+    // retained wavefunctions; a second doubling only oversamples the XC grid.
+    ws.fft_nx = gv0.nx;
+    ws.fft_ny = gv0.ny;
+    ws.fft_nz = gv0.nz;
+    ws.nr = ws.fft_nx * ws.fft_ny * ws.fft_nz;
+    ws.nc = (ws.fft_nx / 2 + 1) * ws.fft_ny * ws.fft_nz;
+    ws.rho_r.resize({static_cast<std::size_t>(ws.nr)});
+    ws.V_xc_r.resize({static_cast<std::size_t>(ws.nr)});
+    ws.fft =
+        std::make_unique<internal::FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
+
+    if (rank0)
+        ATV_DEBUG("[pw]   Density FFT grid: {}x{}x{} (nr={})", ws.fft_nx,
+                  ws.fft_ny, ws.fft_nz, ws.nr);
+
+    out.mesh = assemble_k_mesh(
+        out.ions, box_bohr, ecut_ht,
+        reference ? reference->grid : generate_mp_mesh(k_mesh, k_mesh, k_mesh),
+        reference ? reference->wavefunction_modes
+                  : std::span<const GVectorList>{});
+}
+
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full) {
+    using Axis = std::vector<int> GVectorList::*;
+    const std::array<Axis, 3> axes{&GVectorList::h, &GVectorList::k,
+                                   &GVectorList::l};
+    std::array<int, 3> grid{};
+    for (int a = 0; a < 3; ++a) {
+        int extent = 0;
+        for (int x : density.*axes[a])
+            extent = std::max(extent, std::abs(x));
+        for (const auto& sphere : spheres) {
+            const auto& indices = sphere.*axes[a];
+            if (indices.empty())
+                continue;
+            const auto [lo, hi] =
+                std::minmax_element(indices.begin(), indices.end());
+            extent = std::max(extent, *hi - *lo);
+        }
+        grid[a] = full[a];
+        for (int n = 2 * (extent + 1); n < full[a]; n += 2) {
+            int rest = n;
+            for (int factor : {2, 3, 5})
+                while (rest % factor == 0)
+                    rest /= factor;
+            if (rest == 1) {
+                grid[a] = n;
+                break;
+            }
+        }
+    }
+    return grid;
 }
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
-                      double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& ws) {
-    setup_pw_basis(frame, potentials, ecut_ry, k_mesh, out, ws);
-    seed_density(out, ws);
+                      double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
+                      std::array<int, 3> fft_grid) {
+    auto composition = assign_nc_species(frame, potentials);
+    if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
+        throw std::invalid_argument(
+            "PW setup requires a positive cutoff and k-mesh");
+    std::vector<std::shared_ptr<const NcPotentialData>> species;
+    species.reserve(potentials.size());
+    for (const auto& potential : potentials)
+        species.push_back(std::make_shared<const NcPotentialData>(*potential));
+    setup_pw_problem_impl(frame, std::move(species), std::move(composition),
+                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid);
 }
 
 void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
@@ -608,7 +650,6 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
     auto composition = assign_nc_species(frame, reference.ions.species);
     setup_pw_problem_impl(frame, reference.ions.species, std::move(composition),
                           ecut_ry, k_mesh, out, ws, &reference);
-    seed_density(out, ws);
     const auto same_modes = [](const GVectorList& a, const GVectorList& b) {
         return a.h == b.h && a.k == b.k && a.l == b.l && a.nx == b.nx
                && a.ny == b.ny && a.nz == b.nz && a.count() == b.count();

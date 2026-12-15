@@ -110,10 +110,9 @@ enum class Stage { hartree, exchange_correlation, assemble_veff };
 // ── Stage parity: Poisson, XC (LSDA or PBE), V_eff ───────────────────────
 // Shared body: run the device stages hartree → exchange_correlation →
 // assemble_veff and the CPU stage helpers for one functional, then check the
-// output of `stage`. The tolerances are the LDA-parity bounds; the PBE run
-// reuses them unchanged — its extra FFT depth (3 gradient c2r + 3 flux r2c
-// + 1 divergence c2r on BOTH backends) stays well inside the same envelope.
-void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
+// output of `stage`. The GPU projects the divergence directly in G space.
+void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
+                         bool phased = false) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
@@ -141,7 +140,24 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
         ws.rho_G[mode] = ws.rho_G[mirror] = 0.024;
     }
 
-    // Device stages on the atomic seed density uploaded by the constructor.
+    if (phased) {
+        // A sine along each Miller axis exercises both folded h<0 and
+        // independently stored h=0 partners on this nonorthogonal cell.
+        ws.rho_G.fill(std::complex<AccReal>(0, 0));
+        ws.rho_G[0] = 0.05;
+        int modes = 0;
+        for (int i = 1; i < ng; ++i) {
+            const int h = prob.gv0.h[i], k = prob.gv0.k[i], l = prob.gv0.l[i];
+            if (std::abs(h) + std::abs(k) + std::abs(l) == 1) {
+                ws.rho_G[i] =
+                    std::complex<AccReal>(0, 0.003 * h + 0.004 * k + 0.005 * l);
+                ++modes;
+            }
+        }
+        ASSERT_EQ(modes, 6);
+    }
+
+    // Device stages on the density uploaded by the constructor.
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, xc);
     den.hartree();
     den.exchange_correlation();
@@ -227,8 +243,8 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
             << "V_eff(r) mismatch at ir=" << i;
 }
 
-constexpr XCType kDeviceXc[] = {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                                XCType::RevPBE, XCType::RPBE};
+constexpr XCType kDeviceXc[] = {XCType::LSDA,   XCType::PBE,  XCType::PBEsol,
+                                XCType::RevPBE, XCType::RPBE, XCType::PW86PBE};
 
 } // namespace
 
@@ -261,6 +277,11 @@ TEST(DeviceDensity, ExchangeCorrelationResolvesHighFrequencyDensity) {
     }
 }
 
+TEST(DeviceDensity, ExchangeCorrelationProjectsPhasedPw86PbeModes) {
+    expect_stage_parity(XCType::PW86PBE, Stage::exchange_correlation, false,
+                        true);
+}
+
 TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder) {
     for (const auto xc : kDeviceXc)
         for (const bool high_frequency : {false, true}) {
@@ -271,8 +292,7 @@ TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder) {
 }
 
 // ── Pulay mixing parity, including the ring wrap ─────────────────────────
-void compare_pulay_history(bool device_index) {
-    SCOPED_TRACE(device_index);
+TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
@@ -295,9 +315,6 @@ void compare_pulay_history(bool device_index) {
     // partially-filled Pulay branch (t = 1, 2) and the wrapped ring
     // (t = 3, 4), which is where the slot ↔ history-index mapping can go
     // wrong without ever tripping a shorter test.
-    int* step = nullptr;
-    if (device_index)
-        ASSERT_EQ(cudaMalloc(&step, sizeof(int)), cudaSuccess);
     for (int t = 0; t < 5; ++t) {
         const std::vector<double> synth = synth_accumulation(nr, t);
 
@@ -311,11 +328,7 @@ void compare_pulay_history(bool device_index) {
                              cudaMemcpyHostToDevice),
                   cudaSuccess);
         den.collect();
-        if (device_index)
-            ASSERT_EQ(cudaMemcpyAsync(step, &t, sizeof(int),
-                                      cudaMemcpyHostToDevice, den.stream()),
-                      cudaSuccess);
-        den.mix(device_index ? 0 : t, step);
+        den.mix(t);
         den.fetch_g(GField::rho, dev.data());
 
         double ref_max = 0;
@@ -332,14 +345,7 @@ void compare_pulay_history(bool device_index) {
                 << "mixed rho(G) mismatch at t=" << t << " ig=" << i;
     }
 
-    if (device_index)
-        ASSERT_EQ(cudaFree(step), cudaSuccess);
     EXPECT_GT(max_abs(dev), 0.0);
-}
-
-TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
-    compare_pulay_history(false);
-    compare_pulay_history(true);
 }
 
 // ── Fused reductions vs iteration_energy / ConvergenceCheck ──────────────
@@ -446,35 +452,6 @@ TEST(DeviceDensity, ReduceIsBitwiseReproducible) {
 // Density owns a non-default stream, which the band solver can borrow so
 // both SCF halves share one serial chain (the borrowing side is tested in
 // test_device_solver.cu). Physics-free: only the handle.
-TEST(DeviceDensity, ConstructorSeedsAtomicFieldsOnDevice) {
-    cpupw::PWSetup prob;
-    cpupw::PWWorkspace ws;
-    build_problem(prob, ws);
-    // A single occupied radial sample gives a normalized sinc transform.
-    auto nc = std::make_shared<cpupw::NcPotentialData>(*prob.ions.species[0]);
-    const auto mid = nc->r.size() / 2;
-    nc->rho_atom.assign(nc->r.size(), 0.);
-    nc->rho_atom[mid] = 1.;
-    prob.ions.species[0] = nc;
-    const double volume = prob.ions.vol_bohr;
-    DeviceDensity den({prob.gv0, {}, volume}, {}, kMixBeta, kDepth,
-                      XCType::LSDA, false, 0, 0, prob.ions.n_elec, nullptr,
-                      &prob.ions);
-    std::vector<std::complex<double>> v(prob.gv0.count()), rho(v.size());
-    den.fetch_g(GField::v_loc, v.data());
-    den.fetch_g(GField::rho, rho.data());
-    for (size_t i = 0; i < v.size(); ++i) {
-        const auto& g = prob.gv0.g[i];
-        const double x = g.norm() * nc->r[mid];
-        const auto phase = 1. + std::polar(1., -g.dot(prob.ions.positions[1]));
-        const auto expected = (x ? std::sin(x) / x : 1.) * phase
-                              * (prob.ions.n_elec / (2 * volume));
-        // FP64 block reductions and libdevice trigonometry.
-        EXPECT_LT(std::abs(rho[i] - expected), 1e-12);
-        EXPECT_LT(std::abs(v[i] - prob.V_loc_G[i]), 1e-12);
-    }
-}
-
 TEST(DeviceDensity, ConstructorCreatesNonDefaultStream) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
@@ -525,7 +502,7 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable) {
 // projection as the restricted path. One XC stage, no SCF solve.
 TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE}) {
+                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
@@ -569,7 +546,7 @@ TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
 // observable: a potential that ignores max(ρ, 0) diverges from XCBuilder.
 TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE}) {
+                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);

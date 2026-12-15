@@ -54,6 +54,7 @@ struct FinalBandState {
 FinalBandState extract_final_bands(
     PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     PWDensityView density, const xt::xarray<std::complex<AccReal>>& trial,
-    const PW& method, const PWResult& reference, int final_band_count = 0);
+    const PW& method, const PWResult& reference, int final_band_count = 0,
+    std::span<const xt::xarray<std::complex<AccReal>>> trial_k = {});
 
 } // namespace ATV::cpu::pw::internal
