@@ -48,6 +48,9 @@ struct NcProjectorSetView {
     std::span<const AccReal>
         atomic_density; ///< Optional 4*pi*r^2*rho [Bohr^-1].
     std::span<const NcAtomicOrbitalView> atomic_orbitals; ///< Optional guess.
+    /// Optional nonlinear-core-correction density rho_c(r) [Bohr^-3] on this
+    /// mesh (UPF PP_NLCC): added to the valence density in XC only.
+    std::span<const AccReal> core_density{};
 };
 
 /// @brief One element's immutable scalar NC physics, independent of execution.
@@ -61,7 +64,8 @@ struct NcProjectorSetView {
 ///
 /// Providers supply a finite smooth origin (dV/dr=0 at r=0), Coulomb tail
 /// -Z_val/r, and a mesh extending past all short-range support. No overlap
-/// augmentation, NLCC or spin-orbit channel is represented by this contract.
+/// augmentation or spin-orbit channel is represented by this contract; a
+/// nonlinear core correction is the optional `core_density`.
 /// Providers must be safe for concurrent const calls, keep no execution state
 /// and retain no caller output spans. CPU PW snapshots this data at setup;
 /// no virtual callback runs inside its electronic iteration or matrix loop.
