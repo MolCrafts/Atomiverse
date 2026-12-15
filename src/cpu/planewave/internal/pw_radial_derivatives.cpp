@@ -99,8 +99,8 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g,
                 derivative[ir] = r * amplitude * x * bessel.slope_over_x;
         }
         return RadialTable<2>::Sample{
-            data.integrate_validated_mesh(value),
-            NeedDerivative && !zero ? data.integrate_validated_mesh(derivative) : 0};
+            data.integrate_radial(value),
+            NeedDerivative && !zero ? data.integrate_radial(derivative) : 0};
     };
     const auto [integral, gradient] =
         table && !zero ? table->lookup(g, integrate) : integrate(g);
