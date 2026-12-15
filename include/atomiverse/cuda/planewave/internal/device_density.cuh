@@ -300,7 +300,15 @@ class DeviceDensity {
 
   private:
     void free_all();
+    /// @brief Real-space Cartesian gradients of one density.
+    /// @param density ρ(G) on the density sphere (ng0 entries).
+    /// @param fields Three contiguous nr planes ∂ρ/∂x, ∂ρ/∂y, ∂ρ/∂z
+    ///        (one batched c2r transform).
     void gradients(const cufftDoubleComplex* density, double* fields);
+    /// @brief GGA potential on the sphere, V(G) = [F(v_ρ) − i G·F(flux)]/N.
+    /// @param fields Four nr planes: the three flux components, then the
+    ///        local v_ρ; one batched r2c transform consumes them.
+    /// @param potential Output V_xc(G) on the density sphere (ng0 entries).
     void project_gga(double* fields, cufftDoubleComplex* potential);
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
@@ -359,18 +367,20 @@ class DeviceDensity {
     double* d_exc_r_ = nullptr;
     double* d_V_eff_r_ = nullptr;
 
-    // GGA-only scratch (allocated only when is_gga(xc_); else null).
-    // Restricted PBE-family XC uses the α (unsigned) set only; collinear spin-GGA
-    // also allocates the β (dn) gradient and potential planes.
+    // GGA-only scratch (allocated only when is_gga(xc_); else null). Each
+    // set holds four contiguous nr planes: three Cartesian gradients that the
+    // point kernel overwrites with the fluxes, then the local v_ρ. Restricted
+    // PBE-family XC uses the α (unsigned) set only; collinear spin-GGA also
+    // allocates the β (dn) set.
     double* d_gx_ = nullptr; ///< Cartesian G_x per sphere entry [1/Bohr].
     double* d_gy_ = nullptr; ///< Cartesian G_y per sphere entry [1/Bohr].
     double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
-    // Negative offsets encode a conjugated half-spectrum entry as ~index.
-    int* d_xc_offset_ = nullptr;
-    // Three Cartesian gradients become fluxes. Plane four holds local v_rho.
-    cufftHandle gradient_plan_ = 0, flux_plan_ = 0;
-    double* d_grad_r_ = nullptr;
-    double* d_grad_dn_r_ = nullptr;
+    int* d_xc_offset_ = nullptr; ///< Half-spectrum slot per sphere entry;
+                                 ///< ~index marks a conjugated (h < 0) entry.
+    cufftHandle gradient_plan_ = 0; ///< Batched c2r of three gradients.
+    cufftHandle flux_plan_ = 0;     ///< Batched r2c of three fluxes and v_ρ.
+    double* d_grad_r_ = nullptr;    ///< Four nr planes, α or unsigned density.
+    double* d_grad_dn_r_ = nullptr; ///< Four nr planes, β density (spin GGA).
 
     // Reduction scratch and outputs
     double* d_partials_ = nullptr;    ///< 4 × kReduceBlocks stage-1 partials.
