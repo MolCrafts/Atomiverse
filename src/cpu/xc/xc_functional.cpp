@@ -13,6 +13,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
 
@@ -25,84 +26,26 @@ namespace xc {
 
 // ── Constants ────────────────────────────────────────────────────────────
 
-static constexpr double kRhoMin = 1e-12; // total density cutoff
-static constexpr double kSpinDensMin =
-    1e-15; // per-spin density floor (matches libxc dens_threshold)
-
+static constexpr double kRhoMin = electronic::internal::kXcVacuumDensity;
+static constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant: C_x = (3/4)(3/π)^{1/3}
-static constexpr double kCx =
-    0.7385587663820224; // (3.0/4.0) * std::cbrt(3.0/units::pi)
+static constexpr double kCx = electronic::internal::kSlaterExchange;
 
-// ── VWN5 parameters (Hartree convention, matching libxc) ─────────────────
-// A stored as A_Ha = A_Ry/2 (libxc maple/vwn.mpl). VWN5Params is declared
-// in xc_internal.h (shared with vwn_rpa_correlation).
-
-// Paramagnetic: A_Ry = 0.0621814 -> A_Ha = 0.0310907
-static constexpr VWN5Params kVWN5_P = {0.0310907, -0.10498, 3.72744, 12.9352};
-// Ferromagnetic: A_Ry = 0.0310907 -> A_Ha = 0.01554535
-static constexpr VWN5Params kVWN5_F = {0.01554535, -0.32500, 7.06042, 18.0578};
-// Spin stiffness alpha_c: A_Ry = -1/(3*pi^2) -> A_Ha = -1/(6*pi^2)
-static constexpr VWN5Params kVWN5_A = {-1.0 / (6.0 * units::pi * units::pi),
-                                       -0.0047584, 1.13107, 13.0045};
+using electronic::internal::VwnChannel;
 
 // ── VWN-RPA parameters (libxc maple/vwn.mpl, RPA columns) ────────────────
 // XC_LDA_C_VWN_RPA (id 8): same Pade form as VWN5, RPA (A, x0, b, c).
-static constexpr VWN5Params kVWN_RPA_P = {0.0310907, -0.409286, 13.0720,
+static constexpr VwnChannel kVWN_RPA_P = {0.0310907, -0.409286, 13.0720,
                                           42.7198};
-static constexpr VWN5Params kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
+static constexpr VwnChannel kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
                                           101.578};
-
-// ── VWN5 Pade approximant F(x) ──────────────────────────────────────────
-
-// F(x) = A { ln(x²/X(x)) + 2b/Q arctan(Q/(2x+b))
-//          - bx₀/X(x₀) [ln((x-x₀)²/X(x)) + 2(b+2x₀)/Q arctan(Q/(2x+b))] }
-// where X(x) = x² + bx + c,  Q = √(4c - b²)
-double vwn5_F(double x, const VWN5Params& p) {
-    double X = x * x + p.b * x + p.c;
-    double X0 = p.x0 * p.x0 + p.b * p.x0 + p.c;
-    double Q = std::sqrt(4.0 * p.c - p.b * p.b);
-    double atanQ = std::atan2(Q, 2.0 * x + p.b);
-
-    double term1 = std::log(x * x / X);
-    double term2 = 2.0 * p.b / Q * atanQ;
-    double term3 = -p.b * p.x0 / X0
-                   * (std::log((x - p.x0) * (x - p.x0) / X)
-                      + 2.0 * (p.b + 2.0 * p.x0) / Q * atanQ);
-
-    return p.A * (term1 + term2 + term3);
-}
-
-// Derivative dF/dx for VWN5
-double vwn5_dFdx(double x, const VWN5Params& p) {
-    double X = x * x + p.b * x + p.c;
-    double X0 = p.x0 * p.x0 + p.b * p.x0 + p.c;
-
-    // d/dx [ln(x²/X)] = 2/x - (2x+b)/X
-    double dterm1 = 2.0 / x - (2.0 * x + p.b) / X;
-
-    // d/dx [2b/Q arctan(Q/(2x+b))] = -2b/(X) * Q/(Q² + (2x+b)²) * 2
-    // Simplify: = -4b / (Q * X) ... wait, let's be precise.
-    // arctan'(u) = 1/(1+u²), u = Q/(2x+b), u' = -2Q/(2x+b)²
-    // d/dx = 2b/Q * 1/(1 + Q²/(2x+b)²) * (-2Q/(2x+b)²)
-    //       = 2b/Q * (2x+b)² / ((2x+b)² + Q²) * (-2Q/(2x+b)²)
-    //       = 2b * (-2) / ((2x+b)² + Q²)
-    // Note: (2x+b)² + Q² = 4x² + 4bx + b² + 4c - b² = 4(x²+bx+c) = 4X
-    double dterm2 = -4.0 * p.b / (4.0 * X); // = -b/X
-
-    // d/dx [-bx₀/X₀ * {ln((x-x₀)²/X) + 2(b+2x₀)/Q arctan(...)}]
-    double fac = -p.b * p.x0 / X0;
-    double dlog = 2.0 / (x - p.x0) - (2.0 * x + p.b) / X;
-    double datan = -4.0 * (p.b + 2.0 * p.x0) / (4.0 * X); // same simplification
-    double dterm3 = fac * (dlog + datan);
-
-    return p.A * (dterm1 + dterm2 + dterm3);
-}
 
 // ── Spin interpolation function f(ζ) ────────────────────────────────────
 
-// f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)]
-static const double kFppZero = 4.0 / (9.0 * (std::pow(2.0, 1.0 / 3.0) - 1.0));
-// f''(0) = 4 / (9 * (2^{1/3} - 1))
+// f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)],
+// f''(0) = 4 / (9 * (2^{1/3} - 1)); both shared with VWN5.
+static constexpr double kFppZero =
+    electronic::internal::kSpinInterpolationCurvature;
 
 // Reuse only roots with identical arguments within one point. In particular,
 // keeping the actual 1 +/- zeta arguments retains their rounding at extreme
@@ -128,9 +71,7 @@ struct SpinPowers {
         }
     }
     void interpolation(double& f, double& df) const {
-        static const double denom = 2.0 * (std::pow(2.0, 1.0 / 3.0) - 1.0);
-        f = (za * a13 + zb * b13 - 2.0) / denom;
-        df = (4.0 / 3.0) * (a13 - b13) / denom;
+        electronic::internal::spin_interpolation(za, zb, a13, b13, f, df);
     }
 };
 
@@ -286,67 +227,14 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
 //
 // where r_s = (3/(4πρ))^{1/3}, ζ = (ρ_α - ρ_β)/ρ
 
-static void vwn5_correlation(double rho_a, double rho_b, double& fc,
-                             double& vc_a, double& vc_b) {
-    const double physical_rho = rho_a + rho_b;
-    // Per-spin density floor matching libxc work_lda clamping.
-    // Prevents exact zeta = +/-1 while keeping exchange unaffected.
-    rho_a = std::max(rho_a, kSpinDensMin);
-    rho_b = std::max(rho_b, kSpinDensMin);
-
-    double rho = rho_a + rho_b;
-    double rs = std::pow(3.0 / (4.0 * units::pi * rho), 1.0 / 3.0);
-    double x = std::sqrt(rs);
-    double zeta = (rho_a - rho_b) / rho;
-
-    // Evaluate the three VWN5 functions
-    double ecP = vwn5_F(x, kVWN5_P);
-    double ecF = vwn5_F(x, kVWN5_F);
-    double ac = vwn5_F(x, kVWN5_A);
-
-    double fz, dfz;
-    SpinPowers(zeta).interpolation(fz, dfz);
-    double z4 = zeta * zeta * zeta * zeta;
-
-    // ε_c = ε_c^P + α_c f(ζ)/f''(0) (1 - ζ⁴) + [ε_c^F - ε_c^P] f(ζ) ζ⁴
-    const double epsilon =
-        ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
-
-    // For the potential v_c^σ = ε_c - (r_s/3) dε_c/dr_s + (∓ζ - 1)(dε_c/dζ)
-    // where ∓ = - for α, + for β (i.e., -(ζ-1) for α, -(ζ+1) for β... let's be precise)
-    //
-    // v_c^α = ε_c - (r_s/3) ∂ε_c/∂r_s - (ζ - 1) ∂ε_c/∂ζ
-    // v_c^β = ε_c - (r_s/3) ∂ε_c/∂r_s - (ζ + 1) ∂ε_c/∂ζ
-    //
-    // Since x = √r_s, ∂/∂r_s = (1/(2x)) ∂/∂x
-    // So (r_s/3) ∂ε_c/∂r_s = (x²/3)(1/(2x)) ∂ε_c/∂x = x/(6) ∂ε_c/∂x
-
-    double decP_dx = vwn5_dFdx(x, kVWN5_P);
-    double decF_dx = vwn5_dFdx(x, kVWN5_F);
-    double dac_dx = vwn5_dFdx(x, kVWN5_A);
-
-    double dec_dx = decP_dx + dac_dx * fz / kFppZero * (1.0 - z4)
-                    + (decF_dx - decP_dx) * fz * z4;
-
-    double rs3_dec = x / 6.0 * dec_dx;
-
-    // ∂ε_c/∂ζ
-    double dz4 = 4.0 * zeta * zeta * zeta;
-
-    double dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
-                    + (ecF - ecP) * (dfz * z4 + fz * dz4);
-
-    vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
-    vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
-    fc = physical_rho * epsilon;
-}
+using electronic::internal::VwnSpin;
 
 // ── VWN-RPA correlation ─────────────────────────────────────────────────
 
 /// @brief RPA-parametrized VWN LDA correlation (libxc XC_LDA_C_VWN_RPA,
 ///        id 8), spin-polarized.
 ///
-/// Reuses the VWN5 Pade machinery (`vwn5_F` / `vwn5_dFdx`) with the RPA
+/// Reuses the VWN5 Padé channel with the RPA
 /// parameter columns and a two-channel spin blend
 /// eps_c = F_P(1 - f(zeta)) + F_F f(zeta); unlike VWN5 the RPA energy
 /// uses no spin-stiffness channel.
@@ -368,8 +256,8 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
     double zeta = (rho_a - rho_b) / rho;
 
     // RPA paramagnetic / ferromagnetic Pade channels.
-    double F_P = vwn5_F(x, kVWN_RPA_P);
-    double F_F = vwn5_F(x, kVWN_RPA_F);
+    double F_P = kVWN_RPA_P.energy(x);
+    double F_F = kVWN_RPA_F.energy(x);
     double fz, dfz;
     SpinPowers(zeta).interpolation(fz, dfz);
     const double epsilon =
@@ -377,7 +265,7 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 
     // d eps_c / dx, then (rs/3) d eps_c/drs = (x/6) d eps_c/dx.
     double dec_dx =
-        vwn5_dFdx(x, kVWN_RPA_P) * (1.0 - fz) + vwn5_dFdx(x, kVWN_RPA_F) * fz;
+        kVWN_RPA_P.radial(x) * (1.0 - fz) + kVWN_RPA_F.radial(x) * fz;
     double rs3_dec = x / 6.0 * dec_dx;
 
     // d eps_c / d zeta = (F_F - F_P) f'(zeta).
@@ -905,8 +793,9 @@ void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     b88_exchange_spin(rb, sb, ex_b, vx_b, vs_b);
     b88_short_range_exchange_spin(ra, sa, cam.mu, sr_a, vr_a, vss_a);
     b88_short_range_exchange_spin(rb, sb, cam.mu, sr_b, vr_b, vss_b);
-    double vwn, vwn_a, vwn_b;
-    vwn5_correlation(ra, rb, vwn, vwn_a, vwn_b);
+    double vwn_a, vwn_b;
+    const double vwn =
+        (ra + rb) * VwnSpin::correlation<false>(ra, rb, vwn_a, vwn_b);
     double lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb;
     lyp_correlation(ra, rb, sa, sab, sb, lyp, lyp_a, lyp_b, lyp_aa, lyp_ab,
                     lyp_bb);
@@ -1033,8 +922,9 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         double ex, vx_a, vx_b;
         slater_exchange(ra, rb, ex, vx_a, vx_b);
 
-        double fc, vc_a, vc_b;
-        vwn5_correlation(ra, rb, fc, vc_a, vc_b);
+        double vc_a, vc_b;
+        const double fc =
+            (ra + rb) * VwnSpin::correlation<true>(ra, rb, vc_a, vc_b);
 
         out.energy_density = ex + fc;
         out.vrho_alpha = static_cast<double>(vx_a + vc_a);

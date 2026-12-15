@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 
 #include <algorithm>
 #include <cmath>
@@ -79,10 +80,19 @@ struct XcPointOutput {
 XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
                              const XcPointInput& input) {
     XcPointOutput result;
-    const double ra = std::max(input.rho[0], 0.0);
-    const double rb = std::max(input.rho[1], 0.0);
-    if (ra + rb < 1e-12)
+    const electronic::internal::ProjectedSpinDensity density(input.rho[0],
+                                                             input.rho[1]);
+    if (density.vacuum())
         return result;
+    const auto [ra, rb] = density;
+    if (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0)) {
+        const auto point =
+            electronic::internal::signed_lsda_point(input.rho[0], input.rho[1]);
+        result.energy = point.energy_density;
+        result.potential[0] = point.vrho_alpha;
+        result.potential[1] = point.vrho_beta;
+        return result;
+    }
     double aa = 0, ab = 0, bb = 0;
     if (gga)
         for (int d = 0; d < 3; ++d) {
@@ -108,9 +118,6 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
     return result;
 }
 
-// Explicit cell derivative of the same point energy. Raw density partials
-// already carry the positive-part chain rule; gradients retain the existing
-// unclipped spectral definition, including a clipped channel's GGA flux.
 void add_point_virial(const XcPointInput& input, const XcPointOutput& point,
                       AccReal dV, std::array<AccReal, 6>& virial) {
     constexpr int aa[6] = {0, 1, 2, 0, 0, 1};

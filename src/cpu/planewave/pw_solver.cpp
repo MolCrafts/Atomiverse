@@ -1119,28 +1119,23 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.
-    // MP1 additionally uses this tensor for RKS/populated UKS PBE at actual Gamma.
-    // Its signed occupations and clipped-XC extension are retained unchanged.
-    // Other empty fixed/Gaussian channels and MP settings keep earlier paths.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
+    const bool gamma_only = setup_ && internal::is_gamma_only(setup_->mesh);
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac
         || smearing == electronic::Smearing::gaussian
-        || (smearing == electronic::Smearing::methfessel_paxton && mp_order == 1
-            && xc == cpu::xc::XCType::PBE && setup_
-            && setup_->mesh.gv_k.size() == 1
-            && setup_->mesh.gv_k[0].kvec.norm_squared() == 0);
+        || (smearing == electronic::Smearing::methfessel_paxton
+            && internal::qualifies_mp_tensor(xc, spin_polarized, mp_order,
+                                             gamma_only));
     const bool qualified_spin_occupations =
         !spin_polarized || smearing == electronic::Smearing::fermi_dirac
         || (setup_ && setup_->ions.n_elec > multiplicity - 1)
         || (smearing == electronic::Smearing::none
             && xc == cpu::xc::XCType::LSDA && setup_ && setup_->ions.n_elec > 0
-            && setup_->ions.n_elec == multiplicity - 1
-            && setup_->mesh.gv_k.size() == 1
-            && setup_->mesh.gv_k[0].kvec.norm_squared() == 0);
+            && setup_->ions.n_elec == multiplicity - 1 && gamma_only);
     const bool closed_form = stress_out && qualified_model && qualified_filling
                              && qualified_spin_occupations && setup_;
     const auto& setup = *setup_;

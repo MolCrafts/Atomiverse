@@ -36,10 +36,10 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
 
 /// @brief Collinear LSDA XC on spin densities ρ_α(r), ρ_β(r).
 ///
-/// Mirrors `cpu::xc::evaluate_xc(XCType::LSDA, ρ_α, ρ_β)` — Slater exchange +
-/// full VWN5 correlation with the spin-interpolation channel — including the
-/// total-density `ρ_α+ρ_β < 1e-12` cutoff and the per-spin floor at 1e-15 on
-/// the correlation inputs only (CPU parity).
+/// Mirrors `XCBuilder::step_spin`: for a nonpositive channel use the tangent
+/// of the Slater/VWN5 energy at zero, including its majority derivative.
+/// Both potentials differentiate the signed densities. The energy denominator
+/// is D = max(ρ_α, 0) + max(ρ_β, 0); D < 1e-12 gives zero outputs.
 ///
 /// @param d_rho_a  Real-space α density, nr reals [electrons/Bohr³].
 /// @param d_rho_b  Real-space β density, nr reals [electrons/Bohr³].
@@ -81,10 +81,7 @@ inline constexpr int kXcEnergyPartials = 256;
 void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV,
                double* d_Exc, double* d_scratch, cudaStream_t stream = nullptr);
 
-/// @brief Collinear E_xc = dV · Σ_i (ρ_α + ρ_β)_i ε_xc(r)_i.
-///
-/// Mirrors `XCBuilder::step_spin`'s E_xc accumulation (floored densities are
-/// the caller's responsibility — same as the restricted path).
+/// @brief Collinear E_xc = dV · Σ_i [max(ρ_α, 0) + max(ρ_β, 0)]_i ε_xc(r)_i.
 void xc_energy_spin(const double* d_rho_a, const double* d_rho_b,
                     const double* d_exc_r, int nr, double dV, double* d_Exc,
                     double* d_scratch, cudaStream_t stream = nullptr);

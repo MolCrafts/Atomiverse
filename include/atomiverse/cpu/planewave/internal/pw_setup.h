@@ -46,6 +46,11 @@ struct PWKMesh {
     PWKPointView point(std::size_t) const&& = delete;
 };
 
+/// @brief Whether a k mesh is the single point Gamma.
+/// @param mesh The k mesh.
+/// @return True for exactly one k point at k = 0.
+bool is_gamma_only(const PWKMesh& mesh);
+
 struct PWStrainReference {
     const PWIons& ions;
     const GVectorList& density_modes;

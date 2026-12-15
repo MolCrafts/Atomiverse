@@ -179,12 +179,10 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method,
     ws.mix_beta = AccReal(method.mix_beta);
     ws.pulay_depth = method.pulay_depth;
 
+    load_rho_spin_scaled(ws, rho_a0, rho_b0, omega0_bohr / ws.omega);
     xc.prepare(ws);
     veff.prepare(ws);
     davidson.prepare(ws);
-
-    AccReal scale = omega0_bohr / ws.omega;
-    load_rho_spin_scaled(ws, rho_a0, rho_b0, scale);
 
     poisson.step(ws);
     xc.step_spin(ws, method.xc);
@@ -445,6 +443,13 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
 }
 
 } // namespace
+
+bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
+                         int order, bool gamma_only) {
+    return order == 1 && gamma_only
+           && (functional == cpu::xc::XCType::PBE
+               || (spin_polarized && functional == cpu::xc::XCType::LSDA));
+}
 
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
                                         const PW& method, double h) {
