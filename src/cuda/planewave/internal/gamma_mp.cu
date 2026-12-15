@@ -120,7 +120,7 @@ __global__ void lowest_symmetric(const double* matrix, int n, int bands,
                                  double* vectors, double* values, int* info) {
     using Sum = cub::BlockReduce<double, 128>;
     __shared__ typename Sum::TempStorage scratch;
-    __shared__ double diagonal[128], off[128], reflectors[2][128], w[128], scalar;
+    __shared__ double diagonal[128], off[128], v[128], w[128], scalar;
     extern __shared__ double a[];
     const int row = threadIdx.x, spin = blockIdx.x;
     matrix += spin * n * n;
@@ -133,30 +133,12 @@ __global__ void lowest_symmetric(const double* matrix, int n, int bands,
         a[i] = matrix[r >= c ? i : r * n + c];
     }
     __syncthreads();
-    // Apply the preceding rank-two update while reading the trailing block
-    // for Av. Only the pivot column is needed before forming the new v.
-    for (int k = 0; k < n; ++k) {
-        const auto* prev = reflectors[(k + 1) % 2];
-        auto* v = reflectors[k % 2];
+    for (int k = 0; k < n - 1; ++k) {
         const bool active = row > k && row < n;
-        double x = 0.;
-        if (row >= k && row < n) {
-            x = a[k * n + row];
-            if (k)
-                x -= prev[row] * w[k] + w[row] * prev[k];
-            if (row == k) {
-                diagonal[k] = x;
-                x = 0.;
-            }
-        }
-        if (k == n - 1)
-            break;
-        if (row == k + 1)
-            v[row] = x;
+        const double x = active ? a[k * n + row] : 0.;
         const double norm2 = Sum(scratch).Sum(x * x);
-        __syncthreads();
         if (!row) {
-            const double first = v[k + 1];
+            const double first = a[k * n + k + 1];
             const double beta = -copysign(sqrt(norm2), first);
             off[k] = beta;
             scalar = norm2 > 0. ? rsqrt(2. * (norm2 - beta * first)) : 0.;
@@ -169,14 +151,8 @@ __global__ void lowest_symmetric(const double* matrix, int n, int bands,
         double av = 0.;
         if (active) {
 #pragma unroll 4
-            for (int j = k + 1; j < n; ++j) {
-                double entry = a[j * n + row];
-                if (k) {
-                    entry -= prev[row] * w[j] + w[row] * prev[j];
-                    a[j * n + row] = entry;
-                }
-                av += entry * v[j];
-            }
+            for (int j = k + 1; j < n; ++j)
+                av += a[j * n + row] * v[j];
         }
         const double dot = Sum(scratch).Sum(v[row] * av);
         if (!row)
@@ -184,7 +160,15 @@ __global__ void lowest_symmetric(const double* matrix, int n, int bands,
         __syncthreads();
         w[row] = 2. * (av - scalar * v[row]);
         __syncthreads();
+        if (active) {
+#pragma unroll 4
+            for (int j = k + 1; j < n; ++j)
+                a[j * n + row] -= v[row] * w[j] + w[row] * v[j];
+        }
+        __syncthreads();
     }
+    if (row < n)
+        diagonal[row] = a[row * n + row];
     if (!row)
         off[n - 1] = 0.;
     __syncthreads();

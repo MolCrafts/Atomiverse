@@ -899,39 +899,3 @@ Across nine live comparisons, maximum CUDA differences were below
 and 1.475e−6 eV/Å³ over all six stresses. Against CPU the corresponding
 bounds were 5.78e−15, 1.42e−13 and 1.18e−13. Both backends converged in
 18, 18 and 19 iterations.
-
-### Fused Householder update on A100
-
-The low-band solver above now defers the rank-two update by one column.
-At step k, apply Hᵢₖ ← Hᵢₖ − vᵢwₖ − wᵢvₖ with the preceding reflector,
-save the diagonal and form the next reflector u from the updated column.
-Apply the same update to each trailing entry as it is read for Hu.
-The first column needs no update and the last needs only its diagonal.
-Two alternating reflector buffers keep v available until Hu is complete.
-The similarity transformations and O(n³) work are unchanged. This saves
-one shared-memory read per trailing entry at the cost of 128 more doubles
-per block. The existing shared-memory capacity check includes this storage
-when choosing between the low-band solver and batched cuSOLVER.
-
-Tack job `c-2bb8a2d9-2b3` passed 13 tests and nine live QE 7.6 comparisons.
-Maximum CUDA errors were below 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr
-across nine force components and 1.475e−6 eV/Å³ across six stresses.
-The corresponding CPU-to-CUDA differences were below 5.78e−15, 1.42e−13
-and 1.18e−13. Best of three warm fresh processes in seconds, one MPI rank
-and one thread each for OpenMP, OpenBLAS and MKL, including startup and exit:
-
-| Cell | CUDA before | CUDA after | CPU | QE 7.6 |
-| --- | ---: | ---: | ---: | ---: |
-| reference | 0.323309 | 0.317048 | 0.469573 | 5.319287 |
-| plus-xx | 0.343855 | 0.338878 | 0.471552 | 5.309138 |
-| minus-xx | 0.341503 | 0.346142 | 0.482262 | 5.400847 |
-
-The sum decreased from 1.008666 s to 1.002068 s. The difference is smaller
-than launch variability and the compressed cell slowed. On the reference
-cell CUDA was 1.48x faster than CPU and 16.78x faster than QE. The target
-of 2.00x faster than CPU remains open. Instrumented default launches spent
-185–201 ms creating the context and 96–101 ms exiting, exceeding the
-235 ms target together. Host preparation overlapped initialization, leaving
-under 0.03 ms to join. Entry to main took about 9 ms, graph instantiation
-about 4 ms total and SCF through retrieval about 22 ms. No cuSOLVER handle
-was created for this shape.
