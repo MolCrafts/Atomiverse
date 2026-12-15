@@ -305,6 +305,7 @@ struct FrozenFunctionalWorkspace::Impl {
     electronic::Smearing filling;
     double width_ha;
     bool need_force, need_stress;
+    double band_tolerance; // final-band solve and certification [Ha]
     std::size_t bytes = 0;
     bool used = false;
     // Cold host sources and all readback destinations outlive release()'s drain.
@@ -384,12 +385,12 @@ struct FrozenFunctionalWorkspace::Impl {
          const host::GVectorList& gamma_modes, int nb, cpu::xc::XCType type,
          electronic::Smearing kind, double width,
          std::optional<FixedSpinOccupations> spin, cudaStream_t s,
-         bool want_force, bool want_stress)
+         bool want_force, bool want_stress, double band_target)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), fixed_spin(spin), ng(gamma_modes.count()),
           ng0(density_modes.count()), natoms(f.nlocal()), functional(type),
           filling(kind), width_ha(width), need_force(want_force),
-          need_stress(want_stress) {
+          need_stress(want_stress), band_tolerance(band_target) {
         try {
             const bool filling_valid =
                 fixed_spin
@@ -754,7 +755,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     eigenvalues,
                     {ng, bands, dC + std::size_t(channel) * ng * bands,
                      residual_work, device_norms, spin_final_norms[channel]},
-                    20);
+                    band_tolerance, 20);
                 require(value.spin_auxiliary[channel].complete,
                         "independent spin auxiliary eigenstate incomplete");
                 density_from_current(
@@ -781,7 +782,8 @@ struct FrozenFunctionalWorkspace::Impl {
             solver.bind_kpoint(0);
             value.auxiliary = solver.solve_final_bands(
                 eigenvalues,
-                {ng, bands, dC, residual_work, device_norms, final_norms}, 20);
+                {ng, bands, dC, residual_work, device_norms, final_norms},
+                band_tolerance, 20);
             require(value.auxiliary.complete,
                     "auxiliary final eigenstate residual incomplete");
             value.auxiliary_electron_count = n_elec;
@@ -1061,9 +1063,10 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const host::GVectorList& gamma_modes, int b, cpu::xc::XCType type,
     electronic::Smearing kind, double width,
     std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
-    bool stress)
+    bool stress, double band_tolerance)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, gamma_modes, b, type,
-                                   kind, width, spin, stream, force, stress)) {}
+                                   kind, width, spin, stream, force, stress,
+                                   band_tolerance)) {}
 FrozenFunctionalWorkspace::~FrozenFunctionalWorkspace() = default;
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
     DeviceDensity& den, DeviceBandSolver& solver,

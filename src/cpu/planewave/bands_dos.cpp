@@ -485,7 +485,8 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
         out.magnetization = 0;
         out.scf_converged = scf.converged;
         out.energy_ry = scf.energy;
-        out.eigenvalues_ry = nscf_evals_ry(mesh, ws, n_bands, method.tol * 0.1);
+        out.eigenvalues_ry = nscf_evals_ry(
+            mesh, ws, n_bands, internal::band_residual_target(method.tol));
 
         if (n_bands > n_occ) {
             out.gap_ry = gap_from_spectrum(
@@ -557,13 +558,14 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
     ws.V_eff_r.resize({static_cast<std::size_t>(nr)});
     for (int i = 0; i < nr; ++i)
         ws.V_eff_r[i] = veff_r[0][static_cast<std::size_t>(i)];
-    out.eigenvalues_ry = nscf_evals_ry(mesh, ws, n_bands, method.tol * 0.1);
+    out.eigenvalues_ry = nscf_evals_ry(
+        mesh, ws, n_bands, internal::band_residual_target(method.tol));
 
     // NSCF β
     for (int i = 0; i < nr; ++i)
         ws.V_eff_r[i] = veff_r[1][static_cast<std::size_t>(i)];
-    out.eigenvalues_beta_ry =
-        nscf_evals_ry(mesh, ws, n_bands, method.tol * 0.1);
+    out.eigenvalues_beta_ry = nscf_evals_ry(
+        mesh, ws, n_bands, internal::band_residual_target(method.tol));
 
     // Integer-fill gap from multiplicity seed (gapped Si under mild FD).
     if (n_bands > std::max(n_alpha, n_beta)) {
@@ -665,10 +667,12 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
         ws.V_eff_r.resize({static_cast<std::size_t>(nr)});
         for (int i = 0; i < nr; ++i)
             ws.V_eff_r[i] = veff_r[0][static_cast<std::size_t>(i)];
-        auto evals_a = nscf_evals_ry(mesh, ws, n_bands, method.tol * 0.1);
+        auto evals_a = nscf_evals_ry(
+            mesh, ws, n_bands, internal::band_residual_target(method.tol));
         for (int i = 0; i < nr; ++i)
             ws.V_eff_r[i] = veff_r[1][static_cast<std::size_t>(i)];
-        auto evals_b = nscf_evals_ry(mesh, ws, n_bands, method.tol * 0.1);
+        auto evals_b = nscf_evals_ry(
+            mesh, ws, n_bands, internal::band_residual_target(method.tol));
 
         // Integer gap from seed occupations (gapped Si twin stays open under
         // mild FD smear).
@@ -779,7 +783,8 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
     const auto mesh = internal::make_pw_k_mesh(prob.ions, frame.box,
                                                method.ecut_ry, kg.kpoints);
 
-    auto evals = nscf_evals_ry(mesh, ws, n_bands, method.tol * 0.1);
+    auto evals = nscf_evals_ry(mesh, ws, n_bands,
+                               internal::band_residual_target(method.tol));
     const int n_kpts = static_cast<int>(evals.size());
 
     DosResult out;

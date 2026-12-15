@@ -250,14 +250,23 @@ class DeviceBandSolver {
     void apply_h_host(const std::complex<AccReal>* psi,
                       std::complex<AccReal>* hpsi);
 
-    // Reapply the actual bound physical H, certify the existing 1e-6-Ha
-    // residual policy, then D2D-copy the completed block. No new solver flag.
+    /// @brief Fresh solve, then reapply the actual bound physical H, certify
+    /// every band residual below @p tolerance (the CPU final-state check in
+    /// pw_final_state.cpp uses the same target) and D2D-copy the block.
+    /// @param eigenvalues Output eigenvalues for the bound k-point.
+    /// @param out Destination block and residual scratch.
+    /// @param tolerance Band residual norm threshold [Ha], solve and check
+    ///        (`cpu::pw::internal::band_residual_target(tol)`).
+    /// @param max_iter Maximum Davidson expansion rounds.
+    /// @return Completion flag and the largest residual/normalization error.
     FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,
-                                      FinalBandDestination, int max_iter = 20);
+                                      FinalBandDestination out,
+                                      double tolerance, int max_iter = 20);
 
   private:
     FinalBandStatus copy_final_bands(FinalBandDestination,
-                                     std::span<const AccReal> eigenvalues);
+                                     std::span<const AccReal> eigenvalues,
+                                     double tolerance);
     /// H·ψ for one device vector (cuFFT + V_eff + KB projectors).
     void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi);
     void ensure_subspace_capacity(int ng, int cap);

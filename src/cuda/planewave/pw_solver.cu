@@ -480,7 +480,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr);
+            den.stream(), forces_out || force_target, stress_out != nullptr,
+            cpu::pw::internal::band_residual_target(tol));
     if (use_smear)
         solver.ensure_ritz_cache();
 

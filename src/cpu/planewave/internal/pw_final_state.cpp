@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
@@ -86,7 +87,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
                                    const xt::xarray<Complex>& trial,
                                    const PW& method, const PWResult& reference,
                                    int final_band_count) {
-    const AccReal target = AccReal(method.tol) * AccReal(.1);
+    const AccReal target = band_residual_target(method.tol);
     if (!(target > 0) || !std::isfinite(target))
         throw std::invalid_argument(
             "PW final bands: positive finite tolerance required");
