@@ -503,6 +503,7 @@ atv_unit_test(cpu/potentials/test_pim_xl_dipole.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_sw.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 
 # ── cpu/record ────────────────────────────────────────────────────────
+atv_unit_test(cpu/record/test_cube.cpp REQUIRES HF)
 atv_unit_test(cpu/record/test_density_cube_writer.cpp REQUIRES HF MINIMIZER)
 atv_unit_test(cpu/record/test_mrec.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_mrec_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
@@ -781,6 +782,7 @@ atv_unit_test(cuda/potentials/test_pair_lj_cut_coul_long.cu
 atv_unit_test(cuda/potentials/test_periodic_torsion.cu REQUIRES MD NEIGHBOR POTENTIALS)
 
 # ── cuda/record ───────────────────────────────────────────────────────
+atv_unit_test(cuda/record/test_density_recorder.cu REQUIRES HF EVALUATE)
 atv_unit_test(cuda/record/test_mrec_recorder.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/record/test_pressure_series.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/record/test_recorder.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
