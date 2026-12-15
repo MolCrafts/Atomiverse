@@ -84,7 +84,7 @@ double nscf_energy_ry(
     int mp_order, int extra_bands, bool spin_polarized, int n_alpha, int n_beta,
     const std::vector<double>& rho_r0, const std::vector<double>& rho_a0,
     const std::vector<double>& rho_b0, double omega0_bohr,
-    cudaStream_t stream) {
+    double band_tolerance, cudaStream_t stream) {
     cpu::pw::internal::PWSetup prob;
     cpu::pw::internal::PWWorkspace ws;
     cpu::pw::internal::setup_pw_problem_fixed_basis(frame, reference, ecut_ry,
@@ -135,7 +135,7 @@ double nscf_energy_ry(
                 den.assemble_veff_spin(spin);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_tolerance);
                     auto& ev = spectra[spin * n_kpts + ik];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
                     ev.resize(static_cast<std::size_t>(n_bands));
@@ -179,7 +179,7 @@ double nscf_energy_ry(
             den.assemble_veff_spin(s);
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, band_tolerance);
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 for (int b = 0; b < n_occ[s]; ++b)
                     e_band += weight * ws.eigenvalues[b];
@@ -216,7 +216,7 @@ double nscf_energy_ry(
             static_cast<std::size_t>(n_kpts));
         for (int ik = 0; ik < n_kpts; ++ik) {
             solver.bind_kpoint(ik);
-            solver.solve(ws.eigenvalues, 40);
+            solver.solve(ws.eigenvalues, 40, band_tolerance);
             evals_k[static_cast<std::size_t>(ik)].assign(ws.eigenvalues.begin(),
                                                          ws.eigenvalues.end());
             if (static_cast<int>(evals_k[static_cast<std::size_t>(ik)].size())
@@ -269,7 +269,7 @@ double nscf_energy_ry(
 
     for (int ik = 0; ik < n_kpts; ++ik) {
         solver.bind_kpoint(ik);
-        solver.solve(ws.eigenvalues, 40);
+        solver.solve(ws.eigenvalues, 40, band_tolerance);
         const AccReal weight = prob.mesh.kg.weights[ik];
         for (int b = 0; b < n_bands; ++b)
             e_band += weight * ws.eigenvalues[b] * AccReal(2);
@@ -312,6 +312,8 @@ pw_stress_from_state(const cpu::Frame& frame, const PW& method,
     const double degauss = method.degauss;
     const int mp_order = method.mp_order;
     const int extra_bands = method.extra_bands;
+    const double band_tolerance =
+        cpu::pw::internal::band_residual_target(method.tol);
 
     // Hellmann–Feynman strain-FD of the NSCF free/total energy (one SCF).
     // Same step as CPU `pw_stress_analytic_impl`.
@@ -340,11 +342,11 @@ pw_stress_from_state(const cpu::Frame& frame, const PW& method,
         const double ep_ry = nscf_energy_ry(
             fp, reference, ecut_ry, k_mesh, mix_beta, pulay_depth, xc, smearing,
             degauss, mp_order, extra_bands, spin_polarized, n_alpha, n_beta,
-            rho, rho_a, rho_b, omega0, stream);
+            rho, rho_a, rho_b, omega0, band_tolerance, stream);
         const double em_ry = nscf_energy_ry(
             fm, reference, ecut_ry, k_mesh, mix_beta, pulay_depth, xc, smearing,
             degauss, mp_order, extra_bands, spin_polarized, n_alpha, n_beta,
-            rho, rho_a, rho_b, omega0, stream);
+            rho, rho_a, rho_b, omega0, band_tolerance, stream);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (E = F under smear).
         // A symmetric off-diagonal probe varies epsilon_ab AND epsilon_ba.

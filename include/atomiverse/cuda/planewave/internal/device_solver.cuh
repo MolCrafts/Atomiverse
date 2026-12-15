@@ -145,8 +145,9 @@ class DeviceBandSolver {
     void bind_kpoint(int ik);
 
     /// @brief Block-Davidson diagonalization for the bound k-point,
-    /// algorithmically identical to `cpu::pw::internal::DavidsonSolver::step`,
-    /// using a band residual norm threshold. Writes the host eigenvalues;
+    /// algorithmically identical to `cpu::pw::internal::DavidsonSolver::step`.
+    /// A band converges at ‖R‖ < tolerance; the CPU tests ‖R‖² < tolerance²,
+    /// the same predicate for nonnegative norms. Writes the host eigenvalues;
     /// band wavefunctions stay device-resident.
     ///
     /// The starting subspace is copied device→device from the table
@@ -154,9 +155,11 @@ class DeviceBandSolver {
     ///
     /// @param eigenvalues Output eigenvalues for the bound k-point.
     /// @param max_iter Maximum Davidson expansion rounds (capped at 20).
-    /// @param tolerance Band residual norm threshold [Ha].
+    /// @param tolerance Band residual norm threshold [Ha]: the shared
+    ///        `cpu::pw::internal::band_residual_target(tol)` or the current
+    ///        `BandTolerance` value, exactly as the CPU solver receives it.
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
-               double tolerance = 1e-6);
+               double tolerance);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is

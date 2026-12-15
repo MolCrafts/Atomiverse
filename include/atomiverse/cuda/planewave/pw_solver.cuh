@@ -93,9 +93,10 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///
-    /// This is the SCF (outer) tolerance only. The device block-Davidson
-    /// band solve uses the same fixed residual threshold as the CPU solver
-    /// and does not read this member.
+    /// The device block-Davidson band solve stops at the same band residual
+    /// norm the CPU solver uses, `cpu::pw::internal::band_residual_target`
+    /// (0.1·tol [Ha]); the restricted smeared SCF starts it looser and
+    /// tightens it to that target (`BandTolerance`), as on the CPU.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;

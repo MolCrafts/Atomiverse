@@ -2,19 +2,32 @@
 #include <gtest/gtest.h>
 
 using ATV::AccReal;
+using ATV::cpu::pw::internal::band_residual_target;
 using ATV::cpu::pw::internal::BandTolerance;
 
+TEST(Convergence, BandResidualTargetIsTenthOfScfTolerance) {
+    EXPECT_EQ(band_residual_target(1e-6), AccReal(1e-6) * AccReal(0.1));
+    EXPECT_EQ(band_residual_target(1e-8), AccReal(1e-8) * AccReal(0.1));
+}
+
+TEST(BandTolerance, ConstructorStartsLooseAboveTarget) {
+    const BandTolerance loose{1e-8};
+    EXPECT_EQ(loose.current(), BandTolerance::kInitialHa);
+    EXPECT_FALSE(loose.at_target());
+    const BandTolerance coarse{1.0};
+    EXPECT_EQ(coarse.current(), band_residual_target(1.0));
+    EXPECT_TRUE(coarse.at_target());
+}
+
 TEST(BandTolerance, TightenTracksBestResidualAndRequiresStrictFinalSolve) {
-    const AccReal target = 1e-9;
-    BandTolerance threshold{target};
-    EXPECT_EQ(threshold.current(), AccReal(1e-3));
+    BandTolerance threshold{1e-8};
     threshold.tighten(AccReal(2e-4));
     const auto tightened = threshold.current();
-    EXPECT_EQ(tightened, AccReal(0.1) * AccReal(2e-4));
+    EXPECT_EQ(tightened, BandTolerance::kTightening * AccReal(2e-4));
     threshold.tighten(AccReal(0.2));
     EXPECT_EQ(threshold.current(), tightened);
     EXPECT_FALSE(threshold.at_target());
     threshold.tighten(AccReal(1e-10));
-    EXPECT_EQ(threshold.current(), target);
+    EXPECT_EQ(threshold.current(), band_residual_target(1e-8));
     EXPECT_TRUE(threshold.at_target());
 }

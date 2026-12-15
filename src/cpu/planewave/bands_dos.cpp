@@ -3,6 +3,7 @@
 /// @brief Band structure / DOS post-processing on frozen PW \(V_\mathrm{eff}\).
 
 #include "atomiverse/cpu/planewave/bands_dos.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
@@ -190,8 +191,8 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
     XCBuilder xc;
     VeffBuilder veff;
     DensityBuilder density;
-    DavidsonSolver davidson(n_bands_dav, AccReal(method.tol) * AccReal(0.1),
-                            40);
+    DavidsonSolver davidson(n_bands_dav,
+                            internal::band_residual_target(method.tol), 40);
     xc.prepare(ws);
     veff.prepare(ws);
     density.prepare(ws);
@@ -462,7 +463,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
             internal::VeffBuilder veff;
             internal::DensityBuilder density;
             internal::DavidsonSolver davidson(
-                n_scf_bands, AccReal(method.tol) * AccReal(0.1), 40);
+                n_scf_bands, internal::band_residual_target(method.tol), 40);
             scf = internal::run_scf_smear_restricted(
                 frame, method, prob, ws, poisson, xc, veff, density, davidson,
                 n_scf_bands, "bands-smear");
@@ -763,7 +764,7 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
         internal::VeffBuilder veff;
         internal::DensityBuilder density;
         internal::DavidsonSolver davidson(
-            n_scf_bands, AccReal(method.tol) * AccReal(0.1), 40);
+            n_scf_bands, internal::band_residual_target(method.tol), 40);
         scf = internal::run_scf_smear_restricted(
             frame, method, prob, ws, poisson, xc, veff, density, davidson,
             n_scf_bands, "dos-smear");

@@ -120,7 +120,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     const cpu::pw::internal::PWIons& ions,
     const cpu::pw::internal::GVectorList& density_modes,
     std::span<const AccReal> k_weights, xt::xarray<AccReal>& eigenvalues,
-    int n_alpha, int n_beta, bool use_smear, int n_elec,
+    double band_tolerance, int n_alpha, int n_beta, bool use_smear, int n_elec,
     ATV::electronic::Smearing smear_kind, double degauss_ha, int mp_order,
     cuda::Frame* accumulate_into) {
     const int n = frame.nlocal();
@@ -238,7 +238,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(eigenvalues, 40);
+                    solver.solve(eigenvalues, 40, band_tolerance);
                     evals_sk[static_cast<std::size_t>(s * n_kpts + ik)].assign(
                         eigenvalues.begin(), eigenvalues.end());
                 }
@@ -263,7 +263,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(eigenvalues, 40);
+                    solver.solve(eigenvalues, 40, band_tolerance);
                     const auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     const int nb = static_cast<int>(ev.size());
@@ -289,7 +289,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(eigenvalues, 40);
+                    solver.solve(eigenvalues, 40, band_tolerance);
                     const double weight = static_cast<double>(
                         k_weights[static_cast<std::size_t>(ik)]);
                     solver.accumulate_nl_forces(weight, n, d_F, n_occ[s],
@@ -305,7 +305,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 static_cast<std::size_t>(n_kpts));
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(eigenvalues, 40);
+                solver.solve(eigenvalues, 40, band_tolerance);
                 evals_k[static_cast<std::size_t>(ik)].assign(
                     eigenvalues.begin(), eigenvalues.end());
                 solver.stash_ritz();
@@ -345,7 +345,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
             den.assemble_veff();
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(eigenvalues, 40);
+                solver.solve(eigenvalues, 40, band_tolerance);
                 const double weight = static_cast<double>(
                     k_weights[static_cast<std::size_t>(ik)]);
                 solver.accumulate_nl_forces(weight, n, d_F);

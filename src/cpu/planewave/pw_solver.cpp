@@ -393,10 +393,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
         spin_polarized ? (use_smear ? n_bands_eff : n_bands_r) : n_bands_eff;
     if (!davidson_ || davidson_bands_ != n_dav) {
         davidson_ = std::make_unique<internal::DavidsonSolver>(
-            n_dav, AccReal(tol) * AccReal(0.1), 40);
+            n_dav, internal::band_residual_target(tol), 40);
         davidson_bands_ = n_dav;
     }
-    davidson_->set_tolerance(AccReal(tol) * AccReal(0.1));
+    davidson_->set_tolerance(internal::band_residual_target(tol));
     davidson_->prepare(ws);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     // Publish the actual accepted-iteration energy and mixing residual before
@@ -441,7 +441,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 xc_->step_spin(ws, xc);
                 if (davidson_bands_ != n_bs) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
-                        n_bs, AccReal(tol) * AccReal(0.1), 40);
+                        n_bs, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bs;
                     davidson_->prepare(ws);
                 }
@@ -645,7 +645,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
-        internal::BandTolerance band_tol{AccReal(tol) * AccReal(0.1)};
+        internal::BandTolerance band_tol{tol};
         std::vector<xt::xarray<std::complex<AccReal>>> wfc_k(
             static_cast<std::size_t>(n_kpts));
         std::vector<std::vector<AccReal>> evals_k(
@@ -849,7 +849,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 xc_->step_spin(ws, xc);
                 if (davidson_bands_ != n_bands_r) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
-                        n_bands_r, AccReal(tol) * AccReal(0.1), 40);
+                        n_bands_r, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bands_r;
                     davidson_->prepare(ws);
                 }
@@ -1131,7 +1131,8 @@ void PW::evaluate_(const Frame& frame,
     const bool closed_form = stress_out && qualified_model && qualified_filling
                              && qualified_spin_occupations && setup_;
     if (breakdown && !closed_form)
-        throw std::invalid_argument("PW force breakdown requires analytic stress");
+        throw std::invalid_argument(
+            "PW force breakdown requires analytic stress");
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)

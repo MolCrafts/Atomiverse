@@ -918,8 +918,8 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         internal::XCBuilder xc;
         internal::VeffBuilder veff;
         internal::DensityBuilder density;
-        DavidsonSolver davidson(n_bands, AccReal(method.tol) * AccReal(0.1),
-                                40);
+        DavidsonSolver davidson(n_bands,
+                                internal::band_residual_target(method.tol), 40);
         xc.prepare(ws);
         veff.prepare(ws);
         density.prepare(ws);
@@ -1018,8 +1018,8 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
                 ws.V_eff_r[i] = veff_r[static_cast<std::size_t>(s)]
                                       [static_cast<std::size_t>(i)];
 
-            DavidsonSolver dav_s(n_occ[s], AccReal(method.tol) * AccReal(0.1),
-                                 50);
+            DavidsonSolver dav_s(
+                n_occ[s], internal::band_residual_target(method.tol), 50);
             dav_s.prepare(ws);
             std::vector<std::vector<std::complex<AccReal>>> coef(
                 static_cast<std::size_t>(nk));
@@ -1089,7 +1089,8 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
 
     std::vector<std::vector<std::complex<AccReal>>> coef(
         static_cast<std::size_t>(nk));
-    DavidsonSolver davidson(n_wann, AccReal(method.tol) * AccReal(0.1), 50);
+    DavidsonSolver davidson(n_wann, internal::band_residual_target(method.tol),
+                            50);
     davidson.prepare(ws);
     const auto saved_point = ws.point();
     for (int ik = 0; ik < nk; ++ik) {

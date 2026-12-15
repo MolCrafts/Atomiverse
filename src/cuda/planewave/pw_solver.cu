@@ -492,6 +492,9 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
     cpu::pw::internal::ConvergenceCheck conv{AccReal(tol), 2};
+    // Fixed band residual threshold of every non-adaptive band solve; the
+    // restricted smeared loop below schedules it with BandTolerance (CPU same).
+    const double band_target = cpu::pw::internal::band_residual_target(tol);
 
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
@@ -509,7 +512,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_target);
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -548,7 +551,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_target);
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =
@@ -620,7 +623,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_target);
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_occ[s]; ++b)
                         e_band += weight * ws.eigenvalues[b]; // spin-orbital
@@ -661,7 +664,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         };
         drive_stages_(ctx, device, budget);
     } else if (use_smear) {
-        cpu::pw::internal::BandTolerance band_tol{1e-6};
+        cpu::pw::internal::BandTolerance band_tol{tol};
         std::vector<std::vector<AccReal>> evals_k(n_kpts);
         loop_->veff = [&](int iter) {
             den.hartree();
@@ -783,7 +786,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, band_target);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -849,7 +852,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (forces_out || force_target)
             legacy_force = internal::pw_forces_analytic_impl(
                 frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
-                ws.eigenvalues, n_alpha, n_beta, use_smear, n_elec, smear_kind,
+                ws.eigenvalues, cpu::pw::internal::band_residual_target(tol),
+                n_alpha, n_beta, use_smear, n_elec, smear_kind,
                 static_cast<double>(degauss_ha), mp_order, nullptr);
         frozen->commit_fallback(den, result_, legacy_force, legacy_sigma,
                                 this->borrowed_backend_ ? &device : nullptr);
@@ -869,9 +873,10 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (forces_out || force_target) {
         auto force = internal::pw_forces_analytic_impl(
             frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
-            ws.eigenvalues, spin_polarized ? n_alpha : -1,
-            spin_polarized ? n_beta : -1, use_smear, n_elec, smear_kind,
-            static_cast<double>(degauss_ha), mp_order, force_target);
+            ws.eigenvalues, cpu::pw::internal::band_residual_target(tol),
+            spin_polarized ? n_alpha : -1, spin_polarized ? n_beta : -1,
+            use_smear, n_elec, smear_kind, static_cast<double>(degauss_ha),
+            mp_order, force_target);
         if (forces_out)
             *forces_out = std::move(force);
     }
