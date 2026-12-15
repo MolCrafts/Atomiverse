@@ -7,8 +7,8 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 5 · 2026-12-15 · dev `135522822` · **58 open**. Four kept PRs
-remain in progress. Ranks 1–2 are the parallel picks. Ranks 5 and 8
+Wave 5 · 2026-12-15 · dev `135522822` · **56 pending**. Census ranks 1 and 2
+moved to in_progress and done respectively. Ranks 5 and 8
 include the two blocked stress branches once each. Ranks 57–58 add
 species spin initialization and an external magnetic field. Completed
 branch work is excluded even where dev still lacks the merge.
@@ -24,19 +24,6 @@ workflow judges speed. Document equations, cost and equivalence for new
 algorithms. Analytic tensors require zero strain fallback, full-SCF strain
 and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
 
-1. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
-   at `a18c0949e`. CUDA was 1.03x faster than CPU. Recheck Si₂ and H₃
-   separately. Restrict this continuation to CUDA internal/device_solver,
-   its unit tests and pbe-family evidence. Profile projected Jacobi and
-   graph replay while preserving device-side acceptance and certification.
-   The branch records H₃ at 2.07x slower than CPU in its short-direction
-   experiment. Report both decks even when the aggregate improves.
-2. `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc` at `9495ac014`.
-   CUDA was 1.76x faster than CPU. Preserve core XC, forces and virial
-   on the four displaced Si₂ RKS/UKS core-on/off decks. Restrict this
-   continuation to CUDA internal/device_density and frozen_functional_virial,
-   their tests and nlcc evidence. Profile the augmented XC transforms and
-   reductions. Preserve the independent valence and signed delta checks.
 3. `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`
    at `5097c9929`. CUDA was 1.19x faster than CPU. Retain l=3 harmonics,
    radial derivatives and the independent projector controls.
@@ -44,8 +31,7 @@ and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
    at `9a7ac8038`. CUDA was 1.50x faster than CPU on skew SiC. Retain
    the water image, cutoff, shear and dispersion-off controls.
 
-For ranks 1–4 only CUDA speed remains open. Keep the CPU reference fixed.
-Keep ranks 1 and 2 independent. Neither edits the shared PW driver or build files.
+For ranks 3–4 only CUDA speed remains open. Keep the CPU reference fixed.
 After qualification update the existing PR, mark it ready and comment the
 new numbers. Do not open duplicate PRs.
 
@@ -304,17 +290,44 @@ new numbers. Do not open duplicate PRs.
 **2026-12-14 maintainer rule: CUDA must run at least 2.00x faster than CPU**
 (and CPU at least 1.20x faster than QE 7.6). CUDA may use its own algorithm
 designed for the GPU; results must match the CPU path within tolerance, the
-CPU path is the reference. These delivered PRs miss the new CUDA gate, are
-back to draft, and continue on their branches (only CUDA speed is short):
+CPU path is the reference. Continue the following PRs on their kept branches.
 
-- `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`. CUDA 1.03x faster than CPU; needs 2x.
+- `pw-device-synchronization` (cpu, cuda) — 2026-12-15, wave 5, rank 1,
+  attempt 1, PR #35. Continue `autodev/pw-device-synchronization` at
+  `e5a96b6b1` next wave. Verification failed because neither CPU nor CUDA
+  built. No new accuracy verdict or timings were available from verification.
+  - Tack `pw-device-synchronization-cpu-cuda-verify-e5a96b6b1` —
+    `c-0553b2fb-788`, `JOB_STATE_FAILED`.
+  - Earlier port job `pw-device-synchronization-cuda-port3` —
+    `c-d9009ba4-d46` completed. All 15 DeviceBandSolver tests passed.
+    On Si₂ CPU ran 1.58x faster than QE and CUDA ran 1.22x faster than CPU
+    and 1.92x faster than QE. On H₃ CPU ran 11.65x faster than QE and CUDA
+    ran 1.66x slower than CPU and 7.02x faster than QE.
+  - Recheck both decks separately. Keep CPU fixed and restrict changes to
+    CUDA internal/device_solver, its units and pbe-family evidence. Profile
+    projected Jacobi and graph replay while preserving device-side acceptance
+    and certification.
 - `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`. CUDA 1.19x faster than CPU; needs 2x. CPU 1.23x faster than QE.
 - `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`. CUDA 1.50x faster than CPU; needs 2x.
-- `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc`. CUDA 1.76x faster than CPU; needs 2x.
 
 PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
 
 ## done
+
+- `pw-nlcc` (cpu, cuda) — 2026-12-15, wave 5, rank 2.
+  PR #33, kept branch `autodev/pw-nlcc` at `a363f9d6f`, unmerged into
+  `dev`. Accuracy was exact. CPU ran 1.24x faster than QE 7.6. CUDA ran
+  2.86x faster than CPU and 3.55x faster than QE.
+  - Tack `pw-nlcc-cpu-cuda-simplify-74b07d80b` — `c-eb3e7c74-61b`,
+    `JOB_STATE_SUCCEEDED`.
+  - All 29 tests and live QE accuracy checks passed in the first optimization.
+    The CUDA change added 0.005 s to aggregate warm time and was discarded.
+    Baseline CUDA ran 2.89x faster than CPU and 3.49x faster than QE.
+    The worktree was clean at `3e3939450` after build and profiling cleanup.
+    Tack `pw-nlcc-cpu-cuda-opt1-3e3939450` — `c-07ace49d-ea1`,
+    `JOB_STATE_SUCCEEDED`.
+  - The second optimization ran only 1.01x faster than baseline.
+    Tack `pw-nlcc-cpu-cuda-opt2-3e3939450` — `c-5d439000-9bc` completed.
 
 - `pw-mp-density-boundary` (cpu, cuda) — 2026-12-15, wave 4, rank 1.
   PR #34, kept branch `autodev/pw-mp-density-boundary` at `7d3af78a3`,
@@ -746,6 +759,8 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   does not certify closed-form MP stress.
 
 ## blocked
+
+Wave 5 · 2026-12-15 · No new blocks or build-only backends.
 
 Wave 4 · 2026-12-15 · No new blocks or build-only backends.
 
