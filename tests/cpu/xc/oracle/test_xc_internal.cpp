@@ -7,7 +7,9 @@
 ///        libxc 7.0.0 vs 7.1.2 LYP qualification); tolerances and battery in
 ///        `libxc_parity_helpers.h`.
 
+#include <cmath>
 #include <cstdio>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -118,5 +120,42 @@ TEST(XcInternal, LypCorrelationMatchesLibxc) {
                                                  sigma_ab, sigma_bb);
             parity::compare_gga(native, oracle, label, pt.rho_a + pt.rho_b);
         }
+    }
+}
+
+// ── Batched closed-shell PBE: libxc XC_GGA_X_PBE + XC_GGA_C_PBE ──
+//
+// restricted_pbe_batches takes total density and total gradient. Each
+// libxc call sees ρ_α = ρ_β = ρ/2 and σ_αα = σ_αβ = σ_ββ = |∇ρ|²/4; the
+// per-channel flux is (vσ_αα + vσ_αβ/2) ∇ρ.
+
+TEST(XcInternal, RestrictedPbeBatchesMatchesLibxc) {
+    constexpr int n = 32;
+    std::vector<double> rho(n), gx(n), gy(n), gz(n);
+    for (int i = 0; i < n; ++i) {
+        const auto& pt = parity::kPoints[i % 5];
+        rho[i] = 2 * pt.rho_a;
+        const double g = std::sqrt(4 * parity::kSigmaValues[i % 4]) / std::sqrt(3.0);
+        gx[i] = g;
+        gy[i] = -g;
+        gz[i] = g;
+    }
+    std::vector<double> energy(n), potential(n), fx(n), fy(n), fz(n);
+    const double* grad[3] = {gx.data(), gy.data(), gz.data()};
+    double* flux[3] = {fx.data(), fy.data(), fz.data()};
+    const int done = ATV::cpu::xc::restricted_pbe_batches(
+        n, rho.data(), grad, energy.data(), potential.data(), flux);
+    ASSERT_GT(done, 0);
+    for (int i = 0; i < done; ++i) {
+        const double sigma = gx[i] * gx[i] + gy[i] * gy[i] + gz[i] * gz[i];
+        const auto oracle = ATV::test::xc_oracle::evaluate_pbe(
+            rho[i] / 2, rho[i] / 2, sigma / 4, sigma / 4, sigma / 4);
+        XCOutput native{};
+        native.energy_density = energy[i];
+        native.vrho_alpha = native.vrho_beta = potential[i];
+        parity::compare_lsda(native, oracle, "restricted PBE batch", rho[i]);
+        const double factor = oracle.vsigma_aa + oracle.vsigma_ab / 2;
+        parity::expect_channel(fx[i], factor * gx[i], "flux x",
+                               "restricted PBE batch");
     }
 }

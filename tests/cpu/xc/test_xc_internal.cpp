@@ -13,8 +13,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <vector>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include "oracle/cam_b3lyp_pins.h"
 
@@ -93,4 +95,75 @@ TEST(XcInternal, B88ShortRangeExchangeSpinFollowsLargeMuLimit) {
     EXPECT_NEAR(energy * mu * mu, -ATV::units::pi * rho * rho / 2.0, 1e-10);
     EXPECT_NEAR(vrho * mu * mu, -ATV::units::pi * rho, 1e-10);
     EXPECT_LT(std::abs(vsigma), 1e-20);
+}
+
+namespace {
+// Closed-shell sample battery for the batched PBE kernel: points below the
+// 1e-12 density cutoff, zero gradient, large reduced gradient s and ordinary
+// valence densities. 37 points always leave a scalar tail (no xsimd double
+// batch is wider than eight lanes).
+struct ClosedShellPoints {
+    std::vector<double> rho, gx, gy, gz;
+};
+ClosedShellPoints closed_shell_points() {
+    ClosedShellPoints p;
+    for (int i = 0; i < 37; ++i) {
+        double rho = 1e-3 * (1 + i) + 0.07 * (i % 5);
+        double scale = 0.05 * (i % 7);
+        if (i % 9 == 0)
+            rho = 5e-13; // below the cutoff
+        if (i % 9 == 4)
+            scale = 0;   // zero gradient
+        if (i % 9 == 7) {
+            rho = 2e-6; // s = |grad rho| / (2 kF rho) >> 1
+            scale = 3e-3;
+        }
+        p.rho.push_back(rho);
+        p.gx.push_back(scale * std::sin(0.7 * i));
+        p.gy.push_back(scale * std::cos(1.1 * i));
+        p.gz.push_back(scale * (0.3 - 0.01 * i));
+    }
+    return p;
+}
+void expect_close(double actual, double expected, const char* what, int i) {
+    const double bound =
+        std::max(1e-12, 1e-12 * std::max(std::abs(actual), std::abs(expected)));
+    EXPECT_LE(std::abs(actual - expected), bound)
+        << what << " at point " << i << ": " << actual << " vs " << expected;
+}
+} // namespace
+
+TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
+    const auto p = closed_shell_points();
+    const int n = static_cast<int>(p.rho.size());
+    std::vector<double> energy(n, -1), potential(n, -1), fx(n), fy(n), fz(n);
+    const double* grad[3] = {p.gx.data(), p.gy.data(), p.gz.data()};
+    double* flux[3] = {fx.data(), fy.data(), fz.data()};
+    const int done = restricted_pbe_batches(n, p.rho.data(), grad, energy.data(),
+                                            potential.data(), flux);
+    ASSERT_GT(done, 0);
+    ASSERT_LE(done, n);
+    ASSERT_LT(n - done, 8) << "only the tail is left to the caller";
+    for (int i = 0; i < done; ++i) {
+        const double sigma =
+            p.gx[i] * p.gx[i] + p.gy[i] * p.gy[i] + p.gz[i] * p.gz[i];
+        const double half = p.rho[i] / 2, quarter = sigma / 4;
+        const auto scalar = evaluate_xc(XCType::PBE, half, half, quarter,
+                                        quarter, quarter);
+        expect_close(energy[i], scalar.energy_density, "energy", i);
+        expect_close(potential[i], scalar.vrho_alpha, "potential", i);
+        // Per-channel flux 2 vσ_αα ∇ρ_α + vσ_αβ ∇ρ_β with ∇ρ_σ = ∇ρ/2.
+        const double factor = scalar.vsigma_aa + scalar.vsigma_ab / 2;
+        expect_close(fx[i], factor * p.gx[i], "flux x", i);
+        expect_close(fy[i], factor * p.gy[i], "flux y", i);
+        expect_close(fz[i], factor * p.gz[i], "flux z", i);
+        if (p.rho[i] < 1e-12) {
+            EXPECT_EQ(energy[i], 0);
+            EXPECT_EQ(potential[i], 0);
+            EXPECT_EQ(fx[i], 0);
+        }
+    }
+    // The tail is untouched.
+    for (int i = done; i < n; ++i)
+        EXPECT_EQ(energy[i], -1);
 }
