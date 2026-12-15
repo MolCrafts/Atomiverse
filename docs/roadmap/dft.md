@@ -341,6 +341,15 @@ Complete-method solves stay outside unit tests: archived cases go to
   QE's 36 cutoff, and all smearing bisections allow 300 steps;
   non-finite `degauss` is rejected; `forces()` then `stress()` at an equal
   geometry and settings reuse the first call's final state.
+- [x] `pw-periodic-d3`: PBE-D3 zero and BJ damping, with optional ATM three-body
+  term, on CPU and CUDA PW (`pw::D3` passed to the `PW` constructor). Energy,
+  every force component and six analytic stress components pass QE 7.6 on 18
+  Γ decks (14 with D3; water, dense, two-H and skew-cell geometries, H and O
+  only), totals and D3-only differences
+  ([pins and method](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md)).
+  The D3 reference tables now live once in `core/dispersion` and serve GPW,
+  molecular SCF, semiempirical and PW. Behaviour changes carried with it:
+  none outside dispersion (the PR's solver changes were not merged).
 - [x] `pw-cpu-multispecies`: assemble NC providers by element on the
   CPU PW operator path. The skew PBE H₂O benchmark combines H GTH with
   O NC-UPF and checks energy, all nine forces and all six stresses against
@@ -834,6 +843,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | ------ | :-------: | :-: | :--: | ----- |
 | D3 zero | ○ | ✓ | ○ | [gpw/d3][gpw-d3]: E, stress and ATM pins; force/ATM sections still include private headers. GPW ATM stress uses the complete energy strain derivative; the standalone internal D3 virial lacks the direct ATM term |
 | D3-BJ | ✓ | ✓ | ○ | Molecular E: [scf/dispersion][scf-disp]; GPW E: [gpw/d3][gpw-d3]; GPW force/stress sections still include private headers |
+| PW D3 zero / BJ (+ATM) | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/periodic-dispersion][pw-d3], QE 7.6 pins for H and O; other elements are rejected |
 | D4 | ✓ | ✓ | ○ | Molecular E: [scf/dispersion][scf-disp]; GPW E/F/σ + ATM: [gpw/d4][gpw-d4], dftd4 pins |
 | TS | ○ | ✓ | ○ | [gpw/tkatchenko-scheffler][gpw-ts], [gpw/hirshfeld][gpw-hirshfeld]; free-atom periodic E pinned to libMBD; force/stress public-consumer coverage incomplete |
 | MBD@rsSCS | ○ | ✓ | ○ | [gpw/mbd][gpw-mbd], [gpw/hirshfeld][gpw-hirshfeld]; libMBD E pins; force/stress public-consumer coverage incomplete |
@@ -1020,6 +1030,7 @@ current performance gap. No new performance qualification is implied here.
 [scf-disp]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/dispersion/REFERENCE.md
 [pw-rks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/rks/REFERENCE.md
 [pw-spin]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/collinear-spin/REFERENCE.md
+[pw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md
 [pw-smear]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/smearing/REFERENCE.md
 [pw-bands]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/bands-dos/REFERENCE.md
 [pw-cell]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/variable-cell/REFERENCE.md
