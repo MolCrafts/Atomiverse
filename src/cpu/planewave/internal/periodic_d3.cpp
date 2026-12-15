@@ -59,8 +59,11 @@ D3Geometry::D3Geometry(const Frame& frame) : positions(frame.nlocal()) {
         if (!(bound > 0 && (2 * bound + 1) * images < INT_MAX / 2))
             throw std::length_error("PW D3 image bounds exceeded");
         bounds[axis] = int(bound);
-        images *= 2 * bounds[axis] + 1;
-        capacity *= 2 * int(std::ceil(math::coordination_cutoff * inverse)) + 1;
+        pair_extent[axis] = 2 * bounds[axis] + 1;
+        coordination_extent[axis] =
+            2 * int(std::ceil(math::coordination_cutoff * inverse)) + 1;
+        images *= pair_extent[axis];
+        capacity *= coordination_extent[axis];
     }
     shifts.reserve(images);
     for (int first = -bounds[0]; first <= bounds[0]; ++first)

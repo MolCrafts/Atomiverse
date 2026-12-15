@@ -33,7 +33,7 @@ struct View {
     double3* shifts;
     Pair* pairs;
     Edge* edges;
-    math::Coordination* coordination;
+    double* slope;
     double* cn;
     double* lambda;
     double* output;
@@ -48,7 +48,7 @@ __device__ double squared(double3 delta) {
 }
 __device__ double3 xyz(Edge edge) { return {edge.x, edge.y, edge.z}; }
 
-__global__ void compact(View data) {
+__global__ void compact(View data, int3 small, int3 large) {
     const int left = blockIdx.y, right = blockIdx.x;
     if (right < left)
         return;
@@ -60,56 +60,50 @@ __global__ void compact(View data) {
     using Scan = cub::BlockScan<int, threads>;
     __shared__ Scan::TempStorage scan;
     int size = 0;
-    for (int base = left == right ? data.images / 2 + 1 : 0; base < data.images;
-         base += threads) {
+    double cn = 0;
+    for (int base = left == right ? data.capacity / 2 + 1 : 0;
+         base < data.capacity; base += threads) {
         const int image = base + threadIdx.x;
         double3 delta{};
-        if (image < data.images) {
-            const auto shift = data.shifts[image];
+        if (image < data.capacity) {
+            // Both odd grids are centered at their middle entry, z fastest.
+            // Embed the short grid in the pair grid without copying shifts.
+            const int plane = image / small.z;
+            const int z = image % small.z - small.z / 2;
+            const int y = plane % small.y - small.y / 2;
+            const int x = plane / small.y - small.x / 2;
+            const int index3 = (x * large.y + y) * large.z + z;
+            const auto shift = data.shifts[data.images / 2 + index3];
             delta = {offset.x + shift.x, offset.y + shift.y,
                      offset.z + shift.z};
         }
         const double norm = squared(delta);
-        if (image < data.images && norm == 0)
+        if (image < data.capacity && norm == 0)
             atomicExch(data.error, 1);
         const int keep = norm > 0 && norm <= math::coordination_cutoff2;
         int prefix, total;
         Scan(scan).ExclusiveSum(keep, prefix, total);
         __syncthreads();
-        if (size + total > data.capacity) {
-            if (!threadIdx.x)
-                atomicExch(data.error, 1);
-            break;
-        }
         if (keep) {
             const auto slot = size_t(index) * data.capacity + size + prefix;
             data.edges[slot] = {delta.x, delta.y, delta.z, norm};
-            data.coordination[slot] = math::coordination(covalent, norm);
+            const auto term = math::coordination(covalent, norm);
+            cn += term.weight;
+            data.slope[slot] = term.slope;
         }
         size += total;
-    }
-    if (!threadIdx.x) {
-        data.pairs[index].size = size;
-        data.pairs[index].radius = math::radius(first.number, second.number);
-    }
-}
-
-__global__ void coordination(View data) {
-    const int atom = blockIdx.x;
-    double cn = 0;
-    for (int other = 0; other < data.count; ++other) {
-        const int index = min(atom, other) * data.count + max(atom, other);
-        for (int entry = threadIdx.x; entry < data.pairs[index].size;
-             entry += threads) {
-            cn += (atom == other ? 2. : 1.)
-                  * data.coordination[size_t(index) * data.capacity + entry].weight;
-        }
     }
     using Reduce = cub::BlockReduce<double, threads>;
     __shared__ Reduce::TempStorage scratch;
     const double sum = Reduce(scratch).Sum(cn);
-    if (!threadIdx.x)
-        data.cn[atom] = sum;
+    if (!threadIdx.x) {
+        data.pairs[index].size = size;
+        data.pairs[index].radius = math::radius(first.number, second.number);
+        // Each forward edge contributes at both ends, including self images.
+        atomicAdd(data.cn + left, left == right ? 2 * sum : sum);
+        if (left != right)
+            atomicAdd(data.cn + right, sum);
+    }
 }
 
 __global__ void interpolate(View data) {
@@ -196,7 +190,7 @@ __global__ void pairs(View data, D3Damping damping) {
         if constexpr (Chain) {
             const auto slot = size_t(index) * data.capacity + item;
             const double radial = (data.lambda[left] + data.lambda[right])
-                                  * data.coordination[slot].slope;
+                                  * data.slope[slot];
             sum.edge(0, 1, xyz(data.edges[slot]), radial, {}, 0);
         } else {
             const auto shift = data.shifts[item];
@@ -308,7 +302,7 @@ struct PeriodicD3::Storage {
     thrust::device_vector<double3> shifts;
     thrust::device_vector<Pair> pairs;
     thrust::device_vector<Edge> edges;
-    thrust::device_vector<math::Coordination> coordination;
+    thrust::device_vector<double> slope;
     thrust::device_vector<double> cn, lambda, output;
     thrust::device_vector<int> error;
     double* host = nullptr;
@@ -345,7 +339,7 @@ PeriodicD3::PeriodicD3(const cpu::Frame& frame, D3Damping damping, bool atm,
     buffers.shifts = shifts;
     buffers.pairs.resize(size);
     buffers.edges.resize(size_t(size) * capacity);
-    buffers.coordination.resize(buffers.edges.size());
+    buffers.slope.resize(buffers.edges.size());
     buffers.cn.resize(count);
     buffers.lambda.resize(count);
     buffers.output.resize(7 + 3 * count);
@@ -359,13 +353,16 @@ PeriodicD3::PeriodicD3(const cpu::Frame& frame, D3Damping damping, bool atm,
                                       buffers.shifts.data().get(),
                                       buffers.pairs.data().get(),
                                       buffers.edges.data().get(),
-                                      buffers.coordination.data().get(),
+                                      buffers.slope.data().get(),
                                       buffers.cn.data().get(),
                                       buffers.lambda.data().get(),
                                       buffers.output.data().get(),
                                       buffers.error.data().get()};
-    compact<<<dim3(count, count), threads, 0, stream>>>(data);
-    coordination<<<count, threads, 0, stream>>>(data);
+    const auto& short_grid = geometry.coordination_extent;
+    const auto& long_grid = geometry.pair_extent;
+    compact<<<dim3(count, count), threads, 0, stream>>>(
+        data, {short_grid[0], short_grid[1], short_grid[2]},
+        {long_grid[0], long_grid[1], long_grid[2]});
     interpolate<<<(size + threads - 1) / threads, threads, 0, stream>>>(data);
     pairs<false><<<dim3((images + threads - 1) / threads, count, count),
                    threads, 0, stream>>>(data, damping);
@@ -401,7 +398,7 @@ std::span<const double> PeriodicD3::retrieve(bool forces, bool stress) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(storage_->stream));
     if (*error)
         throw std::invalid_argument(
-            "PW D3: coincident atoms or image overflow");
+            "PW D3: coincident atoms");
     return result;
 }
 } // namespace ATV::cuda::pw::internal

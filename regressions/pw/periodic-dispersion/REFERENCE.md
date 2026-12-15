@@ -2,10 +2,10 @@
 
 ## Oracle and reproduction
 
-`pins.jsonl` contains the final totals printed by unmodified QE 7.6 `pw.x`,
+The original 15 entries in `pins.jsonl` contain totals printed by QE 7.6 `pw.x`,
 one MPI rank, four OpenMP and OpenBLAS threads. Each row records the SHA-256
-of the executable, input, pseudopotentials and raw output. The `.out` files
-are retained in the `pw-periodic-dispersion-cpu-oracle` Tack job directory
+of the executable, input, pseudopotentials and raw output. The original runs
+used the `pw-periodic-dispersion-cpu-oracle` Tack job
 (`c-6ae45c4b-cd9`, run `ddc70f485f674ea49a35cbd151b6ea42`). From the source
 copy in the job image:
 
@@ -140,8 +140,7 @@ For face heights `h` in bohr, each segment reserves
 `S = ∏ (2 ceil(40/h) + 1)` entries. Wrapping confines each fractional
 offset to (−1, 1), so no translation outside this bound can contribute
 to CN or ATM. A CUB block scan compacts each segment, retaining displacement,
-squared length, coordination weight and slope. A self-image contributes
-twice to CN. The longer 9000 bohr² pair traversal streams the shifts directly.
+squared length and coordination slope. A self-image contributes twice to CN. The longer 9000 bohr² pair traversal streams the shifts directly.
 
 For `i ≤ j ≤ k` a block streams 16 × 16 tiles of the `ij` and `ik` segments
 through shared memory. For `j = k` only the strict upper triangle survives.
@@ -229,3 +228,84 @@ All seven dispersion and six Davidson tests passed. Across 15 archived
 and five dimer decks, both backends passed the correction checks and the
 maximum absolute errors against live QE were below 1.79e-6 Ha, 8.67e-6
 Ha/Bohr per force component and 8.90e-6 eV/Å³ per stress component.
+
+
+### CUDA coordination scan
+
+The pair grid and the coordination grid share an origin. For each face
+height h in bohr their odd extents are L = 2 ceil(√9000/h) + 1 and
+S = 2 ceil(40/h) + 1. The wrapped difference in fractional coordinates
+has magnitude below one along each axis. A translation beyond the short
+bound therefore has perpendicular distance greater than 40 bohr, even in
+a skew cell. This is the screening used for QE 7.6 `pbcncoord`.
+
+For each basis pair, decode the short index into centered integer
+coordinates (x,y,z), z fastest. Read the original translation at
+`floor(Lx Ly Lz / 2) + (x Ly + y) Lz + z`. This preserves the order of
+the retained shifts and the positive half used for self images. At most
+Sx Sy Sz entries can survive, so compaction fits the reserved segment.
+
+Each thread accumulates h(r) as it writes the edge. One block reduction
+per pair adds the sum to both endpoint coordination numbers, twice to a
+single endpoint for self images. Only the slope is needed after C6
+interpolation. The coordination scan visits O(N² Sx Sy Sz) candidates
+instead of O(N² Lx Ly Lz), removes a separate kernel and saves eight
+bytes per reserved edge. The long-range pair sum still visits the full
+grid. The CPU calculation, ATM traversal and electronic solver are unchanged.
+
+### A100 coordination validation
+
+Tack job `c-45bcbaf8-839`, run `b570ae11bda14cd3befafb5b456a654b` in
+`pw-periodic-dispersion-both-implement-a1b`, used one MPI rank, one OpenMP
+thread and one OpenBLAS thread. The three appended `skew` pins came from
+`extra.jsonl` in this run. The H pair straddles the periodic x boundary.
+The unequal cell heights give the short grid three distinct extents,
+exercising the mapping into the longer pair grid. Reproduce with the
+capture command above using both thread counts set to one. Run the
+checker on each probe with the resulting capture file.
+
+All eight scoped tests passed. Across the 15 original cases and three
+new cases, the maximum absolute errors rounded up were
+
+| Comparison | Ha | Ha/Bohr | eV/Å³ |
+| --- | ---: | ---: | ---: |
+| CPU vs QE | 1.05e-6 | 8.55e-6 | 8.72e-6 |
+| CUDA vs QE | 1.05e-6 | 8.67e-6 | 8.90e-6 |
+| CUDA vs CPU | 2.52e-9 | 1.56e-7 | 1.77e-7 |
+| Corrections vs QE, both backends | 3.58e-9 | 4.79e-9 | 8.80e-7 |
+
+The eight independent QE perturbations gave 0.0029872054 Ha/Bohr
+and 0.0016055105 eV/Å³. Both probes gave 0.0029884758 Ha/Bohr and
+0.0016031443 eV/Å³ for the corresponding analytic corrections.
+
+The coincidence test failed when the detection guard was removed in the
+disposable job copy. The restored D3 suite passed. An earlier incremental
+job (`c-3dfc09f4-769`) reused objects from before the geometry layout
+change and failed with a CUDA allocation error. All numbers here come
+from the clean rebuild.
+
+Full cold-process wall seconds, best of three after one warm-up, with
+every sample and executable hash in `results.json`. The before column
+uses the CUDA D3 implementation from `12566a8eb` with the same CPU setup.
+
+| Water deck | QE | CPU | CUDA before | CUDA after | CUDA relative to CPU |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Off | 6.8676 | 1.9021 | 1.2630 | 1.3114 | 1.45x faster than CPU |
+| BJ | 6.8264 | 1.9093 | 1.2742 | 1.2807 | 1.49x faster than CPU |
+| BJ + ATM | 7.2290 | 1.9402 | 1.2694 | 1.2846 | 1.51x faster than CPU |
+
+With a warmed CUDA context, three batches of 200 D3 constructions,
+evaluations, retrievals and destructions gave these best mean times in ms.
+
+| Deck | Before | After |
+| --- | ---: | ---: |
+| Water BJ | 1.898 | 1.922 |
+| Water BJ + ATM | 2.195 | 2.215 |
+| Dense BJ | 2.320 | 2.057 |
+| Dense BJ + ATM | 3.052 | 2.779 |
+
+The shorter scan helped the dense cases. No full-process improvement
+was measured on water. For water BJ + ATM the target is 0.9701 s,
+about 315 ms below the observed CUDA time. The isolated D3 cost was
+only 2.2 ms. The historical dimer deck files were unavailable, so these
+water measurements cannot establish performance on that benchmark.

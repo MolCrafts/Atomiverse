@@ -12,6 +12,7 @@ using ATV::pw::D3Damping;
 struct D3Geometry {
     explicit D3Geometry(const Frame& frame);
     std::vector<Vec3> positions, shifts;
+    std::array<int, 3> pair_extent, coordination_extent;
     int capacity = 1;
 };
 
