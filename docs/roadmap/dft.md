@@ -350,6 +350,18 @@ Complete-method solves stay outside unit tests: archived cases go to
   The D3 reference tables now live once in `core/dispersion` and serve GPW,
   molecular SCF, semiempirical and PW. Behaviour changes carried with it:
   none outside dispersion (the PR's solver changes were not merged).
+- [x] `pw-periodic-d2`: Grimme D2 on CPU and CUDA PW (`pw::D2` passed to the
+  `PW` constructor: s6, cutoff and optional per-element C6/R0), one more
+  alternative of the D3 dispersion term with the same lattice images,
+  publication, forces and stress. Energy, every force component and six
+  stresses pass QE 7.6 on 9 Γ decks (skew H₂O with explicit O/H parameters:
+  off, on, half scale, short and long cutoffs, O self images only, nothing
+  within the cutoff; displaced skew SiC off/on), totals and D2-only
+  differences ([pins and method][pw-d2]). The Grimme 2006 C6/R0 table
+  (Z = 1..86, QE `mm_dispersion.f90` values) lives in `core/dispersion` next
+  to D3. Not exposed to Python. Behaviour changes carried with it: the C
+  GTH-PBE-q4 potential row (Krack 2005, CP2K `GTH_POTENTIALS`); none in the
+  solvers (the PR's CUDA Davidson Ritz restart was not merged).
 - [x] `pw-cpu-multispecies`: assemble NC providers by element on the
   CPU PW operator path. The skew PBE H₂O benchmark combines H GTH with
   O NC-UPF and checks energy, all nine forces and all six stresses against
@@ -844,6 +856,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | D3 zero | ○ | ✓ | ○ | [gpw/d3][gpw-d3]: E, stress and ATM pins; force/ATM sections still include private headers. GPW ATM stress uses the complete energy strain derivative; the standalone internal D3 virial lacks the direct ATM term |
 | D3-BJ | ✓ | ✓ | ○ | Molecular E: [scf/dispersion][scf-disp]; GPW E: [gpw/d3][gpw-d3]; GPW force/stress sections still include private headers |
 | PW D3 zero / BJ (+ATM) | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/periodic-dispersion][pw-d3], QE 7.6 pins for H and O; other elements are rejected |
+| PW D2 | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/d2-dispersion][pw-d2], QE 7.6 pins for skew H₂O and displaced SiC; Grimme 2006 table for Z = 1..86, any functional (s6 is explicit) |
 | D4 | ✓ | ✓ | ○ | Molecular E: [scf/dispersion][scf-disp]; GPW E/F/σ + ATM: [gpw/d4][gpw-d4], dftd4 pins |
 | TS | ○ | ✓ | ○ | [gpw/tkatchenko-scheffler][gpw-ts], [gpw/hirshfeld][gpw-hirshfeld]; free-atom periodic E pinned to libMBD; force/stress public-consumer coverage incomplete |
 | MBD@rsSCS | ○ | ✓ | ○ | [gpw/mbd][gpw-mbd], [gpw/hirshfeld][gpw-hirshfeld]; libMBD E pins; force/stress public-consumer coverage incomplete |
@@ -873,7 +886,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset. GPW covers Γ H₃ and single-grid two-k-point H₃. Multi-k multigrid UKS remains open on CUDA |
 | Periodic LDA / GGA | ✓ | ✓ | Cases above; no periodic hybrid / meta-GGA |
 | Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: Γ/multi-k E/F/σ paths; ATV gross-Mulliken and CP2K net-Mulliken differ, so the recorded loose comparisons do not qualify a matched-model pin |
-| Periodic dispersion | ◐ | ○ | See §3: method-dependent E/F/σ evidence; XDM oracle and public-consumer gaps remain |
+| Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW XDM oracle and public-consumer gaps remain |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
@@ -1031,6 +1044,7 @@ current performance gap. No new performance qualification is implied here.
 [pw-rks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/rks/REFERENCE.md
 [pw-spin]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/collinear-spin/REFERENCE.md
 [pw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md
+[pw-d2]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/d2-dispersion/REFERENCE.md
 [pw-smear]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/smearing/REFERENCE.md
 [pw-bands]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/bands-dos/REFERENCE.md
 [pw-cell]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/variable-cell/REFERENCE.md

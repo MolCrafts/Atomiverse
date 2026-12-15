@@ -1,19 +1,23 @@
-/// @file tests/cuda/planewave/internal/test_periodic_d3.cu
-/// @brief Unit tests of device periodic D3 (cuda/planewave/internal/
-///        periodic_d3.cuh) against the host `periodic_d3`. Suite
-///        `PeriodicD3` (class `cuda::pw::internal::PeriodicD3`).
+/// @file tests/cuda/planewave/internal/test_periodic_dispersion.cu
+/// @brief Unit tests of device periodic dispersion (cuda/planewave/internal/
+///        periodic_dispersion.cuh) against the host `periodic_d3` and
+///        `periodic_d2`. Suite `PeriodicDispersion` (class
+///        `cuda::pw::internal::PeriodicDispersion`).
 #include <gtest/gtest.h>
+
+#include <span>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
-#include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
+#include "atomiverse/cuda/planewave/internal/periodic_dispersion.cuh"
 
 using namespace ATV;
-using ATV::cuda::pw::internal::PeriodicD3;
+using ATV::cuda::pw::internal::PeriodicDispersion;
 
 namespace {
 cpu::Frame skew_water(double xx, double yy, double zz) {
@@ -36,10 +40,24 @@ cpu::Frame skew_water(double xx, double yy, double zz) {
     }
     return frame;
 }
+
+/// Compare a staged device result with a host term.
+void expect_matches(std::span<const double> actual,
+                    const cpu::pw::internal::DispersionTerm& reference,
+                    int count) {
+    ASSERT_EQ(actual.size(), 7u + 3 * count);
+    EXPECT_NEAR(actual[0], reference.energy_ha, 1e-12);
+    for (int lane = 0; lane < 6; ++lane)
+        EXPECT_NEAR(actual[1 + lane], reference.virial_ha[lane], 1e-12);
+    for (int atom = 0; atom < count; ++atom)
+        for (int axis = 0; axis < 3; ++axis)
+            EXPECT_NEAR(actual[7 + 3 * atom + axis],
+                        reference.forces_ha_bohr[atom][axis], 1e-12);
+}
 } // namespace
 
-TEST(PeriodicD3, WaitMatchesHostForWrappedSkewCellsAndSelfImages) {
-    PeriodicD3 device; // one evaluator across cell shapes: buffers grow
+TEST(PeriodicDispersion, WaitMatchesHostForWrappedSkewCellsAndSelfImages) {
+    PeriodicDispersion device; // one evaluator across cell shapes: buffers grow
     // Distinct short-grid extents in the second cell exercise every stride.
     for (const auto& frame :
          {skew_water(5.4, 5.2, 5.1), skew_water(5.8, 4.6, 3.4)})
@@ -49,21 +67,33 @@ TEST(PeriodicD3, WaitMatchesHostForWrappedSkewCellsAndSelfImages) {
                 const auto reference =
                     cpu::pw::internal::periodic_d3(frame, model);
                 device.enqueue(frame, model, nullptr);
-                const auto actual = device.wait();
-                ASSERT_EQ(actual.size(), 16u);
-                EXPECT_NEAR(actual[0], reference.energy_ha, 1e-12);
-                for (int lane = 0; lane < 6; ++lane)
-                    EXPECT_NEAR(actual[1 + lane], reference.virial_ha[lane],
-                                1e-12);
-                for (int atom = 0; atom < 3; ++atom)
-                    for (int axis = 0; axis < 3; ++axis)
-                        EXPECT_NEAR(actual[7 + 3 * atom + axis],
-                                    reference.forces_ha_bohr[atom][axis],
-                                    1e-12);
+                expect_matches(device.wait(), reference, 3);
             }
 }
 
-TEST(PeriodicD3, WaitRejectsCoincidentSites) {
+TEST(PeriodicDispersion, WaitMatchesHostD2ForSkewCellsAndSelfImages) {
+    PeriodicDispersion device; // D3 buffers, then D2 ones, in one evaluator
+    device.enqueue(skew_water(5.4, 5.2, 5.1), pw::D3{pw::D3Damping::bj, true},
+                   nullptr);
+    device.wait();
+    cpu::Frame lone(1);
+    lone.box = cpu::Box::cubic(3.);
+    lone.span(kAtom_atomic_number)[0] = 8;
+    // Tabulated H/O, and replaced ones with a short and a long cutoff.
+    const pw::D2 models[] = {{pw::kD2PbeScale, pw::kD2QeCutoffBohr, {}},
+                             {0.82, 9.4, {{1, {6, 2.1}}, {8, {48, 2.7}}}},
+                             {0.82, 22.7, {{1, {0, 2.1}}, {8, {48, 2.7}}}}};
+    for (const auto& frame :
+         {skew_water(5.4, 5.2, 5.1), skew_water(5.8, 4.6, 3.4), lone})
+        for (const auto& model : models) {
+            device.enqueue(frame, model, nullptr);
+            expect_matches(device.wait(),
+                           cpu::pw::internal::periodic_d2(frame, model),
+                           frame.nlocal());
+        }
+}
+
+TEST(PeriodicDispersion, WaitRejectsCoincidentSites) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(6.);
     for (int atom = 0; atom < 2; ++atom) {
@@ -72,21 +102,30 @@ TEST(PeriodicD3, WaitRejectsCoincidentSites) {
         frame.span(kAtom_y)[atom] = 1.;
         frame.span(kAtom_z)[atom] = 2.;
     }
-    PeriodicD3 device;
-    device.enqueue(frame, {pw::D3Damping::bj, false}, nullptr);
+    PeriodicDispersion device;
+    device.enqueue(frame, pw::D3{pw::D3Damping::bj, false}, nullptr);
+    EXPECT_THROW(device.wait(), std::invalid_argument);
+    device.enqueue(frame, pw::D2{pw::kD2PbeScale, 20, {}}, nullptr);
     EXPECT_THROW(device.wait(), std::invalid_argument);
 }
 
-TEST(PeriodicD3, EnqueueRejectsElementWithoutReferences) {
+TEST(PeriodicDispersion, EnqueueRejectsUnsupportedElementOrNoModel) {
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(5.);
-    frame.span(kAtom_atomic_number)[0] = 2;
-    PeriodicD3 device;
-    EXPECT_THROW(device.enqueue(frame, {pw::D3Damping::bj, true}, nullptr),
-                 std::invalid_argument);
+    frame.span(kAtom_atomic_number)[0] = 2; // no D3 references
+    PeriodicDispersion device;
+    EXPECT_THROW(
+        device.enqueue(frame, pw::D3{pw::D3Damping::bj, true}, nullptr),
+        std::invalid_argument);
+    frame.span(kAtom_atomic_number)[0] = 87; // beyond the D2 table
+    EXPECT_THROW(
+        device.enqueue(frame, pw::D2{pw::kD2PbeScale, 20, {}}, nullptr),
+        std::invalid_argument);
+    EXPECT_THROW(device.enqueue(frame, std::monostate{}, nullptr),
+                 std::logic_error);
 }
 
-TEST(PeriodicD3, PublishAddsOnlyTheRequestedObservables) {
+TEST(PeriodicDispersion, PublishAddsOnlyTheRequestedObservables) {
     cpu::Frame frame = skew_water(5.4, 5.2, 5.1);
     const pw::D3 model{pw::D3Damping::bj, true};
     const auto reference = cpu::pw::internal::periodic_d3(frame, model);
@@ -103,7 +142,7 @@ TEST(PeriodicD3, PublishAddsOnlyTheRequestedObservables) {
         ASSERT_NE(target.scalars, nullptr);
         ASSERT_EQ(cudaMemset(target.scalars, 0, sizeof(SystemScalars)),
                   cudaSuccess);
-        PeriodicD3 device;
+        PeriodicDispersion device;
         device.enqueue(frame, model, nullptr);
         device.publish(target, forces, stress, energy);
         device.wait();

@@ -994,6 +994,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
         src/cpu/planewave/internal/dispersion_term.cpp
+        src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
         src/cpu/planewave/internal/pw_subspace.cpp
@@ -1049,7 +1050,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/device_density.cu
             src/cuda/planewave/internal/pw_forces.cu
             src/cuda/planewave/internal/pw_stress.cu
-            src/cuda/planewave/internal/periodic_d3.cu
+            src/cuda/planewave/internal/periodic_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
         if(ATV_BUILD_CUDA)

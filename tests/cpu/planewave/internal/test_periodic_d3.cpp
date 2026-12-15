@@ -1,7 +1,7 @@
 /// @file tests/cpu/planewave/internal/test_periodic_d3.cpp
 /// @brief Unit tests of host periodic D3 (cpu/planewave/internal/
-///        periodic_d3.h): image bounds, species tables, and the energy
-///        derivatives of `periodic_d3` (suite `PeriodicD3`).
+///        periodic_d3.h): species tables and the energy derivatives of
+///        `periodic_d3` (suite `PeriodicD3`).
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -36,30 +36,6 @@ cpu::Frame skew_water() {
     return frame;
 }
 } // namespace
-
-TEST(D3Geometry, ConstructorCentresOddTranslationGrids) {
-    const D3Geometry geometry(skew_water());
-    int images = 1, capacity = 1;
-    for (int axis = 0; axis < 3; ++axis) {
-        EXPECT_EQ(geometry.pair_extent[axis] % 2, 1);
-        EXPECT_EQ(geometry.coordination_extent[axis] % 2, 1);
-        EXPECT_LE(geometry.coordination_extent[axis],
-                  geometry.pair_extent[axis]);
-        images *= geometry.pair_extent[axis];
-        capacity *= geometry.coordination_extent[axis];
-    }
-    ASSERT_EQ(int(geometry.shifts.size()), images);
-    EXPECT_EQ(geometry.capacity, capacity);
-    EXPECT_EQ(geometry.shifts[images / 2].norm_squared(), 0);
-    // The first H is wrapped back into the cell.
-    EXPECT_LT(geometry.positions[0][0] * units::kBohrInAngstrom, 6.0);
-}
-
-TEST(D3Geometry, ConstructorRejectsCellWithoutVolume) {
-    cpu::Frame frame(1);
-    frame.span(kAtom_atomic_number)[0] = 1;
-    EXPECT_THROW(D3Geometry{frame}, std::invalid_argument);
-}
 
 TEST(D3Species, ConstructorBuildsOrderedPairTables) {
     const D3Species tables(skew_water());

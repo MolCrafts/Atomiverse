@@ -39,6 +39,16 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::pw::D3Damping
 
+::: ATV::pw::D2
+
+::: ATV::pw::kD2PbeScale
+
+::: ATV::pw::kD2QeCutoffBohr
+
+::: ATV::dispersion::D2Element
+
+::: ATV::dispersion::d2_element
+
 ::: ATV::cpu::gpw::GpwDft
 
 ::: ATV::cpu::semiempirical::AM1

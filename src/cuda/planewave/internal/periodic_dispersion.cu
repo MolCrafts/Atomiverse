@@ -1,9 +1,16 @@
-/// @file cuda/planewave/internal/periodic_d3.cu
-/// @brief Device periodic PBE-D3 (see periodic_d3.cuh).
+/// @file cuda/planewave/internal/periodic_dispersion.cu
+/// @brief Device periodic dispersion, PBE-D3 and Grimme D2 (see
+///        periodic_dispersion.cuh).
 ///
-/// Layout. Atom pairs `left <= right` are packed triangularly
+/// D2 is one kernel: each block streams one atom pair's lattice
+/// translations (the pair grid of `DispersionGeometry` at the model's
+/// cutoff), a self pair its positive half, and reduces energy, virial and
+/// the two endpoint forces with the D3 two-body reduction (`Sum<2>`).
+///
+/// D3 layout. Atom pairs `left <= right` are packed triangularly
 /// (`key = right (right + 1) / 2 + left`). Each pair owns a segment of
-/// `capacity` coordination edges (the coordination grid of `D3Geometry`):
+/// `capacity` coordination edges (the coordination grid of
+/// `DispersionGeometry`):
 /// a CUB block scan compacts the images within 40 Bohr into it, keeping the
 /// displacement, its square and the coordination slope. Wrapping confines
 /// every fractional offset to (−1, 1), so no translation outside the
@@ -17,18 +24,23 @@
 /// and added with FP64 atomics; the chain pass consumes the completed
 /// adjoints on the same stream.
 
-#include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
+#include "atomiverse/cuda/planewave/internal/periodic_dispersion.cuh"
 
 #include <cub/block/block_reduce.cuh>
 #include <cub/block/block_scan.cuh>
 
+#include <cmath>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/planewave/internal/d2.h"
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/planewave/internal/dispersion_term.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -36,6 +48,7 @@
 namespace ATV::cuda::pw::internal {
 namespace {
 namespace math = ATV::pw::internal::d3;
+namespace london = ATV::pw::internal::d2;
 using ATV::pw::D3Damping;
 
 constexpr int kThreads = 256;
@@ -249,6 +262,41 @@ __global__ void pairs(View data, D3Damping damping) {
     sum.flush(data, left, right);
 }
 
+/// D2 pair sum: one (left <= right) pair per block row, its translations
+/// strided over `gridDim.x` blocks (QE `energy_london`, `force_london`,
+/// `stres_london`).
+__global__ void london_pairs(View data, const london::D2Pair* tables,
+                             double cutoff2) {
+    const int left = blockIdx.z, right = blockIdx.y;
+    if (right < left)
+        return;
+    const auto pair = tables[data.sites[left].species * data.species
+                             + data.sites[right].species];
+    const auto offset =
+        difference(data.sites[right].position, data.sites[left].position);
+    const int begin = left == right ? data.images / 2 + 1 : 0;
+    if (pair.c6 == 0 || begin + blockIdx.x * kThreads >= data.images)
+        return;
+    Sum<2> sum{};
+    for (int item = begin + blockIdx.x * kThreads + threadIdx.x;
+         item < data.images; item += gridDim.x * kThreads) {
+        const auto shift = data.shifts[item];
+        const double3 delta{offset.x + shift.x, offset.y + shift.y,
+                            offset.z + shift.z};
+        const double norm = squared(delta);
+        if (norm > cutoff2)
+            continue;
+        if (norm == 0) {
+            atomicExch(data.error, 1);
+            continue;
+        }
+        const auto term = london::pair(pair, norm);
+        sum.energy += term.energy;
+        sum.edge(0, 1, delta, 2 * term.derivative, {}, 0);
+    }
+    sum.flush(data, left, right);
+}
+
 __global__ void triangles(View data) {
     const int left = blockIdx.z, right = blockIdx.y;
     if (right < left)
@@ -383,7 +431,7 @@ struct PinnedArray {
 
 } // namespace
 
-struct PeriodicD3::Storage {
+struct PeriodicDispersion::Storage {
     cudaStream_t stream = nullptr;
     cudaEvent_t staged = nullptr;
     View view{};
@@ -391,6 +439,7 @@ struct PeriodicD3::Storage {
     DeviceArray<Site> sites;
     DeviceArray<double3> shifts;
     DeviceArray<math::D3Pair> tables;
+    DeviceArray<london::D2Pair> london_tables;
     DeviceArray<PairState> pairs;
     DeviceArray<Edge> edges;
     DeviceArray<double> slope, cn, lambda, output;
@@ -398,6 +447,7 @@ struct PeriodicD3::Storage {
     PinnedArray<Site> site_stage;
     PinnedArray<double3> shift_stage;
     PinnedArray<math::D3Pair> table_stage;
+    PinnedArray<london::D2Pair> london_stage;
     PinnedArray<double> host;
     PinnedArray<int> host_error;
     ~Storage() {
@@ -406,17 +456,23 @@ struct PeriodicD3::Storage {
     }
 };
 
-PeriodicD3::PeriodicD3() : storage_(std::make_unique<Storage>()) {
+PeriodicDispersion::PeriodicDispersion()
+    : storage_(std::make_unique<Storage>()) {
     ATV_CUDA_CHECK(
         cudaEventCreateWithFlags(&storage_->staged, cudaEventDisableTiming));
     storage_->host_error.reserve(1);
 }
 
-PeriodicD3::~PeriodicD3() = default;
+PeriodicDispersion::~PeriodicDispersion() = default;
 
-void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
-                         cudaStream_t stream) {
+void PeriodicDispersion::enqueue(const cpu::Frame& frame,
+                                 const ATV::pw::Dispersion& model,
+                                 cudaStream_t stream) {
     auto& s = *storage_;
+    const auto* d3 = std::get_if<ATV::pw::D3>(&model);
+    const auto* d2 = std::get_if<ATV::pw::D2>(&model);
+    if (!d3 && !d2)
+        throw std::logic_error("PW dispersion: enqueue without a model");
     // Error path only: an exception between enqueue and wait left a copy in
     // flight; it must land before the staging buffers are rewritten.
     if (s.pending) {
@@ -425,14 +481,26 @@ void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
     }
     const int count = frame.nlocal();
     if (count <= 0 || count > 46340)
-        throw std::invalid_argument(
-            "PW D3 requires between 1 and 46340 atoms in a periodic cell");
-    const cpu::pw::internal::D3Species species(frame);
-    const cpu::pw::internal::D3Geometry geometry(frame);
+        throw std::invalid_argument("PW dispersion requires between 1 and "
+                                    "46340 atoms in a periodic cell");
+    // Host tables first: they validate the species before any allocation.
+    std::optional<cpu::pw::internal::D3Species> d3_species;
+    std::optional<cpu::pw::internal::D2Species> d2_species;
+    if (d3)
+        d3_species.emplace(frame);
+    else
+        d2_species.emplace(frame, *d2);
+    const auto& site_species = d3 ? d3_species->species : d2_species->species;
+    const int species_count = d3 ? d3_species->count : d2_species->count;
+    const cpu::pw::internal::DispersionGeometry geometry =
+        d3 ? cpu::pw::internal::DispersionGeometry(
+                 frame, std::sqrt(math::kPairCutoff2),
+                 math::kCoordinationCutoff)
+           : cpu::pw::internal::DispersionGeometry(frame, d2->cutoff_bohr, 0);
     const int images = int(geometry.shifts.size());
     const int capacity = geometry.capacity;
     const std::size_t pair_count = key(0, count);
-    const std::size_t edge_count = pair_count * capacity;
+    const std::size_t edge_count = d3 ? pair_count * capacity : 0;
     if (edge_count > s.edges.size) {
         std::size_t free = 0, total = 0;
         ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
@@ -444,32 +512,36 @@ void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
                 + " MiB of device memory, " + std::to_string(free >> 20)
                 + " MiB are free; use the CPU PW or a larger cell");
     }
-    const std::size_t table_count = std::size_t(species.count) * species.count;
+    const std::size_t table_count = std::size_t(species_count) * species_count;
+    const std::size_t outputs = 7 + 3 * std::size_t(count);
     s.sites.reserve(count);
     s.shifts.reserve(images);
-    s.tables.reserve(table_count);
-    s.pairs.reserve(pair_count);
-    s.edges.reserve(edge_count);
-    s.slope.reserve(edge_count);
     s.cn.reserve(count);
     s.lambda.reserve(count);
-    s.output.reserve(7 + 3 * std::size_t(count));
+    s.output.reserve(outputs);
     s.error.reserve(1);
     s.site_stage.reserve(count);
     s.shift_stage.reserve(images);
-    s.table_stage.reserve(table_count);
-    s.host.reserve(7 + 3 * std::size_t(count));
+    s.host.reserve(outputs);
+    if (d3) {
+        s.tables.reserve(table_count);
+        s.pairs.reserve(pair_count);
+        s.edges.reserve(edge_count);
+        s.slope.reserve(edge_count);
+        s.table_stage.reserve(table_count);
+    } else {
+        s.london_tables.reserve(table_count);
+        s.london_stage.reserve(table_count);
+    }
 
     for (int atom = 0; atom < count; ++atom) {
         const auto& r = geometry.positions[atom];
-        s.site_stage.data[atom] = {{r[0], r[1], r[2]}, species.species[atom]};
+        s.site_stage.data[atom] = {{r[0], r[1], r[2]}, site_species[atom]};
     }
     for (int image = 0; image < images; ++image) {
         const auto& t = geometry.shifts[image];
         s.shift_stage.data[image] = {t[0], t[1], t[2]};
     }
-    std::memcpy(s.table_stage.data, species.pairs.data(),
-                table_count * sizeof(math::D3Pair));
     s.stream = stream;
     ATV_CUDA_CHECK(cudaMemcpyAsync(s.sites.data, s.site_stage.data,
                                    count * sizeof(Site), cudaMemcpyHostToDevice,
@@ -477,67 +549,81 @@ void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
     ATV_CUDA_CHECK(cudaMemcpyAsync(s.shifts.data, s.shift_stage.data,
                                    images * sizeof(double3),
                                    cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(s.tables.data, s.table_stage.data,
-                                   table_count * sizeof(math::D3Pair),
-                                   cudaMemcpyHostToDevice, stream));
+    if (d3) {
+        std::memcpy(s.table_stage.data, d3_species->pairs.data(),
+                    table_count * sizeof(math::D3Pair));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(s.tables.data, s.table_stage.data,
+                                       table_count * sizeof(math::D3Pair),
+                                       cudaMemcpyHostToDevice, stream));
+    } else {
+        std::memcpy(s.london_stage.data, d2_species->pairs.data(),
+                    table_count * sizeof(london::D2Pair));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(s.london_tables.data,
+                                       s.london_stage.data,
+                                       table_count * sizeof(london::D2Pair),
+                                       cudaMemcpyHostToDevice, stream));
+    }
     ATV_CUDA_CHECK(
         cudaMemsetAsync(s.cn.data, 0, count * sizeof(double), stream));
     ATV_CUDA_CHECK(
         cudaMemsetAsync(s.lambda.data, 0, count * sizeof(double), stream));
     ATV_CUDA_CHECK(
-        cudaMemsetAsync(s.output.data, 0,
-                        (7 + 3 * std::size_t(count)) * sizeof(double), stream));
+        cudaMemsetAsync(s.output.data, 0, outputs * sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(s.error.data, 0, sizeof(int), stream));
 
     const View data =
-        s.view = {count,         images,        capacity,      species.count,
+        s.view = {count,         images,        capacity,      species_count,
                   s.sites.data,  s.shifts.data, s.tables.data, s.pairs.data,
                   s.edges.data,  s.slope.data,  s.cn.data,     s.lambda.data,
                   s.output.data, s.error.data};
-    const auto& short_grid = geometry.coordination_extent;
-    const auto& long_grid = geometry.pair_extent;
-    compact<<<dim3(count, count), kThreads, 0, stream>>>(
-        data, {short_grid[0], short_grid[1], short_grid[2]},
-        {long_grid[0], long_grid[1], long_grid[2]});
-    interpolate<<<(count * count + kThreads - 1) / kThreads, kThreads, 0,
-                  stream>>>(data);
-    pairs<false><<<dim3((images + kThreads - 1) / kThreads, count, count),
-                   kThreads, 0, stream>>>(data, model.damping);
-    if (model.three_body)
-        triangles<<<dim3(kTriangleBlocks, count, count), kThreads, 0, stream>>>(
-            data);
-    pairs<true><<<dim3((capacity + kThreads - 1) / kThreads, count, count),
-                  kThreads, 0, stream>>>(data, model.damping);
+    const dim3 pair_grid((images + kThreads - 1) / kThreads, count, count);
+    if (d2) {
+        london_pairs<<<pair_grid, kThreads, 0, stream>>>(
+            data, s.london_tables.data, d2->cutoff_bohr * d2->cutoff_bohr);
+    } else {
+        const auto& short_grid = geometry.coordination_extent;
+        const auto& long_grid = geometry.pair_extent;
+        compact<<<dim3(count, count), kThreads, 0, stream>>>(
+            data, {short_grid[0], short_grid[1], short_grid[2]},
+            {long_grid[0], long_grid[1], long_grid[2]});
+        interpolate<<<(count * count + kThreads - 1) / kThreads, kThreads, 0,
+                      stream>>>(data);
+        pairs<false><<<pair_grid, kThreads, 0, stream>>>(data, d3->damping);
+        if (d3->three_body)
+            triangles<<<dim3(kTriangleBlocks, count, count), kThreads, 0,
+                        stream>>>(data);
+        pairs<true><<<dim3((capacity + kThreads - 1) / kThreads, count, count),
+                      kThreads, 0, stream>>>(data, d3->damping);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(
-        cudaMemcpyAsync(s.host.data, s.output.data,
-                        (7 + 3 * std::size_t(count)) * sizeof(double),
-                        cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host.data, s.output.data,
+                                   outputs * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(s.host_error.data, s.error.data, sizeof(int),
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaEventRecord(s.staged, stream));
     s.pending = true;
 }
 
-void PeriodicD3::publish(cuda::Frame& target, bool forces, bool stress,
-                         bool energy) {
+void PeriodicDispersion::publish(cuda::Frame& target, bool forces, bool stress,
+                                 bool energy) {
     const auto& s = *storage_;
     if (!s.pending)
-        throw std::logic_error("PW D3: publish without enqueue");
+        throw std::logic_error("PW dispersion: publish without enqueue");
     merge<<<(s.view.count + kThreads - 1) / kThreads, kThreads, 0, s.stream>>>(
         s.view, target, forces, stress, energy, units::kHartreeInEv,
         units::kHartreePerBohrInEvPerAngstrom);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-std::span<const double> PeriodicD3::wait() {
+std::span<const double> PeriodicDispersion::wait() {
     auto& s = *storage_;
     if (!s.pending)
-        throw std::logic_error("PW D3: wait without enqueue");
+        throw std::logic_error("PW dispersion: wait without enqueue");
     ATV_CUDA_CHECK(cudaEventSynchronize(s.staged));
     s.pending = false;
     if (*s.host_error.data)
-        throw std::invalid_argument("PW D3: coincident atoms");
+        throw std::invalid_argument("PW dispersion: coincident atoms");
     return {s.host.data, 7 + 3 * std::size_t(s.view.count)};
 }
 

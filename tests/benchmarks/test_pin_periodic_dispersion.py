@@ -40,6 +40,14 @@ class PinPeriodicDispersion(unittest.TestCase):
             with self.subTest(original=original), self.assertRaises(ValueError):
                 parse(OUTPUT.replace(original, replacement), 2)
 
+    def test_parse_records_the_d2_correction_line(self):
+        line = "     Dispersion Correction     =      -0.00215664 Ry\n"
+        self.assertNotIn("dispersion_ry", parse(OUTPUT, 2))
+        pin = parse(OUTPUT.replace("JOB DONE.", line + "JOB DONE."), 2)
+        self.assertEqual(pin["dispersion_ry"], -0.00215664)
+        with self.assertRaises(ValueError):
+            parse(OUTPUT.replace("JOB DONE.", 2 * line + "JOB DONE."), 2)
+
     def test_compare_checks_totals_and_corrections(self):
         pins = {"w-off": record(-15.0, 0.1), "w-bj": record(-15.001, 0.2),
                 "w-bj-atm": record(-15.0011, 0.3)}
@@ -53,6 +61,9 @@ class PinPeriodicDispersion(unittest.TestCase):
         # A correction that leaves the energy unchanged is rejected.
         flat = {name: record(-15.0, 0.1) for name in pins}
         self.assertFalse(compare(flat, flat)[1])
+        # Unless QE printed a D2 correction of exactly zero.
+        below = {"w-off": record(-15.0, 0.1), "w-below": dict(record(-15.0, 0.1), dispersion_ry=0.0)}
+        self.assertTrue(compare(below, below)[1])
 
 
 if __name__ == "__main__":

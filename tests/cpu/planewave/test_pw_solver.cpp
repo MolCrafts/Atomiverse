@@ -65,3 +65,13 @@ TEST(PW, ConstructorRejectsD3WithoutPbe) {
     EXPECT_TRUE(
         std::holds_alternative<std::monostate>(hydrogen_method().dispersion));
 }
+
+TEST(PW, ConstructorRejectsInvalidD2) {
+    const auto potentials = hydrogen_method().potentials;
+    const ATV::pw::D2 d2{ATV::pw::kD2PbeScale, ATV::pw::kD2QeCutoffBohr, {}};
+    PW method(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::LSDA, d2);
+    EXPECT_TRUE(std::holds_alternative<ATV::pw::D2>(method.dispersion));
+    EXPECT_THROW(PW(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::PBE,
+                    ATV::pw::D2{-1, 10, {}}),
+                 std::invalid_argument);
+}

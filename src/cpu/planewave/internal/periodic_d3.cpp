@@ -4,7 +4,6 @@
 
 #include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 
-#include <climits>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -74,7 +73,7 @@ std::size_t first_image(int left, int right, std::size_t images) {
 /// State shared by the evaluation steps.
 struct Evaluation {
     const D3Species& tables;
-    const D3Geometry& geometry;
+    const DispersionGeometry& geometry;
     int count;
     std::vector<double> cn, lambda;
     std::vector<std::vector<Edge>> neighbors;
@@ -229,61 +228,18 @@ void chain(const Evaluation& run, DispersionTerm& term) {
 
 } // namespace
 
-D3Geometry::D3Geometry(const Frame& frame) : positions(frame.nlocal()) {
-    const int count = frame.nlocal();
-    const auto& box = frame.box;
-    if (!(box.volume() > 0))
-        throw std::invalid_argument("PW D3 requires a periodic cell");
-    for (int atom = 0; atom < count; ++atom) {
-        auto frac = box.to_fractional({frame.span(kAtom_x)[atom],
-                                       frame.span(kAtom_y)[atom],
-                                       frame.span(kAtom_z)[atom]});
-        for (int axis = 0; axis < 3; ++axis)
-            frac[axis] -= std::floor(frac[axis]);
-        positions[atom] = box.to_cartesian(frac) * units::kAngstromInBohr;
-    }
-    int bounds[3], images = 1;
-    for (int axis = 0; axis < 3; ++axis) {
-        const double inverse = units::kBohrInAngstrom / box.face_height(axis);
-        const double bound = std::ceil(std::sqrt(math::kPairCutoff2) * inverse);
-        if (!(bound > 0 && (2 * bound + 1) * images < INT_MAX / 2))
-            throw std::length_error("PW D3 image bounds exceeded");
-        bounds[axis] = int(bound);
-        pair_extent[axis] = 2 * bounds[axis] + 1;
-        coordination_extent[axis] =
-            2 * int(std::ceil(math::kCoordinationCutoff * inverse)) + 1;
-        images *= pair_extent[axis];
-        capacity *= coordination_extent[axis];
-    }
-    shifts.reserve(images);
-    for (int first = -bounds[0]; first <= bounds[0]; ++first)
-        for (int second = -bounds[1]; second <= bounds[1]; ++second)
-            for (int third = -bounds[2]; third <= bounds[2]; ++third)
-                shifts.push_back(
-                    box.to_cartesian(
-                        {double(first), double(second), double(third)})
-                    * units::kAngstromInBohr);
-}
-
-D3Species::D3Species(const Frame& frame) : species(frame.nlocal()) {
+D3Species::D3Species(const Frame& frame) {
     static const dispersion::D3Params params;
-    const auto numbers = frame.span(kAtom_atomic_number);
-    std::vector<int> elements;
-    for (int atom = 0; atom < frame.nlocal(); ++atom) {
-        const int z = int(numbers[atom]);
+    FrameSpecies index(frame);
+    for (const int z : index.elements)
         if (!dispersion::D3Params::supports_element(z))
             throw std::invalid_argument(
                 "PW D3: no D3 C6 references for atomic number "
                 + std::to_string(z)
                 + " (core/dispersion/dftd3_tables.h lists the supported "
                   "elements)");
-        int index = 0;
-        while (index < int(elements.size()) && elements[index] != z)
-            ++index;
-        if (index == int(elements.size()))
-            elements.push_back(z);
-        species[atom] = index;
-    }
+    species = std::move(index.species);
+    const auto& elements = index.elements;
     count = int(elements.size());
     pairs.resize(std::size_t(count) * count);
     for (int left = 0; left < count; ++left)
@@ -308,7 +264,8 @@ D3Species::D3Species(const Frame& frame) : species(frame.nlocal()) {
 DispersionTerm periodic_d3(const Frame& frame, const ATV::pw::D3& model) {
     const int count = frame.nlocal();
     const D3Species tables(frame);
-    const D3Geometry geometry(frame);
+    const DispersionGeometry geometry(frame, std::sqrt(math::kPairCutoff2),
+                                      math::kCoordinationCutoff);
     Evaluation run{tables,
                    geometry,
                    count,
