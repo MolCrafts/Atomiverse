@@ -47,6 +47,7 @@ namespace pw {
 namespace internal {
 struct PWSetup;
 struct PWWorkspace;
+struct FinalStateCache;
 class PoissonSolver;
 class XCBuilder;
 class VeffBuilder;
@@ -281,6 +282,10 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
                    std::array<double, 6>* stress);
     std::unique_ptr<const internal::PWSetup> setup_;
     std::unique_ptr<internal::PWWorkspace> workspace_;
+    /// @brief Final state of the last derivative request; a following
+    ///        request with an equal `internal::SolveKey` reuses it instead
+    ///        of another SCF. Every `run()` drops it.
+    std::unique_ptr<internal::FinalStateCache> final_state_;
     /// @brief Wire path-local stage StepFns + compile Plan (rebuilds each drive).
     void ensure_driver_built_(VeffStage::StepFn veff,
                               DiagonalizeStage::StepFn diag,

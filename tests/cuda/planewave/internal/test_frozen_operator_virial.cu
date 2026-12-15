@@ -686,6 +686,10 @@ void packing_case(bool shifted, double amplitude, int kind,
         fa = {1, 1, 0};
         fb = fa;
     }
+    if (kind == 4) {
+        fa = {1., .8, 5e-15};
+        fb = {.9, .3, 1e-16};
+    }
     std::vector<C> packed = alpha;
     packed.insert(packed.end(), beta.begin(), beta.end());
     std::vector<double> f = fa;
@@ -948,6 +952,7 @@ TEST(FrozenOperatorVirial,
         packing_case(shifted, 1., 3);
     }
     packing_case(false, 1., 0, true);
+    packing_case(false, 1., 4);
 }
 
 TEST(FrozenOperatorVirial,

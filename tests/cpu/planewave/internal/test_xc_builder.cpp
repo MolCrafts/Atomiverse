@@ -23,8 +23,8 @@ using Complex = std::complex<AccReal>;
 
 namespace {
 constexpr cpu::xc::XCType kFunctionals[] = {
-    cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
-    cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE};
+    cpu::xc::XCType::LSDA,   cpu::xc::XCType::PBE,  cpu::xc::XCType::PBEsol,
+    cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE};
 
 // ---- Orthorhombic 8x6x4 grid with five modes (energy, adjoint, response).
 void configure(PWWorkspace& ws, GVectorList& modes, int spin,
@@ -693,9 +693,9 @@ TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingWhenClipping) {
 }
 
 TEST(XCBuilder, StepVirialMatchesAffineDerivativeOfEnergy) {
-    static const char* names[] = {"RKS_LSDA", "RKS_PBE", "RKS_PBEsol",
-                                  "RKS_revPBE", "RKS_RPBE"};
-    for (int x = 0; x < 5; ++x) {
+    static const char* names[] = {"RKS_LSDA",   "RKS_PBE",  "RKS_PBEsol",
+                                  "RKS_revPBE", "RKS_RPBE", "RKS_PW86PBE"};
+    for (std::size_t x = 0; x < std::size(kFunctionals); ++x) {
         SCOPED_TRACE(names[x]);
         expect_virial_matches_affine_derivatives(kFunctionals[x], 1, false,
                                                  names[x]);
@@ -703,12 +703,13 @@ TEST(XCBuilder, StepVirialMatchesAffineDerivativeOfEnergy) {
 }
 
 TEST(XCBuilder, StepSpinVirialMatchesAffineDerivativeOfEnergy) {
-    static const char* names[2][5] = {
-        {"UKS_LSDA", "UKS_PBE", "UKS_PBEsol", "UKS_revPBE", "UKS_RPBE"},
+    static const char* names[2][std::size(kFunctionals)] = {
+        {"UKS_LSDA", "UKS_PBE", "UKS_PBEsol", "UKS_revPBE", "UKS_RPBE",
+         "UKS_PW86PBE"},
         {"Clipped_LSDA", "Clipped_PBE", "Clipped_PBEsol", "Clipped_revPBE",
-         "Clipped_RPBE"}};
+         "Clipped_RPBE", "Clipped_PW86PBE"}};
     for (int clipped = 0; clipped < 2; ++clipped)
-        for (int x = 0; x < 5; ++x) {
+        for (std::size_t x = 0; x < std::size(kFunctionals); ++x) {
             SCOPED_TRACE(names[clipped][x]);
             expect_virial_matches_affine_derivatives(
                 kFunctionals[x], 2, clipped == 1, names[clipped][x]);

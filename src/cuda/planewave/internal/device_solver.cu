@@ -401,6 +401,8 @@ void DeviceBandSolver::free_tables() {
     device_free(d_fg_all_);
     device_free(d_sub0_all_);
     device_free(d_ritz_cache_);
+    ritz_stride_ = 0;
+    ritz_spins_ = 0;
     device_free(d_beta_storage_);
     d_beta_ = nullptr;
     device_free(d_proj_c_);
@@ -793,7 +795,7 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
 }
 
 void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
-                             double tolerance, bool reuse) {
+                             double tolerance, bool reuse, int spin) {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
         throw std::runtime_error(
@@ -840,7 +842,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
     const int guesses = reuse && room ? nb : 0;
     if (guesses > 0) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(
-            d_sub_ + std::size_t(n_sub) * ng, cached_ritz(bound_k_),
+            d_sub_ + std::size_t(n_sub) * ng, cached_ritz(bound_k_, spin),
             std::size_t(guesses) * ng * sizeof(cufftDoubleComplex),
             cudaMemcpyDeviceToDevice, stream_));
         for (int b = 0; b < guesses; ++b) {
@@ -1058,21 +1060,22 @@ void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega,
 
 void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega,
                                           const AccReal* occ, int n_use) {
-    accumulate_fractional_density_(weight, omega, occ, n_use, false);
+    accumulate_fractional_density_(weight, omega, occ, n_use, false, d_ritz_);
 }
 void DeviceBandSolver::accumulate_final_density(
-    AccReal weight, AccReal omega, std::span<const AccReal> occupations) {
+    AccReal weight, AccReal omega, std::span<const AccReal> occupations,
+    const cufftDoubleComplex* coefficients) {
     if (occupations.size() > static_cast<std::size_t>(n_bands_))
         throw std::invalid_argument("final-density occupation shape");
     accumulate_fractional_density_(weight, omega, occupations.data(),
-                                   static_cast<int>(occupations.size()), true);
+                                   static_cast<int>(occupations.size()), true,
+                                   coefficients ? coefficients : d_ritz_);
 }
-void DeviceBandSolver::accumulate_fractional_density_(AccReal weight,
-                                                      AccReal omega,
-                                                      const AccReal* occ,
-                                                      int n_use, bool exact) {
+void DeviceBandSolver::accumulate_fractional_density_(
+    AccReal weight, AccReal omega, const AccReal* occ, int n_use, bool exact,
+    const cufftDoubleComplex* coefficients) {
     require_bound(rho_accum_, veff_r_);
-    if (!d_ritz_ || !d_idx_ || ng_ <= 0)
+    if (!coefficients || !d_idx_ || ng_ <= 0)
         throw std::runtime_error(
             "cuda::pw::internal::DeviceBandSolver::accumulate_density: "
             "bind_kpoint()/solve() or load_ritz() must run first");
@@ -1104,7 +1107,8 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight,
         ATV_CUDA_CHECK(cudaMemsetAsync(
             d_grid_, 0, nr_ * sizeof(cufftDoubleComplex), stream_));
         k_scatter<<<n_blocks(ng_), kBlock, 0, stream_>>>(
-            d_ritz_ + static_cast<size_t>(b) * ng_, d_idx_, ng_, nr_, d_grid_);
+            coefficients + static_cast<size_t>(b) * ng_, d_idx_, ng_, nr_,
+            d_grid_);
         check_cufft(cufftExecZ2Z(fft_plan_, d_grid_, d_grid_, CUFFT_INVERSE),
                     "Z2Z inverse (density, fractional occ)");
         k_accum_density<<<n_blocks(nr_), kBlock, 0, stream_>>>(d_grid_, scale,
@@ -1113,8 +1117,11 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight,
     }
 }
 
-void DeviceBandSolver::ensure_ritz_cache() {
-    if (d_ritz_cache_)
+void DeviceBandSolver::ensure_ritz_cache(int spins) {
+    if (spins != 1 && spins != 2)
+        throw std::invalid_argument(
+            "DeviceBandSolver::ensure_ritz_cache: one or two spin channels");
+    if (d_ritz_cache_ && ritz_spins_ >= spins)
         return;
     if (n_kpts_ <= 0 || n_bands_ <= 0 || k_ng_.empty())
         throw std::runtime_error(
@@ -1124,34 +1131,39 @@ void DeviceBandSolver::ensure_ritz_cache() {
     if (total == 0)
         throw std::runtime_error(
             "DeviceBandSolver::ensure_ritz_cache: empty Ritz pack");
-    d_ritz_cache_ = device_alloc<cufftDoubleComplex>(total);
+    // Setup-time growth only: a cache is sized once before the SCF loop.
+    device_free(d_ritz_cache_);
+    d_ritz_cache_ = device_alloc<cufftDoubleComplex>(total * spins);
+    ritz_stride_ = total;
+    ritz_spins_ = spins;
 }
 
-void DeviceBandSolver::stash_ritz() {
+void DeviceBandSolver::stash_ritz(int spin) {
     if (bound_k_ < 0 || !d_ritz_ || ng_ <= 0)
         throw std::runtime_error(
             "DeviceBandSolver::stash_ritz: bind_kpoint() and solve() must "
             "run first");
-    ensure_ritz_cache();
+    if (!d_ritz_cache_)
+        ensure_ritz_cache(spin + 1);
     const std::size_t n =
         static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_ritz_cache_ + k_goff_[bound_k_] * n_bands_,
-                                   d_ritz_, n * sizeof(cufftDoubleComplex),
-                                   cudaMemcpyDeviceToDevice, stream_));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(
+        const_cast<cufftDoubleComplex*>(cached_ritz(bound_k_, spin)), d_ritz_,
+        n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice, stream_));
 }
 
-void DeviceBandSolver::load_ritz(int ik) {
+void DeviceBandSolver::load_ritz(int ik, int spin) {
     if (ik < 0 || ik >= n_kpts_)
         throw std::invalid_argument(
             "DeviceBandSolver::load_ritz: ik out of range");
-    ensure_ritz_cache();
+    const auto* cached = cached_ritz(ik, spin);
     bind_kpoint(ik);
     // build_kpoints() allocates d_ritz_ via ensure_subspace_capacity; tests that
     // only stash/load still need a live buffer.
     ensure_subspace_capacity(ng_, std::max(n_bands_ + 2, 2));
     const std::size_t n =
         static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_ritz_, cached_ritz(ik),
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_ritz_, cached,
                                    n * sizeof(cufftDoubleComplex),
                                    cudaMemcpyDeviceToDevice, stream_));
 }
@@ -1276,7 +1288,7 @@ DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues,
     // Certify at `tolerance`; stop the solve with the shared CPU/CUDA margin
     // so the independent Hψ − εψ recheck is not decided by roundoff.
     solve(eigenvalues, max_iter,
-          cpu::pw::internal::final_band_solve_target(tolerance), false);
+          cpu::pw::internal::final_band_solve_target(tolerance), false, 0);
     return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()},
                             tolerance);
 }

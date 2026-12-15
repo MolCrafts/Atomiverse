@@ -210,8 +210,8 @@ def method_spec(method: str) -> Method:
     rows = []
     fixtures = (
         [
-            ("si2-rks", 0, PBE_VARIANTS),
-            ("h3-uks-skew", 1, PBE_VARIANTS),
+            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE")),
+            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE")),
             ("h2o-rks-skew", 0, ("PBE",)),
             ("nc-upf-kb-force", 0, ("PBE",)),
         ]

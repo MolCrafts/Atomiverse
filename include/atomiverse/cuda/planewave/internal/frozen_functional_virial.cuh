@@ -37,6 +37,11 @@ void classify_frozen_spin_domain(FrozenSpinDomainInput, FrozenSpinDomainStatus*,
 struct FixedSpinOccupations {
     int alpha = 0, beta = 0;
 };
+// Collinear spin request: fixed per-channel band counts, or (empty) one
+// Fermi–Dirac chemical potential shared by both channels.
+struct CollinearSpin {
+    std::optional<FixedSpinOccupations> fixed;
+};
 struct FrozenFunctionalOutcome {
     FinalBandStatus auxiliary;
     double auxiliary_mu_ha = 0, auxiliary_entropy = 0,
@@ -49,7 +54,7 @@ struct FrozenFunctionalOutcome {
     bool spin_domain_evaluated = false, legacy_fallback = false;
     int spin_channels = 1;
     std::array<FinalBandStatus, 2> spin_auxiliary{};
-    std::array<double, 2> fixed_device_f_count{}, spin_orbital_electrons{},
+    std::array<double, 2> spin_device_f_count{}, spin_orbital_electrons{},
         spin_rho_G0_electrons{};
     bool fixed_spin_prefix_exact = false;
 };
@@ -67,7 +72,8 @@ struct FrozenCandidateView {
     int live_bands = 0;
 };
 // Multi-k restricted FD uses the last SCF Ritz cache and global occupations.
-// Gamma performs a fresh final band sweep with Hpsi certification.
+// Gamma (RKS fixed/FD, UKS fixed or FD with one shared chemical potential)
+// performs a fresh final band sweep with Hpsi certification.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
 // branch performs no orbital/density host readback; requested host-output
 // boundaries remain explicit. A finite unsupported XC domain delegates to the
@@ -81,9 +87,8 @@ class FrozenFunctionalWorkspace {
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
         const cpu::pw::internal::PWKMesh&, int bands, cpu::xc::XCType,
-        electronic::Smearing, double width_ha,
-        std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
-        bool stress, double band_tolerance);
+        electronic::Smearing, double width_ha, std::optional<CollinearSpin>,
+        cudaStream_t, bool forces, bool stress, double band_tolerance);
     ~FrozenFunctionalWorkspace();
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
                               xt::xarray<AccReal>& eigenvalues,

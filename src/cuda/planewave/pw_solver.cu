@@ -80,16 +80,18 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
     const bool nonempty_fixed_spin =
         spin && filling == electronic::Smearing::none && mag >= 0
         && mag < p.ions.n_elec && (p.ions.n_elec + mag) % 2 == 0;
-    return ((!spin
-             && (filling == electronic::Smearing::none
-                 || filling == electronic::Smearing::fermi_dirac))
+    const bool fermi_dirac = filling == electronic::Smearing::fermi_dirac;
+    // Restricted fixed/FD and collinear FD share one chemical potential;
+    // collinear fixed filling needs both channels populated. Collinear spin
+    // is admitted at Gamma only; restricted FD also on general meshes.
+    return ((!spin && filling == electronic::Smearing::none) || fermi_dirac
             || nonempty_fixed_spin)
-           && (type == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(type))
+           && (type == cpu::xc::XCType::LSDA
+               || cpu::xc::has_pbe_correlation(type))
            && p.mesh.kg.kpoints.size() == p.mesh.gv_k.size()
            && ((p.mesh.gv_k.size() == 1
                 && p.mesh.gv_k[0].kvec.norm_squared() == 0)
-               || (!spin && filling == electronic::Smearing::fermi_dirac
-                   && p.mesh.gv_k.size() > 1));
+               || (!spin && fermi_dirac && p.mesh.gv_k.size() > 1));
 }
 using Step = std::function<void(int)>;
 class PwStage final : public cuda::Component {
@@ -257,9 +259,11 @@ PW::PW(PW&& other)
       multiplicity(other.multiplicity), smearing(other.smearing),
       degauss(other.degauss), mp_order(other.mp_order),
       extra_bands(other.extra_bands), built_(other.built_),
-      result_(std::move(other.result_)), loop_(std::move(other.loop_)) {
+      result_(std::move(other.result_)), loop_(std::move(other.loop_)),
+      cached_stress_(std::move(other.cached_stress_)) {
     other.built_ = false;
     other.result_ = PWResult{};
+    other.cached_stress_.reset();
 }
 
 void PW::validate_members() const {
@@ -267,10 +271,10 @@ void PW::validate_members() const {
         throw std::logic_error("cuda::pw::PW: moved-from method has no loop");
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
-    if (xc != cpu::xc::XCType::LSDA && !cpu::xc::is_pbe_family(xc))
+    if (xc != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
             "cuda::pw::PW::run: device XC supports LSDA, PBE, PBEsol, "
-            "revPBE and RPBE");
+            "revPBE, RPBE and PW86PBE");
     if (spin_polarized && multiplicity < 1)
         throw std::invalid_argument(
             "cuda::pw::PW::run: multiplicity must be >= 1 when "
@@ -279,7 +283,8 @@ void PW::validate_members() const {
         throw std::invalid_argument(
             "cuda::pw::PW::run: multiplicity != 1 requires spin_polarized. "
             "Set spin_polarized=true for collinear UKS, or multiplicity=1.");
-    if (smearing != ATV::electronic::Smearing::none && !(degauss > 0.0))
+    if (smearing != ATV::electronic::Smearing::none
+        && (!std::isfinite(degauss) || !(degauss > 0.0)))
         throw std::invalid_argument(
             "cuda::pw::PW::run: degauss must be > 0 [Ry] when smearing is "
             "enabled");
@@ -412,7 +417,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
               const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
               cuda::Frame& device, int budget,
               std::vector<std::array<double, 3>>* forces_out,
-              std::array<double, 6>* stress_out, cuda::Frame* force_target) {
+              std::array<double, 6>* stress_out, cuda::Frame* force_target,
+              bool* stress_kept) {
     struct ClearCallbacks {
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }
@@ -481,13 +487,18 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc, smearing,
             degauss_ha,
             spin_polarized
-                ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
-                                                                 n_beta}}
+                ? std::optional<
+                      internal::CollinearSpin>{internal::CollinearSpin{
+                      use_smear
+                          ? std::nullopt
+                          : std::optional<
+                                internal::FixedSpinOccupations>{{n_alpha,
+                                                                 n_beta}}}}
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr,
             cpu::pw::internal::band_residual_target(tol));
     if (use_smear)
-        solver.ensure_ritz_cache();
+        solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
@@ -513,8 +524,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             for (int s = 0; s < 2; ++s) {
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
+                    // Each channel's previous Ritz vectors enrich its seeds;
+                    // the stash also feeds the density rebuild below.
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40, band_target, false);
+                    solver.solve(ws.eigenvalues, 40, band_target, iter > 0, s);
+                    solver.stash_ritz(s);
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -549,11 +563,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             n_up = 0;
             n_dn = 0;
             for (int s = 0; s < 2; ++s) {
-                den.assemble_veff_spin(s);
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40, band_target, false);
+                    // The stashed orbitals are this sweep's solution: no
+                    // second Davidson solve at the same potential.
+                    solver.load_ritz(ik, s);
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =
@@ -625,7 +639,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40, band_target, false);
+                    solver.solve(ws.eigenvalues, 40, band_target, false, 0);
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_occ[s]; ++b)
                         e_band += weight * ws.eigenvalues[b]; // spin-orbital
@@ -678,17 +692,18 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         loop_->diagonalize = [&](int iter) {
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, band_tol.current(), iter > 0);
+                solver.solve(ws.eigenvalues, 40, band_tol.current(), iter > 0,
+                             0);
                 bands.store(ik, {ws.eigenvalues.data(), ws.eigenvalues.size()},
                             n_bands);
-                solver.stash_ritz();
+                solver.stash_ritz(0);
             }
 
             bands.fill(prob.mesh.kg.weights, n_elec, degauss_ha, smear_kind,
                        mp_order);
             den.zero_accumulator();
             for (int ik = 0; ik < n_kpts; ++ik) {
-                solver.load_ritz(ik);
+                solver.load_ritz(ik, 0);
                 const AccReal weight =
                     prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                 const auto occ = bands.occupation_row(ik);
@@ -732,7 +747,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, band_target, false);
+                solver.solve(ws.eigenvalues, 40, band_target, false, 0);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -784,10 +799,17 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr, bands.occupations());
-        if (status == internal::FrozenFinishResult::complete)
+        if (status == internal::FrozenFinishResult::complete) {
+            if (stress_kept)
+                *stress_kept = true;
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
+        }
+        // A stress only kept for a later stress() call is not worth the
+        // fallback's strain solves; that later call computes it on demand.
+        if (stress_kept)
+            stress_out = nullptr;
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state
@@ -835,6 +857,7 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
         return standalone_(native, forces_out, stress_out);
     }
     result_ = PWResult{};
+    cached_stress_.reset();
     validate_members();
     if (stress_out && !(geometry.box.volume() > 0))
         throw std::invalid_argument(
@@ -849,14 +872,29 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     cpu::pw::internal::PWWorkspace ws;
     const auto occupations = prepare_(geometry, problem, ws);
     built_ = true;
+    // On the closed-form slice the virial costs one more assembly over the
+    // same certified final bands, so a forces-only request also keeps σ for
+    // a following stress() at the same geometry and settings.
+    std::array<double, 6> speculative{};
+    bool stress_kept = false;
+    const bool keep_stress =
+        forces_out && !stress_out && geometry.box.volume() > 0
+        && frozen_functional_admitted(spin_polarized, smearing, xc, problem,
+                                      multiplicity);
+    if (keep_stress)
+        stress_out = &speculative;
     // Materialize the actual input system, never an empty scheduling Frame.
     // The caller's arrays and metadata are published only by its chosen entry.
     cpu::Frame scratch(geometry);
     try {
         this->setup_pass(scratch);
         evaluate_(geometry, problem, ws, occupations, this->backend_->context(),
-                  this->backend_->frame(), max_iter, forces_out, stress_out);
+                  this->backend_->frame(), max_iter, forces_out, stress_out,
+                  nullptr, keep_stress ? &stress_kept : nullptr);
         release_backend_();
+        if (stress_kept)
+            cached_stress_ = CachedStress{
+                cpu::pw::internal::solve_key(geometry, *this), speculative};
     } catch (...) {
         if (loop_)
             loop_->clear();
@@ -912,7 +950,11 @@ std::array<double, 6> PW::stress(cpu::Frame& frame) {
         return result;
     }
     std::array<double, 6> sigma{};
-    standalone_(frame, nullptr, &sigma);
+    if (cached_stress_
+        && cached_stress_->key == cpu::pw::internal::solve_key(frame, *this))
+        sigma = cached_stress_->sigma;
+    else
+        standalone_(frame, nullptr, &sigma);
     auto& virial = frame.meta.get(kStress);
     for (std::size_t k = 0; k < sigma.size(); ++k)
         virial[k] = sigma[k] * frame.box.volume();
@@ -939,6 +981,7 @@ void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
 }
 int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) {
     result_ = PWResult{};
+    cached_stress_.reset();
     validate_members();
     if (!this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_
         || this->borrowed_frame_ != &device)

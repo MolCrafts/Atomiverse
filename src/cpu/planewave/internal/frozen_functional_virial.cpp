@@ -77,7 +77,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes,
               const EwaldSummation& ionic, const Layout& mpi) {
     const auto ng = density_modes.g.size();
     require(functional == cpu::xc::XCType::LSDA
-                || cpu::xc::is_pbe_family(functional),
+                || cpu::xc::has_pbe_correlation(functional),
             "PW frozen functional: only qualified LSDA/PBE-family semilocal "
             "models");
     require(
@@ -308,10 +308,10 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
             for (std::size_t kind = 0; kind < positions.size(); ++kind) {
                 if (positions[kind].empty())
                     continue;
-                add(out.nonlocal, nonlocal_frozen_virial(
-                                      *ions.species[kind], modes[block.ik],
-                                      positions[kind], view, ions.vol_bohr,
-                                      species_kb[kind]));
+                add(out.nonlocal,
+                    nonlocal_frozen_virial(*ions.species[kind], modes[block.ik],
+                                           positions[kind], view, ions.vol_bohr,
+                                           species_kb[kind]));
             }
         }
         if (!local_kb_ha_bohr.empty()) {

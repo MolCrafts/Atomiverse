@@ -384,6 +384,16 @@ def test_native_generated_mesh_passes_reference_quadrature(monkeypatch, system, 
                 adapters.atv_adapter(row, row.systems[0], participant, 1)()
 
 
+def test_check_qe_xc_requires_final_original_pw86_exchange():
+    report = "Exchange-correlation= PW86PBE\n    ( 1 4 21 4 0 0 0)"
+    adapters.check_qe_xc(report, "PW86PBE")
+    for invalid in (
+        report.splitlines()[0], report.replace("21", "13"), report + "\nExchange-correlation= PBE"
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters.check_qe_xc(invalid, "PW86PBE")
+
+
 def test_pw_rows_take_the_deck_grid_only_where_declared():
     from benchmarks.periodic.bench_pw import SPEC as PW_SPEC
 

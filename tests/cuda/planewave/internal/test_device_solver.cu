@@ -88,17 +88,18 @@ struct FinalDensityCase {
         solver.bind_grids(rho, veff);
         solver.build_kpoints(mesh, {}, kVolume, {});
         solver.bind_kpoint(0);
-        solver.solve(eigenvalues, 20, 1e-10, false);
+        solver.solve(eigenvalues, 20, 1e-10, false, 0);
         require(eigenvalues.size() == 2, "free-electron two-band shape");
     }
 
     /// Density of occupations `f` through `accumulate_final_density`
     /// (`exact`) or the legacy `accumulate_density`, from a zeroed grid.
-    std::vector<double> capture(bool exact, const std::array<double, 2>& f) {
+    std::vector<double> capture(bool exact, const std::array<double, 2>& f,
+                                const cufftDoubleComplex* saved = nullptr) {
         ATV_CUDA_CHECK(
             cudaMemsetAsync(rho, 0, kNr * sizeof(double), gpu.stream));
         if (exact)
-            solver.accumulate_final_density(1., kVolume, f);
+            solver.accumulate_final_density(1., kVolume, f, saved);
         else
             solver.accumulate_density(1., kVolume, f.data(), 2);
         ATV_CUDA_CHECK(cudaMemcpyAsync(actual.data(), rho, kNr * sizeof(double),
@@ -133,6 +134,39 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
     dev::DeviceBandSolver own(kN, kN, kN, 2);
     ASSERT_NE(own.stream(), static_cast<cudaStream_t>(nullptr));
     EXPECT_NE(own.stream(), gpu.stream);
+}
+
+TEST(DeviceBandSolver, CachedRitzKeepsSpinChannelsApart) {
+    FinalDensityCase c;
+    EXPECT_THROW(c.solver.cached_ritz(0, 0), std::logic_error);
+    c.solver.ensure_ritz_cache(1);
+    EXPECT_THROW(c.solver.cached_ritz(0, 1), std::logic_error);
+    c.solver.ensure_ritz_cache(2);
+    // Two bands of the three-mode sphere per channel.
+    EXPECT_EQ(c.solver.cached_ritz(0, 1) - c.solver.cached_ritz(0, 0), 6);
+    c.solver.stash_ritz(1);
+    const auto current = c.capture(true, {1, 1});
+    const auto cached = c.capture(true, {1, 1}, c.solver.cached_ritz(0, 1));
+    EXPECT_EQ(current, cached);
+    EXPECT_THROW(c.solver.load_ritz(0, 2), std::logic_error);
+}
+
+TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
+    FinalDensityCase fixture;
+    const double amplitude = std::sqrt(.5);
+    std::array<cufftDoubleComplex, 12> coefficients{};
+    coefficients[0].x = coefficients[1].x = coefficients[6].x = amplitude;
+    coefficients[7].x = -amplitude;
+    auto* saved = fixture.gpu.allocate<cufftDoubleComplex>(coefficients.size());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(saved, coefficients.data(),
+                                   sizeof(coefficients), cudaMemcpyHostToDevice,
+                                   fixture.gpu.stream));
+    const auto alpha = fixture.capture(true, {kTiny, 0}, saved);
+    const auto beta = fixture.capture(true, {kTiny, 0}, saved + 6);
+    EXPECT_NEAR(alpha.front() * kVolume / kTiny, 2., 1e-12);
+    EXPECT_NEAR(beta.front() * kVolume / kTiny, 0., 1e-12);
+    for (int point = 0; point < kNr; ++point)
+        EXPECT_NEAR((alpha[point] + beta[point]) * kVolume / kTiny, 2., 1e-12);
 }
 
 // An isolated tiny occupation survives the exact final density (to grid and
@@ -191,8 +225,8 @@ TEST(DeviceBandSolver,
     try {
         c.solver.accumulate_final_density(
             1., kVolume,
-            std::array<double, 2>{.3,
-                                  std::numeric_limits<double>::quiet_NaN()});
+            std::array<double, 2>{.3, std::numeric_limits<double>::quiet_NaN()},
+            nullptr);
     } catch (const std::invalid_argument&) {
         rejected = true;
     }
@@ -350,12 +384,12 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     // The nine-mode open chain has eigenvalues 2 cos(jπ/10). Four
     // independent seeds cannot span the ground state.
     xt::xarray<AccReal> eigenvalues;
-    solver.solve(eigenvalues, 10, kBandTolerance, false);
+    solver.solve(eigenvalues, 10, kBandTolerance, false, 0);
     EXPECT_NEAR(eigenvalues[0], -2 * std::cos(M_PI / 10), 1e-10);
 
     // A uniform shift changes H but preserves the converged eigenvector.
     // A single warm sweep must recover the shifted root without corrections.
-    solver.stash_ritz();
+    solver.stash_ritz(0);
     std::vector<double> potential(g.nx * g.ny * g.nz);
     auto upload = [&] {
         ATV_CUDA_CHECK(cudaMemcpyAsync(veff, potential.data(),
@@ -365,15 +399,15 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     for (std::size_t i = 0; i < potential.size(); ++i)
         potential[i] = 3 + 2 * std::cos(2 * M_PI * (i % g.nx) / g.nx);
     upload();
-    solver.solve(eigenvalues, 1, kBandTolerance, true);
+    solver.solve(eigenvalues, 1, kBandTolerance, true, 0);
     EXPECT_NEAR(eigenvalues[0], 3 - 2 * std::cos(M_PI / 10), 1e-10);
 
     // A vector already spanned by the seed pool must not introduce a
     // spurious zero below a positive spectrum.
     std::fill(potential.begin(), potential.end(), 3.);
     upload();
-    solver.solve(eigenvalues, 1, kBandTolerance, false);
-    solver.stash_ritz();
-    solver.solve(eigenvalues, 1, kBandTolerance, true);
+    solver.solve(eigenvalues, 1, kBandTolerance, false, 0);
+    solver.stash_ritz(0);
+    solver.solve(eigenvalues, 1, kBandTolerance, true, 0);
     EXPECT_NEAR(eigenvalues[0], 3., 1e-12);
 }

@@ -29,7 +29,8 @@ set(ATV_TEST_THREAD_PROPERTIES
 # one test per function and direction.
 #
 #   atv_unit_test(<file>
-#       [REQUIRES <domain>...]   skipped unless every ATV_BUILD_<domain> is ON
+#       [REQUIRES <domain>...]   skipped unless every ATV_BUILD_<domain> is ON;
+#                                "<a>|<b>" is satisfied by either domain
 #       [RANKS <n>...]           files under mpi/: the rank counts to run at
 #       [SERIAL]                 ctest runs the suites of this file alone
 #       [OWN_EXE                 own executable instead of the shared one, with
@@ -43,8 +44,15 @@ function(atv_unit_test file)
     if(T_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "atv_unit_test(${file}): unknown arguments ${T_UNPARSED_ARGUMENTS}")
     endif()
-    foreach(domain IN LISTS T_REQUIRES)
-        if(NOT ATV_BUILD_${domain})
+    foreach(requirement IN LISTS T_REQUIRES)
+        string(REPLACE "|" ";" alternatives "${requirement}")
+        set(satisfied OFF)
+        foreach(domain IN LISTS alternatives)
+            if(ATV_BUILD_${domain})
+                set(satisfied ON)
+            endif()
+        endforeach()
+        if(NOT satisfied)
             return()
         endif()
     endforeach()
@@ -646,7 +654,7 @@ atv_unit_test(cpu/vibration/test_phonon_dispersion.cpp REQUIRES VIB)
 atv_unit_test(cpu/vibration/test_supercell.cpp REQUIRES VIB)
 
 # ── cpu/xc ────────────────────────────────────────────────────────────
-atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES HF)
+atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES "HF|PW")
 atv_unit_test(cpu/xc/test_xc_internal.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────

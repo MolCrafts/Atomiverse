@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -134,9 +135,9 @@ TEST(PW, RunRejectsUnsupportedXc) {
 // validation, restricted and collinear, without an SCF or device work.
 TEST(PW, RunRejectsNonPositiveTolForEverySupportedXc) {
     auto frame = make_h_atom();
-    for (const auto xc :
-         {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
-          cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE})
+    for (const auto xc : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
+                          cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
+                          cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE})
         for (const bool spin : {false, true}) {
             auto pw = make_supported(xc);
             pw.spin_polarized = spin;
@@ -250,7 +251,7 @@ TEST(PW, StressRejectsOddElectronCountWithFixedRestrictedOccupations) {
 
 // Smeared stress is supported, but invalid thermal widths must still fail
 // before CUDA setup, restricted and collinear.
-TEST(PW, StressRejectsZeroDegaussWithSmearing) {
+TEST(PW, StressRejectsInvalidDegaussWithSmearing) {
     {
         auto frame = make_h2_cubic(6.0);
         auto method = make_cheap_lsda();
@@ -271,6 +272,8 @@ TEST(PW, StressRejectsZeroDegaussWithSmearing) {
             pw.smearing = smear;
             pw.degauss = 0;
             EXPECT_THROW(pw.stress(frame), std::invalid_argument);
+            EXPECT_THROW(pw.stress(frame), std::invalid_argument);
+            pw.degauss = std::numeric_limits<double>::infinity();
             EXPECT_THROW(pw.stress(frame), std::invalid_argument);
         }
         EXPECT_EQ(pw.last_result().iterations, 0);

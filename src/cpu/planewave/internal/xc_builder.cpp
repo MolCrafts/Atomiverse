@@ -130,6 +130,57 @@ void add_point_virial(const XcPointInput& input, const XcPointOutput& point,
     }
 }
 
+// Fixed point blocks make the virial reduction order (one ordered block sum
+// each) independent of the thread count, so results are bitwise
+// reproducible; 2048 points (16 KiB per double stream) keep a block's inputs
+// in L1 while leaving many blocks per thread on PW grids. `block(begin, end,
+// virial)` evaluates the points [begin, end) and must not throw: an exception
+// leaving an OpenMP region terminates the process, so the callers validate
+// the functional before entering.
+template <class Block>
+std::array<AccReal, 6> for_xc_blocks(int nr, Block block) {
+    constexpr int block_size = 2048;
+    std::array<AccReal, 6> virial{};
+    const int blocks = 1 + (nr - 1) / block_size;
+#ifdef _OPENMP
+    const bool parallel = device::team_for(nr, block_size) > 1;
+#pragma omp parallel for schedule(static, 1) ordered if (parallel)
+#endif
+    for (int b = 0; b < blocks; ++b) {
+        std::array<AccReal, 6> block_virial{};
+        const int begin = b * block_size;
+        const int end = begin + std::min(block_size, nr - begin);
+        block(begin, end, block_virial);
+#ifdef _OPENMP
+#pragma omp ordered
+#endif
+        {
+            for (std::size_t lane = 0; lane < virial.size(); ++lane)
+                virial[lane] += block_virial[lane];
+        }
+    }
+    return virial;
+}
+
+// Compensated serial sum of the per-point energy density times dV.
+AccReal compensated_xc_energy(const AccReal* point_energy, int nr, AccReal dV) {
+    AccReal energy = 0, compensation = 0;
+    for (int i = 0; i < nr; ++i) {
+        const AccReal contribution = point_energy[i] * dV - compensation;
+        const AccReal updated = energy + contribution;
+        compensation = (updated - energy) - contribution;
+        energy = updated;
+    }
+    return energy;
+}
+
+// Built-in functionals only; checked before the OpenMP point loops because
+// an exception thrown inside them would terminate.
+void require_builtin(cpu::xc::XCType xc) {
+    if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
+        throw std::invalid_argument("PW XC: expected a built-in functional");
+}
+
 // The physical density sphere must be strictly below every even-grid
 // Nyquist plane. This is the PW setup contract; folding two distinct edge
 // modes into one real-grid sample would not be an adjoint projection.
@@ -290,6 +341,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
     }
 
     validate_density_modes(ws);
+    require_builtin(xc);
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
     if (ws.rho_G.size() != static_cast<std::size_t>(ng))
@@ -336,9 +388,6 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
 
     // ── 2. Pointwise XC (+ flux for GGA) ─────────────────────────────
     const AccReal dV = ws.omega / static_cast<AccReal>(nr);
-    AccReal E_xc = 0;
-    AccReal energy_compensation = 0;
-    std::array<AccReal, 6> virial{};
     auto* fx = flux_x_.data();
     auto* fy = flux_y_.data();
     auto* fz = flux_z_.data();
@@ -346,84 +395,58 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
     const AccReal* gradients[3] = {grad_x_.data(), grad_y_.data(),
                                    grad_z_.data()};
     AccReal* fluxes[3] = {fx, fy, fz};
-    if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
-        throw std::invalid_argument("PW XC: expected a built-in functional");
     // div_r_ is free until the GGA divergence below overwrites it; it holds
     // the per-point energy density between the parallel pass and the
     // compensated serial energy sum.
     auto* point_energy = div_r_.data();
-    // Fixed point blocks make the virial reduction order (one ordered block
-    // sum each) independent of the thread count, so results are bitwise
-    // reproducible; 2048 points (16 KiB per double stream) keep a block's
-    // inputs in L1 while leaving many blocks per thread on PW grids.
-    constexpr int block_size = 2048;
-    const int blocks = 1 + (nr - 1) / block_size;
-#ifdef _OPENMP
-    const bool parallel = device::team_for(nr, block_size) > 1;
-#pragma omp parallel for schedule(static, 1) ordered if (parallel)
-#endif
-    for (int block = 0; block < blocks; ++block) {
-        std::array<AccReal, 6> block_virial{};
-        const int begin = block * block_size;
-        const int end = begin + std::min(block_size, nr - begin);
-        // Restricted PBE runs whole xsimd batches of the block (the native
-        // kernel matches evaluate_point); the tail and other functionals
-        // take the scalar point path.
-        int index = begin;
-        if (xc == cpu::xc::XCType::PBE) {
-            const double* block_gradients[3] = {gradients[0] + begin,
-                                                gradients[1] + begin,
-                                                gradients[2] + begin};
-            double* block_fluxes[3] = {fluxes[0] + begin, fluxes[1] + begin,
-                                       fluxes[2] + begin};
-            index += cpu::xc::restricted_pbe_batches(
-                end - begin, rho_r + begin, block_gradients,
-                point_energy + begin, vxc_r + begin, block_fluxes);
-            for (int batch = begin; batch < index; ++batch) {
-                XcPointInput input;
-                XcPointOutput point;
-                input.rho[0] = input.rho[1] = rho_r[batch] / 2;
-                point.energy = point_energy[batch];
-                point.potential[0] = point.potential[1] = vxc_r[batch];
-                for (int axis = 0; axis < 3; ++axis) {
-                    input.gradient[0][axis] = input.gradient[1][axis] =
-                        gradients[axis][batch] / 2;
-                    point.flux[0][axis] = point.flux[1][axis] =
-                        fluxes[axis][batch];
+    const auto virial = for_xc_blocks(
+        nr, [&](int begin, int end, std::array<AccReal, 6>& block_virial) {
+            // Restricted PBE runs whole xsimd batches of the block (the native
+            // kernel matches evaluate_point); the tail and other functionals
+            // take the scalar point path.
+            int index = begin;
+            if (xc == cpu::xc::XCType::PBE) {
+                const double* block_gradients[3] = {gradients[0] + begin,
+                                                    gradients[1] + begin,
+                                                    gradients[2] + begin};
+                double* block_fluxes[3] = {fluxes[0] + begin, fluxes[1] + begin,
+                                           fluxes[2] + begin};
+                index += cpu::xc::restricted_pbe_batches(
+                    end - begin, rho_r + begin, block_gradients,
+                    point_energy + begin, vxc_r + begin, block_fluxes);
+                for (int batch = begin; batch < index; ++batch) {
+                    XcPointInput input;
+                    XcPointOutput point;
+                    input.rho[0] = input.rho[1] = rho_r[batch] / 2;
+                    point.energy = point_energy[batch];
+                    point.potential[0] = point.potential[1] = vxc_r[batch];
+                    for (int axis = 0; axis < 3; ++axis) {
+                        input.gradient[0][axis] = input.gradient[1][axis] =
+                            gradients[axis][batch] / 2;
+                        point.flux[0][axis] = point.flux[1][axis] =
+                            fluxes[axis][batch];
+                    }
+                    add_point_virial(input, point, dV, block_virial);
                 }
-                add_point_virial(input, point, dV, block_virial);
             }
-        }
-        for (; index < end; ++index) {
-            XcPointInput input;
-            input.rho[0] = input.rho[1] = static_cast<double>(rho_r[index]) / 2;
-            if (gga)
-                for (int axis = 0; axis < 3; ++axis)
-                    input.gradient[0][axis] = input.gradient[1][axis] =
-                        static_cast<double>(gradients[axis][index]) / 2;
-            const auto point = evaluate_point(xc, gga, input);
-            add_point_virial(input, point, dV, block_virial);
-            vxc_r[index] = point.potential[0];
-            point_energy[index] = point.energy;
-            if (gga)
-                for (int axis = 0; axis < 3; ++axis)
-                    fluxes[axis][index] = point.flux[0][axis];
-        }
-#ifdef _OPENMP
-#pragma omp ordered
-#endif
-        {
-            for (std::size_t lane = 0; lane < virial.size(); ++lane)
-                virial[lane] += block_virial[lane];
-        }
-    }
-    for (int i = 0; i < nr; ++i) {
-        const AccReal contribution = point_energy[i] * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
-    }
-    ws.E_xc = E_xc;
+            for (; index < end; ++index) {
+                XcPointInput input;
+                input.rho[0] = input.rho[1] =
+                    static_cast<double>(rho_r[index]) / 2;
+                if (gga)
+                    for (int axis = 0; axis < 3; ++axis)
+                        input.gradient[0][axis] = input.gradient[1][axis] =
+                            static_cast<double>(gradients[axis][index]) / 2;
+                const auto point = evaluate_point(xc, gga, input);
+                add_point_virial(input, point, dV, block_virial);
+                vxc_r[index] = point.potential[0];
+                point_energy[index] = point.energy;
+                if (gga)
+                    for (int axis = 0; axis < 3; ++axis)
+                        fluxes[axis][index] = point.flux[0][axis];
+            }
+        });
+    ws.E_xc = compensated_xc_energy(point_energy, nr, dV);
 
     // ── 2b. GGA: v_xc -= div(flux) ───────────────────────────────────
     // div flux = Σ_d IFFT( i G_d · FFT(flux_d) ) with FFT normalized 1/N.
@@ -489,6 +512,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
 
     validate_density_modes(ws);
+    require_builtin(xc);
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
     for (const auto& channel : ws.rho_spin_G)
@@ -550,9 +574,6 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     }
 
     AccReal dV = ws.omega / static_cast<AccReal>(nr);
-    AccReal E_xc = 0;
-    AccReal energy_compensation = 0;
-    std::array<AccReal, 6> virial{};
     auto* fx_up = flux_x_.data();
     auto* fy_up = flux_y_.data();
     auto* fz_up = flux_z_.data();
@@ -564,29 +585,31 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
         {grad_x_.data(), grad_y_.data(), grad_z_.data()},
         {grad_dn_x_.data(), grad_dn_y_.data(), grad_dn_z_.data()}};
     AccReal* fluxes[2][3] = {{fx_up, fy_up, fz_up}, {fx_dn, fy_dn, fz_dn}};
-    for (int i = 0; i < nr; ++i) {
-        XcPointInput input;
-        input.rho[0] = static_cast<double>(rho_up[i]);
-        input.rho[1] = static_cast<double>(rho_dn[i]);
-        if (gga)
-            for (int spin = 0; spin < 2; ++spin)
-                for (int d = 0; d < 3; ++d)
-                    input.gradient[spin][d] =
-                        static_cast<double>(gradients[spin][d][i]);
-        const auto point = evaluate_point(xc, gga, input);
-        add_point_virial(input, point, dV, virial);
-        vxc_up[i] = point.potential[0];
-        vxc_dn[i] = point.potential[1];
-        const AccReal contribution = point.energy * dV - energy_compensation;
-        const AccReal updated_energy = E_xc + contribution;
-        energy_compensation = (updated_energy - E_xc) - contribution;
-        E_xc = updated_energy;
-        if (gga)
-            for (int spin = 0; spin < 2; ++spin)
-                for (int d = 0; d < 3; ++d)
-                    fluxes[spin][d][i] = point.flux[spin][d];
-    }
-    ws.E_xc = E_xc;
+    // div_r_ is free until the α divergence below overwrites it.
+    auto* point_energy = div_r_.data();
+    const auto virial = for_xc_blocks(
+        nr, [&](int begin, int end, std::array<AccReal, 6>& block_virial) {
+            for (int i = begin; i < end; ++i) {
+                XcPointInput input;
+                input.rho[0] = static_cast<double>(rho_up[i]);
+                input.rho[1] = static_cast<double>(rho_dn[i]);
+                if (gga)
+                    for (int spin = 0; spin < 2; ++spin)
+                        for (int d = 0; d < 3; ++d)
+                            input.gradient[spin][d] =
+                                static_cast<double>(gradients[spin][d][i]);
+                const auto point = evaluate_point(xc, gga, input);
+                add_point_virial(input, point, dV, block_virial);
+                vxc_up[i] = point.potential[0];
+                vxc_dn[i] = point.potential[1];
+                point_energy[i] = point.energy;
+                if (gga)
+                    for (int spin = 0; spin < 2; ++spin)
+                        for (int d = 0; d < 3; ++d)
+                            fluxes[spin][d][i] = point.flux[spin][d];
+            }
+        });
+    ws.E_xc = compensated_xc_energy(point_energy, nr, dV);
 
     // ── GGA: v_σ -= div(flux_σ) ───────────────────────────────────────
     if (gga) {

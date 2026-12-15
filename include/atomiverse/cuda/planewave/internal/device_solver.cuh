@@ -158,10 +158,12 @@ class DeviceBandSolver {
     ///        `cpu::pw::internal::band_residual_target(tol)` or the current
     ///        `BandTolerance` value, exactly as the CPU solver receives it.
     /// @param reuse Enrich the independent seeds with this k-point's
-    ///        previously stashed orbitals from the same SCF run (requires
-    ///        `ensure_ritz_cache()`).
+    ///        previously stashed orbitals of channel `spin` from the same SCF
+    ///        run (requires `ensure_ritz_cache()` covering that channel).
+    /// @param spin Ritz-cache channel `reuse` reads: 0 restricted or α,
+    ///        1 β.
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, double tolerance,
-               bool reuse);
+               bool reuse, int spin);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -188,40 +190,56 @@ class DeviceBandSolver {
     /// @param n_use   Number of bands to accumulate (`≤ n_bands`).
     void accumulate_density(AccReal weight, AccReal omega, const AccReal* occ,
                             int n_use);
-    // Final-state density: every nonzero finite occupation participates,
-    // including tails below the legacy SCF accumulation threshold.
+    /// @brief Final-state density: every nonzero finite occupation
+    ///        participates, including tails below the SCF accumulation
+    ///        threshold.
+    /// @param weight k-point weight (dimensionless).
+    /// @param omega Cell volume [Bohr³].
+    /// @param occupations Host band occupations, at most `n_bands`.
+    /// @param coefficients Device band coefficients of the bound k-point,
+    ///        `occupations.size()` column-major columns of `n_G(k)`; null
+    ///        selects the Ritz vectors of the most recent `solve()` or
+    ///        `load_ritz()`.
     void accumulate_final_density(AccReal weight, AccReal omega,
-                                  std::span<const AccReal> occupations);
+                                  std::span<const AccReal> occupations,
+                                  const cufftDoubleComplex* coefficients);
 
-    /// @brief Allocate the per-k Ritz cache (metallic multi-k density rebuild).
+    /// @brief Allocate the per-k Ritz cache (metallic density rebuild and
+    ///        SCF warm starts).
     ///
-    /// Call after `build_kpoints`. Size = Σ_k n_G(k)·n_bands complex doubles.
-    /// No-op if already allocated for this run.
-    void ensure_ritz_cache();
+    /// Call after `build_kpoints`. Size = spins·Σ_k n_G(k)·n_bands complex
+    /// doubles. No-op if a cache with at least `spins` channels exists.
+    /// @param spins Cache channels: 1 restricted, 2 collinear spin.
+    void ensure_ritz_cache(int spins);
 
     /// @brief Device→device stash of the bound k-point's Ritz vectors.
     ///
     /// After `solve()`, copies `d_ritz_` into the packed cache for
-    /// `bound_k_`. Occupations that depend on the full Brillouin zone need
-    /// every k's wavefunctions after the spectrum is known.
-    void stash_ritz();
+    /// `bound_k_` and channel `spin`. Occupations that depend on the full
+    /// Brillouin zone need every k's wavefunctions after the spectrum is known.
+    /// @param spin Cache channel (0 restricted or α, 1 β).
+    void stash_ritz(int spin);
 
     /// @brief Restore cached Ritz vectors for k-point `ik` into `d_ritz_`.
     ///
     /// Also rebinds the k-tables (`bind_kpoint`) so `ng_` / `d_idx_` match.
     /// @param ik k-point index (0-based).
-    void load_ritz(int ik);
+    /// @param spin Cache channel (0 restricted or α, 1 β).
+    void load_ritz(int ik, int spin);
 
     /// @brief Device pointer to the Ritz vectors stashed for one k-point.
     /// @param point k-point index (0-based).
+    /// @param spin Cache channel (0 restricted or α, 1 β).
     /// @return n_bands column-major bands of that point's sphere length,
     ///         valid until the next `stash_ritz` or `upload_kpoints`.
-    /// @throws std::logic_error before `stash_ritz` or for an out-of-range
-    ///         point.
-    const cufftDoubleComplex* cached_ritz(std::size_t point) const {
-        if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_))
+    /// @throws std::logic_error before `ensure_ritz_cache` covers `spin` or
+    ///         for an out-of-range point.
+    const cufftDoubleComplex* cached_ritz(std::size_t point, int spin) const {
+        if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_)
+            || spin < 0 || spin >= ritz_spins_)
             throw std::logic_error("missing cached PW orbitals");
-        return d_ritz_cache_ + k_goff_.at(point) * n_bands_;
+        return d_ritz_cache_ + spin * ritz_stride_
+               + k_goff_.at(point) * n_bands_;
     }
 
     /// @brief Add Kleinman–Bylander nonlocal Hellmann–Feynman forces for the
@@ -296,7 +314,8 @@ class DeviceBandSolver {
     int n_bands_;
     void accumulate_fractional_density_(AccReal weight, AccReal omega,
                                         const AccReal* occupations, int count,
-                                        bool exact);
+                                        bool exact,
+                                        const cufftDoubleComplex* coefficients);
 
     int ng_ = 0;       ///< G-sphere size of the bound k-point.
     int n_proj_ = 0;   ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).
@@ -366,6 +385,8 @@ class DeviceBandSolver {
     // Packed Ritz cache for multi-k metallic occupations (optional).
     // Each packed G mode contributes n_bands coefficients to the cache.
     cufftDoubleComplex* d_ritz_cache_ = nullptr;
+    std::size_t ritz_stride_ = 0; ///< complex values per spin channel.
+    int ritz_spins_ = 0;          ///< channels the cache holds.
 
     // Davidson buffers
     cufftDoubleComplex* d_sub_ = nullptr;   ///< subspace V (ng × cap_sub).

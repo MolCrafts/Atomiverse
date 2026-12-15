@@ -135,7 +135,7 @@ double nscf_energy_ry(
                 den.assemble_veff_spin(spin);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40, band_tolerance, false);
+                    solver.solve(ws.eigenvalues, 40, band_tolerance, false, 0);
                     auto& ev = spectra[spin * n_kpts + ik];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
                     ev.resize(static_cast<std::size_t>(n_bands));
@@ -179,7 +179,7 @@ double nscf_energy_ry(
             den.assemble_veff_spin(s);
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, band_tolerance, false);
+                solver.solve(ws.eigenvalues, 40, band_tolerance, false, 0);
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 for (int b = 0; b < n_occ[s]; ++b)
                     e_band += weight * ws.eigenvalues[b];
@@ -216,7 +216,7 @@ double nscf_energy_ry(
             static_cast<std::size_t>(n_kpts));
         for (int ik = 0; ik < n_kpts; ++ik) {
             solver.bind_kpoint(ik);
-            solver.solve(ws.eigenvalues, 40, band_tolerance, false);
+            solver.solve(ws.eigenvalues, 40, band_tolerance, false, 0);
             evals_k[static_cast<std::size_t>(ik)].assign(ws.eigenvalues.begin(),
                                                          ws.eigenvalues.end());
             if (static_cast<int>(evals_k[static_cast<std::size_t>(ik)].size())
@@ -269,7 +269,7 @@ double nscf_energy_ry(
 
     for (int ik = 0; ik < n_kpts; ++ik) {
         solver.bind_kpoint(ik);
-        solver.solve(ws.eigenvalues, 40, band_tolerance, false);
+        solver.solve(ws.eigenvalues, 40, band_tolerance, false, 0);
         const AccReal weight = prob.mesh.kg.weights[ik];
         for (int b = 0; b < n_bands; ++b)
             e_band += weight * ws.eigenvalues[b] * AccReal(2);

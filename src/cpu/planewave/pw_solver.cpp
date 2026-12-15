@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
+#include "atomiverse/cpu/planewave/internal/solve_key.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -107,6 +108,14 @@ PW::PW(std::vector<
         throw std::invalid_argument(
             "PW: non-null norm-conserving potentials are required");
 }
+
+namespace internal {
+/// Final bands of one SCF, extracted on the first derivative that needs them.
+struct FinalStateCache {
+    SolveKey key;
+    std::optional<FinalBandState> bands;
+};
+} // namespace internal
 
 PW::~PW() = default;
 PW::PW(PW&&) = default;
@@ -259,6 +268,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         return run(native);
     }
 
+    // Any SCF replaces the state a cached derivative final state belongs to.
+    final_state_.reset();
     // Lazy build — convenience for callers that skip explicit build().
     if (!built_)
         build(frame);
@@ -353,7 +364,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         spin_polarized ? std::max(n_bands_a, n_bands_b) : prob.n_bands;
     // Restricted band count stays n_elec/2 from setup.
     const int n_bands_r = spin_polarized ? n_bands : prob.n_bands;
-    if (use_smear && !(degauss > 0.0))
+    if (use_smear && (!std::isfinite(degauss) || !(degauss > 0.0)))
         throw std::invalid_argument(
             "PW::run: degauss must be > 0 [Ry] when smearing is enabled");
     int n_bands_eff = n_bands_r;
@@ -1070,7 +1081,14 @@ void PW::evaluate_(const Frame& frame,
                    std::array<double, 6>* stress_out) {
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
-    run(frame);
+    // Standalone forces() then stress() at the same geometry and settings
+    // share one SCF and one final-band extraction; nested solves always run.
+    auto key = internal::solve_key(frame, *this);
+    if (nested_active_ || !final_state_ || !(final_state_->key == key)) {
+        run(frame);
+        final_state_ = std::make_unique<internal::FinalStateCache>(
+            internal::FinalStateCache{std::move(key), std::nullopt});
+    }
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.
@@ -1079,7 +1097,7 @@ void PW::evaluate_(const Frame& frame,
     // Other empty fixed/Gaussian channels and MP settings keep earlier paths.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
-        xc == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(xc);
+        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac
@@ -1109,9 +1127,11 @@ void PW::evaluate_(const Frame& frame,
         ATV_WARN(
             "[pw] force Hamiltonian uses the last density after {} iterations",
             result_.iterations);
-    const auto bands = internal::extract_final_bands(
-        setup.grid(), setup.ions, setup.mesh, ws.density(), ws.wfc, *this,
-        result_, 0, ws.wfc_k);
+    if (!final_state_->bands)
+        final_state_->bands = internal::extract_final_bands(
+            setup.grid(), setup.ions, setup.mesh, ws.density(), ws.wfc, *this,
+            result_, 0, ws.wfc_k);
+    const auto& bands = *final_state_->bands;
     if (closed_form) {
         std::vector<Vec3> positions(static_cast<std::size_t>(frame.nlocal()));
         for (int i = 0; i < frame.nlocal(); ++i)
