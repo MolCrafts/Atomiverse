@@ -363,7 +363,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                             const std::complex<AccReal> noise(
                                 rnd, rng.next() * AccReal(1e-4));
                             sub_vectors[j * ng + ig] += noise;
-                            sub_vectors[j * ng + partner[ig]] += std::conj(noise);
+                            sub_vectors[j * ng + partner[ig]] +=
+                                std::conj(noise);
                         }
                     }
                     ++j;
@@ -387,7 +388,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
     // those extra directions, which depend on the incoming trial orbitals.
     if (seeds && kept >= nb)
         seeds->assign(sub_vectors.begin(),
-                      sub_vectors.begin() + static_cast<std::size_t>(kept) * ng);
+                      sub_vectors.begin()
+                          + static_cast<std::size_t>(kept) * ng);
     n_sub = kept;
     if (have_wavefunctions) {
         // Keep the atomic/kinetic seed pool: after H changes, old occupied

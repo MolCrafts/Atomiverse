@@ -119,7 +119,6 @@ void FFTPlan3D::c2c_bwd(fftw_complex* inout) {
     fftw_execute_dft(bwd_cc_, inout, inout);
 }
 
-
 PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x,
                          int active_y, bool mirrored_y)
     : layout_(layout), nx_(nx), ny_(ny), nz_(nz) {
@@ -189,8 +188,7 @@ void PrunedFFT3D::r2c(const AccReal* field, fftw_complex* modes) const {
         throw std::invalid_argument("PrunedFFT3D::r2c: aligned half-complex "
                                     "arrays required");
     // A 1D out-of-place r2c batch preserves its input.
-    fftw_execute_dft_r2c(forward_[0].get(), const_cast<AccReal*>(field),
-                         modes);
+    fftw_execute_dft_r2c(forward_[0].get(), const_cast<AccReal*>(field), modes);
     fftw_execute_dft(forward_[1].get(), modes, modes);
     fftw_execute_dft(forward_[2].get(), modes, modes);
 }

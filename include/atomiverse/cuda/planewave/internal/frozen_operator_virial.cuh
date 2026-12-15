@@ -61,8 +61,7 @@ struct FrozenNonlocalDeviceGeometry {
     double prefactor; // 4*pi/sqrt(Omega), included exactly once
 };
 struct FrozenNonlocalDeviceScratch {
-    cufftDoubleComplex*
-        B; // countG x column_count; reused for the band adjoint
+    cufftDoubleComplex* B; // countG x column_count; reused for the band adjoint
     cufftDoubleComplex* c; // column_count x bands
     cufftDoubleComplex* Dc;
     cufftDoubleComplex* eta;
@@ -106,10 +105,12 @@ void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,
                              FrozenBandDeviceView state,
                              FrozenNonlocalDeviceScratch scratch,
                              cublasHandle_t blas, cudaStream_t stream);
-void add_projected_nonlocal_derivatives(
-    FrozenNonlocalDeviceGeometry geometry, FrozenBandDeviceView state,
-    FrozenNonlocalDeviceScratch scratch, cublasHandle_t blas,
-    FrozenOperatorVirial* output, double* forces, cudaStream_t stream);
+void add_projected_nonlocal_derivatives(FrozenNonlocalDeviceGeometry geometry,
+                                        FrozenBandDeviceView state,
+                                        FrozenNonlocalDeviceScratch scratch,
+                                        cublasHandle_t blas,
+                                        FrozenOperatorVirial* output,
+                                        double* forces, cudaStream_t stream);
 void nonlocal_frozen_virial(FrozenNonlocalDeviceGeometry geometry,
                             FrozenBandDeviceView state,
                             FrozenNonlocalDeviceScratch scratch,

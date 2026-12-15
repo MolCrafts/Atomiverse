@@ -160,8 +160,8 @@ class DeviceBandSolver {
     /// @param reuse Enrich the independent seeds with this k-point's
     ///        previously stashed orbitals from the same SCF run (requires
     ///        `ensure_ritz_cache()`).
-    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
-               double tolerance, bool reuse);
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, double tolerance,
+               bool reuse);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is

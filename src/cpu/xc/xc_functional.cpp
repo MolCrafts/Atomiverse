@@ -210,8 +210,8 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
         2.0 * p.A
         * (p.beta1 * sqrt_rs + p.beta2 * rs + p.beta3 * rs_3_2 + p.beta4 * rs2);
     T dq1_drs = 2.0 * p.A
-                     * (0.5 * p.beta1 / sqrt_rs + p.beta2
-                        + 1.5 * p.beta3 * sqrt_rs + 2.0 * p.beta4 * rs);
+                * (0.5 * p.beta1 / sqrt_rs + p.beta2 + 1.5 * p.beta3 * sqrt_rs
+                   + 2.0 * p.beta4 * rs);
 
     // q2 = ln(1 + 1/q1)
     T q2 = log(1.0 + 1.0 / q1);
@@ -695,9 +695,9 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
 // Closed-shell specialization of pbe_exchange_spin and pbe_correlation.
 // With zeta=0, phi=1 and dphi/dzeta=0. Work in total density and
 // sigma=|grad rho|^2, sharing one cube root between rs, kF and exchange.
-int restricted_pbe_batches(int n, const double* rho, const double* const grad[3],
-                           double* energy, double* potential,
-                           double* const flux[3]) {
+int restricted_pbe_batches(int n, const double* rho,
+                           const double* const grad[3], double* energy,
+                           double* potential, double* const flux[3]) {
     using B = xsimd::batch<double>;
     constexpr int width = B::size;
     constexpr auto p = electronic::kPbeParameters;

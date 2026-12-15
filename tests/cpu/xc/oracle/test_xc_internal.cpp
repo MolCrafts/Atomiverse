@@ -135,7 +135,8 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesLibxc) {
     for (int i = 0; i < n; ++i) {
         const auto& pt = parity::kPoints[i % 5];
         rho[i] = 2 * pt.rho_a;
-        const double g = std::sqrt(4 * parity::kSigmaValues[i % 4]) / std::sqrt(3.0);
+        const double g =
+            std::sqrt(4 * parity::kSigmaValues[i % 4]) / std::sqrt(3.0);
         gx[i] = g;
         gy[i] = -g;
         gz[i] = g;

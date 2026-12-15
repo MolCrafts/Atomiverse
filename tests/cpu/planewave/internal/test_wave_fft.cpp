@@ -2,8 +2,8 @@
 /// @brief Unit tests of cpu/planewave/internal/wave_fft.h: the pruned,
 ///        translated k-sphere FFT `WaveFFT` against the workspace's full
 ///        transform, and `reflected_modes`.
-#include "atomiverse/cpu/planewave/internal/wave_fft.h"
 #include "atomiverse/cpu/planewave/internal/fft.h"
+#include "atomiverse/cpu/planewave/internal/wave_fft.h"
 
 #include <cmath>
 #include <complex>

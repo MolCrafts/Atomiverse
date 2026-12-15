@@ -113,7 +113,7 @@ ClosedShellPoints closed_shell_points() {
         if (i % 9 == 0)
             rho = 5e-13; // below the cutoff
         if (i % 9 == 4)
-            scale = 0;   // zero gradient
+            scale = 0; // zero gradient
         if (i % 9 == 7) {
             rho = 2e-6; // s = |grad rho| / (2 kF rho) >> 1
             scale = 3e-3;
@@ -139,8 +139,8 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
     std::vector<double> energy(n, -1), potential(n, -1), fx(n), fy(n), fz(n);
     const double* grad[3] = {p.gx.data(), p.gy.data(), p.gz.data()};
     double* flux[3] = {fx.data(), fy.data(), fz.data()};
-    const int done = restricted_pbe_batches(n, p.rho.data(), grad, energy.data(),
-                                            potential.data(), flux);
+    const int done = restricted_pbe_batches(
+        n, p.rho.data(), grad, energy.data(), potential.data(), flux);
     ASSERT_GT(done, 0);
     ASSERT_LE(done, n);
     ASSERT_LT(n - done, 8) << "only the tail is left to the caller";
@@ -148,8 +148,8 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
         const double sigma =
             p.gx[i] * p.gx[i] + p.gy[i] * p.gy[i] + p.gz[i] * p.gz[i];
         const double half = p.rho[i] / 2, quarter = sigma / 4;
-        const auto scalar = evaluate_xc(XCType::PBE, half, half, quarter,
-                                        quarter, quarter);
+        const auto scalar =
+            evaluate_xc(XCType::PBE, half, half, quarter, quarter, quarter);
         expect_close(energy[i], scalar.energy_density, "energy", i);
         expect_close(potential[i], scalar.vrho_alpha, "potential", i);
         // Per-channel flux 2 vσ_αα ∇ρ_α + vσ_αβ ∇ρ_β with ∇ρ_σ = ∇ρ/2.

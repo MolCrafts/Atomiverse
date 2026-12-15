@@ -161,8 +161,8 @@ __global__ void k_append(const cufftDoubleComplex* delta, const double* norms,
                          double tolerance) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double r = norms[0], p = norms[1], d = norms[2];
-    const bool keep =
-        r >= tolerance && p * p >= kNullCorrection2 && d * d >= kNullCorrection2;
+    const bool keep = r >= tolerance && p * p >= kNullCorrection2
+                      && d * d >= kNullCorrection2;
     if (i == 0)
         *accept = keep;
     if (keep && i < ng) {
@@ -351,23 +351,27 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
             if (n_bands_ < batch)
                 break;
             auto& plan = batch == 2 ? pair_plan_ : quartet_plan_;
-            check_cufft(cufftPlanMany(&plan, 3, dims, nullptr, 1, nr_, nullptr, 1,
-                                      nr_, CUFFT_Z2Z, batch),
+            check_cufft(cufftPlanMany(&plan, 3, dims, nullptr, 1, nr_, nullptr,
+                                      1, nr_, CUFFT_Z2Z, batch),
                         "cufftPlanMany");
-            check_cufft(cufftSetStream(plan, stream_), "batched cufftSetStream");
+            check_cufft(cufftSetStream(plan, stream_),
+                        "batched cufftSetStream");
         }
         check_cublas(cublasCreate(&blas_), "cublasCreate");
         check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
         check_cublas(cublasCreate(&blas_dev_), "cublasCreate device-pointer");
-        check_cublas(cublasSetPointerMode(blas_dev_, CUBLAS_POINTER_MODE_DEVICE),
-                     "cublasSetPointerMode");
+        check_cublas(
+            cublasSetPointerMode(blas_dev_, CUBLAS_POINTER_MODE_DEVICE),
+            "cublasSetPointerMode");
         check_cublas(cublasSetStream(blas_dev_, stream_),
                      "cublasSetStream device-pointer");
         check_cusolver(cusolverDnCreate(&solver_), "cusolverDnCreate");
         check_cusolver(cusolverDnSetStream(solver_, stream_),
                        "cusolverDnSetStream");
-        d_grid_ = device_alloc<cufftDoubleComplex>(
-            std::size_t(nr_) * (quartet_plan_ ? 4 : pair_plan_ ? 2 : 1));
+        d_grid_ = device_alloc<cufftDoubleComplex>(std::size_t(nr_)
+                                                   * (quartet_plan_ ? 4
+                                                      : pair_plan_  ? 2
+                                                                    : 1));
         d_nrm_ = device_alloc<double>(3 + n_bands_);
         d_accept_ = device_alloc<int>(1);
     } catch (...) {
@@ -576,8 +580,8 @@ void DeviceBandSolver::build_kpoints(
     const std::size_t bytes =
         h_idx.size() * sizeof(int) + h_tg.size() * sizeof(double)
         + (h_qx.size() + h_qy.size() + h_qz.size()) * sizeof(double)
-        + (h_cl.size() + h_cm.size() + h_co.size() + h_cn.size()
-           + h_cia.size()) * sizeof(int)
+        + (h_cl.size() + h_cm.size() + h_co.size() + h_cn.size() + h_cia.size())
+              * sizeof(int)
         + (h_cd.size() + h_cp.size() + h_fg.size()) * sizeof(double)
         + h_sub0.size() * sizeof(cufftDoubleComplex)
         + beta_count * sizeof(cufftDoubleComplex);
@@ -649,8 +653,8 @@ void DeviceBandSolver::build_kpoints(
             for (int ik = 0; ik < n_k; ++ik)
                 if (k_ncol_[ik])
                     build_beta(ik, d_beta_storage_ + k_beta_offset_[ik]);
-        d_proj_c_ = device_alloc<cufftDoubleComplex>(
-            std::size_t(max_ncol) * (max_seed + n_bands_));
+        d_proj_c_ = device_alloc<cufftDoubleComplex>(std::size_t(max_ncol)
+                                                     * (max_seed + n_bands_));
     }
     bound_k_ = -1;
 }
@@ -677,7 +681,8 @@ void DeviceBandSolver::bind_kpoint(int ik) {
     if (n_proj_ > 0) {
         if (k_beta_offset_.empty())
             build_beta(ik, d_beta_storage_);
-        d_beta_ = d_beta_storage_ + (k_beta_offset_.empty() ? 0 : k_beta_offset_[ik]);
+        d_beta_ =
+            d_beta_storage_ + (k_beta_offset_.empty() ? 0 : k_beta_offset_[ik]);
     }
 }
 
@@ -743,15 +748,15 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
         const int batch = quartet_plan_ && left >= 4 ? 4
                           : pair_plan_ && left >= 2  ? 2
                                                      : 1;
-        const auto plan = batch == 4 ? quartet_plan_
+        const auto plan = batch == 4   ? quartet_plan_
                           : batch == 2 ? pair_plan_
                                        : fft_plan_;
         const auto offset = std::size_t(column) * ng_;
         const dim3 modes(n_blocks(ng_), batch), grid(n_blocks(nr_), batch);
         ATV_CUDA_CHECK(cudaMemsetAsync(
             d_grid_, 0, sizeof(cufftDoubleComplex) * nr_ * batch, stream_));
-        k_scatter<<<modes, kBlock, 0, stream_>>>(psi + offset, d_idx_, ng_,
-                                                nr_, d_grid_);
+        k_scatter<<<modes, kBlock, 0, stream_>>>(psi + offset, d_idx_, ng_, nr_,
+                                                 d_grid_);
         check_cufft(cufftExecZ2Z(plan, d_grid_, d_grid_, CUFFT_INVERSE),
                     "Z2Z inverse (H·psi)");
         k_mul_veff<<<grid, kBlock, 0, stream_>>>(d_grid_, veff_r_, nr_);
@@ -767,19 +772,18 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
     if (n_proj_ > 0) {
         const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
         // c = βᴴ ψ
-        check_cublas(
-            cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_proj_, columns,
-                        ng_, &one, d_beta_, ng_, psi, ng_, &zero, d_proj_c_, n_proj_),
-            "Zgemm beta^H psi");
+        check_cublas(cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_proj_,
+                                 columns, ng_, &one, d_beta_, ng_, psi, ng_,
+                                 &zero, d_proj_c_, n_proj_),
+                     "Zgemm beta^H psi");
         k_scale_cols<<<dim3(n_blocks(n_proj_), columns), kBlock, 0, stream_>>>(
             d_proj_c_, d_betad_, n_proj_);
         ATV_CUDA_CHECK(cudaGetLastError());
         // Hψ += β (D∘c)
-        check_cublas(
-            cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng_, columns,
-                        n_proj_, &one, d_beta_, ng_, d_proj_c_, n_proj_, &one,
-                        hpsi, ng_),
-            "Zgemm beta c");
+        check_cublas(cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng_, columns,
+                                 n_proj_, &one, d_beta_, ng_, d_proj_c_,
+                                 n_proj_, &one, hpsi, ng_),
+                     "Zgemm beta c");
     }
 }
 
@@ -813,7 +817,8 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
     auto project = [&](cuDoubleComplex* column, double* norm) {
         for (int pass = 0; pass < 2; ++pass) {
             check_cublas(cublasZgemv(blas_, CUBLAS_OP_C, ng, n_sub, &c_one,
-                                     d_sub_, ng, column, 1, &c_zero, d_ovlp_, 1),
+                                     d_sub_, ng, column, 1, &c_zero, d_ovlp_,
+                                     1),
                          "Zgemv ovlp");
             check_cublas(cublasZgemv(blas_, CUBLAS_OP_N, ng, n_sub, &c_mone,
                                      d_sub_, ng, d_ovlp_, 1, &c_one, column, 1),
@@ -1005,13 +1010,11 @@ void DeviceBandSolver::apply_h_host(const std::complex<AccReal>* psi,
         throw std::invalid_argument("apply_h_host: invalid band count");
     ensure_subspace_capacity(ng_, columns);
     const auto bytes = std::size_t(ng_) * columns * sizeof(cufftDoubleComplex);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(
-        d_sub_, psi, bytes,
-        cudaMemcpyHostToDevice, stream_));
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(d_sub_, psi, bytes, cudaMemcpyHostToDevice, stream_));
     apply_h(d_sub_, d_hsub_, columns);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(
-        hpsi, d_hsub_, bytes,
-        cudaMemcpyDeviceToHost, stream_));
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(hpsi, d_hsub_, bytes, cudaMemcpyDeviceToHost, stream_));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
 }
 
@@ -1127,10 +1130,9 @@ void DeviceBandSolver::stash_ritz() {
     ensure_ritz_cache();
     const std::size_t n =
         static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(
-        d_ritz_cache_ + k_goff_[bound_k_] * n_bands_,
-        d_ritz_, n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice,
-        stream_));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_ritz_cache_ + k_goff_[bound_k_] * n_bands_,
+                                   d_ritz_, n * sizeof(cufftDoubleComplex),
+                                   cudaMemcpyDeviceToDevice, stream_));
 }
 
 void DeviceBandSolver::load_ritz(int ik) {
@@ -1144,9 +1146,9 @@ void DeviceBandSolver::load_ritz(int ik) {
     ensure_subspace_capacity(ng_, std::max(n_bands_ + 2, 2));
     const std::size_t n =
         static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(
-        d_ritz_, cached_ritz(ik),
-        n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice, stream_));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_ritz_, cached_ritz(ik),
+                                   n * sizeof(cufftDoubleComplex),
+                                   cudaMemcpyDeviceToDevice, stream_));
 }
 
 void DeviceBandSolver::accumulate_nl_forces(double weight, int n_atoms,

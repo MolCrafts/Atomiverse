@@ -123,9 +123,9 @@ bool tag_close(const std::string& line, const std::string& tag) {
 void reject_unsupported(const std::string& line) {
     if (line.find("<PP_") == std::string::npos)
         return;
-    for (const char* tag : {"PP_NLCC", "PP_ADDINFO", "PP_PAW", "PP_COULOMB",
-                            "PP_QIJ", "PP_QIJL", "PP_AUGMENTATION",
-                            "PP_SPIN_ORB", "PP_Q", "PP_RELBETA", "PP_RELWFC"})
+    for (const char* tag :
+         {"PP_NLCC", "PP_ADDINFO", "PP_PAW", "PP_COULOMB", "PP_QIJ", "PP_QIJL",
+          "PP_AUGMENTATION", "PP_SPIN_ORB", "PP_Q", "PP_RELBETA", "PP_RELWFC"})
         if (tag_open(line, tag, true))
             throw std::invalid_argument(std::string("UPF: unsupported ") + tag);
 }
@@ -228,7 +228,8 @@ class PositionalReader {
         return result;
     }
 
-    template <typename Number> Number scalar() {
+    template <typename Number>
+    Number scalar() {
         auto row = record();
         return number<Number>(row);
     }
@@ -255,8 +256,8 @@ class PositionalReader {
             const int angular = number<int>(row);
             const int support = scalar<int>();
             require(support >= 3 && support <= mesh);
-            data.kb.push_back({angular, samples(support),
-                               static_cast<std::size_t>(support)});
+            data.kb.push_back(
+                {angular, samples(support), static_cast<std::size_t>(support)});
             row = record();
             if (row != "</PP_BETA>") {
                 number<AccReal>(row);
@@ -417,9 +418,8 @@ NcPotentialData read_upf_v1(const std::string& path) {
             if (trim(extract_attr(line, "pseudo_type")) != "NC")
                 throw std::invalid_argument(
                     "UPF: require an explicitly declared scalar NC potential");
-            for (const char* flag :
-                 {"is_ultrasoft", "is_paw", "has_so", "core_correction",
-                  "is_coulomb"})
+            for (const char* flag : {"is_ultrasoft", "is_paw", "has_so",
+                                     "core_correction", "is_coulomb"})
                 require_false_attribute(line, flag);
             const auto relativistic = trim(extract_attr(line, "relativistic"));
             if (!relativistic.empty() && relativistic != "no"

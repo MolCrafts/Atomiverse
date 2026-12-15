@@ -682,10 +682,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // their full-grid semantics; otherwise predict the density on the
         // smaller PBE grid while the band solve is inexact.
         const bool can_predict = criteria_.empty() && pending_.empty();
-        internal::XcPredictor predictor(xc == cpu::xc::XCType::PBE
-                                            && !band_tol.at_target()
-                                            && can_predict,
-                                        max_iter);
+        internal::XcPredictor predictor(
+            xc == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict,
+            max_iter);
         ensure_driver_built_(
             /*veff=*/
             [&]() {
@@ -732,12 +731,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
                                   n_kpts * n_bands_eff, mpi_real_type(),
                                   MPI_SUM, MPI_COMM_WORLD);
                     for (int ik = 0; ik < n_kpts; ++ik)
-                        bands.store(ik,
-                                    std::span<const AccReal>(pack).subspan(
-                                        static_cast<std::size_t>(ik)
-                                            * n_bands_eff,
-                                        n_bands_eff),
-                                    n_bands_eff);
+                        bands.store(
+                            ik,
+                            std::span<const AccReal>(pack).subspan(
+                                static_cast<std::size_t>(ik) * n_bands_eff,
+                                n_bands_eff),
+                            n_bands_eff);
                 }
 #endif
             },
@@ -1110,10 +1109,9 @@ void PW::evaluate_(const Frame& frame,
         ATV_WARN(
             "[pw] force Hamiltonian uses the last density after {} iterations",
             result_.iterations);
-    const auto bands =
-        internal::extract_final_bands(setup.grid(), setup.ions, setup.mesh,
-                                      ws.density(), ws.wfc, *this, result_, 0,
-                                      ws.wfc_k);
+    const auto bands = internal::extract_final_bands(
+        setup.grid(), setup.ions, setup.mesh, ws.density(), ws.wfc, *this,
+        result_, 0, ws.wfc_k);
     if (closed_form) {
         std::vector<Vec3> positions(static_cast<std::size_t>(frame.nlocal()));
         for (int i = 0; i < frame.nlocal(); ++i)

@@ -56,8 +56,8 @@ RestrictedBands::occupation_row(std::size_t point) const {
     if (offsets_[point] + count > occupations_.size())
         throw std::logic_error("RestrictedBands: fill() before reading "
                                "occupations");
-    return std::span<const AccReal>(occupations_).subspan(offsets_[point],
-                                                          count);
+    return std::span<const AccReal>(occupations_)
+        .subspan(offsets_[point], count);
 }
 
 void RestrictedBands::publish(PWResult& result, AccReal ks_energy_ha) const {

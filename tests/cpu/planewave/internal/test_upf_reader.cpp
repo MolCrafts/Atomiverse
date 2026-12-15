@@ -217,7 +217,8 @@ TEST(UpfReader, ReadUpfV1ExpandsSparseCouplingsLikeDenseXml) {
 TEST(UpfReader, ReadUpfV1AcceptsLocalOnlyWithoutOrbitals) {
     auto text = positional;
     text.replace(text.find("2 3 counts"), 3, "0 0");
-    text.erase(text.find("3P 1"), text.find("</PP_HEADER>") - text.find("3P 1"));
+    text.erase(text.find("3P 1"),
+               text.find("</PP_HEADER>") - text.find("3P 1"));
     const auto start = text.find("<PP_BETA>");
     text.replace(start, text.find("</PP_PSWFC>") - start,
                  "</PP_NONLOCAL>\n<PP_PSWFC>\n");
@@ -231,17 +232,30 @@ TEST(UpfReader, ReadUpfV1AcceptsLocalOnlyWithoutOrbitals) {
 
 TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords) {
     const std::pair<std::string, std::string> changes[] = {
-        {"NC Type", "US Type"}, {"F NLCC", "T NLCC"}, {"Si Element", "Xx"},
-        {"4D0", "4.5"}, {"4 mesh", "999999999999 mesh"}, {"4 mesh", "-3"},
-        {"2 3 counts", "-1 3"}, {"2 3 counts", "2 2147483647"},
-        {"3P 1 1.5", "3P 1 nan"}, {"3P 1 1.5", "3P 3 1"},
-        {"0 .5 1", "0 1 1"}, {"-8d0", "-8d0junk"}, {"-4 -2", "-4"},
-        {"1 0 Beta", "2 0 Beta"}, {"2 0 Beta", "2 1 Beta"},
-        {"4 5 6 7", "4 5 6 7 8"}, {"2 1 -2D-1", "0 1 1"},
-        {"2 3 4", "1 2 0"}, {"3 entries", "2 entries"},
-        {"8 7 6 5", "8 7 inf 5"}, {"</PP_R>", "</PP_R>\n<PP_ADDINFO/>"},
+        {"NC Type", "US Type"},
+        {"F NLCC", "T NLCC"},
+        {"Si Element", "Xx"},
+        {"4D0", "4.5"},
+        {"4 mesh", "999999999999 mesh"},
+        {"4 mesh", "-3"},
+        {"2 3 counts", "-1 3"},
+        {"2 3 counts", "2 2147483647"},
+        {"3P 1 1.5", "3P 1 nan"},
+        {"3P 1 1.5", "3P 3 1"},
+        {"0 .5 1", "0 1 1"},
+        {"-8d0", "-8d0junk"},
+        {"-4 -2", "-4"},
+        {"1 0 Beta", "2 0 Beta"},
+        {"2 0 Beta", "2 1 Beta"},
+        {"4 5 6 7", "4 5 6 7 8"},
+        {"2 1 -2D-1", "0 1 1"},
+        {"2 3 4", "1 2 0"},
+        {"3 entries", "2 entries"},
+        {"8 7 6 5", "8 7 inf 5"},
+        {"</PP_R>", "</PP_R>\n<PP_ADDINFO/>"},
         {"</PP_LOCAL>", "</PP_LOCAL>\n<PP_LOCAL>\n1 2 3 4\n</PP_LOCAL>"},
-        {"</PP_RHOATOM>", ""}, {"</PP_RHOATOM>", "</PP_RHOATOM>\n<PP_PAW/>"},
+        {"</PP_RHOATOM>", ""},
+        {"</PP_RHOATOM>", "</PP_RHOATOM>\n<PP_PAW/>"},
         {"<PP_HEADER>\n0", "<PP_HEADER broken>\n0"}};
     for (const auto& [before, after] : changes) {
         SCOPED_TRACE(before + " -> " + after);
@@ -272,9 +286,9 @@ TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence) {
 
 TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels) {
     const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" ";
-    for (const auto& flag :
-         {"is_ultrasoft=\"T\"", "is_paw=\"true\"", "has_so=\"T\"",
-          "core_correction=\"true\"", "relativistic=\"full\"", "is_coulomb=\"T\""}) {
+    for (const auto& flag : {"is_ultrasoft=\"T\"", "is_paw=\"true\"",
+                             "has_so=\"T\"", "core_correction=\"true\"",
+                             "relativistic=\"full\"", "is_coulomb=\"T\""}) {
         SCOPED_TRACE(flag);
         write_nc_fixture(nc + flag);
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);

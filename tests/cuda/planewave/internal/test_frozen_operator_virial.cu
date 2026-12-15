@@ -594,8 +594,8 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         ATV::cuda::pw::internal::project_frozen_nonlocal(
             nl, orbital, scratch, device.blas, device.stream);
         ATV::cuda::pw::internal::add_projected_nonlocal_derivatives(
-            nl, orbital, scratch, device.blas, with_virial ? output + 3 : nullptr,
-            force, device.stream);
+            nl, orbital, scratch, device.blas,
+            with_virial ? output + 3 : nullptr, force, device.stream);
     }
     if (cudaMemcpyAsync(downloaded_force.data(), force,
                         downloaded_force.size() * sizeof(double),
@@ -844,7 +844,8 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(3);
 }
 
-TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedOccupations) {
+TEST(FrozenOperatorVirial,
+     AddProjectedNonlocalDerivativesMatchSignedOccupations) {
     // Signed off-diagonal D within each angular channel (coupled KB).
     const auto potential = nc_gauge_test::potential(1., true);
     const auto sphere = nc_gauge_test::modes(true);
@@ -858,17 +859,20 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedOccupations
         packed::run_gpu(potential, sphere, atoms, density(), state, 125.);
     close(actual.terms[3].energy, expected.energy, "signed-occupation energy");
     for (int ab = 0; ab < 9; ++ab)
-        close(actual.terms[3].W[ab], expected.W[ab], "signed-occupation virial");
+        close(actual.terms[3].W[ab], expected.W[ab],
+              "signed-occupation virial");
     // Force-only calls omit radial slopes and accumulate across launches.
-    const auto twice = packed::run_gpu(potential, sphere, atoms, density(), state,
-                                       125., 2, false);
+    const auto twice = packed::run_gpu(potential, sphere, atoms, density(),
+                                       state, 125., 2, false);
     for (int i = 0; i < 6; ++i) {
         auto moved = atoms;
         constexpr double step = 1e-5;
         moved[i / 3][i % 3] += step;
-        const double plus = nonlocal(potential, sphere, moved, state, 125.).energy;
+        const double plus =
+            nonlocal(potential, sphere, moved, state, 125.).energy;
         moved[i / 3][i % 3] -= 2 * step;
-        const double minus = nonlocal(potential, sphere, moved, state, 125.).energy;
+        const double minus =
+            nonlocal(potential, sphere, moved, state, 125.).energy;
         const double force = (minus - plus) / (2 * step);
         close(actual.force[i], force, "signed-occupation force");
         close(twice.force[i], 2 * force, "accumulated slope-free force");
@@ -892,16 +896,19 @@ TEST(FrozenOperatorVirial,
     std::copy(psi.begin(), psi.end(), coefficients.end() - psi.size());
     std::vector<double> occupations(bands);
     occupations.back() = f.back();
-    const auto actual = packed::run_gpu(
-        potential, g, atoms, density(), {coefficients, occupations, .125}, 125.);
+    const auto actual =
+        packed::run_gpu(potential, g, atoms, density(),
+                        {coefficients, occupations, .125}, 125.);
     double largest = 0.;
     for (int axis = 0; axis < 3; ++axis) {
         auto moved = atoms;
         constexpr double step = 1e-5;
         moved[0][axis] += step;
-        const double plus = nonlocal(potential, g, moved, reference, 125.).energy;
+        const double plus =
+            nonlocal(potential, g, moved, reference, 125.).energy;
         moved[0][axis] -= 2 * step;
-        const double minus = nonlocal(potential, g, moved, reference, 125.).energy;
+        const double minus =
+            nonlocal(potential, g, moved, reference, 125.).energy;
         const double expected = (minus - plus) / (2 * step);
         largest = std::max(largest, std::abs(expected));
         close(actual.force[axis], expected, "last occupied band");

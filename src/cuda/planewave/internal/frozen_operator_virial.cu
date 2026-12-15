@@ -195,7 +195,8 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry,
             solid(c.l, c.m, q, h, dh);
             const auto p =
                 phase(c.l, q[0] * pos[0] + q[1] * pos[1] + q[2] * pos[2]);
-            const double amplitude = geometry.prefactor * geometry.R[radial] * h;
+            const double amplitude =
+                geometry.prefactor * geometry.R[radial] * h;
             if constexpr (derivatives) {
                 const auto adj = B[index];
                 if (forces) {
@@ -211,7 +212,8 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry,
                             geometry.R[radial] * dh[b]
                             + geometry.slope_over_q[radial] * q[b] * h;
                         for (int a = 0; a < 3; ++a)
-                            value.virial_ha[3 * a + b] += scale * q[a] * gradient;
+                            value.virial_ha[3 * a + b] +=
+                                scale * q[a] * gradient;
                     }
                 }
             } else {
@@ -235,7 +237,8 @@ __global__ void build_operator(FrozenNonlocalDeviceGeometry geometry,
     }
 }
 dim3 projector_grid(FrozenNonlocalDeviceGeometry geometry) {
-    return dim3(blocks(geometry.q.count), std::min(geometry.column_count, 65535));
+    return dim3(blocks(geometry.q.count),
+                std::min(geometry.column_count, 65535));
 }
 __global__ void apply_D(FrozenNonlocalDeviceGeometry geometry, int bands,
                         const cufftDoubleComplex* c, cufftDoubleComplex* Dc) {
@@ -348,19 +351,21 @@ void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,
     build_operator<false><<<projector_grid(geometry), block, 0, stream>>>(
         geometry, scratch.B, nullptr, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
-    checked(cublasZgemm(
-        blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
-        geometry.q.count, &one, scratch.B, geometry.q.count, state.C,
-        geometry.q.count, &zero, scratch.c, geometry.column_count));
+    checked(cublasZgemm(blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count,
+                        state.bands, geometry.q.count, &one, scratch.B,
+                        geometry.q.count, state.C, geometry.q.count, &zero,
+                        scratch.c, geometry.column_count));
     const auto reduced = std::size_t(geometry.column_count) * state.bands;
     apply_D<<<blocks(reduced), block, 0, stream>>>(geometry, state.bands,
                                                    scratch.c, scratch.Dc);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
-void add_projected_nonlocal_derivatives(
-    FrozenNonlocalDeviceGeometry geometry, FrozenBandDeviceView state,
-    FrozenNonlocalDeviceScratch scratch, cublasHandle_t blas,
-    FrozenOperatorVirial* output, double* forces, cudaStream_t stream) {
+void add_projected_nonlocal_derivatives(FrozenNonlocalDeviceGeometry geometry,
+                                        FrozenBandDeviceView state,
+                                        FrozenNonlocalDeviceScratch scratch,
+                                        cublasHandle_t blas,
+                                        FrozenOperatorVirial* output,
+                                        double* forces, cudaStream_t stream) {
     if (!geometry.q.count || !geometry.column_count || !state.bands)
         return;
     require((output || forces) && (!output || geometry.slope_over_q),
@@ -368,14 +373,15 @@ void add_projected_nonlocal_derivatives(
     const cuDoubleComplex one{1, 0}, zero{0, 0};
     const auto reduced = std::size_t(geometry.column_count) * state.bands;
     nl_reduce<<<blocks(reduced), block, 0, stream>>>(
-        geometry.column_count, state, scratch.c, scratch.Dc, scratch.eta, output);
+        geometry.column_count, state, scratch.c, scratch.Dc, scratch.eta,
+        output);
     ATV_CUDA_CHECK(cudaGetLastError());
     // A = Psi diag(w f) (D c)^H. Contract each dB with A instead of
     // projecting Psi separately for every Cartesian strain component.
-    checked(cublasZgemm(
-        blas, CUBLAS_OP_N, CUBLAS_OP_C, geometry.q.count, geometry.column_count,
-        state.bands, &one, state.C, geometry.q.count, scratch.eta,
-        geometry.column_count, &zero, scratch.B, geometry.q.count));
+    checked(cublasZgemm(blas, CUBLAS_OP_N, CUBLAS_OP_C, geometry.q.count,
+                        geometry.column_count, state.bands, &one, state.C,
+                        geometry.q.count, scratch.eta, geometry.column_count,
+                        &zero, scratch.B, geometry.q.count));
     build_operator<true><<<projector_grid(geometry), block, 0, stream>>>(
         geometry, scratch.B, output, forces);
     ATV_CUDA_CHECK(cudaGetLastError());

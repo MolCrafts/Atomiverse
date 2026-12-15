@@ -124,8 +124,8 @@ TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports) {
         for (int z = 0; z < nz; ++z)
             for (int y = 0; y < ny; ++y)
                 for (int x = 0; x < nx; ++x) {
-                    const double phase = 3.0 * x / nx + double(dy * y) / ny
-                                         - 2.0 * z / nz;
+                    const double phase =
+                        3.0 * x / nx + double(dy * y) / ny - 2.0 * z / nz;
                     ws.V_eff_r[x + nx * (y + ny * z)] =
                         std::sin(2 * std::acos(-1.) * phase);
                 }
@@ -177,7 +177,8 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
             projectors[0][0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
             const double amplitude = variant == 0 ? 0. : .4;
             for (int x = 0; x < 8; ++x)
-                ws.V_eff_r[x] = amplitude * std::sin(2 * std::acos(-1.) * x / 8);
+                ws.V_eff_r[x] =
+                    amplitude * std::sin(2 * std::acos(-1.) * x / 8);
             ws.wfc = xt::xarray<Complex>{};
             std::vector<Complex> seeds;
             solver.step(ws, &seeds);
@@ -186,9 +187,10 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
                 const auto* v = ws.wfc.data() + b * ng;
                 for (int i = 0; i < ng; ++i) {
                     if (variant != 2)
-                        EXPECT_LT(std::abs(seeds[b * ng + i]
-                                           - std::conj(seeds[(b + 1) * ng - 1 - i])),
-                                  1e-12);
+                        EXPECT_LT(
+                            std::abs(seeds[b * ng + i]
+                                     - std::conj(seeds[(b + 1) * ng - 1 - i])),
+                            1e-12);
                     Complex r = (modes.ekin[i] + (i == 0 ? shift : 0.)
                                  - ws.eigenvalues[b])
                                 * v[i];
@@ -285,15 +287,16 @@ TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
     PWWorkspace ws;
     cosine_problem(ws, modes);
     for (int point = 0; point < ws.nr; ++point)
-        ws.V_eff_r[point] = 4e-12 * std::cos(2 * std::acos(-1.) * 5 * point / ws.nr);
+        ws.V_eff_r[point] =
+            4e-12 * std::cos(2 * std::acos(-1.) * 5 * point / ws.nr);
     DavidsonSolver solver(1, 1e-13, 10);
     solver.prepare(ws);
     solver.step(ws);
     const auto center = ws.wfc(0, 8);
     for (int side : {3, 13}) {
-        const auto residual = (modes.ekin[side] - ws.eigenvalues[0])
-                                  * ws.wfc(0, side)
-                              + 2e-12 * center;
+        const auto residual =
+            (modes.ekin[side] - ws.eigenvalues[0]) * ws.wfc(0, side)
+            + 2e-12 * center;
         EXPECT_LE(std::abs(residual), 1e-13);
     }
 }

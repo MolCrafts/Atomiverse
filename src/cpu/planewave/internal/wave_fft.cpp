@@ -27,9 +27,9 @@ void WaveFFT::prepare(const PWWorkspace& ws) {
     if (nx <= 0 || ny <= 0 || nz <= 0 || nx * ny * nz != ws.nr)
         throw std::invalid_argument("PW: inconsistent wavefunction FFT grid");
     indices_.clear();
-    pruned_ = std::make_unique<PrunedFFT3D>(PrunedFFT3D::Layout::complex, nx,
-                                            ny, nz, wave_width(nx),
-                                            wave_width(ny), false);
+    pruned_ =
+        std::make_unique<PrunedFFT3D>(PrunedFFT3D::Layout::complex, nx, ny, nz,
+                                      wave_width(nx), wave_width(ny), false);
 }
 
 void WaveFFT::bind(const PWWorkspace& ws) {
@@ -46,8 +46,8 @@ void WaveFFT::bind(const PWWorkspace& ws) {
     // Shift both sides of <G|V|G'> by the same reciprocal vector.
     indices_.resize(ws.n_g);
     for (int i = 0; i < ws.n_g; ++i)
-        indices_[i] =
-            g.h[i] - *h0 + nx * (g.k[i] - *k0 + ny * fft_index(g.l[i], ws.fft_nz));
+        indices_[i] = g.h[i] - *h0
+                      + nx * (g.k[i] - *k0 + ny * fft_index(g.l[i], ws.fft_nz));
 }
 
 int WaveFFT::index(const PWWorkspace& ws, int mode) const {

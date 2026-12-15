@@ -329,9 +329,9 @@ TEST(PwSetup, CompactBandGridTakesSmoothEvenLengthAboveTwiceTheExtent) {
     density.k = {-2, 0, 2};
     density.l = {-4, 0, 4};
     GVectorList sphere;
-    sphere.h = {-1, 2};  // span 3 = density extent 3 → n ≥ 8
-    sphere.k = {-3, 3};  // span 6 > 2 → n ≥ 14, next smooth even 16
-    sphere.l = {0, 1};   // density extent 4 → n ≥ 10
+    sphere.h = {-1, 2}; // span 3 = density extent 3 → n ≥ 8
+    sphere.k = {-3, 3}; // span 6 > 2 → n ≥ 14, next smooth even 16
+    sphere.l = {0, 1};  // density extent 4 → n ≥ 10
     const std::array<GVectorList, 1> spheres{sphere};
     const auto grid = compact_band_grid(density, spheres, {24, 18, 10});
     EXPECT_EQ(grid[0], 8);

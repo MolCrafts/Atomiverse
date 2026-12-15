@@ -81,13 +81,12 @@ void scratch_from_reference(PWWorkspace& out, PWGridView grid,
 }
 } // namespace
 
-FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
-                                   const PWKMesh& mesh,
-                                   PWDensityView density_ref,
-                                   const xt::xarray<Complex>& trial,
-                                   const PW& method, const PWResult& reference,
-                                   int final_band_count,
-                                   std::span<const xt::xarray<Complex>> trial_k) {
+FinalBandState
+extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
+                    PWDensityView density_ref, const xt::xarray<Complex>& trial,
+                    const PW& method, const PWResult& reference,
+                    int final_band_count,
+                    std::span<const xt::xarray<Complex>> trial_k) {
     const AccReal target = band_residual_target(method.tol);
     if (!(target > 0) || !std::isfinite(target))
         throw std::invalid_argument(
@@ -96,7 +95,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
     const bool smear = method.smearing != electronic::Smearing::none;
     const int nk = static_cast<int>(mesh.kg.kpoints.size());
     if (!trial_k.empty() && (spin || trial_k.size() != mesh.kg.kpoints.size()))
-        throw std::invalid_argument("PW final bands: invalid restricted k seeds");
+        throw std::invalid_argument(
+            "PW final bands: invalid restricted k seeds");
     if (nk < 1 || mesh.gv_k.size() != static_cast<std::size_t>(nk)
         || mesh.kg.weights.size() != static_cast<std::size_t>(nk)
         || ions.species.empty()

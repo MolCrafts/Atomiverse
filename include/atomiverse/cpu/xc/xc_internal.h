@@ -35,9 +35,9 @@ namespace xc {
 /// @param potential Density derivative [Ha].
 /// @param flux Cartesian gradient derivatives [Ha Bohr].
 /// @return Points written, leaving the scalar tail to the caller.
-int restricted_pbe_batches(int n, const double* rho, const double* const grad[3],
-                           double* energy, double* potential,
-                           double* const flux[3]);
+int restricted_pbe_batches(int n, const double* rho,
+                           const double* const grad[3], double* energy,
+                           double* potential, double* const flux[3]);
 
 /// @brief Parameter set for one channel of a VWN Pade-approximant
 ///        correlation functional (paramagnetic / ferromagnetic /

@@ -11,8 +11,8 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <array>
-#include <span>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 

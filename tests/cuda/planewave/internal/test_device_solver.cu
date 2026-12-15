@@ -254,7 +254,8 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
     }
 }
 
-TEST(DeviceBandSolver, BindKpointRestoresCoupledProjectorsAcrossUnequalSpheres) {
+TEST(DeviceBandSolver,
+     BindKpointRestoresCoupledProjectorsAcrossUnequalSpheres) {
     using namespace nc_gauge_test;
     // Signed off-diagonal D within each angular channel (coupled KB).
     const auto d = potential(1., true);
@@ -357,9 +358,9 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     solver.stash_ritz();
     std::vector<double> potential(g.nx * g.ny * g.nz);
     auto upload = [&] {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(
-            veff, potential.data(), potential.size() * sizeof(double),
-            cudaMemcpyHostToDevice, gpu.stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(veff, potential.data(),
+                                       potential.size() * sizeof(double),
+                                       cudaMemcpyHostToDevice, gpu.stream));
     };
     for (std::size_t i = 0; i < potential.size(); ++i)
         potential[i] = 3 + 2 * std::cos(2 * M_PI * (i % g.nx) / g.nx);

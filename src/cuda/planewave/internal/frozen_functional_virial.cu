@@ -382,16 +382,15 @@ struct FrozenFunctionalWorkspace::Impl {
         memory.clear();
     }
     Impl(const cpu::Frame& f, const host::PWIons& ions,
-         const host::GVectorList& density_modes,
-         const host::PWKMesh& mesh, int nb, cpu::xc::XCType type,
-         electronic::Smearing kind, double width,
+         const host::GVectorList& density_modes, const host::PWKMesh& mesh,
+         int nb, cpu::xc::XCType type, electronic::Smearing kind, double width,
          std::optional<FixedSpinOccupations> spin, cudaStream_t s,
          bool want_force, bool want_stress, double band_target)
         : frame(f), volume_bohr(ions.vol_bohr), n_elec(ions.n_elec), stream(s),
           bands(nb), ng(0), ng0(density_modes.count()), natoms(f.nlocal()),
-          fixed_spin(spin), functional(type),
-          filling(kind), width_ha(width), need_force(want_force),
-          need_stress(want_stress), band_tolerance(band_target) {
+          fixed_spin(spin), functional(type), filling(kind), width_ha(width),
+          need_force(want_force), need_stress(want_stress),
+          band_tolerance(band_target) {
         try {
             weights = mesh.kg.weights;
             require(!weights.empty() && weights.size() == mesh.gv_k.size(),
@@ -414,14 +413,17 @@ struct FrozenFunctionalWorkspace::Impl {
                            : (filling == electronic::Smearing::fermi_dirac
                               && ions.n_elec > 0 && ions.n_elec <= 2LL * bands
                               && std::isfinite(width_ha) && width_ha > 0));
-            require((functional == cpu::xc::XCType::LSDA
-                     || cpu::xc::is_pbe_family(functional))
-                        && stream && bands > 0
-                        && (weights.size() == 1
-                                ? mesh.gv_k.front().kvec.norm_squared() == 0
-                                : !fixed_spin && filling == electronic::Smearing::fermi_dirac)
-                        && ng0 > 0 && filling_valid,
-                    "frozen functional admission");
+            require(
+                (functional == cpu::xc::XCType::LSDA
+                 || cpu::xc::is_pbe_family(functional))
+                    && stream && bands > 0
+                    && (weights.size() == 1
+                            ? mesh.gv_k.front().kvec.norm_squared() == 0
+                            : !fixed_spin
+                                  && filling
+                                         == electronic::Smearing::fermi_dirac)
+                    && ng0 > 0 && filling_valid,
+                "frozen functional admission");
             require(!fixed_spin || bands <= std::numeric_limits<int>::max() / 2,
                     "packed spin band-count overflow");
             packed_bands = fixed_spin ? 2 * bands : bands;
@@ -526,7 +528,8 @@ struct FrozenFunctionalWorkspace::Impl {
                                                                  radius);
                         });
                         for (const auto& mode : modes.g) {
-                            const auto& jet = radial((mode + modes.kvec).norm());
+                            const auto& jet =
+                                radial((mode + modes.kvec).norm());
                             R.push_back(jet.value);
                             if (need_stress)
                                 slope.push_back(jet.slope_over_q);
@@ -566,14 +569,21 @@ struct FrozenFunctionalWorkspace::Impl {
             blas_check(cublasSetStream(blas, stream));
             blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
             Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
-            const dev::FrozenReciprocalView qview{
-                upload(q[0]), upload(q[1]), upload(q[2]), mesh.gv_k.front().count()};
+            const dev::FrozenReciprocalView qview{upload(q[0]), upload(q[1]),
+                                                  upload(q[2]),
+                                                  mesh.gv_k.front().count()};
             local = {upload(local_value), upload(local_slope),
                      upload(structure), int(ions.species.size())};
             const dev::FrozenNonlocalDeviceGeometry nonlocal{
-                qview, upload(R), upload(slope), upload(couplings),
-                upload(positions), upload(columns), upload(projector_species),
-                int(projector_species.size()), int(columns.size()),
+                qview,
+                upload(R),
+                upload(slope),
+                upload(couplings),
+                upload(positions),
+                upload(columns),
+                upload(projector_species),
+                int(projector_species.size()),
+                int(columns.size()),
                 4 * M_PI / std::sqrt(ions.vol_bohr)};
             std::size_t offset = 0;
             for (const auto& modes : mesh.gv_k) {
@@ -604,8 +614,10 @@ struct FrozenFunctionalWorkspace::Impl {
                 d_ionic_force = upload(ionic_force);
             }
             if (weights.size() == 1) {
-                dC = allocate<cufftDoubleComplex>(std::size_t(ng) * packed_bands);
-                residual_work = allocate<cufftDoubleComplex>(std::size_t(ng) * bands);
+                dC = allocate<cufftDoubleComplex>(std::size_t(ng)
+                                                  * packed_bands);
+                residual_work =
+                    allocate<cufftDoubleComplex>(std::size_t(ng) * bands);
                 device_norms = allocate<double>(2 * bands);
                 rho_acc = allocate<double>(base->nr());
             }
@@ -788,7 +800,8 @@ struct FrozenFunctionalWorkspace::Impl {
                                            cudaMemcpyHostToDevice, stream));
             base->r2c(den.density_accumulator(), half);
             gather_halfcomplex_to_g(half, dh, dk, dl, ng0, rho_orb, base->nx(),
-                                    base->ny(), base->nz(), 1. / base->nr(), stream);
+                                    base->ny(), base->nz(), 1. / base->nr(),
+                                    stream);
         } else {
             den.hartree();
             den.exchange_correlation();
@@ -838,10 +851,10 @@ struct FrozenFunctionalWorkspace::Impl {
         if (need_force) {
             ATV_CUDA_CHECK(cudaMemsetAsync(
                 forces, 0, force_values.size() * sizeof(double), stream));
-            accumulate_local_forces_device(rho_orb, Gview.x, Gview.y, Gview.z,
-                                           local.value, geometries.front().positions,
-                                           d_atom_species, ng0, natoms,
-                                           volume_bohr, forces, stream);
+            accumulate_local_forces_device(
+                rho_orb, Gview.x, Gview.y, Gview.z, local.value,
+                geometries.front().positions, d_atom_species, ng0, natoms,
+                volume_bohr, forces, stream);
         }
         for (std::size_t point = 0;
              (need_force || need_stress) && point < weights.size(); ++point) {
@@ -851,7 +864,8 @@ struct FrozenFunctionalWorkspace::Impl {
                 df + point * bands, packed_bands, weights[point]};
             project_frozen_nonlocal(geometry, state, nl_scratch, blas, stream);
             add_projected_nonlocal_derivatives(
-                geometry, state, nl_scratch, blas, need_stress ? terms + 3 : nullptr,
+                geometry, state, nl_scratch, blas,
+                need_stress ? terms + 3 : nullptr,
                 need_force ? forces : nullptr, stream);
             if (need_stress)
                 kinetic_frozen_virial(geometry.q, state, terms, stream);
@@ -1082,9 +1096,8 @@ struct FrozenFunctionalWorkspace::Impl {
 };
 FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const cpu::Frame& f, const host::PWIons& ions,
-    const host::GVectorList& density_modes,
-    const host::PWKMesh& mesh, int b, cpu::xc::XCType type,
-    electronic::Smearing kind, double width,
+    const host::GVectorList& density_modes, const host::PWKMesh& mesh, int b,
+    cpu::xc::XCType type, electronic::Smearing kind, double width,
     std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
     bool stress, double band_tolerance)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, mesh, b, type, kind,
@@ -1096,7 +1109,8 @@ FrozenFinishResult FrozenFunctionalWorkspace::finish(
     xt::xarray<AccReal>& eigenvalues, const cpu::pw::PWResult& r,
     std::vector<std::array<double, 3>>* f, std::array<double, 6>* w,
     cuda::Frame* target, std::span<const AccReal> occupations) {
-    return impl_->finish(den, solver, eigenvalues, r, f, w, target, occupations);
+    return impl_->finish(den, solver, eigenvalues, r, f, w, target,
+                         occupations);
 }
 void FrozenFunctionalWorkspace::commit_fallback(
     DeviceDensity& den, const cpu::pw::PWResult& result,

@@ -478,8 +478,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
-            frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc,
-            smearing, degauss_ha,
+            frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc, smearing,
+            degauss_ha,
             spin_polarized
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}

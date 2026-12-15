@@ -5,9 +5,9 @@
 #include "atomiverse/cpu/planewave/internal/fft.h"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <random>
 #include <stdexcept>
 #include <utility>
-#include <random>
 #include <vector>
 
 using namespace ATV;
@@ -112,8 +112,7 @@ TEST(PrunedFFT3D, ConstructorRejectsWindowOutsideGrid) {
 TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow) {
     constexpr int nx = 8, ny = 6, nz = 5, ax = 4, ay = 3;
     FFTPlan3D full(nx, ny, nz);
-    PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay,
-                       false);
+    PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay, false);
     FFTWBuffer<fftw_complex> a(full.nr()), b(full.nr());
     for (int i = 0; i < full.nr(); ++i) {
         a.data()[i][0] = b.data()[i][0] = sample(i, 1);
@@ -137,8 +136,7 @@ TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow) {
 TEST(PrunedFFT3D, BackwardMatchesFullTransformOfWindowedModes) {
     constexpr int nx = 8, ny = 6, nz = 5, ax = 4, ay = 3;
     FFTPlan3D full(nx, ny, nz);
-    PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay,
-                       false);
+    PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay, false);
     FFTWBuffer<fftw_complex> a(full.nr()), b(full.nr());
     for (int z = 0; z < nz; ++z)
         for (int y = 0; y < ny; ++y)

@@ -141,7 +141,8 @@ void DensityBuilder::accumulate(const PWWorkspace& ws, AccReal weight,
         wave_fft_.inverse(ws, v, grid);
         const AccReal scale = weight * f / ws.omega;
         for (int i = 0; i < ws.nr; ++i)
-            acc[i] += scale * (grid[i][0] * grid[i][0] + grid[i][1] * grid[i][1]);
+            acc[i] +=
+                scale * (grid[i][0] * grid[i][0] + grid[i][1] * grid[i][1]);
     }
 }
 

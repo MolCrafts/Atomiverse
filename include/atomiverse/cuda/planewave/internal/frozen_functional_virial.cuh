@@ -80,8 +80,8 @@ class FrozenFunctionalWorkspace {
     FrozenFunctionalWorkspace(
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
-        const cpu::pw::internal::PWKMesh&, int bands,
-        cpu::xc::XCType, electronic::Smearing, double width_ha,
+        const cpu::pw::internal::PWKMesh&, int bands, cpu::xc::XCType,
+        electronic::Smearing, double width_ha,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
         bool stress, double band_tolerance);
     ~FrozenFunctionalWorkspace();

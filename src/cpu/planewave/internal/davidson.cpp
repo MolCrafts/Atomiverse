@@ -219,8 +219,9 @@ void DavidsonSolver::step(PWWorkspace& ws,
     }
     const bool warm = n_sub > 0 && n_sub == nb;
     if (!warm)
-        n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
-                                        ws.wfc, nb, sub_vectors, seeds, partner);
+        n_sub =
+            internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
+                                    ws.wfc, nb, sub_vectors, seeds, partner);
     // Arbitrary complex warm starts and unpaired kinetic seeds stay general.
     for (int b = 0; b < n_sub && !partner.empty(); ++b)
         if (!real_bloch(sub_vectors.data() + b * ng, partner))
@@ -389,7 +390,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
                              correction, &stride, zero, overlaps.data(),
                              &stride);
                         gemv("N", &rows, &n_sub, minus_one, columns, &rows,
-                             overlaps.data(), &stride, one, correction, &stride);
+                             overlaps.data(), &stride, one, correction,
+                             &stride);
                     }
 
                     // Remove antisymmetric roundoff before normalizing tiny

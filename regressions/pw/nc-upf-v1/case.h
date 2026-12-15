@@ -79,7 +79,8 @@ int skew_si(int argc, char** argv) {
     cpu::Frame frame = skew_si_frame();
     const auto& result = method.forces(frame);
     if (!result.converged) {
-        std::fprintf(stderr, "skew Si2: SCF did not converge in %d iterations\n",
+        std::fprintf(stderr,
+                     "skew Si2: SCF did not converge in %d iterations\n",
                      result.iterations);
         return 1;
     }

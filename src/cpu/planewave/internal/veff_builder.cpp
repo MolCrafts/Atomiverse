@@ -36,8 +36,8 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
 
         for (int ig = 0; ig < ng; ++ig) {
             bool conj = false;
-            const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig],
-                                               nx, ny, nz, conj);
+            const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx,
+                                               ny, nz, conj);
             if (idx >= 0 && idx < nc) {
                 vg[idx][0] = static_cast<double>(ws.V_eff_G[ig].real());
                 vg[idx][1] = static_cast<double>(conj ? -ws.V_eff_G[ig].imag()

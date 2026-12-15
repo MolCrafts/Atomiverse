@@ -36,8 +36,8 @@ void pack_sphere_to_half(const GVectorList& gv, int ng, int nx, int ny, int nz,
     zero_half(half, nc);
     for (int ig = 0; ig < ng; ++ig) {
         bool conj = false;
-        const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny,
-                                        nz, conj);
+        const int idx =
+            half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
         if (idx < 0 || idx >= nc)
             continue;
         const std::complex<double> v = value_at_ig(ig);
@@ -52,8 +52,8 @@ inline void unpack_half_to_sphere(const GVectorList& gv, int ng, int nx, int ny,
                                   xt::xarray<std::complex<AccReal>>& out) {
     for (int ig = 0; ig < ng; ++ig) {
         bool conj = false;
-        const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny,
-                                        nz, conj);
+        const int idx =
+            half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
         if (idx >= 0 && idx < nc) {
             out[ig] = std::complex<AccReal>(
                 static_cast<AccReal>(half[idx][0]) * inv_nr,
@@ -172,9 +172,9 @@ struct QuadratureGrid {
     // the half-complex x columns [0, (fft_nx+1)/2) and the y rows within
     // (fft_ny+1)/2 of zero (both signs) hold every density mode.
     std::unique_ptr<PrunedFFT3D> plan(const PWWorkspace& ws) const {
-        return std::make_unique<PrunedFFT3D>(
-            PrunedFFT3D::Layout::half_complex, nx, ny, nz, (ws.fft_nx + 1) / 2,
-            (ws.fft_ny + 1) / 2, true);
+        return std::make_unique<PrunedFFT3D>(PrunedFFT3D::Layout::half_complex,
+                                             nx, ny, nz, (ws.fft_nx + 1) / 2,
+                                             (ws.fft_ny + 1) / 2, true);
     }
 };
 } // namespace
@@ -203,7 +203,8 @@ void XcPredictor::step(XCBuilder& builder, PWWorkspace& ws,
         ws.E_xc += energy_offset_;
         for (int i = 0; i < ws.n_g; ++i) {
             ws.V_xc_G[i] += delta_v_[i];
-            ws.E_xc += ws.omega * std::real(std::conj(ws.rho_G[i]) * delta_v_[i]);
+            ws.E_xc +=
+                ws.omega * std::real(std::conj(ws.rho_G[i]) * delta_v_[i]);
         }
     }
 }
@@ -440,7 +441,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
             for (int ig = 0; ig < ng; ++ig) {
                 bool conj = false;
                 const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig],
-                                                nx, ny, nz, conj);
+                                                   nx, ny, nz, conj);
                 if (idx < 0 || idx >= nc)
                     continue;
                 const AccReal gd = gv.g[ig][d];
