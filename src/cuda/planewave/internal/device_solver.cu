@@ -324,21 +324,31 @@ __device__ void parallel_jacobi(const cuDoubleComplex* matrix, int width,
             cuDoubleComplex phase{};
             if (valid) {
                 const auto entry = tile[second * stride + first];
-                const double magnitude = hypot(entry.x, entry.y);
-                const double low = tile[first * stride + first].x;
-                const double high = tile[second * stride + second].x;
+                // Screen converged pairs before normalizing the phase. For
+                // accepted pivots neither squared norm can underflow. Retain
+                // scaled hypot for finite inputs whose squares overflow.
+                const double norm2 = entry.x * entry.x + entry.y * entry.y;
+                const double magnitude =
+                    isfinite(norm2) ? sqrt(norm2) : hypot(entry.x, entry.y);
                 if (!isfinite(magnitude)) {
                     if (!lane)
                         atomicExch(&state->failure, -1);
                 } else if (magnitude >= 1e-14) {
                     changed = true;
+                    const double low = tile[first * stride + first].x;
+                    const double high = tile[second * stride + second].x;
                     const double gap = .5 * (high - low);
+                    const double radius2 = gap * gap + norm2;
+                    const double radius = isfinite(radius2)
+                                              ? sqrt(radius2)
+                                              : hypot(gap, magnitude);
                     const double tangent =
-                        magnitude
-                        / (gap + copysign(hypot(gap, magnitude), gap));
+                        magnitude / (gap + copysign(radius, gap));
                     cosine = rsqrt(1 + tangent * tangent);
                     sine = tangent * cosine;
-                    phase = {entry.x / magnitude, -entry.y / magnitude};
+                    const double inverse =
+                        isfinite(norm2) ? rsqrt(norm2) : 1. / magnitude;
+                    phase = {entry.x * inverse, -entry.y * inverse};
                     __syncwarp();
                     if (!lane) {
                         tile[first * stride + first] = {

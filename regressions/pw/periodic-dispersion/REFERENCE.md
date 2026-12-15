@@ -592,3 +592,46 @@ Maximum errors across both backends against live QE were below
 force component and all six stress components. CUDA–CPU differences
 were below 1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³.
 All pair and three-body corrections passed against live and archived pins.
+
+### A100 Jacobi pivot arithmetic, round 5
+
+On the BJ+ATM dimer, device timestamps measured 153.30 ms in the
+projection copy and Jacobi diagonalization, 35.62 ms in direction
+construction and 10.50 ms in Hamiltonian application. The first interval
+fell to 141.84 ms with the same 176 Davidson sweeps. It also fell from
+47.90 to 44.40 ms for dense BJ+ATM and 37.16 to 34.43 ms for water BJ+ATM.
+
+The projected solve plays the role of QE 7.6 `KS_Solvers/Davidson/cegterg.f90`
+(`cegterg`). In the parallel Jacobi rotation above, write the complex pivot
+as z and the half diagonal difference as g. Compute q = Re(z)² + Im(z)²
+once. Compare √q with the unchanged 1e-14 threshold before loading the
+diagonal. For an accepted pivot, the phase is conj(z) rsqrt(q) and the
+rotation radius is √(g² + q). Thus both use the same squared magnitude,
+and one reciprocal square root replaces two divisions. Overflowing sums
+of squares use scaled hypot. Underflow of q can only affect pivots below
+the threshold. Work remains O(m³) per sweep with no additional storage.
+
+Tack jobs `c-f2c25def-652` and `c-0be730cb-17f` ran on one A100 with
+one MPI rank, one OpenMP thread and one OpenBLAS thread. Seconds below
+are the best of three complete passes after one warm-up. CPU and live
+QE times come from the after job. Profiling followed the timed passes.
+
+| Decks | QE 7.6 | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 117.8767 | 21.2192 | 7.1234 | 7.2218 |
+| Five dimers | 40.6278 | 15.1019 | 3.7208 | 3.5889 |
+| Original 20 | 158.5045 | 36.3683 | 10.9203 | 10.8107 |
+| All 23 including skew cells | 174.8456 | 41.3201 | 12.1724 | 12.1294 |
+
+On the original 20 CUDA was 3.36x faster than CPU and 14.66x faster
+than QE. CPU was 4.36x faster than QE. CUDA was 1.01x faster than
+before, within the spread of the three passes. The original 15 alone
+were 1.01x slower than before. The smallest per-deck margin was on
+dense-off, where CUDA was 2.24x faster than CPU.
+
+Both jobs passed all 17 scoped tests and matched all 23 archived input
+hash sets. Both backends passed live and archived total and correction
+checks. Maximum absolute errors against live QE were below 1.801e-6 Ha,
+8.552e-6 Ha/Bohr and 8.716e-6 eV/Å³ across energy, every force component
+and all six stress components. CUDA–CPU differences were below 1.280e-8 Ha,
+5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³.
