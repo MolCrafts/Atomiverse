@@ -5,6 +5,7 @@
 ///        function).
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 
 #include "atomiverse/core/frame_schema.h"
@@ -71,10 +72,10 @@ TEST(PeriodicD2, PeriodicD2ForcesAreNegativeEnergyGradient) {
     const auto term = periodic_d2(frame, kModel);
     EXPECT_LT(term.energy_ha, 0);
     constexpr double step = 1e-4; // Å
+    const auto columns = std::array{kAtom_x, kAtom_y, kAtom_z};
     for (int atom = 0; atom < 3; ++atom)
-        for (auto column : {kAtom_x, kAtom_y, kAtom_z}) {
-            const int axis = column == kAtom_x ? 0 : column == kAtom_y ? 1 : 2;
-            auto& r = frame.span(column)[atom];
+        for (int axis = 0; axis < 3; ++axis) {
+            auto& r = frame.span(columns[axis])[atom];
             r += step;
             const double upper = periodic_d2(frame, kModel).energy_ha;
             r -= 2 * step;
