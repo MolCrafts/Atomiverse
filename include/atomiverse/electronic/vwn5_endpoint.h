@@ -164,12 +164,17 @@ struct VwnSpin {
         const double zb = lsda && rb == 0 ? 2 * down / rho : 1 - z;
         const double a13 = z == 0 ? 1 : std::cbrt(za);
         const double b13 = z == 0 ? 1 : std::cbrt(zb);
+        // Constant-expression copies: device code cannot odr-use the
+        // namespace-scope channel objects.
+        constexpr VwnChannel para = kVwnPara;
+        constexpr VwnChannel ferro = kVwnFerro;
+        constexpr VwnChannel stiffness = kVwnStiffness;
         VwnSpin spin{z, 0, 0, kSpinInterpolationCurvature};
         spin_interpolation(za, zb, a13, b13, spin.fz, spin.dfz);
-        const Channels energy{kVwnPara.energy(x), kVwnFerro.energy(x),
-                              kVwnStiffness.energy(x)};
-        const Channels radial{kVwnPara.radial(x), kVwnFerro.radial(x),
-                              kVwnStiffness.radial(x)};
+        const Channels energy{para.energy(x), ferro.energy(x),
+                              stiffness.energy(x)};
+        const Channels radial{para.radial(x), ferro.radial(x),
+                              stiffness.radial(x)};
         const double epsilon = spin.interpolate(energy);
         const double dec_dx = spin.interpolate(radial);
         // (r_s/3) ∂ε/∂r_s = (x/6) ∂ε/∂x.
@@ -178,10 +183,10 @@ struct VwnSpin {
         alpha = common - (z - 1.0) * angular;
         beta = common - (z + 1.0) * angular;
         if (slope)
-            *slope = spin.minority_slope(
-                rho, x, zb, a13, b13, dec_dx, energy, radial,
-                {kVwnPara.curvature(x), kVwnFerro.curvature(x),
-                 kVwnStiffness.curvature(x)});
+            *slope = spin.minority_slope(rho, x, zb, a13, b13, dec_dx, energy,
+                                         radial,
+                                         {para.curvature(x), ferro.curvature(x),
+                                          stiffness.curvature(x)});
         return epsilon;
     }
 
