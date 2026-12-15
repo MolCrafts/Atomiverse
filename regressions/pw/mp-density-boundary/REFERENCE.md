@@ -63,7 +63,7 @@ yy zz xy xz yz). Each row keeps the quoted QE lines.
 ## Check
 
 ```sh
-build/mp_cpu regressions/pw/mp-density-boundary/qe/*.in > cpu.jsonl
+build/mp_cpu regressions/pw/mp-density-boundary/qe/*.in | grep "^{" > cpu.jsonl
 python3 -m tools.qe_oracle.pin_mp_density_boundary check \
   regressions/pw/mp-density-boundary/pins.jsonl cpu.jsonl
 ```
@@ -100,3 +100,6 @@ max(ρ_σ, 0). The XC stress follows from the same point partials:
 σ_xc = δ_ij Σ dV (a v_a + b v_b − E) / Ω. At Γ the closed-form stress tensor
 admits MP1 for collinear LSDA (`qualifies_mp_tensor`): MP occupations are
 stationary at fixed width, so no entropy virial enters.
+On CUDA the frozen-functional tensor does not admit MP, so `stress()` uses
+the device one-SCF strain-FD path (step 2e-3, signed spin densities through
+the same point law); it meets the same limits.

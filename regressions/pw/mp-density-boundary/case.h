@@ -19,6 +19,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace ATV;
 
@@ -110,15 +111,19 @@ int mp_density_boundary(const std::string& path) {
     const double smearing = result.e_entropy / 2; // −TS [Ry] → [Ha]
     const auto factor = units::convert(1., units::Force::eVPerAngstrom,
                                        units::Force::HartreePerBohr);
-    std::cout << std::setprecision(16) << "{\"case\":\"" << deck.name
-              << "\",\"energy\":" << energy << ",\"smearing\":" << smearing
-              << ",\"forces\":[";
+    std::vector<double> forces;
     const auto fx = deck.frame.span(kAtom_fx), fy = deck.frame.span(kAtom_fy),
                fz = deck.frame.span(kAtom_fz);
     for (int atom = 0; atom < deck.frame.nlocal(); ++atom)
-        std::cout << (atom ? "," : "") << fx[atom] * factor << ','
-                  << fy[atom] * factor << ',' << fz[atom] * factor;
+        forces.insert(forces.end(), {fx[atom] * factor, fy[atom] * factor,
+                                     fz[atom] * factor});
+    // Before any output: a backend may log while it evaluates the tensor.
     const auto stress = method.stress(deck.frame);
+    std::cout << std::setprecision(16) << "{\"case\":\"" << deck.name
+              << "\",\"energy\":" << energy << ",\"smearing\":" << smearing
+              << ",\"forces\":[";
+    for (std::size_t i = 0; i < forces.size(); ++i)
+        std::cout << (i ? "," : "") << forces[i];
     std::cout << "],\"stress\":[";
     for (int lane = 0; lane < 6; ++lane)
         std::cout << (lane ? "," : "") << stress[lane];
