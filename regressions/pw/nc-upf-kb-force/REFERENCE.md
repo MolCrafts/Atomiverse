@@ -64,8 +64,10 @@ c_{bi} = Σ_G β_i(G)* ψ_b(G), q = G + k and ∂β_i/∂R_α = −i q_α β_i,
 including off-diagonal same-l D_ij. CPU force-only requests use
 `accumulate_nl_forces_k` (one complex GEMM per projector panel); combined
 force+stress requests form S inside `nonlocal_frozen_virial` from the
-virial's own overlaps. CUDA packs [q_x Ψ | q_y Ψ | q_z Ψ], applies B† with
-one GEMM and reduces per contiguous atom segment (`reduce_atom_moments`).
+virial's own overlaps. CUDA forms the weighted band adjoint
+A = Ψ diag(w f) (Dc)† once and contracts it with q β for forces and with the
+radial-slope terms for the virial in the same pass
+(`add_projected_nonlocal_derivatives`, frozen_operator_virial.cuh).
 
 Explicit `fft_grid`: XC is evaluated on the 60³ density mesh itself, as QE's
 `v_xc` does on its dense grid; automatic grids keep the 3/2 (LDA) and 3×

@@ -1,5 +1,16 @@
-"""Serialize a change of basis of the tracked ONCVPSP Si PZ potential."""
+"""Regenerate the regressions/pw/nc-upf-v1 UPF inputs.
 
+Serializes an orthogonal change of basis of the s projector pair of the
+tracked ONCVPSP Si PZ potential (tests/data/pw/Si_lda_nc.upf) as positional
+UPF v1 and as XML UPF, each coupled and with the off-diagonal D removed.
+Writes Si-{v1,xml}-{coupled,diagonal}.upf into the output directory (default:
+the current one). The v1 files are archived in the regression case; the XML
+files are regenerated on demand and identified by the sha256 in qe.json.
+It runs neither solver and computes no reference observable.
+"""
+
+import os
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -13,7 +24,8 @@ def values(node):
     return list(map(float, node.text.split()))
 
 
-source = Path(__file__).resolve().parents[3] / 'tests/data/pw/Si_lda_nc.upf'
+source = Path(__file__).resolve().parents[2] / 'tests/data/pw/Si_lda_nc.upf'
+os.chdir(sys.argv[1] if len(sys.argv) > 1 else '.')
 root = ET.parse(source).getroot()
 betas = root.findall('PP_NONLOCAL/*')[:6]
 matrix = root.find('PP_NONLOCAL/PP_DIJ')

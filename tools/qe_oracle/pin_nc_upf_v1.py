@@ -1,4 +1,10 @@
-"""Pin the final QE 7.6 Si2 total free energy, total forces and stress."""
+"""QE 7.6 pins for regressions/pw/nc-upf-v1 (skew Si2, positional UPF v1).
+
+``capture`` parses one completed pw.x run of gamma.in or k222.in into its
+entry of qe.json; ``check`` compares a native energy/forces/stress record
+(its ``case`` names the entry) to that pin. Offline only: this never runs QE
+or reimplements its algorithm.
+"""
 
 import argparse
 import hashlib
@@ -6,6 +12,11 @@ import json
 import math
 from pathlib import Path
 import re
+
+try:
+    from .pin_nc_upf_kb_force import LIMITS, compare
+except ImportError:  # run as a script
+    from pin_nc_upf_kb_force import LIMITS, compare
 
 
 def parse(text):
@@ -78,10 +89,37 @@ def pin(deck, upf, output):
     return result
 
 
-if __name__ == '__main__':
+def capture(args):
+    pins = json.loads(args.json.read_text()) if args.json.exists() else {}
+    pins[args.case] = pin(args.input, args.upf, args.output)
+    args.json.write_text(json.dumps(pins, indent=2, allow_nan=False) + '\n')
+
+
+def check(args):
+    native = json.loads(args.native.read_text())
+    report = compare(native, json.loads(args.pin.read_text())[native['case']])
+    report['case'] = native['case']
+    report['limits'] = LIMITS
+    print(json.dumps(report, allow_nan=False))
+    raise SystemExit(not report['passed'])
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+    entry = commands.add_parser('capture', help='parse pw.out into one qe.json entry')
+    entry.add_argument('--case', required=True,
+                       help='entry name, e.g. gamma-v1-coupled or k222-xml-diagonal')
     for option in ('input', 'upf', 'output', 'json'):
-        parser.add_argument('--' + option, type=Path, required=True)
+        entry.add_argument('--' + option, type=Path, required=True)
+    entry.set_defaults(run=capture)
+    gate = commands.add_parser('check', help='compare a native record to its pin')
+    gate.add_argument('native', type=Path)
+    gate.add_argument('pin', type=Path)
+    gate.set_defaults(run=check)
     args = parser.parse_args()
-    args.json.write_text(json.dumps(pin(args.input, args.upf, args.output),
-                                    indent=2, allow_nan=False) + '\n')
+    args.run(args)
+
+
+if __name__ == '__main__':
+    main()

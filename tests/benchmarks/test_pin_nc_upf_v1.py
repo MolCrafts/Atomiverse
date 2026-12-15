@@ -1,6 +1,6 @@
 import unittest
 
-from pin_nc_upf_v1 import parse
+from tools.qe_oracle.pin_nc_upf_v1 import parse
 
 
 OUTPUT = '''Program PWSCF v.7.6 starts
@@ -22,7 +22,7 @@ JOB DONE.
 '''
 
 
-class Pin(unittest.TestCase):
+class PinNcUpfV1(unittest.TestCase):
     def test_parse_total_observables(self):
         result = parse(OUTPUT)
         self.assertEqual(result['energy'], -9)
