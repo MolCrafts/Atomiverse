@@ -27,6 +27,7 @@ for pin in sorted(pins, key=lambda item: (not item['case'].endswith('-off'), ite
     result = subprocess.run([sys.argv[1]], text=True, stdout=subprocess.PIPE, check=True,
                             input=f'{count} {version} {atm}\n{cell}\n{sites}\n')
     seconds = time.perf_counter() - start
+    t_s = float(result.stdout.split("PW_SECONDS ")[1].splitlines()[0])
     values = list(map(float, result.stdout.split('PW_D3 ')[1].splitlines()[0].split()))
     reference = [pin['energy_ha'], *pin['forces_ha_bohr'], *pin['stress_ev_a3']]
     if len(values) != 7 + count * 3 or len(reference) != len(values) or not all(map(math.isfinite, values)):
@@ -44,6 +45,6 @@ for pin in sorted(pins, key=lambda item: (not item['case'].endswith('-off'), ite
             deltas[base] = delta
             failed |= abs(values[0] - observed[base][0]) < 1e-9
             failed |= any(error > limit for error, limit in zip(delta, [1e-7, 1e-6, 2e-5]))
-    print(json.dumps(dict(case=name, executable=sys.argv[1], seconds=seconds, qe_seconds=pin['seconds'],
+    print(json.dumps(dict(case=name, executable=sys.argv[1], seconds=seconds, t_s=t_s, values=values, qe_seconds=pin['seconds'],
                           total_errors=total, correction_errors=deltas)), flush=True)
 sys.exit(int(failed))

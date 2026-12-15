@@ -4,6 +4,7 @@
 #ifdef PROBE_CUDA
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 #endif
+#include <chrono>
 #include <iomanip>
 #include <iostream>
 
@@ -48,7 +49,12 @@ int main() {
                         : version == 4 ? pw::D3Damping::bj
                                        : pw::D3Damping::none;
     method.d3_three_body = atm;
+    const auto start = std::chrono::steady_clock::now();
     const auto& result = method.forces(frame, true);
+    const std::chrono::duration<double> elapsed =
+        std::chrono::steady_clock::now() - start;
+    std::cout << std::setprecision(16) << "PW_SECONDS " << elapsed.count()
+              << '\n';
     if (!result.converged)
         return 3;
     std::cout << std::setprecision(16) << "PW_D3 " << result.energy_ha;

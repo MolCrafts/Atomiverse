@@ -373,6 +373,10 @@ PeriodicD3::PeriodicD3(const cpu::Frame& frame, D3Damping damping, bool atm,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+D3DeviceView PeriodicD3::device_view() const {
+    return {storage_->view.output, storage_->view.error};
+}
+
 void PeriodicD3::publish(cuda::Frame& target, bool forces, bool stress,
                          bool energy) {
     const auto data = storage_->view;

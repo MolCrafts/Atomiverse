@@ -309,3 +309,91 @@ was measured on water. For water BJ + ATM the target is 0.9701 s,
 about 315 ms below the observed CUDA time. The isolated D3 cost was
 only 2.2 ms. The historical dimer deck files were unavailable, so these
 water measurements cannot establish performance on that benchmark.
+
+### Device-controlled closed-shell Γ solve
+
+The electronic calculation follows QE 7.6 `PW/src/electrons.f90`
+(`electrons`), `PW/src/h_psi.f90` (`h_psi`), and the Davidson projection
+in `KS_Solvers/Davidson/cegterg.f90` (`cegterg`). The implementation
+adapts the CUDA graph and Jacobi kernels from Atomiverse commit
+`a18c0949e` to the fixed-occupation case. The CPU solver and D3
+formulas are unchanged.
+
+For G plane waves, R FFT points, P projectors and B bands, each orbital
+is a contiguous complex FP64 column. The Hamiltonian of a panel X is
+
+```
+HX = T X + gather(FFT[(Veff / R) IFFT(scatter(X))]) + β D (β† X).
+```
+
+The two unnormalized cuFFT transforms run in batches on contiguous
+band-major grids. Two complex GEMMs surround a diagonal scaling. With
+preallocated plans and work areas the cost is O(B R log R + G P B).
+Density formation sums the B squared magnitudes at each grid point with
+weight 2/Ω. The band energy is twice the sum of the occupied eigenvalues.
+
+Within one fixed Hamiltonian let V contain the Davidson basis and let
+M be its allocated width. Keep the upper triangle of A = V†HV separate
+from the Jacobi scratch. For an expansion Δ, compute [V Δ]† HΔ with one
+GEMM and append just the accepted columns, using the same device indices
+as the basis. This costs O(G M B) per expansion and O(M²) cache space.
+After restarting with the low Ritz vectors X, the retained block is
+X†AX = diag(ε). For widths up to 48, disjoint pairs of columns rotate
+concurrently in shared memory, with a barrier between right and left
+rotations. Larger active panels use sequential pivot pairs. The active
+dimension varies on device, so a fixed-size host invocation of Zheevd
+would also diagonalize unused directions. The device solver checks
+finite roots and sweep completion.
+
+For G ≤ 4096, a CUB block reduction computes the residual and damped
+direction norms together. Two orthogonalization passes precede a second
+block reduction that normalizes and selects the direction. Larger G
+uses device-pointer cuBLAS norms. A nested conditional graph repeats
+expansions and the outer graph advances the Pulay ring, solves the
+bordered mixing system and tests the mixed density residual. This path
+requires CUDA 12.4 or newer and the default stages and criterion.
+
+At the accepted mixed density the potential has changed. Reapply H to
+the last Ritz panel, refine it and check the actual Hψ − εψ norms before
+using one orbital set for both derivatives. The device adds D3 in atomic
+units before certification, reflecting its six virials into the symmetric
+tensor. The SCF result, force components and stress return together in
+one pinned packet. The independent D3 test still retrieves the correction
+alone. No state is reused across processes.
+
+The probe reports `t_s` around the public `forces(frame, true)` call,
+including setup and final publication. The checker retains subprocess
+wall time as `seconds` and prints the ordered energy, forces and six stress
+values for direct CPU and CUDA comparison. QE time includes launching
+`pw.x` and completing that same deck.
+
+### A100 closed-shell validation
+
+Tack job `c-13eb6710-0e6`, run `7dcdb8135de147ae98510d609022f78d`
+in `pw-periodic-dispersion-cuda-port-a3`, used one MPI rank, one OpenMP
+thread and one OpenBLAS thread. All 46 scoped units passed. Removing the
+diagonal from the incremental update made the batched CPU comparison
+fail in the disposable source copy. It passed after restoration.
+
+All 18 live QE 7.6 decks passed, including all force and six stress
+components. Maximum absolute errors rounded up were
+
+| Comparison | Ha | Ha/Bohr | eV/Å³ |
+| --- | ---: | ---: | ---: |
+| CPU vs QE | 1.046e-6 | 8.549e-6 | 8.716e-6 |
+| CUDA vs QE | 1.046e-6 | 8.549e-6 | 8.716e-6 |
+| CUDA vs CPU | 2.514e-9 | 1.381e-8 | 5.989e-9 |
+| Correction differences vs QE, both backends | 3.575e-9 | 4.790e-9 | 8.791e-7 |
+
+Summed seconds, one sample per deck per backend, using the timing
+boundaries above. The job's `results.json` contains the individual rows.
+
+| Decks | QE | CPU | CUDA | CUDA relative to CPU |
+| --- | ---: | ---: | ---: | --- |
+| Water BJ + ATM | 7.1789 | 1.8537 | 0.9872 | 1.88x faster than CPU |
+| 14 with D3 | 106.8821 | 20.3314 | 10.5083 | 1.93x faster than CPU |
+| All 18 including controls | 135.1187 | 26.1236 | 13.8782 | 1.88x faster than CPU |
+
+Across the 14 corrected decks CPU was 5.26x faster than QE and CUDA
+was 10.17x faster than QE. Five of those decks met the target of
+2.00x faster than CPU. The aggregate CUDA speed target remains open.

@@ -21,8 +21,7 @@
 /// `cudaStream_t`, and runs every
 /// density-side kernel, cuFFT transform and cuBLAS call on it. The band
 /// solver borrows the same stream via `stream()` so density and band work
-/// stay strictly ordered without events. Host decisions (Pulay coefficients,
-/// SCF residual) synchronize that stream only — never the default stream.
+/// stay strictly ordered without events.
 ///
 /// NUMERICAL PARITY CONTRACT vs `cpu::pw::PW`
 /// ------------------------------------------
@@ -41,8 +40,8 @@
 /// `nr` / `n_g`, because the launch geometry and therefore the summation
 /// partition are fixed constants, not functions of the problem size.
 /// The one catastrophic-cancellation site of the energy expression,
-/// `e_one = e_band − 2·e_h − e_xc_int`, stays on the host in the CPU's exact
-/// arithmetic order and is never reassociated on device.
+/// `e_one = e_band − 2·e_h − e_xc_int`, uses the same term order in the device
+/// SCF graph and in the host driver.
 #pragma once
 
 #include "atomiverse/core/precision.h"
@@ -170,7 +169,7 @@ class DeviceDensity {
     /// UNMIXED output-input norm, independent of damping and Pulay weights;
     /// equal-opposite spin updates cannot cancel the stopping test.
     /// @param iter Zero-based SCF iteration; selects the history ring slot.
-    void mix_spin(int iter);
+    void mix_spin(int iter, const int* step = nullptr);
 
     /// @brief Collinear: ρ_total(G) = ρ_↑(G) + ρ_↓(G) into d_rho_G_ for
     ///        Poisson / energy. Call at the top of every SCF iteration.
@@ -181,14 +180,15 @@ class DeviceDensity {
     /// Pushes F = ρ − ρ_old and ρ_old onto a circular history of
     /// `pulay_depth` slots (same sliding-window ordering as the CPU's
     /// front-trimmed vector), builds B_ij = Re⟨F_i|F_j⟩ with one
-    /// `cublasZgemm`, solves the augmented Lagrangian system with the SHARED
-    /// host helper `cpu::pw::internal::solve_pulay_coefficients`, and
+    /// `cublasZgemm`, solves the scaled bordered system on device, and
     /// recombines ρ = Σ_i c_i(ρ_in^i + β F^i). Falls back to
     /// ρ = ρ_old + β F when the history holds fewer than 2 entries, exactly
     /// like the CPU.
     ///
     /// @param iter Zero-based SCF iteration index (selects the ring slot).
-    void mix(int iter);
+    void mix(int iter, const int* step = nullptr);
+    const double* reduce_device(double vol_bohr);
+    const double* reduce_spin_device(double vol_bohr);
 
     /// @brief Device reductions producing every per-iteration scalar.
     ///
@@ -303,7 +303,8 @@ class DeviceDensity {
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count);
+                     const cufftDoubleComplex* input, int count,
+                     const int* step);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;
@@ -317,6 +318,7 @@ class DeviceDensity {
     FFTPlan3D fft_;    ///< Base density/band grid, never resized by XC.
     FFTPlan3D xc_fft_; ///< CPU-matched private padded XC quadrature.
     cublasHandle_t blas_ = nullptr;
+    unsigned char* d_blas_work_ = nullptr;
 
     // Density-sphere arrays (ng0_)
     int* d_h_ = nullptr;
@@ -344,8 +346,8 @@ class DeviceDensity {
     cufftDoubleComplex* d_res_hist_ = nullptr;
     cufftDoubleComplex* d_rho_hist_ = nullptr;
     cufftDoubleComplex* d_gram_ = nullptr; ///< depth_ × depth_, column-major.
-    // Fixed host upload storage outlives asynchronous copies; teardown drains stream.
-    std::vector<double> host_coefficients_;
+    double* d_bordered_ = nullptr;
+    int* d_retained_ = nullptr;
     double* d_coeff_ = nullptr; ///< depth_ mixing coefficients.
 
     // Grids

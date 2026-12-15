@@ -271,7 +271,8 @@ TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder) {
 }
 
 // ── Pulay mixing parity, including the ring wrap ─────────────────────────
-TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
+void compare_pulay_history(bool device_index) {
+    SCOPED_TRACE(device_index);
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
@@ -294,6 +295,9 @@ TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
     // partially-filled Pulay branch (t = 1, 2) and the wrapped ring
     // (t = 3, 4), which is where the slot ↔ history-index mapping can go
     // wrong without ever tripping a shorter test.
+    int* step = nullptr;
+    if (device_index)
+        ASSERT_EQ(cudaMalloc(&step, sizeof(int)), cudaSuccess);
     for (int t = 0; t < 5; ++t) {
         const std::vector<double> synth = synth_accumulation(nr, t);
 
@@ -307,7 +311,11 @@ TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
                              cudaMemcpyHostToDevice),
                   cudaSuccess);
         den.collect();
-        den.mix(t);
+        if (device_index)
+            ASSERT_EQ(cudaMemcpyAsync(step, &t, sizeof(int),
+                                      cudaMemcpyHostToDevice, den.stream()),
+                      cudaSuccess);
+        den.mix(device_index ? 0 : t, step);
         den.fetch_g(GField::rho, dev.data());
 
         double ref_max = 0;
@@ -324,7 +332,14 @@ TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
                 << "mixed rho(G) mismatch at t=" << t << " ig=" << i;
     }
 
+    if (device_index)
+        ASSERT_EQ(cudaFree(step), cudaSuccess);
     EXPECT_GT(max_abs(dev), 0.0);
+}
+
+TEST(DeviceDensity, MixMatchesCpuPulayThroughHistoryWrap) {
+    compare_pulay_history(false);
+    compare_pulay_history(true);
 }
 
 // ── Fused reductions vs iteration_energy / ConvergenceCheck ──────────────

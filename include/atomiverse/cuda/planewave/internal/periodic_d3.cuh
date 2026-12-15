@@ -8,10 +8,18 @@
 #include <span>
 
 namespace ATV::cuda::pw::internal {
+// Borrowed on the producing stream until the owning correction is destroyed.
+struct D3DeviceView {
+    const double* values =
+        nullptr; // energy, six virials, 3N forces (atomic units)
+    const int* error = nullptr;
+};
+
 class PeriodicD3 {
   public:
     PeriodicD3(const cpu::Frame&, ATV::pw::D3Damping, bool, cudaStream_t);
     ~PeriodicD3();
+    D3DeviceView device_view() const;
     void publish(cuda::Frame&, bool forces, bool stress, bool energy);
     std::span<const double> retrieve(bool forces, bool stress);
 
