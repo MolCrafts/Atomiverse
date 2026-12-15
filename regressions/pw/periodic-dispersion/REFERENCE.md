@@ -592,3 +592,66 @@ Maximum errors across both backends against live QE were below
 force component and all six stress components. CUDA–CPU differences
 were below 1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³.
 All pair and three-body corrections passed against live and archived pins.
+
+### A100 atomic density and local potential, round 6
+
+Tack profile `c-d5429519-41e` measured 210.9 ms in host problem
+assembly for dimer BJ+ATM and 141.0 ms for water BJ+ATM. Projected
+diagonalization took 153.4 ms and 37.2 ms respectively. The assembly
+interval includes the basis and initial fields. It does not isolate the
+radial integrals.
+
+The CUDA setup now computes the local potential and atomic seed in one
+pass over each species' radial mesh. This combines the screened local
+transform described in round 4 with the atomic superposition used in
+QE 7.6 `PW/src/atomic_rho.f90` (`atomic_rho`). For species s, define
+\(S_s(G)=\sum_{a\in s}\exp(-iG\cdot R_a)\). With Simpson weights
+\(w_{si}\) including the radial Jacobian, the input PP_RHOATOM samples
+\(p_{si}\) already include \(4\pi r_i^2\). Then
+
+\[
+ Q_s(g)=\sum_i w_{si}p_{si}j_0(gr_i),\quad
+ \rho(G)=\frac{N_e\sum_s S_s(G)Q_s(|G|)}
+ {\Omega\sum_s S_s(0)Q_s(0)},\quad
+ V_{\rm loc}(G)=\sum_s S_s(G)V_s(|G|).
+\]
+
+A species without PP_RHOATOM contributes its valence only at zero.
+The CPU quadrature supplies the finite local term and total seed charge
+at zero. For a vanishing total seed charge the zero mode is set to
+\(N_e/\Omega\) and other modes keep their unscaled superposition.
+
+One CUDA block evaluates both sums per run of exactly equal radii.
+The same \(j_0\) feeds the local and charge reductions. The structure
+factor is applied to both fields in mode order on the density stream.
+For M samples, S runs, N modes and A atoms of one species, the work is
+O(MS + AN) with O(M + N) scratch. The CPU SCF still uses the original
+host quadrature. Neither the Davidson solver nor the D3 terms change.
+
+Tack job `c-68fe3c9a-59d` paired the unchanged CUDA probe from
+`220fc8a46` with the new build on one A100. Both ran against the same
+fresh QE 7.6 pins with one MPI rank, one OpenMP thread and one OpenBLAS
+thread. CUDA order alternated each pass. Seconds below are the best of
+three complete passes after warm-up. Atomiverse times cover the public
+forces call including setup and stress.
+
+| Decks | QE 7.6 | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 118.2512 | 21.1227 | 7.0253 | 5.6686 |
+| Five dimers | 40.5081 | 15.0777 | 3.8142 | 2.7154 |
+| Original 20 | 159.0716 | 36.2248 | 10.8395 | 8.4349 |
+| All 23 including skew cells | 175.5584 | 41.1506 | 12.0725 | 9.4071 |
+
+On the original 20, CUDA was 1.29x faster than before, 4.29x faster
+than CPU and 18.86x faster than QE. CPU was 4.39x faster than QE.
+All 23 decks met the individual targets. The smallest margin was on
+dense-zero, where CUDA was 2.25x faster than CPU.
+
+The 17 requested tests and 32 tests in the expanded selection passed
+(one overlap). In `c-f1062e94-6df`, omitting the density Bessel factor
+failed the analytic seed test and restoring it passed. All 23 archived
+input sets matched. Across both backends the largest absolute errors
+against live QE were below 1.801e-6 Ha, 8.552e-6 Ha/Bohr and
+8.716e-6 eV/Å³. CUDA–CPU differences were below 1.280e-8 Ha,
+5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. All pair and three-body
+correction checks passed against live and archived pins.

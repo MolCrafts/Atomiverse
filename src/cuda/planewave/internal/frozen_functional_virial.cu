@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <thrust/device_vector.h>
 namespace ATV::cuda::pw::internal {
 namespace dev = ::ATV::cuda::pw::internal;
 namespace host = ::ATV::cpu::pw::internal;
@@ -34,16 +35,27 @@ struct LocalShell {
     int begin, end;
 };
 
+// QE upflib/simpsn.f90 (simpson), including the even endpoint correction.
+double radial_weight(const host::NcPotentialData& nc, size_t i) {
+    const auto n = nc.r.size();
+    double w = i == 0 || i + 1 == n ? 1 : (i % 2 ? 4 : 2);
+    if (n % 2 == 0 && i + 3 >= n)
+        w += i + 3 == n ? -.25 : (i + 2 == n ? 1 : .25);
+    return nc.rab[i] * w / 3;
+}
+
 // One block per equal-radius run. The weighted samples contain the screened
 // local potential times the radial Jacobian and Simpson coefficients.
+template <bool Seed>
 __global__ void local_fourier_shells(const LocalShell* shells,
                                      const double2* samples, size_t count,
                                      double z, double prefactor, double zero,
-                                     double* values, double* slopes) {
+                                     double* values, double* slopes,
+                                     const double* charge, double charge_zero) {
     const auto shell = shells[blockIdx.x];
     const double g = shell.g, g2 = g * g;
-    double value = zero, slope = 0;
-    if (g2 >= 1e-16) {
+    double value = zero, slope = Seed ? charge_zero : 0;
+    if (g2 >= 1e-16 || (Seed && g > 0)) {
         double v = 0, dv = 0;
         for (size_t i = threadIdx.x; i < count; i += block) {
             const auto sample = samples[i];
@@ -61,7 +73,10 @@ __global__ void local_fourier_shells(const LocalShell* shells,
                 j1 = (j0 - cs) / x;
             }
             v += sample.y * j0;
-            dv -= sample.y * sample.x * j1;
+            if constexpr (Seed)
+                dv += charge[i] * j0;
+            else
+                dv -= sample.y * sample.x * j1;
         }
         using Sum = cub::BlockReduce<double, block>;
         __shared__ Sum::TempStorage v_storage, dv_storage;
@@ -69,8 +84,12 @@ __global__ void local_fourier_shells(const LocalShell* shells,
         const double derivative = Sum(dv_storage).Sum(dv);
         if (!threadIdx.x) {
             const double screen = z * exp(-g2 / 4);
-            value = prefactor * (integral - screen / g2);
-            slope = prefactor * (derivative + screen * (.5 + 2 / g2) / g);
+            if (g2 >= 1e-16)
+                value = prefactor * (integral - screen / g2);
+            if constexpr (Seed)
+                slope = derivative;
+            else
+                slope = prefactor * (derivative + screen * (.5 + 2 / g2) / g);
         }
     }
     if (!threadIdx.x)
@@ -80,6 +99,18 @@ __global__ void local_fourier_shells(const LocalShell* shells,
                 slopes[i] = slope;
         }
 }
+__global__ void add_species(int count, const double2* phase, const double* v,
+                            const double* rho, cufftDoubleComplex* local,
+                            cufftDoubleComplex* density) {
+    const int i = blockIdx.x * block + threadIdx.x;
+    if (i < count) {
+        local[i].x += v[i] * phase[i].x;
+        local[i].y += v[i] * phase[i].y;
+        density[i].x += rho[i] * phase[i].x;
+        density[i].y += rho[i] * phase[i].y;
+    }
+}
+
 __global__ void add_ionic(double* F, const double* ionic, int n) {
     int i = blockIdx.x * block + threadIdx.x;
     if (i < 3 * n)
@@ -131,6 +162,87 @@ __global__ void publish_candidate(cuda::Frame target, const double* F,
     }
 }
 } // namespace
+
+// The two atomic transforms use the same j0(Gr). Retain the CPU finite
+// parts at G=0, including the uniform share of species without PP_RHOATOM.
+void DeviceDensity::seed_atomic_fields(const host::GVectorList& modes,
+                                       const host::PWIons& ions) {
+    std::vector<LocalShell> shells;
+    for (int i = 0; i < ng0_; ++i) {
+        const double g = modes.g[i].norm();
+        require(std::isfinite(g), "nonfinite density momentum");
+        if (shells.empty() || shells.back().g != g)
+            shells.push_back({g, i, i + 1});
+        else
+            ++shells.back().end;
+    }
+    std::vector<double> zero;
+    double total = 0;
+    for (const auto& species : ions.species) {
+        const auto& nc = *species;
+        zero.push_back(nc.rho_atom.empty() ? nc.z_val
+                                           : nc.integrate_radial(nc.rho_atom));
+    }
+    for (auto kind : ions.atom_species)
+        total += zero.at(kind);
+    const bool rescale = std::abs(total) > 1e-16;
+    const double factor = (rescale ? ions.n_elec / total : 1.) / omega_;
+
+    thrust::device_vector<LocalShell> runs(shells.begin(), shells.end());
+    thrust::device_vector<double> local(ng0_), density(ng0_);
+    thrust::device_vector<double2> phase(ng0_);
+    auto ptr = [](auto& v) { return thrust::raw_pointer_cast(v.data()); };
+    const auto bytes = ng0_ * sizeof(cufftDoubleComplex);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_V_loc_G_, 0, bytes, stream_));
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_rho_G_, 0, bytes, stream_));
+    for (size_t kind = 0; kind < ions.species.size(); ++kind) {
+        const auto& nc = *ions.species[kind];
+        std::vector<double2> structure(ng0_);
+        bool present = false;
+        for (size_t atom = 0; atom < ions.positions.size(); ++atom) {
+            if (ions.atom_species[atom] != kind)
+                continue;
+            present = true;
+            for (int i = 0; i < ng0_; ++i) {
+                const double a = modes.g[i].dot(ions.positions[atom]);
+                structure[i].x += std::cos(a);
+                structure[i].y -= std::sin(a);
+            }
+        }
+        if (!present)
+            continue;
+        const double v0 = host::nc_vloc_fourier_value(nc, 0, omega_);
+        std::vector<double2> samples;
+        std::vector<double> charge;
+        for (size_t i = 0; i < nc.r.size(); ++i) {
+            const double r = nc.r[i], w = radial_weight(nc, i);
+            const double a = r * (r * nc.v_loc[i] + nc.z_val * std::erf(r));
+            samples.push_back({r, a * w});
+            charge.push_back(nc.rho_atom.empty() ? 0
+                                                 : nc.rho_atom[i] * w * factor);
+        }
+        thrust::device_vector<double2> radial(samples.begin(), samples.end());
+        thrust::device_vector<double> rho(charge.begin(), charge.end());
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ptr(phase), structure.data(),
+                                       ng0_ * sizeof(double2),
+                                       cudaMemcpyHostToDevice, stream_));
+        local_fourier_shells<true><<<shells.size(), block, 0, stream_>>>(
+            ptr(runs), ptr(radial), samples.size(), nc.z_val, 4 * M_PI / omega_,
+            v0, ptr(local), ptr(density), ptr(rho),
+            rescale ? zero[kind] * factor : 0.);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        add_species<<<(ng0_ + block - 1) / block, block, 0, stream_>>>(
+            ng0_, ptr(phase), ptr(local), ptr(density), d_V_loc_G_, d_rho_G_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+    if (!rescale) {
+        const double uniform = ions.n_elec / omega_;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, &uniform, sizeof(double),
+                                       cudaMemcpyHostToDevice, stream_));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
+    }
+}
+
 namespace {
 __global__ void certificate_kernel(
     const FrozenOperatorVirial* terms, const double* force,
@@ -697,22 +809,19 @@ struct FrozenFunctionalWorkspace::Impl {
                 const auto n = nc.r.size();
                 samples.reserve(n);
                 for (size_t i = 0; i < n; ++i) {
-                    // QE upflib/simpsn.f90 (simpson), including the even
-                    // endpoint correction in NcPotentialData::integrate_radial.
-                    double w = i == 0 || i + 1 == n ? 1 : (i % 2 ? 4 : 2);
-                    if (n % 2 == 0 && i + 3 >= n)
-                        w += i + 3 == n ? -.25 : (i + 2 == n ? 1 : .25);
                     const double r = nc.r[i];
                     const double a =
                         r * (r * nc.v_loc[i] + nc.z_val * std::erf(r));
-                    samples.push_back({r, a * nc.rab[i] * w / 3});
+                    samples.push_back({r, a * radial_weight(nc, i)});
                 }
                 const auto offset = kind * ng0;
                 const auto* radial = upload(samples);
-                local_fourier_shells<<<shells.size(), block, 0, stream>>>(
-                    runs, radial, n, nc.z_val,
-                    4 * 3.14159265358979323846 / ions.vol_bohr, zero,
-                    values + offset, slopes ? slopes + offset : nullptr);
+                local_fourier_shells<false>
+                    <<<shells.size(), block, 0, stream>>>(
+                        runs, radial, n, nc.z_val,
+                        4 * 3.14159265358979323846 / ions.vol_bohr, zero,
+                        values + offset, slopes ? slopes + offset : nullptr,
+                        nullptr, 0.);
                 ATV_CUDA_CHECK(cudaGetLastError());
             }
             nonlocal = {qview,

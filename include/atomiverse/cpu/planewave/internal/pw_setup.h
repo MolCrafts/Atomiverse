@@ -122,6 +122,11 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
                          const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
 
+/// Assemble geometry, modes and k-point operators for device-side seeding.
+/// The local potential and atomic density are left empty.
+void setup_pw_basis(const cpu::Frame& frame, NcProviders potentials,
+                    double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws);
+
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,
 ///        atomic wavefunctions and the initial density.

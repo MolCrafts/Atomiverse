@@ -12,8 +12,8 @@
 /// rebinds to the wavefunction sphere around every band solve.
 ///
 /// After construction the host `PWWorkspace` arrays (rho_G, V_H_G, V_xc_G,
-/// V_eff_r, …) are NEVER updated again: the host copies hold the initial
-/// atomic density only. The host side of the loop may read `ws` solely for
+/// V_eff_r, …) are NEVER updated again: device seeding leaves the host
+/// density empty. The host side of the loop may read `ws` solely for
 /// per-k table binding and for `ws.E_xc` (written back from `reduce()` so the
 /// shared `log_iteration_energy` formatter keeps working).
 ///
@@ -85,7 +85,7 @@ class DeviceDensity {
         double e_h = 0;      ///< Ω Σ_G ½ Re[ρ*(G) V_H(G)] [Hartree].
         double e_xc_int = 0; ///< Ω Σ_G Re[ρ*(G) V_xc(G)] [Hartree].
         double e_loc = 0;    ///< Ω Σ_G Re[ρ*(G) V_loc(G)] [Hartree].
-        double resid = 0;    ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
+        double resid = 0; ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
     };
 
     /// @brief Allocate and seed every density-side device buffer.
@@ -109,6 +109,8 @@ class DeviceDensity {
     /// @param n_beta      Occupied ↓ bands (spin path only; may be 0).
     /// @param n_elec      Valence electron count used for the spin seed.
     /// @param borrowed_stream Parent execution stream; null creates an owned one.
+    /// @param ions Compute both atomic fields on device when supplied in place
+    ///             of host local potential and density arrays.
     /// @throws std::invalid_argument if `pulay_depth < 1`, the problem has
     ///         an empty G-sphere / FFT grid, or `xc` has no device kernel.
     /// @throws std::runtime_error on any CUDA / cuFFT / cuBLAS failure.
@@ -116,7 +118,8 @@ class DeviceDensity {
                   std::span<const std::complex<AccReal>> initial_density,
                   double mix_beta, int pulay_depth, cpu::xc::XCType xc,
                   bool spin_polarized = false, int n_alpha = 0, int n_beta = 0,
-                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr);
+                  int n_elec = 0, cudaStream_t borrowed_stream = nullptr,
+                  const cpu::pw::internal::PWIons* ions = nullptr);
     ~DeviceDensity();
     DeviceDensity(const DeviceDensity&) = delete;
     DeviceDensity& operator=(const DeviceDensity&) = delete;
@@ -300,6 +303,9 @@ class DeviceDensity {
     cudaStream_t stream() const { return stream_; }
 
   private:
+    void seed_atomic_fields(const cpu::pw::internal::GVectorList& modes,
+                            const cpu::pw::internal::PWIons& ions);
+
     void free_all();
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
@@ -368,7 +374,7 @@ class DeviceDensity {
     double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
     cufftDoubleComplex* d_sph_ = nullptr; ///< ng0_ G-sphere staging
                                           ///< (i·G_d·ρ and flux_d(G)).
-    double* d_grad_x_r_ = nullptr;        ///< ∂ρ/∂x or ∂ρ_α/∂x → flux.
+    double* d_grad_x_r_ = nullptr; ///< ∂ρ/∂x or ∂ρ_α/∂x → flux.
     double* d_grad_y_r_ = nullptr;
     double* d_grad_z_r_ = nullptr;
     double* d_div_r_ = nullptr;       ///< ∇·flux (restricted or α).

@@ -3,7 +3,7 @@
 /// @brief cuda::pw::PW — GPU plane-wave SCF method object.
 ///
 /// Mirrors the CPU SCF loop in src/cpu/planewave/pw_solver.cpp stage for
-/// stage. Problem assembly (`setup_pw_problem`) and the per-k table binding
+/// stage. Problem assembly (`setup_pw_basis`) and the per-k table binding
 /// stay on the host — they are geometry work, not per-iteration work. Both
 /// halves of the iteration are device-resident:
 ///
@@ -34,9 +34,9 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
-#include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
+#include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_stress.cuh"
 #include "atomiverse/electronic/smearing.h"
@@ -360,8 +360,8 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame,
                                 cpu::pw::internal::PWSetup& prob,
                                 cpu::pw::internal::PWWorkspace& ws) const {
     // ── Shared problem assembly (identical to the CPU backend) ──
-    cpu::pw::internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh,
-                                        prob, ws);
+    cpu::pw::internal::setup_pw_basis(frame, potentials, ecut_ry, k_mesh, prob,
+                                      ws);
 
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     const int n_elec = prob.ions.n_elec;
@@ -443,14 +443,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     result_.n_kpts = n_kpts;
     result_.n_kpts_local = n_kpts;
 
-    // Device state: one-time H2D of the geometry-constant G-sphere tables and
-    // the atomic ρ(G) seed, then nothing scientific leaves the GPU. Density
+    // Device state: upload the geometry-constant G-sphere tables and form
+    // the atomic ρ(G) seed on device, then nothing scientific leaves the GPU. Density
     // borrows the execution owner's stream; the band solver uses it too,
     // so all SCF stages and final publication stay ordered on that stream.
-    internal::DeviceDensity den(prob.grid(), ws.density().total, mix_beta,
-                                pulay_depth, xc, spin_polarized, n_alpha,
-                                n_beta, n_elec,
-                                static_cast<cudaStream_t>(ctx.stream));
+    internal::DeviceDensity den(
+        prob.grid(), {}, mix_beta, pulay_depth, xc, spin_polarized, n_alpha,
+        n_beta, n_elec, static_cast<cudaStream_t>(ctx.stream), &prob.ions);
     internal::DeviceBandSolver solver(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands,
                                       den.stream(), 0.1 * tol);
     std::unique_ptr<internal::PeriodicD3> dispersion;
@@ -482,7 +481,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (!committed && stress_out)
             for (int lane = 0; lane < 6; ++lane)
                 (*stress_out)[lane] += correction[1 + lane]
-                                       * units::kHartreeInEv / frame.box.volume();
+                                       * units::kHartreeInEv
+                                       / frame.box.volume();
         return publication;
     };
     solver.bind_grids(den.density_accumulator(), den.effective_potential());

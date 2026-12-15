@@ -378,7 +378,8 @@ DeviceDensity::DeviceDensity(
     cpu::pw::internal::PWGridView grid,
     std::span<const std::complex<AccReal>> initial_density, double mix_beta,
     int pulay_depth, cpu::xc::XCType xc, bool spin_polarized, int n_alpha,
-    int n_beta, int n_elec, cudaStream_t borrowed_stream)
+    int n_beta, int n_elec, cudaStream_t borrowed_stream,
+    const cpu::pw::internal::PWIons* ions)
     : ng0_(grid.modes.count()),
       nr_(grid.modes.nx * grid.modes.ny * grid.modes.nz),
       nc_((grid.modes.nx / 2 + 1) * grid.modes.ny * grid.modes.nz),
@@ -403,8 +404,9 @@ DeviceDensity::DeviceDensity(
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: the assembled problem has an "
             "empty density G-sphere or FFT grid");
-    if (grid.local_potential.size() != std::size_t(ng0_)
-        || initial_density.size() != std::size_t(ng0_))
+    const auto host_count = ions ? 0 : std::size_t(ng0_);
+    if (grid.local_potential.size() != host_count
+        || initial_density.size() != host_count)
         throw std::invalid_argument(
             "PW device density: inconsistent input modes");
     if (spin_ && ng0_ > std::numeric_limits<int>::max() / 2)
@@ -535,12 +537,17 @@ DeviceDensity::DeviceDensity(
                                        cudaMemcpyHostToDevice, stream_));
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_g2_, g2.data(), ng * sizeof(double),
                                        cudaMemcpyHostToDevice, stream_));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(d_V_loc_G_, grid.local_potential.data(),
-                                       ng * sizeof(cufftDoubleComplex),
-                                       cudaMemcpyHostToDevice, stream_));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, initial_density.data(),
-                                       ng * sizeof(cufftDoubleComplex),
-                                       cudaMemcpyHostToDevice, stream_));
+        if (ions) {
+            seed_atomic_fields(gv, *ions);
+        } else {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(d_V_loc_G_,
+                                           grid.local_potential.data(),
+                                           ng * sizeof(cufftDoubleComplex),
+                                           cudaMemcpyHostToDevice, stream_));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, initial_density.data(),
+                                           ng * sizeof(cufftDoubleComplex),
+                                           cudaMemcpyHostToDevice, stream_));
+        }
 
         if (spin_) {
             // Seed ρ_↑ / ρ_↓ by splitting the atomic total density (CPU twin).

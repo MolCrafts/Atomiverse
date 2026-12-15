@@ -446,6 +446,35 @@ TEST(DeviceDensity, ReduceIsBitwiseReproducible) {
 // Density owns a non-default stream, which the band solver can borrow so
 // both SCF halves share one serial chain (the borrowing side is tested in
 // test_device_solver.cu). Physics-free: only the handle.
+TEST(DeviceDensity, ConstructorSeedsAtomicFieldsOnDevice) {
+    cpupw::PWSetup prob;
+    cpupw::PWWorkspace ws;
+    build_problem(prob, ws);
+    // A single occupied radial sample gives a normalized sinc transform.
+    auto nc = std::make_shared<cpupw::NcPotentialData>(*prob.ions.species[0]);
+    const auto mid = nc->r.size() / 2;
+    nc->rho_atom.assign(nc->r.size(), 0.);
+    nc->rho_atom[mid] = 1.;
+    prob.ions.species[0] = nc;
+    const double volume = prob.ions.vol_bohr;
+    DeviceDensity den({prob.gv0, {}, volume}, {}, kMixBeta, kDepth,
+                      XCType::LSDA, false, 0, 0, prob.ions.n_elec, nullptr,
+                      &prob.ions);
+    std::vector<std::complex<double>> v(prob.gv0.count()), rho(v.size());
+    den.fetch_g(GField::v_loc, v.data());
+    den.fetch_g(GField::rho, rho.data());
+    for (size_t i = 0; i < v.size(); ++i) {
+        const auto& g = prob.gv0.g[i];
+        const double x = g.norm() * nc->r[mid];
+        const auto phase = 1. + std::polar(1., -g.dot(prob.ions.positions[1]));
+        const auto expected = (x ? std::sin(x) / x : 1.) * phase
+                              * (prob.ions.n_elec / (2 * volume));
+        // FP64 block reductions and libdevice trigonometry.
+        EXPECT_LT(std::abs(rho[i] - expected), 1e-12);
+        EXPECT_LT(std::abs(v[i] - prob.V_loc_G[i]), 1e-12);
+    }
+}
+
 TEST(DeviceDensity, ConstructorCreatesNonDefaultStream) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
