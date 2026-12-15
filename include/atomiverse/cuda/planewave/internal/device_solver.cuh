@@ -268,7 +268,9 @@ class DeviceBandSolver {
                                    const double* occupations, double volume);
 
   private:
-    void initialize_panel(int rounds, bool reuse_ritz = false);
+    void initialize_panel(int rounds, bool reuse_ritz = false,
+                          const FermiState* scf = nullptr, int budget = 0,
+                          double density_tolerance = 0.);
     void enqueue_solve(int max_iter, bool reuse_ritz = false);
     void enqueue_norms(FinalBandDestination out);
     FinalBandStatus retrieve_norms(FinalBandDestination out);

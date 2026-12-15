@@ -130,7 +130,7 @@ __global__ void k_safe_reciprocal(const double* __restrict__ norm,
 
 struct DavidsonState {
     int active, previous, destination, failure, remaining;
-    bool frozen;
+    bool frozen, certified, warm;
 };
 
 __device__ double fermi_fraction(double argument) {
@@ -200,8 +200,24 @@ __global__ void fill_closed_shell(const double* spectrum, double* occupations,
         state->failure = 1;
 }
 
-__global__ void initialize(DavidsonState* state, int initial, int rounds) {
-    *state = {initial, initial, -1, 0, rounds, false};
+__global__ void initialize(DavidsonState* state, int initial, int rounds,
+                           const FermiState* scf, int bands, int budget,
+                           double density_tolerance) {
+    // A vanishing preconditioned direction or exhausted sweep budget alone
+    // does not certify the occupied panel. Always finish from the full seed.
+    const bool warm = scf && scf->iterations && scf->iterations + 1 < budget
+                      && scf->residual >= density_tolerance && state->certified
+                      && !state->failure;
+    const int count = warm ? bands : initial;
+    *state = {count, count, -1, 0, rounds, false, false, warm};
+}
+
+__global__ void seed_panel(const DavidsonState* state, int ng,
+                           const cuDoubleComplex* seed,
+                           const cuDoubleComplex* ritz, cuDoubleComplex* basis) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < state->active * ng)
+        basis[i] = state->warm ? ritz[i] : seed[i];
 }
 
 __global__ void restart_panel(const DavidsonState* state, int ng, int bands,
@@ -220,6 +236,8 @@ __global__ void restart_panel(const DavidsonState* state, int ng, int bands,
 __global__ void prepare_expansion(DavidsonState* state, int ng, int bands,
                                   int capacity, const double* roots,
                                   cuDoubleComplex* projection) {
+    if (!threadIdx.x)
+        state->certified = true;
     if (capacity < ng && state->active + bands > capacity) {
         // Restart in the orthonormal Ritz basis, X†(V†HV)X = diag(epsilon).
         for (int i = threadIdx.x; i < bands * bands; i += blockDim.x) {
@@ -244,8 +262,9 @@ __global__ void check_projection(const DavidsonState* panel,
         state->failure = panel->failure;
 }
 
-__global__ void finish_iteration(FermiState* state, const double* terms,
-                                 double ewald, double tolerance, int budget,
+__global__ void finish_iteration(FermiState* state, const DavidsonState* panel,
+                                 const double* terms, double ewald,
+                                 double tolerance, int budget,
                                  cudaGraphConditionalHandle handle) {
     state->previous = state->energy;
     state->energy = state->band - 2 * terms[1] - terms[2] + terms[1] + terms[0]
@@ -254,8 +273,10 @@ __global__ void finish_iteration(FermiState* state, const double* terms,
     ++state->iterations;
     if (!isfinite(state->energy) || !isfinite(state->residual))
         state->failure = 1;
-    state->converged =
-        !state->failure && state->iterations > 2 && state->residual < tolerance;
+    // A small residual in an invariant excited subspace is insufficient.
+    // Confirm the occupied solution with the original seed on the next step.
+    state->converged = !state->failure && !panel->warm && state->iterations > 2
+                       && state->residual < tolerance;
     cudaGraphSetConditional(handle, !state->failure && !state->converged
                                         && state->iterations < budget);
 }
@@ -492,6 +513,8 @@ __global__ void commit_ritz(const DavidsonState* state, int ng, int bands,
 __device__ void select_direction(const double* norms, DavidsonState* state,
                                  int capacity, double tolerance) {
     state->destination = -1;
+    if (!(norms[0] <= tolerance))
+        state->certified = false;
     if (state->failure || state->frozen || state->active == capacity)
         return;
     if (!isfinite(norms[0]) || !isfinite(norms[1]) || !isfinite(norms[2])) {
@@ -1251,7 +1274,9 @@ void DeviceBandSolver::enqueue_solve(int max_iter, bool reuse_ritz) {
             enqueue_sweep();
 }
 
-void DeviceBandSolver::initialize_panel(int max_iter, bool reuse_ritz) {
+void DeviceBandSolver::initialize_panel(int max_iter, bool reuse_ritz,
+                                        const FermiState* scf, int budget,
+                                        double density_tolerance) {
     const int ng = ng_, nb = n_bands_;
 
     // At the derivative boundary the potential has just been refreshed from
@@ -1264,7 +1289,8 @@ void DeviceBandSolver::initialize_panel(int max_iter, bool reuse_ritz) {
     const int rounds = initial == ng ? 1 : std::min(max_iter, 40);
     const int capacity = std::min(ng, std::max(n_sub0_, 8 * nb));
     auto* state = reinterpret_cast<DavidsonState*>(d_state_);
-    initialize<<<1, 1, 0, stream_>>>(state, initial, rounds);
+    initialize<<<1, 1, 0, stream_>>>(state, initial, rounds, scf, nb, budget,
+                                      density_tolerance);
     ATV_CUDA_CHECK(cudaMemsetAsync(
         d_projection_, 0, size_t(capacity) * capacity * sizeof(cuDoubleComplex),
         stream_));
@@ -1273,15 +1299,23 @@ void DeviceBandSolver::initialize_panel(int max_iter, bool reuse_ritz) {
                                        * sizeof(cufftDoubleComplex),
                                    stream_));
     const auto bytes = static_cast<size_t>(ng) * sizeof(cufftDoubleComplex);
-    if (!reuse_ritz)
+    if (!reuse_ritz && !scf)
         ATV_CUDA_CHECK(cudaMemsetAsync(d_ritz_, 0, nb * bytes, stream_));
     ATV_CUDA_CHECK(
         cudaMemsetAsync(d_spectrum_, 0, nb * sizeof(double), stream_));
     ATV_CUDA_CHECK(cudaMemsetAsync(d_sub_, 0, capacity * bytes, stream_));
     ATV_CUDA_CHECK(cudaMemsetAsync(d_hsub_, 0, capacity * bytes, stream_));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, reuse_ritz ? d_ritz_ : d_sub0_,
-                                   initial * bytes, cudaMemcpyDeviceToDevice,
-                                   stream_));
+    if (scf) {
+        // The graph has fixed dimensions. Pad inactive columns with zeros
+        // and recompute both H and the projection at the new potential.
+        seed_panel<<<n_blocks(ng * initial), kBlock, 0, stream_>>>(
+            state, ng, d_sub0_, d_ritz_, d_sub_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    } else {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, reuse_ritz ? d_ritz_ : d_sub0_,
+                                       initial * bytes, cudaMemcpyDeviceToDevice,
+                                       stream_));
+    }
     for (int col = 0; col < initial;) {
         const auto offset = static_cast<size_t>(col) * ng;
         const int columns = initial - col >= nb ? nb : 1;
@@ -1375,7 +1409,10 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
         for (int spin = 0; spin < channels; ++spin) {
             if (channels == 2)
                 density.assemble_veff_spin(spin);
-            initialize_panel(40);
+            const bool recycle =
+                width == 0. && n_sub0_ >= n_bands_ && n_sub0_ < ng_;
+            initialize_panel(40, false, recycle ? state : nullptr, budget,
+                             tolerance);
             cudaGraphConditionalHandle inner;
             ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
                 &inner, body, 0, cudaGraphCondAssignDefault));
@@ -1431,8 +1468,9 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
             density.mix(0, &state->iterations);
         const double* terms = channels == 2 ? density.reduce_spin_device(volume)
                                             : density.reduce_device(volume);
-        finish_iteration<<<1, 1, 0, stream_>>>(state, terms, ewald, tolerance,
-                                               budget, outer);
+        finish_iteration<<<1, 1, 0, stream_>>>(
+            state, reinterpret_cast<DavidsonState*>(d_state_), terms, ewald,
+            tolerance, budget, outer);
         end();
     } catch (...) {
         if (capturing) {

@@ -449,3 +449,46 @@ absolute errors across both backends were below 1.790e-6 Ha,
 8.549e-6 Ha/Bohr and 8.716e-6 eV/Å³. CUDA differed from CPU by less
 than 2.514e-9 Ha, 3.290e-8 Ha/Bohr and 6.132e-9 eV/Å³. All D3
 correction differences passed, including the three-body increments.
+
+### A100 closed-shell Davidson seeds, round 2
+
+The device graph recycles the occupied Ritz panel between fixed-occupation
+Γ iterations. This changes initialization in the Davidson solve corresponding
+to QE 7.6 `KS_Solvers/Davidson/cegterg.f90` (`cegterg`). For every occupied
+column x of the last sweep require ‖Hx − εx‖₂ ≤ the band tolerance.
+Rejecting a nearly dependent search direction or reaching the iteration
+limit does not establish that bound. The device checks the original
+residual before the direction cutoff.
+
+With B occupied bands, set V = [x₁ … x_B] on eligible iterations. Copying
+the orthonormal Ritz panel costs O(G B). Recompute H_new V and V†H_new V
+using the new potential, with zero padding for the fixed graph dimensions.
+The active Jacobi problem starts at B columns, with O(B³) arithmetic per
+Jacobi sweep. The original seed is used first, after failed certification,
+on the last allowed iteration and to confirm convergence. A warm panel
+alone could solve an invariant excited subspace, so a density residual
+below tolerance after recycling triggers an independent original-seed
+iteration before acceptance. The final derivative certification is unchanged.
+
+Tack jobs `c-2bdb8e08-657` and `c-64647012-296` ran on A100 with one rank,
+one OpenMP thread and one OpenBLAS thread. Separate device timestamps on
+dimer BJ+ATM showed 326 Davidson sweeps before and 176 after. Projected
+diagonalization fell from 349.0 to 153.3 ms, direction construction from
+66.1 to 35.7 ms. The table gives seconds for the best of three complete
+passes after one warm-up, without profiling. CPU and live QE 7.6 times
+are from the after job. Both Atomiverse probes time public forces with stress.
+
+| Decks | QE | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 120.5786 | 21.1624 | 11.7069 | 10.4638 |
+| Five dimers | 41.4114 | 15.1474 | 7.5931 | 6.3674 |
+| Original 20 | 161.9987 | 36.3658 | 19.3912 | 16.8438 |
+| All 23 including skew cells | 178.7362 | 41.2879 | 21.5775 | 18.8893 |
+
+On the original 20 CUDA was 2.16x faster than CPU and 9.62x faster than
+QE. CPU was 4.45x faster than QE. All 17 scoped tests passed in both
+jobs. All 23 input hashes matched the archive. Across both backends,
+maximum absolute errors against live QE were below 1.801e-6 Ha,
+8.552e-6 Ha/Bohr and 8.716e-6 eV/Å³. CUDA differed from CPU by less than
+1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. All pair and three-body
+correction checks passed against live and archived pins.
