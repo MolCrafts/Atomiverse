@@ -66,6 +66,7 @@ def check_qe_xc(output: str, xc: str) -> str:
     if not reports or reports[-1].split()[0].upper() != xc.upper():
         raise ScientificFailure(f"Expected final QE functional {xc}, got {reports[-1:]}")
     report = reports[-1].strip()
+    # QE 7.6 XClib/qe_dft_list.f90 (iexch, icorr, igcx, igcc, imeta, imetac).
     ids = {"PW86PBE": [1, 4, 21, 4, 0, 0], "PBE": [1, 4, 3, 4, 0, 0]}
     xc = xc.upper()
     if xc == "PW86PBE" or (xc in ids and "(" in report):

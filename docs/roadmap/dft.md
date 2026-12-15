@@ -331,8 +331,16 @@ Complete-method solves stay outside unit tests: archived cases go to
 - [x] `pw-pw86pbe` CPU and CUDA accuracy at Γ with FD smearing. Si₂ RKS and skew
   H₃ UKS pass live QE 7.6 Mermin energy, every force component and all six
   analytic stress components, including matched PBE controls
-  ([pins and method](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/pbe-family/REFERENCE.md#pw86pbe-and-matched-pbe-controls)).
-  Performance qualification remains open.
+  ([pins and method](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/pbe-family/REFERENCE.md#pw86pbe-and-pbe-against-qe-76)).
+  Behaviour changes carried with it: CPU spin XC uses the restricted path's
+  2048-point block partition and ordered virial reduction; the CUDA collinear
+  FD SCF reuses each spin's stashed Ritz vectors for the density on every
+  k-mesh instead of re-solving; the CUDA Ritz cache is per spin; the CUDA
+  frozen XC virial reduces six symmetric entries with CUB block reductions;
+  Fermi–Dirac occupations follow QE's 200 cutoff while the entropy keeps
+  QE's 36 cutoff, and all smearing bisections allow 300 steps;
+  non-finite `degauss` is rejected; `forces()` then `stress()` at an equal
+  geometry and settings reuse the first call's final state.
 - [x] `pw-cpu-multispecies`: assemble NC providers by element on the
   CPU PW operator path. The skew PBE H₂O benchmark combines H GTH with
   O NC-UPF and checks energy, all nine forces and all six stresses against
