@@ -536,3 +536,59 @@ against live QE were below 1.801e-6 Ha, 8.552e-6 Ha/Bohr and
 8.716e-6 eV/Å³. The corresponding CUDA–CPU differences were below
 1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. All pair and
 three-body correction checks passed against live and archived pins.
+
+### A100 local-potential quadrature, round 4
+
+Tack profile `c-655531e4-293` measured 93.7 ms on dense BJ+ATM and
+293.3 ms on dimer BJ+ATM between k-point setup and the resident SCF
+launch. This interval includes the entire frozen force and stress
+workspace. For comparison, device timestamps measured 47.9 ms and
+153.3 ms respectively in projected diagonalization.
+
+The local contribution to QE 7.6 `PW/src/stres_loc.f90` (`stres_loc`)
+requires the radial derivative at fixed cell volume. For each species
+let \(w_i\) include the radial Jacobian and the Simpson coefficients of
+`upflib/simpsn.f90` (`simpson`), including its even-mesh correction.
+Precompute \(a_i=w_i r_i[r_i V_i+Z\operatorname{erf}(r_i)]\) once.
+With \(s=Z\exp(-g^2/4)\) and \(g=|G|>0\), the tables are
+
+\[
+ V(g)=\frac{4\pi}{\Omega}\left[\sum_i a_i j_0(gr_i)-s/g^2\right],
+ \qquad
+ V'(g)=\frac{4\pi}{\Omega}\left[-\sum_i a_i r_i j_1(gr_i)
+                  +s(1/2+2/g^2)/g\right].
+\]
+
+The second expression follows from \(j_0'=-j_1\). One CUDA block per
+run of exactly equal radii reduces both sums in double precision, sharing
+one sine and cosine evaluation per sample. Below \(gr_i=0.01\), Taylor
+series through degrees six and seven avoid cancellation. The CPU finite
+part and zero derivative remain in use for \(g^2<10^{-16}\). For M
+samples, S runs and N modes per species, the work is O(MS + N), with
+O(M + S) extra storage. Only O(M) evaluations of erf are needed.
+
+Tack jobs `c-f45d339a-198` (before) and `c-5a4de97e-bb0` (after) used
+one A100, one MPI rank, one OpenMP thread and one OpenBLAS thread.
+Times in seconds are the best of three complete passes after one warm-up.
+CPU and live QE times come from the after job. Atomiverse times cover
+the public forces call with stress, including setup.
+
+| Decks | QE 7.6 | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 120.4131 | 21.1386 | 8.6922 | 6.5667 |
+| Five dimers | 41.2626 | 15.0705 | 5.0331 | 3.5589 |
+| Original 20 | 161.8688 | 36.2271 | 14.0641 | 10.1299 |
+| All 23 including skew cells | 178.5909 | 41.1393 | 15.6738 | 11.2985 |
+
+On the original 20, CUDA was 1.39x faster than before, 3.58x faster
+than CPU and 15.98x faster than QE. CPU was 4.47x faster than QE.
+The smallest per-deck advantage was on dense-zero, where CUDA was
+2.20x faster than CPU.
+
+Both jobs passed the 17 scoped tests. The after job also passed eight
+frozen functional tests. All 23 archived input hash sets matched.
+Maximum errors across both backends against live QE were below
+1.801e-6 Ha, 8.552e-6 Ha/Bohr and 8.716e-6 eV/Å³ for energy, every
+force component and all six stress components. CUDA–CPU differences
+were below 1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³.
+All pair and three-body corrections passed against live and archived pins.

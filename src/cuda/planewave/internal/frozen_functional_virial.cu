@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
@@ -27,6 +28,57 @@ void require(bool yes, const char* why) {
 }
 void blas_check(cublasStatus_t status) {
     require(status == CUBLAS_STATUS_SUCCESS, "total prototype cuBLAS");
+}
+struct LocalShell {
+    double g;
+    int begin, end;
+};
+
+// One block per equal-radius run. The weighted samples contain the screened
+// local potential times the radial Jacobian and Simpson coefficients.
+__global__ void local_fourier_shells(const LocalShell* shells,
+                                     const double2* samples, size_t count,
+                                     double z, double prefactor, double zero,
+                                     double* values, double* slopes) {
+    const auto shell = shells[blockIdx.x];
+    const double g = shell.g, g2 = g * g;
+    double value = zero, slope = 0;
+    if (g2 >= 1e-16) {
+        double v = 0, dv = 0;
+        for (size_t i = threadIdx.x; i < count; i += block) {
+            const auto sample = samples[i];
+            const double x = g * sample.x;
+            double j0, j1;
+            if (x < .01) {
+                // Avoid cancellation in (j0 - cos(x))/x near the origin.
+                const double u = x * x;
+                j0 = 1 - u * (1. / 6 - u * (1. / 120 - u / 5040));
+                j1 = x * (1. / 3 - u * (1. / 30 - u * (1. / 840 - u / 45360)));
+            } else {
+                double sn, cs;
+                sincos(x, &sn, &cs);
+                j0 = sn / x;
+                j1 = (j0 - cs) / x;
+            }
+            v += sample.y * j0;
+            dv -= sample.y * sample.x * j1;
+        }
+        using Sum = cub::BlockReduce<double, block>;
+        __shared__ Sum::TempStorage v_storage, dv_storage;
+        const double integral = Sum(v_storage).Sum(v);
+        const double derivative = Sum(dv_storage).Sum(dv);
+        if (!threadIdx.x) {
+            const double screen = z * exp(-g2 / 4);
+            value = prefactor * (integral - screen / g2);
+            slope = prefactor * (derivative + screen * (.5 + 2 / g2) / g);
+        }
+    }
+    if (!threadIdx.x)
+        for (int i = shell.begin; i < shell.end; ++i) {
+            values[i] = value;
+            if (slopes)
+                slopes[i] = slope;
+        }
 }
 __global__ void add_ionic(double* F, const double* ionic, int n) {
     int i = blockIdx.x * block + threadIdx.x;
@@ -388,8 +440,9 @@ struct FrozenFunctionalWorkspace::Impl {
     D3DeviceView correction{};
     // Cold host sources and all readback destinations outlive release()'s drain.
     std::array<std::vector<double>, 3> G, q;
-    std::vector<double> R, slope, couplings, local_value, local_slope,
-        positions, occupation, ionic_force;
+    std::vector<double> R, slope, couplings, positions, occupation, ionic_force;
+    std::vector<LocalShell> shells;
+    std::vector<std::vector<double2>> radial_samples;
     std::vector<cufftDoubleComplex> structure;
     std::vector<dev::FrozenProjectorColumn> columns;
     std::vector<dev::FrozenProjectorSpecies> projector_species;
@@ -549,35 +602,18 @@ struct FrozenFunctionalWorkspace::Impl {
             atom_species.assign(ions.atom_species.begin(),
                                 ions.atom_species.end());
             const auto local_extent = ions.species.size() * std::size_t(ng0);
-            local_value.resize(local_extent);
-            if (need_stress) {
-                local_slope.resize(local_extent);
+            if (need_stress)
                 structure.resize(local_extent);
-            }
-            // Γ lists are sorted by |G|². Only the radial integrals are
-            // identical on a shell; phases and Cartesian factors still
-            // belong to individual modes. Never merge nearby radii.
-            AccReal previous_norm = -1;
             for (int i = 0; i < ng0; ++i) {
                 const auto& g = density_modes.g[i];
                 for (int a = 0; a < 3; ++a)
                     G[a].push_back(g[a]);
-                const auto norm = g.norm();
-                for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                    const auto j = kind * ng0 + i;
-                    if (norm == previous_norm) {
-                        local_value[j] = local_value[j - 1];
-                        if (need_stress)
-                            local_slope[j] = local_slope[j - 1];
-                        continue;
-                    }
-                    const auto jet = host::nc_vloc_fourier_jet(
-                        *ions.species[kind], norm, ions.vol_bohr);
-                    local_value[j] = jet.value;
-                    if (need_stress)
-                        local_slope[j] = jet.slope;
-                }
-                previous_norm = norm;
+                const double norm = g.norm();
+                require(std::isfinite(norm), "nonfinite density momentum");
+                if (shells.empty() || shells.back().g != norm)
+                    shells.push_back({norm, i, i + 1});
+                else
+                    shells.back().end = i + 1;
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);
@@ -645,8 +681,40 @@ struct FrozenFunctionalWorkspace::Impl {
             blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
             Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
             qview = {upload(q[0]), upload(q[1]), upload(q[2]), ng};
-            local = {upload(local_value), upload(local_slope),
-                     upload(structure), int(ions.species.size())};
+            auto* values = allocate<double>(local_extent);
+            auto* slopes =
+                need_stress ? allocate<double>(local_extent) : nullptr;
+            local = {values, slopes, upload(structure),
+                     int(ions.species.size())};
+            const auto* runs = upload(shells);
+            radial_samples.resize(ions.species.size());
+            for (size_t kind = 0; kind < ions.species.size(); ++kind) {
+                const auto& nc = *ions.species[kind];
+                // The finite G=0 part also validates the mesh and potential.
+                const double zero =
+                    host::nc_vloc_fourier_value(nc, 0, ions.vol_bohr);
+                auto& samples = radial_samples[kind];
+                const auto n = nc.r.size();
+                samples.reserve(n);
+                for (size_t i = 0; i < n; ++i) {
+                    // QE upflib/simpsn.f90 (simpson), including the even
+                    // endpoint correction in NcPotentialData::integrate_radial.
+                    double w = i == 0 || i + 1 == n ? 1 : (i % 2 ? 4 : 2);
+                    if (n % 2 == 0 && i + 3 >= n)
+                        w += i + 3 == n ? -.25 : (i + 2 == n ? 1 : .25);
+                    const double r = nc.r[i];
+                    const double a =
+                        r * (r * nc.v_loc[i] + nc.z_val * std::erf(r));
+                    samples.push_back({r, a * nc.rab[i] * w / 3});
+                }
+                const auto offset = kind * ng0;
+                const auto* radial = upload(samples);
+                local_fourier_shells<<<shells.size(), block, 0, stream>>>(
+                    runs, radial, n, nc.z_val,
+                    4 * 3.14159265358979323846 / ions.vol_bohr, zero,
+                    values + offset, slopes ? slopes + offset : nullptr);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
             nonlocal = {qview,
                         upload(R),
                         upload(slope),
