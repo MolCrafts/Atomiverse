@@ -6,6 +6,7 @@
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/internal/core_correction.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
@@ -30,6 +31,7 @@ struct PWIons {
     AccReal ew_total = 0; ///< Includes the QE G=0 term [Ha].
     AccReal vol_bohr = 0;
     int n_elec = 0;
+    CoreCorrection core; ///< NLCC terms; empty without core densities.
 };
 
 /// One owner for each k-dependent operator table. Keep separate owners for
@@ -67,7 +69,9 @@ struct PWSetup {
     PWKMesh mesh;
     int n_bands = 0;
 
-    PWGridView grid() const& { return {gv0, V_loc_G, ions.vol_bohr}; }
+    PWGridView grid() const& {
+        return {gv0, V_loc_G, ions.vol_bohr, ions.core.density()};
+    }
     PWGridView grid() const&& = delete;
     PWStrainReference strain_reference() const& {
         return {ions, gv0, mesh.kg, mesh.gv_k};

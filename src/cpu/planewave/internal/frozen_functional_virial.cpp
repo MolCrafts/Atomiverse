@@ -347,6 +347,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         scratch.fft_ny = density_modes.ny;
         scratch.fft_nz = density_modes.nz;
         scratch.omega = ions.vol_bohr;
+        scratch.core_G = ions.core.density();
         scratch.fft = std::make_unique<FFTPlan3D>(
             scratch.fft_nx, scratch.fft_ny, scratch.fft_nz);
         scratch.nr = scratch.fft->nr();
@@ -371,7 +372,13 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         else
             xc_scratch.step(scratch, functional);
         out.xc.energy_ha = scratch.E_xc;
-        unpack(xc_scratch.virial_ha(), out.xc);
+        // NLCC: the augmented point virial holds the core volume term; add
+        // the radial core strain term with the same final potential.
+        auto xc_virial = xc_scratch.virial_ha();
+        ions.core.add_virial(density_modes, ions.vol_bohr,
+                             {scratch.V_xc_G.data(), scratch.V_xc_G.size()},
+                             xc_virial);
+        unpack(xc_virial, out.xc);
         out.ionic.energy_ha = ionic.total_energy();
         unpack(ionic.virial_ha(), out.ionic);
     } catch (...) {

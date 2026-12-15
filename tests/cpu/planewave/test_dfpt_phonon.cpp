@@ -9,9 +9,24 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
+#include "cpu/planewave/internal/pw_test_helpers.h"
 
 using namespace ATV;
 using namespace cpu::pw;
+
+TEST(DfptPhonon, ComputeRejectsNonlinearCoreCorrectionBeforeScf) {
+    auto provider = std::make_shared<atv_test::planewave::SampledNc>();
+    provider->core = {1, .5, .1, 0, 0};
+    PW method{{provider}, 6., 1};
+    cpu::Frame frame;
+    try {
+        (void)DfptPhonon{}.compute(method, frame);
+        FAIL() << "NLCC response was admitted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("core correction"),
+                  std::string::npos);
+    }
+}
 
 TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork) {
     const std::array<std::array<double, 3>, 3> q{

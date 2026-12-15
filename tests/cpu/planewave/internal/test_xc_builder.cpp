@@ -572,6 +572,55 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin,
 }
 } // namespace
 
+TEST(XCBuilder, StepAddsCoreToXcInputOnly) {
+    // E_xc[ρ_v + ρ_c] equals E_xc of the summed density; ρ_v is unchanged.
+    PWWorkspace ws;
+    GVectorList modes;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    const xt::xarray<Complex> core = .5 * ws.rho_G;
+    const xt::xarray<Complex> valence = ws.rho_G;
+    ws.core_G = {core.data(), core.size()};
+    builder.step(ws, cpu::xc::XCType::PBE);
+    const auto augmented = ws.E_xc;
+    const xt::xarray<Complex> potential = ws.V_xc_G;
+    EXPECT_EQ(ws.rho_G, valence);
+    ws.core_G = {};
+    ws.rho_G = valence + core;
+    builder.step(ws, cpu::xc::XCType::PBE);
+    EXPECT_NEAR(ws.E_xc, augmented, 1e-14);
+    for (int ig = 0; ig < ws.n_g; ++ig)
+        EXPECT_NEAR(std::abs(ws.V_xc_G[ig] - potential[ig]), 0, 1e-14);
+}
+
+TEST(XCBuilder, StepSpinSplitsCoreAndKeepsValenceDoubleCounting) {
+    PWWorkspace ws;
+    GVectorList modes;
+    configure(ws, modes, 2);
+    XCBuilder builder;
+    builder.prepare(ws);
+    const auto valence = ws.rho_spin_G;
+    const xt::xarray<Complex> core = .5 * ws.rho_G;
+    ws.core_G = {core.data(), core.size()};
+    builder.step_spin(ws, cpu::xc::XCType::PBE);
+    const auto augmented = ws.E_xc;
+    AccReal contraction = 0;
+    for (int spin = 0; spin < 2; ++spin) {
+        EXPECT_EQ(ws.rho_spin_G[spin], valence[spin]);
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            contraction += ws.omega
+                           * std::real(std::conj(valence[spin][ig])
+                                       * ws.V_xc_spin_G[spin][ig]);
+    }
+    EXPECT_NEAR(ws.e_xc_int_spin, contraction, 1e-14);
+    ws.core_G = {};
+    for (int spin = 0; spin < 2; ++spin)
+        ws.rho_spin_G[spin] = valence[spin] + .5 * core;
+    builder.step_spin(ws, cpu::xc::XCType::PBE);
+    EXPECT_NEAR(ws.E_xc, augmented, 1e-14);
+}
+
 TEST(XCBuilder, StepMatchesSinglePointValueForUniformDensity) {
     for (auto type : kFunctionals) {
         SCOPED_TRACE(static_cast<int>(type));
