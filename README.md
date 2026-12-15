@@ -5,51 +5,30 @@
   </picture>
 </h1>
 
-[![CI](https://img.shields.io/github/actions/workflow/status/MolCrafts/Atomiverse/test.yml?label=CI)](https://github.com/MolCrafts/Atomiverse/actions)
-[![License](https://img.shields.io/badge/license-GPL--2.0--only-blue)](LICENSE)
-
 Atomiverse is a C++20 engine for atomistic simulation of molecules, liquids,
 and solids. Its drivers share a system representation, the `Frame`, so you can
 use the same geometry to compare energy models or reuse an evaluator in a
-dynamics or optimization workflow. Use it from C++, Python, or the
-`atomiverse` command with LAMMPS-style input.
+dynamics or optimization workflow. Use it through the C++ and Python
+interfaces or from the `atomiverse` command.
 
 [User guide](docs/user-guide/index.md) · [Examples](examples/README.md) ·
 [Tutorials](docs/tutorial/index.md) · [Backend coverage](docs/roadmap/index.md)
 
-## Build and run your first calculation
+## Run your first calculation
 
-The CPU example needs a C++20 compiler, CMake 3.18 or later, Rust, and
-OpenBLAS for BLAS and LAPACK. Clone [molpy](https://github.com/MolCrafts/molpy)
-beside Atomiverse so CMake can find its C++ bridge. For a checkout elsewhere,
-set `ATV_MOLPY_PATH`.
+Follow the [build guide](docs/user-guide/getting-started.md) to build the
+`01_rhf` example, then run it from your checkout.
 
-```bash
-git clone https://github.com/MolCrafts/molpy.git
-git clone https://github.com/MolCrafts/Atomiverse.git
-cd Atomiverse
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLA_VENDOR=OpenBLAS \
-  -DATV_BUILD_CUDA=OFF -DATV_BUILD_HIP=OFF -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON
-cmake --build build --target 01_rhf -j
+```sh
 ./build/examples/01_rhf
 ```
 
 The example runs restricted Hartree–Fock on H₂ at 0.74 Å in the STO-3G basis.
-It should converge near **−1.1168 Hartree**. You can read the complete
+It should converge near **−1.1168 Hartree**. Read the
 [C++ example](examples/cpp/01_rhf.cpp) or follow the
 [Hartree–Fock tutorial](docs/tutorial/ch02-rhf.md) to inspect the resulting orbitals.
-
-If CMake cannot locate a Homebrew installation of OpenBLAS, add
-`-DCMAKE_PREFIX_PATH="$(brew --prefix openblas)"` to the configure command.
-
-To use Python, install the interface with `pip install -e 'python/[dev,native]'`,
-then use the `config`, `compile`, and `install` stages of `python -m atomiverse`
-to build the native extension with the methods you need. The
-[Python guide](docs/user-guide/python.md) walks through that setup and links to
-runnable examples.
-
-The [build guide](docs/user-guide/getting-started.md) covers MPI, CUDA, HIP, FFTW3,
-selecting method domains, and running the CLI.
+The [Python guide](docs/user-guide/python.md) covers the bindings and runnable
+examples.
 
 ## How calculations fit together
 
@@ -61,9 +40,9 @@ interface to express either calculation, with the components that support
 your chosen method and backend.
 
 The [core concepts guide](docs/user-guide/concepts.md) explains the driver and
-component interfaces. The
-[backend guide](docs/user-guide/backend-switching.md) explains how to choose a build. The [coverage tables](docs/roadmap/index.md#backends)
-describe CPU, CUDA, and HIP support.
+component interfaces. Use the [backend guide](docs/user-guide/backend-switching.md)
+to choose a build and the [coverage tables](docs/roadmap/index.md#backends) to
+check its supported methods.
 
 ## Validation
 
