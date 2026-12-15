@@ -162,6 +162,8 @@ custom_fences = [
 [project.theme]
 name = "molcrafts"
 language = "en"
+logo = "assets/brand/atomiverse-symbol.svg"
+favicon = "assets/brand/atomiverse-symbol.svg"
 
 [project.extra.molcrafts]
 product = "atomiverse"
