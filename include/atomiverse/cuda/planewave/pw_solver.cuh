@@ -214,7 +214,6 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     void validate_components() const override {}
 
   private:
-    friend struct cpu::pw::internal::ForceBreakdown;
     void validate_members() const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
@@ -228,12 +227,10 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
         cuda::Frame& frame, int budget,
         std::vector<std::array<double, 3>>* forces_out,
-        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr,
-        cpu::pw::internal::ForceBreakdown* breakdown = nullptr);
-    PWResult& evaluate_(const cpu::Frame& geometry,
-                        std::vector<std::array<double, 3>>* forces_out,
-                        std::array<double, 6>* stress_out,
-                        cpu::pw::internal::ForceBreakdown* breakdown = nullptr);
+        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr);
+    PWResult& standalone_(const cpu::Frame& geometry,
+                          std::vector<std::array<double, 3>>* forces_out,
+                          std::array<double, 6>* stress_out);
 
     bool built_ = false;
     PWResult result_;

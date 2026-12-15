@@ -49,32 +49,35 @@ TEST(PwForces, PwForcesFromBandsContractsFullDAtNonzeroK) {
     block.k_weight = .37;
     block.coefficients = workspace.wfc;
     block.occupations = {1.8, .42, -.03};
-    ForceBreakdown parts;
-    pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
-                         setup.mesh.kb_proj_k, state, nullptr, &parts);
+    // Zero orbital density and no Ewald term: the total is the KB force.
+    const double to_ha_bohr = units::convert(1., units::Force::eVPerAngstrom,
+                                             units::Force::HartreePerBohr);
+    const auto projected = pw_forces_from_bands(
+        frame, setup.ions, grid, setup.mesh.gv_k, setup.mesh.kb_proj_k, state);
     std::vector<Vec3> moments(1, Vec3::zeros());
     nonlocal_frozen_virial(data, grid, setup.ions.positions,
                            {coefficients, block.occupations, block.k_weight},
                            setup.ions.vol_bohr, moments);
     EXPECT_THROW(pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
                                       setup.mesh.kb_proj_k, state, nullptr,
-                                      nullptr, moments),
+                                      moments),
                  std::invalid_argument);
-    ForceBreakdown fused;
-    pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k, {}, state,
-                         nullptr, &fused, std::move(moments));
+    const auto fused =
+        pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k, {},
+                             state, nullptr, std::move(moments));
     const auto applied = full_d_h(data, setup, coefficients);
     for (int axis = 0; axis < 3; ++axis) {
         double expected = 0;
         for (std::size_t lane = 0; lane < applied.size(); ++lane) {
             const auto band = lane / grid.g.size();
             const auto mode = lane % grid.g.size();
-            expected += 2 * block.k_weight * block.occupations[band]
-                        * (grid.g[mode][axis] + grid.kvec[axis])
-                        * std::imag(std::conj(applied[lane]) * coefficients[lane]);
+            expected +=
+                2 * block.k_weight * block.occupations[band]
+                * (grid.g[mode][axis] + grid.kvec[axis])
+                * std::imag(std::conj(applied[lane]) * coefficients[lane]);
         }
-        EXPECT_NEAR(parts.kb_ha_bohr.at(0)[axis], expected, 1e-12);
-        EXPECT_NEAR(fused.kb_ha_bohr.at(0)[axis], expected, 1e-12);
+        EXPECT_NEAR(projected.at(0)[axis] * to_ha_bohr, expected, 1e-12);
+        EXPECT_NEAR(fused.at(0)[axis] * to_ha_bohr, expected, 1e-12);
     }
     setup.mesh.kb_proj_k[0][0][0].beta_G.resize({1, 1});
     EXPECT_THROW(pw_forces_from_bands(frame, setup.ions, grid, setup.mesh.gv_k,
@@ -131,21 +134,8 @@ TEST(PwForces, PwForcesFromBandsKeepsTinySignedOccupationsLinear) {
         xt::xarray<C> rho;
         density.extract(ws, rho);
         state.orbital_density_G.assign(rho.begin(), rho.end());
-        ForceBreakdown parts;
-        const auto total = pw_forces_from_bands(
-            frame, p.ions, p.gv0, p.mesh.gv_k, p.mesh.kb_proj_k, state, nullptr,
-            &parts);
-        const auto local = pw_forces_from_bands(frame, p.ions, p.gv0,
-                                                p.mesh.gv_k, {}, state);
-        const auto factor = units::convert(1., units::Force::HartreePerBohr,
-                                           units::Force::eVPerAngstrom);
-        for (int axis = 0; axis < 3; ++axis) {
-            EXPECT_DOUBLE_EQ(parts.without_kb_ha_bohr.at(0)[axis] * factor,
-                             local[0][axis]);
-            EXPECT_NEAR(parts.kb_ha_bohr.at(0)[axis] * factor,
-                        total[0][axis] - local[0][axis], 1e-12);
-        }
-        return total;
+        return pw_forces_from_bands(frame, p.ions, p.gv0, p.mesh.gv_k,
+                                    p.mesh.kb_proj_k, state);
     };
     const auto zero = evaluate(0), full = evaluate(1);
     double scale = 0;

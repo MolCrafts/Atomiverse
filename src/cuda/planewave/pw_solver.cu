@@ -408,8 +408,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
               const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
               cuda::Frame& device, int budget,
               std::vector<std::array<double, 3>>* forces_out,
-              std::array<double, 6>* stress_out, cuda::Frame* force_target,
-              cpu::pw::internal::ForceBreakdown* breakdown) {
+              std::array<double, 6>* stress_out, cuda::Frame* force_target) {
     struct ClearCallbacks {
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }
@@ -473,9 +472,6 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     const bool frozen_slice = frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
-    if (breakdown && (!frozen_slice || spin_polarized))
-        throw std::invalid_argument(
-            "CUDA PW force breakdown requires restricted frozen derivatives");
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
             frame, prob.ions, prob.gv0, prob.mesh.gv_k[0], n_bands, xc,
@@ -484,8 +480,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr,
-            breakdown);
+            den.stream(), forces_out || force_target, stress_out != nullptr);
     if (use_smear)
         solver.ensure_ritz_cache();
 
@@ -852,9 +847,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (forces_out || force_target)
             legacy_force = internal::pw_forces_analytic_impl(
                 frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
-                ws.eigenvalues, cpu::pw::internal::band_residual_target(tol),
-                n_alpha, n_beta, use_smear, n_elec, smear_kind,
-                static_cast<double>(degauss_ha), mp_order, nullptr);
+                ws.eigenvalues, band_target, n_alpha, n_beta, use_smear, n_elec,
+                smear_kind, static_cast<double>(degauss_ha), mp_order, nullptr);
         frozen->commit_fallback(den, result_, legacy_force, legacy_sigma,
                                 this->borrowed_backend_ ? &device : nullptr);
         if (forces_out)
@@ -873,23 +867,21 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (forces_out || force_target) {
         auto force = internal::pw_forces_analytic_impl(
             frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
-            ws.eigenvalues, cpu::pw::internal::band_residual_target(tol),
-            spin_polarized ? n_alpha : -1, spin_polarized ? n_beta : -1,
-            use_smear, n_elec, smear_kind, static_cast<double>(degauss_ha),
-            mp_order, force_target);
+            ws.eigenvalues, band_target, spin_polarized ? n_alpha : -1,
+            spin_polarized ? n_beta : -1, use_smear, n_elec, smear_kind,
+            static_cast<double>(degauss_ha), mp_order, force_target);
         if (forces_out)
             *forces_out = std::move(force);
     }
     return DerivativePublication::ordinary;
 }
 
-PWResult& PW::evaluate_(const cpu::Frame& geometry,
-                        std::vector<std::array<double, 3>>* forces_out,
-                        std::array<double, 6>* stress_out,
-                        cpu::pw::internal::ForceBreakdown* breakdown) {
+PWResult& PW::standalone_(const cpu::Frame& geometry,
+                          std::vector<std::array<double, 3>>* forces_out,
+                          std::array<double, 6>* stress_out) {
     if (units::needs_conversion(geometry, "electronic")) {
         auto native = units::convert(geometry, "electronic");
-        return evaluate_(native, forces_out, stress_out, breakdown);
+        return standalone_(native, forces_out, stress_out);
     }
     result_ = PWResult{};
     validate_members();
@@ -912,8 +904,7 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry,
     try {
         this->setup_pass(scratch);
         evaluate_(geometry, problem, ws, occupations, this->backend_->context(),
-                  this->backend_->frame(), max_iter, forces_out, stress_out,
-                  nullptr, breakdown);
+                  this->backend_->frame(), max_iter, forces_out, stress_out);
         release_backend_();
     } catch (...) {
         if (loop_)
@@ -927,14 +918,14 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry,
     return result_;
 }
 PWResult& PW::run(const cpu::Frame& frame) {
-    return evaluate_(frame, nullptr, nullptr);
+    return standalone_(frame, nullptr, nullptr);
 }
 PWResult& PW::run(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return run(native); });
-    PWResult& res = evaluate_(frame, nullptr, nullptr);
+    PWResult& res = standalone_(frame, nullptr, nullptr);
     frame.meta.get(kEnergy) = res.energy * cpu::pw::qe_units::rydberg_to_ev;
     return res;
 }
@@ -944,7 +935,7 @@ PWResult& PW::forces(cpu::Frame& frame) {
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return forces(native); });
     std::vector<std::array<double, 3>> force;
-    evaluate_(frame, &force, nullptr);
+    standalone_(frame, &force, nullptr);
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i) {
@@ -970,7 +961,7 @@ std::array<double, 6> PW::stress(cpu::Frame& frame) {
         return result;
     }
     std::array<double, 6> sigma{};
-    evaluate_(frame, nullptr, &sigma);
+    standalone_(frame, nullptr, &sigma);
     auto& virial = frame.meta.get(kStress);
     for (std::size_t k = 0; k < sigma.size(); ++k)
         virial[k] = sigma[k] * frame.box.volume();

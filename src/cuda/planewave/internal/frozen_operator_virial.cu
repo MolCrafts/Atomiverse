@@ -373,8 +373,8 @@ __global__ void pack_moments(FrozenReciprocalView momentum,
                              FrozenBandDeviceView state,
                              cufftDoubleComplex* panel) {
     const auto size = std::size_t(momentum.count) * state.bands;
-    for (std::size_t index = blockIdx.x * block + threadIdx.x; index < size;
-         index += gridDim.x * block) {
+    for (std::size_t index = std::size_t(blockIdx.x) * block + threadIdx.x;
+         index < size; index += std::size_t(gridDim.x) * block) {
         const auto mode = index % momentum.count;
         const auto value = state.C[index];
         const double scales[]{momentum.x[mode], momentum.y[mode],
@@ -428,8 +428,8 @@ void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
             "PW nonlocal force panel exceeds cuBLAS column limit");
     const cuDoubleComplex one{1, 0}, zero{0, 0};
     const int modes = geometry.q.count;
-    pack_moments<<<blocks(std::size_t(modes) * state.bands), block, 0, stream>>>(
-        geometry.q, state, qC);
+    pack_moments<<<blocks(std::size_t(modes) * state.bands), block, 0,
+                   stream>>>(geometry.q, state, qC);
     ATV_CUDA_CHECK(cudaGetLastError());
     checked(cublasZgemm(blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count,
                         3 * state.bands, modes, &one, scratch.B, modes, qC,

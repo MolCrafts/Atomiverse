@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/internal/radial_shells.h"
 #include <cmath>
 #include <stdexcept>
 #include <vector>

@@ -1098,8 +1098,7 @@ int PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
 
 void PW::evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces_out,
-                   std::array<double, 6>* stress_out,
-                   internal::ForceBreakdown* breakdown) {
+                   std::array<double, 6>* stress_out) {
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
     run(frame);
@@ -1130,9 +1129,6 @@ void PW::evaluate_(const Frame& frame,
             && setup_->mesh.gv_k[0].kvec.norm_squared() == 0);
     const bool closed_form = stress_out && qualified_model && qualified_filling
                              && qualified_spin_occupations && setup_;
-    if (breakdown && !closed_form)
-        throw std::invalid_argument(
-            "PW force breakdown requires analytic stress");
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)
@@ -1179,7 +1175,7 @@ void PW::evaluate_(const Frame& frame,
         if (forces_out)
             forces = internal::pw_forces_from_bands(
                 frame, setup.ions, setup.gv0, setup.mesh.gv_k, {}, bands,
-                &ionic, breakdown, std::move(local_kb));
+                &ionic, std::move(local_kb));
         *stress_out = stress;
         if (forces_out)
             *forces_out = std::move(forces);

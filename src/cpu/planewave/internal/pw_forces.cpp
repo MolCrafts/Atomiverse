@@ -98,13 +98,16 @@ void accumulate_local_forces(std::span<const Vec3> positions,
 
 } // namespace
 
-/// Nonlocal KB forces for one k-point from the accepted coefficients and projector view.
-///
-/// E_nl = Σ_{b,a,lm} w_k f_b D_l |c_lm|^{2} with f_b = `occ_b` (scalar `occ`
-/// for fixed closed shell / spin, or per-band metallic occupations in
-/// \([0,2]\)), c = Σ_G β* ψ, β ∝ exp(−i q·R).
-/// F_Iα = −∂E/∂R_Iα = −Σ 2 D Re(c* ∂c/∂R_α),  ∂c/∂R_α = i Σ q_α β* ψ.
-void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors,
+// Nonlocal KB forces for one k-point (declared in pw_forces.h). The
+// force+stress path contracts the same moments in nonlocal_frozen_virial
+// (frozen_operator_virial.cpp) to reuse the virial's overlaps.
+//
+// E_nl = Σ_{b,a,lm} w_k f_b D_l |c_lm|^{2} with f_b = `occ_b` (scalar `occ`
+// for fixed closed shell / spin, or per-band metallic occupations in
+// \([0,2]\)), c = Σ_G β* ψ, β ∝ exp(−i q·R).
+// F_Iα = −∂E/∂R_Iα = −Σ 2 D Re(c* ∂c/∂R_α),  ∂c/∂R_α = i Σ q_α β* ψ.
+void accumulate_nl_forces_k(const GVectorList& modes,
+                            KBProjectorView projectors,
                             const FinalBandBlock& bands,
                             std::vector<Vec3>& F_ha_bohr) {
     if (projectors.empty())
@@ -138,42 +141,45 @@ void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors
             };
             overlaps(beta.data(), weighted.data());
             for (Index band = 0; band < nb; ++band) {
-                const AccReal scale = -2 * bands.k_weight
-                                      * bands.occupations[band] * projector.d;
+                const AccReal scale =
+                    -2 * bands.k_weight * bands.occupations[band] * projector.d;
                 for (Index channel = 0; channel < channels; ++channel)
                     weighted[band * channels + channel] *= scale;
             }
+            // One derivative panel is rebuilt per axis (O(channels·ng), cheap
+            // next to its GEMM) so the scratch stays one panel, not three.
             for (int axis = 0; axis < 3; ++axis) {
                 for (Index channel = 0; channel < channels; ++channel)
                     for (Index mode = 0; mode < ng; ++mode) {
                         const auto offset = channel * ng + mode;
-                        const auto momentum = modes.g[mode][axis] + modes.kvec[axis];
-                        derivative[offset] = Complex(0, -momentum)
-                                             * beta.data()[offset];
+                        const auto momentum =
+                            modes.g[mode][axis] + modes.kvec[axis];
+                        derivative[offset] =
+                            Complex(0, -momentum) * beta.data()[offset];
                     }
                 overlaps(derivative.data(), gradient.data());
                 AccReal force = 0;
                 for (std::size_t lane = 0; lane < weighted.size(); ++lane)
-                    force += std::real(std::conj(gradient[lane]) * weighted[lane]);
+                    force +=
+                        std::real(std::conj(gradient[lane]) * weighted[lane]);
                 F_ha_bohr[atom][axis] += force;
             }
         }
     }
 }
 
-std::vector<std::array<double, 3>>
-pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
-                     const GVectorList& density_modes,
-                     std::span<const GVectorList> modes,
-                     std::span<const KBProjectors> projectors,
-                     const FinalBandState& bands, const EwaldSummation* ionic,
-                     ForceBreakdown* breakdown, std::vector<Vec3> nonlocal) {
+std::vector<std::array<double, 3>> pw_forces_from_bands(
+    const cpu::Frame& frame, const PWIons& ions,
+    const GVectorList& density_modes, std::span<const GVectorList> modes,
+    std::span<const KBProjectors> projectors, const FinalBandState& bands,
+    const EwaldSummation* ionic, std::vector<Vec3> nonlocal) {
     const int n = frame.nlocal();
     if (n <= 0 || ions.atom_species.size() != static_cast<std::size_t>(n)
         || ions.positions.size() != static_cast<std::size_t>(n)
         || (!projectors.empty() && projectors.size() != modes.size())
         || (!nonlocal.empty()
-            && (!projectors.empty() || nonlocal.size() != ions.positions.size()))
+            && (!projectors.empty()
+                || nonlocal.size() != ions.positions.size()))
         || bands.orbital_density_G.size() != density_modes.g.size())
         throw std::invalid_argument(
             "PW band forces: inconsistent geometry/density");
@@ -229,14 +235,6 @@ pw_forces_from_bands(const cpu::Frame& frame, const PWIons& ions,
     accumulate_local_forces(ions.positions, density_modes, ions.vol_bohr,
                             bands.orbital_density_G, ions.atom_species, vloc,
                             forces);
-    if (breakdown) {
-        breakdown->resize(n);
-        for (int atom = 0; atom < n; ++atom)
-            for (int axis = 0; axis < 3; ++axis) {
-                breakdown->without_kb_ha_bohr[atom][axis] = forces[atom][axis];
-                breakdown->kb_ha_bohr[atom][axis] = nonlocal[atom][axis];
-            }
-    }
     const double conversion = units::convert(1.0, units::Force::HartreePerBohr,
                                              units::Force::eVPerAngstrom);
     std::vector<std::array<double, 3>> result(static_cast<std::size_t>(n));

@@ -3,27 +3,8 @@
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include <array>
-#include <type_traits>
-#include <unordered_map>
 
 namespace ATV::cpu::pw::internal {
-template <class Transform>
-class RadialShells {
-    using Value = std::invoke_result_t<Transform&, AccReal>;
-    Transform transform_;
-    std::unordered_map<AccReal, Value> values_;
-
-  public:
-    explicit RadialShells(Transform transform) : transform_(transform) {}
-
-    const Value& operator()(AccReal radius) {
-        auto [shell, inserted] = values_.try_emplace(radius);
-        if (inserted)
-            shell->second = transform_(radius);
-        return shell->second;
-    }
-};
-
 struct RegularizedBesselJet {
     AccReal value;        // j_l(x)/x^l, including its finite x=0 limit.
     AccReal slope_over_x; // [d/dx(j_l(x)/x^l)]/x, including x=0 limit.
@@ -44,6 +25,12 @@ struct ProjectorCartesianJet;
 struct ProjectorRadialJet {
     AccReal value;        // R_l(q)=f_l(q)/q^l.
     AccReal slope_over_q; // R'_l(q)/q; a regular function at q=0.
+    /// @brief Combine this radial jet with the real harmonics of one
+    ///        momentum (the Cartesian half of nc_projector_cartesian_jet,
+    ///        for callers that cache the radial part by |q|).
+    /// @param angular Projector angular momentum l (0, 1 or 2).
+    /// @param momentum q = G + k [1/Bohr] whose norm gave this jet.
+    /// @return f_l(q) Y_lm(q̂) and its q gradient for every m.
     ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,

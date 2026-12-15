@@ -84,7 +84,7 @@ class FrozenFunctionalWorkspace {
         const cpu::pw::internal::GVectorList& gamma_modes, int bands,
         cpu::xc::XCType, electronic::Smearing, double width_ha,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
-        bool stress, cpu::pw::internal::ForceBreakdown* breakdown = nullptr);
+        bool stress);
     ~FrozenFunctionalWorkspace();
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
                               xt::xarray<AccReal>& eigenvalues,
