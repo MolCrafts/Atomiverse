@@ -7,8 +7,8 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 3 · 2026-12-15 · dev `89368c132` · **58 open**. Ranks 1–2 are
-already assigned this wave. Ranks 3–7 remain in progress on their existing
+Wave 3 · 2026-12-15 · dev `89368c132` · **57 open**. Rank 1 is done.
+Rank 2 continues on PR #34. Ranks 3–7 remain in progress on their existing
 PR branches. No independent items are selected. Ranks 8–57 retain the
 previous order, including the two blocked stress branches counted once
 each. Rank 58 adds variable-cell relaxation. PR #32 and the qualified
@@ -25,20 +25,6 @@ workflow judges speed. Document equations, cost and equivalence for new
 algorithms. Analytic tensors require zero strain fallback, full-SCF strain
 and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
 
-1. `pw-nc-upf-v1` (cpu, cuda) — In progress on `autodev/pw-nc-upf-v1`
-   at `abe883dd2`. CPU ran 1.18x faster than QE, short of the target of
-   1.20x faster than QE. CUDA ran 2.27x faster than CPU and 2.69x faster
-   than QE. Improve CPU time and recheck both backends on coupled positional
-   Si₂ at Γ and 2×2×2. Retain full-D and diagonal v1/XML controls in
-   `regressions/pw/nc-upf-v1/`.
-2. `pw-mp-density-boundary` (cpu, cuda) — In progress on PR #34,
-   `autodev/pw-mp-density-boundary` at `bf48a6be2`. CPU ran 9.81x faster
-   than QE. CUDA ran 1.11x faster than CPU. Profile fresh-process FFT plans
-   and diagonalization workspace. Repeat `compare_cuda.py` with one rank
-   and one thread per library, including startup. Check skew MP1 H₃ and
-   each ±0.002 xx strain separately, retaining signed LSDA derivatives
-   and joint convergence. Keep CUDA changes separate from rank 1's solver,
-   virial and build files.
 3. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
    at `a18c0949e`. CUDA was 1.03x faster than CPU. Recheck Si₂ and H₃
    separately and trace Davidson, occupation and final-state residency.
@@ -288,14 +274,18 @@ designed for the GPU; results must match the CPU path within tolerance, the
 CPU path is the reference. These delivered PRs miss the new CUDA gate, are
 back to draft, and continue on their branches (only CUDA speed is short):
 
-- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-15, wave 2, rank 2, attempt 1.
-  Continue PR #34 on `autodev/pw-mp-density-boundary` at `bf48a6be2`.
-  CPU ran 9.81x faster than QE 7.6. CUDA ran 1.11x faster than CPU
-  against a target of 2.00x faster than CPU.
+- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-15, wave 3, rank 2, attempt 2.
+  Continue PR #34 next wave on `autodev/pw-mp-density-boundary` at `0dc3c6b61`.
+  CPU ran 11.18x faster than QE 7.6. CUDA ran 1.20x faster than CPU,
+  below the target of 2.00x faster than CPU. Only CUDA speed remains open.
   Retain skew MP1 H₃, both ±0.002 xx strains, signed LSDA derivatives
   and joint convergence. Repeat `compare_cuda.py` on one rank and one
   thread per library, including startup and checking each strain separately.
   Profile FFT plans and diagonalization workspace in a fresh process.
+  - Tack `pw-mp-density-boundary-cpu-cuda-simplify-r2` — `c-e460754b-a70`,
+    `JOB_STATE_SUCCEEDED`, run `a158a4049a0543018761e34befe10cd3`.
+  - Wave 2, attempt 1 at `bf48a6be2`. CPU ran 9.81x faster than QE
+    and CUDA ran 1.11x faster than CPU.
   - Tack `pw-mp-density-boundary-cuda-simplify-a16` — `c-e3e139c3-caa`,
     `JOB_STATE_SUCCEEDED`, run `9ecd145417de4372aca4194f21c04e4f`.
 - `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`. CUDA 1.03x faster than CPU; needs 2x.
@@ -306,12 +296,34 @@ back to draft, and continue on their branches (only CUDA speed is short):
 
 PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
 
-- `pw-nc-upf-v1` (cpu, cuda) — 2026-12-15, wave 2, rank 1, attempt 2.
-  Continue on `autodev/pw-nc-upf-v1` at `abe883dd2`. On coupled positional
-  Si₂ at Γ and 2×2×2, CPU ran 1.18x faster than QE 7.6 against a target
-  of 1.20x faster than QE. CUDA ran 2.27x faster than CPU and 2.69x
-  faster than QE. Retain the full-D and diagonal v1/XML controls in
-  `regressions/pw/nc-upf-v1/`.
+## done
+
+- `pw-nc-upf-v1` (cpu, cuda) — 2026-12-15, wave 3, rank 1.
+  Kept branch `autodev/pw-nc-upf-v1` at `5f5026a01`, still unmerged.
+  Accuracy classification was exact. On coupled positional Si₂ at Γ and
+  2×2×2, CPU ran 1.30x faster than QE 7.6. CUDA ran 2.17x faster than
+  CPU and 2.81x faster than QE. Both cleared the target of 1.20x faster
+  than QE and CUDA cleared the target of 2.00x faster than CPU.
+  - Tack `pw-nc-upf-v1-both-simplify-5f5026a01` — `c-fbf3fcc8-298`,
+    `JOB_STATE_SUCCEEDED`, run `b3a3069695834df0814b68cd7000e149`.
+  - The first optimization candidate passed all 27 scoped tests, two
+    parser tests and 32 live QE comparisons per backend. Maximum errors
+    were 1.415e-6 Ha, 3.177e-6 Ha/Bohr and 9.928e-7 eV/Å³. The paired
+    best-of-three warm CPU total did not improve, so the candidate was
+    discarded and the worktree left clean. Cold/best-warm times in seconds
+    were CPU 2.505/2.523, CUDA 1.331/1.129 and QE 3.816/3.773 at Γ,
+    and CPU 6.384/6.384, CUDA 2.960/2.931 and QE 7.614/7.534 at 2×2×2.
+    On warm totals CPU ran 1.27x faster than QE and CUDA ran 2.19x faster
+    than CPU. The second optimization ran only 1.01x faster than baseline.
+  - Tack `pw-nc-upf-v1-both-opt1-profile-18cc0cde1` — `c-8542f72d-4df`
+    and `pw-nc-upf-v1-both-opt1-planes-18cc0cde1` — `c-a60f7d27-a5e`
+    both succeeded. The verification key returned the completed job
+    `pw-nc-upf-v1-both-verify-18cc0cde1` — `c-c3b74ebf-865`, `JOB_STATE_SUCCEEDED`.
+  - Wave 2, attempt 2 at `abe883dd2`. On coupled positional
+    Si₂ at Γ and 2×2×2, CPU ran 1.18x faster than QE 7.6 against a target
+    of 1.20x faster than QE. CUDA ran 2.27x faster than CPU and 2.69x
+    faster than QE. Retain the full-D and diagonal v1/XML controls in
+    `regressions/pw/nc-upf-v1/`.
   - Tack `pw-nc-upf-v1-both-simplify-df72b7c0c` — `c-b84542c6-f91`,
     `JOB_STATE_SUCCEEDED`, run `2d4a3057b07c458985a6da9457f87188`.
   - Wave 1, attempt 1 at `2325559c3`. CPU was 1.18x slower than QE
@@ -320,8 +332,6 @@ PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule
     `JOB_STATE_SUCCEEDED`, run `ff408a3a436145ce905a552c1b4b0947`.
   - Earlier verification in `pw-nc-upf-v1-both-verify` — `c-9fa79bf4-742`,
     `JOB_STATE_SUCCEEDED`, run `df507ac9922a4079be09d3b45ce3a7e3`.
-
-## done
 
 - `pw-pw86pbe` (cpu, cuda) — 2026-12-15, wave 1, rank 2.
   Kept branch `autodev/pw-pw86pbe` at `0f9f50d73`, still unmerged.
@@ -682,6 +692,8 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   does not certify closed-form MP stress.
 
 ## blocked
+
+Wave 3 · 2026-12-15 · No new blocks or build-only backends.
 
 Wave 1 · 2026-12-15 · No new blocks or build-only backends.
 
