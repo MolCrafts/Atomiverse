@@ -29,7 +29,8 @@ namespace {
 // Forces are 64-bit fixed point; positions are FP32 in the mixed/single
 // modes, which bounds the unwrapped energy.
 constexpr double kForceTol = 1e-9;
-// Two charges each contribute a three-component field dot product across the 20 Å cell.
+// Two charges each contribute a three-component field dot product across the
+// 20 Å cell.
 constexpr double kEnergyTol =
     atv_test::tolerance<ATV::cuda::pos_t>(1e-11, 6 * 20);
 

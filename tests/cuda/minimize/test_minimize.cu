@@ -15,7 +15,6 @@
 /// independent CUDA minimization of exactly that many iterations.
 /// Deterministic LJ, tmp files only.
 
-#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -45,6 +44,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
 #include "atomiverse/cuda/record/thermo.cuh"
+#include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #include "atomiverse/molpy.hpp"

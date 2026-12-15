@@ -22,7 +22,8 @@ using namespace ATV;
 
 namespace {
 
-// Two normalized arms and angular derivatives propagate rounding at the 20 Å box scale.
+// Two normalized arms and angular derivatives propagate rounding at the
+// 20 Å box scale.
 constexpr double kTolerance =
     atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 20);
 

@@ -47,7 +47,8 @@ TEST(KineticEnergy, LaunchSumsKineticEnergyAndSixStressComponents) {
     kinetic.launch({input.context, input.frame, 0, 0});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
-    // Bound products of uploaded masses and velocities relative to the tensor magnitude.
+    // Bound products of uploaded masses and velocities relative to the tensor
+    // magnitude.
     constexpr double relative =
         atv_test::tolerance<ATV::cuda::mixed_t>(2e-13, 16);
     EXPECT_NEAR(host.meta.get(kKinetic), expected[0], relative * expected[0]);

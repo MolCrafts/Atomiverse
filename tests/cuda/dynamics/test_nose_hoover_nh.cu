@@ -3,18 +3,18 @@
 ///        (cuda/dynamics/nose_hoover_nh.cuh): construction, a launch
 ///        captured into a CUDA graph without host readback, and one MD step
 ///        (fixed and ramped targets) against the CPU class.
+#include <cmath>
+#include <gtest/gtest.h>
+#include <stdexcept>
+
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
-#include "cuda/precision_helpers.h"
-#include <cmath>
-#include <gtest/gtest.h>
-#include <stdexcept>
-
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/precision_helpers.h"
 
 TEST(NoseHooverNH, ConstructorStoresNameAndTargetTemperature) {
     ATV::cuda::md::NoseHooverNH npt{300, 100, 0, 1000, 0.5};

@@ -3,7 +3,6 @@
 ///        the chain half step over every block, the integrator-pushed
 ///        timestep, parameter validation, a system without thermal degrees of
 ///        freedom, and one MD step against the CPU class.
-#include "cuda/precision_helpers.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -21,6 +20,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;

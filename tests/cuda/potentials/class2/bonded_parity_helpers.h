@@ -28,7 +28,8 @@ using namespace ATV;
 
 namespace {
 
-// Torsions combine three bond differences from a 14 Å cell in polynomial cross terms.
+// Torsions combine three bond differences from a 14 Å cell in polynomial cross
+// terms.
 constexpr double kParity =
     atv_test::tolerance<ATV::cuda::force_t>(1e-9, 14 * 3 * 16);
 constexpr double kBox = 14.0;

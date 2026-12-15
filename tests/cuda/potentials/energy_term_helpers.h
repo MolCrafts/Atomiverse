@@ -24,12 +24,12 @@
 
 namespace atv_test::potentials {
 
-/// CUDA vs CPU of the same style (FP64 work: summation order only).
-// Inverse-power forces amplify relative coordinate errors in the 64-site sums.
+/// CUDA vs CPU of the same style: summation order in FP64; in FP32,
+/// inverse-power forces amplify coordinate rounding in the 64-site sums.
 inline constexpr double kParity =
     atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * 64);
-/// CUDA vs CPU through a reciprocal mesh (FP32 mesh in float mode).
-// Mesh spreading and FFT stages propagate the rounded 64-site force inputs.
+/// CUDA vs CPU through a reciprocal mesh: in FP32, mesh spreading and FFT
+/// stages also propagate the rounded 64-site force inputs.
 inline constexpr double kMeshParity =
     atv_test::tolerance<ATV::cuda::force_t>(1e-7, 12 * 64 * 8);
 /// A term against its total on one backend (same addends, other order).

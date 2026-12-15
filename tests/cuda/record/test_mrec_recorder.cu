@@ -19,7 +19,6 @@
 /// way to drive it. Nothing here is a physics claim. Second-scale, tmp
 /// stores.
 
-#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -54,6 +53,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #include "atomiverse/molpy.hpp"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 

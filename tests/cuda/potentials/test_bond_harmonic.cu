@@ -23,7 +23,8 @@ using namespace ATV;
 
 namespace {
 
-// The force slope is at most 2 k, applied to a displacement rounded within the 20 Å box.
+// The force slope is at most 2 k, applied to a displacement rounded within the
+// 20 Å box.
 constexpr double kTolerance =
     atv_test::tolerance<ATV::cuda::force_t>(1e-11, 2 * 4.5 * 20);
 

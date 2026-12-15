@@ -1,14 +1,18 @@
+/// @file tests/cuda/precision_helpers.h
+/// @brief Precision-aware test tolerances shared by the CUDA unit tests.
 #pragma once
 
 #include <algorithm>
 #include <limits>
 #include <type_traits>
 
-#include "atomiverse/cuda/frame/types.cuh"
-
 namespace atv_test {
 
-// scale is the absolute magnitude times the rounding-error amplification.
+/// @brief Tolerance of a check whose operands are stored as `Scalar`.
+/// @param fp64 The bound in FP64; returned unchanged when `Scalar` is double.
+/// @param scale The absolute magnitude times the rounding-error
+///        amplification, derived at each use.
+/// @return `fp64` for double, `max(fp64, scale * eps_f32)` for float.
 template <class Scalar>
 constexpr double tolerance(double fp64, double scale) {
     static_assert(std::is_same_v<Scalar, float>

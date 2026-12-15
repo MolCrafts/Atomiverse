@@ -32,7 +32,8 @@ using namespace ATV;
 
 namespace {
 
-// The wrapped result combines two three-component translations in the 10 Å cell.
+// The wrapped result combines two three-component translations in the
+// 10 Å cell.
 constexpr double kTol = atv_test::tolerance<ATV::cuda::pos_t>(1e-12, 6 * 10);
 
 double unwrapped(const cpu::Frame& f, int i, int a) {
@@ -159,7 +160,7 @@ TEST(VelocityVerlet, LaunchWrapsAndCountsImagesInTriclinicCell) {
                 << "row " << i << " axis " << a;
 }
 
-TEST(VelocityVerlet, LaunchWrapKeepsSubUlpOffset) {
+TEST(VelocityVerlet, LaunchWrapCountsImageAtIntegrationPrecision) {
     constexpr double L = 40.0, dt = 1.0, v = 5.0e-7;
     cpu::Frame host = precision_frame(1, L);
     host.span(kAtom_x)[0] = L - 2.0e-7;

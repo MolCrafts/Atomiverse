@@ -173,9 +173,9 @@ void check_against_ewald(const std::array<double, 9>& cell, bool neutral,
 
     // FP64: mesh discretisation only — measured on GH200 (CUDA 13.2) at
     // ≤ 5e-11 relative in energy and ≤ 5e-10 of the largest force / virial
-    // component on all three cells, so 1e-8 leaves a 20× margin. FP32
-    // mesh/spline: single-precision spreading and FFT over ~10⁵ points.
-    // Spreading, transform and interpolation compound order-seven weight errors across the FFT stages.
+    // component on all three cells, so 1e-8 leaves a 20× margin. FP32:
+    // spreading, FFT over ~10⁵ points and interpolation compound the
+    // order-seven weight errors across the transform stages.
     const double rel =
         atv_test::tolerance<ATV::cuda::force_t>(1.0e-8, 7 * 7 * 32);
     EXPECT_NEAR(pppm.energy, ewald.energy, rel * std::abs(ewald.energy))
@@ -310,8 +310,8 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
     const int K[3] = {mesh[0], mesh[1], mesh[2]};
     const ref::Result lammps =
         ref::solve(cell.data(), frac, q, K, kStencilAlpha, order);
-    // FP64: fixed-point force columns and atomics; FP32 mesh: float splines.
-    // The three-dimensional spread and gather use up to seventh-order spline weights.
+    // FP64: fixed-point force columns and atomics. FP32: the 3-D spread and
+    // gather round float spline weights of up to seventh order.
     const double e_tol =
         atv_test::tolerance<ATV::cuda::force_t>(1e-11, 3 * 7 * 7);
     // Bound interpolation error relative to the largest force component.
@@ -397,7 +397,8 @@ TEST(KSpacePPPM, LaunchMatchesLammpsStencilOnTriclinicCell) {
 // conjugate pair's energy and virial.
 TEST(KSpacePPPM, LaunchMatchesLammpsNyquistPlanesOnEvenMesh) {
     const std::array<double, 9> cell = {6.4, 0, 0, 0, 6.4, 0, 0, 0, 9.6};
-    // A 3/4-cell translation separates the order-seven stencils by 1.09e-3.
+    // Shift x by 3/4 of a mesh spacing so the order-3..7 LAMMPS energies
+    // differ by far more than the FP32 tolerance (order 7: 1.09e-3 relative).
     for (int order : {3, 4, 5, 6, 7})
         check_stencil(cell, order, 0.8, {8, 8, 12}, 0.75 / 8);
 }
@@ -410,7 +411,8 @@ TEST(KSpacePPPM, LaunchMatchesLammpsNyquistPlanesOnEvenTriclinicMesh) {
 }
 
 // The mesh and α that `longrange::pppm_from_accuracy` picks for this request
-// are pinned against LAMMPS PPPM::init by PppmAccuracy.MeshAndAlphaMatchLammpsInit
+// are pinned against LAMMPS PPPM::init by
+// PppmAccuracy.MeshAndAlphaMatchLammpsInit
 // (tests/core/test_pppm_accuracy.cpp, case ortho_o6); the CUDA solver must
 // take the same α.
 TEST(KSpacePPPM, FromAccuracyUsesCpuAlphaRule) {

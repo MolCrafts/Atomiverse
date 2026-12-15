@@ -6,7 +6,6 @@
 ///        configurational temperature samples) with the CPU run as oracle.
 #pragma once
 
-#include "cuda/precision_helpers.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -39,6 +38,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
+#include "cuda/precision_helpers.h"
 
 #include "../../cpu/dynamics/nacl_fixture.h"
 #include "virial_demand.cuh"
@@ -143,7 +143,8 @@ inline double worst(const std::map<std::int64_t, Atom>& got,
 
 /// Relative to the largest reference magnitude of each quantity. FP64: the
 /// two backends differ by summation order and the fixed-point force grid.
-// Steep inverse-power derivatives amplify coordinate rounding across the 64-ion sum.
+// Steep inverse-power derivatives amplify coordinate rounding across the 64-ion
+// sum.
 inline constexpr double kTermTol =
     atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * nacl_fixture::kN);
 inline constexpr double kSampleStep = 1e-9; // [ps]

@@ -8,7 +8,6 @@
 /// Every physical run style is checked against an `electronic` reference
 /// frame; the native solver result is written by a one-thread kernel.
 
-#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
@@ -22,6 +21,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 

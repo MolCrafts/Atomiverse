@@ -5,7 +5,6 @@
 ///        and lab-frame kinetic tensor through the shared row formula; see
 ///        step_convention_helpers.h.
 
-#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <string>
@@ -14,6 +13,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/record/pressure_series.h"
 #include "atomiverse/cuda/record/pressure_series.cuh"
+#include "cuda/precision_helpers.h"
 
 #include "cuda/record/step_convention_helpers.h"
 
@@ -49,7 +49,8 @@ TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep) {
     }
     const auto rows = read_rows(path);
     ASSERT_EQ(rows.size(), 4u);
-    // LJ powers amplify coordinate subtraction by ~12*box/r per step, over six steps.
+    // LJ powers amplify coordinate subtraction by ~12*box/r per step, over six
+    // steps.
     const double tol =
         atv_test::tolerance<cuda::force_t>(1e-6, 12 * kBox / kSigma * 6);
     double previous = 0.0;

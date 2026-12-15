@@ -16,7 +16,6 @@
 /// does not evaluate). Sub-second, tmp files only.
 #pragma once
 
-#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -41,6 +40,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::record {
 

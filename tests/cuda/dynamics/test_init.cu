@@ -163,7 +163,8 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum) {
             mv2 += m * v[d] * v[d];
         }
     }
-    // Velocity rescaling and squared-velocity reduction round relative to 300 K.
+    // Velocity rescaling and squared-velocity reduction round relative to
+    // 300 K.
     EXPECT_NEAR(
         units::UnitSystem::lj().kinetic_energy.scale() * mv2
             / ((3 * n - 3) * units::UnitSystem::lj().boltzmann_constant()),
@@ -174,7 +175,8 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum) {
     const double sigma =
         std::sqrt(units::UnitSystem::lj().boltzmann_constant() * 300
                   / units::UnitSystem::lj().kinetic_energy.scale());
-    // The mean residual is bounded at half an FP32 epsilon times the velocity scale.
+    // The mean residual is bounded at half an FP32 epsilon times the velocity
+    // scale.
     const double tolerance =
         atv_test::tolerance<ATV::cuda::mixed_t>(6e-15, 0.5) * sigma;
     for (double p : momentum)

@@ -4,7 +4,6 @@
 ///        the coordinates scale together, so fractional coordinates are
 ///        preserved; and one MD step against the CPU class in every units
 ///        style.
-#include "cuda/precision_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <string>
@@ -21,6 +20,7 @@
 #include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
@@ -98,7 +98,8 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                     EXPECT_NEAR(device.box.cell()(a, b),
                                 reference.box.cell()(a, b), 1e-12)
                         << "cell(" << a << "," << b << ")";
-            // Three remaps each round a coordinate and its scale in a 10 Å cell.
+            // Three remaps each round a coordinate and its scale in a
+            // 10 Å cell.
             const double cart_tol =
                 atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps * L0);
             const double frac_tol =

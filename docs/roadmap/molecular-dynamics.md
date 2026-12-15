@@ -18,9 +18,9 @@ Tutorial: [MD](../tutorial/ch10-classical-md.md) · [ensembles](../tutorial/ch11
 precision. A force outside the fixed-point range (|F| ≥ 2.2·10⁶ eV/Å, or
 NaN) stops integration and is reported with atom tag and step.
 
-On one NVIDIA GH200, the full CUDA unit gate passes in `double`, `mixed`
-and `single`. Each mode runs 678 tests. The other 13 CTest entries require
-multiple GPUs or a peer device. The AMD MI250X audit at `6ca23535d` recorded
+The full single-GPU CUDA unit gate passes in `double`, `mixed` and
+`single` on NVIDIA GH200 and A100; tests that need multiple GPUs or a peer
+device are skipped on one GPU. The AMD MI250X audit at `6ca23535d` recorded
 failures in both reduced modes. Verification of the fixes on HIP remains open.
 
 ## 1. Integrators and thermostats

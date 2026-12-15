@@ -269,7 +269,8 @@ void check_changed_cell() {
     Harness<Solver> rebuilt(other, false);
     ASSERT_EQ(rebuilt.mesh(), continuous.mesh());
     const Result fresh = rebuilt.evaluate();
-    // Three-dimensional fifth-order spline weights are used to spread and gather.
+    // Three-dimensional fifth-order spline weights are used to spread and
+    // gather.
     const double tol = atv_test::tolerance<ATV::cuda::force_t>(1.0e-10, 3 * 25);
     auto expect_same = [&](const Result& a, const Result& b, const char* what) {
         EXPECT_NEAR(a.energy, b.energy, tol * std::abs(b.energy)) << what;

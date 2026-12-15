@@ -2,7 +2,6 @@
 /// @brief Unit tests of `cuda::md::FixCSVR` (cuda/dynamics/fix_csvr.cuh)
 ///        against cpu::md::FixCSVR: same randoms, same rescale, same group /
 ///        COM-bias semantics and bookkeeping; an empty group is refused.
-#include "cuda/precision_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <type_traits>
@@ -19,6 +18,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 using ATV::md::TemperatureBias;

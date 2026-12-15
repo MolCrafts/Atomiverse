@@ -10,7 +10,6 @@
 /// (the consumers' captures are graph-captured), so these runs exercise the
 /// zero-sync fast path and the host-side admission together.
 
-#include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -41,6 +40,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
+#include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #include "atomiverse/molpy.hpp"

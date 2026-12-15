@@ -8,7 +8,6 @@
 /// references live in `core/typed_lj_cases.h`.
 #pragma once
 
-#include "cuda/precision_helpers.h"
 #include <array>
 #include <cmath>
 #include <type_traits>
@@ -25,12 +24,15 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "core/typed_lj_cases.h"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::potentials {
 
 inline constexpr double kTypedTol = 1e-11;
-// Position subtraction at x=10+r and the LJ r^-12 term amplify relative
-// coordinate error by up to 12*(10+r)/r; allow 64 eps for the shifted pair.
+/// Position subtraction at x = 10 + r and the LJ r^-12 term amplify relative
+/// coordinate error by 12 (10 + r) / r, which is at most 64 for r >= 2.3 Å.
+/// @param magnitude The reference value.
+/// @return The FP64 bound, or 64 eps_f32 |magnitude| when larger.
 inline double pair_tolerance(double magnitude) {
     return atv_test::tolerance<ATV::cuda::force_t>(kTypedTol,
                                                    64 * std::abs(magnitude));
