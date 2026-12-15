@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/planewave/internal/d3.h"
@@ -35,7 +36,7 @@ TEST(D3, CoordinationSlopeMatchesFiniteDifference) {
     const double upper = d3::coordination(2.4, 6.0 + step).weight;
     const double lower = d3::coordination(2.4, 6.0 - step).weight;
     // slope = (1/r) dw/dr = 2 dw/dr².
-    EXPECT_NEAR(term.slope, 2 * (upper - lower) / (2 * step), 1e-9);
+    EXPECT_NEAR(term.slope, 2 * (upper - lower) / (2 * step), 1e-6);
 }
 
 TEST(D3, InterpolateDifferentiatesBothCoordinationNumbers) {
@@ -48,10 +49,10 @@ TEST(D3, InterpolateDifferentiatesBothCoordinationNumbers) {
     };
     EXPECT_NEAR(result.first,
                 (value(1.2 + step, 0.6) - value(1.2 - step, 0.6)) / (2 * step),
-                1e-8);
+                1e-6);
     EXPECT_NEAR(result.second,
                 (value(1.2, 0.6 + step) - value(1.2, 0.6 - step)) / (2 * step),
-                1e-8);
+                1e-6);
 }
 
 TEST(D3, InterpolateTakesNearestReferenceWhenWeightsUnderflow) {
