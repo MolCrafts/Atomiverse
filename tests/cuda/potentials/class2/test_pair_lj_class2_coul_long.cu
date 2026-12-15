@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
+#include "cuda/precision_helpers.h"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/lj_type_coeff.h"
@@ -26,8 +27,9 @@ using namespace ATV;
 
 namespace {
 
-constexpr bool kFloat = std::is_same_v<cuda::force_t, float>;
-constexpr double kParity = kFloat ? 1e-4 : 1e-9;
+// The inverse powers amplify pair-coordinate errors in the 64-site lattice sum.
+constexpr double kParity =
+    atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * 64);
 constexpr double kBox = 12.0, kCut = 5.0, kSkin = 0.5, kAlpha = 0.32;
 constexpr std::array<double, 3> kPcff{0.0, 0.0, 1.0};
 

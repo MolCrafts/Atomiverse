@@ -17,13 +17,16 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "cuda/potentials/energy_term_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
+// The force slope is at most 2 k, applied to a displacement rounded within the
+// 20 Å box.
 constexpr double kTolerance =
-    std::is_same_v<ATV::cuda::force_t, float> ? 5e-5 : 1e-11;
+    atv_test::tolerance<ATV::cuda::force_t>(1e-11, 2 * 4.5 * 20);
 
 const std::vector<double> kBondK = {12.0, 7.5};
 const std::vector<double> kBondR0 = {1.0, 1.3};

@@ -14,6 +14,34 @@ ROOT = Path(__file__).resolve().parents[2]
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
 ATOMIC_NUMBERS = {"H": 1, "O": 8, "Si": 14}
 
+# PW rows beyond the PBE-family archive: deck, pseudopotential directory and
+# control overrides live here instead of as fixture-id branches below.
+#   deck          archived QE input, relative to ROOT
+#   asset_dir     directory of the deck's UPF files, relative to ROOT
+#   controls      overrides of the shared PW controls
+#   deck_fft_grid run Atomiverse on the deck's nr1/nr2/nr3 (PW.fft_grid)
+#   cuda_vs_cpu   also compare the CUDA participant with the CPU one
+PW_FIXTURE_DATA = {
+    "nc-upf-kb-force": {
+        "deck": "regressions/pw/nc-upf-kb-force/input.in",
+        "asset_dir": "tests/data/pw",
+        "controls": {"cutoff_ry": 48.0, "tol": 1e-8},
+        "deck_fft_grid": True,
+        "cuda_vs_cpu": True,
+    },
+}
+
+
+def _deck_fft_grid(deck: str, path: Path) -> list[int]:
+    """The explicit QE dense grid (nr1, nr2, nr3) of a deck."""
+    grid = []
+    for axis in (1, 2, 3):
+        match = re.search(rf"\bnr{axis}\s*=\s*(\d+)", deck)
+        if match is None:
+            raise ValueError(f"{path}: deck does not set nr{axis}")
+        grid.append(int(match[1]))
+    return grid
+
 
 def _fixture(
     method: str, fixture_id: str, path: Path, spin: int
@@ -22,6 +50,10 @@ def _fixture(
     deck = path.read_text()
     grid_controls = {}
     if method == "pw":
+        data = PW_FIXTURE_DATA.get(fixture_id, {})
+        grid_controls["fft_grid"] = (
+            _deck_fft_grid(deck, path) if data.get("deck_fft_grid") else [0, 0, 0]
+        )
         cell_text, geometry = deck.split("CELL_PARAMETERS angstrom\n")[1].split(
             "ATOMIC_POSITIONS angstrom\n"
         )
@@ -37,6 +69,8 @@ def _fixture(
         for symbol, _, name in species:
             z = ATOMIC_NUMBERS[symbol]
             asset = path.with_name(name)
+            if "asset_dir" in data:
+                asset = ROOT / data["asset_dir"] / name
             if fixture_id == "h2o-rks-skew":
                 asset = (
                     ROOT / "tests/data/pw" / name
@@ -135,6 +169,7 @@ def _fixture(
         id=fixture_id,
         label={
             "si2-rks": "Si₂ RKS Γ",
+            "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",
             "h2-rks-ortho": "H₂ RKS Γ",
@@ -175,9 +210,10 @@ def method_spec(method: str) -> Method:
     rows = []
     fixtures = (
         [
-            ("si2-rks", 0, PBE_VARIANTS),
-            ("h3-uks-skew", 1, PBE_VARIANTS),
+            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE")),
+            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE")),
             ("h2o-rks-skew", 0, ("PBE",)),
+            ("nc-upf-kb-force", 0, ("PBE",)),
         ]
         if pw
         else [
@@ -233,6 +269,10 @@ def method_spec(method: str) -> Method:
                     "extra_bands": 3 if spin else 2,
                     "mix_beta": 0.35 if spin else (0.3 if mixed else 0.2),
                 }
+                data = PW_FIXTURE_DATA.get(fixture_id, {})
+                if "deck" in data:
+                    path = ROOT / data["deck"]
+                controls.update(data.get("controls", {}))
             else:
                 # The translated and geometry-reuse rows finish at the
                 # same physical system as the archived H2 reference.
@@ -337,7 +377,14 @@ def method_spec(method: str) -> Method:
                                     id="atv.cuda",
                                     engine="atomiverse",
                                     backend="cuda",
-                                    cpu_reference=None if pw else "atv.cpu",
+                                    cpu_reference=(
+                                        "atv.cpu"
+                                        if not pw
+                                        or PW_FIXTURE_DATA.get(fixture_id, {}).get(
+                                            "cuda_vs_cpu"
+                                        )
+                                        else None
+                                    ),
                                     role="atv",
                                     entrypoint="benchmarks.periodic.adapters:atv_adapter",
                                 )

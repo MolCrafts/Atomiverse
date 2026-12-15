@@ -50,10 +50,15 @@ FrozenOperatorVirial local_potential_frozen_virial(
 // These are literal NcPotentialData energy derivatives. The caller must use
 // this same operator for its orbitals; arbitrary exponent rescaling still
 // requires representable floating-point intermediate values.
+// A nonempty kb_ha_bohr (one entry per atom) is incremented with the KB force
+// 2 Σ w f D Im(c* S_α), S_α = Σ_G q_α β* ψ, from the same overlaps c; this is
+// the force+stress twin of accumulate_nl_forces_k (pw_forces.h), keep both
+// in step. Rank-local [Ha/Bohr]; the caller reduces.
 FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
                                             const GVectorList& wave_vectors,
                                             std::span<const Vec3> atoms,
                                             FrozenBandView orbitals,
-                                            AccReal omega);
+                                            AccReal omega,
+                                            std::span<Vec3> kb_ha_bohr = {});
 
 } // namespace ATV::cpu::pw::internal

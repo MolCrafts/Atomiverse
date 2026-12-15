@@ -22,16 +22,16 @@
 /// Synchronization: everything runs on one non-default stream owned by this
 /// object (`stream_`). Kernels, cuFFT and cuBLAS are stream-ordered; no
 /// `cudaDeviceSynchronize` is issued. The only host waits are the two
-/// stream-scoped D2H fences of the host-driven mixer and reduction.
-/// GammaMp uses mix_spin_device and reduce_spin_device instead.
+/// stream-scoped D2H fences documented at their call sites (`mix`'s Gram
+/// readback and `reduce`'s 5-scalar readback); both are unavoidable because
+/// the Pulay coefficient solve and the SCF convergence/energy report are
+/// host decisions.
 
-#include "atomiverse/cuda/planewave/internal/dense.cuh"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
-#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
 #include "atomiverse/cuda/planewave/internal/poisson.cuh"
 #include "atomiverse/cuda/planewave/internal/veff.cuh"
@@ -88,42 +88,40 @@ __global__ void pw_zero_imag0_kernel(cufftDoubleComplex* __restrict__ v) {
     v[0].y = 0.0;
 }
 
-/// out = i·G_d·z on the G-sphere — the spectral-derivative factor of
-/// XCBuilder's gradient pack lambda: complex(0, G_d)·ρ = (−G_d·Im, G_d·Re).
-__global__ void pw_mul_ig_kernel(const cufftDoubleComplex* __restrict__ z,
-                                 const double* __restrict__ gd, int n_g,
-                                 cufftDoubleComplex* __restrict__ out) {
+// The full sphere contains both signs. Only the stored member writes each
+// half-spectrum slot. At h=0 the two partners have distinct (k,l) slots.
+__global__ void pack_gradients(const cufftDoubleComplex* rho,
+                               const int* offsets, const double* gx,
+                               const double* gy, const double* gz, int ng,
+                               size_t nc, cufftDoubleComplex* half) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n_g)
+    if (i >= ng || offsets[i] < 0)
         return;
-    const cufftDoubleComplex v = z[i];
-    const double g = gd[i];
-    out[i].x = -g * v.y;
-    out[i].y = g * v.x;
+    const size_t j = offsets[i];
+    const auto r = rho[i];
+    half[j] = {-gx[i] * r.y, gx[i] * r.x};
+    half[j + nc] = {-gy[i] * r.y, gy[i] * r.x};
+    half[j + 2 * nc] = {-gz[i] * r.y, gz[i] * r.x};
 }
 
-/// acc += i·G_d·z — the divergence accumulation of XCBuilder's GGA pass
-/// (`V_xc_G[ig] += (−G_d·im, G_d·re)`), launched once per axis in x,y,z
-/// order so the association matches the CPU loop.
-__global__ void pw_axpy_ig_kernel(const cufftDoubleComplex* __restrict__ z,
-                                  const double* __restrict__ gd, int n_g,
-                                  cufftDoubleComplex* __restrict__ acc) {
+// Project v_rho - div(flux) directly, normalizing the four transforms once.
+__global__ void project_potential(const cufftDoubleComplex* half,
+                                  const int* offsets, const double* gx,
+                                  const double* gy, const double* gz, int ng,
+                                  size_t nc, double scale,
+                                  cufftDoubleComplex* potential) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n_g)
+    if (i >= ng)
         return;
-    const cufftDoubleComplex v = z[i];
-    const double g = gd[i];
-    acc[i].x += -g * v.y;
-    acc[i].y += g * v.x;
-}
-
-/// v -= d, elementwise — XCBuilder's closing `V_xc_r[i] -= div_r[i]`.
-__global__ void pw_sub_kernel(double* __restrict__ v,
-                              const double* __restrict__ d, int nr) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= nr)
-        return;
-    v[i] -= d[i];
+    const int offset = offsets[i];
+    const size_t j = offset < 0 ? ~offset : offset;
+    const double sign = offset < 0 ? -1.0 : 1.0;
+    const auto x = half[j], y = half[j + nc], z = half[j + 2 * nc];
+    const auto v = half[j + 3 * nc];
+    const double re = gx[i] * x.x + gy[i] * y.x + gz[i] * z.x;
+    const double im = gx[i] * x.y + gy[i] * y.y + gz[i] * z.y;
+    potential[i] = {scale * (v.x + sign * im),
+                    i == 0 ? 0.0 : scale * (sign * v.y - re)};
 }
 
 /// F = ρ − ρ_old into the residual ring slot, ρ_old into the density ring
@@ -157,33 +155,14 @@ pw_linear_mix_kernel(cufftDoubleComplex* __restrict__ rho,
     rho[i].y = rho_old[i].y + beta * res[i].y;
 }
 
-// The host mixer and captured device loop use the same chronological order.
-struct PulayWindow {
-    int size, start;
-
-    __host__ __device__ PulayWindow(int iter, int depth)
-        : size(iter < depth ? iter + 1 : depth),
-          start((iter + 1 - size) % depth) {}
-};
-
 /// ρ = Σ_{i<m} c_i (ρ_in^i + β F^i), accumulating over i in the CPU's order
 /// (oldest history entry first) so the association matches.
-template <class Iteration>
 __global__ void
 pw_pulay_combine_kernel(cufftDoubleComplex* __restrict__ rho,
                         const cufftDoubleComplex* __restrict__ rho_hist,
                         const cufftDoubleComplex* __restrict__ res_hist,
                         const double* __restrict__ c, double beta, int n_g,
-                        int max_depth, Iteration iteration,
-                        const int* stopped) {
-    if (stopped && *stopped)
-        return;
-    int iter;
-    if constexpr (std::is_pointer_v<Iteration>)
-        iter = *iteration;
-    else
-        iter = iteration;
-    const auto [m, hist_start] = PulayWindow(iter, max_depth);
+                        int m, int hist_start, int max_depth) {
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
@@ -293,12 +272,6 @@ T* device_alloc(size_t n) {
     return p;
 }
 
-void check_spin_fft(cufftResult status, const char* operation) {
-    if (status != CUFFT_SUCCESS)
-        throw std::runtime_error(std::string("PW spin quadrature: ") + operation
-                                 + " failed: " + std::to_string(status));
-}
-
 inline void check_cublas(cublasStatus_t s, const char* what) {
     if (s != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error(
@@ -314,7 +287,7 @@ DeviceDensity::DeviceDensity(
     cpu::pw::internal::PWGridView grid,
     std::span<const std::complex<AccReal>> initial_density, double mix_beta,
     int pulay_depth, cpu::xc::XCType xc, bool spin_polarized, int n_alpha,
-    int n_beta, int n_elec, cudaStream_t borrowed_stream, bool device_spin_mix)
+    int n_beta, int n_elec, cudaStream_t borrowed_stream)
     : ng0_(grid.modes.count()),
       nr_(grid.modes.nx * grid.modes.ny * grid.modes.nz),
       nc_((grid.modes.nx / 2 + 1) * grid.modes.ny * grid.modes.nz),
@@ -325,17 +298,19 @@ DeviceDensity::DeviceDensity(
       // FFTPlan3D cannot be default-constructed, so we build it first then
       // rebind via set_stream once stream_ exists.
       fft_(grid.modes.nx, grid.modes.ny, grid.modes.nz),
-      xc_fft_(cpu::pw::internal::xc_quadrature_dimension(grid.modes.nx, gga_),
-              cpu::pw::internal::xc_quadrature_dimension(grid.modes.ny, gga_),
-              cpu::pw::internal::xc_quadrature_dimension(grid.modes.nz, gga_),
-              nullptr, FFTPlan3D::Transforms::real) {
+      xc_fft_(cpu::pw::internal::xc_quadrature_dimension(grid.modes.nx, gga_,
+                                                         grid.modes),
+              cpu::pw::internal::xc_quadrature_dimension(grid.modes.ny, gga_,
+                                                         grid.modes),
+              cpu::pw::internal::xc_quadrature_dimension(grid.modes.nz, gga_,
+                                                         grid.modes)) {
     if (pulay_depth < 1)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: pulay_depth must be >= 1");
-    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::is_pbe_family(xc_))
+    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc_))
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: device XC supports LSDA, "
-            "PBE, PBEsol, revPBE and RPBE");
+            "PBE, PBEsol, revPBE, RPBE and PW86PBE");
     if (ng0_ <= 0 || nr_ <= 0 || nc_ <= 0)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: the assembled problem has an "
@@ -356,6 +331,7 @@ DeviceDensity::DeviceDensity(
     // catch. Each Cartesian axis has distinct storage until the final fence.
     std::vector<double> g2;
     std::array<std::vector<double>, 3> gcart;
+    std::vector<int> offsets;
     std::vector<std::complex<double>> rho_tot, rho_a, rho_b;
     try {
         host_coefficients_.resize(static_cast<size_t>(depth_));
@@ -370,13 +346,8 @@ DeviceDensity::DeviceDensity(
         fft_.set_stream(stream_);
         xc_fft_.set_stream(stream_);
 
-        if (!device_spin_mix) {
-            check_cublas(dense().cublasCreate(&blas_), "cublasCreate");
-            check_cublas(dense().cublasSetStream(blas_, stream_), "cublasSetStream");
-        } else if (!spin_ || depth_ > 8) {
-            throw std::invalid_argument(
-                "PW device spin mixer requires spin and depth <= 8");
-        }
+        check_cublas(cublasCreate(&blas_), "cublasCreate");
+        check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
 
         const size_t ng = static_cast<size_t>(ng0_);
         const size_t nr = static_cast<size_t>(nr_);
@@ -399,10 +370,11 @@ DeviceDensity::DeviceDensity(
         d_gram_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(depth_)
                                                    * depth_);
         d_coeff_ = device_alloc<double>(static_cast<size_t>(depth_));
-        d_half_ = device_alloc<cufftDoubleComplex>((spin_ ? 2 : 1) * xc_nc);
+        d_half_ = device_alloc<cufftDoubleComplex>((gga_ ? 4 : 1) * xc_nc);
         d_rho_r_in_ = device_alloc<double>(xc_nr);
         d_rho_r_acc_ = device_alloc<double>(nr);
-        d_V_xc_r_ = device_alloc<double>(xc_nr);
+        if (!gga_)
+            d_V_xc_r_ = device_alloc<double>(xc_nr);
         d_exc_r_ = device_alloc<double>(xc_nr);
         d_V_eff_r_ = device_alloc<double>(nr);
         d_partials_ =
@@ -415,33 +387,26 @@ DeviceDensity::DeviceDensity(
             d_gx_ = device_alloc<double>(ng);
             d_gy_ = device_alloc<double>(ng);
             d_gz_ = device_alloc<double>(ng);
-            d_sph_ = device_alloc<cufftDoubleComplex>(ng);
-            d_grad_x_r_ = device_alloc<double>(xc_nr);
-            d_grad_y_r_ = device_alloc<double>(xc_nr);
-            d_grad_z_r_ = device_alloc<double>(xc_nr);
-            d_div_r_ = device_alloc<double>(xc_nr);
+            d_xc_offset_ = device_alloc<int>(ng);
+            int dims[] = {xc_fft_.nz(), xc_fft_.ny(), xc_fft_.nx()};
+            int half[] = {dims[0], dims[1], dims[2] / 2 + 1};
+            if (cufftPlanMany(&gradient_plan_, 3, dims, half, 1, xc_fft_.nc(),
+                              dims, 1, xc_fft_.nr(), CUFFT_Z2D, 3)
+                    != CUFFT_SUCCESS
+                || cufftPlanMany(&flux_plan_, 3, dims, dims, 1, xc_fft_.nr(),
+                                 half, 1, xc_fft_.nc(), CUFFT_D2Z, 4)
+                       != CUFFT_SUCCESS
+                || cufftSetStream(gradient_plan_, stream_) != CUFFT_SUCCESS
+                || cufftSetStream(flux_plan_, stream_) != CUFFT_SUCCESS)
+                throw std::runtime_error(
+                    "PW Cartesian XC FFT plan setup failed");
+            d_grad_r_ = device_alloc<double>(4 * xc_nr);
             if (spin_) {
-                d_grad_dn_x_r_ = device_alloc<double>(xc_nr);
-                d_grad_dn_y_r_ = device_alloc<double>(xc_nr);
-                d_grad_dn_z_r_ = device_alloc<double>(xc_nr);
-                d_div_dn_r_ = device_alloc<double>(xc_nr);
+                d_grad_dn_r_ = device_alloc<double>(4 * xc_nr);
             }
         }
 
         if (spin_) {
-            int shape[] = {xc_fft_.nz(), xc_fft_.ny(), xc_fft_.nx()};
-            check_spin_fft(cufftPlanMany(&spin_forward_, 3, shape, nullptr, 1,
-                                         xc_fft_.nr(), nullptr, 1, xc_fft_.nc(),
-                                         CUFFT_D2Z, 2), "plan D2Z");
-            check_spin_fft(cufftPlanMany(&spin_inverse_, 3, shape, nullptr, 1,
-                                         xc_fft_.nc(), nullptr, 1, xc_fft_.nr(),
-                                         CUFFT_Z2D, 2), "plan Z2D");
-            check_spin_fft(cufftSetStream(spin_forward_, stream_), "bind D2Z");
-            check_spin_fft(cufftSetStream(spin_inverse_, stream_), "bind Z2D");
-            d_rho_spin_r_[0] = device_alloc<double>(2 * xc_nr);
-            d_rho_spin_r_[1] = d_rho_spin_r_[0] + xc_nr;
-            d_V_xc_spin_r_[0] = device_alloc<double>(2 * xc_nr);
-            d_V_xc_spin_r_[1] = d_V_xc_spin_r_[0] + xc_nr;
             d_spin_residual_ = device_alloc<cufftDoubleComplex>(2 * ng);
             d_spin_input_ = device_alloc<cufftDoubleComplex>(2 * ng);
             for (int s = 0; s < 2; ++s) {
@@ -449,6 +414,9 @@ DeviceDensity::DeviceDensity(
                 d_rho_spin_G_old_[s] = device_alloc<cufftDoubleComplex>(ng);
                 d_rho_spin_out_G_[s] = device_alloc<cufftDoubleComplex>(ng);
                 d_V_xc_spin_G_[s] = device_alloc<cufftDoubleComplex>(ng);
+                d_rho_spin_r_[s] = device_alloc<double>(xc_nr);
+                if (!gga_)
+                    d_V_xc_spin_r_[s] = device_alloc<double>(xc_nr);
             }
         }
 
@@ -484,11 +452,11 @@ DeviceDensity::DeviceDensity(
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_V_loc_G_, grid.local_potential.data(),
                                        ng * sizeof(cufftDoubleComplex),
                                        cudaMemcpyHostToDevice, stream_));
-        if (!spin_) {
-            ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, initial_density.data(),
-                                           ng * sizeof(cufftDoubleComplex),
-                                           cudaMemcpyHostToDevice, stream_));
-        } else {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, initial_density.data(),
+                                       ng * sizeof(cufftDoubleComplex),
+                                       cudaMemcpyHostToDevice, stream_));
+
+        if (spin_) {
             // Seed ρ_↑ / ρ_↓ by splitting the atomic total density (CPU twin).
             const double fa = (n_elec > 0) ? static_cast<double>(n_alpha)
                                                  / static_cast<double>(n_elec)
@@ -497,11 +465,15 @@ DeviceDensity::DeviceDensity(
                                                  / static_cast<double>(n_elec)
                                            : 0.5;
             rho_tot.resize(ng);
+            ATV_CUDA_CHECK(cudaMemcpyAsync(rho_tot.data(), d_rho_G_,
+                                           ng * sizeof(cufftDoubleComplex),
+                                           cudaMemcpyDeviceToHost, stream_));
+            ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
             rho_a.resize(ng);
             rho_b.resize(ng);
             for (size_t ig = 0; ig < ng; ++ig) {
-                rho_a[ig] = fa * initial_density[ig];
-                rho_b[ig] = fb * initial_density[ig];
+                rho_a[ig] = fa * rho_tot[ig];
+                rho_b[ig] = fb * rho_tot[ig];
             }
             ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_[0], rho_a.data(),
                                            ng * sizeof(cufftDoubleComplex),
@@ -509,12 +481,12 @@ DeviceDensity::DeviceDensity(
             ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_[1], rho_b.data(),
                                            ng * sizeof(cufftDoubleComplex),
                                            cudaMemcpyHostToDevice, stream_));
-            ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_old_[0], d_rho_spin_G_[0],
+            ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_old_[0], rho_a.data(),
                                            ng * sizeof(cufftDoubleComplex),
-                                           cudaMemcpyDeviceToDevice, stream_));
-            ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_old_[1], d_rho_spin_G_[1],
+                                           cudaMemcpyHostToDevice, stream_));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_spin_G_old_[1], rho_b.data(),
                                            ng * sizeof(cufftDoubleComplex),
-                                           cudaMemcpyDeviceToDevice, stream_));
+                                           cudaMemcpyHostToDevice, stream_));
             // Total ρ must match the spin sum after the seed.
             for (size_t ig = 0; ig < ng; ++ig)
                 rho_tot[ig] = rho_a[ig] + rho_b[ig];
@@ -524,6 +496,19 @@ DeviceDensity::DeviceDensity(
         }
 
         if (gga_) {
+            // Fold once on the padded XC grid. No PW mode reaches Nyquist.
+            offsets.resize(ng);
+            const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
+            for (int i = 0; i < ng0_; ++i) {
+                const int sign = gv.h[i] < 0 ? -1 : 1;
+                const int y = (ny + sign * gv.k[i]) % ny;
+                const int z = (nz + sign * gv.l[i]) % nz;
+                const int j = sign * gv.h[i] + (nx / 2 + 1) * (y + ny * z);
+                offsets[i] = sign < 0 ? ~j : j;
+            }
+            ATV_CUDA_CHECK(cudaMemcpyAsync(d_xc_offset_, offsets.data(),
+                                           ng * sizeof(int),
+                                           cudaMemcpyHostToDevice, stream_));
             // Cartesian G components per axis — the CPU's gv.g[ig][d],
             // geometry only, uploaded once for the spectral ∇ρ / divergence.
             double* dst[3] = {d_gx_, d_gy_, d_gz_};
@@ -575,10 +560,6 @@ void DeviceDensity::free_all() {
     device_free(d_rho_hist_);
     device_free(d_gram_);
     device_free(d_coeff_);
-    if (spin_forward_)
-        cufftDestroy(spin_forward_);
-    if (spin_inverse_)
-        cufftDestroy(spin_inverse_);
     device_free(d_half_);
     device_free(d_rho_r_in_);
     device_free(d_rho_r_acc_);
@@ -591,15 +572,13 @@ void DeviceDensity::free_all() {
     device_free(d_gx_);
     device_free(d_gy_);
     device_free(d_gz_);
-    device_free(d_sph_);
-    device_free(d_grad_x_r_);
-    device_free(d_grad_y_r_);
-    device_free(d_grad_z_r_);
-    device_free(d_div_r_);
-    device_free(d_grad_dn_x_r_);
-    device_free(d_grad_dn_y_r_);
-    device_free(d_grad_dn_z_r_);
-    device_free(d_div_dn_r_);
+    device_free(d_xc_offset_);
+    if (gradient_plan_)
+        cufftDestroy(gradient_plan_);
+    if (flux_plan_)
+        cufftDestroy(flux_plan_);
+    device_free(d_grad_r_);
+    device_free(d_grad_dn_r_);
     device_free(d_spin_residual_);
     device_free(d_spin_input_);
     for (int s = 0; s < 2; ++s) {
@@ -607,11 +586,11 @@ void DeviceDensity::free_all() {
         device_free(d_rho_spin_G_old_[s]);
         device_free(d_rho_spin_out_G_[s]);
         device_free(d_V_xc_spin_G_[s]);
+        device_free(d_rho_spin_r_[s]);
+        device_free(d_V_xc_spin_r_[s]);
     }
-    device_free(d_rho_spin_r_[0]);
-    device_free(d_V_xc_spin_r_[0]);
     if (blas_) {
-        dense().cublasDestroy(blas_);
+        cublasDestroy(blas_);
         blas_ = nullptr;
     }
     if (stream_ && owns_stream_)
@@ -622,6 +601,28 @@ void DeviceDensity::free_all() {
 
 void DeviceDensity::hartree() {
     poisson_hartree(d_rho_G_, d_g2_, d_V_H_G_, ng0_, stream_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void DeviceDensity::gradients(const cufftDoubleComplex* density,
+                              double* fields) {
+    const size_t nc = xc_fft_.nc();
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(d_half_, 0, 3 * nc * sizeof(*d_half_), stream_));
+    pack_gradients<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        density, d_xc_offset_, d_gx_, d_gy_, d_gz_, ng0_, nc, d_half_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    // All three spectra are disposable, so Z2D can overwrite them directly.
+    if (cufftExecZ2D(gradient_plan_, d_half_, fields) != CUFFT_SUCCESS)
+        throw std::runtime_error("PW XC gradient FFT failed");
+}
+
+void DeviceDensity::project_gga(double* fields, cufftDoubleComplex* potential) {
+    if (cufftExecD2Z(flux_plan_, fields, d_half_) != CUFFT_SUCCESS)
+        throw std::runtime_error("PW XC flux and potential FFT failed");
+    project_potential<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
+        d_half_, d_xc_offset_, d_gx_, d_gy_, d_gz_, ng0_, xc_fft_.nc(),
+        1.0 / xc_fft_.nr(), potential);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -638,50 +639,21 @@ void DeviceDensity::exchange_correlation() {
     xc_fft_.c2r(d_half_, d_rho_r_in_);
 
     if (gga_) {
-        // ── Spectral ∇ρ: ∂_dρ(r) = c2r[ i G_d ρ(G) ], per axis ──
-        double* grad_r[3] = {d_grad_x_r_, d_grad_y_r_, d_grad_z_r_};
-        const double* gcart[3] = {d_gx_, d_gy_, d_gz_};
-        for (int d = 0; d < 3; ++d) {
-            pw_mul_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                d_rho_G_, gcart[d], ng0_, d_sph_);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            scatter_g_to_halfcomplex(d_sph_, d_h_, d_k_, d_l_, ng0_, d_half_,
-                                     nx, ny, nz, stream_);
-            xc_fft_.c2r(d_half_, grad_r[d]);
-        }
+        gradients(d_rho_G_, d_grad_r_);
 
         // Pointwise closed-shell PBE: local v_ρ, ε_xc, and the flux written
         // over the gradient arrays. E_xc quadrature exactly as the LSDA path
         // (dV = Ω/nr); the CPU accumulates it in the same grid loop, BEFORE
         // the divergence correction, and ε_xc is untouched by it.
-        ::ATV::cuda::xc::xc_pbe_grid(xc_, d_rho_r_in_, d_grad_x_r_, d_grad_y_r_,
-                                     d_grad_z_r_, d_V_xc_r_, d_exc_r_, nr,
-                                     stream_);
+        ::ATV::cuda::xc::xc_pbe_grid(
+            xc_, d_rho_r_in_, d_grad_r_, d_grad_r_ + nr, d_grad_r_ + 2ULL * nr,
+            d_grad_r_ + 3ULL * nr, d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr,
                                    omega_ / static_cast<double>(nr),
                                    d_scalars_ + 0, d_xc_partials_, stream_);
 
-        // ── v_xc −= ∇·flux, via div(G) = Σ_d i G_d flux_d(G) ──
-        // d_V_xc_G_ is the accumulation scratch here, exactly as the CPU
-        // reuses ws.V_xc_G — it is overwritten by the final r2c gather below.
-        ATV_CUDA_CHECK(cudaMemsetAsync(
-            d_V_xc_G_, 0,
-            static_cast<size_t>(ng0_) * sizeof(cufftDoubleComplex), stream_));
-        for (int d = 0; d < 3; ++d) {
-            xc_fft_.r2c(grad_r[d], d_half_); // grad_r now holds flux_d
-            gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, d_sph_, nx,
-                                    ny, nz, 1.0 / static_cast<double>(nr),
-                                    stream_);
-            pw_axpy_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                d_sph_, gcart[d], ng0_, d_V_xc_G_);
-            ATV_CUDA_CHECK(cudaGetLastError());
-        }
-        scatter_g_to_halfcomplex(d_V_xc_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx,
-                                 ny, nz, stream_);
-        xc_fft_.c2r(d_half_, d_div_r_);
-        pw_sub_kernel<<<n_blocks(nr), kBlock, 0, stream_>>>(d_V_xc_r_, d_div_r_,
-                                                            nr);
-        ATV_CUDA_CHECK(cudaGetLastError());
+        project_gga(d_grad_r_, d_V_xc_G_);
+        return;
     } else {
         // Pointwise LSDA + the E_xc quadrature (dV = Ω/nr, as on the CPU).
         ::ATV::cuda::xc::xc_lsda_grid(d_rho_r_in_, d_V_xc_r_, d_exc_r_, nr,
@@ -731,129 +703,7 @@ void DeviceDensity::collect() {
 }
 
 void DeviceDensity::mix(int iter) {
-    if (!blas_)
-        throw std::logic_error("PW device spin mixer requires mix_spin_device");
     mix_density(iter, d_rho_G_, d_rho_G_old_, ng0_);
-}
-
-namespace {
-__global__ void update_spin_gram(const cufftDoubleComplex* history, int count,
-                                 int depth, const int* iteration, cufftDoubleComplex* gram,
-                                 double* norm, const int* stopped) {
-    if (*stopped || blockIdx.x > *iteration)
-        return;
-    const int newest = *iteration % depth;
-    using Sum = cub::BlockReduce<double, kBlock>;
-    __shared__ Sum::TempStorage scratch;
-    const int slot = blockIdx.x;
-    const auto* current = history + static_cast<size_t>(newest) * count;
-    const auto* previous = history + static_cast<size_t>(slot) * count;
-    double partial = 0.;
-    for (int index = threadIdx.x; index < count; index += kBlock)
-        partial += current[index].x * previous[index].x
-                   + current[index].y * previous[index].y;
-    const double product = Sum(scratch).Sum(partial);
-    if (threadIdx.x == 0) {
-        gram[slot + depth * newest].x = product;
-        gram[newest + depth * slot].x = product;
-        if (slot == newest)
-            *norm = sqrt(product);
-    }
-}
-
-__global__ void joint_coefficients(const cufftDoubleComplex* gram, int depth,
-                                   const int* iteration, double* coeff,
-                                   const int* stopped) {
-    if (*stopped)
-        return;
-    const auto [size, start] = PulayWindow(*iteration, depth);
-    if (size == 1) {
-        coeff[0] = 1.;
-        return;
-    }
-    double bordered[9][10];
-    for (int skip = 0; skip < size; ++skip) {
-        const int order = size - skip;
-        for (int row = 0; row <= order; ++row) {
-            for (int col = 0; col <= order; ++col) {
-                const int left = (start + skip + min(row, col)) % depth;
-                const int right = (start + skip + max(row, col)) % depth;
-                bordered[row][col] = row == order || col == order
-                    ? (row == col ? 0. : -1.) : gram[left + depth * right].x;
-            }
-            bordered[row][order + 1] = row == order ? -1. : 0.;
-        }
-        bool valid = true;
-        for (int col = 0; col <= order; ++col) {
-            int pivot = col;
-            for (int row = col + 1; row <= order; ++row)
-                if (fabs(bordered[row][col]) > fabs(bordered[pivot][col]))
-                    pivot = row;
-            const double scale = bordered[pivot][col];
-            if (!isfinite(scale) || scale == 0.) {
-                valid = false;
-                break;
-            }
-            for (int entry = col; entry <= order + 1; ++entry) {
-                double tmp = bordered[pivot][entry];
-                bordered[pivot][entry] = bordered[col][entry];
-                bordered[col][entry] = tmp / scale;
-            }
-            for (int row = 0; row <= order; ++row) {
-                if (row == col) continue;
-                const double factor = bordered[row][col];
-                for (int entry = col; entry <= order + 1; ++entry)
-                    bordered[row][entry] -= factor * bordered[col][entry];
-            }
-        }
-        if (valid) {
-            for (int row = 0; row < order; ++row) {
-                coeff[skip + row] = bordered[row][order + 1];
-                valid &= isfinite(coeff[skip + row]);
-            }
-            if (valid) return;
-        }
-        coeff[skip] = 0.;
-    }
-    coeff[size - 1] = 1.;
-}
-
-__global__ void push_spin_history(
-    const cufftDoubleComplex* alpha, const cufftDoubleComplex* beta,
-    const cufftDoubleComplex* out_alpha, const cufftDoubleComplex* out_beta,
-    cufftDoubleComplex* inputs, cufftDoubleComplex* residuals, int count,
-    int depth, const int* iteration, const int* stopped) {
-    const int index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index >= count || *stopped)
-        return;
-    const size_t offset = static_cast<size_t>(*iteration % depth) * 2 * count;
-    inputs += offset;
-    residuals += offset;
-    inputs[index] = alpha[index];
-    inputs[index + count] = beta[index];
-    residuals[index] = {out_alpha[index].x - alpha[index].x,
-                        out_alpha[index].y - alpha[index].y};
-    residuals[index + count] = {out_beta[index].x - beta[index].x,
-                                out_beta[index].y - beta[index].y};
-}
-
-__global__ void commit_spin(
-    cufftDoubleComplex* alpha, cufftDoubleComplex* beta, cufftDoubleComplex* total,
-    cufftDoubleComplex* old_alpha, cufftDoubleComplex* old_beta,
-    cufftDoubleComplex* old_total, const cufftDoubleComplex* mixed, int count,
-    const int* stopped) {
-    const int index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index >= count || *stopped)
-        return;
-    old_alpha[index] = alpha[index];
-    old_beta[index] = beta[index];
-    old_total[index] = total[index];
-    const auto up = mixed[index];
-    const auto down = mixed[index + count];
-    alpha[index] = up;
-    beta[index] = down;
-    total[index] = {up.x + down.x, up.y + down.y};
-}
 }
 
 void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
@@ -864,17 +714,19 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     // Ring bookkeeping reproducing the CPU's front-trimmed std::vector:
     // history entry i of m corresponds to SCF iteration (iter - m + 1 + i).
     const int slot_push = iter % depth_;
-    const auto [m, hist_start] = PulayWindow(iter, depth_);
+    const int m = std::min(iter + 1, depth_);
+    const int hist_start = (iter + 1 > depth_) ? (iter + 1) % depth_ : 0;
 
-    const auto offset = static_cast<size_t>(slot_push) * ng;
     pw_push_history_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-        output, input, count, d_res_hist_ + offset, d_rho_hist_ + offset);
+        output, input, count, d_res_hist_ + static_cast<size_t>(slot_push) * ng,
+        d_rho_hist_ + static_cast<size_t>(slot_push) * ng);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     if (m < 2) {
         // CPU's `depth < 2` branch: plain linear mixing.
         pw_linear_mix_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-            output, input, d_res_hist_ + offset, mix_beta_, count);
+            output, input, d_res_hist_ + static_cast<size_t>(slot_push) * ng,
+            mix_beta_, count);
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -886,7 +738,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     // of which would be its own launch.
     const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
     check_cublas(
-        dense().cublasZgemm(
+        cublasZgemm(
             blas_, CUBLAS_OP_C, CUBLAS_OP_N, depth_, depth_, count, &one,
             reinterpret_cast<const cuDoubleComplex*>(d_res_hist_), count,
             reinterpret_cast<const cuDoubleComplex*>(d_res_hist_), count, &zero,
@@ -935,8 +787,8 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
                                    cudaMemcpyHostToDevice, stream_));
 
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-        output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, depth_,
-        iter, nullptr);
+        output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, m,
+        hist_start, depth_);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1192,7 +1044,7 @@ void DeviceDensity::exchange_correlation_spin() {
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
             "not a spin density object");
-    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::is_pbe_family(xc_))
+    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc_))
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
             "only LSDA and the PBE family are implemented");
@@ -1204,71 +1056,38 @@ void DeviceDensity::exchange_correlation_spin() {
     // ρ_σ(G) → ρ_σ(r)
     for (int s = 0; s < 2; ++s) {
         scatter_g_to_halfcomplex(d_rho_spin_G_[s], d_h_, d_k_, d_l_, ng0_,
-                                 d_half_ + s * xc_fft_.nc(), nx, ny, nz, stream_);
+                                 d_half_, nx, ny, nz, stream_);
+        xc_fft_.c2r(d_half_, d_rho_spin_r_[s]);
     }
-    check_spin_fft(cufftExecZ2D(spin_inverse_, d_half_, d_rho_spin_r_[0]),
-                   "execute Z2D");
 
     if (gga_) {
-        // ── Spectral ∇ρ_σ: ∂_d ρ_σ(r) = c2r[i G_d ρ_σ(G)] ──
-        // α → d_grad_*; β → d_grad_dn_*.
-        double* grad_up[3] = {d_grad_x_r_, d_grad_y_r_, d_grad_z_r_};
-        double* grad_dn[3] = {d_grad_dn_x_r_, d_grad_dn_y_r_, d_grad_dn_z_r_};
-        const double* gcart[3] = {d_gx_, d_gy_, d_gz_};
-        for (int s = 0; s < 2; ++s) {
-            double** gcomp = (s == 0) ? grad_up : grad_dn;
-            for (int d = 0; d < 3; ++d) {
-                pw_mul_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                    d_rho_spin_G_[s], gcart[d], ng0_, d_sph_);
-                ATV_CUDA_CHECK(cudaGetLastError());
-                scatter_g_to_halfcomplex(d_sph_, d_h_, d_k_, d_l_, ng0_,
-                                         d_half_, nx, ny, nz, stream_);
-                xc_fft_.c2r(d_half_, gcomp[d]);
-            }
-        }
+        gradients(d_rho_spin_G_[0], d_grad_r_);
+        gradients(d_rho_spin_G_[1], d_grad_dn_r_);
 
         // Pointwise collinear PBE + flux assembly (grads → fluxes).
         // E_xc uses local ε_xc before the divergence correction (CPU order).
         ::ATV::cuda::xc::xc_pbe_spin_grid(
-            xc_, d_rho_spin_r_[0], d_rho_spin_r_[1], d_grad_x_r_, d_grad_y_r_,
-            d_grad_z_r_, d_grad_dn_x_r_, d_grad_dn_y_r_, d_grad_dn_z_r_,
-            d_V_xc_spin_r_[0], d_V_xc_spin_r_[1], d_exc_r_, nr, stream_);
+            xc_, d_rho_spin_r_[0], d_rho_spin_r_[1], d_grad_r_, d_grad_r_ + nr,
+            d_grad_r_ + 2ULL * nr, d_grad_dn_r_, d_grad_dn_r_ + nr,
+            d_grad_dn_r_ + 2ULL * nr, d_grad_r_ + 3ULL * nr,
+            d_grad_dn_r_ + 3ULL * nr, d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy_spin(d_rho_spin_r_[0], d_rho_spin_r_[1],
                                         d_exc_r_, nr, dV, d_scalars_ + 0,
                                         d_xc_partials_, stream_);
 
-        // ── v_σ −= ∇·flux_σ ──
-        double* flux_up[3] = {d_grad_x_r_, d_grad_y_r_, d_grad_z_r_};
-        double* flux_dn[3] = {d_grad_dn_x_r_, d_grad_dn_y_r_, d_grad_dn_z_r_};
-        double* div_buf[2] = {d_div_r_, d_div_dn_r_};
-        for (int s = 0; s < 2; ++s) {
-            double** flux = (s == 0) ? flux_up : flux_dn;
-            ATV_CUDA_CHECK(cudaMemsetAsync(d_V_xc_spin_G_[s], 0,
-                                           static_cast<size_t>(ng0_)
-                                               * sizeof(cufftDoubleComplex),
-                                           stream_));
-            for (int d = 0; d < 3; ++d) {
-                xc_fft_.r2c(flux[d], d_half_);
-                gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, d_sph_,
-                                        nx, ny, nz,
-                                        1.0 / static_cast<double>(nr), stream_);
-                pw_axpy_ig_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-                    d_sph_, gcart[d], ng0_, d_V_xc_spin_G_[s]);
-                ATV_CUDA_CHECK(cudaGetLastError());
-            }
-            scatter_g_to_halfcomplex(d_V_xc_spin_G_[s], d_h_, d_k_, d_l_, ng0_,
-                                     d_half_, nx, ny, nz, stream_);
-            xc_fft_.c2r(d_half_, div_buf[s]);
-            pw_sub_kernel<<<n_blocks(nr), kBlock, 0, stream_>>>(
-                d_V_xc_spin_r_[s], div_buf[s], nr);
-            ATV_CUDA_CHECK(cudaGetLastError());
-        }
+        project_gga(d_grad_r_, d_V_xc_spin_G_[0]);
+        project_gga(d_grad_dn_r_, d_V_xc_spin_G_[1]);
 
-        // Double-counting ∫(ρ↑V↑+ρ↓V↓) uses the FULL functional derivative
-        // (local + div), matching CPU step_spin after the GGA correction.
+        // Parseval on the full sphere: interleaved real and imaginary
+        // products give Re(conj(rho) V). Both signs occur exactly once.
         ::ATV::cuda::xc::xc_int_spin(
-            d_rho_spin_r_[0], d_rho_spin_r_[1], d_V_xc_spin_r_[0],
-            d_V_xc_spin_r_[1], nr, dV, d_scalars_ + 2, d_xc_partials_, stream_);
+            reinterpret_cast<const double*>(d_rho_spin_G_[0]),
+            reinterpret_cast<const double*>(d_rho_spin_G_[1]),
+            reinterpret_cast<const double*>(d_V_xc_spin_G_[0]),
+            reinterpret_cast<const double*>(d_V_xc_spin_G_[1]), 2 * ng0_,
+            omega_, d_scalars_ + 2, d_xc_partials_, stream_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
     } else {
         // Pointwise collinear LSDA + E_xc + e_xc_int_spin (real-space).
         ::ATV::cuda::xc::xc_lsda_spin_grid(d_rho_spin_r_[0], d_rho_spin_r_[1],
@@ -1284,10 +1103,9 @@ void DeviceDensity::exchange_correlation_spin() {
     }
 
     // V_xc_σ(r) → V_xc_σ(G)
-    check_spin_fft(cufftExecD2Z(spin_forward_, d_V_xc_spin_r_[0], d_half_),
-                   "execute D2Z");
     for (int s = 0; s < 2; ++s) {
-        gather_halfcomplex_to_g(d_half_ + s * xc_fft_.nc(), d_h_, d_k_, d_l_, ng0_,
+        xc_fft_.r2c(d_V_xc_spin_r_[s], d_half_);
+        gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_,
                                 d_V_xc_spin_G_[s], nx, ny, nz,
                                 1.0 / static_cast<double>(nr), stream_);
         pw_zero_imag0_kernel<<<1, 1, 0, stream_>>>(d_V_xc_spin_G_[s]);
@@ -1329,72 +1147,42 @@ void DeviceDensity::collect_spin_out(int spin) {
 }
 
 void DeviceDensity::prepare_spin_mix() {
-    if (!blas_)
-        throw std::logic_error("PW device spin mixer requires mix_spin_device");
+    if (!spin_)
+        throw std::runtime_error(
+            "cuda::pw::internal::DeviceDensity::prepare_spin_mix: not a spin "
+            "density object");
     // Form the joint UNMIXED residual with existing vendor primitives.
     // The output-input spin changes can cancel in total charge, and scaling
     // by the mixing fraction would change the meaning of method.tol.
     cublasPointerMode_t pointer_mode;
-    check_cublas(dense().cublasGetPointerMode(blas_, &pointer_mode),
+    check_cublas(cublasGetPointerMode(blas_, &pointer_mode),
                  "get pointer mode");
-    check_cublas(dense().cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST),
+    check_cublas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST),
                  "spin residual scalar pointer mode");
     const cuDoubleComplex minus_one = make_cuDoubleComplex(-1.0, 0.0);
     for (int spin = 0; spin < 2; ++spin) {
         auto* delta = reinterpret_cast<cuDoubleComplex*>(d_spin_residual_)
                       + static_cast<std::size_t>(spin) * ng0_;
-        check_cublas(dense().cublasZcopy(blas_, ng0_,
+        check_cublas(cublasZcopy(blas_, ng0_,
                                  reinterpret_cast<const cuDoubleComplex*>(
                                      d_rho_spin_out_G_[spin]),
                                  1, delta, 1),
                      "copy unmixed spin output");
-        check_cublas(dense().cublasZaxpy(blas_, ng0_, &minus_one,
+        check_cublas(cublasZaxpy(blas_, ng0_, &minus_one,
                                  reinterpret_cast<const cuDoubleComplex*>(
                                      d_rho_spin_G_[spin]),
                                  1, delta, 1),
                      "subtract spin input");
     }
-    check_cublas(dense().cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE),
+    check_cublas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE),
                  "spin norm device result mode");
     check_cublas(
-        dense().cublasDznrm2(blas_, 2 * ng0_,
+        cublasDznrm2(blas_, 2 * ng0_,
                      reinterpret_cast<const cuDoubleComplex*>(d_spin_residual_),
                      1, d_scalars_ + 4),
         "joint unmixed spin residual");
-    check_cublas(dense().cublasSetPointerMode(blas_, pointer_mode),
+    check_cublas(cublasSetPointerMode(blas_, pointer_mode),
                  "restore pointer mode");
-}
-
-void DeviceDensity::mix_spin_device(const int* iteration, const int* stopped) {
-    if (!spin_ || depth_ > 8 || !iteration || !stopped)
-        throw std::invalid_argument("PW device spin mixer: invalid state or depth");
-    // A captured launch has fixed dimensions. Ignore unfilled Gram slots
-    // during warmup, then overwrite only the oldest column and its transpose.
-    const int count = 2 * ng0_;
-    push_spin_history<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-        d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_spin_out_G_[0],
-        d_rho_spin_out_G_[1], d_rho_hist_, d_res_hist_, ng0_, depth_,
-        iteration, stopped);
-    update_spin_gram<<<depth_, kBlock, 0, stream_>>>(
-        d_res_hist_, count, depth_, iteration, d_gram_, d_scalars_ + 4, stopped);
-    joint_coefficients<<<1, 1, 0, stream_>>>(
-        d_gram_, depth_, iteration, d_coeff_, stopped);
-    pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-        d_spin_residual_, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count,
-        depth_, iteration, stopped);
-    commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
-        d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_,
-        d_rho_spin_G_old_[0], d_rho_spin_G_old_[1], d_rho_G_old_,
-        d_spin_residual_, ng0_, stopped);
-    ATV_CUDA_CHECK(cudaGetLastError());
-}
-
-void DeviceDensity::mix_spin(int iter) {
-    if (iter < 0 || iter == std::numeric_limits<int>::max())
-        throw std::invalid_argument("PW spin mixer: invalid iteration");
-    if (!spin_)
-        throw std::runtime_error("PW spin mixer: not a spin density object");
-    prepare_spin_mix();
 
     // Preserve the previous total density for the existing energy bookkeeping;
     // convergence now uses the independently cached joint spin norm.
@@ -1402,6 +1190,12 @@ void DeviceDensity::mix_spin(int iter) {
         cudaMemcpyAsync(d_rho_G_old_, d_rho_G_,
                         static_cast<size_t>(ng0_) * sizeof(cufftDoubleComplex),
                         cudaMemcpyDeviceToDevice, stream_));
+}
+
+void DeviceDensity::mix_spin(int iter) {
+    if (iter < 0 || iter == std::numeric_limits<int>::max())
+        throw std::invalid_argument("PW spin mixer: invalid iteration");
+    prepare_spin_mix();
     const size_t bytes = static_cast<size_t>(ng0_) * sizeof(cufftDoubleComplex);
     for (int spin = 0; spin < 2; ++spin) {
         const size_t offset = static_cast<size_t>(spin) * ng0_;
@@ -1426,7 +1220,7 @@ void DeviceDensity::mix_spin(int iter) {
     sync_total_rho();
 }
 
-void DeviceDensity::reduce_spin_device(double vol_bohr) {
+DeviceDensity::IterationScalars DeviceDensity::reduce_spin(double vol_bohr) {
     if (!spin_)
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::reduce_spin: not a spin "
@@ -1453,10 +1247,7 @@ void DeviceDensity::reduce_spin_device(double vol_bohr) {
                                    cudaMemcpyDeviceToDevice, stream_));
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_scalars_ + 3, d_hl + 1, sizeof(double),
                                    cudaMemcpyDeviceToDevice, stream_));
-}
 
-DeviceDensity::IterationScalars DeviceDensity::reduce_spin(double vol_bohr) {
-    reduce_spin_device(vol_bohr);
     double host[5] = {0, 0, 0, 0, 0};
     ATV_CUDA_CHECK(cudaMemcpyAsync(host, d_scalars_, 5 * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));

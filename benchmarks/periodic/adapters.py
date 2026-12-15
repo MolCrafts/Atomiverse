@@ -60,12 +60,30 @@ def _observables(energy: float, forces: list, stress: list, n: int, lanes: int) 
     }
 
 
+def check_qe_xc(output: str, xc: str) -> str:
+    """Validate the final XC report, require numeric IDs for PW86PBE."""
+    reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.I)
+    if not reports or reports[-1].split()[0].upper() != xc.upper():
+        raise ScientificFailure(f"Expected final QE functional {xc}, got {reports[-1:]}")
+    report = reports[-1].strip()
+    # QE 7.6 XClib/qe_dft_list.f90 (iexch, icorr, igcx, igcc, imeta, imetac).
+    ids = {"PW86PBE": [1, 4, 21, 4, 0, 0], "PBE": [1, 4, 3, 4, 0, 0]}
+    xc = xc.upper()
+    if xc == "PW86PBE" or (xc in ids and "(" in report):
+        actual = [int(i) for i in re.findall(r"\d+", report.partition("(")[2])]
+        if actual not in (ids[xc], [*ids[xc], 0]):
+            raise ScientificFailure(f"Unexpected QE functional IDs in {report}")
+    return " ".join(report.split())
+
+
 def qe_observables(
     output: str, system: System, *, fermi_dirac: bool
 ) -> tuple[str, dict]:
     version = _required(r"Program PWSCF\s+v\.\s*(\S+)", output, "QE version")[1]
     if "convergence has been achieved" not in output or "JOB DONE." not in output:
         raise NotConverged("QE did not finish a converged SCF")
+    # Earlier SCF iterations can have a different moment and entropy.
+    output = output[output.rfind("\n!") + 1:]
     energy = _number(
         _required(
             rf"^!\s+total energy\s*=\s*({NUMBER})\s+Ry", output, "QE total energy"
@@ -391,6 +409,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                         if file_hash(staged) != model["oracle_assets"][source]:
                             raise ScientificFailure(f"NC asset changed: {name}")
                     tokens.extend((z, kind, name))
+                tokens.extend(model["fft_grid"])
             else:
                 if not default_grid:
                     tokens.append(model["ngrids"])
@@ -480,6 +499,8 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 binary, cwd=scratch, args=("-in" if qe else "-i", source.name)
             )
         if qe:
+            if model["xc"] in {"PW86PBE", "PBE"}:
+                check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
                 output, system, fermi_dirac=model["fermi_dirac"]
             )

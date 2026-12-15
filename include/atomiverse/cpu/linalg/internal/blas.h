@@ -1,5 +1,5 @@
 /// @file cpu/linalg/internal/blas.h
-/// @brief **PRIVATE** Fortran BLAS level-3 bindings on raw column-major
+/// @brief **PRIVATE** Fortran BLAS bindings on raw column-major
 ///        buffers, for contractions whose operands are reinterpreted slices
 ///        of larger tensors (no xtensor view can express them without a copy).
 ///
@@ -9,6 +9,16 @@
 #pragma once
 
 extern "C" {
+void dgemv_(const char* trans, const int* m, const int* n, const double* alpha,
+            const double* a, const int* lda, const double* x, const int* incx,
+            const double* beta, double* y, const int* incy);
+void zgemv_(const char* trans, const int* m, const int* n, const double* alpha,
+            const double* a, const int* lda, const double* x, const int* incx,
+            const double* beta, double* y, const int* incy);
+void zgemm_(const char* transa, const char* transb, const int* m, const int* n,
+            const int* k, const double* alpha, const double* a, const int* lda,
+            const double* b, const int* ldb, const double* beta, double* c,
+            const int* ldc);
 void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
             const int* k, const double* alpha, const double* a, const int* lda,
             const double* b, const int* ldb, const double* beta, double* c,

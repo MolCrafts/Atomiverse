@@ -3,17 +3,18 @@
 ///        (cuda/dynamics/nose_hoover_nh.cuh): construction, a launch
 ///        captured into a CUDA graph without host readback, and one MD step
 ///        (fixed and ramped targets) against the CPU class.
+#include <cmath>
+#include <gtest/gtest.h>
+#include <stdexcept>
+
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
-#include <cmath>
-#include <gtest/gtest.h>
-#include <stdexcept>
-
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/precision_helpers.h"
 
 TEST(NoseHooverNH, ConstructorStoresNameAndTargetTemperature) {
     ATV::cuda::md::NoseHooverNH npt{300, 100, 0, 1000, 0.5};
@@ -87,8 +88,8 @@ TEST(NoseHooverNH, LaunchRemapsInitialBoxWithAtomCountUnderConstrainedDof) {
     const double mass = (n + 1) * kT;
     const double omega_dot = (2.0 / 3.0 + 2.0 / (3.0 * n)) / mass * dt / 2.0;
     const double half = std::exp(0.5 * dt * omega_dot);
-    const double tol =
-        sizeof(ATV::cuda::mixed_t) == sizeof(float) ? 2e-6 : 1e-13;
+    // Two half dilations and the drift each round coordinates of order 2 Å.
+    const double tol = atv_test::tolerance<ATV::cuda::mixed_t>(1e-13, 8 * 2.0);
     EXPECT_NEAR(host.box.length(1), 10.0 * half * half, 10.0 * tol);
     EXPECT_NEAR(host.span(kAtom_y)[0],
                 (2.0 * half + host.span(kAtom_vy)[0] * dt) * half, tol);

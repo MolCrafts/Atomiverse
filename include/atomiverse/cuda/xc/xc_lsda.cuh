@@ -86,10 +86,20 @@ void xc_energy_spin(const double* d_rho_a, const double* d_rho_b,
                     const double* d_exc_r, int nr, double dV, double* d_Exc,
                     double* d_scratch, cudaStream_t stream = nullptr);
 
-/// @brief Collinear double-counting ∫(ρ_α V_xc^α + ρ_β V_xc^β) dV.
+/// @brief Collinear double-counting dV Σᵢ (ρ_α,ᵢ V_α,ᵢ + ρ_β,ᵢ V_β,ᵢ).
 ///
-/// Mirrors `ws.e_xc_int_spin` in `XCBuilder::step_spin` (real-space form used
-/// by the spin energy decomposition).
+/// Mirrors `ws.e_xc_int_spin` in `XCBuilder::step_spin`. Real-space grids
+/// give ∫(ρ_α V_xc^α + ρ_β V_xc^β) dV with dV = Ω/N. Interleaved G-sphere
+/// coefficients (re, im pairs, `nr` = 2·count, `dV` = Ω) give the same
+/// integral by Parseval, Ω Σ_G Re[ρ_σ(G)* V_σ(G)], when the sphere lists
+/// both G and −G.
+/// @param d_rho_a, d_rho_b Spin densities, same layout as the potentials.
+/// @param d_vxc_a, d_vxc_b Spin XC potentials [Ha].
+/// @param nr Number of doubles per array.
+/// @param dV Weight per entry [Bohr³].
+/// @param d_e_xc_int Device scalar output [Ha].
+/// @param d_scratch Reduction scratch of the restricted reductions' size.
+/// @param stream Launch stream.
 void xc_int_spin(const double* d_rho_a, const double* d_rho_b,
                  const double* d_vxc_a, const double* d_vxc_b, int nr,
                  double dV, double* d_e_xc_int, double* d_scratch,
