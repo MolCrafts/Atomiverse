@@ -4,10 +4,16 @@
 using ATV::AccReal;
 using ATV::cpu::pw::internal::band_residual_target;
 using ATV::cpu::pw::internal::BandTolerance;
+using ATV::cpu::pw::internal::final_band_solve_target;
 
 TEST(Convergence, BandResidualTargetIsTenthOfScfTolerance) {
     EXPECT_EQ(band_residual_target(1e-6), AccReal(1e-6) * AccReal(0.1));
     EXPECT_EQ(band_residual_target(1e-8), AccReal(1e-8) * AccReal(0.1));
+}
+
+TEST(Convergence, FinalBandSolveTargetIsHalfTheCertifiedResidual) {
+    EXPECT_EQ(final_band_solve_target(AccReal(1e-12)),
+              AccReal(1e-12) * AccReal(0.5));
 }
 
 TEST(BandTolerance, ConstructorStartsLooseAboveTarget) {

@@ -13,6 +13,7 @@
 /// eigenvalues match to roundoff, eigenvectors need not.
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -1268,7 +1269,10 @@ DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues,
         || out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_))
         throw std::invalid_argument(
             "final-band fresh solve binding/dimensions/budget");
-    solve(eigenvalues, max_iter, tolerance, false);
+    // Certify at `tolerance`; stop the solve with the shared CPU/CUDA margin
+    // so the independent Hψ − εψ recheck is not decided by roundoff.
+    solve(eigenvalues, max_iter,
+          cpu::pw::internal::final_band_solve_target(tolerance), false);
     return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()},
                             tolerance);
 }

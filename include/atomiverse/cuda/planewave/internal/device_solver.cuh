@@ -269,8 +269,9 @@ class DeviceBandSolver {
     /// pw_final_state.cpp uses the same target) and D2D-copy the block.
     /// @param eigenvalues Output eigenvalues for the bound k-point.
     /// @param out Destination block and residual scratch.
-    /// @param tolerance Band residual norm threshold [Ha], solve and check
-    ///        (`cpu::pw::internal::band_residual_target(tol)`).
+    /// @param tolerance Certified band residual norm [Ha]
+    ///        (`cpu::pw::internal::band_residual_target(tol)`); the solve
+    ///        itself stops at `final_band_solve_target(tolerance)`.
     /// @param max_iter Maximum Davidson expansion rounds.
     /// @return Completion flag and the largest residual/normalization error.
     FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,

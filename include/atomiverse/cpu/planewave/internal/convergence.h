@@ -33,6 +33,24 @@ inline AccReal band_residual_target(double scf_tolerance) {
     return AccReal(scf_tolerance) * kBandResidualPerScfTolerance;
 }
 
+/// @brief Ratio of a final band solve's stopping residual to the residual it is
+///        certified at (dimensionless).
+///
+/// Davidson judges residuals of its Ritz vectors before the final
+/// Rayleigh–Ritz rotation, and the post-solve check recomputes Hψ − εψ
+/// independently. Solving to half the certified threshold leaves that
+/// recheck a fixed roundoff margin; without it a solve at
+/// band_residual_target(1e-11) = 1e-12 Ha can pass its own test and fail the
+/// recheck. Used by the CPU and CUDA final-band solves.
+inline constexpr AccReal kFinalSolveMargin = AccReal(0.5);
+
+/// @brief Stopping residual of a final band solve certified at `certified`.
+/// @param certified Band residual norm the solve is checked against [Ha].
+/// @return kFinalSolveMargin · certified [Ha].
+inline AccReal final_band_solve_target(AccReal certified) {
+    return certified * kFinalSolveMargin;
+}
+
 /// @brief Adaptive Davidson residual schedule for SCF iterations.
 ///
 /// Early SCF iterations do not need converged bands. Following QE's ethr

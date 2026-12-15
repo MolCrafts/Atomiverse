@@ -154,12 +154,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     PoissonSolver poisson;
     XCBuilder xc;
     VeffBuilder veff;
-    // Davidson judges residuals of the Ritz vectors before its final
-    // Rayleigh-Ritz rotation, and the independent recheck below rejects any
-    // band above `target`. Solving to half the certified threshold leaves
-    // that recheck a fixed margin (it tightens every PW final-band solve).
-    constexpr AccReal kFinalSolveMargin = AccReal(0.5);
-    DavidsonSolver davidson(bands, target * kFinalSolveMargin, 40);
+    // The independent recheck below rejects any band above `target`; solve
+    // with the shared final-solve margin (convergence.h).
+    DavidsonSolver davidson(bands, final_band_solve_target(target), 40);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;
