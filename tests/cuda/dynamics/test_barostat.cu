@@ -20,6 +20,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;
@@ -40,8 +41,9 @@ TEST(Barostat, LaunchDilatesBoxAndCoordinatesByBerendsenFactor) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     const double mu = md::berendsen_dilation(3.0, 1.0, 1.0, 10.0, 2.0);
+    // Pressure scaling, dilation and storage round at the 10 Å cell scale.
     constexpr double tolerance =
-        std::is_same_v<ATV::cuda::mixed_t, float> ? 1e-5 : 1e-12;
+        atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 4 * 10);
     EXPECT_NEAR(host.box.length(0), 10 * mu, tolerance);
     for (int i = 0; i < n; ++i)
         EXPECT_NEAR(host.span(kAtom_x)[i], mu, tolerance);
