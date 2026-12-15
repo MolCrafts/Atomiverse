@@ -612,7 +612,7 @@ Complete-method solves stay outside unit tests: archived cases go to
   281 units and 16 private artifact identities, including relocated replay.
   Three original parser-helper exits remain failed; seven same-log strict
   recollections pass without another SCF. The LSDA compressed-strain failure
-  and broader MP/response gaps remain open.
+  is closed by `pw-mp-density-boundary`; broader MP/response gaps remain open.
 - [x] `pw-analytic-stress-cpu-gamma-rks-mp1-pbe`: restricted MP1 PBE at
   actual Gamma passes the Si2 12-Ry/.02-Ry/six-band matched-QE envelope.
   Actual occupations below zero and above two retain degeneracy two,
@@ -624,8 +624,8 @@ Complete-method solves stay outside unit tests: archived cases go to
   Its current-library mathematical oracle is separately linked against the
   normal build's actual Rust/vendor/bridge dependencies. Independent review
   and relocated parser replay hide the original repository, molpy and SDK.
-  Earlier declaration/tool refusals remain recorded; other MP domains and
-  the LSDA signed-density boundary remain open.
+  Earlier declaration/tool refusals remain recorded; other MP domains
+  remain open (the LSDA signed-density boundary is `pw-mp-density-boundary`).
 - [x] `pw-analytic-stress-cuda-gamma-uks`: two immutable final spin ensembles,
   shared total/spin densities, nonlocal force/tensor accumulation and one
   publication for fixed occupations and nonempty spin channels. The current
@@ -664,9 +664,13 @@ Complete-method solves stay outside unit tests: archived cases go to
 - [ ] `gpw-general-cell-stress`: general cells and physical shear, followed
   by analytic derivatives and device assembly. Current orthorhombic fixed-P
   diagonal differences do not close a six-component tensor.
-- [ ] `pw-mp-density-boundary`: resolve the observed LSDA×MP near-zero
-  signed-density SCF failure with a variationally consistent treatment;
-  retain the failed compressed-H₃ case and independent energy derivatives.
+- [x] `pw-mp-density-boundary`: one signed LSDA point law
+  (`electronic/vwn5_endpoint.h`) on CPU and CUDA continues Slater+VWN5
+  linearly through an empty (negative MP) spin channel with exact partials,
+  replacing the CPU clip and the CUDA finite-difference extension. Γ H₃
+  MP1/.04-Ry reference and ±xx decks pass QE 7.6 E/−TS/full-F/six-stress on
+  CPU (closed-form tensor) and CUDA (strain-FD tensor);
+  [pw/mp-density-boundary](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/mp-density-boundary/REFERENCE.md).
 
 **P2 — expand physical models through the existing methods**
 
@@ -1017,9 +1021,9 @@ coverage gaps.
 | Pending matched-model qualification | DFT+U | Gross-Mulliken ATV occupation differs from CP2K's net-Mulliken block. Loose NiO comparisons and ATV finite differences do not close this gap. |
 | Verified model repair, limited scalar boundary parity | Standard CAM-B3LYP | New standard-model evidence passes molecular E/full F and normal-domain scalar/ITYH checks. The original four failed standard-CAM comparisons remain historical records. Three extreme scalar points still differ in underlying B88/LYP/VWN components; they are not marked passed. |
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
-| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ PBE MP1 RKS/populated UKS; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Other MP, further empty-spin domains and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
+| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ PBE MP1 RKS/populated UKS and Γ LSDA MP1 UKS with signed spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Other MP, further empty-spin domains and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
 | Missing response algorithm | Methfessel–Paxton DFPT | Correct MP ground-state quasi-occupations can be negative or exceed their spin degeneracy. DFPT occupation thresholds and occupied-space projectors assume probability weights; the public phonon interface rejects MP at all q and spin settings before SCF. Ground-state E/F/σ qualification does not extend to response. |
-| Unclosed convergence boundary | LSDA × MP signed density near zero | The H₃ MP1/.04-Ry simple −xx strain sample fails joint density tol 1e-9 at both 250 and 1000 iterations. A quadrature spin density crosses zero and its clipped-functional potential jumps between about −.0444 Ha and zero. Inner Ritz residuals meet 1e-10; 716 exact-spectrum QE replays and tighter-root checks exclude a chemical-potential branch/precision defect. This independent full-SCF FD row remains failed. Removing the potential clip would break the existing energy derivative; a consistent XC extension or constrained solver is still required. |
+| Verified repaired slice | LSDA × MP signed density near zero | One signed point law (`electronic/vwn5_endpoint.h`) continues the LSDA energy linearly through the empty channel with exact partials on CPU and CUDA; the earlier clipped potential jumped between about −.0444 Ha and zero and left the H₃ MP1 −xx strain sample unconverged. Γ H₃ reference/±xx pass QE 7.6 E/−TS/full-F/six-stress on both backends. CUDA MP stress remains the strain-FD tensor; other MP domains are unqualified. |
 | Verified repaired slice | Molecular spherical XC forces and range-separated integrals | CPU evidence: correct Cartesian density dual, erf Rys-root mapping and analytic derivatives, and the missing UKS long-range term. The follow-up standard-CAM repair has its own separate evidence; the earlier native-composition FD checks do not substitute for standard-functional pins. |
 | Verified repaired slice | CUDA PW XC quadrature and derivative results | GH200 evidence: 37 actual units, public result/reuse checks, builtin Si₂ QE E/full-F pin, original-source negative control and zero-error padded-stage memcheck. Private LSDA/PBE quadrature now matches CPU; force/stress results carry their own SCF status. Spin×smearing stress rejects the missing occupation derivative path. No GPW or general device-residency qualification follows from these checks. |
 | Pending public-consumer coverage | GPW dispersion forces/stress | 17 CPU section sources across D3, TS, MBD, Hirshfeld and XDM still include `internal/`. Their energy pins do not certify the whole F/σ surface. |
