@@ -132,8 +132,8 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x,
         mirrored_y = false;
     }
     const int plane = pitch * ny;
-    FFTWBuffer<AccReal> field(complex ? 0 : std::size_t(nr()));
-    FFTWBuffer<fftw_complex> modes(std::size_t(nc()));
+    FFTWBuffer<AccReal> field{complex ? 0 : std::size_t(nr())};
+    FFTWBuffer<fftw_complex> modes{std::size_t(nc())};
     auto* g = modes.data();
     auto* r = field.data();
     const fftw_iodim y{ny, pitch, pitch}, z{nz, plane, plane};
