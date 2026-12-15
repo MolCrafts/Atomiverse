@@ -1288,7 +1288,7 @@ DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues,
     // Certify at `tolerance`; stop the solve with the shared CPU/CUDA margin
     // so the independent Hψ − εψ recheck is not decided by roundoff.
     solve(eigenvalues, max_iter,
-          cpu::pw::internal::final_band_solve_target(tolerance), false);
+          cpu::pw::internal::final_band_solve_target(tolerance), false, 0);
     return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()},
                             tolerance);
 }

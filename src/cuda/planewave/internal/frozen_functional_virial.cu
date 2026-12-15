@@ -1188,7 +1188,7 @@ FrozenFunctionalWorkspace::FrozenFunctionalWorkspace(
     const cpu::Frame& f, const host::PWIons& ions,
     const host::GVectorList& density_modes, const host::PWKMesh& mesh, int b,
     cpu::xc::XCType type, electronic::Smearing kind, double width,
-    std::optional<FixedSpinOccupations> spin, cudaStream_t stream, bool force,
+    std::optional<CollinearSpin> spin, cudaStream_t stream, bool force,
     bool stress, double band_tolerance)
     : impl_(std::make_unique<Impl>(f, ions, density_modes, mesh, b, type, kind,
                                    width, spin, stream, force, stress,
