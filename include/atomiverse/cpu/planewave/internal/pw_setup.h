@@ -21,31 +21,6 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
-// Only exact magnitudes share radial values. Directions and phases stay per mode.
-struct RadialShells {
-    explicit RadialShells(std::span<const Vec3> vectors, Vec3 shift = {0, 0, 0});
-    std::vector<AccReal> radii;
-    std::vector<std::size_t> index;
-};
-
-struct FrozenCore {
-    std::vector<std::size_t> shell;
-    std::vector<std::vector<AccReal>> value, derivative;
-    std::vector<std::complex<AccReal>> density, radial_over_q;
-
-    AccReal form_factor(std::size_t kind, std::size_t mode) const {
-        return value[kind].empty() ? AccReal(0) : value[kind][shell[mode]];
-    }
-
-    void prepare(
-        const GVectorList& modes,
-        std::span<const std::shared_ptr<const NcPotentialData>> species,
-        AccReal volume);
-    void add_virial(const GVectorList& modes, AccReal volume,
-                    std::span<const std::complex<AccReal>> potential,
-                    std::array<AccReal, 6>& virial) const;
-};
-
 /// Geometry and radial data admitted for this solve, in frame order.
 struct PWIons {
     std::vector<Vec3> positions; ///< Bohr.
@@ -55,7 +30,6 @@ struct PWIons {
     AccReal ew_total = 0; ///< Includes the QE G=0 term [Ha].
     AccReal vol_bohr = 0;
     int n_elec = 0;
-    FrozenCore core;
 };
 
 /// One owner for each k-dependent operator table. Keep separate owners for
@@ -71,6 +45,11 @@ struct PWKMesh {
     }
     PWKPointView point(std::size_t) const&& = delete;
 };
+
+/// @brief Whether a k mesh is the single point Gamma.
+/// @param mesh The k mesh.
+/// @return True for exactly one k point at k = 0.
+bool is_gamma_only(const PWKMesh& mesh);
 
 struct PWStrainReference {
     const PWIons& ions;
@@ -88,9 +67,7 @@ struct PWSetup {
     PWKMesh mesh;
     int n_bands = 0;
 
-    PWGridView grid() const& {
-        return {gv0, V_loc_G, ions.vol_bohr, ions.core.density};
-    }
+    PWGridView grid() const& { return {gv0, V_loc_G, ions.vol_bohr}; }
     PWGridView grid() const&& = delete;
     PWStrainReference strain_reference() const& {
         return {ions, gv0, mesh.kg, mesh.gv_k};
@@ -166,9 +143,10 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
 /// @param k_mesh    Monkhorst-Pack mesh size per dimension.
 /// @param out       Operator data to assemble (must outlive the workspace).
 /// @param workspace Mutable SCF state seeded on the density sphere.
+/// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace);
+                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///
@@ -183,6 +161,21 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
                                   PWStrainReference reference, double ecut_ry,
                                   int k_mesh, PWSetup& out,
                                   PWWorkspace& workspace);
+
+/// @brief Smallest FFT grid on which V_eff·ψ is alias-free for every k-sphere.
+///
+/// V(G − G') needs only the density modes' extent D and each sphere's index
+/// span E per axis; a length n ≥ 2(max(E, D) + 1) > E + D keeps every
+/// product below Nyquist. Each axis takes the smallest even 2·3·5-smooth
+/// length from that bound that is shorter than the full grid, else the full
+/// length.
+/// @param density Density sphere (Miller indices h, k, l).
+/// @param spheres Wavefunction spheres of every k-point.
+/// @param full Base FFT dimensions in points.
+/// @return Per-axis band grid in points (each ≤ the matching full length).
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry,

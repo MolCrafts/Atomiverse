@@ -5,8 +5,6 @@
 ///        frozen-functional path may qualify) and `certify_frozen_derivatives`
 ///        (which force/stress candidates may be published). No SCF.
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
-#include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include <algorithm>
 #include <array>
@@ -130,91 +128,6 @@ struct CertificateResources {
     }
 };
 } // namespace
-
-TEST(LocalRadialSamples, TransformMatchesCpuAtOriginAndAcrossMeshParity) {
-    namespace host = ATV::cpu::pw::internal;
-    const std::vector<double> axis{0., .02, -.4, 2.7, 13.};
-    const std::vector<double> zeros(axis.size());
-    for (int n : {5, 6, 513, 514}) {
-        host::NcPotentialData data;
-        data.z_val = 4;
-        for (int i = 0; i < n; ++i) {
-            data.r.push_back(i * .01);
-            data.rab.push_back(.01);
-            data.v_loc.push_back(-4. / (1 + i * .01));
-        }
-        const d::LocalRadialSamples samples(data);
-        Resources gpu;
-        auto* points = gpu.allocate<d::LocalRadialSamples::Point>(n);
-        checked(cudaMemcpyAsync(points, samples.points.data(), n * sizeof(*points),
-                                cudaMemcpyHostToDevice, gpu.stream));
-        auto* values = gpu.allocate<double>(axis.size());
-        auto* slopes = gpu.allocate<double>(axis.size());
-        const auto* zero = gpu.upload(zeros);
-        samples.transform(points, {gpu.upload(axis), zero, zero, int(axis.size())},
-                          150., values, slopes, gpu.stream);
-        double value[5], slope[5];
-        checked(cudaMemcpyAsync(value, values, sizeof(value), cudaMemcpyDeviceToHost, gpu.stream));
-        checked(cudaMemcpyAsync(slope, slopes, sizeof(slope), cudaMemcpyDeviceToHost, gpu.stream));
-        checked(cudaStreamSynchronize(gpu.stream));
-        for (std::size_t i = 0; i < axis.size(); ++i) {
-            const auto jet = host::nc_vloc_fourier_jet(data, std::abs(axis[i]), 150.);
-            EXPECT_NEAR(value[i], jet.value, 1e-12 * std::max(1., std::abs(jet.value)));
-            EXPECT_NEAR(slope[i], jet.slope, 1e-12 * std::max(1., std::abs(jet.slope)));
-        }
-    }
-}
-
-TEST(FrozenFunctionalVirial, SumFrozenTermsMatchesCpuCoreAcrossTiles) {
-    namespace host = ATV::cpu::pw::internal;
-    constexpr int count = 32771;
-    host::GVectorList modes;
-    host::FrozenCore core;
-    std::vector<std::complex<ATV::AccReal>> potential;
-    std::vector<double> axes[3];
-    for (int index = 0; index < count; ++index) {
-        const double gx = index % 7, gy = -(index % 5), gz = index % 11;
-        modes.g.push_back({gx, gy, gz});
-        axes[0].push_back(gx);
-        axes[1].push_back(gy);
-        axes[2].push_back(gz);
-        core.radial_over_q.emplace_back(index % 3, index % 13);
-        potential.emplace_back(3, -1);
-    }
-    std::array<ATV::AccReal, 6> expected{1, 1, 1};
-    core.add_virial(modes, 2, potential, expected);
-    Resources resources;
-    const auto stream = resources.stream;
-    const d::FrozenReciprocalView view{resources.upload(axes[0]),
-                                      resources.upload(axes[1]),
-                                      resources.upload(axes[2]), count};
-    auto upload = [&](const auto& values) {
-        auto* device = resources.allocate<cufftDoubleComplex>(count);
-        checked(cudaMemcpyAsync(device, values.data(), count * sizeof(*device),
-                                cudaMemcpyHostToDevice, stream));
-        return device;
-    };
-    d::FrozenOperatorVirial terms[7]{};
-    terms[0].energy_ha = 7;
-    for (int axis = 0; axis < 3; ++axis)
-        terms[4].virial_ha[4 * axis] = 1;
-    auto* device = resources.allocate<d::FrozenOperatorVirial>(7);
-    checked(cudaMemcpyAsync(device, terms, sizeof(terms), cudaMemcpyHostToDevice,
-                            stream));
-    auto* scratch = resources.allocate<d::CoreVirialTile>(d::CoreVirialTile::capacity);
-    const auto* radial = upload(core.radial_over_q);
-    const auto* field = upload(potential);
-    d::sum_frozen_terms(device, view, radial, field, 2, scratch, stream);
-    checked(cudaMemcpyAsync(terms, device, sizeof(terms), cudaMemcpyDeviceToHost,
-                            stream));
-    checked(cudaStreamSynchronize(stream));
-    EXPECT_DOUBLE_EQ(terms[6].energy_ha, 7);
-    constexpr int upper[] = {0, 4, 8, 1, 2, 5}, lower[] = {0, 4, 8, 3, 6, 7};
-    for (int lane = 0; lane < 6; ++lane) {
-        EXPECT_DOUBLE_EQ(terms[4].virial_ha[upper[lane]], expected[lane]);
-        EXPECT_DOUBLE_EQ(terms[6].virial_ha[lower[lane]], expected[lane]);
-    }
-}
 
 TEST(FrozenFunctionalVirial, ClassifyFrozenSpinDomainAcceptsInteriorDensity) {
     Input interior;

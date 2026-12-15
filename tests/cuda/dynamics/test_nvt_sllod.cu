@@ -28,13 +28,14 @@
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
-constexpr double kTol =
-    std::is_same_v<ATV::cuda::mixed_t, float> ? 1e-4 : 1e-11;
+// Allow up to 64 drift, shear and thermostat operations at the 10 Å cell scale.
+constexpr double kTol = atv_test::tolerance<ATV::cuda::mixed_t>(1e-11, 64 * 10);
 constexpr int kN = 6;
 
 cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0)) {

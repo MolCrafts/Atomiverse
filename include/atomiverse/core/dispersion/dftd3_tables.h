@@ -1,17 +1,21 @@
-/// @file cpu/gpw/basis_data/dftd3_tables.h
+/// @file core/dispersion/dftd3_tables.h
 /// @brief Grimme DFT-D3 static parameter tables — plain C++ data, no parsing.
+///
+/// The one copy of the D3 reference data in the code base. GPW, molecular
+/// D3(BJ), DFTB/xTB D3 and plane-wave D3 all read it through `D3Params`
+/// (core/dispersion/dftd3_parameters.h).
 ///
 /// PROVENANCE: Grimme, Antony, Ehrlich, Krieg, JCP 132, 154104 (2010);
 /// covalent radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009); the rcov /
 /// r2r4 / r0ab element tables transcribed from CP2K qs_dispersion_cnum.F
-/// (setrcov / setr0ab). Consumed only by the D3Params constructor
-/// (internal/dftd3_params.h).
+/// (setrcov / setr0ab). The same values are the `rcov`, `r2r4` and `r0ab`
+/// arrays of the dftd3 reference program and of QE 7.6 `Modules/dft-d3`
+/// (`pars.f90` / `core.f90`), the oracle of the plane-wave D3 regression.
 #pragma once
 
 namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace basis_data {
+namespace dispersion {
+namespace tables {
 
 // AUTO-GENERATED from CP2K qs_dispersion_cnum.F (setrcov/setr0ab). 103 elems.
 inline constexpr double kRcovPyykko[103] = {
@@ -646,10 +650,13 @@ inline constexpr double kR0abTri[5356] = {
 ///
 /// PROVENANCE: the tabulated C6 references of Grimme, Antony, Ehrlich, Krieg,
 /// J. Chem. Phys. 132, 154104 (2010), transcribed once from the published D3
-/// reference table in its native encoding (c6, iat, jat, cn_a, cn_b; the
-/// packed index is 100*ref + Z). 171 records -- the pairs over the supported
-/// elements, out of the 57291 that cover Z = 1..94. Elements outside the set
-/// THROW (no fallback): see `D3Params::supports_element`.
+/// reference table (c6, iat, jat, cn_a, cn_b). Each packed index is
+/// Z + 1000*(ref-1), decoded by `D3Params` (`decode_index`); records whose
+/// decoded Z exceeds `kMaxElem` (padding rows) are not used. 171 records --
+/// the pairs over the supported elements, out of the 57291 that cover
+/// Z = 1..94. Elements outside the set THROW (no fallback): see
+/// `D3Params::supports_element`. The H and O rows equal QE 7.6
+/// `Modules/dft-d3/pars.f90` (checked by the plane-wave D3 regression).
 ///
 /// Transcribed offline into the constants below; nothing is read from a
 /// third-party file at build or test time.
@@ -831,7 +838,6 @@ inline constexpr int kNC6RefSupported = 171;
 /// Elements covered by kC6RefSupported (atomic numbers).
 inline constexpr int kD3SupportedZ[] = {1, 8, 11, 17, 18, 30};
 
-} // namespace basis_data
-} // namespace gpw
-} // namespace cpu
+} // namespace tables
+} // namespace dispersion
 } // namespace ATV

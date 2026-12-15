@@ -28,8 +28,6 @@ using namespace ATV;
 
 namespace {
 
-constexpr bool kMixedIntegration = !std::is_same_v<cuda::mixed_t, float>;
-
 /// @brief Host frame of `n` atoms in an orthorhombic box of edge `L`.
 cpu::Frame make_frame(int n, double L) {
     cpu::Frame f(n);
@@ -91,9 +89,7 @@ TEST(Transfer, ToCpuWithoutForcesKeepsHostForces) {
     cuda::destroy(resident);
 }
 
-TEST(Transfer, ToCudaKeepsVelocityAndMassExactInMixedMode) {
-    if constexpr (!kMixedIntegration)
-        GTEST_SKIP() << "single mode stores integration state in FP32";
+TEST(Transfer, ToCudaKeepsVelocityAndMassAtIntegrationPrecision) {
     cpu::Frame host = make_frame(3, 30.0);
     const double v[3] = {1.0 / 3.0, -2.0e-17 + 1.0e-3, 7.0 / 11.0};
     const double m[3] = {1.00794, 15.9994 + 1.0e-12, 12.011};
@@ -110,8 +106,8 @@ TEST(Transfer, ToCudaKeepsVelocityAndMassExactInMixedMode) {
         host.span(kAtom_vy)[i] = 0;
     cuda::to_cpu(d, host);
     for (int i = 0; i < 3; ++i) {
-        EXPECT_EQ(host.span(kAtom_vy)[i], v[i]);
-        EXPECT_EQ(double(mass[i]), m[i]);
+        EXPECT_EQ(host.span(kAtom_vy)[i], cuda::mixed_t(v[i]));
+        EXPECT_EQ(mass[i], cuda::mixed_t(m[i]));
     }
     cuda::destroy(d);
 }

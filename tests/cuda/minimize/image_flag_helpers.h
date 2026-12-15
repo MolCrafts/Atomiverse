@@ -17,12 +17,14 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::minimize {
 
 inline constexpr double kL = 10.0;
+// A drift and wrap each round two positions within a box of edge kL.
 inline constexpr double kImageTol =
-    std::is_same_v<ATV::cuda::pos_t, float> ? 1e-5 : 1e-12;
+    atv_test::tolerance<ATV::cuda::pos_t>(1e-12, 4 * kL);
 
 // One atom just inside +x with a pre-existing image count past int8 range,
 // pushed out through +x by a unit force.

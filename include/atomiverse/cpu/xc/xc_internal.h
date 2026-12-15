@@ -2,18 +2,12 @@
 /// @brief Private declarations shared across the native XC translation units.
 ///
 /// This header is internal to the native exchange-correlation engine
-/// (`xc_functional.cpp` + `xc_gga.cpp`). It is NOT facade-public: only the
-/// XC engine sources and the libxc-parity tests include it. The public XC
+/// (`xc_functional.cpp` + `xc_gga.cpp`). It is NOT facade-public: the PW grid,
+/// XC engine sources and libxc-parity tests include it. The public XC
 /// scalar surface (`evaluate_xc`) and built-in batched provider live in
 /// `xc_functional.h`; the extension contract is `electronic/xc_functional.h`.
 ///
-/// It declares:
-///   - the three semi-local building-block functionals added for the
-///     B3LYP hybrid (`vwn_rpa_correlation`, `b88_exchange_spin`,
-///     `lyp_correlation`); and
-///   - the shared VWN Pade machinery (`VWN5Params`, `vwn5_F`,
-///     `vwn5_dFdx`) reused by both `vwn5_correlation` and
-///     `vwn_rpa_correlation`.
+/// VWN5 channel math is shared with CUDA in electronic/vwn5_endpoint.h.
 ///
 /// All formulas use atomic units (Hartree energy, Bohr length).
 /// Complete functional operations return energy per volume [Hartree/Bohr^3]
@@ -27,37 +21,17 @@ namespace ATV {
 namespace cpu {
 namespace xc {
 
-/// @brief Parameter set for one channel of a VWN Pade-approximant
-///        correlation functional (paramagnetic / ferromagnetic /
-///        spin-stiffness).
-///
-/// Both VWN5 (`XC_LDA_C_VWN`, id 7) and VWN-RPA (`XC_LDA_C_VWN_RPA`,
-/// id 8) share the same Pade functional form and differ only in these
-/// four constants per channel.
-struct VWN5Params {
-    double A;  ///< Amplitude A, Hartree convention (A_Rydberg / 2).
-    double x0; ///< Pade pole location x0 [sqrt(Bohr)].
-    double b;  ///< Pade denominator linear coefficient.
-    double c;  ///< Pade denominator constant term.
-};
-
-/// @brief VWN Pade-approximant correlation function F(x).
-///
-/// F(x) = A { ln(x^2 / X) + 2b/Q * arctan(Q/(2x+b))
-///          - b*x0/X(x0) * [ ln((x-x0)^2 / X)
-///                           + 2(b+2*x0)/Q * arctan(Q/(2x+b)) ] }
-/// with X(x) = x^2 + b*x + c and Q = sqrt(4c - b^2).
-///
-/// @param x Wigner-Seitz square root, x = sqrt(r_s) [sqrt(Bohr)].
-/// @param p VWN parameter set for the desired channel.
-/// @return Channel correlation energy per electron [Hartree].
-double vwn5_F(double x, const VWN5Params& p);
-
-/// @brief Derivative dF/dx of the VWN Pade-approximant function.
-/// @param x Wigner-Seitz square root, x = sqrt(r_s) [sqrt(Bohr)].
-/// @param p VWN parameter set for the desired channel.
-/// @return dF/dx [Hartree / sqrt(Bohr)].
-double vwn5_dFdx(double x, const VWN5Params& p);
+/// @brief Evaluate whole SIMD batches of restricted PBE in atomic units.
+/// @param n Number of points in each array.
+/// @param rho Total density [Bohr^-3].
+/// @param grad Cartesian density gradients [Bohr^-4].
+/// @param energy Energy density [Ha/Bohr^3].
+/// @param potential Density derivative [Ha].
+/// @param flux Cartesian gradient derivatives [Ha Bohr].
+/// @return Points written, leaving the scalar tail to the caller.
+int restricted_pbe_batches(int n, const double* rho,
+                           const double* const grad[3], double* energy,
+                           double* potential, double* const flux[3]);
 
 /// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation
 ///        (libxc XC_LDA_C_VWN_RPA, id 8), spin-polarized.

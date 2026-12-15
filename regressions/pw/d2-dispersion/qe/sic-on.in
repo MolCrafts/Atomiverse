@@ -1,0 +1,26 @@
+&CONTROL
+ calculation='scf', prefix='sic', pseudo_dir='./', outdir='./scratch',
+ tprnfor=.true., tstress=.true., verbosity='high'
+/
+&SYSTEM
+ vdw_corr='grimme-d2', london_s6=0.82, london_rcut=17.3,
+ london_c6(1)=120, london_c6(2)=32, london_rvdw(1)=3.1, london_rvdw(2)=2.6,
+ ibrav=0, nat=2, ntyp=2, ecutwfc=16.0, ecutrho=64.0, nbnd=4,
+ nr1=16, nr2=16, nr3=16, nr1s=16, nr2s=16, nr3s=16,
+ input_dft='pbe', occupations='fixed', nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, electron_maxstep=200, mixing_beta=0.3,
+ diagonalization='david', diago_thr_init=1.0d-12
+/
+ATOMIC_SPECIES
+Si 28.0855 Si_GTH_PBE_q4.gth
+C 12.011 C_GTH_PBE_q4.gth
+CELL_PARAMETERS angstrom
+0.03 2.17 2.19
+2.21 0.01 2.16
+2.18 2.20 -0.02
+ATOMIC_POSITIONS angstrom
+Si 0.0 0.0 0.0
+C 1.173 1.037 1.129
+K_POINTS gamma

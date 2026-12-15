@@ -34,14 +34,6 @@ struct PWWorkspace {
     AtomicOrbitalView atom_wfc;
     std::span<const Vec3> atom_pos_bohr;
     std::span<const std::complex<AccReal>> V_loc_G;
-    std::span<const std::complex<AccReal>> core_G;
-
-    std::complex<AccReal> xc_density(int index, int spin = -1) const {
-        const auto valence = spin < 0 ? rho_G[index] : rho_spin_G[spin][index];
-        if (core_G.empty())
-            return valence;
-        return valence + core_G[index] * (spin < 0 ? AccReal(1) : AccReal(.5));
-    }
 
     void bind(PWKPointView point) {
         gvec = &point.modes;
@@ -75,6 +67,10 @@ struct PWWorkspace {
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
+    /// Converged bands per k-point (restricted smearing): wfc_k[ik] has the
+    /// layout of `wfc` on that point's sphere. Kept for post-SCF density,
+    /// force and stress evaluation without re-solving.
+    std::vector<xt::xarray<std::complex<AccReal>>> wfc_k;
 
     // ── Collinear spin channel (nspin=2); empty when restricted ─────────
     int nspin = 1; ///< 1 = restricted, 2 = collinear spin-polarized.

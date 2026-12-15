@@ -1,4 +1,9 @@
-"""Short engine execution with optional PID-filtered GPU/host memory sampling."""
+"""Short engine execution with optional PID-filtered GPU/host memory sampling.
+
+Throughput always comes from an unmonitored run. A memory probe, when asked
+for, is a second identical engine process that writes to its own output, so
+the nvidia-smi poller and /proc sampler never share the timed run's CPU/GPU.
+"""
 from pathlib import Path
 import os
 import select
@@ -7,13 +12,30 @@ import threading
 import time
 
 
-def run_engine(command, budget, measure_memory=False):
+def run_engine(command, budget, measure_memory=False, memory_command=None):
+    """Run ``command`` unmonitored; optionally probe memory in a second run.
+
+    Returns (result, wall seconds of the timed run, resources or None).
+    ``memory_command`` is the probe (same engine and input, separate output
+    destination) and is required when ``measure_memory`` is set.
+    """
     start = time.perf_counter()
+    result = subprocess.run(command, capture_output=True, text=True, timeout=budget)
+    wall = time.perf_counter()-start
+    if result.returncode:
+        raise RuntimeError(f"engine failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
     if not measure_memory:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=budget)
-        if result.returncode:
-            raise RuntimeError(f"engine failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
-        return result, time.perf_counter()-start, None
+        return result, wall, None
+    if memory_command is None:
+        raise ValueError('memory measurement needs a separate probe command/output')
+    _, probe_wall, resources = _run_memory_probe(memory_command, budget)
+    resources['probe_process_seconds'] = probe_wall
+    resources['separate_from_throughput'] = True
+    return result, wall, resources
+
+
+def _run_memory_probe(command, budget):
+    start = time.perf_counter()
 
     # nvidia-smi uses NVML, with a documented 100-ms polling period. Filter
     # strictly by child PID: other allocations on this node are not our memory.

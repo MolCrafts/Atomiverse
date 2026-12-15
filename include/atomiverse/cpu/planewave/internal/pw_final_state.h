@@ -30,7 +30,6 @@ struct FinalBandState {
     std::vector<std::vector<std::complex<AccReal>>> reference_spin_density_G;
     std::vector<FinalBandBlock> local_blocks;
     std::vector<std::complex<AccReal>> orbital_density_G;
-    std::vector<std::complex<AccReal>> core_potential_G;
     std::vector<std::vector<std::complex<AccReal>>> orbital_spin_density_G;
     AccReal auxiliary_mu_ha = 0;
     AccReal auxiliary_entropy = 0; // sum w*s, not -width*S
@@ -56,6 +55,6 @@ FinalBandState extract_final_bands(
     PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     PWDensityView density, const xt::xarray<std::complex<AccReal>>& trial,
     const PW& method, const PWResult& reference, int final_band_count = 0,
-    bool need_core_force = false);
+    std::span<const xt::xarray<std::complex<AccReal>>> trial_k = {});
 
 } // namespace ATV::cpu::pw::internal

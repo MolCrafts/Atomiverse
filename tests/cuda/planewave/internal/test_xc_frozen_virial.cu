@@ -270,9 +270,9 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative) {
                 }
                 rho.push_back(z);
             }
-    const int qx = host::xc_quadrature_dimension(g.nx, true),
-              qy = host::xc_quadrature_dimension(g.ny, true),
-              qz = host::xc_quadrature_dimension(g.nz, true);
+    const int qx = host::xc_quadrature_dimension(g.nx, true, g),
+              qy = host::xc_quadrature_dimension(g.ny, true, g),
+              qz = host::xc_quadrature_dimension(g.nz, true, g);
     std::vector<Point> points;
     points.reserve(qx * qy * qz);
     for (int z = 0; z < qz; ++z)
@@ -353,7 +353,7 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative) {
     };
     const cpu::xc::XCType types[] = {
         cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
-        cpu::xc::XCType::RPBE};
+        cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE};
     for (auto type : types) {
         const auto ref = run(type, identity());
         const auto direct = primal(type, points, identity(), volume);
@@ -481,13 +481,14 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative) {
                 rho[1].push_back(beta);
             }
     const cpu::xc::XCType types[] = {
-        cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
-        cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE};
+        cpu::xc::XCType::LSDA,   cpu::xc::XCType::PBE,
+        cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
+        cpu::xc::XCType::RPBE,   cpu::xc::XCType::PW86PBE};
     for (auto type : types) {
-        const bool gga = cpu::xc::is_pbe_family(type);
-        const int qx = host::xc_quadrature_dimension(g.nx, gga),
-                  qy = host::xc_quadrature_dimension(g.ny, gga),
-                  qz = host::xc_quadrature_dimension(g.nz, gga);
+        const bool gga = cpu::xc::has_pbe_correlation(type);
+        const int qx = host::xc_quadrature_dimension(g.nx, gga, g),
+                  qy = host::xc_quadrature_dimension(g.ny, gga, g),
+                  qz = host::xc_quadrature_dimension(g.nz, gga, g);
         const auto points = points_from(g, rho, qx, qy, qz);
         double mincross = 0, averagecross = 0;
         for (const auto& p : points) {

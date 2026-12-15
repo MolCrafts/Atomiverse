@@ -355,10 +355,13 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build) {
     }
 
     if (shape_changed) {
-        if (plan_fwd_)
-            fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
-        if (plan_bwd_)
-            fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
+        {
+            std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+            if (plan_fwd_)
+                fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
+            if (plan_bwd_)
+                fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
+        }
         plan_fwd_ = plan_bwd_ = nullptr;
 #ifdef ATV_HAS_MPI
         fft_.reset();
@@ -383,13 +386,17 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build) {
         // processes could run different FFT algorithms and round differently;
         // a minimization then followed a different path from identical input.
         // Threaded only for a grid that repays the team (fftw_threads.h).
-        device::ensure_fftw_threads(std::int64_t{K_[0]} * K_[1] * K_[2]);
-        plan_fwd_ = fftw_plan_dft_r2c_3d(
-            K_[0], K_[1], K_[2], dens_full_.data(),
-            reinterpret_cast<fftw_complex*>(work_.data()), FFTW_ESTIMATE);
-        plan_bwd_ = fftw_plan_dft_c2r_3d(
-            K_[0], K_[1], K_[2], reinterpret_cast<fftw_complex*>(work_.data()),
-            dens_full_.data(), FFTW_ESTIMATE);
+        {
+            std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+            device::ensure_fftw_threads(std::int64_t{K_[0]} * K_[1] * K_[2]);
+            plan_fwd_ = fftw_plan_dft_r2c_3d(
+                K_[0], K_[1], K_[2], dens_full_.data(),
+                reinterpret_cast<fftw_complex*>(work_.data()), FFTW_ESTIMATE);
+            plan_bwd_ = fftw_plan_dft_c2r_3d(
+                K_[0], K_[1], K_[2],
+                reinterpret_cast<fftw_complex*>(work_.data()),
+                dens_full_.data(), FFTW_ESTIMATE);
+        }
         if (!plan_fwd_ || !plan_bwd_) {
             release_storage();
             throw std::runtime_error("KSpacePPPM: serial r2c/c2r plan failed");
@@ -1318,10 +1325,13 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
 }
 
 void KSpacePPPM::release_storage() noexcept {
-    if (plan_fwd_)
-        fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
-    if (plan_bwd_)
-        fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
+    {
+        std::lock_guard<std::mutex> planner(device::fftw_planner_mutex());
+        if (plan_fwd_)
+            fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
+        if (plan_bwd_)
+            fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
+    }
     plan_fwd_ = plan_bwd_ = nullptr;
 #ifdef ATV_HAS_MPI
     fft_.reset();

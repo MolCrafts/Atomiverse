@@ -7,8 +7,9 @@
 
 namespace ATV::cpu::pw::internal {
 
-/// Parse the supported XML UPF payload, converting V_local and D from Ry to
-/// Ha once. PP_NLCC is a physical density; augmentation and spin-orbit reject.
+/// @brief Parse scalar NC positional v1 or XML UPF data.
+/// @param path UPF file name.
+/// @return Validated radial data with local potential and coupling in Ha.
 NcPotentialData read_upf_v1(const std::string& path);
 
 } // namespace ATV::cpu::pw::internal

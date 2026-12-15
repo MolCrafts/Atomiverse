@@ -46,12 +46,14 @@ struct FrozenFunctionalVirial {
 // its energy and full real/reciprocal/self/background virial are consumed.
 // xc_scratch is exclusive to this evaluation. Its prepare/step operate on a new
 // workspace with an owned FFT; no accepted workspace or cache is borrowed.
+// A nonempty local_kb_ha_bohr (one entry per atom, frame order) receives the
+// rank-local KB forces [Ha/Bohr] from nonlocal_frozen_virial's moments, for
+// pw_forces_from_bands to reduce; empty skips the moments.
 FrozenFunctionalVirial assemble_frozen_functional_virial(
     const PWIons& ions, const GVectorList& density_modes,
     std::span<const GVectorList> modes, std::span<const AccReal> weights,
     PWDensityView density, const FinalBandState& bands,
     cpu::xc::XCType functional, const EwaldSummation& ionic,
-    XCBuilder& xc_scratch,
-    std::vector<std::complex<AccReal>>* final_xc = nullptr);
+    XCBuilder& xc_scratch, std::span<Vec3> local_kb_ha_bohr = {});
 
 } // namespace ATV::cpu::pw::internal

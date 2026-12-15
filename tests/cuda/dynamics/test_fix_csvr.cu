@@ -18,15 +18,16 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 using ATV::md::TemperatureBias;
 
 namespace {
 
-// Velocities are FP64 in the double and mixed modes, FP32 in single.
+// At most 25 velocity stores, each within half an epsilon at unit speed.
 constexpr double kTol =
-    std::is_same_v<ATV::cuda::mixed_t, float> ? 2e-6 : 1e-12;
+    atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 25 * 0.5);
 
 /// 300 free atoms (lj units), types 1/2/3 in turn, masses 1..3, a drift
 /// along x on type 3; deterministic pseudo-random velocities.
@@ -172,7 +173,8 @@ TEST(FixCSVR, LaunchWithComBiasKeepsGroupMomentum) {
             p0 += start.span(kAtom_mass)[i] * start.span(kAtom_vx)[i];
             p1 += out.span(kAtom_mass)[i] * out.span(kAtom_vx)[i];
         } else {
-            other += std::fabs(out.span(kAtom_vx)[i] - start.span(kAtom_vx)[i]);
+            other += std::fabs(out.span(kAtom_vx)[i]
+                               - ATV::cuda::mixed_t(start.span(kAtom_vx)[i]));
         }
     }
     EXPECT_NEAR(p1, p0, 1e3 * kTol);
