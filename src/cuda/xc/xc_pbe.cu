@@ -90,7 +90,7 @@ pw92_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
     vc_a = ec - (rs / 3.0) * decP_drs;
 }
 
-using ATV::electronic::internal::pbe_exchange_spin;
+using ATV::electronic::internal::gga_exchange_spin;
 
 /// PBE H gradient correction at ζ = 0 — `pbe_correlation(...)` with φ = 1
 /// exactly (φ(0) = ½(pow(1,2/3)+pow(1,2/3)) = 1 in IEEE) and the dφ/dρ_σ
@@ -188,7 +188,7 @@ xc_pbe_kernel(const double* __restrict__ rho_r, double* __restrict__ gx_r,
 
     // PBE-family exchange, both spin channels identical.
     double ex_s, vrho_x, vsig_x;
-    pbe_exchange_spin(ra, cbrt(ra), sig4, ex_s, vrho_x, vsig_x, parameters);
+    gga_exchange_spin(ra, cbrt(ra), sig4, ex_s, vrho_x, vsig_x, parameters);
     const double ex_pbe = (ex_s + ex_s) / rho; // (ex_a + ex_b)/ρ, per electron
 
     // PW92 LSDA correlation base (NOT VWN5 — see xc_functional.cpp).
@@ -483,8 +483,8 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     // PBE exchange per spin (per volume).
     double ex_a, vrho_x_a, vsig_x_aa;
     double ex_b, vrho_x_b, vsig_x_bb;
-    pbe_exchange_spin(ra, cbrt(ra), saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
-    pbe_exchange_spin(rb, cbrt(rb), sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
+    gga_exchange_spin(ra, cbrt(ra), saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
+    gga_exchange_spin(rb, cbrt(rb), sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
     const double ex_pbe = (ex_a + ex_b) / rtot;
 
     // PW92 LSDA base + PBE H (full ζ).

@@ -38,20 +38,28 @@ inline constexpr PbeParameters kPw86PbeParameters = {
     0.0, 0.0, kPbeParameters.beta, ExchangeEnhancement::PW86};
 
 namespace internal {
-// One spin channel, with rho13 supplied by the caller so the CPU can reuse
-// the cube root from correlation. Differentiate in t = s², never in |∇ρ|.
+/// Slater exchange coefficient (3/4)(3/π)^{1/3}.
+inline constexpr double kSlaterExchange = 0.7385587663820224;
+/// Spin-channel density below which exchange vanishes: half the
+/// closed-shell XC density floor 1e-12 of `cpu/xc`.
+inline constexpr double kSpinExchangeDensityFloor = 0.5e-12;
+
+// Exchange of one spin channel for every enhancement law of `params`
+// (rational, exponential, PW86), with rho13 supplied by the caller so the
+// CPU can reuse the cube root from correlation. Differentiate in t = s²,
+// never in |∇ρ|.
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline void pbe_exchange_spin(double rho, double rho13, double sigma,
+inline void gga_exchange_spin(double rho, double rho13, double sigma,
                               double& energy, double& vrho, double& vsigma,
-                              PbeParameters params = kPbeParameters) {
-    if (rho < 0.5e-12) {
+                              PbeParameters params) {
+    if (rho < kSpinExchangeDensityFloor) {
         energy = vrho = vsigma = 0.0;
         return;
     }
     constexpr double pi = 3.14159265358979323846;
-    const double cx = std::pow(2.0, 1.0 / 3.0) * 0.7385587663820224;
+    const double cx = std::pow(2.0, 1.0 / 3.0) * kSlaterExchange;
     const double lda = -cx * (rho * rho13);
     const double kf = std::pow(6.0 * pi * pi, 1.0 / 3.0) * rho13;
     const double scale = 2.0 * kf * rho;

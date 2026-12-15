@@ -400,7 +400,7 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 //
 // Implementation: compute per-spin exchange with enhancement.
 
-using ATV::electronic::internal::pbe_exchange_spin;
+using ATV::electronic::internal::gga_exchange_spin;
 
 
 // ── PBE correlation ─────────────────────────────────────────────────────
@@ -632,7 +632,7 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
     vc_b = vc_lda_b + H + rho * dH_drho_b;
 }
 
-// Closed-shell specialization of pbe_exchange_spin and pbe_correlation.
+// Closed-shell specialization of gga_exchange_spin and pbe_correlation.
 // With zeta=0, phi=1 and dphi/dzeta=0. Work in total density and
 // sigma=|grad rho|^2, sharing one cube root between rs, kF and exchange.
 int restricted_pbe_batches(int n, const double* rho,
@@ -993,8 +993,10 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     // PBE exchange (per-spin, per-volume).
     double ex_pbe_a, vrho_x_a, vsig_x_aa;
     double ex_pbe_b, vrho_x_b, vsig_x_bb;
-    pbe_exchange_spin(ra, density.alpha13, sa, ex_pbe_a, vrho_x_a, vsig_x_aa);
-    pbe_exchange_spin(rb, density.beta13, sb, ex_pbe_b, vrho_x_b, vsig_x_bb);
+    gga_exchange_spin(ra, density.alpha13, sa, ex_pbe_a, vrho_x_a, vsig_x_aa,
+                      ATV::electronic::kPbeParameters);
+    gga_exchange_spin(rb, density.beta13, sb, ex_pbe_b, vrho_x_b, vsig_x_bb,
+                      ATV::electronic::kPbeParameters);
 
     // PBE correlation: PW92 LDA base + gradient correction.
     double fc_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab, vsig_c_bb;
@@ -1070,7 +1072,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         const DensityPowers density(ra_pbe, rb_pbe);
         double ex_pbe_a, vrho_x_a, vsig_x_aa;
         double ex_pbe_b, vrho_x_b, vsig_x_bb;
-        pbe_exchange_spin(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a,
+        gga_exchange_spin(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a,
                           vsig_x_aa, params);
         if (rb_pbe == ra_pbe && sb == sa) {
             // Identical point inputs have identical exchange outputs. Both
@@ -1079,7 +1081,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
             vrho_x_b = vrho_x_a;
             vsig_x_bb = vsig_x_aa;
         } else {
-            pbe_exchange_spin(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b,
+            gga_exchange_spin(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b,
                               vsig_x_bb, params);
         }
 
