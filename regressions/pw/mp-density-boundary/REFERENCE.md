@@ -858,3 +858,44 @@ the maximum CUDA errors against live QE were below 1.828e−7 Ha including
 over all six stresses. Against CPU the bounds were 5.78e−15, 1.42e−13 and
 1.18e−13 respectively. The fixed-basis CUDA xx derivative was
 −0.04527961600664 eV/Å³. The target of 2.00x faster than CPU remains open.
+
+### Loading dense CUDA libraries on demand
+
+On A100, Tack profile `c-9288b292-6c7` measured 72–82 ms before main
+in warm fresh processes. A context-only executable took 1–2 ms to reach
+main, 57–58 ms with cuBLAS preloaded and 65–66 ms with cuSOLVER and its
+dependencies. Context creation and exit dominated even without those
+libraries (355–371 ms total for the context-only process). Host preparation
+already overlapped initialization, with a join under 0.03 ms. The two graph
+instantiations together took under 0.3 ms. Eager loading took 1.356 s,
+while default and lazy loading took 0.439–0.526 s after warmup.
+
+The low-band graph calls neither dense library. On Linux, PW resolves
+their versioned entry points once at first handle setup. Other band counts,
+Davidson, host-driven mixing and nonlocal derivatives retain their vendor
+calls. The device mixer retains its spin buffers and rejects host mixing.
+The linker still found references from unrelated SCF stages in jobs
+`c-f8ff18be-091` and `c-c60d82c6-92c`. Compiling those self-contained
+stages without relocatable device code lets the static linker omit their
+objects when unused. The final executable had no startup dependency on
+cuBLAS, cuBLASLt, cuSOLVER or cuSPARSE. No equations, FFTs, graph nodes
+or convergence criteria changed.
+
+Tack job `c-92c83338-e12` passed the 13 selected tests and a second,
+overlapping selection of 62 density, solver and virial tests. Best of three
+warm fresh processes, including startup and exit, with one MPI rank and one
+thread each for OpenMP, OpenBLAS and MKL, in seconds:
+
+| Cell | CUDA before | CUDA after | CPU after | QE 7.6 | CUDA vs CPU | CUDA vs QE |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| reference | 0.490648 | 0.402286 | 0.471146 | 5.360263 | 1.17x faster than CPU | 13.32x faster than QE |
+| plus-xx | 0.532796 | 0.397938 | 0.474483 | 5.316828 | 1.19x faster than CPU | 13.36x faster than QE |
+| minus-xx | 0.509215 | 0.430212 | 0.484768 | 5.426993 | 1.13x faster than CPU | 12.61x faster than QE |
+
+The CPU executable also benefited from the link change (0.583613 s before
+on the reference cell). The target of 2.00x faster than CPU remains open.
+Across nine live comparisons, maximum CUDA differences were below
+1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr over all nine force components
+and 1.475e−6 eV/Å³ over all six stresses. Against CPU the corresponding
+bounds were 5.78e−15, 1.42e−13 and 1.18e−13. Both backends converged in
+18, 18 and 19 iterations.

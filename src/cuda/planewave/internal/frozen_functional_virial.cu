@@ -1,3 +1,4 @@
+#include "atomiverse/cuda/planewave/internal/dense.cuh"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
@@ -423,7 +424,7 @@ struct FrozenFunctionalWorkspace::Impl {
         if (stream)
             cudaStreamSynchronize(stream);
         if (blas)
-            cublasDestroy(blas);
+            dense().cublasDestroy(blas);
         blas = nullptr;
         for (auto* p : memory)
             cudaFree(p);
@@ -592,9 +593,9 @@ struct FrozenFunctionalWorkspace::Impl {
                 }
             }
             if (!columns.empty()) {
-                blas_check(cublasCreate(&blas));
-                blas_check(cublasSetStream(blas, stream));
-                blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
+                blas_check(dense().cublasCreate(&blas));
+                blas_check(dense().cublasSetStream(blas, stream));
+                blas_check(dense().cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
             }
             Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
             qview = {upload(q[0]), upload(q[1]), upload(q[2]), ng};

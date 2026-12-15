@@ -1,4 +1,5 @@
 /// Device T/H/local/full-D NC virials on immutable input views and caller scratch.
+#include "atomiverse/cuda/planewave/internal/dense.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
 #include <algorithm>
@@ -296,8 +297,8 @@ void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,
         "PW frozen nonlocal: missing geometry, scratch, output or BLAS handle");
     cudaStream_t handle_stream = nullptr;
     cublasPointerMode_t pointer_mode;
-    checked(cublasGetStream(blas, &handle_stream));
-    checked(cublasGetPointerMode(blas, &pointer_mode));
+    checked(dense().cublasGetStream(blas, &handle_stream));
+    checked(dense().cublasGetPointerMode(blas, &pointer_mode));
     require(handle_stream == stream && pointer_mode == CUBLAS_POINTER_MODE_HOST,
             "PW frozen nonlocal: BLAS stream or pointer mode mismatch");
     const cuDoubleComplex one{1, 0}, zero{0, 0};
@@ -305,7 +306,7 @@ void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,
     build_operator<<<blocks(size), block, 0, stream>>>(geometry, -1, scratch.B);
     ATV_CUDA_CHECK(cudaGetLastError());
     auto project = [&](cufftDoubleComplex* result) {
-        checked(cublasZgemm(
+        checked(dense().cublasZgemm(
             blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
             geometry.q.count, &one, scratch.B, geometry.q.count, state.C,
             geometry.q.count, &zero, result, geometry.column_count));
@@ -330,7 +331,7 @@ void add_projected_nonlocal_virial(FrozenNonlocalDeviceGeometry geometry,
     const auto size = std::size_t(geometry.q.count) * geometry.column_count;
     const auto reduced = std::size_t(geometry.column_count) * state.bands;
     auto project = [&](cufftDoubleComplex* result) {
-        checked(cublasZgemm(
+        checked(dense().cublasZgemm(
             blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
             geometry.q.count, &one, scratch.B, geometry.q.count, state.C,
             geometry.q.count, &zero, result, geometry.column_count));
@@ -402,7 +403,7 @@ void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
                        block, 0, stream>>>(geometry.q, axis, state.C,
                                            state.bands, qC);
         ATV_CUDA_CHECK(cudaGetLastError());
-        checked(cublasZgemm(
+        checked(dense().cublasZgemm(
             blas, CUBLAS_OP_C, CUBLAS_OP_N, geometry.column_count, state.bands,
             geometry.q.count, &one, scratch.B, geometry.q.count, qC,
             geometry.q.count, &zero, scratch.eta, geometry.column_count));

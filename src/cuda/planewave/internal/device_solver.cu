@@ -12,6 +12,7 @@
 /// Jacobi there, divide-and-conquer here. See the parity note in the header —
 /// eigenvalues match to roundoff, eigenvectors need not.
 
+#include "atomiverse/cuda/planewave/internal/dense.cuh"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
@@ -301,15 +302,15 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
     check_cufft(cufftPlan3d(&fft_plan_, nz_, ny_, nx_, CUFFT_Z2Z),
                 "cufftPlan3d");
     check_cufft(cufftSetStream(fft_plan_, stream_), "cufftSetStream");
-    check_cublas(cublasCreate(&blas_), "cublasCreate");
-    check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
-    check_cublas(cublasCreate(&blas_dev_), "cublasCreate device-pointer");
-    check_cublas(cublasSetPointerMode(blas_dev_, CUBLAS_POINTER_MODE_DEVICE),
+    check_cublas(dense().cublasCreate(&blas_), "cublasCreate");
+    check_cublas(dense().cublasSetStream(blas_, stream_), "cublasSetStream");
+    check_cublas(dense().cublasCreate(&blas_dev_), "cublasCreate device-pointer");
+    check_cublas(dense().cublasSetPointerMode(blas_dev_, CUBLAS_POINTER_MODE_DEVICE),
                  "cublasSetPointerMode");
-    check_cublas(cublasSetStream(blas_dev_, stream_),
+    check_cublas(dense().cublasSetStream(blas_dev_, stream_),
                  "cublasSetStream device-pointer");
-    check_cusolver(cusolverDnCreate(&solver_), "cusolverDnCreate");
-    check_cusolver(cusolverDnSetStream(solver_, stream_),
+    check_cusolver(dense().cusolverDnCreate(&solver_), "cusolverDnCreate");
+    check_cusolver(dense().cusolverDnSetStream(solver_, stream_),
                    "cusolverDnSetStream");
     d_grid_ = device_alloc<cufftDoubleComplex>(nr_);
     d_nrm_ = device_alloc<double>(3);
@@ -368,11 +369,11 @@ DeviceBandSolver::~DeviceBandSolver() {
     if (fft_plan_)
         cufftDestroy(fft_plan_);
     if (blas_)
-        cublasDestroy(blas_);
+        dense().cublasDestroy(blas_);
     if (blas_dev_)
-        cublasDestroy(blas_dev_);
+        dense().cublasDestroy(blas_dev_);
     if (solver_)
-        cusolverDnDestroy(solver_);
+        dense().cusolverDnDestroy(solver_);
     if (owns_stream_ && stream_) {
         cudaStreamDestroy(stream_);
         stream_ = nullptr;
@@ -631,7 +632,7 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap) {
     // n_sub <= cap the Davidson loop reaches; solve() re-queries anyway and
     // grows if a cuSOLVER version ever breaks that.
     evd_lwork_ = 0;
-    check_cusolver(cusolverDnZheevd_bufferSize(
+    check_cusolver(dense().cusolverDnZheevd_bufferSize(
                        solver_, CUSOLVER_EIG_MODE_VECTOR,
                        CUBLAS_FILL_MODE_UPPER, cap,
                        reinterpret_cast<const cuDoubleComplex*>(d_hs_), cap,
@@ -659,7 +660,7 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
         const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
         // c = βᴴ ψ
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
+            dense().cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
                         reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
                         reinterpret_cast<const cuDoubleComplex*>(psi), 1, &zero,
                         reinterpret_cast<cuDoubleComplex*>(d_proj_c_), 1),
@@ -669,7 +670,7 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
         ATV_CUDA_CHECK(cudaGetLastError());
         // Hψ += β (D∘c)
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_N, ng_, n_proj_, &one,
+            dense().cublasZgemv(blas_, CUBLAS_OP_N, ng_, n_proj_, &one,
                         reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
                         reinterpret_cast<const cuDoubleComplex*>(d_proj_c_), 1,
                         &one, reinterpret_cast<cuDoubleComplex*>(hpsi), 1),
@@ -722,7 +723,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
 
         // Subspace Hamiltonian Hs = Vᴴ (HV)
         check_cublas(
-            cublasZgemm(
+            dense().cublasZgemm(
                 blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_sub, n_sub, ng, &c_one,
                 reinterpret_cast<const cuDoubleComplex*>(d_sub_), ng,
                 reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng, &c_zero,
@@ -741,7 +742,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
         // are therefore the Ritz rotation itself: the ZGEMMs below consume
         // d_hs_ directly and no rotation matrix is ever formed on the host.
         int lwork = 0;
-        check_cusolver(cusolverDnZheevd_bufferSize(
+        check_cusolver(dense().cusolverDnZheevd_bufferSize(
                            solver_, CUSOLVER_EIG_MODE_VECTOR,
                            CUBLAS_FILL_MODE_UPPER, n_sub,
                            reinterpret_cast<const cuDoubleComplex*>(d_hs_),
@@ -756,7 +757,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 static_cast<size_t>(evd_lwork_));
         }
         check_cusolver(
-            cusolverDnZheevd(
+            dense().cusolverDnZheevd(
                 solver_, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_UPPER,
                 n_sub, reinterpret_cast<cuDoubleComplex*>(d_hs_), n_sub, d_eig_,
                 reinterpret_cast<cuDoubleComplex*>(d_evd_work_), evd_lwork_,
@@ -783,14 +784,14 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
 
         // ritz = V·X ; H·ritz = (HV)·X (H is linear, so no re-apply needed)
         check_cublas(
-            cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
+            dense().cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
                         reinterpret_cast<const cuDoubleComplex*>(d_sub_), ng,
                         reinterpret_cast<const cuDoubleComplex*>(d_hs_), n_sub,
                         &c_zero, reinterpret_cast<cuDoubleComplex*>(d_ritz_),
                         ng),
             "Zgemm ritz");
         check_cublas(
-            cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
+            dense().cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
                         reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng,
                         reinterpret_cast<const cuDoubleComplex*>(d_hs_), n_sub,
                         &c_zero, reinterpret_cast<cuDoubleComplex*>(d_hritz_),
@@ -825,7 +826,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 // trade for dropping two syncs per band. k_safe_reciprocal
                 // keeps the rejected path finite.
                 check_cublas(
-                    cublasDznrm2(
+                    dense().cublasDznrm2(
                         blas_dev_, ng,
                         reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
                         d_nrm_ + 0),
@@ -840,7 +841,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 // one pass loses orthogonality at large n_sub and the
                 // standard Rayleigh-Ritz drifts below the spectrum.
                 check_cublas(
-                    cublasDznrm2(
+                    dense().cublasDznrm2(
                         blas_dev_, ng,
                         reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
                         d_nrm_ + 1),
@@ -848,13 +849,13 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 k_safe_reciprocal<<<1, 1, 0, stream_>>>(d_nrm_ + 1, d_inv_ + 0);
                 ATV_CUDA_CHECK(cudaGetLastError());
                 check_cublas(
-                    cublasZdscal(blas_dev_, ng, d_inv_ + 0,
+                    dense().cublasZdscal(blas_dev_, ng, d_inv_ + 0,
                                  reinterpret_cast<cuDoubleComplex*>(d_work_),
                                  1),
                     "Zdscal pre");
                 for (int pass = 0; pass < 2; ++pass) {
                     check_cublas(
-                        cublasZgemv(
+                        dense().cublasZgemv(
                             blas_, CUBLAS_OP_C, ng, n_sub, &c_one,
                             reinterpret_cast<const cuDoubleComplex*>(d_sub_),
                             ng,
@@ -863,7 +864,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                             reinterpret_cast<cuDoubleComplex*>(d_ovlp_), 1),
                         "Zgemv ovlp");
                     check_cublas(
-                        cublasZgemv(
+                        dense().cublasZgemv(
                             blas_, CUBLAS_OP_N, ng, n_sub, &c_mone,
                             reinterpret_cast<const cuDoubleComplex*>(d_sub_),
                             ng,
@@ -874,7 +875,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 }
 
                 check_cublas(
-                    cublasDznrm2(
+                    dense().cublasDznrm2(
                         blas_dev_, ng,
                         reinterpret_cast<const cuDoubleComplex*>(d_work_), 1,
                         d_nrm_ + 2),
@@ -882,7 +883,7 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter) {
                 k_safe_reciprocal<<<1, 1, 0, stream_>>>(d_nrm_ + 2, d_inv_ + 1);
                 ATV_CUDA_CHECK(cudaGetLastError());
                 check_cublas(
-                    cublasZdscal(blas_dev_, ng, d_inv_ + 1,
+                    dense().cublasZdscal(blas_dev_, ng, d_inv_ + 1,
                                  reinterpret_cast<cuDoubleComplex*>(d_work_),
                                  1),
                     "Zdscal delta");
@@ -1118,7 +1119,7 @@ void DeviceBandSolver::accumulate_nl_forces(double weight, int n_atoms,
 
         // c = βᴴ ψ
         check_cublas(
-            cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
+            dense().cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
                         reinterpret_cast<const cuDoubleComplex*>(d_beta_), ng_,
                         reinterpret_cast<const cuDoubleComplex*>(psi), 1, &zero,
                         reinterpret_cast<cuDoubleComplex*>(d_c), 1),
@@ -1130,7 +1131,7 @@ void DeviceBandSolver::accumulate_nl_forces(double weight, int n_atoms,
                                                                     d_work_);
             ATV_CUDA_CHECK(cudaGetLastError());
             check_cublas(
-                cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
+                dense().cublasZgemv(blas_, CUBLAS_OP_C, ng_, n_proj_, &one,
                             reinterpret_cast<const cuDoubleComplex*>(d_beta_),
                             ng_,
                             reinterpret_cast<const cuDoubleComplex*>(d_work_),
@@ -1200,10 +1201,10 @@ DeviceBandSolver::copy_final_bands(FinalBandDestination out,
         final_residual_in_place<<<n_blocks(ng_), kBlock, 0, stream_>>>(
             out.residual_work + offset, d_ritz_ + offset, eigenvalues[b], ng_);
         ATV_CUDA_CHECK(cudaGetLastError());
-        check_cublas(cublasDznrm2(blas_dev_, ng_, out.residual_work + offset, 1,
+        check_cublas(dense().cublasDznrm2(blas_dev_, ng_, out.residual_work + offset, 1,
                                   out.device_norms + b),
                      "final residual");
-        check_cublas(cublasDznrm2(blas_dev_, ng_, d_ritz_ + offset, 1,
+        check_cublas(dense().cublasDznrm2(blas_dev_, ng_, d_ritz_ + offset, 1,
                                   out.device_norms + n_bands_ + b),
                      "final norm");
     }

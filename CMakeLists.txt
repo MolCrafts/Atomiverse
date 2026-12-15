@@ -594,14 +594,26 @@ if(ATV_BUILD_GPU)
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
     )
-    if(ATV_BUILD_GPU)
-        list(APPEND ATOMIVERSE_SRCS
-            src/cuda/scf/hamiltonian.cu
-            src/cuda/scf/eigen_solver.cu
-            src/cuda/scf/density_builder.cu
-            src/cuda/scf/convergence_check.cu
-            src/cuda/scf/synthetic_scf_cycle.cu
-            src/cuda/scf/scf_evaluator.cu)
+    set(ATV_SCF_STAGE_SRCS
+        src/cuda/scf/hamiltonian.cu
+        src/cuda/scf/eigen_solver.cu
+        src/cuda/scf/density_builder.cu
+        src/cuda/scf/convergence_check.cu
+        src/cuda/scf/synthetic_scf_cycle.cu
+        src/cuda/scf/scf_evaluator.cu)
+    if(ATV_BUILD_CUDA AND ATV_BUILD_PW AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # These stages have no cross-TU device calls. Relocatable device
+        # code would pull their dense-library references into every PW link.
+        add_library(atv_scf_stages OBJECT ${ATV_SCF_STAGE_SRCS})
+        set_target_properties(atv_scf_stages PROPERTIES
+            CUDA_SEPARABLE_COMPILATION OFF POSITION_INDEPENDENT_CODE ON)
+        foreach(prop INCLUDE_DIRECTORIES COMPILE_DEFINITIONS COMPILE_OPTIONS)
+            set_property(TARGET atv_scf_stages PROPERTY ${prop}
+                "$<TARGET_PROPERTY:atomiverse,${prop}>")
+        endforeach()
+        list(APPEND ATOMIVERSE_SRCS $<TARGET_OBJECTS:atv_scf_stages>)
+    else()
+        list(APPEND ATOMIVERSE_SRCS ${ATV_SCF_STAGE_SRCS})
     endif()
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MOLPY)
@@ -1275,7 +1287,16 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
-    target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver)
+    target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver)
+    if(ATV_BUILD_PW AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # PW resolves dense routines at first use. Keep direct dependencies
+        # for consumers that also reference cuBLAS or cuSOLVER themselves.
+        target_link_libraries(atomiverse PUBLIC
+            "-Wl,--push-state,--as-needed" CUDA::cublas CUDA::cusolver "-Wl,--pop-state")
+        target_link_libraries(atomiverse PRIVATE ${CMAKE_DL_LIBS})
+    else()
+        target_link_libraries(atomiverse PUBLIC CUDA::cublas CUDA::cusolver)
+    endif()
     set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
 elseif(ATV_BUILD_HIP)

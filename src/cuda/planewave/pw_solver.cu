@@ -470,14 +470,9 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // the atomic ρ(G) seed, then nothing scientific leaves the GPU. Density
     // borrows the execution owner's stream; the band solver uses it too,
     // so all SCF stages and final publication stay ordered on that stream.
-    internal::DeviceDensity den(prob.grid(), ws.density().total, mix_beta,
-                                pulay_depth, xc, spin_polarized, n_alpha,
-                                n_beta, n_elec,
-                                static_cast<cudaStream_t>(ctx.stream));
     std::optional<internal::GammaState> final_gamma;
     bool direct = false;
 #ifndef ATV_GPU_HIP
-    std::unique_ptr<internal::GammaMp> gamma;
     direct = this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
              && this->pending_.size() == 4 && budget != 0 && spin_polarized
              && n_alpha > 0 && n_beta > 0 && n_kpts == 1
@@ -489,6 +484,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
              && std::all_of(prob.mesh.kb_proj_k[0].begin(),
                             prob.mesh.kb_proj_k[0].end(),
                             [](const auto& atom) { return atom.empty(); });
+#endif
+    internal::DeviceDensity den(prob.grid(), ws.density().total, mix_beta,
+                                pulay_depth, xc, spin_polarized, n_alpha,
+                                n_beta, n_elec,
+                                static_cast<cudaStream_t>(ctx.stream), direct);
+#ifndef ATV_GPU_HIP
+    std::unique_ptr<internal::GammaMp> gamma;
     if (direct)
         gamma = std::make_unique<internal::GammaMp>(
             den, prob, n_bands, degauss_ha, budget < 0 ? max_iter : budget, tol);

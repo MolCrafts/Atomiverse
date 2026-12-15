@@ -25,6 +25,7 @@
 /// stream-scoped D2H fences of the host-driven mixer and reduction.
 /// GammaMp uses mix_spin_device and reduce_spin_device instead.
 
+#include "atomiverse/cuda/planewave/internal/dense.cuh"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 
@@ -301,7 +302,7 @@ DeviceDensity::DeviceDensity(
     cpu::pw::internal::PWGridView grid,
     std::span<const std::complex<AccReal>> initial_density, double mix_beta,
     int pulay_depth, cpu::xc::XCType xc, bool spin_polarized, int n_alpha,
-    int n_beta, int n_elec, cudaStream_t borrowed_stream)
+    int n_beta, int n_elec, cudaStream_t borrowed_stream, bool device_spin_mix)
     : ng0_(grid.modes.count()),
       nr_(grid.modes.nx * grid.modes.ny * grid.modes.nz),
       nc_((grid.modes.nx / 2 + 1) * grid.modes.ny * grid.modes.nz),
@@ -357,8 +358,13 @@ DeviceDensity::DeviceDensity(
         fft_.set_stream(stream_);
         xc_fft_.set_stream(stream_);
 
-        check_cublas(cublasCreate(&blas_), "cublasCreate");
-        check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
+        if (!device_spin_mix) {
+            check_cublas(dense().cublasCreate(&blas_), "cublasCreate");
+            check_cublas(dense().cublasSetStream(blas_, stream_), "cublasSetStream");
+        } else if (!spin_ || depth_ > 8) {
+            throw std::invalid_argument(
+                "PW device spin mixer requires spin and depth <= 8");
+        }
 
         const size_t ng = static_cast<size_t>(ng0_);
         const size_t nr = static_cast<size_t>(nr_);
@@ -593,7 +599,7 @@ void DeviceDensity::free_all() {
     device_free(d_rho_spin_r_[0]);
     device_free(d_V_xc_spin_r_[0]);
     if (blas_) {
-        cublasDestroy(blas_);
+        dense().cublasDestroy(blas_);
         blas_ = nullptr;
     }
     if (stream_ && owns_stream_)
@@ -713,6 +719,8 @@ void DeviceDensity::collect() {
 }
 
 void DeviceDensity::mix(int iter) {
+    if (!blas_)
+        throw std::logic_error("PW device spin mixer requires mix_spin_device");
     mix_density(iter, d_rho_G_, d_rho_G_old_, ng0_);
 }
 
@@ -868,7 +876,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     // of which would be its own launch.
     const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
     check_cublas(
-        cublasZgemm(
+        dense().cublasZgemm(
             blas_, CUBLAS_OP_C, CUBLAS_OP_N, depth_, depth_, count, &one,
             reinterpret_cast<const cuDoubleComplex*>(d_res_hist_), count,
             reinterpret_cast<const cuDoubleComplex*>(d_res_hist_), count, &zero,
@@ -1311,37 +1319,39 @@ void DeviceDensity::collect_spin_out(int spin) {
 }
 
 void DeviceDensity::prepare_spin_mix() {
+    if (!blas_)
+        throw std::logic_error("PW device spin mixer requires mix_spin_device");
     // Form the joint UNMIXED residual with existing vendor primitives.
     // The output-input spin changes can cancel in total charge, and scaling
     // by the mixing fraction would change the meaning of method.tol.
     cublasPointerMode_t pointer_mode;
-    check_cublas(cublasGetPointerMode(blas_, &pointer_mode),
+    check_cublas(dense().cublasGetPointerMode(blas_, &pointer_mode),
                  "get pointer mode");
-    check_cublas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST),
+    check_cublas(dense().cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST),
                  "spin residual scalar pointer mode");
     const cuDoubleComplex minus_one = make_cuDoubleComplex(-1.0, 0.0);
     for (int spin = 0; spin < 2; ++spin) {
         auto* delta = reinterpret_cast<cuDoubleComplex*>(d_spin_residual_)
                       + static_cast<std::size_t>(spin) * ng0_;
-        check_cublas(cublasZcopy(blas_, ng0_,
+        check_cublas(dense().cublasZcopy(blas_, ng0_,
                                  reinterpret_cast<const cuDoubleComplex*>(
                                      d_rho_spin_out_G_[spin]),
                                  1, delta, 1),
                      "copy unmixed spin output");
-        check_cublas(cublasZaxpy(blas_, ng0_, &minus_one,
+        check_cublas(dense().cublasZaxpy(blas_, ng0_, &minus_one,
                                  reinterpret_cast<const cuDoubleComplex*>(
                                      d_rho_spin_G_[spin]),
                                  1, delta, 1),
                      "subtract spin input");
     }
-    check_cublas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE),
+    check_cublas(dense().cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE),
                  "spin norm device result mode");
     check_cublas(
-        cublasDznrm2(blas_, 2 * ng0_,
+        dense().cublasDznrm2(blas_, 2 * ng0_,
                      reinterpret_cast<const cuDoubleComplex*>(d_spin_residual_),
                      1, d_scalars_ + 4),
         "joint unmixed spin residual");
-    check_cublas(cublasSetPointerMode(blas_, pointer_mode),
+    check_cublas(dense().cublasSetPointerMode(blas_, pointer_mode),
                  "restore pointer mode");
 }
 

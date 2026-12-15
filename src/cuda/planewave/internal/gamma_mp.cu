@@ -1,3 +1,4 @@
+#include "atomiverse/cuda/planewave/internal/dense.cuh"
 #include "atomiverse/cuda/planewave/internal/gamma_mp.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
@@ -427,8 +428,8 @@ struct GammaMp::Storage {
         if (executable) cudaGraphExecDestroy(executable);
         if (graph) cudaGraphDestroy(graph);
         if (transform) cufftDestroy(transform);
-        if (params) cusolverDnDestroyParams(params);
-        if (solver) cusolverDnDestroy(solver);
+        if (params) dense().cusolverDnDestroyParams(params);
+        if (solver) dense().cusolverDnDestroy(solver);
         for (auto* memory : allocations) cudaFree(memory);
     }
 };
@@ -515,10 +516,10 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             limit_bytes - int(attributes.sharedSizeBytes)));
     } else {
         size_t host_bytes = 0;
-        check(cusolverDnCreate(&state.solver));
-        check(cusolverDnSetStream(state.solver, stream));
-        check(cusolverDnCreateParams(&state.params));
-        check(cusolverDnXsyevBatched_bufferSize(
+        check(dense().cusolverDnCreate(&state.solver));
+        check(dense().cusolverDnSetStream(state.solver, stream));
+        check(dense().cusolverDnCreateParams(&state.params));
+        check(dense().cusolverDnXsyevBatched_bufferSize(
             state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
             CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size, CUDA_R_64F,
             values, CUDA_R_64F, &workspace, &host_bytes, 2));
@@ -558,7 +559,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             lowest_symmetric<<<2, 128, matrix_bytes, stream>>>(
                 matrix, size, bands, vectors, values, info);
         } else {
-            check(cusolverDnXsyevBatched(
+            check(dense().cusolverDnXsyevBatched(
                 state.solver, state.params, CUSOLVER_EIG_MODE_VECTOR,
                 CUBLAS_FILL_MODE_LOWER, size, CUDA_R_64F, vectors, size,
                 CUDA_R_64F, values, CUDA_R_64F, work, workspace, nullptr, 0,
