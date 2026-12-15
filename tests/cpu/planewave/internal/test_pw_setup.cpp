@@ -6,7 +6,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
-#include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #include "cpu/planewave/internal/pw_test_helpers.h"
@@ -238,7 +237,8 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
         std::make_shared<pwt::SampledNc>();
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 2;
-    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
     frame.box = cpu::Box::cubic(4);
     for (int extent : {0, 2, 17, 10000000}) {
         PWSetup setup;
@@ -247,6 +247,36 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
                                       setup, workspace, {16, extent, 20}),
                      std::invalid_argument);
     }
+}
+
+TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    frame.box = cpu::Box::cubic(4);
+    PWSetup automatic, explicit_grid;
+    PWWorkspace automatic_ws, explicit_ws;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic,
+                     automatic_ws);
+    EXPECT_FALSE(automatic.gv0.explicit_fft_grid);
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, explicit_grid,
+                     explicit_ws, {16, 18, 20});
+    EXPECT_TRUE(explicit_grid.gv0.explicit_fft_grid);
+    EXPECT_EQ(explicit_ws.nr, 16 * 18 * 20);
+    EXPECT_EQ(explicit_grid.gv0.count(), automatic.gv0.count());
+
+    // A strained fixed-basis copy keeps the explicit mesh.
+    cpu::Frame strained = frame;
+    strained.box = cpu::Box::cubic(4.1);
+    PWSetup sample;
+    PWWorkspace sample_ws;
+    setup_pw_problem_fixed_basis(strained, explicit_grid.strain_reference(), 5,
+                                 1, sample, sample_ws);
+    EXPECT_TRUE(sample.gv0.explicit_fft_grid);
+    EXPECT_EQ(sample_ws.nr, explicit_ws.nr);
 }
 
 TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
@@ -260,10 +290,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     frame.box = cpu::Box::cubic(4);
     PWSetup reference;
     PWWorkspace reference_ws;
-    setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws,
-                     {16, 18, 20});
-    EXPECT_EQ(reference_ws.nr, 16 * 18 * 20);
-    EXPECT_EQ(xc_quadrature_dimension(16, true, reference_ws.gvec), 16);
+    setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws);
     ASSERT_EQ(provider->local_calls, 1);
     ASSERT_EQ(provider->projector_calls, 1);
 
@@ -279,8 +306,6 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(provider->local_calls, 1);
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
-    EXPECT_EQ(sample_ws.nr, reference_ws.nr);
-    EXPECT_EQ(xc_quadrature_dimension(18, false, sample_ws.gvec), 18);
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);

@@ -435,9 +435,9 @@ struct Oracle {
 // Only the existing point energy/derivatives are called; no builder FFT map.
 Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc) {
     const bool gga = cpu::xc::is_gga(xc);
-    const int nx = xc_quadrature_dimension(ws.fft_nx, gga),
-              ny = xc_quadrature_dimension(ws.fft_ny, gga),
-              nz = xc_quadrature_dimension(ws.fft_nz, gga);
+    const int nx = xc_quadrature_dimension(ws.fft_nx, gga, *ws.gvec),
+              ny = xc_quadrature_dimension(ws.fft_ny, gga, *ws.gvec),
+              nz = xc_quadrature_dimension(ws.fft_nz, gga, *ws.gvec);
     Oracle out;
     const auto& gv = *ws.gvec;
     for (int z = 0; z < nz; ++z)

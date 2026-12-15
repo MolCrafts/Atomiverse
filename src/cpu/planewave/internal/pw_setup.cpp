@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/radial_shells.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -473,10 +474,11 @@ static void setup_pw_problem_impl(
         for (int axis = 0; axis < 3; ++axis) {
             const auto extent = fft_grid[axis];
             if (extent < minimum[axis] || extent % 2 != 0
-                || extent > std::numeric_limits<int>::max() / points / 3)
+                || extent > std::numeric_limits<int>::max() / points)
                 throw std::invalid_argument(
-                    "PW fft_grid requires even dimensions at least as large as the automatic grid");
-            points *= 3 * extent;
+                    "PW fft_grid requires even dimensions at least as large as "
+                    "the automatic grid");
+            points *= extent;
         }
         gv0.nx = fft_grid[0];
         gv0.ny = fft_grid[1];
@@ -582,8 +584,8 @@ static void setup_pw_problem_impl(
 }
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
-                      double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& ws, std::array<int, 3> fft_grid) {
+                      double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
+                      std::array<int, 3> fft_grid) {
     auto composition = assign_nc_species(frame, potentials);
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(

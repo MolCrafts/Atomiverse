@@ -170,9 +170,15 @@ struct QuadratureGrid {
     int nx, ny, nz;
 
     QuadratureGrid(const PWWorkspace& ws, bool gga)
-        : nx(xc_quadrature_dimension(ws.fft_nx, gga, ws.gvec)),
-          ny(xc_quadrature_dimension(ws.fft_ny, gga, ws.gvec)),
-          nz(xc_quadrature_dimension(ws.fft_nz, gga, ws.gvec)) {}
+        : nx(xc_quadrature_dimension(ws.fft_nx, gga, density_modes(ws))),
+          ny(xc_quadrature_dimension(ws.fft_ny, gga, density_modes(ws))),
+          nz(xc_quadrature_dimension(ws.fft_nz, gga, density_modes(ws))) {}
+
+    static const GVectorList& density_modes(const PWWorkspace& ws) {
+        if (!ws.gvec)
+            throw std::invalid_argument("PW XC: workspace has no G-sphere");
+        return *ws.gvec;
+    }
 
     bool matches(const std::unique_ptr<FFTPlan3D>& plan) const {
         return plan && plan->nx() == nx && plan->ny() == ny && plan->nz() == nz;
@@ -311,7 +317,14 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc) {
     AccReal* fluxes[3] = {fx, fy, fz};
     if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
         throw std::invalid_argument("PW XC: expected a built-in functional");
+    // div_r_ is free until the GGA divergence below overwrites it; it holds
+    // the per-point energy density between the parallel pass and the
+    // compensated serial energy sum.
     auto* point_energy = div_r_.data();
+    // Fixed point blocks make the virial reduction order (one ordered block
+    // sum each) independent of the thread count, so results are bitwise
+    // reproducible; 2048 points (16 KiB per double stream) keep a block's
+    // inputs in L1 while leaving many blocks per thread on PW grids.
     constexpr int block_size = 2048;
     const int blocks = 1 + (nr - 1) / block_size;
 #ifdef _OPENMP
