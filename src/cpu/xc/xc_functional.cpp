@@ -11,9 +11,9 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/core/vwn5_endpoint.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
 
@@ -26,13 +26,10 @@ namespace xc {
 
 // ── Constants ────────────────────────────────────────────────────────────
 
-static constexpr double kRhoMin = 1e-12; // total density cutoff
-static constexpr double kSpinDensMin =
-    1e-15; // per-spin density floor (matches libxc dens_threshold)
-
+static constexpr double kRhoMin = electronic::internal::kXcVacuumDensity;
+static constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant: C_x = (3/4)(3/π)^{1/3}
-static constexpr double kCx =
-    0.7385587663820224; // (3.0/4.0) * std::cbrt(3.0/units::pi)
+static constexpr double kCx = electronic::internal::kSlaterExchange;
 
 using electronic::internal::VwnChannel;
 
@@ -45,9 +42,9 @@ static constexpr VwnChannel kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
 
 // ── Spin interpolation function f(ζ) ────────────────────────────────────
 
-// f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)]
-static const double kFppZero = 4.0 / (9.0 * (std::pow(2.0, 1.0 / 3.0) - 1.0));
-// f''(0) = 4 / (9 * (2^{1/3} - 1))
+// f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)],
+// f''(0) = 4 / (9 * (2^{1/3} - 1)); both shared with VWN5.
+static constexpr double kFppZero = electronic::internal::kSpinInterpolationCurvature;
 
 // Reuse only roots with identical arguments within one point. In particular,
 // keeping the actual 1 +/- zeta arguments retains their rounding at extreme
@@ -73,9 +70,7 @@ struct SpinPowers {
         }
     }
     void interpolation(double& f, double& df) const {
-        static const double denom = 2.0 * (std::pow(2.0, 1.0 / 3.0) - 1.0);
-        f = (za * a13 + zb * b13 - 2.0) / denom;
-        df = (4.0 / 3.0) * (a13 - b13) / denom;
+        electronic::internal::spin_interpolation(za, zb, a13, b13, f, df);
     }
 };
 

@@ -188,6 +188,7 @@ atv_unit_test(core/test_verdict.cpp)
 atv_unit_test(electronic/test_gaussian_core.cpp)
 atv_unit_test(electronic/test_norm_conserving_potential.cpp REQUIRES PW)
 atv_unit_test(electronic/test_smearing.cpp REQUIRES PW)
+atv_unit_test(electronic/test_vwn5_endpoint.cpp)
 atv_unit_test(electronic/test_xc_functional.cpp REQUIRES HF)
 
 # ── semiempirical ─────────────────────────────────────────────────────

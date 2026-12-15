@@ -4,7 +4,6 @@
 ///        functional `evaluate_xc(XCType::LSDA)` (Slater exchange + VWN5
 ///        correlation, rho < 1e-12 cutoff), and the fixed-tree `xc_energy`
 ///        reduction against a host Kahan sum.
-#include "atomiverse/core/vwn5_endpoint.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include <algorithm>
@@ -253,16 +252,41 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
     cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
 
+    // An empty or negative channel continues the CPU boundary point linearly
+    // (electronic/vwn5_endpoint.h): e = e(a, 0) + min(m, 0) v_m(a, 0). The
+    // reference is CPU evaluate_xc at the boundary; the majority potential of
+    // a negative minority is the central difference of that continuation.
+    const auto continued = [](double majority, double minority) {
+        const auto edge = evaluate_xc(XCType::LSDA, majority, 0.0);
+        return edge.energy_density
+               + std::min(minority, 0.0) * edge.vrho_beta;
+    };
     for (int i = 0; i < nr; ++i) {
         double ra = std::max(0.0, rho_a[i]);
         double rb = std::max(0.0, rho_b[i]);
         double ref_va = 0, ref_vb = 0, ref_exc = 0;
+        double fd_slack = 0;
         if (ra + rb >= 1e-12 && (ra == 0 || rb == 0)) {
-            const auto point = ATV::electronic::internal::signed_lsda_point(
-                ra + rb, std::min(rho_a[i], rho_b[i]));
-            ref_va = ra == 0 ? point.vrho_beta : point.vrho_alpha;
-            ref_vb = ra == 0 ? point.vrho_alpha : point.vrho_beta;
-            ref_exc = point.energy_density / (ra + rb);
+            const bool alpha_major = ra > 0;
+            const double majority = ra + rb;
+            const double minority = alpha_major ? rho_b[i] : rho_a[i];
+            const auto edge = evaluate_xc(XCType::LSDA, majority, 0.0);
+            double v_major = edge.vrho_alpha;
+            if (minority < 0) {
+                // Central difference, or forward where the lower sample
+                // would fall below the 1e-12 vacuum cutoff.
+                const double h = 1e-4 * majority;
+                const bool central = majority - h >= 1e-12;
+                const double lower = central ? majority - h : majority;
+                v_major = (continued(majority + h, minority)
+                           - continued(lower, minority))
+                          / (majority + h - lower);
+                fd_slack = central ? 1e-6 * std::fmax(1.0, std::abs(v_major))
+                                   : 1e-3 * std::abs(v_major) + 1e-12;
+            }
+            ref_va = alpha_major ? v_major : edge.vrho_beta;
+            ref_vb = alpha_major ? edge.vrho_beta : v_major;
+            ref_exc = continued(majority, minority) / majority;
         } else if (ra + rb >= 1e-12) {
             auto out = evaluate_xc(XCType::LSDA, ra, rb);
             ref_va = out.vrho_alpha;
@@ -270,8 +294,12 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
             ref_exc = out.energy_density / (ra + rb);
         }
         const double t = 1e-12 * std::fmax(1.0, std::abs(ref_exc));
-        const double ta = 1e-12 * std::fmax(1.0, std::abs(ref_va));
-        const double tb = 1e-12 * std::fmax(1.0, std::abs(ref_vb));
+        const double ta =
+            std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_va)),
+                      rho_a[i] > 0 ? fd_slack : 0.0);
+        const double tb =
+            std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_vb)),
+                      rho_b[i] > 0 ? fd_slack : 0.0);
         EXPECT_NEAR(exc[i], ref_exc, t)
             << "exc at ra=" << rho_a[i] << " rb=" << rho_b[i];
         EXPECT_NEAR(va[i], ref_va, ta)

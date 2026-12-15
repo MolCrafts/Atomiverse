@@ -1,8 +1,8 @@
 /// @file tests/cpu/planewave/internal/test_pw_setup.cpp
 /// @brief Unit tests of the free functions of cpu/planewave/internal/
 ///        pw_setup.h: `iteration_energy`, `nc_vloc_to_gspace`,
-///        `setup_kb_projectors`, `setup_pw_problem_fixed_basis` and
-///        `compact_band_grid`.
+///        `setup_kb_projectors`, `setup_pw_problem_fixed_basis`,
+///        `compact_band_grid` and `is_gamma_only`.
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
 #include "atomiverse/core/frame_schema.h"
@@ -344,4 +344,16 @@ TEST(PwSetup, CompactBandGridTakesSmoothEvenLengthAboveTwiceTheExtent) {
     EXPECT_EQ(grid[2], 10);
     // 14 is not 2·3·5-smooth and 16 exceeds a full length of 15.
     EXPECT_EQ(compact_band_grid(density, spheres, {24, 15, 12})[1], 15);
+}
+
+TEST(PwSetup, IsGammaOnlyAcceptsOnlyTheSingleZeroPoint) {
+    PWKMesh mesh;
+    EXPECT_FALSE(is_gamma_only(mesh));
+    mesh.gv_k.resize(1);
+    EXPECT_TRUE(is_gamma_only(mesh));
+    mesh.gv_k[0].kvec = Vec3{0, 0, 0.25};
+    EXPECT_FALSE(is_gamma_only(mesh));
+    mesh.gv_k[0].kvec = Vec3{};
+    mesh.gv_k.resize(2);
+    EXPECT_FALSE(is_gamma_only(mesh));
 }

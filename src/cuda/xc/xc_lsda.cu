@@ -12,10 +12,10 @@
 ///     the host: reproducible run-to-run on each side, ~1e-16 relative apart
 ///     from each other, and (being a tree) slightly MORE accurate than the
 ///     host's serial accumulation.
-#include "atomiverse/core/vwn5_endpoint.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 
 namespace ATV {
 namespace cuda {
@@ -32,12 +32,12 @@ constexpr int kReduceBlocks = kXcEnergyPartials;
 static_assert(kReduceBlocks == kBlock,
               "stage 2 reduces kReduceBlocks partials with kBlock threads");
 
-// ── Constants (verbatim from xc_functional.cpp) ──────────────────────────
+// ── Constants (shared with xc_functional.cpp) ─────────────────────────────
 __device__ constexpr double kPi = 3.14159265358979323846;
-__device__ constexpr double kRhoMin = 1e-12;      // total density cutoff
-__device__ constexpr double kSpinDensMin = 1e-15; // per-spin density floor
+constexpr double kRhoMin = electronic::internal::kXcVacuumDensity;
+constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant C_x = (3/4)(3/π)^{1/3}.
-__device__ constexpr double kCx = 0.7385587663820224;
+constexpr double kCx = electronic::internal::kSlaterExchange;
 
 /// At ζ = 0 the CPU evaluates f(0) = 0, f'(0) = 0 and ζ⁴ = 0 **exactly** in
 /// IEEE arithmetic, so `ac·f/f''(0)·(1−ζ⁴)`, `(ecF−ecP)·f·ζ⁴` and ∂ε_c/∂ζ are

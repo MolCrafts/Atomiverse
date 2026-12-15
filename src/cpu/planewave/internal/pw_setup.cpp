@@ -619,6 +619,10 @@ std::array<int, 3> compact_band_grid(const GVectorList& density,
     return grid;
 }
 
+bool is_gamma_only(const PWKMesh& mesh) {
+    return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0;
+}
+
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
                       std::array<int, 3> fft_grid) {

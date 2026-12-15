@@ -7,7 +7,7 @@
 /// scalar surface (`evaluate_xc`) and built-in batched provider live in
 /// `xc_functional.h`; the extension contract is `electronic/xc_functional.h`.
 ///
-/// VWN channel math is shared with CUDA in core/vwn5_endpoint.h.
+/// VWN5 channel math is shared with CUDA in electronic/vwn5_endpoint.h.
 ///
 /// All formulas use atomic units (Hartree energy, Bohr length).
 /// Complete functional operations return energy per volume [Hartree/Bohr^3]
