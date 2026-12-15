@@ -986,6 +986,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/kpoint.cpp
         src/cpu/planewave/internal/ewald.cpp
         src/cpu/planewave/internal/pw_setup.cpp
+        src/cpu/planewave/internal/core_correction.cpp
         src/cpu/planewave/internal/pw_radial_derivatives.cpp
         src/cpu/planewave/internal/frozen_operator_virial.cpp
         src/cpu/planewave/internal/frozen_functional_virial.cpp
