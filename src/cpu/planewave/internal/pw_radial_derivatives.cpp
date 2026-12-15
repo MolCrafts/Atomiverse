@@ -187,10 +187,9 @@ ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q) {
     return projector_radial_transform<true>(data, projector, q);
 }
-AccReal nc_projector_radial_value(const NcPotentialData& data,
-                                  std::size_t projector, AccReal q) {
-    const auto radial = projector_radial_transform<false>(data, projector, q);
-    return std::pow(q, data.kb[projector].l) * radial.value;
+AccReal nc_projector_reduced_value(const NcPotentialData& data,
+                                   std::size_t projector, AccReal q) {
+    return projector_radial_transform<false>(data, projector, q).value;
 }
 
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,

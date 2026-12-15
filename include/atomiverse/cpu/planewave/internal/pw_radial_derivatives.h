@@ -107,9 +107,15 @@ struct ProjectorRadialJet {
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q);
-/// f_l(q), using the same regularized transform as the jet. No slope scratch.
-AccReal nc_projector_radial_value(const NcPotentialData& data,
-                                  std::size_t projector, AccReal q);
+/// @brief Reduced radial value R_l(q)=f_l(q)/q^l of one projector: the value
+///        half of nc_projector_radial_jet, without slope scratch. Tables of
+///        values and of jets interpolate the same R_l, so energies and their
+///        strain derivatives see identical projector values.
+/// @param data NC pseudopotential. @param projector KB projector index.
+/// @param q Momentum norm [1/Bohr], finite and nonnegative.
+/// @return R_l(q).
+AccReal nc_projector_reduced_value(const NcPotentialData& data,
+                                   std::size_t projector, AccReal q);
 
 struct ProjectorCartesianJet {
     int components;

@@ -137,11 +137,15 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
+        // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
+        // analytically: both paths then share every interpolated value.
         RadialTable radial([&](AccReal radius) {
-            return nc_projector_radial_value(upf, ip, radius);
+            return nc_projector_reduced_value(upf, ip, radius);
         });
-        for (int ig = 0; ig < ng; ++ig)
-            fl_all[ip][ig] = radial((gv.g[ig] + gv.kvec).norm());
+        for (int ig = 0; ig < ng; ++ig) {
+            const AccReal q = (gv.g[ig] + gv.kvec).norm();
+            fl_all[ip][ig] = std::pow(q, kb.l) * radial(q);
+        }
     }
 
     // D is a real symmetric matrix in Ha. Distinct angular momenta cannot

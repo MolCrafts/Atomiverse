@@ -52,13 +52,18 @@ void require(bool yes, const char* why) {
     if (!yes)
         throw std::runtime_error(why);
 }
-void close(double a, double b, const char* why) {
+void close(double a, double b, const char* why, double slack = 1e-8) {
     if (!std::isfinite(a) || !std::isfinite(b)
-        || std::abs(a - b) > 1e-8 + 1e-7 * std::abs(b)) {
+        || std::abs(a - b) > slack + 1e-7 * std::abs(b)) {
         std::printf("FAIL %s %.17g %.17g\n", why, a, b);
         throw std::runtime_error(why);
     }
 }
+/// Absolute slack [Ha] of a strain derivative of a radially tabulated term:
+/// the analytic virial interpolates tabulated slopes, the finite difference
+/// differentiates the interpolated values, and the two differ by the
+/// four-point table error on dq = 0.01 Bohr^-1 (radial_table.h).
+constexpr double kRadialSlopeSlackHa = 1e-7;
 internal_data data(double scale) { return nc_gauge_test::potential(scale); }
 GList modes() { return nc_gauge_test::modes(false); }
 std::vector<C> wave(const GList& g) { return nc_gauge_test::wave(g); }
@@ -414,7 +419,8 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1) {
                                          std::abs(fd - terms[t].W[3 * a + b]));
                     if (h <= 1e-5)
                         close(fd, terms[t].W[3 * a + b],
-                              "all-nine frozen operator strain derivative");
+                              "all-nine frozen operator strain derivative",
+                              t >= 2 ? kRadialSlopeSlackHa : 1e-8);
                 }
             }
         std::printf(
@@ -744,7 +750,7 @@ void packing_case(bool shifted, double amplitude, int kind,
             close(scale * both.terms[0].W[ab], scale * dt,
                   "T production value all9FD");
             close(scale * both.terms[3].W[ab], scale * dn,
-                  "NL production value all9FD");
+                  "NL production value all9FD", kRadialSlopeSlackHa);
             fd_error =
                 std::max({fd_error, scale * std::abs(dt - both.terms[0].W[ab]),
                           scale * std::abs(dn - both.terms[3].W[ab])});
