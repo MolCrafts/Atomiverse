@@ -246,7 +246,9 @@ void run(bool spin) {
     int energies = 0;
     for (int entry = 0; entry < 9; ++entry) {
         Energies coarse{};
-        for (double step : {3e-5, 1e-5}) {
+        constexpr double steps[] = {3e-5, 1e-5};
+        for (int level = 0; level < 2; ++level) {
+            const double step = steps[level];
             Energies samples[2];
             for (int sign = 0; sign < 2; ++sign) {
                 auto F = identity();
@@ -262,7 +264,7 @@ void run(bool spin) {
                 const double want = terms[term]->virial_ha[entry];
                 const double tolerance = 1e-8 + 1e-7 * std::abs(want);
                 EXPECT_NEAR(derivative, want, tolerance);
-                if (step == 3e-5)
+                if (level == 0)
                     coarse[term] = derivative;
                 else
                     EXPECT_NEAR(derivative, coarse[term], tolerance);
