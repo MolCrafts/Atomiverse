@@ -1015,3 +1015,40 @@ one MPI rank and one thread each for OpenMP, OpenBLAS and MKL:
 The target of 2.00x faster than CPU remains open. These process times
 exceed the preceding job's CUDA medians. The runs do not isolate the
 assembly kernel's cost.
+
+### One CUDA connection for the standalone H₃ solve
+
+The Linux `mp_cuda` executable defaults `CUDA_DEVICE_MAX_CONNECTIONS` to
+one before CUDA initialization. An explicit environment setting wins.
+The process runs one solve and orders the SCF graph, refresh and derivatives
+on one stream. Additional hardware queues cannot overlap those dependent
+operations. The library leaves connection policy to the application because
+other callers may have independent streams. The equations, graph, solver
+fallbacks and work per iteration are unchanged.
+
+In Tack profile `c-b37ec388-fec`, two warm lazy-loading processes spent
+68–74 ms initializing the driver, 120–122 ms creating the context and
+95–98 ms exiting. One connection brought context creation to 56 ms and
+exit to 45 ms. Active iterations took 16.3 ms in both configurations.
+Entry to main took about 10 ms, solver setup under 0.2 ms and joining
+host preparation under 0.03 ms. This diagnostic job later failed a
+clipping check on the reference cell. The documented negative control
+uses minus-xx and passed in CPU job `c-83b7956d-b6b` and the clean job below.
+
+Clean Tack job `c-b4e25ad9-9a6` ran both executable versions on one A100.
+Times are best of three warm fresh processes in seconds including startup
+and exit, with one MPI rank and one thread each for OpenMP, OpenBLAS and
+MKL. CPU and live QE 7.6 times come from the after comparison.
+
+| Cell | CUDA before | CUDA after | CPU | QE | CUDA vs CPU | CUDA vs QE | CPU vs QE |
+| --- | ---: | ---: | ---: | ---: | --- | --- | --- |
+| reference | 0.336217 | 0.211381 | 0.468680 | 5.562246 | 2.22x faster than CPU | 26.31x faster than QE | 11.87x faster than QE |
+| plus-xx | 0.332571 | 0.228281 | 0.469227 | 5.547596 | 2.06x faster than CPU | 24.30x faster than QE | 11.82x faster than QE |
+| minus-xx | 0.345418 | 0.228038 | 0.479458 | 5.393616 | 2.10x faster than CPU | 23.65x faster than QE | 11.25x faster than QE |
+
+All ten scoped tests passed. Across nine live comparisons, maximum CUDA
+errors were below 1.828e−7 Ha including −TS, 2.392e−6 Ha/Bohr over nine
+force components and 1.475e−6 eV/Å³ over six stresses. Against CPU the
+bounds were 5.56e−15, 1.43e−13 and 1.19e−13 respectively. Both backends
+converged in 18, 18 and 19 steps. The fixed-basis CUDA xx derivative
+was −0.04527961600669 eV/Å³.

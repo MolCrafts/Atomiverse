@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 #endif
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
@@ -72,6 +73,15 @@ void diagnostic_setup(const Frame& frame, NcProviders potentials, double cutoff,
 int main(int argc, char** argv) {
     if (argc != 3)
         return 2;
+#if defined(MP_CUDA) && defined(__linux__)
+    // This standalone solve orders the SCF graph and derivatives on one
+    // stream. Request one hardware work queue before CUDA initializes.
+    // Keep this process-wide choice out of the embeddable PW library.
+    if (setenv("CUDA_DEVICE_MAX_CONNECTIONS", "1", 0) != 0) {
+        std::perror("CUDA_DEVICE_MAX_CONNECTIONS");
+        return 1;
+    }
+#endif
     cpu::Frame frame(3);
     geometry(frame, argv[1]);
 #ifdef MP_CUDA
