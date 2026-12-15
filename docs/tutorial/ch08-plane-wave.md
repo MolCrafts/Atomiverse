@@ -82,8 +82,9 @@ CPU PW consumes an immutable `electronic::NormConservingPotential`.
 `cpu::pw::GthPseudopotential(element, name)` supplies published analytic GTH
 parameters. Both use the same local and Kleinman–Bylander operator path.
 A UPF file supplies the valence charge $Z_{\mathrm{val}}$, radial local
-potential, nonlocal projectors and optional reference atomic density.
-USPP, PAW, NLCC and spin-orbit payloads reject at admission. A silicon LDA
+potential, nonlocal projectors, optional reference atomic density and an
+optional nonlinear core correction (XML `PP_NLCC`). USPP, PAW and spin-orbit
+payloads, and core corrections in positional UPF v1, reject at admission. A silicon LDA
 pseudopotential ships with the repository at
 `tests/data/pw/Si_lda_nc.upf` (for Si,
 $Z_{\mathrm{val}} = 4$).
