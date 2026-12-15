@@ -5,7 +5,7 @@
 /// Owned by the CUDA PW method object, never registered in any Driver Plan
 /// (same internal-helper contract as `cuda::scf::internal::*`). All
 /// per-band hot loops run on the GPU: H·ψ via cuFFT Z2Z + V_eff(r)
-/// multiply + Kleinman-Bylander projector GEMVs, subspace algebra via
+/// multiply + Kleinman-Bylander projector GEMMs, subspace algebra via
 /// cuBLAS ZGEMM, and the dense subspace eigenproblem via cuSOLVER
 /// `Zheevd` in place. What still reaches the host per Davidson round is
 /// the `devInfo` flag, the n_bands lowest eigenvalues (kernel scalar
@@ -33,6 +33,7 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <complex>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace ATV {
@@ -74,7 +75,7 @@ struct FinalBandStatus {
 ///     den.hartree(); den.exchange_correlation(); den.assemble_veff();
 ///     den.zero_accumulator();
 ///     for each k-point ik:
-///       solver.bind_kpoint(ik);   // pointer swap + one β launch
+///       solver.bind_kpoint(ik);   // select cached β or rebuild into scratch
 ///       solver.solve(ws, max_dav);                 // ws.eigenvalues filled
 ///       solver.accumulate_density(weight, ws.omega);
 ///     den.collect(); den.mix(iter); den.reduce(vol);
@@ -135,11 +136,9 @@ class DeviceBandSolver {
 
     /// @brief Select a k-point built by `build_kpoints`.
     ///
-    /// Moves pointers into the packed tables and relaunches the β build
-    /// kernel from already-resident inputs. No allocation, no host↔device
-    /// copy, no synchronization. β itself is recomputed rather than cached
-    /// because it is the one \f$O(n_G n_\mathrm{proj})\f$ array here, and
-    /// caching it over all k would dominate device memory on any real cell.
+    /// Selects the packed β block when the mesh fits the setup budget.
+    /// Larger meshes rebuild one sphere in shared scratch on the same stream.
+    /// Neither path allocates, transfers data across PCIe or synchronizes.
     ///
     /// @param ik k-point index into the mesh (0-based).
     void bind_kpoint(int ik);
@@ -158,8 +157,11 @@ class DeviceBandSolver {
     /// @param tolerance Band residual norm threshold [Ha]: the shared
     ///        `cpu::pw::internal::band_residual_target(tol)` or the current
     ///        `BandTolerance` value, exactly as the CPU solver receives it.
-    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
-               double tolerance);
+    /// @param reuse Enrich the independent seeds with this k-point's
+    ///        previously stashed orbitals from the same SCF run (requires
+    ///        `ensure_ritz_cache()`).
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, double tolerance,
+               bool reuse);
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -210,6 +212,18 @@ class DeviceBandSolver {
     /// @param ik k-point index (0-based).
     void load_ritz(int ik);
 
+    /// @brief Device pointer to the Ritz vectors stashed for one k-point.
+    /// @param point k-point index (0-based).
+    /// @return n_bands column-major bands of that point's sphere length,
+    ///         valid until the next `stash_ritz` or `upload_kpoints`.
+    /// @throws std::logic_error before `stash_ritz` or for an out-of-range
+    ///         point.
+    const cufftDoubleComplex* cached_ritz(std::size_t point) const {
+        if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_))
+            throw std::logic_error("missing cached PW orbitals");
+        return d_ritz_cache_ + k_goff_.at(point) * n_bands_;
+    }
+
     /// @brief Add Kleinman–Bylander nonlocal Hellmann–Feynman forces for the
     ///        most recent `solve()` on the bound k-point into a device force
     ///        buffer.
@@ -244,19 +258,20 @@ class DeviceBandSolver {
     void accumulate_nl_forces(double weight, int n_atoms, double* d_forces,
                               const double* occ, int n_use);
 
-    /// @brief Test hook: H·ψ for one host vector on the bound k-point
+    /// @brief Test hook: H·ψ for a host band block on the bound k-point
     /// (H2D → apply_h → D2H). Used by the band-parity diagnostics to
     /// compute residual norms of candidate eigenpairs.
     void apply_h_host(const std::complex<AccReal>* psi,
-                      std::complex<AccReal>* hpsi);
+                      std::complex<AccReal>* hpsi, int columns = 1);
 
     /// @brief Fresh solve, then reapply the actual bound physical H, certify
     /// every band residual below @p tolerance (the CPU final-state check in
     /// pw_final_state.cpp uses the same target) and D2D-copy the block.
     /// @param eigenvalues Output eigenvalues for the bound k-point.
     /// @param out Destination block and residual scratch.
-    /// @param tolerance Band residual norm threshold [Ha], solve and check
-    ///        (`cpu::pw::internal::band_residual_target(tol)`).
+    /// @param tolerance Certified band residual norm [Ha]
+    ///        (`cpu::pw::internal::band_residual_target(tol)`); the solve
+    ///        itself stops at `final_band_solve_target(tolerance)`.
     /// @param max_iter Maximum Davidson expansion rounds.
     /// @return Completion flag and the largest residual/normalization error.
     FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,
@@ -267,11 +282,15 @@ class DeviceBandSolver {
     FinalBandStatus copy_final_bands(FinalBandDestination,
                                      std::span<const AccReal> eigenvalues,
                                      double tolerance);
-    /// H·ψ for one device vector (cuFFT + V_eff + KB projectors).
-    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi);
+    /// H·ψ for a device band block (cuFFT + V_eff + KB projectors).
+    void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
+                 int columns);
     void ensure_subspace_capacity(int ng, int cap);
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
+    /// Destroy every owned handle, buffer and stream; safe on a partially
+    /// constructed solver (destructor and constructor failure path).
+    void release() noexcept;
 
     int nx_, ny_, nz_, nr_;
     int n_bands_;
@@ -290,16 +309,17 @@ class DeviceBandSolver {
     bool owns_stream_ = false;      ///< True iff ctor created stream_.
 
     cufftHandle fft_plan_ = 0;
+    cufftHandle pair_plan_ = 0, quartet_plan_ = 0;
     cublasHandle_t blas_ = nullptr;
     /// Second handle pinned to CUBLAS_POINTER_MODE_DEVICE for the residual
-    /// norms and their reciprocal scales. A separate handle rather than
+    /// norms. A separate handle avoids
     /// toggling `blas_`: the mode also governs GEMM's alpha/beta, and a
     /// throw between set and reset would leave the shared handle wrong.
     cublasHandle_t blas_dev_ = nullptr;
     cusolverDnHandle_t solver_ = nullptr;
 
     // Dense-grid buffers
-    cufftDoubleComplex* d_grid_ = nullptr; ///< nr c2c work grid (owned).
+    cufftDoubleComplex* d_grid_ = nullptr; ///< Up to four contiguous FFT grids.
     // Borrowed from internal::DeviceDensity — never allocated or freed here.
     double* rho_accum_ = nullptr;    ///< nr density accumulator (device).
     const double* veff_r_ = nullptr; ///< nr V_eff(r) [Hartree] (device).
@@ -312,9 +332,13 @@ class DeviceBandSolver {
     const cufftDoubleComplex* d_sub0_ =
         nullptr; ///< initial subspace (bound k).
 
-    // Owned, sized to the largest k-sphere; contents rebuilt per bind_kpoint.
-    cufftDoubleComplex* d_beta_ = nullptr;   ///< β matrix (ng × n_proj_).
-    cufftDoubleComplex* d_proj_c_ = nullptr; ///< ⟨β|ψ⟩ workspace (n_proj_).
+    const cufftDoubleComplex* d_beta_ = nullptr; ///< Bound β matrix.
+
+    void build_beta(int ik, cufftDoubleComplex* destination);
+    // Empty offsets select one reusable sphere instead of the packed cache.
+    std::vector<std::size_t> k_beta_offset_;
+    cufftDoubleComplex* d_beta_storage_ = nullptr;
+    cufftDoubleComplex* d_proj_c_ = nullptr; ///< Projector by trial column.
 
     // ── Packed per-k tables (owned), built once by build_kpoints(). ──
     // Indexed via the offset vectors; k_goff_ addresses per-(k,G) arrays,
@@ -340,8 +364,7 @@ class DeviceBandSolver {
     cufftDoubleComplex* d_sub0_all_ = nullptr; ///< concatenated subspaces.
 
     // Packed Ritz cache for multi-k metallic occupations (optional).
-    // Indexed by k_ritz_off_[ik]; each block is n_G(k) × n_bands column-major.
-    std::vector<std::size_t> k_ritz_off_;
+    // Each packed G mode contributes n_bands coefficients to the cache.
     cufftDoubleComplex* d_ritz_cache_ = nullptr;
 
     // Davidson buffers
@@ -359,8 +382,7 @@ class DeviceBandSolver {
     int evd_lwork_ = 0;                        ///< Allocated Zheevd workspace.
     cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch (R / δ).
     // Residual-expansion scalars, device-resident for a whole band step.
-    double* d_nrm_ = nullptr; ///< [3]: ‖R‖, ‖precond‖, ‖δ‖.
-    double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
+    double* d_nrm_ = nullptr; ///< ‖R‖, ‖precond‖, ‖δ‖, then seed norms.
     int* d_accept_ = nullptr; ///< 1 = append this band's δ to the subspace.
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
 };

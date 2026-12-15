@@ -1,6 +1,6 @@
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
-#include "atomiverse/cpu/planewave/internal/radial_shells.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <cmath>
 #include <stdexcept>
 #include <vector>
@@ -58,12 +58,10 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data,
     if (rho.size() != gv.g.size() || !(omega > 0))
         throw std::invalid_argument("local density G/volume mismatch");
     FrozenOperatorVirial out;
-    RadialShells local([&](AccReal radius) {
-        return nc_vloc_fourier_jet(data, radius, omega);
-    });
+    LocalFourierTable local(data, omega, true);
     for (int g = 0; g < gv.count(); ++g) {
         const auto norm = gv.g[g].norm();
-        const auto& jet = local(norm);
+        const auto jet = local(norm);
         C structure{};
         for (const auto& r : atoms)
             structure += std::polar(AccReal(1), -gv.g[g].dot(r));
@@ -99,7 +97,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
     std::vector<ProjectorCartesianJet> jets(static_cast<std::size_t>(np)
                                             * gv.count());
     for (int p = 0; p < np; ++p) {
-        RadialShells radial([&](AccReal radius) {
+        RadialTable radial([&](AccReal radius) {
             return nc_projector_radial_jet(data, p, radius);
         });
         for (int g = 0; g < gv.count(); ++g) {

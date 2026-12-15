@@ -13,7 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cpu/planewave/internal/radial_shells.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -137,11 +137,15 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
-        RadialShells radial([&](AccReal radius) {
-            return nc_projector_radial_value(upf, ip, radius);
+        // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
+        // analytically: both paths then share every interpolated value.
+        RadialTable radial([&](AccReal radius) {
+            return nc_projector_reduced_value(upf, ip, radius);
         });
-        for (int ig = 0; ig < ng; ++ig)
-            fl_all[ip][ig] = radial((gv.g[ig] + gv.kvec).norm());
+        for (int ig = 0; ig < ng; ++ig) {
+            const AccReal q = (gv.g[ig] + gv.kvec).norm();
+            fl_all[ip][ig] = std::pow(q, kb.l) * radial(q);
+        }
     }
 
     // D is a real symmetric matrix in Ha. Distinct angular momenta cannot
@@ -250,7 +254,7 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         std::vector<AccReal> integrand(r.size());
 
         chi_g_all[iw].resize(ng, AccReal(0));
-        RadialShells orbital([&](AccReal radius) {
+        RadialTable orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
                 integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
             return upf.integrate_radial(integrand) * pref;
@@ -290,11 +294,9 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
-    RadialShells local([&](AccReal radius) {
-        return nc_vloc_fourier_value(upf, radius, omega);
-    });
+    LocalFourierTable local(upf, omega, false);
     for (int ig = 0; ig < gv.count(); ++ig)
-        vg[ig] = local(gv.g[ig].norm());
+        vg[ig] = local(gv.g[ig].norm()).value;
     return vg;
 }
 
@@ -528,7 +530,7 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
-        RadialShells density([&](AccReal radius) {
+        RadialTable density([&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
                 const AccReal gr = radius * nc.r[ir];
@@ -581,6 +583,40 @@ static void setup_pw_problem_impl(
         reference ? reference->grid : generate_mp_mesh(k_mesh, k_mesh, k_mesh),
         reference ? reference->wavefunction_modes
                   : std::span<const GVectorList>{});
+}
+
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full) {
+    using Axis = std::vector<int> GVectorList::*;
+    const std::array<Axis, 3> axes{&GVectorList::h, &GVectorList::k,
+                                   &GVectorList::l};
+    std::array<int, 3> grid{};
+    for (int a = 0; a < 3; ++a) {
+        int extent = 0;
+        for (int x : density.*axes[a])
+            extent = std::max(extent, std::abs(x));
+        for (const auto& sphere : spheres) {
+            const auto& indices = sphere.*axes[a];
+            if (indices.empty())
+                continue;
+            const auto [lo, hi] =
+                std::minmax_element(indices.begin(), indices.end());
+            extent = std::max(extent, *hi - *lo);
+        }
+        grid[a] = full[a];
+        for (int n = 2 * (extent + 1); n < full[a]; n += 2) {
+            int rest = n;
+            for (int factor : {2, 3, 5})
+                while (rest % factor == 0)
+                    rest /= factor;
+            if (rest == 1) {
+                grid[a] = n;
+                break;
+            }
+        }
+    }
+    return grid;
 }
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,

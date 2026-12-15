@@ -6,6 +6,9 @@
 #pragma once
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/wave_fft.h"
+#include <algorithm>
+#include <array>
 
 namespace ATV {
 namespace cpu {
@@ -47,13 +50,20 @@ class DavidsonSolver {
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
-    void step(PWWorkspace& ws);
+    /// @param seeds Optional orthonormal seed pool owned by one fixed
+    /// geometry, k-sphere and band count for the duration of an SCF solve.
+    /// @param predict Permit a trial-only start for an intermediate SCF
+    /// density. An accepting sweep must always include independent seeds.
+    void step(PWWorkspace& ws,
+              std::vector<std::complex<AccReal>>* seeds = nullptr,
+              bool predict = false);
 
   private:
     int n_bands_;
     AccReal tol_;
     int max_iter_ = 50;
     FFTWBuffer<fftw_complex> work_buf_;
+    WaveFFT wave_fft_;
 };
 
 } // namespace internal

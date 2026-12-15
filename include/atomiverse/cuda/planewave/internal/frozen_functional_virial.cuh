@@ -66,9 +66,8 @@ struct FrozenCandidateView {
     std::optional<FixedSpinOccupations> fixed_spin;
     int live_bands = 0;
 };
-// Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family only. The caller skips construction entirely for energy-only.
-// Cold radial/Ewald preparation is host work. finish performs one fresh final
-// band sweep plus its actual Hpsi certification, then requested force/virial work.
+// Multi-k restricted FD uses the last SCF Ritz cache and global occupations.
+// Gamma performs a fresh final band sweep with Hpsi certification.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
 // branch performs no orbital/density host readback; requested host-output
 // boundaries remain explicit. A finite unsupported XC domain delegates to the
@@ -81,8 +80,8 @@ class FrozenFunctionalWorkspace {
     FrozenFunctionalWorkspace(
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
-        const cpu::pw::internal::GVectorList& gamma_modes, int bands,
-        cpu::xc::XCType, electronic::Smearing, double width_ha,
+        const cpu::pw::internal::PWKMesh&, int bands, cpu::xc::XCType,
+        electronic::Smearing, double width_ha,
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
         bool stress, double band_tolerance);
     ~FrozenFunctionalWorkspace();
@@ -91,7 +90,8 @@ class FrozenFunctionalWorkspace {
                               const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,
-                              cuda::Frame* parent);
+                              cuda::Frame* parent,
+                              std::span<const AccReal> occupations);
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.

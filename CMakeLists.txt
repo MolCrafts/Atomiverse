@@ -998,9 +998,11 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/xc_builder.cpp
         src/cpu/planewave/internal/veff_builder.cpp
         src/cpu/planewave/internal/davidson.cpp
+        src/cpu/planewave/internal/wave_fft.cpp
         src/cpu/planewave/internal/density_builder.cpp
         src/cpu/planewave/internal/convergence.cpp
         src/cpu/electronic/smearing.cpp
+        src/cpu/planewave/internal/restricted_bands.cpp
         src/cpu/planewave/internal/restricted_scf.cpp
         src/cpu/planewave/pw_solver.cpp
         src/cpu/planewave/bands_dos.cpp

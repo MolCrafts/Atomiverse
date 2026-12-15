@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
+#include <algorithm>
 #include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -50,6 +51,9 @@ void require(bool ok, const char* s) {
 
 constexpr int kN = 4, kNr = 64;
 constexpr double kVolume = 120, kTiny = 5e-15;
+// Band residual threshold [Ha] of the solve tests below: the eigenvalue error
+// is second order in the residual (~1e-12), inside their 1e-10 checks.
+constexpr double kBandTolerance = 1e-6;
 
 /// Free-electron two-band solver on a 4³ grid (three G vectors, no
 /// projectors), solved once, with its density and V_eff grids bound.
@@ -84,7 +88,7 @@ struct FinalDensityCase {
         solver.bind_grids(rho, veff);
         solver.build_kpoints(mesh, {}, kVolume, {});
         solver.bind_kpoint(0);
-        solver.solve(eigenvalues, 20, 1e-10);
+        solver.solve(eigenvalues, 20, 1e-10, false);
         require(eigenvalues.size() == 2, "free-electron two-band shape");
     }
 
@@ -248,4 +252,128 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
             }
         }
     }
+}
+
+TEST(DeviceBandSolver,
+     BindKpointRestoresCoupledProjectorsAcrossUnequalSpheres) {
+    using namespace nc_gauge_test;
+    // Signed off-diagonal D within each angular channel (coupled KB).
+    const auto d = potential(1., true);
+    ASSERT_NE(d.d_ij.at(1), 0.);
+    PWSetup gamma, shifted;
+    PWWorkspace a, b;
+    auto g = modes(false);
+    const auto x = wave(g);
+    prepare(gamma, a, d, g, x);
+    const auto hx = full_d_h(d, gamma, x);
+    auto k = modes(true);
+    k.g.pop_back();
+    k.h.pop_back();
+    k.k.pop_back();
+    k.l.pop_back();
+    k.ekin.pop_back();
+    const auto y = wave(k);
+    prepare(shifted, b, d, k, y);
+    const auto hy = full_d_h(d, shifted, y);
+    auto& mesh = gamma.mesh;
+    mesh.gv_k.push_back(k);
+    mesh.kb_proj_k.push_back(shifted.mesh.kb_proj_k.front());
+    mesh.atom_wfc_k.resize(2);
+
+    Resources gpu;
+    dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 3, gpu.stream);
+    auto* veff = gpu.allocate<double>(a.nr);
+    ATV_CUDA_CHECK(cudaMemsetAsync(veff, 0, a.nr * sizeof(double), gpu.stream));
+    solver.bind_grids(gpu.allocate<double>(a.nr), veff);
+    solver.build_kpoints(mesh, gamma.ions.positions, gamma.ions.vol_bohr, {});
+    for (int ik : {1, 0, 1}) {
+        SCOPED_TRACE(ik);
+        solver.bind_kpoint(ik);
+        const auto& expected = ik ? hy : hx;
+        std::vector<C> actual(expected.size());
+        solver.apply_h_host((ik ? y : x).data(), actual.data(), 3);
+        for (std::size_t i = 0; i < actual.size(); ++i)
+            EXPECT_NEAR(std::abs(actual[i] - expected[i]), 0., 1e-8) << i;
+    }
+}
+
+namespace {
+double* bind_cosine(dev::DeviceBandSolver& solver, Resources& gpu,
+                    const host::GVectorList& g) {
+    host::PWKMesh mesh;
+    mesh.gv_k = {g};
+    mesh.kb_proj_k.resize(1);
+    mesh.atom_wfc_k.resize(1);
+    const int nr = g.nx * g.ny * g.nz;
+    auto* veff = gpu.allocate<double>(nr);
+    std::vector<double> potential(nr);
+    for (int j = 0; j < nr; ++j)
+        potential[j] = 2 * std::cos(2 * M_PI * (j % g.nx) / g.nx);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(veff, potential.data(), nr * sizeof(double),
+                                   cudaMemcpyHostToDevice, gpu.stream));
+    solver.bind_grids(gpu.allocate<double>(nr), veff);
+    solver.build_kpoints(mesh, {}, kVolume, {});
+    solver.bind_kpoint(0);
+    return veff;
+}
+} // namespace
+
+TEST(DeviceBandSolver, ApplyHHostConvolvesDistinctBandsAcrossBatchBoundaries) {
+    const auto g = nc_gauge_test::modes(true);
+    Resources gpu;
+    constexpr int bands = 7;
+    dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, bands, gpu.stream);
+    bind_cosine(solver, gpu, g);
+    using C = std::complex<AccReal>;
+    std::vector<C> psi(bands * g.count()), actual(psi.size());
+    for (int b = 0; b < bands; ++b)
+        psi[b * g.count() + b] = C(b + 1, .5 - b);
+    solver.apply_h_host(psi.data(), actual.data(), bands);
+    // 2 cos(x) shifts a single Fourier mode to both adjacent modes.
+    for (int b = 0; b < bands; ++b)
+        for (int j = 0; j < g.count(); ++j) {
+            const double factor = j == b ? g.ekin[j] : std::abs(j - b) == 1;
+            const auto expected = factor * psi[b * g.count() + b];
+            EXPECT_NEAR(std::abs(actual[b * g.count() + j] - expected), 0,
+                        1e-12);
+        }
+    EXPECT_THROW(solver.apply_h_host(psi.data(), actual.data(), bands + 1),
+                 std::invalid_argument);
+}
+
+TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
+    auto g = nc_gauge_test::modes(false);
+    std::fill(g.ekin.begin(), g.ekin.end(), 0.);
+    Resources gpu;
+    dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 1, gpu.stream);
+    auto* veff = bind_cosine(solver, gpu, g);
+    // The nine-mode open chain has eigenvalues 2 cos(jπ/10). Four
+    // independent seeds cannot span the ground state.
+    xt::xarray<AccReal> eigenvalues;
+    solver.solve(eigenvalues, 10, kBandTolerance, false);
+    EXPECT_NEAR(eigenvalues[0], -2 * std::cos(M_PI / 10), 1e-10);
+
+    // A uniform shift changes H but preserves the converged eigenvector.
+    // A single warm sweep must recover the shifted root without corrections.
+    solver.stash_ritz();
+    std::vector<double> potential(g.nx * g.ny * g.nz);
+    auto upload = [&] {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(veff, potential.data(),
+                                       potential.size() * sizeof(double),
+                                       cudaMemcpyHostToDevice, gpu.stream));
+    };
+    for (std::size_t i = 0; i < potential.size(); ++i)
+        potential[i] = 3 + 2 * std::cos(2 * M_PI * (i % g.nx) / g.nx);
+    upload();
+    solver.solve(eigenvalues, 1, kBandTolerance, true);
+    EXPECT_NEAR(eigenvalues[0], 3 - 2 * std::cos(M_PI / 10), 1e-10);
+
+    // A vector already spanned by the seed pool must not introduce a
+    // spurious zero below a positive spectrum.
+    std::fill(potential.begin(), potential.end(), 3.);
+    upload();
+    solver.solve(eigenvalues, 1, kBandTolerance, false);
+    solver.stash_ritz();
+    solver.solve(eigenvalues, 1, kBandTolerance, true);
+    EXPECT_NEAR(eigenvalues[0], 3., 1e-12);
 }
