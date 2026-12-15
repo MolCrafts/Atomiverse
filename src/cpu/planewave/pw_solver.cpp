@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
@@ -751,7 +752,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                                             && iter_log + 1 < max_iter;
                     davidson_->step(band_ws, &seeds[ik], trial_only);
 
-                    bands.store(ik, band_ws.eigenvalues, n_bands_eff);
+                    bands.store(ik,
+                                {band_ws.eigenvalues.data(),
+                                 band_ws.eigenvalues.size()},
+                                n_bands_eff);
                     wfc_k[static_cast<std::size_t>(ik)] = band_ws.wfc;
                 }
                 band_ws.bind(saved_point);
@@ -763,7 +767,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         AccReal(0));
                     for (int ik = layout.rank; ik < n_kpts;
                          ik += layout.nprocs) {
-                        const auto& ev = bands.energies[ik];
+                        const auto ev = bands.energies(ik);
                         for (int b = 0;
                              b < n_bands_eff && b < static_cast<int>(ev.size());
                              ++b)
@@ -773,14 +777,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     MPI_Allreduce(MPI_IN_PLACE, pack.data(),
                                   n_kpts * n_bands_eff, mpi_real_type(),
                                   MPI_SUM, MPI_COMM_WORLD);
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        bands.energies[ik].resize(
-                            static_cast<std::size_t>(n_bands_eff));
-                        for (int b = 0; b < n_bands_eff; ++b)
-                            bands.energies[ik][b] =
-                                pack[static_cast<std::size_t>(ik * n_bands_eff
-                                                              + b)];
-                    }
+                    for (int ik = 0; ik < n_kpts; ++ik)
+                        bands.store(ik,
+                                    std::span<const AccReal>(pack).subspan(
+                                        static_cast<std::size_t>(ik)
+                                            * n_bands_eff,
+                                        n_bands_eff),
+                                    n_bands_eff);
                 }
 #endif
             },
@@ -794,7 +797,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
                     ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
-                    const auto& row = bands.energies[ik];
+                    const auto row = bands.energies(ik);
                     ws.eigenvalues.resize({row.size()});
                     std::copy(row.begin(), row.end(), ws.eigenvalues.begin());
 
@@ -818,7 +821,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 // Band energies and potentials were formed at the input
                 // density; finish() replaces rho_G with the mixed update.
                 const auto terms = internal::iteration_energy(
-                    ws, bands.energy_ha, prob.ions.ew_total, vol_bohr);
+                    ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
                 loop_converged_ = convergence.step(residual)
                                   && band_tol.at_target() && !predict;

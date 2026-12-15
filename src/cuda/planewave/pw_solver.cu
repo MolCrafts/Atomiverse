@@ -43,6 +43,7 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -678,7 +679,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
                 solver.solve(ws.eigenvalues, 40, band_tol.current(), iter > 0);
-                bands.store(ik, ws.eigenvalues, n_bands);
+                bands.store(ik, {ws.eigenvalues.data(), ws.eigenvalues.size()},
+                            n_bands);
                 solver.stash_ritz();
             }
 
@@ -701,7 +703,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             ws.E_xc = AccReal(s.e_xc);
 
             const auto terms = cpu::pw::internal::combine_energy_terms(
-                bands.energy_ha, AccReal(s.e_h), AccReal(s.e_xc_int),
+                bands.band_energy_ha(), AccReal(s.e_h), AccReal(s.e_xc_int),
                 AccReal(s.e_loc), ws.E_xc, prob.ions.ew_total);
             cpu::pw::internal::log_iteration_energy(terms, ws,
                                                     prob.ions.ew_total, iter);
@@ -781,7 +783,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (frozen) {
         const auto status = frozen->finish(
             den, solver, ws.eigenvalues, result_, forces_out, stress_out,
-            this->borrowed_backend_ ? &device : nullptr, bands.occupations);
+            this->borrowed_backend_ ? &device : nullptr, bands.occupations());
         if (status == internal::FrozenFinishResult::complete)
             return this->borrowed_backend_
                        ? DerivativePublication::device_committed

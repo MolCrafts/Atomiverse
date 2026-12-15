@@ -13,7 +13,6 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/internal/radial_shells.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
@@ -31,49 +30,11 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 namespace ATV {
 namespace cpu {
 namespace pw {
 namespace internal {
-
-void RestrictedBands::store(int point, const xt::xarray<AccReal>& eigenvalues,
-                            int bands) {
-    auto& row = energies[point];
-    const auto count = std::min(eigenvalues.size(), std::size_t(bands));
-    row.assign(eigenvalues.begin(), eigenvalues.begin() + count);
-}
-
-void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
-                           AccReal width_ha, electronic::Smearing kind, int order) {
-    std::vector<AccReal> spectrum, band_weights;
-    for (std::size_t k = 0; k < energies.size(); ++k) {
-        const auto& row = energies[k];
-        offsets[k] = spectrum.size();
-        spectrum.insert(spectrum.end(), row.begin(), row.end());
-        band_weights.insert(band_weights.end(), row.size(), weights[k]);
-    }
-    mu_ha = electronic::find_fermi_level(spectrum, band_weights, electrons,
-                                         width_ha, kind, order);
-    // Keep the same mesh order for the Fermi solve, density and CUDA upload.
-    auto fill = electronic::fill_occupations(spectrum, band_weights, mu_ha,
-                                             width_ha, kind, order);
-    occupations = std::move(fill.occ);
-    n_occ = fill.n_occ;
-    entropy_energy_ha = -width_ha * fill.entropy;
-    energy_ha = 0;
-    for (std::size_t i = 0; i < spectrum.size(); ++i)
-        energy_ha += band_weights[i] * spectrum[i] * occupations[i];
-}
-
-void RestrictedBands::publish(PWResult& result, AccReal ks_energy_ha) const {
-    result.energy_ha = ks_energy_ha + entropy_energy_ha;
-    result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
-    result.e_fermi = mu_ha / qe_units::rydberg_to_hartree;
-    result.n_elec_occ = n_occ;
-    result.e_entropy = entropy_energy_ha / qe_units::rydberg_to_hartree;
-}
 
 namespace {
 
