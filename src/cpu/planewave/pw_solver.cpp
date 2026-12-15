@@ -26,10 +26,12 @@
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 #include "atomiverse/cpu/planewave/internal/pw_forces.h"
@@ -100,8 +102,11 @@ MPI_Datatype mpi_real_type() {
 PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
-       double ecut, int k, cpu::xc::XCType xc_in)
-    : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in) {
+       double ecut, int k, cpu::xc::XCType xc_in,
+       ATV::pw::Dispersion dispersion_in)
+    : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
+      dispersion(dispersion_in) {
+    internal::validate_dispersion(dispersion, xc);
     if (potentials.empty()
         || std::any_of(potentials.begin(), potentials.end(),
                        [](const auto& p) { return !p; }))
@@ -270,6 +275,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     // Any SCF replaces the state a cached derivative final state belongs to.
     final_state_.reset();
+    dispersion_term_.reset();
     // Lazy build — convenience for callers that skip explicit build().
     if (!built_)
         build(frame);
@@ -996,6 +1002,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
+    // Geometry-only: the dispersion term joins the converged SCF energy; its
+    // forces and virial are added by every derivative of this solve.
+    if (const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion)) {
+        dispersion_term_ = std::make_unique<internal::DispersionTerm>(
+            internal::periodic_d3(frame, *d3));
+        internal::add_dispersion_energy(dispersion_term_->energy_ha, result_);
+    }
     return result_;
 }
 
@@ -1089,6 +1102,16 @@ void PW::evaluate_(const Frame& frame,
         final_state_ = std::make_unique<internal::FinalStateCache>(
             internal::FinalStateCache{std::move(key), std::nullopt});
     }
+    electronic_derivatives_(frame, forces_out, stress_out);
+    if (dispersion_term_ && (forces_out || stress_out))
+        internal::add_dispersion_derivatives(
+            frame.box.volume(), dispersion_term_->forces_ha_bohr.front().data(),
+            dispersion_term_->virial_ha.data(), forces_out, stress_out);
+}
+
+void PW::electronic_derivatives_(
+    const Frame& frame, std::vector<std::array<double, 3>>* forces_out,
+    std::array<double, 6>* stress_out) {
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.

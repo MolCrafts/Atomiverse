@@ -1,45 +1,84 @@
-#include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
-#include "atomiverse/core/units.h"
-#include "atomiverse/cpu/planewave/qe_units.h"
-#include "atomiverse/cuda/device/error.cuh"
-#include "atomiverse/cuda/frame/precision.cuh"
+/// @file cuda/planewave/internal/periodic_d3.cu
+/// @brief Device periodic PBE-D3 (see periodic_d3.cuh).
+///
+/// Layout. Atom pairs `left <= right` are packed triangularly
+/// (`key = right (right + 1) / 2 + left`). Each pair owns a segment of
+/// `capacity` coordination edges (the coordination grid of `D3Geometry`):
+/// a CUB block scan compacts the images within 40 Bohr into it, keeping the
+/// displacement, its square and the coordination slope. Wrapping confines
+/// every fractional offset to (−1, 1), so no translation outside the
+/// coordination grid lies within 40 Bohr, even in a skew cell. The pair sum
+/// streams the full pair grid (9000 Bohr²) without storing it.
+///
+/// For `i <= j <= k` the three-body kernel streams 16 × 16 tiles of the ij
+/// and ik segments through shared memory; for j = k only the strict upper
+/// triangle survives — the same translation orbits as the host list. Energy,
+/// six virial lanes, endpoint forces and CN adjoints are reduced with CUB
+/// and added with FP64 atomics; the chain pass consumes the completed
+/// adjoints on the same stream.
+
 #include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
+
 #include <cub/block/block_reduce.cuh>
 #include <cub/block/block_scan.cuh>
-#include <thrust/device_vector.h>
+
+#include <cstring>
+#include <stdexcept>
+#include <string>
 #include <vector>
+
+#include "atomiverse/core/planewave/internal/d3.h"
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
 
 namespace ATV::cuda::pw::internal {
 namespace {
 namespace math = ATV::pw::internal::d3;
 using ATV::pw::D3Damping;
-constexpr int threads = 256;
+
+constexpr int kThreads = 256;
+/// Tile edge of the three-body kernel: one thread per tile entry.
+constexpr int kTile = 16;
+static_assert(kThreads == kTile * kTile, "one thread per triangle tile entry");
+/// Blocks per (i, j) pair that stride over the three-body tiles.
+constexpr int kTriangleBlocks = 512;
+
 struct Site {
-    double3 position;
-    int number;
+    double3 position; ///< Wrapped position [Bohr].
+    int species;      ///< Index into the species-pair tables.
 };
-struct Pair {
-    math::Coefficient coefficient;
-    double radius;
-    int size;
+struct PairState {
+    math::Coefficient coefficient; ///< Interpolated C6.
+    int size;                      ///< Edges kept in the pair's segment.
 };
 struct Edge {
-    double3 delta;
-    double squared;
+    double3 delta;  ///< Displacement left → image of right [Bohr].
+    double squared; ///< |delta|² [Bohr²].
 };
 struct View {
-    int count, images, capacity;
-    Site* sites;
-    double3* shifts;
-    Pair* pairs;
+    int count, images, capacity, species;
+    const Site* sites;
+    const double3* shifts;
+    const math::D3Pair* tables;
+    PairState* pairs;
     Edge* edges;
     double* slope;
     double* cn;
     double* lambda;
-    double* output;
+    double* output; ///< energy, six virial lanes, 3N forces (atomic units).
     int* error;
 };
+
+__host__ __device__ inline std::size_t key(int left, int right) {
+    return std::size_t(right) * (right + 1) / 2 + left;
+}
+
+__device__ const math::D3Pair& table(const View& data, int left, int right) {
+    return data.tables[data.sites[left].species * data.species
+                       + data.sites[right].species];
+}
 
 __device__ double3 difference(double3 end, double3 start) {
     return {end.x - start.x, end.y - start.y, end.z - start.z};
@@ -48,26 +87,27 @@ __device__ double squared(double3 delta) {
     return delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
 }
 
+/// Coordination scan: compact each pair's images within 40 Bohr and add the
+/// coordination weights to both endpoints (twice for a self image).
 __global__ void compact(View data, int3 small, int3 large) {
     const int left = blockIdx.y, right = blockIdx.x;
     if (right < left)
         return;
-    const int index = left * data.count + right;
+    const std::size_t index = key(left, right);
     const auto first = data.sites[left], second = data.sites[right];
     const auto offset = difference(second.position, first.position);
-    const double covalent = math::element(first.number).covalent
-                            + math::element(second.number).covalent;
-    using Scan = cub::BlockScan<int, threads>;
+    const double covalent = table(data, left, right).covalent;
+    using Scan = cub::BlockScan<int, kThreads>;
     __shared__ Scan::TempStorage scan;
     int size = 0;
     double cn = 0;
     for (int base = left == right ? data.capacity / 2 + 1 : 0;
-         base < data.capacity; base += threads) {
+         base < data.capacity; base += kThreads) {
         const int image = base + threadIdx.x;
         double3 delta{};
         if (image < data.capacity) {
-            // Both odd grids are centered at their middle entry, z fastest.
-            // Embed the short grid in the pair grid without copying shifts.
+            // Both odd grids are centred on their middle entry, z fastest:
+            // read the short-grid translation out of the pair grid.
             const int plane = image / small.z;
             const int z = image % small.z - small.z / 2;
             const int y = plane % small.y - small.y / 2;
@@ -80,12 +120,12 @@ __global__ void compact(View data, int3 small, int3 large) {
         const double norm = squared(delta);
         if (image < data.capacity && norm == 0)
             atomicExch(data.error, 1);
-        const int keep = norm > 0 && norm <= math::coordination_cutoff2;
+        const int keep = norm > 0 && norm <= math::kCoordinationCutoff2;
         int prefix, total;
         Scan(scan).ExclusiveSum(keep, prefix, total);
         __syncthreads();
         if (keep) {
-            const auto slot = size_t(index) * data.capacity + size + prefix;
+            const auto slot = index * data.capacity + size + prefix;
             data.edges[slot] = {delta, norm};
             const auto term = math::coordination(covalent, norm);
             cn += term.weight;
@@ -93,13 +133,11 @@ __global__ void compact(View data, int3 small, int3 large) {
         }
         size += total;
     }
-    using Reduce = cub::BlockReduce<double, threads>;
+    using Reduce = cub::BlockReduce<double, kThreads>;
     __shared__ Reduce::TempStorage scratch;
     const double sum = Reduce(scratch).Sum(cn);
     if (!threadIdx.x) {
         data.pairs[index].size = size;
-        data.pairs[index].radius = math::radius(first.number, second.number);
-        // Each forward edge contributes at both ends, including self images.
         atomicAdd(data.cn + left, left == right ? 2 * sum : sum);
         if (left != right)
             atomicAdd(data.cn + right, sum);
@@ -107,14 +145,14 @@ __global__ void compact(View data, int3 small, int3 large) {
 }
 
 __global__ void interpolate(View data) {
-    const int index = blockIdx.x * threads + threadIdx.x;
+    const int index = blockIdx.x * kThreads + threadIdx.x;
     const int left = index / data.count, right = index % data.count;
-    if (left <= right)
-        data.pairs[index].coefficient =
-            math::interpolate(data.sites[left].number, data.sites[right].number,
-                              data.cn[left], data.cn[right]);
+    if (index < data.count * data.count && left <= right)
+        data.pairs[key(left, right)].coefficient = math::interpolate(
+            table(data, left, right), data.cn[left], data.cn[right]);
 }
 
+/// Register sums of one block over up to three sites.
 template <int Sites>
 struct Sum {
     double energy, virial[6], force[Sites][3], lambda[Sites];
@@ -149,7 +187,7 @@ struct Sum {
     }
 
     __device__ void flush(View data, int left, int right, int last = 0) const {
-        using Reduce = cub::BlockReduce<Sum, threads>;
+        using Reduce = cub::BlockReduce<Sum, kThreads>;
         __shared__ typename Reduce::TempStorage scratch;
         const Sum total = Reduce(scratch).Sum(*this);
         if (!threadIdx.x) {
@@ -169,37 +207,39 @@ struct Sum {
     }
 };
 
+/// Two-body sum (`Chain = false`) or the coordination chain rule over the
+/// compacted edges (`Chain = true`).
 template <bool Chain>
 __global__ void pairs(View data, D3Damping damping) {
     const int left = blockIdx.z, right = blockIdx.y;
     if (right < left)
         return;
-    const int index = left * data.count + right;
+    const std::size_t index = key(left, right);
     const auto pair = data.pairs[index];
-    const auto first = data.sites[left], second = data.sites[right];
-    const auto offset = difference(second.position, first.position);
-    const double ratio = 3 * math::element(first.number).moment
-                         * math::element(second.number).moment;
+    const auto& reference = table(data, left, right);
+    const auto offset =
+        difference(data.sites[right].position, data.sites[left].position);
     Sum<2> sum{};
     const int begin = !Chain && left == right ? data.images / 2 + 1 : 0;
     const int end = Chain ? pair.size : data.images;
-    if (begin + blockIdx.x * threads >= end)
+    if (begin + blockIdx.x * kThreads >= end)
         return;
-    for (int item = begin + blockIdx.x * threads + threadIdx.x; item < end;
-         item += gridDim.x * threads) {
+    for (int item = begin + blockIdx.x * kThreads + threadIdx.x; item < end;
+         item += gridDim.x * kThreads) {
         if constexpr (Chain) {
-            const auto slot = size_t(index) * data.capacity + item;
-            const double radial = (data.lambda[left] + data.lambda[right])
-                                  * data.slope[slot];
+            const auto slot = index * data.capacity + item;
+            const double radial =
+                (data.lambda[left] + data.lambda[right]) * data.slope[slot];
             sum.edge(0, 1, data.edges[slot].delta, radial, {}, 0);
         } else {
             const auto shift = data.shifts[item];
             const double3 delta{offset.x + shift.x, offset.y + shift.y,
                                 offset.z + shift.z};
             const double norm = squared(delta);
-            if (norm > math::pair_cutoff2 || norm == 0)
+            if (norm > math::kPairCutoff2 || norm == 0)
                 continue;
-            const auto term = math::pair(damping, norm, pair.radius, ratio);
+            const auto term =
+                math::pair(damping, norm, reference.radius, reference.ratio);
             sum.energy += pair.coefficient.value * term.energy;
             sum.edge(0, 1, delta,
                      2 * pair.coefficient.value * term.derivative[0],
@@ -213,47 +253,47 @@ __global__ void triangles(View data) {
     const int left = blockIdx.z, right = blockIdx.y;
     if (right < left)
         return;
-    const int first = left * data.count + right;
+    const std::size_t first = key(left, right);
     const auto base = data.pairs[first];
-    constexpr int width = 16;
-    __shared__ Edge rows[width], columns[width];
+    const double radius_left = table(data, left, right).radius;
+    __shared__ Edge rows[kTile], columns[kTile];
     for (int last = right; last < data.count; ++last) {
-        const int second = left * data.count + last;
-        const auto alt = data.pairs[second],
-                   closing = data.pairs[right * data.count + last];
-        const int stride = (alt.size + width - 1) / width;
-        const auto tiles = size_t((base.size + width - 1) / width) * stride;
+        const std::size_t second = key(left, last);
+        const auto alt = data.pairs[second], closing = data.pairs[key(right, last)];
+        const int stride = (alt.size + kTile - 1) / kTile;
+        const auto tiles = std::size_t((base.size + kTile - 1) / kTile) * stride;
         if (blockIdx.x >= tiles)
             continue;
+        const double radius_product = radius_left
+                                      * table(data, left, last).radius
+                                      * table(data, right, last).radius;
         const double factor =
             sqrt(base.coefficient.value * alt.coefficient.value
                  * closing.coefficient.value);
         Sum<3> sum{};
-        for (size_t tile = blockIdx.x; tile < tiles; tile += gridDim.x) {
-            const int row = (tile / stride) * width,
-                      col = (tile % stride) * width;
+        for (std::size_t tile = blockIdx.x; tile < tiles; tile += gridDim.x) {
+            const int row = (tile / stride) * kTile,
+                      col = (tile % stride) * kTile;
             if (right == last && col < row)
                 continue;
-            if (threadIdx.x < width) {
+            if (threadIdx.x < kTile) {
                 if (row + threadIdx.x < base.size)
-                    rows[threadIdx.x] = data.edges[size_t(first) * data.capacity
-                                                   + row + threadIdx.x];
+                    rows[threadIdx.x] =
+                        data.edges[first * data.capacity + row + threadIdx.x];
                 if (col + threadIdx.x < alt.size)
                     columns[threadIdx.x] =
-                        data.edges[size_t(second) * data.capacity + col
-                                   + threadIdx.x];
+                        data.edges[second * data.capacity + col + threadIdx.x];
             }
             __syncthreads();
-            const int across = threadIdx.x % width, down = threadIdx.x / width;
+            const int across = threadIdx.x % kTile, down = threadIdx.x / kTile;
             if (row + down < base.size && col + across < alt.size
                 && (right != last || row + down < col + across)) {
                 const auto side = rows[down], next = columns[across];
                 const auto delta = difference(next.delta, side.delta);
                 const double norm = squared(delta);
-                if (norm <= math::coordination_cutoff2 && norm > 0) {
-                    const auto term = math::triangle(side.squared, next.squared, norm,
-                                                     base.radius * alt.radius
-                                                         * closing.radius);
+                if (norm <= math::kCoordinationCutoff2 && norm > 0) {
+                    const auto term = math::triangle(
+                        side.squared, next.squared, norm, radius_product);
                     const double energy = factor * term.energy;
                     sum.energy += energy;
                     sum.edge(0, 1, side.delta, 2 * factor * term.derivative[0],
@@ -273,135 +313,229 @@ __global__ void triangles(View data) {
     }
 }
 
+/// Publish the term into a device frame. Each flag is independent. A
+/// coincident-atom fault publishes nothing; `wait()` reports it.
 __global__ void merge(View data, cuda::Frame target, bool forces, bool stress,
-                      bool energy, double scale) {
-    const int atom = blockIdx.x * threads + threadIdx.x;
+                      bool energy, double energy_scale, double force_scale) {
+    const int atom = blockIdx.x * kThreads + threadIdx.x;
     if (*data.error)
         return;
-    if (!atom && energy) {
-        target.scalars->energy +=
-            data.output[0] * 2 * cpu::pw::qe_units::rydberg_to_ev;
-        if (stress)
-            for (int lane = 0; lane < 6; ++lane)
-                target.scalars->stress[lane] +=
-                    data.output[1 + lane] * units::kHartreeInEv;
-    }
+    if (atom == 0 && energy)
+        target.scalars->energy += data.output[0] * energy_scale;
+    if (atom == 0 && stress)
+        for (int lane = 0; lane < 6; ++lane)
+            target.scalars->stress[lane] += data.output[1 + lane] * energy_scale;
     if (forces && atom < data.count) {
         const auto force = data.output + 7 + 3 * atom;
-        add_force(target.atoms.fx, atom, force[0] * scale, target.force_fault);
-        add_force(target.atoms.fy, atom, force[1] * scale, target.force_fault);
-        add_force(target.atoms.fz, atom, force[2] * scale, target.force_fault);
+        add_force(target.atoms.fx, atom, force[0] * force_scale,
+                  target.force_fault);
+        add_force(target.atoms.fy, atom, force[1] * force_scale,
+                  target.force_fault);
+        add_force(target.atoms.fz, atom, force[2] * force_scale,
+                  target.force_fault);
     }
 }
-} // namespace
 
-struct PeriodicD3::Storage {
-    cudaStream_t stream;
-    View view{};
-    thrust::device_vector<Site> sites;
-    thrust::device_vector<double3> shifts;
-    thrust::device_vector<Pair> pairs;
-    thrust::device_vector<Edge> edges;
-    thrust::device_vector<double> slope;
-    thrust::device_vector<double> cn, lambda, output;
-    thrust::device_vector<int> error;
-    double* host = nullptr;
-    ~Storage() {
-        if (host)
-            cudaFreeHost(host);
+/// Grow-only device array (allocation only when a size grows).
+template <class T>
+struct DeviceArray {
+    T* data = nullptr;
+    std::size_t size = 0;
+    void reserve(std::size_t n) {
+        if (n <= size)
+            return;
+        if (data)
+            ATV_CUDA_CHECK(cudaFree(data));
+        data = nullptr;
+        size = 0;
+        ATV_CUDA_CHECK(cudaMalloc(&data, n * sizeof(T)));
+        size = n;
+    }
+    ~DeviceArray() {
+        if (data)
+            cudaFree(data);
     }
 };
 
-PeriodicD3::~PeriodicD3() = default;
-
-PeriodicD3::PeriodicD3(const cpu::Frame& frame, D3Damping damping, bool atm,
-                       cudaStream_t stream)
-    : storage_(std::make_unique<Storage>()) {
-    auto& buffers = *storage_;
-    buffers.stream = stream;
-    const int count = frame.nlocal();
-    if (count <= 0 || count > 46340)
-        throw std::invalid_argument("PW D3 requires a bounded periodic system");
-    const cpu::pw::internal::D3Geometry geometry(frame);
-    const int images = geometry.shifts.size(), capacity = geometry.capacity;
-    const auto numbers = frame.span(kAtom_atomic_number);
-    std::vector<Site> sites(count);
-    for (int atom = 0; atom < count; ++atom) {
-        const auto& pos = geometry.positions[atom];
-        sites[atom] = {{pos[0], pos[1], pos[2]}, int(numbers[atom])};
+/// Grow-only pinned host array for asynchronous copies.
+template <class T>
+struct PinnedArray {
+    T* data = nullptr;
+    std::size_t size = 0;
+    void reserve(std::size_t n) {
+        if (n <= size)
+            return;
+        if (data)
+            ATV_CUDA_CHECK(cudaFreeHost(data));
+        data = nullptr;
+        size = 0;
+        ATV_CUDA_CHECK(cudaMallocHost(&data, n * sizeof(T)));
+        size = n;
     }
-    std::vector<double3> shifts;
-    shifts.reserve(images);
-    for (const auto& shift : geometry.shifts)
-        shifts.push_back({shift[0], shift[1], shift[2]});
-    const int size = count * count;
-    buffers.sites = sites;
-    buffers.shifts = shifts;
-    buffers.pairs.resize(size);
-    buffers.edges.resize(size_t(size) * capacity);
-    buffers.slope.resize(buffers.edges.size());
-    buffers.cn.resize(count);
-    buffers.lambda.resize(count);
-    buffers.output.resize(7 + 3 * count);
-    buffers.error.resize(1);
-    ATV_CUDA_CHECK(cudaMallocHost(
-        &buffers.host, buffers.output.size() * sizeof(double) + sizeof(int)));
-    const auto data = buffers.view = {count,
-                                      images,
-                                      capacity,
-                                      buffers.sites.data().get(),
-                                      buffers.shifts.data().get(),
-                                      buffers.pairs.data().get(),
-                                      buffers.edges.data().get(),
-                                      buffers.slope.data().get(),
-                                      buffers.cn.data().get(),
-                                      buffers.lambda.data().get(),
-                                      buffers.output.data().get(),
-                                      buffers.error.data().get()};
-    const auto& short_grid = geometry.coordination_extent;
-    const auto& long_grid = geometry.pair_extent;
-    compact<<<dim3(count, count), threads, 0, stream>>>(
-        data, {short_grid[0], short_grid[1], short_grid[2]},
-        {long_grid[0], long_grid[1], long_grid[2]});
-    interpolate<<<(size + threads - 1) / threads, threads, 0, stream>>>(data);
-    pairs<false><<<dim3((images + threads - 1) / threads, count, count),
-                   threads, 0, stream>>>(data, damping);
-    if (atm)
-        triangles<<<dim3(512, count, count), threads, 0, stream>>>(data);
-    pairs<true><<<dim3((capacity + threads - 1) / threads, count, count),
-                  threads, 0, stream>>>(data, damping);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    ~PinnedArray() {
+        if (data)
+            cudaFreeHost(data);
+    }
+};
+
+} // namespace
+
+struct PeriodicD3::Storage {
+    cudaStream_t stream = nullptr;
+    cudaEvent_t staged = nullptr;
+    View view{};
+    bool pending = false;
+    DeviceArray<Site> sites;
+    DeviceArray<double3> shifts;
+    DeviceArray<math::D3Pair> tables;
+    DeviceArray<PairState> pairs;
+    DeviceArray<Edge> edges;
+    DeviceArray<double> slope, cn, lambda, output;
+    DeviceArray<int> error;
+    PinnedArray<Site> site_stage;
+    PinnedArray<double3> shift_stage;
+    PinnedArray<math::D3Pair> table_stage;
+    PinnedArray<double> host;
+    PinnedArray<int> host_error;
+    ~Storage() {
+        if (staged)
+            cudaEventDestroy(staged);
+    }
+};
+
+PeriodicD3::PeriodicD3() : storage_(std::make_unique<Storage>()) {
+    ATV_CUDA_CHECK(
+        cudaEventCreateWithFlags(&storage_->staged, cudaEventDisableTiming));
+    storage_->host_error.reserve(1);
 }
 
-D3DeviceView PeriodicD3::device_view() const {
-    return {storage_->view.output, storage_->view.error};
+PeriodicD3::~PeriodicD3() = default;
+
+void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
+                         cudaStream_t stream) {
+    auto& s = *storage_;
+    // Error path only: an exception between enqueue and wait left a copy in
+    // flight; it must land before the staging buffers are rewritten.
+    if (s.pending) {
+        ATV_CUDA_CHECK(cudaEventSynchronize(s.staged));
+        s.pending = false;
+    }
+    const int count = frame.nlocal();
+    if (count <= 0 || count > 46340)
+        throw std::invalid_argument(
+            "PW D3 requires between 1 and 46340 atoms in a periodic cell");
+    const cpu::pw::internal::D3Species species(frame);
+    const cpu::pw::internal::D3Geometry geometry(frame);
+    const int images = int(geometry.shifts.size());
+    const int capacity = geometry.capacity;
+    const std::size_t pair_count = key(0, count);
+    const std::size_t edge_count = pair_count * capacity;
+    if (edge_count > s.edges.size) {
+        std::size_t free = 0, total = 0;
+        ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
+        const std::size_t bytes = edge_count * (sizeof(Edge) + sizeof(double));
+        if (bytes > free)
+            throw std::length_error(
+                "PW D3: the coordination edges of " + std::to_string(count)
+                + " atoms need " + std::to_string(bytes >> 20)
+                + " MiB of device memory, " + std::to_string(free >> 20)
+                + " MiB are free; use the CPU PW or a larger cell");
+    }
+    const std::size_t table_count = std::size_t(species.count) * species.count;
+    s.sites.reserve(count);
+    s.shifts.reserve(images);
+    s.tables.reserve(table_count);
+    s.pairs.reserve(pair_count);
+    s.edges.reserve(edge_count);
+    s.slope.reserve(edge_count);
+    s.cn.reserve(count);
+    s.lambda.reserve(count);
+    s.output.reserve(7 + 3 * std::size_t(count));
+    s.error.reserve(1);
+    s.site_stage.reserve(count);
+    s.shift_stage.reserve(images);
+    s.table_stage.reserve(table_count);
+    s.host.reserve(7 + 3 * std::size_t(count));
+
+    for (int atom = 0; atom < count; ++atom) {
+        const auto& r = geometry.positions[atom];
+        s.site_stage.data[atom] = {{r[0], r[1], r[2]}, species.species[atom]};
+    }
+    for (int image = 0; image < images; ++image) {
+        const auto& t = geometry.shifts[image];
+        s.shift_stage.data[image] = {t[0], t[1], t[2]};
+    }
+    std::memcpy(s.table_stage.data, species.pairs.data(),
+                table_count * sizeof(math::D3Pair));
+    s.stream = stream;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.sites.data, s.site_stage.data,
+                                   count * sizeof(Site), cudaMemcpyHostToDevice,
+                                   stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.shifts.data, s.shift_stage.data,
+                                   images * sizeof(double3),
+                                   cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.tables.data, s.table_stage.data,
+                                   table_count * sizeof(math::D3Pair),
+                                   cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(s.cn.data, 0, count * sizeof(double), stream));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(s.lambda.data, 0, count * sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(
+        s.output.data, 0, (7 + 3 * std::size_t(count)) * sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.error.data, 0, sizeof(int), stream));
+
+    const View data = s.view = {count,           images,
+                                capacity,        species.count,
+                                s.sites.data,    s.shifts.data,
+                                s.tables.data,   s.pairs.data,
+                                s.edges.data,    s.slope.data,
+                                s.cn.data,       s.lambda.data,
+                                s.output.data,   s.error.data};
+    const auto& short_grid = geometry.coordination_extent;
+    const auto& long_grid = geometry.pair_extent;
+    compact<<<dim3(count, count), kThreads, 0, stream>>>(
+        data, {short_grid[0], short_grid[1], short_grid[2]},
+        {long_grid[0], long_grid[1], long_grid[2]});
+    interpolate<<<(count * count + kThreads - 1) / kThreads, kThreads, 0,
+                  stream>>>(data);
+    pairs<false><<<dim3((images + kThreads - 1) / kThreads, count, count),
+                   kThreads, 0, stream>>>(data, model.damping);
+    if (model.three_body)
+        triangles<<<dim3(kTriangleBlocks, count, count), kThreads, 0,
+                    stream>>>(data);
+    pairs<true><<<dim3((capacity + kThreads - 1) / kThreads, count, count),
+                  kThreads, 0, stream>>>(data, model.damping);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host.data, s.output.data,
+                                   (7 + 3 * std::size_t(count)) * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host_error.data, s.error.data, sizeof(int),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaEventRecord(s.staged, stream));
+    s.pending = true;
 }
 
 void PeriodicD3::publish(cuda::Frame& target, bool forces, bool stress,
                          bool energy) {
-    const auto data = storage_->view;
-    const double scale = units::convert(1., units::Force::HartreePerBohr,
-                                        units::Force::eVPerAngstrom);
-    merge<<<(data.count + threads - 1) / threads, threads, 0,
-            storage_->stream>>>(data, target, forces, stress, energy, scale);
+    const auto& s = *storage_;
+    if (!s.pending)
+        throw std::logic_error("PW D3: publish without enqueue");
+    merge<<<(s.view.count + kThreads - 1) / kThreads, kThreads, 0, s.stream>>>(
+        s.view, target, forces, stress, energy, units::kHartreeInEv,
+        units::kHartreePerBohrInEvPerAngstrom);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-std::span<const double> PeriodicD3::retrieve(bool forces, bool stress) {
-    const auto data = storage_->view;
-    std::span<double> result(storage_->host, forces   ? storage_->output.size()
-                                             : stress ? 7
-                                                      : 1);
-    auto* error =
-        reinterpret_cast<int*>(storage_->host + storage_->output.size());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(result.data(), data.output,
-                                   result.size() * sizeof(double),
-                                   cudaMemcpyDeviceToHost, storage_->stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(error, data.error, sizeof(int),
-                                   cudaMemcpyDeviceToHost, storage_->stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(storage_->stream));
-    if (*error)
+std::span<const double> PeriodicD3::wait() {
+    auto& s = *storage_;
+    if (!s.pending)
+        throw std::logic_error("PW D3: wait without enqueue");
+    ATV_CUDA_CHECK(cudaEventSynchronize(s.staged));
+    s.pending = false;
+    if (*s.host_error.data)
         throw std::invalid_argument("PW D3: coincident atoms");
-    return result;
+    return {s.host.data, 7 + 3 * std::size_t(s.view.count)};
 }
+
 } // namespace ATV::cuda::pw::internal
