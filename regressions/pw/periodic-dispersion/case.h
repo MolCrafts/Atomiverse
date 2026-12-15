@@ -9,7 +9,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 
-#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -82,8 +81,10 @@ int periodic_dispersion(const std::string& path) {
     std::vector<std::shared_ptr<const electronic::NormConservingPotential>>
         potentials{std::make_shared<cpu::pw::GthPseudopotential>(
             molrs::Element::H, "GTH-PBE-q1")};
-    const auto numbers = deck.frame.span(kAtom_atomic_number);
-    if (std::find(numbers.begin(), numbers.end(), 8) != numbers.end())
+    bool oxygen = false;
+    for (int atom = 0; atom < deck.frame.nlocal(); ++atom)
+        oxygen |= deck.frame.span(kAtom_atomic_number)[atom] == 8;
+    if (oxygen)
         potentials.push_back(std::make_shared<cpu::pw::UpfPseudopotential>(
             "tests/data/pw/O_ONCV_PBE-1.2.upf"));
     pw::Dispersion dispersion;
