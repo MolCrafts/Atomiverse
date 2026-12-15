@@ -133,30 +133,6 @@ TEST(PwRadialDerivatives,
         data = gaussian_data();
     }
 }
-TEST(ProjectorTransform, CartesianGridMatchesDirectQuadratureAtShiftedModes) {
-    const auto data = gaussian_data();
-    const Vec3 kvec{.125, -.25, .375};
-    std::vector<Vec3> grid;
-    for (int i = -40; i <= 40; ++i)
-        grid.push_back(Vec3{.071 * i, -.029 * i, .011 * i} - kvec);
-    std::vector<ProjectorCartesianJet> jets(grid.size());
-    for (int l = 0; l <= 2; ++l) {
-        ProjectorTransform transform(data, 2 * l);
-        transform.cartesian_grid(grid, kvec, jets);
-        for (std::size_t i = 0; i < grid.size(); ++i) {
-            const auto direct =
-                nc_projector_cartesian_jet(data, 2 * l, grid[i] + kvec);
-            ASSERT_EQ(jets[i].components, direct.components);
-            for (int m = 0; m < direct.components; ++m) {
-                EXPECT_NEAR(jets[i].value[m], direct.value[m], 1e-12);
-                for (int a = 0; a < 3; ++a)
-                    EXPECT_NEAR(jets[i].gradient[m][a], direct.gradient[m][a],
-                                1e-12);
-            }
-        }
-    }
-}
-
 TEST(PwRadialDerivatives,
      NcProjectorCartesianJetMatchesAnalyticValueAndAllDerivatives) {
     const auto data = gaussian_data();
@@ -384,16 +360,3 @@ TEST(PwRadialDerivatives,
         }
 }
 } // namespace
-
-TEST(PwRadialDerivatives, NcVlocFourierGridKeepsFinitePartSeparateFromPole) {
-    const auto data = gaussian_data();
-    const std::array<Vec3, 64> grid{
-        {{0, 0, 0}, {.001, 0, 0}, {.32, -.12, .41}, {0, 0, 0}, {4.115, 0, 0}}};
-    std::array<AccReal, 64> values, slopes;
-    nc_vloc_fourier_grid(data, grid, 64, values, slopes);
-    for (std::size_t i = 0; i < grid.size(); ++i) {
-        const auto direct = nc_vloc_fourier_jet(data, grid[i].norm(), 64);
-        EXPECT_NEAR(values[i], direct.value, 1e-12);
-        EXPECT_NEAR(slopes[i], direct.slope, 1e-12);
-    }
-}

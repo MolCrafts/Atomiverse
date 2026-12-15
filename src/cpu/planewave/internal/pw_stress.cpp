@@ -21,6 +21,7 @@
 /// (positive diagonal stress when the cell is compressed → expand).
 
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
@@ -529,7 +530,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     PoissonSolver poisson;
     XCBuilder xc;
     VeffBuilder veff;
-    DavidsonSolver davidson{n_bands, AccReal(method.tol) * AccReal(0.1), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
     if (!result.converged)
         ATV_WARN("[pw] pw_stress_analytic: SCF not converged after {} iters; "
                  "using last density for HF stress",

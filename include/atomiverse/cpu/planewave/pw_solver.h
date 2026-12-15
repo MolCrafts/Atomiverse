@@ -106,7 +106,14 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const cpu::xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
+    /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
+    ///        at least the automatic base extents. Zeros select automatic
+    ///        sizing with additional XC padding.
+    std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
+    ///        Davidson bands stop at the residual norm
+    ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
+    ///        restricted smeared SCF reaches it through `BandTolerance`.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;

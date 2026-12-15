@@ -766,7 +766,7 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi,
 }
 
 void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter,
-                             bool reuse, double tolerance) {
+                             double tolerance, bool reuse) {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
         throw std::runtime_error(
@@ -1240,19 +1240,22 @@ final_residual_in_place(cufftDoubleComplex* hpsi,
 } // namespace
 FinalBandStatus
 DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues,
-                                    FinalBandDestination out, int max_iter) {
+                                    FinalBandDestination out, double tolerance,
+                                    int max_iter) {
     if (max_iter < 1 || out.expected_k != bound_k_ || out.ng != ng_
         || out.bands != n_bands_ || !out.coefficients || !out.residual_work
         || !out.device_norms
         || out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_))
         throw std::invalid_argument(
             "final-band fresh solve binding/dimensions/budget");
-    solve(eigenvalues, max_iter);
-    return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()});
+    solve(eigenvalues, max_iter, tolerance, false);
+    return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()},
+                            tolerance);
 }
 FinalBandStatus
 DeviceBandSolver::copy_final_bands(FinalBandDestination out,
-                                   std::span<const AccReal> eigenvalues) {
+                                   std::span<const AccReal> eigenvalues,
+                                   double tolerance) {
     if (!d_ritz_ || bound_k_ < 0 || out.expected_k != bound_k_ || out.ng != ng_
         || out.bands != n_bands_
         || eigenvalues.size() != static_cast<std::size_t>(n_bands_)
@@ -1285,7 +1288,7 @@ DeviceBandSolver::copy_final_bands(FinalBandDestination out,
         status.max_normalization_error =
             std::max(status.max_normalization_error, std::abs(n - 1));
         status.complete = status.complete && std::isfinite(r)
-                          && std::isfinite(n) && r < 1e-6
+                          && std::isfinite(n) && r < tolerance
                           && std::abs(n - 1) < 1e-8;
     }
     if (status.complete)

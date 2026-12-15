@@ -1,9 +1,11 @@
 /// Device T/H/local/full-D NC virials on immutable input views and caller scratch.
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 namespace ATV::cuda::pw::internal {
 namespace {

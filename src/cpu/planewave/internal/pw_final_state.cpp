@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
@@ -87,7 +88,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
                                    const PW& method, const PWResult& reference,
                                    int final_band_count,
                                    std::span<const xt::xarray<Complex>> trial_k) {
-    const AccReal target = AccReal(method.tol) * AccReal(.1);
+    const AccReal target = band_residual_target(method.tol);
     if (!(target > 0) || !std::isfinite(target))
         throw std::invalid_argument(
             "PW final bands: positive finite tolerance required");
@@ -153,7 +154,12 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
     PoissonSolver poisson;
     XCBuilder xc;
     VeffBuilder veff;
-    DavidsonSolver davidson(bands, target * AccReal(.5), 40);
+    // Davidson judges residuals of the Ritz vectors before its final
+    // Rayleigh-Ritz rotation, and the independent recheck below rejects any
+    // band above `target`. Solving to half the certified threshold leaves
+    // that recheck a fixed margin (it tightens every PW final-band solve).
+    constexpr AccReal kFinalSolveMargin = AccReal(0.5);
+    DavidsonSolver davidson(bands, target * kFinalSolveMargin, 40);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;

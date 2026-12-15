@@ -26,6 +26,7 @@
 /// into one shared skeleton is a deliberate follow-up, not a drive-by.
 
 #include "atomiverse/cpu/planewave/internal/dfpt.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
@@ -962,13 +963,13 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
     XCBuilder xc;
     VeffBuilder veff;
     DensityBuilder density;
-    DavidsonSolver davidson{n_bands, AccReal(method.tol) * AccReal(0.1), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
 
     DfptGammaOutput out;
     PWSetup prob;
     PWWorkspace ws;
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws);
+                     prob, ws, method.fft_grid);
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const AccReal omega = ws.omega;
@@ -1726,7 +1727,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     XCBuilder xc;
     VeffBuilder veff;
     DensityBuilder density;
-    DavidsonSolver davidson{n_bands, AccReal(method.tol) * AccReal(0.1), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
 
     DfptGammaOutput out;
     PWSetup prob;
@@ -2405,13 +2406,13 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
     XCBuilder xc;
     VeffBuilder veff;
     DensityBuilder density;
-    DavidsonSolver davidson{n_bands, AccReal(method.tol) * AccReal(0.1), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
 
     DfptQOutput out;
     PWSetup prob;
     PWWorkspace ws;
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws);
+                     prob, ws, method.fft_grid);
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const AccReal omega = ws.omega;
@@ -3236,7 +3237,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
     XCBuilder xc;
     VeffBuilder veff;
     DensityBuilder density;
-    DavidsonSolver davidson{n_bands, AccReal(method.tol) * AccReal(0.1), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
 
     DfptQOutput out;
     PWSetup prob;

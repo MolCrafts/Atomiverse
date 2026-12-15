@@ -33,7 +33,7 @@ namespace internal {
 ///
 /// FFTs ρ(G) → ρ(r), evaluates the XC functional pointwise (with spectral
 /// density gradients for GGA), then FFTs V_xc(r) → V_xc(G).
-/// Private quadrature uses 3/2 padding for LDA and 3x padding for GGA,
+/// Automatic quadrature uses 3/2 padding for LDA and 3x padding for GGA,
 /// with the weighted adjoint Fourier projection back to the unchanged density
 /// G-sphere. These fixed integration grids reduce nonlinear quadrature aliasing;
 /// they are not a universal error bound for every density. Scratch is

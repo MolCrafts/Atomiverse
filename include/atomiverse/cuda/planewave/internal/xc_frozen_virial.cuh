@@ -30,7 +30,7 @@ struct FrozenPbeWorkspaceView {
     FrozenOperatorVirial* output;
 };
 // Same fixed-hkl density scaling as LSDA, with physical G = F^-T G_ref.
-// Uses the actual >=3x PW GGA quadrature and existing xc_pbe_grid/xc_energy.
+// Uses the SCF quadrature and existing xc_pbe_grid/xc_energy.
 // The caller owns matching FFT-plan/stream binding (FFTPlan3D has no stream
 // getter), disjoint scratch and immutable input lifetimes. No allocation,
 // host transfer or synchronization; three nr D2D copies retain raw gradients

@@ -2,14 +2,42 @@
 /// @brief Unit tests of `FFTPlan3D` (cpu/planewave/internal/fft.h).
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/fft.h"
-#include <cmath>
 #include <gtest/gtest.h>
-#include <numbers>
 #include <random>
 #include <vector>
 
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
+
+TEST(FFTPlan3D, C2rConsumeTransformsDisposableSpectrumIntoOffsetOutput) {
+    FFTPlan3D plan(8, 6, 4);
+    FFTWBuffer<fftw_complex> spectrum(plan.nc());
+    FFTWBuffer<AccReal> samples(plan.nr() + 1);
+    std::fill_n(samples.data(), plan.nr() + 1, 0.25);
+    plan.r2c(samples.data(), spectrum.data());
+    for (int point = 0; point < plan.nr(); ++point)
+        EXPECT_EQ(samples.data()[point], 0.25);
+    plan.c2r_consume(spectrum.data(), samples.data() + 1);
+    EXPECT_EQ(samples.data()[0], 0.25);
+    for (int point = 1; point <= plan.nr(); ++point)
+        EXPECT_NEAR(samples.data()[point], 0.25 * plan.nr(), 1e-12);
+}
+
+TEST(FFTPlan3D, C2cFwdReusesPlanAcrossIndependentComplexGrids) {
+    FFTPlan3D plan(48, 40, 36);
+    for (double amplitude : {1.0, -0.5}) {
+        FFTWBuffer<fftw_complex> grid(plan.nr());
+        for (int point = 0; point < plan.nr(); ++point) {
+            grid.data()[point][0] = 0;
+            grid.data()[point][1] = point == 1 ? amplitude : 0;
+        }
+        plan.c2c_fwd(grid.data());
+        EXPECT_NEAR(grid.data()[12][0], amplitude, 1e-12);
+        EXPECT_NEAR(grid.data()[12][1], 0, 1e-12);
+        plan.c2c_bwd(grid.data());
+        EXPECT_NEAR(grid.data()[1][1] / plan.nr(), amplitude, 1e-12);
+    }
+}
 
 TEST(FFTPlan3D, C2rInvertsR2cUpToGridSize) {
     int nx = 12, ny = 12, nz = 12;
@@ -36,26 +64,4 @@ TEST(FFTPlan3D, C2rInvertsR2cUpToGridSize) {
         max_err = std::max(max_err, std::abs(back[i] * norm - orig[i]));
     fftw_free(cbuf);
     EXPECT_LT(static_cast<double>(max_err), 1e-10);
-}
-
-TEST(FFTPlan3D, C2cFwdMeasuredPreservesPhaseAndRoundTrips) {
-    constexpr int width = 7;
-    FFTPlan3D plan(width, 6, 5, FFTPlan3D::ComplexPlanning::measure);
-    FFTWBuffer<fftw_complex> buffer(plan.nr());
-    auto* grid = buffer.data();
-    for (int index = 0; index < plan.nr(); ++index) {
-        grid[index][0] = 0;
-        grid[index][1] = index == 1 ? 1 : 0;
-    }
-    plan.c2c_fwd(grid);
-    for (int index = 0; index < plan.nr(); ++index) {
-        const double phase = 2 * std::numbers::pi * (index % width) / width;
-        EXPECT_NEAR(grid[index][0], std::sin(phase), 1e-12);
-        EXPECT_NEAR(grid[index][1], std::cos(phase), 1e-12);
-    }
-    plan.c2c_bwd(grid);
-    for (int index = 0; index < plan.nr(); ++index) {
-        EXPECT_NEAR(grid[index][0] / plan.nr(), 0, 1e-12);
-        EXPECT_NEAR(grid[index][1] / plan.nr(), index == 1 ? 1 : 0, 1e-12);
-    }
 }

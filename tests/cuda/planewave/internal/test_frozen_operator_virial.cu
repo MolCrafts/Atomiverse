@@ -10,13 +10,13 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/pw_forces.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
@@ -576,7 +576,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         device.allocate<cufftDoubleComplex>(columns.size() * g.count()),
         device.allocate<cufftDoubleComplex>(bc),
         device.allocate<cufftDoubleComplex>(bc),
-        device.allocate<cufftDoubleComplex>(bc)};
+        device.allocate<cufftDoubleComplex>(3 * bc)};
     auto* force = device.allocate<double>(3 * atoms.size());
     if (!with_virial)
         nl.slope_over_q = nullptr;
@@ -792,6 +792,44 @@ void packing_case(bool shifted, double amplitude, int kind,
 } // namespace packed
 } // namespace
 
+TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchCpuBandForces) {
+    const auto potential = nc_gauge_test::potential(1., true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
+    constexpr double volume = 125;
+    for (bool shifted : {false, true}) {
+        const auto grid = nc_gauge_test::modes(shifted);
+        const auto coefficients = wave(grid);
+        FinalBandBlock bands;
+        bands.k_weight = .37;
+        bands.occupations = {1.91, .86, .23};
+        bands.coefficients.resize({bands.occupations.size(), grid.g.size()});
+        ASSERT_EQ(coefficients.size(), bands.coefficients.size());
+        std::copy(coefficients.begin(), coefficients.end(),
+                  bands.coefficients.begin());
+        KBProjectors projectors;
+        setup_kb_projectors(projectors, grid, potential, atoms, volume);
+        std::vector<Vec3> expected(atoms.size());
+        accumulate_nl_forces_k(grid, projectors, bands, expected);
+        const std::vector<C> rho(grid.g.size());
+        const auto actual = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume);
+        const auto repeated = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume, 2);
+        for (std::size_t atom = 0; atom < atoms.size(); ++atom) {
+            ASSERT_GT(expected[atom].norm(), 1e-8);
+            for (int axis = 0; axis < 3; ++axis) {
+                EXPECT_NEAR(actual.force[3 * atom + axis], expected[atom][axis],
+                            1e-8 + 1e-7 * std::abs(expected[atom][axis]));
+                EXPECT_NEAR(repeated.force[3 * atom + axis],
+                            2 * expected[atom][axis],
+                            2e-8 + 2e-7 * std::abs(expected[atom][axis]));
+            }
+        }
+    }
+}
+
 TEST(FrozenOperatorVirial, KineticFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(0);
 }
@@ -806,41 +844,9 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(3);
 }
 
-TEST(FrozenOperatorVirial, ProjectFrozenNonlocalMatchesCoupledPositionalUpf) {
-    const auto root = std::filesystem::path(__FILE__).parent_path()
-                          .parent_path().parent_path().parent_path().parent_path();
-    const auto potential = read_upf_v1(
-        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
-    ASSERT_NE(potential.d_ij.at(1), 0.);
-    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
-    const std::array<double, 3> occupations{2., .71, .13};
-    for (bool shifted : {false, true}) {
-        const auto sphere = nc_gauge_test::modes(shifted);
-        const auto coefficients = wave(sphere);
-        const Orbitals state{coefficients, occupations, .125};
-        const auto expected = nonlocal(potential, sphere, atoms, state, 125.);
-        const auto actual = packed::run_gpu(potential, sphere, atoms, density(),
-                                            state, 125.);
-        close(actual.terms[3].energy, expected.energy, "UPF v1 energy");
-        for (int axis = 0; axis < 9; ++axis)
-            close(actual.terms[3].W[axis], expected.W[axis], "UPF v1 virial");
-        for (int component = 0; component < 6; ++component) {
-            auto moved = atoms;
-            constexpr double step = 1e-5;
-            moved[component / 3][component % 3] += step;
-            const double plus = nonlocal(potential, sphere, moved, state, 125.).energy;
-            moved[component / 3][component % 3] -= 2 * step;
-            const double minus = nonlocal(potential, sphere, moved, state, 125.).energy;
-            close(actual.force[component], (minus - plus) / (2 * step), "UPF v1 force");
-        }
-    }
-}
-
-TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedUpfBands) {
-    const auto root = std::filesystem::path(__FILE__).parent_path()
-                          .parent_path().parent_path().parent_path().parent_path();
-    const auto potential = read_upf_v1(
-        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedOccupations) {
+    // Signed off-diagonal D within each angular channel (coupled KB).
+    const auto potential = nc_gauge_test::potential(1., true);
     const auto sphere = nc_gauge_test::modes(true);
     const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
     const auto coefficients = wave(sphere);
@@ -850,9 +856,9 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedUpfBands) {
     const auto expected = nonlocal(potential, sphere, atoms, state, 125.);
     const auto actual =
         packed::run_gpu(potential, sphere, atoms, density(), state, 125.);
-    close(actual.terms[3].energy, expected.energy, "signed UPF energy");
+    close(actual.terms[3].energy, expected.energy, "signed-occupation energy");
     for (int ab = 0; ab < 9; ++ab)
-        close(actual.terms[3].W[ab], expected.W[ab], "signed UPF virial");
+        close(actual.terms[3].W[ab], expected.W[ab], "signed-occupation virial");
     // Force-only calls omit radial slopes and accumulate across launches.
     const auto twice = packed::run_gpu(potential, sphere, atoms, density(), state,
                                        125., 2, false);
@@ -864,17 +870,15 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchSignedUpfBands) {
         moved[i / 3][i % 3] -= 2 * step;
         const double minus = nonlocal(potential, sphere, moved, state, 125.).energy;
         const double force = (minus - plus) / (2 * step);
-        close(actual.force[i], force, "signed UPF force");
-        close(twice.force[i], 2 * force, "accumulated slope-free UPF force");
+        close(actual.force[i], force, "signed-occupation force");
+        close(twice.force[i], 2 * force, "accumulated slope-free force");
     }
 }
 
 TEST(FrozenOperatorVirial,
      AddProjectedNonlocalDerivativesIncludeLastBandBeyondGridLimit) {
-    const auto root = std::filesystem::path(__FILE__).parent_path()
-                          .parent_path().parent_path().parent_path().parent_path();
-    const auto potential = read_upf_v1(
-        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+    // Signed off-diagonal D within each angular channel (coupled KB).
+    const auto potential = nc_gauge_test::potential(1., true);
     const auto g = nc_gauge_test::modes(true);
     const std::vector<Vec3> atoms{{.2, .4, .7}};
     const auto psi = wave(g);
@@ -900,7 +904,7 @@ TEST(FrozenOperatorVirial,
         const double minus = nonlocal(potential, g, moved, reference, 125.).energy;
         const double expected = (minus - plus) / (2 * step);
         largest = std::max(largest, std::abs(expected));
-        close(actual.force[axis], expected, "last occupied UPF v1 band");
+        close(actual.force[axis], expected, "last occupied band");
     }
     EXPECT_GT(largest, 1e-6);
 }

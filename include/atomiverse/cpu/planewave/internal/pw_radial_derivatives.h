@@ -2,10 +2,7 @@
 #pragma once
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
-#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <array>
-#include <span>
-#include <vector>
 
 namespace ATV::cpu::pw::internal {
 struct RegularizedBesselJet {
@@ -20,16 +17,27 @@ struct LocalFourierJet {
 };
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega);
-void nc_vloc_fourier_grid(const NcPotentialData& data, std::span<const Vec3> grid,
-                          AccReal omega, std::span<AccReal> values,
-                          std::span<AccReal> slopes = {});
+/// Same local transform without derivative scratch or derivative quadrature.
+AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
+                              AccReal omega);
 
+struct ProjectorCartesianJet;
 struct ProjectorRadialJet {
     AccReal value;        // R_l(q)=f_l(q)/q^l.
     AccReal slope_over_q; // R'_l(q)/q; a regular function at q=0.
+    /// @brief Combine this radial jet with the real harmonics of one
+    ///        momentum (the Cartesian half of nc_projector_cartesian_jet,
+    ///        for callers that cache the radial part by |q|).
+    /// @param angular Projector angular momentum l (0, 1 or 2).
+    /// @param momentum q = G + k [1/Bohr] whose norm gave this jet.
+    /// @return f_l(q) Y_lm(q̂) and its q gradient for every m.
+    ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q);
+/// f_l(q), using the same regularized transform as the jet. No slope scratch.
+AccReal nc_projector_radial_value(const NcPotentialData& data,
+                                  std::size_t projector, AccReal q);
 
 struct ProjectorCartesianJet {
     int components;
@@ -41,34 +49,4 @@ struct ProjectorCartesianJet {
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
                                                  std::size_t projector,
                                                  const Vec3& q);
-
-class ProjectorTransform {
-public:
-    ProjectorTransform(const NcPotentialData& data, std::size_t projector);
-    ProjectorRadialJet radial(AccReal momentum);
-    ProjectorCartesianJet cartesian(const Vec3& momentum);
-    void cartesian_grid(std::span<const Vec3> grid, const Vec3& kvec,
-                        std::span<ProjectorCartesianJet> output);
-
-    template <class Store>
-    void radial_grid(std::span<const Vec3> grid, const Vec3& kvec, Store store) {
-        // Both j_l(x)/x^l and its derivative divided by x are even.
-        RadialTable<2> table(data_.r[weights_.size() - 1], {1, 1}, grid.size());
-        for (const auto& mode : grid) {
-            const auto momentum = (mode + kvec).norm();
-            const auto pair = table.lookup(momentum, [&](AccReal q) {
-                const auto jet = radial(q);
-                return RadialTable<2>::Sample{jet.value, jet.slope_over_q};
-            });
-            store(momentum, ProjectorRadialJet{pair[0], pair[1]});
-        }
-    }
-
-private:
-    ProjectorCartesianJet cartesian(const Vec3& q, ProjectorRadialJet radial) const;
-
-    const NcPotentialData& data_;
-    int angular_;
-    std::vector<AccReal> weights_, values_, derivatives_;
-};
 } // namespace ATV::cpu::pw::internal

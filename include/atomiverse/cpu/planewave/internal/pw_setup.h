@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -136,9 +137,10 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
 /// @param k_mesh    Monkhorst-Pack mesh size per dimension.
 /// @param out       Operator data to assemble (must outlive the workspace).
 /// @param workspace Mutable SCF state seeded on the density sphere.
+/// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace);
+                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///

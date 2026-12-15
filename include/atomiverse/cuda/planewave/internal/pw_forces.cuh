@@ -52,6 +52,8 @@ void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G,
 /// @param density_modes Reciprocal modes for the accepted density.
 /// @param k_weights     Weights in the device solver's k-point order.
 /// @param eigenvalues   Scratch output for band solves.
+/// @param band_tolerance Band residual norm threshold [Ha] for the final
+///        band refresh (`cpu::pw::internal::band_residual_target(tol)`).
 /// @param n_alpha   Occupied ↑ bands (−1 = restricted).
 /// @param n_beta    Occupied ↓ bands (spin path only).
 /// @param use_smear Restricted metallic-smear fractional NL path.
@@ -64,7 +66,8 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     const cpu::pw::internal::PWIons& ions,
     const cpu::pw::internal::GVectorList& density_modes,
     std::span<const AccReal> k_weights, xt::xarray<AccReal>& eigenvalues,
-    int n_alpha = -1, int n_beta = -1, bool use_smear = false, int n_elec = 0,
+    double band_tolerance, int n_alpha = -1, int n_beta = -1,
+    bool use_smear = false, int n_elec = 0,
     ATV::electronic::Smearing smear_kind =
         ATV::electronic::Smearing::fermi_dirac,
     double degauss_ha = 0.0, int mp_order = 1,

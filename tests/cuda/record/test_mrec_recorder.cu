@@ -53,6 +53,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #include "atomiverse/molpy.hpp"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
@@ -265,8 +266,9 @@ TEST(MrecRecorder, ConsumeWritesFramesWithStepCellAndImages) {
         for (std::size_t i = 1; i < tag.size(); ++i)
             EXPECT_LT(tag[i - 1], tag[i]) << "rows are in tag order";
         const double expected = 19.0 + 0.5 * static_cast<double>(step) * kDt;
+        // Unwrapping combines a stored coordinate and the 20 Å image offset.
         EXPECT_NEAR(x[0] + 20.0 * ix[0], expected,
-                    sizeof(cuda::pos_t) == 8 ? 1e-9 : 1e-5);
+                    atv_test::tolerance<cuda::pos_t>(1e-9, 4 * 20.0));
         if (ix[0] != 0) {
             crossed = true;
             EXPECT_EQ(ix[0], 1);
@@ -306,8 +308,8 @@ TEST(MrecRecorder, ConsumeMatchesCpu) {
     ASSERT_EQ(committed(cpu_path), 3u);
     ASSERT_EQ(committed(gpu_path), 3u);
 
-    // FP64 build: integrator rounding only. Mixed: FP32 force math.
-    const double tol = sizeof(cuda::force_t) == 8 ? 1e-9 : 1e-4;
+    // Two steps propagate LJ powers and coordinate differences at |x| < 24 Å.
+    const double tol = atv_test::tolerance<cuda::force_t>(1e-9, 32 * 24.0);
     for (std::uint64_t f = 0; f < 3; ++f) {
         SCOPED_TRACE("frame " + std::to_string(f));
         auto a = read_frame(cpu_path, f);
@@ -575,7 +577,8 @@ class StepLog : public cuda::MrecRecorder {
 ///        by atom (matched by tag; both runs are the same device code).
 void expect_store_frame_is(const std::string& path, std::uint64_t index,
                            const cpu::Frame& ref) {
-    const double tol = sizeof(cuda::pos_t) == 8 ? 1e-10 : 1e-5;
+    // Unwrapping and storage round positions on the 20 Å cell scale.
+    const double tol = atv_test::tolerance<cuda::pos_t>(1e-10, 4 * 20.0);
     auto fr = read_frame(path, index);
     auto tag = molrs::frame_column_i32(*fr, "atoms", "tag");
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(ref.nlocal()));

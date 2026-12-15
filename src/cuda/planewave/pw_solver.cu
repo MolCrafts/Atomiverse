@@ -250,8 +250,8 @@ PW::~PW() {
 PW::PW(PW&& other)
     : cuda::Driver<ATV::pw::Phase>(std::move(other)),
       potentials(std::move(other.potentials)), ecut_ry(other.ecut_ry),
-      k_mesh(other.k_mesh), xc(other.xc), tol(other.tol),
-      max_iter(other.max_iter), mix_beta(other.mix_beta),
+      k_mesh(other.k_mesh), xc(other.xc), fft_grid(other.fft_grid),
+      tol(other.tol), max_iter(other.max_iter), mix_beta(other.mix_beta),
       pulay_depth(other.pulay_depth), spin_polarized(other.spin_polarized),
       multiplicity(other.multiplicity), smearing(other.smearing),
       degauss(other.degauss), mp_order(other.mp_order),
@@ -375,7 +375,7 @@ std::array<int, 2> PW::prepare_(const cpu::Frame& frame,
                                 cpu::pw::internal::PWWorkspace& ws) const {
     // ── Shared problem assembly (identical to the CPU backend) ──
     cpu::pw::internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh,
-                                        prob, ws);
+                                        prob, ws, fft_grid);
 
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.
     const int n_elec = prob.ions.n_elec;
@@ -483,13 +483,17 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 ? std::optional<internal::FixedSpinOccupations>{{n_alpha,
                                                                  n_beta}}
                 : std::nullopt,
-            den.stream(), forces_out || force_target, stress_out != nullptr);
+            den.stream(), forces_out || force_target, stress_out != nullptr,
+            cpu::pw::internal::band_residual_target(tol));
     if (use_smear)
         solver.ensure_ritz_cache();
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
     cpu::pw::internal::ConvergenceCheck conv{AccReal(tol), 2};
+    // Fixed band residual threshold of every non-adaptive band solve; the
+    // restricted smeared loop below schedules it with BandTolerance (CPU same).
+    const double band_target = cpu::pw::internal::band_residual_target(tol);
 
     // Cross-phase scalars retain the original association and spin bookkeeping.
     AccReal e_band = 0;
@@ -509,7 +513,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.assemble_veff_spin(s);
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_target, false);
                     auto& ev =
                         evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                     ev.assign(ws.eigenvalues.begin(), ws.eigenvalues.end());
@@ -548,7 +552,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_target, false);
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto& ev =
@@ -620,7 +624,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 den.zero_accumulator();
                 for (int ik = 0; ik < n_kpts; ++ik) {
                     solver.bind_kpoint(ik);
-                    solver.solve(ws.eigenvalues, 40);
+                    solver.solve(ws.eigenvalues, 40, band_target, false);
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_occ[s]; ++b)
                         e_band += weight * ws.eigenvalues[b]; // spin-orbital
@@ -661,31 +665,19 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         };
         drive_stages_(ctx, device, budget);
     } else if (use_smear) {
+        cpu::pw::internal::BandTolerance band_tol{tol};
         loop_->veff = [&](int) {
             den.hartree();
             den.exchange_correlation();
             den.assemble_veff();
         };
-        // Tighten the retained block as the density settles. Only a
-        // full-accuracy sweep may satisfy the unmixed density test.
-        const double final_target = std::min(1e-6, .1 * tol);
-        const int limit = budget < 0 ? max_iter : budget;
-        // Only the four built-in phases and the default convergence check
-        // can guarantee that a trial density is never published as final.
-        const bool trial = criteria_.size() == 1 && this->mounted().size() == 4;
-        double target = trial ? 1e-4 : final_target;
+        // Shared CPU/CUDA band-residual schedule (convergence.h); only a sweep
+        // at the final target may satisfy the unmixed density test. Ritz
+        // vectors of the previous sweep seed every sweep after the first.
         loop_->diagonalize = [&](int iter) {
-            // Use the previous iteration's published residual. Once full
-            // refinement starts, keep it even if the residual rebounds.
-            if (iter + 1 >= limit)
-                target = final_target;
-            else if (iter > 0 && target != final_target) {
-                const double d = this->metrics_.residual;
-                target = d <= tol ? final_target : std::min(1e-4, d);
-            }
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, iter > 0, target);
+                solver.solve(ws.eigenvalues, 40, band_tol.current(), iter > 0);
                 bands.store(ik, ws.eigenvalues, n_bands);
                 solver.stash_ritz();
             }
@@ -718,7 +710,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             bands.publish(result_, terms.total);
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid)) && target == final_target;
+            loop_->gate = conv.step(AccReal(s.resid)) && band_tol.at_target();
+            band_tol.tighten(AccReal(s.resid));
         };
         drive_stages_(ctx, device, budget);
     } else {
@@ -737,7 +730,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                 // geometry that cannot change inside the SCF. It now happens once
                 // in build_kpoints(); binding is a pointer swap.
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40);
+                solver.solve(ws.eigenvalues, 40, band_target, false);
 
                 const AccReal weight = prob.mesh.kg.weights[ik];
                 // Eigenvalues are the only band-side quantity the host needs;
@@ -803,8 +796,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (forces_out || force_target)
             legacy_force = internal::pw_forces_analytic_impl(
                 frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
-                ws.eigenvalues, n_alpha, n_beta, use_smear, n_elec, smear_kind,
-                static_cast<double>(degauss_ha), mp_order, nullptr);
+                ws.eigenvalues, band_target, n_alpha, n_beta, use_smear, n_elec,
+                smear_kind, static_cast<double>(degauss_ha), mp_order, nullptr);
         frozen->commit_fallback(den, result_, legacy_force, legacy_sigma,
                                 this->borrowed_backend_ ? &device : nullptr);
         if (forces_out)
@@ -823,7 +816,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     if (forces_out || force_target) {
         auto force = internal::pw_forces_analytic_impl(
             frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
-            ws.eigenvalues, spin_polarized ? n_alpha : -1,
+            ws.eigenvalues, band_target, spin_polarized ? n_alpha : -1,
             spin_polarized ? n_beta : -1, use_smear, n_elec, smear_kind,
             static_cast<double>(degauss_ha), mp_order, force_target);
         if (forces_out)

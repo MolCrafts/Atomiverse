@@ -54,9 +54,11 @@ std::vector<int> reflected_modes(const PWWorkspace& ws);
 class DavidsonSolver {
   public:
     /// @param n_bands  Number of lowest eigenpairs to compute.
-    /// @param tol      Residual tolerance [Hartree].
+    /// @param tol      Band residual norm threshold ‖Hψ − εψ‖₂ [Hartree]; SCF
+    ///                 callers pass `band_residual_target(tol)` or a
+    ///                 `BandTolerance` value (convergence.h).
     /// @param max_iter Maximum Davidson expansion sweeps.
-    DavidsonSolver(int n_bands, AccReal tol = AccReal(1e-8), int max_iter = 50)
+    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50)
         : n_bands_(n_bands), tol_(tol), max_iter_(max_iter) {}
 
     /// @brief Size the FFT work buffer to the workspace grid (idempotent).
@@ -65,15 +67,6 @@ class DavidsonSolver {
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
-
-    /// Adjust intermediate solves to the previous unmixed density error.
-    /// Return true only when the next solve uses the final residual target.
-    bool schedule_scf(AccReal residual, AccReal target) noexcept {
-        // Match the final band-to-density tolerance ratio on trial sweeps.
-        // Enter full refinement once the unmixed density reaches its target.
-        tol_ = std::max(target, std::min(AccReal(1e-4), residual / 10));
-        return tol_ == target;
-    }
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
@@ -86,8 +79,8 @@ class DavidsonSolver {
               bool predict = false);
 
   private:
-    int n_bands_ = 4;
-    AccReal tol_ = AccReal(1e-8);
+    int n_bands_;
+    AccReal tol_;
     int max_iter_ = 50;
     FFTWBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;

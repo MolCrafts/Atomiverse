@@ -264,7 +264,12 @@ int main() {
                     throw std::invalid_argument("Expected gth or upf provider");
                 }
             }
+            // PW.fft_grid: the deck's explicit nr1/nr2/nr3, or 0 0 0 for
+            // automatic sizing.
+            std::array<int, 3> fft_grid{};
+            std::cin >> fft_grid[0] >> fft_grid[1] >> fft_grid[2];
             auto run_pw = [&](auto& method) {
+                method.fft_grid = fft_grid;
                 method.spin_polarized = spin != 0;
                 method.multiplicity = spin + 1;
                 if (fermi_dirac)

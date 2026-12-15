@@ -277,7 +277,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
     internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh, *candidate,
-                               *scratch);
+                               *scratch, fft_grid);
     workspace_ = std::move(scratch);
     setup_ = std::move(candidate);
     result_ = PWResult{};
@@ -393,10 +393,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
         spin_polarized ? (use_smear ? n_bands_eff : n_bands_r) : n_bands_eff;
     if (!davidson_ || davidson_bands_ != n_dav) {
         davidson_ = std::make_unique<internal::DavidsonSolver>(
-            n_dav, AccReal(tol) * AccReal(0.1), 40);
+            n_dav, internal::band_residual_target(tol), 40);
         davidson_bands_ = n_dav;
     }
-    davidson_->set_tolerance(AccReal(tol) * AccReal(0.1));
+    davidson_->set_tolerance(internal::band_residual_target(tol));
     // V(G-G') needs only the actual Fourier support, whereas nonlinear
     // XC quadrature retains the padded setup grid. Use a smaller smooth
     // even length only if both V and every k-sphere difference fit strictly
@@ -483,7 +483,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 xc_->step_spin(ws, xc);
                 if (davidson_bands_ != n_bs) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
-                        n_bs, AccReal(tol) * AccReal(0.1), 40);
+                        n_bs, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bs;
                     davidson_->prepare(ws);
                 }
@@ -687,10 +687,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     } else if (use_smear) {
         // Restricted metallic-smearing SCF via Driver stages.
-        // As in QE electrons.f90, avoid oversolving intermediate band
-        // problems. Only a full-accuracy sweep may satisfy the SCF test.
-        const AccReal band_target = AccReal(tol) * AccReal(.1);
-        bool final_accuracy = davidson_->schedule_scf(1, band_target);
+        // Shared CPU/CUDA band-residual schedule (convergence.h): only a
+        // sweep at the final residual target may satisfy the SCF test.
+        internal::BandTolerance band_tol{tol};
         // A new geometry gets new pools, even when sphere sizes agree.
         std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         auto& wfc_k = ws.wfc_k;
@@ -704,7 +703,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // only to predict the density while the band solve is inexact.
         using Quadrature = internal::XCBuilder::Quadrature;
         const bool can_predict = criteria_.empty() && pending_.empty();
-        bool predict = xc == cpu::xc::XCType::PBE && !final_accuracy
+        bool predict = xc == cpu::xc::XCType::PBE && !band_tol.at_target()
                        && can_predict && max_iter > 1;
         // Near self-consistency, linearize the full-minus-predictor PBE
         // energy at one common density. Its derivative is the frozen
@@ -741,13 +740,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
             },
             /*diag=*/
             [&]() {
+                davidson_->set_tolerance(band_tol.current());
                 const auto saved_point = band_ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     band_ws.bind(prob.mesh.point(ik));
                     band_ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
                     // Even a zero residual can hide a crossing. Restore the
                     // independent pool before any potentially accepted step.
-                    const bool trial_only = can_predict && !final_accuracy
+                    const bool trial_only = can_predict && !band_tol.at_target()
                                             && iter_log + 1 < max_iter;
                     davidson_->step(band_ws, &seeds[ik], trial_only);
 
@@ -820,12 +820,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, bands.energy_ha, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ =
-                    convergence.step(residual) && final_accuracy && !predict;
-                final_accuracy = davidson_->schedule_scf(residual, band_target);
+                loop_converged_ = convergence.step(residual)
+                                  && band_tol.at_target() && !predict;
+                band_tol.tighten(residual);
                 // Switch permanently before tight residuals, reserving at
                 // least half the iteration budget for full-grid refinement.
-                if (final_accuracy || iter_log + 1 >= max_iter / 2)
+                if (band_tol.at_target() || iter_log + 1 >= max_iter / 2)
                     predict = false;
                 else if (predict && delta_v.empty() && residual <= AccReal(1e-7))
                     anchor = true;
@@ -866,7 +866,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 xc_->step_spin(ws, xc);
                 if (davidson_bands_ != n_bands_r) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
-                        n_bands_r, AccReal(tol) * AccReal(0.1), 40);
+                        n_bands_r, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bands_r;
                     davidson_->prepare(ws);
                 }
@@ -1169,9 +1169,10 @@ void PW::evaluate_(const Frame& frame,
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
         internal::XCBuilder xc_scratch;
+        std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(
             setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,
-            ws.density(), bands, xc, ionic, xc_scratch);
+            ws.density(), bands, xc, ionic, xc_scratch, local_kb);
         if (!std::isfinite(tensor.max_antisymmetric_ha)
             || tensor.max_antisymmetric_ha > AccReal(1e-9))
             throw std::runtime_error(
@@ -1191,8 +1192,8 @@ void PW::evaluate_(const Frame& frame,
         std::vector<std::array<double, 3>> forces;
         if (forces_out)
             forces = internal::pw_forces_from_bands(
-                frame, setup.ions, setup.gv0, setup.mesh.gv_k,
-                setup.mesh.kb_proj_k, bands, &ionic);
+                frame, setup.ions, setup.gv0, setup.mesh.gv_k, {}, bands,
+                &ionic, std::move(local_kb));
         *stress_out = stress;
         if (forces_out)
             *forces_out = std::move(forces);

@@ -6,7 +6,6 @@
 ///        Hamiltonian under a rescaled NC projector gauge. No SCF.
 #include "../../../cpu/planewave/nc_gauge_fixture.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
-#include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include <algorithm>
@@ -14,7 +13,6 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <cstdio>
-#include <filesystem>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -53,6 +51,9 @@ void require(bool ok, const char* s) {
 
 constexpr int kN = 4, kNr = 64;
 constexpr double kVolume = 120, kTiny = 5e-15;
+// Band residual threshold [Ha] of the solve tests below: the eigenvalue error
+// is second order in the residual (~1e-12), inside their 1e-10 checks.
+constexpr double kBandTolerance = 1e-6;
 
 /// Free-electron two-band solver on a 4³ grid (three G vectors, no
 /// projectors), solved once, with its density and V_eff grids bound.
@@ -87,7 +88,7 @@ struct FinalDensityCase {
         solver.bind_grids(rho, veff);
         solver.build_kpoints(mesh, {}, kVolume, {});
         solver.bind_kpoint(0);
-        solver.solve(eigenvalues, 20);
+        solver.solve(eigenvalues, 20, 1e-10, false);
         require(eigenvalues.size() == 2, "free-electron two-band shape");
     }
 
@@ -253,12 +254,10 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
     }
 }
 
-TEST(DeviceBandSolver, BindKpointRestoresCoupledUpfAcrossUnequalSpheres) {
+TEST(DeviceBandSolver, BindKpointRestoresCoupledProjectorsAcrossUnequalSpheres) {
     using namespace nc_gauge_test;
-    const auto root = std::filesystem::path(__FILE__).parent_path()
-                          .parent_path().parent_path().parent_path().parent_path();
-    const auto d = read_upf_v1(
-        (root / "regressions/pw/nc-upf-v1/Si-v1-coupled.upf").string());
+    // Signed off-diagonal D within each angular channel (coupled KB).
+    const auto d = potential(1., true);
     ASSERT_NE(d.d_ij.at(1), 0.);
     PWSetup gamma, shifted;
     PWWorkspace a, b;
@@ -350,7 +349,7 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     // The nine-mode open chain has eigenvalues 2 cos(jπ/10). Four
     // independent seeds cannot span the ground state.
     xt::xarray<AccReal> eigenvalues;
-    solver.solve(eigenvalues, 10);
+    solver.solve(eigenvalues, 10, kBandTolerance, false);
     EXPECT_NEAR(eigenvalues[0], -2 * std::cos(M_PI / 10), 1e-10);
 
     // A uniform shift changes H but preserves the converged eigenvector.
@@ -365,15 +364,15 @@ TEST(DeviceBandSolver, SolveAppendsNormalizedCorrectionsBeyondSeedSpace) {
     for (std::size_t i = 0; i < potential.size(); ++i)
         potential[i] = 3 + 2 * std::cos(2 * M_PI * (i % g.nx) / g.nx);
     upload();
-    solver.solve(eigenvalues, 1, true);
+    solver.solve(eigenvalues, 1, kBandTolerance, true);
     EXPECT_NEAR(eigenvalues[0], 3 - 2 * std::cos(M_PI / 10), 1e-10);
 
     // A vector already spanned by the seed pool must not introduce a
     // spurious zero below a positive spectrum.
     std::fill(potential.begin(), potential.end(), 3.);
     upload();
-    solver.solve(eigenvalues, 1);
+    solver.solve(eigenvalues, 1, kBandTolerance, false);
     solver.stash_ritz();
-    solver.solve(eigenvalues, 1, true);
+    solver.solve(eigenvalues, 1, kBandTolerance, true);
     EXPECT_NEAR(eigenvalues[0], 3., 1e-12);
 }
