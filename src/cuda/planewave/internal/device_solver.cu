@@ -145,8 +145,14 @@ __global__ void k_exclude_dependent(cufftDoubleComplex* h, int ld, int seeds,
         }
         bound = fmax(bound, sum);
     }
+    // Gershgorin: every seed Ritz value is ≤ bound, so a diagonal of
+    // 2·bound + 1 keeps padded columns strictly above the occupied window.
     h[(seeds + b) * (ld + 1)] = {2 * bound + 1, 0};
 }
+
+/// Squared norm below which a projected correction (or its denominator) is
+/// numerically zero: 1e-12 in norm, a few ulps of a unit band.
+constexpr double kNullCorrection2 = 1e-24;
 
 // The next unused basis slot is private to this correction until accepted.
 // Normalize directly into that slot, avoiding a scale and a separate copy.
@@ -155,7 +161,8 @@ __global__ void k_append(const cufftDoubleComplex* delta, const double* norms,
                          double tolerance) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double r = norms[0], p = norms[1], d = norms[2];
-    const bool keep = r >= tolerance && p * p >= 1e-24 && d * d >= 1e-24;
+    const bool keep =
+        r >= tolerance && p * p >= kNullCorrection2 && d * d >= kNullCorrection2;
     if (i == 0)
         *accept = keep;
     if (keep && i < ng) {
@@ -537,9 +544,11 @@ void DeviceBandSolver::build_kpoints(
     }
 
     // Cache immutable, rotated KB columns for small meshes. Limit extra
-    // storage to 64 MiB so a dense mesh retains the single-sphere footprint.
+    // storage to kBetaCacheBytes so a dense mesh retains the single-sphere
+    // footprint (policy: a few % of the smallest supported device).
+    constexpr std::size_t kBetaCacheBytes = std::size_t(64) << 20;
     const auto largest = std::size_t(max_ng) * max_ncol;
-    constexpr std::size_t extra = (64u << 20) / sizeof(cufftDoubleComplex);
+    constexpr std::size_t extra = kBetaCacheBytes / sizeof(cufftDoubleComplex);
     k_beta_offset_.resize(n_k);
     std::size_t beta_count = 0;
     for (int ik = 0; ik < n_k; ++ik) {

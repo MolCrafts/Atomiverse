@@ -27,6 +27,23 @@ namespace {
 
 using Complex = std::complex<AccReal>;
 
+/// Squared relative defect ‖v − Cv‖²/‖v‖² below which a column is real in
+/// the Bloch sense: 1e-13 relative, a few ulps above double rounding of the
+/// projector tables.
+constexpr AccReal kRealBlochDefect2 = AccReal(1e-26);
+/// Absolute tolerance on |G+k| kinetic energy (Ha) and Cartesian components
+/// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
+/// lattice, far below any distinct mode spacing.
+constexpr AccReal kReflectionTolerance = AccReal(1e-13);
+/// A warm first Davidson sweep with a squared residual above this (0.01 Ha
+/// residual norm) means the predicted subspace is poor; restart from the
+/// full seed pool.
+constexpr AccReal kPoorWarmStart2 = AccReal(1e-4);
+/// Squared norm below which a projected correction is numerically zero
+/// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
+/// solver's acceptance test.
+constexpr AccReal kNullCorrection2 = AccReal(1e-24);
+
 bool real_bloch(const Complex* v, std::span<const int> partner) {
     // Relative to the column norm so rescaling a KB projector and its
     // coupling cannot turn a complex projector into a real one.
@@ -35,7 +52,7 @@ bool real_bloch(const Complex* v, std::span<const int> partner) {
         error += std::norm(v[i] - std::conj(v[partner[i]]));
         scale += std::norm(v[i]);
     }
-    return error <= 1e-26 * scale;
+    return error <= kRealBlochDefect2 * scale;
 }
 
 void project_real(Complex* v, std::span<const int> partner) {
@@ -61,11 +78,11 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws) {
     const int ng = ws.n_g;
     for (int i = 0; i < ng; ++i) {
         const int j = partner[i];
-        if (std::abs(g.ekin[i] - g.ekin[j]) > 1e-13)
+        if (std::abs(g.ekin[i] - g.ekin[j]) > kReflectionTolerance)
             return {};
         for (int axis = 0; axis < 3; ++axis)
             if (std::abs(g.g[i][axis] + g.g[j][axis] + 2 * g.kvec[axis])
-                > 1e-13)
+                > kReflectionTolerance)
                 return {};
     }
     for (const auto& atom : ws.kb_proj)
@@ -315,9 +332,9 @@ void DavidsonSolver::step(PWWorkspace& ws,
             *std::max_element(residual_norm2.begin(), residual_norm2.end());
         if (worst <= tolerance2)
             return;
-        // A first residual above 0.01 Ha indicates a poor predictor.
-        // Retry with the full seed pool, as for a stalled expansion below.
-        if (warm && idavid == 0 && worst > AccReal(1e-4))
+        // Retry a poor warm start with the full seed pool, as for a stalled
+        // expansion below.
+        if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
         // Add preconditioned residuals for unconverged bands
@@ -385,13 +402,13 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     return delta_norm;
                 };
                 AccReal delta_norm = project();
-                if (delta_norm < AccReal(1e-24)) {
+                if (delta_norm < kNullCorrection2) {
                     // For H=T the inverse diagonal sends R straight back to
                     // the Ritz vector. Recover the missing direction from R.
                     std::copy_n(residuals.data() + b * ng, ng, delta.data());
                     delta_norm = project();
                 }
-                if (delta_norm < AccReal(1e-24))
+                if (delta_norm < kNullCorrection2)
                     continue;
                 AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
                 for (int ig = 0; ig < ng; ++ig)

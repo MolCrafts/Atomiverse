@@ -322,6 +322,10 @@ class PositionalReader {
         number<AccReal>(row);
         data.l_max = scalar<int>();
         const int mesh = scalar<int>();
+        // A v1 file always holds four mesh-length arrays (PP_R, PP_RAB,
+        // PP_LOCAL, PP_RHOATOM) of at least a digit and a separator per value,
+        // so a mesh above bytes / 8 cannot fit; reject it before it sizes any
+        // allocation.
         require(mesh >= 3 && static_cast<std::uintmax_t>(mesh) <= bytes / 8);
         row = record();
         data.nwfc = number<int>(row);
