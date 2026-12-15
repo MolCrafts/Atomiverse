@@ -191,8 +191,9 @@ TEST(PrunedFFT3D, C2rConsumeMatchesFullTransformOfWindowedModes) {
     FFTPlan3D full(nx, ny, nz);
     PrunedFFT3D pruned(PrunedFFT3D::Layout::half_complex, nx, ny, nz, ax, ay,
                        true);
-    // A real field's spectrum with modes outside a ±k-symmetric window
-    // zeroed stays Hermitian-consistent.
+    // Keep |k_y| < ay only (rows ny - ay + 1 … ny - 1 and 0 … ay - 1): a
+    // ±k-symmetric set, so the truncated spectrum of a real field stays
+    // Hermitian and both inverses are well defined.
     FFTWBuffer<AccReal> field(full.nr()), expected(full.nr()),
         actual(full.nr());
     for (int i = 0; i < full.nr(); ++i)
@@ -204,7 +205,7 @@ TEST(PrunedFFT3D, C2rConsumeMatchesFullTransformOfWindowedModes) {
         for (int y = 0; y < ny; ++y)
             for (int x = 0; x < pitch; ++x) {
                 const int i = x + pitch * (y + ny * z);
-                if (!in_window(x, y, ax, ay, ny, true))
+                if (!in_window(x, y, ax, ay, ny, true) || y == ny - ay)
                     a.data()[i][0] = a.data()[i][1] = 0;
                 b.data()[i][0] = a.data()[i][0];
                 b.data()[i][1] = a.data()[i][1];
