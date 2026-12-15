@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-void check_signed_filling(int bands, double width, int alpha, bool reverse_modes = false) {
+void check_signed_filling(int bands, double width, int alpha, bool reverse_modes = false, int shift = 0) {
     using namespace ATV;
     namespace host = cpu::pw::internal;
     namespace device = ATV::cuda::pw::internal;
@@ -46,8 +46,20 @@ void check_signed_filling(int bands, double width, int alpha, bool reverse_modes
         for (auto* labels : {&input.h, &input.k, &input.l})
             std::reverse(labels->begin(), labels->end());
     };
+    // A cyclic shift splits pairs across the wrap and changes only some
+    // representatives, exercising both orientations in the same block grid.
+    const auto rotate = [&](int offset) {
+        const auto move = [offset](auto& entries) {
+            std::rotate(entries.begin(), entries.begin() + offset, entries.end());
+        };
+        move(input.g);
+        move(input.ekin);
+        for (auto* labels : {&input.h, &input.k, &input.l}) move(*labels);
+    };
     if (reverse_modes) reverse();
+    if (shift) rotate(shift);
     device::GammaMp solver(density, problem, bands, width, 1, 1e-9);
+    if (shift) rotate(input.count() - shift);
     if (reverse_modes) reverse();
     cpu::pw::PWResult result;
     double residual = 0.;
@@ -60,6 +72,11 @@ void check_signed_filling(int bands, double width, int alpha, bool reverse_modes
                          coefficients.size() * sizeof(coefficients[0]), cudaMemcpyDeviceToHost), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(weights.data(), state.weights, weights.size() * sizeof(double),
                          cudaMemcpyDeviceToHost), cudaSuccess);
+    if (shift)
+        for (int col = 0; col < 2 * bands; ++col) {
+            auto end = coefficients.begin() + (col + 1) * size;
+            std::rotate(end - size, end - shift, end);
+        }
     if (reverse_modes)
         for (int col = 0; col < 2 * bands; ++col)
             std::reverse(coefficients.begin() + col * size,
@@ -170,5 +187,6 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     check_signed_filling(5, .02, 2);
     check_signed_filling(5, .02, 1);
     check_signed_filling(5, .02, 2, true);
+    check_signed_filling(5, .02, 1, false, 17);
     check_signed_filling(16, .25, 2);
 }

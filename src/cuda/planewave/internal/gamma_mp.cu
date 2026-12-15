@@ -13,7 +13,7 @@ namespace ATV::cuda::pw::internal {
 namespace {
 using Complex = cufftDoubleComplex;
 struct Mode {
-    int bin, partner, representative;
+    int bin, partner;
     double kinetic;
 };
 struct Packet {
@@ -37,34 +37,40 @@ __device__ SpinPair potentials(int bin, const Complex* local, const Complex* har
 
 __global__ void assemble(const Complex* local, const Complex* hartree,
                          const Complex* alpha, const Complex* beta, const Mode* modes,
-                         const int2* differences, int size, int pairs,
-                         double* matrix, double* solver_input) {
+                         const int* representatives, const int2* differences,
+                         int size, int pairs, double* matrix, double* solver_input) {
+    // One lane owns the cosine/sine block for an ordered pair of Γ orbits.
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index >= size * size) return;
-    const int row = index % size, col = index / size;
+    if (index >= pairs * pairs) return;
+    const int row = representatives[index % pairs], col = representatives[index / pairs];
     const int other_row = modes[row].partner, other_col = modes[col].partner;
-    const auto bins = differences[modes[row].representative + pairs * modes[col].representative];
+    const auto bins = differences[index];
     const auto minus = potentials(bins.x, local, hartree, alpha, beta);
     const auto plus = potentials(bins.y, local, hartree, alpha, beta);
-    const double sign = col > other_col ? -1. : 1.;
-    const bool imaginary = (row > other_row) != (col > other_col);
-    double scale = imaginary && row > other_row ? -1. : 1.;
-    if (row == other_row) scale *= M_SQRT1_2;
+    double scale = row == other_row ? M_SQRT1_2 : 1.;
     if (col == other_col) scale *= M_SQRT1_2;
     const double kinetic = row == col ? modes[row].kinetic : 0.;
-    const auto element = [&](Complex a, Complex b) {
-        return kinetic + scale * (imaginary ? a.y + sign * b.y : a.x + sign * b.x);
+    const auto write = [&](int i, int j, double up, double down) {
+        const int first = i + j * size, second = first + size * size;
+        matrix[first] = up;
+        matrix[second] = down;
+        // cuSOLVER overwrites its input. Preserve the matrix for the Ritz check.
+        if (solver_input) {
+            solver_input[first] = up;
+            solver_input[second] = down;
+        }
     };
-    // cuSOLVER overwrites its input. Keep the other copy for the Ritz check.
-    const int second = index + size * size;
-    const double up = element(minus.alpha, plus.alpha);
-    const double down = element(minus.beta, plus.beta);
-    matrix[index] = up;
-    matrix[second] = down;
-    if (solver_input) {
-        solver_input[index] = up;
-        solver_input[second] = down;
-    }
+    write(row, col, kinetic + scale * (minus.alpha.x + plus.alpha.x),
+          kinetic + scale * (minus.beta.x + plus.beta.x));
+    if (col != other_col)
+        write(row, other_col, scale * (minus.alpha.y - plus.alpha.y),
+              scale * (minus.beta.y - plus.beta.y));
+    if (row != other_row)
+        write(other_row, col, -scale * (minus.alpha.y + plus.alpha.y),
+              -scale * (minus.beta.y + plus.beta.y));
+    if (row != other_row && col != other_col)
+        write(other_row, other_col, kinetic + (minus.alpha.x - plus.alpha.x),
+              kinetic + (minus.beta.x - plus.beta.x));
 }
 
 __device__ Complex coefficient(const double* column, int row, int partner) {
@@ -468,7 +474,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     for (int row = 0; row < size; ++row) {
         const int index = bin(wave.h[row], wave.k[row], wave.l[row]);
         indices[index] = row;
-        modes[row] = {index, -1, -1, wave.ekin[row]};
+        modes[row] = {index, -1, wave.ekin[row]};
     }
     for (int row = 0; row < size; ++row) {
         modes[row].partner = indices[bin(-wave.h[row], -wave.k[row], -wave.l[row])];
@@ -488,8 +494,6 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     for (int row = 0; row < size; ++row) {
         const int partner = modes[row].partner;
         if (row > partner) continue;
-        modes[row].representative = modes[partner].representative =
-            static_cast<int>(representatives.size());
         representatives.push_back(row);
     }
     const int pairs = static_cast<int>(representatives.size());
@@ -505,6 +509,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             differences[row + col * pairs] = {lookup(-1), lookup(1)};
         }
     }
+    auto* device_representatives = state.reserve<int>(pairs);
     auto* device_modes = state.reserve<Mode>(size);
     auto* device_bins = state.reserve<int2>(sphere.count());
     auto* device_differences = state.reserve<int2>(differences.size());
@@ -560,6 +565,8 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     if (cufftSetWorkArea(state.transform, work) != CUFFT_SUCCESS ||
         cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
         throw std::runtime_error("Gamma MP orbital FFT workspace");
+    ATV_CUDA_CHECK(cudaMemcpyAsync(device_representatives, representatives.data(),
+                                   pairs * sizeof(int), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_bins, density_bins.data(), density_bins.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), differences.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
@@ -569,10 +576,10 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     try {
         den.hartree();
         den.exchange_correlation_spin();
-        assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(
+        assemble<<<(pairs * pairs + 255) / 256, 256, 0, stream>>>(
             den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[0],
-            den.d_V_xc_spin_G_[1], device_modes, device_differences, size,
-            pairs, matrix, partial ? nullptr : vectors);
+            den.d_V_xc_spin_G_[1], device_modes, device_representatives,
+            device_differences, size, pairs, matrix, partial ? nullptr : vectors);
         if (partial) {
             lowest_symmetric<<<2, 128, matrix_bytes, stream>>>(
                 matrix, size, bands, vectors, values, info);

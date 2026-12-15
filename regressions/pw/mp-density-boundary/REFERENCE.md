@@ -970,3 +970,48 @@ at alpha point 7844 in the last 100 steps. All five native and fixed-basis
 CPU diagnostics had Ritz residuals below 8.90e−11. Both strains retained
 the wave sphere and changed the density sphere. The fixed-basis CPU xx
 derivative was −0.04527961600721 eV/Å³ against analytic −0.04527921053809.
+
+### Assemble both spin Hamiltonians by Γ mode pair
+
+QE 7.6 evaluates the Hamiltonian action in
+`PW/src/h_psi.f90:h_psi`. For this bounded local-potential
+case, the Fourier matrix element is V(Gᵢ − Gⱼ). In the real Γ basis
+used above, one CUDA lane handles an ordered pair of representatives
+a, b for both spins. For each spin set M = V(Gₐ − Gᵦ) and P = V(Gₐ + Gᵦ).
+Expanding the normalized cosine and sine columns in plane waves gives
+
+```text
+             cos b           sin b
+cos a        Re(M + P)       Im(M − P)
+sin a       −Im(M + P)       Re(M − P)
+```
+
+A self-conjugate mode has no sine column and contributes a factor
+1/√2 for its row or column. Add the kinetic energy on the diagonal.
+The representative and its partner uniquely own the corresponding
+indices even when the input order changes. This gives p² potential
+pairs per assembly in place of n², with the same 2n² matrix entries
+and O(n²) cost. The p representative indices are uploaded once.
+The CUDA unit also rotates the wave list by 17 positions and undoes
+the permutation before checking the CPU Hamiltonian and spin densities.
+
+Tack job `c-2042f653-0b2` passed 47 scoped tests. Changing the alpha
+cosine–sine subtraction to addition in the job copy failed the Γ test.
+Restoring the subtraction passed it. Across nine live comparisons the
+maximum CUDA errors were below 1.828e−7 Ha including −TS, 2.392e−6
+Ha/Bohr across nine force components and 1.475e−6 eV/Å³ across six
+stress components. Against CPU the bounds were 5.56e−15 Ha, 1.43e−13
+Ha/Bohr and 1.19e−13 eV/Å³.
+
+Median fresh-process seconds over three runs per cell on A100 with
+one MPI rank and one thread each for OpenMP, OpenBLAS and MKL:
+
+| Cell | CPU | CUDA | QE 7.6 | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| reference | 0.470033 | 0.412458 | 5.423669 | 11.54x faster than QE | 13.15x faster than QE | 1.14x faster than CPU |
+| plus-xx | 0.472073 | 0.415541 | 5.374331 | 11.38x faster than QE | 12.93x faster than QE | 1.14x faster than CPU |
+| minus-xx | 0.486169 | 0.404480 | 5.477497 | 11.27x faster than QE | 13.54x faster than QE | 1.20x faster than CPU |
+
+The target of 2.00x faster than CPU remains open. These process times
+exceed the preceding job's CUDA medians. The runs do not isolate the
+assembly kernel's cost.
