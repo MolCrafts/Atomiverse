@@ -1109,9 +1109,9 @@ void PW::evaluate_(const Frame& frame,
             dispersion_term_->virial_ha.data(), forces_out, stress_out);
 }
 
-void PW::electronic_derivatives_(
-    const Frame& frame, std::vector<std::array<double, 3>>* forces_out,
-    std::array<double, 6>* stress_out) {
+void PW::electronic_derivatives_(const Frame& frame,
+                                 std::vector<std::array<double, 3>>* forces_out,
+                                 std::array<double, 6>* stress_out) {
     // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
     // Fixed band-index occupations retain their explicit per-k spin counts.
     // Only fixed LSDA at actual Gamma admits canonical empty beta.

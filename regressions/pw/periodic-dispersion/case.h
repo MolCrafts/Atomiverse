@@ -51,8 +51,8 @@ inline Deck read_deck(const std::string& path) {
     deck.grid = {int(field("nr1")), int(field("nr2")), int(field("nr3"))};
     const int count = int(field("nat"));
     deck.frame = cpu::Frame(count);
-    std::istringstream cell(text.substr(text.find("CELL_PARAMETERS angstrom")
-                                        + 24));
+    std::istringstream cell(
+        text.substr(text.find("CELL_PARAMETERS angstrom") + 24));
     Mat3 lattice;
     for (int column = 0; column < 3; ++column) // QE rows are lattice vectors
         for (int row = 0; row < 3; ++row)
@@ -89,9 +89,9 @@ int periodic_dispersion(const std::string& path) {
             "tests/data/pw/O_ONCV_PBE-1.2.upf"));
     pw::Dispersion dispersion;
     if (deck.version)
-        dispersion = pw::D3{deck.version == 3 ? pw::D3Damping::zero
-                                              : pw::D3Damping::bj,
-                            deck.atm};
+        dispersion =
+            pw::D3{deck.version == 3 ? pw::D3Damping::zero : pw::D3Damping::bj,
+                   deck.atm};
     Method method(std::move(potentials), deck.ecut, 1, cpu::xc::XCType::PBE,
                   dispersion);
     method.fft_grid = deck.grid; // the deck's nr1/nr2/nr3

@@ -22,11 +22,11 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"

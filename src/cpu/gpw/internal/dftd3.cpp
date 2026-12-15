@@ -112,8 +112,8 @@ void damping_d3(double rab, double rcutab, double srn, double alpn, double rcut,
 /// @param c6 Out: interpolated C6 [a.u.].
 /// @param dc6a Out: dC6/dCN_A.
 /// @param dc6b Out: dC6/dCN_B.
-void getc6(const std::vector<dispersion::D3C6Ref>& refs, double nci, double ncj, double& c6,
-           double& dc6a, double& dc6b) {
+void getc6(const std::vector<dispersion::D3C6Ref>& refs, double nci, double ncj,
+           double& c6, double& dc6a, double& dc6b) {
     double rsave = 1.0e99, c6mem = -1.0e99;
     double rsum = 0.0, csum = 0.0, dza = 0.0, dwa = 0.0, dzb = 0.0, dwb = 0.0;
     double last_c6 = 0.0;
@@ -160,8 +160,9 @@ void getc6(const std::vector<dispersion::D3C6Ref>& refs, double nci, double ncj,
 void accumulate_atm_c9(const std::vector<int>& Z,
                        const std::vector<std::array<double, 3>>& pos_raw,
                        const double cell_bohr[3], bool periodic,
-                       const dispersion::D3Params& params, const std::vector<double>& cn,
-                       double rcut, double s9, double& energy,
+                       const dispersion::D3Params& params,
+                       const std::vector<double>& cn, double rcut, double s9,
+                       double& energy,
                        std::vector<std::array<double, 3>>& forces,
                        std::vector<double>& dEdCN) {
     const int n = static_cast<int>(Z.size());
@@ -597,8 +598,8 @@ void cnparam_grimme(double rab, double rcovab, double& cnab, double& dcnab) {
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
                       const double cell_bohr[3], bool periodic,
-                      const dispersion::D3Params& params, double rcut_bohr, double s6,
-                      double s8, double a1, double a2, bool cp2k_cn,
+                      const dispersion::D3Params& params, double rcut_bohr,
+                      double s6, double s8, double a1, double a2, bool cp2k_cn,
                       bool calculate_c9) {
     const int n = static_cast<int>(Z.size());
     D3Result res;

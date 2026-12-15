@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
@@ -30,7 +31,6 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 

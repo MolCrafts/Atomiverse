@@ -38,8 +38,8 @@ void decode_index(int encoded, int& z, int& ref_index) {
 void fill_element_tables(D3Params& p) {
     for (int z = 1; z <= 103 && z <= kMaxElem; ++z) {
         p.rcov[z] = kK2 * tables::kRcovPyykko[z - 1] * kAngToBohr;
-        const double dum = 0.5 * tables::kR2r4Raw[z - 1]
-                           * std::sqrt(static_cast<double>(z));
+        const double dum =
+            0.5 * tables::kR2r4Raw[z - 1] * std::sqrt(static_cast<double>(z));
         p.r2r4[z] = std::sqrt(dum);
     }
     // Unpack the lower-triangular r0ab table: k runs i=1..N, j=1..i.

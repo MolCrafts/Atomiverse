@@ -61,7 +61,8 @@ class ConvergenceCheck;
 
 /// @brief Result of a plane-wave DFT total energy calculation.
 struct PWResult {
-    double energy = 0;      ///< Total energy [Ry] (QE-comparable), dispersion included.
+    double energy =
+        0; ///< Total energy [Ry] (QE-comparable), dispersion included.
     double energy_ha = 0;   ///< Total energy [Hartree].
     bool converged = false; ///< Whether SCF converged within max_iter.
     int iterations = 0;     ///< Actual SCF iterations taken.

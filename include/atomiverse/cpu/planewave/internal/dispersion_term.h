@@ -28,8 +28,7 @@ struct DispersionTerm {
 /// @param xc The method's exchange–correlation functional.
 /// @throws std::invalid_argument when D3 is combined with a functional
 ///         other than `XCType::PBE` (only the PBE parameters are tabulated).
-void validate_dispersion(const ATV::pw::Dispersion& dispersion,
-                         xc::XCType xc);
+void validate_dispersion(const ATV::pw::Dispersion& dispersion, xc::XCType xc);
 
 /// @brief Add a dispersion energy to an SCF result.
 /// @param energy_ha Dispersion energy [Ha].

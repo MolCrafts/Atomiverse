@@ -260,13 +260,13 @@ PW::PW(PW&& other)
     : cuda::Driver<ATV::pw::Phase>(std::move(other)),
       potentials(std::move(other.potentials)), ecut_ry(other.ecut_ry),
       k_mesh(other.k_mesh), xc(other.xc), dispersion(other.dispersion),
-      fft_grid(other.fft_grid),
-      tol(other.tol), max_iter(other.max_iter), mix_beta(other.mix_beta),
-      pulay_depth(other.pulay_depth), spin_polarized(other.spin_polarized),
-      multiplicity(other.multiplicity), smearing(other.smearing),
-      degauss(other.degauss), mp_order(other.mp_order),
-      extra_bands(other.extra_bands), built_(other.built_),
-      result_(std::move(other.result_)), loop_(std::move(other.loop_)),
+      fft_grid(other.fft_grid), tol(other.tol), max_iter(other.max_iter),
+      mix_beta(other.mix_beta), pulay_depth(other.pulay_depth),
+      spin_polarized(other.spin_polarized), multiplicity(other.multiplicity),
+      smearing(other.smearing), degauss(other.degauss),
+      mp_order(other.mp_order), extra_bands(other.extra_bands),
+      built_(other.built_), result_(std::move(other.result_)),
+      loop_(std::move(other.loop_)),
       cached_stress_(std::move(other.cached_stress_)),
       d3_(std::move(other.d3_)) {
     other.built_ = false;
@@ -432,10 +432,9 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     // result staged into pinned memory before the first SCF kernel.
     if (d3)
         d3_->enqueue(frame, *d3, static_cast<cudaStream_t>(ctx.stream));
-    const auto publication =
-        evaluate_electronic_(frame, prob, ws, spin_occupations, ctx, device,
-                             budget, forces_out, stress_out, force_target,
-                             stress_kept);
+    const auto publication = evaluate_electronic_(
+        frame, prob, ws, spin_occupations, ctx, device, budget, forces_out,
+        stress_out, force_target, stress_kept);
     if (!d3)
         return publication;
     // A committed publication already put the electronic energy, virial and
@@ -458,14 +457,15 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     return publication;
 }
 
-PW::DerivativePublication PW::evaluate_electronic_(
-    const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
-    cpu::pw::internal::PWWorkspace& ws,
-    const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
-    cuda::Frame& device, int budget,
-    std::vector<std::array<double, 3>>* forces_out,
-    std::array<double, 6>* stress_out, cuda::Frame* force_target,
-    bool* stress_kept) {
+PW::DerivativePublication
+PW::evaluate_electronic_(const cpu::Frame& frame,
+                         const cpu::pw::internal::PWSetup& prob,
+                         cpu::pw::internal::PWWorkspace& ws,
+                         const std::array<int, 2>& spin_occupations,
+                         cuda::Context& ctx, cuda::Frame& device, int budget,
+                         std::vector<std::array<double, 3>>* forces_out,
+                         std::array<double, 6>* stress_out,
+                         cuda::Frame* force_target, bool* stress_kept) {
     struct ClearCallbacks {
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }

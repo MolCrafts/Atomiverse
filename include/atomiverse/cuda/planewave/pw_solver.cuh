@@ -245,14 +245,15 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
               cuda::Frame* force_target = nullptr, bool* stress_kept = nullptr);
     /// @brief The SCF and its electronic derivatives (`evaluate_` without
     ///        the dispersion term).
-    DerivativePublication evaluate_electronic_(
-        const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
-        cpu::pw::internal::PWWorkspace& workspace,
-        const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
-        cuda::Frame& frame, int budget,
-        std::vector<std::array<double, 3>>* forces_out,
-        std::array<double, 6>* stress_out, cuda::Frame* force_target,
-        bool* stress_kept);
+    DerivativePublication
+    evaluate_electronic_(const cpu::Frame& geometry,
+                         const cpu::pw::internal::PWSetup& problem,
+                         cpu::pw::internal::PWWorkspace& workspace,
+                         const std::array<int, 2>& spin_occupations,
+                         cuda::Context& ctx, cuda::Frame& frame, int budget,
+                         std::vector<std::array<double, 3>>* forces_out,
+                         std::array<double, 6>* stress_out,
+                         cuda::Frame* force_target, bool* stress_kept);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);

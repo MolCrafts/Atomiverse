@@ -69,11 +69,11 @@ TEST(D3, PairDifferentiatesBothDampingLaws) {
             return d3::pair(damping, squared, 4.5, 15);
         };
         for (double squared : {9.0, 30.0}) // inside and beyond R0²
-            EXPECT_NEAR(term(squared).derivative[0],
-                        (term(squared + 1e-3).energy
-                         - term(squared - 1e-3).energy)
-                            / 2e-3,
-                        1e-6 * std::abs(term(squared).derivative[0]));
+            EXPECT_NEAR(
+                term(squared).derivative[0],
+                (term(squared + 1e-3).energy - term(squared - 1e-3).energy)
+                    / 2e-3,
+                1e-6 * std::abs(term(squared).derivative[0]));
     }
 }
 

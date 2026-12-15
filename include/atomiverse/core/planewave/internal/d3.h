@@ -70,8 +70,8 @@ struct D3Pair {
     double radius;   ///< Cutoff radius R0 [Bohr].
     double ratio;    ///< C8/C6 = 3 r2r4_left r2r4_right (dimensionless).
     int count;       ///< Number of reference states.
-    double c6[kMaxReferences];   ///< Reference C6 [Ha Bohr⁶].
-    double left[kMaxReferences]; ///< Reference CN of the left species.
+    double c6[kMaxReferences];    ///< Reference C6 [Ha Bohr⁶].
+    double left[kMaxReferences];  ///< Reference CN of the left species.
     double right[kMaxReferences]; ///< Reference CN of the right species.
 };
 
@@ -223,8 +223,7 @@ ATV_D3_HD inline Term triangle(double first, double second, double third,
         result.derivative[axis] =
             scale * damping
             * (angular * (slope - numerator / edges[axis]) / product
-               + angle * ((P::alpha / 6) * (1 - damping) - 1.5)
-                     / edges[axis]);
+               + angle * ((P::alpha / 6) * (1 - damping) - 1.5) / edges[axis]);
     }
     return result;
 }

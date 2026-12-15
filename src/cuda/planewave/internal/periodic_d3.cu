@@ -259,9 +259,11 @@ __global__ void triangles(View data) {
     __shared__ Edge rows[kTile], columns[kTile];
     for (int last = right; last < data.count; ++last) {
         const std::size_t second = key(left, last);
-        const auto alt = data.pairs[second], closing = data.pairs[key(right, last)];
+        const auto alt = data.pairs[second],
+                   closing = data.pairs[key(right, last)];
         const int stride = (alt.size + kTile - 1) / kTile;
-        const auto tiles = std::size_t((base.size + kTile - 1) / kTile) * stride;
+        const auto tiles =
+            std::size_t((base.size + kTile - 1) / kTile) * stride;
         if (blockIdx.x >= tiles)
             continue;
         const double radius_product = radius_left
@@ -292,8 +294,8 @@ __global__ void triangles(View data) {
                 const auto delta = difference(next.delta, side.delta);
                 const double norm = squared(delta);
                 if (norm <= math::kCoordinationCutoff2 && norm > 0) {
-                    const auto term = math::triangle(
-                        side.squared, next.squared, norm, radius_product);
+                    const auto term = math::triangle(side.squared, next.squared,
+                                                     norm, radius_product);
                     const double energy = factor * term.energy;
                     sum.energy += energy;
                     sum.edge(0, 1, side.delta, 2 * factor * term.derivative[0],
@@ -324,7 +326,8 @@ __global__ void merge(View data, cuda::Frame target, bool forces, bool stress,
         target.scalars->energy += data.output[0] * energy_scale;
     if (atom == 0 && stress)
         for (int lane = 0; lane < 6; ++lane)
-            target.scalars->stress[lane] += data.output[1 + lane] * energy_scale;
+            target.scalars->stress[lane] +=
+                data.output[1 + lane] * energy_scale;
     if (forces && atom < data.count) {
         const auto force = data.output + 7 + 3 * atom;
         add_force(target.atoms.fx, atom, force[0] * force_scale,
@@ -481,17 +484,16 @@ void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
         cudaMemsetAsync(s.cn.data, 0, count * sizeof(double), stream));
     ATV_CUDA_CHECK(
         cudaMemsetAsync(s.lambda.data, 0, count * sizeof(double), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(
-        s.output.data, 0, (7 + 3 * std::size_t(count)) * sizeof(double), stream));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(s.output.data, 0,
+                        (7 + 3 * std::size_t(count)) * sizeof(double), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(s.error.data, 0, sizeof(int), stream));
 
-    const View data = s.view = {count,           images,
-                                capacity,        species.count,
-                                s.sites.data,    s.shifts.data,
-                                s.tables.data,   s.pairs.data,
-                                s.edges.data,    s.slope.data,
-                                s.cn.data,       s.lambda.data,
-                                s.output.data,   s.error.data};
+    const View data =
+        s.view = {count,         images,        capacity,      species.count,
+                  s.sites.data,  s.shifts.data, s.tables.data, s.pairs.data,
+                  s.edges.data,  s.slope.data,  s.cn.data,     s.lambda.data,
+                  s.output.data, s.error.data};
     const auto& short_grid = geometry.coordination_extent;
     const auto& long_grid = geometry.pair_extent;
     compact<<<dim3(count, count), kThreads, 0, stream>>>(
@@ -502,14 +504,15 @@ void PeriodicD3::enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
     pairs<false><<<dim3((images + kThreads - 1) / kThreads, count, count),
                    kThreads, 0, stream>>>(data, model.damping);
     if (model.three_body)
-        triangles<<<dim3(kTriangleBlocks, count, count), kThreads, 0,
-                    stream>>>(data);
+        triangles<<<dim3(kTriangleBlocks, count, count), kThreads, 0, stream>>>(
+            data);
     pairs<true><<<dim3((capacity + kThreads - 1) / kThreads, count, count),
                   kThreads, 0, stream>>>(data, model.damping);
     ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host.data, s.output.data,
-                                   (7 + 3 * std::size_t(count)) * sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(s.host.data, s.output.data,
+                        (7 + 3 * std::size_t(count)) * sizeof(double),
+                        cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(s.host_error.data, s.error.data, sizeof(int),
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaEventRecord(s.staged, stream));

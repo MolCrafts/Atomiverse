@@ -533,8 +533,8 @@ double dispersion_e(const Gfn1System& sys, const int* type) {
     }
     const double cell[3] = {0, 0, 0};
     const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2, kGfn1D3s6,
-                          kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
+        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
+                          kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
     return d3.energy;
 }
 
@@ -886,8 +886,8 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
     }
     const double cell[3] = {0, 0, 0};
     const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2, kGfn1D3s6,
-                          kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
+        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
+                          kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
     for (int a = 0; a < n_at; ++a) {
         g[static_cast<std::size_t>(a)][0] -=
             d3.forces[static_cast<std::size_t>(a)][0];

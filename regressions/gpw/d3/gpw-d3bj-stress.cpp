@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
@@ -34,7 +35,6 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 
@@ -130,12 +130,12 @@ int run() {
             std::vector<std::array<double, 3>> pos_s = pos_bohr;
             for (auto& p : pos_s)
                 p[static_cast<std::size_t>(a)] *= (1.0 + eps);
-            e_pm[sgn] =
-                cpu::gpw::dftd3_pbe_bj(
-                    Zv, pos_s, cell_s, /*periodic=*/true, dispersion::D3Params{},
-                    cpu::gpw::kD3Cp2kPairCutoffBohr, kS6, kS8, kA1, kA2,
-                    /*cp2k_cn=*/true, /*calculate_c9=*/false)
-                    .energy;
+            e_pm[sgn] = cpu::gpw::dftd3_pbe_bj(
+                            Zv, pos_s, cell_s, /*periodic=*/true,
+                            dispersion::D3Params{},
+                            cpu::gpw::kD3Cp2kPairCutoffBohr, kS6, kS8, kA1, kA2,
+                            /*cp2k_cn=*/true, /*calculate_c9=*/false)
+                            .energy;
         }
         sigma_disp[a] = -(e_pm[0] - e_pm[1]) / (2.0 * hd) / vol;
     }

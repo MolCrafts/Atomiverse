@@ -26,8 +26,8 @@ struct D3Geometry {
     /// @throws std::invalid_argument for a cell without volume;
     ///         std::length_error when the image count overflows.
     explicit D3Geometry(const Frame& frame);
-    std::vector<Vec3> positions; ///< Wrapped positions [Bohr].
-    std::vector<Vec3> shifts;    ///< Pair-grid translations [Bohr].
+    std::vector<Vec3> positions;            ///< Wrapped positions [Bohr].
+    std::vector<Vec3> shifts;               ///< Pair-grid translations [Bohr].
     std::array<int, 3> pair_extent;         ///< Pair-grid extents.
     std::array<int, 3> coordination_extent; ///< Coordination-grid extents.
     int capacity = 1; ///< Coordination-grid size (product of extents).

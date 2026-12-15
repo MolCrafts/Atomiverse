@@ -13,8 +13,7 @@ namespace ATV::cpu::pw::internal {
 static_assert(sizeof(std::array<double, 3>) == 3 * sizeof(double),
               "DispersionTerm force rows are read as one flat array");
 
-void validate_dispersion(const ATV::pw::Dispersion& dispersion,
-                         xc::XCType xc) {
+void validate_dispersion(const ATV::pw::Dispersion& dispersion, xc::XCType xc) {
     if (std::holds_alternative<ATV::pw::D3>(dispersion)
         && xc != xc::XCType::PBE)
         throw std::invalid_argument(
@@ -40,7 +39,8 @@ void add_dispersion_derivatives(double volume_ang3,
                     * units::kHartreePerBohrInEvPerAngstrom;
     if (stress)
         for (int lane = 0; lane < 6; ++lane)
-            (*stress)[lane] += virial_ha[lane] * units::kHartreeInEv / volume_ang3;
+            (*stress)[lane] +=
+                virial_ha[lane] * units::kHartreeInEv / volume_ang3;
 }
 
 } // namespace ATV::cpu::pw::internal

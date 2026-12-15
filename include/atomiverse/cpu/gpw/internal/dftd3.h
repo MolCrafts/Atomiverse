@@ -109,8 +109,9 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,
                       const double cell_bohr[3], bool periodic,
-                      const dispersion::D3Params& params, double rcut_bohr = 94.2,
-                      double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289,
+                      const dispersion::D3Params& params,
+                      double rcut_bohr = 94.2, double s6 = 1.0,
+                      double s8 = 0.7875, double a1 = 0.4289,
                       double a2 = 4.4407, bool cp2k_cn = false,
                       bool calculate_c9 = false);
 

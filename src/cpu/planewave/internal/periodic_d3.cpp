@@ -23,8 +23,8 @@ namespace math = ATV::pw::internal::d3;
 
 /// One forward coordination neighbour of a site (`right >= left`).
 struct Edge {
-    int other;     ///< Neighbour atom.
-    Vec3 delta;    ///< Displacement from the site to the image [Bohr].
+    int other;      ///< Neighbour atom.
+    Vec3 delta;     ///< Displacement from the site to the image [Bohr].
     double squared; ///< |delta|² [Bohr²].
     double slope;   ///< Coordination slope (1/r) dw/dr [Bohr⁻²].
 };
@@ -81,8 +81,8 @@ struct Evaluation {
     std::vector<PairData> pairs;
 
     const math::D3Pair& pair(int left, int right) const {
-        return tables.pairs[tables.species[left] * tables.count
-                            + tables.species[right]];
+        return tables
+            .pairs[tables.species[left] * tables.count + tables.species[right]];
     }
 };
 
@@ -170,11 +170,11 @@ void triangles_of(const Evaluation& run, int left, Sum& sum) {
             const auto& alt = run.pairs[key(left, next.other)];
             const auto& last = run.pairs[key(side.other, next.other)];
             const double factor = base.root * alt.root * last.root;
-            const auto kernel = math::triangle(
-                side.squared, next.squared, squared,
-                run.pair(left, side.other).radius
-                    * run.pair(left, next.other).radius
-                    * run.pair(side.other, next.other).radius);
+            const auto kernel =
+                math::triangle(side.squared, next.squared, squared,
+                               run.pair(left, side.other).radius
+                                   * run.pair(left, next.other).radius
+                                   * run.pair(side.other, next.other).radius);
             const double energy = factor * kernel.energy;
             sum.energy += energy;
             edge(left, side.other, side.delta, base, energy,
@@ -223,7 +223,8 @@ void chain(const Evaluation& run, DispersionTerm& term) {
         for (const auto& edge : run.neighbors[left])
             accumulate(term.forces_ha_bohr, term.virial_ha, left, edge.other,
                        edge.delta,
-                       edge.slope * (run.lambda[left] + run.lambda[edge.other]));
+                       edge.slope
+                           * (run.lambda[left] + run.lambda[edge.other]));
 }
 
 } // namespace

@@ -18,10 +18,10 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/core/dispersion/dftd3_parameters.h"
 
 namespace ATV {
 namespace cpu {

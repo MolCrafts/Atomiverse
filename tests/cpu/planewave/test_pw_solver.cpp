@@ -52,8 +52,8 @@ TEST(PW, ProvidesForceIsTrue) {
 
 TEST(PW, ConstructorRejectsD3WithoutPbe) {
     auto potentials = [] {
-        return std::vector<std::shared_ptr<
-            const ATV::electronic::NormConservingPotential>>{
+        return std::vector<
+            std::shared_ptr<const ATV::electronic::NormConservingPotential>>{
             std::make_shared<GthPseudopotential>(molrs::Element::H,
                                                  "GTH-PBE-q1")};
     };
@@ -62,6 +62,6 @@ TEST(PW, ConstructorRejectsD3WithoutPbe) {
                  std::invalid_argument);
     PW method(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::PBE, d3);
     EXPECT_TRUE(std::holds_alternative<ATV::pw::D3>(method.dispersion));
-    EXPECT_TRUE(std::holds_alternative<std::monostate>(
-        hydrogen_method().dispersion));
+    EXPECT_TRUE(
+        std::holds_alternative<std::monostate>(hydrogen_method().dispersion));
 }
