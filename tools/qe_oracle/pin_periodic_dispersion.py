@@ -1,10 +1,13 @@
-"""QE 7.6 pins for regressions/pw/periodic-dispersion (periodic PBE-D3).
+"""QE 7.6 pins for the PW dispersion cases: regressions/pw/periodic-dispersion
+(periodic PBE-D3) and regressions/pw/d2-dispersion (Grimme D2).
 
 ``capture`` parses completed pw.x runs (``<case>.out`` next to each
 ``<case>.in``) into pins.jsonl; ``check`` compares native records to the pins,
-totals and D3 corrections; ``derivatives`` prints QE's finite-difference
-check of its own analytic D3 force and stress. Offline only: this never runs
-QE and never evaluates a dispersion expression.
+totals and dispersion corrections (each ``<geometry>-<model>`` case minus its
+``<geometry>-off`` twin, and an ATM case minus its two-body twin);
+``derivatives`` prints QE's finite-difference check of its own analytic D3
+force and stress. Offline only: this never runs QE and never evaluates a
+dispersion expression.
 """
 
 import argparse
@@ -19,12 +22,15 @@ RY_BOHR3_TO_EV_ANG3 = 13.605693122994 / 0.529177210903**3
 # PW acceptance tolerances: energy Ha, every force component Ha/Bohr, every
 # stress component eV/Angstrom^3.
 LIMITS = {"energy": 1e-5, "forces": 1e-4, "stress": 2e-3}
-# A D3 correction (case minus its uncorrected or two-body twin) must match
-# QE's to these limits, and must change the energy.
+# A dispersion correction (case minus its uncorrected or two-body twin) must
+# match QE's to these limits, and must change the energy unless QE printed a
+# D2 correction of exactly zero (no pair within the cutoff).
 CORRECTION_LIMITS = {"energy": 1e-7, "forces": 1e-6, "stress": 2e-5}
 MINIMUM_CORRECTION_HA = 1e-9
 PSEUDOPOTENTIALS = ("tests/data/pw/O_ONCV_PBE-1.2.upf",
-                    "regressions/pw/pbe-family/qe-inputs/h3-uks-rpbe/H_GTH_PBE_q1.gth")
+                    "regressions/pw/pbe-family/qe-inputs/h3-uks-rpbe/H_GTH_PBE_q1.gth",
+                    "regressions/pw/pbe-family/qe-inputs/si2-rks-pbesol/Si_GTH_PBE_q4.gth",
+                    "regressions/pw/d2-dispersion/C_GTH_PBE_q4.gth")
 
 
 def number(token):
@@ -69,8 +75,17 @@ def parse(text, count):
         tensor.append([number(token) for token in lines[index].split()[:3]])
         evidence[index + 1] = lines[index]
     pairs = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
-    return {"lines": dict(sorted(evidence.items())), "energy": energy, "forces": forces,
-            "stress": [tensor[a][b] * RY_BOHR3_TO_EV_ANG3 for a, b in pairs]}
+    pin = {"energy": energy, "forces": forces,
+           "stress": [tensor[a][b] * RY_BOHR3_TO_EV_ANG3 for a, b in pairs]}
+    # QE prints the D2 (london) correction once, in the final energy summary.
+    d2 = [index for index, line in enumerate(lines)
+          if re.match(r"\s*Dispersion Correction\s*=", line)]
+    if len(d2) > 1:
+        raise ValueError("expected at most one D2 Dispersion Correction line")
+    if d2:
+        evidence[d2[0] + 1] = lines[d2[0]]
+        pin["dispersion_ry"] = number(re.search(r"=\s*(\S+)\s+Ry", lines[d2[0]])[1])
+    return {"lines": dict(sorted(evidence.items())), **pin}
 
 
 def digest(path):
@@ -129,7 +144,7 @@ def bases(name):
 
 
 def compare(native, pins):
-    """Totals and D3 corrections of native records against the QE pins."""
+    """Totals and dispersion corrections of native records against the QE pins."""
     report, passed = [], True
     for name, record in sorted(native.items()):
         total = maxima(record, pins[name])
@@ -139,7 +154,8 @@ def compare(native, pins):
             if twin not in native or twin not in pins:
                 continue
             delta = maxima(difference(record, native[twin]), difference(pins[name], pins[twin]))
-            changed = abs(pins[name]["energy"] - pins[twin]["energy"]) > MINIMUM_CORRECTION_HA
+            changed = (abs(pins[name]["energy"] - pins[twin]["energy"]) > MINIMUM_CORRECTION_HA
+                       or pins[name].get("dispersion_ry") == 0)
             corrections[twin] = delta
             ok &= changed and all(delta[key] <= CORRECTION_LIMITS[key] for key in LIMITS)
         report.append({"case": name, "passed": ok, "total": total, "corrections": corrections})
