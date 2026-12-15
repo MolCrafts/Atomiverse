@@ -239,6 +239,9 @@ endif()
 set(ATOMIVERSE_SRCS
     # Cross-cutting core (logging registry, metrics)
     src/core/capture_ledger.cpp
+    # Grimme D3 reference tables shared by GPW, molecular D3(BJ), DFTB/xTB
+    # and plane-wave D3.
+    src/core/dispersion/dftd3_parameters.cpp
     src/core/log.cpp
     src/core/lj_type_table.cpp
     src/core/periodic_torsion.cpp
@@ -398,7 +401,6 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     # not double-compile.
     if(NOT ATV_BUILD_HF)
         list(APPEND ATOMIVERSE_SRCS
-            src/cpu/gpw/internal/dftd3_params.cpp
             src/cpu/gpw/internal/dftd3.cpp
             src/cpu/scf/dftd4.cpp
         )
@@ -799,10 +801,9 @@ if(ATV_BUILD_HF)
         # (aspc_predictor.cpp) both moved to the always-on set, for the
         # classical PIM XL dipoles and the DFTB2 charge guess respectively.
         src/cpu/electronic/cpmd.cpp
-        # Molecular DFT-D3 (BJ) + shared Grimme tables (also used by GPW
-        # zero-damping when ATV_BUILD_GPW=ON — sources live once under HF
-        # because GPW requires HF).
-        src/cpu/gpw/internal/dftd3_params.cpp
+        # Molecular DFT-D3 (BJ) physics (also used by GPW zero-damping when
+        # ATV_BUILD_GPW=ON — sources live once under HF because GPW requires
+        # HF). The Grimme tables are core/dispersion, always compiled.
         src/cpu/gpw/internal/dftd3.cpp
         src/cpu/gpw/internal/ts_dispersion.cpp
         src/cpu/gpw/internal/xdm_dispersion.cpp

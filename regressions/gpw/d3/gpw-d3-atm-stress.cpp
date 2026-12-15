@@ -35,7 +35,7 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 
@@ -110,10 +110,10 @@ int run() {
 
     // ── (1) Standalone D3 (zero damping): E_disp pins, C9 on and off ──────
     const cpu::gpw::D3Result d3_on = cpu::gpw::dftd3_pbe(
-        Zv, pos_bohr, cell_b, /*periodic=*/true, cpu::gpw::D3Params{}, rcut,
+        Zv, pos_bohr, cell_b, /*periodic=*/true, dispersion::D3Params{}, rcut,
         /*calculate_c9=*/true);
     const cpu::gpw::D3Result d3_off = cpu::gpw::dftd3_pbe(
-        Zv, pos_bohr, cell_b, /*periodic=*/true, cpu::gpw::D3Params{}, rcut,
+        Zv, pos_bohr, cell_b, /*periodic=*/true, dispersion::D3Params{}, rcut,
         /*calculate_c9=*/false);
     if (std::abs(d3_on.energy - kEDispAtmCp2k) > kEDispTol
         || std::abs(d3_off.energy - kEDispTwoCp2k) > kEDispTol) {
@@ -154,12 +154,12 @@ int run() {
                 p[static_cast<std::size_t>(a)] *= (1.0 + eps);
             const double e_on =
                 cpu::gpw::dftd3_pbe(Zv, pos_s, cell_s, /*periodic=*/true,
-                                    cpu::gpw::D3Params{}, rcut,
+                                    dispersion::D3Params{}, rcut,
                                     /*calculate_c9=*/true)
                     .energy;
             const double e_off =
                 cpu::gpw::dftd3_pbe(Zv, pos_s, cell_s, /*periodic=*/true,
-                                    cpu::gpw::D3Params{}, rcut,
+                                    dispersion::D3Params{}, rcut,
                                     /*calculate_c9=*/false)
                     .energy;
             e_pm[sgn] = e_on - e_off;

@@ -768,9 +768,9 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
         } else {
             const D3Result d3 =
                 cfg.d3 ? dftd3_pbe(Z, pos, geometry.cell.data(), periodic,
-                                   D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
+                                   dispersion::D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
                        : dftd3_pbe_bj(Z, pos, geometry.cell.data(), periodic,
-                                      D3Params{}, cfg.d3_rcut_bohr, 1.0, 0.7875,
+                                      dispersion::D3Params{}, cfg.d3_rcut_bohr, 1.0, 0.7875,
                                       0.4289, 4.4407,
                                       /*cp2k_cn=*/true, cfg.d3_atm);
             for (int i = 0; i < na; ++i)
@@ -1557,9 +1557,9 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                 const D3Result d3 =
                     cfg.d3
                         ? dftd3_pbe(Z, pos, geometry.cell.data(), periodic,
-                                    D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
+                                    dispersion::D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
                         : dftd3_pbe_bj(Z, pos, geometry.cell.data(), periodic,
-                                       D3Params{}, cfg.d3_rcut_bohr, 1.0,
+                                       dispersion::D3Params{}, cfg.d3_rcut_bohr, 1.0,
                                        0.7875, 0.4289, 4.4407,
                                        /*cp2k_cn=*/true, cfg.d3_atm);
                 for (int i = 0; i < na; ++i)

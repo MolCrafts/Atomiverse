@@ -228,7 +228,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));
 | `gpw_solver.h` | `GpwDft`, `GpwResult::e_disp`, `d3`, `d3bj`, `d3_atm`, `d3_rcut_bohr`, `GpwDft::stress` / `gpw_stress_fd` |
 | `gpw_evaluator.h` | `GPWEvaluator` (`compute_forces`, `compute_stress`, `last_stress_ha_bohr3`) |
 | `dftd3.h` | `dftd3_pbe(..., calculate_c9)`, `dftd3_pbe_bj`, `kD3Cp2kPairCutoffBohr` (private) |
-| `dftd3_params.h` | In-tree D3 tables (`D3Params{}`) |
+| `core/dispersion/dftd3_parameters.h` | In-tree D3 tables shared with PW (`dispersion::D3Params{}`) |
 | `src/cpu/gpw/internal/dftd3.cpp` | `accumulate_atm_c9` (CASE 1/2/3 image triples, pbc anchoring) |
 | `src/cpu/gpw/internal/gpw_stress.cpp` | Fixed-\(P\)+Pulay Lagrangian; D3 / D3(BJ) / ATM rebuilt under strain |
 

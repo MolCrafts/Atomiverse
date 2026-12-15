@@ -30,7 +30,7 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 
@@ -125,7 +125,7 @@ int run() {
     const double cell_b[3] = {L * kAng2Bohr, L * kAng2Bohr, L * kAng2Bohr};
     const cpu::gpw::D3Result d3 =
         cpu::gpw::dftd3_pbe(Zv, pos_bohr, cell_b, /*periodic=*/false,
-                            cpu::gpw::D3Params{}, /*rcut_bohr=*/40.0,
+                            dispersion::D3Params{}, /*rcut_bohr=*/40.0,
                             /*calculate_c9=*/false);
 
     if (!std::isfinite(d3.energy)

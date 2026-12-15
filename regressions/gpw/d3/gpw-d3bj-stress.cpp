@@ -34,7 +34,7 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 
@@ -104,7 +104,7 @@ int run() {
 
     // ── (1) Standalone D3(BJ): E_disp vs the CP2K printed pin ─────────────
     const cpu::gpw::D3Result d3 = cpu::gpw::dftd3_pbe_bj(
-        Zv, pos_bohr, cell_b, /*periodic=*/true, cpu::gpw::D3Params{},
+        Zv, pos_bohr, cell_b, /*periodic=*/true, dispersion::D3Params{},
         cpu::gpw::kD3Cp2kPairCutoffBohr, kS6, kS8, kA1, kA2,
         /*cp2k_cn=*/true, /*calculate_c9=*/false);
     if (std::abs(d3.energy - kEDispCp2k) > kEDispTol) {
@@ -132,7 +132,7 @@ int run() {
                 p[static_cast<std::size_t>(a)] *= (1.0 + eps);
             e_pm[sgn] =
                 cpu::gpw::dftd3_pbe_bj(
-                    Zv, pos_s, cell_s, /*periodic=*/true, cpu::gpw::D3Params{},
+                    Zv, pos_s, cell_s, /*periodic=*/true, dispersion::D3Params{},
                     cpu::gpw::kD3Cp2kPairCutoffBohr, kS6, kS8, kA1, kA2,
                     /*cp2k_cn=*/true, /*calculate_c9=*/false)
                     .energy;
