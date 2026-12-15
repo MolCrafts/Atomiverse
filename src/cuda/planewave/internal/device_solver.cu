@@ -340,44 +340,24 @@ __device__ void parallel_jacobi(cuDoubleComplex* matrix, int width,
                 cuDoubleComplex phase{};
                 if (valid) {
                     const auto entry = tile[second * stride + first];
-                    const double norm2 =
-                        entry.x * entry.x + entry.y * entry.y;
+                    const double magnitude = hypot(entry.x, entry.y);
                     const double low = tile[first * stride + first].x;
                     const double high = tile[second * stride + second].x;
-                    if (!isfinite(entry.x) || !isfinite(entry.y)) {
+                    if (!isfinite(magnitude)) {
                         if (!lane)
                             atomicExch(&state->failure, -1);
-                    } else if (norm2 >= 1e-28) {
+                    } else if (magnitude >= 1e-14) {
                         changed = true;
-                        // Normalize (d, |entry|) directly instead of forming
-                        // tan(theta) first. The phase and angle can be
-                        // evaluated independently from the squared pivot.
                         const double gap = .5 * (high - low);
-                        const double radius = sqrt(gap * gap + norm2);
-                        const double d = gap + copysign(radius, gap);
-                        const double length2 = d * d + norm2;
-                        double shift;
-                        if (isfinite(length2)) {
-                            const double inv = copysign(rsqrt(length2), d);
-                            shift = norm2 / d;
-                            cosine = d * inv;
-                            sine = sqrt(norm2) * inv;
-                            const double scale = rsqrt(norm2);
-                            phase = {entry.x * scale, -entry.y * scale};
-                        } else {
-                            // Squaring can overflow for finite matrix entries.
-                            const double m = hypot(entry.x, entry.y);
-                            const double t =
-                                m / (gap + copysign(hypot(gap, m), gap));
-                            shift = t * m;
-                            cosine = rsqrt(1 + t * t);
-                            sine = t * cosine;
-                            phase = {entry.x / m, -entry.y / m};
-                        }
+                        const double tangent = magnitude
+                            / (gap + copysign(hypot(gap, magnitude), gap));
+                        cosine = rsqrt(1 + tangent * tangent);
+                        sine = tangent * cosine;
+                        phase = {entry.x / magnitude, -entry.y / magnitude};
                         __syncwarp();
                         if (!lane) {
-                            tile[first * stride + first] = {low - shift, 0};
-                            tile[second * stride + second] = {high + shift, 0};
+                            tile[first * stride + first] = {low - tangent * magnitude, 0};
+                            tile[second * stride + second] = {high + tangent * magnitude, 0};
                             tile[second * stride + first] = tile[first * stride + second] = {0, 0};
                         }
                         for (int row = lane; row < active; row += 32) {
