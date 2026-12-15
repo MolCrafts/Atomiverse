@@ -859,3 +859,53 @@ TEST(XCBuilder, ResponsePreservesLastCompletedVirial) {
     builder.response(ws, cpu::xc::XCType::PBE, channels, 1e-4);
     EXPECT_EQ(builder.virial_ha(), before);
 }
+
+TEST(XcPredictor, StepRunsFullQuadratureWhenDisabled) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto pbe = cpu::xc::XCType::PBE;
+    XcPredictor disabled(false, 20);
+    EXPECT_FALSE(disabled.active());
+    disabled.step(builder, ws, pbe);
+    EXPECT_NEAR(ws.E_xc, quadrature_energy(ws, pbe), 2e-11);
+    // A single-iteration budget leaves no non-accepting sweep.
+    EXPECT_FALSE(XcPredictor(true, 1).active());
+}
+
+TEST(XcPredictor, StepAfterAnchorReproducesFullQuadratureAtAnchorDensity) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto pbe = cpu::xc::XCType::PBE;
+    const double coarse = quadrature_energy(ws, pbe, true);
+    const double full = quadrature_energy(ws, pbe);
+    ASSERT_GT(std::abs(coarse - full), 1e-9);
+    XcPredictor predictor(true, 20);
+    predictor.step(builder, ws, pbe);
+    EXPECT_NEAR(ws.E_xc, coarse, 2e-11);
+    predictor.advance(0, XcPredictor::kAnchorResidual, false);
+    ASSERT_TRUE(predictor.active());
+    predictor.step(builder, ws, pbe); // anchoring step: full result
+    EXPECT_NEAR(ws.E_xc, full, 2e-11);
+    const auto anchored = ws.V_xc_G;
+    predictor.step(builder, ws, pbe); // corrected predictor, same density
+    EXPECT_NEAR(ws.E_xc, full, 2e-11);
+    for (int i = 0; i < ws.n_g; ++i)
+        EXPECT_LT(std::abs(ws.V_xc_G[i] - anchored[i]), 1e-13) << i;
+}
+
+TEST(XcPredictor, AdvanceStopsAtFinalBandsOrHalfBudget) {
+    XcPredictor bands(true, 20);
+    bands.advance(0, 1, true);
+    EXPECT_FALSE(bands.active());
+    XcPredictor budget(true, 20);
+    budget.advance(8, 1, false);
+    EXPECT_TRUE(budget.active());
+    budget.advance(9, 1, false); // iteration 10 of 20 starts the reserve
+    EXPECT_FALSE(budget.active());
+}
