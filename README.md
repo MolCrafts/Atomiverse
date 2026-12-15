@@ -19,8 +19,8 @@ dynamics or optimization workflow. Use it from C++, Python, or the
 
 ## Build and run your first calculation
 
-The CPU example needs a C++20 compiler, CMake 3.18 or later, Rust, and
-OpenBLAS for BLAS and LAPACK. Clone [molpy](https://github.com/MolCrafts/molpy)
+The CPU example needs a C++20 compiler, CMake 3.18 or later, Rust, OpenMP,
+and OpenBLAS for BLAS and LAPACK. Clone [molpy](https://github.com/MolCrafts/molpy)
 beside Atomiverse so CMake can find its C++ bridge. For a checkout elsewhere,
 set `ATV_MOLPY_PATH`.
 
@@ -39,7 +39,8 @@ It should converge near **−1.1168 Hartree**. You can read the complete
 [C++ example](examples/cpp/01_rhf.cpp) or follow the
 [Hartree–Fock tutorial](docs/tutorial/ch02-rhf.md) to inspect the resulting orbitals.
 
-If CMake cannot locate a Homebrew installation of OpenBLAS, add
+On macOS with Apple Clang, install `libomp` and `openblas` with Homebrew.
+If CMake cannot locate OpenBLAS, add
 `-DCMAKE_PREFIX_PATH="$(brew --prefix openblas)"` to the configure command.
 
 To use Python, install the interface with `pip install -e 'python/[dev,native]'`,
