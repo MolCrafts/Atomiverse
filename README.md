@@ -5,63 +5,102 @@
   </picture>
 </h1>
 
-Atomiverse is a C++20 engine for atomistic simulation of molecules, liquids,
-and solids. Its drivers share a system representation, the `Frame`, so you can
-use the same geometry to compare energy models or reuse an evaluator in a
-dynamics or optimization workflow. Use it through the C++ and Python
-interfaces or from the `atomiverse` command.
+## Vision
+
+A new way to calculate forces should open up new experiments. A researcher
+who develops a better model of a material should be able to use it to find
+an equilibrium structure, study vibrations or follow atoms in motion.
+
+Atomiverse is an atomistic simulation engine built around that goal. It
+lets researchers combine physical models with the algorithms that use them.
+To study how a model changes a prediction, keep the system, integrator and
+measurements fixed and change the source of the forces.
 
 [User guide](docs/user-guide/index.md) · [Examples](examples/README.md) ·
-[Tutorials](docs/tutorial/index.md) · [Backend coverage](docs/roadmap/index.md)
+[Architecture](docs/developer/architecture.md) · [Tutorials](docs/tutorial/index.md)
 
-## Run your first calculation
+## From a single point to molecular dynamics
 
-Follow the [build guide](docs/user-guide/getting-started.md) to build the
-`01_rhf` example, then run it from your checkout.
+Displace one atom in a silicon crystal by 0.08 Å. What happens when you let
+it go? Use [molpy](https://github.com/MolCrafts/molpy) to read the primitive
+cell, then run a plane-wave density functional theory (DFT) calculation.
+Pass the same solver to the dynamics driver and follow the first 1.5 fs of motion.
 
-```sh
-./build/examples/01_rhf
+This example uses the [Python interface](docs/user-guide/python.md) with
+the `pw` and `md` modules enabled.
+
+```python
+import molpy as mp
+import atomiverse as av
+from atomiverse.pw import PW, GthPseudopotential
+
+silicon = mp.io.read_xyz(mp.io.Text("""2
+Lattice="0 2.715 2.715 2.715 0 2.715 2.715 2.715 0"
+Si 0       0       0
+Si 1.4375  1.3575  1.3575
+"""))
+mp.Element.fill_atomic_numbers(silicon)
+mp.Element.fill_masses(silicon)
+
+potential = GthPseudopotential(14, "GTH-PBE-q4")
+dft = PW(potentials=[potential], ecut_ry=8.0, k_mesh=1)
+dft.tol = 1e-6
+initial = dft.run(silicon)
+assert initial.converged
+print(f"Initial energy: {initial.energy_ha:.6f} Ha")
+
+md = av.MD(units="metal")
+md.set_evaluator(dft)
+md.set_integrator(av.VelocityVerlet(0.0005))  # 0.5 fs
+md.run(silicon, 3)
+print(f"Kinetic energy after 3 steps: {silicon.meta['kinetic']:.6f} eV")
 ```
 
-The example runs restricted Hartree–Fock on H₂ at 0.74 Å in the STO-3G basis.
-It should converge near **−1.1168 Hartree**. Read the
-[C++ example](examples/cpp/01_rhf.cpp) or follow the
-[Hartree–Fock tutorial](docs/tutorial/ch02-rhf.md) to inspect the resulting orbitals.
-The [Python guide](docs/user-guide/python.md) covers the bindings and runnable
-examples.
+The atoms start at rest. After three steps, their kinetic energy reaches
+about **0.00324 eV** as the crystal releases some of the energy stored in
+the displacement. The 8 Ry cutoff and single k-point keep this example
+small. For quantitative work, check convergence with respect to both.
 
-## How calculations fit together
+## How the solver fits into the simulation
 
-A driver advances or evaluates a `Frame`. Components provide the work the
-driver calls into, such as a neighbor list, an energy and force evaluator, an
-integrator, or an optimizer. A single-point calculation evaluates the frame
-once. A dynamics run calls its evaluator as the atoms move. Use the same
-interface to express either calculation, with the components that support
-your chosen method and backend.
+The key line is `md.set_evaluator(dft)`. Each time the integrator needs
+forces at a new geometry, the solver converges the electron density and
+computes forces on the nuclei. That nested loop gives you Born–Oppenheimer
+molecular dynamics.
 
-The [core concepts guide](docs/user-guide/concepts.md) explains the driver and
-component interfaces. Use the [backend guide](docs/user-guide/backend-switching.md)
-to choose a build and the [coverage tables](docs/roadmap/index.md#backends) to
-check its supported methods.
+- **Compose a calculation.** The dynamics driver schedules force evaluation,
+  integration, and observation. A classical pair potential and a full
+  electronic solver can occupy the same force stage. Each method owns its
+  parameters and working memory.
+- **Build the execution plan once.** The driver orders the components by
+  stage before the first step. Subsequent steps reuse that plan. You can
+  add a temperature observer or a trajectory recorder independently of the
+  integrator.
+- **Choose where the work runs.** CPU and GPU backends share the same
+  execution model. Each controls its own memory layout and scheduling,
+  so a GPU simulation can keep its working data on the device between steps.
 
-## Validation
+[Execution model](docs/developer/md-execution-model.md) ·
+[Writing a component](docs/developer/extending-components.md) ·
+[Backend coverage](docs/roadmap/index.md#backends)
 
-Atomiverse checks methods through their public interfaces against analytic
-results or independent implementations.
-[Regression cases](regressions) contain reference inputs and results.
-[Benchmarks](benchmarks) record accuracy and timing for specific systems and
-hardware. Coverage varies by method, observable, and backend. Consult the
-[coverage tables](docs/roadmap/index.md) before relying on a calculation.
+## Working with molpy
 
-## Documentation and source
+molpy handles structure preparation, topology, force-field assignment,
+and trajectory analysis. Atomiverse runs the calculation and writes the
+updated positions, forces, and observables back to the system you passed in.
+In the example above, you can inspect `silicon["atoms"]["x"]` immediately
+after the run to see how far each atom moved.
 
-- [Developer manual](docs/developer/index.md) and [C++ API reference](docs/api/index.md)
-- [Headers](include/atomiverse), [implementations](src), [Python bindings](python),
-  and [command-line application](app)
-- [Unit tests](tests) and [reference-calculation tools](tools)
+For a molecular example, follow the [parameterization workflow](examples/python/gaff_parameterize.py)
+to combine atom types assigned by molpy with partial charges calculated by
+Atomiverse.
 
-Atomiverse is under active development and distributed under the
-[GNU General Public License v2.0 only](LICENSE).
+## Documentation and validation
+
+- [Build Atomiverse](docs/user-guide/getting-started.md) · [Python guide](docs/user-guide/python.md) · [API reference](docs/api/index.md)
+- [Regression cases](regressions) check physical results against reference values. [Benchmarks](benchmarks) report accuracy and timing for specific systems and hardware.
+- [Developer manual](docs/developer/index.md) · [Source](src) · [Tests](tests) · [GNU General Public License v2.0 only](LICENSE)
 
 ## Methods
 
