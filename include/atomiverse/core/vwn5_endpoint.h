@@ -110,12 +110,10 @@ struct VwnSpin {
     ATV_VWN_HD double minority_slope(
         double rho, double root, double tail, double root_a, double root_b,
         double dec_dx, Channels energy, Channels radial, Channels curvature) const {
-        const auto [para, ferro, spin] = curvature;
         const double mixed = angular_derivative(radial);
         const double z4 = zeta * zeta * zeta * zeta;
         const double dz4 = 4 * zeta * zeta * zeta;
-        const double radial2 = para * (1 - fz * z4) + ferro * fz * z4
-                               + spin * fz * (1 - z4) / fpp_zero;
+        const double radial2 = interpolate(curvature);
         const double weighted = fpp_zero / 2 * (tail / (root_a * root_a) + root_b);
         const double stiffness = energy.spin / fpp_zero;
         const double contrast = energy.ferro - energy.para - stiffness;
@@ -125,6 +123,32 @@ struct VwnSpin {
                 - tail * root * mixed / 6 - (1 + zeta) * angular) / rho;
     }
 };
+
+struct LsdaPoint {
+    double energy_density, vrho_alpha, vrho_beta;
+};
+
+// At least one channel must be above vacuum. Continue the energy linearly
+// through an empty channel and differentiate that same energy in both spins.
+ATV_VWN_HD inline LsdaPoint signed_lsda_point(double alpha, double beta) {
+    const bool swap = alpha <= 0;
+    const double a = swap ? beta : alpha;
+    const double b = swap ? alpha : beta;
+    const double occupied = b > 0 ? b : 0;
+    double va, vb, slope;
+    const double ec = VwnSpin::correlation<true>(
+        a, occupied, va, vb, b < 0 ? &slope : nullptr);
+    constexpr double cx = -0.7385587663820224 * 1.2599210498948732;
+    const double ex_a = cx * cbrt(a), ex_b = cx * cbrt(occupied);
+    double energy = (a + occupied) * ec + a * ex_a + occupied * ex_b;
+    va += (4.0 / 3.0) * ex_a;
+    vb += (4.0 / 3.0) * ex_b;
+    if (b < 0) {
+        energy += b * vb;
+        va += b * slope;
+    }
+    return {energy, swap ? vb : va, swap ? va : vb};
+}
 
 }
 

@@ -157,6 +157,15 @@ pw_linear_mix_kernel(cufftDoubleComplex* __restrict__ rho,
     rho[i].y = rho_old[i].y + beta * res[i].y;
 }
 
+// The host mixer and captured device loop use the same chronological order.
+struct PulayWindow {
+    int size, start;
+
+    __host__ __device__ PulayWindow(int iter, int depth)
+        : size(iter < depth ? iter + 1 : depth),
+          start((iter + 1 - size) % depth) {}
+};
+
 /// ρ = Σ_{i<m} c_i (ρ_in^i + β F^i), accumulating over i in the CPU's order
 /// (oldest history entry first) so the association matches.
 __global__ void
@@ -164,14 +173,12 @@ pw_pulay_combine_kernel(cufftDoubleComplex* __restrict__ rho,
                         const cufftDoubleComplex* __restrict__ rho_hist,
                         const cufftDoubleComplex* __restrict__ res_hist,
                         const double* __restrict__ c, double beta, int n_g,
-                        int m, int hist_start, int max_depth,
-                        const int* iteration, const int* stopped) {
+                        int max_depth, int host_iter, const int* iteration,
+                        const int* stopped) {
     if (stopped && *stopped)
         return;
-    if (iteration) {
-        m = min(*iteration + 1, max_depth);
-        hist_start = (*iteration + 1 - m) % max_depth;
-    }
+    const auto [m, hist_start] =
+        PulayWindow(iteration ? *iteration : host_iter, max_depth);
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
@@ -754,12 +761,11 @@ __global__ void joint_coefficients(const cufftDoubleComplex* gram, int depth,
                                    const int* stopped) {
     if (*stopped)
         return;
-    const int size = min(*iteration + 1, depth);
+    const auto [size, start] = PulayWindow(*iteration, depth);
     if (size == 1) {
         coeff[0] = 1.;
         return;
     }
-    const int start = (*iteration + 1 - size) % depth;
     double bordered[9][10];
     for (int skip = 0; skip < size; ++skip) {
         const int order = size - skip;
@@ -853,8 +859,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     // Ring bookkeeping reproducing the CPU's front-trimmed std::vector:
     // history entry i of m corresponds to SCF iteration (iter - m + 1 + i).
     const int slot_push = iter % depth_;
-    const int m = std::min(iter + 1, depth_);
-    const int hist_start = (iter + 1 > depth_) ? (iter + 1) % depth_ : 0;
+    const auto [m, hist_start] = PulayWindow(iter, depth_);
 
     const auto offset = static_cast<size_t>(slot_push) * ng;
     pw_push_history_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
@@ -925,8 +930,8 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
                                    cudaMemcpyHostToDevice, stream_));
 
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
-        output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, m,
-        hist_start, depth_, nullptr, nullptr);
+        output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, depth_,
+        iter, nullptr, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1371,7 +1376,7 @@ void DeviceDensity::mix_spin_device(const int* iteration, const int* stopped) {
         d_gram_, depth_, iteration, d_coeff_, stopped);
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
         d_spin_residual_, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count,
-        0, 0, depth_, iteration, stopped);
+        depth_, 0, iteration, stopped);
     commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
         d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_,
         d_rho_spin_G_old_[0], d_rho_spin_G_old_[1], d_rho_G_old_,

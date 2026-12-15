@@ -21,9 +21,6 @@ namespace ATV {
 namespace cpu {
 namespace xc {
 
-struct XCOutput;
-XCOutput signed_lsda_endpoint(double majority, double minority);
-
 /// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation
 ///        (libxc XC_LDA_C_VWN_RPA, id 8), spin-polarized.
 ///

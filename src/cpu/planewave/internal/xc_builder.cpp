@@ -9,7 +9,7 @@
 ///   v_σ = vrho_σ − div[ 2 vσ_σσ ∇ρ_σ + vσ_αβ ∇ρ_σ̄ ].
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
-#include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/core/vwn5_endpoint.h"
 
 #include <algorithm>
 #include <cmath>
@@ -100,12 +100,11 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
     if (ra + rb < 1e-12)
         return result;
     if (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0)) {
-        const int majority = ra > 0 ? 0 : 1;
-        const auto point = cpu::xc::signed_lsda_endpoint(
-            input.rho[majority], input.rho[1 - majority]);
+        const auto point = electronic::internal::signed_lsda_point(
+            input.rho[0], input.rho[1]);
         result.energy = point.energy_density;
-        result.potential[majority] = point.vrho_alpha;
-        result.potential[1 - majority] = point.vrho_beta;
+        result.potential[0] = point.vrho_alpha;
+        result.potential[1] = point.vrho_beta;
         return result;
     }
     double aa = 0, ab = 0, bb = 0;

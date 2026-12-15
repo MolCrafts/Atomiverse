@@ -109,21 +109,10 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
         return;
     }
 
-    const bool swap = ra == 0;
-    const double first = swap ? rb : ra, second = swap ? ra : rb;
-    const double minority = fmin(0., swap ? ra_raw : rb_raw);
-    double va, vb, slope;
-    const double ec = electronic::internal::VwnSpin::correlation<true>(
-        first, second, va, vb, minority < 0 ? &slope : nullptr);
-    if (minority < 0)
-        va += minority * slope;
-    const double exchange = -cbrt(2.) * kCx;
-    const double ex_a = exchange * cbrt(first), ex_b = exchange * cbrt(second);
-    va += (4. / 3.) * ex_a;
-    vb += (4. / 3.) * ex_b;
-    exc_r[i] = ec + (first * ex_a + second * ex_b + minority * vb) / rho;
-    vxc_a[i] = swap ? vb : va;
-    vxc_b[i] = swap ? va : vb;
+    const auto point = electronic::internal::signed_lsda_point(ra_raw, rb_raw);
+    exc_r[i] = point.energy_density / rho;
+    vxc_a[i] = point.vrho_alpha;
+    vxc_b[i] = point.vrho_beta;
 }
 
 /// Stage 1: fixed grid of `kReduceBlocks` blocks, grid-stride over nr, one

@@ -229,17 +229,6 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
 
 using electronic::internal::VwnSpin;
 
-XCOutput signed_lsda_endpoint(double majority, double minority) {
-    XCOutput point{};
-    double exchange, potential, empty, correlation, slope;
-    slater_exchange(majority, 0, exchange, potential, empty);
-    correlation = majority * VwnSpin::correlation<true>(
-                                 majority, 0, point.vrho_alpha, point.vrho_beta, &slope);
-    point.energy_density = exchange + correlation + minority * point.vrho_beta;
-    point.vrho_alpha += potential + minority * slope;
-    return point;
-}
-
 // ── VWN-RPA correlation ─────────────────────────────────────────────────
 
 /// @brief RPA-parametrized VWN LDA correlation (libxc XC_LDA_C_VWN_RPA,

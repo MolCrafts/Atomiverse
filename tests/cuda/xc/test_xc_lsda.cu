@@ -4,8 +4,8 @@
 ///        functional `evaluate_xc(XCType::LSDA)` (Slater exchange + VWN5
 ///        correlation, rho < 1e-12 cutoff), and the fixed-tree `xc_energy`
 ///        reduction against a host Kahan sum.
+#include "atomiverse/core/vwn5_endpoint.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
-#include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -258,7 +258,7 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
         double rb = std::max(0.0, rho_b[i]);
         double ref_va = 0, ref_vb = 0, ref_exc = 0;
         if (ra + rb >= 1e-12 && (ra == 0 || rb == 0)) {
-            const auto point = ATV::cpu::xc::signed_lsda_endpoint(
+            const auto point = ATV::electronic::internal::signed_lsda_point(
                 ra + rb, std::min(rho_a[i], rho_b[i]));
             ref_va = ra == 0 ? point.vrho_beta : point.vrho_alpha;
             ref_vb = ra == 0 ? point.vrho_alpha : point.vrho_beta;
