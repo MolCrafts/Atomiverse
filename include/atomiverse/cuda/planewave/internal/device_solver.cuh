@@ -212,6 +212,12 @@ class DeviceBandSolver {
     /// @param ik k-point index (0-based).
     void load_ritz(int ik);
 
+    /// @brief Device pointer to the Ritz vectors stashed for one k-point.
+    /// @param point k-point index (0-based).
+    /// @return n_bands column-major bands of that point's sphere length,
+    ///         valid until the next `stash_ritz` or `upload_kpoints`.
+    /// @throws std::logic_error before `stash_ritz` or for an out-of-range
+    ///         point.
     const cufftDoubleComplex* cached_ritz(std::size_t point) const {
         if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_))
             throw std::logic_error("missing cached PW orbitals");
@@ -281,6 +287,9 @@ class DeviceBandSolver {
     void ensure_subspace_capacity(int ng, int cap);
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
+    /// Destroy every owned handle, buffer and stream; safe on a partially
+    /// constructed solver (destructor and constructor failure path).
+    void release() noexcept;
 
     int nx_, ny_, nz_, nr_;
     int n_bands_;

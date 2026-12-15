@@ -310,6 +310,8 @@ class PositionalReader {
         const auto core = token(row);
         require(core == "F" || core == "f" || core == ".FALSE."
                 || core == ".false.");
+        // The functional record is not interpreted: as for XML UPF, the
+        // XC functional is the method's (PWMethod::xc), never the file's.
         row = record();
         require(row.find('<') == row.npos);
         const auto valence = scalar<double>();

@@ -333,40 +333,47 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
                                    int n_bands, cudaStream_t stream)
     : nx_(fft_nx), ny_(fft_ny), nz_(fft_nz), nr_(fft_nx * fft_ny * fft_nz),
       n_bands_(n_bands), stream_(stream) {
-    if (!stream_) {
-        ATV_CUDA_CHECK(cudaStreamCreate(&stream_));
-        owns_stream_ = true;
+    // A throwing handle or allocation must not leak the ones created before
+    // it: release() tolerates partially constructed state.
+    try {
+        if (!stream_) {
+            ATV_CUDA_CHECK(cudaStreamCreate(&stream_));
+            owns_stream_ = true;
+        }
+        // FFTW plans in fft.cpp are (nz, ny, nx) with x fastest; match exactly.
+        check_cufft(cufftPlan3d(&fft_plan_, nz_, ny_, nx_, CUFFT_Z2Z),
+                    "cufftPlan3d");
+        check_cufft(cufftSetStream(fft_plan_, stream_), "cufftSetStream");
+        // Bound scratch independent of the Davidson subspace size. Reuse
+        // power-of-two batches for arbitrary correction counts and odd tails.
+        int dims[] = {nz_, ny_, nx_};
+        for (int batch : {2, 4}) {
+            if (n_bands_ < batch)
+                break;
+            auto& plan = batch == 2 ? pair_plan_ : quartet_plan_;
+            check_cufft(cufftPlanMany(&plan, 3, dims, nullptr, 1, nr_, nullptr, 1,
+                                      nr_, CUFFT_Z2Z, batch),
+                        "cufftPlanMany");
+            check_cufft(cufftSetStream(plan, stream_), "batched cufftSetStream");
+        }
+        check_cublas(cublasCreate(&blas_), "cublasCreate");
+        check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
+        check_cublas(cublasCreate(&blas_dev_), "cublasCreate device-pointer");
+        check_cublas(cublasSetPointerMode(blas_dev_, CUBLAS_POINTER_MODE_DEVICE),
+                     "cublasSetPointerMode");
+        check_cublas(cublasSetStream(blas_dev_, stream_),
+                     "cublasSetStream device-pointer");
+        check_cusolver(cusolverDnCreate(&solver_), "cusolverDnCreate");
+        check_cusolver(cusolverDnSetStream(solver_, stream_),
+                       "cusolverDnSetStream");
+        d_grid_ = device_alloc<cufftDoubleComplex>(
+            std::size_t(nr_) * (quartet_plan_ ? 4 : pair_plan_ ? 2 : 1));
+        d_nrm_ = device_alloc<double>(3 + n_bands_);
+        d_accept_ = device_alloc<int>(1);
+    } catch (...) {
+        release();
+        throw;
     }
-    // FFTW plans in fft.cpp are (nz, ny, nx) with x fastest; match exactly.
-    check_cufft(cufftPlan3d(&fft_plan_, nz_, ny_, nx_, CUFFT_Z2Z),
-                "cufftPlan3d");
-    check_cufft(cufftSetStream(fft_plan_, stream_), "cufftSetStream");
-    // Bound scratch independent of the Davidson subspace size. Reuse
-    // power-of-two batches for arbitrary correction counts and odd tails.
-    int dims[] = {nz_, ny_, nx_};
-    for (int batch : {2, 4}) {
-        if (n_bands_ < batch)
-            break;
-        auto& plan = batch == 2 ? pair_plan_ : quartet_plan_;
-        check_cufft(cufftPlanMany(&plan, 3, dims, nullptr, 1, nr_, nullptr, 1,
-                                  nr_, CUFFT_Z2Z, batch),
-                    "cufftPlanMany");
-        check_cufft(cufftSetStream(plan, stream_), "batched cufftSetStream");
-    }
-    check_cublas(cublasCreate(&blas_), "cublasCreate");
-    check_cublas(cublasSetStream(blas_, stream_), "cublasSetStream");
-    check_cublas(cublasCreate(&blas_dev_), "cublasCreate device-pointer");
-    check_cublas(cublasSetPointerMode(blas_dev_, CUBLAS_POINTER_MODE_DEVICE),
-                 "cublasSetPointerMode");
-    check_cublas(cublasSetStream(blas_dev_, stream_),
-                 "cublasSetStream device-pointer");
-    check_cusolver(cusolverDnCreate(&solver_), "cusolverDnCreate");
-    check_cusolver(cusolverDnSetStream(solver_, stream_),
-                   "cusolverDnSetStream");
-    d_grid_ = device_alloc<cufftDoubleComplex>(
-        std::size_t(nr_) * (quartet_plan_ ? 4 : pair_plan_ ? 2 : 1));
-    d_nrm_ = device_alloc<double>(3 + n_bands_);
-    d_accept_ = device_alloc<int>(1);
 }
 
 void DeviceBandSolver::free_tables() {
@@ -399,7 +406,9 @@ void DeviceBandSolver::free_tables() {
     bound_k_ = -1;
 }
 
-DeviceBandSolver::~DeviceBandSolver() {
+DeviceBandSolver::~DeviceBandSolver() { release(); }
+
+void DeviceBandSolver::release() noexcept {
     if (stream_)
         cudaStreamSynchronize(stream_);
     device_free(d_grid_);
