@@ -7,8 +7,7 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
-Wave 4 · 2026-12-15 · dev `17394b76f` · **58 open**. Rank 1 is already
-assigned. Rank 2 is the one independent continuation selected here.
+Wave 4 · 2026-12-15 · dev `17394b76f` · **56 open**. Ranks 1–2 are done.
 Ranks 3–6 remain in progress. Ranks 7–57 retain their order.
 Rank 58 adds atomic magnetization constraints. Both blocked stress efforts count once.
 PR #32, PW86PBE and positional NC-UPF v1 are complete on kept branches.
@@ -24,29 +23,6 @@ workflow judges speed. Document equations, cost and equivalence for new
 algorithms. Analytic tensors require zero strain fallback, full-SCF strain
 and rotation controls. QE paths default to `PW/src/` at `qe-7.6` (9f93dde).
 
-1. `pw-mp-density-boundary` (cpu, cuda) — PR #34, already continuing
-   `autodev/pw-mp-density-boundary` at `0dc3c6b61`. CPU ran 11.18x faster
-   than QE and CUDA ran 1.20x faster than CPU. Retain the signed LSDA
-   tangent, shared μ and joint residual ≤1e-9 within 250 steps. Time
-   `compare_cuda.py` on skew MP1 H₃ at reference and ±0.002 xx separately
-   with one rank and one thread per library. Include startup, FFT planning
-   and diagonalization workspace. Keep the independent free-energy slope.
-2. `pw-periodic-dispersion` (cpu, cuda) — PR #36, continue
-   `autodev/pw-periodic-dispersion` at `12566a8eb`. CPU ran 2.61x faster
-   than QE. CUDA ran 4.25x faster than QE and 1.63x faster than CPU.
-   Profile the full solve and isolate D3 image compaction, triangle
-   scheduling and coordination adjoints in CUDA internal `periodic_d3.cu`,
-   its header, existing unit and `regressions/pw/periodic-dispersion/`.
-   Leave #34's solver, FFT, density, virial and build files untouched.
-   QE `electrons.f90` calls `dftd3_pbc_dispersion`. `forces.f90` and
-   `stress.f90` call `dftd3_pbc_gdisp`. Re-pin via the branch's
-   `tools/qe_oracle/inputs/pw-periodic-dispersion/capture.py` and time
-   both public probes via `check.py` against live pins. Retain all 15
-   water, dense and hydrogen decks and the five dimer controls on one rank,
-   one OpenMP and one BLAS thread. Recover and archive the exact dimer
-   decks before claiming that comparison. Only the 15 primary inputs are
-   in the branch's qe-inputs directory. Require off and pair differences
-   within 1e-7 Ha, 1e-6 Ha/Bohr and 2e-5 eV/Å³ as well as the total gates.
 3. `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`
    at `a18c0949e`. CUDA was 1.03x faster than CPU. Recheck Si₂ and H₃
    separately and trace Davidson, occupation and final-state residency.
@@ -304,29 +280,50 @@ designed for the GPU; results must match the CPU path within tolerance, the
 CPU path is the reference. These delivered PRs miss the new CUDA gate, are
 back to draft, and continue on their branches (only CUDA speed is short):
 
-- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-15, wave 3, rank 2, attempt 2.
-  Continue PR #34 next wave on `autodev/pw-mp-density-boundary` at `0dc3c6b61`.
-  CPU ran 11.18x faster than QE 7.6. CUDA ran 1.20x faster than CPU,
-  below the target of 2.00x faster than CPU. Only CUDA speed remains open.
-  Retain skew MP1 H₃, both ±0.002 xx strains, signed LSDA derivatives
-  and joint convergence. Repeat `compare_cuda.py` on one rank and one
-  thread per library, including startup and checking each strain separately.
-  Profile FFT plans and diagonalization workspace in a fresh process.
+- `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`. CUDA 1.03x faster than CPU; needs 2x.
+- `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`. CUDA 1.19x faster than CPU; needs 2x. CPU 1.23x faster than QE.
+- `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`. CUDA 1.50x faster than CPU; needs 2x.
+- `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc`. CUDA 1.76x faster than CPU; needs 2x.
+
+PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
+
+## done
+
+- `pw-mp-density-boundary` (cpu, cuda) — 2026-12-15, wave 4, rank 1.
+  PR #34, kept branch `autodev/pw-mp-density-boundary` at `7d3af78a3`,
+  unmerged into `dev`. Accuracy was exact. CPU ran 11.71x faster than QE
+  7.6. CUDA ran 2.02x faster than CPU and 23.67x faster than QE.
+  - CUDA ran 1.59x faster than its optimization baseline. All 10 scoped
+    tests and live QE accuracy checks passed. Reusing Ewald derivatives
+    improved no deck, so the change was discarded. Reference CUDA took
+    0.220224 s, 2.11x faster than CPU and 23.97x faster than QE. The +xx
+    candidate ran only 1.93x faster than CPU. The worktree was clean.
+  - Tack `c-e6012725-8fa` — `JOB_STATE_SUCCEEDED` in
+    `/mdata/lijichen/molcrafts/.tack-autodev-runs/mp-boundary-both-opt2-a3r1`.
+  - Wave 3, attempt 2 at `0dc3c6b61`. CPU ran 11.18x faster than QE
+    and CUDA ran 1.20x faster than CPU.
   - Tack `pw-mp-density-boundary-cpu-cuda-simplify-r2` — `c-e460754b-a70`,
     `JOB_STATE_SUCCEEDED`, run `a158a4049a0543018761e34befe10cd3`.
   - Wave 2, attempt 1 at `bf48a6be2`. CPU ran 9.81x faster than QE
     and CUDA ran 1.11x faster than CPU.
   - Tack `pw-mp-density-boundary-cuda-simplify-a16` — `c-e3e139c3-caa`,
     `JOB_STATE_SUCCEEDED`, run `9ecd145417de4372aca4194f21c04e4f`.
-- `pw-device-synchronization` (cpu, cuda) — PR #35, `autodev/pw-device-synchronization`. CUDA 1.03x faster than CPU; needs 2x.
-- `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`. CUDA 1.19x faster than CPU; needs 2x. CPU 1.23x faster than QE.
-- `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`. CUDA 1.50x faster than CPU; needs 2x.
-- `pw-periodic-dispersion` (cpu, cuda) — PR #36, `autodev/pw-periodic-dispersion`. CUDA 1.63x faster than CPU; needs 2x.
-- `pw-nlcc` (cpu, cuda) — PR #33, `autodev/pw-nlcc`. CUDA 1.76x faster than CPU; needs 2x.
 
-PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
-
-## done
+- `pw-periodic-dispersion` (cpu, cuda) — 2026-12-15, wave 4, rank 2.
+  PR #36, kept branch `autodev/pw-periodic-dispersion` at `f6beb4b8f`,
+  unmerged into `dev`. Accuracy was exact. CPU ran 4.27x faster than QE
+  7.6. CUDA ran 3.93x faster than CPU and 16.78x faster than QE.
+  - Across seven optimization rounds CUDA ran 1.58x faster than baseline,
+    1.15x faster than baseline, 1.25x faster than baseline, 1.39x faster
+    than baseline, 1.01x faster than baseline, 1.29x faster than baseline
+    and 1.01x faster than baseline, respectively.
+  - All scoped tests and 23 accuracy cases passed. On the original 20
+    decks, unchanged CUDA ran 4.31x faster than CPU and 18.80x faster
+    than QE. The experiment ran 1.04x slower than baseline and was
+    discarded. The worktree was clean at `d46b7144d` after cleanup of
+    build and profiler output.
+  - Tack `c-17ddf899-1ad` — `JOB_STATE_SUCCEEDED` in
+    `/mdata/lijichen/molcrafts/.tack-autodev-runs/pw-periodic-dispersion-both-opt8-paired`.
 
 - `pw-nc-upf-v1` (cpu, cuda) — 2026-12-15, wave 3, rank 1.
   Kept branch `autodev/pw-nc-upf-v1` at `5f5026a01`, still unmerged.
@@ -722,6 +719,8 @@ Tack run directories are relative to `/mdata/lijichen/molcrafts/.tack-autodev-ru
   does not certify closed-form MP stress.
 
 ## blocked
+
+Wave 4 · 2026-12-15 · No new blocks or build-only backends.
 
 Wave 3 · 2026-12-15 · No new blocks or build-only backends.
 
