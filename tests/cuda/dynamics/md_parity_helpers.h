@@ -14,7 +14,6 @@
 ///        `expect_one_step_matches_cpu("<case>")` for the cases it owns.
 #pragma once
 
-#include "cuda/precision_helpers.h"
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -88,6 +87,7 @@
 #include "atomiverse/cuda/longrange/pme.cuh"
 #endif
 #include "cuda/dynamics/virial_demand.cuh"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::dynamics {
 
@@ -95,7 +95,8 @@ using namespace ATV;
 
 /// Relative tolerances of one case (scaled by 1 + |reference|).
 struct Tolerance {
-    double step; ///< After one step (summation order only in FP64).
+    double step; ///< After one step: summation order, plus storage rounding
+                 ///< in the reduced modes.
     double traj; ///< After the trajectory (order noise grows with time).
 };
 // A pair derivative amplifies primary-coordinate error by up to r^-12;
@@ -237,6 +238,10 @@ inline cpu::Frame chains(const Style& u = lj_style()) {
 
 /// One femtosecond in the engine's eV·Å·amu time unit (10.18 fs).
 inline constexpr double kFs = 1.0 / 10.180505;
+/// The 2 fs step of the constrained (SHAKE / RATTLE / SETTLE) cases.
+inline constexpr double kDt2fs = 2.0 * kFs;
+/// Hydrogen mass [amu].
+inline constexpr double kMassH = 1.008;
 /// LJ-unit charge of one elementary charge: qqr2e = 1 holds e²/(4πε₀) =
 /// 14.3996 eV·Å in the charge itself.
 inline const double kQ = std::sqrt(14.399645);
@@ -279,7 +284,7 @@ inline cpu::Frame water(const Style& u = lj_style()) {
     constexpr double a = 3.1, L = side * a;
     const double half = 0.5 * kDHH;
     const double h = std::sqrt(kDOH * kDOH - half * half);
-    const double m_o = 15.9994, m_h = 1.008, m_t = m_o + 2 * m_h;
+    const double m_o = 15.9994, m_h = kMassH, m_t = m_o + 2 * m_h;
     // Body frame with the centre of mass at the origin.
     const double yo = 2 * m_h * h / m_t;
     const std::array<std::array<double, 3>, 3> body = {
@@ -335,6 +340,11 @@ inline cpu::Frame water(const Style& u = lj_style()) {
 // angles (0 / 1), H-C-C-H torsions, LJ + charges with Amber exclusions.
 inline constexpr double kCC = 1.529, kCH = 1.09, kHCC = 1.9321; // 110.7 deg
 inline constexpr double kEthaneCut = 6.0, kEthaneAlpha = 0.3;
+/// Ethanes per box edge, lattice spacing [Å], atoms per molecule and the
+/// cubic box edge [Å] of `ethane()`.
+inline constexpr int kEthaneSide = 3, kEthaneAtoms = 8;
+inline constexpr double kEthaneLattice = 5.0;
+inline constexpr double kEthaneBox = kEthaneSide * kEthaneLattice;
 inline const std::vector<double> kEthBondK = {11.62, 14.74},
                                  kEthBondR0 = {kCC, kCH};
 inline const std::vector<double> kEthAngleK = {1.626, 1.431},
@@ -351,8 +361,9 @@ inline std::vector<LJTypeCoeff> ethane_lj() {
 /// small velocities (not constraint-consistent: the first step projects
 /// them). Tags equal rows: C1 C2 H1..H3 (on C1) H4..H6 (on C2).
 inline cpu::Frame ethane(const Style& u = lj_style()) {
-    constexpr int side = 3, n_m = side * side * side, per = 8, n = per * n_m;
-    constexpr double a = 5.0, L = side * a;
+    constexpr int side = kEthaneSide, n_m = side * side * side,
+                  per = kEthaneAtoms, n = per * n_m;
+    constexpr double a = kEthaneLattice, L = kEthaneBox;
     const double tp = M_PI - kHCC; // H tilt from the -C-C axis
     std::array<std::array<double, 3>, per> body{};
     body[0] = {-0.5 * kCC, 0.0, 0.0};
@@ -385,7 +396,7 @@ inline cpu::Frame ethane(const Style& u = lj_style()) {
                     f.span(kAtom_vx)[i] = 0.03 * std::sin(1.1 * i) / u.t;
                     f.span(kAtom_vy)[i] = 0.03 * std::cos(0.9 * i) / u.t;
                     f.span(kAtom_vz)[i] = 0.03 * std::sin(0.5 * i + 1.0) / u.t;
-                    f.span(kAtom_mass)[i] = s < 2 ? 12.011 : 1.008;
+                    f.span(kAtom_mass)[i] = s < 2 ? 12.011 : kMassH;
                     f.span(kAtom_tag)[i] = i;
                     f.span(kAtom_type)[i] = s < 2 ? 0 : 1;
                     f.span(kAtom_charge)[i] = u.q((s < 2 ? -0.18 : 0.06) * kQ);
@@ -467,11 +478,20 @@ inline const std::vector<int> kCvffN = {2, 3};
 /// SETTLE over every water of `water()` (tags 3k, 3k+1, 3k+2).
 template <typename Settle>
 Settle settle_waters(const Style& u) {
-    Settle settle{u.time(2.0 * kFs), kDOH, kDHH};
+    Settle settle{u.time(kDt2fs), kDOH, kDHH};
     for (int k = 0; k < 125; ++k)
         settle.add_water(3 * k, 3 * k + 1, 3 * k + 2);
     return settle;
 }
+
+/// Ethane constraint geometry that bounds the error a SHAKE / RATTLE
+/// projection adds to one FP32 step (see `constraint_error`).
+struct ConstraintGeometry {
+    double length = 0.0;    ///< Bound length [Å]; 0: no projection error.
+    int per_molecule = 0;   ///< Constraints per ethane.
+    int impulses = 0;       ///< Impulses per atom; 0: forces and velocities
+                            ///< are not projected (RATTLE).
+};
 
 struct Case {
     std::string name;
@@ -480,7 +500,41 @@ struct Case {
     std::function<void(cpu::md::MD&, const Style&)> cpu;
     std::function<void(cuda::md::MD&, const Style&)> gpu;
     Tolerance tol = kExact;
+    ConstraintGeometry constraint{};
 };
+
+/// Additive per-step errors on top of the relative `Tolerance`.
+struct ExtraError {
+    double velocity = 0.0;
+    double force = 0.0;
+    double virial = 0.0;
+};
+
+/// @brief Error a SHAKE / RATTLE projection adds to one step in the active
+///        precision mode; zero in double and mixed, where `mixed_t` is FP64.
+/// @param g The case's constraint geometry.
+/// @param want The CPU reference frame (gives the molecule count).
+/// @param u The active units style.
+/// @return The additive velocity, force and virial errors.
+inline ExtraError constraint_error(const ConstraintGeometry& g,
+                                   const cpu::Frame& want, const Style& u) {
+    ExtraError e;
+    if (g.length == 0.0)
+        return e;
+    // Each projected separation rounds two box-scale coordinates and stops
+    // at 64 ε in r².
+    const double dx = atv_test::tolerance<cuda::mixed_t>(
+        0, 2 * kEthaneBox + 64 * g.length);
+    // The bond force that moves a hydrogen by dx within one step.
+    const double bond_force = 2 * kMassH * dx / (kDt2fs * kDt2fs);
+    const int bonds = g.per_molecule * (want.nlocal() / kEthaneAtoms);
+    e.virial = bonds * g.length * bond_force;
+    // Every incident impulse carries the bond-force error; two half kicks
+    // turn it into velocity in the active time unit.
+    e.force = g.impulses * bond_force;
+    e.velocity = e.force * kDt2fs / (kMassH * u.t);
+    return e;
+}
 
 inline double cut_of(System s) {
     switch (s) {
@@ -776,7 +830,6 @@ inline std::vector<Case> cases() {
                            0.0, 0.0, u.time(80.0), u.time(kDt), 7u});
                    }});
     // Noise keyed on (seed, tag, step): only graph-vs-eager is meaningful.
-    constexpr double kDt2fs = 2.0 * kFs;
     out.push_back(
         {"ShakeXH", System::ethane,
          [](cpu::md::MD& s, const Style& u) {
@@ -791,7 +844,9 @@ inline std::vector<Case> cases() {
              cuda::md::FixShake c{u.time(kDt2fs)};
              c.constrain_bond(1, kCH);
              s.set_observer(std::move(c));
-         }});
+         },
+         kExact,
+         {kCH, 6, 3}});
     out.push_back(
         {"ShakeXHAngles", System::ethane,
          [](cpu::md::MD& s, const Style& u) {
@@ -808,7 +863,10 @@ inline std::vector<Case> cases() {
              c.constrain_bond(1, kCH);
              c.constrain_angle(1, ethane_hh());
              s.set_observer(std::move(c));
-         }});
+         },
+         kExact,
+         // H-H angle constraints couple both ends: twice the impulses.
+         {ethane_hh(), 12, 6}});
     for (bool rattle : {false, true}) {
         out.push_back({rattle ? "RattleNPTRamp" : "ShakeNPTRamp",
                        System::ethane,
@@ -861,7 +919,11 @@ inline std::vector<Case> cases() {
                                c.constrain_bond(1, kCH);
                                s.set_observer(std::move(c));
                            }
-                       }});
+                       },
+                       kExact,
+                       // RATTLE re-projects velocities: only the virial keeps
+                       // the error.
+                       {kCH, 6, rattle ? 0 : 3}});
     }
     // Constraints at a 2 fs step: rigid TIP3P through SETTLE, X-H bonds
     // (and, separately, rigid H-C-H angles) through RATTLE clusters.
@@ -1071,43 +1133,27 @@ inline void expect_one_step_matches_cpu(const std::string& name) {
         const cpu::Frame want = run_cpu(c, 1, u);
         const cpu::Frame got = run_cuda(c, 1, /*eager=*/false, u);
         ASSERT_GT(std::abs(want.meta.get(kEnergy)), 1e-8) << "vacuous energy";
-        double velocity_error = 0, force_error = 0, virial_error = 0;
-        if (name.starts_with("Shake") || name == "RattleNPTRamp") {
-            constexpr double dt = 2 * kFs;
-            const bool angles = name == "ShakeXHAngles";
-            const double length = angles ? ethane_hh() : kCH;
-            // Each projected separation rounds two 15 Å coordinates and stops at 64 ε in r².
-            const double dx =
-                atv_test::tolerance<cuda::mixed_t>(0, 2 * 15 + 64 * length);
-            const double bond_force = 2 * 1.008 * dx / (dt * dt);
-            const int bonds = (angles ? 12 : 6) * (want.nlocal() / 8);
-            virial_error = bonds * length * bond_force;
-            if (name.starts_with("Shake")) {
-                // Three incident impulses per atom; H-H angle constraints couple both ends.
-                force_error = (angles ? 6 : 3) * bond_force;
-                // Two half kicks convert the force error to velocity in the active time unit.
-                velocity_error = force_error * dt / (1.008 * u.t);
-            }
-        }
-        expect_same_state(got, want, c.tol.step, velocity_error, force_error,
-                          virial_error);
+        const ExtraError e = constraint_error(c.constraint, want, u);
+        expect_same_state(got, want, c.tol.step, e.velocity, e.force,
+                          e.virial);
     }
 }
 
 /// @brief One sweep cannot converge a CH3 cluster (three bonds through one
-///        carbon) to the integration precision floor or 1e-10: the CPU twin throws, the device raises the
-///        constraint fault and the run's retrieve throws.
+///        carbon) to the integration precision floor or 1e-10: the CPU twin
+///        throws, the device raises the constraint fault and the run's
+///        retrieve throws.
 template <class CpuFix, class CudaFix>
 void expect_unconverged_cluster_faults_like_cpu() {
     auto cpu_setup = [](cpu::md::MD& s, const Style&) {
-        s.set_integrator(cpu::md::VelocityVerlet{2.0 * kFs});
-        CpuFix fix{2.0 * kFs, CudaFix::default_tolerance(), 1};
+        s.set_integrator(cpu::md::VelocityVerlet{kDt2fs});
+        CpuFix fix{kDt2fs, CudaFix::default_tolerance(), 1};
         fix.constrain_bond(1, kCH);
         s.set_observer(std::move(fix));
     };
     auto cuda_setup = [](cuda::md::MD& s, const Style&) {
-        s.set_integrator(cuda::md::VelocityVerlet{2.0 * kFs});
-        CudaFix fix{2.0 * kFs, CudaFix::default_tolerance(), 1};
+        s.set_integrator(cuda::md::VelocityVerlet{kDt2fs});
+        CudaFix fix{kDt2fs, CudaFix::default_tolerance(), 1};
         fix.constrain_bond(1, kCH);
         s.set_observer(std::move(fix));
     };
