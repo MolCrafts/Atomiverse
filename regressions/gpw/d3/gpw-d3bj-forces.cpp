@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
@@ -34,7 +35,6 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 
@@ -145,7 +145,7 @@ int run() {
     // PBE-D3(BJ): s6=1, s8=0.7875, a1=0.4289, a2=4.4407 Bohr; CP2K CN form and
     // CP2K's 2 x R_CUTOFF pair cutoff (kD3Cp2kPairCutoffBohr).
     const cpu::gpw::D3Result d3 = cpu::gpw::dftd3_pbe_bj(
-        Zv, pos_bohr, cell_b, /*periodic=*/true, cpu::gpw::D3Params{},
+        Zv, pos_bohr, cell_b, /*periodic=*/true, dispersion::D3Params{},
         cpu::gpw::kD3Cp2kPairCutoffBohr, /*s6=*/1.0, /*s8=*/0.7875,
         /*a1=*/0.4289, /*a2=*/4.4407, /*cp2k_cn=*/true,
         /*calculate_c9=*/false);

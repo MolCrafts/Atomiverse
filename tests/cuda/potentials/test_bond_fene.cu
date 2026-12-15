@@ -24,13 +24,15 @@
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/potentials/energy_term_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
+// The LJ and FENE derivatives amplify pair-coordinate rounding in the 20 Å box.
 constexpr double kTolerance =
-    std::is_same_v<ATV::cuda::force_t, float> ? 5e-5 : 1e-11;
+    atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 20);
 constexpr double kBox = 20.0;
 const std::vector<double> kK = {30.0, 20.0}; // eV/Å²
 const std::vector<double> kR0 = {1.5, 1.6};  // Å

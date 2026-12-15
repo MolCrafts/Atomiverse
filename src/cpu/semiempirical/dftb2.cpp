@@ -22,11 +22,11 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
@@ -3590,7 +3590,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
         for (int a = 0; a < n_at; ++a) {
             const int zi = type[a];
-            if (!gpw::D3Params::supports_element(zi))
+            if (!dispersion::D3Params::supports_element(zi))
                 throw std::runtime_error(
                     "DFTB2 D3: element Z=" + std::to_string(zi)
                     + " is not in the in-tree D3 table (no fallback)");
@@ -3615,7 +3615,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         if (!(d3_cutoff > 0.0))
             throw std::runtime_error("DFTB2 D3: d3_cutoff must be positive");
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
-            Z, pos, cell, periodic, gpw::D3Params{},
+            Z, pos, cell, periodic, dispersion::D3Params{},
             d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
             /*cp2k_cn=*/false, /*calculate_c9=*/false);
 

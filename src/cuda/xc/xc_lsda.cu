@@ -258,26 +258,22 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
     vxc_b[i] = vb;
 }
 
+using EnergyReduce = cub::BlockReduce<double, kBlock>;
+
 /// Stage 1: fixed grid of `kReduceBlocks` blocks, grid-stride over nr, one
 /// partial per block. Threads past `nr` contribute the additive identity 0.
 __global__ void xc_energy_stage1(const double* __restrict__ rho_r,
                                  const double* __restrict__ exc_r, int nr,
                                  double* __restrict__ partials) {
-    __shared__ double s[kBlock];
+    __shared__ EnergyReduce::TempStorage storage;
     double acc = 0.0;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < nr;
          i += gridDim.x * blockDim.x)
         acc += rho_r[i] * exc_r[i];
 
-    s[threadIdx.x] = acc;
-    __syncthreads();
-    for (int stride = kBlock / 2; stride > 0; stride >>= 1) {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
+    const double sum = EnergyReduce(storage).Sum(acc);
     if (threadIdx.x == 0)
-        partials[blockIdx.x] = s[0];
+        partials[blockIdx.x] = sum;
 }
 
 /// Stage 1 collinear: Σ (ρ_α + ρ_β) ε_xc  (floors negatives like step_spin).
@@ -285,7 +281,7 @@ __global__ void xc_energy_spin_stage1(const double* __restrict__ rho_a,
                                       const double* __restrict__ rho_b,
                                       const double* __restrict__ exc_r, int nr,
                                       double* __restrict__ partials) {
-    __shared__ double s[kBlock];
+    __shared__ EnergyReduce::TempStorage storage;
     double acc = 0.0;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < nr;
          i += gridDim.x * blockDim.x) {
@@ -297,15 +293,9 @@ __global__ void xc_energy_spin_stage1(const double* __restrict__ rho_a,
             rb = 0.0;
         acc += (ra + rb) * exc_r[i];
     }
-    s[threadIdx.x] = acc;
-    __syncthreads();
-    for (int stride = kBlock / 2; stride > 0; stride >>= 1) {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
+    const double sum = EnergyReduce(storage).Sum(acc);
     if (threadIdx.x == 0)
-        partials[blockIdx.x] = s[0];
+        partials[blockIdx.x] = sum;
 }
 
 /// Stage 1: Σ (ρ_α V_xc^α + ρ_β V_xc^β) for e_xc_int_spin.
@@ -314,7 +304,7 @@ __global__ void xc_int_spin_stage1(const double* __restrict__ rho_a,
                                    const double* __restrict__ vxc_a,
                                    const double* __restrict__ vxc_b, int nr,
                                    double* __restrict__ partials) {
-    __shared__ double s[kBlock];
+    __shared__ EnergyReduce::TempStorage storage;
     double acc = 0.0;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < nr;
          i += gridDim.x * blockDim.x) {
@@ -324,31 +314,18 @@ __global__ void xc_int_spin_stage1(const double* __restrict__ rho_a,
         const double rb = rho_b[i];
         acc += ra * vxc_a[i] + rb * vxc_b[i];
     }
-    s[threadIdx.x] = acc;
-    __syncthreads();
-    for (int stride = kBlock / 2; stride > 0; stride >>= 1) {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
+    const double sum = EnergyReduce(storage).Sum(acc);
     if (threadIdx.x == 0)
-        partials[blockIdx.x] = s[0];
+        partials[blockIdx.x] = sum;
 }
 
 /// Stage 2: one block reduces exactly `kReduceBlocks` partials, applies dV.
 __global__ void xc_energy_stage2(const double* __restrict__ partials, double dV,
                                  double* __restrict__ out) {
-    __shared__ double s[kReduceBlocks];
-    const int t = threadIdx.x;
-    s[t] = partials[t];
-    __syncthreads();
-    for (int stride = kReduceBlocks / 2; stride > 0; stride >>= 1) {
-        if (t < stride)
-            s[t] += s[t + stride];
-        __syncthreads();
-    }
-    if (t == 0)
-        *out = s[0] * dV;
+    __shared__ EnergyReduce::TempStorage storage;
+    const double sum = EnergyReduce(storage).Sum(partials[threadIdx.x]);
+    if (threadIdx.x == 0)
+        *out = sum * dV;
 }
 
 } // namespace

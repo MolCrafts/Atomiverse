@@ -63,10 +63,9 @@ std::pair<std::string, double> one_trial(Trial trial) {
     }
     backend.sync();
     // The retrieve would rethrow a recorded fault; read x directly.
-    double x = 0.0;
-    EXPECT_EQ(
-        cudaMemcpy(&x, device.atoms.x, sizeof(double), cudaMemcpyDeviceToHost),
-        cudaSuccess);
+    cuda::pos_t x = 0;
+    EXPECT_EQ(cudaMemcpy(&x, device.atoms.x, sizeof(x), cudaMemcpyDeviceToHost),
+              cudaSuccess);
     optimizer.destroy({ctx, device});
     cudaFree(d_force);
     backend.shutdown();

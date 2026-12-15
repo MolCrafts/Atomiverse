@@ -11,14 +11,14 @@
 /// silently degrades to a different Hamiltonian. Supported today:
 /// restricted (nspin = 1) with fixed closed-shell occupations **or**
 /// metallic smearing (Fermi–Dirac / Gaussian / Methfessel–Paxton) and
-/// `XCType::LSDA` or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`);
+/// `XCType::LSDA` or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
 /// collinear UKS (`spin_polarized`, integer multiplicity) with the same XC set,
 /// fixed occupation **or** metallic smear with shared μ. Methfessel–Paxton
 /// corrections admit signed quasi-occupations outside the probability range.
 /// Restricted smear forces and restricted smear cell stress are on
 /// device; collinear LSDA/PBE-family spin forces (fixed-occ **and** smear)
 /// and spin cell stress (fixed-occ or fractional occupations) are
-/// supported. Gamma RKS fixed/FD LSDA/PBE-family uses one certified final-band ensemble
+/// supported. Gamma RKS/UKS fixed/FD LSDA/PBE-family uses one certified final-band ensemble
 /// for closed-form force/stress assembly and one nested device publication.
 /// Cold radial/Ewald setup remains host work. Other cell-stress paths use
 /// frozen-density NSCF strain differences, with both strained spin spectra
@@ -38,6 +38,7 @@
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/internal/solve_key.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/driver/driver.cuh"
@@ -54,6 +55,10 @@ namespace ATV::cpu::pw::internal {
 struct PWSetup;
 struct PWWorkspace;
 } // namespace ATV::cpu::pw::internal
+
+namespace ATV::cuda::pw::internal {
+class PeriodicD3;
+} // namespace ATV::cuda::pw::internal
 
 namespace ATV {
 namespace cuda {
@@ -83,18 +88,26 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
     /// @brief Exchange–correlation functional. Device paths accept LSDA and
-    ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE); `run()` throws
+    ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
-    /// @brief Optional Grimme D2 constants in potential order [atomic units].
-    const std::optional<ATV::electronic::LondonD2> london;
+    /// @brief Geometry-only dispersion correction (`std::monostate`: none),
+    ///        evaluated on the device. It adds to the energy, forces and
+    ///        stress of every SCF, never to the density; `pw::D3` requires
+    ///        `XCType::PBE`.
+    const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
+    /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
+    ///        at least the automatic base extents. Zeros select automatic
+    ///        sizing with additional XC padding.
+    std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///
-    /// This is the SCF (outer) tolerance only. The device block-Davidson
-    /// band solve uses the same fixed residual threshold as the CPU solver
-    /// and does not read this member.
+    /// The device block-Davidson band solve stops at the same band residual
+    /// norm the CPU solver uses, `cpu::pw::internal::band_residual_target`
+    /// (0.1·tol [Ha]); the restricted smeared SCF starts it looser and
+    /// tightens it to that target (`BandTolerance`), as on the CPU.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
@@ -125,12 +138,12 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel.
-    /// @param dispersion Optional periodic D2 interaction [atomic units].
+    /// @param dispersion Dispersion term; default none.
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       std::optional<ATV::electronic::LondonD2> dispersion = std::nullopt);
+       ATV::pw::Dispersion dispersion = {});
     ~PW() override;
     /// @brief Move an unattached method; a live Runtime binding rejects moves.
     PW(PW&&);
@@ -152,7 +165,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @param frame Atom positions [Å], types (Z), and simulation cell.
     /// @return Owned `PWResult` (valid until the next `run()`).
     /// @throws std::invalid_argument for an `xc` outside LSDA and the pure
-    ///         PBE family (PBE, PBEsol, RevPBE, RPBE), multiplicity without
+    ///         PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE), multiplicity without
     ///         spin, `degauss ≤ 0` with smear, non-positive
     ///         `tol`/`mix_beta`, `pulay_depth < 1`, `max_iter < 1`,
     ///         incompatible n_elec/multiplicity parity, or (restricted fixed
@@ -172,13 +185,9 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
     PWResult& forces(cpu::Frame& frame);
-    /// @brief Publish energy, forces and extensive virial from one solve.
-    /// @param frame Geometry and results in the Frame's unit style.
-    /// @return Owned result with energy in Ry and Ha.
-    PWResult& forces_and_stress(cpu::Frame& frame);
 
     /// @brief One reference SCF plus six-component cell stress.
-    ///        Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family use
+    ///        Gamma RKS/UKS FD and nonempty fixed LSDA/PBE-family use
     ///        certified unstrained final bands and closed-form assembly.
     ///        UKS checks the orbital XC domain; finite floor/cap domains use
     ///        the existing numerical epilogue after the two spin band solves.
@@ -218,7 +227,6 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     void validate_components() const override {}
 
   private:
-    PWResult& publish_forces_(cpu::Frame& frame, bool with_stress);
     void validate_members() const;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
@@ -226,13 +234,26 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     prepare_(const cpu::Frame& geometry, cpu::pw::internal::PWSetup& problem,
              cpu::pw::internal::PWWorkspace& workspace) const;
     enum class DerivativePublication { ordinary, device_committed };
-    DerivativePublication evaluate_(
-        const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
-        cpu::pw::internal::PWWorkspace& workspace,
-        const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
-        cuda::Frame& frame, int budget,
-        std::vector<std::array<double, 3>>* forces_out,
-        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr);
+    DerivativePublication
+    evaluate_(const cpu::Frame& geometry,
+              const cpu::pw::internal::PWSetup& problem,
+              cpu::pw::internal::PWWorkspace& workspace,
+              const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
+              cuda::Frame& frame, int budget,
+              std::vector<std::array<double, 3>>* forces_out,
+              std::array<double, 6>* stress_out,
+              cuda::Frame* force_target = nullptr, bool* stress_kept = nullptr);
+    /// @brief The SCF and its electronic derivatives (`evaluate_` without
+    ///        the dispersion term).
+    DerivativePublication
+    evaluate_electronic_(const cpu::Frame& geometry,
+                         const cpu::pw::internal::PWSetup& problem,
+                         cpu::pw::internal::PWWorkspace& workspace,
+                         const std::array<int, 2>& spin_occupations,
+                         cuda::Context& ctx, cuda::Frame& frame, int budget,
+                         std::vector<std::array<double, 3>>* forces_out,
+                         std::array<double, 6>* stress_out,
+                         cuda::Frame* force_target, bool* stress_kept);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);
@@ -240,6 +261,16 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     bool built_ = false;
     PWResult result_;
     std::unique_ptr<PwLoopState> loop_;
+    /// @brief Closed-form cell stress σ [eV/Å³] assembled with the last
+    ///        standalone `forces()` from the same final ensemble; `stress()`
+    ///        at an equal `SolveKey` returns it instead of another SCF.
+    struct CachedStress {
+        cpu::pw::internal::SolveKey key;
+        std::array<double, 6> sigma;
+    };
+    std::optional<CachedStress> cached_stress_;
+    /// @brief Device D3 buffers, kept across calls (null without D3).
+    std::unique_ptr<internal::PeriodicD3> d3_;
 };
 
 } // namespace pw

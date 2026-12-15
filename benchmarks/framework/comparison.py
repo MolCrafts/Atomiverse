@@ -5,12 +5,12 @@ from __future__ import annotations
 import re
 import statistics
 
+import numpy as np
+
 from .specification import Bundle, Cell
 
 
 def compare_values(actual: object, reference: object, atol: float, rtol: float) -> dict:
-    import numpy as np
-
     try:
         raw_a, raw_b = np.asarray(actual), np.asarray(reference)
         if raw_a.dtype.kind not in "fiu" or raw_b.dtype.kind not in "fiu":

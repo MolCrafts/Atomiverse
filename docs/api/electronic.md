@@ -27,13 +27,17 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::xc::XCType
 
+::: ATV::cpu::xc::has_pbe_correlation
+
+::: ATV::electronic::ExchangeEnhancement
+
 ::: ATV::cpu::pw::PW
 
-::: ATV::cpu::pw::PW::forces_and_stress
+::: ATV::pw::Dispersion
 
-::: ATV::cuda::pw::PW::forces_and_stress
+::: ATV::pw::D3
 
-::: ATV::electronic::LondonD2
+::: ATV::pw::D3Damping
 
 ::: ATV::cpu::gpw::GpwDft
 

@@ -39,6 +39,8 @@ int cuda_unavailable(const std::string& representation) {
 #endif
 
 XCType functional(const std::string& name) {
+    if (name == "PW86PBE")
+        return XCType::PW86PBE;
     if (name == "PBE")
         return XCType::PBE;
     if (name == "PBEsol")
@@ -77,12 +79,7 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
              int expected_electrons, const char* record = "ATV_PERIODIC_RESULT",
              int expected_kpoints = 0,
              std::span<const std::array<double, 4>> reference_quadrature = {}) {
-    const auto& force_result = [&]() -> const auto& {
-        if constexpr (requires { method.forces_and_stress(frame); })
-            return method.forces_and_stress(frame);
-        else
-            return method.forces(frame);
-    }();
+    const auto& force_result = method.forces(frame);
     if (!force_result.converged)
         throw std::runtime_error("Force SCF did not converge");
     const double e = energy(force_result);
@@ -92,7 +89,6 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
 
     if constexpr (std::is_same_v<std::remove_cvref_t<decltype(force_result)>,
                                  cpu::pw::PWResult>) {
-        std::cout << "ATV_PW_ITERATIONS " << force_result.iterations << '\n';
         require_close(force_result.n_elec_occ, expected_electrons, 1e-8,
                       "Incorrect occupied electron count");
         if (method.smearing == electronic::Smearing::none) {
@@ -181,16 +177,7 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     for (std::size_t i = 0; i < forces.size(); ++i)
         forces[i] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
                      frame.span(kAtom_fz)[i]};
-    const auto sigma = [&] {
-        if constexpr (requires { method.forces_and_stress(frame); }) {
-            std::array<double, 6> stress;
-            for (int lane = 0; lane < 6; ++lane)
-                stress[lane] = frame.meta.get(kStress)[lane] / frame.box.volume();
-            return stress;
-        } else {
-            return method.stress(frame);
-        }
-    }();
+    const auto sigma = method.stress(frame);
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
     if constexpr (requires { method.last_result().k_frac; }) {
@@ -251,8 +238,7 @@ int main() {
             frame.span(kAtom_y)[i] = y;
             frame.span(kAtom_z)[i] = z;
         }
-        if (representation == "pw" || representation == "pw.cuda"
-            || representation == "pw.d2" || representation == "pw.cuda.d2") {
+        if (representation == "pw" || representation == "pw.cuda") {
             const double cutoff = std::stod(cutoff_token);
             int expected_electrons = 0, extra_bands = 0;
             int fermi_dirac = 0, n_potentials = 0;
@@ -280,7 +266,12 @@ int main() {
                     throw std::invalid_argument("Expected gth or upf provider");
                 }
             }
+            // PW.fft_grid: the deck's explicit nr1/nr2/nr3, or 0 0 0 for
+            // automatic sizing.
+            std::array<int, 3> fft_grid{};
+            std::cin >> fft_grid[0] >> fft_grid[1] >> fft_grid[2];
             auto run_pw = [&](auto& method) {
+                method.fft_grid = fft_grid;
                 method.spin_polarized = spin != 0;
                 method.multiplicity = spin + 1;
                 if (fermi_dirac)
@@ -295,23 +286,14 @@ int main() {
                     2 * cpu::pw::qe_units::rydberg_to_ev, 6, spin,
                     expected_electrons);
             };
-            std::optional<electronic::LondonD2> london;
-            if (representation.ends_with(".d2")) {
-                double scale, radius;
-                std::cin >> scale >> radius;
-                std::vector<electronic::LondonD2::Species> species(n_potentials);
-                for (auto& item : species)
-                    std::cin >> item.c6_ry_bohr6 >> item.radius_bohr;
-                london.emplace(scale, radius, species);
-            }
-            if (representation == "pw" || representation == "pw.d2") {
+            if (representation == "pw") {
                 cpu::pw::PW method{std::move(potentials), cutoff, 1,
-                                   functional(xc), std::move(london)};
+                                   functional(xc)};
                 run_pw(method);
             } else {
 #ifdef ATV_HAS_CUDA
                 cuda::pw::PW method{std::move(potentials), cutoff, 1,
-                                    functional(xc), std::move(london)};
+                                    functional(xc)};
                 run_pw(method);
 #else
                 return cuda_unavailable(representation);

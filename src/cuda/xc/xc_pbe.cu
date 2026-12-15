@@ -1,6 +1,6 @@
 /// @file cuda/xc/xc_pbe.cu
 /// @brief Device PBE-family exchange and PW92-based gradient correlation.
-///        The shared model parameters select PBE, PBEsol, revPBE or RPBE;
+///        The shared model parameters select PBE, PBEsol, revPBE, RPBE or PW86PBE;
 ///        restricted and collinear paths share the exchange implementation.
 ///
 /// NUMERICAL PARITY CONTRACT (device vs CPU, per grid point):
@@ -33,8 +33,6 @@ constexpr int kBlock = ::ATV::cuda::kDefaultBlock; // 256
 __device__ constexpr double kPi = 3.14159265358979323846;
 __device__ constexpr double kRhoMin = 1e-12;      // total density cutoff
 __device__ constexpr double kSpinDensMin = 1e-15; // per-spin density floor
-// Slater exchange constant C_x = (3/4)(3/π)^{1/3}.
-__device__ constexpr double kCx = 0.7385587663820224;
 // PBE correlation: H = γ φ³ ln{1 + (β/γ) t² (1+At²)/(1+At²+A²t⁴)}.
 __device__ constexpr double kGamma = 0.031090690869654895034; // (1 − ln2)/π²
 // PW92 paramagnetic parameter row (Table I, ζ = 0) — the only channel that
@@ -92,54 +90,7 @@ pw92_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
     vc_a = ec - (rs / 3.0) * decP_drs;
 }
 
-/// PBE exchange for one spin channel — verbatim `pbe_exchange_spin(rho_s,
-/// sigma_ss, …)` with shared μ/κ and rational or RPBE exponential form.
-__device__ __forceinline__ void pbe_exchange_spin(double rho_s, double sigma_ss,
-                                                  double& ex_s, double& vrho_s,
-                                                  double& vsigma_ss,
-                                                  PbeParameters parameters) {
-    // Transcribed empty-spin early-return. Behind the caller's ρ < 1e-12
-    // floor it is unreachable (ρ/2 < kRhoMin·0.5 ⇔ ρ < kRhoMin), matching
-    // the CPU where the outer XCBuilder floor fires first.
-    if (rho_s < kRhoMin * 0.5) {
-        ex_s = 0.0;
-        vrho_s = 0.0;
-        vsigma_ss = 0.0;
-        return;
-    }
-
-    const double Cx_spin = pow(2.0, 1.0 / 3.0) * kCx;
-
-    const double rs43 = pow(rho_s, 4.0 / 3.0);
-    const double ex_lda = -Cx_spin * rs43; // per volume
-
-    const double kf = pow(6.0 * kPi * kPi, 1.0 / 3.0) * pow(rho_s, 1.0 / 3.0);
-    const double grad = sqrt(fmax(sigma_ss, 0.0));
-    const double s = grad / (2.0 * kf * rho_s);
-    const double s2 = s * s;
-
-    double Fx, dFx_ds2;
-    if (parameters.exponential) {
-        const double expm = exp(-parameters.mu * s2 / parameters.kappa);
-        Fx = 1.0 + parameters.kappa * (1.0 - expm);
-        dFx_ds2 = parameters.mu * expm;
-    } else {
-        const double denom = 1.0 + parameters.mu * s2 / parameters.kappa;
-        Fx = 1.0 + parameters.kappa - parameters.kappa / denom;
-        dFx_ds2 = parameters.mu / (denom * denom);
-    }
-
-    ex_s = ex_lda * Fx;
-
-    const double ds2_drho = -(8.0 / 3.0) * s2 / rho_s;
-    const double kf2_fac =
-        4.0 * pow(6.0 * kPi * kPi, 2.0 / 3.0) * pow(rho_s, 8.0 / 3.0);
-    const double ds2_dsigma = 1.0 / kf2_fac;
-
-    const double dex_lda_drho = -(4.0 / 3.0) * Cx_spin * pow(rho_s, 1.0 / 3.0);
-    vrho_s = dex_lda_drho * Fx + ex_lda * dFx_ds2 * ds2_drho;
-    vsigma_ss = ex_lda * dFx_ds2 * ds2_dsigma;
-}
+using ATV::electronic::internal::gga_exchange_spin;
 
 /// PBE H gradient correction at ζ = 0 — `pbe_correlation(...)` with φ = 1
 /// exactly (φ(0) = ½(pow(1,2/3)+pow(1,2/3)) = 1 in IEEE) and the dφ/dρ_σ
@@ -237,7 +188,7 @@ xc_pbe_kernel(const double* __restrict__ rho_r, double* __restrict__ gx_r,
 
     // PBE-family exchange, both spin channels identical.
     double ex_s, vrho_x, vsig_x;
-    pbe_exchange_spin(ra, sig4, ex_s, vrho_x, vsig_x, parameters);
+    gga_exchange_spin(ra, cbrt(ra), sig4, ex_s, vrho_x, vsig_x, parameters);
     const double ex_pbe = (ex_s + ex_s) / rho; // (ex_a + ex_b)/ρ, per electron
 
     // PW92 LSDA correlation base (NOT VWN5 — see xc_functional.cpp).
@@ -532,8 +483,8 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     // PBE exchange per spin (per volume).
     double ex_a, vrho_x_a, vsig_x_aa;
     double ex_b, vrho_x_b, vsig_x_bb;
-    pbe_exchange_spin(ra, saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
-    pbe_exchange_spin(rb, sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
+    gga_exchange_spin(ra, cbrt(ra), saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
+    gga_exchange_spin(rb, cbrt(rb), sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
     const double ex_pbe = (ex_a + ex_b) / rtot;
 
     // PW92 LSDA base + PBE H (full ζ).
@@ -580,20 +531,19 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;
-    if (policy == SpinDensityPolicy::PositivePart) {
-        xc_pbe_spin_kernel<SpinDensityPolicy::PositivePart>
+    const auto launch = [&]<SpinDensityPolicy Policy>() {
+        xc_pbe_spin_kernel<Policy>
             <<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
                 d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
                 d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr, parameters);
-    } else if (policy == SpinDensityPolicy::RawFunctional) {
-        xc_pbe_spin_kernel<SpinDensityPolicy::RawFunctional>
-            <<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-                d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
-                d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr, parameters);
-    } else {
+    };
+    if (policy == SpinDensityPolicy::PositivePart)
+        launch.operator()<SpinDensityPolicy::PositivePart>();
+    else if (policy == SpinDensityPolicy::RawFunctional)
+        launch.operator()<SpinDensityPolicy::RawFunctional>();
+    else
         throw std::invalid_argument(
             "xc_pbe_spin_grid: unsupported density policy");
-    }
 }
 
 } // namespace xc

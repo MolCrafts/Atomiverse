@@ -121,11 +121,17 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p,
     for (int b = 0; b < 3; ++b)
         for (int i = 0; i < ng; ++i)
             answer[b * ng + i] = g.ekin[i] * c[b * ng + i];
+    // Production interpolates R_l on the dq grid (radial_table.h); use the
+    // same tabulated values so this contraction checks only the D algebra.
     std::vector<ProjectorCartesianJet> jets(np * ng);
-    for (int j = 0; j < np; ++j)
-        for (int i = 0; i < ng; ++i)
-            jets[j * ng + i] =
-                nc_projector_cartesian_jet(d, j, g.g[i] + g.kvec);
+    for (int j = 0; j < np; ++j) {
+        RadialTable radial(
+            [&d, j](AccReal q) { return nc_projector_radial_jet(d, j, q); });
+        for (int i = 0; i < ng; ++i) {
+            const Vec3 q = g.g[i] + g.kvec;
+            jets[j * ng + i] = radial(q.norm()).cartesian(d.kb[j].l, q);
+        }
+    }
     const AccReal pref = 4 * M_PI / std::sqrt(p.ions.vol_bohr);
     for (const auto& atom : p.ions.positions) {
         std::vector<std::array<std::vector<C>, 5>> beta(np);

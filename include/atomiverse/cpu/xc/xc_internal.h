@@ -2,8 +2,8 @@
 /// @brief Private declarations shared across the native XC translation units.
 ///
 /// This header is internal to the native exchange-correlation engine
-/// (`xc_functional.cpp` + `xc_gga.cpp`). It is NOT facade-public: only the
-/// XC engine sources and the libxc-parity tests include it. The public XC
+/// (`xc_functional.cpp` + `xc_gga.cpp`). It is NOT facade-public: the PW grid,
+/// XC engine sources and libxc-parity tests include it. The public XC
 /// scalar surface (`evaluate_xc`) and built-in batched provider live in
 /// `xc_functional.h`; the extension contract is `electronic/xc_functional.h`.
 ///
@@ -26,6 +26,18 @@
 namespace ATV {
 namespace cpu {
 namespace xc {
+
+/// @brief Evaluate whole SIMD batches of restricted PBE in atomic units.
+/// @param n Number of points in each array.
+/// @param rho Total density [Bohr^-3].
+/// @param grad Cartesian density gradients [Bohr^-4].
+/// @param energy Energy density [Ha/Bohr^3].
+/// @param potential Density derivative [Ha].
+/// @param flux Cartesian gradient derivatives [Ha Bohr].
+/// @return Points written, leaving the scalar tail to the caller.
+int restricted_pbe_batches(int n, const double* rho,
+                           const double* const grad[3], double* energy,
+                           double* potential, double* const flux[3]);
 
 /// @brief Parameter set for one channel of a VWN Pade-approximant
 ///        correlation functional (paramagnetic / ferromagnetic /

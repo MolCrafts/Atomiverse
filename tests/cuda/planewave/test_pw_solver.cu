@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
 #include <gtest/gtest.h>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -96,12 +97,6 @@ void expect_forces_reaches_empty_frame_gate(cuda::pw::PW& method,
 
 } // namespace
 
-TEST(PW, ConstructorRejectsMissingLondonSpecies) {
-    const electronic::LondonD2 model(1, 10, {{2, 2}, {8, 3}});
-    EXPECT_THROW((cuda::pw::PW{make_supported().potentials, 6, 1,
-                               cpu::xc::XCType::PBE, model}), std::invalid_argument);
-}
-
 TEST(PW, ConstructorDefaultsXcToPbe) {
     cuda::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(
                         molrs::Element::H, "GTH-PBE-q1")},
@@ -111,6 +106,30 @@ TEST(PW, ConstructorDefaultsXcToPbe) {
     // code computes the same functional on both backends. PBE has a device
     // path, so the default is runnable — no throw to assert here.
     EXPECT_EQ(pw.xc, cpu::xc::XCType::PBE);
+}
+
+TEST(PW, ConstructorRejectsD3WithoutPbe) {
+    auto potentials = [] {
+        return std::vector<
+            std::shared_ptr<const electronic::NormConservingPotential>>{
+            std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H,
+                                                          "GTH-PBE-q1")};
+    };
+    const pw::D3 d3{pw::D3Damping::zero, true};
+    EXPECT_THROW(cuda::pw::PW(potentials(), 30.0, 1, cpu::xc::XCType::LSDA, d3),
+                 std::invalid_argument);
+    cuda::pw::PW method(potentials(), 30.0, 1, cpu::xc::XCType::PBE, d3);
+    cuda::pw::PW moved(std::move(method));
+    EXPECT_TRUE(std::holds_alternative<pw::D3>(moved.dispersion));
+}
+
+TEST(PW, ConstructorPreservesExplicitFftGridOnMove) {
+    auto method = make_supported();
+    EXPECT_EQ(method.fft_grid, (std::array<int, 3>{}));
+    const std::array<int, 3> grid{60, 64, 72};
+    method.fft_grid = grid;
+    cuda::pw::PW moved(std::move(method));
+    EXPECT_EQ(moved.fft_grid, grid);
 }
 
 TEST(PW, LastResultIsEmptyBeforeFirstRun) {
@@ -131,9 +150,9 @@ TEST(PW, RunRejectsUnsupportedXc) {
 // validation, restricted and collinear, without an SCF or device work.
 TEST(PW, RunRejectsNonPositiveTolForEverySupportedXc) {
     auto frame = make_h_atom();
-    for (const auto xc :
-         {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
-          cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE})
+    for (const auto xc : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
+                          cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
+                          cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE})
         for (const bool spin : {false, true}) {
             auto pw = make_supported(xc);
             pw.spin_polarized = spin;
@@ -247,7 +266,7 @@ TEST(PW, StressRejectsOddElectronCountWithFixedRestrictedOccupations) {
 
 // Smeared stress is supported, but invalid thermal widths must still fail
 // before CUDA setup, restricted and collinear.
-TEST(PW, StressRejectsZeroDegaussWithSmearing) {
+TEST(PW, StressRejectsInvalidDegaussWithSmearing) {
     {
         auto frame = make_h2_cubic(6.0);
         auto method = make_cheap_lsda();
@@ -268,6 +287,8 @@ TEST(PW, StressRejectsZeroDegaussWithSmearing) {
             pw.smearing = smear;
             pw.degauss = 0;
             EXPECT_THROW(pw.stress(frame), std::invalid_argument);
+            EXPECT_THROW(pw.stress(frame), std::invalid_argument);
+            pw.degauss = std::numeric_limits<double>::infinity();
             EXPECT_THROW(pw.stress(frame), std::invalid_argument);
         }
         EXPECT_EQ(pw.last_result().iterations, 0);
