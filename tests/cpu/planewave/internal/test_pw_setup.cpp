@@ -28,6 +28,15 @@ namespace {
 namespace pwt = atv_test::planewave;
 } // namespace
 
+TEST(RadialShells, ConstructorSharesOnlyIdenticalMagnitudes) {
+    GVectorList modes;
+    const double adjacent = std::nextafter(1., 2.);
+    modes.g = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, adjacent}};
+    const RadialShells shells(modes.g);
+    EXPECT_EQ(shells.radii, (std::vector<AccReal>{0., 1., adjacent}));
+    EXPECT_EQ(shells.index, (std::vector<std::size_t>{0, 1, 1, 1, 2}));
+}
+
 TEST(FrozenCore, PrepareNormalizesZeroModeAndInterpolatesSincDerivative) {
     auto radial = std::make_shared<NcPotentialData>();
     radial->r = {0, 1, 2};
@@ -40,7 +49,7 @@ TEST(FrozenCore, PrepareNormalizesZeroModeAndInterpolatesSincDerivative) {
     EXPECT_TRUE(core.density.empty());
     radial->rho_core = {0, .75, 0};
     core.prepare(modes, species, 8);
-    EXPECT_EQ(core.shell, (std::vector<int>{0, 1, 1}));
+    EXPECT_EQ(core.shell, (std::vector<std::size_t>{0, 1, 1}));
     EXPECT_NEAR(core.value[0][0] * 8, 4 * M_PI, 1e-12);
     const double magnitude = 1.005;
     const double sinc = std::sin(magnitude) / magnitude;

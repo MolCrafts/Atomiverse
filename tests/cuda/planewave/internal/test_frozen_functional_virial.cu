@@ -165,15 +165,6 @@ TEST(LocalRadialSamples, TransformMatchesCpuAtOriginAndAcrossMeshParity) {
     }
 }
 
-TEST(RadialShells, ConstructorSharesOnlyIdenticalMagnitudes) {
-    ATV::cpu::pw::internal::GVectorList modes;
-    const double adjacent = std::nextafter(1., 2.);
-    modes.g = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, adjacent}};
-    const d::RadialShells shells(modes);
-    EXPECT_EQ(shells.radii, (std::vector<double>{0., 1., adjacent}));
-    EXPECT_EQ(shells.index, (std::vector<std::size_t>{0, 1, 1, 1, 2}));
-}
-
 TEST(FrozenFunctionalVirial, SumFrozenTermsMatchesCpuCoreAcrossTiles) {
     namespace host = ATV::cpu::pw::internal;
     constexpr int count = 32771;

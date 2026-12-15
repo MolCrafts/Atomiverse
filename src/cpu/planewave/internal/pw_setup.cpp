@@ -30,11 +30,25 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
 namespace pw {
 namespace internal {
+
+RadialShells::RadialShells(std::span<const Vec3> vectors, Vec3 shift) {
+    std::unordered_map<AccReal, std::size_t> shells;
+    index.reserve(vectors.size());
+    for (const auto& g : vectors) {
+        const AccReal radius = (g + shift).norm();
+        const auto [it, inserted] = shells.try_emplace(radius, radii.size());
+        if (inserted)
+            radii.push_back(radius);
+        index.push_back(it->second);
+    }
+}
 
 void FrozenCore::prepare(
     const GVectorList& modes,
@@ -46,12 +60,10 @@ void FrozenCore::prepare(
         return;
     if (modes.g.empty() || !std::isfinite(volume) || volume <= 0)
         throw std::invalid_argument("PW NLCC: invalid density grid or volume");
-    std::map<AccReal, int> shells;
-    shell.reserve(modes.g.size());
-    for (const auto& vector : modes.g) {
-        const auto entry = shells.try_emplace(vector.norm(), shells.size());
-        shell.push_back(entry.first->second);
-    }
+    RadialShells shells(modes.g);
+    shell = std::move(shells.index);
+    const auto& radii = shells.radii;
+    const auto largest = *std::max_element(radii.begin(), radii.end());
     density.resize(shell.size());
     radial_over_q.resize(shell.size());
     value.resize(species.size());
@@ -70,7 +82,7 @@ void FrozenCore::prepare(
         if (count % 2 == 0)
             --count;
         std::vector<AccReal> integrand(count);
-        std::vector<AccReal> table(std::size_t(shells.rbegin()->first / dq) + 4);
+        std::vector<AccReal> table(std::size_t(largest / dq) + 4);
         for (std::size_t sample = 0; sample < table.size(); ++sample) {
             for (std::size_t index = 0; index < count; ++index) {
                 const auto radius = nc.r[index];
@@ -83,9 +95,10 @@ void FrozenCore::prepare(
             table[sample] =
                 4 * std::numbers::pi * nc.integrate_radial(integrand) / volume;
         }
-        value[kind].resize(shells.size());
-        derivative[kind].resize(shells.size());
-        for (const auto& [magnitude, index] : shells) {
+        value[kind].resize(radii.size());
+        derivative[kind].resize(radii.size());
+        for (std::size_t index = 0; index < radii.size(); ++index) {
+            const auto magnitude = radii[index];
             const auto base = std::size_t(magnitude / dq);
             const auto px = magnitude / dq - base;
             const auto ux = 1 - px, vx = 2 - px, wx = 3 - px;
@@ -586,7 +599,7 @@ static void setup_pw_problem_impl(
             const auto phase = structure_factor(gv0.g[ig], positions);
             out.V_loc_G[ig] += vg[ig] * phase;
             if (!nc.rho_core.empty()) {
-                const int index = core.shell[ig];
+                const auto index = core.shell[ig];
                 core.density[ig] += phase * core.value[kind][index];
                 const auto magnitude = gv0.g[ig].norm();
                 if (magnitude > 0)

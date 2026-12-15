@@ -20,14 +20,6 @@ struct LocalRadialSamples {
     double charge;
 };
 
-// Geometry-only radial work for the Gamma projector sphere. Only exactly equal
-// magnitudes share a jet. Cartesian directions and phase factors stay per mode.
-struct RadialShells {
-    explicit RadialShells(const cpu::pw::internal::GVectorList& modes);
-    std::vector<double> radii;
-    std::vector<std::size_t> index;
-};
-
 struct CoreVirialTile {
     double component[6];
     static constexpr int capacity = 128;

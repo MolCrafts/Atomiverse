@@ -15,7 +15,6 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
-#include <unordered_map>
 namespace ATV::cuda::pw::internal {
 namespace dev = ::ATV::cuda::pw::internal;
 namespace host = ::ATV::cpu::pw::internal;
@@ -478,18 +477,6 @@ void LocalRadialSamples::transform(const Point* device_points, FrozenReciprocalV
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-RadialShells::RadialShells(const host::GVectorList& modes) {
-    std::unordered_map<double, std::size_t> shells;
-    index.reserve(modes.g.size());
-    for (const auto& g : modes.g) {
-        const double radius = (g + modes.kvec).norm();
-        const auto [it, inserted] = shells.try_emplace(radius, radii.size());
-        if (inserted)
-            radii.push_back(radius);
-        index.push_back(it->second);
-    }
-}
-
 struct FrozenFunctionalWorkspace::Impl {
     const cpu::Frame& frame;
     const AccReal volume_bohr;
@@ -692,7 +679,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     }
             }
             const auto& gv = gamma_modes;
-            const RadialShells band_shells(gv);
+            const host::RadialShells band_shells(gv.g, gv.kvec);
             std::vector<host::ProjectorRadialJet> jets(band_shells.radii.size());
             for (int i = 0; i < ng; ++i)
                 for (int a = 0; a < 3; ++a)

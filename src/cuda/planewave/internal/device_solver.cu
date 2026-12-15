@@ -1763,32 +1763,6 @@ void DeviceBandSolver::enqueue_final_bands(FinalBandDestination out,
         cudaMemcpyDeviceToDevice, stream_));
 }
 
-FinalBandStatus
-DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues,
-                                    FinalBandDestination out, int max_iter) {
-    if (max_iter < 1 || out.expected_k != bound_k_ || out.ng != ng_
-        || out.bands != n_bands_ || !out.coefficients || !out.residual_work
-        || !out.device_norms
-        || out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_))
-        throw std::invalid_argument(
-            "final-band fresh solve binding/dimensions/budget");
-    solve(eigenvalues, max_iter);
-    return copy_final_bands(out, {eigenvalues.data(), eigenvalues.size()});
-}
-FinalBandStatus
-DeviceBandSolver::copy_final_bands(FinalBandDestination out,
-                                   std::span<const AccReal> eigenvalues) {
-    if (!d_ritz_ || bound_k_ < 0 || out.expected_k != bound_k_ || out.ng != ng_
-        || out.bands != n_bands_
-        || eigenvalues.size() != static_cast<std::size_t>(n_bands_)
-        || out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_)
-        || !out.coefficients || !out.residual_work || !out.device_norms)
-        throw std::invalid_argument(
-            "final-band destination or bound state mismatch");
-    enqueue_norms(out);
-    return retrieve_norms(out);
-}
-
 void DeviceBandSolver::enqueue_norms(FinalBandDestination out) {
     apply_h(d_ritz_, out.residual_work, n_bands_);
     for (int b = 0; b < n_bands_; ++b) {
@@ -1805,7 +1779,17 @@ void DeviceBandSolver::enqueue_norms(FinalBandDestination out) {
     }
 }
 
-FinalBandStatus DeviceBandSolver::retrieve_norms(FinalBandDestination out) {
+FinalBandStatus
+DeviceBandSolver::solve_final_bands(xt::xarray<AccReal>& eigenvalues,
+                                    FinalBandDestination out, int max_iter) {
+    if (max_iter < 1 || out.expected_k != bound_k_ || out.ng != ng_
+        || out.bands != n_bands_ || !out.coefficients || !out.residual_work
+        || !out.device_norms
+        || out.host_norms.size() != static_cast<std::size_t>(2 * n_bands_))
+        throw std::invalid_argument(
+            "final-band fresh solve binding/dimensions/budget");
+    solve(eigenvalues, max_iter);
+    enqueue_norms(out);
     ATV_CUDA_CHECK(cudaMemcpyAsync(out.host_norms.data(), out.device_norms,
                                    2 * n_bands_ * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));

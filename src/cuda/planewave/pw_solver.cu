@@ -472,8 +472,6 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
                                                                  n_beta}}
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr);
-    if (use_smear)
-        solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
@@ -489,6 +487,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         && prob.mesh.gv_k[0].kvec.norm_squared() == 0 && limit > 0
         && this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
         && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+    if (use_smear && !resident)
+        solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
     auto publish_scf = [&](const internal::FermiState& final) {
         constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
         result_.iterations = final.iterations;

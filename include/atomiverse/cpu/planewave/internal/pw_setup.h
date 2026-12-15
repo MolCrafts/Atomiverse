@@ -12,6 +12,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,8 +21,15 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
+// Only exact magnitudes share radial values. Directions and phases stay per mode.
+struct RadialShells {
+    explicit RadialShells(std::span<const Vec3> vectors, Vec3 shift = {0, 0, 0});
+    std::vector<AccReal> radii;
+    std::vector<std::size_t> index;
+};
+
 struct FrozenCore {
-    std::vector<int> shell;
+    std::vector<std::size_t> shell;
     std::vector<std::vector<AccReal>> value, derivative;
     std::vector<std::complex<AccReal>> density, radial_over_q;
 
