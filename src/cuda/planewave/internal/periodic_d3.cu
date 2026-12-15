@@ -25,7 +25,8 @@ struct Pair {
     int size;
 };
 struct Edge {
-    double x, y, z, squared;
+    double3 delta;
+    double squared;
 };
 struct View {
     int count, images, capacity;
@@ -46,7 +47,6 @@ __device__ double3 difference(double3 end, double3 start) {
 __device__ double squared(double3 delta) {
     return delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
 }
-__device__ double3 xyz(Edge edge) { return {edge.x, edge.y, edge.z}; }
 
 __global__ void compact(View data, int3 small, int3 large) {
     const int left = blockIdx.y, right = blockIdx.x;
@@ -86,7 +86,7 @@ __global__ void compact(View data, int3 small, int3 large) {
         __syncthreads();
         if (keep) {
             const auto slot = size_t(index) * data.capacity + size + prefix;
-            data.edges[slot] = {delta.x, delta.y, delta.z, norm};
+            data.edges[slot] = {delta, norm};
             const auto term = math::coordination(covalent, norm);
             cn += term.weight;
             data.slope[slot] = term.slope;
@@ -191,7 +191,7 @@ __global__ void pairs(View data, D3Damping damping) {
             const auto slot = size_t(index) * data.capacity + item;
             const double radial = (data.lambda[left] + data.lambda[right])
                                   * data.slope[slot];
-            sum.edge(0, 1, xyz(data.edges[slot]), radial, {}, 0);
+            sum.edge(0, 1, data.edges[slot].delta, radial, {}, 0);
         } else {
             const auto shift = data.shifts[item];
             const double3 delta{offset.x + shift.x, offset.y + shift.y,
@@ -248,7 +248,7 @@ __global__ void triangles(View data) {
             if (row + down < base.size && col + across < alt.size
                 && (right != last || row + down < col + across)) {
                 const auto side = rows[down], next = columns[across];
-                const auto delta = difference(xyz(next), xyz(side));
+                const auto delta = difference(next.delta, side.delta);
                 const double norm = squared(delta);
                 if (norm <= math::coordination_cutoff2 && norm > 0) {
                     const auto term = math::triangle(side.squared, next.squared, norm,
@@ -256,10 +256,10 @@ __global__ void triangles(View data) {
                                                          * closing.radius);
                     const double energy = factor * term.energy;
                     sum.energy += energy;
-                    sum.edge(0, 1, xyz(side), 2 * factor * term.derivative[0],
+                    sum.edge(0, 1, side.delta, 2 * factor * term.derivative[0],
                              base.coefficient,
                              0.5 * energy / base.coefficient.value);
-                    sum.edge(0, 2, xyz(next), 2 * factor * term.derivative[1],
+                    sum.edge(0, 2, next.delta, 2 * factor * term.derivative[1],
                              alt.coefficient,
                              0.5 * energy / alt.coefficient.value);
                     sum.edge(1, 2, delta, 2 * factor * term.derivative[2],
@@ -401,8 +401,7 @@ std::span<const double> PeriodicD3::retrieve(bool forces, bool stress) {
                                    cudaMemcpyDeviceToHost, storage_->stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(storage_->stream));
     if (*error)
-        throw std::invalid_argument(
-            "PW D3: coincident atoms");
+        throw std::invalid_argument("PW D3: coincident atoms");
     return result;
 }
 } // namespace ATV::cuda::pw::internal

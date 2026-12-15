@@ -27,6 +27,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -246,8 +247,7 @@ PW::PW(PW&& other)
 }
 
 void PW::validate_members() const {
-    if (d3_damping != ATV::pw::D3Damping::none && xc != cpu::xc::XCType::PBE)
-        throw std::invalid_argument("PW D3 requires PBE");
+    cpu::pw::internal::validate_d3(d3_damping, xc);
     if (!loop_)
         throw std::logic_error("cuda::pw::PW: moved-from method has no loop");
     // One admission rule for restricted and collinear paths; each PBE-family
@@ -465,24 +465,12 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         if (committed || force_target)
             dispersion->publish(device, force_target != nullptr,
                                 committed && stress_out, committed);
-        const auto correction =
-            dispersion->retrieve(forces_out, !committed && stress_out);
-        result_.energy_ha += correction[0];
-        result_.energy =
-            result_.energy_ha / cpu::pw::qe_units::rydberg_to_hartree;
-        if (forces_out) {
-            const double scale = units::convert(
-                1., units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
-            for (int atom = 0; atom < frame.nlocal(); ++atom)
-                for (int axis = 0; axis < 3; ++axis)
-                    (*forces_out)[atom][axis] +=
-                        correction[7 + 3 * atom + axis] * scale;
-        }
-        if (!committed && stress_out)
-            for (int lane = 0; lane < 6; ++lane)
-                (*stress_out)[lane] += correction[1 + lane]
-                                       * units::kHartreeInEv
-                                       / frame.box.volume();
+        auto* host_stress = committed ? nullptr : stress_out;
+        const auto correction = dispersion->retrieve(forces_out, host_stress);
+        cpu::pw::internal::add_d3_energy(correction[0], result_);
+        cpu::pw::internal::add_d3_derivatives(
+            frame, forces_out, host_stress, correction.data() + 1,
+            [&](int atom) { return correction.data() + 7 + 3 * atom; });
         return publication;
     };
     solver.bind_grids(den.density_accumulator(), den.effective_potential());

@@ -273,15 +273,13 @@ class DeviceBandSolver {
                           double density_tolerance = 0.);
     void enqueue_solve(int max_iter, bool reuse_ritz = false);
     void enqueue_norms(FinalBandDestination out);
-    FinalBandStatus retrieve_norms(FinalBandDestination out);
+    bool valid_destination(const FinalBandDestination& out) const;
     void capture_sweep();
     void enqueue_sweep();
     std::vector<cudaGraphExec_t> sweeps_;
     size_t jacobi_shared_bytes_ = 0;
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
-    FinalBandStatus copy_final_bands(FinalBandDestination,
-                                     std::span<const AccReal> eigenvalues);
     /// H·ψ for one vector or a full device panel (cuFFT + V_eff + KB projectors).
     void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
                  int columns = 1);

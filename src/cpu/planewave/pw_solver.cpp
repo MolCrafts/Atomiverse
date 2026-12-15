@@ -260,12 +260,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
     }
 
     dispersion_.reset();
-    if (d3_damping != ATV::pw::D3Damping::none) {
-        if (xc != cpu::xc::XCType::PBE)
-            throw std::invalid_argument("PW D3 requires PBE");
+    internal::validate_d3(d3_damping, xc);
+    if (d3_damping != ATV::pw::D3Damping::none)
         dispersion_ = std::make_unique<internal::PeriodicD3>(
             frame, d3_damping, d3_three_body);
-    }
 
     // Lazy build — convenience for callers that skip explicit build().
     if (!built_)
@@ -1021,10 +1019,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
-    if (dispersion_) {
-        result_.energy_ha += dispersion_->energy_ha;
-        result_.energy = result_.energy_ha / qe_units::rydberg_to_hartree;
-    }
+    if (dispersion_)
+        internal::add_d3_energy(dispersion_->energy_ha, result_);
     return result_;
 }
 
@@ -1113,20 +1109,10 @@ void PW::evaluate_(const Frame& frame,
     run(frame);
     if (forces_out || stress_out)
         electronic_derivatives_(frame, forces_out, stress_out);
-    if (!dispersion_)
-        return;
-    if (forces_out) {
-        const double conversion = units::convert(
-            1.0, units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
-        for (int atom = 0; atom < frame.nlocal(); ++atom)
-            for (int axis = 0; axis < 3; ++axis)
-                (*forces_out)[atom][axis] +=
-                    dispersion_->forces_ha_bohr[atom][axis] * conversion;
-    }
-    if (stress_out)
-        for (int axis = 0; axis < 6; ++axis)
-            (*stress_out)[axis] += dispersion_->virial_ha[axis]
-                                   * units::kHartreeInEv / frame.box.volume();
+    if (dispersion_)
+        internal::add_d3_derivatives(
+            frame, forces_out, stress_out, dispersion_->virial_ha.data(),
+            [&](int atom) { return dispersion_->forces_ha_bohr[atom]; });
 }
 
 void PW::electronic_derivatives_(const Frame& frame,

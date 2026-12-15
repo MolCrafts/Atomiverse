@@ -510,10 +510,6 @@ static void setup_pw_problem_impl(
     ws.fft =
         std::make_unique<internal::FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
 
-    if (rank0)
-        ATV_DEBUG("[pw]   Density FFT grid: {}x{}x{} (nr={})", ws.fft_nx,
-                  ws.fft_ny, ws.fft_nz, ws.nr);
-
     out.mesh = assemble_k_mesh(
         out.ions, box_bohr, ecut_ht,
         reference ? reference->grid : generate_mp_mesh(k_mesh, k_mesh, k_mesh),
@@ -587,9 +583,6 @@ static void seed_density(PWSetup& out, PWWorkspace& ws) {
     } else {
         ws.rho_G[0] = AccReal(n_elec) / vol_bohr;
     }
-
-    if (log_rank0())
-        ATV_DEBUG("[pw]   V_loc(G=0)={}", ws.V_loc_G[0].real());
 }
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,

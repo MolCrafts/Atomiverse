@@ -73,7 +73,6 @@ D3Geometry::D3Geometry(const Frame& frame) : positions(frame.nlocal()) {
                     box.to_cartesian(
                         {double(first), double(second), double(third)})
                     * units::kAngstromInBohr);
-
 }
 
 PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
@@ -103,8 +102,7 @@ PeriodicD3::PeriodicD3(const Frame& frame, D3Damping damping, bool three_body)
             const auto& rhs = element(numbers[right]);
             const double covalent = lhs.covalent + rhs.covalent;
             auto& data = pairs[key(left, right)];
-            data.radius =
-                math::radius(numbers[left], numbers[right]);
+            data.radius = math::radius(numbers[left], numbers[right]);
             const Vec3 offset = positions[right] - positions[left];
             const auto begin = left == right ? shifts.size() / 2 + 1 : 0;
             for (auto image = begin; image < shifts.size(); ++image) {
