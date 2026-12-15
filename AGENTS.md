@@ -207,7 +207,7 @@ test at 10 s.
 
 ## Build and gates
 
-There are no commit or push hooks and no CI service. Before handing work
+CI checks CPU units and Python distributions. Nightly runs cover all CPU modules. Before handing work
 off, build and test with the CMake presets below; CUDA, MPI and the
 all-module build run on the GH200 node through `tools/gpu_job.sh`. Format C++
 with `clang-format -i` (`.clang-format` pins the style).
