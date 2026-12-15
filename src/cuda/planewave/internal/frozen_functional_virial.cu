@@ -2,7 +2,7 @@
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
-#include "atomiverse/cpu/planewave/internal/radial_shells.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -485,12 +485,10 @@ struct FrozenFunctionalWorkspace::Impl {
                 structure.resize(local_extent);
             }
             for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-                host::RadialShells local([&](AccReal radius) {
-                    return host::nc_vloc_fourier_jet(*ions.species[kind],
-                                                     radius, ions.vol_bohr);
-                });
+                host::LocalFourierTable local(*ions.species[kind],
+                                              ions.vol_bohr, need_stress);
                 for (int i = 0; i < ng0; ++i) {
-                    const auto& jet = local(density_modes.g[i].norm());
+                    const auto jet = local(density_modes.g[i].norm());
                     const auto j = kind * ng0 + i;
                     local_value[j] = jet.value;
                     if (need_stress)
@@ -519,19 +517,27 @@ struct FrozenFunctionalWorkspace::Impl {
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
             }
+            // One table per projector serves every k-point: R_l depends on
+            // |G + k| only.
+            using ProjectorTable = host::RadialTable<
+                std::function<host::ProjectorRadialJet(AccReal)>>;
+            std::vector<ProjectorTable> projector_tables;
+            for (const auto& nc : ions.species)
+                for (int j = 0; j < nc->n_proj(); ++j)
+                    projector_tables.emplace_back([nc = nc.get(),
+                                                   j](AccReal radius) {
+                        return host::nc_projector_radial_jet(*nc, j, radius);
+                    });
             for (const auto& modes : mesh.gv_k) {
                 for (const auto& mode : modes.g)
                     for (int axis = 0; axis < 3; ++axis)
                         q[axis].push_back((mode + modes.kvec)[axis]);
+                std::size_t table = 0;
                 for (const auto& nc : ions.species)
                     for (int j = 0; j < nc->n_proj(); ++j) {
-                        host::RadialShells radial([&](AccReal radius) {
-                            return host::nc_projector_radial_jet(*nc, j,
-                                                                 radius);
-                        });
+                        auto& radial = projector_tables[table++];
                         for (const auto& mode : modes.g) {
-                            const auto& jet =
-                                radial((mode + modes.kvec).norm());
+                            const auto jet = radial((mode + modes.kvec).norm());
                             R.push_back(jet.value);
                             if (need_stress)
                                 slope.push_back(jet.slope_over_q);

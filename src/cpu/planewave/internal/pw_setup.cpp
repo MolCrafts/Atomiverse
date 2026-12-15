@@ -13,7 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/cpu/planewave/internal/radial_shells.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -137,7 +137,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
         auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
         fl_all[ip].resize(ng, AccReal(0));
-        RadialShells radial([&](AccReal radius) {
+        RadialTable radial([&](AccReal radius) {
             return nc_projector_radial_value(upf, ip, radius);
         });
         for (int ig = 0; ig < ng; ++ig)
@@ -250,7 +250,7 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         std::vector<AccReal> integrand(r.size());
 
         chi_g_all[iw].resize(ng, AccReal(0));
-        RadialShells orbital([&](AccReal radius) {
+        RadialTable orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
                 integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
             return upf.integrate_radial(integrand) * pref;
@@ -290,11 +290,9 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
-    RadialShells local([&](AccReal radius) {
-        return nc_vloc_fourier_value(upf, radius, omega);
-    });
+    LocalFourierTable local(upf, omega, false);
     for (int ig = 0; ig < gv.count(); ++ig)
-        vg[ig] = local(gv.g[ig].norm());
+        vg[ig] = local(gv.g[ig].norm()).value;
     return vg;
 }
 
@@ -528,7 +526,7 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
-        RadialShells density([&](AccReal radius) {
+        RadialTable density([&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
                 const AccReal gr = radius * nc.r[ir];

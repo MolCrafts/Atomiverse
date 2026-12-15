@@ -215,6 +215,8 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
         coefficients.push_back({c.real(), c.imag()});
     for (const auto& c : rho)
         density_values.push_back({c.real(), c.imag()});
+    // Same radial values the CPU reference uses (radial_table.h).
+    LocalFourierTable local(d, volume, true);
     for (int i = 0; i < g.count(); ++i) {
         Gx.push_back(g.g[i][0]);
         Gy.push_back(g.g[i][1]);
@@ -223,7 +225,7 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
         qx.push_back(q[0]);
         qy.push_back(q[1]);
         qz.push_back(q[2]);
-        const auto local_jet = nc_vloc_fourier_jet(d, g.g[i].norm(), volume);
+        const auto local_jet = local(g.g[i].norm());
         local_value.push_back(local_jet.value);
         local_slope.push_back(local_jet.slope);
         C s{};
@@ -231,13 +233,16 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
             s += std::polar(1., -g.g[i].dot(r));
         structure.push_back({s.real(), s.imag()});
     }
-    for (int p = 0; p < d.n_proj(); ++p)
+    for (int p = 0; p < d.n_proj(); ++p) {
+        RadialTable table([&d, p](AccReal radius) {
+            return nc_projector_radial_jet(d, p, radius);
+        });
         for (int i = 0; i < g.count(); ++i) {
-            const auto radial =
-                nc_projector_radial_jet(d, p, (g.g[i] + g.kvec).norm());
+            const auto radial = table((g.g[i] + g.kvec).norm());
             R.push_back(radial.value);
             slope.push_back(radial.slope_over_q);
         }
+    }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
         for (int l = 0; l <= 2; ++l)
             for (int m = 0; m < 2 * l + 1; ++m) {
@@ -505,6 +510,8 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         coefficients.push_back({c.real(), c.imag()});
     for (const auto& c : rho)
         density_values.push_back({c.real(), c.imag()});
+    // Same radial values the CPU reference uses (radial_table.h).
+    LocalFourierTable local(d, volume, true);
     for (int i = 0; i < g.count(); ++i) {
         Gx.push_back(g.g[i][0]);
         Gy.push_back(g.g[i][1]);
@@ -513,7 +520,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         qx.push_back(q[0]);
         qy.push_back(q[1]);
         qz.push_back(q[2]);
-        const auto local_jet = nc_vloc_fourier_jet(d, g.g[i].norm(), volume);
+        const auto local_jet = local(g.g[i].norm());
         local_value.push_back(local_jet.value);
         local_slope.push_back(local_jet.slope);
         C s{};
@@ -521,13 +528,16 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
             s += std::polar(1., -g.g[i].dot(r));
         structure.push_back({s.real(), s.imag()});
     }
-    for (int p = 0; p < d.n_proj(); ++p)
+    for (int p = 0; p < d.n_proj(); ++p) {
+        RadialTable table([&d, p](AccReal radius) {
+            return nc_projector_radial_jet(d, p, radius);
+        });
         for (int i = 0; i < g.count(); ++i) {
-            const auto radial =
-                nc_projector_radial_jet(d, p, (g.g[i] + g.kvec).norm());
+            const auto radial = table((g.g[i] + g.kvec).norm());
             R.push_back(radial.value);
             slope.push_back(radial.slope_over_q);
         }
+    }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
         for (int l = 0; l <= 2; ++l)
             for (int m = 0; m < 2 * l + 1; ++m) {
