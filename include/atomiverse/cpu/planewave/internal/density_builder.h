@@ -8,7 +8,7 @@
 /// Pulay mixing with a joint residual that retains both spin errors.
 #pragma once
 
-#include "atomiverse/cpu/planewave/internal/davidson.h"
+#include "atomiverse/cpu/planewave/internal/wave_fft.h"
 
 namespace ATV {
 namespace cpu {

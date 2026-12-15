@@ -27,7 +27,6 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
         if (static_cast<std::size_t>(nc) > vg_.size())
             throw std::logic_error("PW: prepare VeffBuilder for the band grid");
         int nx = grid.fft_nx, ny = grid.fft_ny, nz = grid.fft_nz;
-        int nxc = nx / 2 + 1;
         auto& gv = *ws.gvec;
 
         // Pad V_eff(G) to half-complex FFT grid
@@ -36,17 +35,9 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands) {
             vg[i][0] = vg[i][1] = 0;
 
         for (int ig = 0; ig < ng; ++ig) {
-            int h = gv.h[ig], k = gv.k[ig], l = gv.l[ig];
-            int kx = ((h % nx) + nx) % nx, ky = ((k % ny) + ny) % ny,
-                kz = ((l % nz) + nz) % nz;
             bool conj = false;
-            if (kx > nx / 2) {
-                kx = nx - kx;
-                ky = (ny - ky) % ny;
-                kz = (nz - kz) % nz;
-                conj = true;
-            }
-            int idx = kx + nxc * (ky + ny * kz);
+            const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig],
+                                               nx, ny, nz, conj);
             if (idx >= 0 && idx < nc) {
                 vg[idx][0] = static_cast<double>(ws.V_eff_G[ig].real());
                 vg[idx][1] = static_cast<double>(conj ? -ws.V_eff_G[ig].imag()

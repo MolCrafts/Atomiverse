@@ -25,113 +25,6 @@ using internal::n_m_for_l;
 
 namespace {
 
-// The density grid usually spans twice the wavefunction bandwidth.
-// Round the active width up to an even number for FFTW vector batches.
-int wave_width(int n) { return std::min(n, 2 * ((n + 3) / 4)); }
-
-int wrap(int i, int n) { return (i % n + n) % n; }
-
-} // namespace
-
-void WaveFFT::prepare(const PWWorkspace& ws, fftw_complex* scratch) {
-    const int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    if (nx == nx_ && ny == ny_ && nz == nz_)
-        return;
-    if (nx <= 0 || ny <= 0 || nz <= 0 || nx * ny * nz != ws.nr)
-        throw std::invalid_argument("PW: inconsistent wavefunction FFT grid");
-    nx_ = ny_ = nz_ = 0;
-    indices_.clear();
-    const int plane = nx * ny;
-    const int hx = wave_width(nx), ky = wave_width(ny);
-    const fftw_iodim y{ny, nx, nx}, z{nz, plane, plane};
-    const fftw_iodim rows[] = {{hx, 1, 1}, {nz, plane, plane}};
-    const fftw_iodim sticks[] = {{hx, 1, 1}, {ky, nx, nx}};
-    for (int sign : {FFTW_FORWARD, FFTW_BACKWARD}) {
-        auto& plans = sign == FFTW_FORWARD ? forward_ : backward_;
-        plans[0].reset(fftw_plan_many_dft(1, &nx, ny * nz, scratch, nullptr, 1,
-                                          nx, scratch, nullptr, 1, nx, sign,
-                                          FFTW_MEASURE));
-        plans[1].reset(fftw_plan_guru_dft(1, &y, 2, rows, scratch, scratch,
-                                          sign, FFTW_MEASURE));
-        plans[2].reset(fftw_plan_guru_dft(1, &z, 2, sticks, scratch, scratch,
-                                          sign, FFTW_MEASURE));
-        if (!plans[0] || !plans[1] || !plans[2])
-            throw std::runtime_error("PW: wavefunction FFT planning failed");
-    }
-    nx_ = nx;
-    ny_ = ny;
-    nz_ = nz;
-}
-
-void WaveFFT::bind(const PWWorkspace& ws) {
-    indices_.clear();
-    if (ws.fft_nx != nx_ || ws.fft_ny != ny_ || ws.fft_nz != nz_ || !ws.n_g)
-        return;
-    const auto& g = *ws.gvec;
-    const auto [h0, h1] = std::minmax_element(g.h.begin(), g.h.end());
-    const auto [k0, k1] = std::minmax_element(g.k.begin(), g.k.end());
-    if (*h1 - *h0 >= wave_width(nx_) || *k1 - *k0 >= wave_width(ny_))
-        return;
-    // Shift both sides of <G|V|G'> by the same reciprocal vector.
-    // V depends only on G-G', so the real-space phase cancels exactly.
-    indices_.resize(ws.n_g);
-    for (int i = 0; i < ws.n_g; ++i)
-        indices_[i] = g.h[i] - *h0
-                      + nx_ * (g.k[i] - *k0 + ny_ * wrap(g.l[i], nz_));
-}
-
-int WaveFFT::index(const PWWorkspace& ws, int i) const {
-    if (!indices_.empty())
-        return indices_[i];
-    const auto& g = *ws.gvec;
-    return wrap(g.h[i], ws.fft_nx)
-           + ws.fft_nx * (wrap(g.k[i], ws.fft_ny)
-                          + ws.fft_ny * wrap(g.l[i], ws.fft_nz));
-}
-
-void WaveFFT::inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi,
-                      fftw_complex* grid) const {
-    std::memset(grid, 0, ws.nr * sizeof(fftw_complex));
-    for (int i = 0; i < ws.n_g; ++i) {
-        auto& value = grid[index(ws, i)];
-        value[0] = psi[i].real();
-        value[1] = psi[i].imag();
-    }
-    // Inverse z and y only on populated sticks and rows. After the
-    // potential product, reverse the order to retain just those outputs.
-    if (indices_.empty())
-        ws.fft->c2c_bwd(grid);
-    else
-        for (int axis = 2; axis >= 0; --axis)
-            fftw_execute_dft(backward_[axis].get(), grid, grid);
-}
-
-void WaveFFT::apply_local(const PWWorkspace& ws,
-                          const std::complex<AccReal>* psi,
-                          std::complex<AccReal>* result,
-                          fftw_complex* grid) const {
-    const auto& g = *ws.gvec;
-    inverse(ws, psi, grid);
-    for (int i = 0; i < ws.nr; ++i) {
-        grid[i][0] *= ws.V_eff_r[i];
-        grid[i][1] *= ws.V_eff_r[i];
-    }
-    if (indices_.empty())
-        ws.fft->c2c_fwd(grid);
-    else
-        for (const auto& plan : forward_)
-            fftw_execute_dft(plan.get(), grid, grid);
-
-    const AccReal inv_n = AccReal(1) / ws.nr;
-    for (int i = 0; i < ws.n_g; ++i) {
-        const auto& value = grid[index(ws, i)];
-        result[i] = std::complex<AccReal>(value[0], value[1]) * inv_n
-                    + g.ekin[i] * psi[i];
-    }
-}
-
-namespace {
-
 using Complex = std::complex<AccReal>;
 
 bool real_bloch(const Complex* v, std::span<const int> partner) {
@@ -156,39 +49,6 @@ void project_real(Complex* v, std::span<const int> partner) {
 }
 
 } // namespace
-
-std::vector<int> reflected_modes(const PWWorkspace& ws) {
-    const auto& g = *ws.gvec;
-    const int ng = ws.n_g;
-    if (!ng || ws.fft_nx <= 0 || ws.fft_ny <= 0 || ws.fft_nz <= 0
-        || ws.nr != ws.fft_nx * ws.fft_ny * ws.fft_nz)
-        return {};
-    const auto bounds = [](const auto& axis) {
-        const auto [lo, hi] = std::minmax_element(axis.begin(), axis.end());
-        return *lo + *hi;
-    };
-    const int h = bounds(g.h), k = bounds(g.k), l = bounds(g.l);
-    const auto index = [&](int x, int y, int z) {
-        return wrap(x, ws.fft_nx)
-               + ws.fft_nx * (wrap(y, ws.fft_ny)
-                              + ws.fft_ny * wrap(z, ws.fft_nz));
-    };
-    std::vector<int> lookup(ws.nr, -1), partner(ng);
-    for (int i = 0; i < ng; ++i) {
-        auto& slot = lookup[index(g.h[i], g.k[i], g.l[i])];
-        if (slot >= 0)
-            return {};
-        slot = i;
-    }
-    for (int i = 0; i < ng; ++i) {
-        const int j = lookup[index(h - g.h[i], k - g.k[i], l - g.l[i])];
-        if (j < 0 || g.h[i] + g.h[j] != h || g.k[i] + g.k[j] != k
-            || g.l[i] + g.l[j] != l)
-            return {};
-        partner[i] = j;
-    }
-    return partner;
-}
 
 namespace {
 
@@ -308,7 +168,7 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
     if (ws.nr > 0) {
         work_buf_.resize(static_cast<std::size_t>(ws.nr));
-        wave_fft_.prepare(ws, work_buf_.data());
+        wave_fft_.prepare(ws);
     }
 }
 

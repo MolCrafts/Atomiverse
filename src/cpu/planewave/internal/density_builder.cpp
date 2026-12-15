@@ -22,7 +22,7 @@ void DensityBuilder::prepare(const PWWorkspace& ws) {
     rho_r_accum_.resize(static_cast<std::size_t>(ws.nr));
     psi_cc_.resize(static_cast<std::size_t>(ws.nr));
     if (ws.fft)
-        wave_fft_.prepare(ws, psi_cc_.data());
+        wave_fft_.prepare(ws);
     rho_g_full_.resize(static_cast<std::size_t>(ws.nc));
 }
 
@@ -176,21 +176,13 @@ void DensityBuilder::extract(const PWWorkspace& ws,
     if (static_cast<int>(rho_out.size()) != ws.n_g)
         rho_out.resize({static_cast<std::size_t>(ws.n_g)});
 
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz, nxc = nx / 2 + 1;
+    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
     auto& gv = *ws.gvec;
     AccReal inv_nr = AccReal(1) / AccReal(ws.nr);
     for (int ig = 0; ig < ws.n_g; ++ig) {
-        int h = gv.h[ig], k = gv.k[ig], l = gv.l[ig];
-        int kx = ((h % nx) + nx) % nx, ky = ((k % ny) + ny) % ny,
-            kz = ((l % nz) + nz) % nz;
         bool conj = false;
-        if (kx > nx / 2) {
-            kx = nx - kx;
-            ky = (ny - ky) % ny;
-            kz = (nz - kz) % nz;
-            conj = true;
-        }
-        int idx = kx + nxc * (ky + ny * kz);
+        const int idx =
+            half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
         if (idx >= 0 && idx < nc) {
             rho_out[ig] = std::complex<AccReal>(
                 static_cast<AccReal>(rho_g_full[idx][0]) * inv_nr,

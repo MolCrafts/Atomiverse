@@ -83,25 +83,11 @@ class XCBuilder {
 
   private:
     std::array<AccReal, 6> virial_ha_{};
-    // Only density-sphere modes enter or leave a padded quadrature.
-    // All arrays are FFTW-aligned scratch. The inverse consumes its input.
-    class QuadratureFFT {
-        FFTWPlan forward_x_, forward_y_, forward_z_;
-        FFTWPlan backward_x_, backward_y_, backward_z_;
-        int nx_, ny_, nz_;
-
-      public:
-        QuadratureFFT(int nx, int ny, int nz, int base_x, int base_y);
-        void r2c(AccReal* field, fftw_complex* modes) const;
-        void c2r(fftw_complex* modes, AccReal* field) const;
-        int nx() const { return nx_; }
-        int ny() const { return ny_; }
-        int nz() const { return nz_; }
-        int nr() const { return nx_ * ny_ * nz_; }
-        int nc() const { return (nx_ / 2 + 1) * ny_ * nz_; }
-    };
-    std::unique_ptr<QuadratureFFT> local_quadrature_fft_;
-    std::unique_ptr<QuadratureFFT> gradient_quadrature_fft_;
+    /// Shape-only pruned plans: only density-sphere modes enter or leave a
+    /// quadrature grid, so the y/z passes skip empty columns and sticks.
+    /// Physical G vectors and cell volume are read each call.
+    std::unique_ptr<PrunedFFT3D> local_quadrature_fft_;
+    std::unique_ptr<PrunedFFT3D> gradient_quadrature_fft_;
     FFTWBuffer<AccReal> restricted_vxc_r_;
     void check_prepared(const PWWorkspace& ws) const;
     void project_to_base(const PWWorkspace& ws,
