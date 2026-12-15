@@ -8,6 +8,26 @@
 #include <memory>
 #include <optional>
 namespace ATV::cuda::pw::internal {
+struct LocalRadialSamples {
+    struct Point {
+        double radius, screened, zero;
+    };
+    explicit LocalRadialSamples(const cpu::pw::internal::NcPotentialData& data);
+    void transform(const Point* device_points, FrozenReciprocalView modes,
+                   double volume, double* values, double* slopes,
+                   cudaStream_t stream) const;
+    std::vector<Point> points;
+    double charge;
+};
+
+// Geometry-only radial work for the Gamma projector sphere. Only exactly equal
+// magnitudes share a jet. Cartesian directions and phase factors stay per mode.
+struct RadialShells {
+    explicit RadialShells(const cpu::pw::internal::GVectorList& modes);
+    std::vector<double> radii;
+    std::vector<std::size_t> index;
+};
+
 struct CoreVirialTile {
     double component[6];
     static constexpr int capacity = 128;
@@ -75,8 +95,8 @@ struct FrozenCandidateView {
     std::optional<FixedSpinOccupations> fixed_spin;
     int live_bands = 0;
 };
-// Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family only. The caller skips construction entirely for energy-only.
-// Cold radial/Ewald preparation is host work. finish performs one fresh final
+// Gamma RKS fixed/FD and fixed nonempty UKS. Setup evaluates local jets on
+// device and Ewald and projector tables on host. finish performs one fresh final
 // band sweep plus its actual Hpsi certification, then requested force/virial work.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
 // branch performs no orbital/density host readback; requested host-output
@@ -95,8 +115,9 @@ class FrozenFunctionalWorkspace {
         std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
         bool stress);
     ~FrozenFunctionalWorkspace();
+    FermiState* scf_destination();
+    FermiState scf_result() const;
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
-                              xt::xarray<AccReal>& eigenvalues,
                               const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,

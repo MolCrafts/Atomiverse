@@ -5,6 +5,7 @@
 ///        frozen-functional path may qualify) and `certify_frozen_derivatives`
 ///        (which force/stress candidates may be published). No SCF.
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include <algorithm>
@@ -129,6 +130,49 @@ struct CertificateResources {
     }
 };
 } // namespace
+
+TEST(LocalRadialSamples, TransformMatchesCpuAtOriginAndAcrossMeshParity) {
+    namespace host = ATV::cpu::pw::internal;
+    const std::vector<double> axis{0., .02, -.4, 2.7, 13.};
+    const std::vector<double> zeros(axis.size());
+    for (int n : {5, 6, 513, 514}) {
+        host::NcPotentialData data;
+        data.z_val = 4;
+        for (int i = 0; i < n; ++i) {
+            data.r.push_back(i * .01);
+            data.rab.push_back(.01);
+            data.v_loc.push_back(-4. / (1 + i * .01));
+        }
+        const d::LocalRadialSamples samples(data);
+        Resources gpu;
+        auto* points = gpu.allocate<d::LocalRadialSamples::Point>(n);
+        checked(cudaMemcpyAsync(points, samples.points.data(), n * sizeof(*points),
+                                cudaMemcpyHostToDevice, gpu.stream));
+        auto* values = gpu.allocate<double>(axis.size());
+        auto* slopes = gpu.allocate<double>(axis.size());
+        const auto* zero = gpu.upload(zeros);
+        samples.transform(points, {gpu.upload(axis), zero, zero, int(axis.size())},
+                          150., values, slopes, gpu.stream);
+        double value[5], slope[5];
+        checked(cudaMemcpyAsync(value, values, sizeof(value), cudaMemcpyDeviceToHost, gpu.stream));
+        checked(cudaMemcpyAsync(slope, slopes, sizeof(slope), cudaMemcpyDeviceToHost, gpu.stream));
+        checked(cudaStreamSynchronize(gpu.stream));
+        for (std::size_t i = 0; i < axis.size(); ++i) {
+            const auto jet = host::nc_vloc_fourier_jet(data, std::abs(axis[i]), 150.);
+            EXPECT_NEAR(value[i], jet.value, 1e-12 * std::max(1., std::abs(jet.value)));
+            EXPECT_NEAR(slope[i], jet.slope, 1e-12 * std::max(1., std::abs(jet.slope)));
+        }
+    }
+}
+
+TEST(RadialShells, ConstructorSharesOnlyIdenticalMagnitudes) {
+    ATV::cpu::pw::internal::GVectorList modes;
+    const double adjacent = std::nextafter(1., 2.);
+    modes.g = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, 0, adjacent}};
+    const d::RadialShells shells(modes);
+    EXPECT_EQ(shells.radii, (std::vector<double>{0., 1., adjacent}));
+    EXPECT_EQ(shells.index, (std::vector<std::size_t>{0, 1, 1, 1, 2}));
+}
 
 TEST(FrozenFunctionalVirial, SumFrozenTermsMatchesCpuCoreAcrossTiles) {
     namespace host = ATV::cpu::pw::internal;

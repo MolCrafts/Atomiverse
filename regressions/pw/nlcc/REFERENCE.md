@@ -340,3 +340,133 @@ Across the four decks CPU was 1.14x faster than before and 1.28x faster
 than QE. UKS off alone was 1.18x faster than QE. A100 was 1.79x faster
 than CPU and 2.30x faster than QE. Maximum errors against QE across both
 backends were 7.780e−7 Ha, 1.882e−6 Ha/Bohr and 4.162e−5 eV/Å³.
+
+## A100 Gamma Davidson restarts and density mixing
+
+The CPU reference, four inputs and oracle parser are unchanged. The GPU
+implementation follows the spin separation in QE 7.6
+`PW/src/c_bands.f90:c_bands` and the projection and residual expansion in
+`KS_Solvers/Davidson/cegterg.f90:cegterg`. It adapts the device iteration
+and batching from Atomiverse commits `96dcd31fc`, `9a9597eeb`, `a77fee00e`
+and `a18c0949e`, and the separate spin guesses from `56c8cf642`.
+
+For the standard Γ loop, an outer CUDA graph repeats SCF and an inner
+conditional graph repeats Davidson for each spin. The first solve uses the
+geometry seed. Subsequent solves use the previous orthonormal Ritz columns
+for that spin, except when the initial basis already spans the full space.
+Each run owns a fresh cache. For basis V and current Hamiltonian H, compute
+
+```
+W = HV
+(V†W) X = X ε
+Ψ = VX,   R = WX − Ψ ε
+```
+
+Only Ψ is reused across SCF steps. Since H changes by ΔV, the new residual
+of a retained eigenvector is its old residual plus (ΔV − Δε)ψ. This makes
+the previous vectors useful near convergence. Each new panel uses batched
+complex FFTs and two matrix products for β D β† Ψ. Two orthogonalization
+passes remove the current span before inserting a direction. The projected
+Hermitian solve uses disjoint Jacobi rotations in shared memory for widths
+up to 48. For seven bands the basis restarts within that width. A fresh
+geometry-seeded solve independently checks the final residuals and norms
+before the force and stress certificate permits publication.
+
+With B bands, S subspace columns, P projectors, G plane waves and N FFT
+points, one panel costs O(B N log N + B G P). Projection and rotation cost
+O(G S² + G S B), with O(S³) per Jacobi sweep. The spin cache costs
+O(Nspin B G). The device Pulay solve scales the residual Gram matrix,
+drops dependent history and imposes Σ cᵢ = 1. Its O(depth³) solve and
+the iteration counters stay on the same stream as the density.
+
+RKS finds a common chemical potential and includes −TS. Fixed UKS uses
+fσb = 1 for b < Nσ (zero-based) and zero elsewhere, so the 5/3 split
+survives crossings between spin spectra. Each density uses
+ρσ(r) = Σb fσb |ψσb(r)|² / Ω. The core enters only the XC fields.
+The orbital zero mode travels in the final derivative packet alongside
+the spin charges, residuals and six stress components.
+
+### Setup and baseline profile
+
+The derivative workspace folds the QE Simpson weights (including the
+even-mesh endpoint correction in `upflib/simpsn.f90:simpson`) into the
+local potential once per species. For g = |G| > 0 define
+aᵢ = wᵢ rᵢ [rᵢ vᵢ + Z erf(rᵢ)] and s = Z exp(−g²/4). One block per
+density mode reduces the two sums together with CUB.
+
+```
+v(g)  = (4π/Ω) [Σᵢ aᵢ j₀(g rᵢ) − s/g²]
+v′(g) = (4π/Ω) [−Σᵢ aᵢ rᵢ j₁(g rᵢ) + s (1/2 + 2/g²)/g]
+```
+
+This is the derivative of the same screened local transform since
+j₀′ = −j₁. At the origin the finite part uses rᵢ vᵢ + Z and zero slope.
+The two Bessel functions share a sine/cosine evaluation, with Taylor
+series for arguments below 0.01. For M modes and L radial points the work
+is O(M L), with O(L + M) storage. The unit compares values and slopes
+against the CPU jet on odd and even meshes to 1e−12 times max(1, |jet|).
+
+Projectors use (Rₗ, R′ₗ/q) once per exact band radius. The scatter back
+to mode order leaves angular factors, structure factors and phases
+unchanged. Opposite vectors share a radius and adjacent floating-point
+radii stay separate. For U distinct radii, work per projector becomes
+O(U L + M) with O(U + M) temporary storage.
+
+Tack `c-50d96591-e7d` first measured the unmodified solver with phase
+boundaries synchronized in an isolated profiling build. Times in seconds
+include instrumentation. FFT calls and Davidson rounds include the final
+sweep. The phase times for images, projection, expansion, XC and mixing
+cover SCF only. Final includes derivative evaluation and teardown.
+
+| Deck | Rounds | FFT calls | Startup | Geometry | FFT plans | Derivative setup | Images | Projection | Expansion | XC | Mix | Final |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| RKS off | 153 | 2398 | .310 | .529 | .356 | .597 | .097 | .132 | .133 | .013 | .001 | .180 |
+| RKS on | 153 | 2353 | .291 | .534 | .023 | .598 | .101 | .131 | .132 | .013 | .001 | .204 |
+| UKS off | 545 | 6456 | .282 | .522 | .019 | .595 | .205 | .327 | .340 | .048 | .005 | .237 |
+| UKS on | 510 | 5928 | .279 | .536 | .014 | .597 | .189 | .310 | .312 | .046 | .004 | .192 |
+
+### Live comparison on sm_80
+
+Tack `c-50d96591-e7d`, run `348c5a61ab10489a9711356f442a6264`, used the
+image above, one MPI rank, `OMP_NUM_THREADS=1` and
+`OPENBLAS_NUM_THREADS=1`. The four fresh QE 7.6 pins reproduced the
+archived observables and matched the executable, script, input and UPF
+digests. The checked-in decks and raw pins therefore stay unchanged.
+The job ran the reproduction commands above, also building
+`test_cuda_planewave_internal_device_solver`,
+`test_cuda_planewave_internal_frozen_functional_virial` and
+`test_cuda_planewave_pw_solver`. Deliberately extending the minority
+occupation prefix and reversing the local slope each failed its unit.
+The restored seven-band Fourier test couples occupied waves to modes
+outside the initial basis, so it requires a Davidson expansion.
+
+Every repeat checked all three comparison pairs and signed differences.
+The maximum absolute differences over the four decks and three runs were
+
+| Pair | Energy (Ha) | Force component (Ha/Bohr) | Stress component (eV/Å³) |
+|---|---:|---:|---:|
+| CPU vs QE | 7.780e−7 | 1.855e−6 | 4.162e−5 |
+| CUDA vs QE | 7.773e−7 | 1.867e−6 | 4.162e−5 |
+| CUDA vs CPU | 9.892e−9 | 1.311e−8 | 5.342e−9 |
+
+The maximum integrated and occupied valence errors were below 7.1e−11
+electrons. Moments were exactly zero and two. The following fresh-process
+wall times in seconds include startup, SCF, forces, stress and teardown.
+Each executable had one warmup per deck. The three measured samples are
+in execution order. The aggregate sums the four per-deck medians.
+
+| Deck | QE 7.6 (s) | CPU (s) | A100 (s) | A100 vs CPU |
+|---|---|---|---|---|
+| RKS off | 4.004, 3.902, 3.943 | 3.003, 2.998, 2.996 | 1.313, 1.248, 1.370 | 2.28x faster than CPU |
+| RKS on | 4.029, 4.021, 3.990 | 3.030, 3.019, 3.017 | 1.311, 1.341, 1.304 | 2.30x faster than CPU |
+| UKS off | 6.073, 6.080, 6.023 | 5.310, 5.283, 5.300 | 1.669, 1.724, 1.678 | 3.16x faster than CPU |
+| UKS on | 5.759, 5.795, 5.729 | 4.990, 4.934, 4.894 | 1.672, 1.630, 1.623 | 3.03x faster than CPU |
+| Sum of medians | 19.797 | 16.250 | 5.932 | 2.74x faster than CPU |
+
+All 36 selected tests passed after restoration. At the summed medians
+the A100 was 3.34x faster than QE and CPU was 1.22x faster than QE.
+Individually the unchanged CPU was 1.15x faster than QE on UKS off and
+1.17x faster than QE on UKS on, both below 1.20x faster than QE.
+Using the earlier best-of-three convention, the totals were 19.644,
+16.189 and 5.844 seconds respectively. A100 was 2.77x faster than CPU
+and 3.36x faster than QE. CPU was 1.21x faster than QE.
