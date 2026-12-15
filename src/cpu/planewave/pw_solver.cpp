@@ -800,7 +800,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                     const AccReal weight =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    const auto& occ = bands.occupations[ik];
+                    const auto occ = bands.occupation_row(ik);
                     const int nb = static_cast<int>(occ.size());
                     density_->accumulate_kpoint(ws, weight, nb, occ.data());
                 }

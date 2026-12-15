@@ -386,7 +386,6 @@ void DeviceBandSolver::free_tables() {
     d_tg_ = nullptr;
     d_betad_ = nullptr;
     d_sub0_ = nullptr;
-    k_ritz_off_.clear();
     ng_ = 0;
     n_proj_ = 0;
     n_sub0_ = 0;
@@ -1095,13 +1094,7 @@ void DeviceBandSolver::ensure_ritz_cache() {
         throw std::runtime_error(
             "DeviceBandSolver::ensure_ritz_cache: build_kpoints() must run "
             "first");
-    k_ritz_off_.assign(static_cast<std::size_t>(n_kpts_), 0);
-    std::size_t total = 0;
-    for (int ik = 0; ik < n_kpts_; ++ik) {
-        k_ritz_off_[static_cast<std::size_t>(ik)] = total;
-        total += static_cast<std::size_t>(k_ng_[static_cast<std::size_t>(ik)])
-                 * static_cast<std::size_t>(n_bands_);
-    }
+    const std::size_t total = (k_goff_.back() + k_ng_.back()) * n_bands_;
     if (total == 0)
         throw std::runtime_error(
             "DeviceBandSolver::ensure_ritz_cache: empty Ritz pack");
@@ -1117,7 +1110,7 @@ void DeviceBandSolver::stash_ritz() {
     const std::size_t n =
         static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
     ATV_CUDA_CHECK(cudaMemcpyAsync(
-        d_ritz_cache_ + k_ritz_off_[static_cast<std::size_t>(bound_k_)],
+        d_ritz_cache_ + k_goff_[bound_k_] * n_bands_,
         d_ritz_, n * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice,
         stream_));
 }

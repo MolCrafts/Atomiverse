@@ -414,7 +414,7 @@ struct FrozenFunctionalWorkspace::Impl {
                               && std::isfinite(width_ha) && width_ha > 0));
             require((functional == cpu::xc::XCType::LSDA
                      || cpu::xc::is_pbe_family(functional))
-                        && stream && bands > 0 && bands <= ng
+                        && stream && bands > 0
                         && (weights.size() == 1
                                 ? mesh.gv_k.front().kvec.norm_squared() == 0
                                 : !fixed_spin && filling == electronic::Smearing::fermi_dirac)
@@ -686,7 +686,7 @@ struct FrozenFunctionalWorkspace::Impl {
                               std::vector<std::array<double, 3>>* force_out,
                               std::array<double, 6>* stress_out,
                               cuda::Frame* target,
-                              std::span<const std::vector<AccReal>> occupations) {
+                              std::span<const AccReal> occupations) {
         require(!used, "derivative workspace already consumed");
         const double physical_energy_ev =
             reference.energy * cpu::pw::qe_units::rydberg_to_ev;
@@ -770,14 +770,11 @@ struct FrozenFunctionalWorkspace::Impl {
                 rho_orb_spin[0], rho_orb_spin[1], rho_orb, ng0);
             ATV_CUDA_CHECK(cudaGetLastError());
         } else if (weights.size() > 1) {
-            require(occupations.size() == weights.size(), "missing k occupations");
-            for (std::size_t point = 0; point < weights.size(); ++point) {
-                const auto& row = occupations[point];
-                require(row.size() == std::size_t(bands), "invalid k occupations");
-                ATV_CUDA_CHECK(cudaMemcpyAsync(df + point * bands, row.data(),
-                                               bands * sizeof(double),
-                                               cudaMemcpyHostToDevice, stream));
-            }
+            require(occupations.size() == weights.size() * bands,
+                    "invalid k occupations");
+            ATV_CUDA_CHECK(cudaMemcpyAsync(df, occupations.data(),
+                                           occupations.size_bytes(),
+                                           cudaMemcpyHostToDevice, stream));
             base->r2c(den.density_accumulator(), half);
             gather_halfcomplex_to_g(half, dh, dk, dl, ng0, rho_orb, base->nx(),
                                     base->ny(), base->nz(), 1. / base->nr(), stream);
@@ -1086,7 +1083,7 @@ FrozenFinishResult FrozenFunctionalWorkspace::finish(
     DeviceDensity& den, DeviceBandSolver& solver,
     xt::xarray<AccReal>& eigenvalues, const cpu::pw::PWResult& r,
     std::vector<std::array<double, 3>>* f, std::array<double, 6>* w,
-    cuda::Frame* target, std::span<const std::vector<AccReal>> occupations) {
+    cuda::Frame* target, std::span<const AccReal> occupations) {
     return impl_->finish(den, solver, eigenvalues, r, f, w, target, occupations);
 }
 void FrozenFunctionalWorkspace::commit_fallback(

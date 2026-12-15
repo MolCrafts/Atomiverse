@@ -50,28 +50,21 @@ void RestrictedBands::fill(std::span<const AccReal> weights, int electrons,
     std::vector<AccReal> spectrum, band_weights;
     for (std::size_t k = 0; k < energies.size(); ++k) {
         const auto& row = energies[k];
+        offsets[k] = spectrum.size();
         spectrum.insert(spectrum.end(), row.begin(), row.end());
         band_weights.insert(band_weights.end(), row.size(), weights[k]);
     }
     mu_ha = electronic::find_fermi_level(spectrum, band_weights, electrons,
                                          width_ha, kind, order);
-    AccReal entropy = 0;
-    n_occ = energy_ha = 0;
-    occupations.resize(energies.size());
-    // Every rank has the full spectrum after the k-point gather. Sum in
-    // mesh order here so the density stage only reduces the density.
-    for (std::size_t k = 0; k < energies.size(); ++k) {
-        const auto& row = energies[k];
-        auto fill = electronic::fill_occupations(
-            row, std::vector<AccReal>(row.size(), weights[k]), mu_ha, width_ha,
-            kind, order);
-        occupations[k] = std::move(fill.occ);
-        n_occ += fill.n_occ;
-        entropy += fill.entropy;
-        for (std::size_t b = 0; b < row.size(); ++b)
-            energy_ha += weights[k] * row[b] * occupations[k][b];
-    }
-    entropy_energy_ha = -width_ha * entropy;
+    // Keep the same mesh order for the Fermi solve, density and CUDA upload.
+    auto fill = electronic::fill_occupations(spectrum, band_weights, mu_ha,
+                                             width_ha, kind, order);
+    occupations = std::move(fill.occ);
+    n_occ = fill.n_occ;
+    entropy_energy_ha = -width_ha * fill.entropy;
+    energy_ha = 0;
+    for (std::size_t i = 0; i < spectrum.size(); ++i)
+        energy_ha += band_weights[i] * spectrum[i] * occupations[i];
 }
 
 void RestrictedBands::publish(PWResult& result, AccReal ks_energy_ha) const {

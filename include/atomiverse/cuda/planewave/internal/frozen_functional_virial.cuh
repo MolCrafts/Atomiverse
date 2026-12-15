@@ -91,7 +91,7 @@ class FrozenFunctionalWorkspace {
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,
                               cuda::Frame* parent,
-                              std::span<const std::vector<AccReal>> occupations);
+                              std::span<const AccReal> occupations);
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.

@@ -204,7 +204,7 @@ class DeviceBandSolver {
     const cufftDoubleComplex* cached_ritz(std::size_t point) const {
         if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_))
             throw std::logic_error("missing cached PW orbitals");
-        return d_ritz_cache_ + k_ritz_off_.at(point);
+        return d_ritz_cache_ + k_goff_.at(point) * n_bands_;
     }
 
     /// @brief Add Kleinman–Bylander nonlocal Hellmann–Feynman forces for the
@@ -334,8 +334,7 @@ class DeviceBandSolver {
     cufftDoubleComplex* d_sub0_all_ = nullptr; ///< concatenated subspaces.
 
     // Packed Ritz cache for multi-k metallic occupations (optional).
-    // Indexed by k_ritz_off_[ik]; each block is n_G(k) × n_bands column-major.
-    std::vector<std::size_t> k_ritz_off_;
+    // Each packed G mode contributes n_bands coefficients to the cache.
     cufftDoubleComplex* d_ritz_cache_ = nullptr;
 
     // Davidson buffers

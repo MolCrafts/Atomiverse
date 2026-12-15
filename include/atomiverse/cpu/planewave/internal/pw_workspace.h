@@ -28,10 +28,17 @@ namespace internal {
 // Restricted SCF uses one chemical potential across the entire k mesh.
 // Occupations exclude k weights, which enter the density and band sum once.
 struct RestrictedBands {
-    std::vector<std::vector<AccReal>> energies, occupations;
+    std::vector<std::vector<AccReal>> energies;
+    std::vector<AccReal> occupations;
     AccReal energy_ha = 0;
 
-    explicit RestrictedBands(std::size_t points) : energies(points) {}
+    explicit RestrictedBands(std::size_t points)
+        : energies(points), offsets(points) {}
+
+    std::span<const AccReal> occupation_row(std::size_t point) const {
+        return std::span<const AccReal>(occupations).subspan(
+            offsets[point], energies[point].size());
+    }
 
     void store(int point, const xt::xarray<AccReal>& eigenvalues, int bands);
     void fill(std::span<const AccReal> weights, int electrons, AccReal width_ha,
@@ -39,6 +46,7 @@ struct RestrictedBands {
     void publish(PWResult& result, AccReal ks_energy_ha) const;
 
   private:
+    std::vector<std::size_t> offsets;
     AccReal mu_ha = 0, n_occ = 0, entropy_energy_ha = 0;
 };
 
