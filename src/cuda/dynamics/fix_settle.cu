@@ -36,6 +36,13 @@ struct FixSettle::State {
 
 namespace {
 
+/// FP32 bound on the projected relative velocity after the SETTLE velocity
+/// solve, in units of epsilon times the lab-velocity scale (see the residual
+/// check in the kernel). Rounding budget per constraint: 1 for the vnew store,
+/// 1 for the relative difference, 3 for the 3-term projection dot, and about
+/// 8 for the Cramer solve (cofactor, determinant, numerator and inv_det
+/// products) plus the dv accumulation over the two adjacent constraints on a
+/// well-conditioned rigid water. That is 13 roundings, rounded up to 16.
 constexpr mixed_t kVelocityRoundoff =
     16 * std::numeric_limits<mixed_t>::epsilon();
 
@@ -287,32 +294,34 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
     }
     // The solve is exact up to round-off; a residual above it is a
     // corrupted (NaN / degenerate) molecule, never an approximation.
-    mixed_t worst = 0;
+    bool bad = false;
     for (int c = 0; c < 3; ++c) {
-        mixed_t rel[3], norm2 = 0;
-        for (int d = 0; d < 3; ++d) {
+        mixed_t rel[3];
+        for (int d = 0; d < 3; ++d)
             rel[d] = vnew[pc[c]][d] - vnew[qc[c]][d];
-            norm2 += rel[d] * rel[d];
-        }
         const mixed_t along =
             e[c][0] * rel[0] + e[c][1] * rel[1] + e[c][2] * rel[2];
         if constexpr (std::is_same_v<mixed_t, float>) {
-            // Adding the projection to either lab velocity rounds at its
-            // absolute scale, even when the relative velocity nearly vanishes.
+            // FP32 cannot reach a relative 1e-8 threshold. Adding the
+            // projection to either lab velocity rounds at its absolute scale,
+            // even when the relative velocity nearly vanishes, so the bound
+            // is kVelocityRoundoff times that scale.
             mixed_t scale = 0;
             for (int d = 0; d < 3; ++d)
                 scale += fabs(e[c][d])
                          * (fabs(vnew[pc[c]][d]) + fabs(vnew[qc[c]][d])
                             + fabs(dv[pc[c]][d]) + fabs(dv[qc[c]][d]));
-            const mixed_t bound = kVelocityRoundoff * scale;
-            if (!isfinite(along) || !isfinite(bound) || fabs(along) > bound)
-                raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
+            // Negated comparison: a NaN along or an inf bound counts as bad.
+            bad |= !(fabs(along) <= kVelocityRoundoff * scale)
+                   || !isfinite(scale);
         } else {
+            const mixed_t norm2 =
+                rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];
             const mixed_t r = fabs(along) / sqrt(norm2 + mixed_t(1e-300));
-            worst = fmax(worst, isfinite(r) ? r : mixed_t(1e300));
+            bad |= !(r < mixed_t(1e-8));
         }
     }
-    if (!(worst < mixed_t(1e-8)))
+    if (bad)
         raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
 }
 
