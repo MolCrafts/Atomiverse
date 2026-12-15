@@ -376,10 +376,10 @@ class DeviceBandSolver {
     cufftDoubleComplex* d_hs_ = nullptr;
     double* d_eig_ = nullptr;
     cufftDoubleComplex* d_evd_work_ = nullptr;
-    cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch (R / δ).
+    cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch for nonlocal forces.
     // Residual-expansion scalars, device-resident for a whole band step.
-    double* d_nrm_ = nullptr; ///< [3]: ‖R‖, ‖precond‖, ‖δ‖.
-    double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
+    double* d_nrm_ = nullptr; ///< [bands][3]: ‖R‖, ‖precond‖, ‖δ‖.
+    double* d_inv_ = nullptr; ///< Guarded 1/‖δ‖ after projection.
     unsigned char* d_state_ = nullptr;
     double* d_spectrum_ = nullptr;
     double* d_levels_ = nullptr;

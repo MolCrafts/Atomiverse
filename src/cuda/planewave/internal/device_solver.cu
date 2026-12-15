@@ -6,8 +6,7 @@
 /// policy, eigenpairs ascending. The per-G hot loops run as CUDA kernels;
 /// subspace algebra runs as cuBLAS ZGEMM/ZGEMV on column-major matrices whose
 /// column j is subspace vector j; the dense subspace eigenproblem runs as
-/// bounded device sweeps following cpu/planewave/internal/pw_subspace.cpp
-/// jacobi_eigh_hermitian, restricted to the active leading principal block.
+/// disjoint Jacobi rotations on the active leading principal block.
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
@@ -127,7 +126,7 @@ __global__ void k_safe_reciprocal(const double* __restrict__ norm,
 }
 
 __global__ void short_direction_norm(cuDoubleComplex* direction, int count,
-                                     double* norm, bool normalize) {
+                                     double* norm) {
     using Reduction = cub::BlockReduce<double, kBlock>;
     __shared__ Reduction::TempStorage storage;
     __shared__ double inverse;
@@ -142,12 +141,10 @@ __global__ void short_direction_norm(cuDoubleComplex* direction, int count,
         *norm = length;
         inverse = length > 0 ? 1.0 / length : 0.0;
     }
-    if (normalize) {
-        __syncthreads();
-        for (int index = threadIdx.x; index < count; index += kBlock) {
-            direction[index].x *= inverse;
-            direction[index].y *= inverse;
-        }
+    __syncthreads();
+    for (int index = threadIdx.x; index < count; index += kBlock) {
+        direction[index].x *= inverse;
+        direction[index].y *= inverse;
     }
 }
 
@@ -311,143 +308,88 @@ int panel_capacity(int ng, int initial, int bands) {
     return std::min(ng, std::max(initial, limit));
 }
 
-__device__ void parallel_jacobi(const cuDoubleComplex* matrix, int width,
+template <bool Small>
+__device__ void parallel_jacobi(cuDoubleComplex* matrix, int width,
                                 cuDoubleComplex* vectors, double* roots,
                                 DavidsonState* state) {
-    constexpr int stride = kSmallWidth + 1;
-    __shared__ cuDoubleComplex tile[kSmallWidth * stride];
+    // Zheevd failed conditional graph capture on the A100. For wider
+    // panels, rotate in the preallocated projection itself, in groups
+    // of disjoint pairs. A whole group finishes both sides before reuse.
+    const int stride = Small ? kSmallWidth + 1 : width;
+    __shared__ cuDoubleComplex scratch[Small ? kSmallWidth * (kSmallWidth + 1) : 1];
+    auto* tile = Small ? scratch : matrix;
     const int active = state->active;
-    const int lane = threadIdx.x % 32, pair = threadIdx.x / 32;
-    for (int index = threadIdx.x; index < active * active; index += blockDim.x) {
-        const int row = index % active, col = index / active;
-        tile[col * stride + row] = matrix[col * width + row];
+    const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+    if constexpr (Small) {
+        for (int index = threadIdx.x; index < active * active; index += blockDim.x) {
+            const int row = index % active, col = index / active;
+            tile[col * stride + row] = matrix[col * width + row];
+        }
+        __syncthreads();
     }
-    __syncthreads();
     const int ring = active - 1 + (active % 2);
     for (int sweep = 0; sweep < 48; ++sweep) {
         bool changed = false;
         for (int round = 0; round < ring; ++round) {
-            const int first = (round + pair) % ring;
-            const int second = pair ? (round + ring - pair) % ring : ring;
-            const bool valid = pair <= ring / 2 && second < active;
-            double cosine = 1, sine = 0;
-            cuDoubleComplex phase{};
-            if (valid) {
-                const auto entry = tile[second * stride + first];
-                const double magnitude = hypot(entry.x, entry.y);
-                const double low = tile[first * stride + first].x;
-                const double high = tile[second * stride + second].x;
-                if (!isfinite(magnitude)) {
-                    if (!lane)
-                        atomicExch(&state->failure, -1);
-                } else if (magnitude >= 1e-14) {
-                    changed = true;
-                    const double gap = .5 * (high - low);
-                    const double tangent = magnitude
-                        / (gap + copysign(hypot(gap, magnitude), gap));
-                    cosine = rsqrt(1 + tangent * tangent);
-                    sine = tangent * cosine;
-                    phase = {entry.x / magnitude, -entry.y / magnitude};
-                    __syncwarp();
-                    if (!lane) {
-                        tile[first * stride + first] = {low - tangent * magnitude, 0};
-                        tile[second * stride + second] = {high + tangent * magnitude, 0};
-                        tile[second * stride + first] = tile[first * stride + second] = {0, 0};
-                    }
-                    for (int row = lane; row < active; row += 32) {
-                        rotate_pair(vectors[first * width + row], vectors[second * width + row],
-                                    phase, cosine, sine);
-                        if (row != first && row != second)
-                            rotate_pair(tile[first * stride + row], tile[second * stride + row],
+            for (int start = 0; start <= ring / 2; start += blockDim.x / 32) {
+                const int pair = start + warp;
+                const int first = (round + pair) % ring;
+                const int second = pair ? (round + ring - pair) % ring : ring;
+                const bool valid = pair <= ring / 2 && second < active;
+                double cosine = 1, sine = 0;
+                cuDoubleComplex phase{};
+                if (valid) {
+                    const auto entry = tile[second * stride + first];
+                    const double magnitude = hypot(entry.x, entry.y);
+                    const double low = tile[first * stride + first].x;
+                    const double high = tile[second * stride + second].x;
+                    if (!isfinite(magnitude)) {
+                        if (!lane)
+                            atomicExch(&state->failure, -1);
+                    } else if (magnitude >= 1e-14) {
+                        changed = true;
+                        const double gap = .5 * (high - low);
+                        const double tangent = magnitude
+                            / (gap + copysign(hypot(gap, magnitude), gap));
+                        cosine = rsqrt(1 + tangent * tangent);
+                        sine = tangent * cosine;
+                        phase = {entry.x / magnitude, -entry.y / magnitude};
+                        __syncwarp();
+                        if (!lane) {
+                            tile[first * stride + first] = {low - tangent * magnitude, 0};
+                            tile[second * stride + second] = {high + tangent * magnitude, 0};
+                            tile[second * stride + first] = tile[first * stride + second] = {0, 0};
+                        }
+                        for (int row = lane; row < active; row += 32) {
+                            rotate_pair(vectors[first * width + row], vectors[second * width + row],
                                         phase, cosine, sine);
+                            if (row != first && row != second)
+                                rotate_pair(tile[first * stride + row], tile[second * stride + row],
+                                            phase, cosine, sine);
+                        }
                     }
                 }
+                __syncthreads();
+                if (sine != 0) {
+                    for (int col = lane; col < active; col += 32)
+                        if (col != first && col != second)
+                            rotate_pair(tile[col * stride + first], tile[col * stride + second],
+                                        {phase.x, -phase.y}, cosine, sine);
+                }
+                __syncthreads();
             }
-            __syncthreads();
-            if (sine != 0) {
-                for (int col = lane; col < active; col += 32)
-                    if (col != first && col != second)
-                        rotate_pair(tile[col * stride + first], tile[col * stride + second],
-                                    {phase.x, -phase.y}, cosine, sine);
-            }
-            __syncthreads();
         }
         if (!__syncthreads_or(changed))
             break;
         if (sweep == 47 && !threadIdx.x && !state->failure)
             state->failure = -2;
     }
-    if (threadIdx.x < active)
-        roots[threadIdx.x] = tile[threadIdx.x * (stride + 1)].x;
-}
-
-__device__ void serial_jacobi(cuDoubleComplex* matrix, int width,
-                              cuDoubleComplex* vectors, double* roots,
-                              DavidsonState* state) {
-    const int active = state->active;
-    const int lane = threadIdx.x;
-    __shared__ double cosine, sine;
-    __shared__ cuDoubleComplex phase;
-    __shared__ int changed, rotate;
-    for (int sweep = 0; sweep < 48; ++sweep) {
-        if (!lane)
-            changed = 0;
-        __syncthreads();
-        for (int first = 0; first < active - 1; ++first) {
-            for (int second = first + 1; second < active; ++second) {
-                if (!lane) {
-                    const auto entry = matrix[second * width + first];
-                    const double magnitude = hypot(entry.x, entry.y);
-                    rotate = magnitude >= 1e-14;
-                    if (!isfinite(magnitude))
-                        state->failure = -1;
-                    if (rotate) {
-                        changed = 1;
-                        phase = {entry.x / magnitude, -entry.y / magnitude};
-                        auto& low = matrix[first * width + first].x;
-                        auto& high = matrix[second * width + second].x;
-                        const double angle = .5 * atan2(2 * magnitude, high - low);
-                        cosine = cos(angle);
-                        sine = sin(angle);
-                        const double cross = 2 * cosine * sine * magnitude;
-                        const double next = cosine * cosine * low
-                                            + sine * sine * high - cross;
-                        high = sine * sine * low + cosine * cosine * high + cross;
-                        low = next;
-                        matrix[second * width + first] = {0, 0};
-                        matrix[first * width + second] = {0, 0};
-                    }
-                }
-                __syncthreads();
-                if (rotate) {
-                    for (int row = lane; row < active; row += blockDim.x) {
-                        rotate_pair(vectors[first * width + row],
-                                    vectors[second * width + row], phase,
-                                    cosine, sine);
-                        if (row == first || row == second)
-                            continue;
-                        auto& left = matrix[first * width + row];
-                        auto& right = matrix[second * width + row];
-                        rotate_pair(left, right, phase, cosine, sine);
-                        matrix[row * width + first] = {left.x, -left.y};
-                        matrix[row * width + second] = {right.x, -right.y};
-                    }
-                }
-                __syncthreads();
-            }
-        }
-        if (!changed)
-            break;
-        __syncthreads();
-    }
-    if (!lane && changed && !state->failure)
-        state->failure = -2;
-    for (int col = lane; col < active; col += blockDim.x)
-        roots[col] = matrix[col * width + col].x;
+    for (int i = threadIdx.x; i < active; i += blockDim.x)
+        roots[i] = tile[i * (stride + 1)].x;
 }
 
 template <bool Small>
-__global__ __launch_bounds__(Small ? 768 : 128) void diagonalize_projection(
+__global__ __launch_bounds__(768) void diagonalize_projection(
     cuDoubleComplex* matrix, int width, cuDoubleComplex* vectors, double* roots,
     int bands, DavidsonState* state) {
     if (state->frozen || state->failure)
@@ -465,10 +407,7 @@ __global__ __launch_bounds__(Small ? 768 : 128) void diagonalize_projection(
         }
     }
     __syncthreads();
-    if constexpr (Small)
-        parallel_jacobi(matrix, width, vectors, roots, state);
-    else
-        serial_jacobi(matrix, width, vectors, roots, state);
+    parallel_jacobi<Small>(matrix, width, vectors, roots, state);
     __shared__ int selected;
     __syncthreads();
     for (int band = 0; band < bands; ++band) {
@@ -547,31 +486,50 @@ __global__ void finish_round(DavidsonState* state) {
     state->previous = state->active;
 }
 
-/// R = Hψ − ε·ψ
-__global__ void k_residual(const cufftDoubleComplex* __restrict__ hpsi,
-                           const cufftDoubleComplex* __restrict__ psi,
-                           const double* eps, int ng,
-                           cufftDoubleComplex* __restrict__ r) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < ng) {
-        r[i].x = hpsi[i].x - *eps * psi[i].x;
-        r[i].y = hpsi[i].y - *eps * psi[i].y;
+// One block owns a band. Accumulate the physical residual before damping,
+// then normalize the trial direction before the two ordered projections.
+struct SquaredNorms {
+    double residual, direction;
+    __device__ SquaredNorms operator+(SquaredNorms rhs) const {
+        return {residual + rhs.residual, direction + rhs.direction};
     }
-}
+};
 
-/// δ = −R / (T(G) − ε), damped near degeneracy (same policy as CPU).
-__global__ void k_precondition(cufftDoubleComplex* __restrict__ r,
-                               const double* __restrict__ tg, const double* eps,
-                               int ng) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < ng) {
-        double denom = tg[i] - *eps;
-        // Clamp keeps the T(G) ~ eps crossing from amplifying noise.
-        if (fabs(denom) < 1e-2)
-            denom = (denom >= 0 ? 1e-2 : -1e-2);
-        double inv = -1.0 / denom;
-        r[i].x *= inv;
-        r[i].y *= inv;
+__global__ void precondition_panel(const cuDoubleComplex* hpsi,
+                                   const cuDoubleComplex* psi,
+                                   const double* energies, const double* kinetic,
+                                   int ng, cuDoubleComplex* directions, double* norms) {
+    using Reduction = cub::BlockReduce<SquaredNorms, kBlock>;
+    __shared__ Reduction::TempStorage storage;
+    __shared__ double inverse;
+    const int band = blockIdx.x;
+    const auto offset = size_t(band) * ng;
+    const double energy = energies[band];
+    SquaredNorms local{};
+    for (int g = threadIdx.x; g < ng; g += kBlock) {
+        const auto i = offset + g;
+        const auto h = hpsi[i], c = psi[i];
+        const double x = h.x - energy * c.x, y = h.y - energy * c.y;
+        local.residual += x * x + y * y;
+        double gap = kinetic[g] - energy;
+        if (fabs(gap) < 1e-2)
+            gap = gap >= 0 ? 1e-2 : -1e-2;
+        const double scale = -1.0 / gap;
+        const cuDoubleComplex delta{x * scale, y * scale};
+        directions[i] = delta;
+        local.direction += delta.x * delta.x + delta.y * delta.y;
+    }
+    const auto total = Reduction(storage).Sum(local);
+    if (!threadIdx.x) {
+        const double length = sqrt(total.direction);
+        norms[3 * band] = sqrt(total.residual);
+        norms[3 * band + 1] = length;
+        inverse = length > 0 ? 1.0 / length : 0.0;
+    }
+    __syncthreads();
+    for (int g = threadIdx.x; g < ng; g += kBlock) {
+        directions[offset + g].x *= inverse;
+        directions[offset + g].y *= inverse;
     }
 }
 
@@ -748,8 +706,8 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
                      "Davidson workspace");
     d_grid_ = device_alloc<cufftDoubleComplex>(size_t(nr_) * n_bands_);
     d_destinations_ = device_alloc<int>(n_bands_);
-    d_nrm_ = device_alloc<double>(3);
-    d_inv_ = device_alloc<double>(2);
+    d_nrm_ = device_alloc<double>(3 * n_bands_);
+    d_inv_ = device_alloc<double>(1);
     d_state_ = device_alloc<unsigned char>(sizeof(DavidsonState));
     d_spectrum_ = device_alloc<double>(n_bands_);
 }
@@ -1426,7 +1384,7 @@ void DeviceBandSolver::enqueue_sweep() {
         diagonalize_projection<true><<<1, 32 * ((n_sub + 1) / 2), 0, stream_>>>(
             d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
     else
-        diagonalize_projection<false><<<1, 128, 0, stream_>>>(
+        diagonalize_projection<false><<<1, 512, 0, stream_>>>(
             d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
     ATV_CUDA_CHECK(cudaGetLastError());
 
@@ -1452,48 +1410,22 @@ void DeviceBandSolver::enqueue_sweep() {
     restart_panel<<<n_blocks(capacity * ng), kBlock, 0, stream_>>>(
         state, ng, nb, capacity, d_ritz_, d_hritz_, d_sub_, d_hsub_);
     prepare_expansion<<<1, 1, 0, stream_>>>(state, ng, nb, capacity);
-    const auto direction_norm = [&](double* norm, double* inverse) {
-        if (ng <= 16 * kBlock) {
-            short_direction_norm<<<1, kBlock, 0, stream_>>>(d_work_, ng, norm,
-                                                             inverse != nullptr);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            return;
-        }
-        check_cublas(cublasDznrm2(blas_dev_, ng, d_work_, 1, norm),
-                     "Dznrm2 Davidson direction");
-        if (inverse) {
-            k_safe_reciprocal<<<1, 1, 0, stream_>>>(norm, inverse);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            check_cublas(cublasZdscal(blas_dev_, ng, inverse, d_work_, 1),
-                         "Zdscal Davidson direction");
-        }
-    };
+    // Hδ is dead until all directions have been copied into the trial panel.
+    precondition_panel<<<nb, kBlock, 0, stream_>>>(
+        d_hritz_, d_ritz_, d_eig_, d_tg_, ng, d_hdelta_, d_nrm_);
+    ATV_CUDA_CHECK(cudaGetLastError());
     for (int b = 0; b < nb; ++b) {
         const int width = capacity;
-        const double* eps = d_eig_ + b;
-        k_residual<<<n_blocks(ng), kBlock, 0, stream_>>>(
-            d_hritz_ + static_cast<size_t>(b) * ng,
-            d_ritz_ + static_cast<size_t>(b) * ng, eps, ng, d_work_);
-        ATV_CUDA_CHECK(cudaGetLastError());
-
-        direction_norm(d_nrm_, nullptr);
-
-        k_precondition<<<n_blocks(ng), kBlock, 0, stream_>>>(
-            d_work_, d_tg_, eps, ng);
-        ATV_CUDA_CHECK(cudaGetLastError());
-
-        // Normalize first (scale-free drop threshold), then TWO
-        // Gram-Schmidt passes — same policy as the CPU solver:
-        // one pass loses orthogonality at large n_sub and the
-        // standard Rayleigh-Ritz drifts below the spectrum.
-        direction_norm(d_nrm_ + 1, d_inv_);
+        auto* direction = d_hdelta_ + size_t(b) * ng;
+        auto* norms = d_nrm_ + 3 * b;
+        // A single pass loses orthogonality near a full subspace.
         for (int pass = 0; pass < 2; ++pass) {
             check_cublas(
                 cublasZgemv(
                     blas_, CUBLAS_OP_C, ng, width, &c_one,
                     reinterpret_cast<const cuDoubleComplex*>(d_sub_),
                     ng,
-                    reinterpret_cast<const cuDoubleComplex*>(d_work_),
+                    reinterpret_cast<const cuDoubleComplex*>(direction),
                     1, &c_zero,
                     reinterpret_cast<cuDoubleComplex*>(d_ovlp_), 1),
                 "Zgemv ovlp");
@@ -1504,16 +1436,24 @@ void DeviceBandSolver::enqueue_sweep() {
                     ng,
                     reinterpret_cast<const cuDoubleComplex*>(d_ovlp_),
                     1, &c_one,
-                    reinterpret_cast<cuDoubleComplex*>(d_work_), 1),
+                    reinterpret_cast<cuDoubleComplex*>(direction), 1),
                 "Zgemv project-out");
         }
 
-        direction_norm(d_nrm_ + 2, d_inv_ + 1);
+        if (ng <= 16 * kBlock) {
+            short_direction_norm<<<1, kBlock, 0, stream_>>>(direction, ng, norms + 2);
+        } else {
+            check_cublas(cublasDznrm2(blas_dev_, ng, direction, 1, norms + 2),
+                         "Dznrm2 Davidson direction");
+            k_safe_reciprocal<<<1, 1, 0, stream_>>>(norms + 2, d_inv_);
+            check_cublas(cublasZdscal(blas_dev_, ng, d_inv_, direction, 1),
+                         "Zdscal Davidson direction");
+        }
 
-        accept_direction<<<1, 1, 0, stream_>>>(d_nrm_, state, capacity,
+        accept_direction<<<1, 1, 0, stream_>>>(norms, state, capacity,
                                                 tolerance_);
         append_direction<<<n_blocks(ng), kBlock, 0, stream_>>>(
-            state, ng, d_work_, d_trial_ + size_t(b) * ng, d_destinations_ + b, d_sub_);
+            state, ng, direction, d_trial_ + size_t(b) * ng, d_destinations_ + b, d_sub_);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     apply_h(d_trial_, d_hdelta_, nb);

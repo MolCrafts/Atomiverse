@@ -470,3 +470,58 @@ Individually the unchanged CPU was 1.15x faster than QE on UKS off and
 Using the earlier best-of-three convention, the totals were 19.644,
 16.189 and 5.844 seconds respectively. A100 was 2.77x faster than CPU
 and 3.36x faster than QE. CPU was 1.21x faster than QE.
+
+### Panel residuals and wider projected systems
+
+For the residual expansion in QE 7.6
+`KS_Solvers/Davidson/cegterg.f90:cegterg`, the A100 path assigns one
+256-thread block to each Ritz column. Threads stride over G, form
+`r = Hψ − εψ` and `δ = −r / (T − ε)` with the CPU signed denominator
+floor of 0.01 Ha, and reduce the pair `(Σ|r|², Σ|δ|²)` with CUB.
+The first norm tests the original eigenproblem. The second normalizes
+the direction before two ordered projection passes, so each later column
+also projects out earlier accepted columns. The kernel uses the Hδ panel
+until the Hamiltonian is applied to the accepted directions. Work is
+O(B G) for B bands and G coefficients, with three norm scalars per band.
+The five-band Fourier unit couples the initial modes to modes 257 rows
+away and checks the spectrum and fresh residuals against CPU Davidson.
+
+For projected widths S above 48, cuSOLVER Zheevd returned
+`CUSOLVER_STATUS_INTERNAL_ERROR` during conditional graph capture on the
+A100, including after a successful setup call with the queried workspace.
+The wider path therefore applies the same disjoint Jacobi rotations
+directly to the preallocated projected matrix. Each round partitions the
+active columns into pairs. Sixteen warps rotate up to 16 pairs at a time,
+completing both sides of the Hermitian transformation before the next
+group. The groups act on disjoint indices, so their unitary factors
+commute. Only the active block participates, with O(S³) work per sweep
+and no additional matrix allocation. The ten-band Fourier unit starts
+with 40 columns and expands beyond 48. It checks the resulting roots
+against CPU Davidson and independently certifies the fresh residuals.
+
+Tack `c-06e04241-dc4` on sm_80 passed all 38 selected tests after
+restoration. Truncating residuals at 256 rows and omitting later Jacobi
+groups each failed the corresponding new unit in the isolated copy.
+All four fresh QE 7.6 captures matched the archived pins. All three
+repeats passed the component and signed-difference gates. Maximum absolute
+CUDA errors were 7.773e−7 Ha, 1.867e−6 Ha/Bohr and 4.162e−5 eV/Å³
+against QE, and 9.892e−9 Ha, 1.311e−8 Ha/Bohr and 5.342e−9 eV/Å³
+against CPU. The largest CUDA integrated valence error was 2.67e−14
+electrons or less.
+
+Fresh-process wall seconds with one warmup and three timed processes per
+deck, one MPI rank, OMP_NUM_THREADS=1 and OPENBLAS_NUM_THREADS=1.
+The last row sums per-deck medians.
+
+| Deck | QE median | CPU median | CUDA samples | CUDA median | CUDA vs CPU |
+|---|---:|---:|---|---:|---|
+| RKS off | 3.989 | 2.996 | 1.290, 1.289, 1.540 | 1.290 | 2.32x faster than CPU |
+| RKS on | 4.074 | 3.020 | 1.571, 2.379, 1.452 | 1.571 | 1.92x faster than CPU |
+| UKS off | 6.051 | 5.289 | 1.693, 1.648, 1.748 | 1.693 | 3.12x faster than CPU |
+| UKS on | 5.787 | 4.894 | 1.702, 1.619, 2.005 | 1.702 | 2.88x faster than CPU |
+| Total | 19.901 | 16.199 | | 6.255 | 2.59x faster than CPU |
+
+Overall CUDA was 3.18x faster than QE and CPU was 1.23x faster than QE.
+RKS on missed the CUDA target of 2.00x faster than CPU. CPU was 1.14x
+faster than QE on UKS off and 1.18x faster than QE on UKS on, below
+the individual target of 1.20x faster than QE.

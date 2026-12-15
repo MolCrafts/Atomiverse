@@ -310,6 +310,18 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuForBatchedExpansion) {
     compare_fourier_bands(64, 128, 3, 7, 29);
 }
 
+TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuAcrossResidualBlockBoundary) {
+    // Couple each seed to a tail beyond the first 256 G rows. Omitting
+    // the second traversal would incorrectly accept the initial spectrum.
+    compare_fourier_bands(271, 1024, 3, 5, 257);
+}
+
+TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuAcrossJacobiGroups) {
+    // Forty seed columns require more than one group of 16 warp pairs.
+    // Coupling to higher modes also takes the active width above 48.
+    compare_fourier_bands(80, 256, 3, 10, 41);
+}
+
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
     constexpr int count = 10, extent = 32, bands = 2;
     host::PWKMesh mesh;
