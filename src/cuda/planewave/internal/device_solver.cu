@@ -276,13 +276,14 @@ __device__ void rotate_pair(cuDoubleComplex& left, cuDoubleComplex& right,
             cosine * left.y - sine * phased.y};
 }
 
-constexpr int kSmallWidth = 48;
+// One warp per disjoint pair, at most 32 pairs in a block.
+constexpr int kParallelWidth = 64;
 
 __device__ void parallel_jacobi(const cuDoubleComplex* matrix, int width,
                                 cuDoubleComplex* vectors, double* roots,
                                 DavidsonState* state) {
-    constexpr int stride = kSmallWidth + 1;
-    __shared__ cuDoubleComplex tile[kSmallWidth * stride];
+    const int stride = width | 1;
+    extern __shared__ cuDoubleComplex tile[];
     const int active = state->active;
     const int lane = threadIdx.x % 32, pair = threadIdx.x / 32;
     for (int index = threadIdx.x; index < active * active;
@@ -423,10 +424,12 @@ __device__ void serial_jacobi(cuDoubleComplex* matrix, int width,
         roots[col] = matrix[col * width + col].x;
 }
 
-template <bool Small>
-__global__ __launch_bounds__(Small ? 768 : 128) void diagonalize_projection(
-    cuDoubleComplex* matrix, int width, cuDoubleComplex* vectors, double* roots,
-    int bands, DavidsonState* state) {
+template <bool Parallel>
+__global__ __launch_bounds__(Parallel ? 1024 : 128) void diagonalize_projection(
+    cuDoubleComplex* matrix, int width, cuDoubleComplex* output, double* roots,
+    int bands, DavidsonState* state, bool cache_vectors = false) {
+    extern __shared__ cuDoubleComplex tile[];
+    auto* vectors = cache_vectors ? tile + width * (width | 1) : output;
     if (state->frozen || state->failure)
         return;
     const int active = state->active;
@@ -442,7 +445,7 @@ __global__ __launch_bounds__(Small ? 768 : 128) void diagonalize_projection(
         }
     }
     __syncthreads();
-    if constexpr (Small)
+    if constexpr (Parallel)
         parallel_jacobi(matrix, width, vectors, roots, state);
     else
         serial_jacobi(matrix, width, vectors, roots, state);
@@ -469,6 +472,9 @@ __global__ __launch_bounds__(Small ? 768 : 128) void diagonalize_projection(
         }
         __syncthreads();
     }
+    if (cache_vectors)
+        for (int index = lane; index < width * bands; index += blockDim.x)
+            output[index] = vectors[index];
 }
 
 __global__ void commit_ritz(const DavidsonState* state, int ng, int bands,
@@ -768,6 +774,20 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz,
     if (!(tolerance > 0) || !std::isfinite(tolerance))
         throw std::invalid_argument(
             "Davidson requires a finite positive tolerance");
+    // Configure once before graph capture. Every instance opts in to the
+    // same device limit, but launches reserve only the tiles they need.
+    int device, limit;
+    cudaFuncAttributes attributes{};
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+        &limit, cudaDevAttrMaxSharedMemoryPerBlockOptin, device));
+    ATV_CUDA_CHECK(
+        cudaFuncGetAttributes(&attributes, diagonalize_projection<true>));
+    jacobi_shared_bytes_ = limit - attributes.sharedSizeBytes;
+    ATV_CUDA_CHECK(cudaFuncSetAttribute(
+        diagonalize_projection<true>,
+        cudaFuncAttributeMaxDynamicSharedMemorySize,
+        static_cast<int>(jacobi_shared_bytes_)));
     if (!stream_) {
         ATV_CUDA_CHECK(cudaStreamCreate(&stream_));
         owns_stream_ = true;
@@ -1497,10 +1517,17 @@ void DeviceBandSolver::enqueue_sweep() {
         cudaMemcpyAsync(d_hs_, d_projection_,
                         size_t(capacity) * capacity * sizeof(cuDoubleComplex),
                         cudaMemcpyDeviceToDevice, stream_));
-    if (n_sub <= kSmallWidth)
-        diagonalize_projection<true><<<1, 32 * ((n_sub + 1) / 2), 0, stream_>>>(
-            d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
-    else
+    const size_t tile_bytes =
+        size_t(n_sub) * (n_sub | 1) * sizeof(cuDoubleComplex);
+    if (n_sub <= kParallelWidth && tile_bytes <= jacobi_shared_bytes_) {
+        const size_t vector_bytes =
+            size_t(n_sub) * n_sub * sizeof(cuDoubleComplex);
+        const bool cache = tile_bytes + vector_bytes <= jacobi_shared_bytes_;
+        const size_t bytes = tile_bytes + (cache ? vector_bytes : 0);
+        diagonalize_projection<true>
+            <<<1, 32 * ((n_sub + 1) / 2), bytes, stream_>>>(
+                d_hs_, n_sub, d_evd_work_, d_eig_, nb, state, cache);
+    } else
         diagonalize_projection<false><<<1, 128, 0, stream_>>>(
             d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
     ATV_CUDA_CHECK(cudaGetLastError());

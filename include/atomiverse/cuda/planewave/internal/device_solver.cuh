@@ -275,6 +275,7 @@ class DeviceBandSolver {
     void capture_sweep();
     void enqueue_sweep();
     std::vector<cudaGraphExec_t> sweeps_;
+    size_t jacobi_shared_bytes_ = 0;
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
     FinalBandStatus copy_final_bands(FinalBandDestination,

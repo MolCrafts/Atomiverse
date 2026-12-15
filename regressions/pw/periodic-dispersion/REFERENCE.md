@@ -338,9 +338,9 @@ from the Jacobi scratch. For an expansion Δ, compute [V Δ]† HΔ with one
 GEMM and append just the accepted columns, using the same device indices
 as the basis. This costs O(G M B) per expansion and O(M²) cache space.
 After restarting with the low Ritz vectors X, the retained block is
-X†AX = diag(ε). For widths up to 48, disjoint pairs of columns rotate
-concurrently in shared memory, with a barrier between right and left
-rotations. Larger active panels use sequential pivot pairs. The active
+X†AX = diag(ε). For widths up to 64 that fit in shared memory, disjoint
+pairs of columns rotate concurrently, with a barrier between right and
+left rotations. Other panels use sequential pivot pairs. The active
 dimension varies on device, so a fixed-size host invocation of Zheevd
 would also diagonalize unused directions. The device solver checks
 finite roots and sweep completion.
@@ -397,3 +397,55 @@ boundaries above. The job's `results.json` contains the individual rows.
 Across the 14 corrected decks CPU was 5.26x faster than QE and CUDA
 was 10.17x faster than QE. Five of those decks met the target of
 2.00x faster than CPU. The aggregate CUDA speed target remains open.
+
+### A100 projected eigensolver
+
+Device timestamps around the graph nodes in Tack job `c-5e697193-4b0`
+measured 2.729 s in the projection copy and Jacobi diagonalization over
+326 Davidson sweeps of the BJ + ATM dimer (4.065 s public call). The
+eight occupied bands give a capacity of 64, above the old parallel
+limit of 48. The same region took 0.066 s for the water monomer.
+
+For an active order m, each round assigns one warp to each disjoint
+pivot pair. The pair rotations commute, so their product U gives
+A ← U†AU and X ← XU for the eigenvectors. A round-robin schedule visits
+every pair in m − 1 rounds for even m or m rounds with a dummy column
+for odd m. Each sweep still costs O(m³) arithmetic. At most 32 warps
+participate, with two rows per lane at width 64.
+
+The kernel reserves 16 M (M | 1) bytes for the complex FP64 matrix
+with odd leading dimension and, when available, 16 M² more for X.
+At M = 64 these occupy 132,096 bytes together. Only the lowest B
+sorted eigenvector columns need to leave shared memory for the two
+Ritz rotations. The solver selects storage before graph execution.
+The Hamiltonian, Davidson restart, residual tests and force and stress
+certification are unchanged.
+
+Tack jobs `c-84024d97-3e0` (before) and `c-314ae6d3-bad` (after)
+used one MPI rank, one OpenMP thread and one OpenBLAS thread. Times
+are seconds for the best of three complete passes after warm-up for
+each group. QE and CPU columns come from the after job.
+
+| Decks | QE 7.6 | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 118.2176 | 21.1289 | 11.2537 | 11.7275 |
+| Five dimers | 40.2976 | 15.0781 | 19.4829 | 7.6865 |
+| Original 20 | 158.6970 | 36.2070 | 30.7597 | 19.4361 |
+| All 23 including skew cells | 175.1082 | 41.1242 | 32.8764 | 21.7495 |
+
+On the original 20, CUDA was 1.86x faster than CPU and 8.17x faster
+than QE. The five dimers ran 2.53x faster than the CUDA baseline.
+The original 15 took 0.474 s longer. The target of running 2.00x
+faster than CPU remains open.
+
+All 17 scoped tests passed. The eight-band Fourier test uses harmonic
+eight with amplitude 60 to exercise expansion beyond the 32 initial
+columns. In a separate diagnostic after timing, amplitude 6 left a
+1.071e-9 Ha residual with a preconditioned direction norm below 1e-12.
+The solver correctly declined to certify it under the existing cutoff.
+
+All 23 input sets matched the archive. Against live QE the largest
+absolute errors across both backends were below 1.790e-6 Ha,
+8.549e-6 Ha/Bohr and 8.716e-6 eV/Å³. CUDA differed from CPU by less
+than 2.514e-9 Ha, 3.290e-8 Ha/Bohr and 6.132e-9 eV/Å³. All D3
+correction differences passed, including the three-body increments.
