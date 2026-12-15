@@ -27,6 +27,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "cuda/dynamics/noise_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;
@@ -162,18 +163,22 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum) {
             mv2 += m * v[d] * v[d];
         }
     }
+    // Velocity rescaling and squared-velocity reduction round relative to
+    // 300 K.
     EXPECT_NEAR(
         units::UnitSystem::lj().kinetic_energy.scale() * mv2
             / ((3 * n - 3) * units::UnitSystem::lj().boltzmann_constant()),
-        300, (std::is_same_v<ATV::cuda::mixed_t, float> ? 1e-3 : 1e-9));
+        300, atv_test::tolerance<ATV::cuda::mixed_t>(1e-9, 8 * 300));
     // The COM residual is roundoff on velocities of size sigma, so bound it
     // relative to sigma (unit mass). The bound is the old absolute one
     // divided by the metal-unit sigma, sqrt(kB 300 / mvv2e) = 0.0158 A/fs.
     const double sigma =
         std::sqrt(units::UnitSystem::lj().boltzmann_constant() * 300
                   / units::UnitSystem::lj().kinetic_energy.scale());
+    // The mean residual is bounded at half an FP32 epsilon times the velocity
+    // scale.
     const double tolerance =
-        (std::is_same_v<ATV::cuda::mixed_t, float> ? 6e-8 : 6e-15) * sigma;
+        atv_test::tolerance<ATV::cuda::mixed_t>(6e-15, 0.5) * sigma;
     for (double p : momentum)
         EXPECT_NEAR(p / mass, 0, tolerance);
 }

@@ -20,14 +20,18 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::potentials {
 
-inline constexpr bool kFloat = std::is_same_v<ATV::cuda::force_t, float>;
-/// CUDA vs CPU of the same style (FP64 work: summation order only).
-inline constexpr double kParity = kFloat ? 1e-4 : 1e-9;
-/// CUDA vs CPU through a reciprocal mesh (FP32 mesh in float mode).
-inline constexpr double kMeshParity = kFloat ? 1e-3 : 1e-7;
+/// CUDA vs CPU of the same style: summation order in FP64; in FP32,
+/// inverse-power forces amplify coordinate rounding in the 64-site sums.
+inline constexpr double kParity =
+    atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * 64);
+/// CUDA vs CPU through a reciprocal mesh: in FP32, mesh spreading and FFT
+/// stages also propagate the rounded 64-site force inputs.
+inline constexpr double kMeshParity =
+    atv_test::tolerance<ATV::cuda::force_t>(1e-7, 12 * 64 * 8);
 /// A term against its total on one backend (same addends, other order).
 inline constexpr double kSelf = 1e-12;
 

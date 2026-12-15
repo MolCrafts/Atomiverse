@@ -20,6 +20,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
@@ -28,8 +29,10 @@ namespace {
 // Forces are 64-bit fixed point; positions are FP32 in the mixed/single
 // modes, which bounds the unwrapped energy.
 constexpr double kForceTol = 1e-9;
+// Two charges each contribute a three-component field dot product across the
+// 20 Å cell.
 constexpr double kEnergyTol =
-    std::is_same_v<ATV::cuda::pos_t, float> ? 1e-4 : 1e-11;
+    atv_test::tolerance<ATV::cuda::pos_t>(1e-11, 6 * 20);
 
 // Columns are lattice vectors: a = (20,0,0), b = (3,18,0), c = (2,-1.5,16).
 Mat3 tilted_cell() {

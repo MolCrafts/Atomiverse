@@ -24,10 +24,19 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "core/typed_lj_cases.h"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::potentials {
 
 inline constexpr double kTypedTol = 1e-11;
+/// Position subtraction at x = 10 + r and the LJ r^-12 term amplify relative
+/// coordinate error by 12 (10 + r) / r, which is at most 64 for r >= 2.3 Å.
+/// @param magnitude The reference value.
+/// @return The FP64 bound, or 64 eps_f32 |magnitude| when larger.
+inline double pair_tolerance(double magnitude) {
+    return atv_test::tolerance<ATV::cuda::force_t>(kTypedTol,
+                                                   64 * std::abs(magnitude));
+}
 /// Ewald splitting of every PairLJCutCoulLong typed case.
 inline constexpr double kTypedAlpha = 0.3;
 
@@ -97,10 +106,10 @@ inline TypedResult coul_long(ATV::cpu::Frame f,
 /// Energy, Newton pair force along x and the pair virial r F.
 inline void expect_pair(const TypedResult& got, double energy, double force,
                         double r) {
-    EXPECT_NEAR(got.energy, energy, kTypedTol);
-    EXPECT_NEAR(got.fx1, force, kTypedTol);
-    EXPECT_NEAR(got.fx0, -force, kTypedTol);
-    EXPECT_NEAR(got.wxx, r * force, kTypedTol);
+    EXPECT_NEAR(got.energy, energy, pair_tolerance(energy));
+    EXPECT_NEAR(got.fx1, force, pair_tolerance(force));
+    EXPECT_NEAR(got.fx0, -force, pair_tolerance(force));
+    EXPECT_NEAR(got.wxx, r * force, pair_tolerance(r * force));
 }
 
 struct TypedFull {

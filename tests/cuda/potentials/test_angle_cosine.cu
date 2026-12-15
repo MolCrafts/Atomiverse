@@ -20,14 +20,16 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #include "cuda/potentials/energy_term_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
-constexpr double kTolerance =
-    std::is_same_v<ATV::cuda::force_t, float> ? 5e-5 : 1e-11;
 constexpr double kBox = 30.0;
+// Four vector operations per component round coordinates at the box scale.
+constexpr double kTolerance =
+    atv_test::tolerance<ATV::cuda::force_t>(1e-11, 12 * kBox);
 
 // Three angles (60°, 120°, 150° at distinct arm lengths), two types, the
 // third one wrapped across the periodic boundary so min-image is exercised.
