@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <array>
+#include <complex>
 #include <memory>
 #include <span>
 #include <vector>
@@ -45,6 +46,9 @@ class XCBuilder {
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);
 
+    /// @brief Quadrature grid of a restricted GGA step: `full` (the padded
+    ///        GGA grid) or `predictor` (the smaller LDA grid, for
+    ///        non-accepting SCF predictor sweeps only).
     enum class Quadrature { full, predictor };
 
     /// @brief Compute coarse `ws.V_xc_r`, `ws.E_xc`, and `ws.V_xc_G`.
@@ -131,6 +135,57 @@ class XCBuilder {
     FFTWBuffer<AccReal> flux_dn_y_;
     FFTWBuffer<AccReal> flux_dn_z_;
     FFTWBuffer<AccReal> div_dn_r_;
+};
+
+/// @brief Smaller-grid PBE predictor for the non-accepting sweeps of a
+///        restricted smeared SCF.
+///
+/// While bands are still solved loosely, PBE is evaluated on the LDA
+/// quadrature grid (XCBuilder::Quadrature::predictor). Once the unmixed
+/// density residual reaches kAnchorResidual, the full-minus-predictor energy
+/// is linearized at that density: the step evaluates both grids, keeps the
+/// full result, and stores ΔE₀ = E_full − E_pred − Ω Σ_G ρ*(G) ΔV(G) and
+/// ΔV = V_full − V_pred. Later predictor steps add ΔE₀ + Ω Σ_G ρ* ΔV and ΔV,
+/// exact at the anchoring density and first-order accurate near it. The
+/// predictor switches off for good once the band solve reaches its final
+/// target or half the SCF budget is spent; the SCF test rejects any sweep
+/// that ran it, so it changes the path to convergence, never the result.
+class XcPredictor {
+  public:
+    /// @brief Unmixed density L2 residual below which the correction is
+    ///        anchored (dimensionless). Policy: the linearization error is
+    ///        second order in the density change after anchoring.
+    static constexpr AccReal kAnchorResidual = AccReal(1e-7);
+
+    /// @brief Start a predictor for one SCF run.
+    /// @param enabled Whether predictor sweeps are admitted (PBE only, no
+    ///        user stage or criterion that could accept an iterate).
+    /// @param max_iter SCF iteration budget; the predictor stops at
+    ///        max_iter / 2 to reserve the rest for full-grid refinement.
+    XcPredictor(bool enabled, int max_iter);
+
+    /// @brief Whether the next XC step runs on the predictor grid.
+    /// @return true while predictor sweeps remain admitted.
+    bool active() const noexcept { return active_; }
+
+    /// @brief Fill ws.V_xc_G, ws.V_xc_r and ws.E_xc for the current density.
+    /// @param builder Prepared XC builder for `ws`.
+    /// @param ws Workspace with rho_G and omega [Bohr³].
+    /// @param xc Functional (restricted).
+    void step(XCBuilder& builder, PWWorkspace& ws, cpu::xc::XCType xc);
+
+    /// @brief Update the schedule after one SCF iteration.
+    /// @param iteration Zero-based index of the iteration just finished.
+    /// @param residual Its unmixed density L2 residual (dimensionless).
+    /// @param final_bands Whether the next band solve uses the final target.
+    void advance(int iteration, AccReal residual, bool final_bands);
+
+  private:
+    bool active_;
+    int stop_iteration_;
+    bool anchor_ = false;
+    std::vector<std::complex<AccReal>> delta_v_;
+    AccReal energy_offset_ = 0;
 };
 
 } // namespace internal

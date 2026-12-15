@@ -179,6 +179,42 @@ struct QuadratureGrid {
 };
 } // namespace
 
+XcPredictor::XcPredictor(bool enabled, int max_iter)
+    : active_(enabled && max_iter > 1), stop_iteration_(max_iter / 2) {}
+
+void XcPredictor::step(XCBuilder& builder, PWWorkspace& ws,
+                       cpu::xc::XCType xc) {
+    using Quadrature = XCBuilder::Quadrature;
+    builder.step(ws, xc, active_ ? Quadrature::predictor : Quadrature::full);
+    if (!active_)
+        return;
+    if (anchor_) {
+        delta_v_.assign(ws.V_xc_G.begin(), ws.V_xc_G.end());
+        const AccReal coarse_energy = ws.E_xc;
+        builder.step(ws, xc, Quadrature::full);
+        energy_offset_ = ws.E_xc - coarse_energy;
+        for (int i = 0; i < ws.n_g; ++i) {
+            delta_v_[i] = ws.V_xc_G[i] - delta_v_[i];
+            energy_offset_ -=
+                ws.omega * std::real(std::conj(ws.rho_G[i]) * delta_v_[i]);
+        }
+        anchor_ = false;
+    } else if (!delta_v_.empty()) {
+        ws.E_xc += energy_offset_;
+        for (int i = 0; i < ws.n_g; ++i) {
+            ws.V_xc_G[i] += delta_v_[i];
+            ws.E_xc += ws.omega * std::real(std::conj(ws.rho_G[i]) * delta_v_[i]);
+        }
+    }
+}
+
+void XcPredictor::advance(int iteration, AccReal residual, bool final_bands) {
+    if (final_bands || iteration + 1 >= stop_iteration_)
+        active_ = false;
+    else if (active_ && delta_v_.empty() && residual <= kAnchorResidual)
+        anchor_ = true;
+}
+
 void XCBuilder::prepare(const PWWorkspace& ws) {
     if (ws.nr <= 0)
         return;

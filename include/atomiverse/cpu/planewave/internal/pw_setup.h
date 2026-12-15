@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <array>
+#include <span>
 #include <memory>
 #include <string>
 #include <vector>
@@ -155,6 +156,21 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
                                   PWStrainReference reference, double ecut_ry,
                                   int k_mesh, PWSetup& out,
                                   PWWorkspace& workspace);
+
+/// @brief Smallest FFT grid on which V_eff·ψ is alias-free for every k-sphere.
+///
+/// V(G − G') needs only the density modes' extent D and each sphere's index
+/// span E per axis; a length n ≥ 2(max(E, D) + 1) > E + D keeps every
+/// product below Nyquist. Each axis takes the smallest even 2·3·5-smooth
+/// length from that bound that is shorter than the full grid, else the full
+/// length.
+/// @param density Density sphere (Miller indices h, k, l).
+/// @param spheres Wavefunction spheres of every k-point.
+/// @param full Base FFT dimensions in points.
+/// @return Per-axis band grid in points (each ≤ the matching full length).
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry,

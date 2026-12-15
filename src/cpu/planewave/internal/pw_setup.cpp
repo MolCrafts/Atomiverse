@@ -583,6 +583,40 @@ static void setup_pw_problem_impl(
                   : std::span<const GVectorList>{});
 }
 
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full) {
+    using Axis = std::vector<int> GVectorList::*;
+    const std::array<Axis, 3> axes{&GVectorList::h, &GVectorList::k,
+                                   &GVectorList::l};
+    std::array<int, 3> grid{};
+    for (int a = 0; a < 3; ++a) {
+        int extent = 0;
+        for (int x : density.*axes[a])
+            extent = std::max(extent, std::abs(x));
+        for (const auto& sphere : spheres) {
+            const auto& indices = sphere.*axes[a];
+            if (indices.empty())
+                continue;
+            const auto [lo, hi] =
+                std::minmax_element(indices.begin(), indices.end());
+            extent = std::max(extent, *hi - *lo);
+        }
+        grid[a] = full[a];
+        for (int n = 2 * (extent + 1); n < full[a]; n += 2) {
+            int rest = n;
+            for (int factor : {2, 3, 5})
+                while (rest % factor == 0)
+                    rest /= factor;
+            if (rest == 1) {
+                grid[a] = n;
+                break;
+            }
+        }
+    }
+    return grid;
+}
+
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
                       std::array<int, 3> fft_grid) {

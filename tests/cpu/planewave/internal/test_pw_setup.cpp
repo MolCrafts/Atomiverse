@@ -1,7 +1,8 @@
 /// @file tests/cpu/planewave/internal/test_pw_setup.cpp
 /// @brief Unit tests of the free functions of cpu/planewave/internal/
 ///        pw_setup.h: `iteration_energy`, `nc_vloc_to_gspace`,
-///        `setup_kb_projectors` and `setup_pw_problem_fixed_basis`.
+///        `setup_kb_projectors`, `setup_pw_problem_fixed_basis` and
+///        `compact_band_grid`.
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
 #include "atomiverse/core/frame_schema.h"
@@ -320,4 +321,23 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
                  std::invalid_argument);
     EXPECT_EQ(rejected.ions.n_elec, 77);
     EXPECT_TRUE(rejected.ions.species.empty());
+}
+
+TEST(PwSetup, CompactBandGridTakesSmoothEvenLengthAboveTwiceTheExtent) {
+    GVectorList density;
+    density.h = {-3, 0, 3};
+    density.k = {-2, 0, 2};
+    density.l = {-4, 0, 4};
+    GVectorList sphere;
+    sphere.h = {-1, 2};  // span 3 = density extent 3 → n ≥ 8
+    sphere.k = {-3, 3};  // span 6 > 2 → n ≥ 14, next smooth even 16
+    sphere.l = {0, 1};   // density extent 4 → n ≥ 10
+    const std::array<GVectorList, 1> spheres{sphere};
+    const auto grid = compact_band_grid(density, spheres, {24, 18, 10});
+    EXPECT_EQ(grid[0], 8);
+    EXPECT_EQ(grid[1], 16);
+    // 10 is not shorter than the full z length: keep the full grid.
+    EXPECT_EQ(grid[2], 10);
+    // 14 is not 2·3·5-smooth and 16 exceeds a full length of 15.
+    EXPECT_EQ(compact_band_grid(density, spheres, {24, 15, 12})[1], 15);
 }

@@ -404,32 +404,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
     if (use_smear && !spin_polarized) {
-        const auto length = [&](int full, auto axis) {
-            int extent = 0;
-            for (int x : prob.gv0.*axis)
-                extent = std::max(extent, std::abs(x));
-            for (const auto& modes : prob.mesh.gv_k) {
-                const auto& indices = modes.*axis;
-                if (indices.empty())
-                    continue;
-                const auto [lo, hi] =
-                    std::minmax_element(indices.begin(), indices.end());
-                extent = std::max(extent, *hi - *lo);
-            }
-            for (int n = 2 * (extent + 1); n < full; n += 2) {
-                int rest = n;
-                for (int factor : {2, 3, 5})
-                    while (rest % factor == 0)
-                        rest /= factor;
-                if (rest == 1)
-                    return n;
-            }
-            return full;
-        };
-        using internal::GVectorList;
-        compact.fft_nx = length(ws.fft_nx, &GVectorList::h);
-        compact.fft_ny = length(ws.fft_ny, &GVectorList::k);
-        compact.fft_nz = length(ws.fft_nz, &GVectorList::l);
+        const auto grid = internal::compact_band_grid(
+            prob.gv0, prob.mesh.gv_k, {ws.fft_nx, ws.fft_ny, ws.fft_nz});
+        compact.fft_nx = grid[0];
+        compact.fft_ny = grid[1];
+        compact.fft_nz = grid[2];
         if (compact.fft_nx * compact.fft_ny * compact.fft_nz < ws.nr) {
             compact.fft = std::make_unique<internal::FFTPlan3D>(
                 compact.fft_nx, compact.fft_ny, compact.fft_nz);
@@ -700,43 +679,18 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
         reset_built_driver_();
         // User stages and criteria may consume or accept any iterate. Keep
-        // their full-grid semantics. Otherwise use the smaller padded grid
-        // only to predict the density while the band solve is inexact.
-        using Quadrature = internal::XCBuilder::Quadrature;
+        // their full-grid semantics; otherwise predict the density on the
+        // smaller PBE grid while the band solve is inexact.
         const bool can_predict = criteria_.empty() && pending_.empty();
-        bool predict = xc == cpu::xc::XCType::PBE && !band_tol.at_target()
-                       && can_predict && max_iter > 1;
-        // Near self-consistency, linearize the full-minus-predictor PBE
-        // energy at one common density. Its derivative is the frozen
-        // potential difference. Both are local to this geometry and solve.
-        bool anchor = false;
-        std::vector<std::complex<AccReal>> delta_v;
-        AccReal energy_offset = 0;
+        internal::XcPredictor predictor(xc == cpu::xc::XCType::PBE
+                                            && !band_tol.at_target()
+                                            && can_predict,
+                                        max_iter);
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 poisson_->step(ws);
-                xc_->step(ws, xc, predict ? Quadrature::predictor
-                                         : Quadrature::full);
-                if (predict && anchor) {
-                    delta_v.assign(ws.V_xc_G.begin(), ws.V_xc_G.end());
-                    const AccReal coarse_energy = ws.E_xc;
-                    xc_->step(ws, xc, Quadrature::full);
-                    energy_offset = ws.E_xc - coarse_energy;
-                    for (int i = 0; i < ws.n_g; ++i) {
-                        delta_v[i] = ws.V_xc_G[i] - delta_v[i];
-                        energy_offset -= vol_bohr * std::real(
-                            std::conj(ws.rho_G[i]) * delta_v[i]);
-                    }
-                    anchor = false;
-                } else if (predict && !delta_v.empty()) {
-                    ws.E_xc += energy_offset;
-                    for (int i = 0; i < ws.n_g; ++i) {
-                        ws.V_xc_G[i] += delta_v[i];
-                        ws.E_xc += vol_bohr * std::real(
-                            std::conj(ws.rho_G[i]) * delta_v[i]);
-                    }
-                }
+                predictor.step(*xc_, ws, xc);
                 veff_->step(ws, &band_ws);
             },
             /*diag=*/
@@ -824,14 +778,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
                 loop_converged_ = convergence.step(residual)
-                                  && band_tol.at_target() && !predict;
+                                  && band_tol.at_target()
+                                  && !predictor.active();
                 band_tol.tighten(residual);
-                // Switch permanently before tight residuals, reserving at
-                // least half the iteration budget for full-grid refinement.
-                if (band_tol.at_target() || iter_log + 1 >= max_iter / 2)
-                    predict = false;
-                else if (predict && delta_v.empty() && residual <= AccReal(1e-7))
-                    anchor = true;
+                predictor.advance(iter_log, residual, band_tol.at_target());
                 bands.publish(result_, terms.total);
                 publish_metrics(result_.energy_ha, residual, iter_log);
 
