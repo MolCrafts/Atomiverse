@@ -460,14 +460,27 @@ inline constexpr GaussianBasisSetRow kBas_O_SZV_GTH_PADE_sets[] = {
 inline constexpr GaussianBasisRow kBas_O_SZV_GTH_PADE = {
     8, "O", "SZV-GTH-PADE", kBas_O_SZV_GTH_PADE_sets, 1};
 
+// C GTH-PBE-q4 — Krack, TCA 114, 145 (2005); CP2K v2025.1
+// data/GTH_POTENTIALS (same record as regressions/pw/d2-dispersion/
+// C_GTH_PBE_q4.gth, the QE input of the SiC D2 decks).
+//   2 2  (s p valence) → zion 4
+//   rloc=0.33847124, nexp_ppl=2, C1=-8.80367398, C2=1.33921085
+//   s: r=0.30257575 nproj=1  h00=9.62248665
+//   p: none (CP2K lists zero p projectors)
 inline constexpr double kPot_C_GTH_PBE_q4_cloc[] = {-8.80367398, 1.33921085};
 inline constexpr double kPot_C_GTH_PBE_q4_h0[] = {9.62248665};
 inline constexpr GthChannelRow kPot_C_GTH_PBE_q4_ch[] = {
     {0, 0.30257575, 1, kPot_C_GTH_PBE_q4_h0, 1},
 };
-inline constexpr GthPotentialRow kPot_C_GTH_PBE_q4 = {
-    6, "C", "GTH-PBE-q4", 4, 0.33847124, kPot_C_GTH_PBE_q4_cloc, 2,
-    kPot_C_GTH_PBE_q4_ch, 1};
+inline constexpr GthPotentialRow kPot_C_GTH_PBE_q4 = {6,
+                                                      "C",
+                                                      "GTH-PBE-q4",
+                                                      4,
+                                                      0.33847124,
+                                                      kPot_C_GTH_PBE_q4_cloc,
+                                                      2,
+                                                      kPot_C_GTH_PBE_q4_ch,
+                                                      1};
 
 // Si GTH-PBE-q4 — Krack, TCA 114, 145 (2005); CP2K GTH_POTENTIALS.
 //   2 2  (s p valence) → zion 4

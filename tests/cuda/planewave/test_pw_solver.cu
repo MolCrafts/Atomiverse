@@ -123,6 +123,17 @@ TEST(PW, ConstructorRejectsD3WithoutPbe) {
     EXPECT_TRUE(std::holds_alternative<pw::D3>(moved.dispersion));
 }
 
+TEST(PW, ConstructorRejectsInvalidD2) {
+    const auto potentials = make_supported().potentials;
+    const pw::D2 d2{pw::kD2PbeScale, pw::kD2QeCutoffBohr, {}};
+    cuda::pw::PW method(potentials, 30.0, 1, cpu::xc::XCType::LSDA, d2);
+    cuda::pw::PW moved(std::move(method));
+    EXPECT_TRUE(std::holds_alternative<pw::D2>(moved.dispersion));
+    EXPECT_THROW(cuda::pw::PW(potentials, 30.0, 1, cpu::xc::XCType::PBE,
+                              pw::D2{0.75, 0, {}}),
+                 std::invalid_argument);
+}
+
 TEST(PW, ConstructorPreservesExplicitFftGridOnMove) {
     auto method = make_supported();
     EXPECT_EQ(method.fft_grid, (std::array<int, 3>{}));

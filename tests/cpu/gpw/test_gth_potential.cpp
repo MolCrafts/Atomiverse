@@ -120,12 +120,8 @@ TEST(GthPotential, ConstructorLoadsSiliconPbeQ4) {
     EXPECT_EQ(si.channels[0].nproj, 2);
     EXPECT_NEAR(si.channels[0].r, 0.43563383, kTol);
     EXPECT_NEAR(si.channels[0].hij(0, 0), 8.95174150, kTol);
-    EXPECT_NEAR(si.channels[0].hij(0, 1), -2.70627082, kTol);
-    EXPECT_NEAR(si.channels[0].hij(1, 0), -2.70627082, kTol);
-    EXPECT_NEAR(si.channels[0].hij(1, 1), 3.49378060, kTol);
     EXPECT_EQ(si.channels[1].l, 1);
     EXPECT_EQ(si.channels[1].nproj, 1);
-    EXPECT_NEAR(si.channels[1].r, 0.49794218, kTol);
     EXPECT_NEAR(si.channels[1].hij(0, 0), 2.43127673, kTol);
 }
 

@@ -1,7 +1,7 @@
-/// @file cuda/planewave/internal/periodic_d3.cuh
-/// @brief Device periodic PBE-D3, the CUDA twin of
-///        `cpu::pw::internal::periodic_d3` (same kernels, core/planewave/
-///        internal/d3.h; same translation orbits).
+/// @file cuda/planewave/internal/periodic_dispersion.cuh
+/// @brief Device periodic dispersion (PBE-D3 and Grimme D2), the CUDA twin of
+///        `cpu::pw::internal::periodic_d3` / `periodic_d2` (same kernels,
+///        core/planewave/internal/d3.h and d2.h; same translation orbits).
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -15,32 +15,34 @@
 
 namespace ATV::cuda::pw::internal {
 
-/// @brief Device D3 evaluator owned by one `cuda::pw::PW` across calls.
+/// @brief Device dispersion evaluator owned by one `cuda::pw::PW` across
+///        calls; one evaluator serves every `pw::Dispersion` model.
 ///
 /// Buffers grow only when the atom count, the species set or an image grid
 /// grows, so a fixed-shape trajectory allocates once. Each evaluation is
 /// `enqueue` → optional `publish` → `wait`; `wait` must follow every
 /// `enqueue`: it is where a coincident-atom fault is reported.
 ///
-/// Device memory is O(N²/2 · S + T + N) for N atoms, S translations inside
-/// the 40 Bohr coordination box and T pair translations; the constructor of
-/// a too large problem throws instead of allocating.
-class PeriodicD3 {
+/// D3 device memory is O(N²/2 · S + T + N) for N atoms, S translations
+/// inside the 40 Bohr coordination box and T pair translations (D2: O(T +
+/// N)); `enqueue` of a too large problem throws instead of allocating.
+class PeriodicDispersion {
   public:
-    PeriodicD3();
-    ~PeriodicD3();
-    PeriodicD3(const PeriodicD3&) = delete;
-    PeriodicD3& operator=(const PeriodicD3&) = delete;
+    PeriodicDispersion();
+    ~PeriodicDispersion();
+    PeriodicDispersion(const PeriodicDispersion&) = delete;
+    PeriodicDispersion& operator=(const PeriodicDispersion&) = delete;
 
     /// @brief Enqueue one evaluation of `frame` on `stream` and stage its
     ///        result for the host (asynchronous copy into pinned memory).
     /// @param frame Atoms [Å], atomic numbers and the periodic cell.
-    /// @param model Damping and the three-body switch.
+    /// @param model D3 or D2 (not `std::monostate`).
     /// @param stream Stream that orders the evaluation, `publish` and `wait`.
     /// @throws std::invalid_argument for unsupported species or a cell
     ///         without volume; std::length_error when the buffers would
-    ///         exceed the free device memory.
-    void enqueue(const cpu::Frame& frame, const ATV::pw::D3& model,
+    ///         exceed the free device memory; std::logic_error for
+    ///         `std::monostate`.
+    void enqueue(const cpu::Frame& frame, const ATV::pw::Dispersion& model,
                  cudaStream_t stream);
 
     /// @brief Add the enqueued term to a device frame (asynchronous).

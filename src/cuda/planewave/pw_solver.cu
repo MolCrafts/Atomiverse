@@ -52,7 +52,7 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
-#include "atomiverse/cuda/planewave/internal/periodic_d3.cuh"
+#include "atomiverse/cuda/planewave/internal/periodic_dispersion.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_stress.cuh"
 #include "atomiverse/electronic/smearing.h"
@@ -233,8 +233,8 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(cutoff), k_mesh(mesh), xc(functional),
       dispersion(dispersion_in), loop_(std::make_unique<PwLoopState>()) {
     cpu::pw::internal::validate_dispersion(dispersion, xc);
-    if (std::holds_alternative<ATV::pw::D3>(dispersion))
-        d3_ = std::make_unique<internal::PeriodicD3>();
+    if (!std::holds_alternative<std::monostate>(dispersion))
+        dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
     if (potentials.empty()
         || std::any_of(potentials.begin(), potentials.end(), [](const auto& p) {
                return !dynamic_cast<const cpu::pw::GthPseudopotential*>(p.get())
@@ -268,7 +268,7 @@ PW::PW(PW&& other)
       built_(other.built_), result_(std::move(other.result_)),
       loop_(std::move(other.loop_)),
       cached_stress_(std::move(other.cached_stress_)),
-      d3_(std::move(other.d3_)) {
+      dispersion_device_(std::move(other.dispersion_device_)) {
     other.built_ = false;
     other.result_ = PWResult{};
     other.cached_stress_.reset();
@@ -427,29 +427,30 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
               std::vector<std::array<double, 3>>* forces_out,
               std::array<double, 6>* stress_out, cuda::Frame* force_target,
               bool* stress_kept) {
-    const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion);
+    auto* term_device = dispersion_device_.get();
     // Geometry only: enqueued ahead of the SCF on the same stream, with its
     // result staged into pinned memory before the first SCF kernel.
-    if (d3)
-        d3_->enqueue(frame, *d3, static_cast<cudaStream_t>(ctx.stream));
+    if (term_device)
+        term_device->enqueue(frame, dispersion,
+                             static_cast<cudaStream_t>(ctx.stream));
     const auto publication = evaluate_electronic_(
         frame, prob, ws, spin_occupations, ctx, device, budget, forces_out,
         stress_out, force_target, stress_kept);
-    if (!d3)
+    if (!term_device)
         return publication;
     // A committed publication already put the electronic energy, virial and
     // forces on the device frame: the term joins them there. An ordinary
     // nested publication put only forces on the device; energy and virial
     // reach it through the host result below.
     if (publication == DerivativePublication::device_committed)
-        d3_->publish(device, force_target != nullptr, stress_out != nullptr,
-                     true);
+        term_device->publish(device, force_target != nullptr,
+                             stress_out != nullptr, true);
     else if (force_target)
-        d3_->publish(*force_target, true, false, false);
+        term_device->publish(*force_target, true, false, false);
     // The host result needs the energy. The SCF's own host reads on this
     // stream already passed the staged copy, so this wait does not stall
     // (nested CUDA PW is host-stepped: known debt, not extended here).
-    const auto term = d3_->wait();
+    const auto term = term_device->wait();
     cpu::pw::internal::add_dispersion_energy(term[0], result_);
     cpu::pw::internal::add_dispersion_derivatives(
         frame.box.volume(), term.data() + 7, term.data() + 1, forces_out,

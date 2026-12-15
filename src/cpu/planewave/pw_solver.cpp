@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/planewave/internal/frozen_functional_virial.h"
 #include "atomiverse/cpu/planewave/internal/g_vector.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
@@ -1004,11 +1005,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
         result_.n_elec_occ = n_elec;
     // Geometry-only: the dispersion term joins the converged SCF energy; its
     // forces and virial are added by every derivative of this solve.
-    if (const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion)) {
+    if (const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion))
         dispersion_term_ = std::make_unique<internal::DispersionTerm>(
             internal::periodic_d3(frame, *d3));
+    else if (const auto* d2 = std::get_if<ATV::pw::D2>(&dispersion))
+        dispersion_term_ = std::make_unique<internal::DispersionTerm>(
+            internal::periodic_d2(frame, *d2));
+    if (dispersion_term_)
         internal::add_dispersion_energy(dispersion_term_->energy_ha, result_);
-    }
     return result_;
 }
 

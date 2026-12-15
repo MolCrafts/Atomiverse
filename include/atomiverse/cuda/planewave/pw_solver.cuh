@@ -57,7 +57,7 @@ struct PWWorkspace;
 } // namespace ATV::cpu::pw::internal
 
 namespace ATV::cuda::pw::internal {
-class PeriodicD3;
+class PeriodicDispersion;
 } // namespace ATV::cuda::pw::internal
 
 namespace ATV {
@@ -94,7 +94,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Geometry-only dispersion correction (`std::monostate`: none),
     ///        evaluated on the device. It adds to the energy, forces and
     ///        stress of every SCF, never to the density; `pw::D3` requires
-    ///        `XCType::PBE`.
+    ///        `XCType::PBE`, `pw::D2` takes any functional.
     const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
@@ -139,6 +139,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel.
     /// @param dispersion Dispersion term; default none.
+    /// @throws std::invalid_argument for D3 with a functional other than
+    ///         PBE or for invalid D2 parameters (as the CPU `PW`).
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
@@ -269,8 +271,9 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         std::array<double, 6> sigma;
     };
     std::optional<CachedStress> cached_stress_;
-    /// @brief Device D3 buffers, kept across calls (null without D3).
-    std::unique_ptr<internal::PeriodicD3> d3_;
+    /// @brief Device dispersion buffers, kept across calls (null without a
+    ///        dispersion term).
+    std::unique_ptr<internal::PeriodicDispersion> dispersion_device_;
 };
 
 } // namespace pw
