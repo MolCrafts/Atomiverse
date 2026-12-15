@@ -33,6 +33,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::pw::PW
 
+::: ATV::pw::Dispersion
+
+::: ATV::pw::D3
+
+::: ATV::pw::D3Damping
+
 ::: ATV::cpu::gpw::GpwDft
 
 ::: ATV::cpu::semiempirical::AM1

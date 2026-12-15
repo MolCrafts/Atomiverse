@@ -56,6 +56,10 @@ struct PWSetup;
 struct PWWorkspace;
 } // namespace ATV::cpu::pw::internal
 
+namespace ATV::cuda::pw::internal {
+class PeriodicD3;
+} // namespace ATV::cuda::pw::internal
+
 namespace ATV {
 namespace cuda {
 namespace pw {
@@ -87,6 +91,11 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
+    /// @brief Geometry-only dispersion correction (`std::monostate`: none),
+    ///        evaluated on the device. It adds to the energy, forces and
+    ///        stress of every SCF, never to the density; `pw::D3` requires
+    ///        `XCType::PBE`.
+    const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
@@ -129,10 +138,12 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel.
+    /// @param dispersion Dispersion term; default none.
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
-       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+       ATV::pw::Dispersion dispersion = {});
     ~PW() override;
     /// @brief Move an unattached method; a live Runtime binding rejects moves.
     PW(PW&&);
@@ -232,6 +243,17 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
               std::vector<std::array<double, 3>>* forces_out,
               std::array<double, 6>* stress_out,
               cuda::Frame* force_target = nullptr, bool* stress_kept = nullptr);
+    /// @brief The SCF and its electronic derivatives (`evaluate_` without
+    ///        the dispersion term).
+    DerivativePublication
+    evaluate_electronic_(const cpu::Frame& geometry,
+                         const cpu::pw::internal::PWSetup& problem,
+                         cpu::pw::internal::PWWorkspace& workspace,
+                         const std::array<int, 2>& spin_occupations,
+                         cuda::Context& ctx, cuda::Frame& frame, int budget,
+                         std::vector<std::array<double, 3>>* forces_out,
+                         std::array<double, 6>* stress_out,
+                         cuda::Frame* force_target, bool* stress_kept);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);
@@ -247,6 +269,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         std::array<double, 6> sigma;
     };
     std::optional<CachedStress> cached_stress_;
+    /// @brief Device D3 buffers, kept across calls (null without D3).
+    std::unique_ptr<internal::PeriodicD3> d3_;
 };
 
 } // namespace pw

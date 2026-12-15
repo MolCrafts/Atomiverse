@@ -108,6 +108,21 @@ TEST(PW, ConstructorDefaultsXcToPbe) {
     EXPECT_EQ(pw.xc, cpu::xc::XCType::PBE);
 }
 
+TEST(PW, ConstructorRejectsD3WithoutPbe) {
+    auto potentials = [] {
+        return std::vector<
+            std::shared_ptr<const electronic::NormConservingPotential>>{
+            std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H,
+                                                          "GTH-PBE-q1")};
+    };
+    const pw::D3 d3{pw::D3Damping::zero, true};
+    EXPECT_THROW(cuda::pw::PW(potentials(), 30.0, 1, cpu::xc::XCType::LSDA, d3),
+                 std::invalid_argument);
+    cuda::pw::PW method(potentials(), 30.0, 1, cpu::xc::XCType::PBE, d3);
+    cuda::pw::PW moved(std::move(method));
+    EXPECT_TRUE(std::holds_alternative<pw::D3>(moved.dispersion));
+}
+
 TEST(PW, ConstructorPreservesExplicitFftGridOnMove) {
     auto method = make_supported();
     EXPECT_EQ(method.fft_grid, (std::array<int, 3>{}));

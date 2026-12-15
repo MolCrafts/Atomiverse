@@ -49,3 +49,19 @@ TEST(PW, ProvidesForceIsTrue) {
     const PW method = hydrogen_method();
     EXPECT_TRUE(method.provides_force());
 }
+
+TEST(PW, ConstructorRejectsD3WithoutPbe) {
+    auto potentials = [] {
+        return std::vector<
+            std::shared_ptr<const ATV::electronic::NormConservingPotential>>{
+            std::make_shared<GthPseudopotential>(molrs::Element::H,
+                                                 "GTH-PBE-q1")};
+    };
+    const ATV::pw::D3 d3{ATV::pw::D3Damping::bj, false};
+    EXPECT_THROW(PW(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::LSDA, d3),
+                 std::invalid_argument);
+    PW method(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::PBE, d3);
+    EXPECT_TRUE(std::holds_alternative<ATV::pw::D3>(method.dispersion));
+    EXPECT_TRUE(
+        std::holds_alternative<std::monostate>(hydrogen_method().dispersion));
+}

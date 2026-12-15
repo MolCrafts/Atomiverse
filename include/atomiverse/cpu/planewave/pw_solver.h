@@ -1,7 +1,8 @@
 /// @file cpu/planewave/pw_solver.h
 /// @brief cpu::pw::PW — concrete plane-wave DFT method (CPU Driver node).
 ///
-/// Pseudopotential, cutoff, k-mesh and functional are constructor arguments;
+/// Pseudopotential, cutoff, k-mesh, functional and the dispersion term are
+/// constructor arguments;
 /// SCF knobs are public members (RHF pattern). Frame is the only I/O.
 /// Self-consistency is a **Driver loop**: `PW` derives
 /// `cpu::Driver<ATV::pw::Phase>`. All product SCF paths (restricted
@@ -27,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -48,6 +50,7 @@ namespace internal {
 struct PWSetup;
 struct PWWorkspace;
 struct FinalStateCache;
+struct DispersionTerm;
 class PoissonSolver;
 class XCBuilder;
 class VeffBuilder;
@@ -58,7 +61,8 @@ class ConvergenceCheck;
 
 /// @brief Result of a plane-wave DFT total energy calculation.
 struct PWResult {
-    double energy = 0;      ///< Total energy [Ry] (QE-comparable).
+    double energy =
+        0; ///< Total energy [Ry] (QE-comparable), dispersion included.
     double energy_ha = 0;   ///< Total energy [Hartree].
     bool converged = false; ///< Whether SCF converged within max_iter.
     int iterations = 0;     ///< Actual SCF iterations taken.
@@ -105,6 +109,10 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        density gradients (true GGA) for restricted and collinear spin
     ///        paths; pure LDA is `XCType::LSDA`.
     const cpu::xc::XCType xc;
+    /// @brief Geometry-only dispersion correction (`std::monostate`: none).
+    ///        It adds to the energy, forces and stress of every SCF, never to
+    ///        the density; `pw::D3` requires `XCType::PBE`.
+    const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
@@ -147,10 +155,14 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
+    /// @param dispersion Dispersion term; default none.
+    /// @throws std::invalid_argument for a null potential, or for D3 with a
+    ///         functional other than PBE.
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
-       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+       double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+       ATV::pw::Dispersion dispersion = {});
 
     ~PW();
     PW(PW&&);
@@ -280,6 +292,13 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
                    std::array<double, 6>* stress);
+    /// @brief Electronic forces [eV/Å] and stress [eV/Å³] of the SCF that
+    ///        `evaluate_` ran or reused (no dispersion).
+    void electronic_derivatives_(const Frame& frame,
+                                 std::vector<std::array<double, 3>>* forces,
+                                 std::array<double, 6>* stress);
+    /// @brief Dispersion term of the last `run()` geometry; null without one.
+    std::unique_ptr<internal::DispersionTerm> dispersion_term_;
     std::unique_ptr<const internal::PWSetup> setup_;
     std::unique_ptr<internal::PWWorkspace> workspace_;
     /// @brief Final state of the last derivative request; a following
