@@ -899,3 +899,74 @@ Across nine live comparisons, maximum CUDA differences were below
 and 1.475e−6 eV/Å³ over all six stresses. Against CPU the corresponding
 bounds were 5.78e−15, 1.42e−13 and 1.18e−13. Both backends converged in
 18, 18 and 19 iterations.
+
+### Compact Γ potential lookup on A100
+
+QE 7.6 uses a real Γ basis in
+`KS_Solvers/Davidson/regterg.f90:regterg`. In the CUDA direct solver,
+let r(i) be the lower of the two column indices for Gᵢ and −Gᵢ. For each
+ordered pair of representatives a and b, store the two density indices
+
+    D[a,b] = (bin(Gₐ − Gᵦ), bin(Gₐ + Gᵦ)).
+
+Cosine and sine columns fetch the same D[r(i),r(j)]. Their signs and
+real or imaginary parts still follow the original column ordering. The
+zero mode maps to itself and keeps its normalization. With n columns and
+p distinct representatives, setup takes O(n + p²) work and transfers p²
+index pairs instead of n². For a sphere with only zero self-conjugate,
+p = (n + 1)/2. Both spin Hamiltonians still have n² entries each.
+The partial solver reads the original matrix and writes its own reflectors,
+so assembly omits 2n² duplicate double stores per solve. The destructive
+cuSOLVER path still gets a full input copy for independent Ritz checks.
+
+The unit permutes only the GPU input into reverse order, then restores
+the returned coefficients to CPU order before applying the CPU FFT
+Hamiltonian. This exchanges every nonzero representative while preserving
+the physical problem and checks both signed density projections.
+
+Tack job `c-28f0763c-a07` passed 47 scoped tests. In control job
+`c-a2b981c5-892`, substituting the opposite representative for the left
+index only on reversed input failed the Γ unit. Restoring the lookup
+passed it. Live QE 7.6 reproduced all three archived pins exactly.
+Both backends converged in 18, 18 and 19 iterations. Maximum errors
+against QE for either backend were below 1.828e−7 Ha including −TS,
+2.392e−6 Ha/Bohr over nine forces and 1.475e−6 eV/Å³ over six stresses.
+CUDA differed from CPU by less than 5.56e−15 Ha, 1.43e−13 Ha/Bohr and
+1.19e−13 eV/Å³ respectively. The fixed-basis CUDA xx derivative was
+−0.04527961600669 eV/Å³.
+
+Fresh-process seconds on A100, one MPI rank and one thread each for
+OpenMP, OpenBLAS and MKL. Each row lists three samples in execution order.
+Speed comparisons use the medians. The full records are in
+`mp-boundary-cuda-pairs-a3/.molq/jobs/2faeb15b080d4ad5b479fa4d9891b049/measurements.jsonl`
+under the Tack run root.
+
+| Cell | CPU | CUDA | QE 7.6 |
+| --- | --- | --- | --- |
+| reference | 0.472674, 0.484886, 0.473681 | 0.339809, 0.365178, 0.358361 | 5.631247, 5.572881, 5.478348 |
+| plus-xx | 0.475722, 0.474815, 0.474798 | 0.359297, 0.338229, 0.365944 | 5.440859, 5.620680, 5.457086 |
+| minus-xx | 0.491038, 0.488275, 0.524472 | 0.351325, 0.364608, 0.350897 | 5.594695, 5.544920, 5.571048 |
+
+| Cell | CPU vs QE | CUDA vs QE | CUDA vs CPU |
+| --- | --- | --- | --- |
+| reference | 11.77x faster than QE | 15.55x faster than QE | 1.32x faster than CPU |
+| plus-xx | 11.49x faster than QE | 15.19x faster than QE | 1.32x faster than CPU |
+| minus-xx | 11.35x faster than QE | 15.86x faster than QE | 1.40x faster than CPU |
+
+The target of 2.00x faster than CPU remains open. In separate instrumented
+job `c-36e16b69-91a`, two warm fresh reference processes with lazy loading
+spent 9.7–10.3 ms entering main, 183–189 ms creating the context, 0.022 ms
+joining host preparation, 4.5 ms preparing density, 0.083 ms preparing mode
+tables, 0.40 ms planning the orbital FFT and less than 1 ms capturing and
+instantiating graphs. The conditional loop spent 16.3 ms in active steps
+with no stopped replays. Refresh and retrieval took 1 ms, final derivatives
+0.5 ms and process exit 101–105 ms. Context creation and exit alone exceeded
+the 237 ms reference budget. Eager loading also exceeded that budget.
+These separate profiles cannot attribute a change in whole-process time
+to the smaller table.
+
+The clipped compressed control exhausted 250 steps with 40 sign changes
+at alpha point 7844 in the last 100 steps. All five native and fixed-basis
+CPU diagnostics had Ritz residuals below 8.90e−11. Both strains retained
+the wave sphere and changed the density sphere. The fixed-basis CPU xx
+derivative was −0.04527961600721 eV/Å³ against analytic −0.04527921053809.

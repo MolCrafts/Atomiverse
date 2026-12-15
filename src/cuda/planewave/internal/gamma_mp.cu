@@ -13,7 +13,7 @@ namespace ATV::cuda::pw::internal {
 namespace {
 using Complex = cufftDoubleComplex;
 struct Mode {
-    int bin, partner;
+    int bin, partner, representative;
     double kinetic;
 };
 struct Packet {
@@ -37,12 +37,13 @@ __device__ SpinPair potentials(int bin, const Complex* local, const Complex* har
 
 __global__ void assemble(const Complex* local, const Complex* hartree,
                          const Complex* alpha, const Complex* beta, const Mode* modes,
-                         const int2* differences, int size, double* matrix, double* vectors) {
+                         const int2* differences, int size, int pairs,
+                         double* matrix, double* solver_input) {
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index >= size * size) return;
     const int row = index % size, col = index / size;
     const int other_row = modes[row].partner, other_col = modes[col].partner;
-    const auto bins = differences[index];
+    const auto bins = differences[modes[row].representative + pairs * modes[col].representative];
     const auto minus = potentials(bins.x, local, hartree, alpha, beta);
     const auto plus = potentials(bins.y, local, hartree, alpha, beta);
     const double sign = col > other_col ? -1. : 1.;
@@ -56,8 +57,14 @@ __global__ void assemble(const Complex* local, const Complex* hartree,
     };
     // cuSOLVER overwrites its input. Keep the other copy for the Ritz check.
     const int second = index + size * size;
-    matrix[index] = vectors[index] = element(minus.alpha, plus.alpha);
-    matrix[second] = vectors[second] = element(minus.beta, plus.beta);
+    const double up = element(minus.alpha, plus.alpha);
+    const double down = element(minus.beta, plus.beta);
+    matrix[index] = up;
+    matrix[second] = down;
+    if (solver_input) {
+        solver_input[index] = up;
+        solver_input[second] = down;
+    }
 }
 
 __device__ Complex coefficient(const double* column, int row, int partner) {
@@ -461,7 +468,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     for (int row = 0; row < size; ++row) {
         const int index = bin(wave.h[row], wave.k[row], wave.l[row]);
         indices[index] = row;
-        modes[row] = {index, -1, wave.ekin[row]};
+        modes[row] = {index, -1, -1, wave.ekin[row]};
     }
     for (int row = 0; row < size; ++row) {
         modes[row].partner = indices[bin(-wave.h[row], -wave.k[row], -wave.l[row])];
@@ -474,22 +481,33 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
                              bin(-sphere.h[row], -sphere.k[row], -sphere.l[row])};
         indices[density_bins[row].x] = row;
     }
-    std::vector<int2> differences(size * size);
-    for (int col = 0; col < size; ++col) {
-        for (int row = 0; row < size; ++row) {
-            const int left = std::min(row, modes[row].partner);
-            const int right = std::min(col, modes[col].partner);
+    // The cosine and sine columns for ±G share both potential bins.
+    // Enumerate each orbit once, including the self-conjugate zero mode.
+    std::vector<int> representatives;
+    representatives.reserve(size);
+    for (int row = 0; row < size; ++row) {
+        const int partner = modes[row].partner;
+        if (row > partner) continue;
+        modes[row].representative = modes[partner].representative =
+            static_cast<int>(representatives.size());
+        representatives.push_back(row);
+    }
+    const int pairs = static_cast<int>(representatives.size());
+    std::vector<int2> differences(pairs * pairs);
+    for (int col = 0; col < pairs; ++col) {
+        for (int row = 0; row < pairs; ++row) {
+            const int left = representatives[row], right = representatives[col];
             const auto lookup = [&](int sign) {
                 return indices[bin(wave.h[left] + sign * wave.h[right],
                                    wave.k[left] + sign * wave.k[right],
                                    wave.l[left] + sign * wave.l[right])];
             };
-            differences[row + col * size] = {lookup(-1), lookup(1)};
+            differences[row + col * pairs] = {lookup(-1), lookup(1)};
         }
     }
     auto* device_modes = state.reserve<Mode>(size);
     auto* device_bins = state.reserve<int2>(sphere.count());
-    auto* device_differences = state.reserve<int2>(size * size);
+    auto* device_differences = state.reserve<int2>(differences.size());
     auto* matrix = state.reserve<double>(2 * size * size);
     auto* vectors = state.reserve<double>(2 * size * size);
     auto* values = state.reserve<double>(2 * size);
@@ -544,7 +562,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         throw std::runtime_error("Gamma MP orbital FFT workspace");
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(device_bins, density_bins.data(), density_bins.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), size * size * sizeof(int2), cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), differences.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(state.packet, 0, sizeof(Packet), stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
@@ -554,7 +572,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
         assemble<<<(size * size + 255) / 256, 256, 0, stream>>>(
             den.d_V_loc_G_, den.d_V_H_G_, den.d_V_xc_spin_G_[0],
             den.d_V_xc_spin_G_[1], device_modes, device_differences, size,
-            matrix, vectors);
+            pairs, matrix, partial ? nullptr : vectors);
         if (partial) {
             lowest_symmetric<<<2, 128, matrix_bytes, stream>>>(
                 matrix, size, bands, vectors, values, info);

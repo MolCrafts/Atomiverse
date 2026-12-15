@@ -9,7 +9,7 @@
 #include <gtest/gtest.h>
 
 namespace {
-void check_signed_filling(int bands, double width, int alpha) {
+void check_signed_filling(int bands, double width, int alpha, bool reverse_modes = false) {
     using namespace ATV;
     namespace host = cpu::pw::internal;
     namespace device = ATV::cuda::pw::internal;
@@ -37,7 +37,18 @@ void check_signed_filling(int bands, double width, int alpha) {
     constexpr auto xc = cpu::xc::XCType::LSDA;
     device::DeviceDensity density(problem.grid(), workspace.density().total, .35, 5,
                                   xc, true, alpha, 3 - alpha, 3);
+    // Reverse only the device input so the representative of every ±G
+    // changes and the zero mode need not be the first column.
+    auto& input = problem.mesh.gv_k[0];
+    const auto reverse = [&] {
+        std::reverse(input.g.begin(), input.g.end());
+        std::reverse(input.ekin.begin(), input.ekin.end());
+        for (auto* labels : {&input.h, &input.k, &input.l})
+            std::reverse(labels->begin(), labels->end());
+    };
+    if (reverse_modes) reverse();
     device::GammaMp solver(density, problem, bands, width, 1, 1e-9);
+    if (reverse_modes) reverse();
     cpu::pw::PWResult result;
     double residual = 0.;
     const auto state = solver.retrieve(result, residual);
@@ -49,6 +60,10 @@ void check_signed_filling(int bands, double width, int alpha) {
                          coefficients.size() * sizeof(coefficients[0]), cudaMemcpyDeviceToHost), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(weights.data(), state.weights, weights.size() * sizeof(double),
                          cudaMemcpyDeviceToHost), cudaSuccess);
+    if (reverse_modes)
+        for (int col = 0; col < 2 * bands; ++col)
+            std::reverse(coefficients.begin() + col * size,
+                         coefficients.begin() + (col + 1) * size);
     workspace.nspin = 2;
     workspace.rho_spin_G.resize(2);
     workspace.V_xc_spin_G.resize(2);
@@ -154,5 +169,6 @@ TEST(GammaMp, RetrieveMatchesCpuHamiltonianAndSharedSignedFilling) {
     // distribution so even the upper retained levels enter the count.
     check_signed_filling(5, .02, 2);
     check_signed_filling(5, .02, 1);
+    check_signed_filling(5, .02, 2, true);
     check_signed_filling(16, .25, 2);
 }
