@@ -16,13 +16,16 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "cuda/potentials/energy_term_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 
 namespace {
 
+// Two normalized arms and angular derivatives propagate rounding at the
+// 20 Å box scale.
 constexpr double kTolerance =
-    std::is_same_v<ATV::cuda::force_t, float> ? 5e-5 : 1e-11;
+    atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 20);
 
 const std::vector<double> kAngleK = {1.4, 0.8};
 const std::vector<double> kTheta0 = {1.9, 2.3}; // rad

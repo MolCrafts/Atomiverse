@@ -136,7 +136,6 @@ TEST_P(PwFinalState,
     const int nk = c.mesh * c.mesh * c.mesh;
     ASSERT_EQ(state.local_blocks.size(), std::size_t(nk * (c.style ? 2 : 1)));
     EXPECT_EQ(state.local_band_solves, nk * (c.style == 1 ? 2 : 1));
-    EXPECT_EQ(state.shared_fills, c.smearing == electronic::Smearing::none ? 0 : 1);
     double number = 0, magnetization = 0, min_f = 0;
     for (const auto& block : state.local_blocks) {
         ASSERT_GE(block.ik, 0);

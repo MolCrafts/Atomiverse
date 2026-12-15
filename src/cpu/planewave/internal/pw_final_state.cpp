@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
@@ -80,19 +81,22 @@ void scratch_from_reference(PWWorkspace& out, PWGridView grid,
 }
 } // namespace
 
-FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
-                                   const PWKMesh& mesh,
-                                   PWDensityView density_ref,
-                                   const xt::xarray<Complex>& trial,
-                                   const PW& method, const PWResult& reference,
-                                   int final_band_count) {
-    const AccReal target = AccReal(method.tol) * AccReal(.1);
+FinalBandState
+extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
+                    PWDensityView density_ref, const xt::xarray<Complex>& trial,
+                    const PW& method, const PWResult& reference,
+                    int final_band_count,
+                    std::span<const xt::xarray<Complex>> trial_k) {
+    const AccReal target = band_residual_target(method.tol);
     if (!(target > 0) || !std::isfinite(target))
         throw std::invalid_argument(
             "PW final bands: positive finite tolerance required");
     const bool spin = method.spin_polarized;
     const bool smear = method.smearing != electronic::Smearing::none;
     const int nk = static_cast<int>(mesh.kg.kpoints.size());
+    if (!trial_k.empty() && (spin || trial_k.size() != mesh.kg.kpoints.size()))
+        throw std::invalid_argument(
+            "PW final bands: invalid restricted k seeds");
     if (nk < 1 || mesh.gv_k.size() != static_cast<std::size_t>(nk)
         || mesh.kg.weights.size() != static_cast<std::size_t>(nk)
         || ions.species.empty()
@@ -150,7 +154,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
     PoissonSolver poisson;
     XCBuilder xc;
     VeffBuilder veff;
-    DavidsonSolver davidson(bands, target, 40);
+    // The independent recheck below rejects any band above `target`; solve
+    // with the shared final-solve margin (convergence.h).
+    DavidsonSolver davidson(bands, final_band_solve_target(target),
+                            kFinalSolveSweeps);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;
@@ -184,6 +191,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
                     continue;
                 }
                 ws.bind(mesh.point(ik));
+                if (!trial_k.empty())
+                    ws.wfc = trial_k[ik];
                 davidson.step(ws);
                 ++result.local_band_solves;
                 if (ws.eigenvalues.size() != static_cast<std::size_t>(bands)
@@ -270,7 +279,6 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions,
         const auto fill = electronic::fill_occupations(
             spectrum, weights, result.auxiliary_mu_ha, width, method.smearing,
             method.mp_order, degeneracy);
-        ++result.shared_fills;
         result.auxiliary_entropy = fill.entropy;
         result.auxiliary_electron_count = fill.n_occ;
         for (auto& block : result.local_blocks) {

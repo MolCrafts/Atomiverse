@@ -763,6 +763,12 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   the changed fields; PME/Ewald charge and identity changes currently reject.
   QM/MM private-frame forwarding and arbitrary mid-chunk thermostat/RNG rollback
   are not covered by the direct NDDO input-refresh contract.
+- **CUDA minimizer host waits.** At `src/cuda/minimize/lbfgs.cu:620`, each
+  Armijo trial waits for the device verdict (stream synchronization on CUDA,
+  verdict polling on HIP) before the host replays forces. At
+  `src/cuda/minimize/conv_check.cu:131`, each iteration waits for metrics used
+  by the host Criterion. Removing these waits requires a device-side criterion
+  verdict and device-gated force replay, as in the MD step graph.
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
   (partition/halo/`run_nve*`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,

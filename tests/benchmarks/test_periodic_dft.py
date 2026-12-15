@@ -392,3 +392,19 @@ def test_check_qe_xc_requires_final_original_pw86_exchange():
     ):
         with pytest.raises(ScientificFailure):
             adapters.check_qe_xc(invalid, "PW86PBE")
+
+
+def test_pw_rows_take_the_deck_grid_only_where_declared():
+    from benchmarks.periodic.bench_pw import SPEC as PW_SPEC
+
+    rows = {row.id: row for row in PW_SPEC.rows}
+    kb = rows["pw.nc-upf-kb-force.pbe"]
+    assert kb.model["fft_grid"] == [60, 60, 60]
+    assert kb.model["cutoff_ry"] == 48.0
+    assert kb.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
+    cuda = next(p for p in kb.participants if p.id == "atv.cuda")
+    assert cuda.cpu_reference == "atv.cpu"
+    for row_id, row in rows.items():
+        if row_id != kb.id:
+            assert row.model["fft_grid"] == [0, 0, 0]
+            assert next(p for p in row.participants if p.id == "atv.cuda").cpu_reference is None

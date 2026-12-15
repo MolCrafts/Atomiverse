@@ -38,7 +38,6 @@ struct FinalBandState {
     AccReal density_mismatch_l2 = 0;
     AccReal max_local_eigen_residual_ha = 0;
     int local_band_solves = 0;
-    int shared_fills = 0;
     // Call-scoped producer declaration; independent of reference verdict/markers.
     std::optional<FixedSpinOccupations> fixed_spin_occupations;
 };
@@ -55,6 +54,7 @@ struct FinalBandState {
 FinalBandState extract_final_bands(
     PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     PWDensityView density, const xt::xarray<std::complex<AccReal>>& trial,
-    const PW& method, const PWResult& reference, int final_band_count = 0);
+    const PW& method, const PWResult& reference, int final_band_count = 0,
+    std::span<const xt::xarray<std::complex<AccReal>>> trial_k = {});
 
 } // namespace ATV::cpu::pw::internal

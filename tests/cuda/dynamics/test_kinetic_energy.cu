@@ -18,6 +18,7 @@
 #include "atomiverse/cuda/dynamics/kinetic_energy.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/noise_helpers.h"
+#include "cuda/precision_helpers.h"
 
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;
@@ -46,8 +47,10 @@ TEST(KineticEnergy, LaunchSumsKineticEnergyAndSixStressComponents) {
     kinetic.launch({input.context, input.frame, 0, 0});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
+    // Bound products of uploaded masses and velocities relative to the tensor
+    // magnitude.
     constexpr double relative =
-        std::is_same_v<ATV::cuda::mixed_t, float> ? 2e-6 : 2e-13;
+        atv_test::tolerance<ATV::cuda::mixed_t>(2e-13, 16);
     EXPECT_NEAR(host.meta.get(kKinetic), expected[0], relative * expected[0]);
     const auto stress = host.meta.get(kStressKinetic);
     for (int d = 0; d < 6; ++d)

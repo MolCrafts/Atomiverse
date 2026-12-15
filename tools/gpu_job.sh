@@ -25,6 +25,8 @@
 #   ATV_TARGETS      space-separated build targets   (default: the ctest deps)
 #   ATV_CTEST_RE     ctest -R regex                  (default: CUDA unit tests,
 #                    label cuda)
+#   ATV_CTEST_JOBS   concurrent ctest processes      (default: 8; tests marked
+#                    RUN_SERIAL, i.e. MPI and SERIAL suites, still run alone)
 #   ATV_BUILD_DIR    build tree name                 (default: build-gpu-job)
 #   ATV_KEEP_BUILD   set to 1 to keep the tree for follow-up runs
 #   ATV_RUN          shell command after ctest (GPU module env; ${BUILD}
@@ -134,10 +136,12 @@ fi
 RC=0
 if [[ -n "${ATV_CTEST_RE:-}" ]]; then
     echo "=== ctest -R '${ATV_CTEST_RE}' ==="
-    ctest --test-dir "${BUILD}" --output-on-failure -R "${ATV_CTEST_RE}" || RC=$?
+    ctest --test-dir "${BUILD}" --output-on-failure -j"${ATV_CTEST_JOBS:-8}" \
+        -R "${ATV_CTEST_RE}" || RC=$?
 else
     echo "=== ctest -L cuda -LE regression ==="
-    ctest --test-dir "${BUILD}" --output-on-failure -L cuda -LE regression || RC=$?
+    ctest --test-dir "${BUILD}" --output-on-failure -j"${ATV_CTEST_JOBS:-8}" \
+        -L cuda -LE regression || RC=$?
 fi
 
 if [[ -n "${ATV_RUN:-}" ]]; then

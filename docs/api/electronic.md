@@ -33,10 +33,6 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::pw::PW
 
-::: ATV::cpu::pw::PW::forces_and_stress
-
-::: ATV::cuda::pw::PW::forces_and_stress
-
 ::: ATV::cpu::gpw::GpwDft
 
 ::: ATV::cpu::semiempirical::AM1

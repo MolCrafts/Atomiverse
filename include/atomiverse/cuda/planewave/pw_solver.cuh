@@ -38,12 +38,14 @@
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/internal/solve_key.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
 #include <array>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -87,11 +89,16 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     const cpu::xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
+    /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
+    ///        at least the automatic base extents. Zeros select automatic
+    ///        sizing with additional XC padding.
+    std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///
-    /// This is the SCF (outer) tolerance only. The device block-Davidson
-    /// band solve uses the same fixed residual threshold as the CPU solver
-    /// and does not read this member.
+    /// The device block-Davidson band solve stops at the same band residual
+    /// norm the CPU solver uses, `cpu::pw::internal::band_residual_target`
+    /// (0.1·tol [Ha]); the restricted smeared SCF starts it looser and
+    /// tightens it to that target (`BandTolerance`), as on the CPU.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
@@ -168,17 +175,11 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @throws std::invalid_argument for unsupported members, as in `run`.
     PWResult& forces(cpu::Frame& frame);
 
-    /// @brief Publish forces and the cell virial from one SCF solution.
-    /// @param frame Geometry in, forces [eV/Å] and virial [eV] out in
-    ///        electronic units, converted to the Frame's unit style.
-    /// @return The SCF result shared by both derivatives.
-    PWResult& forces_and_stress(cpu::Frame& frame);
-
     /// @brief One reference SCF plus six-component cell stress.
     ///        Gamma RKS/UKS FD and nonempty fixed LSDA/PBE-family use
     ///        certified unstrained final bands and closed-form assembly.
-    ///        UKS checks the orbital XC domain. Fixed occupations retain the
-    ///        numerical epilogue at finite floor/cap violations; FD rejects them.
+    ///        UKS checks the orbital XC domain; finite floor/cap domains use
+    ///        the existing numerical epilogue after the two spin band solves.
     ///        Other domains use frozen-density NSCF strain differences
     ///        (h=2e-3). Neither path starts another reference SCF.
     ///        Returns σ [eV/Å³] and writes
@@ -228,7 +229,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
         const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
         cuda::Frame& frame, int budget,
         std::vector<std::array<double, 3>>* forces_out,
-        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr);
+        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr,
+        bool* stress_kept = nullptr);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);
@@ -236,6 +238,14 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     bool built_ = false;
     PWResult result_;
     std::unique_ptr<PwLoopState> loop_;
+    /// @brief Closed-form cell stress σ [eV/Å³] assembled with the last
+    ///        standalone `forces()` from the same final ensemble; `stress()`
+    ///        at an equal `SolveKey` returns it instead of another SCF.
+    struct CachedStress {
+        cpu::pw::internal::SolveKey key;
+        std::array<double, 6> sigma;
+    };
+    std::optional<CachedStress> cached_stress_;
 };
 
 } // namespace pw

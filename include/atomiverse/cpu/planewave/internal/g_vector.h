@@ -21,6 +21,12 @@ struct GVectorList {
     Vec3 kvec{};               // k-point of this sphere [1/Bohr]; nonlocal
                                // projectors and wfc live on q = k+G
 
+    /// True when nx/ny/nz were set by an explicit `PW::fft_grid`: XC is then
+    /// integrated on this mesh, not on a padded quadrature grid
+    /// (`xc_quadrature_dimension`). Grid metadata like nx/ny/nz, so it is
+    /// carried into every scratch workspace and strained copy of the sphere.
+    bool explicit_fft_grid = false;
+
     int count() const { return static_cast<int>(g.size()); }
 };
 

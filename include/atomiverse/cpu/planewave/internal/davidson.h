@@ -6,7 +6,9 @@
 #pragma once
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
-#include <vector>
+#include "atomiverse/cpu/planewave/internal/wave_fft.h"
+#include <algorithm>
+#include <array>
 
 namespace ATV {
 namespace cpu {
@@ -32,9 +34,11 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 class DavidsonSolver {
   public:
     /// @param n_bands  Number of lowest eigenpairs to compute.
-    /// @param tol      Residual tolerance [Hartree].
+    /// @param tol      Band residual norm threshold ‖Hψ − εψ‖₂ [Hartree]; SCF
+    ///                 callers pass `band_residual_target(tol)` or a
+    ///                 `BandTolerance` value (convergence.h).
     /// @param max_iter Maximum Davidson expansion sweeps.
-    DavidsonSolver(int n_bands, AccReal tol = AccReal(1e-8), int max_iter = 50)
+    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50)
         : n_bands_(n_bands), tol_(tol), max_iter_(max_iter) {}
 
     /// @brief Size the FFT work buffer to the workspace grid (idempotent).
@@ -46,13 +50,20 @@ class DavidsonSolver {
 
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
-    void step(PWWorkspace& ws);
+    /// @param seeds Optional orthonormal seed pool owned by one fixed
+    /// geometry, k-sphere and band count for the duration of an SCF solve.
+    /// @param predict Permit a trial-only start for an intermediate SCF
+    /// density. An accepting sweep must always include independent seeds.
+    void step(PWWorkspace& ws,
+              std::vector<std::complex<AccReal>>* seeds = nullptr,
+              bool predict = false);
 
   private:
-    int n_bands_ = 4;
-    AccReal tol_ = AccReal(1e-8);
+    int n_bands_;
+    AccReal tol_;
     int max_iter_ = 50;
-    std::vector<FFTWBuffer<fftw_complex>> work_buf_;
+    FFTWBuffer<fftw_complex> work_buf_;
+    WaveFFT wave_fft_;
 };
 
 } // namespace internal

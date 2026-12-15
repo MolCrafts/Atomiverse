@@ -108,6 +108,15 @@ TEST(PW, ConstructorDefaultsXcToPbe) {
     EXPECT_EQ(pw.xc, cpu::xc::XCType::PBE);
 }
 
+TEST(PW, ConstructorPreservesExplicitFftGridOnMove) {
+    auto method = make_supported();
+    EXPECT_EQ(method.fft_grid, (std::array<int, 3>{}));
+    const std::array<int, 3> grid{60, 64, 72};
+    method.fft_grid = grid;
+    cuda::pw::PW moved(std::move(method));
+    EXPECT_EQ(moved.fft_grid, grid);
+}
+
 TEST(PW, LastResultIsEmptyBeforeFirstRun) {
     auto pw = make_supported();
     EXPECT_EQ(pw.last_result().iterations, 0);

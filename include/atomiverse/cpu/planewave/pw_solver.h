@@ -47,6 +47,7 @@ namespace pw {
 namespace internal {
 struct PWSetup;
 struct PWWorkspace;
+struct FinalStateCache;
 class PoissonSolver;
 class XCBuilder;
 class VeffBuilder;
@@ -74,16 +75,6 @@ struct PWResult {
     /// @brief k-points owned by THIS rank under the round-robin MPI
     ///        distribution. Serial (or MPI inactive): equals `n_kpts`.
     int n_kpts_local = 0;
-    /// @brief Projector forces [Ha/Bohr], atom-major xyz, on host band-force requests.
-    std::vector<double> nonlocal_forces;
-    /// @brief Whether the request completed an analytic stress contraction.
-    bool analytic_stress = false;
-    /// @brief Numerical stress evaluations for this request.
-    int numerical_stress_calls = 0;
-    /// @brief Certified spin solves in the auxiliary Gamma sweep.
-    int final_spin_solves = 0;
-    /// @brief Joint Fermi fills in the auxiliary Gamma sweep.
-    int shared_fills = 0;
 };
 
 /// @brief Concrete plane-wave DFT method — `cpu::Driver<pw::Phase>` loop node.
@@ -116,7 +107,14 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const cpu::xc::XCType xc;
 
     // ── Knobs ──────────────────────────────────────────────────────────
+    /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
+    ///        at least the automatic base extents. Zeros select automatic
+    ///        sizing with additional XC padding.
+    std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
+    ///        Davidson bands stop at the residual norm
+    ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
+    ///        restricted smeared SCF reaches it through `BandTolerance`.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
@@ -209,11 +207,6 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///         on an odd valence-electron count.
     PWResult& forces(Frame& frame);
 
-    /// @brief Publish forces and extensive virial from a single SCF.
-    /// @param frame Geometry and result fields in the run's unit style.
-    /// @return Owned result with total energy [Ry and Ha].
-    PWResult& forces_and_stress(Frame& frame);
-
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
     /// Admitted LSDA/PBE-family RKS/UKS fixed, FD or Gaussian ensembles use
@@ -289,6 +282,10 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
                    std::array<double, 6>* stress);
     std::unique_ptr<const internal::PWSetup> setup_;
     std::unique_ptr<internal::PWWorkspace> workspace_;
+    /// @brief Final state of the last derivative request; a following
+    ///        request with an equal `internal::SolveKey` reuses it instead
+    ///        of another SCF. Every `run()` drops it.
+    std::unique_ptr<internal::FinalStateCache> final_state_;
     /// @brief Wire path-local stage StepFns + compile Plan (rebuilds each drive).
     void ensure_driver_built_(VeffStage::StepFn veff,
                               DiagonalizeStage::StepFn diag,

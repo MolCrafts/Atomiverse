@@ -16,7 +16,6 @@ using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
 TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits) {
-    // Write a minimal valid UPF v1 file
     const char* tmpfile = "/tmp/test_minimal.upf";
     {
         std::ofstream o(tmpfile);
@@ -62,6 +61,73 @@ TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits) {
 }
 
 namespace {
+const std::string positional = R"(<PP_INFO>
+Example <PP_HEADER> and <PP_NLCC> are prose
+</PP_INFO>
+<PP_HEADER>
+0 Version
+Si Element
+NC Type
+F NLCC
+   SLA  PZ   NOGX NOGC
+4D0 valence
+-12.3 energy
+30 120 cutoffs
+1 lmax
+4 mesh
+2 3 counts
+Wavefunctions
+3P 1 1.5
+3S 0 2
+</PP_HEADER>
+<PP_MESH>
+<PP_R>
+0 .5 1 1.5
+</PP_R>
+<PP_RAB>
+.5 .5 .5 .5
+</PP_RAB>
+</PP_MESH>
+<PP_LOCAL>
+-8d0 -6
+-4 -2
+</PP_LOCAL>
+<PP_NONLOCAL>
+<PP_BETA>
+1 0 Beta L
+3
+1 2 3
+1.5 1.5
+3S
+</PP_BETA>
+<PP_BETA>
+2 0 Beta L
+4
+4 5 6 7
+</PP_BETA>
+<PP_BETA>
+3 0 Beta L
+3
+7 8 9
+</PP_BETA>
+<PP_DIJ>
+3 entries
+2 1 -2D-1
+2 3 4
+1 1 6
+</PP_DIJ>
+</PP_NONLOCAL>
+<PP_PSWFC>
+3P 1 1.5
+8 7 6 5
+3S 0 2
+4 3 2 1
+</PP_PSWFC>
+<PP_RHOATOM>
+0 1 2 3
+</PP_RHOATOM>
+)";
+
 // One fixture file per test and process: ctest runs these tests in parallel
 // processes, and a shared name let one test delete another's file.
 std::string nc_fixture_path() {
@@ -80,6 +146,126 @@ void write_nc_fixture(const std::string& header,
         << extra << "\n</UPF>\n";
 }
 } // namespace
+
+TEST(UpfReader, ReadUpfV1ExpandsSparseCouplingsLikeDenseXml) {
+    std::ofstream(nc_fixture_path()) << positional;
+    const auto data = read_upf_v1(nc_fixture_path());
+    std::ofstream(nc_fixture_path()) << R"(<UPF>
+<PP_HEADER element="Si" pseudo_type="NC" z_valence="4" l_max="1"/>
+<PP_MESH>
+<PP_R>
+0 .5 1 1.5
+</PP_R>
+<PP_RAB>
+.5 .5 .5 .5
+</PP_RAB>
+</PP_MESH>
+<PP_LOCAL>
+-8 -6 -4 -2
+</PP_LOCAL>
+<PP_NONLOCAL>
+<PP_BETA.1 angular_momentum="0" cutoff_radius_index="3">
+1 2 3 0
+</PP_BETA.1>
+<PP_BETA.2 angular_momentum="0" cutoff_radius_index="4">
+4 5 6 7
+</PP_BETA.2>
+<PP_BETA.3 angular_momentum="0" cutoff_radius_index="3">
+7 8 9 0
+</PP_BETA.3>
+<PP_DIJ>
+6 -.2 0 -.2 0 4 0 4 0
+</PP_DIJ>
+</PP_NONLOCAL>
+<PP_PSWFC>
+<PP_CHI.1 l="1" occupation="1.5">
+8 7 6 5
+</PP_CHI.1>
+<PP_CHI.2 l="0" occupation="2">
+4 3 2 1
+</PP_CHI.2>
+</PP_PSWFC>
+<PP_RHOATOM>
+0 1 2 3
+</PP_RHOATOM>
+</UPF>
+)";
+    const auto xml = read_upf_v1(nc_fixture_path());
+    std::remove(nc_fixture_path().c_str());
+    EXPECT_EQ(data.atomic_number, 14);
+    EXPECT_EQ(data.z_val, 4);
+    EXPECT_EQ(data.l_max, 1);
+    EXPECT_EQ(data.r, xml.r);
+    EXPECT_EQ(data.rab, xml.rab);
+    EXPECT_EQ(data.v_loc, xml.v_loc);
+    EXPECT_EQ(data.v_loc.front(), -4);
+    EXPECT_EQ(data.rho_atom, xml.rho_atom);
+    EXPECT_EQ(data.chi, xml.chi);
+    EXPECT_EQ(data.lchi, xml.lchi);
+    EXPECT_EQ(data.oc, xml.oc);
+    ASSERT_EQ(data.kb.size(), 3u);
+    ASSERT_EQ(xml.kb.size(), data.kb.size());
+    for (std::size_t index = 0; index < data.kb.size(); ++index) {
+        EXPECT_EQ(data.kb[index].beta, xml.kb[index].beta);
+        EXPECT_EQ(data.kb[index].l, xml.kb[index].l);
+        EXPECT_EQ(data.kb[index].radial_points, index == 1 ? 4u : 3u);
+    }
+    EXPECT_EQ(data.d_ij, xml.d_ij);
+    EXPECT_EQ(data.d_ij, (std::vector<AccReal>{3, -.1, 0, -.1, 0, 2, 0, 2, 0}));
+}
+
+TEST(UpfReader, ReadUpfV1AcceptsLocalOnlyWithoutOrbitals) {
+    auto text = positional;
+    text.replace(text.find("2 3 counts"), 3, "0 0");
+    text.erase(text.find("3P 1"),
+               text.find("</PP_HEADER>") - text.find("3P 1"));
+    const auto start = text.find("<PP_BETA>");
+    text.replace(start, text.find("</PP_PSWFC>") - start,
+                 "</PP_NONLOCAL>\n<PP_PSWFC>\n");
+    std::ofstream(nc_fixture_path()) << text;
+    const auto data = read_upf_v1(nc_fixture_path());
+    std::remove(nc_fixture_path().c_str());
+    EXPECT_TRUE(data.kb.empty());
+    EXPECT_TRUE(data.d_ij.empty());
+    EXPECT_TRUE(data.chi.empty());
+}
+
+TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords) {
+    const std::pair<std::string, std::string> changes[] = {
+        {"NC Type", "US Type"},
+        {"F NLCC", "T NLCC"},
+        {"Si Element", "Xx"},
+        {"4D0", "4.5"},
+        {"4 mesh", "999999999999 mesh"},
+        {"4 mesh", "-3"},
+        {"2 3 counts", "-1 3"},
+        {"2 3 counts", "2 2147483647"},
+        {"3P 1 1.5", "3P 1 nan"},
+        {"3P 1 1.5", "3P 3 1"},
+        {"0 .5 1", "0 1 1"},
+        {"-8d0", "-8d0junk"},
+        {"-4 -2", "-4"},
+        {"1 0 Beta", "2 0 Beta"},
+        {"2 0 Beta", "2 1 Beta"},
+        {"4 5 6 7", "4 5 6 7 8"},
+        {"2 1 -2D-1", "0 1 1"},
+        {"2 3 4", "1 2 0"},
+        {"3 entries", "2 entries"},
+        {"8 7 6 5", "8 7 inf 5"},
+        {"</PP_R>", "</PP_R>\n<PP_ADDINFO/>"},
+        {"</PP_LOCAL>", "</PP_LOCAL>\n<PP_LOCAL>\n1 2 3 4\n</PP_LOCAL>"},
+        {"</PP_RHOATOM>", ""},
+        {"</PP_RHOATOM>", "</PP_RHOATOM>\n<PP_PAW/>"},
+        {"<PP_HEADER>\n0", "<PP_HEADER broken>\n0"}};
+    for (const auto& [before, after] : changes) {
+        SCOPED_TRACE(before + " -> " + after);
+        auto text = positional;
+        text.replace(text.find(before), before.size(), after);
+        std::ofstream(nc_fixture_path()) << text;
+        EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
+    }
+    std::remove(nc_fixture_path().c_str());
+}
 
 TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence) {
     for (const auto& header :
@@ -100,14 +286,15 @@ TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence) {
 
 TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels) {
     const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" ";
-    for (const auto& flag :
-         {"is_ultrasoft=\"T\"", "is_paw=\"true\"", "has_so=\"T\"",
-          "core_correction=\"true\"", "relativistic=\"full\""}) {
+    for (const auto& flag : {"is_ultrasoft=\"T\"", "is_paw=\"true\"",
+                             "has_so=\"T\"", "core_correction=\"true\"",
+                             "relativistic=\"full\"", "is_coulomb=\"T\""}) {
         SCOPED_TRACE(flag);
         write_nc_fixture(nc + flag);
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
     }
-    for (const auto& tag : {"PP_NLCC", "PP_AUGMENTATION", "PP_SPIN_ORB"}) {
+    for (const auto& tag : {"PP_NLCC", "PP_AUGMENTATION", "PP_SPIN_ORB",
+                            "PP_ADDINFO", "PP_PAW", "PP_QIJ", "PP_COULOMB"}) {
         SCOPED_TRACE(tag);
         write_nc_fixture(nc,
                          std::string("<") + tag + ">\n0 0 0\n</" + tag + ">");

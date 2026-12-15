@@ -37,6 +37,11 @@ void classify_frozen_spin_domain(FrozenSpinDomainInput, FrozenSpinDomainStatus*,
 struct FixedSpinOccupations {
     int alpha = 0, beta = 0;
 };
+// Collinear spin request: fixed per-channel band counts, or (empty) one
+// Fermi–Dirac chemical potential shared by both channels.
+struct CollinearSpin {
+    std::optional<FixedSpinOccupations> fixed;
+};
 struct FrozenFunctionalOutcome {
     FinalBandStatus auxiliary;
     double auxiliary_mu_ha = 0, auxiliary_entropy = 0,
@@ -47,19 +52,12 @@ struct FrozenFunctionalOutcome {
          published = false;
     FrozenSpinDomainStatus spin_domain{};
     bool spin_domain_evaluated = false, legacy_fallback = false;
-    int spin_channels = 1, final_spin_solves = 0, shared_fills = 0;
+    int spin_channels = 1;
     std::array<FinalBandStatus, 2> spin_auxiliary{};
     std::array<double, 2> spin_device_f_count{}, spin_orbital_electrons{},
         spin_rho_G0_electrons{};
     bool fixed_spin_prefix_exact = false;
 };
-struct FinalFdStatus {
-    double mu_ha, electrons, entropy;
-    int converged;
-};
-void fill_final_fd(std::span<const double> spectrum, int bands, int channels,
-                   int electrons, double width_ha, std::span<double> occupation,
-                   FinalFdStatus* status, cudaStream_t stream);
 // Method-private bounded read-only views. Buffers are owned by this workspace;
 // all views expire before solver/density/borrowed stream destruction. Never Frame state.
 struct FrozenCandidateView {
@@ -73,9 +71,9 @@ struct FrozenCandidateView {
     std::optional<FixedSpinOccupations> fixed_spin;
     int live_bands = 0;
 };
-// Gamma RKS/UKS fixed or FD LSDA/PBE-family only. Fixed UKS needs both channels.
-// Cold radial/Ewald preparation is host work. finish performs one fresh final
-// band sweep plus its actual Hpsi certification, then requested force/virial work.
+// Multi-k restricted FD uses the last SCF Ritz cache and global occupations.
+// Gamma (RKS fixed/FD, UKS fixed or FD with one shared chemical potential)
+// performs a fresh final band sweep with Hpsi certification.
 // No profile knobs, diagnostic callbacks or SCF loop. The supported analytic
 // branch performs no orbital/density host readback; requested host-output
 // boundaries remain explicit. A finite unsupported XC domain delegates to the
@@ -88,17 +86,18 @@ class FrozenFunctionalWorkspace {
     FrozenFunctionalWorkspace(
         const cpu::Frame&, const cpu::pw::internal::PWIons&,
         const cpu::pw::internal::GVectorList& density_modes,
-        const cpu::pw::internal::GVectorList& gamma_modes, int bands,
-        cpu::xc::XCType, electronic::Smearing, double width_ha, bool polarized,
-        std::optional<FixedSpinOccupations>, cudaStream_t, bool forces,
-        bool stress);
+        const cpu::pw::internal::PWKMesh&, int bands, cpu::xc::XCType,
+        electronic::Smearing, double width_ha, std::optional<CollinearSpin>,
+        cudaStream_t, bool forces,
+        bool stress, double band_tolerance);
     ~FrozenFunctionalWorkspace();
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
                               xt::xarray<AccReal>& eigenvalues,
-                              cpu::pw::PWResult&,
+                              const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,
-                              cuda::Frame* parent);
+                              cuda::Frame* parent,
+                              std::span<const AccReal> occupations);
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.

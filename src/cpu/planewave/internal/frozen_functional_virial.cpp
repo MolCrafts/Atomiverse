@@ -273,7 +273,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
     std::span<const GVectorList> modes, std::span<const AccReal> weights,
     PWDensityView density, const FinalBandState& bands,
     cpu::xc::XCType functional, const EwaldSummation& ionic,
-    XCBuilder& xc_scratch) {
+    XCBuilder& xc_scratch, std::span<Vec3> local_kb_ha_bohr) {
     const auto mpi = layout();
     std::exception_ptr error;
     try {
@@ -290,6 +290,13 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
     try {
         for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
             positions.at(ions.atom_species[ia]).push_back(ions.positions[ia]);
+        std::vector<std::vector<Vec3>> species_kb(positions.size());
+        if (!local_kb_ha_bohr.empty()) {
+            if (local_kb_ha_bohr.size() != ions.atom_species.size())
+                throw std::invalid_argument("PW virial: KB force atom count");
+            for (std::size_t kind = 0; kind < positions.size(); ++kind)
+                species_kb[kind].assign(positions[kind].size(), Vec3::zeros());
+        }
         for (const auto& block : bands.local_blocks) {
             for (const auto f : block.occupations)
                 electrons += block.k_weight * f;
@@ -303,7 +310,15 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
                     continue;
                 add(out.nonlocal, nonlocal_frozen_virial(
                                       *ions.species[kind], modes[block.ik],
-                                      positions[kind], view, ions.vol_bohr));
+                                      positions[kind], view, ions.vol_bohr,
+                                      species_kb[kind]));
+            }
+        }
+        if (!local_kb_ha_bohr.empty()) {
+            std::vector<std::size_t> next(positions.size());
+            for (std::size_t atom = 0; atom < local_kb_ha_bohr.size(); ++atom) {
+                const auto kind = ions.atom_species[atom];
+                local_kb_ha_bohr[atom] = species_kb[kind][next[kind]++];
             }
         }
     } catch (...) {

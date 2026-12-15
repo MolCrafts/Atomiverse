@@ -198,3 +198,39 @@ TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear) {
         EXPECT_EQ(ws.pulay_rho.size(), 1u);
     }
 }
+
+TEST(DensityBuilder, AccumulateKpointWeightsReflectedPairsAndComplexTails) {
+    GVectorList modes;
+    modes.h = {-1, 0};
+    modes.k = modes.l = {0, 0};
+    PWWorkspace ws;
+    ws.gvec = &modes;
+    ws.n_g = 2;
+    ws.omega = 5;
+    ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 4;
+    ws.nr = 128;
+    ws.nc = 80;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 4, 4);
+    ws.eigenvalues = xt::zeros<AccReal>({5});
+    const Complex i(0, 1);
+    ws.wfc = {{Complex(1), Complex(1)},
+              {i, -i},
+              {i, Complex(0)},
+              {Complex(1), Complex(1)},
+              {i, -i}};
+    DensityBuilder builder;
+    builder.prepare(ws);
+    for (const AccReal tail : {AccReal(-.25), AccReal(0), AccReal(.25)}) {
+        const AccReal occ[] = {.4, 1.6, .7, tail, .1};
+        builder.begin(ws);
+        builder.accumulate_kpoint(ws, .3, 5, occ);
+        for (int j = 0; j < ws.nr; ++j) {
+            const double x = std::cos(2 * M_PI * (j % 8) / 8);
+            // |1 + exp(-ix)|² and |i(exp(-ix) - 1)|².
+            const double sum =
+                (.4 + tail) * (2 + 2 * x) + 1.7 * (2 - 2 * x) + .7;
+            EXPECT_NEAR(builder.accumulation()[j], .3 * sum / 5, 1e-13);
+        }
+    }
+}

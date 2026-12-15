@@ -408,6 +408,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                         if file_hash(staged) != model["oracle_assets"][source]:
                             raise ScientificFailure(f"NC asset changed: {name}")
                     tokens.extend((z, kind, name))
+                tokens.extend(model["fft_grid"])
             else:
                 if not default_grid:
                     tokens.append(model["ngrids"])

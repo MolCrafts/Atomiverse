@@ -38,6 +38,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
+#include "cuda/precision_helpers.h"
 
 #include "../../cpu/dynamics/nacl_fixture.h"
 #include "virial_demand.cuh"
@@ -46,8 +47,6 @@ namespace nacl_parity {
 
 using namespace ATV;
 
-inline constexpr bool kDouble = std::is_same_v<cuda::force_t, double>
-                                && std::is_same_v<cuda::pos_t, double>;
 inline constexpr double kSkin = 0.5;      ///< [Å]; list cutoff 6.0 > L/2
 inline constexpr double kAccuracy = 1e-6; ///< Ewald k-space accuracy
 
@@ -144,7 +143,10 @@ inline double worst(const std::map<std::int64_t, Atom>& got,
 
 /// Relative to the largest reference magnitude of each quantity. FP64: the
 /// two backends differ by summation order and the fixed-point force grid.
-inline constexpr double kTermTol = kDouble ? 1e-9 : 1e-4;
+// Steep inverse-power derivatives amplify coordinate rounding across the 64-ion
+// sum.
+inline constexpr double kTermTol =
+    atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * nacl_fixture::kN);
 inline constexpr double kSampleStep = 1e-9; // [ps]
 
 /// Per-atom curvature rows by tag: H·F, ∇²U, ∇ Σ∇²U.
@@ -287,11 +289,18 @@ inline void expect_curvature_matches_cpu(const Terms& terms) {
                   got, want, [](const Curvature& c, int) { return c.lap; },
                   "Laplacian"),
               kTermTol);
+    // For pure Coulomb, the Laplacian vanishes off-site: the uncancelled
+    // real-space tail scales as exp(-(alpha*cut)^2) relative to its summands.
+    const double ac = nacl_fixture::kAlpha * nacl_fixture::kCut;
+    const double grad_tol =
+        terms.coulomb && !terms.born
+            ? atv_test::tolerance<cuda::force_t>(kTermTol, std::exp(ac * ac))
+            : kTermTol;
     EXPECT_LT(worst_row(
                   got, want,
                   [](const Curvature& c, int d) { return c.grad[d]; },
                   "Laplacian gradient"),
-              kTermTol);
+              grad_tol);
     ASSERT_GT(want.force_sq, 0.0);
     ASSERT_GT(std::abs(want.laplacian), 0.0);
     EXPECT_NEAR(got.force_sq, want.force_sq, kTermTol * want.force_sq);
