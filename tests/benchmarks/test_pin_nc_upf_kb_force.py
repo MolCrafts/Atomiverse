@@ -1,6 +1,6 @@
 import unittest
 
-from tools.qe_oracle.pin_nc_upf_kb_force import parse
+from tools.qe_oracle.pin_nc_upf_kb_force import compare, parse
 
 
 OUTPUT = """Program PWSCF v.7.6 starts
@@ -23,7 +23,7 @@ JOB DONE.
 """
 
 
-class Capture(unittest.TestCase):
+class PinNcUpfKbForce(unittest.TestCase):
     def test_parse_distinguishes_total_and_kb(self):
         pin = parse(OUTPUT)
         self.assertEqual(pin["energy"], -2)
@@ -43,3 +43,24 @@ class Capture(unittest.TestCase):
         ):
             with self.subTest(original=original), self.assertRaises(ValueError):
                 parse(OUTPUT.replace(original, replacement))
+
+    def test_compare_accepts_residuals_within_every_limit(self):
+        pin = {"energy": -7.7, "forces": [0.02] * 6, "stress": [-0.006] * 6}
+        native = {"energy": -7.7 + 9e-6, "forces": [0.02 - 9e-5] * 6,
+                  "stress": [-0.006 + 1.9e-3] * 6}
+        self.assertTrue(compare(native, pin)["passed"])
+
+    def test_compare_rejects_any_component_over_its_limit(self):
+        pin = {"energy": -7.7, "forces": [0.02] * 6, "stress": [-0.006] * 6}
+        for key, index, shift in (("energy", None, 2e-5), ("forces", 4, 2e-4),
+                                  ("stress", 5, 3e-3)):
+            with self.subTest(key=key):
+                native = {name: list(value) if isinstance(value, list) else value
+                          for name, value in pin.items()}
+                if index is None:
+                    native[key] += shift
+                else:
+                    native[key][index] += shift
+                self.assertFalse(compare(native, pin)["passed"])
+        with self.assertRaises(ValueError):
+            compare(dict(pin, forces=[float("nan")] * 6), pin)

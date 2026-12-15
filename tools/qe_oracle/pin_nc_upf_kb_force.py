@@ -1,4 +1,9 @@
-"""Capture one completed high-verbosity QE 7.6 Si2 calculation, offline."""
+"""QE 7.6 pin for regressions/pw/nc-upf-kb-force (displaced Si2, NC-UPF KB forces).
+
+``capture`` parses one completed high-verbosity pw.x run into qe.json;
+``check`` compares a native energy/forces/stress record to that pin.
+Offline only: this never runs QE or reimplements its algorithm.
+"""
 
 import argparse
 import hashlib
@@ -80,21 +85,68 @@ def parse(text):
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("input", "upf", "output", "json"):
-        parser.add_argument(f"--{name}", type=Path, required=True)
-    args = parser.parse_args()
+# PW acceptance tolerances (benchmarks/periodic/README.md): free energy Ha,
+# every force component Ha/Bohr, every stress component eV/Angstrom^3.
+LIMITS = {"energy": 1e-5, "forces": 1e-4, "stress": 2e-3}
+
+
+def compare(native, reference):
+    """Residuals of one native record against a parsed QE pin.
+
+    Both records carry ``energy`` (Ha, including -TS), six ``forces``
+    components (Ha/Bohr) and six ``stress`` components (eV/Angstrom^3,
+    compression positive, xx yy zz xy xz yz).
+    """
+    residuals = {}
+    for key in LIMITS:
+        actual, target = native[key], reference[key]
+        if key == "energy":
+            actual, target = [actual], [target]
+        elif len(actual) != 6 or len(target) != 6:
+            raise ValueError(f"expected six {key} components")
+        residuals[key] = [value - oracle for value, oracle in zip(actual, target)]
+        if not all(map(math.isfinite, residuals[key])):
+            raise ValueError(f"nonfinite {key} residual")
+    worst = {key: max(map(abs, values)) for key, values in residuals.items()}
+    return {"residuals": residuals, "max_abs": worst,
+            "passed": all(worst[key] <= limit for key, limit in LIMITS.items())}
+
+
+def capture(args):
+    case = Path(__file__).resolve().parents[2]
+    archived = {"input.in": case / "regressions/pw/nc-upf-kb-force/input.in",
+                "Si_lda_nc.upf": case / "tests/data/pw/Si_lda_nc.upf"}
     result = parse(args.output.read_text())
-    result["command"] = f"/usr/local/bin/pw.x -in {args.input.name} > {args.output.name}"
+    result["command"] = args.command
     result["sha256"] = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                         for path in (args.input, args.upf, args.output)}
-    archive = Path(__file__).resolve().parents[2] / "regressions/pw/nc-upf-kb-force/qe.json"
-    expected = json.loads(archive.read_text())["sha256"]
-    for name in ("input.in", "Si_lda_nc.upf"):
-        if result["sha256"].get(name) != expected[name]:
+    for name, path in archived.items():
+        if result["sha256"].get(name) != hashlib.sha256(path.read_bytes()).hexdigest():
             raise ValueError(f"{name} does not match the archived Si2 case")
     args.json.write_text(json.dumps(result, allow_nan=False) + "\n")
+
+
+def check(args):
+    report = compare(json.loads(args.native.read_text()), json.loads(args.pin.read_text()))
+    print(json.dumps(report, allow_nan=False))
+    raise SystemExit(not report["passed"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+    pin = commands.add_parser("capture", help="parse qe.out into the qe.json pin")
+    for name in ("input", "upf", "output", "json"):
+        pin.add_argument(f"--{name}", type=Path, required=True)
+    pin.add_argument("--command", required=True,
+                     help="the exact pw.x invocation that produced --output")
+    pin.set_defaults(run=capture)
+    gate = commands.add_parser("check", help="compare a native record to the pin")
+    gate.add_argument("native", type=Path)
+    gate.add_argument("pin", type=Path)
+    gate.set_defaults(run=check)
+    args = parser.parse_args()
+    args.run(args)
 
 
 if __name__ == "__main__":
