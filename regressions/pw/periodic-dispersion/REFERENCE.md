@@ -492,3 +492,47 @@ maximum absolute errors against live QE were below 1.801e-6 Ha,
 8.552e-6 Ha/Bohr and 8.716e-6 eV/Å³. CUDA differed from CPU by less than
 1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. All pair and three-body
 correction checks passed against live and archived pins.
+
+### A100 radial integrals for forces and stress, round 3
+
+Host timestamps in Tack job `c-d0345751-35f` measured setup of the CUDA
+frozen functional workspace before SCF. It took 575 ms of the 1499 ms
+dimer BJ+ATM call and 386 ms of the 961 ms water BJ+ATM call. These
+intervals include all workspace preparation, including radial quadrature.
+
+The local and nonlocal terms correspond to QE 7.6 `PW/src/stres_loc.f90`
+(`stres_loc`) and `PW/src/stres_us.f90` (`stres_us`). At fixed species and
+volume the local pair (V(g), V′(g)) depends only on g = |G|. For a fixed
+projector the pair (R(q), R′(q)/q) depends only on q = |G+k|. In the Γ
+workspace, reuse each pair for consecutive exactly equal radii, including
+G and −G in a skew cell. Compute phases and angular factors separately
+for every vector. This keeps the zero-mode limits and quadrature unchanged.
+For N modes, S runs of equal radii and M radial samples, each table costs
+O(N + SM) instead of O(NM), with O(1) extra storage.
+
+Tack jobs `c-fd7434a0-7cb` (before) and `c-a94a2a29-296` (after) used
+one A100, one MPI rank, one OpenMP thread and one OpenBLAS thread.
+Seconds are the best of three complete passes after one warm-up. QE and
+CPU times are from the after job. Atomiverse times cover the public
+forces call with stress.
+
+| Decks | QE 7.6 | CPU | CUDA before | CUDA after |
+| --- | ---: | ---: | ---: | ---: |
+| Original 15 | 119.9499 | 21.2261 | 10.5414 | 8.6351 |
+| Five dimers | 41.0077 | 15.1458 | 6.3540 | 4.9825 |
+| Original 20 | 161.4720 | 36.3848 | 16.9663 | 13.6176 |
+| All 23 including skew cells | 178.3894 | 41.3034 | 19.0311 | 15.2423 |
+
+On the original 20, CUDA was 1.25x faster than before, 2.67x faster
+than CPU and 11.86x faster than QE. CPU was 4.44x faster than QE.
+Three individual decks fell short of running 2.00x faster than CPU.
+CUDA was 1.90x faster than CPU on dense-bj and dense-off and 1.87x
+faster than CPU on dense-zero.
+
+All 17 scoped tests passed in both jobs and eight additional CUDA
+frozen functional tests passed after the change. All 23 archived input
+hash sets matched. Across both backends the maximum absolute errors
+against live QE were below 1.801e-6 Ha, 8.552e-6 Ha/Bohr and
+8.716e-6 eV/Å³. The corresponding CUDA–CPU differences were below
+1.280e-8 Ha, 5.487e-9 Ha/Bohr and 1.540e-9 eV/Å³. All pair and
+three-body correction checks passed against live and archived pins.

@@ -554,6 +554,10 @@ struct FrozenFunctionalWorkspace::Impl {
                 local_slope.resize(local_extent);
                 structure.resize(local_extent);
             }
+            // Γ lists are sorted by |G|². Only the radial integrals are
+            // identical on a shell; phases and Cartesian factors still
+            // belong to individual modes. Never merge nearby radii.
+            AccReal previous_norm = -1;
             for (int i = 0; i < ng0; ++i) {
                 const auto& g = density_modes.g[i];
                 for (int a = 0; a < 3; ++a)
@@ -561,12 +565,19 @@ struct FrozenFunctionalWorkspace::Impl {
                 const auto norm = g.norm();
                 for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
                     const auto j = kind * ng0 + i;
+                    if (norm == previous_norm) {
+                        local_value[j] = local_value[j - 1];
+                        if (need_stress)
+                            local_slope[j] = local_slope[j - 1];
+                        continue;
+                    }
                     const auto jet = host::nc_vloc_fourier_jet(
                         *ions.species[kind], norm, ions.vol_bohr);
                     local_value[j] = jet.value;
                     if (need_stress)
                         local_slope[j] = jet.slope;
                 }
+                previous_norm = norm;
                 if (need_stress)
                     for (int atom = 0; atom < natoms; ++atom) {
                         const auto phase = -g.dot(ions.positions[atom]);
@@ -586,14 +597,20 @@ struct FrozenFunctionalWorkspace::Impl {
                     {R.size() / ng, couplings.size(), nc->n_proj()});
                 couplings.insert(couplings.end(), nc->d_ij.begin(),
                                  nc->d_ij.end());
-                for (int j = 0; j < nc->n_proj(); ++j)
+                for (int j = 0; j < nc->n_proj(); ++j) {
+                    AccReal previous_q = -1;
+                    host::ProjectorRadialJet jet{};
                     for (int i = 0; i < ng; ++i) {
-                        const auto jet = host::nc_projector_radial_jet(
-                            *nc, j, (gv.g[i] + gv.kvec).norm());
+                        const auto norm = (gv.g[i] + gv.kvec).norm();
+                        if (norm != previous_q) {
+                            jet = host::nc_projector_radial_jet(*nc, j, norm);
+                            previous_q = norm;
+                        }
                         R.push_back(jet.value);
                         if (need_stress)
                             slope.push_back(jet.slope_over_q);
                     }
+                }
             }
             for (int atom = 0; atom < natoms; ++atom) {
                 const int kind = atom_species[atom];
