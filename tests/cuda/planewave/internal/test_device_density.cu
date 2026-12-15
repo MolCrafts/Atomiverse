@@ -149,7 +149,8 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
         for (int i = 1; i < ng; ++i) {
             const int h = prob.gv0.h[i], k = prob.gv0.k[i], l = prob.gv0.l[i];
             if (std::abs(h) + std::abs(k) + std::abs(l) == 1) {
-                ws.rho_G[i] = std::complex<AccReal>(0, 0.003 * h + 0.004 * k + 0.005 * l);
+                ws.rho_G[i] =
+                    std::complex<AccReal>(0, 0.003 * h + 0.004 * k + 0.005 * l);
                 ++modes;
             }
         }
@@ -242,7 +243,7 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
             << "V_eff(r) mismatch at ir=" << i;
 }
 
-constexpr XCType kDeviceXc[] = {XCType::LSDA, XCType::PBE, XCType::PBEsol,
+constexpr XCType kDeviceXc[] = {XCType::LSDA,   XCType::PBE,  XCType::PBEsol,
                                 XCType::RevPBE, XCType::RPBE, XCType::PW86PBE};
 
 } // namespace
@@ -277,7 +278,8 @@ TEST(DeviceDensity, ExchangeCorrelationResolvesHighFrequencyDensity) {
 }
 
 TEST(DeviceDensity, ExchangeCorrelationProjectsPhasedPw86PbeModes) {
-    expect_stage_parity(XCType::PW86PBE, Stage::exchange_correlation, false, true);
+    expect_stage_parity(XCType::PW86PBE, Stage::exchange_correlation, false,
+                        true);
 }
 
 TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder) {

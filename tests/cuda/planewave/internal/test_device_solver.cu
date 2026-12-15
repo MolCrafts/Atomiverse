@@ -158,8 +158,9 @@ TEST(DeviceBandSolver, AccumulateFinalDensityUsesEachSavedSpinBlock) {
     coefficients[0].x = coefficients[1].x = coefficients[6].x = amplitude;
     coefficients[7].x = -amplitude;
     auto* saved = fixture.gpu.allocate<cufftDoubleComplex>(coefficients.size());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(saved, coefficients.data(), sizeof(coefficients),
-                                   cudaMemcpyHostToDevice, fixture.gpu.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(saved, coefficients.data(),
+                                   sizeof(coefficients), cudaMemcpyHostToDevice,
+                                   fixture.gpu.stream));
     const auto alpha = fixture.capture(true, {kTiny, 0}, saved);
     const auto beta = fixture.capture(true, {kTiny, 0}, saved + 6);
     EXPECT_NEAR(alpha.front() * kVolume / kTiny, 2., 1e-12);
@@ -224,8 +225,7 @@ TEST(DeviceBandSolver,
     try {
         c.solver.accumulate_final_density(
             1., kVolume,
-            std::array<double, 2>{.3,
-                                  std::numeric_limits<double>::quiet_NaN()},
+            std::array<double, 2>{.3, std::numeric_limits<double>::quiet_NaN()},
             nullptr);
     } catch (const std::invalid_argument&) {
         rejected = true;

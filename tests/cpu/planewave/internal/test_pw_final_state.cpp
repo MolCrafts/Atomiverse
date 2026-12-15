@@ -163,7 +163,8 @@ TEST_P(PwFinalState,
         if (c.style == 1 && c.smearing == electronic::Smearing::fermi_dirac) {
             EXPECT_FALSE(state.fixed_spin_occupations.has_value());
             double charge = 0;
-            for (std::size_t band = 0; band < block.occupations.size(); ++band) {
+            for (std::size_t band = 0; band < block.occupations.size();
+                 ++band) {
                 const double offset =
                     (block.epsilon_ha[band] - state.auxiliary_mu_ha)
                     / (method.degauss * .5);

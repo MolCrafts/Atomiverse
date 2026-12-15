@@ -487,10 +487,13 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
             frame, prob.ions, prob.gv0, prob.mesh, n_bands, xc, smearing,
             degauss_ha,
             spin_polarized
-                ? std::optional<internal::CollinearSpin>{internal::CollinearSpin{
-                      use_smear ? std::nullopt
-                                : std::optional<internal::FixedSpinOccupations>{
-                                      {n_alpha, n_beta}}}}
+                ? std::optional<
+                      internal::CollinearSpin>{internal::CollinearSpin{
+                      use_smear
+                          ? std::nullopt
+                          : std::optional<
+                                internal::FixedSpinOccupations>{{n_alpha,
+                                                                 n_beta}}}}
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr,
             cpu::pw::internal::band_residual_target(tol));
@@ -689,7 +692,8 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
         loop_->diagonalize = [&](int iter) {
             for (int ik = 0; ik < n_kpts; ++ik) {
                 solver.bind_kpoint(ik);
-                solver.solve(ws.eigenvalues, 40, band_tol.current(), iter > 0, 0);
+                solver.solve(ws.eigenvalues, 40, band_tol.current(), iter > 0,
+                             0);
                 bands.store(ik, {ws.eigenvalues.data(), ws.eigenvalues.size()},
                             n_bands);
                 solver.stash_ritz(0);

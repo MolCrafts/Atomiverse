@@ -90,9 +90,10 @@ __global__ void pw_zero_imag0_kernel(cufftDoubleComplex* __restrict__ v) {
 
 // The full sphere contains both signs. Only the stored member writes each
 // half-spectrum slot. At h=0 the two partners have distinct (k,l) slots.
-__global__ void pack_gradients(const cufftDoubleComplex* rho, const int* offsets,
-                               const double* gx, const double* gy, const double* gz,
-                               int ng, size_t nc, cufftDoubleComplex* half) {
+__global__ void pack_gradients(const cufftDoubleComplex* rho,
+                               const int* offsets, const double* gx,
+                               const double* gy, const double* gz, int ng,
+                               size_t nc, cufftDoubleComplex* half) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ng || offsets[i] < 0)
         return;
@@ -104,9 +105,10 @@ __global__ void pack_gradients(const cufftDoubleComplex* rho, const int* offsets
 }
 
 // Project v_rho - div(flux) directly, normalizing the four transforms once.
-__global__ void project_potential(const cufftDoubleComplex* half, const int* offsets,
-                                  const double* gx, const double* gy, const double* gz,
-                                  int ng, size_t nc, double scale,
+__global__ void project_potential(const cufftDoubleComplex* half,
+                                  const int* offsets, const double* gx,
+                                  const double* gy, const double* gz, int ng,
+                                  size_t nc, double scale,
                                   cufftDoubleComplex* potential) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= ng)
@@ -389,12 +391,15 @@ DeviceDensity::DeviceDensity(
             int dims[] = {xc_fft_.nz(), xc_fft_.ny(), xc_fft_.nx()};
             int half[] = {dims[0], dims[1], dims[2] / 2 + 1};
             if (cufftPlanMany(&gradient_plan_, 3, dims, half, 1, xc_fft_.nc(),
-                              dims, 1, xc_fft_.nr(), CUFFT_Z2D, 3) != CUFFT_SUCCESS
+                              dims, 1, xc_fft_.nr(), CUFFT_Z2D, 3)
+                    != CUFFT_SUCCESS
                 || cufftPlanMany(&flux_plan_, 3, dims, dims, 1, xc_fft_.nr(),
-                                 half, 1, xc_fft_.nc(), CUFFT_D2Z, 4) != CUFFT_SUCCESS
+                                 half, 1, xc_fft_.nc(), CUFFT_D2Z, 4)
+                       != CUFFT_SUCCESS
                 || cufftSetStream(gradient_plan_, stream_) != CUFFT_SUCCESS
                 || cufftSetStream(flux_plan_, stream_) != CUFFT_SUCCESS)
-                throw std::runtime_error("PW Cartesian XC FFT plan setup failed");
+                throw std::runtime_error(
+                    "PW Cartesian XC FFT plan setup failed");
             d_grad_r_ = device_alloc<double>(4 * xc_nr);
             if (spin_) {
                 d_grad_dn_r_ = device_alloc<double>(4 * xc_nr);
@@ -502,8 +507,8 @@ DeviceDensity::DeviceDensity(
                 offsets[i] = sign < 0 ? ~j : j;
             }
             ATV_CUDA_CHECK(cudaMemcpyAsync(d_xc_offset_, offsets.data(),
-                                           ng * sizeof(int), cudaMemcpyHostToDevice,
-                                           stream_));
+                                           ng * sizeof(int),
+                                           cudaMemcpyHostToDevice, stream_));
             // Cartesian G components per axis — the CPU's gv.g[ig][d],
             // geometry only, uploaded once for the spectral ∇ρ / divergence.
             double* dst[3] = {d_gx_, d_gy_, d_gz_};
@@ -599,9 +604,11 @@ void DeviceDensity::hartree() {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DeviceDensity::gradients(const cufftDoubleComplex* density, double* fields) {
+void DeviceDensity::gradients(const cufftDoubleComplex* density,
+                              double* fields) {
     const size_t nc = xc_fft_.nc();
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_half_, 0, 3 * nc * sizeof(*d_half_), stream_));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(d_half_, 0, 3 * nc * sizeof(*d_half_), stream_));
     pack_gradients<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
         density, d_xc_offset_, d_gx_, d_gy_, d_gz_, ng0_, nc, d_half_);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -638,10 +645,9 @@ void DeviceDensity::exchange_correlation() {
         // over the gradient arrays. E_xc quadrature exactly as the LSDA path
         // (dV = Ω/nr); the CPU accumulates it in the same grid loop, BEFORE
         // the divergence correction, and ε_xc is untouched by it.
-        ::ATV::cuda::xc::xc_pbe_grid(xc_, d_rho_r_in_, d_grad_r_, d_grad_r_ + nr,
-                                     d_grad_r_ + 2ULL * nr, d_grad_r_ + 3ULL * nr,
-                                     d_exc_r_, nr,
-                                     stream_);
+        ::ATV::cuda::xc::xc_pbe_grid(
+            xc_, d_rho_r_in_, d_grad_r_, d_grad_r_ + nr, d_grad_r_ + 2ULL * nr,
+            d_grad_r_ + 3ULL * nr, d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr,
                                    omega_ / static_cast<double>(nr),
                                    d_scalars_ + 0, d_xc_partials_, stream_);
@@ -1062,8 +1068,9 @@ void DeviceDensity::exchange_correlation_spin() {
         // E_xc uses local ε_xc before the divergence correction (CPU order).
         ::ATV::cuda::xc::xc_pbe_spin_grid(
             xc_, d_rho_spin_r_[0], d_rho_spin_r_[1], d_grad_r_, d_grad_r_ + nr,
-            d_grad_r_ + 2ULL * nr, d_grad_dn_r_, d_grad_dn_r_ + nr, d_grad_dn_r_ + 2ULL * nr,
-            d_grad_r_ + 3ULL * nr, d_grad_dn_r_ + 3ULL * nr, d_exc_r_, nr, stream_);
+            d_grad_r_ + 2ULL * nr, d_grad_dn_r_, d_grad_dn_r_ + nr,
+            d_grad_dn_r_ + 2ULL * nr, d_grad_r_ + 3ULL * nr,
+            d_grad_dn_r_ + 3ULL * nr, d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy_spin(d_rho_spin_r_[0], d_rho_spin_r_[1],
                                         d_exc_r_, nr, dV, d_scalars_ + 0,
                                         d_xc_partials_, stream_);

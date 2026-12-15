@@ -159,8 +159,9 @@ void evaluate_pbe_frozen_virial(ATV::cpu::xc::XCType type, FFTPlan3D& fft,
                                 const cufftDoubleComplex* rho,
                                 double density_scale, double omega,
                                 FrozenPbeWorkspaceView w, cudaStream_t stream) {
-    if (!ATV::cpu::xc::has_pbe_correlation(type) || ng < 1 || !std::isfinite(omega)
-        || omega <= 0 || !std::isfinite(density_scale) || density_scale <= 0)
+    if (!ATV::cpu::xc::has_pbe_correlation(type) || ng < 1
+        || !std::isfinite(omega) || omega <= 0 || !std::isfinite(density_scale)
+        || density_scale <= 0)
         throw std::invalid_argument("PBE frozen XC admission");
     scale_density<<<(ng + block - 1) / block, block, 0, stream>>>(
         rho, w.scaled_density, ng, density_scale);

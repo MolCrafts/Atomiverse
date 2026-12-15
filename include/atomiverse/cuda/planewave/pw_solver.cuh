@@ -223,14 +223,15 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     prepare_(const cpu::Frame& geometry, cpu::pw::internal::PWSetup& problem,
              cpu::pw::internal::PWWorkspace& workspace) const;
     enum class DerivativePublication { ordinary, device_committed };
-    DerivativePublication evaluate_(
-        const cpu::Frame& geometry, const cpu::pw::internal::PWSetup& problem,
-        cpu::pw::internal::PWWorkspace& workspace,
-        const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
-        cuda::Frame& frame, int budget,
-        std::vector<std::array<double, 3>>* forces_out,
-        std::array<double, 6>* stress_out, cuda::Frame* force_target = nullptr,
-        bool* stress_kept = nullptr);
+    DerivativePublication
+    evaluate_(const cpu::Frame& geometry,
+              const cpu::pw::internal::PWSetup& problem,
+              cpu::pw::internal::PWWorkspace& workspace,
+              const std::array<int, 2>& spin_occupations, cuda::Context& ctx,
+              cuda::Frame& frame, int budget,
+              std::vector<std::array<double, 3>>* forces_out,
+              std::array<double, 6>* stress_out,
+              cuda::Frame* force_target = nullptr, bool* stress_kept = nullptr);
     PWResult& standalone_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out);

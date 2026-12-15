@@ -135,9 +135,9 @@ TEST(PW, RunRejectsUnsupportedXc) {
 // validation, restricted and collinear, without an SCF or device work.
 TEST(PW, RunRejectsNonPositiveTolForEverySupportedXc) {
     auto frame = make_h_atom();
-    for (const auto xc :
-         {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
-          cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE})
+    for (const auto xc : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
+                          cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
+                          cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE})
         for (const bool spin : {false, true}) {
             auto pw = make_supported(xc);
             pw.spin_polarized = spin;

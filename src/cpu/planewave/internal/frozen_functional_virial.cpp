@@ -308,10 +308,10 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
             for (std::size_t kind = 0; kind < positions.size(); ++kind) {
                 if (positions[kind].empty())
                     continue;
-                add(out.nonlocal, nonlocal_frozen_virial(
-                                      *ions.species[kind], modes[block.ik],
-                                      positions[kind], view, ions.vol_bohr,
-                                      species_kb[kind]));
+                add(out.nonlocal,
+                    nonlocal_frozen_virial(*ions.species[kind], modes[block.ik],
+                                           positions[kind], view, ions.vol_bohr,
+                                           species_kb[kind]));
             }
         }
         if (!local_kb_ha_bohr.empty()) {

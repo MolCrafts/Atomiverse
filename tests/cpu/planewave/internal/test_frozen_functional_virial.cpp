@@ -96,8 +96,9 @@ cpu::Frame deform(cpu::Frame f, const Mat3& F) {
     return f;
 }
 using Energies = std::array<double, 7>;
-Energies primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s,
-                bool spin, double scale, XCBuilder& xc) {
+Energies primal(const cpu::Frame& f, const PWSetup& ref,
+                const FinalBandState& s, bool spin, double scale,
+                XCBuilder& xc) {
     PWSetup p;
     PWWorkspace ws;
     setup_pw_problem_fixed_basis(f, ref.strain_reference(), kCutoffRy, 1, p,
@@ -135,8 +136,13 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s
     const auto rho = std::span<const C>{w.rho_G.data(), w.rho_G.size()};
     const double hartree = pwt::value_h(p.gv0, rho, w.omega);
     const double local = pwt::value_local(*p.ions.species.front(), p.gv0,
-                                         w.atom_pos_bohr, rho, w.omega);
-    return {kinetic, nonlocal, hartree, local, w.E_xc, p.ions.ew_total,
+                                          w.atom_pos_bohr, rho, w.omega);
+    return {kinetic,
+            nonlocal,
+            hartree,
+            local,
+            w.E_xc,
+            p.ions.ew_total,
             kinetic + nonlocal + hartree + local + w.E_xc + p.ions.ew_total};
 }
 void run(bool spin) {
@@ -193,8 +199,8 @@ void run(bool spin) {
     require(result.max_antisymmetric_ha < 1e-9, "unprojected W9");
     require(std::abs(result.nonlocal.energy_ha) > 1e-3,
             "nontrivial Si nonlocal");
-    close(primal(f, p, bands, spin, 1, scratch).back(), result.total.energy_ha, 1e-11,
-          "internal functional energy primal");
+    close(primal(f, p, bands, spin, 1, scratch).back(), result.total.energy_ha,
+          1e-11, "internal functional energy primal");
     auto metadata = bands;
     metadata.auxiliary_entropy += 2.75;
     metadata.auxiliary_mu_ha = 72;
@@ -241,7 +247,7 @@ void run(bool spin) {
     require(rejects == (spin ? 3 : 1), "shape/spin admission rejects");
     const FrozenOperatorVirial* terms[] = {
         &result.kinetic, &result.nonlocal, &result.hartree, &result.local,
-        &result.xc, &result.ionic, &result.total};
+        &result.xc,      &result.ionic,    &result.total};
     double maxerr = 0;
     int energies = 0;
     for (int entry = 0; entry < 9; ++entry) {

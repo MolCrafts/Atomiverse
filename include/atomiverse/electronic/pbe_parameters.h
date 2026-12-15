@@ -13,22 +13,23 @@ enum class ExchangeEnhancement { Rational, Exponential, PW86 };
 /// These are physical data, independent of grids, solvers and backend state.
 /// Device kernels receive the selected parameters by value.
 struct PbeParameters {
-    double mu;                      ///< Exchange gradient coefficient.
-    double kappa;                   ///< Exchange enhancement bound.
-    double beta;                    ///< Correlation gradient coefficient.
+    double mu;                       ///< Exchange gradient coefficient.
+    double kappa;                    ///< Exchange enhancement bound.
+    double beta;                     ///< Correlation gradient coefficient.
     ExchangeEnhancement enhancement; ///< Exchange law.
 };
 
 /// @brief Original PBE (Perdew, Burke and Ernzerhof, 1996).
-inline constexpr PbeParameters kPbeParameters = {
-    0.2195149727645171, 0.804, 0.06672455060314922,
-    ExchangeEnhancement::Rational};
+inline constexpr PbeParameters kPbeParameters = {0.2195149727645171, 0.804,
+                                                 0.06672455060314922,
+                                                 ExchangeEnhancement::Rational};
 /// @brief PBEsol (Perdew et al., 2008), with gradient-expansion exchange.
 inline constexpr PbeParameters kPbeSolParameters = {
     10.0 / 81.0, 0.804, 0.046, ExchangeEnhancement::Rational};
 /// @brief revPBE (Zhang and Yang, 1998), with the revised exchange bound.
 inline constexpr PbeParameters kRevPbeParameters = {
-    kPbeParameters.mu, 1.245, kPbeParameters.beta, ExchangeEnhancement::Rational};
+    kPbeParameters.mu, 1.245, kPbeParameters.beta,
+    ExchangeEnhancement::Rational};
 /// @brief RPBE (Hammer, Hansen and Norskov, 1999), exponential exchange.
 inline constexpr PbeParameters kRpbeParameters = {
     kPbeParameters.mu, kPbeParameters.kappa, kPbeParameters.beta,
@@ -51,9 +52,9 @@ inline constexpr double kSpinExchangeDensityFloor = 0.5e-12;
 #ifdef __CUDACC__
 __host__ __device__
 #endif
-inline void gga_exchange_spin(double rho, double rho13, double sigma,
-                              double& energy, double& vrho, double& vsigma,
-                              PbeParameters params) {
+    inline void gga_exchange_spin(double rho, double rho13, double sigma,
+                                  double& energy, double& vrho, double& vsigma,
+                                  PbeParameters params) {
     if (rho < kSpinExchangeDensityFloor) {
         energy = vrho = vsigma = 0.0;
         return;

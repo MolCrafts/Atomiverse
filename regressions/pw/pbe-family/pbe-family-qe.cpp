@@ -66,11 +66,9 @@ cpu::Frame frame(const pbe_periodic_qe::Pin& pin) {
     return f;
 }
 cpu::xc::XCType xc(const pbe_periodic_qe::Pin& pin) {
-    constexpr cpu::xc::XCType models[] = {cpu::xc::XCType::PBEsol,
-                                          cpu::xc::XCType::RevPBE,
-                                          cpu::xc::XCType::RPBE,
-                                          cpu::xc::XCType::PW86PBE,
-                                          cpu::xc::XCType::PBE};
+    constexpr cpu::xc::XCType models[] = {
+        cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE,
+        cpu::xc::XCType::PW86PBE, cpu::xc::XCType::PBE};
     return models[pin.functional];
 }
 template <class Method>

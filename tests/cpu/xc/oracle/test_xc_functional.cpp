@@ -62,8 +62,7 @@ TEST(XcFunctional, EvaluateXcPw86PbeMatchesLibxcAtFiniteGradient) {
         for (double g : {0.01, 0.1, 1.0}) {
             const auto native =
                 evaluate_xc(XCType::PW86PBE, pt.rho_a, pt.rho_b, g, g, g);
-            const auto oracle =
-                evaluate_pbe(pt.rho_a, pt.rho_b, g, g, g, true);
+            const auto oracle = evaluate_pbe(pt.rho_a, pt.rho_b, g, g, g, true);
             parity::compare_gga(native, oracle, pt.label, pt.rho_a + pt.rho_b);
         }
     }

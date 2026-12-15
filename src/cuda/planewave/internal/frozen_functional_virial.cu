@@ -390,8 +390,8 @@ struct FrozenFunctionalWorkspace::Impl {
     void prepare_ionic(const cpu::Frame& f, const host::PWIons& ions) {
         std::vector<Vec3> pos_ang;
         for (int i = 0; i < natoms; ++i) {
-            pos_ang.push_back({f.span(kAtom_x)[i], f.span(kAtom_y)[i],
-                               f.span(kAtom_z)[i]});
+            pos_ang.push_back(
+                {f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]});
             for (int a = 0; a < 3; ++a)
                 positions.push_back(ions.positions[i][a]);
         }
@@ -405,8 +405,7 @@ struct FrozenFunctionalWorkspace::Impl {
         for (const auto& F : ionic->forces_bohr())
             for (int a = 0; a < 3; ++a)
                 ionic_force.push_back(F[a]);
-        atom_species.assign(ions.atom_species.begin(),
-                            ions.atom_species.end());
+        atom_species.assign(ions.atom_species.begin(), ions.atom_species.end());
     }
     // Local pseudopotential radial table and reciprocal vectors of the
     // density sphere; the structure factor only for stress.
@@ -419,8 +418,8 @@ struct FrozenFunctionalWorkspace::Impl {
             structure.resize(local_extent);
         }
         for (std::size_t kind = 0; kind < ions.species.size(); ++kind) {
-            host::LocalFourierTable local(*ions.species[kind],
-                                          ions.vol_bohr, need_stress);
+            host::LocalFourierTable local(*ions.species[kind], ions.vol_bohr,
+                                          need_stress);
             for (int i = 0; i < ng0; ++i) {
                 const auto jet = local(density_modes.g[i].norm());
                 const auto j = kind * ng0 + i;
@@ -437,8 +436,7 @@ struct FrozenFunctionalWorkspace::Impl {
                 for (int atom = 0; atom < natoms; ++atom) {
                     const auto phase = -g.dot(ions.positions[atom]);
                     auto& S =
-                        structure[std::size_t(atom_species[atom]) * ng0
-                                  + i];
+                        structure[std::size_t(atom_species[atom]) * ng0 + i];
                     S.x += std::cos(phase);
                     S.y += std::sin(phase);
                 }
@@ -453,20 +451,19 @@ struct FrozenFunctionalWorkspace::Impl {
             projector_species.push_back(
                 {radial_count, couplings.size(), nc->n_proj()});
             radial_count += nc->n_proj();
-            couplings.insert(couplings.end(), nc->d_ij.begin(),
-                             nc->d_ij.end());
+            couplings.insert(couplings.end(), nc->d_ij.begin(), nc->d_ij.end());
         }
         // One table per projector serves every k-point: R_l depends on
         // |G + k| only.
-        using ProjectorTable = host::RadialTable<
-            std::function<host::ProjectorRadialJet(AccReal)>>;
+        using ProjectorTable =
+            host::RadialTable<std::function<host::ProjectorRadialJet(AccReal)>>;
         std::vector<ProjectorTable> projector_tables;
         for (const auto& nc : ions.species)
             for (int j = 0; j < nc->n_proj(); ++j)
-                projector_tables.emplace_back([nc = nc.get(),
-                                               j](AccReal radius) {
-                    return host::nc_projector_radial_jet(*nc, j, radius);
-                });
+                projector_tables.emplace_back(
+                    [nc = nc.get(), j](AccReal radius) {
+                        return host::nc_projector_radial_jet(*nc, j, radius);
+                    });
         for (const auto& modes : mesh.gv_k) {
             for (const auto& mode : modes.g)
                 for (int axis = 0; axis < 3; ++axis)
@@ -512,8 +509,7 @@ struct FrozenFunctionalWorkspace::Impl {
         if (need_stress) {
             const bool gga = cpu::xc::is_gga(functional);
             const auto extent = [&](int size) {
-                return host::xc_quadrature_dimension(size, gga,
-                                                     density_modes);
+                return host::xc_quadrature_dimension(size, gga, density_modes);
             };
             quad = std::make_unique<dev::FFTPlan3D>(
                 extent(density_modes.nx), extent(density_modes.ny),
@@ -526,8 +522,8 @@ struct FrozenFunctionalWorkspace::Impl {
         const dev::FrozenReciprocalView qview{upload(q[0]), upload(q[1]),
                                               upload(q[2]),
                                               mesh.gv_k.front().count()};
-        local = {upload(local_value), upload(local_slope),
-                 upload(structure), int(species)};
+        local = {upload(local_value), upload(local_slope), upload(structure),
+                 int(species)};
         const dev::FrozenNonlocalDeviceGeometry nonlocal{
             qview,
             upload(R),
@@ -542,8 +538,8 @@ struct FrozenFunctionalWorkspace::Impl {
         std::size_t offset = 0;
         for (const auto& modes : mesh.gv_k) {
             auto geometry = nonlocal;
-            geometry.q = {qview.x + offset, qview.y + offset,
-                          qview.z + offset, modes.count()};
+            geometry.q = {qview.x + offset, qview.y + offset, qview.z + offset,
+                          modes.count()};
             if (geometry.R)
                 geometry.R += offset * radial_count;
             if (geometry.slope_over_q)
@@ -554,23 +550,20 @@ struct FrozenFunctionalWorkspace::Impl {
         const auto bc = std::size_t(columns.size()) * packed_bands;
         nl_scratch = {
             allocate<cufftDoubleComplex>(std::size_t(ng) * columns.size()),
-            allocate<cufftDoubleComplex>(bc),
-            allocate<cufftDoubleComplex>(bc),
+            allocate<cufftDoubleComplex>(bc), allocate<cufftDoubleComplex>(bc),
             allocate<cufftDoubleComplex>(need_force ? 3 * bc : bc)};
         dh = upload(density_modes.h);
         dk = upload(density_modes.k);
         dl = upload(density_modes.l);
         df = filling == electronic::Smearing::none
                  ? upload(occupation)
-                 : allocate<double>(std::size_t(packed_bands)
-                                    * weights.size());
+                 : allocate<double>(std::size_t(packed_bands) * weights.size());
         if (need_force) {
             d_atom_species = upload(atom_species);
             d_ionic_force = upload(ionic_force);
         }
         if (weights.size() == 1) {
-            dC = allocate<cufftDoubleComplex>(std::size_t(ng)
-                                              * packed_bands);
+            dC = allocate<cufftDoubleComplex>(std::size_t(ng) * packed_bands);
             residual_work =
                 allocate<cufftDoubleComplex>(std::size_t(ng) * bands);
             device_norms = allocate<double>(2 * bands);
@@ -590,9 +583,9 @@ struct FrozenFunctionalWorkspace::Impl {
             forces = allocate<double>(force_values.size());
         if (need_stress) {
             terms = allocate<dev::FrozenOperatorVirial>(7);
-            ATV_CUDA_CHECK(cudaMemcpyAsync(
-                terms + 5, &ionic_term, sizeof(dev::FrozenOperatorVirial),
-                cudaMemcpyHostToDevice, stream));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(terms + 5, &ionic_term,
+                                           sizeof(dev::FrozenOperatorVirial),
+                                           cudaMemcpyHostToDevice, stream));
             if (polarized) {
                 for (int channel = 0; channel < 2; ++channel) {
                     spin_xc.scaled_density[channel] =
@@ -661,9 +654,8 @@ struct FrozenFunctionalWorkspace::Impl {
           bands(nb), ng(0), ng0(density_modes.count()), natoms(f.nlocal()),
           polarized(spin.has_value()),
           fixed_spin(spin ? spin->fixed : std::nullopt), functional(type),
-          filling(kind), width_ha(width),
-          need_force(want_force), need_stress(want_stress),
-          band_tolerance(band_target) {
+          filling(kind), width_ha(width), need_force(want_force),
+          need_stress(want_stress), band_tolerance(band_target) {
         try {
             weights = mesh.kg.weights;
             require(!weights.empty() && weights.size() == mesh.gv_k.size(),
@@ -806,9 +798,9 @@ struct FrozenFunctionalWorkspace::Impl {
         const std::vector<AccReal> unit(levels.size(), 1.);
         value.auxiliary_mu_ha = electronic::find_fermi_level(
             levels, unit, AccReal(n_elec), width_ha, filling, 1, degeneracy);
-        const auto fill = electronic::fill_occupations(
-            levels, unit, value.auxiliary_mu_ha, width_ha, filling, 1,
-            degeneracy);
+        const auto fill =
+            electronic::fill_occupations(levels, unit, value.auxiliary_mu_ha,
+                                         width_ha, filling, 1, degeneracy);
         require(fill.occ.size() == levels.size() && std::isfinite(fill.n_occ)
                     && std::abs(fill.n_occ - n_elec) < 1e-8
                     && std::isfinite(fill.entropy),
@@ -832,10 +824,10 @@ struct FrozenFunctionalWorkspace::Impl {
         value.auxiliary_electron_count = n_elec;
         if (polarized) {
             for (int channel = 0; channel < 2; ++channel)
-                ATV_CUDA_CHECK(cudaMemcpyAsync(
-                    rho_ref_spin[channel], view->rho[channel],
-                    ng0 * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice,
-                    stream));
+                ATV_CUDA_CHECK(
+                    cudaMemcpyAsync(rho_ref_spin[channel], view->rho[channel],
+                                    ng0 * sizeof(cufftDoubleComplex),
+                                    cudaMemcpyDeviceToDevice, stream));
             den.hartree();
             den.exchange_correlation_spin();
             for (int channel = 0; channel < 2; ++channel) {
@@ -884,10 +876,9 @@ struct FrozenFunctionalWorkspace::Impl {
     // Spin reference and charge certificates plus the orbital XC domain,
     // enqueued on the stream; finish() reads them after its one fence.
     void enqueue_spin_certificates(const SpinDensityDeviceView& view) {
-        certify_spin_reference<<<(ng0 + block - 1) / block, block, 0,
-                                 stream>>>(rho_ref_spin[0], rho_ref_spin[1],
-                                           view.rho[0], view.rho[1], ng0,
-                                           device_certificate);
+        certify_spin_reference<<<(ng0 + block - 1) / block, block, 0, stream>>>(
+            rho_ref_spin[0], rho_ref_spin[1], view.rho[0], view.rho[1], ng0,
+            device_certificate);
         ATV_CUDA_CHECK(cudaGetLastError());
         spin_charge_packet<<<1, 1, 0, stream>>>(
             dC, df, ng, bands, fixed_spin.has_value(),
@@ -898,10 +889,11 @@ struct FrozenFunctionalWorkspace::Impl {
                                        sizeof(host_spin_charge),
                                        cudaMemcpyDeviceToHost, stream));
         if (need_stress) {
-            FrozenSpinDomainInput domain{{spin_xc.rho[0], spin_xc.rho[1]},
-                                         {},
-                                         quad->nr(),
-                                         cpu::xc::has_pbe_correlation(functional)};
+            FrozenSpinDomainInput domain{
+                {spin_xc.rho[0], spin_xc.rho[1]},
+                {},
+                quad->nr(),
+                cpu::xc::has_pbe_correlation(functional)};
             for (int channel = 0; channel < 2; ++channel)
                 for (int d = 0; d < 3; ++d)
                     domain.gradient[channel][d] =
@@ -926,15 +918,14 @@ struct FrozenFunctionalWorkspace::Impl {
             const double expected =
                 fixed_spin ? (channel ? fixed_spin->beta : fixed_spin->alpha)
                            : host_spin_charge.f_count[channel];
-            require(std::abs(host_spin_charge.f_count[channel] - expected)
-                            < 1e-8
-                        && std::abs(host_spin_charge.orbital_charge[channel]
-                                    - expected)
-                               < 1e-8
-                        && std::abs(host_spin_charge.rho_charge[channel]
-                                    - expected)
-                               < 1e-8,
-                    "spin electron counts do not match physical occupations");
+            require(
+                std::abs(host_spin_charge.f_count[channel] - expected) < 1e-8
+                    && std::abs(host_spin_charge.orbital_charge[channel]
+                                - expected)
+                           < 1e-8
+                    && std::abs(host_spin_charge.rho_charge[channel] - expected)
+                           < 1e-8,
+                "spin electron counts do not match physical occupations");
             value.spin_device_f_count[channel] =
                 host_spin_charge.f_count[channel];
             value.spin_orbital_electrons[channel] =
@@ -1031,8 +1022,7 @@ struct FrozenFunctionalWorkspace::Impl {
             require(spin_view->count == ng0 && spin_view->stream == stream,
                     "spin density view shape/stream mismatch");
         }
-        final_orbital_density(den, solver, eigenvalues, spin_view,
-                              occupations);
+        final_orbital_density(den, solver, eigenvalues, spin_view, occupations);
         enqueue_derivatives(solver);
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(),
                                    rho_orb, ng0, natoms, need_force,

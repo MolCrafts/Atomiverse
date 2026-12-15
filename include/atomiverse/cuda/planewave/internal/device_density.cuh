@@ -372,9 +372,9 @@ class DeviceDensity {
     // point kernel overwrites with the fluxes, then the local v_ρ. Restricted
     // PBE-family XC uses the α (unsigned) set only; collinear spin-GGA also
     // allocates the β (dn) set.
-    double* d_gx_ = nullptr; ///< Cartesian G_x per sphere entry [1/Bohr].
-    double* d_gy_ = nullptr; ///< Cartesian G_y per sphere entry [1/Bohr].
-    double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
+    double* d_gx_ = nullptr;     ///< Cartesian G_x per sphere entry [1/Bohr].
+    double* d_gy_ = nullptr;     ///< Cartesian G_y per sphere entry [1/Bohr].
+    double* d_gz_ = nullptr;     ///< Cartesian G_z per sphere entry [1/Bohr].
     int* d_xc_offset_ = nullptr; ///< Half-spectrum slot per sphere entry;
                                  ///< ~index marks a conjugated (h < 0) entry.
     cufftHandle gradient_plan_ = 0; ///< Batched c2r of three gradients.

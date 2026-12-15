@@ -402,7 +402,6 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 
 using ATV::electronic::internal::gga_exchange_spin;
 
-
 // ── PBE correlation ─────────────────────────────────────────────────────
 
 // PBE correlation gradient correction:

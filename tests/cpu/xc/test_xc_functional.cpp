@@ -125,15 +125,16 @@ constexpr PadePt kPadePoints[] = {
 // ═════════════════════════════════════════════════════════════════════════
 
 TEST(XcFunctional, IsGgaHoldsForGradientDependentFunctionals) {
-    for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE,
-                            XCType::OptB88VdW, XCType::CAMB3LYP}) {
+    for (const auto type :
+         {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE,
+          XCType::OptB88VdW, XCType::CAMB3LYP}) {
         EXPECT_TRUE(is_gga(type)) << static_cast<int>(type);
     }
 }
 
 TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture) {
-    for (const auto type :
-         {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE, XCType::OptB88VdW}) {
+    for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE,
+                            XCType::PW86PBE, XCType::OptB88VdW}) {
         EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(type), 0.0)
             << static_cast<int>(type);
     }
@@ -142,8 +143,9 @@ TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture) {
 }
 
 TEST(XcFunctional, HybridPt2FractionIsZeroForNonDoubleHybrids) {
-    for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE,
-                            XCType::OptB88VdW, XCType::CAMB3LYP}) {
+    for (const auto type :
+         {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE,
+          XCType::OptB88VdW, XCType::CAMB3LYP}) {
         EXPECT_DOUBLE_EQ(hybrid_pt2_fraction(type), 0.0)
             << static_cast<int>(type);
     }
@@ -387,7 +389,8 @@ TEST(XcFunctional, EvaluateXcGgaClosedShellPotentialsAreSymmetric) {
 
 TEST(XcFunctional, EvaluateXcPbeVariantsMatchPbeAtZeroGradient) {
     // At σ=0, F_x=1 and H=0 → PBEsol, revPBE and RPBE share PBE's PW92 base.
-    for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
+    for (const auto type :
+         {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         for (double rho : {0.01, 0.1, 0.5, 2.0}) {
             auto pbe = evaluate_xc(XCType::PBE, rho / 2, rho / 2, 0, 0, 0);
             auto var = evaluate_xc(type, rho / 2, rho / 2, 0, 0, 0);
@@ -404,7 +407,8 @@ TEST(XcFunctional, EvaluateXcPbeVariantsMatchPbeAtZeroGradient) {
 TEST(XcFunctional, EvaluateXcPbeVariantsDifferFromPbeAtFiniteGradient) {
     // PBEsol: μ = 10/81; revPBE: κ = 1.245; RPBE: exponential F_x.
     auto pbe = evaluate_xc(XCType::PBE, 0.3, 0.3, 0.2, 0.1, 0.2);
-    for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
+    for (const auto type :
+         {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         auto var = evaluate_xc(type, 0.3, 0.3, 0.2, 0.1, 0.2);
         EXPECT_GT(std::abs(var.energy_density - pbe.energy_density), 1e-8)
             << static_cast<int>(type);
@@ -430,8 +434,8 @@ TEST(XcFunctional, EvaluateXcPbeFamilyDerivativesMatchFiniteDifference) {
         {0.02, 0.4, 0.003, 0.0005, 0.05},
         {2.0, 1.0, 0.8, 0.2, 0.3},
     }};
-    for (const auto type :
-         {XCType::PBE, XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
+    for (const auto type : {XCType::PBE, XCType::PBEsol, XCType::RevPBE,
+                            XCType::RPBE, XCType::PW86PBE}) {
         for (const auto& sample : samples) {
             const auto evaluate = [type](const auto& input) {
                 return evaluate_xc(type, input[0], input[1], input[2], input[3],
@@ -648,10 +652,13 @@ TEST(XcFunctional, EvaluateXcPw86PbeMatchesOriginalExchange) {
     // Subtract PBE at identical invariants to cancel the common correlation.
     // Evaluate unpolarized exchange directly in s (QE 7.6 PW86).
     const auto difference = [](double n, double g) {
-        const double s = std::sqrt(g) / (6.18733545256027 * std::pow(n, 4.0 / 3));
+        const double s =
+            std::sqrt(g) / (6.18733545256027 * std::pow(n, 4.0 / 3));
         const double f = std::pow(1 + 1.296 * s * s + 14 * std::pow(s, 4)
-                                      + 0.2 * std::pow(s, 6), 1.0 / 15);
-        const double pbe = 1.804 - 0.804 / (1 + 0.2195149727645171 * s * s / 0.804);
+                                      + 0.2 * std::pow(s, 6),
+                                  1.0 / 15);
+        const double pbe =
+            1.804 - 0.804 / (1 + 0.2195149727645171 * s * s / 0.804);
         return -0.738558766382022 * std::pow(n, 4.0 / 3) * (f - pbe);
     };
     for (const double g : {0.01, 1.0, 1e6}) {

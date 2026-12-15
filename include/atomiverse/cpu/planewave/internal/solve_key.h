@@ -43,8 +43,8 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method) {
                z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
     for (std::size_t i = 0; i < n; ++i) {
-        key.values.insert(key.values.end(), {double(x[i]), double(y[i]),
-                                             double(z[i])});
+        key.values.insert(key.values.end(),
+                          {double(x[i]), double(y[i]), double(z[i])});
         key.integers.push_back(int(species[i]));
     }
     for (int row = 0; row < 3; ++row)
@@ -52,12 +52,12 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method) {
             key.values.push_back(double(frame.box.cell()(row, column)));
     key.values.insert(key.values.end(),
                       {method.tol, method.mix_beta, method.degauss});
-    key.integers.insert(
-        key.integers.end(),
-        {method.fft_grid[0], method.fft_grid[1], method.fft_grid[2],
-         method.max_iter, method.pulay_depth, int(method.spin_polarized),
-         method.multiplicity, int(method.smearing), method.mp_order,
-         method.extra_bands});
+    key.integers.insert(key.integers.end(),
+                        {method.fft_grid[0], method.fft_grid[1],
+                         method.fft_grid[2], method.max_iter,
+                         method.pulay_depth, int(method.spin_polarized),
+                         method.multiplicity, int(method.smearing),
+                         method.mp_order, method.extra_bands});
     return key;
 }
 

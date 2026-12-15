@@ -63,8 +63,8 @@ void host_ref_closed(XCType type, double rho, double gx, double gy, double gz,
 /// sigma = 0 (LDA-limit) column, and gradients from weak to dominating.
 void make_closed_sweep(std::vector<double>& rho, std::vector<double>& gx,
                        std::vector<double>& gy, std::vector<double>& gz) {
-    const double rho_vals[] = {0.0,   1e-14, 5e-13, 1e-12, 2e-10, 1e-8, 1e-4,
-                               0.005, 0.05,  0.5,   2.0,   10.0};
+    const double rho_vals[] = {0.0,  1e-14, 5e-13, 1e-12, 2e-10, 1e-8,
+                               1e-4, 0.005, 0.05,  0.5,   2.0,   10.0};
     // |grad rho| magnitudes; components split anisotropically so all three
     // flux lanes are exercised with distinct values.
     const double g_vals[] = {0.0, 1e-10, 1e-6, 0.01, 0.3, 1.0, 8.0};
