@@ -1,7 +1,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
-#include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -19,29 +19,38 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x) {
     if (l < 0 || l > 2)
         throw std::invalid_argument("NC reciprocal jet: scalar l<=2 only");
     require_nonnegative_finite(x);
-    // k_l = j_l(x)/x^l and k'_l(x)/x = -k_{l+1}(x). For x <= 1
-    // the alternating series after degree 9 in x^2 has error <= 1/21!
-    // (the largest omitted term occurs for l = 0 at x = 1).
+    // k_l(x)=j_l(x)/x^l has an even Taylor series. For |x|<=1 its
+    // successive-term ratio is <=1/[2(k+1)(2l+2k+3)] and decreases.
+    // Accumulate value and k'_l(x)/x directly, without subtracting two
+    // almost equal values or dividing a vanishing f_l by q^l.
     if (x <= AccReal(1)) {
-        static constexpr auto coefficients = [] {
-            std::array<std::array<AccReal, 10>, 4> c{};
-            for (int order = 0; order <= 3; ++order) {
-                c[order][0] = order ? c[order - 1][0] / (2 * order + 1) : 1;
-                for (int k = 1; k <= 9; ++k)
-                    c[order][k] = -c[order][k - 1]
-                                  / (2 * k * (2 * order + 2 * k + 1));
-            }
-            return c;
-        }();
-        const auto& value = coefficients[l];
-        const auto& slope = coefficients[l + 1];
+        const AccReal leading = l == 0   ? 1
+                                : l == 1 ? AccReal(1.0 / 3)
+                                         : AccReal(1.0 / 15);
+        AccReal value = leading;
+        AccReal derivative_term = -leading / AccReal(2 * l + 3);
+        AccReal derivative = derivative_term;
+        AccReal term = leading;
         const AccReal x2 = x * x;
-        AccReal a = value.back(), b = slope.back();
-        for (int k = 8; k >= 0; --k) {
-            a = a * x2 + value[k];
-            b = b * x2 + slope[k];
+        for (int k = 1; k <= 32; ++k) {
+            term *= -x2 / (AccReal(2 * k) * AccReal(2 * l + 2 * k + 1));
+            value += term;
+            if (k > 1) {
+                derivative_term *=
+                    -x2 / (AccReal(2 * (k - 1)) * AccReal(2 * l + 2 * k + 1));
+                derivative += derivative_term;
+            }
+            // Bound both tails using their next ratios; at x<=1 and k>=2
+            // a geometric factor <=2 bounds every remaining term.
+            if (k >= 2
+                && 2 * std::abs(term) <= std::numeric_limits<AccReal>::epsilon()
+                                             * std::abs(value)
+                && 2 * std::abs(derivative_term)
+                       <= std::numeric_limits<AccReal>::epsilon()
+                              * std::abs(derivative))
+                break;
         }
-        return {a, -b};
+        return {value, derivative};
     }
     const AccReal j0 = std::sin(x) / x;
     const AccReal j1 = (j0 - std::cos(x)) / x;
