@@ -168,17 +168,22 @@ struct PulayWindow {
 
 /// ρ = Σ_{i<m} c_i (ρ_in^i + β F^i), accumulating over i in the CPU's order
 /// (oldest history entry first) so the association matches.
+template <class Iteration>
 __global__ void
 pw_pulay_combine_kernel(cufftDoubleComplex* __restrict__ rho,
                         const cufftDoubleComplex* __restrict__ rho_hist,
                         const cufftDoubleComplex* __restrict__ res_hist,
                         const double* __restrict__ c, double beta, int n_g,
-                        int max_depth, int host_iter, const int* iteration,
+                        int max_depth, Iteration iteration,
                         const int* stopped) {
     if (stopped && *stopped)
         return;
-    const auto [m, hist_start] =
-        PulayWindow(iteration ? *iteration : host_iter, max_depth);
+    int iter;
+    if constexpr (std::is_pointer_v<Iteration>)
+        iter = *iteration;
+    else
+        iter = iteration;
+    const auto [m, hist_start] = PulayWindow(iter, max_depth);
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
@@ -931,7 +936,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
 
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
         output, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count, depth_,
-        iter, nullptr, nullptr);
+        iter, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1376,7 +1381,7 @@ void DeviceDensity::mix_spin_device(const int* iteration, const int* stopped) {
         d_gram_, depth_, iteration, d_coeff_, stopped);
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(
         d_spin_residual_, d_rho_hist_, d_res_hist_, d_coeff_, mix_beta_, count,
-        depth_, 0, iteration, stopped);
+        depth_, iteration, stopped);
     commit_spin<<<n_blocks(ng0_), kBlock, 0, stream_>>>(
         d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_,
         d_rho_spin_G_old_[0], d_rho_spin_G_old_[1], d_rho_G_old_,

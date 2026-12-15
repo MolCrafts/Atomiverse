@@ -12,9 +12,11 @@ namespace cpu {
 namespace pw {
 namespace internal {
 
+struct PWKMesh;
 struct PWStrainReference;
 struct PWDensityView;
 
+bool is_gamma_only(const PWKMesh& mesh);
 bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
                          int order, bool gamma_only);
 

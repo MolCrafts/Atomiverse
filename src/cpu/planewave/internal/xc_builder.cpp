@@ -95,10 +95,10 @@ struct XcPointOutput {
 XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
                              const XcPointInput& input) {
     XcPointOutput result;
-    const double ra = std::max(input.rho[0], 0.0);
-    const double rb = std::max(input.rho[1], 0.0);
-    if (ra + rb < 1e-12)
+    const electronic::internal::ProjectedSpinDensity density(input.rho[0], input.rho[1]);
+    if (density.vacuum())
         return result;
+    const auto [ra, rb] = density;
     if (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0)) {
         const auto point = electronic::internal::signed_lsda_point(
             input.rho[0], input.rho[1]);

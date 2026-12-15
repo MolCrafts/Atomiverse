@@ -23,6 +23,8 @@ namespace xc {
 
 namespace {
 
+using electronic::internal::ProjectedSpinDensity;
+
 constexpr int kBlock = ::ATV::cuda::kDefaultBlock; // 256
 /// Fixed stage-1 grid: the summation partition (and hence the reduction
 /// tree) must not depend on `nr`, or E_xc stops being reproducible.
@@ -99,10 +101,8 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
         return;
     const double ra_raw = rho_a[i];
     const double rb_raw = rho_b[i];
-    const double ra = fmax(ra_raw, 0.0);
-    const double rb = fmax(rb_raw, 0.0);
-    const double rho = ra + rb;
-    if (rho < kRhoMin) {
+    const ProjectedSpinDensity density(ra_raw, rb_raw);
+    if (density.vacuum()) {
         vxc_a[i] = 0.0;
         vxc_b[i] = 0.0;
         exc_r[i] = 0.0;
@@ -110,7 +110,7 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
     }
 
     const auto point = electronic::internal::signed_lsda_point(ra_raw, rb_raw);
-    exc_r[i] = point.energy_density / rho;
+    exc_r[i] = point.energy_density / density.total();
     vxc_a[i] = point.vrho_alpha;
     vxc_b[i] = point.vrho_beta;
 }
@@ -147,13 +147,7 @@ __global__ void xc_energy_spin_stage1(const double* __restrict__ rho_a,
     double acc = 0.0;
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < nr;
          i += gridDim.x * blockDim.x) {
-        double ra = rho_a[i];
-        double rb = rho_b[i];
-        if (ra < 0.0)
-            ra = 0.0;
-        if (rb < 0.0)
-            rb = 0.0;
-        acc += (ra + rb) * exc_r[i];
+        acc += ProjectedSpinDensity(rho_a[i], rho_b[i]).total() * exc_r[i];
     }
     const double sum = Reduce(scratch).Sum(acc);
     if (threadIdx.x == 0)

@@ -57,12 +57,13 @@ bool compare_modes(const internal::GVectorList& fixed, const internal::GVectorLi
 namespace ATV::cpu::pw::internal {
 void diagnostic_setup(const Frame& frame, NcProviders potentials, double cutoff,
                       int mesh, PWSetup& out, PWWorkspace& workspace) {
-    if (!std::getenv("MP_FIXED_REFERENCE")) {
+    const char* path = std::getenv("MP_FIXED_REFERENCE");
+    if (!path) {
         setup_pw_problem(frame, potentials, cutoff, mesh, out, workspace);
         return;
     }
     Frame reference(3);
-    geometry(reference, std::getenv("MP_FIXED_REFERENCE"));
+    geometry(reference, path);
     PWSetup base;
     PWWorkspace scratch;
     setup_pw_problem(reference, potentials, cutoff, mesh, base, scratch);

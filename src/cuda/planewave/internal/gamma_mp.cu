@@ -2,7 +2,6 @@
 #include "atomiverse/cuda/planewave/internal/gamma_mp.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
-#include <cusolverDn.h>
 #include <cooperative_groups/reduce.h>
 #include <cub/block/block_reduce.cuh>
 #include <algorithm>
@@ -435,6 +434,14 @@ struct GammaMp::Storage {
         allocations.push_back(memory);
         return memory;
     }
+    template <class Type>
+    Type* upload(const std::vector<Type>& values) {
+        auto* memory = reserve<Type>(values.size());
+        ATV_CUDA_CHECK(cudaMemcpyAsync(memory, values.data(), values.size() * sizeof(Type),
+                                       cudaMemcpyHostToDevice, stream));
+        return memory;
+    }
+
     ~Storage() {
         if (iterations) cudaGraphExecDestroy(iterations);
         if (loop) cudaGraphDestroy(loop);
@@ -456,7 +463,7 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     const auto& wave = problem.mesh.gv_k.at(0);
     const auto& sphere = problem.gv0;
     const int size = wave.count(), points = den.nr_;
-    if (limit < 1 || size > 128 || bands > 16 || bands < 1 || bands > size || den.depth_ > 8
+    if (limit < 1 || !fits(size, bands, den.depth_) || bands < 1 || bands > size
         || !den.spin_ || !(width > 0.) || !std::isfinite(width)
         || points > INT_MAX / (2 * bands))
         throw std::invalid_argument("Gamma MP block shape");
@@ -509,10 +516,6 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
             differences[row + col * pairs] = {lookup(-1), lookup(1)};
         }
     }
-    auto* device_representatives = state.reserve<int>(pairs);
-    auto* device_modes = state.reserve<Mode>(size);
-    auto* device_bins = state.reserve<int2>(sphere.count());
-    auto* device_differences = state.reserve<int2>(differences.size());
     auto* matrix = state.reserve<double>(2 * size * size);
     auto* vectors = state.reserve<double>(2 * size * size);
     auto* values = state.reserve<double>(2 * size);
@@ -565,11 +568,10 @@ GammaMp::GammaMp(DeviceDensity& den, const cpu::pw::internal::PWSetup& problem,
     if (cufftSetWorkArea(state.transform, work) != CUFFT_SUCCESS ||
         cufftSetStream(state.transform, stream) != CUFFT_SUCCESS)
         throw std::runtime_error("Gamma MP orbital FFT workspace");
-    ATV_CUDA_CHECK(cudaMemcpyAsync(device_representatives, representatives.data(),
-                                   pairs * sizeof(int), cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(device_modes, modes.data(), size * sizeof(Mode), cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(device_bins, density_bins.data(), density_bins.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(device_differences, differences.data(), differences.size() * sizeof(int2), cudaMemcpyHostToDevice, stream));
+    const auto* device_representatives = state.upload(representatives);
+    const auto* device_modes = state.upload(modes);
+    const auto* device_bins = state.upload(density_bins);
+    const auto* device_differences = state.upload(differences);
     ATV_CUDA_CHECK(cudaMemsetAsync(state.packet, 0, sizeof(Packet), stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));

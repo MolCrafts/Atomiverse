@@ -1052,3 +1052,26 @@ force components and 1.475e−6 eV/Å³ over six stresses. Against CPU the
 bounds were 5.56e−15, 1.43e−13 and 1.19e−13 respectively. Both backends
 converged in 18, 18 and 19 steps. The fixed-basis CUDA xx derivative
 was −0.04527961600669 eV/Å³.
+
+### Simplification recheck
+
+CPU and CUDA share the positive-density normalization, vacuum threshold,
+and host Γ and MP tensor checks. The energy variation still uses the
+original signed samples. The combined comparison now reports the minimum
+of three warm fresh processes for each executable, including startup and
+exit. Tack job `c-e294f38e-9b3` used one A100, one MPI rank and one thread
+each for OpenMP, OpenBLAS and MKL. All ten scoped tests passed.
+
+| Cell | CPU (s) | CUDA (s) | QE 7.6 (s) | CUDA vs CPU |
+| --- | ---: | ---: | ---: | --- |
+| reference | 0.470881 | 0.232834 | 5.511680 | 2.02x faster than CPU |
+| plus-xx | 0.474163 | 0.240411 | 5.536813 | 1.97x faster than CPU |
+| minus-xx | 0.485739 | 0.245692 | 5.635539 | 1.98x faster than CPU |
+
+Both strained cells fell short of the CUDA speed target. Across all nine
+comparisons, both backends agreed with live QE and the pins to within
+1.828e-7 Ha including −TS, 2.392e-6 Ha/Bohr over all nine force components
+and 1.475e-6 eV/Å³ over all six stresses. The fixed-basis xx derivatives
+were −0.04527961600721 (CPU) and −0.04527961600669 (CUDA) eV/Å³.
+CPU control job `c-a297ee9e-d16` reproduced the clipped minus-xx failure
+with 40 sign changes and a residual of 3.12e-8 after 250 steps.

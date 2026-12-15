@@ -443,6 +443,10 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
 
 } // namespace
 
+bool is_gamma_only(const PWKMesh& mesh) {
+    return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0;
+}
+
 bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
                          int order, bool gamma_only) {
     return order == 1 && gamma_only

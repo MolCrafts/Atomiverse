@@ -124,6 +124,18 @@ struct VwnSpin {
     }
 };
 
+// The positive part defines the vacuum test and the normalization of
+// energy per electron. Keep the signed samples for the energy variation.
+struct ProjectedSpinDensity {
+    double alpha, beta;
+
+    ATV_VWN_HD ProjectedSpinDensity(double a, double b)
+        : alpha(a < 0 ? 0 : a), beta(b < 0 ? 0 : b) {}
+
+    ATV_VWN_HD double total() const { return alpha + beta; }
+    ATV_VWN_HD bool vacuum() const { return total() < 1e-12; }
+};
+
 struct LsdaPoint {
     double energy_density, vrho_alpha, vrho_beta;
 };

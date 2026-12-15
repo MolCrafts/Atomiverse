@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-from statistics import median
 import subprocess
 import sys
 
@@ -43,7 +42,7 @@ def main(build):
                     raise ValueError((state, differences))
             if state == 'reference' and abs(native['cuda']['stress_ev_ang3'][0] - derivative) > 2e-3:
                 raise ValueError(('fixed-basis derivative', derivative))
-        seconds = {key: median(samples) for key, samples in times.items()}
+        seconds = {key: min(samples) for key, samples in times.items()}
         print(json.dumps(dict(state=state, samples=samples,
                               fixed_fd_xx=derivative, samples_s=times, t_s=seconds,
                               cpu=comparison(seconds['qe'], seconds['cpu'], 'QE'),

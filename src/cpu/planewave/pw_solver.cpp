@@ -1104,8 +1104,7 @@ void PW::evaluate_(const Frame& frame,
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(xc);
-    const bool gamma_only = setup_ && setup_->mesh.gv_k.size() == 1
-                            && setup_->mesh.gv_k[0].kvec.norm_squared() == 0;
+    const bool gamma_only = setup_ && internal::is_gamma_only(setup_->mesh);
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac

@@ -42,6 +42,7 @@
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
+#include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -86,8 +87,7 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
                  || filling == electronic::Smearing::fermi_dirac))
             || nonempty_fixed_spin)
            && (type == cpu::xc::XCType::LSDA || cpu::xc::is_pbe_family(type))
-           && p.mesh.kg.kpoints.size() == 1 && p.mesh.gv_k.size() == 1
-           && p.mesh.gv_k[0].kvec.norm_squared() == 0;
+           && p.mesh.kg.kpoints.size() == 1 && cpu::pw::internal::is_gamma_only(p.mesh);
 }
 using Step = std::function<void(int)>;
 class PwStage final : public cuda::Component {
@@ -477,10 +477,11 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
              && this->pending_.size() == 4 && budget != 0 && spin_polarized
              && n_alpha > 0 && n_beta > 0 && n_kpts == 1
              && smearing == electronic::Smearing::methfessel_paxton
-             && mp_order == 1 && xc == cpu::xc::XCType::LSDA
-             && pulay_depth <= 8 && n_bands <= 16
-             && prob.mesh.gv_k[0].kvec.norm_squared() == 0
-             && prob.mesh.gv_k[0].count() <= 128
+             && xc == cpu::xc::XCType::LSDA
+             && cpu::pw::internal::qualifies_mp_tensor(
+                 xc, spin_polarized, mp_order, cpu::pw::internal::is_gamma_only(prob.mesh))
+             && internal::GammaMp::fits(prob.mesh.gv_k.front().count(), n_bands,
+                                        pulay_depth)
              && std::all_of(prob.mesh.kb_proj_k[0].begin(),
                             prob.mesh.kb_proj_k[0].end(),
                             [](const auto& atom) { return atom.empty(); });
