@@ -320,6 +320,14 @@ __device__ void rotate_pair(cuDoubleComplex& left, cuDoubleComplex& right,
 
 constexpr int kSmallWidth = 48;
 
+/// Davidson panel width: the seeds or eight blocks of bands, whichever is
+/// larger. A problem at most twice that size keeps its whole space, so a
+/// small subspace never restarts and converges like dev's growing panel.
+inline int panel_capacity(int ng, int seeds, int bands) {
+    const int base = std::max(seeds, 8 * bands);
+    return ng <= 2 * base ? ng : base;
+}
+
 __device__ void parallel_jacobi(const cuDoubleComplex* matrix, int width,
                                 cuDoubleComplex* vectors, double* roots,
                                 DavidsonState* state) {
@@ -1014,8 +1022,7 @@ void DeviceBandSolver::build_kpoints(
 
     int max_capacity = 0;
     for (int point = 0; point < n_k; ++point)
-        max_capacity = std::max(max_capacity, std::min(k_ng_[point],
-                                     std::max(k_nsub_[point], 8 * n_bands_)));
+        max_capacity = std::max(max_capacity, panel_capacity(k_ng_[point], k_nsub_[point], n_bands_));
     ensure_subspace_capacity(max_ng, std::max(max_capacity, n_bands_ + 2));
 
     // Packed β per k when it fits the cache budget, else one sphere rebuilt
@@ -1201,7 +1208,7 @@ void DeviceBandSolver::initialize_panel(int max_iter, double tolerance,
     if (max_iter < 1)
         throw std::invalid_argument("Davidson requires a positive iteration budget");
     const int rounds = n_sub0_ == ng ? 1 : std::min(max_iter, 40);
-    const int capacity = std::min(ng, std::max(n_sub0_, 8 * nb));
+    const int capacity = panel_capacity(ng, n_sub0_, nb);
     // Warm-start guesses (this k-point's previous orbitals) need one free
     // block beyond the seeds; a full panel solves without them.
     const int guess_count = guesses && n_sub0_ + nb < capacity ? nb : 0;
@@ -1454,7 +1461,7 @@ void DeviceBandSolver::capture_sweep() {
 
 void DeviceBandSolver::enqueue_sweep() {
     const int ng = ng_, nb = n_bands_;
-    const int capacity = std::min(ng, std::max(n_sub0_, 8 * nb));
+    const int capacity = panel_capacity(ng, n_sub0_, nb);
     const int n_sub = capacity;
     auto* state = reinterpret_cast<DavidsonState*>(d_state_);
     const cuDoubleComplex c_one{1.0, 0.0}, c_zero{0.0, 0.0}, c_mone{-1.0, 0.0};
