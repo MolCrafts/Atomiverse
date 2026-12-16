@@ -2,15 +2,23 @@
 #pragma once
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <array>
 #include <functional>
 
 namespace ATV::cpu::pw::internal {
+/// @brief Regularized spherical Bessel function and its reduced slope.
 struct RegularizedBesselJet {
-    AccReal value;        // j_l(x)/x^l, including its finite x=0 limit.
-    AccReal slope_over_x; // [d/dx(j_l(x)/x^l)]/x, including x=0 limit.
+    AccReal value;        ///< j_l(x)/x^l, including its finite x=0 limit.
+    AccReal slope_over_x; ///< [d/dx(j_l(x)/x^l)]/x, including x=0 limit.
 };
+/// @brief b_l(x) = j_l(x)/x^l and b'_l(x)/x = −b_{l+1}(x) for l ≤ 3.
+/// @param l Angular momentum, 0..kMaxProjectorAngular.
+/// @param x Argument, finite and ≥ 0.
+/// @return Value and slope_over_x, from the even Taylor series at x ≤ 1 and
+///         upward recurrence from j₀, j₁ above.
+/// @throws std::invalid_argument for l outside 0..3 or an invalid x.
 RegularizedBesselJet regularized_bessel_jet(int l, AccReal x);
 
 struct LocalFourierJet {
@@ -43,9 +51,10 @@ AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
                               AccReal omega);
 /// @brief Smooth short-range part of the local transform.
 ///
-/// S(g) = ∫ r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and even in
-/// g including g = 0 (QE 7.6 upflib/vloc_mod.f90 `init_tab_vloc` tabulates
-/// the same erf-screened integrand).
+/// S(g) = ∫₀^{r_msh} r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and
+/// even in g including g = 0 (QE 7.6 upflib/vloc_mod.f90 `init_tab_vloc`
+/// tabulates the same erf-screened integrand over the same msh prefix,
+/// NcPotentialData::cutoff_points).
 /// @param data Admitted NC species. @param g |G| [1/Bohr], ≥ 0.
 /// @param slope Whether to integrate dS/dg (else slope = 0).
 /// @return {S(g), dS/dg} in Ha·Bohr³ and Ha·Bohr⁴ before the 4π/Ω factor.
@@ -100,7 +109,7 @@ struct ProjectorRadialJet {
     /// @brief Combine this radial jet with the real harmonics of one
     ///        momentum (the Cartesian half of nc_projector_cartesian_jet,
     ///        for callers that cache the radial part by |q|).
-    /// @param angular Projector angular momentum l (0, 1 or 2).
+    /// @param angular Projector angular momentum l, 0..3.
     /// @param momentum q = G + k [1/Bohr] whose norm gave this jet.
     /// @return f_l(q) Y_lm(q̂) and its q gradient for every m.
     ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
@@ -117,12 +126,14 @@ ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
 AccReal nc_projector_reduced_value(const NcPotentialData& data,
                                    std::size_t projector, AccReal q);
 
+/// @brief f_l(q) Y_lm(q̂) = R_l(q) h_lm(q) of one projector and its q
+///        gradient, in the compute_ylm m ordering. No atom phase,
+///        4π/√Ω or (−i)^l is included.
 struct ProjectorCartesianJet {
-    int components;
-    // f_l(q)*Y_lm(qhat), in the exact current compute_ylm m ordering.
-    // No atom phase, 4*pi/sqrt(Omega), or (-i)^l is included.
-    std::array<AccReal, 5> value{};
-    std::array<std::array<AccReal, 3>, 5> gradient{};
+    int components;                                       ///< 2l + 1.
+    std::array<AccReal, kMaxProjectorComponents> value{}; ///< Per m.
+    std::array<std::array<AccReal, 3>, kMaxProjectorComponents>
+        gradient{}; ///< ∂/∂q_k per m.
 };
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
                                                  std::size_t projector,

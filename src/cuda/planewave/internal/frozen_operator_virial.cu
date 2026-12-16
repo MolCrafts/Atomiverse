@@ -1,4 +1,5 @@
 /// Device T/H/local/full-D NC virials on immutable input views and caller scratch.
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
@@ -43,9 +44,10 @@ __device__ double norm2(cufftDoubleComplex a) { return a.x * a.x + a.y * a.y; }
 __device__ double inner(cufftDoubleComplex a, cufftDoubleComplex b) {
     return a.x * b.x + a.y * b.y;
 }
+// (−i)^l e^{−i dot}.
 __device__ cufftDoubleComplex phase(int l, double dot) {
-    const double c = cos(dot), s = sin(dot),
-                 re = l == 0 ? 1. : (l == 1 ? 0. : -1.), im = l == 1 ? -1. : 0.;
+    const auto il = cpu::pw::internal::minus_i_power(l);
+    const double c = cos(dot), s = sin(dot), re = il.re, im = il.im;
     return {re * c + im * s, im * c - re * s};
 }
 __device__ void reduce(FrozenOperatorVirial value,
@@ -143,46 +145,14 @@ __global__ void core_kernel(FrozenReciprocalView G,
     }
     reduce(value, output);
 }
-// Exact real-solid-harmonic ordering used by current scalar NC operators.
+// Real solid harmonic h_lm(q) and its gradient (projector_harmonics.h).
 __device__ void solid(int l, int m, const double q[3], double& h,
                       double dh[3]) {
-    h = 0;
-    dh[0] = dh[1] = dh[2] = 0;
-    const double x = q[0], y = q[1], z = q[2];
-    if (l == 0) {
-        h = 1 / sqrt(4 * pi);
-        return;
-    }
-    if (l == 1) {
-        const double c = sqrt(3 / (4 * pi));
-        const int axis = m == 0 ? 1 : (m == 1 ? 2 : 0);
-        h = c * q[axis];
-        dh[axis] = c;
-        return;
-    }
-    const double c = sqrt(15 / (4 * pi)), d = sqrt(5 / (16 * pi));
-    if (m == 0) {
-        h = c * x * y;
-        dh[0] = c * y;
-        dh[1] = c * x;
-    } else if (m == 1) {
-        h = c * y * z;
-        dh[1] = c * z;
-        dh[2] = c * y;
-    } else if (m == 2) {
-        h = d * (2 * z * z - x * x - y * y);
-        dh[0] = -2 * d * x;
-        dh[1] = -2 * d * y;
-        dh[2] = 4 * d * z;
-    } else if (m == 3) {
-        h = c * x * z;
-        dh[0] = c * z;
-        dh[2] = c * x;
-    } else {
-        h = .5 * c * (x * x - y * y);
-        dh[0] = c * x;
-        dh[1] = -c * y;
-    }
+    const auto harmonic =
+        cpu::pw::internal::real_solid_harmonic(l, m, q[0], q[1], q[2]);
+    h = harmonic.value;
+    for (int k = 0; k < 3; ++k)
+        dh[k] = harmonic.gradient[k];
 }
 // Each tile owns one projector column, so all threads reduce to one atom.
 // In the reverse pass B holds A = Psi diag(w f) (D c)^H.
