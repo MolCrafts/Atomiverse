@@ -432,12 +432,12 @@ TEST(PairLJCut, SetSpecialBondsWeightsOneThreePairOnChain) {
         cuda::PairLJCut{diagonal_rows(), kCutoff}.set_special_bonds(0.0, 0.5,
                                                                     1.0));
     const double f = 0.5 * lj_force(kEps1, kSig1, kCut1, r);
-    EXPECT_NEAR(got.energy, 0.5 * lj_shifted(kEps1, kSig1, kCut1, r),
-                kTypedTol);
-    EXPECT_NEAR(got.fx[0], -f, kTypedTol);
+    const double energy = 0.5 * lj_shifted(kEps1, kSig1, kCut1, r);
+    EXPECT_NEAR(got.energy, energy, pair_tolerance(energy));
+    EXPECT_NEAR(got.fx[0], -f, pair_tolerance(f));
     EXPECT_NEAR(got.fx[1], 0.0, kTypedTol);
-    EXPECT_NEAR(got.fx[2], f, kTypedTol);
-    EXPECT_NEAR(got.w[0], r * f, kTypedTol);
+    EXPECT_NEAR(got.fx[2], f, pair_tolerance(f));
+    EXPECT_NEAR(got.w[0], r * f, pair_tolerance(r * f));
 }
 
 TEST(PairLJCut, SetSpecialBondsScalesSingleTypeByFractionalWeight) {

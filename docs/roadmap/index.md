@@ -71,7 +71,7 @@ not a roadmap row.
 | ------- | ---- |
 | **CPU** | Primary portable path (OpenMP / MPI; xsimd where used) |
 | **CUDA** | Device path for selected MD and SCF/PW/GPW kernels (GH200) |
-| **AMD / HIP** | ◐ Single MI250X GCD on ROCm 6.3.4. GPU tests cover selected MD, minimization, SCF, PW, GPW, and semiempirical kernels. MD eager and graph replay have parity coverage. Multi-GPU is unverified. |
+| **AMD / HIP** | ◐ Single MI250X GCD on ROCm 6.3.4. GPU tests cover selected MD, minimization, SCF, PW, GPW, and semiempirical kernels. MD eager and graph replay have parity coverage. The shared `mixed` and `single` modes pass the single-GPU CUDA unit gate on NVIDIA GH200. The last MI250X audit (`6ca23535d`) found failures in both modes. HIP re-verification and multi-GPU coverage remain open. |
 | **Kokkos** | Serial (CPU) execution-space foothold only. Not a method column. |
 
 A CUDA ✓ requires the **principal** work of that method to run on device.

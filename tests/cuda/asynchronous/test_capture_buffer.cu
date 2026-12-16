@@ -40,6 +40,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
+#include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #include "atomiverse/molpy.hpp"
@@ -102,7 +103,8 @@ Positions state_after(int steps) {
     return p;
 }
 
-double tolerance() { return sizeof(cuda::pos_t) == 8 ? 1e-9 : 1e-5; }
+// Capture and replay round positions over a box of tens of ångströms.
+double tolerance() { return atv_test::tolerance<cuda::pos_t>(1e-9, 2 * 40.0); }
 
 void expect_positions(const Positions& got, const Positions& want) {
     ASSERT_EQ(got.size(), want.size());

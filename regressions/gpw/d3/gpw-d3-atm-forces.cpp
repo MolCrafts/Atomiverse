@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
@@ -44,7 +45,6 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
 #include "atomiverse/molpy.hpp"
 #include "harness/registry.h"
 
@@ -169,10 +169,10 @@ int run() {
     const double cell_iso[3] = {kLIso * kAng2Bohr, kLIso * kAng2Bohr,
                                 kLIso * kAng2Bohr};
     const cpu::gpw::D3Result iso_on = cpu::gpw::dftd3_pbe(
-        Zv, pos_iso, cell_iso, /*periodic=*/false, cpu::gpw::D3Params{},
+        Zv, pos_iso, cell_iso, /*periodic=*/false, dispersion::D3Params{},
         cpu::gpw::kD3Cp2kPairCutoffBohr, /*calculate_c9=*/true);
     const cpu::gpw::D3Result iso_off = cpu::gpw::dftd3_pbe(
-        Zv, pos_iso, cell_iso, /*periodic=*/false, cpu::gpw::D3Params{},
+        Zv, pos_iso, cell_iso, /*periodic=*/false, dispersion::D3Params{},
         cpu::gpw::kD3Cp2kPairCutoffBohr, /*calculate_c9=*/false);
 
     if (!std::isfinite(iso_on.energy)
@@ -210,10 +210,10 @@ int run() {
     // CP2K R_CUTOFF 10.0 A is a half cutoff: pairs are summed to 2x.
     const double rcut_per = 2.0 * 10.0 * kAng2Bohr;
     const cpu::gpw::D3Result per_on = cpu::gpw::dftd3_pbe(
-        Zv, pos_per, cell_per, /*periodic=*/true, cpu::gpw::D3Params{},
+        Zv, pos_per, cell_per, /*periodic=*/true, dispersion::D3Params{},
         rcut_per, /*calculate_c9=*/true);
     const cpu::gpw::D3Result per_off = cpu::gpw::dftd3_pbe(
-        Zv, pos_per, cell_per, /*periodic=*/true, cpu::gpw::D3Params{},
+        Zv, pos_per, cell_per, /*periodic=*/true, dispersion::D3Params{},
         rcut_per, /*calculate_c9=*/false);
 
     if (!std::isfinite(per_on.energy)

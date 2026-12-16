@@ -15,6 +15,21 @@ namespace internal {
 struct PWStrainReference;
 struct PWDensityView;
 
+/// @brief Whether Methfessel–Paxton filling may use the closed-form stress
+///        tensor instead of the strain finite difference.
+///
+/// Admitted settings are those with QE 7.6 evidence: first order at actual
+/// Gamma, for PBE (restricted or collinear) and for collinear LSDA, whose
+/// signed minority density takes the continued point law of
+/// `electronic/vwn5_endpoint.h` (regressions/pw/mp-density-boundary).
+/// @param functional Exchange-correlation functional.
+/// @param spin_polarized Collinear spin.
+/// @param order Methfessel–Paxton order.
+/// @param gamma_only The k mesh is the single point Gamma (`is_gamma_only`).
+/// @return True when the closed-form tensor applies.
+bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
+                         int order, bool gamma_only);
+
 /// @brief Frozen-density NSCF strain-FD stress σ [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 ///
 /// One reference SCF then 12 NSCF evaluations under symmetric strain at

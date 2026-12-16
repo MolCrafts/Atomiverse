@@ -4015,9 +4015,9 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                                        /*charge=*/0.0, /*cn_cut=*/30.0,
                                        /*disp2_cut=*/60.0, s9);
         } else {
-            // In-tree D3 tables only (basis_data/dftd3_tables.h).
+            // In-tree D3 tables only (core/dispersion/dftd3_tables.h).
             for (int z : Z)
-                if (!D3Params::supports_element(z))
+                if (!dispersion::D3Params::supports_element(z))
                     throw std::runtime_error(
                         "GPW D3: element Z=" + std::to_string(z)
                         + " is not in the in-tree D3 table (no fallback)");
@@ -4026,14 +4026,15 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             // force and stress all differentiate the same functional.
             if (cfg.d3)
                 e_d3 = dftd3_pbe(Z, pos, cfg.cell_bohr().data(), periodic,
-                                 D3Params{}, cfg.d3_rcut_bohr, cfg.d3_atm)
+                                 dispersion::D3Params{}, cfg.d3_rcut_bohr,
+                                 cfg.d3_atm)
                            .energy;
             else
-                e_d3 =
-                    dftd3_pbe_bj(Z, pos, cfg.cell_bohr().data(), periodic,
-                                 D3Params{}, cfg.d3_rcut_bohr, 1.0, 0.7875,
-                                 0.4289, 4.4407, /*cp2k_cn=*/true, cfg.d3_atm)
-                        .energy;
+                e_d3 = dftd3_pbe_bj(Z, pos, cfg.cell_bohr().data(), periodic,
+                                    dispersion::D3Params{}, cfg.d3_rcut_bohr,
+                                    1.0, 0.7875, 0.4289, 4.4407,
+                                    /*cp2k_cn=*/true, cfg.d3_atm)
+                           .energy;
         }
     }
 

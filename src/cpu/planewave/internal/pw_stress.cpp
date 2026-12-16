@@ -21,6 +21,7 @@
 /// (positive diagonal stress when the cell is compressed → expand).
 
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
@@ -178,12 +179,10 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method,
     ws.mix_beta = AccReal(method.mix_beta);
     ws.pulay_depth = method.pulay_depth;
 
+    load_rho_spin_scaled(ws, rho_a0, rho_b0, omega0_bohr / ws.omega);
     xc.prepare(ws);
     veff.prepare(ws);
     davidson.prepare(ws);
-
-    AccReal scale = omega0_bohr / ws.omega;
-    load_rho_spin_scaled(ws, rho_a0, rho_b0, scale);
 
     poisson.step(ws);
     xc.step_spin(ws, method.xc);
@@ -445,6 +444,13 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
 
 } // namespace
 
+bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
+                         int order, bool gamma_only) {
+    return order == 1 && gamma_only
+           && (functional == cpu::xc::XCType::PBE
+               || (spin_polarized && functional == cpu::xc::XCType::LSDA));
+}
+
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
                                         const PW& method, double h) {
     if (frame.nlocal() <= 0)
@@ -529,7 +535,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     PoissonSolver poisson;
     XCBuilder xc;
     VeffBuilder veff;
-    DavidsonSolver davidson{n_bands, AccReal(method.tol) * AccReal(0.1), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
     if (!result.converged)
         ATV_WARN("[pw] pw_stress_analytic: SCF not converged after {} iters; "
                  "using last density for HF stress",

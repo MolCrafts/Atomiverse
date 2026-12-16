@@ -13,7 +13,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -24,84 +26,26 @@ namespace xc {
 
 // ── Constants ────────────────────────────────────────────────────────────
 
-static constexpr double kRhoMin = 1e-12; // total density cutoff
-static constexpr double kSpinDensMin =
-    1e-15; // per-spin density floor (matches libxc dens_threshold)
-
+static constexpr double kRhoMin = electronic::internal::kXcVacuumDensity;
+static constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant: C_x = (3/4)(3/π)^{1/3}
-static constexpr double kCx =
-    0.7385587663820224; // (3.0/4.0) * std::cbrt(3.0/units::pi)
+static constexpr double kCx = electronic::internal::kSlaterExchange;
 
-// ── VWN5 parameters (Hartree convention, matching libxc) ─────────────────
-// A stored as A_Ha = A_Ry/2 (libxc maple/vwn.mpl). VWN5Params is declared
-// in xc_internal.h (shared with vwn_rpa_correlation).
-
-// Paramagnetic: A_Ry = 0.0621814 -> A_Ha = 0.0310907
-static constexpr VWN5Params kVWN5_P = {0.0310907, -0.10498, 3.72744, 12.9352};
-// Ferromagnetic: A_Ry = 0.0310907 -> A_Ha = 0.01554535
-static constexpr VWN5Params kVWN5_F = {0.01554535, -0.32500, 7.06042, 18.0578};
-// Spin stiffness alpha_c: A_Ry = -1/(3*pi^2) -> A_Ha = -1/(6*pi^2)
-static constexpr VWN5Params kVWN5_A = {-1.0 / (6.0 * units::pi * units::pi),
-                                       -0.0047584, 1.13107, 13.0045};
+using electronic::internal::VwnChannel;
 
 // ── VWN-RPA parameters (libxc maple/vwn.mpl, RPA columns) ────────────────
 // XC_LDA_C_VWN_RPA (id 8): same Pade form as VWN5, RPA (A, x0, b, c).
-static constexpr VWN5Params kVWN_RPA_P = {0.0310907, -0.409286, 13.0720,
+static constexpr VwnChannel kVWN_RPA_P = {0.0310907, -0.409286, 13.0720,
                                           42.7198};
-static constexpr VWN5Params kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
+static constexpr VwnChannel kVWN_RPA_F = {0.01554535, -0.743294, 20.1231,
                                           101.578};
-
-// ── VWN5 Pade approximant F(x) ──────────────────────────────────────────
-
-// F(x) = A { ln(x²/X(x)) + 2b/Q arctan(Q/(2x+b))
-//          - bx₀/X(x₀) [ln((x-x₀)²/X(x)) + 2(b+2x₀)/Q arctan(Q/(2x+b))] }
-// where X(x) = x² + bx + c,  Q = √(4c - b²)
-double vwn5_F(double x, const VWN5Params& p) {
-    double X = x * x + p.b * x + p.c;
-    double X0 = p.x0 * p.x0 + p.b * p.x0 + p.c;
-    double Q = std::sqrt(4.0 * p.c - p.b * p.b);
-    double atanQ = std::atan2(Q, 2.0 * x + p.b);
-
-    double term1 = std::log(x * x / X);
-    double term2 = 2.0 * p.b / Q * atanQ;
-    double term3 = -p.b * p.x0 / X0
-                   * (std::log((x - p.x0) * (x - p.x0) / X)
-                      + 2.0 * (p.b + 2.0 * p.x0) / Q * atanQ);
-
-    return p.A * (term1 + term2 + term3);
-}
-
-// Derivative dF/dx for VWN5
-double vwn5_dFdx(double x, const VWN5Params& p) {
-    double X = x * x + p.b * x + p.c;
-    double X0 = p.x0 * p.x0 + p.b * p.x0 + p.c;
-
-    // d/dx [ln(x²/X)] = 2/x - (2x+b)/X
-    double dterm1 = 2.0 / x - (2.0 * x + p.b) / X;
-
-    // d/dx [2b/Q arctan(Q/(2x+b))] = -2b/(X) * Q/(Q² + (2x+b)²) * 2
-    // Simplify: = -4b / (Q * X) ... wait, let's be precise.
-    // arctan'(u) = 1/(1+u²), u = Q/(2x+b), u' = -2Q/(2x+b)²
-    // d/dx = 2b/Q * 1/(1 + Q²/(2x+b)²) * (-2Q/(2x+b)²)
-    //       = 2b/Q * (2x+b)² / ((2x+b)² + Q²) * (-2Q/(2x+b)²)
-    //       = 2b * (-2) / ((2x+b)² + Q²)
-    // Note: (2x+b)² + Q² = 4x² + 4bx + b² + 4c - b² = 4(x²+bx+c) = 4X
-    double dterm2 = -4.0 * p.b / (4.0 * X); // = -b/X
-
-    // d/dx [-bx₀/X₀ * {ln((x-x₀)²/X) + 2(b+2x₀)/Q arctan(...)}]
-    double fac = -p.b * p.x0 / X0;
-    double dlog = 2.0 / (x - p.x0) - (2.0 * x + p.b) / X;
-    double datan = -4.0 * (p.b + 2.0 * p.x0) / (4.0 * X); // same simplification
-    double dterm3 = fac * (dlog + datan);
-
-    return p.A * (dterm1 + dterm2 + dterm3);
-}
 
 // ── Spin interpolation function f(ζ) ────────────────────────────────────
 
-// f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)]
-static const double kFppZero = 4.0 / (9.0 * (std::pow(2.0, 1.0 / 3.0) - 1.0));
-// f''(0) = 4 / (9 * (2^{1/3} - 1))
+// f(ζ) = [(1+ζ)^{4/3} + (1-ζ)^{4/3} - 2] / [2(2^{1/3} - 1)],
+// f''(0) = 4 / (9 * (2^{1/3} - 1)); both shared with VWN5.
+static constexpr double kFppZero =
+    electronic::internal::kSpinInterpolationCurvature;
 
 // Reuse only roots with identical arguments within one point. In particular,
 // keeping the actual 1 +/- zeta arguments retains their rounding at extreme
@@ -127,9 +71,7 @@ struct SpinPowers {
         }
     }
     void interpolation(double& f, double& df) const {
-        static const double denom = 2.0 * (std::pow(2.0, 1.0 / 3.0) - 1.0);
-        f = (za * a13 + zb * b13 - 2.0) / denom;
-        df = (4.0 / 3.0) * (a13 - b13) / denom;
+        electronic::internal::spin_interpolation(za, zb, a13, b13, f, df);
     }
 };
 
@@ -196,26 +138,29 @@ static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
                                        3.6231,    0.88026, 0.49671};
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
-static void pw92_G(double rs, const PW92Params& p, double& G, double& dG_drs) {
-    double sqrt_rs = std::sqrt(rs);
-    double rs_3_2 = rs * sqrt_rs;
-    const double rs2 = rs * rs; // Every published PW92 channel has p=1.
+template <typename T>
+static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
+    using std::log;
+    using std::sqrt;
+    T sqrt_rs = sqrt(rs);
+    T rs_3_2 = rs * sqrt_rs;
+    const T rs2 = rs * rs; // Every published PW92 channel has p=1.
 
     // q1 = 2A(β1 √rs + β2 rs + β3 rs^{3/2} + β4 rs^{p+1})
-    double q1 =
+    T q1 =
         2.0 * p.A
         * (p.beta1 * sqrt_rs + p.beta2 * rs + p.beta3 * rs_3_2 + p.beta4 * rs2);
-    double dq1_drs = 2.0 * p.A
-                     * (0.5 * p.beta1 / sqrt_rs + p.beta2
-                        + 1.5 * p.beta3 * sqrt_rs + 2.0 * p.beta4 * rs);
+    T dq1_drs = 2.0 * p.A
+                * (0.5 * p.beta1 / sqrt_rs + p.beta2 + 1.5 * p.beta3 * sqrt_rs
+                   + 2.0 * p.beta4 * rs);
 
     // q2 = ln(1 + 1/q1)
-    double q2 = std::log(1.0 + 1.0 / q1);
+    T q2 = log(1.0 + 1.0 / q1);
     // dq2/drs = -1/q1² * dq1/drs / (1 + 1/q1) = -dq1/drs / (q1 * (q1 + 1))
-    double dq2_drs = -dq1_drs / (q1 * (q1 + 1.0));
+    T dq2_drs = -dq1_drs / (q1 * (q1 + 1.0));
 
     // G = -2A(1 + α1 rs) q2
-    double prefactor = 1.0 + p.alpha1 * rs;
+    T prefactor = 1.0 + p.alpha1 * rs;
     G = -2.0 * p.A * prefactor * q2;
     dG_drs = -2.0 * p.A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
@@ -282,67 +227,14 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
 //
 // where r_s = (3/(4πρ))^{1/3}, ζ = (ρ_α - ρ_β)/ρ
 
-static void vwn5_correlation(double rho_a, double rho_b, double& fc,
-                             double& vc_a, double& vc_b) {
-    const double physical_rho = rho_a + rho_b;
-    // Per-spin density floor matching libxc work_lda clamping.
-    // Prevents exact zeta = +/-1 while keeping exchange unaffected.
-    rho_a = std::max(rho_a, kSpinDensMin);
-    rho_b = std::max(rho_b, kSpinDensMin);
-
-    double rho = rho_a + rho_b;
-    double rs = std::pow(3.0 / (4.0 * units::pi * rho), 1.0 / 3.0);
-    double x = std::sqrt(rs);
-    double zeta = (rho_a - rho_b) / rho;
-
-    // Evaluate the three VWN5 functions
-    double ecP = vwn5_F(x, kVWN5_P);
-    double ecF = vwn5_F(x, kVWN5_F);
-    double ac = vwn5_F(x, kVWN5_A);
-
-    double fz, dfz;
-    SpinPowers(zeta).interpolation(fz, dfz);
-    double z4 = zeta * zeta * zeta * zeta;
-
-    // ε_c = ε_c^P + α_c f(ζ)/f''(0) (1 - ζ⁴) + [ε_c^F - ε_c^P] f(ζ) ζ⁴
-    const double epsilon =
-        ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
-
-    // For the potential v_c^σ = ε_c - (r_s/3) dε_c/dr_s + (∓ζ - 1)(dε_c/dζ)
-    // where ∓ = - for α, + for β (i.e., -(ζ-1) for α, -(ζ+1) for β... let's be precise)
-    //
-    // v_c^α = ε_c - (r_s/3) ∂ε_c/∂r_s - (ζ - 1) ∂ε_c/∂ζ
-    // v_c^β = ε_c - (r_s/3) ∂ε_c/∂r_s - (ζ + 1) ∂ε_c/∂ζ
-    //
-    // Since x = √r_s, ∂/∂r_s = (1/(2x)) ∂/∂x
-    // So (r_s/3) ∂ε_c/∂r_s = (x²/3)(1/(2x)) ∂ε_c/∂x = x/(6) ∂ε_c/∂x
-
-    double decP_dx = vwn5_dFdx(x, kVWN5_P);
-    double decF_dx = vwn5_dFdx(x, kVWN5_F);
-    double dac_dx = vwn5_dFdx(x, kVWN5_A);
-
-    double dec_dx = decP_dx + dac_dx * fz / kFppZero * (1.0 - z4)
-                    + (decF_dx - decP_dx) * fz * z4;
-
-    double rs3_dec = x / 6.0 * dec_dx;
-
-    // ∂ε_c/∂ζ
-    double dz4 = 4.0 * zeta * zeta * zeta;
-
-    double dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
-                    + (ecF - ecP) * (dfz * z4 + fz * dz4);
-
-    vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
-    vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
-    fc = physical_rho * epsilon;
-}
+using electronic::internal::VwnSpin;
 
 // ── VWN-RPA correlation ─────────────────────────────────────────────────
 
 /// @brief RPA-parametrized VWN LDA correlation (libxc XC_LDA_C_VWN_RPA,
 ///        id 8), spin-polarized.
 ///
-/// Reuses the VWN5 Pade machinery (`vwn5_F` / `vwn5_dFdx`) with the RPA
+/// Reuses the VWN5 Padé channel with the RPA
 /// parameter columns and a two-channel spin blend
 /// eps_c = F_P(1 - f(zeta)) + F_F f(zeta); unlike VWN5 the RPA energy
 /// uses no spin-stiffness channel.
@@ -364,8 +256,8 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
     double zeta = (rho_a - rho_b) / rho;
 
     // RPA paramagnetic / ferromagnetic Pade channels.
-    double F_P = vwn5_F(x, kVWN_RPA_P);
-    double F_F = vwn5_F(x, kVWN_RPA_F);
+    double F_P = kVWN_RPA_P.energy(x);
+    double F_F = kVWN_RPA_F.energy(x);
     double fz, dfz;
     SpinPowers(zeta).interpolation(fz, dfz);
     const double epsilon =
@@ -373,7 +265,7 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 
     // d eps_c / dx, then (rs/3) d eps_c/drs = (x/6) d eps_c/dx.
     double dec_dx =
-        vwn5_dFdx(x, kVWN_RPA_P) * (1.0 - fz) + vwn5_dFdx(x, kVWN_RPA_F) * fz;
+        kVWN_RPA_P.radial(x) * (1.0 - fz) + kVWN_RPA_F.radial(x) * fz;
     double rs3_dec = x / 6.0 * dec_dx;
 
     // d eps_c / d zeta = (F_F - F_P) f'(zeta).
@@ -396,68 +288,7 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a,
 //
 // Implementation: compute per-spin exchange with enhancement.
 
-// Compute PBE-family exchange for a single spin channel.
-// Returns: (energy density contribution, v_rho, v_sigma) for this spin.
-// The shared parameters select PBE/PBEsol/revPBE exchange and correlation.
-// When `params.exponential` is true, use
-// the Hammer–Hansen–Nørskov exponential enhancement (RPBE) instead of the
-// rational PBE/revPBE form.
-static void pbe_exchange_spin(double rho_s, double rho13, double sigma_ss,
-                              double& ex_s, double& vrho_s, double& vsigma_ss,
-                              const ATV::electronic::PbeParameters& params =
-                                  ATV::electronic::kPbeParameters) {
-    if (rho_s < kRhoMin * 0.5) {
-        ex_s = 0;
-        vrho_s = 0;
-        vsigma_ss = 0;
-        return;
-    }
-
-    double Cx_spin = std::pow(2.0, 1.0 / 3.0) * kCx;
-
-    // LSDA exchange for this spin (energy per volume = -Cx_spin * ρ_σ^{4/3})
-    const double rs43 = rho_s * rho13;
-    double ex_lda = -Cx_spin * rs43; // per volume
-
-    // Reduced gradient s
-    const double kf = std::pow(6.0 * units::pi * units::pi, 1.0 / 3.0) * rho13;
-    const double gradient_scale = 2.0 * kf * rho_s;
-    const double ds2_dsigma = 1.0 / (gradient_scale * gradient_scale);
-    const double s2 = std::max(sigma_ss, 0.0) * ds2_dsigma;
-
-    // Enhancement factor F_x(s) and dF_x/ds²
-    double Fx;
-    double dFx_ds2;
-    const double mu = params.mu, kappa = params.kappa;
-    if (params.exponential) {
-        // RPBE: F = 1 + κ (1 − exp(−μ s² / κ));  dF/ds² = μ exp(−μ s² / κ)
-        const double expm = std::exp(-mu * s2 / kappa);
-        Fx = 1.0 + kappa * (1.0 - expm);
-        dFx_ds2 = mu * expm;
-    } else {
-        // PBE / revPBE: F = 1 + κ − κ / (1 + μ s² / κ)
-        const double denom = 1.0 + mu * s2 / kappa;
-        Fx = 1.0 + kappa - kappa / denom;
-        dFx_ds2 = mu / (denom * denom);
-    }
-
-    // Energy density (per volume) for this spin
-    ex_s = ex_lda * Fx;
-
-    // ds²/dρ_σ: s² = σ / (4 k_f² ρ²), k_f = (6π²)^{1/3} ρ^{1/3}
-    // s² = σ / (4 (6π²)^{2/3} ρ^{2/3} ρ²) = σ / (4 (6π²)^{2/3} ρ^{8/3})
-    // ds²/dρ = -(8/3) s² / ρ
-    double ds2_drho = -(8.0 / 3.0) * s2 / rho_s;
-
-    // ds²/dσ = 1 / (4 (6π²)^{2/3} ρ^{8/3})
-
-    // v_rho = d(ex_lda * Fx)/dρ = (d ex_lda/dρ) Fx + ex_lda * dFx/dρ
-    double dex_lda_drho = -(4.0 / 3.0) * Cx_spin * rho13;
-    vrho_s = dex_lda_drho * Fx + ex_lda * dFx_ds2 * ds2_drho;
-
-    // v_sigma = ex_lda * dFx/dσ
-    vsigma_ss = ex_lda * dFx_ds2 * ds2_dsigma;
-}
+using ATV::electronic::internal::gga_exchange_spin;
 
 // ── PBE correlation ─────────────────────────────────────────────────────
 
@@ -688,6 +519,72 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
     vc_b = vc_lda_b + H + rho * dH_drho_b;
 }
 
+// Closed-shell specialization of gga_exchange_spin and pbe_correlation.
+// With zeta=0, phi=1 and dphi/dzeta=0. Work in total density and
+// sigma=|grad rho|^2, sharing one cube root between rs, kF and exchange.
+int restricted_pbe_batches(int n, const double* rho,
+                           const double* const grad[3], double* energy,
+                           double* potential, double* const flux[3]) {
+    using B = xsimd::batch<double>;
+    constexpr int width = B::size;
+    constexpr auto p = electronic::kPbeParameters;
+    constexpr double gamma = kPBE_gamma;
+    constexpr double b = p.beta / gamma;
+    const double kf_scale = std::cbrt(3.0 * units::pi * units::pi);
+    const double rs_scale = std::cbrt(3.0 / (4.0 * units::pi));
+    int i = 0;
+    for (; i <= n - width; i += width) {
+        const B raw = B::load_unaligned(rho + i);
+        const auto active = raw >= B(kRhoMin);
+        const B r = xsimd::select(active, raw, B(1.0));
+        const B root = xsimd::cbrt(r);
+        const B kf = kf_scale * root;
+        const B gx = B::load_unaligned(grad[0] + i);
+        const B gy = B::load_unaligned(grad[1] + i);
+        const B gz = B::load_unaligned(grad[2] + i);
+        const B sigma = gx * gx + gy * gy + gz * gz;
+
+        const B ds = 0.25 / (kf * kf * r * r);
+        const B s2 = sigma * ds;
+        const B inv = 1.0 / (1.0 + (p.mu / p.kappa) * s2);
+        const B fx = 1.0 + p.kappa - p.kappa * inv;
+        const B dfx = p.mu * inv * inv;
+        const B ex = -kCx * root;
+        const B vx = ex * ((4.0 / 3.0) * fx - (8.0 / 3.0) * s2 * dfx);
+
+        const B rs = rs_scale / root;
+        B ec, dec;
+        pw92_G(rs, kPW92_P, ec, dec);
+        const B scaled_dec = (-1.0 / 3.0) * rs * dec; // rho d(ec)/d(rho)
+        const B dt = (units::pi / 16.0) / (kf * r * r);
+        const B t2 = sigma * dt;
+        const B e = xsimd::exp(-ec / gamma);
+        const B a = b / (e - 1.0);
+        const B u = a * t2;
+        const B q = 1.0 / (1.0 + u + u * u);
+        const B ratio = b * t2 * (1.0 + u) * q;
+        const B h = gamma * xsimd::log(1.0 + ratio);
+        // Differentiate t²(1+u)/(1+u+u²) with u=A t².
+        const B scale = p.beta * q * q / (1.0 + ratio);
+        const B dh_dt2 = scale * (1.0 + 2.0 * u);
+        const B dh_da = -scale * t2 * t2 * u * (2.0 + u);
+        const B da_dec = a * a * e / p.beta;
+        const B vc = ec + h + scaled_dec * (1.0 + dh_da * da_dec)
+                     - (7.0 / 3.0) * t2 * dh_dt2;
+
+        const B zero(0.0);
+        xsimd::select(active, r * (ex * fx + ec + h), zero)
+            .store_unaligned(energy + i);
+        xsimd::select(active, vx + vc, zero).store_unaligned(potential + i);
+        const B factor = xsimd::select(
+            active, 2.0 * r * (ex * dfx * ds + dh_dt2 * dt), zero);
+        (factor * gx).store_unaligned(flux[0] + i);
+        (factor * gy).store_unaligned(flux[1] + i);
+        (factor * gz).store_unaligned(flux[2] + i);
+    }
+    return i;
+}
+
 // ── Hybrid metadata ─────────────────────────────────────────────────────
 
 double hybrid_exchange_fraction(XCType type) {
@@ -702,8 +599,9 @@ double hybrid_exchange_fraction(XCType type) {
         return 0.0;
     case XCType::RevPBE:
         return 0.0; // pure GGA (κ-revised PBE exchange + PBE correlation)
+    case XCType::PW86PBE:
     case XCType::RPBE:
-        return 0.0; // pure GGA (HHN exponential exchange + PBE correlation)
+        return 0.0; // pure GGA with PBE correlation
     case XCType::BLYP:
         return 0.0; // pure GGA (B88 + LYP); no exact exchange
     case XCType::OptB88VdW:
@@ -740,6 +638,7 @@ double hybrid_pt2_fraction(XCType type) {
     case XCType::PBE:
     case XCType::PBEsol:
     case XCType::RevPBE:
+    case XCType::PW86PBE:
     case XCType::RPBE:
     case XCType::BLYP:
     case XCType::OptB88VdW:
@@ -765,6 +664,7 @@ bool is_gga(XCType type) {
         return true;
     case XCType::RevPBE:
         return true;
+    case XCType::PW86PBE:
     case XCType::RPBE:
         return true;
     case XCType::BLYP:
@@ -893,8 +793,9 @@ void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     b88_exchange_spin(rb, sb, ex_b, vx_b, vs_b);
     b88_short_range_exchange_spin(ra, sa, cam.mu, sr_a, vr_a, vss_a);
     b88_short_range_exchange_spin(rb, sb, cam.mu, sr_b, vr_b, vss_b);
-    double vwn, vwn_a, vwn_b;
-    vwn5_correlation(ra, rb, vwn, vwn_a, vwn_b);
+    double vwn_a, vwn_b;
+    const double vwn =
+        (ra + rb) * VwnSpin::correlation<false>(ra, rb, vwn_a, vwn_b);
     double lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb;
     lyp_correlation(ra, rb, sa, sab, sb, lyp, lyp_a, lyp_b, lyp_aa, lyp_ab,
                     lyp_bb);
@@ -980,8 +881,10 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     // PBE exchange (per-spin, per-volume).
     double ex_pbe_a, vrho_x_a, vsig_x_aa;
     double ex_pbe_b, vrho_x_b, vsig_x_bb;
-    pbe_exchange_spin(ra, density.alpha13, sa, ex_pbe_a, vrho_x_a, vsig_x_aa);
-    pbe_exchange_spin(rb, density.beta13, sb, ex_pbe_b, vrho_x_b, vsig_x_bb);
+    gga_exchange_spin(ra, density.alpha13, sa, ex_pbe_a, vrho_x_a, vsig_x_aa,
+                      ATV::electronic::kPbeParameters);
+    gga_exchange_spin(rb, density.beta13, sb, ex_pbe_b, vrho_x_b, vsig_x_bb,
+                      ATV::electronic::kPbeParameters);
 
     // PBE correlation: PW92 LDA base + gradient correction.
     double fc_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab, vsig_c_bb;
@@ -1019,8 +922,9 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         double ex, vx_a, vx_b;
         slater_exchange(ra, rb, ex, vx_a, vx_b);
 
-        double fc, vc_a, vc_b;
-        vwn5_correlation(ra, rb, fc, vc_a, vc_b);
+        double vc_a, vc_b;
+        const double fc =
+            (ra + rb) * VwnSpin::correlation<true>(ra, rb, vc_a, vc_b);
 
         out.energy_density = ex + fc;
         out.vrho_alpha = static_cast<double>(vx_a + vc_a);
@@ -1032,7 +936,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         out.energy_density = p.energy_density;
         out.vrho_alpha = p.vrho_a;
         out.vrho_beta = p.vrho_b;
-    } else if (is_pbe_family(type)) {
+    } else if (has_pbe_correlation(type)) {
         // PBE family = PW92 LDA base + gradient corrections. Do NOT clamp
         // per-spin densities to kRhoMin here -- inflating rho_s = 0 to 1e-12
         // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has
@@ -1057,7 +961,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         const DensityPowers density(ra_pbe, rb_pbe);
         double ex_pbe_a, vrho_x_a, vsig_x_aa;
         double ex_pbe_b, vrho_x_b, vsig_x_bb;
-        pbe_exchange_spin(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a,
+        gga_exchange_spin(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a,
                           vsig_x_aa, params);
         if (rb_pbe == ra_pbe && sb == sa) {
             // Identical point inputs have identical exchange outputs. Both
@@ -1066,7 +970,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
             vrho_x_b = vrho_x_a;
             vsig_x_bb = vsig_x_aa;
         } else {
-            pbe_exchange_spin(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b,
+            gga_exchange_spin(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b,
                               vsig_x_bb, params);
         }
 
@@ -1105,6 +1009,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
 }
 
 BuiltinXc::BuiltinXc(XCType type) : type_(type) {
+    if (type == XCType::PW86PBE)
+        throw std::invalid_argument("BuiltinXc: PW86PBE requires the PW grid");
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("BuiltinXc: invalid built-in functional");
 }

@@ -61,8 +61,7 @@ struct FrozenNonlocalDeviceGeometry {
     double prefactor; // 4*pi/sqrt(Omega), included exactly once
 };
 struct FrozenNonlocalDeviceScratch {
-    cufftDoubleComplex*
-        B; // countG x column_count; also reused for eta operator
+    cufftDoubleComplex* B; // countG x column_count; reused for the band adjoint
     cufftDoubleComplex* c; // column_count x bands
     cufftDoubleComplex* Dc;
     cufftDoubleComplex* eta;
@@ -95,34 +94,36 @@ void local_potential_frozen_virial(FrozenReciprocalView G,
                                    const cufftDoubleComplex* rho, double omega,
                                    FrozenLocalDeviceView geometry,
                                    FrozenOperatorVirial* output, cudaStream_t);
+/// @brief NLCC core strain term W_ab += Ω Σ_G Re[V*(G) s(G)] G_a G_b [Ha]
+///        (CPU `CoreCorrection::add_virial`, QE stres_cc); energy lane 0.
+///        The core volume term already sits in the augmented XC virial.
+/// @param G Density sphere.
+/// @param potential Final XC potential V_xc(G) [Ha] (spin average).
+/// @param slope_over_g Σ_a e^{−iG·R_a} f′_s(|G|)/|G| [Bohr⁻¹], 0 at G = 0.
+/// @param omega Cell volume [Bohr³].
+/// @param output Accumulated (not overwritten) virial.
+void core_charge_frozen_virial(FrozenReciprocalView G,
+                               const cufftDoubleComplex* potential,
+                               const cufftDoubleComplex* slope_over_g,
+                               double omega, FrozenOperatorVirial* output,
+                               cudaStream_t);
 // Shared projection for force and tensor consumers. Packed rows may contain
 // independent spin blocks: no cross-band or cross-spin contractions occur, and
 // no inter-spin orthogonality or bands<=countG restriction is imposed here.
-// project initializes value B, c and Dc. The force consumer adds to caller-zeroed
-// forces and requires that value B; it leaves the shared projection reusable.
-// add_projected_nonlocal_virial overwrites B with derivative columns. Consume
-// force before this tensor call, or explicitly re-project before a later force.
-// qC scratch extent is countG*bands; the same nonalias/stream/lifetime contracts
-// above apply. Calls issue no explicit allocation, memcpy or synchronization;
-// vendor-library internal behavior is outside this source-level contract.
-// The force consumer requires nonempty q/bands and a successful projection
-// (column_count==0 is a no-op); zero-q/zero-band force calls are unqualified.
+// Projection initializes B, c and Dc. The derivative call overwrites B with
+// the weighted band adjoint. Pass null for an unrequested virial or force.
+// Forces accumulate into caller-zeroed [atom][xyz] storage in Ha/Bohr.
+// Only the virial requires radial slopes. Empty dimensions are a no-op.
 void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,
                              FrozenBandDeviceView state,
                              FrozenNonlocalDeviceScratch scratch,
                              cublasHandle_t blas, cudaStream_t stream);
-void accumulate_projected_nonlocal_forces(FrozenNonlocalDeviceGeometry geometry,
-                                          FrozenBandDeviceView state,
-                                          FrozenNonlocalDeviceScratch scratch,
-                                          cufftDoubleComplex* qC,
-                                          cublasHandle_t blas, double* force,
-                                          cudaStream_t stream);
-void add_projected_nonlocal_virial(FrozenNonlocalDeviceGeometry geometry,
-                                   FrozenBandDeviceView state,
-                                   FrozenNonlocalDeviceScratch scratch,
-                                   cublasHandle_t blas,
-                                   FrozenOperatorVirial* output,
-                                   cudaStream_t stream);
+void add_projected_nonlocal_derivatives(FrozenNonlocalDeviceGeometry geometry,
+                                        FrozenBandDeviceView state,
+                                        FrozenNonlocalDeviceScratch scratch,
+                                        cublasHandle_t blas,
+                                        FrozenOperatorVirial* output,
+                                        double* forces, cudaStream_t stream);
 void nonlocal_frozen_virial(FrozenNonlocalDeviceGeometry geometry,
                             FrozenBandDeviceView state,
                             FrozenNonlocalDeviceScratch scratch,

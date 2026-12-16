@@ -34,6 +34,26 @@ struct PWWorkspace {
     AtomicOrbitalView atom_wfc;
     std::span<const Vec3> atom_pos_bohr;
     std::span<const std::complex<AccReal>> V_loc_G;
+    /// NLCC core density ρ_c(G) on the density sphere [Bohr⁻³]; empty
+    /// without a core correction. Seen by XC only.
+    std::span<const std::complex<AccReal>> core_G;
+
+    /// @brief Restricted XC input density ρ_v(G) + ρ_c(G).
+    /// @param index Density-sphere index.
+    /// @return Valence plus core density [Bohr⁻³].
+    std::complex<AccReal> xc_density(int index) const {
+        return core_G.empty() ? rho_G[index] : rho_G[index] + core_G[index];
+    }
+
+    /// @brief Collinear XC input density ρ_σ(G) + ρ_c(G)/2 of one channel.
+    /// @param index Density-sphere index.
+    /// @param spin Channel 0 (↑) or 1 (↓).
+    /// @return Channel valence plus half the core density [Bohr⁻³].
+    std::complex<AccReal> xc_density(int index, int spin) const {
+        const auto valence = rho_spin_G[spin][index];
+        return core_G.empty() ? valence
+                              : valence + AccReal(0.5) * core_G[index];
+    }
 
     void bind(PWKPointView point) {
         gvec = &point.modes;
@@ -67,6 +87,10 @@ struct PWWorkspace {
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
+    /// Converged bands per k-point (restricted smearing): wfc_k[ik] has the
+    /// layout of `wfc` on that point's sphere. Kept for post-SCF density,
+    /// force and stress evaluation without re-solving.
+    std::vector<xt::xarray<std::complex<AccReal>>> wfc_k;
 
     // ── Collinear spin channel (nspin=2); empty when restricted ─────────
     int nspin = 1; ///< 1 = restricted, 2 = collinear spin-polarized.

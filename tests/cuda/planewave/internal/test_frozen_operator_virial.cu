@@ -10,6 +10,8 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/pw_forces.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cuda/planewave/internal/frozen_operator_virial.cuh"
@@ -50,13 +52,18 @@ void require(bool yes, const char* why) {
     if (!yes)
         throw std::runtime_error(why);
 }
-void close(double a, double b, const char* why) {
+void close(double a, double b, const char* why, double slack = 1e-8) {
     if (!std::isfinite(a) || !std::isfinite(b)
-        || std::abs(a - b) > 1e-8 + 1e-7 * std::abs(b)) {
+        || std::abs(a - b) > slack + 1e-7 * std::abs(b)) {
         std::printf("FAIL %s %.17g %.17g\n", why, a, b);
         throw std::runtime_error(why);
     }
 }
+/// Absolute slack [Ha] of a strain derivative of a radially tabulated term:
+/// the analytic virial interpolates tabulated slopes, the finite difference
+/// differentiates the interpolated values, and the two differ by the
+/// four-point table error on dq = 0.01 Bohr^-1 (radial_table.h).
+constexpr double kRadialSlopeSlackHa = 1e-7;
 internal_data data(double scale) { return nc_gauge_test::potential(scale); }
 GList modes() { return nc_gauge_test::modes(false); }
 std::vector<C> wave(const GList& g) { return nc_gauge_test::wave(g); }
@@ -213,6 +220,8 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
         coefficients.push_back({c.real(), c.imag()});
     for (const auto& c : rho)
         density_values.push_back({c.real(), c.imag()});
+    // Same radial values the CPU reference uses (radial_table.h).
+    LocalFourierTable local(d, volume, true);
     for (int i = 0; i < g.count(); ++i) {
         Gx.push_back(g.g[i][0]);
         Gy.push_back(g.g[i][1]);
@@ -221,7 +230,7 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
         qx.push_back(q[0]);
         qy.push_back(q[1]);
         qz.push_back(q[2]);
-        const auto local_jet = nc_vloc_fourier_jet(d, g.g[i].norm(), volume);
+        const auto local_jet = local(g.g[i].norm());
         local_value.push_back(local_jet.value);
         local_slope.push_back(local_jet.slope);
         C s{};
@@ -229,13 +238,16 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g,
             s += std::polar(1., -g.g[i].dot(r));
         structure.push_back({s.real(), s.imag()});
     }
-    for (int p = 0; p < d.n_proj(); ++p)
+    for (int p = 0; p < d.n_proj(); ++p) {
+        RadialTable table([&d, p](AccReal radius) {
+            return nc_projector_radial_jet(d, p, radius);
+        });
         for (int i = 0; i < g.count(); ++i) {
-            const auto radial =
-                nc_projector_radial_jet(d, p, (g.g[i] + g.kvec).norm());
+            const auto radial = table((g.g[i] + g.kvec).norm());
             R.push_back(radial.value);
             slope.push_back(radial.slope_over_q);
         }
+    }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
         for (int l = 0; l <= 2; ++l)
             for (int m = 0; m < 2 * l + 1; ++m) {
@@ -407,7 +419,8 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1) {
                                          std::abs(fd - terms[t].W[3 * a + b]));
                     if (h <= 1e-5)
                         close(fd, terms[t].W[3 * a + b],
-                              "all-nine frozen operator strain derivative");
+                              "all-nine frozen operator strain derivative",
+                              t >= 2 ? kRadialSlopeSlackHa : 1e-8);
                 }
             }
         std::printf(
@@ -471,7 +484,7 @@ void run_all_configurations(int term) {
     run(term, false, false, 1e-35);
 }
 
-// Packed two-spin nonlocal path (project → forces → virial) and its
+// Packed two-spin nonlocal path (project → derivatives) and its
 // independent per-spin references.
 namespace packed {
 struct PackedOutput {
@@ -480,7 +493,8 @@ struct PackedOutput {
 };
 PackedOutput run_gpu(const internal_data& d, const GList& g,
                      std::span<const Vec3> atoms, std::span<const C> rho,
-                     Orbitals state, double volume, int repeats = 1) {
+                     Orbitals state, double volume, int repeats = 1,
+                     bool with_virial = true) {
     using namespace ATV::cuda::pw::internal;
     d.validate();
     require(g.count() > 0
@@ -502,6 +516,8 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         coefficients.push_back({c.real(), c.imag()});
     for (const auto& c : rho)
         density_values.push_back({c.real(), c.imag()});
+    // Same radial values the CPU reference uses (radial_table.h).
+    LocalFourierTable local(d, volume, true);
     for (int i = 0; i < g.count(); ++i) {
         Gx.push_back(g.g[i][0]);
         Gy.push_back(g.g[i][1]);
@@ -510,7 +526,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         qx.push_back(q[0]);
         qy.push_back(q[1]);
         qz.push_back(q[2]);
-        const auto local_jet = nc_vloc_fourier_jet(d, g.g[i].norm(), volume);
+        const auto local_jet = local(g.g[i].norm());
         local_value.push_back(local_jet.value);
         local_slope.push_back(local_jet.slope);
         C s{};
@@ -518,13 +534,16 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
             s += std::polar(1., -g.g[i].dot(r));
         structure.push_back({s.real(), s.imag()});
     }
-    for (int p = 0; p < d.n_proj(); ++p)
+    for (int p = 0; p < d.n_proj(); ++p) {
+        RadialTable table([&d, p](AccReal radius) {
+            return nc_projector_radial_jet(d, p, radius);
+        });
         for (int i = 0; i < g.count(); ++i) {
-            const auto radial =
-                nc_projector_radial_jet(d, p, (g.g[i] + g.kvec).norm());
+            const auto radial = table((g.g[i] + g.kvec).norm());
             R.push_back(radial.value);
             slope.push_back(radial.slope_over_q);
         }
+    }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
         for (int l = 0; l <= 2; ++l)
             for (int m = 0; m < 2 * l + 1; ++m) {
@@ -573,10 +592,10 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
         device.allocate<cufftDoubleComplex>(columns.size() * g.count()),
         device.allocate<cufftDoubleComplex>(bc),
         device.allocate<cufftDoubleComplex>(bc),
-        device.allocate<cufftDoubleComplex>(bc)};
+        device.allocate<cufftDoubleComplex>(3 * bc)};
     auto* force = device.allocate<double>(3 * atoms.size());
-    auto* qC = device.allocate<cufftDoubleComplex>(std::size_t(g.count())
-                                                   * occupation.size());
+    if (!with_virial)
+        nl.slope_over_q = nullptr;
     if (cudaMemsetAsync(force, 0, 3 * atoms.size() * sizeof(double),
                         device.stream)
         != cudaSuccess)
@@ -588,14 +607,11 @@ PackedOutput run_gpu(const internal_data& d, const GList& g,
             G, density, volume, output + 1, device.stream);
         ATV::cuda::pw::internal::local_potential_frozen_virial(
             G, density, volume, lv, output + 2, device.stream);
-        // Force consumes the value projection B; the subsequent W call reuses B
-        // for derivative columns, so this order is part of the shared contract.
         ATV::cuda::pw::internal::project_frozen_nonlocal(
             nl, orbital, scratch, device.blas, device.stream);
-        ATV::cuda::pw::internal::accumulate_projected_nonlocal_forces(
-            nl, orbital, scratch, qC, device.blas, force, device.stream);
-        ATV::cuda::pw::internal::add_projected_nonlocal_virial(
-            nl, orbital, scratch, device.blas, output + 3, device.stream);
+        ATV::cuda::pw::internal::add_projected_nonlocal_derivatives(
+            nl, orbital, scratch, device.blas,
+            with_virial ? output + 3 : nullptr, force, device.stream);
     }
     if (cudaMemcpyAsync(downloaded_force.data(), force,
                         downloaded_force.size() * sizeof(double),
@@ -670,6 +686,10 @@ void packing_case(bool shifted, double amplitude, int kind,
         fa = {1, 1, 0};
         fb = fa;
     }
+    if (kind == 4) {
+        fa = {1., .8, 5e-15};
+        fb = {.9, .3, 1e-16};
+    }
     std::vector<C> packed = alpha;
     packed.insert(packed.end(), beta.begin(), beta.end());
     std::vector<double> f = fa;
@@ -734,7 +754,7 @@ void packing_case(bool shifted, double amplitude, int kind,
             close(scale * both.terms[0].W[ab], scale * dt,
                   "T production value all9FD");
             close(scale * both.terms[3].W[ab], scale * dn,
-                  "NL production value all9FD");
+                  "NL production value all9FD", kRadialSlopeSlackHa);
             fd_error =
                 std::max({fd_error, scale * std::abs(dt - both.terms[0].W[ab]),
                           scale * std::abs(dn - both.terms[3].W[ab])});
@@ -792,6 +812,44 @@ void packing_case(bool shifted, double amplitude, int kind,
 } // namespace packed
 } // namespace
 
+TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesMatchCpuBandForces) {
+    const auto potential = nc_gauge_test::potential(1., true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
+    constexpr double volume = 125;
+    for (bool shifted : {false, true}) {
+        const auto grid = nc_gauge_test::modes(shifted);
+        const auto coefficients = wave(grid);
+        FinalBandBlock bands;
+        bands.k_weight = .37;
+        bands.occupations = {1.91, .86, .23};
+        bands.coefficients.resize({bands.occupations.size(), grid.g.size()});
+        ASSERT_EQ(coefficients.size(), bands.coefficients.size());
+        std::copy(coefficients.begin(), coefficients.end(),
+                  bands.coefficients.begin());
+        KBProjectors projectors;
+        setup_kb_projectors(projectors, grid, potential, atoms, volume);
+        std::vector<Vec3> expected(atoms.size());
+        accumulate_nl_forces_k(grid, projectors, bands, expected);
+        const std::vector<C> rho(grid.g.size());
+        const auto actual = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume);
+        const auto repeated = packed::run_gpu(
+            potential, grid, atoms, rho,
+            {coefficients, bands.occupations, bands.k_weight}, volume, 2);
+        for (std::size_t atom = 0; atom < atoms.size(); ++atom) {
+            ASSERT_GT(expected[atom].norm(), 1e-8);
+            for (int axis = 0; axis < 3; ++axis) {
+                EXPECT_NEAR(actual.force[3 * atom + axis], expected[atom][axis],
+                            1e-8 + 1e-7 * std::abs(expected[atom][axis]));
+                EXPECT_NEAR(repeated.force[3 * atom + axis],
+                            2 * expected[atom][axis],
+                            2e-8 + 2e-7 * std::abs(expected[atom][axis]));
+            }
+        }
+    }
+}
+
 TEST(FrozenOperatorVirial, KineticFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(0);
 }
@@ -806,8 +864,80 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialMatchesCpuAndStrainDerivatives) {
     run_all_configurations(3);
 }
 
+TEST(FrozenOperatorVirial,
+     AddProjectedNonlocalDerivativesMatchSignedOccupations) {
+    // Signed off-diagonal D within each angular channel (coupled KB).
+    const auto potential = nc_gauge_test::potential(1., true);
+    const auto sphere = nc_gauge_test::modes(true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}, {1.1, -.3, .5}};
+    const auto coefficients = wave(sphere);
+    // A zero middle band and a negative tail exclude sqrt(f) factorizations.
+    const std::array<double, 3> occupations{1.3, 0., -.08};
+    const Orbitals state{coefficients, occupations, .375};
+    const auto expected = nonlocal(potential, sphere, atoms, state, 125.);
+    const auto actual =
+        packed::run_gpu(potential, sphere, atoms, density(), state, 125.);
+    close(actual.terms[3].energy, expected.energy, "signed-occupation energy");
+    for (int ab = 0; ab < 9; ++ab)
+        close(actual.terms[3].W[ab], expected.W[ab],
+              "signed-occupation virial");
+    // Force-only calls omit radial slopes and accumulate across launches.
+    const auto twice = packed::run_gpu(potential, sphere, atoms, density(),
+                                       state, 125., 2, false);
+    for (int i = 0; i < 6; ++i) {
+        auto moved = atoms;
+        constexpr double step = 1e-5;
+        moved[i / 3][i % 3] += step;
+        const double plus =
+            nonlocal(potential, sphere, moved, state, 125.).energy;
+        moved[i / 3][i % 3] -= 2 * step;
+        const double minus =
+            nonlocal(potential, sphere, moved, state, 125.).energy;
+        const double force = (minus - plus) / (2 * step);
+        close(actual.force[i], force, "signed-occupation force");
+        close(twice.force[i], 2 * force, "accumulated slope-free force");
+    }
+}
+
+TEST(FrozenOperatorVirial,
+     AddProjectedNonlocalDerivativesIncludeLastBandBeyondGridLimit) {
+    // Signed off-diagonal D within each angular channel (coupled KB).
+    const auto potential = nc_gauge_test::potential(1., true);
+    const auto g = nc_gauge_test::modes(true);
+    const std::vector<Vec3> atoms{{.2, .4, .7}};
+    const auto psi = wave(g);
+    const std::array<double, 3> f{0., 0., .71};
+    const Orbitals reference{psi, f, .125};
+
+    // Leave only the final band occupied. Its nine modes and eighteen
+    // projector overlaps both lie beyond the first 4096 blocks.
+    const std::size_t bands = 4096 * 256 / g.count() + 2;
+    std::vector<C> coefficients(bands * g.count());
+    std::copy(psi.begin(), psi.end(), coefficients.end() - psi.size());
+    std::vector<double> occupations(bands);
+    occupations.back() = f.back();
+    const auto actual =
+        packed::run_gpu(potential, g, atoms, density(),
+                        {coefficients, occupations, .125}, 125.);
+    double largest = 0.;
+    for (int axis = 0; axis < 3; ++axis) {
+        auto moved = atoms;
+        constexpr double step = 1e-5;
+        moved[0][axis] += step;
+        const double plus =
+            nonlocal(potential, g, moved, reference, 125.).energy;
+        moved[0][axis] -= 2 * step;
+        const double minus =
+            nonlocal(potential, g, moved, reference, 125.).energy;
+        const double expected = (minus - plus) / (2 * step);
+        largest = std::max(largest, std::abs(expected));
+        close(actual.force[axis], expected, "last occupied band");
+    }
+    EXPECT_GT(largest, 1e-6);
+}
+
 // Packed α/β orbitals through project_frozen_nonlocal →
-// accumulate_projected_nonlocal_forces → add_projected_nonlocal_virial (one
+// add_projected_nonlocal_derivatives (one
 // shared scratch contract) equal the sum of independent per-spin launches,
 // the CPU raw full-D reference and finite differences; beta-only and
 // coherent-sum counterfactuals are distinguishable.
@@ -822,6 +952,7 @@ TEST(FrozenOperatorVirial,
         packing_case(shifted, 1., 3);
     }
     packing_case(false, 1., 0, true);
+    packing_case(false, 1., 4);
 }
 
 TEST(FrozenOperatorVirial,
@@ -928,4 +1059,66 @@ TEST(FrozenOperatorVirial,
     EXPECT_EQ(result.energy_ha, sentinel[0].energy_ha);
     for (int i = 0; i < 9; ++i)
         EXPECT_EQ(result.virial_ha[i], sentinel[0].virial_ha[i]);
+}
+
+TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm) {
+    namespace dev = ATV::cuda::pw::internal;
+    // W_ab += Ω Σ_G Re[V*(G) s(G)] G_a G_b, the CPU CoreCorrection term.
+    const std::vector<std::array<double, 3>> g{
+        {0, 0, 0}, {1, -2, 3}, {-.5, .25, 2}};
+    const std::vector<cufftDoubleComplex> potential{
+        {12, 0}, {3, -1}, {-.4, .7}};
+    const std::vector<cufftDoubleComplex> slope{{0, 0}, {1, 2}, {.3, -.6}};
+    constexpr double omega = 2;
+    std::vector<double> axes[3];
+    for (const auto& mode : g)
+        for (int a = 0; a < 3; ++a)
+            axes[a].push_back(mode[a]);
+    double* d_axes[3];
+    cufftDoubleComplex *d_potential, *d_slope;
+    dev::FrozenOperatorVirial* d_out;
+    for (int a = 0; a < 3; ++a) {
+        ASSERT_EQ(cudaMalloc(&d_axes[a], g.size() * sizeof(double)),
+                  cudaSuccess);
+        cudaMemcpy(d_axes[a], axes[a].data(), g.size() * sizeof(double),
+                   cudaMemcpyHostToDevice);
+    }
+    ASSERT_EQ(cudaMalloc(&d_potential, g.size() * sizeof(cufftDoubleComplex)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&d_slope, g.size() * sizeof(cufftDoubleComplex)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&d_out, sizeof(dev::FrozenOperatorVirial)),
+              cudaSuccess);
+    cudaMemcpy(d_potential, potential.data(),
+               g.size() * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_slope, slope.data(), g.size() * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    dev::FrozenOperatorVirial initial{.5, {1, 2, 3, 4, 5, 6, 7, 8, 9}};
+    cudaMemcpy(d_out, &initial, sizeof initial, cudaMemcpyHostToDevice);
+    const dev::FrozenReciprocalView view{d_axes[0], d_axes[1], d_axes[2],
+                                         static_cast<int>(g.size())};
+    dev::core_charge_frozen_virial(view, d_potential, d_slope, omega, d_out,
+                                   nullptr);
+    dev::FrozenOperatorVirial result{};
+    ASSERT_EQ(cudaMemcpy(&result, d_out, sizeof result, cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_EQ(result.energy_ha, .5);
+    for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b) {
+            double expected = initial.virial_ha[3 * a + b];
+            for (std::size_t m = 0; m < g.size(); ++m)
+                expected += omega
+                            * (potential[m].x * slope[m].x
+                               + potential[m].y * slope[m].y)
+                            * g[m][a] * g[m][b];
+            EXPECT_NEAR(result.virial_ha[3 * a + b], expected, 1e-13);
+        }
+    EXPECT_THROW(dev::core_charge_frozen_virial(view, nullptr, d_slope, omega,
+                                                d_out, nullptr),
+                 std::exception);
+    for (auto* axis : d_axes)
+        cudaFree(axis);
+    cudaFree(d_potential);
+    cudaFree(d_slope);
+    cudaFree(d_out);
 }

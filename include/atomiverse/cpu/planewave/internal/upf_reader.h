@@ -7,8 +7,14 @@
 
 namespace ATV::cpu::pw::internal {
 
-/// Parse the supported XML UPF payload, converting V_local and D from Ry to
-/// Ha once. Unknown/augmentation/core-corrected/spin-orbit models reject.
+/// @brief Parse scalar NC positional v1 or XML UPF data.
+///
+/// XML files may carry a nonlinear core correction (`core_correction="T"`
+/// with `PP_NLCC`), read as a physical core density [e/Bohr³]; positional v1
+/// files with a core correction, and augmentation, PAW and spin-orbit
+/// channels in either format, are rejected.
+/// @param path UPF file name.
+/// @return Validated radial data with local potential and coupling in Ha.
 NcPotentialData read_upf_v1(const std::string& path);
 
 } // namespace ATV::cpu::pw::internal

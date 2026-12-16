@@ -1,13 +1,13 @@
-/// @file tests/cpu/gpw/internal/test_dftd3_params.cpp
-/// @brief Unit tests of `cpu::gpw::D3Params` (cpu/gpw/internal/dftd3_params.h):
+/// @file tests/core/dispersion/test_dftd3_parameters.cpp
+/// @brief Unit tests of `dispersion::D3Params` (core/dispersion/dftd3_parameters.h):
 ///        the in-tree D3 reference table covers the supported element set and
 ///        only that set. Table lookups only.
 
 #include <gtest/gtest.h>
 
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 
-using ATV::cpu::gpw::D3Params;
+using ATV::dispersion::D3Params;
 
 TEST(D3Params, SupportsElementCoversSupportedSetOnly) {
     for (int z : {1, 8, 11, 17, 18, 30})

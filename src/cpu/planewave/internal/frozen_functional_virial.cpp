@@ -77,7 +77,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes,
               const EwaldSummation& ionic, const Layout& mpi) {
     const auto ng = density_modes.g.size();
     require(functional == cpu::xc::XCType::LSDA
-                || cpu::xc::is_pbe_family(functional),
+                || cpu::xc::has_pbe_correlation(functional),
             "PW frozen functional: only qualified LSDA/PBE-family semilocal "
             "models");
     require(
@@ -273,7 +273,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
     std::span<const GVectorList> modes, std::span<const AccReal> weights,
     PWDensityView density, const FinalBandState& bands,
     cpu::xc::XCType functional, const EwaldSummation& ionic,
-    XCBuilder& xc_scratch) {
+    XCBuilder& xc_scratch, std::span<Vec3> local_kb_ha_bohr) {
     const auto mpi = layout();
     std::exception_ptr error;
     try {
@@ -290,6 +290,13 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
     try {
         for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
             positions.at(ions.atom_species[ia]).push_back(ions.positions[ia]);
+        std::vector<std::vector<Vec3>> species_kb(positions.size());
+        if (!local_kb_ha_bohr.empty()) {
+            if (local_kb_ha_bohr.size() != ions.atom_species.size())
+                throw std::invalid_argument("PW virial: KB force atom count");
+            for (std::size_t kind = 0; kind < positions.size(); ++kind)
+                species_kb[kind].assign(positions[kind].size(), Vec3::zeros());
+        }
         for (const auto& block : bands.local_blocks) {
             for (const auto f : block.occupations)
                 electrons += block.k_weight * f;
@@ -301,9 +308,17 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
             for (std::size_t kind = 0; kind < positions.size(); ++kind) {
                 if (positions[kind].empty())
                     continue;
-                add(out.nonlocal, nonlocal_frozen_virial(
-                                      *ions.species[kind], modes[block.ik],
-                                      positions[kind], view, ions.vol_bohr));
+                add(out.nonlocal,
+                    nonlocal_frozen_virial(*ions.species[kind], modes[block.ik],
+                                           positions[kind], view, ions.vol_bohr,
+                                           species_kb[kind]));
+            }
+        }
+        if (!local_kb_ha_bohr.empty()) {
+            std::vector<std::size_t> next(positions.size());
+            for (std::size_t atom = 0; atom < local_kb_ha_bohr.size(); ++atom) {
+                const auto kind = ions.atom_species[atom];
+                local_kb_ha_bohr[atom] = species_kb[kind][next[kind]++];
             }
         }
     } catch (...) {
@@ -332,6 +347,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         scratch.fft_ny = density_modes.ny;
         scratch.fft_nz = density_modes.nz;
         scratch.omega = ions.vol_bohr;
+        scratch.core_G = ions.core.density();
         scratch.fft = std::make_unique<FFTPlan3D>(
             scratch.fft_nx, scratch.fft_ny, scratch.fft_nz);
         scratch.nr = scratch.fft->nr();
@@ -356,7 +372,13 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
         else
             xc_scratch.step(scratch, functional);
         out.xc.energy_ha = scratch.E_xc;
-        unpack(xc_scratch.virial_ha(), out.xc);
+        // NLCC: the augmented point virial holds the core volume term; add
+        // the radial core strain term with the same final potential.
+        auto xc_virial = xc_scratch.virial_ha();
+        ions.core.add_virial(density_modes, ions.vol_bohr,
+                             {scratch.V_xc_G.data(), scratch.V_xc_G.size()},
+                             xc_virial);
+        unpack(xc_virial, out.xc);
         out.ionic.energy_ha = ionic.total_energy();
         unpack(ionic.virial_ha(), out.ionic);
     } catch (...) {

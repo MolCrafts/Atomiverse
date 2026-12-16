@@ -40,7 +40,7 @@ static constexpr double kRhoMin = 1e-12; // total density cutoff
 // Dirac exchange constant in libxc's convention:
 //   X_FACTOR_C = (3/8) (3/pi)^{1/3} 4^{2/3}
 // This equals 2^{1/3} * (3/4)(3/pi)^{1/3}, i.e. the spin-scaled Slater
-// constant used by slater_exchange / pbe_exchange_spin.
+// constant used by slater_exchange / gga_exchange_spin.
 static const double kXFactorC =
     (3.0 / 8.0) * std::cbrt(3.0 / units::pi) * std::cbrt(16.0);
 

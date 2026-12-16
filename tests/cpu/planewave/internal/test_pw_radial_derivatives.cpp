@@ -360,3 +360,38 @@ TEST(PwRadialDerivatives,
         }
 }
 } // namespace
+
+TEST(LocalFourierTable, OperatorMatchesExactJetAndAnalyticGaussianPotential) {
+    const auto data = gaussian_data();
+    constexpr double omega = 64, sigma = .4;
+    LocalFourierTable table(data, omega, true);
+    const auto zero = table(0);
+    EXPECT_NEAR(zero.value, 2 * pi * sigma * sigma / omega, 1e-12);
+    EXPECT_DOUBLE_EQ(zero.slope, 0);
+    for (double g : {.03, .3, .7, 1.3, 3.1, 7.777}) {
+        SCOPED_TRACE(g);
+        const auto got = table(g);
+        const auto exact = nc_vloc_fourier_jet(data, g, omega);
+        // Only the smooth short-range part is interpolated (dq⁴ error); the
+        // −Z e^{−g²/4}/g² term is analytic, so small g stays accurate.
+        EXPECT_NEAR(got.value, exact.value, 1e-9);
+        EXPECT_NEAR(got.slope, exact.slope, 1e-8);
+    }
+}
+
+TEST(LocalFourierTable, OperatorOmitsSlopesWhenNotRequested) {
+    const auto data = gaussian_data();
+    LocalFourierTable table(data, 64, false);
+    const auto got = table(.7);
+    EXPECT_EQ(got.slope, 0);
+    EXPECT_NEAR(got.value, nc_vloc_fourier_value(data, .7, 64), 1e-9);
+}
+
+TEST(PwRadialDerivatives, NcVlocShortRangeJetIsRegularAtZero) {
+    const auto data = gaussian_data();
+    const auto zero = nc_vloc_short_range_jet(data, 0, true);
+    const auto near = nc_vloc_short_range_jet(data, 1e-4, true);
+    EXPECT_TRUE(std::isfinite(zero.value));
+    EXPECT_NEAR(zero.slope, 0, 1e-14); // even in g
+    EXPECT_NEAR(near.value, zero.value, 1e-7);
+}

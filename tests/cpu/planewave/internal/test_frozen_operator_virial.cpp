@@ -30,6 +30,11 @@ void close(AccReal actual, AccReal expected, const char* why) {
     EXPECT_TRUE(std::isfinite(actual)) << why;
     EXPECT_NEAR(actual, expected, 1e-8 + 1e-7 * std::abs(expected)) << why;
 }
+/// Absolute slack [Ha] of a strain derivative of a radially tabulated term:
+/// the analytic virial interpolates tabulated slopes, the finite difference
+/// differentiates the interpolated values, and the two differ by the
+/// four-point table error on dq = 0.01 Bohr^-1 (radial_table.h).
+constexpr AccReal kRadialSlopeSlackHa = 1e-7;
 NcPotentialData data() {
     NcPotentialData d;
     d.atomic_number = 1;
@@ -220,8 +225,13 @@ void expect_matches_affine_derivatives(int term) {
                                       (g.g[ig] + g.kvec).dot(r[site]),
                                       "affine phase cancellation");
                     }
-                    close(-(e[0] - e[1]) / (2 * h), result.virial_ha[3 * a + b],
-                          "frozen operator strain derivative");
+                    const AccReal fd = -(e[0] - e[1]) / (2 * h);
+                    const AccReal want = result.virial_ha[3 * a + b];
+                    const bool radial = term == kOpLocal || term == kOpNonlocal;
+                    EXPECT_NEAR(fd, want,
+                                (radial ? kRadialSlopeSlackHa : 1e-8)
+                                    + 1e-7 * std::abs(want))
+                        << "frozen operator strain derivative";
                 }
     }
 }

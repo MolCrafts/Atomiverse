@@ -1,8 +1,8 @@
-/// @file cpu/gpw/internal/dftd3_params.h
-/// @brief Grimme DFT-D3 reference parameters (zero-damping), matching CP2K's
-///        `qs_dispersion_*` exactly. All data is in-tree static tables
-///        (basis_data/dftd3_tables.h) — nothing is parsed at build, test or
-///        run time.
+/// @file core/dispersion/dftd3_parameters.h
+/// @brief Grimme DFT-D3 reference parameters, processed as CP2K's
+///        `qs_dispersion_*` does. All data is in-tree static tables
+///        (core/dispersion/dftd3_tables.h) — nothing is parsed at build, test
+///        or run time. Shared by GPW, molecular D3(BJ), DFTB/xTB and PW D3.
 ///
 /// Three tables feed the D3 model (Grimme, Antony, Ehrlich, Krieg,
 /// J. Chem. Phys. 132, 154104 (2010)):
@@ -17,15 +17,15 @@
 ///      packed lower-triangular `r0ab(za,zb)` cutoff-radius table [Bohr].
 ///
 /// Element tables cover Z = 1..94 (`kMaxElem`); C6 records cover the supported
-/// GPW element set. Physics lives in `dftd3.h`.
+/// element set. Physics lives with each consumer (GPW `cpu/gpw/internal/
+/// dftd3.h`, plane-wave `core/planewave/internal/d3.h`).
 #pragma once
 
 #include <array>
 #include <vector>
 
 namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace dispersion {
 
 /// @brief Largest atomic number supported by the D3 tables.
 constexpr int kMaxElem = 94;
@@ -66,6 +66,5 @@ struct D3Params {
     static bool supports_element(int z);
 };
 
-} // namespace gpw
-} // namespace cpu
+} // namespace dispersion
 } // namespace ATV

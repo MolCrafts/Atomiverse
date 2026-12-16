@@ -41,6 +41,7 @@ struct NcPotentialData {
     std::vector<AccReal> rab;      ///< dr/di Jacobian [Bohr].
     std::vector<AccReal> v_loc;    ///< Local potential [Ha].
     std::vector<AccReal> rho_atom; ///< Optional 4*pi*r^2*rho [Bohr^-1].
+    std::vector<AccReal> rho_core; ///< Optional NLCC core density [Bohr^-3].
     struct KBProjector {
         int l = 0;
         std::vector<AccReal> beta;     ///< r*p(r) [Bohr^-1/2].

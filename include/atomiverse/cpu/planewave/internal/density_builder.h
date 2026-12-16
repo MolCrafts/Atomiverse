@@ -8,7 +8,7 @@
 /// Pulay mixing with a joint residual that retains both spin errors.
 #pragma once
 
-#include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/wave_fft.h"
 
 namespace ATV {
 namespace cpu {
@@ -75,6 +75,10 @@ class DensityBuilder {
                  xt::xarray<std::complex<AccReal>>& rho_out);
 
   private:
+    void accumulate(const PWWorkspace& ws, AccReal weight, int bands,
+                    AccReal degen, const AccReal* occ);
+    WaveFFT wave_fft_;
+    std::vector<std::complex<AccReal>> packed_;
     xt::xarray<std::complex<AccReal>> spin_input_;
     xt::xarray<std::complex<AccReal>> spin_output_;
     FFTWBuffer<AccReal> rho_r_accum_;

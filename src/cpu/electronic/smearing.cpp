@@ -13,6 +13,16 @@ namespace {
 
 constexpr AccReal kSqrtPi = AccReal(1.77245385090551602729);
 
+// Fermi–Dirac cutoffs of QE 7.6: Modules/wgauss.f90 returns the occupation
+// limits beyond |x| = maxarg = 200, and Modules/w1gauss.f90 sets the entropy
+// term to zero beyond |x| = 36.
+constexpr AccReal kFermiDiracOccupationCutoff = AccReal(200);
+constexpr AccReal kFermiDiracEntropyCutoff = AccReal(36);
+// QE 7.6 PW/src/efermig.f90: bisection stops at |N(mu) - N| < eps = 1e-10
+// within maxiter = 300 steps.
+constexpr AccReal kFermiCountTolerance = AccReal(1e-10);
+constexpr int kFermiBisectionSteps = 300;
+
 // Gaussian-weighted, coefficient-normalized Hermite recurrence. Keeping
 // A_n H_m exp(-x^2) together avoids factorial/polynomial overflow. At |x|>40
 // every relevant double-precision tail is zero; never cap the exponential
@@ -62,9 +72,9 @@ AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order) {
             "smear_f_spinless: Smearing::none is fixed filling, not a law");
     case Smearing::fermi_dirac: {
         // f = 1 / (1 + exp(x)); stable limits
-        if (x > AccReal(36))
+        if (x > kFermiDiracOccupationCutoff)
             return AccReal(0);
-        if (x < AccReal(-36))
+        if (x < -kFermiDiracOccupationCutoff)
             return AccReal(1);
         return AccReal(1) / (AccReal(1) + std::exp(x));
     }
@@ -110,6 +120,8 @@ AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss,
         throw std::invalid_argument(
             "smear_entropy_band: Smearing::none is fixed filling, not a law");
     case Smearing::fermi_dirac: {
+        if (std::abs(x) > kFermiDiracEntropyCutoff)
+            return AccReal(0);
         return AccReal(2) * fd_entropy(smear_f_spinless(x, kind, mp_order));
     }
     case Smearing::gaussian: {
@@ -187,8 +199,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals,
     if (kind == Smearing::methfessel_paxton && mp_order < 1)
         throw std::invalid_argument("find_fermi_level: mp_order must be >= 1");
 
-    // QE efermig uses an absolute 1e-10 electron-count stopping criterion.
-    constexpr AccReal count_tol = AccReal(1e-10);
+    constexpr AccReal count_tol = kFermiCountTolerance;
     AccReal lo = emin - AccReal(10) * degauss;
     AccReal hi = emax + AccReal(10) * degauss;
     const auto count = [&](AccReal mu, Smearing mode) {
@@ -207,7 +218,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals,
         if (count(lower, mode) > n_elec || count(upper, mode) < n_elec)
             throw std::runtime_error(
                 "find_fermi_level: cannot bracket electron count");
-        for (int it = 0; it < 200; ++it) {
+        for (int it = 0; it < kFermiBisectionSteps; ++it) {
             const AccReal mid = AccReal(0.5) * lower + AccReal(0.5) * upper;
             const AccReal residual = count(mid, mode) - n_elec;
             // Stop on N, including an exactly filled gap plateau. Shrinking

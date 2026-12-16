@@ -85,7 +85,7 @@ class DeviceDensity {
         double e_h = 0;      ///< Ω Σ_G ½ Re[ρ*(G) V_H(G)] [Hartree].
         double e_xc_int = 0; ///< Ω Σ_G Re[ρ*(G) V_xc(G)] [Hartree].
         double e_loc = 0;    ///< Ω Σ_G Re[ρ*(G) V_loc(G)] [Hartree].
-        double resid = 0;    ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
+        double resid = 0; ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
     };
 
     /// @brief Allocate and seed every density-side device buffer.
@@ -100,7 +100,7 @@ class DeviceDensity {
     /// @param pulay_depth Pulay history window ≥ 1 (dimensionless).
     /// @param xc          Functional `exchange_correlation()` evaluates. Only
     ///                    LSDA and the pure PBE family (PBE, PBEsol, RevPBE,
-    ///                    RPBE) have device kernels; anything else throws.
+    ///                    RPBE, PW86PBE) have device kernels; anything else throws.
     /// @param spin_polarized Collinear UKS (nspin=2). Supports LSDA and the
     ///                    pure PBE-family spin GGAs; seeds ρ_↑/ρ_↓
     ///                    from the atomic total density with fractions
@@ -129,18 +129,45 @@ class DeviceDensity {
     /// @brief ρ(G)→ρ(r), V_xc(r)/ε_xc(r), E_xc, then V_xc(G) [Hartree].
     ///        Mirrors `cpu::pw::internal::XCBuilder::step(ws, xc)` for the
     ///        constructor's functional, including the ρ < 1e-12 cutoff and
-    ///        zeroing Im[V_xc(G = 0)]. PBE-family XC adds the CPU's
-    ///        GGA passes in the same order: spectral ∇ρ from i G ρ(G), the
-    ///        pointwise selected-family evaluation with flux assembly, and
-    ///        v_xc −= ∇·flux via three r2c + one c2r transform.
+    ///        zeroing Im[V_xc(G = 0)]. For a PBE-family GGA, transform
+    ///        i G ρ(G) to gradients, evaluate the local potential and flux,
+    ///        then project their four transforms as v_rho(G) − i G·flux(G).
     ///        Restricted path only — collinear uses `exchange_correlation_spin`.
+    ///        With a core correction XC sees ρ(G) + ρ_c(G); the double
+    ///        counting in `reduce` stays valence-only (CPU `XCBuilder`).
     void exchange_correlation();
 
     /// @brief Collinear spin XC: ρ_σ(G)→ρ_σ(r), V_xc^σ / ε_xc / E_xc /
-    ///        e_xc_int_spin, then V_xc_σ(G). Mirrors `XCBuilder::step_spin`
+    ///        V_xc_σ(G) and e_xc_int_spin. Mirrors `XCBuilder::step_spin`
     ///        for LSDA and the pure PBE-family spin GGAs (spectral
-    ///        ∇ρ_σ + flux divergence).
+    ///        ∇ρ_σ + flux divergence). With a core correction each channel
+    ///        sees ρ_σ + ρ_c/2; e_xc_int_spin stays valence-only.
     void exchange_correlation_spin();
+
+    /// @brief Final-state XC fields of a nonlinear core correction.
+    struct CoreXc {
+        /// XC input ρ_σ + ρ_c/2 per channel (restricted: [0] = ρ + ρ_c,
+        /// [1] null); valid until the next XC call on this object.
+        const cufftDoubleComplex* density[2];
+        /// V_xc(G) [Ha] of that input (spin: ½(V↑ + V↓)), the potential the
+        /// core force and core strain term contract.
+        const cufftDoubleComplex* potential;
+    };
+
+    /// @brief XC of a final orbital density for NLCC derivatives (QE
+    ///        force_cc / stres_cc). Overwrites this object's XC outputs;
+    ///        the SCF densities are untouched. Stream-ordered, no sync.
+    /// @param up Orbital density ρ(G) (restricted) or ρ↑(G), ng0 entries.
+    /// @param down ρ↓(G) on the spin path, null when restricted.
+    /// @return Augmented densities and the potential on the device.
+    /// @throws std::invalid_argument without a core density or for a spin
+    ///         shape that does not match this object.
+    CoreXc core_exchange_correlation(const cufftDoubleComplex* up,
+                                     const cufftDoubleComplex* down);
+
+    /// @brief Whether a nonlinear core correction is loaded.
+    /// @return true when the constructor received a core density.
+    bool has_core() const { return d_core_G_ != nullptr; }
 
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
@@ -301,6 +328,23 @@ class DeviceDensity {
 
   private:
     void free_all();
+    /// @brief XC input of one channel: @p valence itself, or valence plus
+    ///        the core weight (1 restricted, ½ per spin channel) packed
+    ///        into the channel's core scratch.
+    const cufftDoubleComplex* xc_input(const cufftDoubleComplex* valence,
+                                       int channel);
+    void restricted_xc(const cufftDoubleComplex* valence);
+    void spin_xc(const cufftDoubleComplex* up, const cufftDoubleComplex* down);
+    /// @brief Real-space Cartesian gradients of one density.
+    /// @param density ρ(G) on the density sphere (ng0 entries).
+    /// @param fields Three contiguous nr planes ∂ρ/∂x, ∂ρ/∂y, ∂ρ/∂z
+    ///        (one batched c2r transform).
+    void gradients(const cufftDoubleComplex* density, double* fields);
+    /// @brief GGA potential on the sphere, V(G) = [F(v_ρ) − i G·F(flux)]/N.
+    /// @param fields Four nr planes: the three flux components, then the
+    ///        local v_ρ; one batched r2c transform consumes them.
+    /// @param potential Output V_xc(G) on the density sphere (ng0 entries).
+    void project_gga(double* fields, cufftDoubleComplex* potential);
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
                      const cufftDoubleComplex* input, int count, const int* step);
@@ -330,6 +374,10 @@ class DeviceDensity {
     cufftDoubleComplex* d_V_xc_G_ = nullptr;
     cufftDoubleComplex* d_V_loc_G_ = nullptr;
     cufftDoubleComplex* d_V_eff_G_ = nullptr;
+    // NLCC (allocated only with a core density): ρ_c(G) and the augmented
+    // XC input per channel.
+    cufftDoubleComplex* d_core_G_ = nullptr;
+    cufftDoubleComplex* d_xc_input_G_ = nullptr;
 
     // Collinear spin channels (allocated only when spin_ == true).
     cufftDoubleComplex* d_rho_spin_G_[2] = {nullptr, nullptr};
@@ -359,22 +407,20 @@ class DeviceDensity {
     double* d_exc_r_ = nullptr;
     double* d_V_eff_r_ = nullptr;
 
-    // GGA-only scratch (allocated only when is_gga(xc_); else null).
-    // Restricted PBE-family XC uses the α (unsigned) set only; collinear spin-GGA
-    // also allocates the β (dn) gradients / div.
-    double* d_gx_ = nullptr; ///< Cartesian G_x per sphere entry [1/Bohr].
-    double* d_gy_ = nullptr; ///< Cartesian G_y per sphere entry [1/Bohr].
-    double* d_gz_ = nullptr; ///< Cartesian G_z per sphere entry [1/Bohr].
-    cufftDoubleComplex* d_sph_ = nullptr; ///< ng0_ G-sphere staging
-                                          ///< (i·G_d·ρ and flux_d(G)).
-    double* d_grad_x_r_ = nullptr;        ///< ∂ρ/∂x or ∂ρ_α/∂x → flux.
-    double* d_grad_y_r_ = nullptr;
-    double* d_grad_z_r_ = nullptr;
-    double* d_div_r_ = nullptr;       ///< ∇·flux (restricted or α).
-    double* d_grad_dn_x_r_ = nullptr; ///< ∂ρ_β/∂x → flux_β (spin-GGA).
-    double* d_grad_dn_y_r_ = nullptr;
-    double* d_grad_dn_z_r_ = nullptr;
-    double* d_div_dn_r_ = nullptr; ///< ∇·flux_β (spin-GGA).
+    // GGA-only scratch (allocated only when is_gga(xc_); else null). Each
+    // set holds four contiguous nr planes: three Cartesian gradients that the
+    // point kernel overwrites with the fluxes, then the local v_ρ. Restricted
+    // PBE-family XC uses the α (unsigned) set only; collinear spin-GGA also
+    // allocates the β (dn) set.
+    double* d_gx_ = nullptr;     ///< Cartesian G_x per sphere entry [1/Bohr].
+    double* d_gy_ = nullptr;     ///< Cartesian G_y per sphere entry [1/Bohr].
+    double* d_gz_ = nullptr;     ///< Cartesian G_z per sphere entry [1/Bohr].
+    int* d_xc_offset_ = nullptr; ///< Half-spectrum slot per sphere entry;
+                                 ///< ~index marks a conjugated (h < 0) entry.
+    cufftHandle gradient_plan_ = 0; ///< Batched c2r of three gradients.
+    cufftHandle flux_plan_ = 0;     ///< Batched r2c of three fluxes and v_ρ.
+    double* d_grad_r_ = nullptr;    ///< Four nr planes, α or unsigned density.
+    double* d_grad_dn_r_ = nullptr; ///< Four nr planes, β density (spin GGA).
 
     // Reduction scratch and outputs
     double* d_partials_ = nullptr;    ///< 4 × kReduceBlocks stage-1 partials.

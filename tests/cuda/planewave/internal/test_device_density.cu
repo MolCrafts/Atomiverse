@@ -110,10 +110,9 @@ enum class Stage { hartree, exchange_correlation, assemble_veff };
 // ── Stage parity: Poisson, XC (LSDA or PBE), V_eff ───────────────────────
 // Shared body: run the device stages hartree → exchange_correlation →
 // assemble_veff and the CPU stage helpers for one functional, then check the
-// output of `stage`. The tolerances are the LDA-parity bounds; the PBE run
-// reuses them unchanged — its extra FFT depth (3 gradient c2r + 3 flux r2c
-// + 1 divergence c2r on BOTH backends) stays well inside the same envelope.
-void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
+// output of `stage`. The GPU projects the divergence directly in G space.
+void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
+                         bool phased = false) {
     cpupw::PWSetup prob;
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
@@ -141,7 +140,24 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
         ws.rho_G[mode] = ws.rho_G[mirror] = 0.024;
     }
 
-    // Device stages on the atomic seed density uploaded by the constructor.
+    if (phased) {
+        // A sine along each Miller axis exercises both folded h<0 and
+        // independently stored h=0 partners on this nonorthogonal cell.
+        ws.rho_G.fill(std::complex<AccReal>(0, 0));
+        ws.rho_G[0] = 0.05;
+        int modes = 0;
+        for (int i = 1; i < ng; ++i) {
+            const int h = prob.gv0.h[i], k = prob.gv0.k[i], l = prob.gv0.l[i];
+            if (std::abs(h) + std::abs(k) + std::abs(l) == 1) {
+                ws.rho_G[i] =
+                    std::complex<AccReal>(0, 0.003 * h + 0.004 * k + 0.005 * l);
+                ++modes;
+            }
+        }
+        ASSERT_EQ(modes, 6);
+    }
+
+    // Device stages on the density uploaded by the constructor.
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, xc);
     den.hartree();
     den.exchange_correlation();
@@ -227,8 +243,8 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false) {
             << "V_eff(r) mismatch at ir=" << i;
 }
 
-constexpr XCType kDeviceXc[] = {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                                XCType::RevPBE, XCType::RPBE};
+constexpr XCType kDeviceXc[] = {XCType::LSDA,   XCType::PBE,  XCType::PBEsol,
+                                XCType::RevPBE, XCType::RPBE, XCType::PW86PBE};
 
 } // namespace
 
@@ -259,6 +275,11 @@ TEST(DeviceDensity, ExchangeCorrelationResolvesHighFrequencyDensity) {
         SCOPED_TRACE(static_cast<int>(xc));
         expect_stage_parity(xc, Stage::exchange_correlation, true);
     }
+}
+
+TEST(DeviceDensity, ExchangeCorrelationProjectsPhasedPw86PbeModes) {
+    expect_stage_parity(XCType::PW86PBE, Stage::exchange_correlation, false,
+                        true);
 }
 
 TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder) {
@@ -495,7 +516,7 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable) {
 // projection as the restricted path. One XC stage, no SCF solve.
 TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE}) {
+                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
@@ -534,12 +555,102 @@ TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
     }
 }
 
+// NLCC: XC sees ρ + ρ_c (spin: ρ_σ + ρ_c/2), the double counting stays
+// valence-only and `core_exchange_correlation` returns the input fields and
+// the (spin-averaged) potential the core force and stress contract.
+TEST(DeviceDensity, CoreExchangeCorrelationMatchesCpuXcBuilder) {
+    for (const bool spin : {false, true})
+        for (const auto xc : {XCType::LSDA, XCType::PBE}) {
+            SCOPED_TRACE(::testing::Message()
+                         << "spin=" << spin << " xc=" << static_cast<int>(xc));
+            cpupw::PWSetup prob;
+            cpupw::PWWorkspace ws;
+            build_problem(prob, ws);
+            const int ng = prob.gv0.count();
+            const auto n = static_cast<std::size_t>(ng);
+            const std::vector<std::complex<AccReal>> core(
+                ws.rho_G.begin(), ws.rho_G.begin() + ng);
+            std::vector<std::complex<AccReal>> scaled(core);
+            for (auto& value : scaled)
+                value *= .35;
+            auto grid = prob.grid();
+            grid.core_density = scaled;
+            ws.core_G = scaled;
+            DeviceDensity den(grid, ws.density().total, kMixBeta, kDepth, xc,
+                              spin, 5, 3, 8);
+            ASSERT_TRUE(den.has_core());
+            cpupw::XCBuilder xc_builder;
+            std::vector<std::complex<double>> got(n), input(n);
+            if (!spin) {
+                den.exchange_correlation();
+                xc_builder.prepare(ws);
+                xc_builder.step(ws, xc);
+                den.fetch_g(GField::v_xc, got.data());
+                for (int i = 0; i < ng; ++i)
+                    EXPECT_NEAR(std::abs(got[i] - ws.V_xc_G[i]), 0, 1e-10);
+                const auto scalars =
+                    den.reduce(static_cast<double>(prob.ions.vol_bohr));
+                EXPECT_NEAR(scalars.e_xc, static_cast<double>(ws.E_xc), 1e-10);
+                const auto fields =
+                    den.core_exchange_correlation(den.device_rho_G(), nullptr);
+                EXPECT_EQ(fields.density[1], nullptr);
+                ASSERT_EQ(cudaMemcpy(input.data(), fields.density[0],
+                                     n * sizeof(cufftDoubleComplex),
+                                     cudaMemcpyDeviceToHost),
+                          cudaSuccess);
+                for (int i = 0; i < ng; ++i)
+                    EXPECT_NEAR(std::abs(input[i] - (ws.rho_G[i] + scaled[i])),
+                                0, 1e-15);
+                EXPECT_THROW(den.core_exchange_correlation(den.device_rho_G(),
+                                                           den.device_rho_G()),
+                             std::invalid_argument);
+                continue;
+            }
+            den.exchange_correlation_spin();
+            ws.nspin = 2;
+            ws.rho_spin_G.resize(2);
+            ws.V_xc_spin_G.resize(2);
+            for (int s = 0; s < 2; ++s) {
+                ws.rho_spin_G[s] = ws.rho_G * (s == 0 ? 5.0 / 8.0 : 3.0 / 8.0);
+                ws.V_xc_spin_G[s].resize({n});
+            }
+            xc_builder.prepare(ws);
+            xc_builder.step_spin(ws, xc);
+            for (int s = 0; s < 2; ++s) {
+                den.assemble_veff_spin(s);
+                den.fetch_g(GField::v_xc, got.data());
+                for (int i = 0; i < ng; ++i)
+                    EXPECT_NEAR(std::abs(got[i] - ws.V_xc_spin_G[s][i]), 0,
+                                1e-10);
+            }
+            const auto scalars =
+                den.reduce_spin(static_cast<double>(prob.ions.vol_bohr));
+            EXPECT_NEAR(scalars.e_xc, static_cast<double>(ws.E_xc), 1e-10);
+            EXPECT_NEAR(scalars.e_xc_int, static_cast<double>(ws.e_xc_int_spin),
+                        1e-10);
+            const auto view = den.spin_density_device_view();
+            const auto fields =
+                den.core_exchange_correlation(view.rho[0], view.rho[1]);
+            ASSERT_EQ(cudaMemcpy(got.data(), fields.potential,
+                                 n * sizeof(cufftDoubleComplex),
+                                 cudaMemcpyDeviceToHost),
+                      cudaSuccess);
+            for (int i = 0; i < ng; ++i)
+                EXPECT_NEAR(
+                    std::abs(
+                        got[i]
+                        - .5 * (ws.V_xc_spin_G[0][i] + ws.V_xc_spin_G[1][i])),
+                    0, 1e-10);
+        }
+}
+
 // The atomic seed stays positive. A near-cutoff cosine that rings below zero
-// is what makes the clamp chain rule and the raw-density double counting
-// observable: a potential that ignores max(ρ, 0) diverges from XCBuilder.
-TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
+// makes the projected density and the raw-density double counting
+// observable. For LSDA a flat positive beta channel keeps alpha's negative
+// samples off the vacuum test, so the signed endpoint continuation runs.
+TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu) {
     for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE}) {
+                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
@@ -573,6 +684,11 @@ TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
         ASSERT_LT(lo, 0.0) << "xc=" << static_cast<int>(xc);
         ASSERT_GT(hi, 0.0) << "xc=" << static_cast<int>(xc);
 
+        if (xc == XCType::LSDA) {
+            std::vector<double> beta(channel.size(), 0.012);
+            den.load_rho_spin_r_scaled(channel.data(), beta.data(), ws.nr, 1.);
+        }
+        den.hartree();
         den.exchange_correlation_spin();
         ws.nspin = 2;
         ws.rho_spin_G.resize(2);
@@ -581,6 +697,11 @@ TEST(DeviceDensity, ExchangeCorrelationSpinClampsNegativeDensityLikeCpu) {
             ws.rho_spin_G[spin] =
                 ws.rho_G * (spin == 0 ? 5.0 / 8.0 : 3.0 / 8.0);
             ws.V_xc_spin_G[spin].resize({static_cast<std::size_t>(ng)});
+        }
+        if (xc == XCType::LSDA) {
+            ws.rho_spin_G[1].fill(std::complex<AccReal>(0, 0));
+            ws.rho_spin_G[1][0] = 0.012;
+            ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
         }
         cpupw::XCBuilder xc_builder;
         xc_builder.prepare(ws);

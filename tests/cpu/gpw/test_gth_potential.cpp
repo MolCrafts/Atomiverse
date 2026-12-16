@@ -93,6 +93,21 @@ TEST(GthPotential, ConstructorLoadsChlorinePbeQ7) {
     EXPECT_DOUBLE_EQ(p.channels[1].hij(0, 0), 4.33877527);
 }
 
+TEST(GthPotential, ConstructorLoadsCarbonPbeQ4) {
+    const GthPotential carbon(molrs::Element::C, "GTH-PBE-q4");
+    EXPECT_EQ(carbon.zion, 4);
+    EXPECT_DOUBLE_EQ(carbon.rloc, 0.33847124);
+    ASSERT_EQ(carbon.cloc.size(), 2u);
+    EXPECT_DOUBLE_EQ(carbon.cloc[0], -8.80367398);
+    EXPECT_DOUBLE_EQ(carbon.cloc[1], 1.33921085);
+    ASSERT_EQ(carbon.channels.size(), 1u);
+    const auto& channel = carbon.channels.front();
+    EXPECT_EQ(channel.l, 0);
+    EXPECT_DOUBLE_EQ(channel.r, 0.30257575);
+    ASSERT_EQ(channel.nproj, 1);
+    EXPECT_DOUBLE_EQ(channel.hij(0, 0), 9.62248665);
+}
+
 // Si GTH-PBE-q4 (gpw-pbesol-si table row).
 TEST(GthPotential, ConstructorLoadsSiliconPbeQ4) {
     const GthPotential si = GthPotential(molrs::Element::Si, "GTH-PBE-q4");

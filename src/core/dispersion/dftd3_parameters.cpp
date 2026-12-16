@@ -1,21 +1,20 @@
-/// @file cpu/gpw/internal/dftd3_params.cpp
+/// @file core/dispersion/dftd3_parameters.cpp
 /// @brief D3Params constructor over the in-tree static tables (see header).
 ///
 /// The covalent-radius (rcov) and r2r4 tables are the compiled-in D3 reference
-/// values (basis_data/dftd3_tables.h), processed exactly as CP2K does:
+/// values (core/dispersion/dftd3_tables.h), processed exactly as CP2K does:
 ///   rcov  -> (4/3) * rcov_Pyykko[Ang] * (1/0.52917721) [Bohr]   (k2 folded in)
 ///   r2r4  -> sqrt(0.5 * r2r4_raw * sqrt(Z))                     (C8 geom. avg.)
 ///   r0ab  -> r0ab_tri[Ang] * (1/0.52917721) [Bohr]  (packed lower triangle)
 
-#include "atomiverse/cpu/gpw/internal/dftd3_params.h"
+#include "atomiverse/core/dispersion/dftd3_parameters.h"
 
 #include <cmath>
 
-#include "atomiverse/cpu/gpw/basis_data/dftd3_tables.h"
+#include "atomiverse/core/dispersion/dftd3_tables.h"
 
 namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace dispersion {
 
 namespace {
 
@@ -25,7 +24,7 @@ constexpr double kAngToBohr = 1.0 / 0.52917720859;
 constexpr double kK2 = 4.0 / 3.0;
 
 /// @brief Decode a CP2K-encoded element index (Z + 1000*(ref-1)) -> (Z, ref).
-/// Mirrors qs_dispersion_d3::limit with ref_stride = 1000.
+/// Reference stride 1000, the encoding of `tables::kC6RefSupported`.
 void decode_index(int encoded, int& z, int& ref_index) {
     z = encoded;
     ref_index = 1;
@@ -38,16 +37,16 @@ void decode_index(int encoded, int& z, int& ref_index) {
 /// Fill the compiled-in element tables (rcov, r2r4, r0ab).
 void fill_element_tables(D3Params& p) {
     for (int z = 1; z <= 103 && z <= kMaxElem; ++z) {
-        p.rcov[z] = kK2 * basis_data::kRcovPyykko[z - 1] * kAngToBohr;
-        const double dum = 0.5 * basis_data::kR2r4Raw[z - 1]
-                           * std::sqrt(static_cast<double>(z));
+        p.rcov[z] = kK2 * tables::kRcovPyykko[z - 1] * kAngToBohr;
+        const double dum =
+            0.5 * tables::kR2r4Raw[z - 1] * std::sqrt(static_cast<double>(z));
         p.r2r4[z] = std::sqrt(dum);
     }
     // Unpack the lower-triangular r0ab table: k runs i=1..N, j=1..i.
     int k = 0;
     for (int i = 1; i <= 103; ++i) {
         for (int j = 1; j <= i; ++j) {
-            const double v = basis_data::kR0abTri[k] * kAngToBohr;
+            const double v = tables::kR0abTri[k] * kAngToBohr;
             ++k;
             if (i <= kMaxElem && j <= kMaxElem) {
                 p.r0ab[i][j] = v;
@@ -74,19 +73,18 @@ void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna,
 
 D3Params::D3Params() {
     fill_element_tables(*this);
-    for (int i = 0; i < basis_data::kNC6RefSupported; ++i) {
-        const double* r = basis_data::kC6RefSupported[i];
+    for (int i = 0; i < tables::kNC6RefSupported; ++i) {
+        const double* r = tables::kC6RefSupported[i];
         add_c6_record(*this, r[0], r[1], r[2], r[3], r[4]);
     }
 }
 
 bool D3Params::supports_element(int z) {
-    for (int s : basis_data::kD3SupportedZ)
+    for (int s : tables::kD3SupportedZ)
         if (s == z)
             return true;
     return false;
 }
 
-} // namespace gpw
-} // namespace cpu
+} // namespace dispersion
 } // namespace ATV

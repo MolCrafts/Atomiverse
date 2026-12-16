@@ -5,6 +5,7 @@
 /// internal/pw_subspace.cpp, shared with the CUDA band solver.
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include <algorithm>
 #include <array>
@@ -16,11 +17,7 @@
 #include <omp.h>
 #endif
 #include <stdexcept>
-#include <utility>
 #include <vector>
-#include <xtensor-blas/xblas.hpp>
-#include <xtensor/containers/xadapt.hpp>
-#include <xtensor/views/xview.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -31,56 +28,149 @@ using internal::n_m_for_l;
 
 namespace {
 
-int grid_offset(const PWWorkspace& ws, int mode) {
-    const auto wrap = [](int frequency, int extent) {
-        const int remainder = frequency % extent;
-        return remainder < 0 ? remainder + extent : remainder;
-    };
-    const auto& modes = *ws.gvec;
-    return wrap(modes.h[mode], ws.fft_nx)
-           + ws.fft_nx * (wrap(modes.k[mode], ws.fft_ny)
-                          + ws.fft_ny * wrap(modes.l[mode], ws.fft_nz));
+using Complex = std::complex<AccReal>;
+
+/// Squared relative defect ‖v − Cv‖²/‖v‖² below which a column is real in
+/// the Bloch sense: 1e-13 relative, a few ulps above double rounding of the
+/// projector tables.
+constexpr AccReal kRealBlochDefect2 = AccReal(1e-26);
+/// Absolute tolerance on |G+k| kinetic energy (Ha) and Cartesian components
+/// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
+/// lattice, far below any distinct mode spacing.
+constexpr AccReal kReflectionTolerance = AccReal(1e-13);
+/// A warm first Davidson sweep with a squared residual above this (0.01 Ha
+/// residual norm) means the predicted subspace is poor; restart from the
+/// full seed pool.
+constexpr AccReal kPoorWarmStart2 = AccReal(1e-4);
+/// Squared norm below which a projected correction is numerically zero
+/// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
+/// solver's acceptance test.
+constexpr AccReal kNullCorrection2 = AccReal(1e-24);
+
+bool real_bloch(const Complex* v, std::span<const int> partner) {
+    // Relative to the column norm so rescaling a KB projector and its
+    // coupling cannot turn a complex projector into a real one.
+    AccReal error = 0, scale = 0;
+    for (std::size_t i = 0; i < partner.size(); ++i) {
+        error += std::norm(v[i] - std::conj(v[partner[i]]));
+        scale += std::norm(v[i]);
+    }
+    return error <= kRealBlochDefect2 * scale;
 }
 
-// ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
-
-void apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                 std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
-                 const auto& offset) {
-    int ng = ws.n_g, nr = ws.nr;
-
-    // Step 1: IFFT ψ(G) → ψ(r)  (c2c backward)
-    std::memset(work_buf, 0, sizeof(fftw_complex) * nr);
-    for (int mode = 0; mode < ng; ++mode) {
-        auto& value = work_buf[offset(mode)];
-        value[0] = psi_g[mode].real();
-        value[1] = psi_g[mode].imag();
-    }
-    ws.fft->c2c_bwd(work_buf); // now work_buf = ψ(r)
-
-    // Step 2: ψ(r) *= V_eff(r)
-    for (int i = 0; i < nr; ++i) {
-        AccReal V = ws.V_eff_r[i];
-        work_buf[i][0] *= V;
-        work_buf[i][1] *= V;
-    }
-
-    // Step 3: FFT V_eff(r)·ψ(r) → (Vψ)(G)  (c2c forward)
-    ws.fft->c2c_fwd(work_buf); // now work_buf = FFT[V_eff·ψ]
-
-    // QE: tgwave_r2g divides by N. FFTW c2c_fwd does not → divide by N.
-    // This gives the correct off-diagonal V_eff for density development.
-    AccReal inv_N = AccReal(1) / AccReal(nr);
-    for (int mode = 0; mode < ng; ++mode) {
-        const auto& value = work_buf[offset(mode)];
-        Hpsi_g[mode] = std::complex<AccReal>(value[0], value[1]) * inv_N
-                       + ws.gvec->ekin[mode] * psi_g[mode];
+void project_real(Complex* v, std::span<const int> partner) {
+    for (std::size_t i = 0; i < partner.size(); ++i) {
+        const auto j = static_cast<std::size_t>(partner[i]);
+        if (i <= j) {
+            v[i] = (v[i] + std::conj(v[j])) * .5;
+            v[j] = std::conj(v[i]);
+        }
     }
 }
 
-void add_nonlocal(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                  std::complex<AccReal>* Hpsi_g) {
+} // namespace
+
+namespace {
+
+// Check Cartesian q too. A displaced sphere may share Γ's integer support.
+std::vector<int> conjugate_indices(const PWWorkspace& ws) {
+    auto partner = reflected_modes(ws);
+    if (partner.empty())
+        return {};
+    const auto& g = *ws.gvec;
     const int ng = ws.n_g;
+    for (int i = 0; i < ng; ++i) {
+        const int j = partner[i];
+        if (std::abs(g.ekin[i] - g.ekin[j]) > kReflectionTolerance)
+            return {};
+        for (int axis = 0; axis < 3; ++axis)
+            if (std::abs(g.g[i][axis] + g.g[j][axis] + 2 * g.kvec[axis])
+                > kReflectionTolerance)
+                return {};
+    }
+    for (const auto& atom : ws.kb_proj)
+        for (const auto& p : atom) {
+            if (p.beta_G.dimension() != 2 || p.beta_G.shape()[1] != g.g.size())
+                return {};
+            for (std::size_t m = 0; m < p.beta_G.shape()[0]; ++m)
+                if (!real_bloch(p.beta_G.data() + m * ng, partner))
+                    return {};
+        }
+    return partner;
+}
+
+/// FFT workers for the local part of H·V: one nr-point scratch grid each.
+/// Small grids, grids whose per-worker slices would lose FFTW's SIMD
+/// alignment, and calls from inside a parallel region stay serial.
+int fft_workers(int bands, int nr) {
+#ifdef _OPENMP
+    if (nr >= 2048 && nr % 4 == 0 && !omp_in_parallel())
+        return std::max(1, std::min(bands, omp_get_max_threads()));
+#endif
+    return 1;
+}
+
+/// The calling worker's slice of a workers·nr scratch buffer.
+fftw_complex* worker_grid(fftw_complex* work_buf, int nr) {
+#ifdef _OPENMP
+    return work_buf + static_cast<std::size_t>(omp_get_thread_num()) * nr;
+#else
+    (void)nr;
+    return work_buf;
+#endif
+}
+
+void apply_hamiltonian(const PWWorkspace& ws,
+                       const std::complex<AccReal>* psi_g,
+                       std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
+                       int columns, const WaveFFT& fft,
+                       std::span<const int> partner = {}, int workers = 1) {
+    const int ng = ws.n_g, nr = ws.nr;
+    // The real scalar local operator commutes with Bloch conjugation J.
+    // Use the second output as scratch for a+i b, then split y and Jy.
+    const int pairs = partner.empty() ? 0 : columns / 2;
+    (void)workers; // only read by the OpenMP clauses
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && pairs > 1)
+#endif
+    for (int pair = 0; pair < pairs; ++pair) {
+        const int band = 2 * pair;
+        const auto* a = psi_g + band * ng;
+        auto* y = Hpsi_g + band * ng;
+        auto* packed = y + ng;
+        for (int i = 0; i < ng; ++i)
+            packed[i] = a[i] + Complex(-a[ng + i].imag(), a[ng + i].real());
+        fft.apply_local(ws, packed, y, worker_grid(work_buf, nr));
+        for (int i = 0; i < ng; ++i) {
+            const int j = partner[i];
+            if (i > j)
+                continue;
+            const Complex u = (y[i] + std::conj(y[j])) * .5;
+            const Complex v = (y[i] - std::conj(y[j])) * Complex(0, -.5);
+            y[i] = u;
+            y[j] = std::conj(u);
+            packed[i] = v;
+            packed[j] = std::conj(v);
+        }
+    }
+    const int singles = columns - 2 * pairs;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && singles > 1)
+#endif
+    for (int single = 0; single < singles; ++single) {
+        const int band = 2 * pairs + single;
+        fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng,
+                        worker_grid(work_buf, nr));
+    }
+
+    // For J-real columns the imaginary terms cancel in pairs. Interleaved
+    // real and imaginary parts already form the 2G-row real matrix.
+    const auto gemm = partner.empty() ? zgemm_ : dgemm_;
+    const char* adjoint = partner.empty() ? "C" : "T";
+    const int rows = partner.empty() ? ng : 2 * ng;
+    constexpr int block = 8;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    std::array<double, 2 * 5 * block> overlaps;
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
@@ -94,21 +184,19 @@ void add_nonlocal(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
-            std::array<std::complex<AccReal>, 5> c_lm{};
-            const auto* beta = projector.beta_G.data();
-            // The m-major table is an ng-by-nm column-major B matrix:
-            // c = B†ψ, then Hψ += D Bc, without packing or another table.
-            using Index = xt::blas_index_t;
-            const Index rows = static_cast<Index>(ng);
-            const Index columns = static_cast<Index>(nm);
-            const std::complex<AccReal> one(1, 0), zero(0, 0);
-            cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::ConjTrans, rows,
-                                 columns, one, beta, rows, psi_g, Index(1),
-                                 zero, c_lm.data(), Index(1));
-            cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::NoTrans, rows,
-                                 columns, std::complex<AccReal>(D, 0), beta,
-                                 rows, c_lm.data(), Index(1), one, Hpsi_g,
-                                 Index(1));
+            const auto* beta =
+                reinterpret_cast<const double*>(projector.beta_G.data());
+            const double scale[] = {D, 0};
+            for (int first = 0; first < columns; first += block) {
+                const int count = std::min(block, columns - first);
+                const auto offset = static_cast<std::size_t>(first) * ng;
+                gemm(adjoint, "N", &nm, &count, &rows, one, beta, &rows,
+                     reinterpret_cast<const double*>(psi_g + offset), &rows,
+                     zero, overlaps.data(), &nm);
+                gemm("N", "N", &rows, &count, &nm, scale, beta, &rows,
+                     overlaps.data(), &nm, one,
+                     reinterpret_cast<double*>(Hpsi_g + offset), &rows);
+            }
         }
     }
 }
@@ -117,70 +205,78 @@ void add_nonlocal(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    apply_local(ws, psi_g, hpsi_g, work_buf,
-                [&](int mode) { return grid_offset(ws, mode); });
-    add_nonlocal(ws, psi_g, hpsi_g);
+    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{});
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
-    pw_apply_h(ws, psi_g, hpsi_g, buf.data());
+    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data(), 1, WaveFFT{});
 }
 
 // ── Public interface ──
 
-static int fft_workers(int bands, int nr) {
-#ifdef _OPENMP
-    if (nr >= 2048 && nr % 4 == 0 && !omp_in_parallel())
-        return std::min(bands, omp_get_max_threads());
-#endif
-    return 1;
-}
-
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
-    if (ws.nr > 0)
+    if (ws.nr > 0) {
         work_buf_.resize(static_cast<std::size_t>(ws.nr)
                          * fft_workers(n_bands_, ws.nr));
+        wave_fft_.prepare(ws);
+    }
 }
 
-void DavidsonSolver::step(PWWorkspace& ws) {
+void DavidsonSolver::step(PWWorkspace& ws,
+                          std::vector<std::complex<AccReal>>* seeds,
+                          bool predict) {
     int ng = ws.n_g;
     int nb = n_bands_;
     int nr = ws.nr;
 
     ws.eigenvalues.resize({static_cast<std::size_t>(nb)});
 
-    // FFT work buffer for H·ψ — pre-allocated in prepare(); guard against
-    // direct low-level use that skipped prepare().
+    // FFT work buffer for H·ψ (one grid per worker) — pre-allocated in
+    // prepare(); guard against direct low-level use that skipped prepare().
     const int workers = fft_workers(nb, nr);
     if (work_buf_.size() < static_cast<std::size_t>(nr) * workers)
-        prepare(ws);
+        work_buf_.resize(static_cast<std::size_t>(nr) * workers);
     auto* work_buf = work_buf_.data();
+    wave_fft_.bind(ws);
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
     std::vector<std::complex<AccReal>> sub_vectors;
-    int n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
-                                        ws.wfc, nb, sub_vectors);
+    auto partner = conjugate_indices(ws);
+    // Only a fixed-geometry SCF predictor may omit the independent pool.
+    // Reorthogonalize the retained Ritz block and always recompute H(V).
+    int n_sub = 0;
+    if (predict && seeds && !seeds->empty() && ws.wfc.dimension() == 2
+        && ws.wfc.shape()[0] == static_cast<std::size_t>(nb)
+        && ws.wfc.shape()[1] == static_cast<std::size_t>(ng)) {
+        sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
+        n_sub = orthonormalize(sub_vectors, ng, 0, nb);
+    }
+    const bool warm = n_sub > 0 && n_sub == nb;
+    if (!warm)
+        n_sub =
+            internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
+                                    ws.wfc, nb, sub_vectors, seeds, partner);
+    // Arbitrary complex warm starts and unpaired kinetic seeds stay general.
+    for (int b = 0; b < n_sub && !partner.empty(); ++b)
+        if (!real_bloch(sub_vectors.data() + b * ng, partner))
+            partner.clear();
+    if (!partner.empty())
+        for (int b = 0; b < n_sub; ++b)
+            project_real(sub_vectors.data() + b * ng, partner);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
+    // Bound the subspace: once another expansion would exceed this many
+    // columns, restart from the current Ritz block and its cached images.
     const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
-    sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
     sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
-    std::vector<std::complex<AccReal>> H_sub_vectors(sub_vectors.size());
+    std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
     H_sub_vectors.reserve(sub_vectors.capacity());
-    int cached = 0;
+    int computed = 0;
     linalg::CplxMatrix projected;
-    std::vector<std::complex<AccReal>> residuals(
-        static_cast<std::size_t>(nb) * ng);
-    std::vector<int> active;
-    active.reserve(nb);
-    using Index = xt::blas_index_t;
-    using Complex = std::complex<AccReal>;
-    const Complex one(1, 0), zero(0, 0);
-    std::vector<Complex> overlaps(capacity);
-    std::vector<int> offsets(ng);
-    for (int mode = 0; mode < ng; ++mode)
-        offsets[mode] = grid_offset(ws, mode);
+    linalg::RealMatrix real_projected;
+    std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
+    std::vector<Complex> delta(ng);
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -188,161 +284,226 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && n_sub - cached > 1)
-#endif
-        for (int j = cached; j < n_sub; ++j) {
-            auto* scratch = work_buf;
-#ifdef _OPENMP
-            scratch += static_cast<std::size_t>(omp_get_thread_num()) * nr;
-#endif
-            apply_local(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
-                        scratch, [&](int mode) { return offsets[mode]; });
-        }
-        for (int j = cached; j < n_sub; ++j)
-            add_nonlocal(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng]);
+        const auto offset = static_cast<std::size_t>(computed) * ng;
+        apply_hamiltonian(ws, sub_vectors.data() + offset,
+                          H_sub_vectors.data() + offset, work_buf,
+                          n_sub - computed, wave_fft_, partner, workers);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
-        const std::array<std::size_t, 2> shape{static_cast<std::size_t>(n_sub),
-                                               static_cast<std::size_t>(ng)};
-        const auto V = xt::adapt(sub_vectors, shape);
-        const auto HV = xt::adapt(H_sub_vectors, shape);
-        auto block = linalg::CplxMatrix::from_shape(
-            {static_cast<std::size_t>(n_sub - cached), shape[0]});
-        cxxblas::gemm<Index>(cxxblas::ColMajor, cxxblas::ConjTrans,
-                             cxxblas::NoTrans, n_sub, n_sub - cached, ng, one,
-                             sub_vectors.data(), ng,
-                             H_sub_vectors.data() + cached * shape[1], ng,
-                             zero, block.data(), n_sub);
-        auto next = linalg::CplxMatrix::from_shape({shape[0], shape[0]});
-        for (int col = 0; col < n_sub; ++col) {
-            for (int row = 0; row <= col; ++row) {
-                const auto value = col < cached ? projected(row, col)
-                                                : block(col - cached, row);
-                next(row, col) = value;
-                next(col, row) = std::conj(value);
-            }
-            next(col, col) = {next(col, col).real(), 0};
-        }
-        projected = std::move(next);
-        cached = n_sub;
+        constexpr double one[] = {1, 0}, zero[] = {0, 0};
+        const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
+        const auto* applied =
+            reinterpret_cast<const double*>(H_sub_vectors.data());
+        const auto size = static_cast<std::size_t>(n_sub);
+        const int added = n_sub - computed;
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
-        linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
+        linalg::RealMatrix real_vecs;
+        if (partner.empty()) {
+            auto Hs = linalg::CplxMatrix::from_shape({size, size});
+            // During one solve neither H nor the old columns change. Only
+            // V† H ΔV is new. BLAS writes its columns as rows of the C++ array.
+            for (int i = 0; i < computed; ++i)
+                std::copy_n(projected.data() + i * computed, computed,
+                            Hs.data() + i * n_sub);
+            zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
+                   applied + 2 * offset, &ng, zero,
+                   reinterpret_cast<double*>(Hs.data() + computed * size),
+                   &n_sub);
+            for (int j = computed; j < n_sub; ++j) {
+                Hs(j, j) = {Hs(j, j).real(), 0};
+                for (int i = 0; i < j; ++i) {
+                    Hs(i, j) = Hs(j, i);
+                    Hs(j, i) = std::conj(Hs(i, j));
+                }
+            }
+            projected = std::move(Hs);
+            linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
+        } else {
+            // Keep V†HV real throughout. The real matrix is column-major.
+            const int rows = 2 * ng;
+            auto symmetric = linalg::RealMatrix::from_shape({size, size});
+            for (int j = 0; j < computed; ++j)
+                std::copy_n(real_projected.data() + j * computed, computed,
+                            symmetric.data() + j * n_sub);
+            dgemm_("T", "N", &n_sub, &added, &rows, one, basis, &rows,
+                   applied + 2 * offset, &rows, zero,
+                   symmetric.data() + computed * size, &n_sub);
+            for (int j = computed; j < n_sub; ++j)
+                for (int i = 0; i < j; ++i)
+                    symmetric(j, i) = symmetric(i, j);
+            real_projected = std::move(symmetric);
+            auto [values, vectors] = xt::linalg::eigh(real_projected);
+            sub_eig.assign(values.begin(), values.end());
+            real_vecs = std::move(vectors);
+        }
+        computed = n_sub;
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
-        const linalg::CplxMatrix coefficients =
-            xt::transpose(xt::view(sub_vecs, xt::all(), xt::range(0, nb)));
-        const linalg::CplxMatrix ritz = xt::linalg::dot(coefficients, V);
-        const linalg::CplxMatrix hritz = xt::linalg::dot(coefficients, HV);
+        const auto rotate = [&](const double* vectors, auto* output) {
+            if (!partner.empty()) {
+                const int rows = 2 * ng;
+                dgemm_("N", "N", &rows, &nb, &n_sub, one, vectors, &rows,
+                       real_vecs.data(), &n_sub, zero,
+                       reinterpret_cast<double*>(output), &rows);
+                return;
+            }
+            zgemm_("N", "T", &ng, &nb, &n_sub, one, vectors, &ng,
+                   reinterpret_cast<const double*>(sub_vecs.data()), &n_sub,
+                   zero, reinterpret_cast<double*>(output), &ng);
+        };
+        rotate(basis, ws.wfc.data());
 
         // Compute residuals and check convergence
-        active.clear();
+        rotate(applied, residuals.data());
+        std::vector<AccReal> residual_norm2(nb, 0);
         for (int b = 0; b < nb; ++b) {
-            AccReal residual_norm2 = 0;
             // R = H·ψ - ε·ψ
             for (int ig = 0; ig < ng; ++ig) {
                 auto& R = residuals[b * ng + ig];
-                R = hritz(b, ig) - sub_eig[b] * ritz(b, ig);
-                residual_norm2 += std::norm(R);
+                R -= sub_eig[b] * ws.wfc(b, ig);
+                residual_norm2[b] += std::norm(R);
             }
-
-            if (!std::isfinite(residual_norm2))
+            if (!std::isfinite(residual_norm2[b]))
                 throw std::runtime_error("PW Davidson: nonfinite residual");
-            if (residual_norm2 > tolerance2)
-                active.push_back(b);
 
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
-
-            // Copy Ritz vector to wfc
-            for (int ig = 0; ig < ng; ++ig)
-                ws.wfc(b, ig) = ritz(b, ig);
         }
-        if (active.empty() || n_sub == ng || idavid + 1 == max_david)
+        const auto worst =
+            *std::max_element(residual_norm2.begin(), residual_norm2.end());
+        if (worst <= tolerance2)
+            return;
+        // Retry a poor warm start with the full seed pool, as for a stalled
+        // expansion below.
+        if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
-        if (capacity < ng
-            && n_sub + static_cast<int>(active.size()) > capacity) {
-            sub_vectors.assign(ritz.begin(), ritz.end());
-            H_sub_vectors.assign(hritz.begin(), hritz.end());
-            n_sub = cached = nb;
-            projected.fill(0);
-            for (int band = 0; band < nb; ++band)
-                projected(band, band) = sub_eig[band];
+        // Capacity restart: replace the basis by the Ritz block. Its images
+        // H(Vc) = R + εψ and its projection diag(ε) need no new H·ψ.
+        const int unconverged = static_cast<int>(
+            std::count_if(residual_norm2.begin(), residual_norm2.end(),
+                          [&](AccReal r2) { return r2 > tolerance2; }));
+        if (idavid < max_david - 1 && capacity < ng
+            && n_sub + unconverged > capacity) {
+            sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
+            H_sub_vectors.resize(static_cast<std::size_t>(nb) * ng);
+            for (int b = 0; b < nb; ++b)
+                for (int ig = 0; ig < ng; ++ig)
+                    H_sub_vectors[b * ng + ig] =
+                        residuals[b * ng + ig] + sub_eig[b] * ws.wfc(b, ig);
+            n_sub = computed = nb;
+            const std::array<std::size_t, 2> block{static_cast<std::size_t>(nb),
+                                                   static_cast<std::size_t>(nb)};
+            if (partner.empty()) {
+                projected = xt::zeros<std::complex<AccReal>>(block);
+                for (int b = 0; b < nb; ++b)
+                    projected(b, b) = sub_eig[b];
+            } else {
+                real_projected = xt::zeros<double>(block);
+                for (int b = 0; b < nb; ++b)
+                    real_projected(b, b) = sub_eig[b];
+            }
         }
 
         // Add preconditioned residuals for unconverged bands
-        for (int band : active) {
-            if (n_sub == capacity)
-                break;
+        if (idavid < max_david - 1 && n_sub < capacity) {
+            int n_added = 0;
+            constexpr int stride = 1;
+            constexpr double minus_one[] = {-1, 0};
+            std::vector<double> overlaps(2 * (size + nb));
+            for (int b = 0; b < nb && n_sub < capacity; ++b) {
+                // Converged band: appending its residual would only
+                // inject rounding noise into the subspace.
+                if (residual_norm2[b] <= tolerance2)
+                    continue;
 
-            // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
-            // the T(G) ≈ ε crossing from amplifying residual noise by
-            // orders of magnitude (the preconditioner only needs to be
-            // roughly right for Davidson to converge).
-            auto* delta = residuals.data()
-                          + static_cast<std::size_t>(band) * ng;
-            AccReal eps = sub_eig[band];
-            for (int ig = 0; ig < ng; ++ig) {
-                AccReal denom = ws.gvec->ekin[ig] - eps;
-                // Damp near-degenerate contributions
-                AccReal damp = std::abs(denom);
-                if (damp < AccReal(1e-2))
-                    denom = (denom >= 0 ? AccReal(1e-2) : AccReal(-1e-2));
-                delta[ig] = -delta[ig] / denom;
+                // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
+                // the T(G) ≈ ε crossing from amplifying residual noise by
+                // orders of magnitude (the preconditioner only needs to be
+                // roughly right for Davidson to converge).
+                AccReal eps = sub_eig[b];
+                for (int ig = 0; ig < ng; ++ig) {
+                    AccReal denom = ws.gvec->ekin[ig] - eps;
+                    // Damp near-degenerate contributions
+                    AccReal damp = std::abs(denom);
+                    if (damp < AccReal(1e-2))
+                        denom = (denom >= 0 ? AccReal(1e-2) : AccReal(-1e-2));
+                    delta[ig] = -residuals[b * ng + ig] / denom;
+                }
+
+                // Normalize first so the drop threshold below is
+                // scale-free, then orthogonalize with TWO Gram-Schmidt
+                // passes ("twice is enough"): a single pass loses
+                // orthogonality once the subspace is large, and the
+                // standard Rayleigh-Ritz then drifts unboundedly below
+                // the true eigenvalues.
+                const auto project = [&]() {
+                    AccReal pre_norm = 0;
+                    for (int ig = 0; ig < ng; ++ig)
+                        pre_norm += std::norm(delta[ig]);
+                    if (pre_norm == AccReal(0))
+                        return AccReal(0);
+                    AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
+                    for (int ig = 0; ig < ng; ++ig)
+                        delta[ig] *= inv_pre;
+                    const auto* columns =
+                        reinterpret_cast<const double*>(sub_vectors.data());
+                    auto* correction = reinterpret_cast<double*>(delta.data());
+                    const int rows = partner.empty() ? ng : 2 * ng;
+                    const auto gemv = partner.empty() ? zgemv_ : dgemv_;
+                    const char* adjoint = partner.empty() ? "C" : "T";
+                    for (int pass = 0; pass < 2; ++pass) {
+                        gemv(adjoint, &rows, &n_sub, one, columns, &rows,
+                             correction, &stride, zero, overlaps.data(),
+                             &stride);
+                        gemv("N", &rows, &n_sub, minus_one, columns, &rows,
+                             overlaps.data(), &stride, one, correction,
+                             &stride);
+                    }
+
+                    // Remove antisymmetric roundoff before normalizing tiny
+                    // corrections. This commutes with the two projections off
+                    // the J-invariant basis above.
+                    project_real(delta.data(), partner);
+                    AccReal delta_norm = 0;
+                    for (int ig = 0; ig < ng; ++ig)
+                        delta_norm += std::norm(delta[ig]);
+                    return delta_norm;
+                };
+                AccReal delta_norm = project();
+                if (delta_norm < kNullCorrection2) {
+                    // For H=T the inverse diagonal sends R straight back to
+                    // the Ritz vector. Recover the missing direction from R.
+                    std::copy_n(residuals.data() + b * ng, ng, delta.data());
+                    delta_norm = project();
+                }
+                if (delta_norm < kNullCorrection2)
+                    continue;
+                AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
+                for (int ig = 0; ig < ng; ++ig)
+                    delta[ig] *= inv_norm;
+
+                // Add to subspace — grow the storage BEFORE writing the
+                // new column. (The historical PW_Davidson wrote slot
+                // n_sub first and resized afterwards: a heap-buffer
+                // overflow of one full column per expansion, latent
+                // until the allocator layout exposed it.)
+                int j = n_sub++;
+                sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
+                H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
+                for (int ig = 0; ig < ng; ++ig)
+                    sub_vectors[j * ng + ig] = delta[ig];
+                ++n_added;
             }
-
-            // Normalize first so the drop threshold below is
-            // scale-free, then orthogonalize with TWO Gram-Schmidt
-            // passes ("twice is enough"): a single pass loses
-            // orthogonality once the subspace is large, and the
-            // standard Rayleigh-Ritz then drifts unboundedly below
-            // the true eigenvalues.
-            AccReal pre_norm = 0;
-            for (int ig = 0; ig < ng; ++ig)
-                pre_norm += std::norm(delta[ig]);
-            if (pre_norm < AccReal(1e-24))
-                continue;
-            AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
-            for (int ig = 0; ig < ng; ++ig)
-                delta[ig] *= inv_pre;
-            for (int pass = 0; pass < 2; ++pass) {
-                cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::ConjTrans,
-                                     ng, n_sub, one, sub_vectors.data(), ng,
-                                     delta, 1, zero, overlaps.data(), 1);
-                cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::NoTrans, ng,
-                                     n_sub, -one, sub_vectors.data(), ng,
-                                     overlaps.data(), 1, one, delta, 1);
-            }
-
-            // Drop only true rounding-level remainders (the 2-pass
-            // CGS makes small-but-genuine new directions accurate).
-            AccReal delta_norm = 0;
-            for (int ig = 0; ig < ng; ++ig)
-                delta_norm += std::norm(delta[ig]);
-            if (delta_norm < AccReal(1e-24))
-                continue;
-            AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
-            for (int ig = 0; ig < ng; ++ig)
-                delta[ig] *= inv_norm;
-
-            // Add to subspace — grow the storage BEFORE writing the
-            // new column. (The historical PW_Davidson wrote slot
-            // n_sub first and resized afterwards: a heap-buffer
-            // overflow of one full column per expansion, latent
-            // until the allocator layout exposed it.)
-            int j = n_sub++;
-            sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
-            H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
-            for (int ig = 0; ig < ng; ++ig)
-                sub_vectors[j * ng + ig] = delta[ig];
+            if (n_added == 0)
+                break; // all bands converged / spanned — done
         }
-        if (n_sub == cached)
-            break;
     }
+    if (warm)
+        step(ws, seeds, false);
 }
 
 } // namespace internal

@@ -20,6 +20,8 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <array>
+#include <complex>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -32,7 +34,7 @@ namespace internal {
 ///
 /// FFTs ρ(G) → ρ(r), evaluates the XC functional pointwise (with spectral
 /// density gradients for GGA), then FFTs V_xc(r) → V_xc(G).
-/// Private quadrature uses 3/2 padding for LDA and 3x padding for GGA,
+/// Automatic quadrature uses 3/2 padding for LDA and 3x padding for GGA,
 /// with the weighted adjoint Fourier projection back to the unchanged density
 /// G-sphere. These fixed integration grids reduce nonlinear quadrature aliasing;
 /// they are not a universal error bound for every density. Scratch is
@@ -44,10 +46,18 @@ class XCBuilder {
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);
 
+    /// @brief Quadrature grid of a restricted GGA step: `full` (the padded
+    ///        GGA grid) or `predictor` (the smaller LDA grid, for
+    ///        non-accepting SCF predictor sweeps only).
+    enum class Quadrature { full, predictor };
+
     /// @brief Compute coarse `ws.V_xc_r`, `ws.E_xc`, and `ws.V_xc_G`.
     /// @param ws Plane-wave workspace [ρ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (`LSDA` = local; `PBE` = true GGA).
-    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    /// @param quadrature Only non-accepting SCF predictors may use the
+    /// smaller LDA grid for GGA. The functional and gradients are unchanged.
+    void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+              Quadrature quadrature = Quadrature::full);
 
     /// @brief Collinear spin XC from `ws.rho_spin_G[0/1]`.
     ///        Writes `V_xc_spin_G`, `E_xc`, and `e_xc_int_spin`.
@@ -77,9 +87,11 @@ class XCBuilder {
 
   private:
     std::array<AccReal, 6> virial_ha_{};
-    /// Shape-only plan; physical G vectors and cell volume are read each call.
-    std::unique_ptr<FFTPlan3D> local_quadrature_fft_;
-    std::unique_ptr<FFTPlan3D> gradient_quadrature_fft_;
+    /// Shape-only pruned plans: only density-sphere modes enter or leave a
+    /// quadrature grid, so the y/z passes skip empty columns and sticks.
+    /// Physical G vectors and cell volume are read each call.
+    std::unique_ptr<PrunedFFT3D> local_quadrature_fft_;
+    std::unique_ptr<PrunedFFT3D> gradient_quadrature_fft_;
     FFTWBuffer<AccReal> restricted_vxc_r_;
     void check_prepared(const PWWorkspace& ws) const;
     void project_to_base(const PWWorkspace& ws,
@@ -99,6 +111,7 @@ class XCBuilder {
     std::array<xt::xarray<std::complex<AccReal>>, 2> response_potential_G_;
     std::array<FFTWBuffer<fftw_complex>, 4> field_half_;
     FFTWBuffer<AccReal> rho_r_;
+    FFTWBuffer<AccReal> point_energy_; // per-point e_xc before the sum
     // GGA scratch (sized in prepare; unused for pure LDA).
     // Restricted step + spin-up channel of step_spin reuse these three.
     FFTWBuffer<AccReal> grad_x_;
@@ -119,6 +132,57 @@ class XCBuilder {
     FFTWBuffer<AccReal> flux_dn_x_;
     FFTWBuffer<AccReal> flux_dn_y_;
     FFTWBuffer<AccReal> flux_dn_z_;
+};
+
+/// @brief Smaller-grid PBE predictor for the non-accepting sweeps of a
+///        restricted smeared SCF.
+///
+/// While bands are still solved loosely, PBE is evaluated on the LDA
+/// quadrature grid (XCBuilder::Quadrature::predictor). Once the unmixed
+/// density residual reaches kAnchorResidual, the full-minus-predictor energy
+/// is linearized at that density: the step evaluates both grids, keeps the
+/// full result, and stores ΔE₀ = E_full − E_pred − Ω Σ_G ρ*(G) ΔV(G) and
+/// ΔV = V_full − V_pred. Later predictor steps add ΔE₀ + Ω Σ_G ρ* ΔV and ΔV,
+/// exact at the anchoring density and first-order accurate near it. The
+/// predictor switches off for good once the band solve reaches its final
+/// target or half the SCF budget is spent; the SCF test rejects any sweep
+/// that ran it, so it changes the path to convergence, never the result.
+class XcPredictor {
+  public:
+    /// @brief Unmixed density L2 residual below which the correction is
+    ///        anchored (dimensionless). Policy: the linearization error is
+    ///        second order in the density change after anchoring.
+    static constexpr AccReal kAnchorResidual = AccReal(1e-7);
+
+    /// @brief Start a predictor for one SCF run.
+    /// @param enabled Whether predictor sweeps are admitted (PBE only, no
+    ///        user stage or criterion that could accept an iterate).
+    /// @param max_iter SCF iteration budget; the predictor stops at
+    ///        max_iter / 2 to reserve the rest for full-grid refinement.
+    XcPredictor(bool enabled, int max_iter);
+
+    /// @brief Whether the next XC step runs on the predictor grid.
+    /// @return true while predictor sweeps remain admitted.
+    bool active() const noexcept { return active_; }
+
+    /// @brief Fill ws.V_xc_G, ws.V_xc_r and ws.E_xc for the current density.
+    /// @param builder Prepared XC builder for `ws`.
+    /// @param ws Workspace with rho_G and omega [Bohr³].
+    /// @param xc Functional (restricted).
+    void step(XCBuilder& builder, PWWorkspace& ws, cpu::xc::XCType xc);
+
+    /// @brief Update the schedule after one SCF iteration.
+    /// @param iteration Zero-based index of the iteration just finished.
+    /// @param residual Its unmixed density L2 residual (dimensionless).
+    /// @param final_bands Whether the next band solve uses the final target.
+    void advance(int iteration, AccReal residual, bool final_bands);
+
+  private:
+    bool active_;
+    int stop_iteration_;
+    bool anchor_ = false;
+    std::vector<std::complex<AccReal>> delta_v_;
+    AccReal energy_offset_ = 0;
 };
 
 } // namespace internal

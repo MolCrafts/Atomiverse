@@ -250,15 +250,17 @@ struct GpwResult {
 ///
 /// Frame in / Frame out, same shape as `cpu::scf::RHF`:
 ///
-/// ```cpp
-/// cpu::gpw::GpwDft dft{{{molrs::Element::H,
-///                        cpu::gpw::GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH"),
-///                        cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
-///                      /*cutoff_ry=*/280.0, cpu::xc::XCType::PADE};
+/// @code{.cpp}
+/// const auto element = molrs::Element::H;
+/// std::vector<cpu::gpw::Kind> kinds;
+/// kinds.emplace_back(element,
+///                    cpu::gpw::GaussianBasis(element, "DZVP-MOLOPT-SR-GTH"),
+///                    cpu::gpw::GthPotential(element, "GTH-PADE-q1"));
+/// cpu::gpw::GpwDft dft(kinds, /*cutoff_ry=*/280.0, cpu::xc::XCType::PADE);
 /// dft.build(frame);                  // fail-fast validation
 /// dft.run(frame);                    // eV on frame.meta[kEnergy]
 /// dft.forces(frame);                 // eV/Å on kAtom_f*, eV on kEnergy
-/// ```
+/// @endcode
 ///
 /// Geometry (positions [Å], Z in `kAtom_atomic_number`, orthorhombic `box`) comes from
 /// the Frame; per-element basis + GTH from `kinds`; algorithm parameters are
