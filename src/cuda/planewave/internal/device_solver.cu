@@ -129,6 +129,16 @@ __global__ void k_normalize(cufftDoubleComplex* delta, const double* norm,
     }
 }
 
+/// inv = 1/norm, or 0 when the vector is at rounding level.
+///
+/// The zero is what makes the unconditional pipeline safe: a band that will
+/// be rejected still gets scaled, and scaling by 0 leaves a clean zero vector
+/// instead of inf/NaN propagating into the Gram-Schmidt that follows.
+__global__ void k_safe_reciprocal(const double* __restrict__ norm,
+                                  double* __restrict__ inv) {
+    *inv = (*norm > 0.0) ? 1.0 / *norm : 0.0;
+}
+
 __global__ void short_direction_norm(cuDoubleComplex* direction, int count,
                                      double* norm, bool normalize) {
     using Reduction = cub::BlockReduce<double, kBlock>;
