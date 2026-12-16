@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #include <algorithm>
@@ -119,15 +120,15 @@ void NcPotentialData::validate() const {
         throw std::invalid_argument("NC potential: provide a valid atomic "
                                     "number and integral valence in [1,Z]");
     validate_radial_mesh();
-    if (l_max < 0 || l_max > 2)
+    if (l_max < 0 || l_max > kMaxProjectorAngular)
         throw std::invalid_argument(
-            "NC potential: scalar angular momenta l<=2 are supported");
+            "NC potential: scalar angular momenta l<=3 are supported");
     if (v_loc.size() != r.size())
         throw std::invalid_argument(
             "NC potential: local samples must match the radial mesh");
     require_finite(v_loc, "NC potential: local samples must be finite");
     for (const auto& projector : kb) {
-        if (projector.l < 0 || projector.l > 2 || projector.l > l_max)
+        if (projector.l < 0 || projector.l > l_max)
             throw std::invalid_argument(
                 "NC potential: unsupported projector angular momentum");
         if (projector.radial_points < 3
@@ -184,6 +185,16 @@ void NcPotentialData::validate_radial_mesh() const {
             throw std::invalid_argument("NC potential: radius must be finite, "
                                         "nonnegative and increasing; Jacobian "
                                         "must be finite and positive");
+}
+
+std::size_t NcPotentialData::cutoff_points() const {
+    const auto beyond =
+        std::upper_bound(r.begin(), r.end(), kRadialCutoffRadius);
+    auto points =
+        std::min(r.size(), static_cast<std::size_t>(beyond - r.begin()) + 1);
+    if (points % 2 == 0)
+        --points;
+    return points;
 }
 
 AccReal

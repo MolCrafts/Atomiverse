@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include <algorithm>
 #include <array>
@@ -170,11 +171,11 @@ void apply_hamiltonian(const PWWorkspace& ws,
     const int rows = partner.empty() ? ng : 2 * ng;
     constexpr int block = 8;
     constexpr double one[] = {1, 0}, zero[] = {0, 0};
-    std::array<double, 2 * 5 * block> overlaps;
+    std::array<double, 2 * kMaxProjectorComponents * block> overlaps;
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
-            if (projector.l < 0 || projector.l > 2
+            if (projector.l < 0 || projector.l > kMaxProjectorAngular
                 || projector.beta_G.dimension() != 2
                 || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
                 || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))

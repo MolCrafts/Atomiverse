@@ -1,0 +1,31 @@
+&CONTROL
+ calculation='scf', prefix='si', pseudo_dir='../', outdir='./scratch',
+ tprnfor=.true., tstress=.true., verbosity='high', disk_io='none'
+/
+&SYSTEM
+ ibrav=0, nat=2, ntyp=1, ecutwfc=26, ecutrho=104, nbnd=4,
+ nr1=24, nr2=24, nr3=24, input_dft='PBE', occupations='fixed',
+ nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, mixing_beta=0.5, electron_maxstep=200
+/
+ATOMIC_SPECIES
+Si 28.085 Si-f.upf
+CELL_PARAMETERS bohr
+0.12 5.02 5.18
+5.19 -0.09 5.07
+5.04 5.13 0.16
+ATOMIC_POSITIONS bohr
+Si 0 0 0
+Si 2.84 2.39 2.65
+K_POINTS crystal
+8
+0 0 0 0.125
+0 0 0.5 0.125
+0 0.5 0 0.125
+0 0.5 0.5 0.125
+0.5 0 0 0.125
+0.5 0 0.5 0.125
+0.5 0.5 0 0.125
+0.5 0.5 0.5 0.125

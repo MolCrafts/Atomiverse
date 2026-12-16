@@ -517,7 +517,7 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
 TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
     using Cx = std::complex<AccReal>;
     const auto original = pwt::gaussian_kb();
-    for (int l = 0; l <= 2; ++l) {
+    for (int l = 0; l <= 3; ++l) {
         auto data = original.upf;
         data.kb.resize(1);
         data.kb[0].l = l;
@@ -595,7 +595,8 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
                     const double legendre =
                         l == 0   ? 1
                         : l == 1 ? cosine
-                                 : .5 * (3 * cosine * cosine - 1);
+                        : l == 2 ? .5 * (3 * cosine * cosine - 1)
+                                 : .5 * cosine * (5 * cosine * cosine - 3);
                     const double radial =
                         strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre
                         * pwt::gaussian_radial(l, alpha, q.norm())
@@ -625,7 +626,7 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
     for (bool nonzero_k : {false, true}) {
         const auto g = modes(nonzero_k);
         const auto c = wave(g);
-        const auto original = potential(1, nonzero_k);
+        const auto original = potential(1, nonzero_k, 3);
         PWSetup ref;
         PWWorkspace ref_ws;
         prepare(ref, ref_ws, original, g, c);
@@ -639,7 +640,7 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
         for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)}) {
             SCOPED_TRACE(::testing::Message()
                          << "k=" << nonzero_k << " scale=" << scale);
-            const auto d = potential(scale, nonzero_k);
+            const auto d = potential(scale, nonzero_k, 3);
             PWSetup p;
             PWWorkspace p_ws;
             prepare(p, p_ws, d, g, c);

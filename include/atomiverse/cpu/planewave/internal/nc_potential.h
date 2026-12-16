@@ -31,6 +31,17 @@ using NcProviders = std::span<
 NcComposition assign_nc_species(const cpu::Frame& frame,
                                 NcProviders potentials);
 
+/// @brief Radius beyond which the local and core-charge transforms drop
+///        radial samples [Bohr].
+///
+/// QE 7.6 `Modules/read_pseudo.f90` `readpp`: `rcut = 10.0`; the integration
+/// prefix `msh` ends at the first mesh point beyond it and is made odd for
+/// Simpson (`msh = 2*((msh+1)/2) - 1`). `upflib/vloc_mod.f90` `init_tab_vloc`
+/// (including its G = 0 term) and `upflib/rhoc_mod.f90` integrate that
+/// prefix only; the long numerical tail of a UPF local potential otherwise
+/// shifts the energy by ~1e-5 Ha.
+inline constexpr AccReal kRadialCutoffRadius = AccReal(10);
+
 /// Physical radial data only. Fourier tables and electronic state belong to
 /// PWSetup/PWWorkspace, never to a shared potential provider.
 struct NcPotentialData {
@@ -61,6 +72,10 @@ struct NcPotentialData {
     /// Validate species, radial shapes, scalar angular channels and couplings.
     void validate() const;
     void validate_radial_mesh() const;
+    /// @brief QE's `msh`: mesh points through the first radius beyond
+    ///        kRadialCutoffRadius (all points if none), rounded down to odd.
+    /// @return Integration prefix length for local and core transforms.
+    std::size_t cutoff_points() const;
     /// QE Simpson quadrature over the full mesh or an exact prefix.
     AccReal integrate_radial(std::span<const AccReal> values) const;
 };

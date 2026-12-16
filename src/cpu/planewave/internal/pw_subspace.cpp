@@ -2,6 +2,7 @@
 /// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -27,53 +28,14 @@ struct TinyRng {
     }
 };
 
-// ── Real spherical harmonics Y_lm(Ĝ) ──
-
-AccReal y00(AccReal, AccReal, AccReal) {
-    return AccReal(1) / std::sqrt(AccReal(4.0 * M_PI));
-}
-
-void y1m(AccReal x, AccReal y, AccReal z, AccReal r, AccReal* out) {
-    AccReal n = std::sqrt(AccReal(3) / (AccReal(4.0 * M_PI)));
-    AccReal ir = (r > AccReal(1e-16)) ? AccReal(1) / r : AccReal(0);
-    out[0] = n * y * ir; // m=-1 (p_y)
-    out[1] = n * z * ir; // m=0  (p_z)
-    out[2] = n * x * ir; // m=+1 (p_x)
-}
-
-void y2m(AccReal x, AccReal y, AccReal z, AccReal r, AccReal* out) {
-    AccReal ir2 = (r > AccReal(1e-16)) ? AccReal(1) / (r * r) : AccReal(0);
-    out[0] = std::sqrt(AccReal(15) / (AccReal(4.0 * M_PI))) * x * y
-             * ir2; // m=-2 (d_xy)
-    out[1] = std::sqrt(AccReal(15) / (AccReal(4.0 * M_PI))) * y * z
-             * ir2; // m=-1 (d_yz)
-    out[2] = std::sqrt(AccReal(5) / (AccReal(16.0 * M_PI)))
-             * (AccReal(3) * z * z * ir2 - AccReal(1)); // m=0 (d_z²)
-    out[3] = std::sqrt(AccReal(15) / (AccReal(4.0 * M_PI))) * x * z
-             * ir2; // m=+1 (d_xz)
-    out[4] = std::sqrt(AccReal(15) / (AccReal(16.0 * M_PI))) * (x * x - y * y)
-             * ir2; // m=+2 (d_x²-y²)
-}
-
 } // namespace
 
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
                  AccReal* out) {
-    switch (l) {
-    case 0:
-        out[0] = y00(x, y, z);
-        break;
-    case 1:
-        y1m(x, y, z, r, out);
-        break;
-    case 2:
-        y2m(x, y, z, r, out);
-        break;
-    default:
-        for (int m = 0; m < n_m_for_l(l); ++m)
-            out[m] = 0;
-        break;
-    }
+    if (l < 0 || l > kMaxProjectorAngular)
+        reject_projector_angular();
+    for (int m = 0; m < n_m_for_l(l); ++m)
+        out[m] = real_spherical_harmonic(l, m, x, y, z, r);
 }
 
 void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs,
@@ -337,20 +299,16 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                                 std::complex<AccReal>(0, 0);
                             continue;
                         }
-                        // i^l factor (QE: lphase = (0,1)^l)
-                        std::complex<AccReal> il(1, 0);
-                        if (l == 1)
-                            il = std::complex<AccReal>(0, 1);
-                        else if (l == 2)
-                            il = std::complex<AccReal>(-1, 0);
-                        // Y_lm(Ĝ)
-                        std::vector<AccReal> ylm(nm);
-                        compute_ylm(Gx, Gy, Gz, Gr, l, ylm.data());
+                        // i^l = conj((−i)^l) (QE: lphase = (0,1)^l)
+                        const auto phase_l = minus_i_power(l);
+                        const std::complex<AccReal> il(phase_l.re, -phase_l.im);
+                        const AccReal ylm =
+                            real_spherical_harmonic(l, m, Gx, Gy, Gz, Gr);
                         // Structure factor S(G) = exp(-iG·R)
                         AccReal phase = Gx * ax + Gy * ay + Gz * az;
                         std::complex<AccReal> S(std::cos(phase),
                                                 -std::sin(phase));
-                        sub_vectors[j * ng + ig] = il * ylm[m] * chi * S;
+                        sub_vectors[j * ng + ig] = il * ylm * chi * S;
                     }
                     // QE startingwfc='atomic+random': add random perturbation
                     // (deterministic per state index — see TinyRng).

@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/response_mixer.h"
@@ -139,11 +140,8 @@ void apply_mult_potential(const PWWorkspace& ws, const AccReal* vr,
 }
 
 std::complex<AccReal> im_l_factor(int l) {
-    if (l == 1)
-        return {0, -1};
-    if (l == 2)
-        return {-1, 0};
-    return {1, 0};
+    const auto phase = minus_i_power(l); // (−i)^l, throws for l > 3
+    return {phase.re, phase.im};
 }
 
 /// Per-(band, atom, projector, m) KB contraction bundle on the bound

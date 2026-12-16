@@ -438,7 +438,7 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
     for (bool nonzero_k : {false, true}) {
         const auto g = modes(nonzero_k);
         const auto c = wave(g);
-        const auto original = potential(1, nonzero_k);
+        const auto original = potential(1, nonzero_k, 3);
         PWSetup ref;
         PWWorkspace ref_ws;
         prepare(ref, ref_ws, original, g, c);
@@ -451,7 +451,7 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling) {
         for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)}) {
             SCOPED_TRACE(::testing::Message()
                          << "k=" << nonzero_k << " scale=" << scale);
-            const auto d = potential(scale, nonzero_k);
+            const auto d = potential(scale, nonzero_k, 3);
             PWSetup p;
             PWWorkspace p_ws;
             prepare(p, p_ws, d, g, c);

@@ -11,6 +11,7 @@
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
@@ -575,40 +576,6 @@ __global__ void k_precondition(cufftDoubleComplex* __restrict__ r,
     }
 }
 
-// Real spherical harmonics for one (l, m), matching
-// cpu::pw::internal::compute_ylm exactly.
-__device__ double ylm_single(int l, int m, double x, double y, double z,
-                             double r) {
-    constexpr double four_pi = 4.0 * M_PI;
-    if (l == 0)
-        return 1.0 / sqrt(four_pi);
-    if (l == 1) {
-        double n = sqrt(3.0 / four_pi);
-        double ir = (r > 1e-16) ? 1.0 / r : 0.0;
-        if (m == 0)
-            return n * y * ir; // p_y
-        if (m == 1)
-            return n * z * ir; // p_z
-        return n * x * ir;     // p_x
-    }
-    if (l == 2) {
-        double ir2 = (r > 1e-16) ? 1.0 / (r * r) : 0.0;
-        switch (m) {
-        case 0:
-            return sqrt(15.0 / four_pi) * x * y * ir2; // d_xy
-        case 1:
-            return sqrt(15.0 / four_pi) * y * z * ir2; // d_yz
-        case 2:
-            return sqrt(5.0 / (4.0 * four_pi)) * (3.0 * z * z * ir2 - 1.0);
-        case 3:
-            return sqrt(15.0 / four_pi) * x * z * ir2; // d_xz
-        default:
-            return sqrt(15.0 / (4.0 * four_pi)) * (x * x - y * y) * ir2;
-        }
-    }
-    return 0.0;
-}
-
 /// β_{j}(G_i) = (4π/√Ω)·(−i)^l·Y_lm(Ĝ)·f_l(G)·exp(−iG·R_a), column-major
 /// (ng × ncol). Zero outside the radial table. Retain every nonzero amplitude.
 __global__ void
@@ -629,14 +596,14 @@ k_build_beta(const double* __restrict__ gx, const double* __restrict__ gy,
     if (fl != 0.0) {
         double Gx = gx[i], Gy = gy[i], Gz = gz[i];
         double Gr = sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
-        int l = col_l[j];
-        double y = ylm_single(l, col_m[j], Gx, Gy, Gz, Gr);
+        const int l = col_l[j];
+        const double y = cpu::pw::internal::real_spherical_harmonic(
+            l, col_m[j], Gx, Gy, Gz, Gr);
         double phase = Gx * col_pos[3 * j] + Gy * col_pos[3 * j + 1]
                        + Gz * col_pos[3 * j + 2];
         double c = cos(phase), s = sin(phase);
-        // (−i)^l for l ≤ 2: 1, −i, −1
-        double re_il = (l == 0) ? 1.0 : (l == 1 ? 0.0 : -1.0);
-        double im_il = (l == 1) ? -1.0 : 0.0;
+        const auto il = cpu::pw::internal::minus_i_power(l);
+        const double re_il = il.re, im_il = il.im;
         // im_l · exp(−i·phase) = (re_il + i·im_il)(c − i·s)
         double pr = re_il * c + im_il * s;
         double pi = im_il * c - re_il * s;

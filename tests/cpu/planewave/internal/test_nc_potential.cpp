@@ -37,6 +37,9 @@ TEST(NcPotentialData, ConstructorSnapshotsRadialDataAndSamplesOneLocalBatch) {
     EXPECT_DOUBLE_EQ(snapshot.kb[0].beta[1], .5);
     EXPECT_DOUBLE_EQ(snapshot.r[1], .5);
     EXPECT_DOUBLE_EQ(snapshot.d_ij[0], .4);
+    SampledNc cubic;
+    cubic.projector[0].l = 3;
+    EXPECT_EQ(NcPotentialData{cubic}.l_max, 3);
 }
 
 TEST(NcPotentialData, ConstructorSamplesUpfLocalPotentialOnItsOwnMesh) {
@@ -62,7 +65,7 @@ TEST(NcPotentialData, ConstructorRejectsInvalidViewsBeforeLocalCallback) {
     EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
     EXPECT_EQ(provider.local_calls, 0);
     provider.val = 2;
-    provider.projector[0].l = 3;
+    provider.projector[0].l = 4;
     EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
     provider.projector[0].l = 0;
     provider.coupling[0] = std::numeric_limits<double>::quiet_NaN();
@@ -72,6 +75,20 @@ TEST(NcPotentialData, ConstructorRejectsInvalidViewsBeforeLocalCallback) {
     provider.incomplete = true;
     EXPECT_THROW(NcPotentialData{provider}, std::runtime_error);
     EXPECT_EQ(provider.local_calls, 1);
+}
+
+TEST(NcPotentialData, CutoffPointsEndsBeyondTenBohrRoundedDownToOdd) {
+    // QE readpp msh: 1-based index of the first r > 10 Bohr, made odd.
+    NcPotentialData data;
+    for (double r : {0., 4., 8., 9.5, 10., 10.5, 12., 14., 16.})
+        data.r.push_back(r);
+    EXPECT_EQ(data.cutoff_points(), 5u); // first r > 10 is point 6 -> 5
+    data.r = {0, 4, 8, 10.5, 12};        // point 4 -> 3
+    EXPECT_EQ(data.cutoff_points(), 3u);
+    data.r = {0, 1, 2, 3, 4, 5}; // no point beyond: mesh, rounded
+    EXPECT_EQ(data.cutoff_points(), 5u);
+    data.r = {0, 1, 2, 3, 4, 5, 6};
+    EXPECT_EQ(data.cutoff_points(), 7u);
 }
 
 TEST(NcPotentialData, IntegrateRadialUsesJacobianAndEvenEndpointCorrection) {

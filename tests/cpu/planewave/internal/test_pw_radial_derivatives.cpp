@@ -18,7 +18,7 @@ using namespace ATV::cpu::pw::internal;
 namespace {
 constexpr double pi = 3.1415926535897932384626433832795;
 
-// Independent spherical Bessel reference j_l(x) / x^l for l <= 3, so the
+// Independent spherical Bessel reference j_l(x) / x^l for l <= 4, so the
 // test does not lean on std::sph_bessel (absent from Apple libc++) or on the
 // in-tree regularized_bessel_jet it checks. Small x uses the ascending
 // series (Abramowitz & Stegun 10.1.2), which has no cancellation; larger x
@@ -50,8 +50,12 @@ double reference_bessel_over_xl(int l, double x) {
     case 3:
         j = (15 / (x2 * x) - 6 / x) * s / x - (15 / x2 - 1) * c / x;
         break;
+    case 4:
+        j = (105 / (x2 * x2) - 45 / x2 + 1) * s / x
+            - (105 / (x2 * x) - 10 / x) * c / x;
+        break;
     default:
-        ADD_FAILURE() << "reference Bessel implemented for l <= 3 only";
+        ADD_FAILURE() << "reference Bessel implemented for l <= 4 only";
     }
     return j / std::pow(x, l);
 }
@@ -66,8 +70,8 @@ double gaussian_regular(int l, double alpha, double q) {
     return std::sqrt(pi) / (std::pow(2., l + 2) * std::pow(alpha, l + 1.5))
            * std::exp(-q * q / (4 * alpha));
 }
-std::array<double, 5> exact_projector(int l, double alpha, const Vec3& q) {
-    std::array<double, 5> out{};
+std::array<double, 7> exact_projector(int l, double alpha, const Vec3& q) {
+    std::array<double, 7> out{};
     const double norm = q.norm();
     if (norm == 0) {
         if (l == 0)
@@ -81,8 +85,11 @@ std::array<double, 5> exact_projector(int l, double alpha, const Vec3& q) {
 }
 TEST(PwRadialDerivatives,
      RegularizedBesselJetMatchesIndependentSpecialFunctions) {
-    for (int l = 0; l <= 2; ++l) {
-        const double leading = l == 0 ? 1. : l == 1 ? 1. / 3 : 1. / 15;
+    for (int l = 0; l <= 3; ++l) {
+        const double leading = l == 0   ? 1.
+                               : l == 1 ? 1. / 3
+                               : l == 2 ? 1. / 15
+                                        : 1. / 105;
         auto zero = regularized_bessel_jet(l, 0);
         EXPECT_DOUBLE_EQ(zero.value, leading);
         EXPECT_DOUBLE_EQ(zero.slope_over_x, -leading / (2 * l + 3));
@@ -98,7 +105,7 @@ TEST(PwRadialDerivatives,
 TEST(PwRadialDerivatives,
      NcProjectorRadialJetMatchesGaussianValueAndSlopeIncludingOrigin) {
     const auto data = gaussian_data();
-    for (int l = 0; l <= 2; ++l)
+    for (int l = 0; l <= 3; ++l)
         for (int j = 0; j < 2; ++j)
             for (double q : {0., 1e-12, 1e-7, 1e-3, .3, 1.7, 4.1}) {
                 const double alpha = j ? 1.1 : .7;
@@ -136,7 +143,7 @@ TEST(PwRadialDerivatives,
 TEST(PwRadialDerivatives,
      NcProjectorCartesianJetMatchesAnalyticValueAndAllDerivatives) {
     const auto data = gaussian_data();
-    for (int l = 0; l <= 2; ++l)
+    for (int l = 0; l <= 3; ++l)
         for (const Vec3 q : {Vec3{0, 0, 0}, Vec3{1e-12, -2e-12, 3e-12},
                              Vec3{.3, -.2, .4}, Vec3{1.1, .4, -.7}}) {
             const auto got = nc_projector_cartesian_jet(data, 2 * l, q);
@@ -193,9 +200,9 @@ double exact_nonlocal_energy(int strain = -1, double h = 0) {
     for (auto r : atoms) {
         if (strain >= 0)
             r = strain_vector(r, strain, h, false);
-        for (int l = 0; l <= 2; ++l) {
-            std::array<std::array<C, 5>, 2> c{};
-            const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : C{-1, 0};
+        for (int l = 0; l <= 3; ++l) {
+            std::array<std::array<C, 7>, 2> c{};
+            const C il = atv_test::planewave::minus_i_power(l);
             for (int i = 0; i < 2; ++i)
                 for (int g = 0; g < 5; ++g) {
                     auto q = modes[g];
@@ -220,10 +227,10 @@ TEST(PwRadialDerivatives,
     std::array<double, 6> w{};
     double energy = 0;
     for (const auto& r : atoms)
-        for (int l = 0; l <= 2; ++l) {
-            std::array<std::array<C, 5>, 2> c{};
-            std::array<std::array<std::array<C, 5>, 6>, 2> eta{};
-            const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : C{-1, 0};
+        for (int l = 0; l <= 3; ++l) {
+            std::array<std::array<C, 7>, 2> c{};
+            std::array<std::array<std::array<C, 7>, 6>, 2> eta{};
+            const C il = atv_test::planewave::minus_i_power(l);
             for (int i = 0; i < 2; ++i)
                 for (int g = 0; g < 5; ++g) {
                     const auto q = modes[g];
@@ -385,6 +392,21 @@ TEST(LocalFourierTable, OperatorOmitsSlopesWhenNotRequested) {
     const auto got = table(.7);
     EXPECT_EQ(got.slope, 0);
     EXPECT_NEAR(got.value, nc_vloc_fourier_value(data, .7, 64), 1e-9);
+}
+
+TEST(PwRadialDerivatives, NcVlocShortRangeJetIgnoresSamplesBeyondCutoff) {
+    auto data = gaussian_data(); // uniform mesh to 20 Bohr
+    const auto before = nc_vloc_short_range_jet(data, .7, true);
+    const auto zero = nc_vloc_fourier_jet(data, 0, 64);
+    const auto points = data.cutoff_points();
+    ASSERT_LT(points, data.r.size());
+    EXPECT_GT(data.r[points], kRadialCutoffRadius);
+    for (std::size_t i = points; i < data.r.size(); ++i)
+        data.v_loc[i] = 1e3;
+    const auto after = nc_vloc_short_range_jet(data, .7, true);
+    EXPECT_EQ(after.value, before.value);
+    EXPECT_EQ(after.slope, before.slope);
+    EXPECT_EQ(nc_vloc_fourier_jet(data, 0, 64).value, zero.value);
 }
 
 TEST(PwRadialDerivatives, NcVlocShortRangeJetIsRegularAtZero) {
