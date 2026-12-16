@@ -33,6 +33,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/internal/derivatives.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/stages/density_stage.h"
 #include "atomiverse/cpu/planewave/stages/diagonalize_stage.h"
@@ -290,6 +291,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const PWResult& last_result() const { return result_; }
 
   private:
+    friend class internal::Derivatives;
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
                    std::array<double, 6>* stress);

@@ -256,9 +256,10 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
                          std::vector<std::array<double, 3>>* forces_out,
                          std::array<double, 6>* stress_out,
                          cuda::Frame* force_target, bool* stress_kept);
-    PWResult& standalone_(const cpu::Frame& geometry,
-                          std::vector<std::array<double, 3>>* forces_out,
-                          std::array<double, 6>* stress_out);
+    friend class cpu::pw::internal::Derivatives;
+    PWResult& evaluate_(const cpu::Frame& geometry,
+                        std::vector<std::array<double, 3>>* forces_out,
+                        std::array<double, 6>* stress_out);
 
     bool built_ = false;
     PWResult result_;

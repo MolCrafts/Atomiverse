@@ -58,8 +58,8 @@ TEST(PwSetup, NcVlocToGspaceInterpolatesFourierJetValue) {
     const auto data = pwt::gaussian_nc_data();
     constexpr double omega = 64;
     GVectorList gv;
-    gv.g = {{0, 0, 0},  {.03, 0, 0}, {.3, 0, 0},
-            {.7, 0, 0}, {1.3, 0, 0}, {3.1, 0, 0}};
+    gv.g = {{0, 0, 0},  {.03, 0, 0}, {0, -.03, 0}, {0, 0, .0300000001},
+            {.3, 0, 0}, {.7, 0, 0},  {1.3, 0, 0},  {3.1, 0, 0}};
     const auto normal = nc_vloc_to_gspace(data, gv, omega);
     for (int g = 0; g < gv.count(); ++g)
         // QE-style table (radial_table.h): 4-point Lagrange at dq = .01,

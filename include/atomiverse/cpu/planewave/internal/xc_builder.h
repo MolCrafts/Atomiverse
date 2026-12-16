@@ -109,9 +109,9 @@ class XCBuilder {
     std::array<FFTWBuffer<AccReal>, 2> response_density_;
     std::array<std::array<FFTWBuffer<AccReal>, 3>, 2> response_gradient_;
     std::array<xt::xarray<std::complex<AccReal>>, 2> response_potential_G_;
-    FFTWBuffer<fftw_complex> rho_g_half_;
+    std::array<FFTWBuffer<fftw_complex>, 4> field_half_;
     FFTWBuffer<AccReal> rho_r_;
-    FFTWBuffer<fftw_complex> vxc_g_half_;
+    FFTWBuffer<AccReal> point_energy_; // per-point e_xc before the sum
     // GGA scratch (sized in prepare; unused for pure LDA).
     // Restricted step + spin-up channel of step_spin reuse these three.
     FFTWBuffer<AccReal> grad_x_;
@@ -120,8 +120,6 @@ class XCBuilder {
     FFTWBuffer<AccReal> flux_x_;
     FFTWBuffer<AccReal> flux_y_;
     FFTWBuffer<AccReal> flux_z_;
-    FFTWBuffer<AccReal> div_r_;
-    FFTWBuffer<fftw_complex> work_g_half_;
     // Collinear spin real-space densities / potentials.
     FFTWBuffer<AccReal> rho_up_r_;
     FFTWBuffer<AccReal> rho_dn_r_;
@@ -134,7 +132,6 @@ class XCBuilder {
     FFTWBuffer<AccReal> flux_dn_x_;
     FFTWBuffer<AccReal> flux_dn_y_;
     FFTWBuffer<AccReal> flux_dn_z_;
-    FFTWBuffer<AccReal> div_dn_r_;
 };
 
 /// @brief Smaller-grid PBE predictor for the non-accepting sweeps of a

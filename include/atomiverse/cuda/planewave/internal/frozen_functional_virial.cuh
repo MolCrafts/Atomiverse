@@ -90,8 +90,9 @@ class FrozenFunctionalWorkspace {
         electronic::Smearing, double width_ha, std::optional<CollinearSpin>,
         cudaStream_t, bool forces, bool stress, double band_tolerance);
     ~FrozenFunctionalWorkspace();
+    FermiState* scf_destination();
+    FermiState scf_result() const;
     FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&,
-                              xt::xarray<AccReal>& eigenvalues,
                               const cpu::pw::PWResult&,
                               std::vector<std::array<double, 3>>* host_force,
                               std::array<double, 6>* host_stress,

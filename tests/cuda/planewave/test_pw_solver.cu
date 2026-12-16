@@ -260,6 +260,20 @@ TEST(PW, ForcesAdmitsPbeSpinPbeAndSpinSmearingUpToEmptyFrameGate) {
     }
 }
 
+TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu) {
+    cpu::Frame frame(0);
+    frame.box = cpu::Box::cubic(6.0);
+    auto gpu = make_cheap_lsda();
+    cpu::pw::PW host{{std::make_shared<cpu::pw::GthPseudopotential>(
+                         molrs::Element::H, "GTH-PBE-q1")},
+                     5.0, 1, cpu::xc::XCType::LSDA};
+    using cpu::pw::internal::Derivatives;
+    EXPECT_THROW(Derivatives::evaluate(host, frame, Derivatives::both),
+                 std::invalid_argument);
+    EXPECT_THROW(Derivatives::evaluate(gpu, frame, Derivatives::both),
+                 std::invalid_argument);
+}
+
 TEST(PW, StressRejectsEmptyFrame) {
     cpu::Frame f(0);
     f.box = cpu::Box::cubic(6.0);

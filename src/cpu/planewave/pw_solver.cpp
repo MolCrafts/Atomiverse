@@ -500,15 +500,15 @@ PWResult& PW::run(const cpu::Frame& frame) {
                          ik += layout.nprocs) {
                         ws.bind(prob.mesh.point(ik));
 
-                        davidson_->step(ws);
-
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
+                        std::swap(ws.wfc, wfc_sk[sk]);
+                        davidson_->step(ws);
                         evals_sk[sk].assign(ws.eigenvalues.begin(),
                                             ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
                             evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
-                        wfc_sk[sk] = ws.wfc;
+                        std::swap(ws.wfc, wfc_sk[sk]);
                     }
                 }
                 ws.bind(saved_point);
@@ -716,18 +716,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto saved_point = band_ws.point();
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     band_ws.bind(prob.mesh.point(ik));
-                    band_ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
+                    // Swap the stored orbitals in and out instead of copying.
+                    auto& orbitals = wfc_k[static_cast<std::size_t>(ik)];
+                    std::swap(band_ws.wfc, orbitals);
                     // Even a zero residual can hide a crossing. Restore the
                     // independent pool before any potentially accepted step.
                     const bool trial_only = can_predict && !band_tol.at_target()
                                             && iter_log + 1 < max_iter;
                     davidson_->step(band_ws, &seeds[ik], trial_only);
+                    std::swap(band_ws.wfc, orbitals);
 
                     bands.store(ik,
                                 {band_ws.eigenvalues.data(),
                                  band_ws.eigenvalues.size()},
                                 n_bands_eff);
-                    wfc_k[static_cast<std::size_t>(ik)] = band_ws.wfc;
                 }
                 band_ws.bind(saved_point);
 
@@ -1198,57 +1200,14 @@ void PW::electronic_derivatives_(const Frame& frame,
 }
 
 PWResult& PW::forces(Frame& frame) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](Frame& native) -> PWResult& { return forces(native); });
-
-    std::vector<std::array<double, 3>> F;
-    evaluate_(frame, &F, nullptr);
-    AccReal* __restrict fx = frame.span(kAtom_fx);
-    AccReal* __restrict fy = frame.span(kAtom_fy);
-    AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int n = frame.nlocal();
-    for (int i = 0; i < n; ++i) {
-        const auto& f = F[static_cast<std::size_t>(i)];
-        fx[i] = static_cast<AccReal>(f[0]);
-        fy[i] = static_cast<AccReal>(f[1]);
-        fz[i] = static_cast<AccReal>(f[2]);
-    }
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
+    using internal::Derivatives;
+    Derivatives::evaluate(*this, frame, Derivatives::forces);
     return result_;
 }
 
 std::array<double, 6> PW::stress(Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
-        auto result = units::evaluate_in(
-            frame, "electronic", [&](Frame& native) { return stress(native); });
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-        return result;
-    }
-    std::array<double, 6> sigma;
-    evaluate_(frame, nullptr, &sigma);
-    // kStress is the extensive virial W = σΩ [eV] (core/frame_schema.h).
-    const double vol = frame.box.volume();
-    auto& st = frame.meta.get(kStress);
-    for (int k = 0; k < 6; ++k)
-        st[static_cast<std::size_t>(k)] =
-            sigma[static_cast<std::size_t>(k)] * vol;
-    frame.meta.get(kEnergy) = result_.energy * qe_units::rydberg_to_ev;
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : sigma)
-            value = pressure(value);
-    }
-    return sigma;
+    using internal::Derivatives;
+    return Derivatives::evaluate(*this, frame, Derivatives::stress);
 }
 
 std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method,

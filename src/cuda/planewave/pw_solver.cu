@@ -11,28 +11,14 @@
 ///   * density side — `internal::DeviceDensity` (ρ(G) → V_H → V_xc (LSDA or
 ///     PBE GGA) → V_eff(r) → Pulay mixing → energy/residual reductions).
 ///
-/// The two meet only through two device pointers bound once per run
-/// (`bind_grids`), so **no O(N_G) or O(N_r) density-side array crosses PCIe
-/// per SCF iteration**. The claim is scoped to `DeviceDensity` on purpose —
-/// the band side still transfers per iteration (see below). What the density
-/// side still crosses with: the Pulay Gram matrix (≤ 8²·16 B, only once the
-/// history holds ≥ 2 entries), its ≤ 8 coefficients, and 5 energy/residual
-/// doubles. Each is documented at its call site in device_density.cu.
-///
 /// The band side is geometry-hoisted too: `build_kpoints` uploads every per-k
 /// table (G→FFT map, T(G), q = k+G, KB descriptors, initial Davidson subspace)
 /// once per run, so `bind_kpoint` allocates nothing, copies nothing across
 /// PCIe and synchronizes nothing.
 ///
-/// The Davidson subspace eigenproblem runs on device too (cuSOLVER `Zheevd`,
-/// in place), so the n_sub² Hamiltonian and the Ritz rotation no longer round
-/// trip. Still NOT device-resident (named, not claimed fixed): the
-/// host-pointer `cublasDznrm2` residual norms, the n_bands eigenvalues that
-/// are kernel scalar arguments, and the Zheevd `devInfo` check — all inside
-/// device_solver.cu, all out of scope here.
-///
-/// Logging goes through `cpu::pw::internal::log_iteration_energy` on purpose:
-/// `core/log.h` is CUDA-free and must not be included from a `.cu`.
+/// The Davidson subspace eigenproblem runs on device too (Jacobi sweeps),
+/// so the n_sub² Hamiltonian and the Ritz rotation no longer round
+/// trip.
 
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
@@ -520,8 +506,11 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                                 pulay_depth, xc, spin_polarized, n_alpha,
                                 n_beta, n_elec,
                                 static_cast<cudaStream_t>(ctx.stream));
-    internal::DeviceBandSolver solver(ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands,
-                                      den.stream());
+    // The constructor threshold serves the resident graph and the
+    // fixed-threshold paths: the shared CPU/CUDA band residual target.
+    internal::DeviceBandSolver solver(
+        ws.fft_nx, ws.fft_ny, ws.fft_nz, n_bands, den.stream(),
+        cpu::pw::internal::band_residual_target(tol));
     solver.bind_grids(den.density_accumulator(), den.effective_potential());
     // Every per-k table (G→FFT map, T(G), q = k+G, KB descriptors, initial
     // Davidson subspace) is geometry — built and uploaded once, here.
@@ -568,7 +557,41 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     AccReal e_band = 0;
     cpu::pw::internal::RestrictedBands bands(
         use_smear && !spin_polarized ? n_kpts : 0);
-    if (spin_polarized && use_smear) {
+    // Gamma Fermi-Dirac on the plain PW plan runs as one resident device
+    // graph: Davidson, filling, density, mixing and the convergence test all
+    // stay on the stream; the host reads one FermiState at the end.
+    const int limit = budget < 0 ? max_iter : budget;
+    const bool resident = smearing == electronic::Smearing::fermi_dirac && n_kpts == 1
+        && prob.mesh.gv_k[0].kvec.norm_squared() == 0 && limit > 0
+        && this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
+        && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+    auto publish_scf = [&](const internal::FermiState& final) {
+        constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
+        result_.iterations = final.iterations;
+        result_.energy_ha = final.energy;
+        result_.energy = final.energy / ry;
+        result_.n_elec_occ = final.charge;
+        result_.magnetization = final.magnetization;
+        result_.e_fermi = final.mu / ry;
+        result_.e_entropy = final.entropy_energy / ry;
+        this->metrics_.residual = final.residual;
+        this->metrics_.energy = final.energy * units::kHartreeInEv;
+        this->metrics_.energy_change = final.iterations == 1
+            ? std::numeric_limits<double>::infinity()
+            : std::abs(final.energy - final.previous) * units::kHartreeInEv;
+        loop_->gate = final.converged;
+        this->poll_criteria_(final.iterations - 1, device, ctx);
+        result_.converged = this->converged();
+    };
+    if (resident) {
+        this->status_.reset();
+        this->metrics_ = ConvergenceMetrics{};
+        solver.enqueue_fermi(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
+                             vol_bohr, prob.ions.ew_total, tol, limit,
+                             frozen ? frozen->scf_destination() : nullptr);
+        if (!frozen)
+            publish_scf(solver.retrieve_fermi());
+    } else if (spin_polarized && use_smear) {
         AccReal mu_ha = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
@@ -854,8 +877,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     if (frozen) {
         const auto status = frozen->finish(
-            den, solver, ws.eigenvalues, result_, forces_out, stress_out,
+            den, solver, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr, bands.occupations());
+        if (resident)
+            publish_scf(frozen->scf_result());
         if (status == internal::FrozenFinishResult::complete) {
             if (stress_kept)
                 *stress_kept = true;
@@ -910,12 +935,19 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     return DerivativePublication::ordinary;
 }
 
-PWResult& PW::standalone_(const cpu::Frame& geometry,
+PWResult& PW::evaluate_(const cpu::Frame& geometry,
                           std::vector<std::array<double, 3>>* forces_out,
                           std::array<double, 6>* stress_out) {
     if (units::needs_conversion(geometry, "electronic")) {
         auto native = units::convert(geometry, "electronic");
-        return standalone_(native, forces_out, stress_out);
+        return evaluate_(native, forces_out, stress_out);
+    }
+    // A forces solve on the closed-form slice kept σ for this geometry and
+    // settings: a following stress-only request reuses it and the result.
+    if (stress_out && !forces_out && cached_stress_
+        && cached_stress_->key == cpu::pw::internal::solve_key(geometry, *this)) {
+        *stress_out = cached_stress_->sigma;
+        return result_;
     }
     result_ = PWResult{};
     cached_stress_.reset();
@@ -968,67 +1000,26 @@ PWResult& PW::standalone_(const cpu::Frame& geometry,
     return result_;
 }
 PWResult& PW::run(const cpu::Frame& frame) {
-    return standalone_(frame, nullptr, nullptr);
+    return evaluate_(frame, nullptr, nullptr);
 }
 PWResult& PW::run(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic",
             [&](cpu::Frame& native) -> PWResult& { return run(native); });
-    PWResult& res = standalone_(frame, nullptr, nullptr);
+    PWResult& res = evaluate_(frame, nullptr, nullptr);
     frame.meta.get(kEnergy) = res.energy * cpu::pw::qe_units::rydberg_to_ev;
     return res;
 }
 PWResult& PW::forces(cpu::Frame& frame) {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(
-            frame, "electronic",
-            [&](cpu::Frame& native) -> PWResult& { return forces(native); });
-    std::vector<std::array<double, 3>> force;
-    standalone_(frame, &force, nullptr);
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
-         fz = frame.span(kAtom_fz);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        fx[i] = force[i][0];
-        fy[i] = force[i][1];
-        fz[i] = force[i][2];
-    }
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
+    using cpu::pw::internal::Derivatives;
+    Derivatives::evaluate(*this, frame, Derivatives::forces);
     return result_;
 }
+
 std::array<double, 6> PW::stress(cpu::Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
-        auto result =
-            units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-                return stress(native);
-            });
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-        return result;
-    }
-    std::array<double, 6> sigma{};
-    if (cached_stress_
-        && cached_stress_->key == cpu::pw::internal::solve_key(frame, *this))
-        sigma = cached_stress_->sigma;
-    else
-        standalone_(frame, nullptr, &sigma);
-    auto& virial = frame.meta.get(kStress);
-    for (std::size_t k = 0; k < sigma.size(); ++k)
-        virial[k] = sigma[k] * frame.box.volume();
-    frame.meta.get(kEnergy) = result_.energy * cpu::pw::qe_units::rydberg_to_ev;
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : sigma)
-            value = pressure(value);
-    }
-    return sigma;
+    using cpu::pw::internal::Derivatives;
+    return Derivatives::evaluate(*this, frame, Derivatives::stress);
 }
 
 void PW::build_on(cuda::Context& ctx, cuda::Frame& frame) {

@@ -20,14 +20,12 @@ ATOMIC_NUMBERS = {"H": 1, "O": 8, "Si": 14}
 #   asset_dir     directory of the deck's UPF files, relative to ROOT
 #   controls      overrides of the shared PW controls
 #   deck_fft_grid run Atomiverse on the deck's nr1/nr2/nr3 (PW.fft_grid)
-#   cuda_vs_cpu   also compare the CUDA participant with the CPU one
 PW_FIXTURE_DATA = {
     "nc-upf-kb-force": {
         "deck": "regressions/pw/nc-upf-kb-force/input.in",
         "asset_dir": "tests/data/pw",
         "controls": {"cutoff_ry": 48.0, "tol": 1e-8},
         "deck_fft_grid": True,
-        "cuda_vs_cpu": True,
     },
 }
 
@@ -377,14 +375,7 @@ def method_spec(method: str) -> Method:
                                     id="atv.cuda",
                                     engine="atomiverse",
                                     backend="cuda",
-                                    cpu_reference=(
-                                        "atv.cpu"
-                                        if not pw
-                                        or PW_FIXTURE_DATA.get(fixture_id, {}).get(
-                                            "cuda_vs_cpu"
-                                        )
-                                        else None
-                                    ),
+                                    cpu_reference="atv.cpu",
                                     role="atv",
                                     entrypoint="benchmarks.periodic.adapters:atv_adapter",
                                 )

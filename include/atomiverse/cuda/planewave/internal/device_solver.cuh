@@ -6,15 +6,13 @@
 /// (same internal-helper contract as `cuda::scf::internal::*`). All
 /// per-band hot loops run on the GPU: H·ψ via cuFFT Z2Z + V_eff(r)
 /// multiply + Kleinman-Bylander projector GEMMs, subspace algebra via
-/// cuBLAS ZGEMM, and the dense subspace eigenproblem via cuSOLVER
-/// `Zheevd` in place. What still reaches the host per Davidson round is
-/// the `devInfo` flag, the n_bands lowest eigenvalues (kernel scalar
-/// arguments) and one accept-flag int per residual band. Residual norms
-/// themselves are device-pointer (`blas_dev_`). All device work runs on a
+/// cuBLAS ZGEMM, and the dense subspace eigenproblem via bounded device
+/// Jacobi sweeps. Expansion decisions and eigenvalue shifts stay on
+/// device until the bound block's spectrum and status are retrieved.
+/// All device work runs on a
 /// non-default stream (owned or borrowed — see constructor).
 ///
-/// **Not bit-identical to the CPU solver, by construction.** The CPU uses a
-/// complex Hermitian Jacobi rotation sweep; `Zheevd` is divide-and-conquer.
+/// CPU and CUDA use different Hermitian eigensolvers.
 /// Eigenvalues agree to roundoff, but eigenvectors differ by a phase and,
 /// inside a degenerate multiplet, by an arbitrary unitary rotation. The
 /// density is invariant under both **provided a degenerate multiplet is not
@@ -30,7 +28,6 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
-#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <complex>
 #include <span>
 #include <stdexcept>
@@ -48,6 +45,15 @@ struct PWKMesh; ///< Defined in cpu/planewave/internal/pw_setup.h.
 namespace cuda {
 namespace pw {
 namespace internal {
+
+class DeviceDensity;
+
+struct FermiState {
+    double mu, charge, magnetization, band, entropy_energy;
+    double energy, previous, residual;
+    int iterations, failure;
+    bool converged;
+};
 
 // Internal final-band destination: caller-owned device cache and residual work.
 // No allocation or scientific array host transfer; host_norms is 2*bands scalars.
@@ -87,13 +93,13 @@ class DeviceBandSolver {
   public:
     /// @param fft_nx,fft_ny,fft_nz Dense c2c FFT grid dims (ws.fft_n*).
     /// @param n_bands Number of bands to solve per k-point.
-    /// @param stream  CUDA stream for every kernel / cuFFT / cuBLAS /
-    ///                cuSOLVER call. Pass `DeviceDensity::stream()` from the
+    /// @param stream  CUDA stream for every kernel / cuFFT / cuBLAS
+    ///                call. Pass `DeviceDensity::stream()` from the
     ///                production SCF so density and band sides share one
     ///                serial chain. If null, this object creates and owns a
     ///                non-default stream (diagnostics / unit tests).
     DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_bands,
-                     cudaStream_t stream = nullptr);
+                     cudaStream_t stream = nullptr, double tolerance = 1e-6);
     ~DeviceBandSolver();
     DeviceBandSolver(const DeviceBandSolver&) = delete;
     DeviceBandSolver& operator=(const DeviceBandSolver&) = delete;
@@ -153,7 +159,7 @@ class DeviceBandSolver {
     /// `build_kpoints` produced, so no O(n_G) array crosses PCIe here.
     ///
     /// @param eigenvalues Output eigenvalues for the bound k-point.
-    /// @param max_iter Maximum Davidson expansion rounds (capped at 20).
+    /// @param max_iter Maximum Davidson expansion rounds (capped at 40).
     /// @param tolerance Band residual norm threshold [Ha]: the shared
     ///        `cpu::pw::internal::band_residual_target(tol)` or the current
     ///        `BandTolerance` value, exactly as the CPU solver receives it.
@@ -164,6 +170,16 @@ class DeviceBandSolver {
     ///        1 β.
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter, double tolerance,
                bool reuse, int spin);
+    /// @brief `solve` at the constructor's residual threshold, without
+    ///        warm-start guesses.
+    void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    static void fill_fermi(const double* spectrum, double* occupations,
+                           FermiState* state, int bands, int channels,
+                           int electrons, double width, cudaStream_t stream);
+    void enqueue_fermi(DeviceDensity& density, int channels, int electrons,
+                       double width, double volume, double ewald,
+                       double tolerance, int budget, FermiState* destination);
+    FermiState retrieve_fermi();
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
     /// bands of the most recent solve(). Restricted closed-shell default is
@@ -294,15 +310,36 @@ class DeviceBandSolver {
     /// @return Completion flag and the largest residual/normalization error.
     FinalBandStatus solve_final_bands(xt::xarray<AccReal>& eigenvalues,
                                       FinalBandDestination out,
-                                      double tolerance, int max_iter = 20);
+                                      double tolerance, int max_iter = 40);
+    /// @brief Graph-capturable fresh solve plus device certification: the
+    ///        spectrum, coefficients and status stay on the device.
+    /// @param tolerance Certified band residual norm [Ha]; the solve stops at
+    ///        `final_band_solve_target(tolerance)`.
+    void enqueue_final_bands(FinalBandDestination out, double* spectrum,
+                             FinalBandStatus* status, double tolerance);
+    void accumulate_device_density(const cufftDoubleComplex* panel,
+                                   const double* occupations, double volume);
 
   private:
+    void initialize_panel(int rounds, double tolerance,
+                          const cufftDoubleComplex* guesses);
+    void enqueue_solve(int max_iter, double tolerance,
+                       const cufftDoubleComplex* guesses);
+    void enqueue_norms(FinalBandDestination out);
+    FinalBandStatus retrieve_norms(FinalBandDestination out, double tolerance);
+    void capture_sweep();
+    void enqueue_sweep();
+    std::vector<cudaGraphExec_t> sweeps_;
+    double tolerance_;
+    unsigned char* d_blas_work_ = nullptr;
     FinalBandStatus copy_final_bands(FinalBandDestination,
                                      std::span<const AccReal> eigenvalues,
                                      double tolerance);
-    /// H·ψ for a device band block (cuFFT + V_eff + KB projectors).
+    /// H·ψ for a device band block (cuFFT + V_eff + KB projectors): whole
+    /// n_bands panels through the batched plan, the rest one band at a time.
     void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi,
                  int columns);
+    void inverse_panel(const cufftDoubleComplex* psi, int columns);
     void ensure_subspace_capacity(int ng, int cap);
     /// Release the packed per-k tables and null the views into them.
     void free_tables();
@@ -328,17 +365,18 @@ class DeviceBandSolver {
     bool owns_stream_ = false;      ///< True iff ctor created stream_.
 
     cufftHandle fft_plan_ = 0;
-    cufftHandle pair_plan_ = 0, quartet_plan_ = 0;
+    cufftHandle panel_plan_ = 0;
+    unsigned char* d_fft_work_ = nullptr;
+    int* d_destinations_ = nullptr;
     cublasHandle_t blas_ = nullptr;
     /// Second handle pinned to CUBLAS_POINTER_MODE_DEVICE for the residual
     /// norms. A separate handle avoids
     /// toggling `blas_`: the mode also governs GEMM's alpha/beta, and a
     /// throw between set and reset would leave the shared handle wrong.
     cublasHandle_t blas_dev_ = nullptr;
-    cusolverDnHandle_t solver_ = nullptr;
 
     // Dense-grid buffers
-    cufftDoubleComplex* d_grid_ = nullptr; ///< Up to four contiguous FFT grids.
+    cufftDoubleComplex* d_grid_ = nullptr; ///< nr × n_bands_ c2c workspace.
     // Borrowed from internal::DeviceDensity — never allocated or freed here.
     double* rho_accum_ = nullptr;    ///< nr density accumulator (device).
     const double* veff_r_ = nullptr; ///< nr V_eff(r) [Hartree] (device).
@@ -393,18 +431,20 @@ class DeviceBandSolver {
     cufftDoubleComplex* d_hsub_ = nullptr;  ///< H·V (ng × cap_sub).
     cufftDoubleComplex* d_ritz_ = nullptr;  ///< Ritz vectors (ng × nb).
     cufftDoubleComplex* d_hritz_ = nullptr; ///< H·Ritz (ng × nb).
-    /// Subspace H (cap × cap, column-major). `cusolverDnZheevd` overwrites it
-    /// in place with the eigenvectors, whose first n_bands columns ARE the
-    /// Ritz rotation — so no separate rotation buffer exists.
     cufftDoubleComplex* d_hs_ = nullptr;
-    double* d_eig_ = nullptr;                  ///< subspace eigenvalues (cap).
-    cufftDoubleComplex* d_evd_work_ = nullptr; ///< Zheevd workspace.
-    int* d_evd_info_ = nullptr;                ///< Zheevd convergence flag.
-    int evd_lwork_ = 0;                        ///< Allocated Zheevd workspace.
+    double* d_eig_ = nullptr;
+    cufftDoubleComplex* d_evd_work_ = nullptr;
     cufftDoubleComplex* d_work_ = nullptr;     ///< ng scratch (R / δ).
     // Residual-expansion scalars, device-resident for a whole band step.
-    double* d_nrm_ = nullptr; ///< ‖R‖, ‖precond‖, ‖δ‖, then seed norms.
-    int* d_accept_ = nullptr; ///< 1 = append this band's δ to the subspace.
+    double* d_nrm_ = nullptr; ///< ‖R‖, ‖precond‖, ‖δ‖, then guess norms.
+    double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
+    unsigned char* d_state_ = nullptr;
+    double* d_spectrum_ = nullptr;
+    double* d_levels_ = nullptr;
+    FermiState* d_fermi_ = nullptr;
+    FermiState* h_fermi_ = nullptr;
+    cufftDoubleComplex* d_trial_ = nullptr;
+    cufftDoubleComplex* d_hdelta_ = nullptr;
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
 };
 

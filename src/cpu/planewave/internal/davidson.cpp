@@ -14,6 +14,9 @@
 #include <complex>
 #include <cstring>
 #include <fftw3.h>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 #include <stdexcept>
 #include <vector>
 
@@ -97,38 +100,69 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws) {
     return partner;
 }
 
+/// FFT workers for the local part of H·V: one nr-point scratch grid each.
+/// Small grids, grids whose per-worker slices would lose FFTW's SIMD
+/// alignment, and calls from inside a parallel region stay serial.
+int fft_workers(int bands, int nr) {
+#ifdef _OPENMP
+    if (nr >= 2048 && nr % 4 == 0 && !omp_in_parallel())
+        return std::max(1, std::min(bands, omp_get_max_threads()));
+#endif
+    return 1;
+}
+
+/// The calling worker's slice of a workers·nr scratch buffer.
+fftw_complex* worker_grid(fftw_complex* work_buf, int nr) {
+#ifdef _OPENMP
+    return work_buf + static_cast<std::size_t>(omp_get_thread_num()) * nr;
+#else
+    (void)nr;
+    return work_buf;
+#endif
+}
+
 void apply_hamiltonian(const PWWorkspace& ws,
                        const std::complex<AccReal>* psi_g,
                        std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
                        int columns, const WaveFFT& fft,
-                       std::span<const int> partner = {}) {
-    const int ng = ws.n_g;
-    int band = 0;
-    if (!partner.empty()) {
-        // The real scalar local operator commutes with Bloch conjugation J.
-        // Use the second output as scratch for a+i b, then split y and Jy.
-        for (; band + 1 < columns; band += 2) {
-            const auto* a = psi_g + band * ng;
-            auto* y = Hpsi_g + band * ng;
-            auto* packed = y + ng;
-            for (int i = 0; i < ng; ++i)
-                packed[i] = a[i] + Complex(-a[ng + i].imag(), a[ng + i].real());
-            fft.apply_local(ws, packed, y, work_buf);
-            for (int i = 0; i < ng; ++i) {
-                const int j = partner[i];
-                if (i > j)
-                    continue;
-                const Complex u = (y[i] + std::conj(y[j])) * .5;
-                const Complex v = (y[i] - std::conj(y[j])) * Complex(0, -.5);
-                y[i] = u;
-                y[j] = std::conj(u);
-                packed[i] = v;
-                packed[j] = std::conj(v);
-            }
+                       std::span<const int> partner = {}, int workers = 1) {
+    const int ng = ws.n_g, nr = ws.nr;
+    // The real scalar local operator commutes with Bloch conjugation J.
+    // Use the second output as scratch for a+i b, then split y and Jy.
+    const int pairs = partner.empty() ? 0 : columns / 2;
+    (void)workers; // only read by the OpenMP clauses
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && pairs > 1)
+#endif
+    for (int pair = 0; pair < pairs; ++pair) {
+        const int band = 2 * pair;
+        const auto* a = psi_g + band * ng;
+        auto* y = Hpsi_g + band * ng;
+        auto* packed = y + ng;
+        for (int i = 0; i < ng; ++i)
+            packed[i] = a[i] + Complex(-a[ng + i].imag(), a[ng + i].real());
+        fft.apply_local(ws, packed, y, worker_grid(work_buf, nr));
+        for (int i = 0; i < ng; ++i) {
+            const int j = partner[i];
+            if (i > j)
+                continue;
+            const Complex u = (y[i] + std::conj(y[j])) * .5;
+            const Complex v = (y[i] - std::conj(y[j])) * Complex(0, -.5);
+            y[i] = u;
+            y[j] = std::conj(u);
+            packed[i] = v;
+            packed[j] = std::conj(v);
         }
     }
-    for (; band < columns; ++band)
-        fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, work_buf);
+    const int singles = columns - 2 * pairs;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && singles > 1)
+#endif
+    for (int single = 0; single < singles; ++single) {
+        const int band = 2 * pairs + single;
+        fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng,
+                        worker_grid(work_buf, nr));
+    }
 
     // For J-real columns the imaginary terms cancel in pairs. Interleaved
     // real and imaginary parts already form the 2G-row real matrix.
@@ -185,7 +219,8 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
     if (ws.nr > 0) {
-        work_buf_.resize(static_cast<std::size_t>(ws.nr));
+        work_buf_.resize(static_cast<std::size_t>(ws.nr)
+                         * fft_workers(n_bands_, ws.nr));
         wave_fft_.prepare(ws);
     }
 }
@@ -199,10 +234,11 @@ void DavidsonSolver::step(PWWorkspace& ws,
 
     ws.eigenvalues.resize({static_cast<std::size_t>(nb)});
 
-    // FFT work buffer for H·ψ — pre-allocated in prepare(); guard against
-    // direct low-level use that skipped prepare().
-    if (work_buf_.size() < static_cast<std::size_t>(nr))
-        work_buf_.resize(static_cast<std::size_t>(nr));
+    // FFT work buffer for H·ψ (one grid per worker) — pre-allocated in
+    // prepare(); guard against direct low-level use that skipped prepare().
+    const int workers = fft_workers(nb, nr);
+    if (work_buf_.size() < static_cast<std::size_t>(nr) * workers)
+        work_buf_.resize(static_cast<std::size_t>(nr) * workers);
     auto* work_buf = work_buf_.data();
     wave_fft_.bind(ws);
 
@@ -231,7 +267,12 @@ void DavidsonSolver::step(PWWorkspace& ws,
         for (int b = 0; b < n_sub; ++b)
             project_real(sub_vectors.data() + b * ng, partner);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
+    // Bound the subspace: once another expansion would exceed this many
+    // columns, restart from the current Ritz block and its cached images.
+    const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
+    sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
+    H_sub_vectors.reserve(sub_vectors.capacity());
     int computed = 0;
     linalg::CplxMatrix projected;
     linalg::RealMatrix real_projected;
@@ -247,7 +288,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
         const auto offset = static_cast<std::size_t>(computed) * ng;
         apply_hamiltonian(ws, sub_vectors.data() + offset,
                           H_sub_vectors.data() + offset, work_buf,
-                          n_sub - computed, wave_fft_, partner);
+                          n_sub - computed, wave_fft_, partner, workers);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
@@ -326,6 +367,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
                 R -= sub_eig[b] * ws.wfc(b, ig);
                 residual_norm2[b] += std::norm(R);
             }
+            if (!std::isfinite(residual_norm2[b]))
+                throw std::runtime_error("PW Davidson: nonfinite residual");
 
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
@@ -339,13 +382,40 @@ void DavidsonSolver::step(PWWorkspace& ws,
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
+        // Capacity restart: replace the basis by the Ritz block. Its images
+        // H(Vc) = R + εψ and its projection diag(ε) need no new H·ψ.
+        const int unconverged = static_cast<int>(
+            std::count_if(residual_norm2.begin(), residual_norm2.end(),
+                          [&](AccReal r2) { return r2 > tolerance2; }));
+        if (idavid < max_david - 1 && capacity < ng
+            && n_sub + unconverged > capacity) {
+            sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
+            H_sub_vectors.resize(static_cast<std::size_t>(nb) * ng);
+            for (int b = 0; b < nb; ++b)
+                for (int ig = 0; ig < ng; ++ig)
+                    H_sub_vectors[b * ng + ig] =
+                        residuals[b * ng + ig] + sub_eig[b] * ws.wfc(b, ig);
+            n_sub = computed = nb;
+            const std::array<std::size_t, 2> block{static_cast<std::size_t>(nb),
+                                                   static_cast<std::size_t>(nb)};
+            if (partner.empty()) {
+                projected = xt::zeros<std::complex<AccReal>>(block);
+                for (int b = 0; b < nb; ++b)
+                    projected(b, b) = sub_eig[b];
+            } else {
+                real_projected = xt::zeros<double>(block);
+                for (int b = 0; b < nb; ++b)
+                    real_projected(b, b) = sub_eig[b];
+            }
+        }
+
         // Add preconditioned residuals for unconverged bands
-        if (idavid < max_david - 1 && n_sub < ng) {
+        if (idavid < max_david - 1 && n_sub < capacity) {
             int n_added = 0;
             constexpr int stride = 1;
             constexpr double minus_one[] = {-1, 0};
             std::vector<double> overlaps(2 * (size + nb));
-            for (int b = 0; b < nb && n_sub < ng; ++b) {
+            for (int b = 0; b < nb && n_sub < capacity; ++b) {
                 // Converged band: appending its residual would only
                 // inject rounding noise into the subspace.
                 if (residual_norm2[b] <= tolerance2)

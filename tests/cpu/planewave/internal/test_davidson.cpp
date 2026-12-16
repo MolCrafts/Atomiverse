@@ -98,6 +98,70 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.fft_nx = 17;
+    ws.fft_ny = 5;
+    ws.fft_nz = 3;
+    ws.nr = ws.fft_nx * ws.fft_ny * ws.fft_nz;
+    ws.fft = std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
+    ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
+    for (int index = 0; index < ws.nr; ++index) {
+        const double phase = double(index % 17) / 17
+                             - double(index / 17 % 5) / 5
+                             + double(index / 85) / 3;
+        ws.V_eff_r[index] = 0.4 * std::cos(2 * std::acos(-1.0) * phase);
+    }
+    DavidsonSolver solver(2, 1e-9, 40);
+    solver.prepare(ws);
+    solver.step(ws);
+    const double uncoupled = modes.ekin[8];
+    EXPECT_NEAR(ws.eigenvalues[0], uncoupled, 1e-10);
+    for (int mode = 0; mode < ws.n_g; ++mode) {
+        modes.k[mode] = -modes.h[mode];
+        modes.l[mode] = modes.h[mode];
+    }
+    solver.step(ws);
+    EXPECT_LT(ws.eigenvalues[0], uncoupled - 0.01);
+    std::vector<Complex> image(ws.n_g);
+    pw_apply_h(ws, ws.wfc.data(), image.data());
+    for (int mode = 0; mode < ws.n_g; ++mode)
+        EXPECT_NEAR(std::abs(image[mode] - ws.eigenvalues[0] * ws.wfc(0, mode)),
+                    0, 1e-9);
+}
+
+TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns) {
+    constexpr int grid = 2048;
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.nr = ws.fft_nx = grid;
+    ws.fft = std::make_unique<FFTPlan3D>(grid, 1, 1);
+    ws.V_eff_r = xt::ones<AccReal>({grid}) * 0.25;
+    for (int mode = 0; mode < ws.n_g; ++mode)
+        modes.ekin[mode] = 0.5 * modes.h[mode] * modes.h[mode];
+    ws.wfc = xt::zeros<Complex>({3, ws.n_g});
+    for (int band = 0; band < 3; ++band)
+        ws.wfc(band, 8) = 1;
+    DavidsonSolver solver(3, 1e-10, 40);
+    solver.prepare(ws);
+    solver.step(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], 0.25, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], 0.75, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[2], 0.75, 1e-12);
+    for (int row = 0; row < ws.n_g; ++row) {
+        for (int col = 0; col < ws.n_g; ++col) {
+            Complex projector{};
+            for (int band : {1, 2})
+                projector += ws.wfc(band, row) * std::conj(ws.wfc(band, col));
+            const double expected = row == col && std::abs(modes.h[row]) == 1;
+            EXPECT_LT(std::abs(projector - expected), 1e-12);
+        }
+    }
+}
+
 TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports) {
     constexpr int nx = 8, ny = 12, nz = 5;
     GVectorList modes;
@@ -325,6 +389,38 @@ TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
         largest_residual2 = std::max(largest_residual2, residual2);
     }
     EXPECT_GT(std::sqrt(largest_residual2), 1e-8);
+}
+
+TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver limited(1, 1e-10, 6);
+    limited.step(ws);
+    const double before = ws.eigenvalues[0];
+    double seed_residual2 = 0;
+    for (int row = 6; row <= 9; ++row) {
+        Complex image{};
+        for (int col = 0; col < ws.n_g; ++col)
+            image += exact(row, col) * ws.wfc(0, col);
+        seed_residual2 += std::norm(image - before * ws.wfc(0, row));
+    }
+    EXPECT_GT(std::sqrt(seed_residual2), 1e-12);
+    ws.wfc = xt::xarray<Complex>{};
+    DavidsonSolver restarted(1, 1e-10, 40);
+    restarted.step(ws);
+    EXPECT_LT(ws.eigenvalues[0], before);
+    double residual2 = 0;
+    double norm2 = 0;
+    for (int row = 0; row < ws.n_g; ++row) {
+        Complex image{};
+        for (int col = 0; col < ws.n_g; ++col)
+            image += exact(row, col) * ws.wfc(0, col);
+        residual2 += std::norm(image - ws.eigenvalues[0] * ws.wfc(0, row));
+        norm2 += std::norm(ws.wfc(0, row));
+    }
+    EXPECT_NEAR(norm2, 1, 1e-12);
+    EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
 TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges) {
