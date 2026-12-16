@@ -5,6 +5,7 @@
 /// internal/pw_subspace.cpp, shared with the CUDA band solver.
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include <algorithm>
 #include <array>
@@ -13,14 +14,7 @@
 #include <cstring>
 #include <fftw3.h>
 #include <stdexcept>
-#include <utility>
 #include <vector>
-#include <xtensor-blas/xblas.hpp>
-
-extern "C" void zgemm_(const char*, const char*, const int*, const int*,
-                       const int*, const double*, const double*, const int*,
-                       const double*, const int*, const double*, double*,
-                       const int*);
 
 namespace ATV {
 namespace cpu {
@@ -31,77 +25,122 @@ using internal::n_m_for_l;
 
 namespace {
 
-// ── Pad G-sphere vector to full c2c FFT grid ──
+using Complex = std::complex<AccReal>;
 
-void pad_to_fft(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
-                fftw_complex* psi_fft) {
-    int nr = ws.nr;
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    for (int i = 0; i < nr; ++i)
-        psi_fft[i][0] = psi_fft[i][1] = 0;
-    for (int ig = 0; ig < ws.n_g; ++ig) {
-        int ix = ((gv.h[ig] % nx) + nx) % nx;
-        int iy = ((gv.k[ig] % ny) + ny) % ny;
-        int iz = ((gv.l[ig] % nz) + nz) % nz;
-        int idx = ix + nx * (iy + ny * iz);
-        if (idx >= 0 && idx < nr) {
-            psi_fft[idx][0] = static_cast<double>(psi_g[ig].real());
-            psi_fft[idx][1] = static_cast<double>(psi_g[ig].imag());
+/// Squared relative defect ‖v − Cv‖²/‖v‖² below which a column is real in
+/// the Bloch sense: 1e-13 relative, a few ulps above double rounding of the
+/// projector tables.
+constexpr AccReal kRealBlochDefect2 = AccReal(1e-26);
+/// Absolute tolerance on |G+k| kinetic energy (Ha) and Cartesian components
+/// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
+/// lattice, far below any distinct mode spacing.
+constexpr AccReal kReflectionTolerance = AccReal(1e-13);
+/// A warm first Davidson sweep with a squared residual above this (0.01 Ha
+/// residual norm) means the predicted subspace is poor; restart from the
+/// full seed pool.
+constexpr AccReal kPoorWarmStart2 = AccReal(1e-4);
+/// Squared norm below which a projected correction is numerically zero
+/// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
+/// solver's acceptance test.
+constexpr AccReal kNullCorrection2 = AccReal(1e-24);
+
+bool real_bloch(const Complex* v, std::span<const int> partner) {
+    // Relative to the column norm so rescaling a KB projector and its
+    // coupling cannot turn a complex projector into a real one.
+    AccReal error = 0, scale = 0;
+    for (std::size_t i = 0; i < partner.size(); ++i) {
+        error += std::norm(v[i] - std::conj(v[partner[i]]));
+        scale += std::norm(v[i]);
+    }
+    return error <= kRealBlochDefect2 * scale;
+}
+
+void project_real(Complex* v, std::span<const int> partner) {
+    for (std::size_t i = 0; i < partner.size(); ++i) {
+        const auto j = static_cast<std::size_t>(partner[i]);
+        if (i <= j) {
+            v[i] = (v[i] + std::conj(v[j])) * .5;
+            v[j] = std::conj(v[i]);
         }
     }
 }
 
-// ── Extract from FFT grid back to G-sphere ──
+} // namespace
 
-void extract_from_fft(const PWWorkspace& ws, const fftw_complex* psi_fft,
-                      std::complex<AccReal>* psi_g) {
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    for (int ig = 0; ig < ws.n_g; ++ig) {
-        int ix = ((gv.h[ig] % nx) + nx) % nx;
-        int iy = ((gv.k[ig] % ny) + ny) % ny;
-        int iz = ((gv.l[ig] % nz) + nz) % nz;
-        int idx = ix + nx * (iy + ny * iz);
-        psi_g[ig] =
-            std::complex<AccReal>(static_cast<AccReal>(psi_fft[idx][0]),
-                                  static_cast<AccReal>(psi_fft[idx][1]));
+namespace {
+
+// Check Cartesian q too. A displaced sphere may share Γ's integer support.
+std::vector<int> conjugate_indices(const PWWorkspace& ws) {
+    auto partner = reflected_modes(ws);
+    if (partner.empty())
+        return {};
+    const auto& g = *ws.gvec;
+    const int ng = ws.n_g;
+    for (int i = 0; i < ng; ++i) {
+        const int j = partner[i];
+        if (std::abs(g.ekin[i] - g.ekin[j]) > kReflectionTolerance)
+            return {};
+        for (int axis = 0; axis < 3; ++axis)
+            if (std::abs(g.g[i][axis] + g.g[j][axis] + 2 * g.kvec[axis])
+                > kReflectionTolerance)
+                return {};
     }
+    for (const auto& atom : ws.kb_proj)
+        for (const auto& p : atom) {
+            if (p.beta_G.dimension() != 2 || p.beta_G.shape()[1] != g.g.size())
+                return {};
+            for (std::size_t m = 0; m < p.beta_G.shape()[0]; ++m)
+                if (!real_bloch(p.beta_G.data() + m * ng, partner))
+                    return {};
+        }
+    return partner;
 }
-
-// ── Apply Hamiltonian: (Hψ)(G) = T(G)ψ(G) + FFT[V_eff(r)·IFFT[ψ(G)]] + V_NL·ψ ──
 
 void apply_hamiltonian(const PWWorkspace& ws,
                        const std::complex<AccReal>* psi_g,
-                       std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf) {
-    int ng = ws.n_g, nr = ws.nr;
-
-    // Step 1: IFFT ψ(G) → ψ(r)  (c2c backward)
-    pad_to_fft(ws, psi_g, work_buf);
-    ws.fft->c2c_bwd(work_buf); // now work_buf = ψ(r)
-
-    // Step 2: ψ(r) *= V_eff(r)
-    for (int i = 0; i < nr; ++i) {
-        AccReal V = ws.V_eff_r[i];
-        work_buf[i][0] *= V;
-        work_buf[i][1] *= V;
+                       std::complex<AccReal>* Hpsi_g, fftw_complex* work_buf,
+                       int columns, const WaveFFT& fft,
+                       std::span<const int> partner = {}) {
+    const int ng = ws.n_g;
+    int band = 0;
+    if (!partner.empty()) {
+        // The real scalar local operator commutes with Bloch conjugation J.
+        // Use the second output as scratch for a+i b, then split y and Jy.
+        for (; band + 1 < columns; band += 2) {
+            const auto* a = psi_g + band * ng;
+            auto* y = Hpsi_g + band * ng;
+            auto* packed = y + ng;
+            for (int i = 0; i < ng; ++i)
+                packed[i] = a[i] + Complex(-a[ng + i].imag(), a[ng + i].real());
+            fft.apply_local(ws, packed, y, work_buf);
+            for (int i = 0; i < ng; ++i) {
+                const int j = partner[i];
+                if (i > j)
+                    continue;
+                const Complex u = (y[i] + std::conj(y[j])) * .5;
+                const Complex v = (y[i] - std::conj(y[j])) * Complex(0, -.5);
+                y[i] = u;
+                y[j] = std::conj(u);
+                packed[i] = v;
+                packed[j] = std::conj(v);
+            }
+        }
     }
+    for (; band < columns; ++band)
+        fft.apply_local(ws, psi_g + band * ng, Hpsi_g + band * ng, work_buf);
 
-    // Step 3: FFT V_eff(r)·ψ(r) → (Vψ)(G)  (c2c forward)
-    ws.fft->c2c_fwd(work_buf); // now work_buf = FFT[V_eff·ψ]
-
-    // QE: tgwave_r2g divides by N. FFTW c2c_fwd does not → divide by N.
-    // This gives the correct off-diagonal V_eff for density development.
-    extract_from_fft(ws, work_buf, Hpsi_g);
-    AccReal inv_N = AccReal(1) / AccReal(nr);
-    for (int ig = 0; ig < ng; ++ig)
-        Hpsi_g[ig] = Hpsi_g[ig] * inv_N + ws.gvec->ekin[ig] * psi_g[ig];
-
-    // Step 5: Non-local KB potential: V_NL = Σ_a Σ_lm D_l β_lm^a ⟨β_lm^a|ψ⟩
+    // For J-real columns the imaginary terms cancel in pairs. Interleaved
+    // real and imaginary parts already form the 2G-row real matrix.
+    const auto gemm = partner.empty() ? zgemm_ : dgemm_;
+    const char* adjoint = partner.empty() ? "C" : "T";
+    const int rows = partner.empty() ? ng : 2 * ng;
+    constexpr int block = 8;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    std::array<double, 2 * 5 * block> overlaps;
     for (const auto& atom_proj : ws.kb_proj) {
         for (const auto& projector : atom_proj) {
             const int nm = n_m_for_l(projector.l);
-            if (projector.l < 0 || projector.l > 3
+            if (projector.l < 0 || projector.l > 2
                 || projector.beta_G.dimension() != 2
                 || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
                 || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))
@@ -111,21 +150,19 @@ void apply_hamiltonian(const PWWorkspace& ws,
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
-            std::array<std::complex<AccReal>, 7> c_lm{};
-            const auto* beta = projector.beta_G.data();
-            // The m-major table is an ng-by-nm column-major B matrix:
-            // c = B†ψ, then Hψ += D Bc, without packing or another table.
-            using Index = xt::blas_index_t;
-            const Index rows = static_cast<Index>(ng);
-            const Index columns = static_cast<Index>(nm);
-            const std::complex<AccReal> one(1, 0), zero(0, 0);
-            cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::ConjTrans, rows,
-                                 columns, one, beta, rows, psi_g, Index(1),
-                                 zero, c_lm.data(), Index(1));
-            cxxblas::gemv<Index>(cxxblas::ColMajor, cxxblas::NoTrans, rows,
-                                 columns, std::complex<AccReal>(D, 0), beta,
-                                 rows, c_lm.data(), Index(1), one, Hpsi_g,
-                                 Index(1));
+            const auto* beta =
+                reinterpret_cast<const double*>(projector.beta_G.data());
+            const double scale[] = {D, 0};
+            for (int first = 0; first < columns; first += block) {
+                const int count = std::min(block, columns - first);
+                const auto offset = static_cast<std::size_t>(first) * ng;
+                gemm(adjoint, "N", &nm, &count, &rows, one, beta, &rows,
+                     reinterpret_cast<const double*>(psi_g + offset), &rows,
+                     zero, overlaps.data(), &nm);
+                gemm("N", "N", &rows, &count, &nm, scale, beta, &rows,
+                     overlaps.data(), &nm, one,
+                     reinterpret_cast<double*>(Hpsi_g + offset), &rows);
+            }
         }
     }
 }
@@ -134,23 +171,27 @@ void apply_hamiltonian(const PWWorkspace& ws,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf);
+    apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{});
 }
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g) {
     FFTWBuffer<fftw_complex> buf(static_cast<std::size_t>(ws.nr));
-    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data());
+    apply_hamiltonian(ws, psi_g, hpsi_g, buf.data(), 1, WaveFFT{});
 }
 
 // ── Public interface ──
 
 void DavidsonSolver::prepare(const PWWorkspace& ws) {
-    if (ws.nr > 0)
+    if (ws.nr > 0) {
         work_buf_.resize(static_cast<std::size_t>(ws.nr));
+        wave_fft_.prepare(ws);
+    }
 }
 
-void DavidsonSolver::step(PWWorkspace& ws) {
+void DavidsonSolver::step(PWWorkspace& ws,
+                          std::vector<std::complex<AccReal>>* seeds,
+                          bool predict) {
     int ng = ws.n_g;
     int nb = n_bands_;
     int nr = ws.nr;
@@ -162,16 +203,39 @@ void DavidsonSolver::step(PWWorkspace& ws) {
     if (work_buf_.size() < static_cast<std::size_t>(nr))
         work_buf_.resize(static_cast<std::size_t>(nr));
     auto* work_buf = work_buf_.data();
+    wave_fft_.bind(ws);
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
     std::vector<std::complex<AccReal>> sub_vectors;
-    int n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
-                                        ws.wfc, nb, sub_vectors);
+    auto partner = conjugate_indices(ws);
+    // Only a fixed-geometry SCF predictor may omit the independent pool.
+    // Reorthogonalize the retained Ritz block and always recompute H(V).
+    int n_sub = 0;
+    if (predict && seeds && !seeds->empty() && ws.wfc.dimension() == 2
+        && ws.wfc.shape()[0] == static_cast<std::size_t>(nb)
+        && ws.wfc.shape()[1] == static_cast<std::size_t>(ng)) {
+        sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
+        n_sub = orthonormalize(sub_vectors, ng, 0, nb);
+    }
+    const bool warm = n_sub > 0 && n_sub == nb;
+    if (!warm)
+        n_sub =
+            internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
+                                    ws.wfc, nb, sub_vectors, seeds, partner);
+    // Arbitrary complex warm starts and unpaired kinetic seeds stay general.
+    for (int b = 0; b < n_sub && !partner.empty(); ++b)
+        if (!real_bloch(sub_vectors.data() + b * ng, partner))
+            partner.clear();
+    if (!partner.empty())
+        for (int b = 0; b < n_sub; ++b)
+            project_real(sub_vectors.data() + b * ng, partner);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
-    linalg::CplxMatrix projected;
     int computed = 0;
-    constexpr double one[] = {1., 0.}, zero[] = {0., 0.};
+    linalg::CplxMatrix projected;
+    linalg::RealMatrix real_projected;
+    std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
+    std::vector<Complex> delta(ng);
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
@@ -179,50 +243,80 @@ void DavidsonSolver::step(PWWorkspace& ws) {
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
-        for (int j = computed; j < n_sub; ++j) {
-            apply_hamiltonian(ws, &sub_vectors[j * ng], &H_sub_vectors[j * ng],
-                              work_buf);
-        }
+        const auto offset = static_cast<std::size_t>(computed) * ng;
+        apply_hamiltonian(ws, sub_vectors.data() + offset,
+                          H_sub_vectors.data() + offset, work_buf,
+                          n_sub - computed, wave_fft_, partner);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
+        constexpr double one[] = {1, 0}, zero[] = {0, 0};
+        const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
+        const auto* applied =
+            reinterpret_cast<const double*>(H_sub_vectors.data());
         const auto size = static_cast<std::size_t>(n_sub);
         const int added = n_sub - computed;
-        auto Hs = linalg::CplxMatrix::from_shape({size, size});
-        for (int row = 0; row < computed; ++row)
-            std::copy_n(projected.data() + row * computed, computed,
-                        Hs.data() + row * size);
-        const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
-        const auto* new_action = H_sub_vectors.data() + computed * std::size_t(ng);
-        zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
-               reinterpret_cast<const double*>(new_action), &ng, zero,
-               reinterpret_cast<double*>(Hs.data() + computed * size), &n_sub);
-        for (int col = computed; col < n_sub; ++col) {
-            Hs(col, col) = {Hs(col, col).real(), 0};
-            for (int row = 0; row < col; ++row) {
-                Hs(row, col) = Hs(col, row);
-                Hs(col, row) = std::conj(Hs(row, col));
-            }
-        }
-        projected = std::move(Hs);
-        computed = n_sub;
         std::vector<double> sub_eig;
         linalg::CplxMatrix sub_vecs;
-        linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
+        linalg::RealMatrix real_vecs;
+        if (partner.empty()) {
+            auto Hs = linalg::CplxMatrix::from_shape({size, size});
+            // During one solve neither H nor the old columns change. Only
+            // V† H ΔV is new. BLAS writes its columns as rows of the C++ array.
+            for (int i = 0; i < computed; ++i)
+                std::copy_n(projected.data() + i * computed, computed,
+                            Hs.data() + i * n_sub);
+            zgemm_("C", "N", &n_sub, &added, &ng, one, basis, &ng,
+                   applied + 2 * offset, &ng, zero,
+                   reinterpret_cast<double*>(Hs.data() + computed * size),
+                   &n_sub);
+            for (int j = computed; j < n_sub; ++j) {
+                Hs(j, j) = {Hs(j, j).real(), 0};
+                for (int i = 0; i < j; ++i) {
+                    Hs(i, j) = Hs(j, i);
+                    Hs(j, i) = std::conj(Hs(i, j));
+                }
+            }
+            projected = std::move(Hs);
+            linalg::eigh_hermitian(projected, sub_eig, sub_vecs);
+        } else {
+            // Keep V†HV real throughout. The real matrix is column-major.
+            const int rows = 2 * ng;
+            auto symmetric = linalg::RealMatrix::from_shape({size, size});
+            for (int j = 0; j < computed; ++j)
+                std::copy_n(real_projected.data() + j * computed, computed,
+                            symmetric.data() + j * n_sub);
+            dgemm_("T", "N", &n_sub, &added, &rows, one, basis, &rows,
+                   applied + 2 * offset, &rows, zero,
+                   symmetric.data() + computed * size, &n_sub);
+            for (int j = computed; j < n_sub; ++j)
+                for (int i = 0; i < j; ++i)
+                    symmetric(j, i) = symmetric(i, j);
+            real_projected = std::move(symmetric);
+            auto [values, vectors] = xt::linalg::eigh(real_projected);
+            sub_eig.assign(values.begin(), values.end());
+            real_vecs = std::move(vectors);
+        }
+        computed = n_sub;
 
         // H is fixed during the subspace solve: H(Vc)=(HV)c. Rotate the
         // retained eigenvectors by ordinary transpose, preserving Bloch phases.
-        const auto* coefficients =
-            reinterpret_cast<const double*>(sub_vecs.data());
-        const auto* action =
-            reinterpret_cast<const double*>(H_sub_vectors.data());
-        std::vector<std::complex<AccReal>> residuals(nb * ng);
-        zgemm_("N", "T", &ng, &nb, &n_sub, one, basis, &ng, coefficients,
-               &n_sub, zero, reinterpret_cast<double*>(ws.wfc.data()), &ng);
-        zgemm_("N", "T", &ng, &nb, &n_sub, one, action, &ng, coefficients,
-               &n_sub, zero, reinterpret_cast<double*>(residuals.data()), &ng);
+        const auto rotate = [&](const double* vectors, auto* output) {
+            if (!partner.empty()) {
+                const int rows = 2 * ng;
+                dgemm_("N", "N", &rows, &nb, &n_sub, one, vectors, &rows,
+                       real_vecs.data(), &n_sub, zero,
+                       reinterpret_cast<double*>(output), &rows);
+                return;
+            }
+            zgemm_("N", "T", &ng, &nb, &n_sub, one, vectors, &ng,
+                   reinterpret_cast<const double*>(sub_vecs.data()), &n_sub,
+                   zero, reinterpret_cast<double*>(output), &ng);
+        };
+        rotate(basis, ws.wfc.data());
 
         // Compute residuals and check convergence
+        rotate(applied, residuals.data());
         std::vector<AccReal> residual_norm2(nb, 0);
         for (int b = 0; b < nb; ++b) {
             // R = H·ψ - ε·ψ
@@ -235,16 +329,21 @@ void DavidsonSolver::step(PWWorkspace& ws) {
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
         }
-        if (n_sub == ng
-            || *std::max_element(residual_norm2.begin(), residual_norm2.end())
-                   <= tolerance2)
+        const auto worst =
+            *std::max_element(residual_norm2.begin(), residual_norm2.end());
+        if (worst <= tolerance2)
+            return;
+        // Retry a poor warm start with the full seed pool, as for a stalled
+        // expansion below.
+        if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
-        // Always add residuals to build crystal field (QE approach)
-
         // Add preconditioned residuals for unconverged bands
-        if (idavid < max_david - 1) {
+        if (idavid < max_david - 1 && n_sub < ng) {
             int n_added = 0;
+            constexpr int stride = 1;
+            constexpr double minus_one[] = {-1, 0};
+            std::vector<double> overlaps(2 * (size + nb));
             for (int b = 0; b < nb && n_sub < ng; ++b) {
                 // Converged band: appending its residual would only
                 // inject rounding noise into the subspace.
@@ -255,7 +354,6 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 // the T(G) ≈ ε crossing from amplifying residual noise by
                 // orders of magnitude (the preconditioner only needs to be
                 // roughly right for Davidson to converge).
-                std::vector<std::complex<AccReal>> delta(ng);
                 AccReal eps = sub_eig[b];
                 for (int ig = 0; ig < ng; ++ig) {
                     AccReal denom = ws.gvec->ekin[ig] - eps;
@@ -272,31 +370,47 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 // orthogonality once the subspace is large, and the
                 // standard Rayleigh-Ritz then drifts unboundedly below
                 // the true eigenvalues.
-                AccReal pre_norm = 0;
-                for (int ig = 0; ig < ng; ++ig)
-                    pre_norm += std::norm(delta[ig]);
-                if (pre_norm < AccReal(1e-24))
-                    continue;
-                AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
-                for (int ig = 0; ig < ng; ++ig)
-                    delta[ig] *= inv_pre;
-                for (int pass = 0; pass < 2; ++pass) {
-                    for (int mu = 0; mu < n_sub; ++mu) {
-                        std::complex<AccReal> ovlp(0, 0);
-                        for (int ig = 0; ig < ng; ++ig)
-                            ovlp += std::conj(sub_vectors[mu * ng + ig])
-                                    * delta[ig];
-                        for (int ig = 0; ig < ng; ++ig)
-                            delta[ig] -= ovlp * sub_vectors[mu * ng + ig];
+                const auto project = [&]() {
+                    AccReal pre_norm = 0;
+                    for (int ig = 0; ig < ng; ++ig)
+                        pre_norm += std::norm(delta[ig]);
+                    if (pre_norm == AccReal(0))
+                        return AccReal(0);
+                    AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
+                    for (int ig = 0; ig < ng; ++ig)
+                        delta[ig] *= inv_pre;
+                    const auto* columns =
+                        reinterpret_cast<const double*>(sub_vectors.data());
+                    auto* correction = reinterpret_cast<double*>(delta.data());
+                    const int rows = partner.empty() ? ng : 2 * ng;
+                    const auto gemv = partner.empty() ? zgemv_ : dgemv_;
+                    const char* adjoint = partner.empty() ? "C" : "T";
+                    for (int pass = 0; pass < 2; ++pass) {
+                        gemv(adjoint, &rows, &n_sub, one, columns, &rows,
+                             correction, &stride, zero, overlaps.data(),
+                             &stride);
+                        gemv("N", &rows, &n_sub, minus_one, columns, &rows,
+                             overlaps.data(), &stride, one, correction,
+                             &stride);
                     }
-                }
 
-                // Drop only true rounding-level remainders (the 2-pass
-                // CGS makes small-but-genuine new directions accurate).
-                AccReal delta_norm = 0;
-                for (int ig = 0; ig < ng; ++ig)
-                    delta_norm += std::norm(delta[ig]);
-                if (delta_norm < AccReal(1e-24))
+                    // Remove antisymmetric roundoff before normalizing tiny
+                    // corrections. This commutes with the two projections off
+                    // the J-invariant basis above.
+                    project_real(delta.data(), partner);
+                    AccReal delta_norm = 0;
+                    for (int ig = 0; ig < ng; ++ig)
+                        delta_norm += std::norm(delta[ig]);
+                    return delta_norm;
+                };
+                AccReal delta_norm = project();
+                if (delta_norm < kNullCorrection2) {
+                    // For H=T the inverse diagonal sends R straight back to
+                    // the Ritz vector. Recover the missing direction from R.
+                    std::copy_n(residuals.data() + b * ng, ng, delta.data());
+                    delta_norm = project();
+                }
+                if (delta_norm < kNullCorrection2)
                     continue;
                 AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
                 for (int ig = 0; ig < ng; ++ig)
@@ -318,6 +432,8 @@ void DavidsonSolver::step(PWWorkspace& ws) {
                 break; // all bands converged / spanned — done
         }
     }
+    if (warm)
+        step(ws, seeds, false);
 }
 
 } // namespace internal

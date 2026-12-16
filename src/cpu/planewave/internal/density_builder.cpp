@@ -21,6 +21,8 @@ void DensityBuilder::prepare(const PWWorkspace& ws) {
         return;
     rho_r_accum_.resize(static_cast<std::size_t>(ws.nr));
     psi_cc_.resize(static_cast<std::size_t>(ws.nr));
+    if (ws.fft)
+        wave_fft_.prepare(ws);
     rho_g_full_.resize(static_cast<std::size_t>(ws.nc));
 }
 
@@ -87,78 +89,60 @@ void DensityBuilder::begin(const PWWorkspace& ws) {
 
 void DensityBuilder::accumulate_kpoint(const PWWorkspace& ws, AccReal weight,
                                        int n_bands, AccReal spin_degen) {
-    if (ws.nr <= 0 || !ws.fft)
-        return;
-
-    int nb = std::min(n_bands, static_cast<int>(ws.eigenvalues.size()));
-    int ng_k = ws.n_g;
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gvk = *ws.gvec;
-    auto* psi_cc = psi_cc_.data();
-    auto* acc = rho_r_accum_.data();
-
-    for (int b = 0; b < nb; ++b) {
-        for (int i = 0; i < ws.nr; ++i)
-            psi_cc[i][0] = psi_cc[i][1] = 0;
-        for (int ig = 0; ig < ng_k; ++ig) {
-            int ix = ((gvk.h[ig] % nx) + nx) % nx;
-            int iy = ((gvk.k[ig] % ny) + ny) % ny;
-            int iz = ((gvk.l[ig] % nz) + nz) % nz;
-            int idx = ix + nx * (iy + ny * iz);
-            if (idx >= 0 && idx < ws.nr) {
-                auto val = ws.wfc(b, ig);
-                psi_cc[idx][0] = static_cast<double>(val.real());
-                psi_cc[idx][1] = static_cast<double>(val.imag());
-            }
-        }
-        ws.fft->c2c_bwd(psi_cc);
-        for (int i = 0; i < ws.nr; ++i) {
-            AccReal psi_sq = static_cast<AccReal>(
-                psi_cc[i][0] * psi_cc[i][0] + psi_cc[i][1] * psi_cc[i][1]);
-            // ψ_phys(r) = ψ_fft(r)/√Ω, so |ψ|²_phys = |ψ_fft|²/Ω
-            acc[i] += weight * spin_degen * psi_sq / ws.omega;
-        }
-    }
+    accumulate(ws, weight, n_bands, spin_degen, nullptr);
 }
 
 void DensityBuilder::accumulate_kpoint(const PWWorkspace& ws, AccReal weight,
                                        int n_bands, const AccReal* occ) {
-    if (ws.nr <= 0 || !ws.fft)
+    accumulate(ws, weight, n_bands, 2, occ);
+}
+
+void DensityBuilder::accumulate(const PWWorkspace& ws, AccReal weight,
+                                int bands, AccReal degen, const AccReal* occ) {
+    if (ws.nr <= 0 || !ws.fft || !ws.n_g || ws.wfc.dimension() != 2)
         return;
-
-    int nb = std::min(n_bands, static_cast<int>(ws.eigenvalues.size()));
-    if (ws.wfc.shape().size() >= 1)
-        nb = std::min(nb, static_cast<int>(ws.wfc.shape(0)));
-    int ng_k = ws.n_g;
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gvk = *ws.gvec;
-    auto* psi_cc = psi_cc_.data();
+    const int nb = std::min({bands, static_cast<int>(ws.eigenvalues.size()),
+                             static_cast<int>(ws.wfc.shape(0))});
+    wave_fft_.bind(ws);
+    const auto partner = reflected_modes(ws);
+    using Complex = std::complex<AccReal>;
+    const auto paired = [&](const Complex* v) {
+        if (partner.empty())
+            return false;
+        for (int i = 0; i < ws.n_g; ++i)
+            if (v[i] != std::conj(v[partner[i]]))
+                return false;
+        return true;
+    };
+    auto* grid = psi_cc_.data();
     auto* acc = rho_r_accum_.data();
-
     for (int b = 0; b < nb; ++b) {
-        const AccReal fb = occ ? occ[b] : AccReal(2);
-        if (fb == AccReal(0))
+        AccReal f = occ ? occ[b] : degen;
+        if (f == 0)
             continue;
-        for (int i = 0; i < ws.nr; ++i)
-            psi_cc[i][0] = psi_cc[i][1] = 0;
-        for (int ig = 0; ig < ng_k; ++ig) {
-            int ix = ((gvk.h[ig] % nx) + nx) % nx;
-            int iy = ((gvk.k[ig] % ny) + ny) % ny;
-            int iz = ((gvk.l[ig] % nz) + nz) % nz;
-            int idx = ix + nx * (iy + ny * iz);
-            if (idx >= 0 && idx < ws.nr) {
-                auto val = ws.wfc(b, ig);
-                psi_cc[idx][0] = static_cast<double>(val.real());
-                psi_cc[idx][1] = static_cast<double>(val.imag());
+        const auto* v = ws.wfc.data() + b * ws.n_g;
+        // Reflected conjugate columns share a pointwise phase. Thus
+        // |sqrt(f) u + i sqrt(g) v|² = f |u|² + g |v|² even away from Γ.
+        // Signed occupations and complex orbitals use individual transforms.
+        if (b + 1 < nb && f > 0) {
+            const AccReal next = occ ? occ[b + 1] : degen;
+            if (next > 0 && paired(v) && paired(v + ws.n_g)) {
+                packed_.resize(ws.n_g);
+                const AccReal a = std::sqrt(f), c = std::sqrt(next);
+                for (int i = 0; i < ws.n_g; ++i) {
+                    const auto z = v[ws.n_g + i];
+                    packed_[i] = a * v[i] + c * Complex(-z.imag(), z.real());
+                }
+                v = packed_.data();
+                f = 1;
+                ++b;
             }
         }
-        ws.fft->c2c_bwd(psi_cc);
-        for (int i = 0; i < ws.nr; ++i) {
-            AccReal psi_sq = static_cast<AccReal>(
-                psi_cc[i][0] * psi_cc[i][0] + psi_cc[i][1] * psi_cc[i][1]);
-            // ψ_phys(r) = ψ_fft(r)/√Ω, so |ψ|²_phys = |ψ_fft|²/Ω
-            acc[i] += weight * fb * psi_sq / ws.omega;
-        }
+        wave_fft_.inverse(ws, v, grid);
+        const AccReal scale = weight * f / ws.omega;
+        for (int i = 0; i < ws.nr; ++i)
+            acc[i] +=
+                scale * (grid[i][0] * grid[i][0] + grid[i][1] * grid[i][1]);
     }
 }
 
@@ -193,21 +177,13 @@ void DensityBuilder::extract(const PWWorkspace& ws,
     if (static_cast<int>(rho_out.size()) != ws.n_g)
         rho_out.resize({static_cast<std::size_t>(ws.n_g)});
 
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz, nxc = nx / 2 + 1;
+    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
     auto& gv = *ws.gvec;
     AccReal inv_nr = AccReal(1) / AccReal(ws.nr);
     for (int ig = 0; ig < ws.n_g; ++ig) {
-        int h = gv.h[ig], k = gv.k[ig], l = gv.l[ig];
-        int kx = ((h % nx) + nx) % nx, ky = ((k % ny) + ny) % ny,
-            kz = ((l % nz) + nz) % nz;
         bool conj = false;
-        if (kx > nx / 2) {
-            kx = nx - kx;
-            ky = (ny - ky) % ny;
-            kz = (nz - kz) % nz;
-            conj = true;
-        }
-        int idx = kx + nxc * (ky + ny * kz);
+        const int idx =
+            half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
         if (idx >= 0 && idx < nc) {
             rho_out[ig] = std::complex<AccReal>(
                 static_cast<AccReal>(rho_g_full[idx][0]) * inv_nr,

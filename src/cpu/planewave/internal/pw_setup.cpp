@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -106,34 +107,13 @@ SphBesselFn sph_bessel_for_l(int l) {
 
 } // namespace
 
-struct SpeciesTables {
-    AccReal max_q = 0;
-    std::size_t modes = 0;
-    std::vector<RadialTransformTable> projectors, orbitals;
-
-    template <class Transform>
-    std::vector<AccReal> sample(const GVectorList& gv, RadialTransformTable& table,
-                                int angular, AccReal support, Transform transform) const {
-        table.tabulate(angular, support, max_q, modes, transform);
-        RadialShells radial([&](AccReal radius) {
-            return table.empty() ? transform(radius) : table(radius);
-        });
-        std::vector<AccReal> values;
-        values.reserve(gv.count());
-        for (const auto& mode : gv.g)
-            values.push_back(radial((mode + gv.kvec).norm()));
-        return values;
-    }
-};
-
 /// Build Kleinman-Bylander non-local projectors in G-space for one
 /// k-sphere. The radial table is evaluated at q = |k+G| — the projector
 /// of a Bloch state lives on k+G, so the table is k-dependent and must
 /// be rebuilt per k-point (size gv.count(), which also differs per k).
 void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
                          const internal::NcPotentialData& upf,
-                         const std::vector<Vec3>& pos_bohr, AccReal omega,
-                         SpeciesTables* tables) {
+                         const std::vector<Vec3>& pos_bohr, AccReal omega) {
     if (!(omega > AccReal(0)) || !std::isfinite(omega))
         throw std::invalid_argument(
             "KB projectors: cell volume must be finite and positive");
@@ -145,23 +125,27 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
     int n_proj = upf.n_proj();
     upf.validate_radial_mesh();
     for (const auto& projector : upf.kb) {
-        if (projector.l < 0 || projector.l > 3)
-            throw std::invalid_argument("KB projectors: unsupported angular momentum");
         if (projector.radial_points < 3
             || projector.radial_points > projector.beta.size()
             || projector.beta.size() > upf.r.size())
             throw std::invalid_argument("KB projectors: declare a valid radial "
                                         "integration domain within PP_R");
     }
-    SpeciesTables single;
-    auto& cache = tables ? *tables : single;
-    cache.projectors.resize(n_proj);
     std::vector<std::vector<AccReal>> fl_all(n_proj);
+    std::vector<int> proj_l(n_proj);
     for (size_t ip = 0; ip < upf.kb.size(); ++ip) {
-        const auto& kb = upf.kb[ip];
-        fl_all[ip] = cache.sample(
-            gv, cache.projectors[ip], kb.l, upf.r[kb.radial_points - 1],
-            [&](AccReal radius) { return nc_projector_radial_value(upf, ip, radius); });
+        auto& kb = upf.kb[ip];
+        proj_l[ip] = kb.l;
+        fl_all[ip].resize(ng, AccReal(0));
+        // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
+        // analytically: both paths then share every interpolated value.
+        RadialTable radial([&](AccReal radius) {
+            return nc_projector_reduced_value(upf, ip, radius);
+        });
+        for (int ig = 0; ig < ng; ++ig) {
+            const AccReal q = (gv.g[ig] + gv.kvec).norm();
+            fl_all[ip][ig] = std::pow(q, kb.l) * radial(q);
+        }
     }
 
     // D is a real symmetric matrix in Ha. Distinct angular momenta cannot
@@ -177,14 +161,14 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
                 || value != upf.d_ij[static_cast<std::size_t>(j) * n_proj + i])
                 throw std::invalid_argument(
                     "KB projectors: D_ij must be finite and symmetric");
-            if (upf.kb[i].l != upf.kb[j].l && value != AccReal(0))
+            if (proj_l[i] != proj_l[j] && value != AccReal(0))
                 throw std::invalid_argument(
                     "KB projectors: D_ij couples different angular momenta");
         }
 
     std::map<int, std::vector<int>> angular_blocks;
     for (int ip = 0; ip < n_proj; ++ip)
-        angular_blocks[upf.kb[ip].l].push_back(ip);
+        angular_blocks[proj_l[ip]].push_back(ip);
     std::vector<AccReal> eff_D(n_proj);
     std::vector<int> rotated_l(n_proj);
     std::vector<std::vector<AccReal>> fl_trans(n_proj);
@@ -224,8 +208,10 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
             beta = xt::zeros<std::complex<AccReal>>(
                 {static_cast<std::size_t>(nm), ng_sz});
             const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
-            const auto im_l = im_l_factor(l);
-            std::array<AccReal, 7> ylm{};
+            const std::complex<AccReal> im_l =
+                l == 1 ? std::complex<AccReal>(0, -1)
+                       : std::complex<AccReal>(l == 2 ? -1 : 1, 0);
+            std::array<AccReal, 5> ylm{};
             for (int ig = 0; ig < ng; ++ig) {
                 const AccReal fl = fl_trans[ip][ig];
                 out[ia][ip].f_G[ig] = fl;
@@ -247,12 +233,13 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
 }
 
 namespace {
+
 /// Build atomic wavefunctions in G-space for the initial guess on one
 /// k-sphere; the radial transform is evaluated at q = |k+G|
 /// (QE atwfc_mod.f90: chi_G = (4π/√Ω) ∫ χ(r)·j_l(qr)·r dr).
 void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
                       const internal::NcPotentialData& upf, int n_atoms,
-                      AccReal omega, SpeciesTables& tables) {
+                      AccReal omega) {
     int ng = gv.count();
     AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
 
@@ -266,13 +253,14 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
             throw std::invalid_argument("Atomic wavefunction must match PP_R");
         std::vector<AccReal> integrand(r.size());
 
-        auto transform = [&](AccReal radius) {
+        chi_g_all[iw].resize(ng, AccReal(0));
+        RadialTable orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
                 integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
             return upf.integrate_radial(integrand) * pref;
-        };
-        chi_g_all[iw] = tables.sample(gv, tables.orbitals[iw], l, r.back(),
-                                      transform);
+        });
+        for (int ig = 0; ig < ng; ++ig)
+            chi_g_all[iw][ig] = orbital((gv.g[ig] + gv.kvec).norm());
     }
 
     // Store for each atom (radial part shared; structure factor applied later)
@@ -306,13 +294,9 @@ std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf,
                                        const internal::GVectorList& gv,
                                        AccReal omega) {
     std::vector<AccReal> vg(gv.count(), AccReal(0));
-    RadialTransformTable table;
-    tabulate_local_potential(table, upf, gv.g);
-    RadialShells local([&](AccReal radius) {
-        return nc_vloc_fourier_value(upf, radius, omega, table);
-    });
+    LocalFourierTable local(upf, omega, false);
     for (int ig = 0; ig < gv.count(); ++ig)
-        vg[ig] = local(gv.g[ig].norm());
+        vg[ig] = local(gv.g[ig].norm()).value;
     return vg;
 }
 
@@ -340,15 +324,7 @@ static void setup_species_k_tables(PWKMesh& out, const PWIons& ions) {
     const auto n_k = out.gv_k.size();
     out.kb_proj_k.assign(n_k, {});
     out.atom_wfc_k.assign(n_k, {});
-    AccReal max_q = 0;
-    std::size_t modes = 0;
     for (std::size_t ik = 0; ik < n_k; ++ik) {
-        if (n_k > 1) {
-            const auto& sphere = out.gv_k[ik];
-            modes += sphere.count();
-            for (const auto& mode : sphere.g)
-                max_q = std::max(max_q, (mode + sphere.kvec).norm());
-        }
         out.kb_proj_k[ik].resize(n_atoms);
         out.atom_wfc_k[ik].resize(n_atoms);
     }
@@ -364,19 +340,16 @@ static void setup_species_k_tables(PWKMesh& out, const PWIons& ions) {
         }
         if (atoms.empty())
             continue;
-        SpeciesTables tables{max_q, modes, {}, {}};
-        tables.orbitals.resize(nc.nwfc);
         for (std::size_t ik = 0; ik < n_k; ++ik) {
             KBProjectors projectors;
             setup_kb_projectors(projectors, out.gv_k[ik], nc, positions,
-                                ions.vol_bohr, &tables);
+                                ions.vol_bohr);
             for (std::size_t j = 0; j < atoms.size(); ++j)
                 out.kb_proj_k[ik][atoms[j]] = std::move(projectors[j]);
             if (nc.nwfc > 0) {
                 AtomicOrbitals orbitals;
                 setup_atomic_wfc(orbitals, out.gv_k[ik], nc,
-                                 static_cast<int>(atoms.size()), ions.vol_bohr,
-                                 tables);
+                                 static_cast<int>(atoms.size()), ions.vol_bohr);
                 for (std::size_t j = 0; j < atoms.size(); ++j)
                     out.atom_wfc_k[ik][atoms[j]] = std::move(orbitals[j]);
             }
@@ -429,7 +402,8 @@ static void setup_pw_problem_impl(
     const cpu::Frame& frame,
     std::vector<std::shared_ptr<const NcPotentialData>> species,
     NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out,
-    PWWorkspace& ws, const PWStrainReference* reference) {
+    PWWorkspace& ws, const PWStrainReference* reference,
+    std::array<int, 3> fft_grid = {}) {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
             "PW setup requires a positive cutoff and k-mesh");
@@ -496,6 +470,23 @@ static void setup_pw_problem_impl(
                         : internal::enumerate_g_vectors(
                               box_bohr, AccReal(4) * ecut_ht, Vec3::zeros());
     auto& gv0 = out.gv0;
+    if (fft_grid != std::array<int, 3>{}) {
+        const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
+        int points = 1;
+        for (int axis = 0; axis < 3; ++axis) {
+            const auto extent = fft_grid[axis];
+            if (extent < minimum[axis] || extent % 2 != 0
+                || extent > std::numeric_limits<int>::max() / points)
+                throw std::invalid_argument(
+                    "PW fft_grid requires even dimensions at least as large as "
+                    "the automatic grid");
+            points *= extent;
+        }
+        gv0.nx = fft_grid[0];
+        gv0.ny = fft_grid[1];
+        gv0.nz = fft_grid[2];
+        gv0.explicit_fft_grid = true;
+    }
     if (rank0) {
         ATV_DEBUG("[pw] --- G-vectors ---");
         ATV_DEBUG("[pw]   N_G={} G_min={} G_max={}", gv0.count(),
@@ -539,7 +530,7 @@ static void setup_pw_problem_impl(
         if (nc.rho_atom.empty())
             ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
-        const auto transform = [&](AccReal radius) {
+        RadialTable density([&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             for (std::size_t ir = 0; ir < integrand.size(); ++ir) {
                 const AccReal gr = radius * nc.r[ir];
@@ -549,13 +540,6 @@ static void setup_pw_problem_impl(
                 integrand[ir] = nc.rho_atom[ir] * j0;
             }
             return nc.integrate_radial(integrand) / vol_bohr;
-        };
-        RadialTransformTable density_table;
-        if (!integrand.empty())
-            density_table.tabulate_density_grid(gv0.g, nc.r.back(), transform);
-        RadialShells density([&](AccReal radius) {
-            return density_table.empty() ? transform(radius)
-                                         : density_table(radius);
         });
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
@@ -601,9 +585,47 @@ static void setup_pw_problem_impl(
                   : std::span<const GVectorList>{});
 }
 
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full) {
+    using Axis = std::vector<int> GVectorList::*;
+    const std::array<Axis, 3> axes{&GVectorList::h, &GVectorList::k,
+                                   &GVectorList::l};
+    std::array<int, 3> grid{};
+    for (int a = 0; a < 3; ++a) {
+        int extent = 0;
+        for (int x : density.*axes[a])
+            extent = std::max(extent, std::abs(x));
+        for (const auto& sphere : spheres) {
+            const auto& indices = sphere.*axes[a];
+            if (indices.empty())
+                continue;
+            const auto [lo, hi] =
+                std::minmax_element(indices.begin(), indices.end());
+            extent = std::max(extent, *hi - *lo);
+        }
+        grid[a] = full[a];
+        for (int n = 2 * (extent + 1); n < full[a]; n += 2) {
+            int rest = n;
+            for (int factor : {2, 3, 5})
+                while (rest % factor == 0)
+                    rest /= factor;
+            if (rest == 1) {
+                grid[a] = n;
+                break;
+            }
+        }
+    }
+    return grid;
+}
+
+bool is_gamma_only(const PWKMesh& mesh) {
+    return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0;
+}
+
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
-                      double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& ws) {
+                      double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
+                      std::array<int, 3> fft_grid) {
     auto composition = assign_nc_species(frame, potentials);
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
@@ -613,7 +635,7 @@ void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));
     setup_pw_problem_impl(frame, std::move(species), std::move(composition),
-                          ecut_ry, k_mesh, out, ws, nullptr);
+                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid);
 }
 
 void setup_pw_problem_fixed_basis(const cpu::Frame& frame,

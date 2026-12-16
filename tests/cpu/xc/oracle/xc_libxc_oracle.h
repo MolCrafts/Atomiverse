@@ -24,7 +24,8 @@ namespace xc_oracle {
 /// @note Functional IDs: XC_LDA_X + XC_LDA_C_VWN (id 7, VWN5 — not VWN3=5).
 ::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b);
 
-/// @brief Evaluate PBE (PBE_X + PBE_C) via libxc.
+/// @brief Evaluate PBE or PW86 exchange with PBE correlation via libxc.
+/// @param pw86 Select original PW86 exchange.
 /// @param rho_a Alpha density [electrons/Bohr^3].
 /// @param rho_b Beta density [electrons/Bohr^3].
 /// @param sigma_aa |grad rho_alpha|^2.
@@ -33,7 +34,7 @@ namespace xc_oracle {
 /// @return xc::XCOutput with per-volume energy and its spin-density derivatives.
 ::ATV::cpu::xc::XCOutput evaluate_pbe(double rho_a, double rho_b,
                                       double sigma_aa, double sigma_ab,
-                                      double sigma_bb);
+                                      double sigma_bb, bool pw86 = false);
 
 /// @brief Evaluate Slater LDA exchange ALONE via libxc XC_LDA_X.
 /// @param rho_a Alpha density.

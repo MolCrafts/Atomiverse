@@ -17,9 +17,7 @@ namespace internal {
 /// @brief Number of m components for angular momentum l.
 inline int n_m_for_l(int l) { return 2 * l + 1; }
 
-std::complex<AccReal> im_l_factor(int angular);
-
-/// @brief Real spherical harmonics Y_lm(Ĝ) for l ≤ 3.
+/// @brief Real spherical harmonics Y_lm(Ĝ) for l ≤ 2.
 /// @param out Array of size 2l+1 (m = -l..l).
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
                  AccReal* out);
@@ -43,6 +41,15 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs,
 void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
                            std::complex<AccReal>* vecs, int max_sweep = 30);
 
+/// @brief Reorthogonalize new columns against an orthonormal prefix.
+/// @param sub_vectors Contiguous columns of Fourier coefficients.
+/// @param ng Number of modes per column.
+/// @param kept Number of independent prefix columns.
+/// @param n_sub Total number of input columns.
+/// @return Rank after compacting independent directions in place.
+int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
+                   int kept, int n_sub);
+
 /// @brief Build the initial Davidson subspace for the current k-point.
 ///
 /// Uses atomic wavefunctions (QE startingwfc='atomic+random') when the
@@ -51,11 +58,14 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 /// joint pool is orthogonalized so a warm occupied subspace cannot hide
 /// lower roots. `sub_vectors` is resized to n_sub × ws.n_g (row-major).
 ///
+/// @param partner Optional conjugate indices for real Bloch seed noise.
 /// @return n_sub, the number of initial subspace vectors.
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   std::span<const Vec3> positions,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
-                  std::vector<std::complex<AccReal>>& sub_vectors);
+                  std::vector<std::complex<AccReal>>& sub_vectors,
+                  std::vector<std::complex<AccReal>>* seeds = nullptr,
+                  std::span<const int> partner = {});
 
 } // namespace internal
 } // namespace pw

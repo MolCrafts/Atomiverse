@@ -2,11 +2,9 @@
 /// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
-#include "atomiverse/core/pw_projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <stdexcept>
 
 namespace ATV {
 namespace cpu {
@@ -59,13 +57,6 @@ void y2m(AccReal x, AccReal y, AccReal z, AccReal r, AccReal* out) {
 
 } // namespace
 
-std::complex<AccReal> im_l_factor(int angular) {
-    static constexpr std::complex<AccReal> phases[] = {{1, 0}, {0, -1}, {-1, 0}, {0, 1}};
-    if (angular < 0 || angular > 3)
-        throw std::invalid_argument("Unsupported NC projector phase");
-    return phases[angular];
-}
-
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
                  AccReal* out) {
     switch (l) {
@@ -78,15 +69,10 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
     case 2:
         y2m(x, y, z, r, out);
         break;
-    case 3: {
-        const auto inverse = r > 0 ? 1 / r : 0;
-        for (int magnetic = 0; magnetic < n_m_for_l(l); ++magnetic)
-            out[magnetic] = ATV::pw::internal::solid_f(
-                magnetic, x * inverse, y * inverse, z * inverse).value;
-        break;
-    }
     default:
-        throw std::invalid_argument("Unsupported spherical harmonic order");
+        for (int m = 0; m < n_m_for_l(l); ++m)
+            out[m] = 0;
+        break;
     }
 }
 
@@ -246,16 +232,58 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
         vecs[i] = vecs_s[i];
 }
 
+// The prefix has already passed both projection sweeps. Compact only
+// independent new directions into the same column storage.
+int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
+                   int kept, int n_sub) {
+    for (int j = kept; j < n_sub; ++j) {
+        auto* vj = &sub_vectors[static_cast<size_t>(j) * ng];
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int k = 0; k < kept; ++k) {
+                const auto* vk = &sub_vectors[static_cast<size_t>(k) * ng];
+                std::complex<AccReal> ov(0, 0);
+                for (int ig = 0; ig < ng; ++ig)
+                    ov += std::conj(vk[ig]) * vj[ig];
+                for (int ig = 0; ig < ng; ++ig)
+                    vj[ig] -= ov * vk[ig];
+            }
+        }
+        AccReal nrm2 = 0;
+        for (int ig = 0; ig < ng; ++ig)
+            nrm2 += std::norm(vj[ig]);
+        if (nrm2 < AccReal(1e-12))
+            continue; // linearly dependent — drop
+        AccReal inv = AccReal(1) / std::sqrt(nrm2);
+        auto* vk = &sub_vectors[static_cast<size_t>(kept) * ng];
+        for (int ig = 0; ig < ng; ++ig)
+            vk[ig] = vj[ig] * inv;
+        ++kept;
+    }
+    return kept;
+}
+
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   std::span<const Vec3> positions,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
-                  std::vector<std::complex<AccReal>>& sub_vectors) {
+                  std::vector<std::complex<AccReal>>& sub_vectors,
+                  std::vector<std::complex<AccReal>>* seeds,
+                  std::span<const int> partner) {
     int ng = modes.count();
     int nb = n_bands;
     const bool have_wavefunctions =
         trial.dimension() == 2
         && trial.shape()[0] >= static_cast<std::size_t>(nb)
         && trial.shape()[1] == static_cast<std::size_t>(ng);
+
+    if (seeds && !seeds->empty()) {
+        sub_vectors = *seeds;
+        const int kept = static_cast<int>(sub_vectors.size() / ng);
+        if (!have_wavefunctions)
+            return kept;
+        sub_vectors.insert(sub_vectors.end(), trial.begin(),
+                           trial.begin() + static_cast<std::size_t>(nb) * ng);
+        return orthonormalize(sub_vectors, ng, kept, kept + nb);
+    }
 
     // ── Initialize subspace: lowest T(G) plane waves ──
     struct DiagElem {
@@ -328,9 +356,16 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                     // (deterministic per state index — see TinyRng).
                     TinyRng rng(static_cast<std::uint32_t>(j + 1));
                     for (int ig = 0; ig < ng; ++ig) {
-                        AccReal rnd = rng.next();
-                        sub_vectors[j * ng + ig] += std::complex<AccReal>(
-                            rnd * AccReal(1e-4), AccReal(0));
+                        const AccReal rnd = rng.next() * AccReal(1e-4);
+                        if (partner.empty() || partner[ig] == ig) {
+                            sub_vectors[j * ng + ig] += rnd;
+                        } else if (ig < partner[ig]) {
+                            const std::complex<AccReal> noise(
+                                rnd, rng.next() * AccReal(1e-4));
+                            sub_vectors[j * ng + ig] += noise;
+                            sub_vectors[j * ng + partner[ig]] +=
+                                std::conj(noise);
+                        }
                     }
                     ++j;
                 }
@@ -348,6 +383,14 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
         }
     }
 
+    const int kept = orthonormalize(sub_vectors, ng, 0, n_sub);
+    // Rank-deficient pools still need the joint top-up below. Never cache
+    // those extra directions, which depend on the incoming trial orbitals.
+    if (seeds && kept >= nb)
+        seeds->assign(sub_vectors.begin(),
+                      sub_vectors.begin()
+                          + static_cast<std::size_t>(kept) * ng);
+    n_sub = kept;
     if (have_wavefunctions) {
         // Keep the atomic/kinetic seed pool: after H changes, old occupied
         // vectors alone could be an exact excited invariant subspace with
@@ -357,40 +400,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             for (int ig = 0; ig < ng; ++ig)
                 sub_vectors[static_cast<std::size_t>(n_sub + band) * ng + ig] =
                     trial(band, ig);
-        n_sub += nb;
+        n_sub = orthonormalize(sub_vectors, ng, kept, kept + nb);
     }
-
-    // ── Orthonormalize (modified Gram-Schmidt, drop dependent columns) ──
-    // The Davidson Rayleigh-Ritz treats the subspace as orthonormal; the
-    // atomic-wavefunction guess can be strongly non-orthogonal for multi-atom
-    // cells. Reused coefficients pass through the same two-pass projection,
-    // dependent-vector removal and plane-wave top-up; no previous H image or
-    // physical eigenvalue is reused.
-    int kept = 0;
-    for (int j = 0; j < n_sub; ++j) {
-        auto* vj = &sub_vectors[static_cast<size_t>(j) * ng];
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int k = 0; k < kept; ++k) {
-                const auto* vk = &sub_vectors[static_cast<size_t>(k) * ng];
-                std::complex<AccReal> ov(0, 0);
-                for (int ig = 0; ig < ng; ++ig)
-                    ov += std::conj(vk[ig]) * vj[ig];
-                for (int ig = 0; ig < ng; ++ig)
-                    vj[ig] -= ov * vk[ig];
-            }
-        }
-        AccReal nrm2 = 0;
-        for (int ig = 0; ig < ng; ++ig)
-            nrm2 += std::norm(vj[ig]);
-        if (nrm2 < AccReal(1e-12))
-            continue; // linearly dependent — drop
-        AccReal inv = AccReal(1) / std::sqrt(nrm2);
-        auto* vk = &sub_vectors[static_cast<size_t>(kept) * ng];
-        for (int ig = 0; ig < ng; ++ig)
-            vk[ig] = vj[ig] * inv;
-        ++kept;
-    }
-    n_sub = kept;
 
     // Top up with lowest-T(G) plane waves if drops left fewer than nb.
     for (int d = 0; n_sub < nb && d < ng; ++d) {

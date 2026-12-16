@@ -27,7 +27,27 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::xc::XCType
 
+::: ATV::cpu::xc::has_pbe_correlation
+
+::: ATV::electronic::ExchangeEnhancement
+
 ::: ATV::cpu::pw::PW
+
+::: ATV::pw::Dispersion
+
+::: ATV::pw::D3
+
+::: ATV::pw::D3Damping
+
+::: ATV::pw::D2
+
+::: ATV::pw::kD2PbeScale
+
+::: ATV::pw::kD2QeCutoffBohr
+
+::: ATV::dispersion::D2Element
+
+::: ATV::dispersion::d2_element
 
 ::: ATV::cpu::gpw::GpwDft
 

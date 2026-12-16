@@ -10,7 +10,9 @@
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +45,11 @@ struct PWKMesh {
     }
     PWKPointView point(std::size_t) const&& = delete;
 };
+
+/// @brief Whether a k mesh is the single point Gamma.
+/// @param mesh The k mesh.
+/// @return True for exactly one k point at k = 0.
+bool is_gamma_only(const PWKMesh& mesh);
 
 struct PWStrainReference {
     const PWIons& ions;
@@ -109,8 +116,6 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(
     std::span<const std::shared_ptr<const NcPotentialData>> species,
     const GVectorList& gv, AccReal omega);
 
-struct SpeciesTables;
-
 /// @brief Transform a spherical NC nonlocal potential to diagonal KB channels.
 /// @param out Per-atom projectors: angular momentum, strength [Hartree], and
 ///        radial Fourier integrals and normalized complex β_lm(G) columns.
@@ -118,13 +123,11 @@ struct SpeciesTables;
 /// @param upf Radial beta=r*p(r) tables and complete symmetric D_ij [Ha].
 /// @param pos_bohr Atomic positions [Bohr]; determines the number of outputs.
 /// @param omega Cell volume [Bohr^3], for physical projector normalization.
-/// @param tables Optional radial transform cache shared across k points.
 /// @throws std::invalid_argument for incomplete/nonfinite/asymmetric D_ij or
 ///         couplings between distinct angular momenta.
 void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
                          const NcPotentialData& upf,
-                         const std::vector<Vec3>& pos_bohr, AccReal omega,
-                         SpeciesTables* tables = nullptr);
+                         const std::vector<Vec3>& pos_bohr, AccReal omega);
 
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,
@@ -140,9 +143,10 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
 /// @param k_mesh    Monkhorst-Pack mesh size per dimension.
 /// @param out       Operator data to assemble (must outlive the workspace).
 /// @param workspace Mutable SCF state seeded on the density sphere.
+/// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace);
+                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///
@@ -157,6 +161,21 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
                                   PWStrainReference reference, double ecut_ry,
                                   int k_mesh, PWSetup& out,
                                   PWWorkspace& workspace);
+
+/// @brief Smallest FFT grid on which V_eff·ψ is alias-free for every k-sphere.
+///
+/// V(G − G') needs only the density modes' extent D and each sphere's index
+/// span E per axis; a length n ≥ 2(max(E, D) + 1) > E + D keeps every
+/// product below Nyquist. Each axis takes the smallest even 2·3·5-smooth
+/// length from that bound that is shorter than the full grid, else the full
+/// length.
+/// @param density Density sphere (Miller indices h, k, l).
+/// @param spheres Wavefunction spheres of every k-point.
+/// @param full Base FFT dimensions in points.
+/// @return Per-axis band grid in points (each ≤ the matching full length).
+std::array<int, 3> compact_band_grid(const GVectorList& density,
+                                     std::span<const GVectorList> spheres,
+                                     std::array<int, 3> full);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry,

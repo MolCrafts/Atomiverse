@@ -37,9 +37,6 @@ TEST(NcPotentialData, ConstructorSnapshotsRadialDataAndSamplesOneLocalBatch) {
     EXPECT_DOUBLE_EQ(snapshot.kb[0].beta[1], .5);
     EXPECT_DOUBLE_EQ(snapshot.r[1], .5);
     EXPECT_DOUBLE_EQ(snapshot.d_ij[0], .4);
-    SampledNc cubic;
-    cubic.projector[0].l = 3;
-    EXPECT_EQ(NcPotentialData{cubic}.l_max, 3);
 }
 
 TEST(NcPotentialData, ConstructorSamplesUpfLocalPotentialOnItsOwnMesh) {
@@ -56,7 +53,6 @@ TEST(NcPotentialData, ConstructorSamplesUpfLocalPotentialOnItsOwnMesh) {
     potential.local_r(view.radius, v, dv);
     // Snapshot is in physical Ha units and owns its data independently.
     const NcPotentialData snapshot(potential);
-    EXPECT_TRUE(snapshot.upf_mesh);
     EXPECT_EQ(snapshot.v_loc, v);
 }
 
@@ -66,7 +62,7 @@ TEST(NcPotentialData, ConstructorRejectsInvalidViewsBeforeLocalCallback) {
     EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
     EXPECT_EQ(provider.local_calls, 0);
     provider.val = 2;
-    provider.projector[0].l = 4;
+    provider.projector[0].l = 3;
     EXPECT_THROW(NcPotentialData{provider}, std::invalid_argument);
     provider.projector[0].l = 0;
     provider.coupling[0] = std::numeric_limits<double>::quiet_NaN();

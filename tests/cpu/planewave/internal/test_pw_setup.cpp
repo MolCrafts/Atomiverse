@@ -1,7 +1,8 @@
 /// @file tests/cpu/planewave/internal/test_pw_setup.cpp
 /// @brief Unit tests of the free functions of cpu/planewave/internal/
 ///        pw_setup.h: `iteration_energy`, `nc_vloc_to_gspace`,
-///        `setup_kb_projectors` and `setup_pw_problem_fixed_basis`.
+///        `setup_kb_projectors`, `setup_pw_problem_fixed_basis`,
+///        `compact_band_grid` and `is_gamma_only`.
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
 #include "atomiverse/core/frame_schema.h"
@@ -52,7 +53,7 @@ TEST(PwSetup, IterationEnergyUsesBothSpinChannelsForDoubleCounting) {
     EXPECT_DOUBLE_EQ(restricted.total, 35.);
 }
 
-TEST(PwSetup, NcVlocToGspaceMatchesFourierJetValue) {
+TEST(PwSetup, NcVlocToGspaceInterpolatesFourierJetValue) {
     const auto data = pwt::gaussian_nc_data();
     constexpr double omega = 64;
     GVectorList gv;
@@ -60,9 +61,11 @@ TEST(PwSetup, NcVlocToGspaceMatchesFourierJetValue) {
             {.7, 0, 0}, {1.3, 0, 0}, {3.1, 0, 0}};
     const auto normal = nc_vloc_to_gspace(data, gv, omega);
     for (int g = 0; g < gv.count(); ++g)
+        // QE-style table (radial_table.h): 4-point Lagrange at dq = .01,
+        // error O(dq⁴ f⁗) ~ 1e-10 Ha for this smooth potential; G = 0 exact.
         EXPECT_NEAR(normal[g],
                     nc_vloc_fourier_jet(data, gv.g[g].norm(), omega).value,
-                    1e-12);
+                    g == 0 ? 1e-13 : 1e-8);
 }
 
 TEST(PwSetup, SetupKbProjectorsPreservesRotatedGaussianOperator) {
@@ -153,24 +156,9 @@ TEST(PwSetup, SetupKbProjectorsRejectsInvalidCouplingAndAngularMomentum) {
     EXPECT_THROW(setup_kb_projectors(result, gv, invalid, positions, 64),
                  std::invalid_argument);
     invalid = original.upf;
-    invalid.kb[0].l = 4;
+    invalid.kb[0].l = 3; // no f-channel spherical Bessel/angular implementation
     EXPECT_THROW(setup_kb_projectors(result, gv, invalid, positions, 64),
                  std::invalid_argument);
-}
-
-TEST(PwSetup, SetupKbProjectorsUsesPositiveImaginaryCubicPhase) {
-    auto data = pwt::gaussian_nc_data();
-    data.kb = {data.kb.back()};
-    data.d_ij = {1};
-    GVectorList modes;
-    modes.g = {{0, 0, 1}};
-    KBProjectors panels;
-    setup_kb_projectors(panels, modes, data, {{0, 0, 0}}, 64);
-    const auto& beta = panels[0][0].beta_G;
-    ASSERT_EQ(beta.shape()[0], 7u);
-    const auto expected = std::sqrt(7 * pwt::kPi) / 4 * pwt::gaussian_radial(3, 1.1, 1);
-    EXPECT_NEAR(beta(3, 0).imag(), expected, 1e-12);
-    EXPECT_DOUBLE_EQ(beta(3, 0).real(), 0);
 }
 
 TEST(PwSetup, SetupKbProjectorsIntegratesEachCompactPrefixToItsOwnEndpoint) {
@@ -214,10 +202,10 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
         setup_kb_projectors(normal, gv, data, positions, 64);
         ASSERT_EQ(normal.size(), positions.size());
         for (std::size_t a = 0; a < positions.size(); ++a) {
-            std::array<std::array<std::array<C, 5>, 7>, 8> raw{};
-            for (int i = 0; i < 8; ++i) {
+            std::array<std::array<std::array<C, 5>, 5>, 6> raw{};
+            for (int i = 0; i < 6; ++i) {
                 const int l = data.kb[i].l;
-                const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : l == 2 ? C{-1, 0} : C{0, 1};
+                const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : C{-1, 0};
                 for (int g = 0; g < 5; ++g) {
                     const auto q = gv.g[g] + k;
                     const auto jet = nc_projector_cartesian_jet(data, i, q);
@@ -233,18 +221,67 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
                         for (int m = 0; m < 2 * projector.l + 1; ++m)
                             got += projector.d * projector.beta_G(m, g)
                                    * std::conj(projector.beta_G(m, h));
-                    for (int i = 0; i < 8; ++i)
-                        for (int j = 0; j < 8; ++j) {
+                    for (int i = 0; i < 6; ++i)
+                        for (int j = 0; j < 6; ++j) {
                             if (data.kb[i].l != data.kb[j].l)
                                 continue;
                             for (int m = 0; m < 2 * data.kb[i].l + 1; ++m)
-                                want += raw[i][m][g] * data.d_ij[8 * i + j]
+                                want += raw[i][m][g] * data.d_ij[6 * i + j]
                                         * std::conj(raw[j][m][h]);
                         }
-                    EXPECT_NEAR(std::abs(got - want), 0, 3e-11);
+                    // Exact jets vs the interpolated radial table
+                    // (dq⁴ error, ~1e-9 for these Gaussians).
+                    EXPECT_NEAR(std::abs(got - want), 0, 1e-7);
                 }
         }
     }
+}
+
+TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    frame.box = cpu::Box::cubic(4);
+    for (int extent : {0, 2, 17, 10000000}) {
+        PWSetup setup;
+        PWWorkspace workspace;
+        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, 1,
+                                      setup, workspace, {16, extent, 20}),
+                     std::invalid_argument);
+    }
+}
+
+TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    frame.box = cpu::Box::cubic(4);
+    PWSetup automatic, explicit_grid;
+    PWWorkspace automatic_ws, explicit_ws;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic,
+                     automatic_ws);
+    EXPECT_FALSE(automatic.gv0.explicit_fft_grid);
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, explicit_grid,
+                     explicit_ws, {16, 18, 20});
+    EXPECT_TRUE(explicit_grid.gv0.explicit_fft_grid);
+    EXPECT_EQ(explicit_ws.nr, 16 * 18 * 20);
+    EXPECT_EQ(explicit_grid.gv0.count(), automatic.gv0.count());
+
+    // A strained fixed-basis copy keeps the explicit mesh.
+    cpu::Frame strained = frame;
+    strained.box = cpu::Box::cubic(4.1);
+    PWSetup sample;
+    PWWorkspace sample_ws;
+    setup_pw_problem_fixed_basis(strained, explicit_grid.strain_reference(), 5,
+                                 1, sample, sample_ws);
+    EXPECT_TRUE(sample.gv0.explicit_fft_grid);
+    EXPECT_EQ(sample_ws.nr, explicit_ws.nr);
 }
 
 TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
@@ -288,4 +325,35 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
                  std::invalid_argument);
     EXPECT_EQ(rejected.ions.n_elec, 77);
     EXPECT_TRUE(rejected.ions.species.empty());
+}
+
+TEST(PwSetup, CompactBandGridTakesSmoothEvenLengthAboveTwiceTheExtent) {
+    GVectorList density;
+    density.h = {-3, 0, 3};
+    density.k = {-2, 0, 2};
+    density.l = {-4, 0, 4};
+    GVectorList sphere;
+    sphere.h = {-1, 2}; // span 3 = density extent 3 → n ≥ 8
+    sphere.k = {-3, 3}; // span 6 > 2 → n ≥ 14, next smooth even 16
+    sphere.l = {0, 1};  // density extent 4 → n ≥ 10
+    const std::array<GVectorList, 1> spheres{sphere};
+    const auto grid = compact_band_grid(density, spheres, {24, 18, 10});
+    EXPECT_EQ(grid[0], 8);
+    EXPECT_EQ(grid[1], 16);
+    // 10 is not shorter than the full z length: keep the full grid.
+    EXPECT_EQ(grid[2], 10);
+    // 14 is not 2·3·5-smooth and 16 exceeds a full length of 15.
+    EXPECT_EQ(compact_band_grid(density, spheres, {24, 15, 12})[1], 15);
+}
+
+TEST(PwSetup, IsGammaOnlyAcceptsOnlyTheSingleZeroPoint) {
+    PWKMesh mesh;
+    EXPECT_FALSE(is_gamma_only(mesh));
+    mesh.gv_k.resize(1);
+    EXPECT_TRUE(is_gamma_only(mesh));
+    mesh.gv_k[0].kvec = Vec3{0, 0, 0.25};
+    EXPECT_FALSE(is_gamma_only(mesh));
+    mesh.gv_k[0].kvec = Vec3{};
+    mesh.gv_k.resize(2);
+    EXPECT_FALSE(is_gamma_only(mesh));
 }

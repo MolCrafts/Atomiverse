@@ -27,8 +27,6 @@ using namespace ATV;
 
 namespace {
 
-constexpr bool kMixedIntegration = !std::is_same_v<cuda::mixed_t, float>;
-
 /// @brief Host frame of `n` atoms in an orthorhombic box of edge `L`.
 cpu::Frame make_frame(int n, double L) {
     cpu::Frame f(n);
@@ -57,8 +55,9 @@ cuda::ForceFault read_fault(const cuda::Frame& frame) {
 
 __global__ void drift_k(cuda::pos_t* x, cuda::pos_t* xc, cuda::mixed_t step,
                         int count) {
+    const int i = threadIdx.x;
     for (int k = 0; k < count; ++k)
-        cuda::store_position(x, xc, 0, cuda::load_position(x, xc, 0) + step);
+        cuda::store_position(x, xc, i, cuda::load_position(x, xc, i) + step);
 }
 
 template <typename T>
@@ -93,22 +92,25 @@ TEST(Precision, SplitPositionReconstructsHostCoordinate) {
 }
 
 TEST(Precision, StorePositionAccumulatesSubUlpDisplacements) {
-    if constexpr (!kMixedIntegration)
-        GTEST_SKIP() << "single mode integrates in FP32 by contract";
     // 1e-6 A is far below half an FP32 ulp at 1000 A (3e-5 A): a coordinate
     // without its correction would never move.
-    cpu::Frame host = make_frame(1, 2000.0);
-    host.span(kAtom_x)[0] = 1000.25;
+    cpu::Frame host = make_frame(2, 2000.0);
+    const double initial[] = {1000.25, 1.0};
+    for (int i = 0; i < 2; ++i)
+        host.span(kAtom_x)[i] = initial[i];
     cuda::Frame d = cpu::to_cuda(host);
     constexpr int kSteps = 4096;
     constexpr double kStep = 1.0e-6;
-    drift_k<<<1, 1>>>(d.atoms.x, d.atoms.x_corr, cuda::mixed_t(kStep), kSteps);
+    drift_k<<<1, 2>>>(d.atoms.x, d.atoms.x_corr, cuda::mixed_t(kStep), kSteps);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     cuda::to_cpu(d, host);
-    double expected = 1000.25;
-    for (int k = 0; k < kSteps; ++k)
-        expected += kStep;
-    EXPECT_NEAR(host.span(kAtom_x)[0], expected, 1.0e-7);
+    // At 1 Å the increment is representable even in FP32, so a no-op fails.
+    for (int i = 0; i < 2; ++i) {
+        cuda::mixed_t expected = initial[i];
+        for (int k = 0; k < kSteps; ++k)
+            expected += cuda::mixed_t(kStep);
+        EXPECT_NEAR(host.span(kAtom_x)[i], expected, 1.0e-7);
+    }
     cuda::destroy(d);
 }
 

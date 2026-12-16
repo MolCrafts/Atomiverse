@@ -98,6 +98,209 @@ TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     }
 }
 
+TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports) {
+    constexpr int nx = 8, ny = 12, nz = 5;
+    GVectorList modes;
+    modes.h = {-2, 1};
+    modes.l = {1, -1};
+    modes.ekin = {1, 2};
+    PWWorkspace ws;
+    ws.n_g = 2;
+    ws.gvec = &modes;
+    ws.fft_nx = nx;
+    ws.fft_ny = ny;
+    ws.fft_nz = nz;
+    ws.nr = nx * ny * nz;
+    ws.fft = std::make_unique<FFTPlan3D>(nx, ny, nz);
+    ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
+    DavidsonSolver solver(1, 1e-12, 4);
+    solver.prepare(ws);
+    // Only the middle sphere exceeds the pruned y bandwidth. The same
+    // harmonic in V couples each pair with <1|V|0> = -i/2.
+    for (int dy : {2, 7, 5}) {
+        SCOPED_TRACE(dy);
+        modes.k = {-3, dy - 3};
+        modes.g = {{-2, -3, 1}, {1, double(dy - 3), -1}};
+        for (int z = 0; z < nz; ++z)
+            for (int y = 0; y < ny; ++y)
+                for (int x = 0; x < nx; ++x) {
+                    const double phase =
+                        3.0 * x / nx + double(dy * y) / ny - 2.0 * z / nz;
+                    ws.V_eff_r[x + nx * (y + ny * z)] =
+                        std::sin(2 * std::acos(-1.) * phase);
+                }
+        solver.step(ws);
+        const double energy = 1.5 - std::sqrt(.5);
+        EXPECT_NEAR(ws.eigenvalues[0], energy, 1e-12);
+        EXPECT_LT(std::abs((1 - energy) * ws.wfc(0, 0)
+                           + Complex(0, .5) * ws.wfc(0, 1)),
+                  1e-12);
+    }
+}
+
+TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
+    // Three s seeds exercise a paired transform and an odd tail. At Γ
+    // there is also a self-conjugate coefficient. At k=1/2 the partner
+    // of h is -1-h, and the free-electron ground state is twofold.
+    for (double k : {0., .5}) {
+        SCOPED_TRACE(k);
+        GVectorList modes;
+        modes.kvec = {k, 0, 0};
+        for (int h = k == 0 ? -1 : -2; h <= 1; ++h) {
+            modes.h.push_back(h);
+            modes.k.push_back(0);
+            modes.l.push_back(0);
+            modes.g.push_back({double(h), 0, 0});
+            modes.ekin.push_back(.5 * (h + k) * (h + k));
+        }
+        const int ng = modes.count();
+        PWWorkspace ws;
+        ws.nr = ws.fft_nx = 8;
+        ws.fft_ny = ws.fft_nz = 1;
+        ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+        ws.V_eff_r = xt::zeros<AccReal>({8});
+        std::vector<Vec3> positions{{0, 0, 0}, {1, 0, 0}, {3, 0, 0}};
+        ws.atom_pos_bohr = positions;
+        AtomicOrbitals orbitals(3);
+        for (auto& atom : orbitals)
+            atom.push_back({0, xt::ones<AccReal>({ng})});
+        KBProjectors projectors(1);
+        projectors[0].push_back({0, .3, {}, xt::zeros<Complex>({1, ng})});
+        ws.bind({modes, projectors, orbitals});
+        DavidsonSolver solver(3, 1e-11, 8);
+        solver.prepare(ws);
+        for (int variant = 0; variant < 3; ++variant) {
+            SCOPED_TRACE(variant);
+            // The final projector singles out one of a conjugate pair.
+            // It breaks time reversal even though the sphere is closed.
+            const double shift = variant == 2 ? .3 : 0.;
+            projectors[0][0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
+            const double amplitude = variant == 0 ? 0. : .4;
+            for (int x = 0; x < 8; ++x)
+                ws.V_eff_r[x] =
+                    amplitude * std::sin(2 * std::acos(-1.) * x / 8);
+            ws.wfc = xt::xarray<Complex>{};
+            std::vector<Complex> seeds;
+            solver.step(ws, &seeds);
+            ASSERT_EQ(seeds.size(), 3u * ng);
+            for (int b = 0; b < 3; ++b) {
+                const auto* v = ws.wfc.data() + b * ng;
+                for (int i = 0; i < ng; ++i) {
+                    if (variant != 2)
+                        EXPECT_LT(
+                            std::abs(seeds[b * ng + i]
+                                     - std::conj(seeds[(b + 1) * ng - 1 - i])),
+                            1e-12);
+                    Complex r = (modes.ekin[i] + (i == 0 ? shift : 0.)
+                                 - ws.eigenvalues[b])
+                                * v[i];
+                    if (i > 0)
+                        r -= Complex(0, amplitude / 2) * v[i - 1];
+                    if (i + 1 < ng)
+                        r += Complex(0, amplitude / 2) * v[i + 1];
+                    EXPECT_LT(std::abs(r), 1e-11);
+                }
+            }
+            if (k == .5 && variant == 0) {
+                EXPECT_NEAR(ws.eigenvalues[0], .125, 1e-12);
+                EXPECT_NEAR(ws.eigenvalues[1], .125, 1e-12);
+            }
+        }
+    }
+}
+
+TEST(DavidsonSolver, StepExpandsSelfModeThroughImaginaryProjectorPair) {
+    GVectorList modes;
+    modes.h = {-1, 0, 1};
+    modes.k = modes.l = {0, 0, 0};
+    modes.g = {{-1, 0, 0}, {0, 0, 0}, {1, 0, 0}};
+    modes.ekin = {.5, 0, .5};
+    PWWorkspace ws;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+    ws.V_eff_r = xt::zeros<AccReal>({8});
+    KBProjectors projectors(1);
+    projectors[0].push_back({0, -.25, {}, xt::zeros<Complex>({1, 3})});
+    auto& beta = projectors[0][0].beta_G;
+    beta(0, 0) = Complex(0, 1);
+    beta(0, 1) = 1;
+    beta(0, 2) = Complex(0, -1);
+    AtomicOrbitals orbitals;
+    ws.bind({modes, projectors, orbitals});
+
+    // Starting from G=0 requires one correction. T - ββ†/4 has the
+    // ground state (i,2,-i)/sqrt(6), with eigenvalue -1/2 Ha.
+    std::vector<Complex> seeds{0., 1., 0.};
+    DavidsonSolver solver(1, 1e-12, 2);
+    solver.prepare(ws);
+    solver.step(ws, &seeds);
+    EXPECT_NEAR(ws.eigenvalues[0], -.5, 1e-12);
+    EXPECT_NEAR(std::norm(ws.wfc(0, 1)), 2. / 3., 1e-12);
+    for (int i : {0, 2})
+        EXPECT_LT(std::abs(ws.wfc(0, i) - .5 * beta(0, i) * ws.wfc(0, 1)),
+                  1e-12);
+}
+
+TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    DavidsonSolver solver(2, 1e-9, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.step(ws, &seeds);
+    ASSERT_EQ(seeds.size(), 8u * ws.n_g);
+    const auto initial = seeds;
+    const auto previous = ws.eigenvalues;
+    ws.V_eff_r += .375;
+    solver.step(ws, &seeds);
+    EXPECT_EQ(seeds, initial);
+    for (int band = 0; band < 2; ++band)
+        EXPECT_NEAR(ws.eigenvalues[band], previous[band] + .375, 1e-9);
+}
+
+TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    DavidsonSolver solver(2, 1e-9, 1);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.step(ws, &seeds);
+    const auto reference = ws.eigenvalues;
+
+    // Both guesses lie inside the kinetic seed span. One sweep with
+    // enrichment must recover the same Ritz values as the cold solve.
+    for (int second : {8, 9}) {
+        ws.wfc.fill(Complex{});
+        ws.wfc(0, 8) = 1;
+        ws.wfc(1, second) = 1;
+        solver.step(ws, &seeds, true);
+        for (int band = 0; band < 2; ++band)
+            EXPECT_NEAR(ws.eigenvalues[band], reference[band], 1e-12);
+    }
+}
+
+TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    for (int point = 0; point < ws.nr; ++point)
+        ws.V_eff_r[point] =
+            4e-12 * std::cos(2 * std::acos(-1.) * 5 * point / ws.nr);
+    DavidsonSolver solver(1, 1e-13, 10);
+    solver.prepare(ws);
+    solver.step(ws);
+    const auto center = ws.wfc(0, 8);
+    for (int side : {3, 13}) {
+        const auto residual =
+            (modes.ekin[side] - ws.eigenvalues[0]) * ws.wfc(0, side)
+            + 2e-12 * center;
+        EXPECT_LE(std::abs(residual), 1e-13);
+    }
+}
+
 TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent) {
     // A one-sweep budget returns its Ritz approximation without silently
     // doing the converged solve. The same independent H measures its residual.
@@ -218,7 +421,7 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection) {
 TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
     using Cx = std::complex<AccReal>;
     const auto original = pwt::gaussian_kb();
-    for (int l = 0; l <= 3; ++l) {
+    for (int l = 0; l <= 2; ++l) {
         auto data = original.upf;
         data.kb.resize(1);
         data.kb[0].l = l;
@@ -296,8 +499,7 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian) {
                     const double legendre =
                         l == 0   ? 1
                         : l == 1 ? cosine
-                        : l == 2 ? .5 * (3 * cosine * cosine - 1)
-                                 : .5 * cosine * (5 * cosine * cosine - 3);
+                                 : .5 * (3 * cosine * cosine - 1);
                     const double radial =
                         strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre
                         * pwt::gaussian_radial(l, alpha, q.norm())
@@ -327,7 +529,7 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
     for (bool nonzero_k : {false, true}) {
         const auto g = modes(nonzero_k);
         const auto c = wave(g);
-        const auto original = potential(1, nonzero_k, 3);
+        const auto original = potential(1, nonzero_k);
         PWSetup ref;
         PWWorkspace ref_ws;
         prepare(ref, ref_ws, original, g, c);
@@ -341,7 +543,7 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale) {
         for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)}) {
             SCOPED_TRACE(::testing::Message()
                          << "k=" << nonzero_k << " scale=" << scale);
-            const auto d = potential(scale, nonzero_k, 3);
+            const auto d = potential(scale, nonzero_k);
             PWSetup p;
             PWWorkspace p_ws;
             prepare(p, p_ws, d, g, c);

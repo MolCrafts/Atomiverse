@@ -36,10 +36,10 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
 
 /// @brief Collinear LSDA XC on spin densities ρ_α(r), ρ_β(r).
 ///
-/// Mirrors `cpu::xc::evaluate_xc(XCType::LSDA, ρ_α, ρ_β)` — Slater exchange +
-/// full VWN5 correlation with the spin-interpolation channel — including the
-/// total-density `ρ_α+ρ_β < 1e-12` cutoff and the per-spin floor at 1e-15 on
-/// the correlation inputs only (CPU parity).
+/// Mirrors `XCBuilder::step_spin`: for a nonpositive channel use the tangent
+/// of the Slater/VWN5 energy at zero, including its majority derivative.
+/// Both potentials differentiate the signed densities. The energy denominator
+/// is D = max(ρ_α, 0) + max(ρ_β, 0); D < 1e-12 gives zero outputs.
 ///
 /// @param d_rho_a  Real-space α density, nr reals [electrons/Bohr³].
 /// @param d_rho_b  Real-space β density, nr reals [electrons/Bohr³].
@@ -81,18 +81,25 @@ inline constexpr int kXcEnergyPartials = 256;
 void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV,
                double* d_Exc, double* d_scratch, cudaStream_t stream = nullptr);
 
-/// @brief Collinear E_xc = dV · Σ_i (ρ_α + ρ_β)_i ε_xc(r)_i.
-///
-/// Mirrors `XCBuilder::step_spin`'s E_xc accumulation (floored densities are
-/// the caller's responsibility — same as the restricted path).
+/// @brief Collinear E_xc = dV · Σ_i [max(ρ_α, 0) + max(ρ_β, 0)]_i ε_xc(r)_i.
 void xc_energy_spin(const double* d_rho_a, const double* d_rho_b,
                     const double* d_exc_r, int nr, double dV, double* d_Exc,
                     double* d_scratch, cudaStream_t stream = nullptr);
 
-/// @brief Collinear double-counting ∫(ρ_α V_xc^α + ρ_β V_xc^β) dV.
+/// @brief Collinear double-counting dV Σᵢ (ρ_α,ᵢ V_α,ᵢ + ρ_β,ᵢ V_β,ᵢ).
 ///
-/// Mirrors `ws.e_xc_int_spin` in `XCBuilder::step_spin` (real-space form used
-/// by the spin energy decomposition).
+/// Mirrors `ws.e_xc_int_spin` in `XCBuilder::step_spin`. Real-space grids
+/// give ∫(ρ_α V_xc^α + ρ_β V_xc^β) dV with dV = Ω/N. Interleaved G-sphere
+/// coefficients (re, im pairs, `nr` = 2·count, `dV` = Ω) give the same
+/// integral by Parseval, Ω Σ_G Re[ρ_σ(G)* V_σ(G)], when the sphere lists
+/// both G and −G.
+/// @param d_rho_a, d_rho_b Spin densities, same layout as the potentials.
+/// @param d_vxc_a, d_vxc_b Spin XC potentials [Ha].
+/// @param nr Number of doubles per array.
+/// @param dV Weight per entry [Bohr³].
+/// @param d_e_xc_int Device scalar output [Ha].
+/// @param d_scratch Reduction scratch of the restricted reductions' size.
+/// @param stream Launch stream.
 void xc_int_spin(const double* d_rho_a, const double* d_rho_b,
                  const double* d_vxc_a, const double* d_vxc_b, int nr,
                  double dV, double* d_e_xc_int, double* d_scratch,

@@ -2,7 +2,6 @@
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #include <algorithm>
@@ -83,8 +82,7 @@ NcComposition assign_nc_species(
 
 NcPotentialData::NcPotentialData(
     const ::ATV::electronic::NormConservingPotential& provider)
-    : atomic_number(provider.atomic_number()), z_val(provider.valence()),
-      upf_mesh(dynamic_cast<const UpfPseudopotential*>(&provider) != nullptr) {
+    : atomic_number(provider.atomic_number()), z_val(provider.valence()) {
     const auto view = provider.projectors();
     r.assign(view.radius.begin(), view.radius.end());
     rab.assign(view.jacobian.begin(), view.jacobian.end());
@@ -120,15 +118,15 @@ void NcPotentialData::validate() const {
         throw std::invalid_argument("NC potential: provide a valid atomic "
                                     "number and integral valence in [1,Z]");
     validate_radial_mesh();
-    if (l_max < 0 || l_max > 3)
+    if (l_max < 0 || l_max > 2)
         throw std::invalid_argument(
-            "NC potential: scalar projectors through l=3 are supported");
+            "NC potential: scalar angular momenta l<=2 are supported");
     if (v_loc.size() != r.size())
         throw std::invalid_argument(
             "NC potential: local samples must match the radial mesh");
     require_finite(v_loc, "NC potential: local samples must be finite");
     for (const auto& projector : kb) {
-        if (projector.l < 0 || projector.l > l_max)
+        if (projector.l < 0 || projector.l > 2 || projector.l > l_max)
             throw std::invalid_argument(
                 "NC potential: unsupported projector angular momentum");
         if (projector.radial_points < 3

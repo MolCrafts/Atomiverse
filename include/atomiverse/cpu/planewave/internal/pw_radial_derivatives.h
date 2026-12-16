@@ -2,71 +2,11 @@
 #pragma once
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
-#include <algorithm>
+#include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <array>
-#include <cmath>
-#include <span>
-#include <type_traits>
-#include <unordered_map>
-#include <unordered_set>
-#include <vector>
+#include <functional>
 
 namespace ATV::cpu::pw::internal {
-template <class Transform>
-class RadialShells {
-    using Value = std::invoke_result_t<Transform&, AccReal>;
-    Transform transform_;
-    std::unordered_map<AccReal, Value> values_;
-
-  public:
-    explicit RadialShells(Transform transform) : transform_(transform) {}
-
-    const Value& operator()(AccReal radius) {
-        auto [shell, inserted] = values_.try_emplace(radius);
-        if (inserted)
-            shell->second = transform_(radius);
-        return shell->second;
-    }
-};
-
-class RadialTransformTable {
-    std::vector<AccReal> samples_;
-    AccReal scale_ = 0;
-    int parity_ = 1;
-
-  public:
-    template <class Transform>
-    void tabulate(int angular, AccReal support, AccReal max_q,
-                  std::size_t modes, Transform transform) {
-        if (!samples_.empty())
-            return;
-        scale_ = 5 * support;
-        parity_ = angular % 2 ? -1 : 1;
-        const auto count = std::floor(max_q * scale_) + 9;
-        if (!(count <= modes))
-            return;
-        samples_.resize(static_cast<std::size_t>(count));
-        for (std::size_t index = 0; index < samples_.size(); ++index)
-            samples_[index] = transform(index / scale_);
-    }
-
-    bool empty() const { return samples_.empty(); }
-    AccReal operator()(AccReal radius) const;
-
-    template <class Transform>
-    void tabulate_density_grid(std::span<const Vec3> modes, AccReal support,
-                               Transform transform) {
-        std::unordered_set<AccReal> shells;
-        AccReal maximum = 0;
-        for (const auto& mode : modes) {
-            const auto radius = mode.norm();
-            shells.insert(radius);
-            maximum = std::max(maximum, radius);
-        }
-        tabulate(0, support, maximum, shells.size(), transform);
-    }
-};
-
 struct RegularizedBesselJet {
     AccReal value;        // j_l(x)/x^l, including its finite x=0 limit.
     AccReal slope_over_x; // [d/dx(j_l(x)/x^l)]/x, including x=0 limit.
@@ -77,34 +17,112 @@ struct LocalFourierJet {
     AccReal value; // v(g)=U(g)/Omega, Ha; G0 is the existing finite part.
     AccReal slope; // dv/dg at fixed Omega, Ha*Bohr; G0 branch returns 0.
 };
+/// @brief Linear combination support for RadialTable interpolation.
+/// @param a First jet. @param b Second jet.
+/// @return Componentwise sum.
+inline LocalFourierJet operator+(LocalFourierJet a, LocalFourierJet b) {
+    return {a.value + b.value, a.slope + b.slope};
+}
+/// @brief Scale a jet (RadialTable interpolation weight).
+/// @param s Weight. @param a Jet.
+/// @return Componentwise product.
+inline LocalFourierJet operator*(AccReal s, LocalFourierJet a) {
+    return {s * a.value, s * a.slope};
+}
+/// @brief Exact local transform at one g by direct radial quadrature.
+///
+/// Production code evaluates this through LocalFourierTable; the direct
+/// form is the reference the table is tested against.
+/// @param data Admitted NC species. @param g |G| [1/Bohr].
+/// @param omega Cell volume [Bohr³].
+/// @return v(g) [Ha] and dv/dg [Ha·Bohr].
 LocalFourierJet nc_vloc_fourier_jet(const NcPotentialData& data, AccReal g,
                                     AccReal omega);
 /// Same local transform without derivative scratch or derivative quadrature.
 AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
-                              AccReal omega,
-                              const RadialTransformTable& table = {});
-void tabulate_local_potential(RadialTransformTable& table,
-                              const NcPotentialData& data,
-                              std::span<const Vec3> modes);
+                              AccReal omega);
+/// @brief Smooth short-range part of the local transform.
+///
+/// S(g) = ∫ r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and even in
+/// g including g = 0 (QE 7.6 upflib/vloc_mod.f90 `init_tab_vloc` tabulates
+/// the same erf-screened integrand).
+/// @param data Admitted NC species. @param g |G| [1/Bohr], ≥ 0.
+/// @param slope Whether to integrate dS/dg (else slope = 0).
+/// @return {S(g), dS/dg} in Ha·Bohr³ and Ha·Bohr⁴ before the 4π/Ω factor.
+LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g,
+                                        bool slope);
+
+/// @brief Local pseudopotential transform by interpolation (QE scheme).
+///
+/// Tabulates nc_vloc_short_range_jet on kRadialTableStep and adds the
+/// analytic erf-Coulomb part −Z e^{−g²/4}/g² per g, as QE 7.6
+/// upflib/vloc_mod.f90 `interp_vloc` / `interp_dvloc` do. The g = 0 finite
+/// part is evaluated once exactly. Not thread-safe.
+class LocalFourierTable {
+  public:
+    /// @brief Prepare the table for one species and volume.
+    /// @param data Admitted NC species (must outlive the table).
+    /// @param omega Cell volume [Bohr³].
+    /// @param slopes Whether callers need dv/dg (stress).
+    LocalFourierTable(const NcPotentialData& data, AccReal omega, bool slopes);
+    /// @brief v(g) and, if requested, dv/dg.
+    /// @param g |G| [1/Bohr], ≥ 0.
+    /// @return v [Ha] and dv/dg [Ha·Bohr] (0 at g = 0 or without slopes).
+    LocalFourierJet operator()(AccReal g);
+    LocalFourierTable(const LocalFourierTable&) = delete;
+    LocalFourierTable& operator=(const LocalFourierTable&) = delete;
+
+  private:
+    const NcPotentialData* data_;
+    AccReal omega_;
+    LocalFourierJet zero_;
+    bool slopes_;
+    RadialTable<std::function<LocalFourierJet(AccReal)>> short_range_;
+};
 
 struct ProjectorCartesianJet;
 struct ProjectorRadialJet {
     AccReal value;        // R_l(q)=f_l(q)/q^l.
     AccReal slope_over_q; // R'_l(q)/q; a regular function at q=0.
+    /// @brief Componentwise sum (RadialTable interpolation).
+    /// @param other Second jet.
+    /// @return Sum of both jets.
+    ProjectorRadialJet operator+(const ProjectorRadialJet& other) const {
+        return {value + other.value, slope_over_q + other.slope_over_q};
+    }
+    /// @brief Scale a jet (RadialTable interpolation weight).
+    /// @param s Weight. @param a Jet.
+    /// @return Componentwise product.
+    friend ProjectorRadialJet operator*(AccReal s,
+                                        const ProjectorRadialJet& a) {
+        return {s * a.value, s * a.slope_over_q};
+    }
+    /// @brief Combine this radial jet with the real harmonics of one
+    ///        momentum (the Cartesian half of nc_projector_cartesian_jet,
+    ///        for callers that cache the radial part by |q|).
+    /// @param angular Projector angular momentum l (0, 1 or 2).
+    /// @param momentum q = G + k [1/Bohr] whose norm gave this jet.
+    /// @return f_l(q) Y_lm(q̂) and its q gradient for every m.
     ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data,
                                            std::size_t projector, AccReal q);
-/// f_l(q), using the same regularized transform as the jet. No slope scratch.
-AccReal nc_projector_radial_value(const NcPotentialData& data,
-                                  std::size_t projector, AccReal q);
+/// @brief Reduced radial value R_l(q)=f_l(q)/q^l of one projector: the value
+///        half of nc_projector_radial_jet, without slope scratch. Tables of
+///        values and of jets interpolate the same R_l, so energies and their
+///        strain derivatives see identical projector values.
+/// @param data NC pseudopotential. @param projector KB projector index.
+/// @param q Momentum norm [1/Bohr], finite and nonnegative.
+/// @return R_l(q).
+AccReal nc_projector_reduced_value(const NcPotentialData& data,
+                                   std::size_t projector, AccReal q);
 
 struct ProjectorCartesianJet {
     int components;
     // f_l(q)*Y_lm(qhat), in the exact current compute_ylm m ordering.
     // No atom phase, 4*pi/sqrt(Omega), or (-i)^l is included.
-    std::array<AccReal, 7> value{};
-    std::array<std::array<AccReal, 3>, 7> gradient{};
+    std::array<AccReal, 5> value{};
+    std::array<std::array<AccReal, 3>, 5> gradient{};
 };
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data,
                                                  std::size_t projector,

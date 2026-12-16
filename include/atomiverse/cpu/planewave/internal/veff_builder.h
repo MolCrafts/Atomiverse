@@ -19,8 +19,9 @@ class VeffBuilder {
     /// @brief Size scratch to the workspace's FFT grid (idempotent).
     void prepare(const PWWorkspace& ws);
 
-    /// @brief Compute `ws.V_eff_G` and `ws.V_eff_r` [Hartree].
-    void step(PWWorkspace& ws);
+    /// Assemble V_eff(G) in ws and transform to the band grid [Hartree].
+    /// The density grid is the default when both grids coincide.
+    void step(PWWorkspace& ws, PWWorkspace* bands = nullptr);
 
   private:
     FFTWBuffer<fftw_complex> vg_;

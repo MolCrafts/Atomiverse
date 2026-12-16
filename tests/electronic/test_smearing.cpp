@@ -29,6 +29,17 @@ TEST(Smearing, SmearFSpinlessMatchesQe76Pins) {
     }
 }
 
+TEST(Smearing, SmearFSpinlessRetainsFermiTailsBeyondEntropyWindow) {
+    const auto kind = ATV::electronic::Smearing::fermi_dirac;
+    for (double offset : {35., 37., 100., 200.}) {
+        const auto occupation = smear_f_spinless(offset, kind, 1);
+        EXPECT_GT(occupation, 0);
+        EXPECT_LT(occupation, 1e-14);
+        EXPECT_DOUBLE_EQ(occupation, 1 / (1 + std::exp(offset)));
+    }
+    EXPECT_DOUBLE_EQ(smear_f_spinless(201, kind, 1), 0);
+}
+
 TEST(Smearing, SmearFSpinlessMethfesselPaxtonLeavesUnitInterval) {
     const auto mp = ATV::electronic::Smearing::methfessel_paxton;
     EXPECT_LT(smear_f_spinless(2, mp, 1), 0);

@@ -26,16 +26,16 @@ struct FrozenPbeWorkspaceView {
     cufftDoubleComplex *scaled_density, *derivative, *half; // ng,ng,nc
     double *rho, *v, *epsilon; // nr each; v is the LOCAL point potential
     double *raw_gradient[3], *flux[3]; // nr each, mutually disjoint
-    double *energy, *energy_partials, *virial_partials; //1,256,9*256
+    double *energy, *energy_partials, *virial_partials; //1,256,6*256
     FrozenOperatorVirial* output;
 };
 // Same fixed-hkl density scaling as LSDA, with physical G = F^-T G_ref.
-// Uses the actual >=3x PW GGA quadrature and existing xc_pbe_grid/xc_energy.
+// Uses the SCF quadrature and existing xc_pbe_grid/xc_energy.
 // The caller owns matching FFT-plan/stream binding (FFTPlan3D has no stream
 // getter), disjoint scratch and immutable input lifetimes. No allocation,
 // host transfer or synchronization; three nr D2D copies retain raw gradients
 // before the production point kernel overwrites flux. FFT c2r also preserves
-// its nc input with a D2D copy. W9 is unprojected and includes isotropic grad·flux.
+// its nc input with a D2D copy. The six independent entries include isotropic grad·flux.
 void evaluate_pbe_frozen_virial(cpu::xc::XCType, FFTPlan3D&, const int* h,
                                 const int* k, const int* l, const double* gx,
                                 const double* gy, const double* gz, int ng,

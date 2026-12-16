@@ -40,6 +40,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "cuda/precision_helpers.h"
 
 namespace atv_test::record {
 
@@ -92,8 +93,7 @@ inline cpu::Frame cuda_state_after(int steps) {
 }
 
 /// @brief CPU oracle (evaluates the pair virial every step).
-inline cpu::Frame cpu_state_after(int steps) {
-    cpu::Frame frame = make_frame();
+inline cpu::Frame cpu_state_after(cpu::Frame frame, int steps) {
     cpu::md::MD sim;
     sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
@@ -168,7 +168,8 @@ read_xyz(const std::string& path) {
 /// @brief Every written atom sits on a distinct oracle atom.
 inline void expect_positions_are(const std::vector<std::array<double, 3>>& pos,
                                  const cpu::Frame& ref) {
-    const double tol = sizeof(cuda::pos_t) == 8 ? 1e-9 : 1e-5;
+    // XYZ distance sums three coordinate errors within the 30 Å box.
+    const double tol = atv_test::tolerance<cuda::pos_t>(1e-9, 3 * kBox);
     ASSERT_EQ(pos.size(), static_cast<std::size_t>(kN));
     std::vector<bool> used(kN, false);
     for (int i = 0; i < kN; ++i) {

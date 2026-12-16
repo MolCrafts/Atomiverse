@@ -2,6 +2,7 @@
 /// @brief Implementation of the S-metric orbital primitives (see header).
 
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 
 #include <algorithm>
 #include <cmath>
@@ -12,19 +13,6 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/core/xmath.hpp>
-
-extern "C" {
-// Direct Fortran BLAS binding for the complex matrix product, used by the
-// Bloch (complex) twins below. The COMPLEX*16 arrays are spelled `double*`
-// (interleaved re/im doubles — Fortran COMPLEX*16 storage, layout-compatible
-// with std::complex<double>), the same vocabulary as the zheevd_/dsygvd_
-// bindings in cpu/linalg/eigensolve.h; xtensor-blas's bundled cxxblas does not
-// declare `zgemm_` at all, so no conflicting declaration can arise.
-void zgemm_(const char* transa, const char* transb, const int* m, const int* n,
-            const int* k, const double* alpha, const double* a, const int* lda,
-            const double* b, const int* ldb, const double* beta, double* c,
-            const int* ldc);
-}
 
 namespace ATV {
 namespace cpu {
