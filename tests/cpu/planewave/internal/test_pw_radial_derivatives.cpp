@@ -394,6 +394,21 @@ TEST(LocalFourierTable, OperatorOmitsSlopesWhenNotRequested) {
     EXPECT_NEAR(got.value, nc_vloc_fourier_value(data, .7, 64), 1e-9);
 }
 
+TEST(PwRadialDerivatives, NcVlocShortRangeJetIgnoresSamplesBeyondCutoff) {
+    auto data = gaussian_data(); // uniform mesh to 20 Bohr
+    const auto before = nc_vloc_short_range_jet(data, .7, true);
+    const auto zero = nc_vloc_fourier_jet(data, 0, 64);
+    const auto points = data.cutoff_points();
+    ASSERT_LT(points, data.r.size());
+    EXPECT_GT(data.r[points], kRadialCutoffRadius);
+    for (std::size_t i = points; i < data.r.size(); ++i)
+        data.v_loc[i] = 1e3;
+    const auto after = nc_vloc_short_range_jet(data, .7, true);
+    EXPECT_EQ(after.value, before.value);
+    EXPECT_EQ(after.slope, before.slope);
+    EXPECT_EQ(nc_vloc_fourier_jet(data, 0, 64).value, zero.value);
+}
+
 TEST(PwRadialDerivatives, NcVlocShortRangeJetIsRegularAtZero) {
     const auto data = gaussian_data();
     const auto zero = nc_vloc_short_range_jet(data, 0, true);

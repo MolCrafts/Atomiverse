@@ -51,9 +51,10 @@ AccReal nc_vloc_fourier_value(const NcPotentialData& data, AccReal g,
                               AccReal omega);
 /// @brief Smooth short-range part of the local transform.
 ///
-/// S(g) = ∫ r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and even in
-/// g including g = 0 (QE 7.6 upflib/vloc_mod.f90 `init_tab_vloc` tabulates
-/// the same erf-screened integrand).
+/// S(g) = ∫₀^{r_msh} r [r V(r) + Z erf(r)] j₀(gr) dr and dS/dg, regular and
+/// even in g including g = 0 (QE 7.6 upflib/vloc_mod.f90 `init_tab_vloc`
+/// tabulates the same erf-screened integrand over the same msh prefix,
+/// NcPotentialData::cutoff_points).
 /// @param data Admitted NC species. @param g |G| [1/Bohr], ≥ 0.
 /// @param slope Whether to integrate dS/dg (else slope = 0).
 /// @return {S(g), dS/dg} in Ha·Bohr³ and Ha·Bohr⁴ before the 4π/Ω factor.

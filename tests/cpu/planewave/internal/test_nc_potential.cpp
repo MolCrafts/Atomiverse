@@ -77,6 +77,20 @@ TEST(NcPotentialData, ConstructorRejectsInvalidViewsBeforeLocalCallback) {
     EXPECT_EQ(provider.local_calls, 1);
 }
 
+TEST(NcPotentialData, CutoffPointsEndsBeyondTenBohrRoundedDownToOdd) {
+    // QE readpp msh: 1-based index of the first r > 10 Bohr, made odd.
+    NcPotentialData data;
+    for (double r : {0., 4., 8., 9.5, 10., 10.5, 12., 14., 16.})
+        data.r.push_back(r);
+    EXPECT_EQ(data.cutoff_points(), 5u); // first r > 10 is point 6 -> 5
+    data.r = {0, 4, 8, 10.5, 12};        // point 4 -> 3
+    EXPECT_EQ(data.cutoff_points(), 3u);
+    data.r = {0, 1, 2, 3, 4, 5}; // no point beyond: mesh, rounded
+    EXPECT_EQ(data.cutoff_points(), 5u);
+    data.r = {0, 1, 2, 3, 4, 5, 6};
+    EXPECT_EQ(data.cutoff_points(), 7u);
+}
+
 TEST(NcPotentialData, IntegrateRadialUsesJacobianAndEvenEndpointCorrection) {
     for (int n : {9, 10}) {
         NcPotentialData upf;

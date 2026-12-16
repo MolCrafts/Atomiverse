@@ -16,14 +16,6 @@
 
 namespace ATV::cpu::pw::internal {
 
-/// @brief Radius beyond which core samples are dropped [Bohr].
-///
-/// QE 7.6 `Modules/read_pseudo.f90` `readpp`: `rcut = 10.0`; the integration
-/// prefix `msh` ends at the first mesh point beyond it and is made odd for
-/// Simpson. The core-charge transforms (`upflib/rhoc_mod.f90`) integrate that
-/// prefix only.
-inline constexpr AccReal kCoreCutoffRadius = AccReal(10);
-
 /// @brief Core charge ρ_c(G) of the cell and its per-species form factors.
 ///
 /// With f_s(q) = 4π/Ω ∫₀^{r_msh} r² ρ_c,s(r) j₀(qr) dr tabulated on the shared

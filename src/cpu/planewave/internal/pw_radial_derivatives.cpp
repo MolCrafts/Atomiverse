@@ -77,11 +77,12 @@ void require_volume(AccReal omega) {
         throw std::invalid_argument("NC reciprocal jet: invalid volume");
 }
 
-// Finite G = 0 part: r [r V(r) + Z] without the erf screen (QE's αZ term).
+// Finite G = 0 part: r [r V(r) + Z] without the erf screen (QE's αZ term),
+// over QE's msh prefix (kRadialCutoffRadius) like every local integral.
 LocalFourierJet local_zero(const NcPotentialData& data, AccReal omega) {
-    std::vector<AccReal> value(data.r.size());
+    std::vector<AccReal> value(data.cutoff_points());
     const AccReal z = static_cast<AccReal>(data.z_val);
-    for (std::size_t ir = 0; ir < data.r.size(); ++ir) {
+    for (std::size_t ir = 0; ir < value.size(); ++ir) {
         const AccReal r = data.r[ir];
         value[ir] = r * (r * data.v_loc[ir] + z);
     }
@@ -146,10 +147,10 @@ LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g,
                                         bool slope) {
     require_nonnegative_finite(g);
     require_local(data);
-    std::vector<AccReal> value(data.r.size()),
-        derivative(slope ? data.r.size() : 0);
+    const std::size_t points = data.cutoff_points(); // QE msh
+    std::vector<AccReal> value(points), derivative(slope ? points : 0);
     const AccReal z = static_cast<AccReal>(data.z_val);
-    for (std::size_t ir = 0; ir < data.r.size(); ++ir) {
+    for (std::size_t ir = 0; ir < points; ++ir) {
         const AccReal r = data.r[ir];
         const AccReal x = g * r;
         const AccReal a = r * (r * data.v_loc[ir] + z * std::erf(r));

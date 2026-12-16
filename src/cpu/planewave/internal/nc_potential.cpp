@@ -187,6 +187,16 @@ void NcPotentialData::validate_radial_mesh() const {
                                         "must be finite and positive");
 }
 
+std::size_t NcPotentialData::cutoff_points() const {
+    const auto beyond =
+        std::upper_bound(r.begin(), r.end(), kRadialCutoffRadius);
+    auto points =
+        std::min(r.size(), static_cast<std::size_t>(beyond - r.begin()) + 1);
+    if (points % 2 == 0)
+        --points;
+    return points;
+}
+
 AccReal
 NcPotentialData::integrate_radial(std::span<const AccReal> values) const {
     // Ported from Quantum ESPRESSO qe-7.5 upflib/simpsn.f90, simpson,

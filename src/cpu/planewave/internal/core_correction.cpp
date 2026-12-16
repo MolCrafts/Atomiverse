@@ -33,13 +33,8 @@ void CoreCorrection::prepare(
             continue;
         if (nc.rho_core.size() != nc.r.size() || nc.r.size() < 3)
             throw std::invalid_argument("PW NLCC: inconsistent core mesh");
-        // QE msh: through the first point beyond kCoreCutoffRadius, odd.
-        const auto beyond =
-            std::upper_bound(nc.r.begin(), nc.r.end(), kCoreCutoffRadius);
-        auto points = std::min(
-            nc.r.size(), static_cast<std::size_t>(beyond - nc.r.begin()) + 1);
-        if (points % 2 == 0)
-            --points;
+        // QE msh (kRadialCutoffRadius), as for the local transform.
+        const auto points = nc.cutoff_points();
         std::vector<AccReal> integrand(points);
         RadialTable table([&](AccReal q) {
             for (std::size_t i = 0; i < points; ++i) {
