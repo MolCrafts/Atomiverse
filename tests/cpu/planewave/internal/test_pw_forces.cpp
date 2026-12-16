@@ -24,7 +24,7 @@ TEST(PwForces, PwForcesFromBandsContractsFullDAtNonzeroK) {
     using namespace nc_gauge_test;
     const auto grid = modes(true);
     const auto coefficients = wave(grid);
-    const auto data = potential(1, true);
+    const auto data = potential(1, true, 3); // s, p, d and f channels
     PWSetup setup;
     PWWorkspace workspace;
     prepare(setup, workspace, data, grid, coefficients);

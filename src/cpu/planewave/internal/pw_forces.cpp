@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
@@ -126,7 +127,8 @@ void accumulate_nl_forces_k(const GVectorList& modes,
                 continue;
             const Index channels = n_m_for_l(projector.l);
             const auto& beta = projector.beta_G;
-            if (projector.l < 0 || projector.l > 2 || beta.dimension() != 2
+            if (projector.l < 0 || projector.l > kMaxProjectorAngular
+                || beta.dimension() != 2
                 || beta.shape(0) != static_cast<std::size_t>(channels)
                 || beta.shape(1) != static_cast<std::size_t>(ng))
                 throw std::invalid_argument("PW forces: unprepared KB panel");

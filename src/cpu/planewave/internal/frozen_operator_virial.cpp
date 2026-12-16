@@ -111,15 +111,15 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
             const auto& r = atoms[atom];
             const auto weight =
                 o.k_weight * o.occupations[band]; // No positive-only screening.
-            std::vector<std::array<C, 5>> c(np);
-            std::vector<std::array<std::array<C, 5>, 9>> eta(np);
-            std::vector<std::array<std::array<C, 5>, 3>> moments(
-                kb_ha_bohr.empty() ? 0 : np);
+            std::vector<std::array<C, kMaxProjectorComponents>> c(np);
+            std::vector<std::array<std::array<C, kMaxProjectorComponents>, 9>>
+                eta(np);
+            std::vector<std::array<std::array<C, kMaxProjectorComponents>, 3>>
+                moments(kb_ha_bohr.empty() ? 0 : np);
             for (int p = 0; p < np; ++p) {
                 const int ell = data.kb[p].l;
-                const C il = ell == 0   ? C{1, 0}
-                             : ell == 1 ? C{0, -1}
-                                        : C{-1, 0};
+                const auto phase_l = minus_i_power(ell);
+                const C il{phase_l.re, phase_l.im};
                 for (int g = 0; g < gv.count(); ++g) {
                     const auto q = gv.g[g] + gv.kvec;
                     const auto factor =

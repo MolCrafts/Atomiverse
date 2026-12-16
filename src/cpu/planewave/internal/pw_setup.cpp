@@ -78,31 +78,10 @@ std::vector<Vec3> pos_to_bohr(const cpu::Frame& frame) {
     return pos;
 }
 
-// Spherical Bessel functions j_l(x)
-AccReal sph_bessel_j0(AccReal x) { return regularized_bessel_jet(0, x).value; }
-AccReal sph_bessel_j1(AccReal x) {
-    return x * regularized_bessel_jet(1, x).value;
-}
-AccReal sph_bessel_j2(AccReal x) {
-    return x * x * regularized_bessel_jet(2, x).value;
-}
-
-using SphBesselFn = AccReal (*)(AccReal);
-SphBesselFn sph_bessel_for_l(int l) {
-    switch (l) {
-    case 0:
-        return sph_bessel_j0;
-    case 1:
-        return sph_bessel_j1;
-    case 2:
-        return sph_bessel_j2;
-    default:
-        // No-fallback rule: silently substituting j0 for l > 2 would
-        // produce a wrong (not failing) nonlocal potential.
-        throw std::invalid_argument("sph_bessel_for_l: angular momentum l="
-                                    + std::to_string(l)
-                                    + " not supported (l <= 2)");
-    }
+/// Spherical Bessel j_l(x) = x^l b_l(x) for l ≤ 3 (regularized_bessel_jet
+/// throws for any other l: no silent fallback).
+AccReal spherical_bessel(int l, AccReal x) {
+    return std::pow(x, l) * regularized_bessel_jet(l, x).value;
 }
 
 } // namespace
@@ -208,10 +187,9 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv,
             beta = xt::zeros<std::complex<AccReal>>(
                 {static_cast<std::size_t>(nm), ng_sz});
             const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
-            const std::complex<AccReal> im_l =
-                l == 1 ? std::complex<AccReal>(0, -1)
-                       : std::complex<AccReal>(l == 2 ? -1 : 1, 0);
-            std::array<AccReal, 5> ylm{};
+            const auto phase_l = minus_i_power(l);
+            const std::complex<AccReal> im_l(phase_l.re, phase_l.im);
+            std::array<AccReal, kMaxProjectorComponents> ylm{};
             for (int ig = 0; ig < ng; ++ig) {
                 const AccReal fl = fl_trans[ip][ig];
                 out[ia][ip].f_G[ig] = fl;
@@ -246,7 +224,7 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
     std::vector<std::vector<AccReal>> chi_g_all(upf.nwfc);
     for (int iw = 0; iw < upf.nwfc; ++iw) {
         int l = upf.lchi[iw];
-        auto j_l = sph_bessel_for_l(l);
+        regularized_bessel_jet(l, 0); // reject l > 3 before tabulating
         const auto& r = upf.r;
         const auto& chi_r = upf.chi[iw];
         if (chi_r.size() != r.size())
@@ -256,7 +234,8 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv,
         chi_g_all[iw].resize(ng, AccReal(0));
         RadialTable orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
-                integrand[ir] = chi_r[ir] * j_l(radius * r[ir]) * r[ir];
+                integrand[ir] =
+                    chi_r[ir] * spherical_bessel(l, radius * r[ir]) * r[ir];
             return upf.integrate_radial(integrand) * pref;
         });
         for (int ig = 0; ig < ng; ++ig)

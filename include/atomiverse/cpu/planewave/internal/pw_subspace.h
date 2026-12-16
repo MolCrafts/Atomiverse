@@ -17,7 +17,9 @@ namespace internal {
 /// @brief Number of m components for angular momentum l.
 inline int n_m_for_l(int l) { return 2 * l + 1; }
 
-/// @brief Real spherical harmonics Y_lm(Ĝ) for l ≤ 2.
+/// @brief Real spherical harmonics Y_lm(Ĝ) for l ≤ 3 (projector_harmonics.h).
+/// @param x,y,z Cartesian components of G. @param r |G|.
+/// @param l Angular momentum, 0..3; any other l throws.
 /// @param out Array of size 2l+1 (m = -l..l).
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l,
                  AccReal* out);

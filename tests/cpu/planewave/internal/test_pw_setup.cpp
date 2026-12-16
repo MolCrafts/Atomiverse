@@ -156,9 +156,25 @@ TEST(PwSetup, SetupKbProjectorsRejectsInvalidCouplingAndAngularMomentum) {
     EXPECT_THROW(setup_kb_projectors(result, gv, invalid, positions, 64),
                  std::invalid_argument);
     invalid = original.upf;
-    invalid.kb[0].l = 3; // no f-channel spherical Bessel/angular implementation
+    invalid.kb[0].l = 4;
     EXPECT_THROW(setup_kb_projectors(result, gv, invalid, positions, 64),
                  std::invalid_argument);
+}
+
+TEST(PwSetup, SetupKbProjectorsUsesPositiveImaginaryCubicPhase) {
+    auto data = pwt::gaussian_nc_data();
+    data.kb = {data.kb.back()};
+    data.d_ij = {1};
+    GVectorList modes;
+    modes.g = {{0, 0, 1}};
+    KBProjectors panels;
+    setup_kb_projectors(panels, modes, data, {{0, 0, 0}}, 64);
+    const auto& beta = panels[0][0].beta_G;
+    ASSERT_EQ(beta.shape()[0], 7u);
+    const auto expected =
+        std::sqrt(7 * pwt::kPi) / 4 * pwt::gaussian_radial(3, 1.1, 1);
+    EXPECT_NEAR(beta(3, 0).imag(), expected, 1e-11);
+    EXPECT_DOUBLE_EQ(beta(3, 0).real(), 0);
 }
 
 TEST(PwSetup, SetupKbProjectorsIntegratesEachCompactPrefixToItsOwnEndpoint) {
@@ -202,10 +218,10 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
         setup_kb_projectors(normal, gv, data, positions, 64);
         ASSERT_EQ(normal.size(), positions.size());
         for (std::size_t a = 0; a < positions.size(); ++a) {
-            std::array<std::array<std::array<C, 5>, 5>, 6> raw{};
-            for (int i = 0; i < 6; ++i) {
+            std::array<std::array<std::array<C, 5>, 7>, 8> raw{};
+            for (int i = 0; i < 8; ++i) {
                 const int l = data.kb[i].l;
-                const C il = l == 0 ? C{1, 0} : l == 1 ? C{0, -1} : C{-1, 0};
+                const C il = pwt::minus_i_power(l);
                 for (int g = 0; g < 5; ++g) {
                     const auto q = gv.g[g] + k;
                     const auto jet = nc_projector_cartesian_jet(data, i, q);
@@ -221,12 +237,12 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling) {
                         for (int m = 0; m < 2 * projector.l + 1; ++m)
                             got += projector.d * projector.beta_G(m, g)
                                    * std::conj(projector.beta_G(m, h));
-                    for (int i = 0; i < 6; ++i)
-                        for (int j = 0; j < 6; ++j) {
+                    for (int i = 0; i < 8; ++i)
+                        for (int j = 0; j < 8; ++j) {
                             if (data.kb[i].l != data.kb[j].l)
                                 continue;
                             for (int m = 0; m < 2 * data.kb[i].l + 1; ++m)
-                                want += raw[i][m][g] * data.d_ij[6 * i + j]
+                                want += raw[i][m][g] * data.d_ij[8 * i + j]
                                         * std::conj(raw[j][m][h]);
                         }
                     // Exact jets vs the interpolated radial table
