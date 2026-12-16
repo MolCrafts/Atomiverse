@@ -7,6 +7,11 @@ records together under `regressions/pw/` and record the oracle pin script.
 
 ## pending
 
+- `pw-speed-followup` (cpu, cuda) — after #35 and #37 landed on 2026-12-16:
+  make the CPU PW path at least 1.2x faster than QE 7.6 on La2O3 (it is
+  34x slower now), make multi-k CUDA stress faster, and recheck the CUDA 2x
+  rule on #35's decks.
+
 Wave 5 · 2026-12-15 · dev `135522822` · **56 pending**. Census ranks 1 and 2
 moved to in_progress and done respectively. Ranks 5 and 8
 include the two blocked stress branches once each. Ranks 57–58 add
@@ -287,32 +292,25 @@ new numbers. Do not open duplicate PRs.
 
 ## in_progress
 
-**2026-12-14 maintainer rule: CUDA must run at least 2.00x faster than CPU**
-(and CPU at least 1.20x faster than QE 7.6). CUDA may use its own algorithm
-designed for the GPU; results must match the CPU path within tolerance, the
-CPU path is the reference. Continue the following PRs on their kept branches.
-
-- `pw-device-synchronization` (cpu, cuda) — 2026-12-15, wave 5, rank 1,
-  attempt 1, PR #35. Continue `autodev/pw-device-synchronization` at
-  `e5a96b6b1` next wave. Verification failed because neither CPU nor CUDA
-  built. No new accuracy verdict or timings were available from verification.
-  - Tack `pw-device-synchronization-cpu-cuda-verify-e5a96b6b1` —
-    `c-0553b2fb-788`, `JOB_STATE_FAILED`.
-  - Earlier port job `pw-device-synchronization-cuda-port3` —
-    `c-d9009ba4-d46` completed. All 15 DeviceBandSolver tests passed.
-    On Si₂ CPU ran 1.58x faster than QE and CUDA ran 1.22x faster than CPU
-    and 1.92x faster than QE. On H₃ CPU ran 11.65x faster than QE and CUDA
-    ran 1.66x slower than CPU and 7.02x faster than QE.
-  - Recheck both decks separately. Keep CPU fixed and restrict changes to
-    CUDA internal/device_solver, its units and pbe-family evidence. Profile
-    projected Jacobi and graph replay while preserving device-side acceptance
-    and certification.
-- `pw-nc-f-projectors` (cpu, cuda) — PR #37, `autodev/pw-nc-f-projectors`. CUDA 1.19x faster than CPU; needs 2x. CPU 1.23x faster than QE.
-- `pw-d2-dispersion` (cpu, cuda) — PR #38, `autodev/pw-d2-dispersion`. CUDA 1.50x faster than CPU; needs 2x.
-
-PR #32 (`pw-nc-upf-kb-force`, CUDA 3.47x faster than CPU) already meets the rule.
+None. On 2026-12-16 the maintainer chose to land the open PRs without the
+CUDA 2x speed gate (see ## done). Speed follow-ups are under ## pending.
 
 ## done
+
+- `pw-device-synchronization` (cpu, cuda) — 2026-12-16, merged as PR #35
+  (`d27c54e26`) without re-measuring speed. Resolved the merge with dev,
+  restored `k_safe_reciprocal`, and made small problems keep the whole
+  Davidson space. On the final tree (Lavas A100): CPU unit tests 393/393,
+  CUDA unit tests 437/437, and every QE 7.6 pin passes on both backends.
+- `pw-nc-f-projectors` (cpu, cuda) — 2026-12-16, merged as PR #37
+  (`ac1ab5767`). Merged with dev and corrected the 10 Bohr msh integration
+  of the local pseudopotential. CPU unit tests 387/387, CUDA unit tests
+  423/423, and the f-projector pins pass (energy error 8.7e-7 Ha). On La2O3
+  (20 atoms, Gamma) CUDA ran 19.7 s and CPU 487.6 s, so CUDA was 24.7x
+  faster than CPU. QE 7.6 ran 14.2 s with one thread, so CPU was 34x slower
+  than QE. On the Si 2x2x2 k deck CUDA ran 13.0 s and CPU 2.0 s, so CUDA
+  was 6.4x slower; multi-k CUDA stress took most of that time.
+- `pw-d2-dispersion` — merged as PR #38 on 2026-12-15.
 
 - `pw-nlcc` (cpu, cuda) — 2026-12-15, wave 5, rank 2.
   PR #33, kept branch `autodev/pw-nlcc` at `a363f9d6f`, unmerged into
