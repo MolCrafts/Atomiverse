@@ -86,7 +86,7 @@ class DeviceDensity {
         double e_h = 0;      ///< Ω Σ_G ½ Re[ρ*(G) V_H(G)] [Hartree].
         double e_xc_int = 0; ///< Ω Σ_G Re[ρ*(G) V_xc(G)] [Hartree].
         double e_loc = 0;    ///< Ω Σ_G Re[ρ*(G) V_loc(G)] [Hartree].
-        double resid = 0;    ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
+        double resid = 0; ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
     };
 
     /// @brief Allocate and seed every density-side device buffer.
@@ -134,13 +134,41 @@ class DeviceDensity {
     ///        i G ρ(G) to gradients, evaluate the local potential and flux,
     ///        then project their four transforms as v_rho(G) − i G·flux(G).
     ///        Restricted path only — collinear uses `exchange_correlation_spin`.
+    ///        With a core correction XC sees ρ(G) + ρ_c(G); the double
+    ///        counting in `reduce` stays valence-only (CPU `XCBuilder`).
     void exchange_correlation();
 
     /// @brief Collinear spin XC: ρ_σ(G)→ρ_σ(r), V_xc^σ / ε_xc / E_xc /
     ///        V_xc_σ(G) and e_xc_int_spin. Mirrors `XCBuilder::step_spin`
     ///        for LSDA and the pure PBE-family spin GGAs (spectral
-    ///        ∇ρ_σ + flux divergence).
+    ///        ∇ρ_σ + flux divergence). With a core correction each channel
+    ///        sees ρ_σ + ρ_c/2; e_xc_int_spin stays valence-only.
     void exchange_correlation_spin();
+
+    /// @brief Final-state XC fields of a nonlinear core correction.
+    struct CoreXc {
+        /// XC input ρ_σ + ρ_c/2 per channel (restricted: [0] = ρ + ρ_c,
+        /// [1] null); valid until the next XC call on this object.
+        const cufftDoubleComplex* density[2];
+        /// V_xc(G) [Ha] of that input (spin: ½(V↑ + V↓)), the potential the
+        /// core force and core strain term contract.
+        const cufftDoubleComplex* potential;
+    };
+
+    /// @brief XC of a final orbital density for NLCC derivatives (QE
+    ///        force_cc / stres_cc). Overwrites this object's XC outputs;
+    ///        the SCF densities are untouched. Stream-ordered, no sync.
+    /// @param up Orbital density ρ(G) (restricted) or ρ↑(G), ng0 entries.
+    /// @param down ρ↓(G) on the spin path, null when restricted.
+    /// @return Augmented densities and the potential on the device.
+    /// @throws std::invalid_argument without a core density or for a spin
+    ///         shape that does not match this object.
+    CoreXc core_exchange_correlation(const cufftDoubleComplex* up,
+                                     const cufftDoubleComplex* down);
+
+    /// @brief Whether a nonlinear core correction is loaded.
+    /// @return true when the constructor received a core density.
+    bool has_core() const { return d_core_G_ != nullptr; }
 
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
@@ -300,6 +328,13 @@ class DeviceDensity {
 
   private:
     void free_all();
+    /// @brief XC input of one channel: @p valence itself, or valence plus
+    ///        the core weight (1 restricted, ½ per spin channel) packed
+    ///        into the channel's core scratch.
+    const cufftDoubleComplex* xc_input(const cufftDoubleComplex* valence,
+                                       int channel);
+    void restricted_xc(const cufftDoubleComplex* valence);
+    void spin_xc(const cufftDoubleComplex* up, const cufftDoubleComplex* down);
     /// @brief Real-space Cartesian gradients of one density.
     /// @param density ρ(G) on the density sphere (ng0 entries).
     /// @param fields Three contiguous nr planes ∂ρ/∂x, ∂ρ/∂y, ∂ρ/∂z
@@ -338,6 +373,10 @@ class DeviceDensity {
     cufftDoubleComplex* d_V_xc_G_ = nullptr;
     cufftDoubleComplex* d_V_loc_G_ = nullptr;
     cufftDoubleComplex* d_V_eff_G_ = nullptr;
+    // NLCC (allocated only with a core density): ρ_c(G) and the augmented
+    // XC input per channel.
+    cufftDoubleComplex* d_core_G_ = nullptr;
+    cufftDoubleComplex* d_xc_input_G_ = nullptr;
 
     // Collinear spin channels (allocated only when spin_ == true).
     cufftDoubleComplex* d_rho_spin_G_[2] = {nullptr, nullptr};

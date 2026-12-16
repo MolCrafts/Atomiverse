@@ -85,6 +85,48 @@ TEST(PwForces, PwForcesFromBandsContractsFullDAtNonzeroK) {
                  std::invalid_argument);
 }
 
+TEST(PwForces, PwForcesFromBandsAddsCoreForceWithAtomicPhase) {
+    // One ion at x = π/2 Bohr, V_xc = 1 on G = ±x̂ and a zero valence density:
+    // F_x = Ω Σ_G G Re[i V*(G) e^{−iG·R}] f(|G|) = 2Ω f(1) with the core form
+    // factor f(q) = 4π j₀(q)/Ω of a three-point mesh (r²ρ_c = (0, .75, 0)).
+    using namespace nc_gauge_test;
+    const auto basis = modes(false);
+    PWSetup setup;
+    PWWorkspace workspace;
+    prepare(setup, workspace, potential(1, true), basis, wave(basis));
+    auto& ions = setup.ions;
+    ions.positions = {{M_PI / 2, 0, 0}};
+    ions.atom_species = {0};
+    ions.ionic_charges = {1};
+    auto radial = std::make_shared<NcPotentialData>();
+    radial->r = {0, 1, 2};
+    radial->rab = {1, 1, 1};
+    radial->rho_core = {0, .75, 0};
+    GVectorList grid;
+    grid.g = {{0, 0, 0}, {1, 0, 0}, {-1, 0, 0}};
+    const std::vector<std::shared_ptr<const NcPotentialData>> core_species{
+        radial};
+    ions.core.prepare(grid, core_species, ions.vol_bohr);
+    cpu::Frame frame(1);
+    const double bohr =
+        units::convert(1., units::Length::Bohr, units::Length::Angstrom);
+    frame.box = cpu::Box::cubic(5 * bohr); // Ω = 125 Bohr³ as in `ions`
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_x)[0] =
+        units::convert(M_PI / 2, units::Length::Bohr, units::Length::Angstrom);
+    frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    FinalBandState state;
+    state.orbital_density_G.resize(3);
+    EXPECT_THROW(pw_forces_from_bands(frame, ions, grid, {}, {}, state),
+                 std::invalid_argument);
+    state.core_potential_G = {0, 1, 1};
+    const auto forces = pw_forces_from_bands(frame, ions, grid, {}, {}, state);
+    EXPECT_NEAR(forces[0][0] / units::kHartreePerBohrInEvPerAngstrom,
+                8 * M_PI * std::sin(1.), 1e-8);
+    EXPECT_NEAR(forces[0][1], 0, 1e-12);
+    EXPECT_NEAR(forces[0][2], 0, 1e-12);
+}
+
 // No SCF or XC point law: force is linear in the supplied occupation when its
 // orbital density scales with that occupation. One ion avoids a large ionic
 // background obscuring the tiny electronic force. Signed controls test only

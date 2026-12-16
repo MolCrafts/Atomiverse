@@ -111,6 +111,12 @@ DfptPhononResult DfptPhonon::compute(const PW& method,
         throw std::invalid_argument(
             "DfptPhonon::compute: signed Methfessel-Paxton response is not "
             "implemented; use Fermi-Dirac, Gaussian or fixed occupations");
+    // The response kernel and dynamical matrix carry no core-charge terms.
+    for (const auto& potential : method.potentials)
+        if (potential && !potential->projectors().core_density.empty())
+            throw std::invalid_argument(
+                "DfptPhonon::compute: nonlinear core correction response is "
+                "not implemented");
     const int n = frame.nlocal();
     const int dim = 3 * n;
     const double to_ev_ang2 = 1.0 / vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;

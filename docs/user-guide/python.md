@@ -1506,8 +1506,9 @@ Python-side run therefore wants a small cell, a low `ecut_ry` and a modest
 | `potentials` | Sequence of immutable `GthPseudopotential(atomic_number, name)` and `UpfPseudopotential(path)` providers, keyed by atomic number. GTH selects a published table for an explicit element; UPF loads its declared element and integral valence once. |
 
 Supply exactly one provider for each element in the Frame. A single
-calculation can combine GTH and NC-UPF providers. USPP, PAW, NLCC and
-spin-orbit channels are rejected at admission. The CPU PW path uses one
+calculation can combine GTH and NC-UPF providers. XML NC-UPF nonlinear core
+corrections are applied; USPP, PAW and spin-orbit channels are rejected at
+admission. The CPU PW path uses one
 NC operator implementation for built-in and independently authored C++
 providers. A physical provider never owns an electronic Driver.
 

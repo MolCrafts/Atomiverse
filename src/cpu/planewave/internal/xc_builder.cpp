@@ -198,7 +198,7 @@ void validate_density_modes(const PWWorkspace& ws) {
     const auto& gv = *ws.gvec;
     const auto ng = static_cast<std::size_t>(ws.n_g);
     if (gv.g.size() != ng || gv.h.size() != ng || gv.k.size() != ng
-        || gv.l.size() != ng)
+        || gv.l.size() != ng || (!ws.core_G.empty() && ws.core_G.size() != ng))
         throw std::invalid_argument("PW XC: inconsistent G-sphere sizes");
     for (int ig = 0; ig < ws.n_g; ++ig)
         if (2 * std::abs(gv.h[ig]) >= ws.fft_nx
@@ -367,9 +367,9 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
     auto* rho_g_half = rho_g_half_.data();
     auto* rho_r = rho_r_.data();
 
+    // XC sees valence plus NLCC core; double counting stays valence-only.
     pack_sphere_to_half(gv, ng, nx, ny, nz, nxc, nc, rho_g_half, [&](int ig) {
-        return std::complex<double>(static_cast<double>(ws.rho_G[ig].real()),
-                                    static_cast<double>(ws.rho_G[ig].imag()));
+        return std::complex<double>(ws.xc_density(ig));
     });
     // FFTW does NOT normalize: c2r output = Σ_G input[G] exp(iGr)
     fft.c2r_consume(rho_g_half, rho_r);
@@ -384,9 +384,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
         for (int d = 0; d < 3; ++d) {
             pack_sphere_to_half(gv, ng, nx, ny, nz, nxc, nc, work, [&](int ig) {
                 const double gd = static_cast<double>(gv.g[ig][d]);
-                const std::complex<double> rho(
-                    static_cast<double>(ws.rho_G[ig].real()),
-                    static_cast<double>(ws.rho_G[ig].imag()));
+                const std::complex<double> rho(ws.xc_density(ig));
                 return std::complex<double>(0.0, gd) * rho;
             });
             fft.c2r_consume(work, grad_comp[d]);
@@ -541,8 +539,10 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     auto* vxc_dn = vxc_dn_r_.data();
 
     for (int spin = 0; spin < 2; ++spin) {
+        // Each channel carries half the NLCC core (valence-only double
+        // counting below).
         pack_sphere_to_half(gv, ng, nx, ny, nz, nxc, nc, rho_g_half,
-                            [&](int ig) { return ws.rho_spin_G[spin][ig]; });
+                            [&](int ig) { return ws.xc_density(ig, spin); });
         fft.c2r_consume(rho_g_half, spin == 0 ? rho_up : rho_dn);
     }
 
@@ -565,14 +565,11 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
                             grad_dn_z_.data()};
         for (int s = 0; s < 2; ++s) {
             AccReal** gcomp = (s == 0) ? g_up : g_dn;
-            const auto& rhoG = ws.rho_spin_G[s];
             for (int d = 0; d < 3; ++d) {
                 pack_sphere_to_half(
                     gv, ng, nx, ny, nz, nxc, nc, work, [&](int ig) {
                         const double gd = static_cast<double>(gv.g[ig][d]);
-                        const std::complex<double> rho(
-                            static_cast<double>(rhoG[ig].real()),
-                            static_cast<double>(rhoG[ig].imag()));
+                        const std::complex<double> rho(ws.xc_density(ig, s));
                         return std::complex<double>(0.0, gd) * rho;
                     });
                 fft.c2r_consume(work, gcomp[d]);

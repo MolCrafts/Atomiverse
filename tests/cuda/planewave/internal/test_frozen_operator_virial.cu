@@ -1060,3 +1060,65 @@ TEST(FrozenOperatorVirial,
     for (int i = 0; i < 9; ++i)
         EXPECT_EQ(result.virial_ha[i], sentinel[0].virial_ha[i]);
 }
+
+TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm) {
+    namespace dev = ATV::cuda::pw::internal;
+    // W_ab += Ω Σ_G Re[V*(G) s(G)] G_a G_b, the CPU CoreCorrection term.
+    const std::vector<std::array<double, 3>> g{
+        {0, 0, 0}, {1, -2, 3}, {-.5, .25, 2}};
+    const std::vector<cufftDoubleComplex> potential{
+        {12, 0}, {3, -1}, {-.4, .7}};
+    const std::vector<cufftDoubleComplex> slope{{0, 0}, {1, 2}, {.3, -.6}};
+    constexpr double omega = 2;
+    std::vector<double> axes[3];
+    for (const auto& mode : g)
+        for (int a = 0; a < 3; ++a)
+            axes[a].push_back(mode[a]);
+    double* d_axes[3];
+    cufftDoubleComplex *d_potential, *d_slope;
+    dev::FrozenOperatorVirial* d_out;
+    for (int a = 0; a < 3; ++a) {
+        ASSERT_EQ(cudaMalloc(&d_axes[a], g.size() * sizeof(double)),
+                  cudaSuccess);
+        cudaMemcpy(d_axes[a], axes[a].data(), g.size() * sizeof(double),
+                   cudaMemcpyHostToDevice);
+    }
+    ASSERT_EQ(cudaMalloc(&d_potential, g.size() * sizeof(cufftDoubleComplex)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&d_slope, g.size() * sizeof(cufftDoubleComplex)),
+              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&d_out, sizeof(dev::FrozenOperatorVirial)),
+              cudaSuccess);
+    cudaMemcpy(d_potential, potential.data(),
+               g.size() * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_slope, slope.data(), g.size() * sizeof(cufftDoubleComplex),
+               cudaMemcpyHostToDevice);
+    dev::FrozenOperatorVirial initial{.5, {1, 2, 3, 4, 5, 6, 7, 8, 9}};
+    cudaMemcpy(d_out, &initial, sizeof initial, cudaMemcpyHostToDevice);
+    const dev::FrozenReciprocalView view{d_axes[0], d_axes[1], d_axes[2],
+                                         static_cast<int>(g.size())};
+    dev::core_charge_frozen_virial(view, d_potential, d_slope, omega, d_out,
+                                   nullptr);
+    dev::FrozenOperatorVirial result{};
+    ASSERT_EQ(cudaMemcpy(&result, d_out, sizeof result, cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_EQ(result.energy_ha, .5);
+    for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b) {
+            double expected = initial.virial_ha[3 * a + b];
+            for (std::size_t m = 0; m < g.size(); ++m)
+                expected += omega
+                            * (potential[m].x * slope[m].x
+                               + potential[m].y * slope[m].y)
+                            * g[m][a] * g[m][b];
+            EXPECT_NEAR(result.virial_ha[3 * a + b], expected, 1e-13);
+        }
+    EXPECT_THROW(dev::core_charge_frozen_virial(view, nullptr, d_slope, omega,
+                                                d_out, nullptr),
+                 std::exception);
+    for (auto* axis : d_axes)
+        cudaFree(axis);
+    cudaFree(d_potential);
+    cudaFree(d_slope);
+    cudaFree(d_out);
+}

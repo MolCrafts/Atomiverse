@@ -529,6 +529,15 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                          ws.wfc);
     const bool frozen_slice = frozen_functional_admitted(
         spin_polarized, smearing, xc, prob, multiplicity);
+    // The legacy device force path has no core-charge term; NLCC forces come
+    // only from the closed-form slice. Strain-FD stress is energy based and
+    // carries the core through every strained setup.
+    if (!prob.ions.core.empty() && !frozen_slice
+        && (forces_out || force_target))
+        throw std::invalid_argument(
+            "cuda::pw::PW: NLCC forces need Gamma RKS fixed/FD, collinear "
+            "Gamma fixed (both spins populated) or FD, or restricted FD on a "
+            "k mesh");
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(
@@ -858,6 +867,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         // fallback's strain solves; that later call computes it on demand.
         if (stress_kept)
             stress_out = nullptr;
+        if (!prob.ions.core.empty() && (forces_out || force_target))
+            throw std::runtime_error(
+                "cuda::pw::PW: NLCC forces outside the closed-form spin XC "
+                "domain are not implemented");
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state

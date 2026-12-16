@@ -61,3 +61,20 @@ TEST(RadialTable, OperatorRejectsInvalidMomentum) {
     EXPECT_THROW(table(std::nan("")), std::invalid_argument);
     EXPECT_THROW(table(INFINITY), std::invalid_argument);
 }
+
+TEST(RadialTable, SlopeIsTheDerivativeOfTheInterpolant) {
+    // Exact for cubics, and a central difference of operator() matches
+    // slope() for a non-polynomial transform away from node boundaries.
+    RadialTable cubic(
+        [](AccReal q) { return 1 - 2 * q + .5 * q * q - .25 * q * q * q; });
+    for (AccReal q : {0., .004, 1., 2.71828})
+        EXPECT_NEAR(cubic.slope(q), -2 + q - .75 * q * q, 1e-10 * (1 + q * q));
+    RadialTable table([](AccReal q) { return std::exp(-q * q); });
+    constexpr AccReal h = 1e-6;
+    for (AccReal q : {.0137, .5049, 3.3333}) {
+        SCOPED_TRACE(q);
+        EXPECT_NEAR(table.slope(q), (table(q + h) - table(q - h)) / (2 * h),
+                    1e-8);
+    }
+    EXPECT_THROW(table.slope(-1e-3), std::invalid_argument);
+}
