@@ -318,6 +318,13 @@ struct FrozenFunctionalWorkspace::Impl {
     std::vector<double> R, slope, couplings, local_value, local_slope,
         positions, occupation, ionic_force, spectrum;
     std::vector<cufftDoubleComplex> structure;
+    // NLCC (empty without a core): form factors [species][G] for the force,
+    // the phase-weighted radial slope per G for the stress.
+    bool core = false;
+    std::vector<double> core_value;
+    std::vector<cufftDoubleComplex> core_slope;
+    double* d_core_value = nullptr;
+    cufftDoubleComplex* d_core_slope = nullptr;
     std::vector<dev::FrozenProjectorColumn> columns;
     std::vector<dev::FrozenProjectorSpecies> projector_species;
     std::vector<int> atom_species;
@@ -428,6 +435,13 @@ struct FrozenFunctionalWorkspace::Impl {
                     local_slope[j] = jet.slope;
             }
         }
+        core = !ions.core.empty();
+        if (core && need_force)
+            for (const auto& row : ions.core.form_factors())
+                core_value.insert(core_value.end(), row.begin(), row.end());
+        if (core && need_stress)
+            for (const auto& slope : ions.core.slope_over_g())
+                core_slope.push_back({slope.real(), slope.imag()});
         for (int i = 0; i < ng0; ++i) {
             const auto& g = density_modes.g[i];
             for (int a = 0; a < 3; ++a)
@@ -524,6 +538,8 @@ struct FrozenFunctionalWorkspace::Impl {
                                               mesh.gv_k.front().count()};
         local = {upload(local_value), upload(local_slope), upload(structure),
                  int(species)};
+        d_core_value = upload(core_value);
+        d_core_slope = upload(core_slope);
         const dev::FrozenNonlocalDeviceGeometry nonlocal{
             qview,
             upload(R),
@@ -937,10 +953,19 @@ struct FrozenFunctionalWorkspace::Impl {
     }
     // Force and virial terms of the final orbital ensemble, all enqueued on
     // the stream: local, nonlocal per k-point, kinetic, Hartree and XC.
-    void enqueue_derivatives(DeviceBandSolver& solver) {
+    // NLCC: XC of the orbital density plus the core (QE force_cc,
+    // stres_cc) feeds the core force, the XC virial and the core strain term.
+    void enqueue_derivatives(DeviceDensity& den, DeviceBandSolver& solver) {
         if (need_stress)
             ATV_CUDA_CHECK(cudaMemsetAsync(
                 terms, 0, 5 * sizeof(FrozenOperatorVirial), stream));
+        DeviceDensity::CoreXc fields{
+            {polarized ? rho_orb_spin[0] : rho_orb, rho_orb_spin[1]}, nullptr};
+        if (core) {
+            require(den.has_core(), "NLCC density object without a core");
+            fields = den.core_exchange_correlation(
+                fields.density[0], polarized ? fields.density[1] : nullptr);
+        }
         if (need_force) {
             ATV_CUDA_CHECK(cudaMemsetAsync(
                 forces, 0, force_values.size() * sizeof(double), stream));
@@ -948,6 +973,11 @@ struct FrozenFunctionalWorkspace::Impl {
                 rho_orb, Gview.x, Gview.y, Gview.z, local.value,
                 geometries.front().positions, d_atom_species, ng0, natoms,
                 volume_bohr, forces, stream);
+            if (core)
+                accumulate_local_forces_device(
+                    fields.potential, Gview.x, Gview.y, Gview.z, d_core_value,
+                    geometries.front().positions, d_atom_species, ng0, natoms,
+                    volume_bohr, forces, stream);
         }
         for (std::size_t point = 0;
              (need_force || need_stress) && point < weights.size(); ++point) {
@@ -974,17 +1004,21 @@ struct FrozenFunctionalWorkspace::Impl {
             local_potential_frozen_virial(Gview, rho_orb, volume_bohr, local,
                                           terms + 2, stream);
             if (polarized)
-                evaluate_spin_frozen_virial(functional, *quad, dh, dk, dl,
-                                            Gview.x, Gview.y, Gview.z, ng0,
-                                            rho_orb_spin[0], rho_orb_spin[1], 1,
-                                            volume_bohr, spin_xc, stream);
+                evaluate_spin_frozen_virial(
+                    functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z,
+                    ng0, fields.density[0], fields.density[1], 1, volume_bohr,
+                    spin_xc, stream);
             else if (cpu::xc::is_gga(functional))
                 evaluate_pbe_frozen_virial(
                     functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z,
-                    ng0, rho_orb, 1, volume_bohr, gga, stream);
+                    ng0, fields.density[0], 1, volume_bohr, gga, stream);
             else
-                evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0, rho_orb, 1,
-                                            volume_bohr, xc, stream);
+                evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0,
+                                            fields.density[0], 1, volume_bohr,
+                                            xc, stream);
+            if (core)
+                core_charge_frozen_virial(Gview, fields.potential, d_core_slope,
+                                          volume_bohr, terms + 4, stream);
             sum_terms<<<1, 32, 0, stream>>>(terms);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
@@ -1023,7 +1057,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     "spin density view shape/stream mismatch");
         }
         final_orbital_density(den, solver, eigenvalues, spin_view, occupations);
-        enqueue_derivatives(solver);
+        enqueue_derivatives(den, solver);
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(),
                                    rho_orb, ng0, natoms, need_force,
                                    need_stress, device_certificate, conversion,

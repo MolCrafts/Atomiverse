@@ -362,6 +362,22 @@ Complete-method solves stay outside unit tests: archived cases go to
   to D3. Not exposed to Python. Behaviour changes carried with it: the C
   GTH-PBE-q4 potential row (Krack 2005, CP2K `GTH_POTENTIALS`); none in the
   solvers (the PR's CUDA Davidson Ritz restart was not merged).
+- [x] `pw-nlcc`: scalar NC nonlinear core correction (XML UPF `PP_NLCC`)
+  on CPU and CUDA PW. XC sees ρ + ρ_c (half the core per spin), the double
+  counting stays valence; the core transform uses the shared `RadialTable`
+  with QE's 10 Bohr mesh cut, and the core force and strain term follow QE
+  `force_cc`/`stres_cc`. Displaced Si₂ PBE at Γ, restricted FD and fixed
+  collinear spin, each with the core and its core-free control, pass QE 7.6
+  energy, −TS, every force and six stresses, totals and on − off core
+  effects ([pins and method][pw-nlcc]). CUDA forces need the closed-form
+  frozen-functional slice (Γ RKS fixed/FD, collinear Γ fixed/FD, restricted
+  FD on k meshes) and otherwise reject NLCC forces; stress outside it is
+  strain FD. Not supported: positional UPF v1 cores, DFPT response.
+  Behaviour changes carried with it: the CUDA collinear double counting
+  is the G-space Parseval sum for LSDA too (was the real-space sum; equal to
+  roundoff); UPF header flags also accept QE's `.false.` spelling. The PR's solver changes (PBE-only CPU
+  predictor, zgemm Davidson, device Davidson/Jacobi/Pulay rewrite,
+  `forces(frame, with_stress)`) were not merged.
 - [x] `pw-cpu-multispecies`: assemble NC providers by element on the
   CPU PW operator path. The skew PBE H₂O benchmark combines H GTH with
   O NC-UPF and checks energy, all nine forces and all six stresses against
@@ -1000,6 +1016,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Monkhorst–Pack k-mesh | ✓ | ✓ | [pw/rks][pw-rks], [gpw/rks][gpw-rks] |
 | Block Davidson | ✓ | ✓ | [pw/rks][pw-rks]; exercised inside the method, no standalone product claim. CPU and CUDA share one band-residual policy: target 0.1·`tol` (CUDA previously fixed 1e-6 Ha), and restricted smeared SCF loosens early solves from 1e-3 Ha, tightening to 0.1× the best SCF residual (QE `ethr` schedule). Final post-SCF band solves target half that residual. Restricted smeared CPU SCF also predicts non-accepting sweeps with PBE on the smaller LDA quadrature grid, applies V·ψ on a compact alias-free band grid, uses real BLAS at time-reversal-invariant k and reuses seeds/Ritz vectors; CUDA batches band FFTs and caches rotated KB columns (64 MiB) |
 | NC-UPF (KB) | ✓ | ✓ | XML UPF (v2) and positional UPF v1 (QE 7.6 `read_upf_v1` record layout: sparse upper-triangle D, compact projector prefixes) read into one scalar NC operator; V_loc, β, atomic-orbital and ρ_atom transforms (and the V_loc/β slopes for stress) are tabulated on QE's dq = 0.01 Bohr⁻¹ grid with its four-point Lagrange interpolation (CPU and the host setup of CUDA). [Displaced Si₂](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-kb-force/REFERENCE.md): restricted Γ PBE/FD on CPU and A100 vs QE 7.6 on its explicit 60³ grid: free energy, all six total forces (KB components ≥0.0092 Ha/Bohr) and six stresses. [Skew Si₂, UPF v1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-v1/REFERENCE.md): off-diagonal same-l D (coupled and diagonal control), Γ and 2³ PBE/FD on CPU and A100 vs QE 7.6 E/full F/six σ. CPU contracts KB moments with one GEMM per projector panel; CUDA forms one weighted band adjoint per k and takes force and virial from it in one pass |
+| NLCC (NC core correction) | ✓ | ◐ | XML UPF `PP_NLCC` on CPU; CUDA forces in the closed-form frozen-functional slice only (stress elsewhere by strain FD). [Displaced Si₂][pw-nlcc]: Γ PBE, RKS FD and fixed UKS, core on/off vs QE 7.6 E/−TS/full F/six σ. No positional UPF v1 core, no DFPT |
 | GTH PP | ✓ | ◐ | CPU PW uses the public NC protocol and canonical radial operators; [external Si₂ project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md) pins E/full F. CUDA builtin Si₂ now has a matched QE PBE/Γ/smearing E/full-F pin. CPU GPW retains its Gaussian-projector path; CUDA GPW remains partial |
 | Explicit PW FFT grid | ✓ | ✓ | `PW::fft_grid` (C++ CPU/CUDA and Python) fixes the dense grid like QE `nr1/nr2/nr3`; XC is then evaluated on that grid instead of the padded 3/2 (LDA) / 3× (GGA) quadrature. Default `{0,0,0}` keeps the automatic grid |
 | FFT Poisson | ✓ | ✓ | [pw/rks][pw-rks], [gpw/rks][gpw-rks] |
@@ -1049,6 +1066,7 @@ current performance gap. No new performance qualification is implied here.
 [pw-spin]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/collinear-spin/REFERENCE.md
 [pw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md
 [pw-d2]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/d2-dispersion/REFERENCE.md
+[pw-nlcc]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nlcc/REFERENCE.md
 [pw-smear]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/smearing/REFERENCE.md
 [pw-bands]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/bands-dos/REFERENCE.md
 [pw-cell]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/variable-cell/REFERENCE.md

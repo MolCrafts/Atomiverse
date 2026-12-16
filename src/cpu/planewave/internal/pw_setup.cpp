@@ -487,6 +487,7 @@ static void setup_pw_problem_impl(
     ws.V_eff_G.resize({ng});
     out.V_loc_G.assign(ng, {});
     ws.V_loc_G = out.V_loc_G;
+    out.ions.core.prepare(gv0, out.ions.species, vol_bohr);
     ws.mix_beta = AccReal(0.7); // QE default: mixing_beta = 0.7
     ws.omega = vol_bohr;        // cell volume for real-space integration
     ws.atom_pos_bohr =
@@ -523,6 +524,7 @@ static void setup_pw_problem_impl(
         for (int ig = 0; ig < ws.n_g; ++ig) {
             const auto phase = structure_factor(gv0.g[ig], positions);
             out.V_loc_G[ig] += vg[ig] * phase;
+            out.ions.core.add(kind, ig, phase);
             if (integrand.empty())
                 continue;
             ws.rho_G[ig] += density(gv0.g[ig].norm()) * phase;
@@ -537,6 +539,7 @@ static void setup_pw_problem_impl(
         ws.rho_G[0] = AccReal(n_elec) / vol_bohr;
     }
 
+    ws.core_G = out.ions.core.density();
     if (rank0)
         ATV_DEBUG("[pw]   V_loc(G=0)={}", ws.V_loc_G[0].real());
 

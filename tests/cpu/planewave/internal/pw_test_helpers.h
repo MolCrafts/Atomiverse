@@ -34,7 +34,7 @@ class SampledNc final : public ATV::electronic::NormConservingPotential {
     int valence() const noexcept override { return val; }
     ATV::electronic::NcProjectorSetView projectors() const override {
         ++projector_calls;
-        return {radius, jacobian, projector, coupling, {}, {}};
+        return {radius, jacobian, projector, coupling, {}, {}, core};
     }
     int z = 2, val = 2;
     std::vector<ATV::AccReal> radius{0, .5, 1, 1.5, 2};
@@ -42,6 +42,7 @@ class SampledNc final : public ATV::electronic::NormConservingPotential {
     std::vector<ATV::AccReal> beta{0, .5, 1};
     std::array<ATV::electronic::NcProjectorView, 1> projector{{{0, beta}}};
     std::vector<ATV::AccReal> coupling{.4};
+    std::vector<ATV::AccReal> core; ///< Optional NLCC ρ_c(r) on `radius`.
     mutable int local_calls = 0;
     mutable int projector_calls = 0;
     bool incomplete = false;

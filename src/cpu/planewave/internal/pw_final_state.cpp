@@ -60,6 +60,7 @@ void scratch_from_reference(PWWorkspace& out, PWGridView grid,
     out.omega = grid.volume;
     out.atom_pos_bohr = positions;
     out.V_loc_G = grid.local_potential;
+    out.core_G = grid.core_density;
     out.wfc = trial;
     out.nspin = spin ? 2 : 1;
     out.fft = std::make_unique<FFTPlan3D>(out.fft_nx, out.fft_ny, out.fft_nz);
@@ -321,6 +322,22 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             result.orbital_spin_density_G.push_back(copy(rho));
         for (std::size_t g = 0; g < result.orbital_density_G.size(); ++g)
             result.orbital_density_G[g] += rho[g];
+    }
+    if (!ws.core_G.empty()) {
+        // The core force contracts V_xc[n + ρ_c] of the final orbital density
+        // n (QE force_cc); the Hamiltonian above used the reference density.
+        if (spin) {
+            for (int s = 0; s < ns; ++s)
+                std::copy(result.orbital_spin_density_G[s].begin(),
+                          result.orbital_spin_density_G[s].end(),
+                          ws.rho_spin_G[s].begin());
+            xc.step_spin(ws, method.xc);
+        } else {
+            std::copy(result.orbital_density_G.begin(),
+                      result.orbital_density_G.end(), ws.rho_G.begin());
+            xc.step(ws, method.xc);
+        }
+        result.core_potential_G = copy(ws.V_xc_G);
     }
     AccReal mismatch2 = 0;
     if (spin)

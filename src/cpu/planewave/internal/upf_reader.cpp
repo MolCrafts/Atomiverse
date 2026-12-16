@@ -43,11 +43,22 @@ std::string trim(std::string text) {
     return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
-void require_false_attribute(const std::string& line, const char* attribute) {
+// Fortran/XML logical attribute; absent means false.
+bool boolean_attribute(const std::string& line, const char* attribute) {
     auto value = trim(extract_attr(line, attribute));
     for (char& c : value)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (!value.empty() && value != "f" && value != "false" && value != "0")
+    if (value.empty() || value == "f" || value == "false" || value == ".false."
+        || value == "0")
+        return false;
+    if (value == "t" || value == "true" || value == ".true." || value == "1")
+        return true;
+    throw std::invalid_argument(std::string("UPF: invalid logical attribute ")
+                                + attribute);
+}
+
+void require_false_attribute(const std::string& line, const char* attribute) {
+    if (boolean_attribute(line, attribute))
         throw std::invalid_argument(std::string("UPF: unsupported channel ")
                                     + attribute);
 }
@@ -124,7 +135,7 @@ void reject_unsupported(const std::string& line) {
     if (line.find("<PP_") == std::string::npos)
         return;
     for (const char* tag :
-         {"PP_NLCC", "PP_ADDINFO", "PP_PAW", "PP_COULOMB", "PP_QIJ", "PP_QIJL",
+         {"PP_ADDINFO", "PP_PAW", "PP_COULOMB", "PP_QIJ", "PP_QIJL",
           "PP_AUGMENTATION", "PP_SPIN_ORB", "PP_Q", "PP_RELBETA", "PP_RELWFC"})
         if (tag_open(line, tag, true))
             throw std::invalid_argument(std::string("UPF: unsupported ") + tag);
@@ -307,6 +318,8 @@ class PositionalReader {
         data.atomic_number = atomic_number(std::string(token(row)));
         row = record();
         require(token(row) == "NC");
+        // Core-corrected (PP_NLCC) positional files are not admitted; the
+        // XML reader carries NLCC.
         row = record();
         const auto core = token(row);
         require(core == "F" || core == "f" || core == ".FALSE."
@@ -382,6 +395,7 @@ NcPotentialData read_upf_v1(const std::string& path) {
     NcPotentialData upf;
     bool header_seen = false;
     bool xml_root = false;
+    bool core_correction = false;
     std::string line;
 
     while (std::getline(f, line)) {
@@ -402,8 +416,9 @@ NcPotentialData read_upf_v1(const std::string& path) {
             && line.find("<PP_HEADER") == std::string::npos)
             throw std::invalid_argument("UPF: section before header");
         // Admission fixes the chemical identity and representation before
-        // reading radial tables; a scalar NC operator cannot emulate NLCC,
-        // spin-orbit, ultrasoft or PAW physics.
+        // reading radial tables; a scalar NC operator cannot emulate
+        // spin-orbit, ultrasoft or PAW physics. PP_NLCC is a physical core
+        // density admitted only when the header declares core_correction.
         if (line.find("<PP_HEADER") != std::string::npos) {
             if (header_seen)
                 throw std::invalid_argument("UPF: duplicate header");
@@ -418,9 +433,10 @@ NcPotentialData read_upf_v1(const std::string& path) {
             if (trim(extract_attr(line, "pseudo_type")) != "NC")
                 throw std::invalid_argument(
                     "UPF: require an explicitly declared scalar NC potential");
-            for (const char* flag : {"is_ultrasoft", "is_paw", "has_so",
-                                     "core_correction", "is_coulomb"})
+            for (const char* flag :
+                 {"is_ultrasoft", "is_paw", "has_so", "is_coulomb"})
                 require_false_attribute(line, flag);
+            core_correction = boolean_attribute(line, "core_correction");
             const auto relativistic = trim(extract_attr(line, "relativistic"));
             if (!relativistic.empty() && relativistic != "no"
                 && relativistic != "scalar")
@@ -445,6 +461,19 @@ NcPotentialData read_upf_v1(const std::string& path) {
                 if (tag_close(line, "PP_MESH"))
                     break;
             }
+        }
+        // PP_NLCC (physical core density on the radial mesh [e/Bohr³])
+        if (tag_open(line, "PP_NLCC", true)) {
+            line = join_open_tag(f, line);
+            if (!core_correction || !upf.rho_core.empty()
+                || line.find("/>") != std::string::npos)
+                throw std::invalid_argument(
+                    "UPF: PP_NLCC without core_correction, empty or repeated");
+            upf.rho_core = parse_values(f, "PP_NLCC");
+            if (!trim(extract_attr(line, "size")).empty()
+                && integral_attribute(line, "size", true)
+                       != static_cast<int>(upf.rho_core.size()))
+                throw std::invalid_argument("UPF: PP_NLCC size mismatch");
         }
         // PP_LOCAL
         if (tag_open(line, "PP_LOCAL")) {
@@ -520,6 +549,8 @@ NcPotentialData read_upf_v1(const std::string& path) {
 
     if (!header_seen)
         throw std::invalid_argument("UPF: missing NC header in " + path);
+    if (core_correction && upf.rho_core.empty())
+        throw std::invalid_argument("UPF: core_correction without PP_NLCC");
     // Atomic-unit canonical data begin here. The numerical operators never
     // know the file's Rydberg convention.
     for (auto& value : upf.v_loc)

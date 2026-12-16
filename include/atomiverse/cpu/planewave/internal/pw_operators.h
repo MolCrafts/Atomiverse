@@ -51,6 +51,8 @@ struct PWGridView {
     const GVectorList& modes;
     std::span<const std::complex<AccReal>> local_potential;
     AccReal volume;
+    /// NLCC core density ρ_c(G) [Bohr⁻³]; empty without a core correction.
+    std::span<const std::complex<AccReal>> core_density{};
 };
 
 } // namespace ATV::cpu::pw::internal

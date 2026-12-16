@@ -1,0 +1,24 @@
+&CONTROL
+ calculation='scf', prefix='si2', pseudo_dir='./', outdir='./scratch',
+ tprnfor=.true., tstress=.true., verbosity='high'
+/
+&SYSTEM
+ ibrav=0, nat=2, ntyp=1, ecutwfc=12, ecutrho=48, nbnd=5,
+ nr1=48, nr2=48, nr3=48, nr1s=48, nr2s=48, nr3s=48,
+ input_dft='PBE', occupations='fixed', nspin=2, tot_magnetization=2,
+ nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, electron_maxstep=250, mixing_beta=0.25,
+ diagonalization='david', diago_thr_init=1.0d-12
+/
+ATOMIC_SPECIES
+Si 28.0855 Si-off.upf
+CELL_PARAMETERS angstrom
+5.7 0 0
+0.3 5.5 0
+0.2 0.1 5.3
+ATOMIC_POSITIONS angstrom
+Si 1.4 1.25 1.1
+Si 3.2 2.45 2.1
+K_POINTS gamma

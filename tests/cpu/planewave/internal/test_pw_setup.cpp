@@ -20,6 +20,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 using namespace ATV;
@@ -302,6 +303,7 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
 
 TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     const auto provider = std::make_shared<pwt::SampledNc>();
+    provider->core = {0, 0, 1, 0, 0};
     const std::shared_ptr<const electronic::NormConservingPotential> nc =
         provider;
     cpu::Frame frame(1);
@@ -330,6 +332,22 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);
+    // The NLCC core is rebuilt on the strained cell from the shared radial
+    // data: Ω ρ_c(0) = 4π ∫ r² ρ_c dr = 4π (2 · .5 · 1)/3 (Simpson) is invariant,
+    // the finite-G form factors follow the new |G|.
+    const auto zero = [](const PWSetup& setup) {
+        for (std::size_t mode = 0; mode < setup.gv0.g.size(); ++mode)
+            if (setup.gv0.g[mode].norm() == 0)
+                return mode;
+        throw std::logic_error("no G = 0 mode");
+    };
+    for (const auto& [setup, state] : {std::pair{&reference, &reference_ws},
+                                       std::pair{&sample, &sample_ws}}) {
+        ASSERT_EQ(state->core_G.size(), setup->gv0.g.size());
+        EXPECT_NEAR(state->omega * state->core_G[zero(*setup)].real(),
+                    4 * pwt::kPi / 3, 1e-12);
+    }
+    EXPECT_EQ(sample.ions.core.density().data(), sample_ws.core_G.data());
 
     strained.span(kAtom_atomic_number)[0] = 1;
     PWSetup rejected;

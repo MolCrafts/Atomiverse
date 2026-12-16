@@ -1,0 +1,604 @@
+
+     Program PWSCF v.7.6 starts on 13Dec2026 at 13:45:58 
+
+     This program is part of the open-source Quantum ESPRESSO suite
+     for quantum simulation of materials; please cite
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 21 395502 (2009);
+         "P. Giannozzi et al., J. Phys.:Condens. Matter 29 465901 (2017);
+         "P. Giannozzi et al., J. Chem. Phys. 152 154105 (2020);
+          URL http://www.quantum-espresso.org", 
+     in publications or presentations arising from this work. More details at
+     http://www.quantum-espresso.org/quote
+
+     Parallel version (MPI & OpenMP), running on       1 processor cores
+     Number of MPI processes:                 1
+     Threads/MPI process:                     1
+
+     MPI processes distributed on     1 nodes
+     1556294 MiB available memory on the printing compute node when the environment starts
+
+     Reading input from rks-off.in
+
+     Current dimensions of program PWSCF are:
+     Max number of different atomic species (ntypx) = 10
+     Max number of k-points (npk) =  40000
+     Max angular momentum in pseudopotentials (lmaxx) =  4
+
+     IMPORTANT: XC functional enforced from input :
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+     Any further DFT definition will be discarded
+     Please, verify this is what you really want
+
+
+     gamma-point specific algorithms are used
+
+     Subspace diagonalization in iterative solution of the eigenvalue problem:
+     a serial algorithm will be used
+
+
+     G-vector sticks info
+     --------------------
+     sticks:   dense  smooth     PW     G-vecs:    dense   smooth      PW
+     Sum         423     423    105                 6301     6301     789
+
+     Using Slab Decomposition
+
+
+
+     bravais-lattice index     =            0
+     lattice parameter (alat)  =      10.7714  a.u.
+     unit-cell volume          =    1121.2695 (a.u.)^3
+     number of atoms/cell      =            2
+     number of atomic types    =            1
+     number of electrons       =         8.00
+     number of Kohn-Sham states=            7
+     kinetic-energy cutoff     =      12.0000  Ry
+     charge density cutoff     =      48.0000  Ry
+     scf convergence threshold =      1.0E-12
+     mixing beta               =       0.2500
+     number of iterations used =            8  plain     mixing
+     Exchange-correlation= PBE
+                           (   1   4   3   4   0   0   0)
+
+     celldm(1)=  10.771439  celldm(2)=   0.000000  celldm(3)=   0.000000
+     celldm(4)=   0.000000  celldm(5)=   0.000000  celldm(6)=   0.000000
+
+     crystal axes: (cart. coord. in units of alat)
+               a(1) = (   1.000000   0.000000   0.000000 )  
+               a(2) = (   0.052632   0.964912   0.000000 )  
+               a(3) = (   0.035088   0.017544   0.929825 )  
+
+     reciprocal axes: (cart. coord. in units 2 pi/alat)
+               b(1) = (  1.000000 -0.054545 -0.036707 )  
+               b(2) = (  0.000000  1.036364 -0.019554 )  
+               b(3) = (  0.000000  0.000000  1.075472 )  
+
+
+     PseudoPot. # 1 for Si read from file:
+     ./Si-off.upf
+     MD5 check sum: 26980d844d904eaa7310407f3bebd8c2
+     Pseudo is Norm-conserving, Zval =  4.0
+     Generated using ONCVPSP code by D. R. Hamann
+     Using radial grid of 1510 points,  6 beta functions with: 
+                l(1) =   0
+                l(2) =   0
+                l(3) =   1
+                l(4) =   1
+                l(5) =   2
+                l(6) =   2
+
+     atomic species   valence    mass     pseudopotential
+     Si                4.00    28.08550     Si( 1.00)
+
+     No symmetry found
+
+
+                                    s                        frac. trans.
+
+      isym =  1     identity                                     
+
+ cryst.   s( 1) = (     1          0          0      )
+                  (     0          1          0      )
+                  (     0          0          1      )
+
+ cart.    s( 1) = (  1.0000000  0.0000000  0.0000000 )
+                  (  0.0000000  1.0000000  0.0000000 )
+                  (  0.0000000  0.0000000  1.0000000 )
+
+
+   Cartesian axes
+
+     site n.     atom                  positions (alat units)
+         1        Si     tau(   1) = (   0.2456140   0.2192982   0.1929825  )
+         2        Si     tau(   2) = (   0.5614035   0.4298246   0.3684211  )
+
+   Crystallographic axes
+
+     site n.     atom                  positions (cryst. coord.)
+         1        Si     tau(   1) = (  0.2265686  0.2234991  0.2075472  )
+         2        Si     tau(   2) = (  0.5244350  0.4382504  0.3962264  )
+
+     number of k points=     1  Fermi-Dirac smearing, width (Ry)=  0.0200
+                       cart. coord. in units 2pi/alat
+        k(    1) = (   0.0000000   0.0000000   0.0000000), wk =   2.0000000
+
+                       cryst. coord.
+        k(    1) = (   0.0000000   0.0000000   0.0000000), wk =   2.0000000
+
+     Dense  grid:     3151 G-vectors     FFT dimensions: (  48,  48,  48)
+
+     Dynamical RAM for                 wfc:       0.04 MB
+
+     Dynamical RAM for     wfc (w. buffer):       0.04 MB
+
+     Dynamical RAM for           str. fact:       0.05 MB
+
+     Dynamical RAM for           local pot:       0.00 MB
+
+     Dynamical RAM for          nlocal pot:       0.22 MB
+
+     Dynamical RAM for                qrad:       0.56 MB
+
+     Dynamical RAM for          rho,v,vnew:       2.68 MB
+
+     Dynamical RAM for               rhoin:       0.89 MB
+
+     Dynamical RAM for            rho*nmix:       0.77 MB
+
+     Dynamical RAM for           G-vectors:       0.20 MB
+
+     Dynamical RAM for          h,s,v(r/c):       0.00 MB
+
+     Dynamical RAM for          <psi|beta>:       0.00 MB
+
+     Dynamical RAM for                 psi:       0.08 MB
+
+     Dynamical RAM for                hpsi:       0.08 MB
+
+     Dynamical RAM for      wfcinit/wfcrot:       0.09 MB
+
+     Estimated static dynamical RAM per process >       8.95 MB
+
+     Estimated max dynamical RAM per process >       9.89 MB
+
+     Initial potential from superposition of free atoms
+
+     starting charge       7.9988, renormalised to       8.0000
+     Starting wfcs are    8 randomized atomic wfcs
+
+     total cpu time spent up to now is        0.6 secs
+
+     per-process dynamical memory:    21.2 Mb
+
+     Self-consistent Calculation
+
+     iteration #  1     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            90 MiB given to the printing process from OS
+            21 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556306 MiB available memory on the node where the printing process lives
+------------------
+     c_bands:  5 eigenvalues not converged
+     ethr =  1.00E-12,  avg # of iterations = 20.0
+
+     total cpu time spent up to now is        0.6 secs
+
+     total energy              =     -15.09460668 Ry
+     estimated scf accuracy    <       0.07414403 Ry
+
+     iteration #  2     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            94 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556308 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  9.27E-04,  avg # of iterations =  1.0
+
+     total cpu time spent up to now is        0.7 secs
+
+     total energy              =     -15.08407035 Ry
+     estimated scf accuracy    <       0.03108422 Ry
+
+     iteration #  3     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            94 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556309 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  3.89E-04,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        0.7 secs
+
+     total energy              =     -15.08748986 Ry
+     estimated scf accuracy    <       0.00204258 Ry
+
+     iteration #  4     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            94 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556307 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  2.55E-05,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        0.8 secs
+
+     total energy              =     -15.08772706 Ry
+     estimated scf accuracy    <       0.00009529 Ry
+
+     iteration #  5     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            94 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556308 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  1.19E-06,  avg # of iterations =  3.0
+
+     total cpu time spent up to now is        0.8 secs
+
+     total energy              =     -15.08774322 Ry
+     estimated scf accuracy    <       0.00004242 Ry
+
+     iteration #  6     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556308 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  5.30E-07,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        0.8 secs
+
+     total energy              =     -15.08775490 Ry
+     estimated scf accuracy    <       0.00001833 Ry
+
+     iteration #  7     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556305 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  2.29E-07,  avg # of iterations =  1.0
+
+     total cpu time spent up to now is        0.9 secs
+
+     total energy              =     -15.08775611 Ry
+     estimated scf accuracy    <       0.00000056 Ry
+
+     iteration #  8     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556300 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  7.01E-09,  avg # of iterations =  5.0
+
+     total cpu time spent up to now is        0.9 secs
+
+     total energy              =     -15.08775646 Ry
+     estimated scf accuracy    <       0.00000009 Ry
+
+     iteration #  9     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556314 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  1.16E-09,  avg # of iterations =  1.0
+
+     total cpu time spent up to now is        1.0 secs
+
+     total energy              =     -15.08775646 Ry
+     estimated scf accuracy    <       0.00000004 Ry
+
+     iteration # 10     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556312 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  4.63E-10,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        1.0 secs
+
+     total energy              =     -15.08775646 Ry
+     estimated scf accuracy    <          7.9E-09 Ry
+
+     iteration # 11     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556317 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  9.91E-11,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        1.0 secs
+
+     total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          6.0E-09 Ry
+
+     iteration # 12     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556307 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  7.45E-11,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        1.1 secs
+
+     total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          6.1E-10 Ry
+
+     iteration # 13     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556300 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  7.61E-12,  avg # of iterations =  3.0
+
+     total cpu time spent up to now is        1.1 secs
+
+     total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          6.0E-10 Ry
+
+     iteration # 14     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556295 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  7.50E-12,  avg # of iterations =  1.0
+
+     total cpu time spent up to now is        1.2 secs
+
+     total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          9.5E-11 Ry
+
+     iteration # 15     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556292 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  1.19E-12,  avg # of iterations =  3.0
+
+     total cpu time spent up to now is        1.2 secs
+
+     total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          3.0E-11 Ry
+
+     iteration # 16     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556288 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  3.80E-13,  avg # of iterations =  2.0
+
+     total cpu time spent up to now is        1.2 secs
+
+     total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          1.2E-12 Ry
+
+     iteration # 17     ecut=    12.00 Ry     beta= 0.25
+     Davidson diagonalization with overlap
+
+---- Real-time Memory Report at c_bands before calling an iterative solver
+            95 MiB given to the printing process from OS
+            26 MiB allocation reported by mallinfo(arena+hblkhd)
+       1556321 MiB available memory on the node where the printing process lives
+------------------
+     ethr =  1.00E-13,  avg # of iterations =  1.0
+
+     total cpu time spent up to now is        1.3 secs
+
+     End of self-consistent calculation
+
+          k = 0.0000 0.0000 0.0000 (   395 PWs)   bands (ev):
+
+    -9.3966  -5.9015  -2.4984  -1.7801  -1.6795  -0.5266  -0.0381
+
+     occupation numbers 
+     1.0000   1.0000   0.9478   0.5647   0.4726   0.0128   0.0021
+
+     the Fermi energy is    -1.7093 ev
+
+!    total energy              =     -15.08775647 Ry
+     estimated scf accuracy    <          2.1E-13 Ry
+     smearing contrib. (-TS)   =      -0.06660109 Ry
+     internal energy E=F+TS    =     -15.02115537 Ry
+
+     The total energy is F=E-TS. E is the sum of the following terms:
+     one-electron contribution =      -5.58557214 Ry
+     hartree contribution      =       4.06729611 Ry
+     xc contribution           =      -4.18330889 Ry
+     ewald contribution        =      -9.31957045 Ry
+
+     convergence has been achieved in  17 iterations
+
+     Forces acting on atoms (cartesian axes, Ry/au):
+
+     atom    1 type  1   force =     0.02728264    0.04799272    0.04402532
+     atom    2 type  1   force =    -0.02728264   -0.04799272   -0.04402532
+     The non-local contrib.  to forces
+     atom    1 type  1   force =     0.01469260    0.01676793    0.01744928
+     atom    2 type  1   force =    -0.01470395   -0.01677961   -0.01744934
+     The ionic contribution  to forces
+     atom    1 type  1   force =    -0.86585438   -0.62155353   -0.50739475
+     atom    2 type  1   force =     0.86585438    0.62155353    0.50739475
+     The local contribution  to forces
+     atom    1 type  1   force =     0.87844033    0.65277439    0.53397033
+     atom    2 type  1   force =    -0.87843671   -0.65277030   -0.53397101
+     The core correction contribution to forces
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+     The Hubbard contrib.    to forces
+     atom    1 type  1   force =     0.00000000    0.00000000    0.00000000
+     atom    2 type  1   force =     0.00000000    0.00000000    0.00000000
+     The SCF correction term to forces
+     atom    1 type  1   force =     0.00000023    0.00000014    0.00000009
+     atom    2 type  1   force =    -0.00000022   -0.00000014   -0.00000010
+
+     Total force =     0.099859     Total SCF correction =     0.000000
+
+
+     Computing stress (Cartesian axis) and pressure
+
+          total   stress  (Ry/bohr**3)                   (kbar)     P=      -14.95
+  -0.00012664  -0.00009664  -0.00009507          -18.63      -14.22      -13.99
+  -0.00009664  -0.00009262  -0.00009679          -14.22      -13.63      -14.24
+  -0.00009507  -0.00009679  -0.00008571          -13.99      -14.24      -12.61
+
+     kinetic stress (kbar)    482.11      8.51      4.91
+                                8.51    457.75    -11.01
+                                4.91    -11.01    454.27
+
+     local   stress (kbar)   -794.41   -330.72   -272.12
+                             -330.72   -317.06   -178.00
+                             -272.12   -178.00   -283.72
+
+     nonloc. stress (kbar)    396.79     19.56     16.03
+                               19.56    379.93      6.81
+                               16.03      6.81    377.31
+
+     hartree stress (kbar)    267.77     65.51     53.50
+                               65.51    132.73     37.54
+                               53.50     37.54    133.11
+
+     exc-cor stress (kbar)   -168.12      1.49      1.25
+                                1.49   -170.14      0.85
+                                1.25      0.85   -170.48
+
+     corecor stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     ewald   stress (kbar)   -202.77    221.43    182.45
+                              221.43   -496.83    129.56
+                              182.45    129.56   -523.09
+
+     hubbard stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     DFT-D   stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     XDM     stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     dft-nl  stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     TS-vdW  stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     MDB     stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+     3D-RISM stress (kbar)      0.00      0.00      0.00
+                                0.00      0.00      0.00
+                                0.00      0.00      0.00
+
+
+     Writing all to output data dir ./scratch/si2.save/ :
+     XML data file, charge density, pseudopotentials, collected wavefunctions
+
+     init_run     :      0.51s CPU      0.52s WALL (       1 calls)
+     electrons    :      0.63s CPU      0.72s WALL (       1 calls)
+     forces       :      0.00s CPU      0.01s WALL (       1 calls)
+     stress       :      0.03s CPU      0.03s WALL (       1 calls)
+
+     Called by init_run:
+     wfcinit      :      0.20s CPU      0.20s WALL (       1 calls)
+     wfcinit:atom :      0.00s CPU      0.00s WALL (       1 calls)
+     wfcinit:wfcr :      0.20s CPU      0.20s WALL (       1 calls)
+     potinit      :      0.04s CPU      0.04s WALL (       1 calls)
+     hinit0       :      0.27s CPU      0.27s WALL (       1 calls)
+
+     Called by electrons:
+     c_bands      :      0.16s CPU      0.17s WALL (      17 calls)
+     sum_band     :      0.05s CPU      0.05s WALL (      17 calls)
+     v_of_rho     :      0.42s CPU      0.49s WALL (      18 calls)
+     v_h          :      0.01s CPU      0.02s WALL (      18 calls)
+     v_xc         :      0.41s CPU      0.47s WALL (      18 calls)
+     mix_rho      :      0.01s CPU      0.01s WALL (      17 calls)
+
+     Called by c_bands:
+     init_us_2    :      0.00s CPU      0.00s WALL (      36 calls)
+     regterg      :      0.15s CPU      0.16s WALL (      17 calls)
+
+     Called by sum_band:
+     sum_band:wei :      0.00s CPU      0.00s WALL (      17 calls)
+     sum_band:loo :      0.02s CPU      0.02s WALL (      17 calls)
+     sum_band:buf :      0.00s CPU      0.00s WALL (      17 calls)
+     sum_band:ini :      0.00s CPU      0.00s WALL (      17 calls)
+
+     Called by *egterg:
+     rdiaghg      :      0.00s CPU      0.00s WALL (      70 calls)
+     regterg:over :      0.00s CPU      0.00s WALL (      53 calls)
+     regterg:upda :      0.00s CPU      0.00s WALL (      53 calls)
+     regterg:last :      0.00s CPU      0.00s WALL (      49 calls)
+     h_psi        :      0.35s CPU      0.36s WALL (      71 calls)
+     g_psi        :      0.00s CPU      0.00s WALL (      53 calls)
+
+     Called by h_psi:
+     h_psi:calbec :      0.00s CPU      0.00s WALL (      71 calls)
+     vloc_psi     :      0.35s CPU      0.36s WALL (      71 calls)
+     add_vuspsi   :      0.00s CPU      0.00s WALL (      71 calls)
+
+     General routines
+     calbec       :      0.00s CPU      0.00s WALL (      88 calls)
+     fft          :      0.32s CPU      0.34s WALL (     150 calls)
+     ffts         :      0.01s CPU      0.01s WALL (      17 calls)
+     fftw         :      0.33s CPU      0.34s WALL (     562 calls)
+
+     Parallel routines
+
+     PWSCF        :      1.19s CPU      1.35s WALL
+
+
+   This run was terminated on:  13:45:59  13Dec2026            
+
+=------------------------------------------------------------------------------=
+   JOB DONE.
+=------------------------------------------------------------------------------=

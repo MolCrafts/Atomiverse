@@ -130,6 +130,21 @@ __global__ void local_kernel(FrozenReciprocalView G,
     }
     reduce(value, output);
 }
+__global__ void core_kernel(FrozenReciprocalView G,
+                            const cufftDoubleComplex* potential,
+                            const cufftDoubleComplex* slope, double omega,
+                            FrozenOperatorVirial* output) {
+    FrozenOperatorVirial value{};
+    for (int g = blockIdx.x * block + threadIdx.x; g < G.count;
+         g += block * gridDim.x) {
+        const double r[3] = {G.x[g], G.y[g], G.z[g]};
+        const double radial = omega * inner(potential[g], slope[g]);
+        for (int a = 0; a < 3; ++a)
+            for (int b = 0; b < 3; ++b)
+                value.virial_ha[3 * a + b] += radial * r[a] * r[b];
+    }
+    reduce(value, output);
+}
 // Real solid harmonic h_lm(q) and its gradient (projector_harmonics.h).
 __device__ void solid(int l, int m, const double q[3], double& h,
                       double dh[3]) {
@@ -292,6 +307,21 @@ void local_potential_frozen_virial(FrozenReciprocalView G,
             "PW frozen local: missing density, geometry or output");
     local_kernel<<<blocks(G.count), block, 0, stream>>>(G, rho, omega, geometry,
                                                         output);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+void core_charge_frozen_virial(FrozenReciprocalView G,
+                               const cufftDoubleComplex* potential,
+                               const cufftDoubleComplex* slope_over_g,
+                               double omega, FrozenOperatorVirial* output,
+                               cudaStream_t stream) {
+    validate(G);
+    validate_volume(omega);
+    if (!G.count)
+        return;
+    require(potential && slope_over_g && output,
+            "PW frozen core: missing potential, slope or output");
+    core_kernel<<<blocks(G.count), block, 0, stream>>>(
+        G, potential, slope_over_g, omega, output);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 void project_frozen_nonlocal(FrozenNonlocalDeviceGeometry geometry,

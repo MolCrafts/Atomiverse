@@ -237,6 +237,16 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(
     accumulate_local_forces(ions.positions, density_modes, ions.vol_bohr,
                             bands.orbital_density_G, ions.atom_species, vloc,
                             forces);
+    // NLCC: the same local contraction with V_xc and the core form factors
+    // (QE force_cc).
+    if (!ions.core.empty()) {
+        if (bands.core_potential_G.size() != density_modes.g.size())
+            throw std::invalid_argument(
+                "PW band forces: missing final NLCC potential");
+        accumulate_local_forces(ions.positions, density_modes, ions.vol_bohr,
+                                bands.core_potential_G, ions.atom_species,
+                                ions.core.form_factors(), forces);
+    }
     const double conversion = units::convert(1.0, units::Force::HartreePerBohr,
                                              units::Force::eVPerAngstrom);
     std::vector<std::array<double, 3>> result(static_cast<std::size_t>(n));
