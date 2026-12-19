@@ -10,7 +10,7 @@
       "name": "cpu-unit-base",
       "hidden": true,
       "displayName": "CPU unit base (no optional physics)",
-      "description": "Serial unit scaffold. Uses the local molpy checkout in ../molpy without a revision pin.",
+      "description": "Serial unit scaffold. Uses the local molpy checkout in ../molpy (CI: MOLPY_REF in .github/partners.env).",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
