@@ -33,8 +33,9 @@ carries its stable core; the contract holds the full mechanism detail.
 **molpy** (MolCrafts/molpy) supplies the Frame, I/O and analysis. The engine
 *measures*; molpy *analyzes and stores*. Interactive builds use the local
 checkout in `ATV_MOLPY_PATH` (default `../molpy`): the `molcxx/` bridge and
-the `molpy/` wheel must come from that same checkout, and no revision is
-pinned. molpy never imports Atomiverse. Capsule names come from the linked
+the `molpy/` wheel must come from that same checkout. CI checks molpy out
+at `MOLPY_REF` from `.github/partners.env`; check the sibling out there to
+reproduce CI. molpy never imports Atomiverse. Capsule names come from the linked
 bridge (`molrs::frameref_capsule_name()`), are engine-private, and are never
 inferred from package names; capsule validation remains required.
 

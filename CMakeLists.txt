@@ -126,7 +126,8 @@ option(ATV_BUILD_KSPACE "Build Particle-Mesh Ewald (PME) electrostatics (CPU: FF
 option(ATV_BUILD_XC_ORACLE
        "Build libxc-backed XC oracle (test-only scaffolding; deletable after native parity is locked in)"
        OFF)
-# The local MolCrafts/molpy checkout (sibling ../molpy); no revision is pinned.
+# The local MolCrafts/molpy checkout (sibling ../molpy); CI checks it out at
+# MOLPY_REF from .github/partners.env.
 set(_atv_molpy_default "${CMAKE_SOURCE_DIR}/../molpy")
 if(DEFINED ENV{ATV_MOLPY_PATH})
     set(_atv_molpy_default "$ENV{ATV_MOLPY_PATH}")
@@ -158,7 +159,7 @@ if(ATV_BUILD_MOLPY)
             "molpy source not found at ATV_MOLPY_PATH='${ATV_MOLPY_PATH}'. "
             "Set ATV_MOLPY_PATH to the local MolCrafts/molpy checkout.")
     endif()
-    message(STATUS "molpy source: ${ATV_MOLPY_PATH} (local checkout, unpinned)")
+    message(STATUS "molpy source: ${ATV_MOLPY_PATH} (local checkout)")
 else()
     message(STATUS "molpy CXX: OFF (no Rust link; pure engine build)")
 endif()

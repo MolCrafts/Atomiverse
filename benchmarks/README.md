@@ -51,7 +51,7 @@ benchmarks/
 The canonical HF campaign is `molci run benchmark-hf`. It builds the native
 extension and MolPy runtime from the same pinned source and uses the existing
 build receipt and independent comparison inventory. Python dependencies come
-from `python/uv.lock`; no second benchmark dependency list is maintained.
+from `python/pyproject.toml`; no second benchmark dependency list is maintained.
 Optional GPU oracles count as available only if they actually import and run.
 
 ```bash

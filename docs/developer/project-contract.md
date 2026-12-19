@@ -83,7 +83,8 @@ bash -lc '
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`
-  wheel together; no revision pin is imposed on interactive builds.
+  wheel together. CI checks molpy out at `MOLPY_REF` from
+  `.github/partners.env`.
 - Source transport into a reused build tree must invalidate changed files;
   do not preserve older timestamps over newer compiled objects. After class
   layout changes, rebuild every consuming translation unit, including tests
