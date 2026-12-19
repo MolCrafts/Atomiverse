@@ -23,6 +23,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
@@ -939,7 +940,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     //   1. Iterate canonical shell-BLOCK pairs (bra × ket, canonical).
     //   2. Cauchy-Schwarz gate each block quartet against Q_ij·Q_kl·|P|max.
     //   3. For each surviving quartet, compute ∂/∂R_A, ∂/∂R_B, ∂/∂R_C via
-    //      `rys_eri_block_deriv` (3 block-tensor calls) and use
+    //      one shared Rys grid for the bare Coulomb derivatives and use
     //      translational invariance ∂/∂R_D = -(∂A + ∂B + ∂C).
     //   4. Contract with the density (J + K combined in one pass) and
     //      accumulate into per-thread [natm, 3] force arrays.
@@ -1043,9 +1044,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             std::vector<double> deriv_A(3 * block_n, 0.0);
             std::vector<double> deriv_B(3 * block_n, 0.0);
             std::vector<double> deriv_C(3 * block_n, 0.0);
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 0, deriv_A.data());
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 1, deriv_B.data());
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 2, deriv_C.data());
+            native::internal::rys_eri_block_deriv_abc(
+                Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
+                deriv_C.data());
             std::vector<double> lr_A, lr_B, lr_C;
             if (beta_lr != 0.0) {
                 lr_A.assign(3 * block_n, 0.0);
