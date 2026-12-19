@@ -402,9 +402,8 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
     assert kb.model["fft_grid"] == [60, 60, 60]
     assert kb.model["cutoff_ry"] == 48.0
     assert kb.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
-    cuda = next(p for p in kb.participants if p.id == "atv.cuda")
-    assert cuda.cpu_reference == "atv.cpu"
     for row_id, row in rows.items():
+        cuda = next(p for p in row.participants if p.id == "atv.cuda")
+        assert cuda.cpu_reference == "atv.cpu"
         if row_id != kb.id:
             assert row.model["fft_grid"] == [0, 0, 0]
-            assert next(p for p in row.participants if p.id == "atv.cuda").cpu_reference is None
