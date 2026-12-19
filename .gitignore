@@ -134,6 +134,8 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+# A lock resolved against the sibling molpy checkout records that checkout's metadata, not the pin.
+uv.lock
 
 # mkdocs documentation
 /site

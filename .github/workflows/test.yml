@@ -43,12 +43,12 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      # setup-partners runs on Python and checks molpy out at MOLPY_REF from
+      # .github/partners.env into ../molpy, the presets' ATV_MOLPY_PATH.
+      - uses: actions/setup-python@v7.1.0
         with:
-          repository: MolCrafts/molpy
-          ref: dev
-          path: molpy
-          persist-credentials: false
+          python-version: '3.12'
+      - uses: MolCrafts/molcrafts-ci/actions/setup-partners@187da7ebaf00fdca4310d9dd5b0fd65d0f5d66cd
       - name: Install native dependencies
         run: |
           sudo apt-get update
@@ -59,9 +59,9 @@ jobs:
           path: |
             ~/.cache/ccache
             build/cargo
-          key: cpu-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', 'molpy/molcxx/Cargo.lock') }}-${{ github.run_id }}
-          restore-keys: cpu-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', 'molpy/molcxx/Cargo.lock') }}-
-      - run: cmake --preset "$PRESET" -G Ninja -DATV_MOLPY_PATH="$PWD/molpy" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          key: cpu-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-${{ github.run_id }}
+          restore-keys: cpu-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-
+      - run: cmake --preset "$PRESET" -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - run: cmake --build --preset "$PRESET" --parallel 2
       - run: ctest --preset "$PRESET" --output-on-failure
 
