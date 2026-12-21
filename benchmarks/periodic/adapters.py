@@ -83,6 +83,8 @@ def qe_observables(
     version = _required(r"Program PWSCF\s+v\.\s*(\S+)", output, "QE version")[1]
     if "convergence has been achieved" not in output or "JOB DONE." not in output:
         raise NotConverged("QE did not finish a converged SCF")
+    # The smearing kind is printed once in the setup summary, before the SCF.
+    mp_header = "Methfessel-Paxton smearing" in output
     # Earlier SCF iterations can have a different moment and entropy.
     output = output[output.rfind("\n!") + 1:]
     energy = _number(
@@ -92,7 +94,7 @@ def qe_observables(
     )
     if mp1 and (fermi_dirac or version != "7.6"):
         raise ScientificFailure("MP1 requires QE 7.6 and excludes FD")
-    if mp1 and "Methfessel-Paxton smearing" not in output:
+    if mp1 and not mp_header:
         raise ScientificFailure("Expected a QE MP1 occupation table")
     if fermi_dirac or mp1:
         entropy = _number(
