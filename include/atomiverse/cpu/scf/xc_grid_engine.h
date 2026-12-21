@@ -6,14 +6,15 @@
 /// block enter (value or gradient above `kAoCutoff`), and every contraction
 /// is a level-3 BLAS call on the compacted block:
 ///   1. T = φ P_sub (one GEMM per spin channel),
-///      ρ = rowsum(T ∘ φ), ∇ρ = 2 rowsum(T ∘ ∇φ);
+///      ρ = rowsum(T ∘ φ), ∇ρ = 2 rowsum(T ∘ ∇φ), and for τ
+///      use ½ rowsum((∇φ P_sub) ∘ ∇φ) summed over directions;
 ///   2. one batched functional evaluation;
 ///   3. V_sub = φᵀ X + Xᵀ φ with X = ½ w v_ρ φ + w g·∇φ (one GEMM per spin,
-///      LDA and GGA alike).
+///      plus the symmetric gradient product for v_τ when requested).
 /// A restricted density runs a single channel (α = β). Blocks are
 /// distributed over OpenMP threads; BLAS then runs on the calling thread.
 ///
-/// The compacted AO values (and gradients for GGA) are geometry-fixed and
+/// The compacted AO values (and gradients for sigma or tau) are geometry-fixed and
 /// cached by `XCGridBasis`; memory scales with the screened, not the full,
 /// G × N product.
 ///
@@ -61,7 +62,7 @@ struct XCGridBasis {
         int ng = 0;            ///< Number of points.
         std::vector<int> ao;   ///< Significant Cartesian AO indices, ascending.
         RealMatrix phi;        ///< AO values [ng × m] (column-major).
-        RealMatrix dx, dy, dz; ///< AO gradients [ng × m] (GGA only).
+        RealMatrix dx, dy, dz; ///< AO gradients [ng × m] (sigma or tau).
     };
 
     std::vector<Block> blocks; ///< Blocks covering the grid in order.
@@ -69,7 +70,7 @@ struct XCGridBasis {
     bool gga = false;          ///< true → gradient blocks are populated.
     bool built = false; ///< true → build() has run for the current geometry.
 
-    /// @brief Evaluate and compact the AO values (and gradients for GGA) of
+    /// @brief Evaluate and compact the AO values (and gradients for sigma or tau) of
     ///        every block, reusing the per-point basis evaluation of the cube
     ///        writers (`eval_basis` / `eval_basis_val_grad`).
     /// @param grid    Molecular quadrature grid.
@@ -91,7 +92,7 @@ struct XCGridBasis {
 /// @param functional Batched XC mathematics.
 /// @param spin Restricted (one channel) or collinear spin convention.
 /// @return XCGridResult with Vxc matrices, E_xc, and integration diagnostics.
-/// @throws std::invalid_argument for functionals needing τ or ∇²ρ, or a
+/// @throws std::invalid_argument for functionals needing ∇²ρ, or a
 ///         density / basis dimension mismatch.
 XCGridResult evaluate_xc_batched(
     const XCGridBasis& aog, const MolecularGrid& grid,

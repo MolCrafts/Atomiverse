@@ -1,71 +1,80 @@
 /// @file cpu/scf/dftd3.h
-/// @brief Public molecular DFT-D3 with Becke–Johnson damping (PBE defaults).
-///
-/// Geometry-only additive dispersion correction for the Gaussian-basis path.
-/// Independent of the electronic wavefunction: evaluate on a Frame of atomic
-/// numbers + positions [Å]. GPW keeps its own zero-damping `d3` flag; this is
-/// the molecular / PySCF-`disp='d3bj'` twin.
-///
-/// @code
-///   cpu::scf::D3BJ d3;                 // PBE-D3(BJ) defaults
-///   double e_disp = d3.energy(frame);  // [Hartree]
-///   auto f = d3.forces(frame);         // f[A] = −∂E_disp/∂R_A [Hartree/Bohr]
-///
-///   // Or fold into RKS total energy AND its analytic gradient:
-///   cpu::scf::RKS rks(cpu::xc::XCType::PBE);
-///   rks.d3bj = true;
-///   rks.run(frame);
-///   double ed = rks.energy_disp();     // [Hartree]
-/// @endcode
+/// @brief Composable molecular two-body D3(BJ), independent of density.
 #pragma once
-
+#include "atomiverse/cpu/component/potential.h"
 #include <array>
+#include <memory>
+#include <string>
 #include <vector>
 
-#include "atomiverse/cpu/frame/frame.h"
-
-namespace ATV {
-namespace cpu {
-namespace scf {
-
-/// @brief Molecular Grimme DFT-D3 with Becke–Johnson (rational) damping.
-///
-/// Default parameters are the PBE-D3(BJ) set of Grimme et al.,
-/// *J. Comput. Chem.* **32**, 1456 (2011): s6 = 1, s8 = 0.7875, a1 = 0.4289,
-/// a2 = 4.4407 Bohr. Tables are the in-tree Grimme reference C6 / r2r4 / rcov
-/// set (shared with GPW). Three-body ATM is not included.
-class D3BJ {
-  public:
-    double s6 = 1.0;         ///< C6 scale (dimensionless; PBE = 1).
-    double s8 = 0.7875;      ///< C8 scale (dimensionless; PBE-BJ).
-    double a1 = 0.4289;      ///< BJ steepness (dimensionless; PBE).
-    double a2 = 4.4407;      ///< BJ offset [Bohr]; PBE.
-    double rcut_bohr = 94.2; ///< Pair cutoff [Bohr] (~50 Å).
-
-    /// @brief Dispersion energy for the Frame geometry.
-    ///
-    /// Reads `kAtom_atomic_number` (atomic number Z) and `kAtom_x/y/z` [Å]. Isolated
-    /// (non-periodic) evaluation — the Frame box is ignored (gas-phase
-    /// molecular path). Unsupported Z (outside the in-tree D3 table) throws.
-    ///
-    /// @param frame System geometry (Å, Z).
-    /// @return E_disp [Hartree] (negative when dispersion is attractive).
-    double energy(const Frame& frame) const;
-
-    /// @brief Analytic dispersion forces \(F_A = -\partial E_{disp}/\partial
-    ///        R_A\) for the same functional `energy()` evaluates.
-    ///
-    /// Two-body C6/C8 BJ terms **plus** the coordination-number chain
-    /// \(\partial E/\partial C_n \cdot dC_n/dCN \cdot dCN/dR\) — the term that
-    /// makes the gradient exact rather than merely dominant. Same members, same
-    /// isolated (non-periodic) evaluation, same table lookups as `energy()`, so
-    /// the pair is conservative by construction. Unsupported Z throws.
-    ///
-    /// @param frame System geometry (Å, Z).
-    /// @return One xyz triple per atom [Hartree/Bohr], length `frame.nlocal()`.
-    std::vector<std::array<double, 3>> forces(const Frame& frame) const;
+namespace ATV::cpu::scf {
+/// @brief Physical dispersion result; Frame entries use eV and eV/Angstrom.
+struct D3BJResult {
+    double energy = 0; ///< Dispersion energy [Hartree].
+    std::vector<std::array<double, 3>>
+        forces; ///< Negative gradient [Hartree/Bohr].
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+/// @brief Isolated D3(BJ) Potential; two-body only (ATM=false, s9=0).
+/// Compose beside RKS/UKS with outer.on(phase).add_ref(d3).
+/// Standalone mutable entries overwrite; mounted execution accumulates once.
+class D3BJ final : public cpu::Potential {
+  public:
+    /// @brief Construct with damping parameters; defaults are PBE-D3(BJ).
+    /// For omegaB97M use D3BJ{1.0, 0.3908, 0.5660, 3.1280}.
+    /// @param s6 C6 scale, dimensionless.
+    /// @param s8 C8 scale, dimensionless.
+    /// @param a1 BJ scale, dimensionless.
+    /// @param a2 BJ offset [Bohr].
+    /// @param cn_cutoff Coordination-number cutoff [Bohr], upstream default 40.
+    /// @param pair_cutoff Two-body cutoff [Bohr], upstream default 60.
+    D3BJ(double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289,
+         double a2 = 4.4407, double cn_cutoff = 40.0,
+         double pair_cutoff = 60.0);
+    ~D3BJ() override;
+    D3BJ(D3BJ&&) noexcept;
+    D3BJ& operator=(D3BJ&&) = delete;
+    D3BJ(const D3BJ&) = delete;
+    D3BJ& operator=(const D3BJ&) = delete;
+
+    /// @brief Evaluate without Frame mutation, using elemental Z and xyz [Angstrom].
+    /// @param frame Isolated molecule; box ignored, elemental Z includes ECP atoms.
+    /// @return Owned energy/force result [Hartree, Hartree/Bohr], valid until next call.
+    const D3BJResult& run(const Frame& frame);
+    /// @brief Evaluate and overwrite kEnergy [eV]; force columns unchanged.
+    /// @param frame Isolated molecule [Angstrom, elemental Z].
+    /// @return Owned physical result [Hartree, Hartree/Bohr].
+    const D3BJResult& run(Frame& frame);
+    /// @brief Evaluate and overwrite energy [eV] and negative gradient [eV/Angstrom].
+    /// @param frame Isolated molecule [Angstrom, elemental Z].
+    /// @return Owned physical result [Hartree, Hartree/Bohr].
+    const D3BJResult& forces(Frame& frame);
+
+    /// @brief Component name. @return "d3bj".
+    std::string name() const override { return "d3bj"; }
+    /// @brief Molecular evaluation requires every atom. @return true.
+    bool requires_full_frame() const override { return true; }
+    /// @brief Geometry-only evaluation can score reversible trials. @return true.
+    bool trial_invariant() const override { return true; }
+    /// @brief Input changes are refreshed in setup. @return true.
+    bool supports_input_changes(InputChange) const override { return true; }
+    /// @brief Allocate reusable workspace for the mounted Frame.
+    /// @param ctx Parent-owned setup context.
+    void build(const BuildContext& ctx) override;
+    /// @brief Refresh workspace at a caller edit boundary.
+    /// @param changes Changed fields. @param ctx Parent-owned setup context.
+    void invalidate_inputs(InputChange changes,
+                           const BuildContext& ctx) override;
+    /// @brief Accumulate one evaluation; honor the parent's force request.
+    /// @param ctx Parent-owned execution context.
+    void launch(const LaunchContext& ctx) override;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+    const double s6_, s8_, a1_, a2_, cn_cutoff_, pair_cutoff_;
+    void prepare_(const Frame& frame);
+    void evaluate_(const Frame& frame);
+    void publish_(Frame& frame, bool force, bool accumulate) const;
+};
+} // namespace ATV::cpu::scf

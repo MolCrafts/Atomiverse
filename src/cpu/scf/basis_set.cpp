@@ -2,6 +2,7 @@
 /// @brief Implementation of AtomList and ShellList builders.
 
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
 #include <stdexcept>
@@ -15,11 +16,14 @@
 #include "atomiverse/cpu/scf/basis_data/def2_jkfit.h"
 #include "atomiverse/cpu/scf/basis_data/def2_svp.h"
 #include "atomiverse/cpu/scf/basis_data/def2_tzvp.h"
+#include "atomiverse/cpu/scf/basis_data/def2_tzvppd.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631g.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631gs.h"
 #include "atomiverse/cpu/scf/basis_data/pople_631pgs.h"
 #include "atomiverse/cpu/scf/basis_data/sto3g.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 
 namespace ATV {
 namespace cpu {
@@ -37,6 +41,8 @@ const char* basis_set_name(BasisSet basis) {
         return "6-31+G*";
     case BasisSet::Def2SVP:
         return "def2-SVP";
+    case BasisSet::Def2TZVPPD:
+        return "def2-TZVPPD";
     case BasisSet::Def2TZVP:
         return "def2-TZVP";
     case BasisSet::AugCcPVDZ:
@@ -64,6 +70,7 @@ basis_data::AngularConvention angular_convention(BasisSet basis) {
         return basis_data::AngularConvention::Cartesian;
     case BasisSet::Def2SVP:
     case BasisSet::Def2TZVP:
+    case BasisSet::Def2TZVPPD:
     case BasisSet::AugCcPVDZ:
     case BasisSet::CcPVDZ:
         return basis_data::AngularConvention::Spherical;
@@ -84,6 +91,7 @@ void ShellList::rebind_pointers() {
 
 void ShellList::copy_from(const ShellList& o) {
     shells = o.shells;
+    atom_of = o.atom_of;
     shell_storage = o.shell_storage;
     n_basis = o.n_basis;
     basis = o.basis;
@@ -92,6 +100,7 @@ void ShellList::copy_from(const ShellList& o) {
 
 void ShellList::move_from(ShellList&& o) noexcept {
     shells = std::move(o.shells);
+    atom_of = std::move(o.atom_of);
     shell_storage = std::move(o.shell_storage);
     n_basis = o.n_basis;
     basis = o.basis;
@@ -200,6 +209,7 @@ build_shell_list_from_table(const AtomList& atoms,
     ShellList out;
     out.n_basis = n_basis;
     out.shells.resize(static_cast<std::size_t>(n_basis));
+    out.atom_of.resize(static_cast<std::size_t>(n_basis));
     out.shell_storage.resize(static_cast<std::size_t>(n_basis));
 
     int shell_idx = 0;
@@ -232,6 +242,7 @@ build_shell_list_from_table(const AtomList& atoms,
                 s.center[2] = cz;
                 s.l = l;
                 s.cart = cart;
+                out.atom_of[shell_idx] = a;
                 ++shell_idx;
             };
 
@@ -253,44 +264,73 @@ build_shell_list_from_table(const AtomList& atoms,
 
 } // namespace
 
-ShellList::ShellList(const AtomList& atoms, BasisSet basis_id) {
-    const char* name = basis_set_name(basis_id);
-    ShellList tmp;
-    switch (basis_id) {
+namespace internal {
+
+const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis) {
+    switch (basis) {
     case BasisSet::STO3G:
-        tmp = build_shell_list_from_table(atoms, basis_data::sto3g(), name,
-                                          kMaxLOrbital);
-        break;
+        return basis_data::sto3g();
     case BasisSet::Pople631G:
-        tmp = build_shell_list_from_table(atoms, basis_data::pople_631g(), name,
-                                          kMaxLOrbital);
-        break;
+        return basis_data::pople_631g();
     case BasisSet::Pople631Gs:
-        tmp = build_shell_list_from_table(atoms, basis_data::pople_631gs(),
-                                          name, kMaxLOrbital);
-        break;
+        return basis_data::pople_631gs();
     case BasisSet::Pople631pGs:
-        tmp = build_shell_list_from_table(atoms, basis_data::pople_631pgs(),
-                                          name, kMaxLOrbital);
-        break;
-    case BasisSet::AugCcPVDZ:
-        tmp = build_shell_list_from_table(atoms, basis_data::aug_ccpvdz(), name,
-                                          kMaxLOrbital);
-        break;
-    case BasisSet::CcPVDZ:
-        tmp = build_shell_list_from_table(atoms, basis_data::ccpvdz(), name,
-                                          kMaxLOrbital);
-        break;
+        return basis_data::pople_631pgs();
     case BasisSet::Def2SVP:
-        tmp = build_shell_list_from_table(atoms, basis_data::def2_svp(), name,
-                                          kMaxLOrbital);
-        break;
+        return basis_data::def2_svp();
+    case BasisSet::Def2TZVPPD:
+        return basis_data::def2_tzvppd();
     case BasisSet::Def2TZVP:
-        tmp = build_shell_list_from_table(atoms, basis_data::def2_tzvp(), name,
-                                          kMaxLOrbital);
-        break;
-    default:
-        throw std::runtime_error("cpu::scf::ShellList: unknown BasisSet");
+        return basis_data::def2_tzvp();
+    case BasisSet::AugCcPVDZ:
+        return basis_data::aug_ccpvdz();
+    case BasisSet::CcPVDZ:
+        return basis_data::ccpvdz();
+    }
+    throw std::invalid_argument("basis_table: unknown BasisSet");
+}
+
+} // namespace internal
+
+std::vector<internal::EcpCenter> AtomList::apply_ecp(std::string_view family,
+                                                  bool x2c) {
+    std::vector<internal::EcpCenter> centers;
+    if (family.empty())
+        return centers;
+    const auto& table = EcpPotential::family_table(family);
+    for (auto& atom : atoms) {
+        const auto* row = internal::ecp_row(table, atom.Z);
+        if (!row)
+            continue;
+        if (x2c)
+            throw std::runtime_error(
+                "IntegralWorkspace: x2c would double-count scalar relativity for "
+                + EcpPotential::element_symbol(atom.Z)
+                + " (Z=" + std::to_string(atom.Z) + ") with "
+                + std::string(family) + ". Disable x2c.");
+        centers.push_back({{atom.pos[0], atom.pos[1], atom.pos[2]}, row,
+                           static_cast<int>(&atom - atoms.data())});
+        n_electrons -= row->n_core;
+        atom.Z -= row->n_core;
+    }
+    return centers;
+}
+
+ShellList::ShellList(const AtomList& atoms, BasisSet basis_id) {
+    auto tmp = build_shell_list_from_table(
+        atoms, internal::basis_table(basis_id), basis_set_name(basis_id),
+        kMaxLOrbital);
+    if (const auto family = internal::default_orbital_ecp(basis_id); !family.empty()) {
+        const auto& table = EcpPotential::family_table(family);
+        for (int a = 0; a < static_cast<int>(atoms.atoms.size()); ++a) {
+            const int charge = atoms.atoms[a].Z;
+            const int z = basis_lookup_z(atoms, a);
+            const auto* row = internal::ecp_row(table, z);
+            if (row && charge != 0 && charge != z - row->n_core)
+                throw std::invalid_argument(
+                    "def2-TZVPPD on Z=" + std::to_string(z)
+                    + " requires def2-ECP; use molecular ECP integral setup.");
+        }
     }
     tmp.basis = basis_id;
     *this = std::move(tmp);

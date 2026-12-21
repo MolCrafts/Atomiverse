@@ -54,7 +54,6 @@ cpu::scf::internal::ScfGradient make_grad(cpu::scf::SpinType spin) {
                                            0,
                                            0,
                                            false,
-                                           /*d3bj=*/false,
                                            /*d4=*/false};
 }
 
@@ -118,3 +117,68 @@ TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin) {
             std::invalid_argument);
     }
 }
+
+// ── ωB97M XC nuclear gradient vs frozen PySCF pins (one fixed-density call) ──
+#include "../../../../tools/pyscf_oracle/pins/wb97m_gradient.h"
+#include "atomiverse/core/units.h"
+#include <algorithm>
+#include <cmath>
+
+namespace wb97m_gradient_test {
+using namespace ATV;
+using namespace ATV::cpu::scf;
+
+// One fixed-density XC derivative call; no SCF iteration or external engine.
+void check(bool restricted) {
+    const double* xyz = restricted ? wb97m_gradient::rks_coords_bohr
+                                   : wb97m_gradient::uks_coords_bohr;
+    const double* density =
+        restricted ? wb97m_gradient::rks_density : wb97m_gradient::uks_density;
+    const double* reference =
+        restricted ? wb97m_gradient::rks_xc : wb97m_gradient::uks_xc;
+    cpu::Frame frame(3);
+    for (int a = 0; a < 3; ++a) {
+        frame.span(kAtom_atomic_number)[a] = a == 0 ? 8 : 1;
+        frame.span(kAtom_x)[a] = xyz[3 * a] * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[a] = xyz[3 * a + 1] * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[a] = xyz[3 * a + 2] * units::kBohrInAngstrom;
+    }
+    frame.box = cpu::Box::cubic(20);
+    internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD,
+                                     restricted ? 0 : 1);
+    const int n = ints.n_basis;
+    xt::xtensor<double, 2> pa = xt::zeros<double>({n, n}), pb = pa;
+    std::copy_n(density, n * n, pa.data());
+    std::copy_n(density + n * n, n * n, pb.data());
+    internal::ScfGradient engine(MeanFieldType::KS,
+                                 restricted ? SpinType::Restricted
+                                            : SpinType::Unrestricted,
+                                 cpu::xc::XCType::WB97M, GridLevel::MatchPySCF,
+                                 0, 0, false, false);
+    const auto gradient = engine.xc_contribution(ints.view(), pa, pb);
+    double max_error = 0;
+    for (int d = 0; d < 3; ++d) {
+        double net = 0;
+        for (int a = 0; a < 3; ++a) {
+            EXPECT_TRUE(std::isfinite(gradient(a, d)));
+            EXPECT_NEAR(gradient(a, d), reference[3 * a + d], 3e-6)
+                << a << ',' << d;
+            max_error = std::max(
+                max_error, std::abs(gradient(a, d) - reference[3 * a + d]));
+            net += gradient(a, d);
+        }
+        EXPECT_NEAR(net, 0, 1e-10); // raw translation balance, no projection
+    }
+    ::testing::Test::RecordProperty("max_xc_gradient_error",
+                                    ::testing::PrintToString(max_error));
+}
+} // namespace wb97m_gradient_test
+
+TEST(ScfGradient, XcContributionMatchesPySCFWb97mRestricted) {
+    wb97m_gradient_test::check(true);
+}
+TEST(ScfGradient, XcContributionMatchesPySCFWb97mUnrestricted) {
+    wb97m_gradient_test::check(false);
+}
+
+

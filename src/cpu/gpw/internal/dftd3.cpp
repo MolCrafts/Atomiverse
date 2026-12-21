@@ -12,7 +12,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 
+#include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
 namespace ATV {
@@ -779,6 +782,182 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     res.energy = energy;
     return res;
+}
+
+
+// Molecular algorithm: direct transplant of simple-dftd3 v1.7.0 commit
+// 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/model.f90
+// (weight_references/get_atomic_c6), ncoord.f90, damping/rational.f90
+// (get_dispersion_derivs), disp.f90; LGPL-3.0-or-later. Reference data from
+// src/dftd3/reference.f90 and data/r4r2.f90; covrad from mctc-lib v0.7.0,
+// src/mctc/data/covrad.f90 (Apache-2.0).
+D3MolecularReference::D3MolecularReference()
+    : c6(kD3MolecularMaxElem + 1) {
+    using namespace basis_data;
+    // mctc-lib v0.7.0 CODATA 2018 Bohr radius [Angstrom].
+    constexpr double bohr = 0.5291772109044924;
+    for (int a = 1; a <= kD3MolecularMaxElem; ++a) {
+        reference_count[a] = kD3ReferenceCount[a - 1];
+        for (int i = 0; i < 7; ++i)
+            reference_cn[a][i] = kD3ReferenceCN[a - 1][i];
+        rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] / bohr;
+        r2r4[a] = std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(double(a)));
+    }
+    for (int a = 1; a <= kD3MolecularMaxElem; ++a)
+        for (int b = 1; b <= kD3MolecularMaxElem; ++b) {
+            auto& refs = c6[a][b];
+            refs.fill(0.0);
+            const int hi = std::max(a, b), lo = std::min(a, b);
+            const int pair = lo - 1 + hi * (hi - 1) / 2;
+            for (int i = 0; i < reference_count[a]; ++i)
+                for (int j = 0; j < reference_count[b]; ++j) {
+                    const double value =
+                        kD3ReferenceC6[pair][a > b ? i + 7 * j : j + 7 * i];
+                    if (!std::isfinite(value) || value < 0)
+                        throw std::runtime_error(
+                            "D3: invalid reference coefficient");
+                    refs[7 * i + j] = value;
+                }
+        }
+}
+
+const D3MolecularReference& d3_molecular_reference() {
+    static const D3MolecularReference reference;
+    return reference;
+}
+
+void D3MolecularWorkspace::resize(std::size_t n) {
+    z.resize(n);
+    pos.resize(n);
+    cn.resize(n);
+    dedcn.resize(n);
+    weight.resize(n);
+    derivative.resize(n);
+}
+
+void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
+                                    double s8, double a1, double a2,
+                                    double cn_cutoff, double pair_cutoff,
+                                    double& energy,
+                                    std::vector<std::array<double, 3>>& forces) {
+    const auto n = z.size();
+    energy = 0;
+    std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
+    std::fill(cn.begin(), cn.end(), 0.0);
+    std::fill(dedcn.begin(), dedcn.end(), 0.0);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (z[i] < 1 || z[i] > kD3MolecularMaxElem)
+            throw std::invalid_argument("D3BJ: elemental Z must be in [1,103]");
+        for (double v : pos[i])
+            if (!std::isfinite(v))
+                throw std::invalid_argument("D3BJ: positions must be finite");
+    }
+    const double cn2 = cn_cutoff * cn_cutoff, pair2 = pair_cutoff * pair_cutoff;
+    // ncoord.f90: every contribution within the independent CN cutoff survives.
+    for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = 0; j < i; ++j) {
+            double r2 = 0;
+            for (int d = 0; d < 3; ++d) {
+                const double v = pos[i][d] - pos[j][d];
+                r2 += v * v;
+            }
+            if (r2 < 1e-12)
+                throw std::invalid_argument(
+                    "D3BJ: coincident atomic positions");
+            if (r2 > cn2)
+                continue;
+            const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
+            const double count =
+                1.0 / (1.0 + std::exp(-16.0 * (rc / std::sqrt(r2) - 1.0)));
+            cn[i] += count;
+            cn[j] += count;
+        }
+    // model.f90 weight_references: log-sum-exp normalization and its derivative.
+    for (std::size_t i = 0; i < n; ++i) {
+        const int nr = ref.reference_count[z[i]];
+        const auto& rcn = ref.reference_cn[z[i]];
+        auto& w = weight[i];
+        auto& dw = derivative[i];
+        w.fill(0);
+        dw.fill(0);
+        double dmin = std::numeric_limits<double>::max();
+        for (int r = 0; r < nr; ++r) {
+            const double dc = rcn[r] - cn[i];
+            dmin = std::min(dmin, dc * dc);
+        }
+        double norm = 0, mean = 0;
+        for (int r = 0; r < nr; ++r) {
+            const double dc = rcn[r] - cn[i];
+            w[r] = std::exp(-4.0 * (dc * dc - dmin));
+            norm += w[r];
+        }
+        for (int r = 0; r < nr; ++r) {
+            w[r] /= norm;
+            mean += w[r] * 8.0 * (rcn[r] - cn[i]);
+        }
+        for (int r = 0; r < nr; ++r)
+            dw[r] = w[r] * (8.0 * (rcn[r] - cn[i]) - mean);
+    }
+    for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = 0; j < i; ++j) {
+            std::array<double, 3> v{};
+            double r2 = 0;
+            for (int d = 0; d < 3; ++d) {
+                v[d] = pos[i][d] - pos[j][d];
+                r2 += v[d] * v[d];
+            }
+            if (r2 > pair2)
+                continue;
+            // model.f90 get_atomic_c6: reference-pair interpolation, both
+            // derivatives.
+            const auto& refs = ref.c6[z[i]][z[j]];
+            const int ni = ref.reference_count[z[i]];
+            const int nj = ref.reference_count[z[j]];
+            double c6 = 0, di = 0, dj = 0;
+            for (int a = 0; a < ni; ++a)
+                for (int b = 0; b < nj; ++b) {
+                    const double value = refs[7 * a + b];
+                    c6 += weight[i][a] * weight[j][b] * value;
+                    di += derivative[i][a] * weight[j][b] * value;
+                    dj += weight[i][a] * derivative[j][b] * value;
+                }
+            const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
+            const double r0 = a1 * std::sqrt(rr) + a2, r02 = r0 * r0;
+            const double r06 = r02 * r02 * r02, r08 = r06 * r02, r4 = r2 * r2;
+            const double t6 = 1.0 / (r4 * r2 + r06), t8 = 1.0 / (r4 * r4 + r08);
+            const double edisp = s6 * t6 + s8 * rr * t8;
+            const double gdisp =
+                -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+            energy -= c6 * edisp;
+            dedcn[i] -= di * edisp;
+            dedcn[j] -= dj * edisp;
+            for (int d = 0; d < 3; ++d) {
+                const double force = c6 * gdisp * v[d];
+                forces[i][d] += force;
+                forces[j][d] -= force;
+            }
+        }
+    // ncoord.f90 add_coordination_number_derivs: contract the entire CN chain.
+    for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = 0; j < i; ++j) {
+            std::array<double, 3> v{};
+            double r2 = 0;
+            for (int d = 0; d < 3; ++d) {
+                v[d] = pos[i][d] - pos[j][d];
+                r2 += v[d] * v[d];
+            }
+            if (r2 > cn2)
+                continue;
+            const double r = std::sqrt(r2);
+            const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
+            const double count = 1.0 / (1.0 + std::exp(-16.0 * (rc / r - 1.0)));
+            const double dcdr = -count * (1.0 - count) * 16.0 * rc / r2;
+            for (int d = 0; d < 3; ++d) {
+                const double force = -(dedcn[i] + dedcn[j]) * dcdr * v[d] / r;
+                forces[i][d] += force;
+                forces[j][d] -= force;
+            }
+        }
 }
 
 } // namespace gpw

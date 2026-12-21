@@ -1,0 +1,614 @@
+// Screened block scheduling, reordered shell densities and bounded JKArray
+// accumulation/write-back transplanted from PySCF 2.15.1 (Apache-2.0):
+// lib/vhf/nr_direct.c: CVHFshls_block_partition, CVHFdot_nrs8,
+// CVHFnr_direct_drv, CVHFallocate_and_reorder_dm, CVHFallocate_JKArray;
+// lib/vhf/nr_direct_dot.c: nrs8_ji_s2kl, nrs8_li_s1kj,
+// JKOperator_write_back; lib/vhf/optimizer.c: shell/block prescreening.
+// Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
+// Adaptation: ATV column-major outputs; conservative maximum bounds at both
+// block and shell levels; interleaved channels and 16 bounded 64-AO tiles.
+// Value integrals, Rys roots and attenuation remain in the existing evaluator.
+#include "atomiverse/core/log.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "atomiverse/cpu/scf/rys_eri.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <omp.h>
+#include <type_traits>
+#include <xtensor-blas/xlinalg.hpp>
+#ifdef ATV_HAS_MPI
+#include <mpi.h>
+#endif
+
+namespace ATV::cpu::scf::internal {
+namespace {
+constexpr int ao_block_size = 64, tile_limit = 16;
+template <class T> struct MatrixView {
+    T* data;
+    int stride;
+    T* at(int i, int j, int m) const {
+        return data + (i * stride + j) * m;
+    }
+};
+using TileView = MatrixView<double>;
+using DensityView = MatrixView<const double>;
+constexpr std::array<std::array<int, 2>, 4> j_orientations{{
+    {0, 1}, {1, 0}, {2, 3}, {3, 2}}};
+constexpr std::array<std::array<int, 2>, 8> k_orientations{{
+    {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 0}, {2, 1}, {3, 0}, {3, 1}}};
+
+// The source digests a whole shell block, with symmetry decisions outside
+// the AO loops. Equal shells already contain both AO orientations; equal
+// shell pairs already contain their pair exchange. No density symmetry is
+// assumed, and every K transpose has its own density orientation.
+template <int MJ, int MK, bool AB, bool CD, bool Mirror>
+void digest(const double* eri, const std::array<int, 4>& dim,
+            const TileView (&j)[4][4], const TileView (&k)[4][4],
+            const DensityView (&pj)[4][4], const DensityView (&pk)[4][4],
+            int mj, int mk, double* coulomb) {
+    if constexpr (MJ >= 0)
+        mj = MJ;
+    if constexpr (MK >= 0)
+        mk = MK;
+    // PySCF nrs8_ji_s2kl's tdm/buf digestion: finish a J shell tile before
+    // touching its output. The common single-J request keeps the bra sum in
+    // a register and the ket sums in reusable, shell-sized owner scratch.
+    if constexpr (MJ == 1 && Mirror)
+        std::fill_n(coulomb, dim[2] * dim[3], 0.);
+    std::size_t index = 0;
+    for (int a = 0; a < dim[0]; ++a)
+        for (int b = 0; b < dim[1]; ++b) {
+            double sum_ab = 0., density_ab = 0.;
+            if constexpr (MJ == 1 && Mirror)
+                density_ab =
+                    *pj[0][1].at(a, b, 1) + (AB ? *pj[1][0].at(b, a, 1) : 0.);
+            for (int c = 0; c < dim[2]; ++c) {
+                // nrs8_li_s1kj keeps four exchange contractions in registers
+                // across the contiguous integral index. Preserve the source's
+                // separate density orientations for nonsymmetric requests.
+                constexpr bool reduce_k = MK > 0 && AB && CD && Mirror;
+                double sum_k[4][MK > 0 ? MK : 1]{};
+                double* fixed_k[4];
+                const double* fixed_p[4];
+                if constexpr (reduce_k) {
+                    fixed_k[0] = k[0][2].at(a, c, MK);
+                    fixed_k[1] = k[1][2].at(b, c, MK);
+                    fixed_k[2] = k[2][0].at(c, a, MK);
+                    fixed_k[3] = k[2][1].at(c, b, MK);
+                    fixed_p[0] = pk[1][2].at(b, c, MK);
+                    fixed_p[1] = pk[0][2].at(a, c, MK);
+                    fixed_p[2] = pk[2][1].at(c, b, MK);
+                    fixed_p[3] = pk[2][0].at(c, a, MK);
+                }
+                for (int d = 0; d < dim[3]; ++d) {
+                    const double v = eri[index++];
+                    if constexpr (MJ == 1) {
+                        sum_ab += v
+                                  * (*pj[2][3].at(c, d, 1)
+                                     + (CD ? *pj[3][2].at(d, c, 1) : 0.));
+                        if constexpr (Mirror)
+                            coulomb[c * dim[3] + d] += v * density_ab;
+                    } else if (mj) {
+                        const auto* pcd = pj[2][3].at(c, d, mj);
+                        const auto* pdc = pj[3][2].at(d, c, mj);
+                        auto* jab = j[0][1].at(a, b, mj);
+                        auto* jba = j[1][0].at(b, a, mj);
+                        for (int t = 0; t < mj; ++t) {
+                            const double value =
+                                v * (pcd[t] + (CD ? pdc[t] : 0.));
+                            jab[t] += value;
+                            if constexpr (AB)
+                                jba[t] += value;
+                        }
+                        if constexpr (Mirror) {
+                            const auto* pab = pj[0][1].at(a, b, mj);
+                            const auto* pba = pj[1][0].at(b, a, mj);
+                            auto* jcd = j[2][3].at(c, d, mj);
+                            auto* jdc = j[3][2].at(d, c, mj);
+                            for (int t = 0; t < mj; ++t) {
+                                const double value =
+                                    v * (pab[t] + (AB ? pba[t] : 0.));
+                                jcd[t] += value;
+                                if constexpr (CD)
+                                    jdc[t] += value;
+                            }
+                        }
+                    }
+                    if constexpr (reduce_k) {
+                        const double* dynamic_p[] = {
+                            pk[1][3].at(b, d, MK), pk[0][3].at(a, d, MK),
+                            pk[3][1].at(d, b, MK), pk[3][0].at(d, a, MK)};
+                        double* dynamic_k[] = {
+                            k[0][3].at(a, d, MK), k[1][3].at(b, d, MK),
+                            k[3][0].at(d, a, MK), k[3][1].at(d, b, MK)};
+                        for (int t = 0; t < MK; ++t)
+                            for (int x = 0; x < 4; ++x) {
+                                sum_k[x][t] += v * dynamic_p[x][t];
+                                dynamic_k[x][t] += v * fixed_p[x][t];
+                            }
+                    } else if (mk) {
+                        const auto add = [&](int x, int y, int r, int s, int i,
+                                             int q, int h, int l) {
+                            auto* output = k[x][r].at(i, h, mk);
+                            const auto* input = pk[y][s].at(q, l, mk);
+                            for (int t = 0; t < mk; ++t)
+                                output[t] += v * input[t];
+                        };
+                        add(0, 1, 2, 3, a, b, c, d);
+                        if constexpr (AB)
+                            add(1, 0, 2, 3, b, a, c, d);
+                        if constexpr (CD)
+                            add(0, 1, 3, 2, a, b, d, c);
+                        if constexpr (AB && CD)
+                            add(1, 0, 3, 2, b, a, d, c);
+                        if constexpr (Mirror) {
+                            add(2, 3, 0, 1, c, d, a, b);
+                            if constexpr (CD)
+                                add(3, 2, 0, 1, d, c, a, b);
+                            if constexpr (AB)
+                                add(2, 3, 1, 0, c, d, b, a);
+                            if constexpr (AB && CD)
+                                add(3, 2, 1, 0, d, c, b, a);
+                        }
+                    }
+                }
+                if constexpr (reduce_k)
+                    for (int x = 0; x < 4; ++x)
+                        for (int t = 0; t < MK; ++t)
+                            fixed_k[x][t] += sum_k[x][t];
+            }
+            if constexpr (MJ == 1) {
+                *j[0][1].at(a, b, 1) += sum_ab;
+                if constexpr (AB)
+                    *j[1][0].at(b, a, 1) += sum_ab;
+            }
+        }
+    if constexpr (MJ == 1 && Mirror)
+        for (int c = 0; c < dim[2]; ++c)
+            for (int d = 0; d < dim[3]; ++d) {
+                *j[2][3].at(c, d, 1) += coulomb[c * dim[3] + d];
+                if constexpr (CD)
+                    *j[3][2].at(d, c, 1) += coulomb[c * dim[3] + d];
+            }
+}
+template <int MJ, int MK>
+void digest_shell(const double* eri, const std::array<int, 4>& dim,
+                  const std::array<int, 4>& sh, const TileView (&j)[4][4],
+                  const TileView (&k)[4][4], const DensityView (&pj)[4][4],
+                  const DensityView (&pk)[4][4], int mj, int mk,
+                  double* coulomb) {
+    const int symmetry = (sh[0] != sh[1]) | ((sh[2] != sh[3]) << 1)
+                         | ((sh[0] != sh[2] || sh[1] != sh[3]) << 2);
+#define DIGEST(S)                                                              \
+    case S:                                                                    \
+        return digest<MJ, MK, (S & 1) != 0, (S & 2) != 0, (S & 4) != 0>(       \
+            eri, dim, j, k, pj, pk, mj, mk, coulomb)
+    switch (symmetry) {
+        DIGEST(0);
+        DIGEST(1);
+        DIGEST(2);
+        DIGEST(3);
+        DIGEST(4);
+        DIGEST(5);
+        DIGEST(6);
+        DIGEST(7);
+    }
+#undef DIGEST
+}
+} // namespace
+
+void ExactJK::Tiles::configure(int blocks, int m, std::size_t max_area) {
+    channels = m;
+    offsets.assign(std::size_t(blocks) * blocks, -1);
+    keys.clear();
+    keys.reserve(tile_limit);
+    used = 0;
+    data.resize(tile_limit * max_area * m);
+}
+void ExactJK::Tiles::flush(std::vector<double>& output,
+                           const std::vector<int>& ao, int n,
+                           Profile* profile) {
+    if (keys.empty())
+        return;
+    const auto start = profile ? LogClock::now() : LogClock::time_point{};
+    const int nb = ao.size() - 1;
+#pragma omp critical(atv_exact_jk_write_back)
+    {
+        for (int key : keys) {
+            const int x = key / nb, y = key % nb, width = ao[y + 1] - ao[y];
+            const auto* tile = data.data() + offsets[key];
+            for (int i = ao[x]; i < ao[x + 1]; ++i)
+                for (int j = ao[y]; j < ao[y + 1]; ++j)
+                    for (int t = 0; t < channels; ++t)
+                        output[(std::size_t(i) + std::size_t(j) * n) * channels
+                               + t] +=
+                            tile[((i - ao[x]) * width + j - ao[y]) * channels
+                                 + t];
+            offsets[key] = -1;
+        }
+    }
+    if (profile) {
+        ++profile->flushes;
+        profile->flush_worker_s += elapsed_ms(start) * .001;
+    }
+    keys.clear();
+    used = 0;
+}
+void ExactJK::Tiles::locate(std::span<const int> needed,
+                            std::vector<double>& output,
+                            const std::vector<int>& ao, int n,
+                            Profile* profile) {
+    if (!channels)
+        return;
+    int missing = 0;
+    for (std::size_t i = 0; i < needed.size(); ++i)
+        if (offsets[needed[i]] < 0
+            && std::find(needed.begin(), needed.begin() + i, needed[i])
+                   == needed.begin() + i)
+            ++missing;
+    if (keys.size() + missing > tile_limit)
+        flush(output, ao, n, profile);
+    const int nb = ao.size() - 1;
+    for (int key : needed)
+        if (offsets[key] < 0) {
+            const int x = key / nb, y = key % nb;
+            const auto size =
+                std::size_t(ao[x + 1] - ao[x]) * (ao[y + 1] - ao[y]) * channels;
+            offsets[key] = static_cast<int>(used);
+            std::fill_n(data.data() + used, size, 0.);
+            used += size;
+            keys.push_back(key);
+        }
+}
+
+void ExactJK::prepare_direct() {
+    const int ns = pairs_.blocks.size();
+    // CVHFshls_block_partition: do not cut a shell, roughly 64 AOs/block.
+    std::vector<int> block_shells{0};
+    block_ao_.push_back(0);
+    for (int s = 1; s < ns; ++s) {
+        const auto& shell = pairs_.blocks[s];
+        if (shell.ao_start + shell.n_cart - block_ao_.back() > ao_block_size) {
+            block_shells.push_back(s);
+            block_ao_.push_back(shell.ao_start);
+        }
+    }
+    block_shells.push_back(ns);
+    block_ao_.push_back(n_);
+    const int nb = block_ao_.size() - 1;
+    shell_block_.resize(ns);
+    for (int b = 0; b < nb; ++b)
+        std::fill(shell_block_.begin() + block_shells[b],
+                  shell_block_.begin() + block_shells[b + 1], b);
+    density_offsets_.resize(std::size_t(ns) * ns);
+    std::size_t offset = 0;
+    for (int a = 0; a < ns; ++a)
+        for (int b = 0; b < ns; ++b) {
+            density_offsets_[a * ns + b] = offset;
+            offset += pairs_.blocks[a].n_cart * pairs_.blocks[b].n_cart;
+        }
+    std::vector<int> bucket_ids(nb * nb, -1);
+    for (int i = 0; i < static_cast<int>(pairs_.pairs.size()); ++i) {
+        const auto& p = pairs_.pairs[i];
+        const int a = shell_block_[p.si], b = shell_block_[p.sj],
+                  key = a * nb + b;
+        if (bucket_ids[key] < 0) {
+            bucket_ids[key] = pair_buckets_.size();
+            pair_buckets_.push_back({a, b, 0., {}});
+        }
+        auto& bucket = pair_buckets_[bucket_ids[key]];
+        bucket.pairs.push_back(i);
+        bucket.schwarz = std::max(bucket.schwarz, p.schwarz);
+    }
+    for (auto& bucket : pair_buckets_)
+        std::stable_sort(
+            bucket.pairs.begin(), bucket.pairs.end(), [&](int a, int b) {
+                return pairs_.pairs[a].schwarz > pairs_.pairs[b].schwarz;
+            });
+}
+
+void ExactJK::compute_direct(std::span<const JKRequest> requests,
+                             const std::vector<const double*>& pj,
+                             const std::vector<const double*>& pk,
+                             Profile* profile) const {
+    const int ns = pairs_.blocks.size(), nb = block_ao_.size() - 1;
+    const int mj = pj.size(), mk = pk.size();
+    if (!mj && !mk)
+        return;
+    std::vector<double> scales;
+    for (const auto& q : requests)
+        if (q.K)
+            scales.push_back(q.k_scale);
+    auto start = LogClock::now();
+    // Both orientations are bounded, even for signed/nonsymmetric densities.
+    const auto bounds = [&](const auto& densities, auto& shell, auto& block,
+                            bool exchange) {
+        shell.assign(std::size_t(ns) * ns, 0.);
+        block.assign(std::size_t(nb) * nb, 0.);
+        for (int a = 0; a < ns; ++a)
+            for (int b = 0; b <= a; ++b) {
+                const auto& A = pairs_.blocks[a];
+                const auto& B = pairs_.blocks[b];
+                double value = 0.;
+                for (std::size_t t = 0; t < densities.size(); ++t)
+                    for (int i = A.ao_start; i < A.ao_start + A.n_cart; ++i)
+                        for (int j = B.ao_start; j < B.ao_start + B.n_cart;
+                             ++j) {
+                            const auto* p = densities[t];
+                            const double scale =
+                                exchange ? std::max(1., std::abs(scales[t]))
+                                         : 1.;
+                            value = std::max(
+                                value, scale
+                                           * std::max(std::abs(p[i + j * n_]),
+                                                      std::abs(p[j + i * n_])));
+                        }
+                shell[a * ns + b] = shell[b * ns + a] = value;
+                const int x = shell_block_[a], y = shell_block_[b];
+                block[x * nb + y] = block[y * nb + x] =
+                    std::max(block[x * nb + y], value);
+            }
+    };
+    bounds(pj, shell_dj_, block_dj_, false);
+    bounds(pk, shell_dk_, block_dk_, true);
+    if (profile)
+        profile->bounds_s = elapsed_ms(start) * .001;
+    start = LogClock::now();
+    const auto pack = [&](const auto& densities, auto& output, bool exchange) {
+        const int m = densities.size();
+        output.resize(std::size_t(n_) * n_ * m);
+        for (int a = 0; a < ns; ++a)
+            for (int b = 0; b < ns; ++b) {
+                const auto& A = pairs_.blocks[a];
+                const auto& B = pairs_.blocks[b];
+                auto offset = density_offsets_[a * ns + b] * m;
+                for (int i = 0; i < A.n_cart; ++i)
+                    for (int j = 0; j < B.n_cart; ++j)
+                        for (int t = 0; t < m; ++t)
+                            output[offset++] =
+                                densities[t][A.ao_start + i
+                                             + (B.ao_start + j) * n_]
+                                * (exchange ? scales[t] : 1.);
+            }
+    };
+    pack(pj, tiled_pj_, false);
+    pack(pk, tiled_pk_, true);
+    if (profile)
+        profile->reorder_s = elapsed_ms(start) * .001;
+    const auto bound = [&](const auto& bra, const auto& ket, const auto& dj,
+                           const auto& dk, int n) {
+        const int a = bra.a, b = bra.b, c = ket.a, d = ket.b;
+        double value = mj ? std::max(dj[a * n + b], dj[c * n + d]) : 0.;
+        if (mk)
+            value = std::max({value, dk[a * n + c], dk[a * n + d],
+                              dk[b * n + c], dk[b * n + d]});
+        return value;
+    };
+    start = LogClock::now();
+    direct_tasks_.clear();
+    const int buckets = pair_buckets_.size();
+    for (int a = 0; a < buckets; ++a)
+        for (int b = 0; b <= a; ++b) {
+            if (profile)
+                ++profile->block_candidates;
+            const auto& bra = pair_buckets_[a];
+            const auto& ket = pair_buckets_[b];
+            if (!(bra.schwarz * ket.schwarz
+                      * bound(bra, ket, block_dj_, block_dk_, nb)
+                  < pairs_.threshold))
+                direct_tasks_.push_back({a, b});
+        }
+    if (profile) {
+        profile->block_accepted = direct_tasks_.size();
+        profile->scheduling_s = elapsed_ms(start) * .001;
+    }
+    start = LogClock::now();
+    const int nt = omp_get_max_threads();
+    workers_.resize(nt);
+    int largest = 0;
+    for (int b = 0; b < nb; ++b)
+        largest = std::max(largest, block_ao_[b + 1] - block_ao_[b]);
+    int shell_dim = 0;
+    for (const auto& shell : pairs_.blocks)
+        shell_dim = std::max(shell_dim, shell.n_cart);
+    for (auto& w : workers_) {
+        w.j.configure(nb, mj, std::size_t(largest) * largest);
+        w.k.configure(nb, mk, std::size_t(largest) * largest);
+        w.integral.resize(std::size_t(shell_dim) * shell_dim * shell_dim
+                          * shell_dim);
+        w.coulomb.resize(std::size_t(shell_dim) * shell_dim);
+    }
+    direct_j_.assign(std::size_t(n_) * n_ * mj, 0.);
+    direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
+    std::vector<Profile> statistics(profile ? nt : 0);
+    if (profile)
+        profile->workspace_s = elapsed_ms(start) * .001;
+#pragma omp parallel
+    {
+        const int tid = omp_get_thread_num();
+        auto& w = workers_[tid];
+        auto* stats = profile ? &statistics[tid] : nullptr;
+        const auto worker_start = LogClock::now();
+        if (stats)
+            stats->threads = omp_get_num_threads();
+#pragma omp for schedule(dynamic, 1)
+        for (std::size_t task = rank_; task < direct_tasks_.size();
+             task += ranks_) {
+            const auto ids = direct_tasks_[task];
+            const auto& bra_bucket = pair_buckets_[ids[0]];
+            const auto& ket_bucket = pair_buckets_[ids[1]];
+            const int groups[] = {bra_bucket.a, bra_bucket.b, ket_bucket.a,
+                                  ket_bucket.b};
+            const auto tile_start =
+                stats ? LogClock::now() : LogClock::time_point{};
+            // PySCF LOCATE/DEF_DM: resolve only the operator's output
+            // orientations. Tile bases and widths do not change within a
+            // macroblock task; do not rediscover them for every quartet.
+            TileView j_base[4][4], k_base[4][4];
+            const auto bases = [&](auto& views, auto& tiles, auto& output,
+                                   const auto& orientations) {
+                if (!tiles.channels)
+                    return;
+                constexpr auto count =
+                    std::tuple_size_v<std::decay_t<decltype(orientations)>>;
+                std::array<int, count> keys;
+                for (std::size_t i = 0; i < keys.size(); ++i) {
+                    const auto [x, y] = orientations[i];
+                    keys[i] = groups[x] * nb + groups[y];
+                }
+                tiles.locate(keys, output, block_ao_, n_, stats);
+                for (std::size_t i = 0; i < keys.size(); ++i) {
+                    const auto [x, y] = orientations[i];
+                    views[x][y] = {
+                        tiles.data.data() + tiles.offsets[keys[i]],
+                        block_ao_[groups[y] + 1] - block_ao_[groups[y]]};
+                }
+            };
+            bases(j_base, w.j, direct_j_, j_orientations);
+            bases(k_base, w.k, direct_k_, k_orientations);
+            if (stats)
+                stats->tile_worker_s += elapsed_ms(tile_start) * .001;
+            const double block_density =
+                bound(bra_bucket, ket_bucket, block_dj_, block_dk_, nb);
+            for (std::size_t left = 0; left < bra_bucket.pairs.size(); ++left) {
+                const auto& bra = pairs_.pairs[bra_bucket.pairs[left]];
+                const auto end =
+                    ids[0] == ids[1] ? left + 1 : ket_bucket.pairs.size();
+                for (std::size_t right = 0; right < end; ++right) {
+                    const auto& ket = pairs_.pairs[ket_bucket.pairs[right]];
+                    if (bra.schwarz * ket.schwarz * block_density
+                        < pairs_.threshold)
+                        break;
+                    if (stats)
+                        ++stats->candidates;
+                    const struct {
+                        int a, b;
+                    } b{bra.si, bra.sj}, k{ket.si, ket.sj};
+                    if (bra.schwarz * ket.schwarz
+                            * bound(b, k, shell_dj_, shell_dk_, ns)
+                        < pairs_.threshold)
+                        continue;
+                    if (stats)
+                        ++stats->accepted;
+                    const std::array<int, 4> sh{bra.si, bra.sj, ket.si, ket.sj};
+                    std::array<int, 4> dim;
+                    for (int x = 0; x < 4; ++x)
+                        dim[x] = pairs_.blocks[sh[x]].n_cart;
+                    const auto integral_start =
+                        profile ? LogClock::now() : LogClock::time_point{};
+                    std::fill_n(w.integral.data(),
+                                dim[0] * dim[1] * dim[2] * dim[3], 0.);
+                    const auto &A = pairs_.blocks[sh[0]],
+                               &B = pairs_.blocks[sh[1]],
+                               &C = pairs_.blocks[sh[2]],
+                               &D = pairs_.blocks[sh[3]];
+                    if (omega_ > 0.)
+                        native::rys_eri_erf_block(A, B, C, D, omega_,
+                                                  w.integral.data());
+                    else
+                        native::eri_block(A, B, C, D, w.integral.data());
+                    if (stats)
+                        stats->integral_worker_s +=
+                            elapsed_ms(integral_start) * .001;
+                    const auto digest_start =
+                        profile ? LogClock::now() : LogClock::time_point{};
+                    TileView j[4][4], k_out[4][4];
+                    DensityView p_j[4][4], p_k[4][4];
+                    int local[4];
+                    for (int x = 0; x < 4; ++x)
+                        local[x] = pairs_.blocks[sh[x]].ao_start
+                                   - block_ao_[groups[x]];
+                    const auto locate = [&](auto& views, const auto& base,
+                                            auto& density, const auto& packed,
+                                            int m, const auto& orientations) {
+                        if (!m)
+                            return;
+                        for (const auto [x, y] : orientations) {
+                            const auto tile = base[x][y];
+                            views[x][y] = {tile.at(local[x], local[y], m),
+                                           tile.stride};
+                            density[x][y] = {
+                                packed.data()
+                                    + density_offsets_[sh[x] * ns + sh[y]] * m,
+                                dim[y]};
+                        }
+                    };
+                    locate(j, j_base, p_j, tiled_pj_, mj, j_orientations);
+                    locate(k_out, k_base, p_k, tiled_pk_, mk, k_orientations);
+#define DIGEST(MJ, MK)                                                         \
+    digest_shell<MJ, MK>(w.integral.data(), dim, sh, j, k_out, p_j, p_k, mj,   \
+                         mk, w.coulomb.data())
+                    if (mj == 1 && mk == 2) {
+                        DIGEST(1, 2);
+                    } else if (mj == 0 && mk == 2) {
+                        DIGEST(0, 2);
+                    } else if (mj == 1 && mk == 1) {
+                        DIGEST(1, 1);
+                    } else if (mj == 1 && mk == 0) {
+                        DIGEST(1, 0);
+                    } else if (mj == 0 && mk == 1) {
+                        DIGEST(0, 1);
+                    } else {
+                        DIGEST(-1, -1);
+                    }
+#undef DIGEST
+                    if (stats)
+                        stats->digest_worker_s +=
+                            elapsed_ms(digest_start) * .001;
+                }
+            }
+        }
+        w.j.flush(direct_j_, block_ao_, n_, stats);
+        w.k.flush(direct_k_, block_ao_, n_, stats);
+        if (stats)
+            stats->worker_s = elapsed_ms(worker_start) * .001;
+    }
+    if (profile)
+        for (const auto& s : statistics) {
+            profile->candidates += s.candidates;
+            profile->accepted += s.accepted;
+            profile->integral_worker_s += s.integral_worker_s;
+            profile->digest_worker_s += s.digest_worker_s;
+            profile->tile_worker_s += s.tile_worker_s;
+            profile->flush_worker_s += s.flush_worker_s;
+            profile->worker_s += s.worker_s;
+            profile->flushes += s.flushes;
+            profile->threads = std::max(profile->threads, s.threads);
+        }
+    const auto emit = [&](auto& data, int m, int t, RealMatrix* output) {
+        const auto reduction_start = LogClock::now();
+        RealMatrix matrix =
+            RealMatrix::from_shape({std::size_t(n_), std::size_t(n_)});
+        const std::size_t nn = std::size_t(n_) * n_;
+        for (std::size_t i = 0; i < nn; ++i)
+            matrix.data()[i] = data[i * m + t];
+#ifdef ATV_HAS_MPI
+        if (ranks_ > 1)
+            for (std::size_t offset = 0; offset < nn;) {
+                const int count = std::min(
+                    nn - offset, std::size_t(std::numeric_limits<int>::max()));
+                MPI_Allreduce(MPI_IN_PLACE, matrix.data() + offset, count,
+                              MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+                offset += count;
+            }
+#endif
+        if (profile)
+            profile->reduction_s += elapsed_ms(reduction_start) * .001;
+        const auto output_start = LogClock::now();
+        if (c2s_.size())
+            matrix = xt::linalg::dot(xt::transpose(c2s_),
+                                     RealMatrix(xt::linalg::dot(matrix, c2s_)));
+        *output = std::move(matrix);
+        if (profile)
+            profile->output_s += elapsed_ms(output_start) * .001;
+    };
+    int j = 0, k = 0;
+    for (const auto& q : requests) {
+        if (q.J)
+            emit(direct_j_, mj, j++, q.J);
+        if (q.K)
+            emit(direct_k_, mk, k++, q.K);
+    }
+}
+} // namespace ATV::cpu::scf::internal

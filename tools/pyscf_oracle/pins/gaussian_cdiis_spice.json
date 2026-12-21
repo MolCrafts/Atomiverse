@@ -1,0 +1,34 @@
+{
+  "pyscf": "2.15.1",
+  "threads": 16,
+  "source_sha256": {
+    "scf/diis.py": "634e25c42f8d3a22c36cccbe4e4ae717256d95db8d4cd4696f121adfddca00ff",
+    "lib/diis.py": "ccb9fdd8219047cb2dda449cd4c3e3ed2a2a1821e58602619bc821bf181d5a3c",
+    "scf/hf.py": "2bd6632044aeb5a4dce289d98122a29eac6cb61f1960f3b799a28110a0c38738",
+    "scf/uhf.py": "c915f61e849ec9fa6b44e8e12ec9d22782b1ec6370eb6903477836fd3a238ce9"
+  },
+  "frozen_input_sha256": "cd08538b6f3c155e7b7c4ef664ab62bb5785a8870a0a89cd8f9ba0ba225292d8",
+  "pin_sha256": "cd08538b6f3c155e7b7c4ef664ab62bb5785a8870a0a89cd8f9ba0ba225292d8",
+  "units": "Hartree; density/overlap dimensionless",
+  "ordering": "matrices column-major; errors A.T-A; physical slots 0..count-1; H border first, positive ones",
+  "coefficients": "captured from the unmodified extrapolate RETURN-frame, no second solver",
+  "depth_one": "PySCF space=1 rollback=0 raises KeyError on second update; repeated depth-one uses rollback=1",
+  "source_license": "Apache-2.0; Copyright 2014-2020 The PySCF Developers",
+  "records": [
+    {
+      "name": "spice_135046734_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    }
+  ]
+}

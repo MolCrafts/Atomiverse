@@ -148,7 +148,6 @@ static void accumulate_common_gradient(xt::xtensor<double, 2>& grad,
 /// @param grid_level    DFT integration-grid quality level.
 /// @param n_radial      Radial grid points per atom (SG0 grid only).
 /// @param n_angular     Angular grid points per atom (SG0 grid only).
-/// @param shell_to_atom Map from basis-function index to owning atom.
 /// @param atom_shells   Per-atom list of owned basis-function indices.
 /// @param natm          Number of atoms.
 /// @param n             Number of basis functions.
@@ -157,7 +156,6 @@ static void accumulate_xc_gradient(
     xt::xtensor<double, 2>& grad_out, const internal::IntegralView& integrals,
     const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb,
     xc::XCType xc_type, GridLevel grid_level, int n_radial, int n_angular,
-    const std::vector<int>& shell_to_atom,
     const std::vector<std::vector<int>>& atom_shells, int natm, int n,
     const ATV::electronic::XcFunctional* functional,
     ATV::electronic::XcSpin spin) {
@@ -169,320 +167,368 @@ static void accumulate_xc_gradient(
         functional = &*builtin;
     }
     const auto mask = static_cast<unsigned>(functional->ingredients());
-    if ((mask & 1u) == 0 || (mask & ~3u) != 0)
+    if ((mask & 1u) == 0 || (mask & ~7u) != 0)
         throw std::invalid_argument(
-            "Molecular XC gradient supports rho/sigma only");
+            "Molecular XC gradient supports rho/sigma/tau only");
     const bool is_gga = (mask & 2u) != 0;
-    const int N = static_cast<int>(n);
+    const bool needs_tau = (mask & 4u) != 0;
+    const bool needs_hessian = is_gga || needs_tau;
+    const int N = n;
     const size_t Ns = static_cast<size_t>(N);
 
-    const MolecularGrid grid(integrals.atoms.data(), natm, grid_level, n_radial,
+    const auto grid_atoms = integrals.elemental_atoms();
+    const MolecularGrid grid(grid_atoms.data(), natm, grid_level, n_radial,
                              n_angular);
-    const int G = static_cast<int>(grid.points.size());
-    const size_t Gs = static_cast<size_t>(G);
+    // PySCF grad/rks.py get_vxc_full_response (MGGA), _tau_grad_dot_,
+    // and grad/uks.py: contract AO Hessians with gradient-density products.
+    // Copyright 2014-2019 The PySCF Developers, Apache-2.0.
+    // Bound AO workspace independently of the total molecular grid size.
+    constexpr int block_size = 256;
+    const int total_points = static_cast<int>(grid.points.size());
+    for (int start = 0; start < total_points; start += block_size) {
+        const int G = std::min(block_size, total_points - start);
+        const size_t Gs = static_cast<size_t>(G);
 
-    // ── 1. Build Phi[G×N], dPhi[G×N×3], (Hess[G×N×9] for GGA) ─────
-    xt::xtensor<double, 2> Phi = xt::zeros<double>({Gs, Ns});
-    xt::xtensor<double, 3> dPhi = xt::zeros<double>({Gs, Ns, size_t(3)});
-    xt::xtensor<double, 3> Hess;
-    if (is_gga)
-        Hess = xt::zeros<double>({Gs, Ns, size_t(9)});
+        // ── 1. Build Phi[G×N], dPhi[G×N×3], (Hess[G×N×9] for GGA) ─────
+        xt::xtensor<double, 2> Phi = xt::zeros<double>({Gs, Ns});
+        xt::xtensor<double, 3> dPhi = xt::zeros<double>({Gs, Ns, size_t(3)});
+        xt::xtensor<double, 3> Hess;
+        if (needs_hessian)
+            Hess = xt::zeros<double>({Gs, Ns, size_t(9)});
 
-    for (int mu = 0; mu < N; ++mu) {
-        const auto& sh = integrals.shells[mu];
-        double min_alpha = sh.alpha[0];
-        for (int k = 1; k < sh.n_prim; ++k)
-            if (sh.alpha[k] < min_alpha)
-                min_alpha = sh.alpha[k];
+        for (int mu = 0; mu < N; ++mu) {
+            const auto& sh = integrals.shells[mu];
+            double min_alpha = sh.alpha[0];
+            for (int k = 1; k < sh.n_prim; ++k)
+                if (sh.alpha[k] < min_alpha)
+                    min_alpha = sh.alpha[k];
 
-        for (int g = 0; g < G; ++g) {
-            double rx = static_cast<double>(grid.points[g].x);
-            double ry = static_cast<double>(grid.points[g].y);
-            double rz = static_cast<double>(grid.points[g].z);
-            double dx = rx - sh.center[0], dy = ry - sh.center[1],
-                   dz = rz - sh.center[2];
-            double r2 = dx * dx + dy * dy + dz * dz;
-            if (min_alpha * r2 > 36.0)
+            for (int g = 0; g < G; ++g) {
+                double rx = static_cast<double>(grid.points[start + g].x);
+                double ry = static_cast<double>(grid.points[start + g].y);
+                double rz = static_cast<double>(grid.points[start + g].z);
+                double dx = rx - sh.center[0], dy = ry - sh.center[1],
+                       dz = rz - sh.center[2];
+                double r2 = dx * dx + dy * dy + dz * dz;
+                if (min_alpha * r2 > 36.0)
+                    continue;
+
+                if (needs_hessian) {
+                    double val, gx, gy, gz, hxx, hxy, hxz, hyy, hyz, hzz;
+                    eval_basis_all(sh, rx, ry, rz, val, gx, gy, gz, hxx, hxy,
+                                   hxz, hyy, hyz, hzz);
+                    Phi(g, mu) = val;
+                    dPhi(g, mu, 0) = gx;
+                    dPhi(g, mu, 1) = gy;
+                    dPhi(g, mu, 2) = gz;
+                    // Hess stored as flat [xx,xy,xz, yx,yy,yz, zx,zy,zz]
+                    Hess(g, mu, 0) = hxx;
+                    Hess(g, mu, 1) = hxy;
+                    Hess(g, mu, 2) = hxz;
+                    Hess(g, mu, 3) = hxy;
+                    Hess(g, mu, 4) = hyy;
+                    Hess(g, mu, 5) = hyz;
+                    Hess(g, mu, 6) = hxz;
+                    Hess(g, mu, 7) = hyz;
+                    Hess(g, mu, 8) = hzz;
+                } else {
+                    double val, gx, gy, gz;
+                    eval_basis_val_grad(sh, rx, ry, rz, val, gx, gy, gz);
+                    Phi(g, mu) = val;
+                    dPhi(g, mu, 0) = gx;
+                    dPhi(g, mu, 1) = gy;
+                    dPhi(g, mu, 2) = gz;
+                }
+            }
+        }
+
+        // ── 2. Density via GEMM ────────────────────────────────────────────
+        //
+        // Spin-density convention (must match hamiltonian_builder.cpp's XC path):
+        // the spin-resolved XC functional needs the per-spin FACTOR-1 densities —
+        // exactly what `SlaterDeterminant::density(Spin)` returns for both spin
+        // treatments (restricted: P^alpha = P^beta = P_total/2; unrestricted: one
+        // spin each), and what the caller passes in as `Pa`/`Pb` (row-major, to
+        // match the GEMM operands below). Feeding the unhalved P_total into a
+        // restricted-KS XC gradient evaluates vrho/vsigma at twice the correct
+        // density and doubles drho/dR — the ~4-orders-of-magnitude defect the
+        // per-spin convention prevents.
+        auto T_a = xt::linalg::dot(Phi, Pa); // [G × N]
+        auto T_b = xt::linalg::dot(Phi, Pb);
+
+        xt::xtensor<double, 1> rho_a_arr =
+            xt::maximum(xt::sum(T_a * Phi, {1}), 0.0);
+        xt::xtensor<double, 1> rho_b_arr =
+            xt::maximum(xt::sum(T_b * Phi, {1}), 0.0);
+
+        // Gradient density for GGA.
+        xt::xtensor<double, 2> grad_rho_a, grad_rho_b; // [G × 3]
+        xt::xtensor<double, 1> sigma_aa_arr, sigma_ab_arr, sigma_bb_arr;
+        if (is_gga) {
+            grad_rho_a = xt::zeros<double>({Gs, size_t(3)});
+            grad_rho_b = xt::zeros<double>({Gs, size_t(3)});
+            for (int d = 0; d < 3; ++d) {
+                auto dPhi_d = xt::view(dPhi, xt::all(), xt::all(), d);
+                xt::view(grad_rho_a, xt::all(), d) =
+                    2.0 * xt::sum(T_a * dPhi_d, {1});
+                xt::view(grad_rho_b, xt::all(), d) =
+                    2.0 * xt::sum(T_b * dPhi_d, {1});
+            }
+            sigma_aa_arr = xt::sum(grad_rho_a * grad_rho_a, {1});
+            sigma_ab_arr = xt::sum(grad_rho_a * grad_rho_b, {1});
+            sigma_bb_arr = xt::sum(grad_rho_b * grad_rho_b, {1});
+        }
+
+        // D_i = (d_i Phi) P, reused by sigma and tau response.  For symmetric
+        // P, d tau = sum_i (d_i Phi P) d(d_i Phi): the two product-rule
+        // contributions cancel tau's 1/2, independently in each spin channel.
+        xt::xtensor<double, 3> Da, Db;
+        xt::xtensor<double, 1> tau_a, tau_b, vtau_a, vtau_b;
+        if (needs_hessian) {
+            Da = xt::zeros<double>({Gs, Ns, size_t(3)});
+            Db = xt::zeros<double>({Gs, Ns, size_t(3)});
+            for (int i = 0; i < 3; ++i) {
+                xt::xtensor<double, 2> dpi =
+                    xt::view(dPhi, xt::all(), xt::all(), i);
+                xt::view(Da, xt::all(), xt::all(), i) =
+                    xt::linalg::dot(dpi, Pa);
+                xt::view(Db, xt::all(), xt::all(), i) =
+                    xt::linalg::dot(dpi, Pb);
+            }
+        }
+        if (needs_tau) {
+            tau_a = xt::zeros<double>({Gs});
+            tau_b = xt::zeros<double>({Gs});
+            vtau_a = xt::zeros<double>({Gs});
+            vtau_b = xt::zeros<double>({Gs});
+            for (int g = 0; g < G; ++g)
+                for (int mu = 0; mu < N; ++mu)
+                    for (int i = 0; i < 3; ++i) {
+                        tau_a(g) += 0.5 * Da(g, mu, i) * dPhi(g, mu, i);
+                        tau_b(g) += 0.5 * Db(g, mu, i) * dPhi(g, mu, i);
+                    }
+        }
+
+        // ── 3. Batch XC evaluation ─────────────────────────────────────────
+        xt::xtensor<double, 1> energy_density = xt::zeros<double>({Gs});
+        xt::xtensor<double, 1> vrho_a_arr = xt::zeros<double>({Gs});
+        xt::xtensor<double, 1> vrho_b_arr = xt::zeros<double>({Gs});
+        xt::xtensor<double, 1> vsigma_aa_arr, vsigma_ab_arr, vsigma_bb_arr;
+        if (is_gga) {
+            vsigma_aa_arr = xt::zeros<double>({Gs});
+            vsigma_ab_arr = xt::zeros<double>({Gs});
+            vsigma_bb_arr = xt::zeros<double>({Gs});
+        }
+
+        ATV::electronic::XcBatch batch;
+        batch.spin = spin;
+        batch.rho_alpha = {rho_a_arr.data(), Gs};
+        batch.rho_beta = {rho_b_arr.data(), Gs};
+        if (is_gga) {
+            batch.sigma_aa = {sigma_aa_arr.data(), Gs};
+            batch.sigma_ab = {sigma_ab_arr.data(), Gs};
+            batch.sigma_bb = {sigma_bb_arr.data(), Gs};
+        }
+        if (needs_tau) {
+            batch.tau_alpha = {tau_a.data(), Gs};
+            batch.tau_beta = {tau_b.data(), Gs};
+        }
+        ATV::electronic::XcOutput output;
+        output.energy_density = {energy_density.data(), Gs};
+        output.vrho_alpha = {vrho_a_arr.data(), Gs};
+        output.vrho_beta = {vrho_b_arr.data(), Gs};
+        if (is_gga) {
+            output.vsigma_aa = {vsigma_aa_arr.data(), Gs};
+            output.vsigma_ab = {vsigma_ab_arr.data(), Gs};
+            output.vsigma_bb = {vsigma_bb_arr.data(), Gs};
+        }
+        if (needs_tau) {
+            output.vtau_alpha = {vtau_a.data(), Gs};
+            output.vtau_beta = {vtau_b.data(), Gs};
+        }
+        functional->evaluate(batch, ATV::electronic::XcOrder::First, output);
+
+        // ── 4. Weights ─────────────────────────────────────────────────────
+        xt::xtensor<double, 1> w_arr = xt::zeros<double>({Gs});
+        for (int g = 0; g < G; ++g)
+            w_arr(g) = static_cast<double>(grid.points[start + g].weight);
+
+        // ── 5. XC gradient accumulation (per atom, per direction) ──────────
+        //
+        // The KS XC nuclear gradient is the sum of three additive pieces:
+        //
+        //   (a) AO-derivative term  -- the basis-function centers move with
+        //       their atoms (grid held fixed). Johnson-Gill-Pople convention,
+        //       JCP 98, 5612 (1993).
+        //   (b) grid-coordinate term -- every grid point rides rigidly with its
+        //       parent atom; dr_g/dR_parent = I. Reuses the AO-gradient
+        //       contraction but sums over ALL basis functions and attributes
+        //       the result to each grid point's parent atom. PySCF's
+        //       `excsum[atm_id] += einsum('xij,ji->x', vtmp, dms) * 2`.
+        //   (c) weight-derivative term -- the Becke fuzzy-cell partition weight
+        //       w_n(R) depends on the nuclear positions.
+        //       dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * exc(g) * rho(g).
+        //
+        // The density-relaxation contribution cancels because the SCF is
+        // variational and Vxc == dE_xc/dP. With (a)+(b)+(c) the absolute
+        // per-atom XC gradient is correct from first principles and
+        // sum_A dE_xc/dR_A vanishes without any translational-invariance
+        // projection.
+        //
+        // LDA AO-derivative term:
+        //   dE_xc/dR_{A,d} = -2 * sum_g w * (vrho_a * sum_{mu in A} T_a(g,mu)*dPhi_d
+        //                                    + vrho_b * sum_{mu in A} T_b(g,mu)*dPhi_d)
+        // Pre-weight T by w*vrho: WT_a(g,mu) = w(g)*vrho_a(g)*T_a(g,mu).
+        auto w_vrho_a_col =
+            xt::reshape_view(w_arr * vrho_a_arr, {Gs, size_t(1)});
+        auto w_vrho_b_col =
+            xt::reshape_view(w_arr * vrho_b_arr, {Gs, size_t(1)});
+        xt::xtensor<double, 2> WT_a = T_a * w_vrho_a_col;
+        xt::xtensor<double, 2> WT_b = T_b * w_vrho_b_col;
+
+        // Per-(g,d) full GGA sigma-response contraction. `sign` is +1 when the
+        // active basis functions move with the grid point (grid-coordinate
+        // term) and -1 when they move with their own atom (AO-derivative term);
+        // `restrict_to_A` selects the AO-derivative term (only basis functions
+        // on atom A move) versus the grid-coordinate term (all basis functions
+        // move because the grid point itself moves).
+        auto gga_contraction =
+            [&](int g, int dd, double sign,
+                const std::vector<int>* restrict_to_A) -> double {
+            const double w = w_arr(g);
+            const double vsa = vsigma_aa_arr(g);
+            const double vsab = vsigma_ab_arr(g);
+            const double vsb = vsigma_bb_arr(g);
+            double dgrad_rho_a[3] = {0, 0, 0}, dgrad_rho_b[3] = {0, 0, 0};
+
+            // PySCF _gga_grad_sum_: differentiate both AO factors.  Density
+            // products were blocked through GEMM above, avoiding per-point N^2.
+            auto accumulate_basis = [&](int mu) {
+                const double dp = sign * dPhi(g, mu, dd);
+                for (int i = 0; i < 3; ++i) {
+                    const double h = sign * Hess(g, mu, dd * 3 + i);
+                    dgrad_rho_a[i] +=
+                        2.0 * (dp * Da(g, mu, i) + T_a(g, mu) * h);
+                    dgrad_rho_b[i] +=
+                        2.0 * (dp * Db(g, mu, i) + T_b(g, mu) * h);
+                }
+            };
+            if (restrict_to_A) {
+                for (int mu : *restrict_to_A)
+                    accumulate_basis(mu);
+            } else {
+                for (int mu = 0; mu < N; ++mu)
+                    accumulate_basis(mu);
+            }
+
+            double dsigma_aa = 0, dsigma_ab = 0, dsigma_bb = 0;
+            for (int i = 0; i < 3; ++i) {
+                dsigma_aa += 2.0 * grad_rho_a(g, i) * dgrad_rho_a[i];
+                dsigma_bb += 2.0 * grad_rho_b(g, i) * dgrad_rho_b[i];
+                dsigma_ab += grad_rho_a(g, i) * dgrad_rho_b[i]
+                             + grad_rho_b(g, i) * dgrad_rho_a[i];
+            }
+            return w * (vsa * dsigma_aa + vsab * dsigma_ab + vsb * dsigma_bb);
+        };
+
+        auto tau_contraction = [&](int g, int mu, int dd) {
+            double value = 0;
+            if (needs_tau)
+                for (int i = 0; i < 3; ++i)
+                    value +=
+                        Hess(g, mu, dd * 3 + i)
+                        * (vtau_a(g) * Da(g, mu, i) + vtau_b(g) * Db(g, mu, i));
+            return w_arr(g) * value;
+        };
+
+        // ── 5a. AO-derivative term (basis centers move with their atoms) ───
+        for (int A = 0; A < natm; ++A) {
+            const auto& shells_A = atom_shells[A];
+            if (shells_A.empty())
                 continue;
 
-            if (is_gga) {
-                double val, gx, gy, gz, hxx, hxy, hxz, hyy, hyz, hzz;
-                eval_basis_all(sh, rx, ry, rz, val, gx, gy, gz, hxx, hxy, hxz,
-                               hyy, hyz, hzz);
-                Phi(g, mu) = val;
-                dPhi(g, mu, 0) = gx;
-                dPhi(g, mu, 1) = gy;
-                dPhi(g, mu, 2) = gz;
-                // Hess stored as flat [xx,xy,xz, yx,yy,yz, zx,zy,zz]
-                Hess(g, mu, 0) = hxx;
-                Hess(g, mu, 1) = hxy;
-                Hess(g, mu, 2) = hxz;
-                Hess(g, mu, 3) = hxy;
-                Hess(g, mu, 4) = hyy;
-                Hess(g, mu, 5) = hyz;
-                Hess(g, mu, 6) = hxz;
-                Hess(g, mu, 7) = hyz;
-                Hess(g, mu, 8) = hzz;
-            } else {
-                double val, gx, gy, gz;
-                eval_basis_val_grad(sh, rx, ry, rz, val, gx, gy, gz);
-                Phi(g, mu) = val;
-                dPhi(g, mu, 0) = gx;
-                dPhi(g, mu, 1) = gy;
-                dPhi(g, mu, 2) = gz;
-            }
-        }
-    }
+            for (int dd = 0; dd < 3; ++dd) {
+                double xc_grad = 0;
 
-    // ── 2. Density via GEMM ────────────────────────────────────────────
-    //
-    // Spin-density convention (must match hamiltonian_builder.cpp's XC path):
-    // the spin-resolved XC functional needs the per-spin FACTOR-1 densities —
-    // exactly what `SlaterDeterminant::density(Spin)` returns for both spin
-    // treatments (restricted: P^alpha = P^beta = P_total/2; unrestricted: one
-    // spin each), and what the caller passes in as `Pa`/`Pb` (row-major, to
-    // match the GEMM operands below). Feeding the unhalved P_total into a
-    // restricted-KS XC gradient evaluates vrho/vsigma at twice the correct
-    // density and doubles drho/dR — the ~4-orders-of-magnitude defect the
-    // per-spin convention prevents.
-    auto T_a = xt::linalg::dot(Phi, Pa); // [G × N]
-    auto T_b = xt::linalg::dot(Phi, Pb);
-
-    xt::xtensor<double, 1> rho_a_arr =
-        xt::maximum(xt::sum(T_a * Phi, {1}), 0.0);
-    xt::xtensor<double, 1> rho_b_arr =
-        xt::maximum(xt::sum(T_b * Phi, {1}), 0.0);
-
-    // Gradient density for GGA.
-    xt::xtensor<double, 2> grad_rho_a, grad_rho_b; // [G × 3]
-    xt::xtensor<double, 1> sigma_aa_arr, sigma_ab_arr, sigma_bb_arr;
-    if (is_gga) {
-        grad_rho_a = xt::zeros<double>({Gs, size_t(3)});
-        grad_rho_b = xt::zeros<double>({Gs, size_t(3)});
-        for (int d = 0; d < 3; ++d) {
-            auto dPhi_d = xt::view(dPhi, xt::all(), xt::all(), d);
-            xt::view(grad_rho_a, xt::all(), d) =
-                2.0 * xt::sum(T_a * dPhi_d, {1});
-            xt::view(grad_rho_b, xt::all(), d) =
-                2.0 * xt::sum(T_b * dPhi_d, {1});
-        }
-        sigma_aa_arr = xt::sum(grad_rho_a * grad_rho_a, {1});
-        sigma_ab_arr = xt::sum(grad_rho_a * grad_rho_b, {1});
-        sigma_bb_arr = xt::sum(grad_rho_b * grad_rho_b, {1});
-    }
-
-    // ── 3. Batch XC evaluation ─────────────────────────────────────────
-    xt::xtensor<double, 1> energy_density = xt::zeros<double>({Gs});
-    xt::xtensor<double, 1> vrho_a_arr = xt::zeros<double>({Gs});
-    xt::xtensor<double, 1> vrho_b_arr = xt::zeros<double>({Gs});
-    xt::xtensor<double, 1> vsigma_aa_arr, vsigma_ab_arr, vsigma_bb_arr;
-    if (is_gga) {
-        vsigma_aa_arr = xt::zeros<double>({Gs});
-        vsigma_ab_arr = xt::zeros<double>({Gs});
-        vsigma_bb_arr = xt::zeros<double>({Gs});
-    }
-
-    ATV::electronic::XcBatch batch;
-    batch.spin = spin;
-    batch.rho_alpha = {rho_a_arr.data(), Gs};
-    batch.rho_beta = {rho_b_arr.data(), Gs};
-    if (is_gga) {
-        batch.sigma_aa = {sigma_aa_arr.data(), Gs};
-        batch.sigma_ab = {sigma_ab_arr.data(), Gs};
-        batch.sigma_bb = {sigma_bb_arr.data(), Gs};
-    }
-    ATV::electronic::XcOutput output;
-    output.energy_density = {energy_density.data(), Gs};
-    output.vrho_alpha = {vrho_a_arr.data(), Gs};
-    output.vrho_beta = {vrho_b_arr.data(), Gs};
-    if (is_gga) {
-        output.vsigma_aa = {vsigma_aa_arr.data(), Gs};
-        output.vsigma_ab = {vsigma_ab_arr.data(), Gs};
-        output.vsigma_bb = {vsigma_bb_arr.data(), Gs};
-    }
-    functional->evaluate(batch, ATV::electronic::XcOrder::First, output);
-
-    // ── 4. Weights ─────────────────────────────────────────────────────
-    xt::xtensor<double, 1> w_arr = xt::zeros<double>({Gs});
-    for (int g = 0; g < G; ++g)
-        w_arr(g) = static_cast<double>(grid.points[g].weight);
-
-    // ── 5. XC gradient accumulation (per atom, per direction) ──────────
-    //
-    // The KS XC nuclear gradient is the sum of three additive pieces:
-    //
-    //   (a) AO-derivative term  -- the basis-function centers move with
-    //       their atoms (grid held fixed). Johnson-Gill-Pople convention,
-    //       JCP 98, 5612 (1993).
-    //   (b) grid-coordinate term -- every grid point rides rigidly with its
-    //       parent atom; dr_g/dR_parent = I. Reuses the AO-gradient
-    //       contraction but sums over ALL basis functions and attributes
-    //       the result to each grid point's parent atom. PySCF's
-    //       `excsum[atm_id] += einsum('xij,ji->x', vtmp, dms) * 2`.
-    //   (c) weight-derivative term -- the Becke fuzzy-cell partition weight
-    //       w_n(R) depends on the nuclear positions.
-    //       dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * exc(g) * rho(g).
-    //
-    // The density-relaxation contribution cancels because the SCF is
-    // variational and Vxc == dE_xc/dP. With (a)+(b)+(c) the absolute
-    // per-atom XC gradient is correct from first principles and
-    // sum_A dE_xc/dR_A vanishes without any translational-invariance
-    // projection.
-    //
-    // LDA AO-derivative term:
-    //   dE_xc/dR_{A,d} = -2 * sum_g w * (vrho_a * sum_{mu in A} T_a(g,mu)*dPhi_d
-    //                                    + vrho_b * sum_{mu in A} T_b(g,mu)*dPhi_d)
-    // Pre-weight T by w*vrho: WT_a(g,mu) = w(g)*vrho_a(g)*T_a(g,mu).
-    auto w_vrho_a_col = xt::reshape_view(w_arr * vrho_a_arr, {Gs, size_t(1)});
-    auto w_vrho_b_col = xt::reshape_view(w_arr * vrho_b_arr, {Gs, size_t(1)});
-    xt::xtensor<double, 2> WT_a = T_a * w_vrho_a_col;
-    xt::xtensor<double, 2> WT_b = T_b * w_vrho_b_col;
-
-    // Per-(g,d) full GGA sigma-response contraction. `sign` is +1 when the
-    // active basis functions move with the grid point (grid-coordinate
-    // term) and -1 when they move with their own atom (AO-derivative term);
-    // `restrict_to_A` selects the AO-derivative term (only basis functions
-    // on atom A move) versus the grid-coordinate term (all basis functions
-    // move because the grid point itself moves).
-    auto gga_contraction =
-        [&](int g, int dd, double sign,
-            const std::vector<int>* restrict_to_A) -> double {
-        const double w = w_arr(g);
-        const double vsa = vsigma_aa_arr(g);
-        const double vsab = vsigma_ab_arr(g);
-        const double vsb = vsigma_bb_arr(g);
-        double dgrad_rho_a[3] = {0, 0, 0}, dgrad_rho_b[3] = {0, 0, 0};
-
-        // Term1: derivative of the Phi(mu) factor.
-        auto term1 = [&](int mu) {
-            const double dphi_mu_d = sign * dPhi(g, mu, dd);
-            for (int nu = 0; nu < N; ++nu) {
-                const double pa = Pa(mu, nu), pb = Pb(mu, nu);
-                for (int i = 0; i < 3; ++i) {
-                    dgrad_rho_a[i] += 2.0 * pa * dphi_mu_d * dPhi(g, nu, i);
-                    dgrad_rho_b[i] += 2.0 * pb * dphi_mu_d * dPhi(g, nu, i);
+                // LDA contribution via pre-weighted T; basis on atom A moving
+                // contributes -dPhi (nabla_R = -nabla_r).
+                for (int mu : shells_A) {
+                    for (int g = 0; g < G; ++g) {
+                        double dphi_d = dPhi(g, mu, dd);
+                        xc_grad -= 2.0 * (WT_a(g, mu) + WT_b(g, mu)) * dphi_d;
+                        xc_grad -= tau_contraction(g, mu, dd);
+                    }
                 }
-            }
-        };
-        // Term2: derivative of the dPhi(nu)/dr_i factor.
-        auto term2 = [&](int nu) {
-            for (int mu = 0; mu < N; ++mu) {
-                const double pa = Pa(mu, nu), pb = Pb(mu, nu);
-                const double phi_mu = Phi(g, mu);
-                for (int i = 0; i < 3; ++i) {
-                    const double h_nu_di = sign * Hess(g, nu, dd * 3 + i);
-                    dgrad_rho_a[i] += 2.0 * pa * phi_mu * h_nu_di;
-                    dgrad_rho_b[i] += 2.0 * pb * phi_mu * h_nu_di;
+
+                // GGA contribution (per-point for correctness).
+                if (is_gga) {
+                    for (int g = 0; g < G; ++g) {
+                        double rho = rho_a_arr(g) + rho_b_arr(g);
+                        if (rho < 1e-20)
+                            continue;
+                        // sign = -1: basis on atom A moves, nabla_R = -nabla_r.
+                        xc_grad += gga_contraction(g, dd, -1.0, &shells_A);
+                    }
                 }
+                grad_out(A, dd) += xc_grad;
             }
-        };
-        if (restrict_to_A) {
-            for (int mu : *restrict_to_A)
-                term1(mu);
-            for (int nu : *restrict_to_A)
-                term2(nu);
-        } else {
-            for (int mu = 0; mu < N; ++mu)
-                term1(mu);
-            for (int nu = 0; nu < N; ++nu)
-                term2(nu);
         }
 
-        double dsigma_aa = 0, dsigma_ab = 0, dsigma_bb = 0;
-        for (int i = 0; i < 3; ++i) {
-            dsigma_aa += 2.0 * grad_rho_a(g, i) * dgrad_rho_a[i];
-            dsigma_bb += 2.0 * grad_rho_b(g, i) * dgrad_rho_b[i];
-            dsigma_ab += grad_rho_a(g, i) * dgrad_rho_b[i]
-                         + grad_rho_b(g, i) * dgrad_rho_a[i];
-        }
-        return w * (vsa * dsigma_aa + vsab * dsigma_ab + vsb * dsigma_bb);
-    };
-
-    // ── 5a. AO-derivative term (basis centers move with their atoms) ───
-    for (int A = 0; A < natm; ++A) {
-        const auto& shells_A = atom_shells[A];
-        if (shells_A.empty())
-            continue;
-
-        for (int dd = 0; dd < 3; ++dd) {
-            double xc_grad = 0;
-
-            // LDA contribution via pre-weighted T; basis on atom A moving
-            // contributes -dPhi (nabla_R = -nabla_r).
-            for (int mu : shells_A) {
-                for (int g = 0; g < G; ++g) {
-                    double dphi_d = dPhi(g, mu, dd);
-                    xc_grad -= 2.0 * (WT_a(g, mu) + WT_b(g, mu)) * dphi_d;
-                }
-            }
-
-            // GGA contribution (per-point for correctness).
-            if (is_gga) {
-                for (int g = 0; g < G; ++g) {
-                    double rho = rho_a_arr(g) + rho_b_arr(g);
-                    if (rho < 1e-20)
-                        continue;
-                    // sign = -1: basis on atom A moves, nabla_R = -nabla_r.
-                    xc_grad += gga_contraction(g, dd, -1.0, &shells_A);
-                }
-            }
-            grad_out(A, dd) += static_cast<double>(xc_grad);
-        }
-    }
-
-    // ── 5b. Grid-coordinate term (grid points ride with parent atom) ───
-    //
-    // Each grid point's electron-coordinate r_g rides rigidly with its
-    // parent atom P (dr_g/dR_P = I). The XC integrand's r_g-dependence
-    // therefore contributes a force on P. This reuses the AO-gradient
-    // contraction with ALL basis functions active (every phi_mu(r_g) moves
-    // because r_g moves) and sign = +1 (nabla_{R_P} = +nabla_{r_g}).
-    for (int g = 0; g < G; ++g) {
-        const int P = grid.points[g].parent_atom;
-        if (P < 0 || P >= natm)
-            continue;
-        for (int dd = 0; dd < 3; ++dd) {
-            // LDA part: +2 * sum_{mu ALL} (WT_a + WT_b) * dPhi.
-            double gc = 0;
-            for (int mu = 0; mu < N; ++mu) {
-                gc += 2.0 * (WT_a(g, mu) + WT_b(g, mu)) * dPhi(g, mu, dd);
-            }
-            if (is_gga) {
-                double rho = rho_a_arr(g) + rho_b_arr(g);
-                if (rho >= 1e-20)
-                    gc += gga_contraction(g, dd, +1.0, nullptr);
-            }
-            grad_out(P, dd) += static_cast<double>(gc);
-        }
-    }
-
-    // ── 5c. Becke weight-derivative term ───────────────────────────────
-    //
-    // dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * f(g), where the public
-    // provider and the built-in mathematical kernels both supply energy per
-    // volume. Energy integration and weight response use that same f directly.
-    {
-        std::vector<double> dw(static_cast<size_t>(natm) * 3);
+        // ── 5b. Grid-coordinate term (grid points ride with parent atom) ───
+        //
+        // Each grid point's electron-coordinate r_g rides rigidly with its
+        // parent atom P (dr_g/dR_P = I). The XC integrand's r_g-dependence
+        // therefore contributes a force on P. This reuses the AO-gradient
+        // contraction with ALL basis functions active (every phi_mu(r_g) moves
+        // because r_g moves) and sign = +1 (nabla_{R_P} = +nabla_{r_g}).
         for (int g = 0; g < G; ++g) {
-            const int P = grid.points[g].parent_atom;
+            const int P = grid.points[start + g].parent_atom;
             if (P < 0 || P >= natm)
                 continue;
-            const double rho = rho_a_arr(g) + rho_b_arr(g);
-            if (rho < 1e-20)
-                continue;
-            const double w_parent = becke_weight_derivative(
-                integrals.atoms.data(), natm, grid.points[g].x,
-                grid.points[g].y, grid.points[g].z, P, grid_level, dw.data());
-            if (w_parent < 1e-300)
-                continue;
-            // dW_g/dR_A = (W_g / w_parent) * d(w_parent_normalized)/dR_A.
-            const double scale = w_arr(g) / w_parent;
-            const double f_xc = energy_density(g);
-            for (int A = 0; A < natm; ++A)
-                for (int d = 0; d < 3; ++d)
-                    grad_out(A, d) += scale * dw[A * 3 + d] * f_xc;
+            for (int dd = 0; dd < 3; ++dd) {
+                // LDA part: +2 * sum_{mu ALL} (WT_a + WT_b) * dPhi.
+                double gc = 0;
+                for (int mu = 0; mu < N; ++mu) {
+                    gc += 2.0 * (WT_a(g, mu) + WT_b(g, mu)) * dPhi(g, mu, dd);
+                    gc += tau_contraction(g, mu, dd);
+                }
+                if (is_gga) {
+                    double rho = rho_a_arr(g) + rho_b_arr(g);
+                    if (rho >= 1e-20)
+                        gc += gga_contraction(g, dd, +1.0, nullptr);
+                }
+                grad_out(P, dd) += gc;
+            }
         }
-    }
+
+        // ── 5c. Becke weight-derivative term ───────────────────────────────
+        //
+        // dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * f(g), where the public
+        // provider and the built-in mathematical kernels both supply energy per
+        // volume. Energy integration and weight response use that same f directly.
+        {
+            std::vector<double> dw(static_cast<size_t>(natm) * 3);
+            for (int g = 0; g < G; ++g) {
+                const int P = grid.points[start + g].parent_atom;
+                if (P < 0 || P >= natm)
+                    continue;
+                const double rho = rho_a_arr(g) + rho_b_arr(g);
+                if (rho < 1e-20)
+                    continue;
+                becke_weight_derivative(
+                    grid_atoms.data(), natm, grid.points[start + g].x,
+                    grid.points[start + g].y, grid.points[start + g].z, P,
+                    grid_level, dw.data());
+                // dW_g/dR_A uses the signed quadrature volume, even when
+                // the partitioned weight vanishes.
+                const double scale = grid.points[start + g].volume;
+                const double f_xc = energy_density(g);
+                for (int A = 0; A < natm; ++A)
+                    for (int d = 0; d < 3; ++d)
+                        grad_out(A, d) += scale * dw[A * 3 + d] * f_xc;
+            }
+        }
+    } // grid block
 }
 
 // ── Unified gradient ─────────────────────────────────────────────────
@@ -492,11 +538,11 @@ namespace internal {
 ScfGradient::ScfGradient(MeanFieldType method, SpinType spin,
                          xc::XCType xc_type, GridLevel grid_level, int n_radial,
                          int n_angular, bool xc_grad_project_translation,
-                         bool d3bj, bool d4,
+                         bool d4,
                          const ATV::electronic::XcFunctional* functional)
     : method_(method), spin_(spin), xc_type_(xc_type), functional_(functional),
       grid_level_(grid_level), n_radial_(n_radial), n_angular_(n_angular),
-      xc_grad_project_translation_(xc_grad_project_translation), d3bj_(d3bj),
+      xc_grad_project_translation_(xc_grad_project_translation),
       d4_(d4) {}
 
 GradientResult ScfGradient::compute(const Frame& frame,
@@ -689,6 +735,55 @@ GradientResult ScfGradient::compute_at_density(
                      /*generalized_det=*/nullptr);
 }
 
+xt::xtensor<double, 2>
+ScfGradient::xc_contribution(const internal::IntegralView& integrals,
+                             const xt::xtensor<double, 2>& Pa,
+                             const xt::xtensor<double, 2>& Pb) const {
+    const int natm = static_cast<int>(integrals.atoms.size());
+    // Basis evaluation uses Cartesian shells even when SCF works in
+    // spherical AOs. Transform the density dual, as the energy and
+    // two-electron derivative paths do: P_cart = C2S P_sph C2S^T.
+    // Using the spherical density with the first n_sph Cartesian shells
+    // drops a d component and contracts unrelated AO indices.
+    const int n_cart = integrals.n_ao_cart();
+    xt::xtensor<double, 2> Pa_cart, Pb_cart;
+    if (integrals.spherical()) {
+        const auto& c2s = integrals.c2s;
+        const auto ct = xt::transpose(c2s);
+        Pa_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pa, ct));
+        Pb_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pb, ct));
+    }
+    std::vector<std::vector<int>> atom_shells(natm);
+    {
+        int idx = 0;
+        for (int a = 0; a < natm; ++a) {
+            for (int mu = idx; mu < n_cart; ++mu) {
+                double dx =
+                    integrals.shells[mu].center[0] - integrals.atoms[a].pos[0];
+                double dy =
+                    integrals.shells[mu].center[1] - integrals.atoms[a].pos[1];
+                double dz =
+                    integrals.shells[mu].center[2] - integrals.atoms[a].pos[2];
+                if (dx * dx + dy * dy + dz * dz < 1e-20) {
+                    atom_shells[a].push_back(mu);
+                } else {
+                    break;
+                }
+            }
+            idx += static_cast<int>(atom_shells[a].size());
+        }
+    }
+    xt::xtensor<double, 2> grad_xc = xt::zeros<double>({(int)natm, (int)3});
+    accumulate_xc_gradient(
+        grad_xc, integrals, integrals.spherical() ? Pa_cart : Pa,
+        integrals.spherical() ? Pb_cart : Pb, xc_type_, grid_level_, n_radial_,
+        n_angular_, atom_shells, natm, n_cart, functional_,
+        spin_ == SpinType::Restricted ? ATV::electronic::XcSpin::Restricted
+                                      : ATV::electronic::XcSpin::Collinear);
+
+    return grad_xc;
+}
+
 GradientResult ScfGradient::assemble_(
     const Frame& frame, const internal::IntegralView& integrals,
     const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
@@ -783,51 +878,21 @@ GradientResult ScfGradient::assemble_(
     const auto [two_e_max_abs, two_e_max_atom_norm] =
         gradient_metrics(grad_two_e);
 
-    // ── ECP nuclear-gradient term (semi-numerical dU/dR) ─────────────────
-    // The only ECP-specific gradient term is Tr[P·dU/dR]; U is a cheap 1e
-    // matrix (built once per geometry, not O(N⁴)), so dU/dR is obtained by a
-    // central finite difference. Displacing atom A moves its shells AND its
-    // ECP center together, so dU captures ∂U/∂R_A (basis-function part +
-    // ECP-center part) to FD order; the Pulay −W·S^X term already handles the
-    // orthonormality/density response and is ECP-agnostic. U is sandwiched to
-    // spherical by the SAME geometry-independent c2s the energy path used.
-    // ponytail: FD of the ECP 1e block; write analytic dU/dR recurrences only
-    // if a hot ECP-force path ever needs it.
+    // Analytic ECP term Tr[P dU/dR]. P is Pa+Pb for the UKS path;
+    // Pulay/density response remains in the common gradient above.
+    // PySCF 2.15.1 grad/rhf.py hcore_generator/grad_elec and grad/uhf.py
+    // grad_elec. Copyright 2014-2020 The PySCF Developers, Apache-2.0.
     if (integrals.has_ecp) {
-        const double h = 1e-4; // Bohr — central diff of a smooth 1e matrix
-        const bool sph = integrals.spherical();
-        const auto& c2s = integrals.c2s;
-        xt::xtensor<double, 2> ct;
-        if (sph)
-            ct = xt::transpose(c2s);
-        const auto build_U_sph = [&](int A, int d, double sign) {
-            std::vector<native::Shell> sh = integrals.shells;
-            std::vector<internal::EcpCenter> ce = integrals.ecp_centers;
-            const double* ap = integrals.atoms[A].pos;
-            const auto on_A = [&](const double* c) {
-                return c[0] == ap[0] && c[1] == ap[1] && c[2] == ap[2];
-            };
-            for (auto& s : sh)
-                if (on_A(s.center))
-                    s.center[d] += sign * h;
-            for (auto& c : ce)
-                if (on_A(c.pos))
-                    c.pos[d] += sign * h;
-            internal::EcpIntegrals e{sh, std::move(ce)};
-            xt::xtensor<double, 2> U = e.matrix();
-            if (sph)
-                U = xt::linalg::dot(ct, xt::linalg::dot(U, c2s));
-            return U;
-        };
+        internal::EcpIntegrals ecp{integrals.shells, integrals.ecp_centers};
+        const auto du = ecp.nuclear_derivative(natm, integrals.shell_atom);
+        const auto ct = xt::transpose(integrals.c2s);
         for (int A = 0; A < natm; ++A)
             for (int d = 0; d < 3; ++d) {
-                const xt::xtensor<double, 2> dU =
-                    (build_U_sph(A, d, +1.0) - build_U_sph(A, d, -1.0))
-                    / (2.0 * h);
-                grad(A, d) += xt::sum(P * dU)();
+                xt::xtensor<double, 2> block = xt::view(du, A, d, xt::all(), xt::all());
+                if (integrals.spherical())
+                    block = xt::linalg::dot(ct, xt::linalg::dot(block, integrals.c2s));
+                grad(A, d) += xt::sum(P * block)();
             }
-        ATV_INFO("[gradient] ecp semi-numerical dU/dR term added (h={:.0e})",
-                 h);
     }
 
     // ── Point-charge embedding (QM/MM) gradient ──────────────────────────
@@ -1011,49 +1076,7 @@ GradientResult ScfGradient::assemble_(
     // XC grid contribution (KS only)
     if (is_ks) {
         const auto t_xc = LogClock::now();
-        // Basis evaluation uses Cartesian shells even when SCF works in
-        // spherical AOs. Transform the density dual, as the energy and
-        // two-electron derivative paths do: P_cart = C2S P_sph C2S^T.
-        // Using the spherical density with the first n_sph Cartesian shells
-        // drops a d component and contracts unrelated AO indices.
-        const int n_cart = integrals.n_ao_cart();
-        xt::xtensor<double, 2> Pa_cart, Pb_cart;
-        if (integrals.spherical()) {
-            const auto& c2s = integrals.c2s;
-            const auto ct = xt::transpose(c2s);
-            Pa_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pa, ct));
-            Pb_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pb, ct));
-        }
-        std::vector<int> shell_to_atom(n_cart);
-        std::vector<std::vector<int>> atom_shells(natm);
-        {
-            int idx = 0;
-            for (int a = 0; a < natm; ++a) {
-                for (int mu = idx; mu < n_cart; ++mu) {
-                    double dx = integrals.shells[mu].center[0]
-                                - integrals.atoms[a].pos[0];
-                    double dy = integrals.shells[mu].center[1]
-                                - integrals.atoms[a].pos[1];
-                    double dz = integrals.shells[mu].center[2]
-                                - integrals.atoms[a].pos[2];
-                    if (dx * dx + dy * dy + dz * dz < 1e-20) {
-                        shell_to_atom[mu] = a;
-                        atom_shells[a].push_back(mu);
-                    } else {
-                        break;
-                    }
-                }
-                idx += static_cast<int>(atom_shells[a].size());
-            }
-        }
-        xt::xtensor<double, 2> grad_xc = xt::zeros<double>({(int)natm, (int)3});
-        accumulate_xc_gradient(
-            grad_xc, integrals, integrals.spherical() ? Pa_cart : Pa,
-            integrals.spherical() ? Pb_cart : Pb, xc_type_, grid_level_,
-            n_radial_, n_angular_, shell_to_atom, atom_shells, natm, n_cart,
-            functional_,
-            spin_ == SpinType::Restricted ? ATV::electronic::XcSpin::Restricted
-                                          : ATV::electronic::XcSpin::Collinear);
+        auto grad_xc = xc_contribution(integrals, Pa, Pb);
 
         // Optional debug: enforce translational invariance of the XC
         // gradient by projecting out the net (sum-over-atoms) component.
@@ -1087,42 +1110,8 @@ GradientResult ScfGradient::assemble_(
             xc_max_abs, xc_max_atom_norm);
     }
 
-    // ── DFT-D3(BJ) / DFT-D4 dispersion gradient ──────────────────────────
-    // The geometry-only twin of `e_total_ += e_disp_` in the method: E_disp
-    // depends on the nuclei alone (no density, no Fock), but it depends on
-    // them, so its gradient belongs to the reported force exactly as much as
-    // its energy belongs to the reported energy. Without this leg a d3bj/d4
-    // BOMD integrates a surface that is not the one it prints, and NVE energy
-    // drifts by the dispersion work done along the trajectory.
-    //
-    // D3(BJ): closed-form analytic (two-body C6/C8 + the dC6/dCN·dCN/dR chain),
-    // shared with GPW — `cpu/gpw/internal/dftd3.cpp` is the only copy of the D3
-    // math in the tree. D4: central differences of the same D4 energy
-    // functional (`scf::dftd4`, gated against dftd4 3.7.0 `-g`).
-    // d4 wins when both flags are set — the SAME precedence the energy uses.
-    if (d4_ || d3bj_) {
-        const std::vector<std::array<double, 3>> f_disp =
-            dispersion_forces(frame, d3bj_, d4_);
-        if (static_cast<int>(f_disp.size()) != natm)
-            throw std::runtime_error(
-                "ScfGradient: the dispersion evaluator returned "
-                + std::to_string(f_disp.size()) + " force triples for "
-                + std::to_string(natm) + " atoms");
-        double disp_max_abs = 0.0;
-        for (int A = 0; A < natm; ++A)
-            for (int d = 0; d < 3; ++d) {
-                // stored gradient is dE/dR; the evaluator returns F = −dE/dR
-                const double g = -f_disp[static_cast<std::size_t>(A)]
-                                        [static_cast<std::size_t>(d)];
-                grad(A, d) += g;
-                disp_max_abs = std::max(disp_max_abs, std::abs(g));
-            }
-        ATV_INFO("[gradient] dispersion gradient term added ({}) "
-                 "max_abs_hb={:.6f}",
-                 d4_ ? "d4" : "d3bj", disp_max_abs);
-    }
-
     GradientResult out{FromHartreeBohr{}, grad, e_scf_ha, site_grad_ha};
+    add_dispersion_forces(frame, d4_, out);
     double max_force = 0.0;
     for (int A = 0; A < natm; ++A)
         for (int d = 0; d < 3; ++d)

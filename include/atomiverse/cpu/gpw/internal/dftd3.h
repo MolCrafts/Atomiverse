@@ -62,6 +62,71 @@ struct D3Result {
     double virial[6] = {0, 0, 0, 0, 0, 0};
 };
 
+/// @brief Largest atomic number of the complete simple-dftd3 reference set.
+inline constexpr int kD3MolecularMaxElem = 103;
+
+/// @brief Geometry-independent molecular D3(BJ) reference data.
+///
+/// Transplanted from simple-dftd3 v1.7.0 @
+/// 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/reference.f90 and
+/// data/r4r2.f90 (LGPL-3.0-or-later); covalent radii from mctc-lib v0.7.0,
+/// src/mctc/data/covrad.f90 (Apache-2.0). Covers Z = 1..103 with the complete
+/// CN-resolved C6 reference set, unlike the CP2K subset in `D3Params` that the
+/// periodic GPW / plane-wave / tight-binding consumers keep.
+struct D3MolecularReference {
+    /// @brief k2-folded covalent radii [Bohr], indexed by Z (index 0 unused).
+    std::array<double, kD3MolecularMaxElem + 1> rcov{};
+    /// @brief Processed r2r4 [a.u.], sqrt(0.5*r4r2*sqrt(Z)), indexed by Z.
+    std::array<double, kD3MolecularMaxElem + 1> r2r4{};
+    /// @brief Number of CN reference states per element.
+    std::array<int, kD3MolecularMaxElem + 1> reference_count{};
+    /// @brief Reference coordination numbers per element (unused slots -1).
+    std::array<std::array<double, 7>, kD3MolecularMaxElem + 1> reference_cn{};
+    /// @brief Reference C6 [Hartree*Bohr^6] for element pair (za, zb) and
+    ///        references (i, j), stored at `c6[za][zb][7 * i + j]`.
+    std::vector<std::array<std::array<double, 49>, kD3MolecularMaxElem + 1>> c6;
+
+    /// @brief Build the reference set from the in-tree generated tables.
+    /// @throws std::runtime_error on a nonfinite or negative coefficient.
+    D3MolecularReference();
+};
+
+/// @brief Shared immutable molecular reference (initialized on first use,
+///        outside any mounted launch).
+/// @return The process-wide molecular D3 reference set.
+const D3MolecularReference& d3_molecular_reference();
+
+/// @brief Reusable molecular two-body D3(BJ) workspace; setup resizes once.
+///
+/// Transplanted from simple-dftd3 v1.7.0 @
+/// 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/model.f90,
+/// ncoord.f90, damping/rational.f90, disp.f90 (LGPL-3.0-or-later). The CP2K
+/// periodic model in `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and
+/// radius conventions.
+struct D3MolecularWorkspace {
+    std::vector<int> z;                           ///< Elemental Z per atom.
+    std::vector<std::array<double, 3>> pos;       ///< Positions [Bohr].
+    std::vector<double> cn;                       ///< Coordination numbers.
+    std::vector<double> dedcn;                    ///< dE/dCN [Hartree].
+    std::vector<std::array<double, 7>> weight;    ///< Reference weights.
+    std::vector<std::array<double, 7>> derivative; ///< dWeight/dCN.
+
+    /// @brief Size every per-atom buffer for `n` atoms.
+    /// @param n Atom count.
+    void resize(std::size_t n);
+    /// @brief Two-body D3(BJ) energy and forces for the stored geometry.
+    /// @param ref Molecular reference set.
+    /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.
+    /// @param a2 BJ offset [Bohr].
+    /// @param cn_cutoff Coordination-number cutoff [Bohr].
+    /// @param pair_cutoff Two-body cutoff [Bohr].
+    /// @param energy Output energy [Hartree].
+    /// @param forces Output forces [Hartree/Bohr], presized by the caller.
+    void evaluate(const D3MolecularReference& ref, double s6, double s8,
+                  double a1, double a2, double cn_cutoff, double pair_cutoff,
+                  double& energy, std::vector<std::array<double, 3>>& forces);
+};
+
 /// @brief PBE-D3 (zero damping) dispersion energy and forces.
 ///
 /// @param Z        Atomic numbers, length N (1-based element identity).

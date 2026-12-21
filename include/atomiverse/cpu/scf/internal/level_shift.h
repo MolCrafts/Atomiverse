@@ -15,6 +15,8 @@
 /// (1973), DOI 10.1002/qua.560070407. Ordering parity with PySCF
 /// (scf/hf.py get_fock): damping → DIIS on the UNSHIFTED Fock → level
 /// shift → diagonalize; skipped when |λ| <= 1e-4.
+/// PySCF 2.15.1 scf/hf.py:805-825 and scf/uhf.py:get_fock, Apache-2.0.
+/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
 #pragma once
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -24,10 +26,8 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-/// @brief PySCF skip rule: shifts at or below this magnitude [Hartree] are
-///        a strict no-op — both in `apply_level_shift` and in the solver's
-///        `shift_active` gate (single shared constant so the two sites can
-///        never diverge).
+/// @brief PySCF get_fock threshold [Hartree]: compare |lambda| for RKS,
+///        or the sum of both spin magnitudes for UKS.
 constexpr double kLevelShiftSkipThreshold = 1e-4;
 
 /// @brief Apply the virtual-orbital level shift F + λ(S − S·D_occ·S).
@@ -37,10 +37,14 @@ constexpr double kLevelShiftSkipThreshold = 1e-4;
 ///               convention, matching PySCF's `dm*0.5`; UHF: the per-spin
 ///               P_sigma, dimensionless), n × n.
 /// @param lambda Level shift λ [Hartree]. |λ| <= 1e-4 is a strict no-op
-///               (PySCF skip rule): F is returned element-wise unchanged.
+///               in restricted mode; coupled mode uses the joint-spin threshold.
+/// @param coupled_spins Apply the UHF get_fock joint threshold (2*abs(lambda)>1e-4
+///        for a shared shift), rather than the restricted threshold.
+/// @param scratch Optional reusable n by n product buffer; must not alias inputs.
 /// @return Shifted Fock matrix [Hartree], n × n.
 RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
-                             const RealMatrix& D_occ, double lambda);
+                             const RealMatrix& D_occ, double lambda,
+                             bool coupled_spins = false, RealMatrix* scratch = nullptr);
 
 } // namespace internal
 } // namespace scf

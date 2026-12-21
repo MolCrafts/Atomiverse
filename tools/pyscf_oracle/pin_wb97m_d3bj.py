@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Offline D3(BJ) pins from independent PySCF and original Grimme executions.
+
+Oracle API inspected: PySCF 2.15 dispersion/dftd3.py (__init__,
+set_realspace_cutoff, get_dispersion), scf/dispersion.py (parse_dft,
+parse_disp, get_dispersion), grad/dispersion.py (get_dispersion).
+This script calls those engines; it contains no dispersion implementation.
+"""
+import argparse
+import ctypes
+import hashlib
+import importlib.metadata
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def geometry(case):
+    """Geometry-only Mole, preserving elemental Z regardless of ECP charges."""
+    import numpy as np
+    from pyscf import gto
+    from pyscf.data.elements import ELEMENTS
+
+    class Geometry(gto.Mole):
+        @property
+        def natm(self):
+            return len(case['atomic_numbers'])
+
+        def atom_coords(self, unit='Bohr'):
+            assert unit == 'Bohr'
+            return np.array(case['positions_bohr'], dtype=float)
+
+        def atom_symbol(self, i):
+            return ELEMENTS[case['atomic_numbers'][i]]
+
+    return Geometry()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--manifest', type=Path, required=True)
+    p.add_argument('--method', choices=['wb97m'], required=True)
+    p.add_argument('--atm', choices=['false'], required=True)
+    p.add_argument('--original', type=Path, required=True)
+    p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--header', type=Path, required=True)
+    p.add_argument('--source-root', type=Path, default=Path('/root/data/dft-loop/oracle-src'))
+    a = p.parse_args()
+    import pyscf
+    from pyscf.dispersion.dftd3 import DFTD3Dispersion, libdftd3
+    from pyscf.data.elements import ELEMENTS
+    from pyscf.lib import param
+    BOHR = param.BOHR
+    manifest = json.loads(a.manifest.read_text())
+    assert manifest['atm'] is False and manifest['method'] == a.method
+    records = []
+    with tempfile.TemporaryDirectory() as td:
+        xyz = Path(td)/'geometry.xyz'
+        for case in manifest['cases']:
+            model = DFTD3Dispersion(geometry(case), xc=a.method, version='d3bj', atm=False)
+            model.set_realspace_cutoff(disp2=60., disp3=40., cn=40.)
+            raw = model.get_dispersion(grad=True)
+            pyscf_record = {k: v.tolist() for k,v in raw.items()}
+            rows = [str(len(case['atomic_numbers'])), case['name']]
+            rows += [ELEMENTS[z]+' '+' '.join(format(x*BOHR,'.17g') for x in pos)
+                     for z,pos in zip(case['atomic_numbers'],case['positions_bohr'])]
+            xyz_text = '\n'.join(rows)+'\n'
+            xyz.write_text(xyz_text)
+            run = subprocess.run([str(a.original.resolve()), str(xyz), '--grad'],
+                                 capture_output=True,text=True,check=True)
+            original = json.loads(run.stdout)
+            records.append(dict(input=case, pyscf=pyscf_record, original=original,
+                                original_stdout=run.stdout, original_stderr=run.stderr,
+                                original_input_xyz_angstrom=xyz_text))
+            if len(records)%100 == 0:
+                print(f'pinned {len(records)}/{len(manifest["cases"])}',flush=True)
+    site = Path(pyscf.__file__).parent
+    paths = [site/f for f in ['dispersion/dftd3.py','scf/dispersion.py','grad/dispersion.py','lib/libs-dftd3.so']]
+    paths += [a.original.resolve(), a.source_root/'dftd3-original/dftd3']
+    for base, names in [(a.source_root/'simple-dftd3-v1.7.0/src/dftd3',
+                         ['model.f90','ncoord.f90','reference.f90','damping/rational.f90','disp.f90','param.f90','cutoff.f90','data/r4r2.f90','data/vdwrad.f90']),
+                        (a.source_root/'dftd3-original',['dftd3.f','copyc6.f','pars.f','param'])]:
+        paths += [base/n for n in names]
+    libdftd3.dftd3_get_version.restype = ctypes.c_int
+    result = dict(schema=1, generator_sha256=sha(__file__), manifest_sha256=sha(a.manifest),
+                  units=dict(energy='Hartree',gradient='Hartree/Bohr',geometry='Bohr'),
+                  parameters=manifest['parameters'],atm=False,
+                  pyscf_version=pyscf.__version__, pyscf_dispersion_version=importlib.metadata.version('pyscf-dispersion'),
+                  simple_dftd3_version_integer=libdftd3.dftd3_get_version(),
+                  simple_dftd3_commit='84cb7cddd8d6669c4ecd59b06d53e0d373656239',
+                  cutoffs_bohr=dict(pyscf=dict(cn=40,pair=60),original=dict(cn=40,pair=9000**.5)),
+                  original_energy_precision_hartree=1e-8,
+                  original_bohr_in_angstrom=0.52917726,pyscf_bohr_in_angstrom=BOHR,
+                  hashes={str(x):sha(x) for x in paths},records=records)
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    a.output.write_text(json.dumps(result,indent=2)+'\n')
+    out=['// Offline oracle pins; generated by tools/pyscf_oracle/pin_wb97m_d3bj.py.',
+         '// Independent PySCF/simple-dftd3 and original Grimme D3; ATM=false.',
+         '// Original energies are printed at 1e-8 Ha; gradients retain full precision.',
+         '#pragma once','#include <array>','#include <vector>','#include <string_view>',
+         'namespace wb97m_d3bj_pins {',
+         'struct Case { std::string_view name; std::vector<int> z; std::vector<std::array<double,3>> pos; double ep; std::vector<std::array<double,3>> gp; double eo; std::vector<std::array<double,3>> go; };',
+         'inline const std::vector<Case> cases = {']
+    vec=lambda v:'{'+', '.join(format(float(x),'.17g') for x in v)+'}'
+    mat=lambda m:'{'+', '.join(vec(v) for v in m)+'}'
+    for r in records:
+        c=r['input']; py=r['pyscf']; orig=r['original']
+        out.append('    {'+json.dumps(c['name'])+', {'+', '.join(map(str,c['atomic_numbers']))+'}, '+mat(c['positions_bohr'])+', '+format(py['energy'],'.17g')+', '+mat(py['gradient'])+', '+format(orig['energy_hartree'],'.17g')+', '+mat(orig['gradient_hartree_per_bohr'])+'},')
+    out += ['};','} // namespace wb97m_d3bj_pins','']
+    a.header.parent.mkdir(parents=True,exist_ok=True)
+    a.header.write_text('\n'.join(out))
+    print(f'wrote {len(records)} independent dual-oracle records')
+
+if __name__ == '__main__':
+    main()

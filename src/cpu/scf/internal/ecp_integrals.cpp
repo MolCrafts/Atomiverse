@@ -14,7 +14,7 @@
 ///     [max(0, r* − 9σ), r* + 9σ], r* = (k_A + k_B)/(2γ_tot),
 ///     σ = 1/√γ_tot — the integrand is an entire function times a Gaussian
 ///     of width σ, for which this converges far below the 1e-10 target
-///     (PySCF itself uses a 99-point radial grid for the same integrals).
+///     (PySCF uses a separate adaptive radial rule; it is not transplanted here).
 ///   * Angular integrals reuse ATV::real_spherical_harmonics_normalized and
 ///     the exact sphere_monomial_integral; sums run over complete m/μ sets,
 ///     so the m-ordering convention of the harmonics is immaterial.
@@ -22,11 +22,13 @@
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 
 namespace ATV {
 namespace cpu {
@@ -71,9 +73,26 @@ struct GaussLegendre {
     }
 };
 
-const GaussLegendre& gl_rule() {
-    static const GaussLegendre rule;
-    return rule;
+const GaussLegendre gauss_legendre;
+
+// Both ECP channels integrate the same Gaussian envelope.
+template <class Accumulate>
+bool radial_quadrature(double base, double k, double gt,
+                       Accumulate&& accumulate) {
+    const double peak = k / (2.0 * gt);
+    if (base + k * peak - gt * peak * peak < kScreenLnEps)
+        return false;
+    const double width = kWidthSigmas / std::sqrt(gt);
+    const double lo = std::max(0.0, peak - width);
+    const double hi = peak + width;
+    const double half = 0.5 * (hi - lo);
+    const double mid = 0.5 * (hi + lo);
+    for (int pt = 0; pt < kNRad; ++pt) {
+        const double r = mid + half * gauss_legendre.x[pt];
+        accumulate(r, half * gauss_legendre.w[pt],
+                   std::exp(base + k * r - gt * r * r));
+    }
+    return true;
 }
 
 /// (2l+1)!! for the Bessel series.
@@ -149,7 +168,9 @@ std::vector<Mono> expand_shifted(const int ang[3], const double A[3]) {
             for (int k = 0; k <= ang[2]; ++k) {
                 const double ck =
                     binom(ang[2], k) * std::pow(-A[2], ang[2] - k);
-                out.push_back(Mono{i, j, k, ci * cj * ck});
+                const double c = ci * cj * ck;
+                if (c != 0.0)
+                    out.push_back(Mono{i, j, k, c});
             }
         }
     }
@@ -208,7 +229,7 @@ EcpIntegrals::EcpIntegrals(const std::vector<native::Shell>& shells,
         for (std::size_t k = 0; k + 1 < ch.size(); ++k)
             lmax_proj = std::max(lmax_proj, ch[k].l);
     }
-    lmax_harm_ = std::max(2 * lmax_ao, lmax_proj + lmax_ao);
+    lmax_harm_ = std::max(2 * lmax_ao + 1, lmax_proj + lmax_ao + 1);
     harm_.reserve(static_cast<std::size_t>(lmax_harm_) + 1);
     for (int l = 0; l <= lmax_harm_; ++l)
         harm_.push_back(real_spherical_harmonics_normalized(l));
@@ -256,10 +277,26 @@ const std::vector<double>& EcpIntegrals::omega2(int l, int lam, int i, int j,
     return omega2_.emplace(key, std::move(vals)).first->second;
 }
 
-double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
-                                 const EcpCenter& center) {
-    const auto& gl = gl_rule();
+// PySCF 2.15.1 lib/gto/nr_ecp.c, ECPtype1_cart/ECPtype2_cart:
+// assemble radial factors once per shell pair, then contract the Cartesian
+// angular factors. Keep the existing per-term Gauss–Legendre rule.
+struct EcpIntegrals::BlockRadials {
+    struct LocalPrimitive {
+        double r[2 * kMaxLOrbital + 2][2 * kMaxLOrbital + 2]{};
+        double y[2 * kMaxLOrbital + 2][4 * kMaxLOrbital + 3]{};
+        bool active = false;
+    };
+    std::vector<std::vector<double>> projector;
+    std::vector<LocalPrimitive> local;
+    // ECPtype2_cart builds angi/angj for every component once per block.
+    // Each shifted derivative block owns its scratch; no global cache.
+    std::vector<std::vector<Mono>> poly_a, poly_b;
+    std::vector<std::vector<double>> ya, yb;
+    std::vector<std::vector<std::vector<double>>> angular_a, angular_b;
+};
 
+double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
+                                 const EcpCenter& center, BlockRadials& radial) {
     double Ap[3], Bp[3];
     for (int d = 0; d < 3; ++d) {
         Ap[d] = a.center[d] - center.pos[d];
@@ -275,32 +312,42 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
         for (int d = 0; d < 3; ++d)
             Bh[d] = Bp[d] / aB;
 
-    int comps[kMaxNCart][3];
-    fill_cart_comps(a.l, comps);
-    int angA[3] = {comps[a.cart][0], comps[a.cart][1], comps[a.cart][2]};
-    fill_cart_comps(b.l, comps);
-    int angB[3] = {comps[b.cart][0], comps[b.cart][1], comps[b.cart][2]};
-
-    const auto polyA = expand_shifted(angA, Ap);
-    const auto polyB = expand_shifted(angB, Bp);
+    if (radial.poly_a.empty()) {
+        radial.poly_a.resize(n_cart_of(a.l));
+        radial.poly_b.resize(n_cart_of(b.l));
+        int component[kMaxNCart][3];
+        fill_cart_comps(a.l, component);
+        for (int c = 0; c < n_cart_of(a.l); ++c)
+            radial.poly_a[c] = expand_shifted(component[c], Ap);
+        fill_cart_comps(b.l, component);
+        for (int c = 0; c < n_cart_of(b.l); ++c)
+            radial.poly_b[c] = expand_shifted(component[c], Bp);
+        const auto nch = center.ecp->channels.size() - 1;
+        radial.projector.resize(nch);
+        radial.angular_a.resize(nch);
+        radial.angular_b.resize(nch);
+        for (std::size_t ch = 0; ch < nch; ++ch) {
+            radial.angular_a[ch].resize(n_cart_of(a.l));
+            radial.angular_b[ch].resize(n_cart_of(b.l));
+        }
+    }
+    const auto& polyA = radial.poly_a[a.cart];
+    const auto& polyB = radial.poly_b[b.cart];
 
     // Real harmonics evaluated at the two center-to-shell unit vectors,
     // shared across the projector channels of this pair.
-    std::vector<std::vector<double>> YA(static_cast<std::size_t>(lmax_harm_)
-                                        + 1),
-        YB(static_cast<std::size_t>(lmax_harm_) + 1);
-    for (int lam = 0; lam <= lmax_harm_; ++lam) {
-        YA[static_cast<std::size_t>(lam)].resize(
-            static_cast<std::size_t>(2 * lam + 1));
-        YB[static_cast<std::size_t>(lam)].resize(
-            static_cast<std::size_t>(2 * lam + 1));
-        for (int mu = 0; mu < 2 * lam + 1; ++mu) {
-            const auto& h = harm_[static_cast<std::size_t>(lam)]
-                                 [static_cast<std::size_t>(mu)];
-            YA[static_cast<std::size_t>(lam)][static_cast<std::size_t>(mu)] =
-                eval_harm(h, Ah);
-            YB[static_cast<std::size_t>(lam)][static_cast<std::size_t>(mu)] =
-                eval_harm(h, Bh);
+    auto& YA = radial.ya;
+    auto& YB = radial.yb;
+    if (YA.empty()) {
+        YA.resize(lmax_harm_ + 1);
+        YB.resize(lmax_harm_ + 1);
+        for (int lam = 0; lam <= lmax_harm_; ++lam) {
+            YA[lam].resize(2 * lam + 1);
+            YB[lam].resize(2 * lam + 1);
+            for (int mu = 0; mu < 2 * lam + 1; ++mu) {
+                YA[lam][mu] = eval_harm(harm_[lam][mu], Ah);
+                YB[lam][mu] = eval_harm(harm_[lam][mu], Bh);
+            }
         }
     }
 
@@ -314,7 +361,9 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
         const int l = channels[ch].l;
         const auto& terms = channels[ch].terms;
         const int nm = 2 * l + 1;
-        const int lamA_max = l + a.l, lamB_max = l + b.l;
+        // At the ECP center only the constant plane-wave term survives.
+        const int lamA_max = aA == 0.0 ? 0 : l + a.l;
+        const int lamB_max = aB == 0.0 ? 0 : l + b.l;
 
         auto angular_table = [&](const std::vector<Mono>& poly, int l_ao,
                                  int lam_max,
@@ -323,7 +372,7 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                 static_cast<std::size_t>(nm * (lam_max + 1) * (l_ao + 1)), 0.0);
             for (const auto& mo : poly) {
                 const int N = mo.i + mo.j + mo.k;
-                for (int lam = 0; lam <= l + N; ++lam) {
+                for (int lam = 0; lam <= std::min(l + N, lam_max); ++lam) {
                     if ((l + lam + N) % 2)
                         continue;
                     const auto& O2 = omega2(l, lam, mo.i, mo.j, mo.k);
@@ -342,8 +391,12 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
             }
             return F;
         };
-        const auto FA = angular_table(polyA, a.l, lamA_max, YA);
-        const auto FB = angular_table(polyB, b.l, lamB_max, YB);
+        auto& FA = radial.angular_a[ch][a.cart];
+        auto& FB = radial.angular_b[ch][b.cart];
+        if (FA.empty())
+            FA = angular_table(polyA, a.l, lamA_max, YA);
+        if (FB.empty())
+            FB = angular_table(polyB, b.l, lamB_max, YB);
 
         // Primitive-independent contraction G(λA, λB, N_A+N_B).
         struct Trip {
@@ -374,111 +427,123 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
         if (trips.empty())
             continue;
 
-        std::vector<double> acc(trips.size());
-        double MA[16], MB[16], rpow[16];
-        for (int p = 0; p < a.n_prim; ++p) {
-            for (int q = 0; q < b.n_prim; ++q) {
-                const double alpha = a.alpha[p], ca = a.coeff[p];
-                const double beta = b.alpha[q], cb = b.coeff[q];
-                const double kA = 2.0 * alpha * aA, kB = 2.0 * beta * aB;
-                const double base = -alpha * aA * aA - beta * aB * aB;
-                for (const auto& term : terms) {
-                    const double zeta = term.alpha, dcf = term.coeff;
-                    const double gt = alpha + beta + zeta;
-                    const double rstar = (kA + kB) / (2.0 * gt);
-                    if (base + (kA + kB) * rstar - gt * rstar * rstar
-                        < kScreenLnEps)
-                        continue;
-                    const double w = kWidthSigmas / std::sqrt(gt);
-                    const double lo = std::max(0.0, rstar - w);
-                    const double hi = rstar + w;
-                    const double half = 0.5 * (hi - lo);
-                    const double mid = 0.5 * (hi + lo);
-                    std::fill(acc.begin(), acc.end(), 0.0);
-                    for (int pt = 0; pt < kNRad; ++pt) {
-                        const double r = mid + half * gl.x[pt];
-                        const double wq = half * gl.w[pt];
-                        const double pref =
-                            wq * std::exp(base + (kA + kB) * r - gt * r * r);
-                        scaled_bessel_m(kA * r, lamA_max, MA);
-                        scaled_bessel_m(kB * r, lamB_max, MB);
-                        rpow[0] = std::pow(r, term.n);
-                        for (int qq = 1; qq <= a.l + b.l; ++qq)
-                            rpow[qq] = rpow[qq - 1] * r;
-                        for (std::size_t t = 0; t < trips.size(); ++t)
-                            acc[t] += pref * rpow[trips[t].NN]
-                                      * MA[trips[t].lamA] * MB[trips[t].lamB];
+        const int n_degree = a.l + b.l + 1;
+        auto index = [&](int la, int lb, int n) {
+            return (la * (lamB_max + 1) + lb) * n_degree + n;
+        };
+        auto& table = radial.projector[ch];
+        if (table.empty()) {
+            table.resize((lamA_max + 1) * (lamB_max + 1) * n_degree);
+            // List the radial moments allowed by the angular triangle and
+            // parity rules for any component of this shell pair.
+            std::vector<std::array<int, 3>> moments;
+            auto allowed = [l](int lam, int n) {
+                return n >= std::abs(l - lam) && (l + lam + n) % 2 == 0;
+            };
+            for (int la = 0; la <= lamA_max; ++la)
+                for (int lb = 0; lb <= lamB_max; ++lb)
+                    for (int n = 0; n < n_degree; ++n) {
+                        for (int na = std::max(0, n - b.l);
+                             na <= std::min(a.l, n); ++na) {
+                            if ((aA != 0.0 || na == a.l)
+                                && (aB != 0.0 || n - na == b.l)
+                                && allowed(la, na) && allowed(lb, n - na)) {
+                                moments.push_back({la, lb, n});
+                                break;
+                            }
+                        }
                     }
-                    double s = 0.0;
-                    for (std::size_t t = 0; t < trips.size(); ++t)
-                        s += trips[t].g * acc[t];
-                    val += ca * cb * dcf * kFourPi * kFourPi * s;
+
+            std::vector<double> acc(moments.size());
+            double MA[16], MB[16], rpow[16];
+            for (int p = 0; p < a.n_prim; ++p) {
+                for (int q = 0; q < b.n_prim; ++q) {
+                    const double alpha = a.alpha[p], ca = a.coeff[p];
+                    const double beta = b.alpha[q], cb = b.coeff[q];
+                    const double kA = 2.0 * alpha * aA, kB = 2.0 * beta * aB;
+                    const double base = -alpha * aA * aA - beta * aB * aB;
+                    for (const auto& term : terms) {
+                        std::fill(acc.begin(), acc.end(), 0.0);
+                        const bool active = radial_quadrature(
+                            base, kA + kB, alpha + beta + term.alpha,
+                            [&](double r, double w, double envelope) {
+                            const double pref = w * envelope;
+                            scaled_bessel_m(kA * r, lamA_max, MA);
+                            scaled_bessel_m(kB * r, lamB_max, MB);
+                            rpow[0] = term.n == 2 ? r * r : std::pow(r, term.n);
+                            for (int n = 1; n < n_degree; ++n)
+                                rpow[n] = rpow[n - 1] * r;
+                            for (std::size_t t = 0; t < moments.size(); ++t) {
+                                const auto& [la, lb, n] = moments[t];
+                                acc[t] += pref * rpow[n] * MA[la] * MB[lb];
+                            }
+                        });
+                        if (!active)
+                            continue;
+                        const double scale =
+                            ca * cb * term.coeff * kFourPi * kFourPi;
+                        for (std::size_t t = 0; t < moments.size(); ++t) {
+                            const auto& [la, lb, n] = moments[t];
+                            table[index(la, lb, n)] += scale * acc[t];
+                        }
+                    }
                 }
             }
         }
+        for (const auto& [la, lb, n, g] : trips)
+            val += g * table[index(la, lb, n)];
     }
 
     // ── Type-1: the local channel U_L, applied to all angular momenta ────
     const auto& local = channels.back().terms;
     const auto polyAB = product_monos(polyA, polyB);
     const int NABmax = a.l + b.l;
-    double RadL[8][8]; // [λ][N], λ, N ≤ 2*kMaxL
-    double M1[16], rpow1[16], Yk[8][17];
+    const bool build_local = radial.local.empty();
+    if (build_local)
+        radial.local.resize(a.n_prim * b.n_prim);
+    double M1[16], rpow1[16];
     for (int p = 0; p < a.n_prim; ++p) {
         for (int q = 0; q < b.n_prim; ++q) {
             const double alpha = a.alpha[p], ca = a.coeff[p];
             const double beta = b.alpha[q], cb = b.coeff[q];
-            double kvec[3];
-            for (int d = 0; d < 3; ++d)
-                kvec[d] = 2.0 * (alpha * Ap[d] + beta * Bp[d]);
-            const double kn = std::sqrt(kvec[0] * kvec[0] + kvec[1] * kvec[1]
-                                        + kvec[2] * kvec[2]);
-            double khat[3] = {0.0, 0.0, 1.0};
-            if (kn > 1e-14)
+            auto& entry = radial.local[p * b.n_prim + q];
+            auto& RadL = entry.r;
+            auto& Yk = entry.y;
+            if (build_local) {
+                double kvec[3];
                 for (int d = 0; d < 3; ++d)
-                    khat[d] = kvec[d] / kn;
-            const double base = -alpha * aA * aA - beta * aB * aB;
+                    kvec[d] = 2.0 * (alpha * Ap[d] + beta * Bp[d]);
+                const double kn = std::sqrt(kvec[0] * kvec[0] + kvec[1] * kvec[1]
+                                            + kvec[2] * kvec[2]);
+                double khat[3] = {0.0, 0.0, 1.0};
+                if (kn > 1e-14)
+                    for (int d = 0; d < 3; ++d)
+                        khat[d] = kvec[d] / kn;
+                const double base = -alpha * aA * aA - beta * aB * aB;
 
-            for (int lam = 0; lam <= NABmax; ++lam)
-                for (int N = 0; N <= NABmax; ++N)
-                    RadL[lam][N] = 0.0;
-            bool any = false;
-            for (const auto& term : local) {
-                const double zeta = term.alpha, dcf = term.coeff;
-                const double gt = alpha + beta + zeta;
-                const double rstar = kn / (2.0 * gt);
-                if (base + kn * rstar - gt * rstar * rstar < kScreenLnEps)
-                    continue;
-                any = true;
-                const double w = kWidthSigmas / std::sqrt(gt);
-                const double lo = std::max(0.0, rstar - w);
-                const double hi = rstar + w;
-                const double half = 0.5 * (hi - lo);
-                const double mid = 0.5 * (hi + lo);
-                for (int pt = 0; pt < kNRad; ++pt) {
-                    const double r = mid + half * gl.x[pt];
-                    const double wq = half * gl.w[pt];
-                    const double pref =
-                        wq * dcf * std::exp(base + kn * r - gt * r * r);
-                    scaled_bessel_m(kn * r, NABmax, M1);
-                    rpow1[0] = std::pow(r, term.n);
-                    for (int qq = 1; qq <= NABmax; ++qq)
-                        rpow1[qq] = rpow1[qq - 1] * r;
-                    for (int lam = 0; lam <= NABmax; ++lam) {
-                        const double ml = pref * M1[lam];
-                        for (int N = lam; N <= NABmax; N += 2)
-                            RadL[lam][N] += ml * rpow1[N];
-                    }
+                for (const auto& term : local) {
+                    entry.active |= radial_quadrature(
+                        base, kn, alpha + beta + term.alpha,
+                        [&](double r, double w, double envelope) {
+                        const double pref = w * term.coeff * envelope;
+                        scaled_bessel_m(kn * r, NABmax, M1);
+                        rpow1[0] = term.n == 2 ? r * r : std::pow(r, term.n);
+                        for (int qq = 1; qq <= NABmax; ++qq)
+                            rpow1[qq] = rpow1[qq - 1] * r;
+                        for (int lam = 0; lam <= NABmax; ++lam) {
+                            const double ml = pref * M1[lam];
+                            for (int N = lam; N <= NABmax; N += 2)
+                                RadL[lam][N] += ml * rpow1[N];
+                        }
+                    });
                 }
+                if (entry.active)
+                    for (int lam = 0; lam <= NABmax; ++lam)
+                        for (int mu = 0; mu < 2 * lam + 1; ++mu)
+                            Yk[lam][mu] = eval_harm(harm_[lam][mu], khat);
             }
-            if (!any)
+            if (!entry.active)
                 continue;
-
-            for (int lam = 0; lam <= NABmax; ++lam)
-                for (int mu = 0; mu < 2 * lam + 1; ++mu)
-                    Yk[lam][mu] = eval_harm(harm_[static_cast<std::size_t>(lam)]
-                                                 [static_cast<std::size_t>(mu)],
-                                            khat);
 
             double s = 0.0;
             for (const auto& mo : polyAB) {
@@ -498,15 +563,126 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
     return val;
 }
 
+// Transplanted from PySCF 2.15.1 lib/gto/nr_ecp_deriv.c: _uncontract_bas,
+// _deriv1_cart, _l_down, _l_up (Copyright 2014-2018 The PySCF Developers,
+// Apache-2.0). Licensed under the Apache License, Version 2.0;
+// http://www.apache.org/licenses/LICENSE-2.0 . Unless required by applicable
+// law or agreed to in writing, distributed on an "AS IS" BASIS, WITHOUT
+// WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// Oracle pins and source hashes: tools/pyscf_oracle/pin_gaussian_ecp.py.
+// Unlike PySCF's CINTcommon_fac_sp convention, pair_center consumes raw
+// Cartesian monomials with the ORIGINAL normalized primitive coefficients.
+// Keeping those coefficients on the shifted shells absorbs the oracle's
+// s/p normalization ratios: lower = l_d, upper = -2*alpha. The exponent
+// weighting is applied before contraction, never to a contracted exponent.
+xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id) {
+    const auto& center = centers_.at(center_id);
+    if (bra_derivatives_.empty())
+        bra_derivatives_.resize(centers_.size());
+    if (bra_derivatives_[center_id].size() != 0)
+        return bra_derivatives_[center_id];
+    const int n = static_cast<int>(shells_.size());
+    xt::xtensor<double, 3> ip = xt::zeros<double>({3, n, n});
+    const auto blocks = blocks_from_shells(shells_);
+    for (const auto& A : blocks) {
+        const auto& original = shells_[A.ao_start];
+        if (A.l > kMaxLOrbital)
+            throw std::invalid_argument("EcpIntegrals derivative: orbital l > f");
+        std::vector<double> weighted(original.n_prim);
+        for (int p = 0; p < original.n_prim; ++p)
+            weighted[p] = -2.0 * original.alpha[p] * original.coeff[p];
+        int powers[kMaxNCart][3];
+        fill_cart_comps(A.l, powers);
+        for (int shift : {1, -1}) {
+            if (A.l + shift < 0)
+                continue;
+            native::Shell raised = original;
+            raised.l += shift;
+            if (shift == 1)
+                raised.coeff = weighted.data();
+            int shifted[kMaxNCart][3];
+            fill_cart_comps(raised.l, shifted);
+            // _l_up/_l_down component mapping is independent of ket AO.
+            struct Lane { int ia, d; double factor; };
+            std::vector<std::vector<Lane>> lanes(n_cart_of(raised.l));
+            for (int c = 0; c < n_cart_of(raised.l); ++c)
+                for (int ia = 0; ia < A.n_cart; ++ia)
+                    for (int d = 0; d < 3; ++d) {
+                        bool match = true;
+                        for (int e = 0; e < 3; ++e)
+                            match &= shifted[c][e] == powers[ia][e]
+                                                      + (e == d ? shift : 0);
+                        if (match)
+                            lanes[c].push_back({ia, d,
+                                shift == 1 ? 1.0 : double(powers[ia][d])});
+                    }
+            for (const auto& B : blocks) {
+                BlockRadials radial;
+                for (int c = 0; c < n_cart_of(raised.l); ++c) {
+                    raised.cart = c;
+                    for (int jb = 0; jb < B.n_cart; ++jb) {
+                        const int j = B.ao_start + jb;
+                        const double v = pair_center(raised, shells_[j], center, radial);
+                        for (const auto& lane : lanes[c])
+                            ip(lane.d, A.ao_start + lane.ia, j) += lane.factor * v;
+                    }
+                }
+            }
+        }
+    }
+    bra_derivatives_[center_id] = ip;
+    return ip;
+}
+
+xt::xtensor<double, 4>
+EcpIntegrals::nuclear_derivative(int natm, const std::vector<int>& atom_of) {
+    const int n = static_cast<int>(shells_.size());
+    if (atom_of.size() != shells_.size())
+        throw std::invalid_argument("EcpIntegrals: AO ownership size mismatch");
+    for (int a : atom_of)
+        if (a < 0 || a >= natm)
+            throw std::invalid_argument("EcpIntegrals: missing AO atom ownership");
+    for (const auto& c : centers_)
+        if (c.atom < 0 || c.atom >= natm)
+            throw std::invalid_argument("EcpIntegrals: missing ECP atom ownership");
+    xt::xtensor<double, 4> du = xt::zeros<double>({natm, 3, n, n});
+    // PySCF 2.15.1 grad/rhf.py get_hcore/hcore_generator, Apache-2.0,
+    // Copyright 2014-2020 The PySCF Developers: -ipnuc on owned bra rows,
+    // +iprinv for the ECP atom, then add the ket transpose. This includes
+    // center motion by translation, independently for every ECP center.
+    for (std::size_t c = 0; c < centers_.size(); ++c) {
+        const auto ip = bra_derivative(c);
+        const int owner = centers_[c].atom;
+        for (int d = 0; d < 3; ++d)
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j) {
+                    du(atom_of[i], d, i, j) -= ip(d, i, j);
+                    du(atom_of[j], d, i, j) -= ip(d, j, i);
+                    du(owner, d, i, j) += ip(d, i, j) + ip(d, j, i);
+                }
+    }
+    return du;
+}
+
 xt::xtensor<double, 2> EcpIntegrals::matrix() {
     const int n = static_cast<int>(shells_.size());
     xt::xtensor<double, 2> U = xt::zeros<double>({n, n});
+    const auto blocks = blocks_from_shells(shells_);
     for (const auto& center : centers_) {
-        for (int i = 0; i < n; ++i) {
-            for (int j = 0; j <= i; ++j) {
-                U(i, j) +=
-                    pair_center(shells_[static_cast<std::size_t>(i)],
-                                shells_[static_cast<std::size_t>(j)], center);
+        for (std::size_t a = 0; a < blocks.size(); ++a) {
+            const auto& A = blocks[a];
+            for (std::size_t b = 0; b <= a; ++b) {
+                const auto& B = blocks[b];
+                BlockRadials radial;
+                for (int ia = 0; ia < A.n_cart; ++ia) {
+                    const int i = A.ao_start + ia;
+                    for (int ib = 0; ib < B.n_cart; ++ib) {
+                        const int j = B.ao_start + ib;
+                        if (j <= i)
+                            U(i, j) += pair_center(shells_[i], shells_[j],
+                                                   center, radial);
+                    }
+                }
             }
         }
     }

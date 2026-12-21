@@ -40,7 +40,20 @@ class ExactJK {
 
     /// Contract every request in one integral pass. Inputs and outputs are in
     /// the working AO basis, including spherical AOs.
-    void compute(std::span<const JKRequest> requests) const;
+    // Opt-in diagnostic counters for the complete-call benchmark, never SCF
+    // timing policy. Worker seconds are summed across the observed OMP team.
+    struct Profile {
+        double density_s = 0, bounds_s = 0, reorder_s = 0;
+        double workspace_s = 0, scheduling_s = 0;
+        double tile_worker_s = 0, flush_worker_s = 0;
+        double integral_worker_s = 0, digest_worker_s = 0;
+        double worker_s = 0, reduction_s = 0, output_s = 0;
+        std::size_t candidates = 0, accepted = 0;
+        std::size_t block_candidates = 0, block_accepted = 0, flushes = 0;
+        int threads = 1;
+    };
+    void compute(std::span<const JKRequest> requests,
+                 Profile* profile = nullptr) const;
     /// Single-density J and K (both built, unit exchange scale).
     void compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const;
 
@@ -70,6 +83,41 @@ class ExactJK {
         double k_scale = 1.0;
         bool valid = false;
     };
+
+    // PySCF 2.15.1 lib/vhf/nr_direct.c JKArray, Apache-2.0. A worker
+    // retains at most 16 output tiles per family, independent of molecular n².
+    struct Tiles {
+        std::vector<int> offsets, keys;
+        std::vector<double> data;
+        std::size_t used = 0;
+        int channels = 0;
+        void configure(int blocks, int m, std::size_t max_area);
+        void flush(std::vector<double>& output, const std::vector<int>& ao,
+                   int n, Profile* profile);
+        void locate(std::span<const int> needed, std::vector<double>& output,
+                    const std::vector<int>& ao, int n, Profile* profile);
+    };
+    struct Worker {
+        Tiles j, k;
+        std::vector<double> integral, coulomb;
+    };
+    struct PairBucket {
+        int a, b;
+        double schwarz = 0;
+        std::vector<int> pairs;
+    };
+    void prepare_direct();
+    void compute_direct(std::span<const JKRequest> requests,
+                        const std::vector<const double*>& pj,
+                        const std::vector<const double*>& pk,
+                        Profile* profile) const;
+    std::vector<int> block_ao_, shell_block_;
+    std::vector<std::size_t> density_offsets_;
+    std::vector<PairBucket> pair_buckets_;
+    mutable std::vector<Worker> workers_;
+    mutable std::vector<double> tiled_pj_, tiled_pk_, direct_j_, direct_k_;
+    mutable std::vector<double> shell_dj_, shell_dk_, block_dj_, block_dk_;
+    mutable std::vector<std::array<int, 2>> direct_tasks_;
 
     int n_ = 0;
     double omega_ = 0.0;

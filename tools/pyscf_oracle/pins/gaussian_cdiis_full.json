@@ -1,0 +1,183 @@
+{
+  "pyscf": "2.15.1",
+  "threads": 16,
+  "source_sha256": {
+    "scf/diis.py": "634e25c42f8d3a22c36cccbe4e4ae717256d95db8d4cd4696f121adfddca00ff",
+    "lib/diis.py": "ccb9fdd8219047cb2dda449cd4c3e3ed2a2a1821e58602619bc821bf181d5a3c",
+    "scf/hf.py": "2bd6632044aeb5a4dce289d98122a29eac6cb61f1960f3b799a28110a0c38738",
+    "scf/uhf.py": "c915f61e849ec9fa6b44e8e12ec9d22782b1ec6370eb6903477836fd3a238ce9"
+  },
+  "frozen_input_sha256": "9230814c3bc47e58fd1058b82541a07d7dda9247b3d54cfd5bb7b11564d0514e",
+  "pin_sha256": "4376e55206bc074b7c022ae15f7ab706d5fc1ff0db40ce192b6422b927e4ff29",
+  "units": "Hartree; density/overlap dimensionless",
+  "ordering": "matrices column-major; errors A.T-A; physical slots 0..count-1; H border first, positive ones",
+  "coefficients": "captured from the unmodified extrapolate RETURN-frame, no second solver",
+  "depth_one": "PySCF space=1 rollback=0 raises KeyError on second update; repeated depth-one uses rollback=1",
+  "source_license": "Apache-2.0; Copyright 2014-2020 The PySCF Developers",
+  "records": [
+    {
+      "name": "water",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "water_cation_rect",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "B_Br_I",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "iodomethane",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "spice_135046734_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "spice_103147721_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "spice_85856655_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    }
+  ],
+  "storage": {
+    "codec": "zstd",
+    "parts": [
+      {
+        "file": "gaussian_cdiis_full.bin.zst.00",
+        "bytes": 268435456,
+        "sha256": "daa733d430117a00da4b04dd1e38e3d21783ca9ba25bc7b61514b8c6d722368d"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.01",
+        "bytes": 268435456,
+        "sha256": "296ee006a7c68f3f596a23140ea814fe6a481a05e90919b8479e723f4850529d"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.02",
+        "bytes": 268435456,
+        "sha256": "36df886871b5e55566d6c6be896f46afdfe869499f31a7823da630c29fb68b4b"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.03",
+        "bytes": 268435456,
+        "sha256": "e3757c653d49cc61a8d7646aa8cce085cffea6307f52082df1cfe75a668d8941"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.04",
+        "bytes": 268435456,
+        "sha256": "2184015bb3f533f3c38ea1bbc538d1dea1535b66aa26d58268f425e6d63c12b0"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.05",
+        "bytes": 268435456,
+        "sha256": "3d2f2f244d7712be86c7fbae6009e6d234ab9ed6228b1ccd45d6562ef82b0434"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.06",
+        "bytes": 268435456,
+        "sha256": "eb8cf929d9119cffaa3a386269713a893f77190b1fe9079aed4151dc1fdc52c4"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.07",
+        "bytes": 268435456,
+        "sha256": "ead65f8c1e378a6f4290bfbfc68173c17c2c43258b8e52541c6078a4be0fa574"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.08",
+        "bytes": 268435456,
+        "sha256": "287a54bc7e7d6aa4f47af43a00eb91c76bc9d8d323fe6f401e327fb4e01c6d5e"
+      },
+      {
+        "file": "gaussian_cdiis_full.bin.zst.09",
+        "bytes": 128143449,
+        "sha256": "6bc2a40e6c9482f1ef074229ce336607fa65c3da7a7d8c93b811d2607b866ecb"
+      }
+    ],
+    "uncompressed_bytes": 2758467552,
+    "uncompressed_sha256": "4376e55206bc074b7c022ae15f7ab706d5fc1ff0db40ce192b6422b927e4ff29"
+  },
+  "retained_from": "gaussian-cdiis-verify-cpu-timing.pins.bin; independent 2026-11-23 verification before execution changes",
+  "geometry_source": "tools/pyscf_oracle/inputs/gaussian_cdiis_molecules.json; complete supplied S/X/Pa/Pb/Fa/Fb embedded in binary"
+}

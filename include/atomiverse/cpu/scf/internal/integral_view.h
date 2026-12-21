@@ -58,10 +58,15 @@ struct IntegralView {
     const std::vector<native::Atom>& atoms;
     const std::vector<native::Shell>& shells;
     const std::vector<std::vector<double>>& shell_data;
+    const std::vector<int>& shell_atom;
 
     int n_occ() const { return n_electrons / 2; }
     bool spherical() const { return c2s.size() > 0; }
     int n_ao_cart() const { return spherical() ? n_basis_cart : n_basis; }
+
+    /// @brief Atom descriptors for XC grids, with elemental Z restored on ECP centers.
+    /// @return Atoms in the integral workspace's order, with positions in Bohr.
+    [[nodiscard]] std::vector<native::Atom> elemental_atoms() const;
 
     /// @brief Fused G = J − ½K (RHF stored-ERI path). Requires non-empty ERI.
     void coulomb_exchange_fused(const RealMatrix& P_total, RealMatrix& G) const;

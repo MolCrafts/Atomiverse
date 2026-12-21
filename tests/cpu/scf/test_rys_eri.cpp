@@ -1065,4 +1065,232 @@ TEST(RysEri, RysEriErfBlockDerivRejectsInvalidParameters) {
             std::invalid_argument);
 }
 
+
+// ── Independent offline PySCF/libcint pins (def2-TZVPPD, full and erf) ──────
+// No SCF, runtime oracle or timing.
+#include "atomiverse/cpu/scf/internal/cart2sph.h"
+#include "data/gaussian_erf_eri_pins.h"
+#include "pins/erf_molecular.h"
+#include "pins/eri_derivative_long.h"
+#include "../../../tools/pyscf_oracle/pins/eri_derivative_fixture.h"
+#include <iomanip>
+#include <sstream>
+
+namespace erf_pins_test {
+using namespace ATV::cpu::scf;
+
+void check(bool spherical) {
+    const internal::CartToSph transform;
+    int counts[2][2] = {};
+    for (const auto& pin : gaussian_erf_pins::pins) {
+        if (pin.spherical != spherical)
+            continue;
+        native::ShellBlock sh[4];
+        int dims[4];
+        for (int a = 0; a < 4; ++a) {
+            const auto& s = gaussian_erf_pins::shells[pin.sh[a]];
+            sh[a] = {static_cast<int>(s.alpha.size()), s.alpha.data(),
+                     s.coeff.data(), {s.xyz[0], s.xyz[1], s.xyz[2]},
+                     s.l, (s.l + 1) * (s.l + 2) / 2, 0};
+            dims[a] = sh[a].n_cart;
+        }
+        std::vector<double> block(dims[0] * dims[1] * dims[2] * dims[3], 0.);
+        native::rys_eri_erf_block(sh[0], sh[1], sh[2], sh[3], pin.omega,
+                                  block.data());
+        if (spherical) {
+            // Apply one index at a time, independently of production ERI assembly.
+            for (int axis = 0; axis < 4; ++axis) {
+                const auto& t = transform.matrix(sh[axis].l);
+                int before = 1, after = 1;
+                for (int i = 0; i < axis; ++i)
+                    before *= dims[i];
+                for (int i = axis + 1; i < 4; ++i)
+                    after *= dims[i];
+                const int ns = 2 * sh[axis].l + 1;
+                std::vector<double> next(before * ns * after, 0.);
+                for (int b = 0; b < before; ++b)
+                    for (int s = 0; s < ns; ++s)
+                        for (int c = 0; c < dims[axis]; ++c)
+                            for (int k = 0; k < after; ++k)
+                                next[(b * ns + s) * after + k] +=
+                                    t(c, s) * block[(b * dims[axis] + c) * after + k];
+                block = std::move(next);
+                dims[axis] = ns;
+            }
+        }
+        ASSERT_EQ(block.size(), pin.values.size());
+        double worst = 0.;
+        for (size_t i = 0; i < block.size(); ++i) {
+            ASSERT_TRUE(std::isfinite(block[i]));
+            worst = std::max(worst, std::abs(block[i] - pin.values[i]));
+        }
+        const int molecule = pin.molecule[0] == 'H' ? 0 : 1;
+        const int op = pin.omega == 0 ? 0 : 1;
+        ++counts[molecule][op];
+        EXPECT_LE(worst, 1e-8)
+            << pin.molecule << " omega=" << pin.omega << " shells="
+            << pin.sh[0] << ',' << pin.sh[1] << ',' << pin.sh[2] << ',' << pin.sh[3];
+    }
+    for (int m = 0; m < 2; ++m) {
+        for (int o = 0; o < 2; ++o) {
+            EXPECT_EQ(counts[m][o], m == 0 ? 64 : 75);
+        }
+    }
+}
+
+} // namespace erf_pins_test
+
+TEST(RysEri, ErfBlockRejectsInvalidOmega) {
+    const auto& s = gaussian_erf_pins::shells.front();
+    const native::ShellBlock sh{static_cast<int>(s.alpha.size()), s.alpha.data(),
+        s.coeff.data(), {s.xyz[0], s.xyz[1], s.xyz[2]}, 0, 1, 0};
+    double out = 0.;
+    for (double omega : {-0.3, std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_THROW(native::rys_eri_erf_block(sh, sh, sh, sh, omega, &out),
+                     std::invalid_argument);
+        EXPECT_EQ(out, 0.);
+    }
+}
+
+TEST(RysEri, ErfBlockMatchesLibcintDef2TZVPPDCartesian) { erf_pins_test::check(false); }
+TEST(RysEri, ErfBlockMatchesLibcintDef2TZVPPDSpherical) { erf_pins_test::check(true); }
+
+
+namespace erf_deriv_test {
+using namespace ATV::cpu::scf;
+using namespace ATV::cpu::scf::native;
+const std::vector<eri_derivative_fixture::Case>& derivative_cases() {
+    static const auto cases = eri_derivative_fixture::read();
+    return cases;
+}
+} // namespace erf_deriv_test
+
+TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint) {
+    const internal::CartToSph transform;
+    double worst = 0.0;
+    for (const auto& pin : erf_molecular_pins::blocks) {
+        SCOPED_TRACE(pin.name);
+        SCOPED_TRACE(pin.omega);
+        std::array<native::ShellBlock, 4> shells{};
+        std::array<int, 4> dims{};
+        int size = 1;
+        for (int axis = 0; axis < 4; ++axis) {
+            const auto& source = pin.shells[axis];
+            auto& shell = shells[axis];
+            shell.l = source.l;
+            shell.n_cart = (source.l + 1) * (source.l + 2) / 2;
+            shell.n_prim = static_cast<int>(source.alpha.size());
+            shell.alpha = source.alpha.data();
+            shell.coeff = source.coeff.data();
+            for (int k = 0; k < 3; ++k) shell.center[k] = source.xyz[k];
+            dims[axis] = shell.n_cart;
+            size *= shell.n_cart;
+        }
+        std::vector<double> values(size);
+        native::rys_eri_erf_block(shells[0], shells[1], shells[2], shells[3],
+                                  pin.omega, values.data());
+        // Reused primitive-pair storage must refresh its geometry and seeds
+        // after changing the operator, including the bare/erf identity path.
+        std::vector<double> reused(size);
+        native::rys_eri_erf_block(shells[0], shells[1], shells[2], shells[3],
+                                  pin.omega == 0.0 ? 0.3 : 0.0, reused.data());
+        std::fill(reused.begin(), reused.end(), 0.0);
+        native::rys_eri_erf_block(shells[0], shells[1], shells[2], shells[3],
+                                  pin.omega, reused.data());
+        for (int i = 0; i < size; ++i)
+            EXPECT_DOUBLE_EQ(values[i], reused[i]);
+        // Contract one tensor axis at a time: bounded shell-local workspace.
+        for (int axis = 0; axis < 4; ++axis) {
+            int before = 1, after = 1;
+            for (int k = 0; k < axis; ++k) before *= dims[k];
+            for (int k = axis + 1; k < 4; ++k) after *= dims[k];
+            const int nc = dims[axis], ns = 2 * shells[axis].l + 1;
+            const auto& matrix = transform.matrix(shells[axis].l);
+            std::vector<double> next(before * ns * after, 0.0);
+            for (int i = 0; i < before; ++i)
+                for (int s = 0; s < ns; ++s)
+                    for (int j = 0; j < after; ++j)
+                        for (int c = 0; c < nc; ++c)
+                            next[(i * ns + s) * after + j] +=
+                                matrix(c, s) * values[(i * nc + c) * after + j];
+            values = std::move(next);
+            dims[axis] = ns;
+        }
+        ASSERT_EQ(values.size(), pin.values.size());
+        double block_error = 0.0;
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            ASSERT_TRUE(std::isfinite(values[i])) << i;
+            block_error = std::max(block_error, std::abs(values[i] - pin.values[i]));
+        }
+        worst = std::max(worst, block_error);
+        EXPECT_LE(block_error, 1e-8);
+    }
+    std::ostringstream measured;
+    measured << std::scientific << std::setprecision(16) << worst;
+    RecordProperty("max_abs_error_hartree", measured.str());
+}
+
+
+TEST(RysEri, ErfBlockDerivMatchesLibcintAllCenters) {
+    using namespace erf_deriv_test;
+    for (const auto& c : derivative_cases())
+        for (const auto& pin : c.blocks) {
+            SCOPED_TRACE(c.name);
+            auto s = c.descriptors();
+            const auto& q = pin.ids;
+            const size_t n = pin.values.size() / 12;
+            std::vector<double> sum(3 * n), out(3 * n);
+            for (int dc = 0; dc < 4; ++dc) {
+                std::fill(out.begin(), out.end(), 0.);
+                rys_eri_erf_block_deriv(s[q[0]], s[q[1]], s[q[2]], s[q[3]], dc,
+                                        pin.omega, out.data());
+                for (size_t i = 0; i < out.size(); ++i) {
+                    ASSERT_TRUE(std::isfinite(out[i]));
+                    ASSERT_NEAR(out[i], pin.values[dc * 3 * n + i], 3e-6)
+                        << dc << ":" << i;
+                    sum[i] += out[i];
+                }
+                // Reused canonical/permutation scratch retains accumulation semantics.
+                rys_eri_erf_block_deriv(s[q[0]], s[q[1]], s[q[2]], s[q[3]], dc,
+                                        pin.omega, out.data());
+                for (size_t i = 0; i < out.size(); ++i)
+                    ASSERT_NEAR(out[i], 2 * pin.values[dc * 3 * n + i], 6e-6)
+                        << dc << ":" << i;
+            }
+            for (double v : sum)
+                EXPECT_NEAR(v, 0., 1e-10);
+        }
+}
+
+
+TEST(RysEri, ErfBlockDerivLongContractionsVsLibcint) {
+    using namespace ATV::cpu::scf::native;
+    using namespace eri_derivative_long;
+    ShellBlock s[4];
+    for (int i = 0; i < 4; ++i)
+        s[i] = {9, alpha, coeff, {xyz[i][0], xyz[i][1], xyz[i][2]}, 0, 1, i};
+    for (int op = 0; op < 2; ++op) {
+        double value = 0.;
+        rys_eri_erf_block(s[0], s[1], s[2], s[3], op ? .3 : 0., &value);
+        ASSERT_TRUE(std::isfinite(value));
+        EXPECT_NEAR(value, values[op], 1e-8);
+        std::array<double, 3> sum{};
+        for (int dc = 0; dc < 4; ++dc) {
+            std::array<double, 3> out{};
+            rys_eri_erf_block_deriv(s[0], s[1], s[2], s[3], dc, op ? .3 : 0.,
+                                    out.data());
+            for (int ax = 0; ax < 3; ++ax) {
+                ASSERT_TRUE(std::isfinite(out[ax]));
+                EXPECT_NEAR(out[ax], derivatives[op][dc][ax], 3e-6);
+                sum[ax] += out[ax];
+            }
+        }
+        for (double v : sum)
+            EXPECT_NEAR(v, 0., 1e-10);
+    }
+}
+
+
+
 #endif // ATV_HAS_HF

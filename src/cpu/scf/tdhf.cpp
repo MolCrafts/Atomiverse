@@ -743,10 +743,11 @@ ExcitedStatesResult TDA<RKS>::run(int n_states,
     // Head-Gordon 2005; pyscf.tdscf.rks.TDA):
     //   ¹A = δε + 2(ia|jb) − α_hf (ij|ab) + (ia|f_αα+f_αβ|jb)
     //   ³A = δε            − α_hf (ij|ab) + (ia|f_αα−f_αβ|jb)
+    const auto grid_atoms = pack.elemental_atoms();
     const MolecularGrid grid =
         mf.fixed_grid ? *mf.fixed_grid
-                      : MolecularGrid(pack.atoms.data(),
-                                      static_cast<int>(pack.atoms.size()),
+                      : MolecularGrid(grid_atoms.data(),
+                                      static_cast<int>(grid_atoms.size()),
                                       mf.grid_level, mf.n_radial, mf.n_angular);
     const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
     const internal::TDHFPack solver{hessian, ch, alpha_hf, &fxc};
@@ -773,10 +774,11 @@ ExcitedStatesResult TDDFT<RKS>::run(int n_states,
 
     // Full Casida A/B with exact-exchange fraction α_hf and the adiabatic
     // kernel on both A and B (pyscf.tdscf.rks.TDDFT).
+    const auto grid_atoms = pack.elemental_atoms();
     const MolecularGrid grid =
         mf.fixed_grid ? *mf.fixed_grid
-                      : MolecularGrid(pack.atoms.data(),
-                                      static_cast<int>(pack.atoms.size()),
+                      : MolecularGrid(grid_atoms.data(),
+                                      static_cast<int>(grid_atoms.size()),
                                       mf.grid_level, mf.n_radial, mf.n_angular);
     const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
     const internal::TDHFPack solver{hessian, ch, alpha_hf, &fxc};
@@ -1212,8 +1214,9 @@ UksLsdaCasidaWork build_uks_lsda_casida_A(const SlaterDeterminant& det,
         throw std::runtime_error(
             std::string(tag)
             + ": internal::IntegralWorkspace has no shells (no fallback)");
-    const MolecularGrid grid(pack.atoms.data(),
-                             static_cast<int>(pack.atoms.size()), grid_level,
+    const auto grid_atoms = pack.elemental_atoms();
+    const MolecularGrid grid(grid_atoms.data(),
+                             static_cast<int>(grid_atoms.size()), grid_level,
                              n_radial, n_angular);
 
     RealMatrix Pa = det.density(Spin::alpha);

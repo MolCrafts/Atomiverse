@@ -186,3 +186,185 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel) {
     EXPECT_NEAR(U(1, 13), 0.0, tol);                    // parity zeros
     EXPECT_NEAR(U(2, 7), 0.0, tol);
 }
+
+// ── Analytic ECP integrals and nuclear derivatives vs checked-in PySCF pins ──
+// Cartesian/spherical local and nonlocal energies, spatial bra derivatives,
+// atom-resolved nuclear derivatives and fixed-density contractions. No SCF.
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
+#include "../../../../tools/pyscf_oracle/gaussian_ecp_pins.h"
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+
+using cpu::scf::BasisSet;
+using cpu::scf::internal::IntegralWorkspace;
+
+namespace {
+void check_ecp_pins(const gaussian_ecp_pins::Case& pin) {
+    cpu::Frame frame(pin.natm);
+    for (int a = 0; a < pin.natm; ++a) {
+        frame.span(kAtom_atomic_number)[a] = pin.z[a];
+        frame.span(kAtom_x)[a] = units::convert(pin.xyz[3*a], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_y)[a] = units::convert(pin.xyz[3*a+1], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_z)[a] = units::convert(pin.xyz[3*a+2], units::Length::Bohr, units::Length::Angstrom);
+    }
+    cpu::scf::AtomList atoms(frame);
+    const auto centers = atoms.apply_ecp("def2-ECP");
+    const cpu::scf::ShellList shells(atoms, BasisSet::Def2TZVPPD);
+    ASSERT_EQ(shells.n_basis, pin.ncart);
+    ASSERT_EQ(centers.size(), 1);
+    EXPECT_EQ(centers[0].atom, pin.center);
+    EXPECT_EQ(atoms.n_electrons, pin.natm == 1 ? 25 : 34);
+    EXPECT_EQ(atoms.atoms[pin.center].Z, 25);
+    xt::xtensor<double, 2> c2s;
+    const auto overlap = IntegralWorkspace::overlap(shells, &c2s);
+    ASSERT_EQ(c2s.shape(1), pin.nsph);
+    const auto ct = xt::transpose(c2s);
+    for (int part = 0; part < 3; ++part) {
+        auto potential = *centers[0].ecp;
+        if (part == 1)
+            potential.channels = {potential.channels.back()};
+        if (part == 2)
+            potential.channels.back().terms.clear();
+        auto selected = centers;
+        selected[0].ecp = &potential;
+        cpu::scf::internal::EcpIntegrals engine(shells.shells, selected);
+        const auto matrix = engine.matrix();
+        const auto ip = engine.bra_derivative(0);
+        const auto du = engine.nuclear_derivative(pin.natm, shells.atom_of);
+        xt::xtensor<double, 2> sph = xt::linalg::dot(ct, xt::linalg::dot(matrix,c2s));
+        xt::xtensor<double, 3> ips = xt::zeros<double>({3,pin.nsph,pin.nsph});
+        xt::xtensor<double, 4> dus = xt::zeros<double>({pin.natm,3,pin.nsph,pin.nsph});
+        for (int d = 0; d < 3; ++d) {
+            xt::xtensor<double,2> block = xt::view(ip,d,xt::all(),xt::all());
+            xt::view(ips,d,xt::all(),xt::all()) = xt::linalg::dot(ct,xt::linalg::dot(block,c2s));
+            for (int a = 0; a < pin.natm; ++a) {
+                block = xt::view(du,a,d,xt::all(),xt::all());
+                xt::view(dus,a,d,xt::all(),xt::all()) = xt::linalg::dot(ct,xt::linalg::dot(block,c2s));
+            }
+        }
+        double energy_error = 0, derivative_error = 0;
+        for (bool spherical : {false,true}) {
+            const auto* entries = spherical ? pin.sph : pin.cart;
+            const int count = spherical ? pin.n_sph_entries : pin.n_cart_entries;
+            for (int k = 0; k < count; ++k) {
+                const auto& e = entries[k];
+                if (e.part != part) continue;
+                double value;
+                if (e.d == -1) value = spherical ? sph(e.i,e.j) : matrix(e.i,e.j);
+                else if (e.d < 3) value = spherical ? ips(e.d,e.i,e.j) : ip(e.d,e.i,e.j);
+                else {
+                    const int a=(e.d-3)/3, d=(e.d-3)%3;
+                    value = spherical ? dus(a,d,e.i,e.j) : du(a,d,e.i,e.j);
+                }
+                ASSERT_TRUE(std::isfinite(value));
+                auto& err = e.d == -1 ? energy_error : derivative_error;
+                err = std::max(err,std::abs(value-e.value));
+            }
+            const int n = spherical ? pin.nsph : pin.ncart;
+            const double* density = spherical ? pin.density_sph : pin.density_cart;
+            for (int a = 0; a < pin.natm; ++a)
+                for (int d = 0; d < 3; ++d) {
+                    double contraction = 0;
+                    for (int i = 0; i < n; ++i)
+                        for (int j = 0; j < n; ++j)
+                            contraction += density[i*n+j] * (spherical ? dus(a,d,i,j) : du(a,d,i,j));
+                    EXPECT_NEAR(contraction,pin.gradient[(part*pin.natm+a)*3+d],3e-6)
+                        << "part=" << part << " atom=" << a << " axis=" << d;
+                }
+        }
+        EXPECT_LE(energy_error,1e-8) << "part=" << part;
+        EXPECT_LE(derivative_error,3e-6) << "part=" << part;
+        const auto measured = [](double x) {
+            std::ostringstream os;
+            os << std::scientific << std::setprecision(17) << x;
+            return os.str();
+        };
+        ::testing::Test::RecordProperty("energy_error_part_"+std::to_string(part),measured(energy_error));
+        ::testing::Test::RecordProperty("derivative_error_part_"+std::to_string(part),measured(derivative_error));
+        for (int d=0; d<3; ++d)
+            for (int i=0; i<pin.ncart; ++i)
+                for (int j=0; j<pin.ncart; ++j) {
+                    double sum=0;
+                    for (int a=0; a<pin.natm; ++a) sum+=du(a,d,i,j);
+                    ASSERT_NEAR(sum,0,1e-12);
+                }
+    }
+}
+}
+
+TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFMethylIodidePins) {
+    check_ecp_pins(gaussian_ecp_pins::cases[0]);
+}
+TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFOpenShellIodinePins) {
+    check_ecp_pins(gaussian_ecp_pins::cases[1]);
+}
+
+TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners) {
+    // The production basis builder must preserve identity even when the
+    // coordinates coincide; exercise its copy/move ownership too.
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = 53;
+    frame.span(kAtom_atomic_number)[1] = 53;
+    cpu::scf::AtomList atoms(frame);
+    const auto real_centers = atoms.apply_ecp("def2-ECP");
+    ASSERT_EQ(real_centers.size(), 2);
+    EXPECT_EQ(real_centers[0].atom, 0);
+    EXPECT_EQ(real_centers[1].atom, 1);
+    const cpu::scf::ShellList original(atoms, BasisSet::Def2TZVPPD);
+    auto copied = original;
+    const auto moved = std::move(copied);
+    ASSERT_EQ(moved.atom_of.size(), original.shells.size());
+    ASSERT_EQ(moved.atom_of.size() % 2, 0);
+    for (std::size_t i = 0; i < moved.atom_of.size(); ++i)
+        EXPECT_EQ(moved.atom_of[i], i < moved.atom_of.size()/2 ? 0 : 1);
+
+    const double alpha=0.7, coeff=1.0;
+    std::vector<cpu::scf::native::Shell> shells(2);
+    for (int i=0;i<2;++i) {
+        shells[i] = {1,&alpha,&coeff,{0.3,-0.2,0.1},0,0};
+    }
+    cpu::scf::basis_data::AtomEcp potential;
+    potential.n_core=0;
+    potential.channels={ {0,{{2,1.2,0.7}}}, {-1,{{2,0.9,-0.4}}} };
+    const std::vector<cpu::scf::internal::EcpCenter> centers={{{-0.4,0.6,0.2},&potential,2}};
+    cpu::scf::internal::EcpIntegrals ecp(shells,centers);
+    std::vector<int> owners{0,1};
+    const auto du=ecp.nuclear_derivative(3, owners);
+    const auto ip=ecp.bra_derivative(0);
+    // Both call orders reuse the same derivative workspace. Returned values
+    // own their storage, so a consumer cannot corrupt subsequent assembly.
+    auto returned = ecp.bra_derivative(0);
+    returned.fill(0.0);
+    const auto repeated = ecp.nuclear_derivative(3, owners);
+    EXPECT_EQ(xt::amax(xt::abs(repeated - du))(), 0.0);
+    EXPECT_GT(std::abs(ip(0,0,0)),1e-5);
+    EXPECT_NEAR(du(0,0,0,1),-ip(0,0,1),1e-13);
+    EXPECT_NEAR(du(1,0,0,1),-ip(0,1,0),1e-13);
+    EXPECT_NEAR(du(0,0,0,0),-2*ip(0,0,0),1e-13);
+    EXPECT_DOUBLE_EQ(du(1,0,0,0),0);
+    owners[0]=-1;
+    EXPECT_THROW(ecp.nuclear_derivative(3, owners),std::invalid_argument);
+    owners[0]=0;
+    auto invalid_centers=centers;
+    invalid_centers[0].atom=-1;
+    cpu::scf::internal::EcpIntegrals invalid(shells,invalid_centers);
+    EXPECT_THROW(invalid.nuclear_derivative(3,owners),std::invalid_argument);
+
+    // Two selected ECP centers at the same position still have separate
+    // nuclear owners. ipnuc sums both potentials; iprinv selects only one.
+    auto two_centers=centers;
+    two_centers.push_back(centers[0]);
+    two_centers[1].atom=1;
+    cpu::scf::internal::EcpIntegrals combined(shells,two_centers);
+    cpu::scf::internal::EcpIntegrals second(shells,{two_centers[1]});
+    const auto both=combined.nuclear_derivative(3,owners);
+    const xt::xtensor<double,4> separate=
+        ecp.nuclear_derivative(3,owners)+second.nuclear_derivative(3,owners);
+    EXPECT_LT(xt::amax(xt::abs(both-separate))(),1e-13);
+}

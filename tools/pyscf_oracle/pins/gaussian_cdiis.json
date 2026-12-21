@@ -1,0 +1,348 @@
+{
+  "pyscf": "2.15.1",
+  "threads": 16,
+  "source_sha256": {
+    "scf/diis.py": "634e25c42f8d3a22c36cccbe4e4ae717256d95db8d4cd4696f121adfddca00ff",
+    "lib/diis.py": "ccb9fdd8219047cb2dda449cd4c3e3ed2a2a1821e58602619bc821bf181d5a3c",
+    "scf/hf.py": "2bd6632044aeb5a4dce289d98122a29eac6cb61f1960f3b799a28110a0c38738",
+    "scf/uhf.py": "c915f61e849ec9fa6b44e8e12ec9d22782b1ec6370eb6903477836fd3a238ce9"
+  },
+  "frozen_input_sha256": "3a8cf418c7b85efdcdd5c83bd1279c6718981f67268922b4d3b5e6e58a4686aa",
+  "pin_sha256": "43387620868b537d4f745f2833ef2150068ca676f5d6ad4fb3009a2e342d1646",
+  "units": "Hartree; density/overlap dimensionless",
+  "ordering": "matrices column-major; errors A.T-A; physical slots 0..count-1; H border first, positive ones",
+  "coefficients": "captured from the unmodified extrapolate RETURN-frame, no second solver",
+  "depth_one": "PySCF space=1 rollback=0 raises KeyError on second update; repeated depth-one uses rollback=1",
+  "source_license": "Apache-2.0; Copyright 2014-2020 The PySCF Developers",
+  "records": [
+    {
+      "name": "restricted",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "coupled",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "empty_beta",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "empty_alpha",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "shared",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "rectangular",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "ao",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "depth_one",
+      "projected": [
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "wrap_eight",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "rollback",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "start_reset_canonical",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "damping",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "damp_below",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "damp_at",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "restricted_shift",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "joint_shift_4e-05",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "joint_shift_5e-05",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "joint_shift_6e-05",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "joint_shift_0.0001",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "restricted_shift_cutoff",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "zero",
+      "projected": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "dependent",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    {
+      "name": "near",
+      "projected": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "cutoff_0.0",
+      "projected": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "cutoff_4e-15",
+      "projected": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "cutoff_5e-15",
+      "projected": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "cutoff_6e-15",
+      "projected": [
+        false,
+        true
+      ]
+    },
+    {
+      "name": "cutoff_1e-14",
+      "projected": [
+        false,
+        false
+      ]
+    },
+    {
+      "name": "cutoff_2e-14",
+      "projected": [
+        false,
+        false
+      ]
+    },
+    {
+      "name": "exact_nonzero_1",
+      "projected": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    {
+      "name": "exact_nonzero_2",
+      "projected": [
+        false,
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "pyscf_version": "2.15.1",
+  "numpy_version": "2.5.5",
+  "radii_bohr": {
+    "1": 0.6614041435977716,
+    "6": 1.322808287195543,
+    "8": 1.133835674739037,
+    "17": 1.8897261245650618,
+    "53": 2.645616574391086
+  },
+  "treutler_xi": {
+    "1": 0.8,
+    "6": 1.1,
+    "8": 0.9,
+    "17": 1.0,
+    "53": 1.15
+  },
+  "source_sha256": {
+    "dft/gen_grid.py": "98e2f5549e0d81529cd5001f08e4773aceaa67049848f9cde6208625dccd4d51",
+    "dft/radi.py": "38458f538689b3b995f1330065a4d43c985815262edd750f92c8d5b686639d7f",
+    "grad/rks.py": "b7905056657f0dac2d57f895b51d6a846d041c681127dc0d3647dd7ecdfc7a34",
+    "dft/LebedevGrid.py": "13a127b31307a2ebe7b3d7accebaed2d4ec81747c2342444e527dcd690eaf253",
+    "data/radii.py": "975a624b1ae55ad3d9518889f7b6f87d89e2a2c07e23a1bde5224fb0debf22ee",
+    "lib/dft/grid_basis.c": "e3a470b7906970bcdb96ce2df7805af4658e0bd5b6a6ff8e7f47873bda5745ed"
+  },
+  "geometry_file": "spice_grid_geometries.json",
+  "geometry_sha256": "67eb8c4b2670cf1ce54476705479cff18314636ff09a4570f42b47d6bc4e8602",
+  "geometry_provenance": "Illustrative hand-specified Bohr geometries; see spice_grid_geometries.md",
+  "pin_sha256": "77144d9748356f0475a229b1789b426aac033a2eb2c4ea4b9b626c08fad286cd",
+  "checked_in_subset": {"molecules": ["water"], "sha256": "1c4d680d6b88be2e6f41a421cddb592ad5af5c34dec11ed0abfe0dcba4e1054e"},
+  "settings": {
+    "level": 3,
+    "radial": "treutler_ahlrichs",
+    "atom_specific_treutler_grids": true,
+    "prune": "nwchem_prune",
+    "radii_adjust": "treutler_atomic_radii_adjust",
+    "atomic_radii": "BRAGG_RADII",
+    "becke_scheme": "original_becke",
+    "density_pruning": false,
+    "sort_grids": false,
+    "alignment": 1,
+    "pin_retention": "all points, including zero and negative weights",
+    "atv_retention_abs_weight": 1e-30
+  },
+  "molecules": {
+    "water": {
+      "per_parent_counts": [
+        14082,
+        9808,
+        9808
+      ],
+      "total_count": 33698,
+      "retained_per_parent_counts": [
+        14066,
+        9793,
+        9793
+      ],
+      "retained_total_count": 33652
+    },
+    "chloromethane": {
+      "per_parent_counts": [
+        14118,
+        18880,
+        9808,
+        9808,
+        9808
+      ],
+      "total_count": 62422,
+      "retained_per_parent_counts": [
+        14096,
+        18823,
+        9781,
+        9783,
+        9783
+      ],
+      "retained_total_count": 62266
+    },
+    "iodomethane": {
+      "per_parent_counts": [
+        14118,
+        21958,
+        9808,
+        9808,
+        9808
+      ],
+      "total_count": 65500,
+      "retained_per_parent_counts": [
+        14102,
+        21902,
+        9779,
+        9780,
+        9780
+      ],
+      "retained_total_count": 65343
+    }
+  }
+}

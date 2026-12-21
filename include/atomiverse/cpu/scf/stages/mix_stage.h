@@ -1,21 +1,18 @@
 /// @file cpu/scf/stages/mix_stage.h
 /// @brief cpu::scf::MixStage — the `scf::Phase::mix` stage component: DIIS
-///        error + Fock-space extrapolation + level shift, bit-identical to the
-///        shipping SCF loop, with the DIIS history owned inside the component.
+///        physical error + Fock extrapolation + level shift, with private history.
 ///
-/// Wraps the shipping internal helpers `linalg::diis_error`,
+/// Wraps the shipping internal helpers `linalg::internal::DIISMixer::error`,
 /// `linalg::internal::DIISMixer` and `internal::apply_level_shift` behind a
 /// `cpu::Component` bound at `scf::Phase::mix`. State flows through named
-/// constructor references (const& reads, & writes) — no config struct, no
-/// workspace bag, no Context slice. `launch()` reproduces the shipping loop
-/// body (`scf_solver.cpp` steps 2 + 2b) byte-for-byte: build the DIIS error
+/// constructor references (const& reads, & writes). Build the DIIS error
 /// from the UNSHIFTED Fock, extrapolate F in Fock space (dual channel when
 /// unrestricted, single channel when restricted), then apply the
 /// Saunders–Hillier level shift.
 ///
 /// The DIIS subspace history is a private accelerator state of this component
-/// (the `DIISMixer` deque); `reset()` clears it at the start of each run. Its
-/// per-iteration deque growth in `launch()` is the documented allocation
+/// (the `DIISMixer` circular slots); `reset()` clears it at each run start. Its
+/// per-iteration history/small-solve allocation in `launch()` is the documented allocation
 /// exception — no other fixed-buffer allocation happens in `launch()`.
 ///
 /// DIIS: Pulay, Chem. Phys. Lett. 73, 393 (1980); J. Comp. Chem. 3, 556 (1982).
@@ -23,6 +20,7 @@
 #pragma once
 
 #include <string>
+#include <cmath>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -48,9 +46,9 @@ class MixStage : public cpu::Component {
     /// @param diis_start_iter  First iteration index at which mixing activates.
     /// @param diis_max_vectors Maximum stored iterates in any mixer history.
     /// @param level_shift      Virtual-orbital level shift lambda [Hartree];
-    ///                         |lambda| <= 1e-4 is a strict no-op.
-    /// @param mixer_kind       Mixer family: CDIIS (default, bit-identical to
-    ///                         the shipping loop) or the EDIIS/ADIIS far-field
+    ///                         Restricted: |lambda|<=1e-4 is a no-op; unrestricted:
+    ///                         2*|lambda|<=1e-4 (shared-spin source gate).
+    /// @param mixer_kind       Mixer family: CDIIS (PySCF 2.15.1 source policy) or the EDIIS/ADIIS far-field
     ///                         mixers with permanent escalation to CDIIS.
     /// @param mixer_switch_tol max|DIIS error| threshold (dimensionless) below
     ///                         which an EDIIS/ADIIS run switches to CDIIS —
@@ -70,7 +68,7 @@ class MixStage : public cpu::Component {
     ///                         density-only initial guess before Newton
     ///                         rotations act on them.
     /// @param S                Overlap matrix (dimensionless), n x n [read].
-    /// @param X                Canonical orthogonalization transform, n x n
+    /// @param X                Supplied orthogonalization transform, n x r
     ///                         [read].
     /// @param P_alpha          Alpha density matrix [read].
     /// @param P_beta           Beta density matrix [read].
@@ -107,7 +105,7 @@ class MixStage : public cpu::Component {
           P_alpha_(P_alpha), P_beta_(P_beta), iter_(iter), energy_(energy),
           F_alpha_(F_alpha), F_beta_(F_beta), err_alpha_(err_alpha),
           err_beta_(err_beta), soscf_active_(soscf_active),
-          diis_(diis_max_vectors), ediis_(diis_max_vectors),
+          diis_(diis_max_vectors, 0, 0), ediis_(diis_max_vectors),
           adiis_(diis_max_vectors) {}
 
     /// @brief Component identity.
@@ -120,6 +118,19 @@ class MixStage : public cpu::Component {
         return {ATV::make_binding(ATV::scf::Phase::mix, 0)};
     }
 
+    /// @brief Reserve fixed product scratch before iteration.
+    /// @param ctx Build context (unused; shapes are wired by reference).
+    void build(const cpu::BuildContext& ctx) override {
+        (void)ctx;
+        diis_.prepare(S_.shape(0),X_.shape(1));
+        err_alpha_.resize({X_.shape(1),X_.shape(1)});
+        if (!restricted_) err_beta_.resize(err_alpha_.shape());
+        if (std::abs(level_shift_)*(restricted_?1.:2.)>1e-4) {
+            shift_product_.resize(S_.shape());
+            if (restricted_) shift_density_.resize(S_.shape());
+        }
+    }
+
     /// @brief DIIS error + Fock-space extrapolation + level shift, in place.
     /// @param ctx Launch context; work runs only at `scf::Phase::mix`.
     void launch(const cpu::LaunchContext& ctx) override;
@@ -127,7 +138,8 @@ class MixStage : public cpu::Component {
     /// @brief Clear every mixer history + the escalation latch (called once
     ///        per run start).
     void reset() {
-        diis_ = linalg::internal::DIISMixer(diis_max_vectors_);
+        diis_ = linalg::internal::DIISMixer(diis_max_vectors_, 0, 0);
+        if (S_.size() && X_.size()) diis_.prepare(S_.shape(0),X_.shape(1));
         ediis_.reset();
         adiis_.reset();
         switched_ = false;
@@ -160,6 +172,8 @@ class MixStage : public cpu::Component {
     linalg::internal::DIISMixer diis_; ///< Private CDIIS subspace history.
     internal::EDIISMixer ediis_;       ///< Far-field EDIIS history (F, D, E).
     internal::ADIISMixer adiis_;       ///< Far-field ADIIS history (F, D).
+    RealMatrix shift_product_; ///< Reusable S D_occ level-shift product.
+    RealMatrix shift_density_; ///< Restricted occupancy-one density scratch.
     bool switched_ = false;            ///< Permanent EDIIS/ADIIS→CDIIS latch.
 };
 

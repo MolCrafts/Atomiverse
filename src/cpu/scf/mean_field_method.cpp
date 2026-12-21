@@ -34,8 +34,7 @@
 #include "atomiverse/cpu/linalg/density.h" // build_density_matrix (CPMD fixed-density step)
 #include "atomiverse/cpu/linalg/eigensolve.h" // CanonicalOrth, build_orthogonalization_matrix
 #include "atomiverse/cpu/observe/mulliken.h"
-#include "atomiverse/cpu/scf/ecp_potential.h"
-#include "atomiverse/cpu/scf/internal/dispersion.h"
+#include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
 #include "atomiverse/cpu/scf/internal/gradient.h"
 #include "atomiverse/cpu/scf/internal/hamiltonian_builder.h"
@@ -50,6 +49,7 @@
 #include "atomiverse/cpu/scf/internal/point_charges.h"
 #include "atomiverse/cpu/scf/internal/sap_guess.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
+#include "atomiverse/cpu/scf/internal/scf_moments.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/scf_guess.h"     // apply_homo_lumo_mixing
 #include "atomiverse/cpu/scf/spin_analysis.h" // compute_spin_contamination
@@ -173,9 +173,9 @@ xc::XCType MeanFieldMethod<D>::select_functional_(
     if (!functional)
         throw std::invalid_argument("KS: XC provider must not be null");
     const auto mask = static_cast<unsigned>(functional->ingredients());
-    if ((mask & 1u) == 0 || (mask & ~3u) != 0)
-        throw std::invalid_argument("KS: molecular grids implement rho/sigma "
-                                    "only; tau/Laplacian unavailable");
+    if ((mask & 1u) == 0 || (mask & ~7u) != 0)
+        throw std::invalid_argument("KS: molecular grids implement rho/sigma/tau "
+                                    "only; Laplacian unavailable");
     if (!functional->supports(spin, XcOrder::Energy)
         || !functional->supports(spin, XcOrder::First))
         throw std::invalid_argument("KS: XC provider requires energy and first "
@@ -538,6 +538,8 @@ void MeanFieldMethod<D>::engage_xl_bomd_() {
 template <typename D>
 void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
                                     const DriveOpts& opts) {
+    // A failed/retried solve must not expose an accepted result.
+    *has_result_sp_ = false;
     if (units::needs_conversion(frame, "electronic")) {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
@@ -547,34 +549,9 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
         });
         return;
     }
-
     if (xc_type_ == xc::XCType::Custom && hybrid_alpha_override > 0)
         throw std::invalid_argument(
             "Custom XC: exact-exchange overrides are unsupported");
-    // ECP ↔ x2c double-counting gate (per-element): relativistic ECPs bake
-    // scalar relativity into their parameterization, so an atom that hits
-    // the ECP table must not additionally be treated with x2c. All-electron
-    // molecules (no table hit) pass — the gate is per-element, not global.
-    if (x2c && !ecp.empty()) {
-        const auto& table = EcpPotential::family_table(ecp);
-        const int natm = static_cast<int>(frame.nlocal());
-        const int* __restrict sp_type = frame.span(kAtom_atomic_number);
-        for (int i = 0; i < natm; ++i) {
-            const int Z = sp_type[i];
-            if (Z >= 1 && Z < static_cast<int>(table.size())
-                && !table[static_cast<std::size_t>(Z)].channels.empty()) {
-                throw std::runtime_error(
-                    "MeanFieldMethod::run: x2c=true combined with ecp='" + ecp
-                    + "' would double-count scalar relativity for "
-                      "element "
-                    + EcpPotential::element_symbol(Z)
-                    + " (Z=" + std::to_string(Z)
-                    + "): the relativistic ECP already includes it. Disable "
-                      "x2c or run this element all-electron.");
-            }
-        }
-    }
-
     // ── THE GUESS LADDER ──────────────────────────────────────────────────
     //
     // One ordered resolution, highest rung wins, nothing below it runs:
@@ -750,6 +727,20 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
         last_P_alpha_ = P_alpha;
         last_P_beta_ = P_beta;
     }
+    // One publication after the FINAL attempt and every requested epilogue.
+    // Read method-owned effective nuclei and the accepted loop density, also
+    // used by the force projector. Never run an SCF or rebuild a determinant.
+    if (this->converged()) {
+        if constexpr (std::is_same_v<D, RKS> || std::is_same_v<D, UKS>) {
+            if (opts.write_energy || opts.forces) {
+                const RealMatrix total = restricted_
+                    ? P_alpha_ : RealMatrix(P_alpha_ + P_beta_);
+                internal::ScfMoments{ints_atoms_, *ints_shells_sp_, total,
+                                     *ints_c2s_sp_}.publish(frame);
+            }
+        }
+        *has_result_sp_ = true;
+    }
 }
 
 // @brief Rebuild private integral fields at the current geometry and resolve
@@ -834,6 +825,7 @@ MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame, bool compute_pvp) {
     ints_solvent_model_ = fill.solvent_model;
     ints_atoms_ = std::move(fill.atoms);
     ints_shell_data_ = std::move(fill.shell_data);
+    ints_shell_atom_ = std::move(fill.shell_atom);
     *ints_shells_sp_ = std::move(fill.shells);
     for (std::size_t i = 0; i < ints_shells_sp_->size(); ++i) {
         auto& sh = (*ints_shells_sp_)[i];
@@ -1275,6 +1267,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_beta = density.step(C0, n_beta, n);
         }
 
+        // A spin channel with no occupied orbitals has zero physical density,
+        // including at the first Fock build from MINAO or a caller guess.
+        if (!restricted && n_alpha == 0)
+            P_alpha.fill(0.0);
+        if (!restricted && n_beta == 0)
+            P_beta.fill(0.0);
         P_alpha_ = std::move(P_alpha);
         P_beta_ = std::move(P_beta);
         C_alpha_ = C0;
@@ -1433,14 +1431,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             compute_spin_contamination(C_alpha_, C_beta_, S_, n_alpha, n_beta));
     }
 
-    *has_result_sp_ = true;
-
-    // Geometry-only DFT-D3(BJ) / DFT-D4 additive correction (after SCF; not in
-    // Fock). Every gradient this class publishes carries the matching
-    // −∂E_disp/∂R for the SAME flag pair — `ScfGradient` below for the mean
-    // field, `add_dispersion_forces` in post-HF forces — all four
-    // routed through `internal/dispersion.h` so the choice is made once.
-    e_disp_ = internal::dispersion_energy(frame, d3bj, d4);
+    // Geometry-only D4 correction, with its matching gradient leg below and
+    // in post-HF forces. D3BJ composes separately beside the method.
+    e_disp_ = d4 ? D4{}.energy(frame) : 0.0;
     e_total_ += e_disp_;
 
     if (opts.forces) {
@@ -1450,7 +1443,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                 "(density fitting) — the gradient of the fitted energy "
                 "needs the 2-/3-center derivative integrals (a later "
                 "link). Use ri = RI::None for forces.");
-        // The dispersion flags carry into the gradient: `e_total_` above
+        // The D4 flag carries into the gradient: `e_total_` above
         // already includes E_disp, so the force must include −∂E_disp/∂R.
         internal::ScfGradient gradient{method_,
                                        spin_,
@@ -1459,7 +1452,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                        n_radial,
                                        n_angular,
                                        xc_grad_project_translation,
-                                       d3bj,
                                        d4,
                                        xc_functional_.get()};
         // Fresh view after env (embed/field/solvent) was written onto storage —
@@ -1611,12 +1603,12 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const {
     // mirror of the BOMD defect this refusal was written for. Lifting it means
     // adding E_disp to the CP total and to the conserved-energy bookkeeping,
     // not deleting these lines.
-    if (d3bj || d4)
+    if (d4)
         throw std::invalid_argument(
-            "MeanFieldMethod: cpmd with d3bj/d4 is refused — the "
+            "MeanFieldMethod: cpmd with d4 is refused — the "
             "Car-Parrinello energy functional carries no E_disp, so a "
             "dispersion force would be work done against an energy the "
-            "conserved quantity never sees. Clear d3bj/d4.");
+            "conserved quantity never sees. Clear d4.");
 
     // Propagator parameters (validated here so a bad mu is reported before a
     // full seed SCF is spent).
@@ -1797,11 +1789,11 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
     //    weight is the full Lagrange-multiplier form, not sum_i eps_i c_i c_i^T.
     //    Accumulate with `+=`: MD zeroes forces and energy at pre_force, so
     //    this method is one contributor among however many the loop binds.
-    // No dispersion legs here (`false, false`): the Car-Parrinello energy
+    // No D4 dispersion leg here (`false`): the Car-Parrinello energy
     // functional evaluated at step 5 — `mean_field_energy_at_density` — carries
     // no E_disp (e_disp_ is zeroed above), so its gradient must not carry one
-    // either. `validate_cpmd_config_` rejects d3bj/d4 before this point, so
-    // the flags are false anyway; the literal is what keeps force and energy
+    // either. `validate_cpmd_config_` rejects d4 before this point, so
+    // the flag is false anyway; the literal is what keeps force and energy
     // describing the same surface if that refusal is ever lifted without also
     // folding E_disp into the CP total.
     internal::ScfGradient gradient{method_,
@@ -1811,7 +1803,6 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
                                    n_radial,
                                    n_angular,
                                    xc_grad_project_translation,
-                                   /*d3bj=*/false,
                                    /*d4=*/false,
                                    xc_functional_.get()};
     const RealMatrix empty;

@@ -128,13 +128,13 @@ cpu::Frame i2_frame() {
     return f;
 }
 
-/// @brief XC provider that needs the kinetic-energy density τ, which the
-///        molecular grids cannot supply.
-class TauFunctional final : public ATV::electronic::XcFunctional {
+/// @brief XC provider that needs the density Laplacian, which the
+///        molecular grids cannot supply (τ is now supplied for meta-GGAs).
+class LaplacianFunctional final : public ATV::electronic::XcFunctional {
   public:
     ATV::electronic::XcIngredients ingredients() const noexcept override {
         return ATV::electronic::XcIngredients::Rho
-               | ATV::electronic::XcIngredients::Tau;
+               | ATV::electronic::XcIngredients::Laplacian;
     }
     bool supports(ATV::electronic::XcSpin,
                   ATV::electronic::XcOrder) const noexcept override {
@@ -198,10 +198,10 @@ TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
 }
 
 // A Kohn-Sham constructor admits only rho/sigma providers with energy and
-// first derivatives: a τ-dependent provider and a null provider are refused
+// first derivatives: a Laplacian-dependent provider and a null provider are refused
 // (exercised through the RKS constructor).
-TEST(MeanFieldMethod, SelectFunctionalRejectsTauOrNullProvider) {
-    EXPECT_THROW((RKS(BasisSet::STO3G, std::make_shared<TauFunctional>())),
+TEST(MeanFieldMethod, SelectFunctionalRejectsLaplacianOrNullProvider) {
+    EXPECT_THROW((RKS(BasisSet::STO3G, std::make_shared<LaplacianFunctional>())),
                  std::invalid_argument);
     EXPECT_THROW((RKS(BasisSet::STO3G,
                       std::shared_ptr<const ATV::electronic::XcFunctional>{})),

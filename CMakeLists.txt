@@ -260,6 +260,7 @@ set(ATOMIVERSE_SRCS
     # band gradient, tangent projection, Löwdin re-orthonormalization) are
     # used by the GPW OT minimizer and by the electronic-state propagators,
     # so they are never gated on a method flag.
+    src/cpu/linalg/density.cpp
     src/cpu/linalg/orbital_tangent.cpp
     src/cpu/linalg/pulay.cpp
     src/cpu/linalg/internal/diis_mixer.cpp
@@ -701,8 +702,11 @@ atv_apply_product_module_defs(atomiverse)
 
 if(ATV_BUILD_HF)
     target_sources(atomiverse PRIVATE
+        src/cpu/scf/slater_determinant.cpp
         src/cpu/scf/basis_set.cpp
         src/cpu/scf/internal/one_electron.cpp
+        src/cpu/scf/internal/core_derivatives.cpp
+        src/cpu/scf/internal/scf_moments.cpp
         src/cpu/scf/two_electron.cpp
         src/cpu/scf/internal/integrals.cpp
         src/cpu/scf/ecp_potential.cpp
@@ -723,6 +727,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/sap_guess.cpp
         src/cpu/scf/internal/hamiltonian_builder.cpp
         src/cpu/scf/internal/exact_jk.cpp
+        src/cpu/scf/internal/exact_jk_direct.cpp
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
         src/cpu/scf/internal/periodic_hf.cpp
         src/cpu/scf/internal/kpoint_hf.cpp
@@ -844,6 +849,9 @@ if(ATV_BUILD_HF)
             src/cuda/scf/krhf.cu
         )
     endif()
+    # Preserve PySCF's separate operations at saturated Becke switches.
+    set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_HF)
 endif()
 
@@ -852,8 +860,12 @@ endif()
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp
+        src/cpu/xc/wb97m/kernel.cpp
         src/cpu/xc/xc_gga.cpp
         src/cpu/xc/pade.cpp)
+    # Match the libxc oracle rounding at density/sigma/tau endpoints.
+    set_property(SOURCE src/cpu/xc/wb97m/kernel.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 endif()
 
 if(ATV_BUILD_GPW)
@@ -1150,6 +1162,21 @@ endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
 
+if(ATV_BUILD_HF)
+    # FindBLAS supplies the library but no CBLAS header usage requirement.
+    # Gaussian CDIIS and density products use the vendor C API.
+    set(_atv_cblas_hints)
+    foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
+        if(IS_ABSOLUTE "${_atv_blas_library}")
+            get_filename_component(_atv_blas_directory "${_atv_blas_library}" DIRECTORY)
+            list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
+        endif()
+    endforeach()
+    find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
+        HINTS ${_atv_cblas_hints} "$ENV{OPENBLAS_ROOT}/include"
+        PATH_SUFFIXES openblas REQUIRED)
+endif()
+
 # ── The Python extension must not use an OpenMP-flavour BLAS ────────
 #
 # An OpenBLAS built USE_OPENMP **deadlocks** in threaded `dgemm` once it is
@@ -1202,6 +1229,10 @@ include(GNUInstallDirs)
 target_include_directories(atomiverse PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+if(ATV_BUILD_HF)
+    target_include_directories(atomiverse PUBLIC
+        $<BUILD_INTERFACE:${ATV_CBLAS_INCLUDE_DIR}>)
+endif()
 target_compile_features(atomiverse PUBLIC cxx_std_20)
 target_link_libraries(atomiverse PUBLIC xtensor xtensor-blas xsimd spdlog::spdlog
     LAPACK::LAPACK BLAS::BLAS)

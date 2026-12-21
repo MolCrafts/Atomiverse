@@ -6,12 +6,19 @@
 ///        screened pairs, erf-attenuated), and the incremental `step()`.
 ///        Water, fixed synthetic densities, no SCF.
 
+#include "../../../../tools/pyscf_oracle/pins/wb97m_energy.h"
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <gtest/gtest.h>
+#include <iterator>
+#include <numbers>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -365,4 +372,275 @@ TEST(ExactJK, StepRejectsChannelRequestedTwice) {
     const internal::JKRequest twice[] = {{&P, &J, nullptr, 1.0, 0},
                                          {&P, nullptr, &K, 1.0, 0}};
     EXPECT_THROW(engine.step(twice), std::invalid_argument);
+}
+
+#include "../pins/gaussian_jk_erf.h"
+#include "../pins/gaussian_jk_erf_nonsymmetric.h"
+
+namespace {
+// CTest pins its own environment, and other test translation units may set
+// the process OMP default during initialization. Honor the explicit environment
+// for these scoped qualifications and record an actual team witness.
+struct DirectThreads {
+#ifdef _OPENMP
+    int previous = omp_get_max_threads(), dynamic = omp_get_dynamic();
+    DirectThreads() {
+        const char* value = std::getenv("OMP_NUM_THREADS");
+        const int requested = value ? std::stoi(value) : previous;
+        if (requested <= 0)
+            throw std::invalid_argument("invalid test OMP team");
+        omp_set_dynamic(0);
+        omp_set_num_threads(requested);
+        int observed = 0;
+#pragma omp parallel
+        {
+#pragma omp single
+            observed = omp_get_num_threads();
+        }
+        EXPECT_EQ(observed, requested);
+        ::testing::Test::RecordProperty("observed_omp_threads", observed);
+    }
+    ~DirectThreads() {
+        omp_set_num_threads(previous);
+        omp_set_dynamic(dynamic);
+    }
+#endif
+};
+void expect_spin_pin(const RealMatrix& matrix, const std::vector<double>& pin,
+                     double scale = 1.0) {
+    ASSERT_EQ(matrix.size(), pin.size());
+    double error = 0;
+    for (std::size_t i = 0; i < pin.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(matrix.data()[i]));
+        error = std::max(error, std::abs(matrix.data()[i] - scale * pin[i]));
+    }
+    EXPECT_LE(error, 1e-8);
+}
+
+template <class Pins>
+void spin_pins(double budget, const Pins& pins) {
+    DirectThreads threads;
+    cpu::Frame f(3);
+    const int z[] = {8, 1, 1};
+    const double xyz[][3] = {{0,0,0}, {1.41,1.09,-.22}, {-1.28,1.13,.62}};
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_atomic_number)[i] = z[i];
+        f.span(kAtom_x)[i] = units::convert(xyz[i][0], units::Length::Bohr, units::Length::Angstrom);
+        f.span(kAtom_y)[i] = units::convert(xyz[i][1], units::Length::Bohr, units::Length::Angstrom);
+        f.span(kAtom_z)[i] = units::convert(xyz[i][2], units::Length::Bohr, units::Length::Angstrom);
+    }
+    internal::ExactJK full, lr;
+    for (const auto& pin : pins) {
+        SCOPED_TRACE(pin.name);
+        internal::IntegralWorkspace ints(f, BasisSet::Def2TZVPPD, pin.charge);
+        ASSERT_EQ(ints.ERI.size(), 0u);
+        ASSERT_EQ(ints.n_basis, pin.n);
+        full.prepare(ints.view(), budget);
+        lr.prepare(ints.view(), budget, false, pin.omega);
+        ASSERT_EQ(full.cached(), budget > 0);
+        ASSERT_EQ(lr.cached(), budget > 0);
+        if (budget == 0) {
+            EXPECT_EQ(full.cache_bytes(), 0u);
+            EXPECT_EQ(lr.cache_bytes(), 0u);
+        }
+        RealMatrix pa = RealMatrix::from_shape({std::size_t(pin.n), std::size_t(pin.n)});
+        RealMatrix pb = RealMatrix::from_shape({std::size_t(pin.n), std::size_t(pin.n)});
+        std::copy(pin.pa.begin(), pin.pa.end(), pa.data());
+        std::copy(pin.pb.begin(), pin.pb.end(), pb.data());
+        RealMatrix total = pa + pb;
+        RealMatrix j, ka, kb, la, lb;
+        // Repeated, changed and restored densities exercise delta history and
+        // scale changes; every output retains an independent oracle target.
+        for (double factor : {1.0, .8, 1.0}) {
+            RealMatrix pta = factor * pa, ptb = factor * pb, pt = factor * total;
+            const internal::JKRequest q[] = {{&pt, &j, nullptr, 1, 0},
+                {&pta, nullptr, &ka, -.3, 1}, {&ptb, nullptr, &kb, .5, 2}};
+            const internal::JKRequest l[] = {{&pta, nullptr, &la, factor, 1},
+                {&ptb, nullptr, &lb, 1, 2}};
+            full.step(q);
+            lr.step(l);
+            expect_spin_pin(j, pin.j, factor);
+            expect_spin_pin(ka, pin.ka, -.3 * factor);
+            expect_spin_pin(kb, pin.kb, .5 * factor);
+            expect_spin_pin(la, pin.la, factor * factor);
+            expect_spin_pin(lb, pin.lb, factor);
+        }
+        // Reprepare after a genuine geometry change, then restore the pinned
+        // geometry. Neither cached ERIs nor incremental output may survive it.
+        if (&pin == &pins.back()) {
+            f.span(kAtom_x)[1] += .15;
+            internal::IntegralWorkspace moved(f, BasisSet::Def2TZVPPD, pin.charge);
+            full.prepare(moved.view(), budget);
+            lr.prepare(moved.view(), budget, false, pin.omega);
+            const internal::JKRequest q[] = {{&total, &j, nullptr, 1, 0},
+                {&pa, nullptr, &ka, 1, 1}, {&pb, nullptr, &kb, 1, 2}};
+            const internal::JKRequest l[] = {{&pa, nullptr, &la, 1, 1},
+                {&pb, nullptr, &lb, 1, 2}};
+            full.step(q);
+            lr.step(l);
+            double changed = 0;
+            for (std::size_t i = 0; i < pin.j.size(); ++i)
+                changed = std::max(changed, std::abs(j.data()[i] - pin.j[i]));
+            EXPECT_GT(changed, 1e-6);
+            full.prepare(ints.view(), budget);
+            lr.prepare(ints.view(), budget, false, pin.omega);
+            full.step(q);
+            lr.step(l);
+            expect_spin_pin(j, pin.j);
+            expect_spin_pin(ka, pin.ka);
+            expect_spin_pin(kb, pin.kb);
+            expect_spin_pin(la, pin.la);
+            expect_spin_pin(lb, pin.lb);
+            f.span(kAtom_x)[1] -= .15;
+        }
+    }
+}
+} // namespace
+
+TEST(GaussianJKSpinPins, CachedFullAndErf) {
+    spin_pins(4000, gaussian_jk_erf_pins::cases);
+}
+TEST(GaussianJKSpinPins, BoundedFullAndErf) {
+    spin_pins(0, gaussian_jk_erf_pins::cases);
+}
+
+TEST(GaussianJKSpinPins, InvalidWorkspaceAndRequests) {
+    internal::ExactJK engine;
+    RealMatrix p = xt::zeros<double>({2,2}), j, k;
+    EXPECT_THROW(engine.compute(p, j, k), std::logic_error);
+    auto f = water();
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G);
+    EXPECT_THROW(engine.prepare(ints.view(), 0, false, NAN), std::invalid_argument);
+    EXPECT_THROW(engine.prepare(ints.view(), 0, false, -0.3), std::invalid_argument);
+    engine.prepare(ints.view(), 0);
+    EXPECT_THROW(engine.compute(p, j, k), std::invalid_argument);
+    const internal::JKRequest missing{};
+    EXPECT_THROW(engine.compute(std::span(&missing, 1)), std::invalid_argument);
+}
+
+namespace {
+// Single private-engine contraction: no SCF or external program in CTest.
+void check_wb97m_energy_exchange(bool restricted) {
+    const auto* xyz = restricted ? wb97m_energy::rks_coords_bohr
+                                 : wb97m_energy::uks_coords_bohr;
+    const auto* density = restricted ? wb97m_energy::rks_density
+                                     : wb97m_energy::uks_density;
+    cpu::Frame frame(3);
+    auto z = frame.span(kAtom_atomic_number);
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
+    auto zz = frame.span(kAtom_z);
+    for (int a = 0; a < 3; ++a) {
+        z[a] = a == 0 ? 8 : 1;
+        x[a] = xyz[3*a] * units::kBohrInAngstrom;
+        y[a] = xyz[3*a+1] * units::kBohrInAngstrom;
+        zz[a] = xyz[3*a+2] * units::kBohrInAngstrom;
+    }
+    frame.box = cpu::Box::cubic(20);
+    internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD,
+                                     restricted ? 0 : 1);
+    const int n = ints.n_basis;
+    ASSERT_EQ(2*n*n, static_cast<int>(std::size(wb97m_energy::rks_density)));
+    for (double omega : {0.0, 0.3}) {
+        const auto* ref = omega == 0
+            ? (restricted ? wb97m_energy::rks_full_k : wb97m_energy::uks_full_k)
+            : (restricted ? wb97m_energy::rks_erf_k : wb97m_energy::uks_erf_k);
+        internal::ExactJK engine;
+        engine.prepare(ints.view(), 0, false, omega);
+        RealMatrix pa = RealMatrix::from_shape({std::size_t(n), std::size_t(n)}), pb = pa, ka, kb;
+        std::copy_n(density, n*n, pa.data());
+        std::copy_n(density+n*n, n*n, pb.data());
+        const internal::JKRequest requests[] = {
+            {&pa, nullptr, &ka, 1, 0}, {&pb, nullptr, &kb, 1, 1}};
+        engine.compute(requests);
+        double error = 0;
+        for (int i = 0; i < n*n; ++i) {
+            ASSERT_TRUE(std::isfinite(ka.data()[i]));
+            ASSERT_TRUE(std::isfinite(kb.data()[i]));
+            error = std::max({error, std::abs(ka.data()[i]-ref[i]),
+                             std::abs(kb.data()[i]-ref[n*n+i])});
+        }
+        ::testing::Test::RecordProperty(
+            omega == 0 ? "full_k_max_abs_error" : "erf_k_max_abs_error",
+            ::testing::PrintToString(error));
+        EXPECT_LE(error, 1e-8) << "omega=" << omega;
+    }
+}
+} // namespace
+TEST(Wb97mEnergy, RestrictedFullAndErfSpinExchange) {
+    check_wb97m_energy_exchange(true);
+}
+TEST(Wb97mEnergy, UnrestrictedFullAndErfSpinExchange) {
+    check_wb97m_energy_exchange(false);
+}
+
+TEST(GaussianJKSpinPins, BoundedSignedNonsymmetricFullAndErf) {
+    spin_pins(0, gaussian_jk_erf_nonsymmetric_pins::cases);
+}
+
+TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {
+    DirectThreads threads;
+    // Literal rank-four contractions, equal-shell permutations, Cartesian
+    // and spherical direct/cached switches, and separated shell screening.
+    check(BasisSet::STO3G, true);
+    check(BasisSet::Def2SVP, true, true);
+}
+
+TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests) {
+    DirectThreads threads;
+    auto f = water();
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0, false, .3);
+    const int n = ints.n_basis;
+    RealMatrix p = xt::zeros<double>({n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            p(i, j) = std::sin(i + 2.1 * j);
+    RealMatrix jref, kref, j, k;
+    engine.compute(p, jref, kref);
+    for (int mask : {1, 2, 3, 1, 3, 2, 3}) {
+        const RealMatrix previous_j = j, previous_k = k;
+        internal::JKRequest q{&p, mask & 1 ? &j : nullptr,
+                              mask & 2 ? &k : nullptr, -.7, 4};
+        engine.step(std::span<const internal::JKRequest>(&q, 1));
+        if (mask & 1)
+            EXPECT_LT(xt::amax(xt::abs(j - jref))(), 1e-10);
+        if (mask & 2)
+            EXPECT_LT(xt::amax(xt::abs(k + .7 * kref))(), 1e-10);
+        if (!(mask & 1)) {
+            EXPECT_EQ(j.shape(), previous_j.shape());
+            if (j.size())
+                EXPECT_EQ(xt::amax(xt::abs(j - previous_j))(), 0.);
+        }
+        if (!(mask & 2)) {
+            EXPECT_EQ(k.shape(), previous_k.shape());
+            if (k.size())
+                EXPECT_EQ(xt::amax(xt::abs(k - previous_k))(), 0.);
+        }
+    }
+    // Arbitrary channel counts use the dynamic digestion path, including
+    // multiple J outputs, signed densities and exchange scales above one.
+    RealMatrix p2 = -.4 * p, p3 = 1.3 * p;
+    RealMatrix j0, j1, k0, k1, k2;
+    const internal::JKRequest many[] = {
+        {&p, &j0, &k0, -2.1, 0}, {&p2, &j1, &k1, .3, 1},
+        {&p3, nullptr, &k2, .9, 2}};
+    engine.compute(many);
+    EXPECT_LT(xt::amax(xt::abs(j0 - jref))(), 1e-10);
+    EXPECT_LT(xt::amax(xt::abs(j1 + .4 * jref))(), 1e-10);
+    EXPECT_LT(xt::amax(xt::abs(k0 + 2.1 * kref))(), 1e-10);
+    EXPECT_LT(xt::amax(xt::abs(k1 + .12 * kref))(), 1e-10);
+    EXPECT_LT(xt::amax(xt::abs(k2 - 1.17 * kref))(), 1e-10);
+    engine.compute({});
+    internal::JKRequest none{&p};
+    engine.compute(std::span<const internal::JKRequest>(&none, 1));
+    const internal::JKRequest missing{nullptr, &j, &k, -.7, 4};
+    EXPECT_THROW(engine.step(std::span<const internal::JKRequest>(&missing, 1)),
+                 std::invalid_argument);
+    // Reused worker buffers must not retain contributions through zero work.
+    p.fill(0.);
+    engine.compute(p, j, k);
+    EXPECT_EQ(xt::amax(xt::abs(j))(), 0.);
+    EXPECT_EQ(xt::amax(xt::abs(k))(), 0.);
 }

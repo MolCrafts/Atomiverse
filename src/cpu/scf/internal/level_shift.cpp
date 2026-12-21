@@ -1,11 +1,15 @@
 /// @file cpu/scf/internal/level_shift.cpp
 /// @brief Saunders–Hillier virtual-orbital level shift implementation.
+/// PySCF 2.15.1 scf/hf.py:805-825 and scf/uhf.py:get_fock, Apache-2.0.
+/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
 
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 
 #include <cmath>
 
-#include <xtensor-blas/xlinalg.hpp>
+#include <limits>
+#include <stdexcept>
+#include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 
 namespace ATV {
 namespace cpu {
@@ -13,12 +17,27 @@ namespace scf {
 namespace internal {
 
 RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
-                             const RealMatrix& D_occ, double lambda) {
-    if (std::abs(lambda) <= kLevelShiftSkipThreshold) // PySCF skip rule.
+                             const RealMatrix& D_occ, double lambda, bool coupled_spins,
+                             RealMatrix* scratch) {
+    if (std::abs(lambda) * (coupled_spins ? 2.0 : 1.0) <= kLevelShiftSkipThreshold) // PySCF skip rule.
         return F;
-    RealMatrix SD(xt::linalg::dot(S, D_occ));
-    RealMatrix SDS(xt::linalg::dot(SD, S));
-    return F + lambda * (S - SDS);
+    const auto size=S.shape(0);
+    if (!size || S.shape(1)!=size || F.shape()!=S.shape() || D_occ.shape()!=S.shape()
+        || size>static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::invalid_argument("level shift: incompatible square AO matrices");
+    if(scratch==&F || scratch==&S || scratch==&D_occ)
+        throw std::invalid_argument("level shift: scratch must not alias an input");
+    RealMatrix local;
+    RealMatrix& sd=scratch?*scratch:local;
+    sd.resize(S.shape());
+    RealMatrix out=RealMatrix::from_shape(F.shape());
+    const int n=static_cast<int>(S.shape(0));
+    // hf.level_shift: reduce(lib.dot,(S,D_occ,S)), same association.
+    linalg::internal::cdiis_product('N','N',n,n,n,S.data(),n,D_occ.data(),n,sd.data(),n);
+    linalg::internal::cdiis_product('N','N',n,n,n,sd.data(),n,S.data(),n,out.data(),n);
+    for(std::size_t i=0;i<out.size();++i)
+        out.data()[i]=F.data()[i]+lambda*(S.data()[i]-out.data()[i]);
+    return out;
 }
 
 } // namespace internal

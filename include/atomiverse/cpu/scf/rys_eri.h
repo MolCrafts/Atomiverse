@@ -109,10 +109,10 @@ void rys_eri_block(const ShellBlock& A, const ShellBlock& B,
 ///
 /// @param A,B Shell blocks for the bra (electron 1).
 /// @param C,D Shell blocks for the ket (electron 2).
-/// @param omega Range-separation parameter [1/Bohr]; must be ≥ 0.
+/// @param omega Range-separation parameter [1/Bohr]; must be finite and ≥ 0.
 /// @param out Pre-zeroed flat buffer of size
 ///            A.n_cart·B.n_cart·C.n_cart·D.n_cart.
-/// @throws std::invalid_argument when omega < 0.
+/// @throws std::invalid_argument when omega is nonfinite or < 0.
 void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B,
                        const ShellBlock& C, const ShellBlock& D, double omega,
                        double* out);

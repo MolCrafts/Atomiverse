@@ -94,6 +94,11 @@ class SlaterDeterminant {
           n_alpha_(n_alpha), n_beta_(n_beta), restricted_(false) {
         check_channel_("alpha", alpha_, n_alpha_);
         check_channel_("beta", beta_, n_beta_);
+        if (alpha_.C.shape()[0] != beta_.C.shape()[0])
+            throw std::invalid_argument(
+                "SlaterDeterminant: alpha/beta AO row mismatch: "
+                + std::to_string(alpha_.C.shape()[0]) + " != "
+                + std::to_string(beta_.C.shape()[0]));
     }
 
     /// @brief Generalized (GHF) constructor: one channel of two-component
@@ -183,13 +188,13 @@ class SlaterDeterminant {
     void set_spin_contamination(double value) { spin_contamination_ = value; }
 
     /// @brief Spin density matrix P^σ = Σ_i f_i^σ c_i c_iᵀ (AO basis,
-    ///        dimensionless), built by delegating the GEMM to
-    ///        `linalg::build_density_matrix`. For the generalized form this
+    ///        dimensionless), using occupied-column selection, one-sided
+    ///        occupation weighting and DGEMM. For the generalized form this
     ///        is the σσ diagonal spin block of the spinor density
     ///        (`spin_block(s, s)`).
     /// @param s Spin channel.
-    /// @return P^σ [n x n] (dimensionless). For integer Aufbau occupations
-    ///         this is bit-identical to C_occ C_occᵀ.
+    /// @return P^σ [n x n] (dimensionless). Exactly empty columns are excluded
+    ///         before reading coefficients; every positive occupation is retained.
     RealMatrix density(Spin s) const {
         if (generalized_)
             return spin_block(s, s);
@@ -416,28 +421,7 @@ class SlaterDeterminant {
 
     /// Density of one stored channel: P = Σ_i f_i c_i c_iᵀ (spinor-dimension
     /// 2n×2n when the channel holds spinor coefficients).
-    static RealMatrix density_of_(const Channel& ch) {
-        const int n = static_cast<int>(ch.C.shape()[0]);
-        const int n_mo = static_cast<int>(ch.C.shape()[1]);
-        // Gather occupied columns weighted by sqrt(f) so that
-        // C' C'^T = sum_i f_i c_i c_i^T; integer occupations copy columns
-        // unchanged (sqrt(1) = 1) and reproduce the plain GEMM bitwise.
-        int n_occ = 0;
-        for (int i = 0; i < n_mo; ++i)
-            if (ch.occupation(i) > 0.0)
-                ++n_occ;
-        RealMatrix C_occ = xt::zeros<double>({n, n_occ});
-        int col = 0;
-        for (int i = 0; i < n_mo; ++i) {
-            const double f = ch.occupation(i);
-            if (f <= 0.0)
-                continue;
-            const double w = (f == 1.0) ? 1.0 : std::sqrt(f);
-            xt::view(C_occ, xt::all(), col) = w * xt::view(ch.C, xt::all(), i);
-            ++col;
-        }
-        return linalg::build_density_matrix(C_occ, n_occ, n, 1.0);
-    }
+    static RealMatrix density_of_(const Channel& ch);
 
     static void check_channel_(const char* name, const Channel& ch, int n_el) {
         const std::size_t n_mo = ch.C.shape().size() == 2 ? ch.C.shape()[1] : 0;
@@ -455,7 +439,7 @@ class SlaterDeterminant {
         double sum = 0.0;
         for (std::size_t i = 0; i < n_mo; ++i) {
             const double f = ch.occupation(i);
-            if (f < 0.0 || f > 1.0)
+            if (!std::isfinite(f) || f < 0.0 || f > 1.0)
                 throw std::invalid_argument(
                     std::string("SlaterDeterminant: channel ") + name
                     + " occupation f[" + std::to_string(i)

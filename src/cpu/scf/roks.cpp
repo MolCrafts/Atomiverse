@@ -17,6 +17,8 @@ namespace scf {
 ROKS::ROKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
     : MeanFieldMethod<ROKS>(basis_in, charge_in), n_alpha(na), n_beta(nb),
       xc(xc_in) {
+    if (xc == xc::XCType::WB97M)
+        throw std::invalid_argument("ROKS: WB97M requires RKS or UKS");
     spin_ = SpinType::RestrictedOpen;
     method_ = MeanFieldType::KS;
     xc_type_ = xc_in;

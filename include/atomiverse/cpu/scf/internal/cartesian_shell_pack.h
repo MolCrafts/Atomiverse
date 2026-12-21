@@ -14,16 +14,10 @@
 
 #include "atomiverse/core/gto.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
-#include "atomiverse/cpu/scf/basis_data/aug_ccpvdz.h"
-#include "atomiverse/cpu/scf/basis_data/ccpvdz.h"
-#include "atomiverse/cpu/scf/basis_data/def2_svp.h"
-#include "atomiverse/cpu/scf/basis_data/def2_tzvp.h"
-#include "atomiverse/cpu/scf/basis_data/pople_631g.h"
-#include "atomiverse/cpu/scf/basis_data/pople_631gs.h"
-#include "atomiverse/cpu/scf/basis_data/pople_631pgs.h"
-#include "atomiverse/cpu/scf/basis_data/sto3g.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 
 namespace ATV {
 namespace cpu {
@@ -93,29 +87,6 @@ inline double contraction_norm(int l, double alpha) {
             "contraction_norm: l=" + std::to_string(l)
             + " is outside the Cartesian l<=3 device envelope");
     }
-}
-
-/// @brief Basis table for `basis` (empty shells mark an unsupported Z).
-inline const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis) {
-    switch (basis) {
-    case BasisSet::STO3G:
-        return basis_data::sto3g();
-    case BasisSet::Pople631G:
-        return basis_data::pople_631g();
-    case BasisSet::Pople631Gs:
-        return basis_data::pople_631gs();
-    case BasisSet::Pople631pGs:
-        return basis_data::pople_631pgs();
-    case BasisSet::Def2SVP:
-        return basis_data::def2_svp();
-    case BasisSet::Def2TZVP:
-        return basis_data::def2_tzvp();
-    case BasisSet::AugCcPVDZ:
-        return basis_data::aug_ccpvdz();
-    case BasisSet::CcPVDZ:
-        return basis_data::ccpvdz();
-    }
-    throw std::invalid_argument("basis_table: unknown BasisSet");
 }
 
 /// @brief Walk contracted shells of `basis` on `Z[0..natm)`.
@@ -224,6 +195,15 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm) {
     });
     if (max_l > kCudaCartesianLgt1Max)
         return {CudaRhfRouteKind::MissingKernel, kMissingKernelEriG};
+    if (const auto family = default_orbital_ecp(basis); !family.empty()) {
+        const auto& table = EcpPotential::family_table(family);
+        for (int a = 0; a < natm; ++a) {
+            if (ecp_row(table, Z[a]))
+                throw std::invalid_argument(
+                    "cuda::scf::RHF: def2-TZVPPD on Z=" + std::to_string(Z[a])
+                    + " requires def2-ECP; device ECP integrals are unavailable.");
+        }
+    }
     // Spherical l ≤ 3 stays on this route. The fock build sandwiches
     // S, T, V, and the Cartesian ERI with CartToSph (integrals.cpp).
     return {CudaRhfRouteKind::CartesianLgt1, nullptr};

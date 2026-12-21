@@ -17,13 +17,13 @@
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/basis_set.h"
-#include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
-#include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -44,30 +44,14 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
     const auto t_total = LogClock::now();
 
     AtomList atom_list{frame, charge, ghost_atoms};
-    ShellList shell_list{atom_list, basis};
 
-    // ── ECP: valence-only description for atoms in the named table ───────
-    // Resolved BEFORE the integral kernels so nuclear attraction and
-    // nuclear repulsion see Z_val = Z − n_core and the electron count drops
-    // by n_core per hit atom. The shell list above used the full Z (basis
-    // rows are keyed by the element), so this runs after its construction.
+    if (ecp_name.empty())
+        ecp_name = default_orbital_ecp(basis);
     ecp = std::move(ecp_name);
-    std::vector<internal::EcpCenter> ecp_centers;
-    if (!ecp.empty()) {
-        const auto& table = EcpPotential::family_table(ecp); // throws unknown
-        for (auto& at : atom_list.atoms) {
-            if (at.Z < 1 || at.Z >= static_cast<int>(table.size()))
-                continue;
-            const auto& row = table[static_cast<std::size_t>(at.Z)];
-            if (row.channels.empty())
-                continue; // all-electron element in this family
-            ecp_centers.push_back(
-                internal::EcpCenter{{at.pos[0], at.pos[1], at.pos[2]}, &row});
-            atom_list.n_electrons -= row.n_core;
-            at.Z -= row.n_core;
-        }
-        has_ecp = !ecp_centers.empty();
-    }
+    ecp_centers = atom_list.apply_ecp(ecp, compute_pvp);
+    has_ecp = !ecp_centers.empty();
+
+    ShellList shell_list{atom_list, basis};
 
     ATV_INFO(
         "[integrals] start natm={} basis={} n_basis={} electrons={} charge={}"
@@ -80,7 +64,9 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
     n_electrons = atom_list.n_electrons;
 
     const auto t_1e = LogClock::now();
-    S = overlap(shell_list);
+    const bool spherical =
+        angular_convention(basis) == basis_data::AngularConvention::Spherical;
+    S = overlap(shell_list, spherical ? &c2s : nullptr);
     T = kinetic(shell_list);
     V = nuclear_attraction(shell_list, atom_list);
     if (compute_pvp)
@@ -89,17 +75,11 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
         // Semi-local ECP matrix U in the Cartesian engine basis, added into
         // the nuclear-attraction block so the spherical sandwich below (and
         // Hcore = T + V) transforms it along with everything else.
-        // (x2c is mutually exclusive with ECP at the method level; W is
+        // (x2c is mutually exclusive with ECP; W is
         // never assembled together with U.)
-        // Keep the centers on the pack so the semi-numerical gradient can
-        // rebuild U at displaced geometries (dU/dR); then move into the
-        // energy-matrix builder.
-        this->ecp_centers = ecp_centers;
-        internal::EcpIntegrals ecp_ints{shell_list.shells,
-                                        std::move(ecp_centers)};
+        EcpIntegrals ecp_ints{shell_list.shells, ecp_centers};
         V += ecp_ints.matrix();
     }
-    Hcore = T + V;
     ATV_INFO("[integrals] one-electron done ms={:.1f}", elapsed_ms(t_1e));
 
     if (compute_eri) {
@@ -108,56 +88,19 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
         ATV_INFO("[integrals] two-electron done ms={:.1f}", elapsed_ms(t_2e));
     }
 
-    // Spherical-convention bases (def2 family): the Cartesian engines above
-    // stay untouched; the pack-level matrices are sandwiched to the 2l+1
+    // Spherical-convention bases (def2 family): the Cartesian engines for T/V/ERI
+    // are sandwiched to the 2l+1
     // spherical AO basis with the block-diagonal engine-convention transform
     // (CartToSph::block per shell block). Fock builds bridge back through
-    // `c2s` (HamiltonianBuilder), so the transform lives here exactly once.
-    if (angular_convention(basis) == basis_data::AngularConvention::Spherical) {
-        const internal::CartToSph c2s_tables;
-        const auto blocks = blocks_from_shells(shell_list.shells);
-        int n_sph = 0;
-        for (const auto& b : blocks)
-            n_sph += 2 * b.l + 1;
+    // `c2s` (HamiltonianBuilder), using the transform derived from the overlap above.
+    if (spherical) {
         n_basis_cart = n_basis;
-        c2s =
-            xt::zeros<double>({std::size_t(n_basis_cart), std::size_t(n_sph)});
-        // Per-block construction, self-normalized against the engine's own
-        // Cartesian overlap: the engine primitive-normalizes but does NOT
-        // unit-normalize contracted AOs, so the tabulated block(l) (which
-        // assumes unit-normalized components) is first rescaled by
-        // 1/sqrt(S_ii) per Cartesian row, and each spherical column is then
-        // normalized in the S_cart metric. Row ratios (the double-factorial
-        // pitfall) come from block(l); the column normalization makes the
-        // spherical AOs exactly unit — convention-independent by
-        // construction, degenerating to block(l) when S_ii == 1.
-        int col = 0;
-        for (const auto& b : blocks) {
-            const auto& m = c2s_tables.block(b.l);
-            const int nc = b.n_cart;
-            const int ns = 2 * b.l + 1;
-            for (int j = 0; j < ns; ++j) {
-                std::vector<double> v(nc);
-                for (int i = 0; i < nc; ++i)
-                    v[i] =
-                        m(i, j) / std::sqrt(S(b.ao_start + i, b.ao_start + i));
-                double nrm2 = 0.0;
-                for (int i = 0; i < nc; ++i)
-                    for (int k = 0; k < nc; ++k)
-                        nrm2 += v[i] * S(b.ao_start + i, b.ao_start + k) * v[k];
-                const double inv = 1.0 / std::sqrt(nrm2);
-                for (int i = 0; i < nc; ++i)
-                    c2s(b.ao_start + i, col + j) = v[i] * inv;
-            }
-            col += ns;
-        }
+        const int n_sph = static_cast<int>(c2s.shape(1));
         const auto ct = xt::transpose(c2s);
-        S = xt::linalg::dot(ct, xt::linalg::dot(S, c2s));
         T = xt::linalg::dot(ct, xt::linalg::dot(T, c2s));
         V = xt::linalg::dot(ct, xt::linalg::dot(V, c2s));
         if (W.size() > 0)
             W = xt::linalg::dot(ct, xt::linalg::dot(W, c2s));
-        Hcore = T + V;
         if (ERI.size() > 0)
             ERI = eri_to_spherical(ERI, c2s);
         n_basis = n_sph;
@@ -165,12 +108,14 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
                  n_basis_cart, n_basis);
     }
 
+    Hcore = T + V;
     V_nuc = nuclear_repulsion_energy(atom_list);
 
     // internal::IntegralWorkspace preserves owned shell storage because downstream
     // consumers (UKS grid, gradient, ASPC) hold references to it.
     atoms = atom_list.atoms;
     shell_data = shell_list.shell_storage;
+    shell_atom = shell_list.atom_of;
     shells.resize(shell_list.n_basis);
     for (int i = 0; i < shell_list.n_basis; ++i) {
         shells[i] = shell_list.shells[i];
@@ -202,6 +147,16 @@ IntegralWorkspace::eri_to_spherical(const xt::xtensor<double, 4>& eri_cart,
         cur = xt::reshape_view(hx, {sh[0], sh[1], sh[2], n_sph});
     }
     return xt::transpose(cur, {3, 0, 1, 2});
+}
+
+std::vector<native::Atom> IntegralView::elemental_atoms() const {
+    auto elements = atoms;
+    for (const auto& center : ecp_centers) {
+        if (center.atom < 0 || center.atom >= static_cast<int>(elements.size()))
+            throw std::logic_error("ECP center has no owning integral atom");
+        elements[center.atom].Z += center.ecp->n_core;
+    }
+    return elements;
 }
 
 xt::xtensor<double, 4> IntegralView::eri_working() const {

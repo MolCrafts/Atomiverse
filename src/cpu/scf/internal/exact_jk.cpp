@@ -161,28 +161,6 @@ inline void contract_k(int n, int m, const double* p, double* k,
     }
 }
 
-// Largest |P| over each shell-block pair (both orientations), maximized over
-// densities — the density factor of a quartet's screening bound.
-void block_density_max(const ShellBlockPairList& pairs,
-                       const std::vector<const double*>& densities, int n,
-                       std::vector<double>& out) {
-    const int nb = static_cast<int>(pairs.blocks.size());
-    out.assign(static_cast<std::size_t>(nb) * nb, 0.0);
-    for (int x = 0; x < nb; ++x) {
-        const auto& X = pairs.blocks[x];
-        for (int y = 0; y <= x; ++y) {
-            const auto& Y = pairs.blocks[y];
-            double m = 0;
-            for (const double* p : densities)
-                for (int i = X.ao_start; i < X.ao_start + X.n_cart; ++i)
-                    for (int j = Y.ao_start; j < Y.ao_start + Y.n_cart; ++j)
-                        m = std::max(m, std::max(std::abs(p[i + j * n]),
-                                                 std::abs(p[j + i * n])));
-            out[static_cast<std::size_t>(x) * nb + y] = m;
-            out[static_cast<std::size_t>(y) * nb + x] = m;
-        }
-    }
-}
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
@@ -213,6 +191,21 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
         throw std::runtime_error("HF mpi=true requires ATV_USE_MPI=ON");
 #endif
     }
+    // Scratch belongs to this geometry; release it on a cached/direct switch.
+    block_ao_.clear();
+    shell_block_.clear();
+    density_offsets_.clear();
+    pair_buckets_.clear();
+    workers_.clear();
+    std::vector<double>().swap(tiled_pj_);
+    std::vector<double>().swap(tiled_pk_);
+    std::vector<double>().swap(direct_j_);
+    std::vector<double>().swap(direct_k_);
+    shell_dj_.clear();
+    shell_dk_.clear();
+    block_dj_.clear();
+    block_dk_.clear();
+    direct_tasks_.clear();
     // Release the previous geometry before deciding/allocating the next cache.
     std::vector<double>().swap(eri_);
     pairs_ = {};
@@ -302,6 +295,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
+        prepare_direct();
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}",
              cache_bytes(), elapsed_ms(start), ranks_, omega_);
@@ -331,7 +325,10 @@ void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const {
         }
 }
 
-void ExactJK::compute(std::span<const JKRequest> requests) const {
+void ExactJK::compute(std::span<const JKRequest> requests,
+                      Profile* profile) const {
+    if (profile)
+        *profile = {};
     const auto start = LogClock::now();
     if (n_ <= 0)
         throw std::logic_error("ExactJK::compute before prepare");
@@ -357,31 +354,12 @@ void ExactJK::compute(std::span<const JKRequest> requests) const {
     const auto density = [&](std::size_t r) {
         return c2s_.size() ? engine[r].data() : requests[r].P->data();
     };
-    // Per-block-pair density bounds: J touches P_ab and P_cd, K touches
-    // P_ac, P_ad, P_bc and P_bd of the quartet (ab|cd).
-    std::vector<double> dj, dk;
-    int nb = 0;
+    if (profile)
+        profile->density_s = elapsed_ms(start) * .001;
     if (!cached()) {
-        nb = static_cast<int>(pairs_.blocks.size());
-        if (!j_densities.empty())
-            block_density_max(pairs_, j_densities, n_, dj);
-        if (!k_densities.empty())
-            block_density_max(pairs_, k_densities, n_, dk);
+        compute_direct(requests, j_densities, k_densities, profile);
+        return;
     }
-    const auto bound = [&](const ShellBlockPair& bra,
-                           const ShellBlockPair& ket) {
-        const auto at = [&](const std::vector<double>& m, int x, int y) {
-            return m[static_cast<std::size_t>(x) * nb + y];
-        };
-        double b = 0;
-        if (!dj.empty())
-            b = std::max(at(dj, bra.si, bra.sj), at(dj, ket.si, ket.sj));
-        if (!dk.empty())
-            b = std::max({b, at(dk, bra.si, ket.si), at(dk, bra.si, ket.sj),
-                          at(dk, bra.sj, ket.si), at(dk, bra.sj, ket.sj)});
-        return b;
-    };
-
     int nt = 1;
 #ifdef _OPENMP
     nt = omp_get_max_threads();
@@ -410,8 +388,7 @@ void ExactJK::compute(std::span<const JKRequest> requests) const {
         scale[t] = requests[kr[t]].k_scale;
     }
     std::vector<std::vector<double>> js(nt), ks(nt);
-    if (!cached()
-        || !exact_jk_detail::try_contract_cached(
+    if (!exact_jk_detail::try_contract_cached(
             pairs_, n_, rank_, ranks_, eri_, mj, mk, dj_in.data(), dk_in.data(),
             scale.data(), js, ks)) {
 #ifdef _OPENMP
@@ -438,33 +415,23 @@ void ExactJK::compute(std::span<const JKRequest> requests) const {
                 if (mk)
                     contract_k(n, mk, pk, kt, sk, a, b, c, d, v);
             };
-            if (cached()) {
-                // As in PySCF nr_incore, schedule canonical AO-pair rows in
-                // small dynamic chunks, keeping heavy rows balanced across threads.
+
+            // As in PySCF nr_incore, schedule canonical AO-pair rows in
+            // small dynamic chunks, keeping heavy rows balanced across threads.
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4)
 #endif
-                for (std::int64_t ab = rank_;
-                     ab < static_cast<std::int64_t>(n_) * (n_ + 1) / 2;
-                     ab += ranks_) {
-                    const int a =
-                        static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
-                    const int b =
-                        ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
-                    const double* row = eri_.data() + ab * (ab + 1) / 2;
-                    std::size_t cd = 0;
-                    for (int c = 0; c <= a; ++c)
-                        for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)
-                            consume(a, b, c, d, row[cd]);
-                }
-            } else {
-#ifdef _OPENMP
-#pragma omp for schedule(dynamic)
-#endif
-                for (int left = rank_;
-                     left < static_cast<int>(pairs_.pairs.size());
-                     left += ranks_)
-                    visit_quartets(pairs_, left, consume, bound, omega_);
+            for (std::int64_t ab = rank_;
+                 ab < static_cast<std::int64_t>(n_) * (n_ + 1) / 2;
+                 ab += ranks_) {
+                const int a =
+                    static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
+                const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
+                const double* row = eri_.data() + ab * (ab + 1) / 2;
+                std::size_t cd = 0;
+                for (int c = 0; c <= a; ++c)
+                    for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)
+                        consume(a, b, c, d, row[cd]);
             }
         }
     }
@@ -508,6 +475,8 @@ void ExactJK::compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const {
 
 void ExactJK::step(std::span<const JKRequest> requests) const {
     for (std::size_t r = 0; r < requests.size(); ++r) {
+        if (!requests[r].P)
+            throw std::invalid_argument("ExactJK request without density");
         if (requests[r].channel < 0)
             throw std::invalid_argument("ExactJK channel must be nonnegative");
         for (std::size_t q = 0; q < r; ++q)

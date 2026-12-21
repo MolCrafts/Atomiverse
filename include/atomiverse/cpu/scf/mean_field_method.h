@@ -268,8 +268,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// and are not wired for ghosts in this link.
     std::vector<int> ghost_atoms;
 
-    /// @brief Effective-core-potential family name; "" = all-electron.
+    /// @brief Effective-core-potential family name; empty uses the basis default.
     ///
+    /// Def2TZVPPD defaults to "def2-ECP" when this is empty.
     /// Currently "def2-ECP" (Weigend-Ahlrichs def2 family, Rb–Rn): atoms
     /// present in the table run valence-only (Z_val nuclear terms, core
     /// electrons removed, semi-local U added to the core Hamiltonian
@@ -473,16 +474,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// "ionize"). Zero field = vacuum path (bit-identical).
     std::array<double, 3> external_field{{0.0, 0.0, 0.0}};
 
-    // ── Dispersion (molecular DFT-D3 BJ / DFT-D4) ─────────────────────
-    /// @brief When true, add PBE-D3(BJ) dispersion (Grimme et al. 2011) to
-    ///        the total energy after SCF. Geometry-only additive term —
-    ///        does not enter the Fock build. Default false (bit-identical
-    ///        vacuum path). Public standalone evaluator: `scf::D3BJ`.
-    bool d3bj = false;
-    /// @brief When true, add PBE-D4 dispersion (Caldeweyher et al. 2019) to
-    ///        the total energy after SCF. Geometry-only; not in Fock.
-    ///        Mutually exclusive with `d3bj` in practice (last writer wins
-    ///        if both set — prefer one). Public evaluator: `scf::D4`.
+    // D3(BJ) is a separate scf::D3BJ Potential; mount it beside the method.
+    /// @brief Add PBE-D4 dispersion after SCF (legacy D4 path).
     bool d4 = false;
 
     /// @brief True when Car–Parrinello electronic dynamics is enabled (via wrapper).
@@ -663,10 +656,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return The owned Slater determinant (Hartree internals).
     const SlaterDeterminant& determinant() const { return *det_sp_; }
     /// @brief Total SCF energy of the most recent run.
-    /// @return E_total [Hartree] (includes E_disp when `d3bj`/`d4` is set).
+    /// @return E_total [Hartree] (includes E_disp when `d4` is set).
     double energy() const { return e_total_; }
-    /// @brief DFT-D3(BJ)/DFT-D4 dispersion contribution of the most recent run.
-    ///        Zero when both `d3bj` and `d4` are false.
+    /// @brief DFT-D4 dispersion contribution of the most recent run.
+    ///        Zero when `d4` is false.
     /// @return E_disp [Hartree].
     double energy_disp() const { return e_disp_; }
     /// @brief SCF iterations executed by the most recent run.
@@ -680,7 +673,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     int soscf_iterations() const {
         return soscf_stepper_ ? soscf_stepper_->macro_steps() : 0;
     }
-    /// @brief Whether a result has been produced by any run.
+    /// @brief The latest call converged and completed every requested epilogue.
+    /// Failed calls invalidate readiness; the determinant retains its last iterate.
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).
@@ -781,6 +775,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
             ints_atoms_,
             *ints_shells_sp_,
             ints_shell_data_,
+            ints_shell_atom_,
         };
     }
 
@@ -961,6 +956,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     std::shared_ptr<std::vector<native::Shell>> ints_shells_sp_{
         std::make_shared<std::vector<native::Shell>>()};
     std::vector<std::vector<double>> ints_shell_data_;
+    std::vector<int> ints_shell_atom_;
     std::shared_ptr<xt::xtensor<double, 2>> ints_c2s_sp_{
         std::make_shared<xt::xtensor<double, 2>>()};
 
@@ -1026,7 +1022,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// `cpmd_seed_`.
     /// @throws std::invalid_argument on ROHF/ROKS/GHF, ASPC predictor, RI,
     ///         x2c, solvent, MOM, SOSCF, point charges, external field,
-    ///         d3bj/d4, or invalid μ / thermostat parameters.
+    ///         d4, or invalid μ / thermostat parameters.
     void validate_cpmd_config_() const;
 
     /// @brief Seed the propagators from the just-converged occupied

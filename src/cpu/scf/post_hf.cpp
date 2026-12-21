@@ -335,7 +335,7 @@ GradientResult MP2<Method>::forces(Frame& frame, const SCFInitialGuess* guess) {
                                            mf.determinant(), mf.energy(),
                                            corr.e_corr);
     }
-    internal::add_dispersion_forces(frame, mf.d3bj, mf.d4, gr);
+    internal::add_dispersion_forces(frame, mf.d4, gr);
     mf.last_grad_ = gr;
     write_gradient(frame, gr);
     return gr;
@@ -888,7 +888,7 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write,
         solve_amplitudes(frame, Write::None, prior, max_iter, nested);
     GradientResult gr = internal::ccsd_analytic_forces(
         frame, mf.integral_view_(), mf.determinant(), mf.energy(), corr.e_corr);
-    internal::add_dispersion_forces(frame, mf.d3bj, mf.d4, gr);
+    internal::add_dispersion_forces(frame, mf.d4, gr);
     mf.last_grad_ = gr;
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);

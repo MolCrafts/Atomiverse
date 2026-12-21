@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "pyscf": "2.15.1",
+  "libcint": "6.2.0",
+  "binary_sha256": "c6ef1614d00768faf9057433ecf253a396cce12e59f6da3923419ddc3c5b38c7",
+  "generator_sha256": "c3d408a3d17ee5cd275762acce0b5e987771e5beeabd248091479e0b6e691b3f",
+  "basis": "def2-tzvppd",
+  "ecp": "I: def2-ECP, 28 cores",
+  "units": "Bohr; dS Bohr^-1; frozen W Ha; shell Pulay Ha/Bohr",
+  "convention": "dS=-int1e_ipovlp; both legs independent; -W:dS before atom scatter",
+  "normalization": "raw ATV Cartesian = D * PySCF Cartesian; C=PySCF.cart2sph/D",
+  "w_kind": "signed nonsymmetric frozen probe, no accepted-state W/SCF qualification",
+  "order": "canonical shell pairs a>=b; [center,xyz,AO_a,AO_b], C order",
+  "source_sha256": {
+    "grad/rhf.py": "9710884b946757285dfa34bb6c59dbe38f9f14a9929c876ac958c8d27056375e",
+    "grad/uhf.py": "1b277545185d0b249ade3f606b16fdba115312df4f4358684b59a8a5abf6965c",
+    "gto/mole.py": "cf74aaec0ba3a59e21fa03c9606cfcf3f04cbf25d0f943d527953c3df3842292",
+    "lib/libcgto.so": "6a51b0b3ca90df193479a5847d0511d397f0fdbb0edfb0600565de1990d5fba2",
+    "lib/deps/lib/libcint.so": "a8e7c93c6297f436f79d22bc8434c765877561df7d1e7be9ee0a25b2de51bfd1"
+  },
+  "libcint_sha256": {
+    "src/g1e.c": "758bb843b240640effb54439d312272f2defae79830a2997282692fd451727a0",
+    "src/autocode/grad1.c": "6cb4e11368cac336e3210b3d23a1c988c93aa5d940c920976c3c479f5fc67e78",
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  },
+  "input_sha256": "0ac536767488cbf53c30c31c41384985d00c9aa9e74282b2c52703ff76f98009",
+  "cases": [
+    {
+      "name": "water",
+      "natm": 3,
+      "ncart": 82,
+      "nsph": 74,
+      "nbas": 28,
+      "pairs": 406,
+      "charge": 0,
+      "spin": 0
+    },
+    {
+      "name": "water_cation",
+      "natm": 3,
+      "ncart": 82,
+      "nsph": 74,
+      "nbas": 28,
+      "pairs": 406,
+      "charge": 1,
+      "spin": 1
+    },
+    {
+      "name": "borane",
+      "natm": 4,
+      "ncart": 97,
+      "nsph": 88,
+      "nbas": 34,
+      "pairs": 595,
+      "charge": 0,
+      "spin": 0
+    },
+    {
+      "name": "methyl_bromide",
+      "natm": 5,
+      "ncart": 162,
+      "nsph": 145,
+      "nbas": 53,
+      "pairs": 1431,
+      "charge": 0,
+      "spin": 0
+    },
+    {
+      "name": "methyl_iodide",
+      "natm": 5,
+      "ncart": 166,
+      "nsph": 147,
+      "nbas": 53,
+      "pairs": 1431,
+      "charge": 0,
+      "spin": 0
+    },
+    {
+      "name": "spice_103147721_0",
+      "natm": 27,
+      "ncart": 711,
+      "nsph": 639,
+      "nbas": 243,
+      "pairs": 29646,
+      "charge": 1,
+      "spin": 0
+    }
+  ]
+}

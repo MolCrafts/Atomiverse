@@ -32,7 +32,7 @@ from PySCF's `gto.basis.load_ecp` instead of an AtomBasis table:
 
 The emitted header still records the fully explicit Regenerate command.
 
-The emitted numbers come from `pyscf.gto.M(...)._basis` — the raw,
+The emitted numbers come from `pyscf.gto.basis.load` — the raw,
 UNNORMALIZED contraction convention (physical GTO normalization is applied
 by the C++ ShellList constructor). Output is byte-deterministic: identical
 inputs produce identical bytes, and `--check` exits non-zero with a unified
@@ -86,21 +86,39 @@ SETS = {
     "6-31g*": ("pople_631gs", ["H", "C", "N", "O", "F"] + PERIOD3 + ["K", "Ca"]),
     "6-31+g*": ("pople_631pgs", ["H", "C", "N", "O", "F"] + PERIOD3 + ["K", "Ca"]),
     "def2-svp": ("def2_svp", ["H", "C", "N", "O", "F"] + PERIOD3 + HEAVY_DEF2),
+    "def2-tzvppd": ("def2_tzvppd", SYMBOLS[1:37] + HEAVY_DEF2),
     "def2-tzvp": ("def2_tzvp", ["H", "C", "N", "O", "F"] + PERIOD3),
     "aug-cc-pvdz": ("aug_ccpvdz", ["H", "C", "N", "O", "F"] + PERIOD3),
     # def2 universal JKFIT auxiliary basis (Weigend 2002, DOI
-    # 10.1039/B204199P). Coverage mirrors the light-element orbital def2
-    # sets: H + first/second row (max l = 4, g). The heavy def2 elements
-    # (Rb-Rn) carry h/i JKFIT shells (l >= 5) beyond the engine's l = 4
-    # cap and are deliberately not emitted — no fallback, the aux
-    # ShellList constructor throws for them.
-    "def2-universal-jkfit": ("def2_jkfit", ["H", "C", "N", "O", "F"] + PERIOD3),
+    # 10.1039/B204199P). Raw data coverage includes SPICE's B/Br/I;
+    # h shells are retained independently of integral-engine admission.
+    "def2-universal-jkfit": (
+        "def2_jkfit", ["H", "B", "C", "N", "O", "F"] + PERIOD3 + ["Br", "I"]
+    ),
 }
+
+JKFIT_SHA256 = "8970edf068a6010954535eb2b1ee978900dbea989b20e305c730dabb0298de5a"
 
 # Extra per-stem note lines inserted into the emitted header
 # (deterministic — part of the byte-reproducible output).
 EXTRA_NOTES = {
+    "def2_tzvppd": [
+        "///",
+        "/// Source: PySCF 2.15.1 gto/basis/def2-tzvppd.dat via",
+        "/// gto.basis.load; Rappoport and Furche, JCP 133, 134105 (2010).",
+        "/// Shell order is PySCF's; all shells have one contraction.",
+        "/// g shells are retained even where the orbital engine rejects them.",
+        "/// Shared def2-ECP rows match gto.basis.load_ecp('def2-svp', Z).",
+    ],
     "def2_jkfit": [
+        "///",
+        "/// Source: PySCF 2.15.1, gto/basis/def2-universal-jkfit.dat,",
+        "/// Apache-2.0 (PySCF LICENSE/NOTICE). Basis Set Exchange v0.8.12,",
+        "/// data version 1 from Turbomole 7.3.",
+        f"/// Source SHA256: {JKFIT_SHA256}",
+        "/// Loaded with gto.basis.load(..., optimize=False); source shell",
+        "/// order, exponents and signed/nonunit coefficients are unchanged.",
+        "/// No normalization, shell merging or truncation occurs here.",
         "///",
         "/// Density-fitting AUXILIARY basis (not an orbital basis).",
         "/// Single-table decision: only the universal JKFIT set is shipped,",
@@ -111,8 +129,8 @@ EXTRA_NOTES = {
         "/// unchanged accuracy (Weigend, PCCP 8, 1057 (2006), DOI",
         "/// 10.1039/b515623h). Robust-fit background: Vahtras, Almlof,",
         "/// Feyereisen, CPL 213, 514 (1993), DOI 10.1016/0009-2614(93)89151-7.",
-        "/// Rows include l = 4 (g) shells; heavy def2 elements (Rb-Rn) need",
-        "/// l >= 5 and are not emitted (aux ShellList throws, no fallback).",
+        "/// B includes g; Br and I include h (l = 5). Table availability",
+        "/// does not imply integral-engine support for those angular momenta.",
     ],
 }
 
@@ -128,14 +146,37 @@ def fetch_basis(basis_name, symbols):
     """Return {symbol: [[l, [e, c], ...], ...]} from PySCF's basis library."""
     from pyscf import gto
 
+    is_tzvppd = basis_name == "def2-tzvppd"
+    is_jkfit = basis_name == "def2-universal-jkfit"
+    if is_tzvppd or is_jkfit:
+        import pyscf
+
+        if pyscf.__version__ != "2.15.1":
+            raise SystemExit(f"{basis_name} generation requires PySCF 2.15.1")
+    if is_jkfit:
+        import hashlib
+        from pathlib import Path
+
+        source = Path(pyscf.__file__).parent / "gto/basis/def2-universal-jkfit.dat"
+        if hashlib.sha256(source.read_bytes()).hexdigest() != JKFIT_SHA256:
+            raise SystemExit("def2-universal-jkfit source SHA256 mismatch")
     out = {}
     for sym in symbols:
-        raw = gto.basis.load(basis_name, sym)
+        raw = (gto.basis.load(basis_name, sym, optimize=False) if is_jkfit
+               else gto.basis.load(basis_name, sym))
         if not raw:
             raise SystemExit(
                 f"error: element {sym} not defined in PySCF basis "
                 f"'{basis_name}' — no fallback"
             )
+        if (is_tzvppd or is_jkfit) and any(
+            len(row) != 2 for shell in raw for row in shell[1:]
+        ):
+            raise SystemExit(f"unexpected general contraction for {sym}")
+        if is_tzvppd:
+            ecp = gto.basis.load_ecp(basis_name, sym)
+            if ecp != gto.basis.load_ecp("def2-svp", sym):
+                raise SystemExit(f"def2 ECP mismatch for {sym}")
         out[sym] = raw
     return out
 
@@ -169,7 +210,9 @@ def wrap_list(values, first_indent, cont_indent):
 
 
 def render_shell(l, exps, coeffs):
-    """Correct multi-line renderer (used instead of shell_lines tail hack)."""
+    """Render one raw shell without changing its coefficients or order."""
+    if not 0 <= l < len(L_LETTER):
+        raise SystemExit(f"unsupported table angular momentum l={l}")
     letter = L_LETTER[l]
     head = f"                ContractedShell{{/*l=*/{l} /* {letter} */,"
     one = (
@@ -215,11 +258,15 @@ def render(basis_name, stem, symbols):
     a(f"/// @file cpu/scf/basis_data/{stem}.h")
     a(f"/// @brief {basis_name} basis-set table (auto-generated; do not edit).")
     a("///")
-    a("/// Emitted by `tools/gen_basis_data.py` from PySCF's `mol._basis`")
-    a("/// dictionary, so numerical values match the PySCF ground-truth path")
-    a("/// bit-for-bit. Contraction coefficients use the unnormalized")
-    a("/// convention (physical GTO normalization is applied by")
-    a("/// `ShellList` constructor).")
+    if stem in ("def2_tzvppd", "def2_jkfit"):
+        a("/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction")
+        a("/// coefficients are the unnormalized PySCF basis rows.")
+    else:
+        a("/// Emitted by `tools/gen_basis_data.py` from PySCF's `mol._basis`")
+        a("/// dictionary, so numerical values match the PySCF ground-truth path")
+        a("/// bit-for-bit. Contraction coefficients use the unnormalized")
+        a("/// convention (physical GTO normalization is applied by")
+        a("/// `ShellList` constructor).")
     for note in EXTRA_NOTES.get(stem, []):
         a(note)
     a("///")
@@ -241,6 +288,10 @@ def render(basis_name, stem, symbols):
     a(f"/// @brief Get the {basis_name} table, indexed by atomic number Z.")
     a("/// @return Reference to a static table with AtomBasis entries for")
     a(f"///         Z=1..{max_z}; position 0 and any unsupported Z are empty.")
+    # Keep this numeric data byte-reproducible after repository formatting.
+    # Other registered headers retain their existing rendering.
+    if stem == "def2_jkfit":
+        a("// clang-format off")
     a(f"inline const std::vector<AtomBasis>& {stem}() {{")
     a("    static const std::vector<AtomBasis> data = []() {")
     a("        return std::vector<AtomBasis>{")
@@ -272,6 +323,8 @@ def render(basis_name, stem, symbols):
     a("    }();")
     a("    return data;")
     a("}")
+    if stem == "def2_jkfit":
+        a("// clang-format on")
     a("")
     a("} // namespace basis_data")
     a("} // namespace scf")

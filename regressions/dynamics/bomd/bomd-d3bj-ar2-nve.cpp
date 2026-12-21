@@ -20,8 +20,8 @@
 ///
 /// E(R) = E_RHF/def2-SVP(R) + E_D3(BJ)(R), the Grimme two-body C6/C8 correction
 /// with Becke–Johnson damping at the PBE parameters (s6 = 1, s8 = 0.7875,
-/// a1 = 0.4289, a2 = 4.4407 Bohr — the `scf::D3BJ` defaults the `d3bj` flag
-/// uses). HF + PBE-D3(BJ) parameters is **not** a published functional pairing
+/// a1 = 0.4289, a2 = 4.4407 Bohr — the `scf::D3BJ` defaults, mounted beside the
+/// method; the former `d3bj` flag is gone). HF + PBE-D3(BJ) parameters is **not** a published functional pairing
 /// (see REFERENCE.md §"What is NOT claimed"): this case pins conservativeness
 /// on the surface the code evaluates, plus the dispersion term itself against
 /// an external oracle. It is not a benchmark of Ar₂ binding energetics.
@@ -95,11 +95,10 @@ cpu::Frame ar2(double r) {
     return f;
 }
 
-/// @brief The method under test: RHF/def2-SVP with the D3(BJ) correction on.
+/// @brief The method under test: RHF/def2-SVP (D3(BJ) is mounted beside it).
 /// @return A configured `RHF` (parameters are members — no config bag).
 cpu::scf::RHF method() {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-    rhf.d3bj = true;
     rhf.tol = 1e-10; // Ha — FD of the total energy needs a tight SCF
     rhf.max_iter = 200;
     return rhf;
@@ -121,8 +120,10 @@ double sep(const cpu::Frame& f) {
 /// @return Total energy [eV] (includes E_disp).
 double evaluate_total(cpu::Frame& f, double forces[2][3]) {
     cpu::scf::RHF rhf = method();
+    cpu::scf::D3BJ d3; // PBE-D3(BJ) defaults, composed beside the method
     cpu::Evaluate eval;
     eval.on(evaluate::Phase::evaluate).add_ref(rhf, 0);
+    eval.on(evaluate::Phase::evaluate).add_ref(d3, 1);
     eval.set_threads(1);
     eval.build();
     eval.run(f);
@@ -210,9 +211,10 @@ int run() {
     // ── Leg 0: the dispersion term itself, vs the external oracle ────────
     {
         const cpu::Frame f = ar2(r_md);
-        const cpu::scf::D3BJ d3;
-        const double e_disp = d3.energy(f);
-        const auto fd = d3.forces(f);
+        cpu::scf::D3BJ d3;
+        const auto& leg0 = d3.run(f); // const Frame: owned Ha / Ha/Bohr result
+        const double e_disp = leg0.energy;
+        const auto& fd = leg0.forces;
         const double f0 = fd[0][2];
         const double f1 = fd[1][2];
         std::printf("D3(BJ) at r=%.2f A: E_disp=%.15g Ha (ref %.15g, "
@@ -245,7 +247,9 @@ int run() {
         cpu::Frame f = ar2(r_fd);
         double fa[2][3];
         const double e0 = evaluate_total(f, fa);
-        const auto fdisp = cpu::scf::D3BJ{}.forces(f);
+        cpu::scf::D3BJ d3;
+        const auto fdisp =
+            d3.run(static_cast<const cpu::Frame&>(f)).forces;
         const double disp_ev_ang = std::abs(fdisp[1][2]) * kHaBohrInEvAng;
         std::printf("Total-energy FD at r=%.2f A (h=%.4f A): E=%.9f eV, "
                     "|F_disp|=%.4e eV/A\n",
