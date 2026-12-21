@@ -148,11 +148,8 @@ struct MdHandle {
 
     /// @brief Register a force source the task wire cannot carry.
     ///
-    /// `KSpacePPPM` is move-only and is not an `MDComponentParams`
-    /// alternative. `set_categorical` would either fail its variant
-    /// static_assert or append a mirror entry and then drop the solver on
-    /// a launcher replay. `coulomb` feeds `require_charge_column`, because
-    /// this registration never lands in `mirror`.
+    /// A local-only electrostatic evaluator still requires a charge column
+    /// even though its parameters are absent from the launcher task.
     template <typename Component>
     void set_unmirrored_evaluator(Component comp, const char* name,
                                   bool coulomb) {
@@ -187,10 +184,10 @@ struct MdHandle {
     }
 
     /// @brief Borrow a live `ConfigurationalTemperature` observer.
-    void set_configurational_temperature_(
-        cpu::ConfigurationalTemperature& observer) {
+    template <typename Observer>
+    void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
-        unmirrored_.push_back("configurational_temperature");
+        unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
     }
 
@@ -224,7 +221,8 @@ struct MdHandle {
                       || std::is_same_v<P, cpu::task::FixEfieldParams>)
             driver.set_evaluator(std::move(comp));
 #ifdef ATV_HAS_KSPACE
-        else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>)
+        else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>
+                           || std::is_same_v<P, cpu::task::KSpacePppmParams>)
             // Move-only (it owns FFTW plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(comp));
@@ -272,7 +270,8 @@ struct MdHandle {
         else if constexpr (std::is_same_v<P, cpu::task::InitVelocityParams>
                            || std::is_same_v<P, cpu::task::FixShakeParams>
                            || std::is_same_v<P, cpu::task::FixRattleParams>
-                           || std::is_same_v<P, cpu::task::FixLincsParams>)
+                           || std::is_same_v<P, cpu::task::FixLincsParams>
+                           || std::is_same_v<P, cpu::task::ZeroMomentumParams>)
             driver.set_observer(std::move(comp));
         else if constexpr (std::is_same_v<P, cpu::task::ThermoParams>)
             driver.set_thermo(
@@ -779,6 +778,10 @@ void bind_md(nb::module_& m) {
             },
             "<D> [energy/length^2] over the last run().");
 
+    nb::class_<cpu::task::ZeroMomentumParams>(m, "ZeroMomentum")
+        .def(nb::init<int>(), nb::arg("every") = 1,
+             "Remove net linear momentum every specified number of steps.");
+
     nb::class_<cpu::task::InitVelocityParams>(
         m, "InitVelocity", "Maxwell-Boltzmann velocity initialization.")
         .def(
@@ -1248,7 +1251,7 @@ void bind_md(nb::module_& m) {
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
-                self.set_configurational_temperature_(observer);
+                self.set_local_observer_(observer);
             },
             nb::arg("comp"), nb::keep_alive<1, 2>(),
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
@@ -1262,6 +1265,13 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("comp"), "LAMMPS-style set_observer (e.g. InitVelocity).");
 
+    md.def(
+        "set_observer",
+        [](MdHandle& self, const cpu::task::ZeroMomentumParams& p) {
+            self.set_categorical("set_observer", p,
+                                 cpu::md::ZeroMomentum{p.every});
+        },
+        nb::arg("comp"));
     md.def(
         "set_observer",
         [](MdHandle& self, const cpu::task::FixShakeParams& p) {

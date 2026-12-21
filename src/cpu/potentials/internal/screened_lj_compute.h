@@ -39,6 +39,8 @@ namespace ATV::cpu::internal {
 template <class Repulsion>
 struct LJCoulLongKernel {
     Repulsion repulsion;
+    const LJForceSwitch* switches = nullptr; ///< per type pair; null: none
+    double switch_inner = 0;                 ///< r₁ [Å]
     const StorageReal* q = nullptr;
     const int* type = nullptr;
     const LJPairCoeff* tab = nullptr;
@@ -88,6 +90,23 @@ struct LJCoulLongKernel {
                 fpair += sl * r2inv * (cf.lj1 * rep * r6inv - cf.lj2 * r6inv);
                 epair +=
                     sl * (cf.lj3 * rep * r6inv - cf.lj4 * r6inv - cf.offset);
+                // GROMACS force switch on ordinary pairs only: bonded pairs
+                // (every tier is tagged when switching) keep the plain LJ.
+                if (switches && (!tier || tier[entry] == 0)) {
+                    const LJForceSwitch& sw =
+                        switches[ri.ti_base
+                                 + static_cast<std::size_t>(type[j])];
+                    epair += sw.energy_offset;
+                    if (r2 > switch_inner * switch_inner) {
+                        const double r = std::sqrt(r2), x = r - switch_inner;
+                        fpair += x * x
+                                 * (sw.quadratic_force + x * sw.cubic_force)
+                                 / r;
+                        epair -=
+                            x * x * x
+                            * (sw.quadratic_force / 3 + x * sw.cubic_force / 4);
+                    }
+                }
             }
             if (has_r4 && r2 < cf.r4_cutsq) {
                 const R4Term<double> t =
@@ -123,7 +142,9 @@ struct LJCoulLongKernel {
 template <class Table, class Repulsion>
 void ScreenedLJWalk::compute(const LaunchContext& ctx, const Table& table,
                              double alpha, double coul_sq, double cut_sq,
-                             bool stress, bool tail, Repulsion repulsion) {
+                             bool stress, bool tail, Repulsion repulsion,
+                             const LJForceSwitch* switches,
+                             double switch_inner) {
     auto& f = ctx.frame;
     if (!ctx.runtime.md.pair_list) {
         throw std::runtime_error(
@@ -160,6 +181,8 @@ void ScreenedLJWalk::compute(const LaunchContext& ctx, const Table& table,
     }
 
     LJCoulLongKernel<Repulsion> kernel{repulsion};
+    kernel.switches = switches;
+    kernel.switch_inner = switch_inner;
     kernel.q = f.span(kAtom_charge);
     kernel.type = f.span(kAtom_type);
     kernel.tab = table.pairs().data();

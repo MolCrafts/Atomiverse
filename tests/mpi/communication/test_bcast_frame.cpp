@@ -410,6 +410,17 @@ TEST(BcastFrame, BcastFrameThrowsOnMismatchedExchangedRegistration) {
     }
 }
 
+TEST(BcastFrame, BcastFrameAdoptsRootMetadataIntoFreshFrame) {
+    // A task worker starts from an empty Frame: it takes the root's typed
+    // entries instead of requiring a matching schema.
+    constexpr MetaKey<std::string> label{"run_label", true};
+    cpu::Frame frame(0);
+    if (world_rank() == 0)
+        frame.meta.insert(label, std::string{"initial-state"});
+    cpu::comm::bcast_frame(frame, /*root=*/0, /*adopt_source_meta=*/true);
+    EXPECT_EQ(frame.meta.get(label), "initial-state");
+}
+
 TEST(BcastFrame, BcastFramePreservesTypedRuntimeMetadata) {
     constexpr MetaKey<bool> enabled{"runtime_enabled", true};
     constexpr MetaKey<std::uint64_t> epoch{"runtime_epoch", true};

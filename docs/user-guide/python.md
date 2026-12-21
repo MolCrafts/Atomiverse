@@ -352,6 +352,7 @@ which force field it is reading:
 | `pair lj/cut` | `PairLJCut([LJTypeCoeff, ...], cutoff)` — per-type rows, cross pairs by the style's `mixing` (arithmetic / geometric / sixthpower), LJ weights from `ff.special_bonds`, the style's `cutoff` and `shift` |
 | `pair coul/cut` | `PairCoulCut` — Coulomb weights, the style's `cutoff`, its `coulomb` constant over `dielectric` |
 | `bond harmonic`, `angle harmonic` | `BondHarmonic`, `AngleHarmonic` |
+| `dihedral opls` / `multi/harmonic` | `DihedralMultiHarmonic` (molpy converts OPLS exactly to a cosine polynomial) |
 | `dihedral periodic` / `charmm` | `DihedralCharmm` (one row per nonzero periodic term) |
 | `improper cvff` / `periodic` / `harmonic` | `ImproperCvff` (periodic converted exactly by molpy) / `ImproperHarmonic` |
 

@@ -423,6 +423,7 @@ class MD:
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if not configurational and type(component) not in (
             _cpp.InitVelocity,
+            _cpp.ZeroMomentum,
             _cpp.FixShake,
             _cpp.FixRattle,
             _cpp.FixLincs,
@@ -437,6 +438,8 @@ class MD:
                 "FixLincs is implemented on device='cpu' only; use FixShake "
                 "or FixRattle with device='cuda'"
             )
+        if isinstance(component, _cpp.ZeroMomentum):
+            self._require_same_device("ZeroMomentum", "cpu")
         if configurational:
             self._require_same_device(
                 "ConfigurationalTemperature",
@@ -692,6 +695,7 @@ InitVelocity = _cpp.InitVelocity
 FixShake = _cpp.FixShake
 FixRattle = _cpp.FixRattle
 FixLincs = _cpp.FixLincs
+ZeroMomentum = _cpp.ZeroMomentum
 
 #: Constant uniform electric field (LAMMPS ``fix efield``) —
 #: ``cpu::md::FixEfield`` / ``cuda::md::FixEfield``. ``Ex, Ey, Ez`` in the
@@ -725,4 +729,5 @@ __all__ = [
     "FixShake",
     "FixRattle",
     "FixLincs",
+    "ZeroMomentum",
 ]

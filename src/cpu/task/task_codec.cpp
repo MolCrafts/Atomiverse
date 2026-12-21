@@ -283,6 +283,14 @@ Params read_constraint(Reader& r, Extra... extra) {
     }
     return p;
 }
+void write(Writer& w, const ZeroMomentumParams& p) { w.i32(p.every); }
+void write(Writer& w, const KSpacePppmParams& p) {
+    w.f64(p.alpha);
+    w.f64(p.grid_spacing);
+    w.i32(p.order);
+    for (int n : p.mesh)
+        w.i32(n);
+}
 void write(Writer& w, const InitVelocityParams& p) {
     w.f64(p.temperature);
     w.u32(p.seed);
@@ -369,6 +377,7 @@ void write(Writer& w, const PairLJCutCoulLongParams& p) {
     w.u8(p.energy_shift ? 1 : 0);
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
+    w.f64(p.switch_inner);
 }
 void write(Writer& w, const KSpacePmeParams& p) {
     w.f64(p.alpha);
@@ -670,6 +679,10 @@ ComponentId decode_component_id(std::uint16_t raw) {
         return ComponentId::FixRattle;
     case 43:
         return ComponentId::FixLincs;
+    case 44:
+        return ComponentId::ZeroMomentum;
+    case 45:
+        return ComponentId::KSpacePPPM;
     default:
         throw std::runtime_error("task_codec: unknown component_id "
                                  + std::to_string(raw));
@@ -804,6 +817,7 @@ PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r) {
     p.energy_shift = r.u8() != 0;
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
+    p.switch_inner = r.f64();
     return p;
 }
 
@@ -840,6 +854,11 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
         const int order = r.i32();
         return read_constraint<FixLincsParams>(r, order);
     }
+    case ComponentId::ZeroMomentum:
+        return ZeroMomentumParams{r.i32()};
+    case ComponentId::KSpacePPPM:
+        return KSpacePppmParams{
+            r.f64(), r.f64(), r.i32(), {r.i32(), r.i32(), r.i32()}};
     case ComponentId::NoseHoover:
         return NoseHooverParams{r.f64(), r.f64(), r.f64()};
     case ComponentId::Thermo:

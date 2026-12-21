@@ -152,7 +152,7 @@ void WorkerLoop::run() {
         MPI_Bcast(bytes.data(), static_cast<int>(hdr.payload_bytes), MPI_BYTE,
                   0, comm_);
         cpu::Frame frame(0);
-        comm::bcast_frame(frame, 0);
+        comm::bcast_frame(frame, 0, true);
 
         std::optional<TaskMaterializer> mat;
         TaskResult result;
@@ -205,7 +205,7 @@ DispatchResult TaskDispatcher::dispatch(const TaskSpec& spec,
     hdr.payload_bytes = static_cast<std::int64_t>(bytes.size());
     MPI_Bcast(&hdr, sizeof(CommandHeader), MPI_BYTE, 0, comm_);
     MPI_Bcast(bytes.data(), static_cast<int>(bytes.size()), MPI_BYTE, 0, comm_);
-    comm::bcast_frame(frame, 0);
+    comm::bcast_frame(frame, 0, true);
 
     std::optional<TaskMaterializer> mat;
     TaskResult control;

@@ -56,10 +56,12 @@ namespace comm {
 ///              rows, bonded topology, runtime exchange columns, cell, and
 ///              serializable typed metadata).
 /// @param root  Rank holding the source Frame (default 0).
+/// @param adopt_source_meta Fresh task workers import runtime metadata from
+///        the root. Existing typed entries must agree on key and type.
 /// @throws std::runtime_error collectively on schema disagreement.
 /// @throws std::length_error if a native byte payload exceeds MPI's
 ///         `INT_MAX` count limit (no silent chunking).
-void bcast_frame(Frame& frame, int root = 0);
+void bcast_frame(Frame& frame, int root = 0, bool adopt_source_meta = false);
 
 } // namespace comm
 } // namespace cpu

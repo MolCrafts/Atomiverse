@@ -161,6 +161,9 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
             self.require_configurable();
+            if (p.switch_inner != 0)
+                throw std::invalid_argument(
+                    "PairLJCutCoulLong: the LJ force switch is CPU-only");
             // Fused typed LJ + Ewald real space; pairs with KSpacePME.
             auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
             pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)

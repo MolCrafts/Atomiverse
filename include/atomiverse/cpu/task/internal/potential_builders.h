@@ -151,7 +151,8 @@ make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p) {
     cpu::PairLJCutCoulLong pair{p.coeffs, p.alpha, p.cutoff};
     pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)
         .set_energy_shift(p.energy_shift)
-        .set_tail_correction(p.tail);
+        .set_tail_correction(p.tail)
+        .set_force_switch(p.switch_inner);
     if (!p.r4.empty())
         pair.set_r4_attraction(p.r4);
     return pair;

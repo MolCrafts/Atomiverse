@@ -167,6 +167,22 @@ def test_bonded_pair_is_excluded_and_bond_energy_is_k_dr_squared():
     assert energy == pytest.approx(300.0 * (r - 1.5) ** 2, rel=1e-9)
 
 
+def test_opls_preserves_negative_coefficients_and_constant_energy():
+    frame = _frame(_chain(4), ["a"] * 4, [0.0] * 4,
+                   bonds=[(0, 1), (1, 2), (2, 3)], dihedrals=[(0, 1, 2, 3)])
+    ff = _forcefield()
+    a = next(atom for atom in ff.get_style("atom", "full").get_types() if atom.name == "a")
+    ff.def_style("dihedral", "opls").def_type(
+        "a-a-a-a", a, a, a, a, k1=1.0, k2=-2.0, k3=-3.0, k4=4.0
+    )
+    zero = _forcefield(dihedral_terms=[(0.0, 1, 0.0)])
+    # For a right-angle torsion, U = (k1 + 2*k2 + k3)/2.
+    difference = _energy(avff.compile(ff, frame, units="real")) - _energy(
+        avff.compile(zero, frame, units="real")
+    )
+    assert difference == pytest.approx(-3.0)
+
+
 def test_multi_term_dihedral_becomes_one_charmm_row_per_term():
     terms = [(1.0, 1, 0.0), (0.5, 3, 180.0), (0.0, 2, 0.0)]
     frame = _frame(

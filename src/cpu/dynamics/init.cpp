@@ -71,7 +71,7 @@ void KineticEnergy::launch(const cpu::LaunchContext& ctx) {
 // ── ZeroMomentum ─────────────────────────────────────────────────
 
 void ZeroMomentum::launch(const cpu::LaunchContext& ctx) {
-    if (step_++ % freq_ != 0)
+    if (ctx.step % freq_ != 0)
         return;
 
     auto& f = ctx.frame;

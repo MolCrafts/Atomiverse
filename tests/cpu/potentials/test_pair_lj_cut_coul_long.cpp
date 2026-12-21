@@ -278,6 +278,74 @@ TEST(PairLJCutCoulLong, SetR4AttractionAloneIsContinuousAtItsCutoff) {
                                                    WithEwald{});
 }
 
+// ── GROMACS force switch ──────────────────────────────────────────────────
+
+namespace {
+constexpr double kSwitchInner = 5.0; // below every diagonal and mixed cutoff
+
+cpu::PairLJCutCoulLong switched_coul_long() {
+    return cpu::PairLJCutCoulLong{diagonal_rows(), kAlpha, kCutoff}
+        .set_force_switch(kSwitchInner);
+}
+} // namespace
+
+TEST(PairLJCutCoulLong, SetForceSwitchZeroesForceAndEnergyAtCutoff) {
+    const double r = kCut01 - 1e-6;
+    const auto got =
+        coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
+    EXPECT_NEAR(got.energy, 0.0, 1e-12);
+    EXPECT_NEAR(got.fx[1], 0.0, 1e-12);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchKeepsForceBelowInnerAndEnergyIntegral) {
+    // Below r1 the force is plain LJ and the energy is LJ plus one constant.
+    const auto at4 =
+        coul_long(pot_test::typed_dimer(0, 1, 4.0), switched_coul_long());
+    const auto at45 =
+        coul_long(pot_test::typed_dimer(0, 1, 4.5), switched_coul_long());
+    EXPECT_NEAR(at4.fx[1], lj_force(kEps01, kSig01, kCut01, 4.0), kTol);
+    EXPECT_NEAR(at4.energy - lj(kEps01, kSig01, 4.0),
+                at45.energy - lj(kEps01, kSig01, 4.5), kTol);
+    // Inside the switch the force is -dU/dr of the switched energy.
+    const double r = 7.0, h = 1e-4;
+    const auto mid =
+        coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
+    const double up =
+        coul_long(pot_test::typed_dimer(0, 1, r + h), switched_coul_long())
+            .energy;
+    const double down =
+        coul_long(pot_test::typed_dimer(0, 1, r - h), switched_coul_long())
+            .energy;
+    EXPECT_NEAR(mid.fx[1], -(up - down) / (2 * h), 1e-9);
+    EXPECT_GT(std::abs(mid.fx[1] - lj_force(kEps01, kSig01, kCut01, r)), 1e-6);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchLeavesBondedPairUnswitched) {
+    const double r = 7.0;
+    pot_test::expect_pair(
+        coul_long(pot_test::typed_dimer(0, 1, r, true),
+                  switched_coul_long().set_special_bonds(1, 1, 1, 1, 1, 1)),
+        lj(kEps01, kSig01, r), lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchRejectsNegativeRadius) {
+    cpu::PairLJCutCoulLong pair{diagonal_rows(), kAlpha, kCutoff};
+    EXPECT_THROW(pair.set_force_switch(-1.0), std::invalid_argument);
+    EXPECT_THROW(pair.set_force_switch(std::nan("")), std::invalid_argument);
+}
+
+TEST(PairLJCutCoulLong, BuildRejectsForceSwitchWithTailOrPastCutoff) {
+    EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 1, 4.0),
+                           switched_coul_long().set_tail_correction(true)),
+                 std::invalid_argument);
+    // kCut0 = 6 is the smallest active cutoff.
+    EXPECT_THROW(
+        coul_long(pot_test::typed_dimer(0, 1, 4.0),
+                  cpu::PairLJCutCoulLong{diagonal_rows(), kAlpha, kCutoff}
+                      .set_force_switch(kCut0)),
+        std::invalid_argument);
+}
+
 // ── Special weights ───────────────────────────────────────────────────────
 
 TEST(PairLJCutCoulLong, SetSpecialBondsScalesLJAndR4) {

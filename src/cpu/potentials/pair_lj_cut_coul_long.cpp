@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
 
 #include "internal/screened_lj_compute.h"
+#include <cmath>
 #include <limits>
 namespace ATV::cpu {
 PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs,
@@ -107,6 +108,18 @@ PairLJCutCoulLong PairLJCutCoulLong::set_tail_correction(bool on) && {
     return std::move(*this);
 }
 
+PairLJCutCoulLong& PairLJCutCoulLong::set_force_switch(double inner) & {
+    if (!std::isfinite(inner) || inner < 0)
+        throw std::invalid_argument(
+            "PairLJCutCoulLong: force-switch radius must be finite and >= 0");
+    switch_inner_ = inner;
+    return *this;
+}
+PairLJCutCoulLong PairLJCutCoulLong::set_force_switch(double inner) && {
+    set_force_switch(inner);
+    return std::move(*this);
+}
+
 void PairLJCutCoulLong::build(const BuildContext& ctx) {
     // The table must span every type the Frame carries; a type no row
     // names has no LJ site.
@@ -121,15 +134,56 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     if (max_type == std::numeric_limits<int>::max())
         throw std::invalid_argument(
             "PairLJCutCoulLong: type count exceeds the integer range");
-    table_.build(max_type + 1, energy_shift_);
-    walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_});
+    const bool switched = switch_inner_ > 0;
+    if (switched && tail_)
+        throw std::invalid_argument("PairLJCutCoulLong: the LJ tail correction "
+                                    "assumes a hard cutoff; drop it or the "
+                                    "force switch");
+    // The switch polynomial zeroes the energy at the cutoff itself.
+    table_.build(max_type + 1, energy_shift_ && !switched);
+    switch_pairs_.clear();
+    if (switched) {
+        // GROMACS force switch per inverse power p of U = C r⁻ᵖ (Abraham et
+        // al., GROMACS manual "Modified non-bonded interactions"):
+        // A = −p C ((p+4) r_c − (p+1) r₁) / (r_c^{p+2} (r_c − r₁)²),
+        // B =  p C ((p+3) r_c − (p+1) r₁) / (r_c^{p+2} (r_c − r₁)³),
+        // offset = −C r_c⁻ᵖ + A w³/3 + B w⁴/4 with w = r_c − r₁.
+        switch_pairs_.reserve(table_.pairs().size());
+        for (const LJPairCoeff& row : table_.pairs()) {
+            internal::LJForceSwitch sw;
+            if (row.epsilon != 0 && row.cut_lj > 0) {
+                const double rc = row.cut_lj, r1 = switch_inner_, w = rc - r1;
+                if (!(w > 0))
+                    throw std::invalid_argument(
+                        "PairLJCutCoulLong: force-switch radius must lie "
+                        "below every active LJ cutoff");
+                for (const int p : {12, 6}) {
+                    const double c = p == 12 ? row.lj3 : -row.lj4;
+                    const double at_cut = c / std::pow(rc, p);
+                    const double a = -p * at_cut * ((p + 4) * rc - (p + 1) * r1)
+                                     / (rc * rc * w * w);
+                    const double b = p * at_cut * ((p + 3) * rc - (p + 1) * r1)
+                                     / (rc * rc * w * w * w);
+                    sw.quadratic_force += a;
+                    sw.cubic_force += b;
+                    sw.energy_offset +=
+                        -at_cut + w * w * w * (a / 3 + b * w / 4);
+                }
+            }
+            switch_pairs_.push_back(sw);
+        }
+    }
+    walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_}, switched);
 }
 void PairLJCutCoulLong::compute(const LaunchContext& ctx) {
-    walk_.compute(ctx, table_, alpha_, cut_coulsq_, cut_sq_, compute_stress_,
-                  tail_, [](double r6inv) { return r6inv; });
+    walk_.compute(
+        ctx, table_, alpha_, cut_coulsq_, cut_sq_, compute_stress_, tail_,
+        [](double r6inv) { return r6inv; },
+        switch_pairs_.empty() ? nullptr : switch_pairs_.data(), switch_inner_);
 }
 void PairLJCutCoulLong::destroy(const DestroyContext&) { walk_.destroy(); }
 std::size_t PairLJCutCoulLong::memory_bytes() const {
-    return walk_.memory_bytes();
+    return walk_.memory_bytes()
+           + switch_pairs_.capacity() * sizeof(internal::LJForceSwitch);
 }
 } // namespace ATV::cpu

@@ -14,6 +14,8 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -303,6 +305,21 @@ void bind_potentials(nb::module_& m) {
                 return self;
             },
             "LAMMPS `special_bonds amber` (the default); returns self.")
+        .def(
+            "set_force_switch",
+            [](nb::object self, double inner) {
+                if (!std::isfinite(inner) || inner < 0)
+                    throw std::invalid_argument(
+                        "PairLJCutCoulLong: force-switch radius must be "
+                        "finite and >= 0");
+                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self)
+                    .switch_inner = inner;
+                return self;
+            },
+            nb::arg("inner"),
+            "GROMACS force switch of the LJ term from inner [length] to each "
+            "pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
+            "CPU only, not with set_tail_correction; returns self.")
         .def(
             "set_energy_shift",
             [](nb::object self, bool on) {

@@ -3,6 +3,7 @@
 ///        ZeroMomentum.
 #pragma once
 
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -45,7 +46,11 @@ class ZeroMomentum : public cpu::Component {
   public:
     bool supports_input_changes(InputChange) const override { return true; }
     /// @param freq Remove momentum every `freq` steps (LAMMPS default 1).
-    explicit ZeroMomentum(int freq = 1) : freq_(freq) {}
+    explicit ZeroMomentum(int freq = 1) : freq_(freq) {
+        if (freq <= 0)
+            throw std::invalid_argument(
+                "Momentum removal interval must be positive");
+    }
 
     std::string name() const override { return "zero_linear_momentum"; }
     /// @brief Write-set: subtracts the drift from every velocity.
@@ -59,7 +64,6 @@ class ZeroMomentum : public cpu::Component {
 
   private:
     int freq_;
-    long long step_ = 0;
 };
 
 /// @brief Maxwell-Boltzmann velocity initialization (build-time only).

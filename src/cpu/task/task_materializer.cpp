@@ -27,6 +27,7 @@
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pme.h"
+#include "atomiverse/cpu/longrange/pppm.h"
 #endif
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/cpu/minimize/cg.h"
@@ -418,10 +419,18 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
 #else
                     throw_kspace_not_built();
 #endif
+                } else if constexpr (std::is_same_v<P, KSpacePppmParams>) {
+#ifdef ATV_HAS_KSPACE
+                    bind(p.template component<cpu::KSpacePPPM>());
+#else
+                    throw_kspace_not_built();
+#endif
                 } else if constexpr (std::is_same_v<P, VelocityVerletParams>)
                     bind(cpu::md::VelocityVerlet{p.dt});
                 else if constexpr (std::is_same_v<P, InitVelocityParams>)
                     bind(cpu::md::InitVelocity{p.temperature, p.seed});
+                else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
+                    bind(cpu::md::ZeroMomentum{p.every});
                 else if constexpr (std::is_same_v<P, FixShakeParams>)
                     bind(p.template component<cpu::md::FixShake>());
                 else if constexpr (std::is_same_v<P, FixRattleParams>)
@@ -526,11 +535,19 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
 #else
                 throw_kspace_not_built();
 #endif
+            } else if constexpr (std::is_same_v<P, KSpacePppmParams>) {
+#ifdef ATV_HAS_KSPACE
+                driver.set_evaluator(p.template component<cpu::KSpacePPPM>());
+#else
+                throw_kspace_not_built();
+#endif
             } else if constexpr (std::is_same_v<P, VelocityVerletParams>)
                 driver.set_integrator(cpu::md::VelocityVerlet{p.dt});
             else if constexpr (std::is_same_v<P, InitVelocityParams>)
                 driver.set_observer(
                     cpu::md::InitVelocity{p.temperature, p.seed});
+            else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
+                driver.set_observer(cpu::md::ZeroMomentum{p.every});
             else if constexpr (std::is_same_v<P, FixShakeParams>)
                 driver.set_observer(p.template component<cpu::md::FixShake>());
             else if constexpr (std::is_same_v<P, FixRattleParams>)
