@@ -50,6 +50,7 @@
 #include <cmath>
 #include <complex>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace ATV {
@@ -120,13 +121,16 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain) {
     }
 }
 
-double scf_energy_ry(const cpu::Frame& frame, const PW& method) {
+double scf_energy_ry(const cpu::Frame& frame, const PW& method, int lane,
+                     double strain) {
     PW solver = copy_pw_params(method);
     solver.build(frame);
-    const auto& result = solver.run(frame);
-    if (!result.converged)
-        throw std::runtime_error("pw_stress_fd: strained SCF did not converge");
-    return result.energy;
+    const auto& sample = solver.run(frame);
+    if (!sample.converged || !std::isfinite(sample.energy))
+        throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane "
+                                 + std::to_string(lane) + " strain "
+                                 + std::to_string(strain));
+    return sample.energy;
 }
 
 // Fourier coefficients are naturally indexed by fractional lattice modes.
@@ -482,8 +486,8 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
         cpu::Frame fm = frame;
         apply_strain(fp, ep);
         apply_strain(fm, em);
-        const double ep_ry = scf_energy_ry(fp, method);
-        const double em_ry = scf_energy_ry(fm, method);
+        const double ep_ry = scf_energy_ry(fp, method, v, h);
+        const double em_ry = scf_energy_ry(fm, method, v, -h);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
         // Symmetric shear varies ε_ab and ε_ba together: its energy

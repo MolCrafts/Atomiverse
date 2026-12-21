@@ -157,22 +157,25 @@ void validate(const PWIons& ions, const GVectorList& density_modes,
                        <= ionic_tolerance,
             "PW frozen functional: ionic contribution does not match the "
             "reference");
-    if (fixed) {
+    if (spin) {
         std::size_t g0 = ng;
         for (std::size_t g = 0; g < ng; ++g)
             if (density_modes.h[g] == 0 && density_modes.k[g] == 0
                 && density_modes.l[g] == 0)
                 g0 = g;
-        require(g0 < ng, "PW frozen functional: fixed density G0 missing");
+        require(g0 < ng, "PW frozen functional: spin density G0 missing");
         for (int channel = 0; channel < 2; ++channel) {
-            const auto count = channel ? fixed->n_beta : fixed->n_alpha;
-            require(std::abs(bands.orbital_spin_density_G[channel][g0].real()
+            const auto count =
+                (bands.auxiliary_electron_count
+                 + (channel ? -1 : 1) * bands.auxiliary_magnetization)
+                / 2;
+            require(std::abs(bands.orbital_spin_density_G[channel][g0]
                                  * ions.vol_bohr
                              - count)
                         < 1e-8,
-                    "PW frozen functional: fixed orbital density count");
+                    "PW frozen functional: spin orbital density count");
         }
-        if (fixed->n_beta == 0)
+        if (fixed && fixed->n_beta == 0)
             for (std::size_t g = 0; g < ng; ++g)
                 require(density.spin[1][g] == std::complex<AccReal>{}
                             && bands.reference_spin_density_G[1][g]
@@ -298,6 +301,8 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(
                 species_kb[kind].assign(positions[kind].size(), Vec3::zeros());
         }
         for (const auto& block : bands.local_blocks) {
+            if (block.occupations.empty())
+                continue;
             for (const auto f : block.occupations)
                 electrons += block.k_weight * f;
             const FrozenBandView view{

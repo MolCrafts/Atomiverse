@@ -465,8 +465,11 @@ It is a derivation checked against reference source, not numerical acceptance
 of the extension. The existing executed QE 7.6 pins remain the external oracle;
 CPU FD multiple-k dispatch now has its separate matched eight-k qualification.
 CPU Gaussian and CUDA Gamma RKS FD now have their own current qualification.
-MP, further CUDA filling/spin/k tensors and exact empty-spin boundaries retain
-separate qualification work.
+CPU fixed/FD/Gaussian empty-spin requests now use the closed-form tensor
+(exact-zero minority weights skip the beta orbital density, finite tails keep
+it) and still need a pinned QE capture of `regressions/pw/empty-spin/`.
+MP, further CUDA filling/spin/k tensors and finite spin-GGA tails at the
+empty-channel boundary retain separate qualification work.
 
 ### Gaussian stationarity contract
 

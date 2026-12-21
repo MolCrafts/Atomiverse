@@ -623,6 +623,21 @@ Complete-method solves stay outside unit tests: archived cases go to
   lanes pass at two steps. Zero-band/full-D and malformed/empty-rank controls
   pass. Short-bond and GGA failures remain independently unqualified. Other
   empty-spin/filling/k domains retain their earlier paths.
+- [ ] `pw-analytic-stress-cpu-empty-spin`: CPU dispatch now sends every
+  fixed/FD/Gaussian LSDA/PBE-family UKS request to the closed-form tensor,
+  including fixed empty beta at general k and nominally empty Gaussian
+  channels; MP keeps its populated-minority domain. The final-band state
+  records whether minority weights are exactly zero or finite tails; only an
+  exact zero skips the beta orbital density, and the functional virial checks
+  per-channel orbital counts for every spin ensemble. Units cover the
+  empty-beta frozen tangent (nine lanes, two steps), the zero-beta spin-XC
+  tangent for five models and the extraction of empty fixed/Gaussian
+  channels at Γ and 2×2×2. Atomiverse-only finite differences of the archived
+  `regressions/pw/empty-spin/` H₂ triplet agree to 1e-9 eV/Å³ at Γ and
+  2×2×2, but no QE 7.6 capture is pinned yet, so the domain is unqualified.
+  Spin-GGA tails (ρ_β≈1e-22–1e-27 at 14 Ry, 2×2×2) give V_xc,β ≈ 160 Ha in
+  `evaluate_point` and the final-band check rejects them; this boundary is
+  still open for FD and Gaussian filling.
 - [x] `pw-cuda-joint-spin-pulay`: alpha/beta histories reuse the restricted
   Pulay engine and retain the unmixed joint residual. Depth-one/history-wrap,
   opposite-spin and CPU parity checks pass, together with original public
@@ -1071,7 +1086,7 @@ coverage gaps.
 | Pending matched-model qualification | DFT+U | Gross-Mulliken ATV occupation differs from CP2K's net-Mulliken block. Loose NiO comparisons and ATV finite differences do not close this gap. |
 | Verified model repair, limited scalar boundary parity | Standard CAM-B3LYP | New standard-model evidence passes molecular E/full F and normal-domain scalar/ITYH checks. The original four failed standard-CAM comparisons remain historical records. Three extreme scalar points still differ in underlying B88/LYP/VWN components; they are not marked passed. |
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
-| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ/full 2×2×2 LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, further empty-spin domains and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
+| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ/full 2×2×2 LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, unpinned CPU empty-spin domains (dispatched, awaiting QE capture) and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
 | Missing response algorithm | Methfessel–Paxton DFPT | Correct MP ground-state quasi-occupations can be negative or exceed their spin degeneracy. DFPT occupation thresholds and occupied-space projectors assume probability weights; the public phonon interface rejects MP at all q and spin settings before SCF. Ground-state E/F/σ qualification does not extend to response. |
 | Verified repaired slice | LSDA × MP signed density near zero | One signed point law (`electronic/vwn5_endpoint.h`) continues the LSDA energy linearly through the empty channel with exact partials on CPU and CUDA; the earlier clipped potential jumped between about −.0444 Ha and zero and left the H₃ MP1 −xx strain sample unconverged. Γ H₃ reference/±xx pass QE 7.6 E/−TS/full-F/six-stress on both backends. CUDA MP stress remains the strain-FD tensor; other MP domains are unqualified. |
 | Verified repaired slice | Molecular spherical XC forces and range-separated integrals | CPU evidence: correct Cartesian density dual, erf Rys-root mapping and analytic derivatives, and the missing UKS long-range term. The follow-up standard-CAM repair has its own separate evidence; the earlier native-composition FD checks do not substitute for standard-functional pins. |

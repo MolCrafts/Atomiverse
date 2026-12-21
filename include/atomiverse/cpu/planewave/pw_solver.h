@@ -48,6 +48,8 @@ namespace cpu {
 namespace pw {
 
 namespace internal {
+struct StressProbe;
+struct FinalBandState;
 struct PWSetup;
 struct PWWorkspace;
 struct FinalStateCache;
@@ -293,14 +295,17 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
 
   private:
     friend class internal::Derivatives;
+    friend struct internal::StressProbe;
     void evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces,
-                   std::array<double, 6>* stress);
+                   std::array<double, 6>* stress,
+                   internal::FinalBandState* analytic_state = nullptr);
     /// @brief Electronic forces [eV/Å] and stress [eV/Å³] of the SCF that
     ///        `evaluate_` ran or reused (no dispersion).
     void electronic_derivatives_(const Frame& frame,
                                  std::vector<std::array<double, 3>>* forces,
-                                 std::array<double, 6>* stress);
+                                 std::array<double, 6>* stress,
+                                 internal::FinalBandState* analytic_state);
     /// @brief Dispersion term of the last `run()` geometry; null without one.
     std::unique_ptr<internal::DispersionTerm> dispersion_term_;
     std::unique_ptr<const internal::PWSetup> setup_;

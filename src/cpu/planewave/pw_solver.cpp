@@ -1097,7 +1097,8 @@ int PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
 
 void PW::evaluate_(const Frame& frame,
                    std::vector<std::array<double, 3>>* forces_out,
-                   std::array<double, 6>* stress_out) {
+                   std::array<double, 6>* stress_out,
+                   internal::FinalBandState* analytic_state) {
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
     // Standalone forces() then stress() at the same geometry and settings
@@ -1108,7 +1109,9 @@ void PW::evaluate_(const Frame& frame,
         final_state_ = std::make_unique<internal::FinalStateCache>(
             internal::FinalStateCache{std::move(key), std::nullopt});
     }
-    electronic_derivatives_(frame, forces_out, stress_out);
+    if (stress_out && !result_.converged)
+        throw std::runtime_error("PW stress: unconverged reference SCF");
+    electronic_derivatives_(frame, forces_out, stress_out, analytic_state);
     if (dispersion_term_ && (forces_out || stress_out))
         internal::add_dispersion_derivatives(
             frame.box.volume(), dispersion_term_->forces_ha_bohr.front().data(),
@@ -1117,30 +1120,27 @@ void PW::evaluate_(const Frame& frame,
 
 void PW::electronic_derivatives_(const Frame& frame,
                                  std::vector<std::array<double, 3>>* forces_out,
-                                 std::array<double, 6>* stress_out) {
-    // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly.
-    // Fixed band-index occupations retain their explicit per-k spin counts.
-    // Only fixed LSDA at actual Gamma admits canonical empty beta.
+                                 std::array<double, 6>* stress_out,
+                                 internal::FinalBandState* analytic_state) {
+    // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly, for
+    // populated and empty spin channels alike: an exactly empty channel has
+    // zero orbital density and a constant zero-density XC tangent.
     // MP1 keeps its signed occupations; qualifies_mp_tensor names the
-    // functionals with QE evidence (regressions/pw/mp1-stress).
+    // functionals with QE evidence (regressions/pw/mp1-stress), and MP still
+    // needs a populated minority channel.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
-    const bool gamma_only = setup_ && internal::is_gamma_only(setup_->mesh);
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac
         || smearing == electronic::Smearing::gaussian
         || (smearing == electronic::Smearing::methfessel_paxton
-            && internal::qualifies_mp_tensor(xc, mp_order));
-    const bool qualified_spin_occupations =
-        !spin_polarized || smearing == electronic::Smearing::fermi_dirac
-        || (setup_ && setup_->ions.n_elec > multiplicity - 1)
-        || (smearing == electronic::Smearing::none
-            && xc == cpu::xc::XCType::LSDA && setup_ && setup_->ions.n_elec > 0
-            && setup_->ions.n_elec == multiplicity - 1 && gamma_only);
-    const bool closed_form = stress_out && qualified_model && qualified_filling
-                             && qualified_spin_occupations && setup_;
+            && internal::qualifies_mp_tensor(xc, mp_order)
+            && (!spin_polarized
+                || (setup_ && setup_->ions.n_elec > multiplicity - 1)));
+    const bool closed_form =
+        stress_out && qualified_model && qualified_filling && setup_;
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)
@@ -1191,6 +1191,8 @@ void PW::electronic_derivatives_(const Frame& frame,
                 frame, setup.ions, setup.gv0, setup.mesh.gv_k, {}, bands,
                 &ionic, std::move(local_kb));
         *stress_out = stress;
+        if (analytic_state)
+            *analytic_state = bands;
         if (forces_out)
             *forces_out = std::move(forces);
         return;

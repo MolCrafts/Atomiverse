@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -106,11 +107,76 @@ def capture_mp1(binary, deck, out, timeout):
     print(json.dumps(data, allow_nan=False, sort_keys=True))
 
 
+def capture_deck(args, deck):
+    folder = args.out / deck.stem
+    folder.mkdir(parents=True, exist_ok=False)
+    text = deck.read_text()
+    nat = int(re.search(r'\bnat\s*=\s*(\d+)', text).group(1))
+    bands = int(re.search(r'\bnbnd\s*=\s*(\d+)', text).group(1))
+    shutil.copy(deck, folder / 'input.in')
+    potentials = {}
+    for potential in args.potential:
+        shutil.copy(potential, folder / potential.name)
+        potentials[potential.name] = sha(potential)
+    binary = args.binary.resolve()
+    if args.seed:
+        restart = folder / 'scratch' / 'empty.save'
+        restart.mkdir(parents=True)
+        shutil.copy(args.seed, restart / args.seed.name)
+    log = folder / 'pw.out'
+    with log.open('w') as output:
+        subprocess.run([binary, '-in', 'input.in'], cwd=folder, stdout=output,
+                       stderr=subprocess.STDOUT, timeout=args.timeout, check=True)
+    result = parse(log.read_text())
+    if args.seed:
+        result['seed_sha256'] = sha(args.seed)
+    if not (result['converged'] and re.search(r'\bv\.7\.6\b', result['engine'] or '')
+            and result['energy_ry'] is not None and len(result['forces_ry_bohr']) == nat
+            and result['stress_tensor_ry_bohr3'] and result['magnetization_e'] is not None):
+        raise ValueError(f'{deck}: incomplete QE 7.6 SCF')
+    xml, = folder.glob('scratch/*.save/data-file-schema.xml')
+    structure = ET.parse(xml).find('./output/band_structure')
+    populations = [0., 0.]
+    states = []
+    for state in structure.findall('ks_energies'):
+        weight = float(state.find('k_point').get('weight'))
+        occupations = list(map(float, state.findtext('occupations').split()))
+        if len(occupations) != 2 * bands or not weight > 0:
+            raise ValueError(f'{deck}: incomplete collinear spectrum')
+        for spin in range(2):
+            populations[spin] += weight * math.fsum(occupations[spin*bands:(spin+1)*bands])
+        states.append(dict(weight=weight, occupations=occupations))
+    fixed = re.search(r'\btot_magnetization\s*=\s*([-+.\d]+)', text)
+    explicit = "occupations='from_input'" in text
+    if explicit:
+        supplied = list(map(float, text.split('\nOCCUPATIONS\n')[1].split()))
+        if len(states) != 1 or supplied != states[0]['occupations']:
+            raise ValueError(f'{deck}: incorrect fixed spin occupations')
+    spin = populations[0] - populations[1]
+    if (not states or abs(sum(populations) - float(structure.findtext('nelec'))) > 1e-7
+            or abs(spin - result['magnetization_e']) > .0051
+            or (fixed and abs(spin - float(fixed.group(1))) > 1e-8)
+            or (not fixed and not explicit and (structure.find('two_fermi_energies') is not None
+                               or result['entropy_energy_ry'] is None))):
+        raise ValueError(f'{deck}: inconsistent spin constraint {populations}')
+    result.update(case=deck.stem, populations=populations, states=states,
+                  energy_ha=result['energy_ry'] / 2,
+                  forces_ha_bohr=[[value / 2 for value in row] for row in result['forces_ry_bohr']],
+                  input_sha256=sha(deck), output_sha256=sha(log), xml_sha256=sha(xml),
+                  binary=str(binary), binary_sha256=sha(binary), potentials=potentials)
+    record = json.dumps(result, allow_nan=False)
+    (folder / 'pin.json').write_text(record + '\n')
+    print(record, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument('--mp1-deck', type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument('--deck', type=Path, nargs='+')
+    parser.add_argument('--potential', type=Path, action='append', default=[])
+    parser.add_argument('--seed', type=Path, help='QE empty-spin charge density for startingpot=file')
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--parse-existing", action="store_true")
     parser.add_argument(
@@ -126,6 +192,12 @@ def main():
     args = parser.parse_args()
     if args.mp1_deck:
         return capture_mp1(args.binary, args.mp1_deck, args.out, args.timeout)
+    if args.deck:
+        if not args.potential or args.matrix or args.mp_probe or args.parse_existing:
+            parser.error('--deck requires --potential and a fresh standalone capture')
+        for deck in args.deck:
+            capture_deck(args, deck)
+        return
     if args.matrix and args.mp_probe:
         parser.error("--matrix and --mp-probe are separate captures")
     if args.parse_existing:

@@ -1,5 +1,7 @@
 #pragma once
+#include <cmath>
 #include <optional>
+#include <stdexcept>
 
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
@@ -23,6 +25,20 @@ struct FixedSpinOccupations {
     int n_beta = 0;
 };
 
+struct MinorityWeights {
+    bool positive = false;
+    bool negative = false;
+
+    void observe(AccReal occupation) {
+        if (!std::isfinite(occupation))
+            throw std::invalid_argument(
+                "PW final bands: nonfinite minority occupation");
+        positive |= occupation > 0;
+        negative |= occupation < 0;
+    }
+    bool empty() const { return !positive && !negative; }
+};
+
 struct FinalBandState {
     PWResult
         reference_result; // original SCF metadata; never overwritten by NSCF
@@ -44,6 +60,7 @@ struct FinalBandState {
     int local_band_solves = 0;
     // Call-scoped producer declaration; independent of reference verdict/markers.
     std::optional<FixedSpinOccupations> fixed_spin_occupations;
+    MinorityWeights minority;
 };
 
 // Exactly one unstrained band sweep of H[reference density]. No SCF,
