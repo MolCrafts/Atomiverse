@@ -69,11 +69,8 @@ void check_shells(const cpu::Frame& frame, const cpu::pw::PW& method,
                         throw std::runtime_error("wavefunction shell changed");
                 }
             }
-    std::cout << "unchanged shells and density FFT: " << setup.gv0.nx << ' '
-              << setup.gv0.ny << ' ' << setup.gv0.nz << std::endl;
 }
 
-template <class Method>
 void measure(const std::string& id, const std::string& mode, int rank) {
     using Model = cpu::xc::XCType;
     const std::map<std::string, Model> models = {
@@ -113,7 +110,7 @@ void measure(const std::string& id, const std::string& mode, int rank) {
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
         spin ? molrs::Element::H : molrs::Element::Si,
         spin ? "GTH-PBE-q1" : "GTH-PBE-q4");
-    Method method{{potential}, spin ? 6. : 12., mesh, model};
+    cpu::pw::PW method{{potential}, spin ? 6. : 12., mesh, model};
     method.spin_polarized = spin;
     method.multiplicity = spin ? 2 : 1;
     method.smearing = electronic::Smearing::methfessel_paxton;
@@ -176,7 +173,7 @@ int main(int argc, char** argv) {
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     }
 #endif
-    measure<cpu::pw::PW>(argv[1], argv[2], rank);
+    measure(argv[1], argv[2], rank);
 #ifdef ATV_HAS_MPI
     if (std::string(argv[2]) == "mpi")
         MPI_Finalize();

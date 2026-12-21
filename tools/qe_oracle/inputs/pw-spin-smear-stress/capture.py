@@ -79,7 +79,8 @@ def parse(text):
 
 def capture_mp1(binary, deck, out, timeout):
     out.mkdir(parents=True)
-    potential = deck.parent / deck.read_text().split('ATOMIC_SPECIES\n')[1].split()[2]
+    contents = deck.read_text()
+    potential = deck.parent / contents.split('ATOMIC_SPECIES\n')[1].split()[2]
     shutil.copy2(potential, out)
     shutil.copy2(deck, out / 'case.in')
     log = out / 'qe.out'
@@ -90,7 +91,7 @@ def capture_mp1(binary, deck, out, timeout):
     data = parse(text)
     tensor = data['stress_tensor_ry_bohr3']
     forces = data['forces_ry_bohr']
-    nat = int(re.search(r'\bnat=(\d+)', deck.read_text())[1])
+    nat = int(re.search(r'\bnat=(\d+)', contents)[1])
     if (not re.search(r'Program PWSCF\s+v\.\s*7\.6\s', data['engine'] or '')
             or 'Methfessel-Paxton smearing' not in text
             or not data['converged'] or len(forces) != nat or not tensor

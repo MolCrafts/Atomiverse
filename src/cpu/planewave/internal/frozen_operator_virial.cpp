@@ -1,13 +1,10 @@
 #include "atomiverse/cpu/planewave/internal/frozen_operator_virial.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <cmath>
 #include <stdexcept>
 #include <vector>
-extern "C" void zgemm_(const char*, const char*, const int*, const int*,
-                       const int*, const double*, const double*, const int*,
-                       const double*, const int*, const double*, double*,
-                       const int*);
 namespace ATV::cpu::pw::internal {
 namespace {
 using C = std::complex<AccReal>;
@@ -129,8 +126,9 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
         const auto phase_l = minus_i_power(data.kb[proj].l);
         angular[proj] = C{phase_l.re, phase_l.im};
     }
-    const auto size = std::size_t(modes) * channels;
-    std::vector<C> phase(modes), beta(size), projected(size);
+    // One plane-wave x channel buffer holds the projectors, then the
+    // back-projected coupled overlaps of the same atom.
+    std::vector<C> phase(modes), projectors(std::size_t(modes) * channels);
     std::vector<C> overlaps(std::size_t(channels) * bands),
         coupled(overlaps.size());
     const double one[] = {1, 0}, zero[] = {0, 0};
@@ -144,11 +142,11 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
             for (int mode = 0; mode < modes; ++mode) {
                 const auto& jet = jets[std::size_t(proj) * modes + mode];
                 for (int mag = 0; mag <= 2 * data.kb[proj].l; ++mag)
-                    beta[std::size_t(offset[proj] + mag) * modes + mode] =
+                    projectors[std::size_t(offset[proj] + mag) * modes + mode] =
                         phase[mode] * angular[proj] * jet.value[mag];
             }
         zgemm_("C", "N", &channels, &bands, &modes, one,
-               reinterpret_cast<const double*>(beta.data()), &modes, psi,
+               reinterpret_cast<const double*>(projectors.data()), &modes, psi,
                &modes, zero, reinterpret_cast<double*>(overlaps.data()),
                &channels);
         for (int band = 0; band < bands; ++band) {
@@ -172,7 +170,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
         }
         zgemm_("N", "C", &modes, &channels, &bands, one, psi, &modes,
                reinterpret_cast<const double*>(coupled.data()), &channels,
-               zero, reinterpret_cast<double*>(projected.data()), &modes);
+               zero, reinterpret_cast<double*>(projectors.data()), &modes);
         for (int proj = 0; proj < np; ++proj)
             for (int mode = 0; mode < modes; ++mode) {
                 const auto factor = std::conj(phase[mode] * angular[proj]);
@@ -181,7 +179,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
                 for (int mag = 0; mag <= 2 * data.kb[proj].l; ++mag) {
                     const auto weighted =
                         factor
-                        * projected[std::size_t(offset[proj] + mag) * modes
+                        * projectors[std::size_t(offset[proj] + mag) * modes
                                     + mode];
                     const auto scale = 2 * std::real(weighted);
                     for (int row = 0; row < 3; ++row)
