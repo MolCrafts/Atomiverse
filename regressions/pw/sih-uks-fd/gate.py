@@ -9,7 +9,13 @@ def errors(values, reference):
     return [value - target for value, target in zip(values, reference, strict=True)]
 
 
-def main(log, oracle):
+def main(log, oracle, cpu_log=None):
+    twins = {}
+    if cpu_log:
+        for line in cpu_log.read_text().splitlines():
+            if line.startswith('{"case":'):
+                twin = json.loads(line)
+                twins[twin['case']] = twin
     matrix = json.loads((oracle / "qe-h3-matrix/reference.json").read_text())
     cases = {Path(item["output"]).parent.name: item for item in matrix["cases"]
              if item["smearing"] == "fd" and item["degauss_ry"] == .02}
@@ -29,7 +35,16 @@ def main(log, oracle):
         force = errors(sample["forces"], forces)
         stress = errors(sample["stress"], ref["stress_voigt_ev_ang3"])
         electrons = 5 if name == "sih-uks-fd" else 3
-        ok = bool(sample["converged"] and ref["converged"]
+        ok = True
+        if cpu_log:
+            twin = twins.pop(name)
+            sample['cpu_energy_error_ha'] = sample['energy_ha'] - twin['energy_ha']
+            ok &= abs(sample['cpu_energy_error_ha']) <= 1e-5
+            for field, limit in [('forces', 1e-4), ('stress', 2e-3)]:
+                delta = errors(sample[field], twin[field])
+                sample[f'cpu_{field}_errors'] = delta
+                ok &= all(abs(value) <= limit for value in delta)
+        ok &= bool(sample["converged"] and ref["converged"]
                   and ref["spin_nontrivial"] and ref["entropy_nontrivial"]
                   and abs(sample["magnetization"]) > 1e-3 and sample["entropy_ry"] < -1e-5
                   and abs(sample["electrons"] - electrons) <= 1e-8
@@ -42,8 +57,8 @@ def main(log, oracle):
                               force_errors_ha_bohr=force, stress_errors_ev_ang3=stress,
                               output_sha256=ref["output_sha256"]), allow_nan=False))
         passed &= ok
-    return int(not passed or bool(cases))
+    return int(not passed or bool(cases) or bool(twins))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(Path(sys.argv[1]), Path(sys.argv[2])))
+    raise SystemExit(main(*map(Path, sys.argv[1:])))

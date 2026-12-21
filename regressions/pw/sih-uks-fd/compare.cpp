@@ -1,9 +1,17 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#ifdef COMPARE_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 
+#include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <memory>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace ATV;
 
@@ -54,10 +62,59 @@ void compare(const std::string& name, cpu::xc::XCType functional) {
             forces.push_back(frame.span(key)[atom]
                              / units::kHartreePerBohrInEvPerAngstrom);
     const auto stress = method.stress(frame);
+    const auto final = method.last_result();
+    if (std::abs(result.e_entropy - final.e_entropy) > 1e-8)
+        throw std::runtime_error("reference entropy mismatch");
+#ifdef COMPARE_CUDA
+    if (projector) {
+        Method reused(std::move(method));
+        const auto verify = [&] {
+            std::size_t index = 0;
+            for (int atom = 0; atom < atoms; ++atom)
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+                    const double actual = frame.span(key)[atom]
+                                          / units::kHartreePerBohrInEvPerAngstrom;
+                    if (!(std::abs(actual - forces[index++]) <= 1e-4))
+                        throw std::runtime_error("stale or accumulated force");
+                }
+            for (std::size_t axis = 0; axis < stress.size(); ++axis)
+                if (!(std::abs(frame.meta.get(kStress)[axis] / frame.box.volume()
+                               - stress[axis]) <= 2e-3))
+                    throw std::runtime_error("stale or accumulated stress");
+        };
+        frame.span(kAtom_x)[1] += .1;
+        reused.stress(frame);
+        if (std::abs(reused.last_result().energy_ha - final.energy_ha) < 1e-6)
+            throw std::runtime_error("unchanged energy after displacement");
+        frame.span(kAtom_x)[1] = positions[3][0];
+        reused.stress(frame);
+        reused.forces(frame);
+        verify();
+        reused.degauss = 0;
+        try {
+            reused.stress(frame);
+            throw std::runtime_error("accepted zero width");
+        } catch (const std::invalid_argument&) {
+            verify();
+        }
+        reused.degauss = .02;
+        ATV::cuda::Evaluate parent;
+        parent.set_units("metal");
+        parent.on(evaluate::Phase::evaluate).add_ref(reused);
+        parent.build();
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            parent.run(frame);
+            verify();
+            const auto& nested = reused.last_result();
+            if (!(std::abs(nested.energy_ha - result.energy_ha) <= 1e-5))
+                throw std::runtime_error("borrowed result mismatch");
+        }
+    }
+#endif
     std::cout << std::setprecision(17) << "{\"case\":\"" << name
-              << "\",\"converged\":" << (result.converged && method.last_result().converged)
+              << "\",\"converged\":" << (result.converged && final.converged)
               << ",\"energy_ha\":" << result.energy_ha
-              << ",\"stress_energy_ha\":" << method.last_result().energy_ha
+              << ",\"stress_energy_ha\":" << final.energy_ha
               << ",\"magnetization\":" << result.magnetization
               << ",\"entropy_ry\":" << result.e_entropy
               << ",\"electrons\":" << result.n_elec_occ
@@ -73,10 +130,15 @@ void compare(const std::string& name, cpu::xc::XCType functional) {
 
 int main() {
     using Model = cpu::xc::XCType;
-    compare<cpu::pw::PW>("sih-uks-fd", Model::PBE);
-    compare<cpu::pw::PW>("lsda-fd-0.02", Model::LSDA);
-    compare<cpu::pw::PW>("pbe-fd-0.02", Model::PBE);
-    compare<cpu::pw::PW>("h3-uks-pbesol", Model::PBEsol);
-    compare<cpu::pw::PW>("h3-uks-revpbe", Model::RevPBE);
-    compare<cpu::pw::PW>("h3-uks-rpbe", Model::RPBE);
+#ifdef COMPARE_CUDA
+    using Method = ATV::cuda::pw::PW;
+#else
+    using Method = cpu::pw::PW;
+#endif
+    compare<Method>("sih-uks-fd", Model::PBE);
+    compare<Method>("lsda-fd-0.02", Model::LSDA);
+    compare<Method>("pbe-fd-0.02", Model::PBE);
+    compare<Method>("h3-uks-pbesol", Model::PBEsol);
+    compare<Method>("h3-uks-revpbe", Model::RevPBE);
+    compare<Method>("h3-uks-rpbe", Model::RPBE);
 }
