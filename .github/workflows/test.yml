@@ -54,13 +54,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libopenblas-pthread-dev libfftw3-dev ccache
           rustup show active-toolchain
+      - name: Key the compiler cache to this runner's CPU (the build uses -march=native)
+        run: echo "CPU_ISA=$(grep -m1 '^flags' /proc/cpuinfo | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
       - uses: actions/cache@v5.1.0
         with:
           path: |
             ~/.cache/ccache
             build/cargo
-          key: cpu-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-${{ github.run_id }}
-          restore-keys: cpu-${{ runner.os }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-
+          key: cpu-${{ runner.os }}-${{ env.CPU_ISA }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-${{ github.run_id }}
+          restore-keys: cpu-${{ runner.os }}-${{ env.CPU_ISA }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-
       - run: cmake --preset "$PRESET" -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
       - run: cmake --build --preset "$PRESET" --parallel 2
       - run: ctest --preset "$PRESET" --output-on-failure
