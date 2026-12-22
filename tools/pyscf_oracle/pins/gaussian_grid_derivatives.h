@@ -1,3 +1,4 @@
+// clang-format off
 // Generated offline by pin_gaussian_grid_derivatives.py.
 #pragma once
 namespace gaussian_grid_derivative_pins {
@@ -5460,3 +5461,4 @@ inline constexpr Case cases[] = {
     {53, 59, ao53, dm53, rho53},
 };
 }
+// clang-format on

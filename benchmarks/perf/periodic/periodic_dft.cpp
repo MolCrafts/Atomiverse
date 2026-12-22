@@ -81,8 +81,9 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
              std::span<const std::array<double, 4>> reference_quadrature = {}) {
     std::array<double, 6> sigma{};
     using cpu::pw::internal::Derivatives;
-    constexpr bool is_pw = std::is_same_v<
-        std::remove_cvref_t<decltype(method.last_result())>, cpu::pw::PWResult>;
+    constexpr bool is_pw =
+        std::is_same_v<std::remove_cvref_t<decltype(method.last_result())>,
+                       cpu::pw::PWResult>;
     if constexpr (is_pw)
         sigma = Derivatives::evaluate(method, frame, Derivatives::both);
     else

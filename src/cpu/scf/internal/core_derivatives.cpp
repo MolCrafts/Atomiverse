@@ -88,8 +88,8 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
             double p[3];
             for (int x = 0; x < 3; ++x)
                 p[x] = (a * A.center[x] + b * B.center[x]) / z;
-            g.build(B.l + 2, A.l + B.l + 3, p, A.center, B.center,
-                    .5 / z, fac * pi * std::sqrt(pi) / (z * std::sqrt(z)));
+            g.build(B.l + 2, A.l + B.l + 3, p, A.center, B.center, .5 / z,
+                    fac * pi * std::sqrt(pi) / (z * std::sqrt(z)));
             for (int ia = 0; ia < A.n_cart; ++ia)
                 for (int ib = 0; ib < B.n_cart; ++ib) {
                     const int k = ia * B.n_cart + ib;

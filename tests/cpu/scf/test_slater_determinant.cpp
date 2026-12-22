@@ -41,9 +41,9 @@
 
 #include <gtest/gtest.h>
 
+#include "../../../tools/pyscf_oracle/gaussian_density_cpu_fixture.h"
 #include <filesystem>
 #include <limits>
-#include "../../../tools/pyscf_oracle/gaussian_density_cpu_fixture.h"
 
 #include <stdexcept>
 #include <string>
@@ -404,159 +404,210 @@ TEST(SlaterDeterminant, ValidateRejectsNonOrthonormalCoefficients) {
     EXPECT_THROW(sd.validate(s), std::runtime_error);
 }
 
-
 namespace {
 namespace density_pin = gaussian_density_cpu_fixture;
 const std::vector<density_pin::Record>& density_cpu_rows() {
-    static const auto rows=density_pin::read((std::filesystem::path(__FILE__).parent_path()
-        / "../../../tools/pyscf_oracle/pins/gaussian_density_cpu.bin").string());
+    static const auto rows = density_pin::read(
+        (std::filesystem::path(__FILE__).parent_path()
+         / "../../../tools/pyscf_oracle/pins/gaussian_density_cpu.bin")
+            .string());
     return rows;
 }
-void density_cpu_near(const RealMatrix& p,const std::vector<double>& ref,double tol=1e-10) {
-    ASSERT_EQ(p.size(),ref.size());
-    double error=0,symmetry=0;
-    bool finite=true;
-    for(size_t j=0;j<p.shape(1);++j)for(size_t i=0;i<p.shape(0);++i) {
-        const auto k=i+p.shape(0)*j;
-        finite &= std::isfinite(p(i,j));
-        error=std::max(error,std::abs(p(i,j)-ref[k]));
-        symmetry=std::max(symmetry,std::abs(p(i,j)-p(j,i)));
-    }
-    EXPECT_TRUE(finite);EXPECT_LE(error,tol);EXPECT_LE(symmetry,1e-12);
+void density_cpu_near(const RealMatrix& p, const std::vector<double>& ref,
+                      double tol = 1e-10) {
+    ASSERT_EQ(p.size(), ref.size());
+    double error = 0, symmetry = 0;
+    bool finite = true;
+    for (size_t j = 0; j < p.shape(1); ++j)
+        for (size_t i = 0; i < p.shape(0); ++i) {
+            const auto k = i + p.shape(0) * j;
+            finite &= std::isfinite(p(i, j));
+            error = std::max(error, std::abs(p(i, j) - ref[k]));
+            symmetry = std::max(symmetry, std::abs(p(i, j) - p(j, i)));
+        }
+    EXPECT_TRUE(finite);
+    EXPECT_LE(error, tol);
+    EXPECT_LE(symmetry, 1e-12);
 }
 void density_cpu_check(const density_pin::Record& r) {
     SCOPED_TRACE(r.name);
-    const auto d=density_pin::determinant(r);
-    density_cpu_near(d.density(Spin::alpha),r.pa);
-    density_cpu_near(d.density(Spin::beta),r.pb);
-    density_cpu_near(d.density_total(),r.total);
+    const auto d = density_pin::determinant(r);
+    density_cpu_near(d.density(Spin::alpha), r.pa);
+    density_cpu_near(d.density(Spin::beta), r.pb);
+    density_cpu_near(d.density_total(), r.total);
 }
-}
+} // namespace
 
 TEST(SlaterDeterminant, PySCFDensityRestrictedAndUnrestricted) {
-    const auto& r=density_cpu_rows().at(0);
+    const auto& r = density_cpu_rows().at(0);
     density_cpu_check(r);
-    const auto u=density_pin::determinant(r);
-    SlaterDeterminant d(u.coefficients(Spin::alpha),u.orbital_energies(Spin::alpha),
-                        u.occupations(Spin::alpha),u.n_electrons(Spin::alpha));
-    density_cpu_near(d.density(Spin::alpha),r.pa);
-    density_cpu_near(d.density(Spin::beta),r.pa);
-    auto ref=r.pa;for(auto& x:ref)x*=2;
-    density_cpu_near(d.density_total(),ref);
+    const auto u = density_pin::determinant(r);
+    SlaterDeterminant d(u.coefficients(Spin::alpha),
+                        u.orbital_energies(Spin::alpha),
+                        u.occupations(Spin::alpha), u.n_electrons(Spin::alpha));
+    density_cpu_near(d.density(Spin::alpha), r.pa);
+    density_cpu_near(d.density(Spin::beta), r.pa);
+    auto ref = r.pa;
+    for (auto& x : ref)
+        x *= 2;
+    density_cpu_near(d.density_total(), ref);
     // Inherited GHF: two spatial AOs, four real spinor rows, rectangular C.
-    RealMatrix spinor={{.8,0},{0,.6},{.6,0},{0,.8}};
-    SlaterDeterminant g(SlaterDeterminant::Generalized{},spinor,
-                        RealVector{-1,1},RealVector{1,0},1);
-    const auto expected=manual_density(spinor,RealVector{1,0});
-    expect_matrix_near(g.density(),expected,1e-12);
-    for(auto bra:{Spin::alpha,Spin::beta})for(auto ket:{Spin::alpha,Spin::beta}) {
-        const size_t r0=bra==Spin::alpha?0:2,c0=ket==Spin::alpha?0:2;
-        expect_matrix_near(g.spin_block(bra,ket),
-            RealMatrix(xt::view(expected,xt::range(r0,r0+2),xt::range(c0,c0+2))),1e-12);
-    }
-    expect_matrix_near(g.density_total(),RealMatrix{{1,0},{0,0}},1e-12);
-    EXPECT_NEAR(g.expect(RealMatrix(xt::eye<double>(2))),1,1e-12);
+    RealMatrix spinor = {{.8, 0}, {0, .6}, {.6, 0}, {0, .8}};
+    SlaterDeterminant g(SlaterDeterminant::Generalized{}, spinor,
+                        RealVector{-1, 1}, RealVector{1, 0}, 1);
+    const auto expected = manual_density(spinor, RealVector{1, 0});
+    expect_matrix_near(g.density(), expected, 1e-12);
+    for (auto bra : {Spin::alpha, Spin::beta})
+        for (auto ket : {Spin::alpha, Spin::beta}) {
+            const size_t r0 = bra == Spin::alpha ? 0 : 2,
+                         c0 = ket == Spin::alpha ? 0 : 2;
+            expect_matrix_near(
+                g.spin_block(bra, ket),
+                RealMatrix(xt::view(expected, xt::range(r0, r0 + 2),
+                                    xt::range(c0, c0 + 2))),
+                1e-12);
+        }
+    expect_matrix_near(g.density_total(), RealMatrix{{1, 0}, {0, 0}}, 1e-12);
+    EXPECT_NEAR(g.expect(RealMatrix(xt::eye<double>(2))), 1, 1e-12);
 }
 
 TEST(SlaterDeterminant, PySCFDensityRectangularAndEmptySpins) {
     density_cpu_check(density_cpu_rows().at(1));
-    RealMatrix c={{.8,-.6},{.6,.8},{0,0}};
-    RealMatrix empty=xt::ones<double>({3,4})*std::numeric_limits<double>::quiet_NaN();
-    empty(0,2)=std::numeric_limits<double>::infinity();
-    SlaterDeterminant d(c,RealVector{0,1},RealVector{1,0},1,
-                        empty,xt::zeros<double>({4}),xt::zeros<double>({4}),0);
-    const auto a=manual_density(c,RealVector{1,0});
-    expect_matrix_near(d.density(Spin::alpha),a,1e-12);
-    const auto b=d.density(Spin::beta);
-    for(double x:b)EXPECT_EQ(x,0);
-    expect_matrix_near(d.density_total(),a,1e-12);
-    SlaterDeterminant reversed(empty,xt::zeros<double>({4}),xt::zeros<double>({4}),0,
-                               c,RealVector{0,1},RealVector{1,0},1);
-    for(double x:reversed.density(Spin::alpha))EXPECT_EQ(x,0);
-    expect_matrix_near(reversed.density_total(),a,1e-12);
-    SlaterDeterminant zero(RealMatrix::from_shape({3,0}),RealVector{},RealVector{},0);
-    for(double x:zero.density_total())EXPECT_EQ(x,0);
+    RealMatrix c = {{.8, -.6}, {.6, .8}, {0, 0}};
+    RealMatrix empty =
+        xt::ones<double>({3, 4}) * std::numeric_limits<double>::quiet_NaN();
+    empty(0, 2) = std::numeric_limits<double>::infinity();
+    SlaterDeterminant d(c, RealVector{0, 1}, RealVector{1, 0}, 1, empty,
+                        xt::zeros<double>({4}), xt::zeros<double>({4}), 0);
+    const auto a = manual_density(c, RealVector{1, 0});
+    expect_matrix_near(d.density(Spin::alpha), a, 1e-12);
+    const auto b = d.density(Spin::beta);
+    for (double x : b)
+        EXPECT_EQ(x, 0);
+    expect_matrix_near(d.density_total(), a, 1e-12);
+    SlaterDeterminant reversed(empty, xt::zeros<double>({4}),
+                               xt::zeros<double>({4}), 0, c, RealVector{0, 1},
+                               RealVector{1, 0}, 1);
+    for (double x : reversed.density(Spin::alpha))
+        EXPECT_EQ(x, 0);
+    expect_matrix_near(reversed.density_total(), a, 1e-12);
+    SlaterDeterminant zero(RealMatrix::from_shape({3, 0}), RealVector{},
+                           RealVector{}, 0);
+    for (double x : zero.density_total())
+        EXPECT_EQ(x, 0);
 }
 
 TEST(SlaterDeterminant, PySCFDensityOccupationsAndPermutations) {
-    auto r=density_cpu_rows().at(1);
+    auto r = density_cpu_rows().at(1);
     density_cpu_check(r);
     // Reverse each coefficient/occupation panel together, retaining raw values.
-    for(auto pair:{std::make_pair(&r.ca,&r.fa),std::make_pair(&r.cb,&r.fb)}) {
-        auto& c=*pair.first;auto& f=*pair.second;
-        for(size_t j=0;j<f.size()/2;++j) {
-            size_t other=f.size()-1-j;std::swap(f[j],f[other]);
-            for(int i=0;i<r.n;++i)std::swap(c[i+size_t(r.n)*j],c[i+size_t(r.n)*other]);
+    for (auto pair :
+         {std::make_pair(&r.ca, &r.fa), std::make_pair(&r.cb, &r.fb)}) {
+        auto& c = *pair.first;
+        auto& f = *pair.second;
+        for (size_t j = 0; j < f.size() / 2; ++j) {
+            size_t other = f.size() - 1 - j;
+            std::swap(f[j], f[other]);
+            for (int i = 0; i < r.n; ++i)
+                std::swap(c[i + size_t(r.n) * j], c[i + size_t(r.n) * other]);
         }
     }
     density_cpu_check(r);
     // Exactly zero columns are excluded before reading NaN/Inf. Tiny positive
     // occupations contribute O(1) and must never be screened.
-    RealMatrix c={{1e150,2, std::numeric_limits<double>::quiet_NaN()},
-                  {-2e150,3,std::numeric_limits<double>::infinity()}};
-    SlaterDeterminant d(c,RealVector{0,1,2},RealVector{1e-300,1,0},1);
-    RealMatrix expected={{5,4},{4,13}};
-    expect_matrix_near(d.density(Spin::alpha),expected,1e-12);
-    SlaterDeterminant subnormal(RealMatrix{{1e160}},RealVector{0},
-                               RealVector{std::numeric_limits<double>::denorm_min()},0);
-    EXPECT_GT(subnormal.density(Spin::alpha)(0,0),0);
+    RealMatrix c = {{1e150, 2, std::numeric_limits<double>::quiet_NaN()},
+                    {-2e150, 3, std::numeric_limits<double>::infinity()}};
+    SlaterDeterminant d(c, RealVector{0, 1, 2}, RealVector{1e-300, 1, 0}, 1);
+    RealMatrix expected = {{5, 4}, {4, 13}};
+    expect_matrix_near(d.density(Spin::alpha), expected, 1e-12);
+    SlaterDeterminant subnormal(
+        RealMatrix{{1e160}}, RealVector{0},
+        RealVector{std::numeric_limits<double>::denorm_min()}, 0);
+    EXPECT_GT(subnormal.density(Spin::alpha)(0, 0), 0);
 }
 
 TEST(SlaterDeterminant, PySCFDensityMolecularDimensions) {
-    for(const auto& r:density_cpu_rows())density_cpu_check(r);
+    for (const auto& r : density_cpu_rows())
+        density_cpu_check(r);
     // Both packing layouts and the shared DensityBuilder product retain the
     // same analytical answer at the AO-size dispatch boundary.
-    for(int n:{255,256}) {
-        RealMatrix c=RealMatrix::from_shape({size_t(n),3});
-        for(int i=0;i<n;++i) {
-            c(i,0)=double(i%13)/13;c(i,1)=double(i%7)/7;c(i,2)=17;
+    for (int n : {255, 256}) {
+        RealMatrix c = RealMatrix::from_shape({size_t(n), 3});
+        for (int i = 0; i < n; ++i) {
+            c(i, 0) = double(i % 13) / 13;
+            c(i, 1) = double(i % 7) / 7;
+            c(i, 2) = 17;
         }
-        const RealVector f={.25,.75,0};
-        SlaterDeterminant d(c,RealVector{0,1,2},f,1);
-        expect_matrix_near(d.density(Spin::alpha),manual_density(c,f),1e-12);
-        expect_matrix_near(ATV::cpu::linalg::build_density_matrix(c,2,n,2),
-                          2*manual_density(c,RealVector{1,1,0}),1e-12);
+        const RealVector f = {.25, .75, 0};
+        SlaterDeterminant d(c, RealVector{0, 1, 2}, f, 1);
+        expect_matrix_near(d.density(Spin::alpha), manual_density(c, f), 1e-12);
+        expect_matrix_near(ATV::cpu::linalg::build_density_matrix(c, 2, n, 2),
+                           2 * manual_density(c, RealVector{1, 1, 0}), 1e-12);
     }
 }
 
 TEST(SlaterDeterminant, PySCFDensityReuseAndOverwrite) {
-    const auto& r=density_cpu_rows().at(0);
-    auto d=density_pin::determinant(r);
-    RealMatrix out=xt::ones<double>({r.n,r.n})*123;
-    out=d.density(Spin::alpha);density_cpu_near(out,r.pa);
-    out=d.density(Spin::beta);density_cpu_near(out,r.pb);
-    auto c=make_c_alpha();
-    SlaterDeterminant initial(c,make_eps(),RealVector{1,0,0},1);
-    const auto moved=initial.with_occupation(Spin::alpha,0,2);
-    expect_matrix_near(moved.density(Spin::alpha),manual_density(c,RealVector{0,0,1}),1e-12);
-    expect_matrix_near(initial.density(Spin::alpha),manual_density(c,RealVector{1,0,0}),1e-12);
-    c(0,0)=2;
-    SlaterDeterminant changed(c,make_eps(),RealVector{1,0,0},1);
-    out=changed.density_total();
-    expect_matrix_near(out,2*manual_density(c,RealVector{1,0,0}),1e-12);
+    const auto& r = density_cpu_rows().at(0);
+    auto d = density_pin::determinant(r);
+    RealMatrix out = xt::ones<double>({r.n, r.n}) * 123;
+    out = d.density(Spin::alpha);
+    density_cpu_near(out, r.pa);
+    out = d.density(Spin::beta);
+    density_cpu_near(out, r.pb);
+    auto c = make_c_alpha();
+    SlaterDeterminant initial(c, make_eps(), RealVector{1, 0, 0}, 1);
+    const auto moved = initial.with_occupation(Spin::alpha, 0, 2);
+    expect_matrix_near(moved.density(Spin::alpha),
+                       manual_density(c, RealVector{0, 0, 1}), 1e-12);
+    expect_matrix_near(initial.density(Spin::alpha),
+                       manual_density(c, RealVector{1, 0, 0}), 1e-12);
+    c(0, 0) = 2;
+    SlaterDeterminant changed(c, make_eps(), RealVector{1, 0, 0}, 1);
+    out = changed.density_total();
+    expect_matrix_near(out, 2 * manual_density(c, RealVector{1, 0, 0}), 1e-12);
 }
 
 TEST(SlaterDeterminant, PySCFDensityRejectsInvalidInputs) {
-    for(double invalid:{std::numeric_limits<double>::quiet_NaN(),
-                        std::numeric_limits<double>::infinity(),
-                        -std::numeric_limits<double>::infinity(),-.1,1.1}) {
-        EXPECT_THROW((SlaterDeterminant(make_c_alpha(),make_eps(),RealVector{invalid,0,0},0)),std::invalid_argument);
-        EXPECT_THROW((SlaterDeterminant(make_c_alpha(),make_eps(),RealVector{1,0,0},1,
-            make_c_beta(),make_eps(),RealVector{invalid,0,0},0)),std::invalid_argument);
+    for (double invalid :
+         {std::numeric_limits<double>::quiet_NaN(),
+          std::numeric_limits<double>::infinity(),
+          -std::numeric_limits<double>::infinity(), -.1, 1.1}) {
+        EXPECT_THROW((SlaterDeterminant(make_c_alpha(), make_eps(),
+                                        RealVector{invalid, 0, 0}, 0)),
+                     std::invalid_argument);
+        EXPECT_THROW(
+            (SlaterDeterminant(make_c_alpha(), make_eps(), RealVector{1, 0, 0},
+                               1, make_c_beta(), make_eps(),
+                               RealVector{invalid, 0, 0}, 0)),
+            std::invalid_argument);
     }
-    EXPECT_THROW((SlaterDeterminant(make_c_alpha(),RealVector{0},make_f_aufbau(),2)),std::invalid_argument);
-    EXPECT_THROW((SlaterDeterminant(make_c_alpha(),make_eps(),RealVector{0,0,0},1)),std::invalid_argument);
-    EXPECT_THROW((SlaterDeterminant(make_c_alpha(),make_eps(),make_f_aufbau(),-1)),std::invalid_argument);
-    EXPECT_THROW((SlaterDeterminant(make_c_alpha(),make_eps(),make_f_aufbau(),2,
-        RealMatrix::from_shape({2,3}),make_eps(),make_f_aufbau(),2)),std::invalid_argument);
+    EXPECT_THROW(
+        (SlaterDeterminant(make_c_alpha(), RealVector{0}, make_f_aufbau(), 2)),
+        std::invalid_argument);
+    EXPECT_THROW(
+        (SlaterDeterminant(make_c_alpha(), make_eps(), RealVector{0, 0, 0}, 1)),
+        std::invalid_argument);
+    EXPECT_THROW(
+        (SlaterDeterminant(make_c_alpha(), make_eps(), make_f_aufbau(), -1)),
+        std::invalid_argument);
+    EXPECT_THROW((SlaterDeterminant(make_c_alpha(), make_eps(), make_f_aufbau(),
+                                    2, RealMatrix::from_shape({2, 3}),
+                                    make_eps(), make_f_aufbau(), 2)),
+                 std::invalid_argument);
     using ATV::cpu::linalg::build_density_matrix;
-    EXPECT_THROW(build_density_matrix(make_c_alpha(),-1,3),std::invalid_argument);
-    EXPECT_THROW(build_density_matrix(make_c_alpha(),4,3),std::invalid_argument);
-    EXPECT_THROW(build_density_matrix(make_c_alpha(),1,2),std::invalid_argument);
-    EXPECT_THROW(build_density_matrix(make_c_alpha(),1,3,
-        std::numeric_limits<double>::quiet_NaN()),std::invalid_argument);
-    EXPECT_THROW((SlaterDeterminant(SlaterDeterminant::Generalized{},
-        make_c_alpha(),make_eps(),make_f_aufbau(),2)),std::invalid_argument);
+    EXPECT_THROW(build_density_matrix(make_c_alpha(), -1, 3),
+                 std::invalid_argument);
+    EXPECT_THROW(build_density_matrix(make_c_alpha(), 4, 3),
+                 std::invalid_argument);
+    EXPECT_THROW(build_density_matrix(make_c_alpha(), 1, 2),
+                 std::invalid_argument);
+    EXPECT_THROW(build_density_matrix(make_c_alpha(), 1, 3,
+                                      std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        (SlaterDeterminant(SlaterDeterminant::Generalized{}, make_c_alpha(),
+                           make_eps(), make_f_aufbau(), 2)),
+        std::invalid_argument);
 }
 
 #endif // ATV_HAS_HF

@@ -248,8 +248,7 @@ int run() {
         double fa[2][3];
         const double e0 = evaluate_total(f, fa);
         cpu::scf::D3BJ d3;
-        const auto fdisp =
-            d3.run(static_cast<const cpu::Frame&>(f)).forces;
+        const auto fdisp = d3.run(static_cast<const cpu::Frame&>(f)).forces;
         const double disp_ev_ang = std::abs(fdisp[1][2]) * kHaBohrInEvAng;
         std::printf("Total-energy FD at r=%.2f A (h=%.4f A): E=%.9f eV, "
                     "|F_disp|=%.4e eV/A\n",

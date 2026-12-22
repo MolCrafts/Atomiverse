@@ -1,76 +1,93 @@
 name: test
-on:
-  pull_request:
-    branches: [dev, master]
+'on':
   push:
-    branches: [dev, master]
-    tags: ['v*']
-  schedule:
-    - cron: '17 3 * * *'
-  workflow_dispatch:
-
+    branches:
+    - dev
+    - master
+  pull_request:
+    branches:
+    - dev
+    - master
+  workflow_dispatch: null
 permissions:
   contents: read
-
 concurrency:
-  group: test-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+  group: test-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !contains(fromJSON('["refs/heads/dev","refs/heads/master"]'), github.ref) && !startsWith(github.ref,
+    'refs/tags/') }}
+defaults:
+  run:
+    shell: bash
 jobs:
-  package:
-    name: test / Python distributions
+  context:
+    name: test
+    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    with:
+      profile: cpp-python
+  native:
+    name: test / native
+    needs: context
+    if: needs.context.outputs.validate == 'true' && needs.context.outputs.native == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.12'
-      - run: python -m pip install build twine
-      - run: python -m build python --outdir dist
-      - run: python -m twine check --strict dist/*
-      - name: Check release version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: test -f "dist/atomiverse-${GITHUB_REF_NAME#v}.tar.gz"
-
-  native:
-    name: test / CPU
-    runs-on: ubuntu-24.04
-    env:
-      PRESET: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && 'cpu-unit-all' || 'cpu-unit' }}
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: MolCrafts/molcrafts-ci/actions/setup-molci@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+      with:
+        native: ${{ runner.os != 'Windows' }}
+    - run: molci platform native
+    - name: Preserve gate failure logs
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: native-failure
+        path: |
+          .git/molci/logs/
+          build/molci/*/cmake/Testing/Temporary/
+        include-hidden-files: true
+        if-no-files-found: warn
+    timeout-minutes: 90
+  platform:
+    name: test / platform (${{ matrix.lane }})
+    needs: context
+    if: needs.context.outputs.validate == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.context.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # setup-partners runs on Python and checks molpy out at MOLPY_REF from
-      # .github/partners.env into ../molpy, the presets' ATV_MOLPY_PATH.
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.12'
-      - uses: MolCrafts/molcrafts-ci/actions/setup-partners@187da7ebaf00fdca4310d9dd5b0fd65d0f5d66cd
-      - name: Install native dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build libopenblas-pthread-dev libfftw3-dev ccache
-          rustup show active-toolchain
-      - name: Key the compiler cache to this runner's CPU (the build uses -march=native)
-        run: echo "CPU_ISA=$(grep -m1 '^flags' /proc/cpuinfo | sha256sum | cut -c1-16)" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5.1.0
-        with:
-          path: |
-            ~/.cache/ccache
-            build/cargo
-          key: cpu-${{ runner.os }}-${{ env.CPU_ISA }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-${{ github.run_id }}
-          restore-keys: cpu-${{ runner.os }}-${{ env.CPU_ISA }}-${{ env.PRESET }}-${{ hashFiles('rust-toolchain.toml', '.github/partners.env') }}-
-      - run: cmake --preset "$PRESET" -G Ninja -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-      - run: cmake --build --preset "$PRESET" --parallel 2
-      - run: ctest --preset "$PRESET" --output-on-failure
-
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - uses: MolCrafts/molcrafts-ci/actions/setup-molci@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+      with:
+        native: ${{ runner.os != 'Windows' }}
+    - run: molci platform ${{ matrix.lane }}
+    - name: Preserve gate failure logs
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: platform-${{ matrix.lane }}-failure
+        path: |
+          .git/molci/logs/
+          build/molci/*/cmake/Testing/Temporary/
+        include-hidden-files: true
+        if-no-files-found: warn
+    timeout-minutes: 90
   result:
     name: test / result
-    needs: [package, native]
-    if: always()
+    needs:
+    - context
+    - native
+    - platform
+    if: always() && (needs.context.result != 'success' || needs.context.outputs.validate != 'false')
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.package.result }}" = success && test "${{ needs.native.result }}" = success
+    - uses: MolCrafts/molcrafts-ci/actions/validation-result@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+      with:
+        needs: ${{ toJSON(needs) }}

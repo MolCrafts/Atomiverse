@@ -23,7 +23,8 @@ D3BJ::D3BJ(double s6, double s8, double a1, double a2, double cn_cutoff,
     if (cn_cutoff <= 0 || pair_cutoff <= 0 || (a1 == 0 && a2 == 0))
         throw std::invalid_argument(
             "D3BJ: positive cutoffs and damping radius required");
-    (void)gpw::d3_molecular_reference(); // immutable tables initialized outside launch
+    (void)gpw::
+        d3_molecular_reference(); // immutable tables initialized outside launch
 }
 D3BJ::~D3BJ() = default;
 D3BJ::D3BJ(D3BJ&&) noexcept = default;

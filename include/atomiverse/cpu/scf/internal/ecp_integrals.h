@@ -68,8 +68,8 @@ class EcpIntegrals {
     xt::xtensor<double, 3> bra_derivative(std::size_t center);
 
     /// Atom-resolved dU/dR, including both AO legs and moving ECP centers.
-    xt::xtensor<double, 4>
-    nuclear_derivative(int natm, const std::vector<int>& atom_of);
+    xt::xtensor<double, 4> nuclear_derivative(int natm,
+                                              const std::vector<int>& atom_of);
 
   private:
     const std::vector<native::Shell>& shells_;

@@ -19,8 +19,8 @@
 /// Level shift: Saunders & Hillier, Int. J. Quantum Chem. 7, 699 (1973).
 #pragma once
 
-#include <string>
 #include <cmath>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -122,12 +122,14 @@ class MixStage : public cpu::Component {
     /// @param ctx Build context (unused; shapes are wired by reference).
     void build(const cpu::BuildContext& ctx) override {
         (void)ctx;
-        diis_.prepare(S_.shape(0),X_.shape(1));
-        err_alpha_.resize({X_.shape(1),X_.shape(1)});
-        if (!restricted_) err_beta_.resize(err_alpha_.shape());
-        if (std::abs(level_shift_)*(restricted_?1.:2.)>1e-4) {
+        diis_.prepare(S_.shape(0), X_.shape(1));
+        err_alpha_.resize({X_.shape(1), X_.shape(1)});
+        if (!restricted_)
+            err_beta_.resize(err_alpha_.shape());
+        if (std::abs(level_shift_) * (restricted_ ? 1. : 2.) > 1e-4) {
             shift_product_.resize(S_.shape());
-            if (restricted_) shift_density_.resize(S_.shape());
+            if (restricted_)
+                shift_density_.resize(S_.shape());
         }
     }
 
@@ -139,7 +141,8 @@ class MixStage : public cpu::Component {
     ///        per run start).
     void reset() {
         diis_ = linalg::internal::DIISMixer(diis_max_vectors_, 0, 0);
-        if (S_.size() && X_.size()) diis_.prepare(S_.shape(0),X_.shape(1));
+        if (S_.size() && X_.size())
+            diis_.prepare(S_.shape(0), X_.shape(1));
         ediis_.reset();
         adiis_.reset();
         switched_ = false;
@@ -174,7 +177,7 @@ class MixStage : public cpu::Component {
     internal::ADIISMixer adiis_;       ///< Far-field ADIIS history (F, D).
     RealMatrix shift_product_; ///< Reusable S D_occ level-shift product.
     RealMatrix shift_density_; ///< Restricted occupancy-one density scratch.
-    bool switched_ = false;            ///< Permanent EDIIS/ADIIS→CDIIS latch.
+    bool switched_ = false;    ///< Permanent EDIIS/ADIIS→CDIIS latch.
 };
 
 } // namespace scf

@@ -124,8 +124,8 @@ inline std::vector<double> flatten(const Engine::Response& r) {
     return v;
 }
 struct Errors {
-    double value = 0, derivative = 0, energy = 0, response = 0,
-           translation = 0, cpu = 0, cpu_energy = 0;
+    double value = 0, derivative = 0, energy = 0, response = 0, translation = 0,
+           cpu = 0, cpu_energy = 0;
     void check(const Record& r, const std::vector<Engine::Pair>& pairs,
                const std::vector<double>& blocks,
                const std::vector<double>& result,

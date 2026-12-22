@@ -94,8 +94,7 @@ TEST(D3BJ, SmallCoordinationTailsAndNormalizedDerivatives) {
     D3BJResult result;
     result.forces.resize(2);
     w.evaluate(p, 1, .3908, .5660, 3.128, 40, 60, result.energy, result.forces);
-    const double count =
-        1 / (1 + std::exp(-16 * (2 * p.rcov[1] / 12 - 1)));
+    const double count = 1 / (1 + std::exp(-16 * (2 * p.rcov[1] / 12 - 1)));
     EXPECT_LT(count, 1e-6);
     EXPECT_GT(count, 0);
     EXPECT_DOUBLE_EQ(w.cn[0], count);

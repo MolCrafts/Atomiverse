@@ -199,9 +199,10 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm) {
         const auto& table = EcpPotential::family_table(family);
         for (int a = 0; a < natm; ++a) {
             if (ecp_row(table, Z[a]))
-                throw std::invalid_argument(
-                    "cuda::scf::RHF: def2-TZVPPD on Z=" + std::to_string(Z[a])
-                    + " requires def2-ECP; device ECP integrals are unavailable.");
+                throw std::invalid_argument("cuda::scf::RHF: def2-TZVPPD on Z="
+                                            + std::to_string(Z[a])
+                                            + " requires def2-ECP; device ECP "
+                                              "integrals are unavailable.");
         }
     }
     // Spherical l ≤ 3 stays on this route. The fock build sandwiches

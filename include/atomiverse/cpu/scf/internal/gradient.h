@@ -126,10 +126,10 @@ class ScfGradient {
     /// XC-only fixed-density nuclear derivative [Hartree/Bohr], including
     /// basis centers, parent-grid coordinates and Becke weight response.
     /// Densities are per-spin in the workspace AO convention. No projection.
-    xt::xtensor<double, 2> xc_contribution(
-        const internal::IntegralView& integrals,
-        const xt::xtensor<double, 2>& Pa,
-        const xt::xtensor<double, 2>& Pb) const;
+    xt::xtensor<double, 2>
+    xc_contribution(const internal::IntegralView& integrals,
+                    const xt::xtensor<double, 2>& Pa,
+                    const xt::xtensor<double, 2>& Pb) const;
 
   private:
     /// @brief The gradient assembly shared by both entry points.

@@ -75,7 +75,7 @@ enum class XCType {
     CAMB3LYP, ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
     PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
     PW86PBE,  ///< Original PW86 exchange and PBE correlation (QE exchange 21).
-    WB97M, ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
+    WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 

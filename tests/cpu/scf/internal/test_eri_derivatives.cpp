@@ -56,8 +56,7 @@ TEST_P(ERIDerivatives, ContractMatchesPins) {
     EXPECT_GE(e.statistics().ordered_quartets, work.ordered_quartets);
     EXPECT_EQ(e.workspace_bytes(), bytes);
 }
-INSTANTIATE_TEST_SUITE_P(ThroughF, ERIDerivatives,
-                         ::testing::Range(0, 42));
+INSTANTIATE_TEST_SUITE_P(ThroughF, ERIDerivatives, ::testing::Range(0, 42));
 TEST(ERIDerivatives, OptimizerDensityMutationAndEmptyReset) {
     const auto& cases = derivative_cases();
     const auto& c = cases[36];

@@ -24,11 +24,12 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch) {
     // blocks. This changes BLAS execution from N,T to T,N while preserving
     // PySCF's same one-sided weighted product and column-major output.
     const bool transposed = n >= 256;
-    const auto shape = transposed
-        ? std::array<std::size_t, 2>{static_cast<std::size_t>(occupied),
-                                     static_cast<std::size_t>(n)}
-        : std::array<std::size_t, 2>{static_cast<std::size_t>(n),
-                                     static_cast<std::size_t>(occupied)};
+    const auto shape =
+        transposed
+            ? std::array<std::size_t, 2>{static_cast<std::size_t>(occupied),
+                                         static_cast<std::size_t>(n)}
+            : std::array<std::size_t, 2>{static_cast<std::size_t>(n),
+                                         static_cast<std::size_t>(occupied)};
     RealMatrix selected = RealMatrix::from_shape(shape);
     RealMatrix weighted = RealMatrix::from_shape(shape);
     if (transposed) {
@@ -69,8 +70,8 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch) {
         linalg::internal::density_product(n, occupied, 1.0, weighted.data(),
                                           selected.data(), density.data());
     else
-        linalg::internal::gemm('N', 'T', n, n, occupied, 1.0, weighted.data(), n,
-                               selected.data(), n, 0.0, density.data(), n);
+        linalg::internal::gemm('N', 'T', n, n, occupied, 1.0, weighted.data(),
+                               n, selected.data(), n, 0.0, density.data(), n);
     return density;
 }
 

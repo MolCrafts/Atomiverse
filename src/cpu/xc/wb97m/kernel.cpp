@@ -24,8 +24,7 @@ struct hyb_mgga_xc_wb97_mv_params {
 inline constexpr hyb_mgga_xc_wb97_mv_params coefficients{
     {0.85, 1.007, 0.259},
     {0.443, -1.437, -4.535, -3.39, 4.278},
-    {1.0, 1.358, 2.924, -8.812, -1.39, 9.142}
-};
+    {1.0, 1.358, 2.924, -8.812, -1.39, 9.142}};
 inline constexpr struct xc_func_type {
     const hyb_mgga_xc_wb97_mv_params* params = &coefficients;
     double cam_omega = 0.3;
@@ -79,8 +78,8 @@ struct xc_mgga_out_params {
 
 } // namespace
 
-Point evaluate(bool restricted, bool first, double ra, double rb,
-               double saa, double sab, double sbb, double ta, double tb) {
+Point evaluate(bool restricted, bool first, double ra, double rb, double saa,
+               double sab, double sbb, double ta, double tb) {
     Point out;
     const double total = ra + rb;
     if (total < functional.dens_threshold)
@@ -102,8 +101,8 @@ Point evaluate(bool restricted, bool first, double ra, double rb,
     };
     rho[0] = restricted ? total : std::max(density_floor, ra);
     tau[0] = std::max(tau_floor, restricted ? ta + tb : ta);
-    sigma[0] = screen_sigma(restricted ? saa + 2 * sab + sbb : saa,
-                            rho[0], tau[0]);
+    sigma[0] =
+        screen_sigma(restricted ? saa + 2 * sab + sbb : saa, rho[0], tau[0]);
     if (!restricted) {
         rho[1] = std::max(density_floor, rb);
         tau[1] = std::max(tau_floor, tb);

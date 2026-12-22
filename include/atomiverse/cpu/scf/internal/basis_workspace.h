@@ -37,7 +37,7 @@ struct AtomList {
 
     /// Apply a resolved ECP family to real atoms, retaining elemental basis Z.
     std::vector<internal::EcpCenter> apply_ecp(std::string_view family,
-                                              bool x2c = false);
+                                               bool x2c = false);
 
     AtomList() = default;
     /// @brief Build from Frame geometry.
@@ -54,7 +54,8 @@ struct AtomList {
 /// @brief Private: shells + owned coefficient storage for one basis.
 struct ShellList {
     std::vector<native::Shell> shells;
-    std::vector<int> atom_of; ///< Per-AO ownership, separate from kernel descriptors.
+    std::vector<int>
+        atom_of; ///< Per-AO ownership, separate from kernel descriptors.
     std::vector<std::vector<double>> shell_storage;
     int n_basis = 0;
     BasisSet basis = BasisSet::STO3G;

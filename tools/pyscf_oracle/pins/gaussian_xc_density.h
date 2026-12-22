@@ -1,3 +1,4 @@
+// clang-format off
 // Generated offline by pin_gaussian_xc_density.py; do not edit.
 #pragma once
 namespace gaussian_density_pins {
@@ -17457,3 +17458,4 @@ inline constexpr Case cases[] = {
     {"H2O+/empty_beta", 74, ao1, dm5, rho5},
 };
 }
+// clang-format on

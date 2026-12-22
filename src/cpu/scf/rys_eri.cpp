@@ -941,8 +941,7 @@ template <int Roots>
 static void rys_eri_block_deriv_canonical_impl(
     const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
     const ShellBlock& D, int deriv_center, double omega, double* out_axes,
-    const DerivLayout& layout,
-    const std::vector<DerivPrimitivePair>& bra_pairs,
+    const DerivLayout& layout, const std::vector<DerivPrimitivePair>& bra_pairs,
     const std::vector<DerivPrimitivePair>& ket_pairs, double* g) {
     auto env = layout.env;
     const int nroots = Roots ? Roots : env.nroots;
@@ -977,9 +976,9 @@ static void rys_eri_block_deriv_canonical_impl(
             const double akl = kl.exponent;
             const double* rkl = kl.center;
             const double prim_coeff = bra_coeff * kl.coefficient;
-            const double two_alpha =
-                2. * (bra_deriv ? ij.alpha[deriv_center]
-                               : kl.alpha[deriv_center - 2]);
+            const double two_alpha = 2.
+                                     * (bra_deriv ? ij.alpha[deriv_center]
+                                                  : kl.alpha[deriv_center - 2]);
 
             const double a1 = aij * akl;
             const double delta = aij + akl;
@@ -1108,30 +1107,29 @@ static void rys_eri_block_deriv_canonical_impl(
 static void rys_eri_block_deriv_canonical(
     const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
     const ShellBlock& D, int deriv_center, double omega, double* out_axes,
-    const DerivLayout& layout,
-    const std::vector<DerivPrimitivePair>& bra_pairs,
+    const DerivLayout& layout, const std::vector<DerivPrimitivePair>& bra_pairs,
     const std::vector<DerivPrimitivePair>& ket_pairs, double* recurrence) {
     switch (layout.env.nroots) {
     case 1:
         return rys_eri_block_deriv_canonical_impl<1>(
-            A, B, C, D, deriv_center, omega, out_axes, layout,
-            bra_pairs, ket_pairs, recurrence);
+            A, B, C, D, deriv_center, omega, out_axes, layout, bra_pairs,
+            ket_pairs, recurrence);
     case 2:
         return rys_eri_block_deriv_canonical_impl<2>(
-            A, B, C, D, deriv_center, omega, out_axes, layout,
-            bra_pairs, ket_pairs, recurrence);
+            A, B, C, D, deriv_center, omega, out_axes, layout, bra_pairs,
+            ket_pairs, recurrence);
     case 3:
         return rys_eri_block_deriv_canonical_impl<3>(
-            A, B, C, D, deriv_center, omega, out_axes, layout,
-            bra_pairs, ket_pairs, recurrence);
+            A, B, C, D, deriv_center, omega, out_axes, layout, bra_pairs,
+            ket_pairs, recurrence);
     case 4:
         return rys_eri_block_deriv_canonical_impl<4>(
-            A, B, C, D, deriv_center, omega, out_axes, layout,
-            bra_pairs, ket_pairs, recurrence);
+            A, B, C, D, deriv_center, omega, out_axes, layout, bra_pairs,
+            ket_pairs, recurrence);
     default:
         return rys_eri_block_deriv_canonical_impl<0>(
-            A, B, C, D, deriv_center, omega, out_axes, layout,
-            bra_pairs, ket_pairs, recurrence);
+            A, B, C, D, deriv_center, omega, out_axes, layout, bra_pairs,
+            ket_pairs, recurrence);
     }
 }
 
@@ -1150,7 +1148,7 @@ static void rys_eri_block_deriv_canonical(
 //   3 → ∂/∂R_D (ket, l-side): VRR extended by 1 on ket  (dlk += 1)
 //                              AND HRR extended by 1 on l (dll += 1)
 static void enlarge_env_for_three_center_deriv(RysEnv& env, int deriv_center,
-                                   bool three_centers) {
+                                               bool three_centers) {
     const bool bra_deriv = (deriv_center == 0 || deriv_center == 1);
     const bool j_side = three_centers || deriv_center == 1;
     const bool l_side = (deriv_center == 3);
@@ -1187,15 +1185,11 @@ static void enlarge_env_for_three_center_deriv(RysEnv& env, int deriv_center,
 // For three centers, deriv_center identifies the original C after swapping.
 // out_i and out_j receive the two canonical bra derivatives.
 template <int Roots, bool ThreeCenters = false>
-static void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A,
-                                          const ShellBlock& B,
-                                          const ShellBlock& C,
-                                          const ShellBlock& D, int deriv_center,
-                                          double omega, double* out_axes,
-                                          double* out_i = nullptr,
-                                          double* out_j = nullptr,
-                                          bool swap_ab = false,
-                                          bool swap_cd = false) {
+static void rys_eri_block_deriv_three_center_canonical(
+    const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
+    const ShellBlock& D, int deriv_center, double omega, double* out_axes,
+    double* out_i = nullptr, double* out_j = nullptr, bool swap_ab = false,
+    bool swap_cd = false) {
     RysEnv env;
     init_env(env, A, B, C, D);
     enlarge_env_for_three_center_deriv(env, deriv_center, ThreeCenters);
@@ -1254,10 +1248,10 @@ static void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A,
                         if constexpr (ThreeCenters) {
                             a.powers[1] = ci[ia];
                             a.powers[2] = cj[ib];
-                            const int bra = swap_ab ? ib * env.nfi + ia
-                                                    : ia * nb + ib;
-                            const int ket = swap_cd ? id * nc + ic
-                                                    : ic * nd + id;
+                            const int bra =
+                                swap_ab ? ib * env.nfi + ia : ia * nb + ib;
+                            const int ket =
+                                swap_cd ? id * nc + ic : ic * nd + id;
                             a.out_idx = bra * ncd + ket;
                         }
                         ++c;
@@ -1451,7 +1445,8 @@ static void rys_eri_block_deriv_three_center_canonical(const ShellBlock& A,
                                 zm += gx[r] * gy[r] * gz[r - stride];
                         out[a.out_idx] += scale * xp - power.nx * xm;
                         out[n_out + a.out_idx] += scale * yp - power.ny * ym;
-                        out[2 * n_out + a.out_idx] += scale * zp - power.nz * zm;
+                        out[2 * n_out + a.out_idx] +=
+                            scale * zp - power.nz * zm;
                     };
                     contract(nabla_stride, two_alpha, a.powers[0], out_axes);
                     if constexpr (ThreeCenters) {
@@ -1490,9 +1485,9 @@ void internal::rys_eri_block_deriv_abc(const ShellBlock& A, const ShellBlock& B,
     const int dc = remap_deriv_center(2, swap_ab, swap_cd);
     const auto evaluate = [&]<int Roots>() {
         rys_eri_block_deriv_three_center_canonical<Roots, true>(
-            swap_ab ? B : A, swap_ab ? A : B, swap_cd ? D : C,
-            swap_cd ? C : D, dc, 0.0, out_c, swap_ab ? out_b : out_a,
-            swap_ab ? out_a : out_b, swap_ab, swap_cd);
+            swap_ab ? B : A, swap_ab ? A : B, swap_cd ? D : C, swap_cd ? C : D,
+            dc, 0.0, out_c, swap_ab ? out_b : out_a, swap_ab ? out_a : out_b,
+            swap_ab, swap_cd);
     };
     switch ((A.l + B.l + C.l + D.l + 1) / 2 + 1) {
     case 1:
@@ -1534,7 +1529,8 @@ static void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B,
     static thread_local std::array<std::unique_ptr<DerivLayout>, 2500> layouts;
     auto& cached_layout = layouts[derivative_shape(Ae, Be, Ce, De, dc_kernel)];
     if (!cached_layout)
-        cached_layout = std::make_unique<DerivLayout>(Ae, Be, Ce, De, dc_kernel);
+        cached_layout =
+            std::make_unique<DerivLayout>(Ae, Be, Ce, De, dc_kernel);
     const auto& layout = *cached_layout;
     const size_t need = static_cast<size_t>(layout.env.g_size) * 3;
     if (tls_g_buf.size() < need)

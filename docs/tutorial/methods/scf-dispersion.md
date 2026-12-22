@@ -39,9 +39,8 @@ evaluation.build();
 evaluation.run(frame); // Frame receives combined energy and forces.
 ```
 
-The default independent CN/pair cutoffs are 40/60 Bohr. See the
-[CPU D3(BJ) qualification](../../../tools/pyscf_oracle/wb97m_d3bj_cpu.md)
-for source provenance, offline dual-oracle pins and scoped validation.
+The default independent CN/pair cutoffs are 40/60 Bohr. See the CPU D3(BJ) qualification record
+(`tools/pyscf_oracle/wb97m_d3bj_cpu.md` in the repository) for source provenance, offline dual-oracle pins and scoped validation.
 
 ## Archived molecular dispersion cases
 

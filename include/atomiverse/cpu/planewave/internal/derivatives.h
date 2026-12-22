@@ -21,14 +21,16 @@ class Derivatives {
         auto evaluate_native = [&](Frame& native) {
             return publish(method, native, request);
         };
-        auto sigma = units::needs_conversion(frame, "electronic")
-                         ? units::evaluate_in(frame, "electronic", evaluate_native)
-                         : evaluate_native(frame);
+        auto sigma =
+            units::needs_conversion(frame, "electronic")
+                ? units::evaluate_in(frame, "electronic", evaluate_native)
+                : evaluate_native(frame);
         if (request != forces && units::has_frame_units(frame)) {
             const auto source = units::PhysicalUnits::from_style(
                 units::frame_profile(frame), units::reduced_reference(frame));
             const auto native = units::PhysicalUnits::from_style("electronic");
-            const units::Conversion pressure(native.pressure(), source.pressure());
+            const units::Conversion pressure(native.pressure(),
+                                             source.pressure());
             for (auto& value : sigma)
                 value = pressure(value);
         }

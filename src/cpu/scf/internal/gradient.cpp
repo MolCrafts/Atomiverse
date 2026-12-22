@@ -542,8 +542,7 @@ ScfGradient::ScfGradient(MeanFieldType method, SpinType spin,
                          const ATV::electronic::XcFunctional* functional)
     : method_(method), spin_(spin), xc_type_(xc_type), functional_(functional),
       grid_level_(grid_level), n_radial_(n_radial), n_angular_(n_angular),
-      xc_grad_project_translation_(xc_grad_project_translation),
-      d4_(d4) {}
+      xc_grad_project_translation_(xc_grad_project_translation), d4_(d4) {}
 
 GradientResult ScfGradient::compute(const Frame& frame,
                                     const internal::IntegralView& integrals,
@@ -888,9 +887,11 @@ GradientResult ScfGradient::assemble_(
         const auto ct = xt::transpose(integrals.c2s);
         for (int A = 0; A < natm; ++A)
             for (int d = 0; d < 3; ++d) {
-                xt::xtensor<double, 2> block = xt::view(du, A, d, xt::all(), xt::all());
+                xt::xtensor<double, 2> block =
+                    xt::view(du, A, d, xt::all(), xt::all());
                 if (integrals.spherical())
-                    block = xt::linalg::dot(ct, xt::linalg::dot(block, integrals.c2s));
+                    block = xt::linalg::dot(
+                        ct, xt::linalg::dot(block, integrals.c2s));
                 grad(A, d) += xt::sum(P * block)();
             }
     }

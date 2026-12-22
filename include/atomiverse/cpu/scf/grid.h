@@ -25,7 +25,8 @@ struct GridPoint {
                      ///< atom whose atomic quadrature generated it). The
                      ///< point rides rigidly with this atom; needed by the
                      ///< XC grid-response nuclear gradient.
-    double volume = 0.0; ///< Signed radial/angular volume before Becke partition (Bohr^3).
+    double volume =
+        0.0; ///< Signed radial/angular volume before Becke partition (Bohr^3).
 };
 
 /// @brief A single radial quadrature point.
@@ -57,9 +58,10 @@ enum class GridLevel { SG0, SG1, MatchPySCF };
 
 /// @brief Molecular integration grid: atom-centered DFT quadrature points.
 struct MolecularGrid {
-    std::vector<GridPoint> points; ///< Points with abs(weight)>1e-30, including signed weights.
-    int n_radial = 0;              ///< Radial points per atom.
-    int n_angular = 0;             ///< Lebedev angular points per atom.
+    std::vector<GridPoint>
+        points; ///< Points with abs(weight)>1e-30, including signed weights.
+    int n_radial = 0;  ///< Radial points per atom.
+    int n_angular = 0; ///< Lebedev angular points per atom.
 
     /// @brief Empty grid (no points); populated later by copy/move
     ///        assignment (e.g. a supplied fixed grid or a level-built one).

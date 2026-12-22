@@ -178,12 +178,14 @@ pw_linear_mix_kernel(cufftDoubleComplex* __restrict__ rho,
     rho[i].y = rho_old[i].y + beta * res[i].y;
 }
 
-__device__ bool solve_bordered(double* matrix, int order, double* coefficients) {
+__device__ bool solve_bordered(double* matrix, int order,
+                               double* coefficients) {
     const int stride = order + 1;
     for (int col = 0; col < order; ++col) {
         int pivot = col;
         for (int row = col + 1; row < order; ++row)
-            if (fabs(matrix[row * stride + col]) > fabs(matrix[pivot * stride + col]))
+            if (fabs(matrix[row * stride + col])
+                > fabs(matrix[pivot * stride + col]))
                 pivot = row;
         auto* top = matrix + col * stride;
         auto* best = matrix + pivot * stride;
@@ -219,7 +221,8 @@ __device__ bool solve_bordered(double* matrix, int order, double* coefficients) 
 
 __global__ void solve_history(const cufftDoubleComplex* gram, int depth,
                               int start, int count, double* matrix,
-                              double* coefficients, int* retained, const int* step) {
+                              double* coefficients, int* retained,
+                              const int* step) {
     if (step) {
         count = min(*step + 1, depth);
         start = (*step + 1 - count) % depth;
@@ -851,7 +854,8 @@ void DeviceDensity::mix(int iter, const int* step) {
 }
 
 void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
-                                const cufftDoubleComplex* input, int count, const int* step) {
+                                const cufftDoubleComplex* input, int count,
+                                const int* step) {
     if (iter < 0 || iter == std::numeric_limits<int>::max())
         throw std::invalid_argument("PW mixer: invalid iteration");
     const size_t ng = static_cast<size_t>(count);
@@ -891,7 +895,8 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
         "Zgemm pulay gram");
 
     solve_history<<<1, 1, 0, stream_>>>(d_gram_, depth_, hist_start, m,
-                                        d_bordered_, d_coeff_, d_retained_, step);
+                                        d_bordered_, d_coeff_, d_retained_,
+                                        step);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     pw_pulay_combine_kernel<<<n_blocks(count), kBlock, 0, stream_>>>(

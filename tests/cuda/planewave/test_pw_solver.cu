@@ -266,7 +266,9 @@ TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu) {
     auto gpu = make_cheap_lsda();
     cpu::pw::PW host{{std::make_shared<cpu::pw::GthPseudopotential>(
                          molrs::Element::H, "GTH-PBE-q1")},
-                     5.0, 1, cpu::xc::XCType::LSDA};
+                     5.0,
+                     1,
+                     cpu::xc::XCType::LSDA};
     using cpu::pw::internal::Derivatives;
     EXPECT_THROW(Derivatives::evaluate(host, frame, Derivatives::both),
                  std::invalid_argument);

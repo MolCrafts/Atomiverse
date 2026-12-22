@@ -40,7 +40,8 @@ void compare(const std::string& name, cpu::xc::XCType functional) {
         frame.span(kAtom_y)[atom] = position[1];
         frame.span(kAtom_z)[atom] = position[2];
     }
-    std::vector<std::shared_ptr<const electronic::NormConservingPotential>> potentials;
+    std::vector<std::shared_ptr<const electronic::NormConservingPotential>>
+        potentials;
     if (projector)
         potentials.push_back(std::make_shared<cpu::pw::GthPseudopotential>(
             molrs::Element::Si, "GTH-PBE-q4"));
@@ -72,14 +73,17 @@ void compare(const std::string& name, cpu::xc::XCType functional) {
             std::size_t index = 0;
             for (int atom = 0; atom < atoms; ++atom)
                 for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
-                    const double actual = frame.span(key)[atom]
-                                          / units::kHartreePerBohrInEvPerAngstrom;
+                    const double actual =
+                        frame.span(key)[atom]
+                        / units::kHartreePerBohrInEvPerAngstrom;
                     if (!(std::abs(actual - forces[index++]) <= 1e-4))
                         throw std::runtime_error("stale or accumulated force");
                 }
             for (std::size_t axis = 0; axis < stress.size(); ++axis)
-                if (!(std::abs(frame.meta.get(kStress)[axis] / frame.box.volume()
-                               - stress[axis]) <= 2e-3))
+                if (!(std::abs(frame.meta.get(kStress)[axis]
+                                   / frame.box.volume()
+                               - stress[axis])
+                      <= 2e-3))
                     throw std::runtime_error("stale or accumulated stress");
         };
         frame.span(kAtom_x)[1] += .1;

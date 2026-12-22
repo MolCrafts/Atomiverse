@@ -104,11 +104,11 @@ const D3MolecularReference& d3_molecular_reference();
 /// periodic model in `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and
 /// radius conventions.
 struct D3MolecularWorkspace {
-    std::vector<int> z;                           ///< Elemental Z per atom.
-    std::vector<std::array<double, 3>> pos;       ///< Positions [Bohr].
-    std::vector<double> cn;                       ///< Coordination numbers.
-    std::vector<double> dedcn;                    ///< dE/dCN [Hartree].
-    std::vector<std::array<double, 7>> weight;    ///< Reference weights.
+    std::vector<int> z;                            ///< Elemental Z per atom.
+    std::vector<std::array<double, 3>> pos;        ///< Positions [Bohr].
+    std::vector<double> cn;                        ///< Coordination numbers.
+    std::vector<double> dedcn;                     ///< dE/dCN [Hartree].
+    std::vector<std::array<double, 7>> weight;     ///< Reference weights.
     std::vector<std::array<double, 7>> derivative; ///< dWeight/dCN.
 
     /// @brief Size every per-atom buffer for `n` atoms.

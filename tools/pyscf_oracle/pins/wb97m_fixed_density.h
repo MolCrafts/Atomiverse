@@ -1,3 +1,4 @@
+// clang-format off
 // Offline PySCF 2.15.1/libxc 7.1.2; pin_wb97m_fixed_density.py
 #pragma once
 namespace wb97m_fixed {
@@ -8,3 +9,4 @@ inline constexpr double v1[] = {-1956.129095770285,-353.55208885863897,-72.26902
 struct Case {bool restricted; double energy; const double* v;};
 inline constexpr Case cases[] = {{true, -921.72389363657, v0},{false, -925.3835947354972, v1}};
 }
+// clang-format on

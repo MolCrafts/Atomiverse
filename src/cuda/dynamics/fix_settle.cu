@@ -312,8 +312,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
                          * (fabs(vnew[pc[c]][d]) + fabs(vnew[qc[c]][d])
                             + fabs(dv[pc[c]][d]) + fabs(dv[qc[c]][d]));
             // Negated comparison: a NaN along or an inf bound counts as bad.
-            bad |= !(fabs(along) <= kVelocityRoundoff * scale)
-                   || !isfinite(scale);
+            bad |=
+                !(fabs(along) <= kVelocityRoundoff * scale) || !isfinite(scale);
         } else {
             const mixed_t norm2 =
                 rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];

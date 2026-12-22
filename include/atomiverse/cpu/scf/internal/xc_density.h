@@ -4,8 +4,8 @@
 /// _dot_ao_dm and _contract_rho. AO and P are column-major; no density clipping.
 #pragma once
 
-#include <algorithm>
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include <algorithm>
 
 namespace ATV::cpu::scf::internal {
 

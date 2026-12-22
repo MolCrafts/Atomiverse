@@ -1,3 +1,4 @@
+// clang-format off
 // Generated offline by tools/pyscf_oracle/pin_gaussian_erf_eri.py
 // Bohr, Hartree; libcint Cartesian order; spherical real m=-l..l (p=x,y,z).
 // Coefficients include libcint radial normalization and s/p angular factors.
@@ -96554,3 +96555,4 @@ inline const std::vector<Pin> pins = {{"H2O",{0,0,0,0},0.0,false,{7.998976881959
 -0.0001487321681963578,5.766407612093118e-05,0.0001694392994696945,0.00010037264539075803,
 -7.40278686272115e-05}}};
 }
+// clang-format on

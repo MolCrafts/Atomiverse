@@ -58,8 +58,8 @@ TEST(Def2Jkfit, Def2JkfitMatchesWeigendSpotValues) {
 }
 
 // ── Exact raw rows against independent offline PySCF 2.15.1 pins ────────────
-#include <vector>
 #include "../../../../tools/pyscf_oracle/pins/spice_jkfit_basis.h"
+#include <vector>
 
 namespace {
 void expect_spice_jkfit_element(int z) {
@@ -141,4 +141,3 @@ TEST(Def2Jkfit, TableSpiceCoverageAndUnsupportedRows) {
     EXPECT_EQ(present, (std::vector<int>{1, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15,
                                          16, 17, 18, 35, 53}));
 }
-

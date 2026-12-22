@@ -104,21 +104,22 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // its error and extrapolated the unshifted Fock) and strictly before
     // diagonalization (scf_solver.cpp:270-282). Restricted D_occ = 0.5*P
     // (occupancy-1 convention); unrestricted P_sigma is already S-idempotent.
-    const bool shift_active =
-        std::abs(level_shift_) * (restricted_ ? 1.0 : 2.0) > internal::kLevelShiftSkipThreshold;
+    const bool shift_active = std::abs(level_shift_) * (restricted_ ? 1.0 : 2.0)
+                              > internal::kLevelShiftSkipThreshold;
     if (shift_active) {
         if (restricted_) {
             shift_density_.resize(P_alpha_.shape());
-            for (std::size_t i=0;i<P_alpha_.size();++i)
-                shift_density_.data()[i]=0.5*P_alpha_.data()[i];
-            F_alpha_ =
-                internal::apply_level_shift(F_alpha_, S_, shift_density_, level_shift_, false, &shift_product_);
+            for (std::size_t i = 0; i < P_alpha_.size(); ++i)
+                shift_density_.data()[i] = 0.5 * P_alpha_.data()[i];
+            F_alpha_ = internal::apply_level_shift(F_alpha_, S_, shift_density_,
+                                                   level_shift_, false,
+                                                   &shift_product_);
             F_beta_ = F_alpha_;
         } else {
-            F_alpha_ = internal::apply_level_shift(F_alpha_, S_, P_alpha_,
-                                                   level_shift_, true, &shift_product_);
-            F_beta_ =
-                internal::apply_level_shift(F_beta_, S_, P_beta_, level_shift_, true, &shift_product_);
+            F_alpha_ = internal::apply_level_shift(
+                F_alpha_, S_, P_alpha_, level_shift_, true, &shift_product_);
+            F_beta_ = internal::apply_level_shift(
+                F_beta_, S_, P_beta_, level_shift_, true, &shift_product_);
         }
     }
 }

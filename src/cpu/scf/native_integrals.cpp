@@ -1067,9 +1067,9 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     for (int i = 0; i < A.n_cart; ++i)
         for (int j = 0; j < B.n_cart; ++j)
             for (int d = 0; d < 3; ++d)
-                idx[d][i * B.n_cart + j] = base_a
-                    ? a_ang[i][d] + stride * b_ang[j][d]
-                    : b_ang[j][d] + stride * a_ang[i][d];
+                idx[d][i * B.n_cart + j] =
+                    base_a ? a_ang[i][d] + stride * b_ang[j][d]
+                           : b_ang[j][d] + stride * a_ang[i][d];
     double delta[3];
     double rr = 0;
     for (int d = 0; d < 3; ++d) {
@@ -1098,8 +1098,10 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                     const double gmin = amin + bmin;
                     log_rr = 1.7 - 1.5 * std::log(gmin);
                     if (nmax)
-                        log_rr += nmax * std::log(std::sqrt(rr)
-                                     + std::max(1.0, 1.0 / std::sqrt(gmin)));
+                        log_rr +=
+                            nmax
+                            * std::log(std::sqrt(rr)
+                                       + std::max(1.0, 1.0 / std::sqrt(gmin)));
                     have_bound = true;
                 }
                 // libcint's default EXPCUTOFF=60. Coefficients enter the
@@ -1110,9 +1112,11 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
             double g[3][(2 * kMaxL + 1) * (kMaxL + 1)];
             g[0][0] = 1;
             g[1][0] = 1;
-            g[2][0] = cpq * std::exp(-eij) * units::pi * std::sqrt(units::pi * invg) * invg;
+            g[2][0] = cpq * std::exp(-eij) * units::pi
+                      * std::sqrt(units::pi * invg) * invg;
             for (int d = 0; d < 3; ++d) {
-                const double rx = base_a ? -ab * invg * delta[d] : aa * invg * delta[d];
+                const double rx =
+                    base_a ? -ab * invg * delta[d] : aa * invg * delta[d];
                 const double shift = base_a ? delta[d] : -delta[d];
                 if (nmax)
                     g[d][1] = rx * g[d][0];
@@ -1122,8 +1126,9 @@ void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
                 // the same recurrence across all Cartesian components.
                 for (int j = 1; j <= small_l; ++j)
                     for (int i = 0; i <= nmax - j; ++i)
-                        g[d][j * stride + i] = g[d][(j - 1) * stride + i + 1]
-                                                  + shift * g[d][(j - 1) * stride + i];
+                        g[d][j * stride + i] =
+                            g[d][(j - 1) * stride + i + 1]
+                            + shift * g[d][(j - 1) * stride + i];
             }
             for (int k = 0; k < nc; ++k)
                 out[k] += g[0][idx[0][k]] * g[1][idx[1][k]] * g[2][idx[2][k]];

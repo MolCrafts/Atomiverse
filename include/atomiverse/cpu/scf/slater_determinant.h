@@ -97,8 +97,8 @@ class SlaterDeterminant {
         if (alpha_.C.shape()[0] != beta_.C.shape()[0])
             throw std::invalid_argument(
                 "SlaterDeterminant: alpha/beta AO row mismatch: "
-                + std::to_string(alpha_.C.shape()[0]) + " != "
-                + std::to_string(beta_.C.shape()[0]));
+                + std::to_string(alpha_.C.shape()[0])
+                + " != " + std::to_string(beta_.C.shape()[0]));
     }
 
     /// @brief Generalized (GHF) constructor: one channel of two-component

@@ -56,13 +56,17 @@ TEST(DeviceBandSolver, FillFermiSharesChemicalPotentialAcrossSpinChannels) {
     auto* occupations = resources.allocate<double>(4);
     auto* state = resources.allocate<dev::FermiState>(1);
     const double levels[] = {-1000., -std::log(3.), std::log(3.), 1000.};
-    ATV_CUDA_CHECK(cudaMemcpyAsync(spectrum, levels, sizeof(levels), cudaMemcpyHostToDevice, resources.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(spectrum, levels, sizeof(levels),
+                                   cudaMemcpyHostToDevice, resources.stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), resources.stream));
-    dev::DeviceBandSolver::fill_fermi(spectrum, occupations, state, 2, 2, 2, 1., resources.stream);
+    dev::DeviceBandSolver::fill_fermi(spectrum, occupations, state, 2, 2, 2, 1.,
+                                      resources.stream);
     dev::FermiState result{};
     double values[4];
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result), cudaMemcpyDeviceToHost, resources.stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(values, occupations, sizeof(values), cudaMemcpyDeviceToHost, resources.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                   cudaMemcpyDeviceToHost, resources.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(values, occupations, sizeof(values),
+                                   cudaMemcpyDeviceToHost, resources.stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(resources.stream));
     EXPECT_EQ(result.failure, 0);
     EXPECT_NEAR(result.mu, 0., 1e-13);
@@ -71,7 +75,8 @@ TEST(DeviceBandSolver, FillFermiSharesChemicalPotentialAcrossSpinChannels) {
     EXPECT_NEAR(values[1], .75, 1e-13);
     EXPECT_NEAR(values[2], .25, 1e-13);
     EXPECT_NEAR(result.band, -1000. - .5 * std::log(3.), 1e-12);
-    EXPECT_NEAR(result.entropy_energy, 1.5 * std::log(.75) + .5 * std::log(.25), 1e-13);
+    EXPECT_NEAR(result.entropy_energy, 1.5 * std::log(.75) + .5 * std::log(.25),
+                1e-13);
 }
 
 TEST(DeviceBandSolver, FillFermiLatchesNonfiniteSpectrum) {
@@ -80,12 +85,16 @@ TEST(DeviceBandSolver, FillFermiLatchesNonfiniteSpectrum) {
     auto* occupation = resources.allocate<double>(1);
     auto* state = resources.allocate<dev::FermiState>(1);
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), resources.stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(level, 255, sizeof(double), resources.stream));
-    dev::DeviceBandSolver::fill_fermi(level, occupation, state, 1, 1, 1, .01, resources.stream);
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(level, 255, sizeof(double), resources.stream));
+    dev::DeviceBandSolver::fill_fermi(level, occupation, state, 1, 1, 1, .01,
+                                      resources.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(level, 0, sizeof(double), resources.stream));
-    dev::DeviceBandSolver::fill_fermi(level, occupation, state, 1, 1, 1, .01, resources.stream);
+    dev::DeviceBandSolver::fill_fermi(level, occupation, state, 1, 1, 1, .01,
+                                      resources.stream);
     dev::FermiState result{};
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result), cudaMemcpyDeviceToHost, resources.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                   cudaMemcpyDeviceToHost, resources.stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(resources.stream));
     EXPECT_NE(result.failure, 0);
     EXPECT_NEAR(result.charge, 1., 1e-13);
@@ -156,9 +165,13 @@ TEST(DeviceBandSolver, EnqueueFinalBandsCertifiesFreeElectronSpectrum) {
     auto& gpu = fixture.gpu;
     auto* spectrum = gpu.allocate<double>(2);
     auto* status = gpu.allocate<dev::FinalBandStatus>(1);
-    fixture.solver.enqueue_final_bands(
-        {3, 2, gpu.allocate<cuDoubleComplex>(6), gpu.allocate<cuDoubleComplex>(6),
-         gpu.allocate<double>(4), {}}, spectrum, status, 1e-6);
+    fixture.solver.enqueue_final_bands({3,
+                                        2,
+                                        gpu.allocate<cuDoubleComplex>(6),
+                                        gpu.allocate<cuDoubleComplex>(6),
+                                        gpu.allocate<double>(4),
+                                        {}},
+                                       spectrum, status, 1e-6);
     dev::FinalBandStatus result{};
     double levels[2];
     ATV_CUDA_CHECK(cudaMemcpyAsync(&result, status, sizeof(result),
@@ -200,7 +213,8 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
     EXPECT_NE(own.stream(), gpu.stream);
 }
 
-static void compare_fourier_bands(int count, int extent, double amplitude, int bands = 1) {
+static void compare_fourier_bands(int count, int extent, double amplitude,
+                                  int bands = 1) {
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
     mesh.kb_proj_k.resize(1);
@@ -235,15 +249,19 @@ static void compare_fourier_bands(int count, int extent, double amplitude, int b
     dev::DeviceBandSolver solver(extent, 1, 1, bands, gpu.stream, 1e-10);
     auto* potential = gpu.allocate<double>(extent);
     ATV_CUDA_CHECK(cudaMemcpyAsync(potential, workspace.V_eff_r.data(),
-                                   extent * sizeof(double), cudaMemcpyHostToDevice,
-                                   gpu.stream));
+                                   extent * sizeof(double),
+                                   cudaMemcpyHostToDevice, gpu.stream));
     solver.bind_grids(gpu.allocate<double>(extent), potential);
     solver.build_kpoints(mesh, {}, workspace.omega, {});
     solver.bind_kpoint(0);
     std::vector<double> norms(2 * bands);
-    dev::FinalBandDestination output{count, bands, gpu.allocate<cuDoubleComplex>(count * bands),
-                                     gpu.allocate<cuDoubleComplex>(count * bands),
-                                     gpu.allocate<double>(2 * bands), norms};
+    dev::FinalBandDestination output{
+        count,
+        bands,
+        gpu.allocate<cuDoubleComplex>(count * bands),
+        gpu.allocate<cuDoubleComplex>(count * bands),
+        gpu.allocate<double>(2 * bands),
+        norms};
     xt::xarray<AccReal> spectrum;
     ASSERT_FALSE(solver.solve_final_bands(spectrum, output, 1e-10, 1).complete);
     const auto result = solver.solve_final_bands(spectrum, output, 1e-10, 40);
@@ -298,14 +316,19 @@ TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
     Resources gpu;
     dev::DeviceBandSolver solver(extent, 1, 1, bands, gpu.stream);
     auto* potential = gpu.allocate<double>(extent);
-    ATV_CUDA_CHECK(cudaMemsetAsync(potential, 0, extent * sizeof(double), gpu.stream));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(potential, 0, extent * sizeof(double), gpu.stream));
     solver.bind_grids(gpu.allocate<double>(extent), potential);
     solver.build_kpoints(mesh, {}, workspace.omega, {});
     solver.bind_kpoint(0);
     std::array<double, 2 * bands> norms{};
     dev::FinalBandDestination output{
-        count, bands, gpu.allocate<cuDoubleComplex>(count * bands),
-        gpu.allocate<cuDoubleComplex>(count * bands), gpu.allocate<double>(2 * bands), norms};
+        count,
+        bands,
+        gpu.allocate<cuDoubleComplex>(count * bands),
+        gpu.allocate<cuDoubleComplex>(count * bands),
+        gpu.allocate<double>(2 * bands),
+        norms};
     xt::xarray<AccReal> spectrum;
     ASSERT_TRUE(solver.solve_final_bands(spectrum, output, 1e-6, 10).complete);
     std::array<std::complex<double>, count * bands> coefficients{};

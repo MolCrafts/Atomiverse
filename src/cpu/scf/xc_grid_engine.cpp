@@ -212,15 +212,13 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                     grow(w.tau[s], n);
                 internal::contract_xc_density(
                     ng, m, phi, dphi, w.P[s].data(), w.T[s].data(),
-                    w.rho[s].data(),
-                    is_gga ? w.grad[s].data() : nullptr,
+                    w.rho[s].data(), is_gga ? w.grad[s].data() : nullptr,
                     needs_tau ? w.tau[s].data() : nullptr);
             }
             const double* ra = w.rho[0].data();
             const double* rb = w.rho[beta].data();
             const double* ga = is_gga ? w.grad[0].data() : nullptr;
-            const double* gb =
-                is_gga ? w.grad[beta].data() : nullptr;
+            const double* gb = is_gga ? w.grad[beta].data() : nullptr;
 
             // 2. One batched functional evaluation.
             for (auto* v : {&w.f, &w.vrho[0], &w.vrho[1]})

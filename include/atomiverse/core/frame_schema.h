@@ -288,7 +288,8 @@ inline constexpr MetaKey<MetaF64x3> kScfDipole{"scf_dipole", true};
 /// @brief Accepted raw SCF second charge moment [e*Angstrom^2], origin zero.
 /// Row-major xx,xy,xz,yx,yy,yz,zx,zy,zz. No division by two or traceless
 /// transform. Same publication rules as kScfDipole; const run writes neither.
-inline constexpr MetaKey<MetaF64x9> kScfQuadrupoleRaw{"scf_quadrupole_raw", true};
+inline constexpr MetaKey<MetaF64x9> kScfQuadrupoleRaw{"scf_quadrupole_raw",
+                                                      true};
 inline constexpr MetaKey<double> kEnergyPair{"energy_pair", true};
 inline constexpr MetaKey<double> kEnergyBond{"energy_bond", true};
 inline constexpr MetaKey<double> kEnergyAngle{"energy_angle", true};

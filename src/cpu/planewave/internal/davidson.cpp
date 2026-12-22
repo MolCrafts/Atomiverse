@@ -132,7 +132,8 @@ void apply_hamiltonian(const PWWorkspace& ws,
     const int pairs = partner.empty() ? 0 : columns / 2;
     (void)workers; // only read by the OpenMP clauses
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && pairs > 1)
+#pragma omp parallel for schedule(static)                                      \
+    num_threads(workers) if (workers > 1 && pairs > 1)
 #endif
     for (int pair = 0; pair < pairs; ++pair) {
         const int band = 2 * pair;
@@ -156,7 +157,8 @@ void apply_hamiltonian(const PWWorkspace& ws,
     }
     const int singles = columns - 2 * pairs;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && singles > 1)
+#pragma omp parallel for schedule(static)                                      \
+    num_threads(workers) if (workers > 1 && singles > 1)
 #endif
     for (int single = 0; single < singles; ++single) {
         const int band = 2 * pairs + single;
@@ -396,8 +398,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     H_sub_vectors[b * ng + ig] =
                         residuals[b * ng + ig] + sub_eig[b] * ws.wfc(b, ig);
             n_sub = computed = nb;
-            const std::array<std::size_t, 2> block{static_cast<std::size_t>(nb),
-                                                   static_cast<std::size_t>(nb)};
+            const std::array<std::size_t, 2> block{
+                static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)};
             if (partner.empty()) {
                 projected = xt::zeros<std::complex<AccReal>>(block);
                 for (int b = 0; b < nb; ++b)

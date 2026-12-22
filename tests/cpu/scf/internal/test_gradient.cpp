@@ -150,11 +150,10 @@ void check(bool restricted) {
     xt::xtensor<double, 2> pa = xt::zeros<double>({n, n}), pb = pa;
     std::copy_n(density, n * n, pa.data());
     std::copy_n(density + n * n, n * n, pb.data());
-    internal::ScfGradient engine(MeanFieldType::KS,
-                                 restricted ? SpinType::Restricted
-                                            : SpinType::Unrestricted,
-                                 cpu::xc::XCType::WB97M, GridLevel::MatchPySCF,
-                                 0, 0, false, false);
+    internal::ScfGradient engine(
+        MeanFieldType::KS,
+        restricted ? SpinType::Restricted : SpinType::Unrestricted,
+        cpu::xc::XCType::WB97M, GridLevel::MatchPySCF, 0, 0, false, false);
     const auto gradient = engine.xc_contribution(ints.view(), pa, pb);
     double max_error = 0;
     for (int d = 0; d < 3; ++d) {
@@ -180,5 +179,3 @@ TEST(ScfGradient, XcContributionMatchesPySCFWb97mRestricted) {
 TEST(ScfGradient, XcContributionMatchesPySCFWb97mUnrestricted) {
     wb97m_gradient_test::check(false);
 }
-
-

@@ -8,11 +8,11 @@
 /// OR CONDITIONS OF ANY KIND, express or implied.
 #pragma once
 
-#include <vector>
+#include "atomiverse/cpu/linalg/matrix.h"
 #include <cstddef>
 #include <deque>
 #include <utility>
-#include "atomiverse/cpu/linalg/matrix.h"
+#include <vector>
 
 namespace ATV::cpu::linalg::internal {
 
@@ -22,8 +22,8 @@ namespace ATV::cpu::linalg::internal {
 /// @param projected Optional output: true when any abs(eigenvalue)<1e-14.
 /// @return Physical-slot coefficients, without renormalization.
 RealVector cdiis_coefficients(const RealMatrix& gram,
-                             RealVector* eigenvalues = nullptr,
-                             bool* projected = nullptr);
+                              RealVector* eigenvalues = nullptr,
+                              bool* projected = nullptr);
 
 /// @brief Joint-spin Fock extrapolation with PySCF's singular-subspace policy.
 class DIISMixer {
@@ -59,7 +59,8 @@ class DIISMixer {
     /// @param X Optional n by r working transform.
     /// @param result Error A^T-A [Hartree]; never changes history.
     void error_into(const RealMatrix& F, const RealMatrix& P,
-                    const RealMatrix& S, const RealMatrix* X, RealMatrix& result);
+                    const RealMatrix& S, const RealMatrix* X,
+                    RealMatrix& result);
 
     /// @brief Left-associated X^T F X using the same product workspace.
     /// @param F Physical or shifted AO operator [Hartree], n by n.
@@ -75,11 +76,11 @@ class DIISMixer {
     /// @param previous_alpha Optional previous Fock for CDIIS damping.
     /// @param previous_beta Optional previous beta Fock for CDIIS damping.
     /// @return Both mixed AO Focks. Invalid input leaves history unchanged.
-    std::pair<RealMatrix, RealMatrix> step(
-        const RealMatrix& F_alpha, const RealMatrix& e_alpha,
-        const RealMatrix& F_beta, const RealMatrix& e_beta,
-        const RealMatrix* previous_alpha = nullptr,
-        const RealMatrix* previous_beta = nullptr);
+    std::pair<RealMatrix, RealMatrix>
+    step(const RealMatrix& F_alpha, const RealMatrix& e_alpha,
+         const RealMatrix& F_beta, const RealMatrix& e_beta,
+         const RealMatrix* previous_alpha = nullptr,
+         const RealMatrix* previous_beta = nullptr);
 
     /// @brief Restricted update with exactly ONE physical error block.
     /// @param F Physical AO Fock, Hartree.
@@ -90,7 +91,9 @@ class DIISMixer {
                     const RealMatrix* previous = nullptr);
 
     /// @brief Number of slots admitted to the last solve.
-    int size() const { return source_ ? count_ : static_cast<int>(legacy_fa_.size()); }
+    int size() const {
+        return source_ ? count_ : static_cast<int>(legacy_fa_.size());
+    }
     /// @brief Source head (one past last physical slot, before next wrap).
     int head() const { return head_; }
     /// @brief Physical slots in source bookkeeping order (diagnostic).
@@ -107,9 +110,9 @@ class DIISMixer {
     void reset();
 
   private:
-    std::pair<RealMatrix, RealMatrix> update(
-        const RealMatrix&, const RealMatrix&, const RealMatrix*, const RealMatrix*,
-        const RealMatrix*, const RealMatrix*);
+    std::pair<RealMatrix, RealMatrix>
+    update(const RealMatrix&, const RealMatrix&, const RealMatrix*,
+           const RealMatrix*, const RealMatrix*, const RealMatrix*);
     bool source_ = true;
     std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
     int max_vectors_, rollback_;

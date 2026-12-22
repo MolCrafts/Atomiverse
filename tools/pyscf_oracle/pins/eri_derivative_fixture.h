@@ -1,3 +1,4 @@
+// clang-format off
 // Offline fixture reader; no oracle execution. Binary format belongs to
 // pin_gaussian_erf_eri_derivatives.py; all quantities in atomic units.
 #pragma once
@@ -37,3 +38,4 @@ inline std::vector<Case> read(bool spice=false,bool water=false) {
     if(f.peek()!=std::char_traits<char>::eof())throw std::runtime_error("trailing derivative fixture data");return records;
 }
 }
+// clang-format on

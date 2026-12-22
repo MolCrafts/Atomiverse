@@ -46,25 +46,28 @@ void check_shells(const cpu::Frame& frame, const cpu::pw::PW& method,
                     if (row != col)
                         strained(col, axis) += step * cell(row, axis);
                     for (int dim = 0; dim < 3; ++dim)
-                        strained(dim, axis) *= cpu::pw::qe_units::angstrom_to_bohr;
+                        strained(dim, axis) *=
+                            cpu::pw::qe_units::angstrom_to_bohr;
                 }
                 cpu::Box box;
                 box.set_cell(strained);
-                const auto density = enumerate_g_vectors(
-                    box, 2 * method.ecut_ry, Vec3::zeros());
+                const auto density =
+                    enumerate_g_vectors(box, 2 * method.ecut_ry, Vec3::zeros());
                 if (density.nx != setup.gv0.nx || density.ny != setup.gv0.ny
                     || density.nz != setup.gv0.nz)
                     throw std::runtime_error("density FFT changed");
                 if (labels(density) != labels(setup.gv0))
                     throw std::runtime_error("density shell changed");
                 const auto reciprocal = box.recip_cell();
-                for (std::size_t point = 0; point < setup.mesh.gv_k.size(); ++point) {
+                for (std::size_t point = 0; point < setup.mesh.gv_k.size();
+                     ++point) {
                     Vec3 shift = Vec3::zeros();
                     for (int axis = 0; axis < 3; ++axis)
                         for (int dim = 0; dim < 3; ++dim)
                             shift[axis] += reciprocal(axis, dim)
                                            * setup.mesh.kg.kpoints[point][dim];
-                    const auto modes = enumerate_g_vectors(box, .5 * method.ecut_ry, shift);
+                    const auto modes =
+                        enumerate_g_vectors(box, .5 * method.ecut_ry, shift);
                     if (labels(modes) != labels(setup.mesh.gv_k[point]))
                         throw std::runtime_error("wavefunction shell changed");
                 }
@@ -73,9 +76,11 @@ void check_shells(const cpu::Frame& frame, const cpu::pw::PW& method,
 
 void measure(const std::string& id, const std::string& mode, int rank) {
     using Model = cpu::xc::XCType;
-    const std::map<std::string, Model> models = {
-        {"lsda", Model::LSDA}, {"pbe", Model::PBE}, {"pbesol", Model::PBEsol},
-        {"revpbe", Model::RevPBE}, {"rpbe", Model::RPBE}};
+    const std::map<std::string, Model> models = {{"lsda", Model::LSDA},
+                                                 {"pbe", Model::PBE},
+                                                 {"pbesol", Model::PBEsol},
+                                                 {"revpbe", Model::RevPBE},
+                                                 {"rpbe", Model::RPBE}};
     const bool spin = id.starts_with("h3-uks-");
     const int mesh = id.ends_with("-full") ? 2 : 1;
     const auto start = id.find('-', id.find('-') + 1) + 1;
@@ -96,7 +101,8 @@ void measure(const std::string& id, const std::string& mode, int rank) {
         for (int col = 0; col < 3; ++col)
             rotated(row, col) = cell((row + shift) % 3, col);
     frame.box.set_cell(rotated);
-    constexpr double hydrogen[][3] = {{1.2, 1.1, 1}, {2.1, 1.6, 1.3}, {1.6, 2.25, 1.8}};
+    constexpr double hydrogen[][3] = {
+        {1.2, 1.1, 1}, {2.1, 1.6, 1.3}, {1.6, 2.25, 1.8}};
     constexpr double silicon[][3] = {{2, 2, 2}, {3.8, 3.2, 3}};
     for (int atom = 0; atom < frame.nlocal(); ++atom) {
         const auto* position = spin ? hydrogen[atom] : silicon[atom];
@@ -140,7 +146,8 @@ void measure(const std::string& id, const std::string& mode, int rank) {
             evaluation.build();
             evaluation.run(frame);
             for (int lane = 0; lane < 6; ++lane)
-                stress[lane] = frame.meta.get(kStress)[lane] / frame.box.volume();
+                stress[lane] =
+                    frame.meta.get(kStress)[lane] / frame.box.volume();
         }
         const auto& result = method.last_result();
         if (!result.converged || result.n_kpts != mesh * mesh * mesh
@@ -156,9 +163,11 @@ void measure(const std::string& id, const std::string& mode, int rank) {
         std::cout << ' ' << value;
     if (mode != "fd" && mode != "stress")
         for (int atom = 0; atom < frame.nlocal(); ++atom)
-            for (auto value : {frame.span(kAtom_fx)[atom], frame.span(kAtom_fy)[atom],
-                               frame.span(kAtom_fz)[atom]})
-                std::cout << ' ' << value / units::kHartreePerBohrInEvPerAngstrom;
+            for (auto value :
+                 {frame.span(kAtom_fx)[atom], frame.span(kAtom_fy)[atom],
+                  frame.span(kAtom_fz)[atom]})
+                std::cout << ' '
+                          << value / units::kHartreePerBohrInEvPerAngstrom;
     std::cout << std::endl;
 }
 } // namespace

@@ -14,22 +14,22 @@
 #ifdef ATV_HAS_HF
 
 #include <algorithm>
-#include <string_view>
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include "../../../tools/pyscf_oracle/pins/gaussian_xc_density.h"
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/xc_density.h"
-#include "atomiverse/core/units.h"
-#include "../../../tools/pyscf_oracle/pins/gaussian_xc_density.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -313,9 +313,11 @@ class RawDensityCapture final : public electronic::XcFunctional {
         using I = electronic::XcIngredients;
         return I::Rho | I::Sigma | I::Tau;
     }
-    bool supports(electronic::XcSpin, electronic::XcOrder) const noexcept override {
+    bool supports(electronic::XcSpin,
+                  electronic::XcOrder) const noexcept override {
         return true;
     }
+
   protected:
     void evaluate_batch(const electronic::XcBatch& in, electronic::XcOrder,
                         electronic::XcOutput& out) const override {
@@ -323,32 +325,32 @@ class RawDensityCapture final : public electronic::XcFunctional {
         EXPECT_EQ(in.rho_alpha.size(), density_ng);
         const double* a = pin.rho;
         const double* b = pin.rho + 5 * density_ng;
-        const bool empty_beta = std::string_view(pin.name).find("empty_beta") !=
-                                std::string_view::npos;
+        const bool empty_beta = std::string_view(pin.name).find("empty_beta")
+                                != std::string_view::npos;
         for (int g = 0; g < density_ng; ++g) {
             EXPECT_NEAR(in.rho_alpha[g], a[g], 1e-8);
             EXPECT_NEAR(in.rho_beta[g], b[g], 1e-8);
-            EXPECT_NEAR(in.tau_alpha[g], a[4*density_ng+g], 1e-8);
-            EXPECT_NEAR(in.tau_beta[g], b[4*density_ng+g], 1e-8);
+            EXPECT_NEAR(in.tau_alpha[g], a[4 * density_ng + g], 1e-8);
+            EXPECT_NEAR(in.tau_beta[g], b[4 * density_ng + g], 1e-8);
             if (empty_beta) {
                 EXPECT_EQ(in.rho_beta[g], 0.0);
                 EXPECT_EQ(in.tau_beta[g], 0.0);
                 EXPECT_EQ(in.sigma_ab[g], 0.0);
                 EXPECT_EQ(in.sigma_bb[g], 0.0);
             }
-            double aa=0, ab=0, bb=0;
-            for (int d=1; d<=3; ++d) {
-                aa += a[d*density_ng+g]*a[d*density_ng+g];
-                ab += a[d*density_ng+g]*b[d*density_ng+g];
-                bb += b[d*density_ng+g]*b[d*density_ng+g];
+            double aa = 0, ab = 0, bb = 0;
+            for (int d = 1; d <= 3; ++d) {
+                aa += a[d * density_ng + g] * a[d * density_ng + g];
+                ab += a[d * density_ng + g] * b[d * density_ng + g];
+                bb += b[d * density_ng + g] * b[d * density_ng + g];
             }
             EXPECT_NEAR(in.sigma_aa[g], aa, 1e-8);
             EXPECT_NEAR(in.sigma_ab[g], ab, 1e-8);
             EXPECT_NEAR(in.sigma_bb[g], bb, 1e-8);
         }
-        for (auto values : {out.energy_density, out.vrho_alpha, out.vrho_beta,
-                            out.vsigma_aa, out.vsigma_ab, out.vsigma_bb,
-                            out.vtau_alpha, out.vtau_beta})
+        for (auto values :
+             {out.energy_density, out.vrho_alpha, out.vrho_beta, out.vsigma_aa,
+              out.vsigma_ab, out.vsigma_bb, out.vtau_alpha, out.vtau_beta})
             std::fill(values.begin(), values.end(), 0.0);
     }
 };
@@ -357,19 +359,19 @@ TEST(TestXcGridEngine, RawSymmetricMggaMatchesPySCF) {
     for (const auto& pin : pins::cases) {
         SCOPED_TRACE(pin.name);
         const int n = pin.nao;
-        const bool empty_beta = std::string_view(pin.name).find("empty_beta") !=
-                                std::string_view::npos;
-        const double* dao[] = {pin.ao+n*density_ng,
-                               pin.ao+2*n*density_ng,
-                               pin.ao+3*n*density_ng};
-        std::vector<double> scratch(n*density_ng), raw(5*density_ng);
-        for (int spin=0; spin<2; ++spin) {
-            internal::contract_xc_density(
-                density_ng, n, pin.ao, dao, pin.dm+spin*n*n,
-                scratch.data(), raw.data(), raw.data()+density_ng,
-                raw.data()+4*density_ng);
-            for (int i=0; i<5*density_ng; ++i) {
-                EXPECT_NEAR(raw[i], pin.rho[spin*5*density_ng+i], 1e-8)
+        const bool empty_beta = std::string_view(pin.name).find("empty_beta")
+                                != std::string_view::npos;
+        const double* dao[] = {pin.ao + n * density_ng,
+                               pin.ao + 2 * n * density_ng,
+                               pin.ao + 3 * n * density_ng};
+        std::vector<double> scratch(n * density_ng), raw(5 * density_ng);
+        for (int spin = 0; spin < 2; ++spin) {
+            internal::contract_xc_density(density_ng, n, pin.ao, dao,
+                                          pin.dm + spin * n * n, scratch.data(),
+                                          raw.data(), raw.data() + density_ng,
+                                          raw.data() + 4 * density_ng);
+            for (int i = 0; i < 5 * density_ng; ++i) {
+                EXPECT_NEAR(raw[i], pin.rho[spin * 5 * density_ng + i], 1e-8)
                     << "spin " << spin << " ingredient/grid " << i;
                 if (empty_beta && spin == 1)
                     EXPECT_EQ(raw[i], 0.0);
@@ -380,20 +382,22 @@ TEST(TestXcGridEngine, RawSymmetricMggaMatchesPySCF) {
 
 TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
     cpu::Frame frame(3);
-    for (int a=0; a<3; ++a) {
+    for (int a = 0; a < 3; ++a) {
         frame.span(kAtom_atomic_number)[a] = a == 0 ? 8 : 1;
-        frame.span(kAtom_x)[a] = units::convert(pins::atoms[3*a],
-            units::Length::Bohr, units::Length::Angstrom);
-        frame.span(kAtom_y)[a] = units::convert(pins::atoms[3*a+1],
-            units::Length::Bohr, units::Length::Angstrom);
-        frame.span(kAtom_z)[a] = units::convert(pins::atoms[3*a+2],
-            units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_x)[a] = units::convert(
+            pins::atoms[3 * a], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_y)[a] =
+            units::convert(pins::atoms[3 * a + 1], units::Length::Bohr,
+                           units::Length::Angstrom);
+        frame.span(kAtom_z)[a] =
+            units::convert(pins::atoms[3 * a + 2], units::Length::Bohr,
+                           units::Length::Angstrom);
     }
     const internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD);
     MolecularGrid grid;
-    for (int g=0; g<density_ng; ++g)
-        grid.points.push_back({pins::coords[3*g], pins::coords[3*g+1],
-                               pins::coords[3*g+2], 1.0, 0});
+    for (int g = 0; g < density_ng; ++g)
+        grid.points.push_back({pins::coords[3 * g], pins::coords[3 * g + 1],
+                               pins::coords[3 * g + 2], 1.0, 0});
     XCGridBasis cart;
     cart.build(grid, ints.shells, ints.n_ao_cart(), true);
     ASSERT_EQ(cart.blocks.size(), 1u);
@@ -408,28 +412,31 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
     const int n = ints.n_basis;
     const RealMatrix* source[] = {&cb.phi, &cb.dx, &cb.dy, &cb.dz};
     RealMatrix* dest[] = {&b.phi, &b.dx, &b.dy, &b.dz};
-    for (int i=0; i<n; ++i)
+    for (int i = 0; i < n; ++i)
         b.ao.push_back(i);
-    for (int d=0; d<4; ++d) {
-        *dest[d] = RealMatrix::from_shape({std::size_t(density_ng), std::size_t(n)});
-        std::fill_n(dest[d]->data(), n*density_ng, 0.0);
-        for (int i=0; i<n; ++i)
-            for (std::size_t k=0; k<cb.ao.size(); ++k)
-                for (int g=0; g<density_ng; ++g)
-                    dest[d]->data()[i*density_ng+g] +=
-                        source[d]->data()[k*density_ng+g]*ints.c2s(cb.ao[k], i);
-        for (int i=0; i<n*density_ng; ++i)
-            EXPECT_NEAR(dest[d]->data()[i], pins::cases[0].ao[d*n*density_ng+i], 1e-8)
+    for (int d = 0; d < 4; ++d) {
+        *dest[d] =
+            RealMatrix::from_shape({std::size_t(density_ng), std::size_t(n)});
+        std::fill_n(dest[d]->data(), n * density_ng, 0.0);
+        for (int i = 0; i < n; ++i)
+            for (std::size_t k = 0; k < cb.ao.size(); ++k)
+                for (int g = 0; g < density_ng; ++g)
+                    dest[d]->data()[i * density_ng + g] +=
+                        source[d]->data()[k * density_ng + g]
+                        * ints.c2s(cb.ao[k], i);
+        for (int i = 0; i < n * density_ng; ++i)
+            EXPECT_NEAR(dest[d]->data()[i],
+                        pins::cases[0].ao[d * n * density_ng + i], 1e-8)
                 << "AO direction " << d << " AO/grid " << i;
     }
     for (const auto& pin : pins::cases) {
         SCOPED_TRACE(pin.name);
         ASSERT_EQ(pin.nao, n);
-        xt::xtensor<double, 2> pa = xt::zeros<double>({n,n}), pb=pa;
-        for (int i=0; i<n; ++i)
-            for (int j=0; j<n; ++j) {
-                pa(i,j)=pin.dm[i*n+j];
-                pb(i,j)=pin.dm[n*n+i*n+j];
+        xt::xtensor<double, 2> pa = xt::zeros<double>({n, n}), pb = pa;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) {
+                pa(i, j) = pin.dm[i * n + j];
+                pb(i, j) = pin.dm[n * n + i * n + j];
             }
         RawDensityCapture capture(pin);
         const auto result = evaluate_xc_batched(sph, grid, pa, pb, capture);
@@ -444,15 +451,14 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
         EXPECT_NEAR(result.n_beta_integrated, nb, 1e-8);
         if (std::string_view(pin.name) == "H2O/physical") {
             // Pin matrices are halves of the physical restricted total P.
-            const auto r = evaluate_xc_batched(
-                sph, grid, pa, pb, capture, electronic::XcSpin::Restricted);
+            const auto r = evaluate_xc_batched(sph, grid, pa, pb, capture,
+                                               electronic::XcSpin::Restricted);
             EXPECT_EQ(capture.calls, 2);
             EXPECT_EQ(r.n_alpha_integrated, r.n_beta_integrated);
         }
     }
 }
 } // namespace
-
 
 #else
 

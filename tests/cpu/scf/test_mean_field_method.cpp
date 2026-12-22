@@ -201,8 +201,9 @@ TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
 // first derivatives: a Laplacian-dependent provider and a null provider are refused
 // (exercised through the RKS constructor).
 TEST(MeanFieldMethod, SelectFunctionalRejectsLaplacianOrNullProvider) {
-    EXPECT_THROW((RKS(BasisSet::STO3G, std::make_shared<LaplacianFunctional>())),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        (RKS(BasisSet::STO3G, std::make_shared<LaplacianFunctional>())),
+        std::invalid_argument);
     EXPECT_THROW((RKS(BasisSet::STO3G,
                       std::shared_ptr<const ATV::electronic::XcFunctional>{})),
                  std::invalid_argument);

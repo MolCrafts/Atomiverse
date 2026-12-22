@@ -39,9 +39,9 @@
 
 #include "atomiverse/cpu/scf/stages/mix_stage.h"
 
+#include "../../linalg/internal/cdiis_threads.h"
 #include "cpu/driver/driver_test_helpers.h"
 #include "cpu/scf/stages/scf_stage_test_helpers.h"
-#include "../../linalg/internal/cdiis_threads.h"
 
 using namespace ATV;
 using atv_test::scf::at_stage;
@@ -164,10 +164,8 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationUnrestricted) {
         auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
         mix.launch(lc);
 
-        RealMatrix ea_ref =
-            DIISMixer::error(Fa_seq[iter], Pa, S, &X);
-        RealMatrix eb_ref =
-            DIISMixer::error(Fb_seq[iter], Pb, S, &X);
+        RealMatrix ea_ref = DIISMixer::error(Fa_seq[iter], Pa, S, &X);
+        RealMatrix eb_ref = DIISMixer::error(Fb_seq[iter], Pb, S, &X);
         auto [Fa_ref, Fb_ref] =
             oracle_diis.step(Fa_seq[iter], ea_ref, Fb_seq[iter], eb_ref);
 

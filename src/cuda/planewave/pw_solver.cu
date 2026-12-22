@@ -561,9 +561,11 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     // graph: Davidson, filling, density, mixing and the convergence test all
     // stay on the stream; the host reads one FermiState at the end.
     const int limit = budget < 0 ? max_iter : budget;
-    const bool resident = smearing == electronic::Smearing::fermi_dirac && n_kpts == 1
+    const bool resident =
+        smearing == electronic::Smearing::fermi_dirac && n_kpts == 1
         && prob.mesh.gv_k[0].kvec.norm_squared() == 0 && limit > 0
-        && this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion
+        && this->criteria_.size() == 1
+        && this->criteria_[0] == &loop_->criterion
         && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
     auto publish_scf = [&](const internal::FermiState& final) {
         constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
@@ -576,9 +578,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         result_.e_entropy = final.entropy_energy / ry;
         this->metrics_.residual = final.residual;
         this->metrics_.energy = final.energy * units::kHartreeInEv;
-        this->metrics_.energy_change = final.iterations == 1
-            ? std::numeric_limits<double>::infinity()
-            : std::abs(final.energy - final.previous) * units::kHartreeInEv;
+        this->metrics_.energy_change =
+            final.iterations == 1
+                ? std::numeric_limits<double>::infinity()
+                : std::abs(final.energy - final.previous) * units::kHartreeInEv;
         loop_->gate = final.converged;
         this->poll_criteria_(final.iterations - 1, device, ctx);
         result_.converged = this->converged();
@@ -936,8 +939,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 }
 
 PWResult& PW::evaluate_(const cpu::Frame& geometry,
-                          std::vector<std::array<double, 3>>* forces_out,
-                          std::array<double, 6>* stress_out) {
+                        std::vector<std::array<double, 3>>* forces_out,
+                        std::array<double, 6>* stress_out) {
     if (units::needs_conversion(geometry, "electronic")) {
         auto native = units::convert(geometry, "electronic");
         return evaluate_(native, forces_out, stress_out);
@@ -945,7 +948,8 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry,
     // A forces solve on the closed-form slice kept σ for this geometry and
     // settings: a following stress-only request reuses it and the result.
     if (stress_out && !forces_out && cached_stress_
-        && cached_stress_->key == cpu::pw::internal::solve_key(geometry, *this)) {
+        && cached_stress_->key
+               == cpu::pw::internal::solve_key(geometry, *this)) {
         *stress_out = cached_stress_->sigma;
         return result_;
     }

@@ -20,11 +20,17 @@ TEST(Wb97mXc, LibxcEnergyAndFirstDerivatives) {
         const auto in = [&](int i) { return std::span(pin.input + i, 1); };
         const XcBatch batch{pin.restricted ? XcSpin::Restricted
                                            : XcSpin::Collinear,
-                            in(0), in(1), in(2), in(3), in(4), in(5), in(6)};
+                            in(0),
+                            in(1),
+                            in(2),
+                            in(3),
+                            in(4),
+                            in(5),
+                            in(6)};
         std::array<double, 8> actual{};
         const auto out = [&](int i) { return std::span(actual.data() + i, 1); };
-        XcOutput values{out(0), out(1), out(2), out(3), out(4), out(5),
-                        out(6), out(7)};
+        XcOutput values{out(0), out(1), out(2), out(3),
+                        out(4), out(5), out(6), out(7)};
         functional.evaluate(batch, XcOrder::First, values);
         for (std::size_t i = 0; i < actual.size(); ++i)
             EXPECT_NEAR(actual[i], pin.output[i], 1e-12) << "component " << i;

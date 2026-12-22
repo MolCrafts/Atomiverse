@@ -1065,14 +1065,13 @@ TEST(RysEri, RysEriErfBlockDerivRejectsInvalidParameters) {
             std::invalid_argument);
 }
 
-
 // ── Independent offline PySCF/libcint pins (def2-TZVPPD, full and erf) ──────
 // No SCF, runtime oracle or timing.
+#include "../../../tools/pyscf_oracle/pins/eri_derivative_fixture.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "data/gaussian_erf_eri_pins.h"
 #include "pins/erf_molecular.h"
 #include "pins/eri_derivative_long.h"
-#include "../../../tools/pyscf_oracle/pins/eri_derivative_fixture.h"
 #include <iomanip>
 #include <sstream>
 
@@ -1089,9 +1088,13 @@ void check(bool spherical) {
         int dims[4];
         for (int a = 0; a < 4; ++a) {
             const auto& s = gaussian_erf_pins::shells[pin.sh[a]];
-            sh[a] = {static_cast<int>(s.alpha.size()), s.alpha.data(),
-                     s.coeff.data(), {s.xyz[0], s.xyz[1], s.xyz[2]},
-                     s.l, (s.l + 1) * (s.l + 2) / 2, 0};
+            sh[a] = {static_cast<int>(s.alpha.size()),
+                     s.alpha.data(),
+                     s.coeff.data(),
+                     {s.xyz[0], s.xyz[1], s.xyz[2]},
+                     s.l,
+                     (s.l + 1) * (s.l + 2) / 2,
+                     0};
             dims[a] = sh[a].n_cart;
         }
         std::vector<double> block(dims[0] * dims[1] * dims[2] * dims[3], 0.);
@@ -1113,7 +1116,8 @@ void check(bool spherical) {
                         for (int c = 0; c < dims[axis]; ++c)
                             for (int k = 0; k < after; ++k)
                                 next[(b * ns + s) * after + k] +=
-                                    t(c, s) * block[(b * dims[axis] + c) * after + k];
+                                    t(c, s)
+                                    * block[(b * dims[axis] + c) * after + k];
                 block = std::move(next);
                 dims[axis] = ns;
             }
@@ -1128,8 +1132,8 @@ void check(bool spherical) {
         const int op = pin.omega == 0 ? 0 : 1;
         ++counts[molecule][op];
         EXPECT_LE(worst, 1e-8)
-            << pin.molecule << " omega=" << pin.omega << " shells="
-            << pin.sh[0] << ',' << pin.sh[1] << ',' << pin.sh[2] << ',' << pin.sh[3];
+            << pin.molecule << " omega=" << pin.omega << " shells=" << pin.sh[0]
+            << ',' << pin.sh[1] << ',' << pin.sh[2] << ',' << pin.sh[3];
     }
     for (int m = 0; m < 2; ++m) {
         for (int o = 0; o < 2; ++o) {
@@ -1142,8 +1146,13 @@ void check(bool spherical) {
 
 TEST(RysEri, ErfBlockRejectsInvalidOmega) {
     const auto& s = gaussian_erf_pins::shells.front();
-    const native::ShellBlock sh{static_cast<int>(s.alpha.size()), s.alpha.data(),
-        s.coeff.data(), {s.xyz[0], s.xyz[1], s.xyz[2]}, 0, 1, 0};
+    const native::ShellBlock sh{static_cast<int>(s.alpha.size()),
+                                s.alpha.data(),
+                                s.coeff.data(),
+                                {s.xyz[0], s.xyz[1], s.xyz[2]},
+                                0,
+                                1,
+                                0};
     double out = 0.;
     for (double omega : {-0.3, std::numeric_limits<double>::infinity(),
                          std::numeric_limits<double>::quiet_NaN()}) {
@@ -1153,9 +1162,12 @@ TEST(RysEri, ErfBlockRejectsInvalidOmega) {
     }
 }
 
-TEST(RysEri, ErfBlockMatchesLibcintDef2TZVPPDCartesian) { erf_pins_test::check(false); }
-TEST(RysEri, ErfBlockMatchesLibcintDef2TZVPPDSpherical) { erf_pins_test::check(true); }
-
+TEST(RysEri, ErfBlockMatchesLibcintDef2TZVPPDCartesian) {
+    erf_pins_test::check(false);
+}
+TEST(RysEri, ErfBlockMatchesLibcintDef2TZVPPDSpherical) {
+    erf_pins_test::check(true);
+}
 
 namespace erf_deriv_test {
 using namespace ATV::cpu::scf;
@@ -1183,7 +1195,8 @@ TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint) {
             shell.n_prim = static_cast<int>(source.alpha.size());
             shell.alpha = source.alpha.data();
             shell.coeff = source.coeff.data();
-            for (int k = 0; k < 3; ++k) shell.center[k] = source.xyz[k];
+            for (int k = 0; k < 3; ++k)
+                shell.center[k] = source.xyz[k];
             dims[axis] = shell.n_cart;
             size *= shell.n_cart;
         }
@@ -1203,8 +1216,10 @@ TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint) {
         // Contract one tensor axis at a time: bounded shell-local workspace.
         for (int axis = 0; axis < 4; ++axis) {
             int before = 1, after = 1;
-            for (int k = 0; k < axis; ++k) before *= dims[k];
-            for (int k = axis + 1; k < 4; ++k) after *= dims[k];
+            for (int k = 0; k < axis; ++k)
+                before *= dims[k];
+            for (int k = axis + 1; k < 4; ++k)
+                after *= dims[k];
             const int nc = dims[axis], ns = 2 * shells[axis].l + 1;
             const auto& matrix = transform.matrix(shells[axis].l);
             std::vector<double> next(before * ns * after, 0.0);
@@ -1221,7 +1236,8 @@ TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint) {
         double block_error = 0.0;
         for (std::size_t i = 0; i < values.size(); ++i) {
             ASSERT_TRUE(std::isfinite(values[i])) << i;
-            block_error = std::max(block_error, std::abs(values[i] - pin.values[i]));
+            block_error =
+                std::max(block_error, std::abs(values[i] - pin.values[i]));
         }
         worst = std::max(worst, block_error);
         EXPECT_LE(block_error, 1e-8);
@@ -1230,7 +1246,6 @@ TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint) {
     measured << std::scientific << std::setprecision(16) << worst;
     RecordProperty("max_abs_error_hartree", measured.str());
 }
-
 
 TEST(RysEri, ErfBlockDerivMatchesLibcintAllCenters) {
     using namespace erf_deriv_test;
@@ -1263,7 +1278,6 @@ TEST(RysEri, ErfBlockDerivMatchesLibcintAllCenters) {
         }
 }
 
-
 TEST(RysEri, ErfBlockDerivLongContractionsVsLibcint) {
     using namespace ATV::cpu::scf::native;
     using namespace eri_derivative_long;
@@ -1290,7 +1304,5 @@ TEST(RysEri, ErfBlockDerivLongContractionsVsLibcint) {
             EXPECT_NEAR(v, 0., 1e-10);
     }
 }
-
-
 
 #endif // ATV_HAS_HF

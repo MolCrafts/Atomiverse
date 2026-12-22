@@ -7,9 +7,9 @@
 /// small. Outputs are disjoint; there are no private matrices or reductions.
 #pragma once
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include <algorithm>
 #include <cstddef>
-#include "atomiverse/cpu/linalg/internal/blas.h"
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -17,10 +17,10 @@
 namespace ATV::cpu::linalg::internal {
 // Both panels are transposed occupied-by-AO matrices with leading dimension k.
 inline void density_product(int n, int k, double factor, const double* a,
-                             const double* b, double* out) {
+                            const double* b, double* out) {
 #ifdef _OPENMP
     if (!omp_in_parallel() && omp_get_max_threads() > 1) {
-        #pragma omp parallel
+#pragma omp parallel
         {
             const int team = omp_get_num_threads(), id = omp_get_thread_num();
             const int rest = n % team, block = n / team;

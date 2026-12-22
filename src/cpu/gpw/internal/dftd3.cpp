@@ -784,15 +784,13 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
     return res;
 }
 
-
 // Molecular algorithm: direct transplant of simple-dftd3 v1.7.0 commit
 // 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/model.f90
 // (weight_references/get_atomic_c6), ncoord.f90, damping/rational.f90
 // (get_dispersion_derivs), disp.f90; LGPL-3.0-or-later. Reference data from
 // src/dftd3/reference.f90 and data/r4r2.f90; covrad from mctc-lib v0.7.0,
 // src/mctc/data/covrad.f90 (Apache-2.0).
-D3MolecularReference::D3MolecularReference()
-    : c6(kD3MolecularMaxElem + 1) {
+D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1) {
     using namespace basis_data;
     // mctc-lib v0.7.0 CODATA 2018 Bohr radius [Angstrom].
     constexpr double bohr = 0.5291772109044924;
@@ -801,7 +799,8 @@ D3MolecularReference::D3MolecularReference()
         for (int i = 0; i < 7; ++i)
             reference_cn[a][i] = kD3ReferenceCN[a - 1][i];
         rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] / bohr;
-        r2r4[a] = std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(double(a)));
+        r2r4[a] =
+            std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(double(a)));
     }
     for (int a = 1; a <= kD3MolecularMaxElem; ++a)
         for (int b = 1; b <= kD3MolecularMaxElem; ++b) {
@@ -835,11 +834,10 @@ void D3MolecularWorkspace::resize(std::size_t n) {
     derivative.resize(n);
 }
 
-void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
-                                    double s8, double a1, double a2,
-                                    double cn_cutoff, double pair_cutoff,
-                                    double& energy,
-                                    std::vector<std::array<double, 3>>& forces) {
+void D3MolecularWorkspace::evaluate(
+    const D3MolecularReference& ref, double s6, double s8, double a1, double a2,
+    double cn_cutoff, double pair_cutoff, double& energy,
+    std::vector<std::array<double, 3>>& forces) {
     const auto n = z.size();
     energy = 0;
     std::fill(forces.begin(), forces.end(), std::array<double, 3>{});

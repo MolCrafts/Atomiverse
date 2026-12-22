@@ -50,8 +50,13 @@ so parallel machinery is **ported from LAMMPS, not independently derived**.
 
 ## Build & test
 
-There are no git hooks and no CI service: build and test with the recipes
-below against a local MolPy checkout; CUDA and MPI run on the GH200 node.
+Git hooks are molcrafts-ci's `molci-commit` / `molci-push`, pinned at `CI_REF`
+in `.pre-commit-config.yaml`; install them once per clone with
+`molci doctor --install-hooks` (a bare `prek install` drops the pre-push ref
+capture molci needs). CI
+(`.github/workflows/test.yml`) checks CPU units and Python distributions.
+Beyond that, build and test with the recipes below against a local MolPy
+checkout; CUDA and MPI run on the GH200 node.
 
 Run in a **login shell** (`bash -lc`) so Lmod is defined. Nothing auto-loads.
 

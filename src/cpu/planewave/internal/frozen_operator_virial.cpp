@@ -169,8 +169,8 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
             }
         }
         zgemm_("N", "C", &modes, &channels, &bands, one, psi, &modes,
-               reinterpret_cast<const double*>(coupled.data()), &channels,
-               zero, reinterpret_cast<double*>(projectors.data()), &modes);
+               reinterpret_cast<const double*>(coupled.data()), &channels, zero,
+               reinterpret_cast<double*>(projectors.data()), &modes);
         for (int proj = 0; proj < np; ++proj)
             for (int mode = 0; mode < modes; ++mode) {
                 const auto factor = std::conj(phase[mode] * angular[proj]);
@@ -180,7 +180,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data,
                     const auto weighted =
                         factor
                         * projectors[std::size_t(offset[proj] + mag) * modes
-                                    + mode];
+                                     + mode];
                     const auto scale = 2 * std::real(weighted);
                     for (int row = 0; row < 3; ++row)
                         for (int col = 0; col < 3; ++col)

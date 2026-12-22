@@ -24,19 +24,18 @@
 namespace ATV::cpu::scf::internal {
 namespace {
 constexpr int ao_block_size = 64, tile_limit = 16;
-template <class T> struct MatrixView {
+template <class T>
+struct MatrixView {
     T* data;
     int stride;
-    T* at(int i, int j, int m) const {
-        return data + (i * stride + j) * m;
-    }
+    T* at(int i, int j, int m) const { return data + (i * stride + j) * m; }
 };
 using TileView = MatrixView<double>;
 using DensityView = MatrixView<const double>;
-constexpr std::array<std::array<int, 2>, 4> j_orientations{{
-    {0, 1}, {1, 0}, {2, 3}, {3, 2}}};
-constexpr std::array<std::array<int, 2>, 8> k_orientations{{
-    {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 0}, {2, 1}, {3, 0}, {3, 1}}};
+constexpr std::array<std::array<int, 2>, 4> j_orientations{
+    {{0, 1}, {1, 0}, {2, 3}, {3, 2}}};
+constexpr std::array<std::array<int, 2>, 8> k_orientations{
+    {{0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 0}, {2, 1}, {3, 0}, {3, 1}}};
 
 // The source digests a whole shell block, with symmetry decisions outside
 // the AO loops. Equal shells already contain both AO orientations; equal
@@ -460,9 +459,9 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                 tiles.locate(keys, output, block_ao_, n_, stats);
                 for (std::size_t i = 0; i < keys.size(); ++i) {
                     const auto [x, y] = orientations[i];
-                    views[x][y] = {
-                        tiles.data.data() + tiles.offsets[keys[i]],
-                        block_ao_[groups[y] + 1] - block_ao_[groups[y]]};
+                    views[x][y] = {tiles.data.data() + tiles.offsets[keys[i]],
+                                   block_ao_[groups[y] + 1]
+                                       - block_ao_[groups[y]]};
                 }
             };
             bases(j_base, w.j, direct_j_, j_orientations);

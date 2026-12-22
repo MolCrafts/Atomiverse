@@ -4,15 +4,15 @@
 
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 
-#include <cmath>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -84,9 +84,12 @@ void for_each_canonical_block_pair(
 // Strides adapt libcint's column-major bra/ket loops to ATV row-major output.
 template <int L>
 inline void overlap_spherical_vector(const double* cart, const double* c,
-                                     int in_stride, double* sph, int out_stride) {
+                                     int in_stride, double* sph,
+                                     int out_stride) {
     constexpr int ns = 2 * L + 1;
-    const auto term = [&](int i, int j) { return c[i * ns + j] * cart[i * in_stride]; };
+    const auto term = [&](int i, int j) {
+        return c[i * ns + j] * cart[i * in_stride];
+    };
     if constexpr (L <= 1) {
         for (int i = 0; i < ns; ++i)
             sph[i * out_stride] = term(i, i);
@@ -119,7 +122,7 @@ inline void overlap_spherical_vector(const double* cart, const double* c,
 
 template <int L>
 void overlap_ket_transform(const double* cart, const double* c, int nbra,
-                            double* sph) {
+                           double* sph) {
     constexpr int nc = (L + 1) * (L + 2) / 2, ns = 2 * L + 1;
     for (int i = 0; i < nbra; ++i)
         overlap_spherical_vector<L>(cart + i * nc, c, 1, sph + i * ns, 1);
@@ -127,7 +130,7 @@ void overlap_ket_transform(const double* cart, const double* c, int nbra,
 
 template <int L>
 void overlap_bra_transform(const double* ket, const double* c, int nket,
-                            double* out, int ld) {
+                           double* out, int ld) {
     for (int j = 0; j < nket; ++j)
         overlap_spherical_vector<L>(ket + j, c, nket, out + j, ld);
 }
@@ -163,12 +166,16 @@ internal::IntegralWorkspace::overlap(const ShellList& shells,
     // off-shell entries remain exactly zero without a serial first touch.
     c2s = xt::empty<double>({n, nsph});
     const internal::CartToSph tables;
-    static constexpr void (*ket_transform[])(const double*, const double*, int, double*) = {
-        overlap_ket_transform<0>, overlap_ket_transform<1>, overlap_ket_transform<2>,
-        overlap_ket_transform<3>, overlap_ket_transform<4>};
-    static constexpr void (*bra_transform[])(const double*, const double*, int, double*, int) = {
-        overlap_bra_transform<0>, overlap_bra_transform<1>, overlap_bra_transform<2>,
-        overlap_bra_transform<3>, overlap_bra_transform<4>};
+    static constexpr void (*ket_transform[])(const double*, const double*, int,
+                                             double*) = {
+        overlap_ket_transform<0>, overlap_ket_transform<1>,
+        overlap_ket_transform<2>, overlap_ket_transform<3>,
+        overlap_ket_transform<4>};
+    static constexpr void (*bra_transform[])(const double*, const double*, int,
+                                             double*, int) = {
+        overlap_bra_transform<0>, overlap_bra_transform<1>,
+        overlap_bra_transform<2>, overlap_bra_transform<3>,
+        overlap_bra_transform<4>};
 #pragma omp parallel for schedule(dynamic, 4)
     for (int b = 0; b < nb; ++b) {
         const auto& shell = blocks[b];
@@ -220,7 +227,8 @@ internal::IntegralWorkspace::overlap(const ShellList& shells,
                 // coefficients. The bra writes only this worker's output rows.
                 ket_transform[B.l](block, local[b].data(), A.n_cart, ket);
                 bra_transform[A.l](ket, local[a].data(), ns,
-                                    S.data() + offset[a] * nsph + offset[b], nsph);
+                                   S.data() + offset[a] * nsph + offset[b],
+                                   nsph);
             }
         }
     }
@@ -516,12 +524,12 @@ MultipoleIntegrals::MultipoleIntegrals(const native::Shell* shells, int n_ao,
 // row-major outputs, stored normalized c2s, explicit shell IDs, no screening.
 #include "atomiverse/cpu/scf/internal/overlap_derivatives.h"
 #include <limits>
-#include <stdexcept>
 #include <omp.h>
+#include <stdexcept>
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int kResponseCart = 10; // orbital s/p/d/f
+constexpr int kResponseCart = 10;  // orbital s/p/d/f
 constexpr int kResponseTable = 45; // (f+1+f+1+1)*(f+1+1)
 struct ResponseShell {
     int l, owner, cart, sph;
@@ -542,13 +550,16 @@ struct ResponseLayout {
         const int ca = la + 1, cb = lb + 1;
         base_a = ca > cb;
         dj = base_a ? ca + cb + 1 : ca + 1;
-        nmax = ca + cb; transferred = base_a ? cb : ca;
-        fill_cart_comps(la, angular_a); fill_cart_comps(lb, angular_b);
+        nmax = ca + cb;
+        transferred = base_a ? cb : ca;
+        fill_cart_comps(la, angular_a);
+        fill_cart_comps(lb, angular_b);
         const int na = n_cart_of(la), nb = n_cart_of(lb);
         for (int i = 0; i < na; ++i)
             for (int j = 0; j < nb; ++j)
                 for (int d = 0; d < 3; ++d)
-                    index[i * nb + j][d] = angular_a[i][d] + dj * angular_b[j][d];
+                    index[i * nb + j][d] =
+                        angular_a[i][d] + dj * angular_b[j][d];
     }
 };
 struct ResponseWorker {
@@ -563,12 +574,14 @@ struct ResponseWorker {
 // CINTg1e_ovlp: build the high-order base once, transfer to the other
 // center with HRR. Both +1 derivative spaces share these xyz tables.
 void response_pair(const ResponseShell& a, const ResponseShell& b,
-                   const ResponseLayout& m, ResponseWorker& scratch, double* out) {
+                   const ResponseLayout& m, ResponseWorker& scratch,
+                   double* out) {
     const int na = n_cart_of(a.l), nb = n_cart_of(b.l), count = na * nb;
     std::fill_n(out, 6 * count, 0.0);
     long double rr = 0;
     for (int d = 0; d < 3; ++d) {
-        const long double diff = static_cast<long double>(a.center[d]) - b.center[d];
+        const long double diff =
+            static_cast<long double>(a.center[d]) - b.center[d];
         rr += diff * diff;
     }
     // Source-order accumulation is unchanged for each output component.
@@ -576,16 +589,18 @@ void response_pair(const ResponseShell& a, const ResponseShell& b,
         for (std::size_t q = 0; q < b.alpha.size(); ++q) {
             const long double aa = a.alpha[p], ab = b.alpha[q], gamma = aa + ab;
             const long double inv = 1.0L / gamma, inv2 = 0.5L * inv;
-            const long double factor = a.coeff[p] * b.coeff[q]
-                * std::exp(-rr * aa * ab * inv)
-                * units::pi * std::sqrt(static_cast<long double>(units::pi)) * inv * std::sqrt(inv);
+            const long double factor =
+                a.coeff[p] * b.coeff[q] * std::exp(-rr * aa * ab * inv)
+                * units::pi * std::sqrt(static_cast<long double>(units::pi))
+                * inv * std::sqrt(inv);
             const int di = m.base_a ? 1 : m.dj;
             const int dj = m.base_a ? m.dj : 1;
             for (int d = 0; d < 3; ++d) {
                 long double* g = scratch.g[d];
-                const long double delta = m.base_a
-                    ? static_cast<long double>(a.center[d]) - b.center[d]
-                    : static_cast<long double>(b.center[d]) - a.center[d];
+                const long double delta =
+                    m.base_a
+                        ? static_cast<long double>(a.center[d]) - b.center[d]
+                        : static_cast<long double>(b.center[d]) - a.center[d];
                 // CINTset_pairdata's weighted displacement, retained in
                 // relative coordinates: avoid subtracting two large absolute
                 // centers again in CINTg1e_ovlp for tight/diffuse pairs.
@@ -593,7 +608,8 @@ void response_pair(const ResponseShell& a, const ResponseShell& b,
                 g[0] = d == 2 ? factor : 1.0;
                 g[di] = shift * g[0];
                 for (int i = 1; i < m.nmax; ++i)
-                    g[(i + 1) * di] = i * inv2 * g[(i - 1) * di] + shift * g[i * di];
+                    g[(i + 1) * di] =
+                        i * inv2 * g[(i - 1) * di] + shift * g[i * di];
                 for (int j = 1; j <= m.transferred; ++j)
                     for (int i = 0, n = j * dj; i <= m.nmax - j; ++i, n += di)
                         g[n] = g[n + di - dj] + delta * g[n - dj];
@@ -603,18 +619,21 @@ void response_pair(const ResponseShell& a, const ResponseShell& b,
                     const int ij = i * nb + j;
                     const int* index = m.index[ij];
                     const long double x = scratch.g[0][index[0]],
-                                 y = scratch.g[1][index[1]],
-                                 z = scratch.g[2][index[2]];
+                                      y = scratch.g[1][index[1]],
+                                      z = scratch.g[2][index[2]];
                     const long double other[] = {y * z, x * z, x * y};
                     for (int d = 0; d < 3; ++d) {
                         const long double* g = scratch.g[d];
-                        const int n = index[d], la = m.angular_a[i][d], lb = m.angular_b[j][d];
+                        const int n = index[d], la = m.angular_a[i][d],
+                                  lb = m.angular_b[j][d];
                         // Minus libcint's spatial nabla = nuclear center derivative.
                         // Evaluate each center; never obtain the second by negation.
                         long double va = 2 * aa * g[n + 1];
                         long double vb = 2 * ab * g[n + m.dj];
-                        if (la) va -= la * g[n - 1];
-                        if (lb) vb -= lb * g[n - m.dj];
+                        if (la)
+                            va -= la * g[n - 1];
+                        if (lb)
+                            vb -= lb * g[n - m.dj];
                         out[d * count + ij] += va * other[d];
                         out[(3 + d) * count + ij] += vb * other[d];
                     }
@@ -642,83 +661,122 @@ void OverlapDerivatives::build(const std::vector<native::Atom>& atoms,
                                const std::vector<double>& transform,
                                std::size_t budget) {
     auto p = std::make_unique<Impl>();
-    if (input.empty() && owners.empty() && transform.empty() && nout == 0 && atoms.empty()) {
+    if (input.empty() && owners.empty() && transform.empty() && nout == 0
+        && atoms.empty()) {
         p->bytes = sizeof(Impl);
-        if (p->bytes > budget) throw std::length_error("OverlapDerivatives workspace budget");
+        if (p->bytes > budget)
+            throw std::length_error("OverlapDerivatives workspace budget");
         impl_ = std::move(p);
         return;
     }
     if (input.empty() || atoms.empty() || owners.size() != input.size()
-        || input.size() > std::size_t(std::numeric_limits<int>::max()) || nout < 1)
-        throw std::invalid_argument("OverlapDerivatives requires atoms, AO shells and owners");
-    p->natm = atoms.size(); p->nc = input.size(); p->ns = nout;
+        || input.size() > std::size_t(std::numeric_limits<int>::max())
+        || nout < 1)
+        throw std::invalid_argument(
+            "OverlapDerivatives requires atoms, AO shells and owners");
+    p->natm = atoms.size();
+    p->nc = input.size();
+    p->ns = nout;
     p->spherical = !transform.empty();
     if ((!p->spherical && nout != p->nc)
         || (p->spherical && transform.size() != std::size_t(p->nc) * nout))
         throw std::invalid_argument("OverlapDerivatives transform dimensions");
     for (const auto& atom : atoms)
         for (double x : atom.pos)
-            if (!std::isfinite(x)) throw std::invalid_argument("OverlapDerivatives nonfinite geometry");
+            if (!std::isfinite(x))
+                throw std::invalid_argument(
+                    "OverlapDerivatives nonfinite geometry");
     int sloc = 0;
     for (int i = 0; i < p->nc;) {
         const auto& s = input[i];
-        if (s.l < 0 || s.l > 3 || s.cart != 0 || s.n_prim < 1 || !s.alpha || !s.coeff)
-            throw std::invalid_argument("OverlapDerivatives requires complete s/p/d/f shells");
+        if (s.l < 0 || s.l > 3 || s.cart != 0 || s.n_prim < 1 || !s.alpha
+            || !s.coeff)
+            throw std::invalid_argument(
+                "OverlapDerivatives requires complete s/p/d/f shells");
         const int nc = n_cart_of(s.l), ns = 2 * s.l + 1, owner = owners[i];
         if (i + nc > p->nc || owner < 0 || owner >= p->natm
             || (p->spherical && sloc + ns > nout))
-            throw std::invalid_argument("OverlapDerivatives shell/owner dimensions");
-        ResponseShell shell{s.l, owner, i, sloc, {s.center[0], s.center[1], s.center[2]}, {}, {}, {}};
+            throw std::invalid_argument(
+                "OverlapDerivatives shell/owner dimensions");
+        ResponseShell shell{
+            s.l, owner, i, sloc, {s.center[0], s.center[1], s.center[2]},
+            {},  {},    {}};
         for (int d = 0; d < 3; ++d)
-            if (!std::isfinite(s.center[d]) || s.center[d] != atoms[owner].pos[d])
-                throw std::invalid_argument("OverlapDerivatives explicit owner/center mismatch");
+            if (!std::isfinite(s.center[d])
+                || s.center[d] != atoms[owner].pos[d])
+                throw std::invalid_argument(
+                    "OverlapDerivatives explicit owner/center mismatch");
         for (int k = 0; k < nc; ++k) {
             const auto& t = input[i + k];
-            if (t.l != s.l || t.cart != k || t.n_prim != s.n_prim || owners[i + k] != owner
-                || !t.alpha || !t.coeff || !std::equal(t.center, t.center + 3, s.center)
+            if (t.l != s.l || t.cart != k || t.n_prim != s.n_prim
+                || owners[i + k] != owner || !t.alpha || !t.coeff
+                || !std::equal(t.center, t.center + 3, s.center)
                 || !std::equal(t.alpha, t.alpha + t.n_prim, s.alpha)
                 || !std::equal(t.coeff, t.coeff + t.n_prim, s.coeff))
-                throw std::invalid_argument("OverlapDerivatives malformed shell identity");
+                throw std::invalid_argument(
+                    "OverlapDerivatives malformed shell identity");
             if (p->spherical)
                 for (int j = 0; j < nout; ++j) {
-                    const double value = transform[std::size_t(i + k) * nout + j];
-                    if (!std::isfinite(value) || ((j < sloc || j >= sloc + ns) && value != 0))
-                        throw std::invalid_argument("OverlapDerivatives transform mixes shell identities");
-                    if (j >= sloc && j < sloc + ns) shell.c2s[k * ns + j - sloc] = value;
+                    const double value =
+                        transform[std::size_t(i + k) * nout + j];
+                    if (!std::isfinite(value)
+                        || ((j < sloc || j >= sloc + ns) && value != 0))
+                        throw std::invalid_argument(
+                            "OverlapDerivatives transform mixes shell "
+                            "identities");
+                    if (j >= sloc && j < sloc + ns)
+                        shell.c2s[k * ns + j - sloc] = value;
                 }
         }
         for (int j = 0; p->spherical && j < ns; ++j) {
             bool nonzero = false;
-            for (int k = 0; k < nc; ++k) nonzero |= shell.c2s[k * ns + j] != 0;
-            if (!nonzero) throw std::invalid_argument("OverlapDerivatives empty c2s column");
+            for (int k = 0; k < nc; ++k)
+                nonzero |= shell.c2s[k * ns + j] != 0;
+            if (!nonzero)
+                throw std::invalid_argument(
+                    "OverlapDerivatives empty c2s column");
         }
         for (int k = 0; k < s.n_prim; ++k) {
-            if (!(s.alpha[k] > 0) || !std::isfinite(s.alpha[k]) || !std::isfinite(s.coeff[k]))
-                throw std::invalid_argument("OverlapDerivatives invalid primitive");
-            shell.alpha.push_back(s.alpha[k]); shell.coeff.push_back(s.coeff[k]);
+            if (!(s.alpha[k] > 0) || !std::isfinite(s.alpha[k])
+                || !std::isfinite(s.coeff[k]))
+                throw std::invalid_argument(
+                    "OverlapDerivatives invalid primitive");
+            shell.alpha.push_back(s.alpha[k]);
+            shell.coeff.push_back(s.coeff[k]);
         }
-        p->shells.push_back(std::move(shell)); sloc += ns; i += nc;
+        p->shells.push_back(std::move(shell));
+        sloc += ns;
+        i += nc;
     }
     if (p->spherical && sloc != nout)
-        throw std::invalid_argument("OverlapDerivatives spherical AO dimension");
+        throw std::invalid_argument(
+            "OverlapDerivatives spherical AO dimension");
     const std::size_t nb = p->shells.size(), np = nb * (nb + 1) / 2;
     if (np > std::size_t(std::numeric_limits<int>::max())
         || np > budget / (sizeof(ResponsePair) + 12 * sizeof(double)))
-        throw std::length_error("OverlapDerivatives pair topology exceeds budget");
+        throw std::length_error(
+            "OverlapDerivatives pair topology exceeds budget");
     std::size_t cart_size = 0, sph_size = 0;
     p->pairs.reserve(np);
     for (int a = 0; a < int(nb); ++a)
         for (int b = 0; b <= a; ++b) {
             p->pairs.push_back({a, b, cart_size, sph_size});
-            cart_size += 6 * n_cart_of(p->shells[a].l) * n_cart_of(p->shells[b].l);
-            if (p->spherical) sph_size += 6 * (2 * p->shells[a].l + 1) * (2 * p->shells[b].l + 1);
+            cart_size +=
+                6 * n_cart_of(p->shells[a].l) * n_cart_of(p->shells[b].l);
+            if (p->spherical)
+                sph_size +=
+                    6 * (2 * p->shells[a].l + 1) * (2 * p->shells[b].l + 1);
         }
     p->layouts.reserve(16);
-    for (int a = 0; a < 4; ++a) for (int b = 0; b < 4; ++b) p->layouts.emplace_back(a, b);
+    for (int a = 0; a < 4; ++a)
+        for (int b = 0; b < 4; ++b)
+            p->layouts.emplace_back(a, b);
     // Account capacity, not just logical output lengths. No per-call allocation.
     p->bytes = sizeof(Impl) + p->shells.capacity() * sizeof(ResponseShell)
-        + p->pairs.capacity() * sizeof(ResponsePair) + p->layouts.capacity() * sizeof(ResponseLayout);
-    for (const auto& s : p->shells) p->bytes += (s.alpha.capacity() + s.coeff.capacity()) * sizeof(double);
+               + p->pairs.capacity() * sizeof(ResponsePair)
+               + p->layouts.capacity() * sizeof(ResponseLayout);
+    for (const auto& s : p->shells)
+        p->bytes += (s.alpha.capacity() + s.coeff.capacity()) * sizeof(double);
     auto admit = [&](std::size_t count) {
         if (p->bytes > budget || count > (budget - p->bytes) / sizeof(double))
             throw std::length_error("OverlapDerivatives workspace budget");
@@ -726,31 +784,49 @@ void OverlapDerivatives::build(const std::vector<native::Atom>& atoms,
     };
     const std::size_t wc_size = std::size_t(p->nc) * p->nc;
     const std::size_t dual_size = p->spherical ? std::size_t(p->nc) * nout : 0;
-    admit(cart_size); admit(sph_size); admit(3 * nb); admit(6 * np); admit(wc_size); admit(dual_size);
+    admit(cart_size);
+    admit(sph_size);
+    admit(3 * nb);
+    admit(6 * np);
+    admit(wc_size);
+    admit(dual_size);
     const int workers = std::max(1, omp_get_max_threads());
     if (std::size_t(workers) > (budget - p->bytes) / sizeof(ResponseWorker))
         throw std::length_error("OverlapDerivatives worker scratch budget");
-    p->workers.resize(workers); p->bytes += p->workers.capacity() * sizeof(ResponseWorker);
-    p->cart.resize(cart_size); p->sph.resize(sph_size); p->pulay.resize(3 * nb);
-    p->partial.resize(6 * np); p->wcart.resize(wc_size); p->dual.resize(dual_size);
+    p->workers.resize(workers);
+    p->bytes += p->workers.capacity() * sizeof(ResponseWorker);
+    p->cart.resize(cart_size);
+    p->sph.resize(sph_size);
+    p->pulay.resize(3 * nb);
+    p->partial.resize(6 * np);
+    p->wcart.resize(wc_size);
+    p->dual.resize(dual_size);
     impl_ = std::move(p);
 }
 
 void OverlapDerivatives::refresh_geometry(const double* xyz) {
-    if (!impl_) throw std::logic_error("OverlapDerivatives build required");
-    if (impl_->natm && !xyz) throw std::invalid_argument("OverlapDerivatives geometry required");
+    if (!impl_)
+        throw std::logic_error("OverlapDerivatives build required");
+    if (impl_->natm && !xyz)
+        throw std::invalid_argument("OverlapDerivatives geometry required");
     auto& p = *impl_;
     for (int i = 0; i < 3 * p.natm; ++i)
-        if (!std::isfinite(xyz[i])) throw std::invalid_argument("OverlapDerivatives nonfinite geometry");
-    for (auto& s : p.shells) std::copy_n(xyz + 3 * s.owner, 3, s.center);
+        if (!std::isfinite(xyz[i]))
+            throw std::invalid_argument(
+                "OverlapDerivatives nonfinite geometry");
+    for (auto& s : p.shells)
+        std::copy_n(xyz + 3 * s.owner, 3, s.center);
 }
 
 void OverlapDerivatives::compute(const double* w, const double* beta) {
-    if (!impl_) throw std::logic_error("OverlapDerivatives build required");
-    if (impl_->ns && !w) throw std::invalid_argument("OverlapDerivatives W required");
+    if (!impl_)
+        throw std::logic_error("OverlapDerivatives build required");
+    if (impl_->ns && !w)
+        throw std::invalid_argument("OverlapDerivatives W required");
     auto& p = *impl_;
     const int nb = p.shells.size(), nt = p.workers.size(), nc = p.nc, ns = p.ns;
-    if (!nb) return;
+    if (!nb)
+        return;
     // C(Walpha+Wbeta)C^T once per call. The stored c2s is shell diagonal:
     // applying its two exact local factors avoids multiplying structural zeros.
     // No density symmetrization: W_ab + transpose(W_ba) is used below.
@@ -767,8 +843,10 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
                         for (int k = 0; k < sa; ++k) {
                             const double c = A.c2s[i * sa + k];
                             if (c != 0) {
-                                const auto index = std::size_t(A.sph + k) * ns + j;
-                                value += c * (w[index] + (beta ? beta[index] : 0));
+                                const auto index =
+                                    std::size_t(A.sph + k) * ns + j;
+                                value +=
+                                    c * (w[index] + (beta ? beta[index] : 0));
                             }
                         }
                         p.dual[std::size_t(A.cart + i) * ns + j] = value;
@@ -781,14 +859,16 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
                     for (int j = 0; j < cb; ++j) {
                         double value = 0;
                         for (int k = 0; k < sb; ++k)
-                            value += p.dual[std::size_t(i) * ns + B.sph + k] * B.c2s[j * sb + k];
+                            value += p.dual[std::size_t(i) * ns + B.sph + k]
+                                     * B.c2s[j * sb + k];
                         p.wcart[std::size_t(i) * nc + B.cart + j] = value;
                     }
                 }
         }
     } else {
 #pragma omp parallel for num_threads(nt) schedule(static)
-        for (std::size_t i = 0; i < p.wcart.size(); ++i) p.wcart[i] = w[i] + (beta ? beta[i] : 0);
+        for (std::size_t i = 0; i < p.wcart.size(); ++i)
+            p.wcart[i] = w[i] + (beta ? beta[i] : 0);
     }
 #pragma omp parallel num_threads(nt)
     {
@@ -796,7 +876,8 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
 #pragma omp for schedule(dynamic, 4)
         for (int pair = 0; pair < int(p.pairs.size()); ++pair) {
             const auto& ab = p.pairs[pair];
-            const auto& A = p.shells[ab.a]; const auto& B = p.shells[ab.b];
+            const auto& A = p.shells[ab.a];
+            const auto& B = p.shells[ab.b];
             const int ca = n_cart_of(A.l), cb = n_cart_of(B.l), count = ca * cb;
             double* out = p.cart.data() + ab.cart;
             response_pair(A, B, p.layouts[4 * A.l + B.l], scratch, out);
@@ -804,9 +885,13 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
             std::fill_n(partial, 6, 0.0);
             for (int i = 0; i < ca; ++i)
                 for (int j = 0; j < cb; ++j) {
-                    const double weight = p.wcart[std::size_t(A.cart + i) * nc + B.cart + j]
-                        + (ab.a == ab.b ? 0 : p.wcart[std::size_t(B.cart + j) * nc + A.cart + i]);
-                    for (int k = 0; k < 6; ++k) partial[k] -= weight * out[k * count + i * cb + j];
+                    const double weight =
+                        p.wcart[std::size_t(A.cart + i) * nc + B.cart + j]
+                        + (ab.a == ab.b ? 0
+                                        : p.wcart[std::size_t(B.cart + j) * nc
+                                                  + A.cart + i]);
+                    for (int k = 0; k < 6; ++k)
+                        partial[k] -= weight * out[k * count + i * cb + j];
                 }
             if (p.spherical) {
                 const int sa = 2 * A.l + 1, sb = 2 * B.l + 1;
@@ -818,7 +903,8 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
                             double value = 0;
                             for (int t = 0; t < cb; ++t) {
                                 const double c = B.c2s[t * sb + j];
-                                if (c != 0) value += out[k * count + i * cb + t] * c;
+                                if (c != 0)
+                                    value += out[k * count + i * cb + t] * c;
                             }
                             scratch.ket[i * sb + j] = value;
                         }
@@ -827,7 +913,8 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
                             double value = 0;
                             for (int t = 0; t < ca; ++t) {
                                 const double c = A.c2s[t * sa + i];
-                                if (c != 0) value += c * scratch.ket[t * sb + j];
+                                if (c != 0)
+                                    value += c * scratch.ket[t * sb + j];
                             }
                             p.sph[ab.sph + k * sa * sb + i * sb + j] = value;
                         }
@@ -845,35 +932,52 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
         }
 }
 void OverlapDerivatives::reset() {
-    if (!impl_) throw std::logic_error("OverlapDerivatives build required");
+    if (!impl_)
+        throw std::logic_error("OverlapDerivatives build required");
     auto& p = *impl_;
-    std::fill(p.cart.begin(), p.cart.end(), 0.0); std::fill(p.sph.begin(), p.sph.end(), 0.0);
+    std::fill(p.cart.begin(), p.cart.end(), 0.0);
+    std::fill(p.sph.begin(), p.sph.end(), 0.0);
     std::fill(p.pulay.begin(), p.pulay.end(), 0.0);
 }
 const double* OverlapDerivatives::block(int a, int b, bool spherical) const {
-    if (!impl_) throw std::logic_error("OverlapDerivatives build required");
+    if (!impl_)
+        throw std::logic_error("OverlapDerivatives build required");
     const auto& p = *impl_;
     if (a < 0 || b < 0 || a >= int(p.shells.size()) || b > a)
         throw std::out_of_range("OverlapDerivatives canonical a>=b required");
-    if (spherical && !p.spherical) throw std::invalid_argument("OverlapDerivatives c2s required");
+    if (spherical && !p.spherical)
+        throw std::invalid_argument("OverlapDerivatives c2s required");
     const auto& pair = p.pairs[std::size_t(a) * (a + 1) / 2 + b];
     return spherical ? p.sph.data() + pair.sph : p.cart.data() + pair.cart;
 }
 const double* OverlapDerivatives::cartesian_blocks() const {
-    if (!impl_) throw std::logic_error("OverlapDerivatives build required");
+    if (!impl_)
+        throw std::logic_error("OverlapDerivatives build required");
     return impl_->cart.data();
 }
 const double* OverlapDerivatives::spherical_blocks() const {
-    if (!impl_ || !impl_->spherical) throw std::logic_error("OverlapDerivatives spherical build required");
+    if (!impl_ || !impl_->spherical)
+        throw std::logic_error("OverlapDerivatives spherical build required");
     return impl_->sph.data();
 }
 const double* OverlapDerivatives::shell_pulay() const {
-    if (!impl_) throw std::logic_error("OverlapDerivatives build required");
+    if (!impl_)
+        throw std::logic_error("OverlapDerivatives build required");
     return impl_->pulay.data();
 }
-std::size_t OverlapDerivatives::cartesian_size() const { return impl_ ? impl_->cart.size() : 0; }
-std::size_t OverlapDerivatives::spherical_size() const { return impl_ ? impl_->sph.size() : 0; }
-int OverlapDerivatives::block_count() const { return impl_ ? impl_->shells.size() : 0; }
-int OverlapDerivatives::pair_count() const { return impl_ ? impl_->pairs.size() : 0; }
-std::size_t OverlapDerivatives::workspace_bytes() const { return impl_ ? impl_->bytes : 0; }
+std::size_t OverlapDerivatives::cartesian_size() const {
+    return impl_ ? impl_->cart.size() : 0;
+}
+std::size_t OverlapDerivatives::spherical_size() const {
+    return impl_ ? impl_->sph.size() : 0;
+}
+int OverlapDerivatives::block_count() const {
+    return impl_ ? impl_->shells.size() : 0;
+}
+int OverlapDerivatives::pair_count() const {
+    return impl_ ? impl_->pairs.size() : 0;
+}
+std::size_t OverlapDerivatives::workspace_bytes() const {
+    return impl_ ? impl_->bytes : 0;
+}
 } // namespace ATV::cpu::scf::internal

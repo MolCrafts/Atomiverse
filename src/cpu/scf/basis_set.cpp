@@ -293,7 +293,7 @@ const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis) {
 } // namespace internal
 
 std::vector<internal::EcpCenter> AtomList::apply_ecp(std::string_view family,
-                                                  bool x2c) {
+                                                     bool x2c) {
     std::vector<internal::EcpCenter> centers;
     if (family.empty())
         return centers;
@@ -303,12 +303,14 @@ std::vector<internal::EcpCenter> AtomList::apply_ecp(std::string_view family,
         if (!row)
             continue;
         if (x2c)
-            throw std::runtime_error(
-                "IntegralWorkspace: x2c would double-count scalar relativity for "
-                + EcpPotential::element_symbol(atom.Z)
-                + " (Z=" + std::to_string(atom.Z) + ") with "
-                + std::string(family) + ". Disable x2c.");
-        centers.push_back({{atom.pos[0], atom.pos[1], atom.pos[2]}, row,
+            throw std::runtime_error("IntegralWorkspace: x2c would "
+                                     "double-count scalar relativity for "
+                                     + EcpPotential::element_symbol(atom.Z)
+                                     + " (Z=" + std::to_string(atom.Z)
+                                     + ") with " + std::string(family)
+                                     + ". Disable x2c.");
+        centers.push_back({{atom.pos[0], atom.pos[1], atom.pos[2]},
+                           row,
                            static_cast<int>(&atom - atoms.data())});
         n_electrons -= row->n_core;
         atom.Z -= row->n_core;
@@ -317,10 +319,11 @@ std::vector<internal::EcpCenter> AtomList::apply_ecp(std::string_view family,
 }
 
 ShellList::ShellList(const AtomList& atoms, BasisSet basis_id) {
-    auto tmp = build_shell_list_from_table(
-        atoms, internal::basis_table(basis_id), basis_set_name(basis_id),
-        kMaxLOrbital);
-    if (const auto family = internal::default_orbital_ecp(basis_id); !family.empty()) {
+    auto tmp =
+        build_shell_list_from_table(atoms, internal::basis_table(basis_id),
+                                    basis_set_name(basis_id), kMaxLOrbital);
+    if (const auto family = internal::default_orbital_ecp(basis_id);
+        !family.empty()) {
         const auto& table = EcpPotential::family_table(family);
         for (int a = 0; a < static_cast<int>(atoms.atoms.size()); ++a) {
             const int charge = atoms.atoms[a].Z;

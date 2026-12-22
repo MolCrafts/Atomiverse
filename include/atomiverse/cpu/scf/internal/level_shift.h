@@ -44,7 +44,8 @@ constexpr double kLevelShiftSkipThreshold = 1e-4;
 /// @return Shifted Fock matrix [Hartree], n × n.
 RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S,
                              const RealMatrix& D_occ, double lambda,
-                             bool coupled_spins = false, RealMatrix* scratch = nullptr);
+                             bool coupled_spins = false,
+                             RealMatrix* scratch = nullptr);
 
 } // namespace internal
 } // namespace scf

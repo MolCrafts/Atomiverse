@@ -48,8 +48,8 @@
 #include "atomiverse/cpu/scf/internal/periodic_hf.h"
 #include "atomiverse/cpu/scf/internal/point_charges.h"
 #include "atomiverse/cpu/scf/internal/sap_guess.h"
-#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/scf_moments.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/scf_guess.h"     // apply_homo_lumo_mixing
 #include "atomiverse/cpu/scf/spin_analysis.h" // compute_spin_contamination
@@ -174,8 +174,9 @@ xc::XCType MeanFieldMethod<D>::select_functional_(
         throw std::invalid_argument("KS: XC provider must not be null");
     const auto mask = static_cast<unsigned>(functional->ingredients());
     if ((mask & 1u) == 0 || (mask & ~7u) != 0)
-        throw std::invalid_argument("KS: molecular grids implement rho/sigma/tau "
-                                    "only; Laplacian unavailable");
+        throw std::invalid_argument(
+            "KS: molecular grids implement rho/sigma/tau "
+            "only; Laplacian unavailable");
     if (!functional->supports(spin, XcOrder::Energy)
         || !functional->supports(spin, XcOrder::First))
         throw std::invalid_argument("KS: XC provider requires energy and first "
@@ -733,10 +734,11 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
     if (this->converged()) {
         if constexpr (std::is_same_v<D, RKS> || std::is_same_v<D, UKS>) {
             if (opts.write_energy || opts.forces) {
-                const RealMatrix total = restricted_
-                    ? P_alpha_ : RealMatrix(P_alpha_ + P_beta_);
+                const RealMatrix total =
+                    restricted_ ? P_alpha_ : RealMatrix(P_alpha_ + P_beta_);
                 internal::ScfMoments{ints_atoms_, *ints_shells_sp_, total,
-                                     *ints_c2s_sp_}.publish(frame);
+                                     *ints_c2s_sp_}
+                    .publish(frame);
             }
         }
         *has_result_sp_ = true;

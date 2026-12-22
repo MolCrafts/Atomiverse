@@ -9,7 +9,7 @@ struct Point {
     double vrho[2]{}, vsigma[3]{}, vtau[2]{};
 };
 
-Point evaluate(bool restricted, bool first, double ra, double rb,
-               double saa, double sab, double sbb, double ta, double tb);
+Point evaluate(bool restricted, bool first, double ra, double rb, double saa,
+               double sab, double sbb, double ta, double tb);
 
 } // namespace ATV::cpu::xc::internal::wb97m

@@ -85,7 +85,7 @@ class DeviceDensity {
         double e_h = 0;      ///< Ω Σ_G ½ Re[ρ*(G) V_H(G)] [Hartree].
         double e_xc_int = 0; ///< Ω Σ_G Re[ρ*(G) V_xc(G)] [Hartree].
         double e_loc = 0;    ///< Ω Σ_G Re[ρ*(G) V_loc(G)] [Hartree].
-        double resid = 0; ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
+        double resid = 0;    ///< ‖ρ − ρ_old‖₂ after mixing [Bohr⁻³].
     };
 
     /// @brief Allocate and seed every density-side device buffer.
@@ -347,7 +347,8 @@ class DeviceDensity {
     void project_gga(double* fields, cufftDoubleComplex* potential);
     void prepare_spin_mix();
     void mix_density(int iter, cufftDoubleComplex* output,
-                     const cufftDoubleComplex* input, int count, const int* step);
+                     const cufftDoubleComplex* input, int count,
+                     const int* step);
 
     int ng0_ = 0, nr_ = 0, nc_ = 0;
     int depth_ = 0;

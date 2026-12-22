@@ -1,6 +1,6 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
-#include <gtest/gtest.h>
 #include "cdiis_threads.h"
+#include <gtest/gtest.h>
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::linalg::internal::DIISMixer;
 
@@ -87,126 +87,173 @@ TEST(DIISMixer, ExtrapolatesFromIndependentResiduals) {
 }
 
 #ifdef ATV_HAS_HF
-#include <omp.h>
 #include "../../../../tools/pyscf_oracle/gaussian_cdiis_fixture.h"
 #include <filesystem>
 #include <limits>
+#include <omp.h>
 namespace {
 void check_group(const std::string& group) {
-    const auto file=std::filesystem::path(__FILE__).parent_path()/"../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
-    const auto records=gaussian_cdiis_fixture::read(file.string());
-    unsigned checked=0;
-    for(const auto& r:records) if(r.group==group) {
-        SCOPED_TRACE(r.name);
-        EXPECT_NO_THROW(gaussian_cdiis_fixture::run(r));
-        ++checked;
-    }
-    EXPECT_GT(checked,0u);
+    const auto file =
+        std::filesystem::path(__FILE__).parent_path()
+        / "../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
+    const auto records = gaussian_cdiis_fixture::read(file.string());
+    unsigned checked = 0;
+    for (const auto& r : records)
+        if (r.group == group) {
+            SCOPED_TRACE(r.name);
+            EXPECT_NO_THROW(gaussian_cdiis_fixture::run(r));
+            ++checked;
+        }
+    EXPECT_GT(checked, 0u);
 }
-}
+} // namespace
 TEST(DIISMixer, GaussianRestrictedAndCoupledSpins) {
-    const cdiis_test::Threads threads; check_group("spins"); }
+    const cdiis_test::Threads threads;
+    check_group("spins");
+}
 TEST(DIISMixer, GaussianEmptyAndSharedSpins) {
-    const cdiis_test::Threads threads; check_group("empty"); }
+    const cdiis_test::Threads threads;
+    check_group("empty");
+}
 TEST(DIISMixer, GaussianSingularHistorySourcePolicy) {
-    const cdiis_test::Threads threads; check_group("singular"); }
+    const cdiis_test::Threads threads;
+    check_group("singular");
+}
 TEST(DIISMixer, GaussianRectangularOrthogonalization) {
-    const cdiis_test::Threads threads; check_group("rectangular"); }
+    const cdiis_test::Threads threads;
+    check_group("rectangular");
+}
 TEST(DIISMixer, GaussianCircularHistoryAndReset) {
-    const cdiis_test::Threads threads; check_group("history"); }
+    const cdiis_test::Threads threads;
+    check_group("history");
+}
 TEST(DIISMixer, GaussianReuseAndGraph) {
-    const cdiis_test::Threads threads; check_group("reuse"); }
+    const cdiis_test::Threads threads;
+    check_group("reuse");
+}
 TEST(DIISMixer, GaussianRejectsInvalidInputs) {
     const cdiis_test::Threads threads;
-    const RealMatrix f={{1.,.3},{.3,2.}},p={{1.,0.},{0.,0.}},s={{1.,0.},{0.,1.}};
-    const auto e=DIISMixer::error(f,p,s);
-    DIISMixer d(2,0,0),control(2,0,0);
-    d.step(f,e);control.step(f,e);
-    auto bad=f;bad(0,0)=std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(d.step(bad,e),std::invalid_argument);
-    EXPECT_EQ(d.head(),1); EXPECT_EQ(d.size(),1);
-    EXPECT_THROW(d.step(RealMatrix{{1.}},RealMatrix{{1.}}),std::invalid_argument);
-    EXPECT_THROW(d.step(f,e,f,e),std::invalid_argument);
-    EXPECT_THROW(DIISMixer::error(f,p,s,&bad),std::invalid_argument);
-    EXPECT_THROW(DIISMixer::error(f,RealMatrix{{1.}},s),std::invalid_argument);
-    const auto wrong_x=RealMatrix::from_shape({3,2});
-    EXPECT_THROW(DIISMixer::error(f,p,s,&wrong_x),std::invalid_argument);
-    auto huge=e;huge.fill(std::numeric_limits<double>::max());
-    EXPECT_THROW(d.step(f,huge),std::invalid_argument);
-    const auto a=d.step(2*f,e), b=control.step(2*f,e);
-    EXPECT_DOUBLE_EQ(gaussian_cdiis_fixture::difference(a,b),0.);
-    EXPECT_THROW(DIISMixer(2,3,0),std::invalid_argument);
-    EXPECT_THROW(DIISMixer(2,-1,0),std::invalid_argument);
-    EXPECT_THROW(DIISMixer(2,0,std::numeric_limits<double>::infinity()),std::invalid_argument);
-    d.reset();EXPECT_NO_THROW(d.step(f,e,f,e));
-    EXPECT_THROW(d.step(f,e,f,e,&bad,&f),std::invalid_argument);
-    EXPECT_THROW(d.step(f,e,f,e,&f,nullptr),std::invalid_argument);
+    const RealMatrix f = {{1., .3}, {.3, 2.}}, p = {{1., 0.}, {0., 0.}},
+                     s = {{1., 0.}, {0., 1.}};
+    const auto e = DIISMixer::error(f, p, s);
+    DIISMixer d(2, 0, 0), control(2, 0, 0);
+    d.step(f, e);
+    control.step(f, e);
+    auto bad = f;
+    bad(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(d.step(bad, e), std::invalid_argument);
+    EXPECT_EQ(d.head(), 1);
+    EXPECT_EQ(d.size(), 1);
+    EXPECT_THROW(d.step(RealMatrix{{1.}}, RealMatrix{{1.}}),
+                 std::invalid_argument);
+    EXPECT_THROW(d.step(f, e, f, e), std::invalid_argument);
+    EXPECT_THROW(DIISMixer::error(f, p, s, &bad), std::invalid_argument);
+    EXPECT_THROW(DIISMixer::error(f, RealMatrix{{1.}}, s),
+                 std::invalid_argument);
+    const auto wrong_x = RealMatrix::from_shape({3, 2});
+    EXPECT_THROW(DIISMixer::error(f, p, s, &wrong_x), std::invalid_argument);
+    auto huge = e;
+    huge.fill(std::numeric_limits<double>::max());
+    EXPECT_THROW(d.step(f, huge), std::invalid_argument);
+    const auto a = d.step(2 * f, e), b = control.step(2 * f, e);
+    EXPECT_DOUBLE_EQ(gaussian_cdiis_fixture::difference(a, b), 0.);
+    EXPECT_THROW(DIISMixer(2, 3, 0), std::invalid_argument);
+    EXPECT_THROW(DIISMixer(2, -1, 0), std::invalid_argument);
+    EXPECT_THROW(DIISMixer(2, 0, std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
+    d.reset();
+    EXPECT_NO_THROW(d.step(f, e, f, e));
+    EXPECT_THROW(d.step(f, e, f, e, &bad, &f), std::invalid_argument);
+    EXPECT_THROW(d.step(f, e, f, e, &f, nullptr), std::invalid_argument);
 }
 
 TEST(DIISMixer, GaussianGenericPolicyRemainsUnchanged) {
     const cdiis_test::Threads threads;
-    const RealMatrix zero={{0.}},first={{1.}},second={{3.}};
-    DIISMixer generic(2),gaussian(2,0,0);
-    generic.step(first,zero);gaussian.step(first,zero);
-    EXPECT_DOUBLE_EQ(generic.step(second,zero)(0,0),3.);
-    EXPECT_NEAR(gaussian.step(second,zero)(0,0),2.,1e-14);
+    const RealMatrix zero = {{0.}}, first = {{1.}}, second = {{3.}};
+    DIISMixer generic(2), gaussian(2, 0, 0);
+    generic.step(first, zero);
+    gaussian.step(first, zero);
+    EXPECT_DOUBLE_EQ(generic.step(second, zero)(0, 0), 3.);
+    EXPECT_NEAR(gaussian.step(second, zero)(0, 0), 2., 1e-14);
 }
 
 TEST(DIISMixer, GaussianPanelWorkspaceAndReuse) {
     const cdiis_test::Threads threads;
     // Rectangular (5 AO x 3 orthonormal) source pins: first coupled step.
-    const auto path=std::filesystem::path(__FILE__).parent_path()/"../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
-    const auto records=gaussian_cdiis_fixture::read(path.string());
-    const auto row=std::find_if(records.begin(),records.end(),[](const auto& q){return q.name=="rectangular";});
-    ASSERT_NE(row,records.end());
-    const auto& r=*row;
-    const auto& s=r.steps.front();
-    ASSERT_EQ(r.s.shape(0),5u);
-    ASSERT_EQ(r.x.shape(1),3u);
-    ASSERT_EQ(r.channels,2u);
-    DIISMixer d(8,0,0);
-    d.prepare(r.s.shape(0),r.x.shape(1));
-    RealMatrix ea,eb;
-    d.error_into(s.f[0],s.p[0],r.s,&r.x,ea);
-    d.error_into(s.f[1],s.p[1],r.s,&r.x,eb);
-    EXPECT_LE(gaussian_cdiis_fixture::difference(ea,s.errors[0]),1e-8);
-    EXPECT_LE(gaussian_cdiis_fixture::difference(eb,s.errors[1]),1e-8);
-    auto [fa,fb]=d.step(s.f[0],ea,s.f[1],eb);
-    EXPECT_LE(gaussian_cdiis_fixture::difference(fa,s.mixed[0]),1e-8);
-    EXPECT_LE(gaussian_cdiis_fixture::difference(fb,s.mixed[1]),1e-8);
-    const auto gram=d.gram();
-    const auto slots=d.slots();
-    auto* address=ea.data();
-    d.error_into(s.f[0],s.p[0],r.s,&r.x,ea);
-    EXPECT_EQ(address,ea.data());
-    EXPECT_LE(gaussian_cdiis_fixture::difference(d.working_fock(fa,r.x),s.working[0]),1e-8);
-    EXPECT_LE(gaussian_cdiis_fixture::difference(d.working_fock(fb,r.x),s.working[1]),1e-8);
-    auto bad_x=r.x;bad_x(0,0)=std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(d.error_into(s.f[0],s.p[0],r.s,&bad_x,ea),std::invalid_argument);
-    EXPECT_THROW(d.working_fock(fa,bad_x),std::invalid_argument);
-    EXPECT_EQ(d.head(),1);EXPECT_EQ(d.size(),1);EXPECT_EQ(d.slots(),slots);
-    EXPECT_EQ(gaussian_cdiis_fixture::difference(d.gram(),gram),0.);
+    const auto path =
+        std::filesystem::path(__FILE__).parent_path()
+        / "../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
+    const auto records = gaussian_cdiis_fixture::read(path.string());
+    const auto row =
+        std::find_if(records.begin(), records.end(),
+                     [](const auto& q) { return q.name == "rectangular"; });
+    ASSERT_NE(row, records.end());
+    const auto& r = *row;
+    const auto& s = r.steps.front();
+    ASSERT_EQ(r.s.shape(0), 5u);
+    ASSERT_EQ(r.x.shape(1), 3u);
+    ASSERT_EQ(r.channels, 2u);
+    DIISMixer d(8, 0, 0);
+    d.prepare(r.s.shape(0), r.x.shape(1));
+    RealMatrix ea, eb;
+    d.error_into(s.f[0], s.p[0], r.s, &r.x, ea);
+    d.error_into(s.f[1], s.p[1], r.s, &r.x, eb);
+    EXPECT_LE(gaussian_cdiis_fixture::difference(ea, s.errors[0]), 1e-8);
+    EXPECT_LE(gaussian_cdiis_fixture::difference(eb, s.errors[1]), 1e-8);
+    auto [fa, fb] = d.step(s.f[0], ea, s.f[1], eb);
+    EXPECT_LE(gaussian_cdiis_fixture::difference(fa, s.mixed[0]), 1e-8);
+    EXPECT_LE(gaussian_cdiis_fixture::difference(fb, s.mixed[1]), 1e-8);
+    const auto gram = d.gram();
+    const auto slots = d.slots();
+    auto* address = ea.data();
+    d.error_into(s.f[0], s.p[0], r.s, &r.x, ea);
+    EXPECT_EQ(address, ea.data());
+    EXPECT_LE(gaussian_cdiis_fixture::difference(d.working_fock(fa, r.x),
+                                                 s.working[0]),
+              1e-8);
+    EXPECT_LE(gaussian_cdiis_fixture::difference(d.working_fock(fb, r.x),
+                                                 s.working[1]),
+              1e-8);
+    auto bad_x = r.x;
+    bad_x(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(d.error_into(s.f[0], s.p[0], r.s, &bad_x, ea),
+                 std::invalid_argument);
+    EXPECT_THROW(d.working_fock(fa, bad_x), std::invalid_argument);
+    EXPECT_EQ(d.head(), 1);
+    EXPECT_EQ(d.size(), 1);
+    EXPECT_EQ(d.slots(), slots);
+    EXPECT_EQ(gaussian_cdiis_fixture::difference(d.gram(), gram), 0.);
     d.reset();
-    EXPECT_NO_THROW(d.error_into(s.f[0],s.p[0],r.s,&r.x,ea));
-    EXPECT_EQ(d.head(),0);EXPECT_EQ(d.size(),0);
+    EXPECT_NO_THROW(d.error_into(s.f[0], s.p[0], r.s, &r.x, ea));
+    EXPECT_EQ(d.head(), 0);
+    EXPECT_EQ(d.size(), 0);
 }
 
 TEST(DIISMixer, GaussianPanelsInsideExistingTeam) {
     const cdiis_test::Threads threads;
     // The same independent, rectangular source pins run from an existing
     // caller team. Each owner has distinct scratch, outputs and histories.
-    const auto path=std::filesystem::path(__FILE__).parent_path()/"../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
-    const auto records=gaussian_cdiis_fixture::read(path.string());
-    auto row=std::find_if(records.begin(),records.end(),[](const auto& r){return r.name=="rectangular";});
-    ASSERT_NE(row,records.end());
-    std::array<bool,2> passed{false,false};
-    #pragma omp parallel num_threads(2)
+    const auto path =
+        std::filesystem::path(__FILE__).parent_path()
+        / "../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
+    const auto records = gaussian_cdiis_fixture::read(path.string());
+    auto row = std::find_if(records.begin(), records.end(), [](const auto& r) {
+        return r.name == "rectangular";
+    });
+    ASSERT_NE(row, records.end());
+    std::array<bool, 2> passed{false, false};
+#pragma omp parallel num_threads(2)
     {
-        const auto id=omp_get_thread_num();
-        try { gaussian_cdiis_fixture::run(*row);passed[id]=true; }
-        catch(const std::exception&) { passed[id]=false; }
+        const auto id = omp_get_thread_num();
+        try {
+            gaussian_cdiis_fixture::run(*row);
+            passed[id] = true;
+        } catch (const std::exception&) {
+            passed[id] = false;
+        }
     }
-    EXPECT_TRUE(passed[0]);EXPECT_TRUE(passed[1]);
+    EXPECT_TRUE(passed[0]);
+    EXPECT_TRUE(passed[1]);
 }
 
 #endif // ATV_HAS_HF

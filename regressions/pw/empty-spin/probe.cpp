@@ -14,22 +14,25 @@ struct StressProbe {
         if (!bands.reference_result.converged || !bands.local_band_solves)
             throw std::runtime_error("no analytic final state");
         std::cout << "ANALYTIC " << bands.reference_result.energy_ha << ' '
-                  << bands.auxiliary_magnetization << ' ' << bands.minority.empty();
+                  << bands.auxiliary_magnetization << ' '
+                  << bands.minority.empty();
         for (const auto& force : forces)
             for (double value : force)
-                std::cout << ' ' << value / units::kHartreePerBohrInEvPerAngstrom;
+                std::cout << ' '
+                          << value / units::kHartreePerBohrInEvPerAngstrom;
         for (double value : stress)
             std::cout << ' ' << value;
         std::cout << std::endl;
         for (const auto& block : bands.local_blocks) {
-            std::cout << "BLOCK " << block.ik << ' ' << block.spin << ' ' << block.k_weight;
+            std::cout << "BLOCK " << block.ik << ' ' << block.spin << ' '
+                      << block.k_weight;
             for (double occupation : block.occupations)
                 std::cout << ' ' << occupation;
             std::cout << std::endl;
         }
     }
 };
-}
+} // namespace ATV::cpu::pw::internal
 
 int main() try {
     using namespace ATV;
@@ -48,14 +51,18 @@ int main() try {
         frame.span(kAtom_tag)[atom] = atom + 1;
         frame.span(kAtom_mass)[atom] = 1.008;
         std::cin >> frame.span(kAtom_x)[atom] >> frame.span(kAtom_y)[atom]
-                 >> frame.span(kAtom_z)[atom];
+            >> frame.span(kAtom_z)[atom];
     }
     if (!std::cin)
         throw std::runtime_error("invalid deck geometry");
     using cpu::xc::XCType;
-    const std::map<std::string, XCType> models{{"lsda", XCType::LSDA}, {"pbe", XCType::PBE},
-        {"pbesol", XCType::PBEsol}, {"revpbe", XCType::RevPBE}, {"rpbe", XCType::RPBE}};
-    auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
+    const std::map<std::string, XCType> models{{"lsda", XCType::LSDA},
+                                               {"pbe", XCType::PBE},
+                                               {"pbesol", XCType::PBEsol},
+                                               {"revpbe", XCType::RevPBE},
+                                               {"rpbe", XCType::RPBE}};
+    auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
+        molrs::Element::H, "GTH-PBE-q1");
     cpu::pw::PW method{{potential}, cutoff, mesh, models.at(model)};
     method.spin_polarized = true;
     method.multiplicity = atoms + 1;
@@ -64,8 +71,9 @@ int main() try {
     method.max_iter = 250;
     method.extra_bands = bands - 1;
     if (filling != "fixed") {
-        method.smearing = filling == "gaussian" ? electronic::Smearing::gaussian
-                                                 : electronic::Smearing::fermi_dirac;
+        method.smearing = filling == "gaussian"
+                              ? electronic::Smearing::gaussian
+                              : electronic::Smearing::fermi_dirac;
         method.degauss = width;
     }
     std::cout << std::setprecision(17);

@@ -296,7 +296,8 @@ struct EcpIntegrals::BlockRadials {
 };
 
 double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
-                                 const EcpCenter& center, BlockRadials& radial) {
+                                 const EcpCenter& center,
+                                 BlockRadials& radial) {
     double Ap[3], Bp[3];
     for (int d = 0; d < 3; ++d) {
         Ap[d] = a.center[d] - center.pos[d];
@@ -467,17 +468,19 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                         const bool active = radial_quadrature(
                             base, kA + kB, alpha + beta + term.alpha,
                             [&](double r, double w, double envelope) {
-                            const double pref = w * envelope;
-                            scaled_bessel_m(kA * r, lamA_max, MA);
-                            scaled_bessel_m(kB * r, lamB_max, MB);
-                            rpow[0] = term.n == 2 ? r * r : std::pow(r, term.n);
-                            for (int n = 1; n < n_degree; ++n)
-                                rpow[n] = rpow[n - 1] * r;
-                            for (std::size_t t = 0; t < moments.size(); ++t) {
-                                const auto& [la, lb, n] = moments[t];
-                                acc[t] += pref * rpow[n] * MA[la] * MB[lb];
-                            }
-                        });
+                                const double pref = w * envelope;
+                                scaled_bessel_m(kA * r, lamA_max, MA);
+                                scaled_bessel_m(kB * r, lamB_max, MB);
+                                rpow[0] =
+                                    term.n == 2 ? r * r : std::pow(r, term.n);
+                                for (int n = 1; n < n_degree; ++n)
+                                    rpow[n] = rpow[n - 1] * r;
+                                for (std::size_t t = 0; t < moments.size();
+                                     ++t) {
+                                    const auto& [la, lb, n] = moments[t];
+                                    acc[t] += pref * rpow[n] * MA[la] * MB[lb];
+                                }
+                            });
                         if (!active)
                             continue;
                         const double scale =
@@ -513,8 +516,8 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                 double kvec[3];
                 for (int d = 0; d < 3; ++d)
                     kvec[d] = 2.0 * (alpha * Ap[d] + beta * Bp[d]);
-                const double kn = std::sqrt(kvec[0] * kvec[0] + kvec[1] * kvec[1]
-                                            + kvec[2] * kvec[2]);
+                const double kn = std::sqrt(
+                    kvec[0] * kvec[0] + kvec[1] * kvec[1] + kvec[2] * kvec[2]);
                 double khat[3] = {0.0, 0.0, 1.0};
                 if (kn > 1e-14)
                     for (int d = 0; d < 3; ++d)
@@ -525,17 +528,18 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                     entry.active |= radial_quadrature(
                         base, kn, alpha + beta + term.alpha,
                         [&](double r, double w, double envelope) {
-                        const double pref = w * term.coeff * envelope;
-                        scaled_bessel_m(kn * r, NABmax, M1);
-                        rpow1[0] = term.n == 2 ? r * r : std::pow(r, term.n);
-                        for (int qq = 1; qq <= NABmax; ++qq)
-                            rpow1[qq] = rpow1[qq - 1] * r;
-                        for (int lam = 0; lam <= NABmax; ++lam) {
-                            const double ml = pref * M1[lam];
-                            for (int N = lam; N <= NABmax; N += 2)
-                                RadL[lam][N] += ml * rpow1[N];
-                        }
-                    });
+                            const double pref = w * term.coeff * envelope;
+                            scaled_bessel_m(kn * r, NABmax, M1);
+                            rpow1[0] =
+                                term.n == 2 ? r * r : std::pow(r, term.n);
+                            for (int qq = 1; qq <= NABmax; ++qq)
+                                rpow1[qq] = rpow1[qq - 1] * r;
+                            for (int lam = 0; lam <= NABmax; ++lam) {
+                                const double ml = pref * M1[lam];
+                                for (int N = lam; N <= NABmax; N += 2)
+                                    RadL[lam][N] += ml * rpow1[N];
+                            }
+                        });
                 }
                 if (entry.active)
                     for (int lam = 0; lam <= NABmax; ++lam)
@@ -587,7 +591,8 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id) {
     for (const auto& A : blocks) {
         const auto& original = shells_[A.ao_start];
         if (A.l > kMaxLOrbital)
-            throw std::invalid_argument("EcpIntegrals derivative: orbital l > f");
+            throw std::invalid_argument(
+                "EcpIntegrals derivative: orbital l > f");
         std::vector<double> weighted(original.n_prim);
         for (int p = 0; p < original.n_prim; ++p)
             weighted[p] = -2.0 * original.alpha[p] * original.coeff[p];
@@ -603,18 +608,22 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id) {
             int shifted[kMaxNCart][3];
             fill_cart_comps(raised.l, shifted);
             // _l_up/_l_down component mapping is independent of ket AO.
-            struct Lane { int ia, d; double factor; };
+            struct Lane {
+                int ia, d;
+                double factor;
+            };
             std::vector<std::vector<Lane>> lanes(n_cart_of(raised.l));
             for (int c = 0; c < n_cart_of(raised.l); ++c)
                 for (int ia = 0; ia < A.n_cart; ++ia)
                     for (int d = 0; d < 3; ++d) {
                         bool match = true;
                         for (int e = 0; e < 3; ++e)
-                            match &= shifted[c][e] == powers[ia][e]
-                                                      + (e == d ? shift : 0);
+                            match &= shifted[c][e]
+                                     == powers[ia][e] + (e == d ? shift : 0);
                         if (match)
-                            lanes[c].push_back({ia, d,
-                                shift == 1 ? 1.0 : double(powers[ia][d])});
+                            lanes[c].push_back(
+                                {ia, d,
+                                 shift == 1 ? 1.0 : double(powers[ia][d])});
                     }
             for (const auto& B : blocks) {
                 BlockRadials radial;
@@ -622,9 +631,11 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id) {
                     raised.cart = c;
                     for (int jb = 0; jb < B.n_cart; ++jb) {
                         const int j = B.ao_start + jb;
-                        const double v = pair_center(raised, shells_[j], center, radial);
+                        const double v =
+                            pair_center(raised, shells_[j], center, radial);
                         for (const auto& lane : lanes[c])
-                            ip(lane.d, A.ao_start + lane.ia, j) += lane.factor * v;
+                            ip(lane.d, A.ao_start + lane.ia, j) +=
+                                lane.factor * v;
                     }
                 }
             }
@@ -641,10 +652,12 @@ EcpIntegrals::nuclear_derivative(int natm, const std::vector<int>& atom_of) {
         throw std::invalid_argument("EcpIntegrals: AO ownership size mismatch");
     for (int a : atom_of)
         if (a < 0 || a >= natm)
-            throw std::invalid_argument("EcpIntegrals: missing AO atom ownership");
+            throw std::invalid_argument(
+                "EcpIntegrals: missing AO atom ownership");
     for (const auto& c : centers_)
         if (c.atom < 0 || c.atom >= natm)
-            throw std::invalid_argument("EcpIntegrals: missing ECP atom ownership");
+            throw std::invalid_argument(
+                "EcpIntegrals: missing ECP atom ownership");
     xt::xtensor<double, 4> du = xt::zeros<double>({natm, 3, n, n});
     // PySCF 2.15.1 grad/rhf.py get_hcore/hcore_generator, Apache-2.0,
     // Copyright 2014-2020 The PySCF Developers: -ipnuc on owned bra rows,

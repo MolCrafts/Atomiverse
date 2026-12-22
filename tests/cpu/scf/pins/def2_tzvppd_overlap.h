@@ -1,3 +1,4 @@
+// clang-format off
 // PySCF 2.15.1: gto.M(cart=False, unit="Bohr") with explicit orbital/ECP
 // maps from gto.basis.load/load_ecp("def2-tzvppd", element).
 // Source projects PySCF 2.15.1 / libcint 6.2.0, Apache-2.0; hashes in adjacent JSON.
@@ -86367,3 +86368,4 @@ inline constexpr double kSpice103147721BraDerivative[] = {
 };
 
 } // namespace def2_tzvppd_pins
+// clang-format on

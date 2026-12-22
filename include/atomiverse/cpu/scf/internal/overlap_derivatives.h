@@ -43,6 +43,7 @@ class OverlapDerivatives {
     int block_count() const;
     int pair_count() const;
     std::size_t workspace_bytes() const;
+
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

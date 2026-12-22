@@ -20,7 +20,8 @@ constexpr std::string_view default_orbital_ecp(BasisSet basis) {
 /// A populated ECP row for elemental Z, or nullptr for an all-electron center.
 inline const basis_data::AtomEcp*
 ecp_row(const std::vector<basis_data::AtomEcp>& table, int z) {
-    if (z < 1 || z >= static_cast<int>(table.size()) || table[z].channels.empty())
+    if (z < 1 || z >= static_cast<int>(table.size())
+        || table[z].channels.empty())
         return nullptr;
     return &table[z];
 }

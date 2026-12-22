@@ -5,11 +5,11 @@
 /// 2.15.1 scf/hf.py dip_moment/quad_moment (Apache-2.0). No traceless transform.
 #pragma once
 
-#include <array>
-#include <vector>
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
+#include <array>
+#include <vector>
 
 namespace ATV::cpu::scf::internal {
 
@@ -29,6 +29,6 @@ class ScfMoments {
                const xt::xtensor<double, 2>& c2s);
     std::array<double, 3> dipole{};         // e Bohr; origin (0,0,0)
     std::array<double, 9> quadrupole_raw{}; // e Bohr^2; row-major
-    void publish(Frame& frame) const;      // overwrite, public e Angstrom(^2)
+    void publish(Frame& frame) const;       // overwrite, public e Angstrom(^2)
 };
 } // namespace ATV::cpu::scf::internal

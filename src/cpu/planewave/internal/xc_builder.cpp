@@ -96,9 +96,8 @@ void project_potential(const PrunedFFT3D& fft, const GVectorList& modes,
     const AccReal inverse = AccReal(1) / fft.nr();
     for (int mode = 0; mode < count_modes; ++mode) {
         bool conjugate = false;
-        const int index = half_complex_index(modes.h[mode], modes.k[mode],
-                                             modes.l[mode], nx, ny, nz,
-                                             conjugate);
+        const int index = half_complex_index(
+            modes.h[mode], modes.k[mode], modes.l[mode], nx, ny, nz, conjugate);
         const auto coefficient = [&](int field) {
             const auto& value = scratch[field].data()[index];
             return std::complex<AccReal>(value[0],

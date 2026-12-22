@@ -42,8 +42,8 @@ cpu::Frame make_h2() {
 } // namespace
 
 TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers) {
-    const auto dir = std::filesystem::temp_directory_path()
-                     / "atv_cuda_density_recorder";
+    const auto dir =
+        std::filesystem::temp_directory_path() / "atv_cuda_density_recorder";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     const auto cube = dir / "rho.step-1.cube";

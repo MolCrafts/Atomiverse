@@ -73,8 +73,8 @@ TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision) {
     const auto frame = hydrogen();
     const auto grid = density_grid();
     CubeFile output("atv_test_cube_density_grid");
-    cpu::recorder::write_cube(output.path.string(), "density", "samples",
-                              frame, grid);
+    cpu::recorder::write_cube(output.path.string(), "density", "samples", frame,
+                              grid);
 
     std::ifstream input(output.path);
     ASSERT_TRUE(input.good());
@@ -118,19 +118,19 @@ TEST(Cube, WriteCubeDensityGridRejectsInvalidGridBeforeCreatingFile) {
     CubeFile output("atv_test_cube_invalid_grid");
     auto grid = density_grid();
     grid.nx = 0;
-    EXPECT_THROW(cpu::recorder::write_cube(output.path.string(), "d", "s",
-                                           frame, grid),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid),
+        std::invalid_argument);
     grid = density_grid();
     grid.lx = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(cpu::recorder::write_cube(output.path.string(), "d", "s",
-                                           frame, grid),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid),
+        std::invalid_argument);
     grid = density_grid();
     grid.rho.pop_back();
-    EXPECT_THROW(cpu::recorder::write_cube(output.path.string(), "d", "s",
-                                           frame, grid),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        cpu::recorder::write_cube(output.path.string(), "d", "s", frame, grid),
+        std::invalid_argument);
     EXPECT_FALSE(std::filesystem::exists(output.path));
 }
 
@@ -139,7 +139,7 @@ TEST(Cube, WriteCubeThrowsWhenTheFileCannotBeOpened) {
     const auto grid = density_grid();
     const auto path = std::filesystem::temp_directory_path()
                       / "atv_test_cube_missing_dir" / "out.cube";
-    EXPECT_THROW(cpu::recorder::write_cube(path.string(), "d", "s", frame,
-                                           grid),
-                 std::runtime_error);
+    EXPECT_THROW(
+        cpu::recorder::write_cube(path.string(), "d", "s", frame, grid),
+        std::runtime_error);
 }
