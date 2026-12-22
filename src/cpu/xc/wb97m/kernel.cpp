@@ -4,6 +4,8 @@
 // 2006–2018; X. Andrade, 2019) and src/functionals.c. See MPL-2.0.txt.
 #include "kernel.h"
 
+#include "double_double.h"
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -32,65 +34,50 @@ inline constexpr struct xc_func_type {
     double zeta_threshold = std::numeric_limits<double>::epsilon();
 } functional;
 
-struct xc_mgga_out_params {
-    double* zk;
-    double* vrho;
-    double* vsigma;
-    double* vtau;
+template <class Real>
+struct mgga_out {
+    Real* zk;
+    Real* vrho;
+    Real* vsigma;
+    Real* vtau;
 };
 
-#include "math.inc"
+namespace binary64 {
+using real_t = double;
+using xc_mgga_out_params = mgga_out<real_t>;
+using std::cbrt, std::erf, std::exp, std::expm1, std::hypot, std::log,
+    std::log1p, std::pow, std::sqrt;
+#include "kernels.inc"
+} // namespace binary64
 
-#define XC_CAT_IMPL(a, b) a##b
-#define XC_CAT(a, b) XC_CAT_IMPL(a, b)
-#define _KMAX 0
-#include "generated_helpers.inc"
-#define _SPIN_UNPOL 1
-#define FUNC_NAME func_exc_unpol
-#include "generated_point.inc"
-#undef FUNC_NAME
-#undef _SPIN_UNPOL
-#define _SPIN_UNPOL 0
-#define FUNC_NAME func_exc_pol
-#include "generated_point.inc"
-#undef FUNC_NAME
-#undef _SPIN_UNPOL
-#undef _KMAX
-#define _KMAX 1
-#include "generated_helpers.inc"
-#define _SPIN_UNPOL 1
-#define FUNC_NAME func_vxc_unpol
-#include "generated_point.inc"
-#undef FUNC_NAME
-#undef _SPIN_UNPOL
-#define _SPIN_UNPOL 0
-#define FUNC_NAME func_vxc_pol
-#include "generated_point.inc"
-#undef FUNC_NAME
-#undef _SPIN_UNPOL
-#undef _KMAX
-#undef XC_CAT
-#undef XC_CAT_IMPL
-#undef my_piecewise3
-#undef M_CBRT2
-#undef M_CBRT3
-#undef M_CBRTPI
+namespace extended {
+using real_t = double_double::dd;
+using xc_mgga_out_params = mgga_out<real_t>;
+using double_double::cbrt, double_double::erf, double_double::exp,
+    double_double::expm1, double_double::hypot, double_double::log,
+    double_double::log1p, double_double::pow, double_double::sqrt;
+static inline real_t libxc_cbrt(real_t x) { return cbrt(x); }
+#include "kernels.inc"
+} // namespace extended
 
-} // namespace
-
-Point evaluate(bool restricted, bool first, double ra, double rb, double saa,
-               double sab, double sbb, double ta, double tb) {
-    Point out;
+// libxc work_mgga screening: density, sigma and tau floors, then the
+// Fermi-hole-curvature cap. The kernels are evaluated at these ingredients.
+struct Screened {
+    double rho[2]{}, sigma[3]{}, tau[2]{};
+};
+Screened screen(bool restricted, double ra, double rb, double saa, double sab,
+                double sbb, double ta, double tb) {
     const double total = ra + rb;
-    if (total < functional.dens_threshold)
-        return out;
+    Screened s;
+    auto& rho = s.rho;
+    auto& sigma = s.sigma;
+    auto& tau = s.tau;
     const auto density_floor = functional.dens_threshold;
     static const double sigma_floor = [] {
         const double threshold = std::pow(functional.dens_threshold, 4.0 / 3.0);
         return threshold * threshold;
     }();
     constexpr double tau_floor = 1e-20;
-    double rho[2]{}, sigma[3]{}, tau[2]{};
     // The installed PySCF libxc build advertises XC_FLAGS_ENFORCE_FHC
     // for 531. Apply the work_mgga cap after the sigma and tau floors;
     // the generated potential is evaluated at those screened ingredients.
@@ -111,12 +98,56 @@ Point evaluate(bool restricted, bool first, double ra, double rb, double saa,
         sigma[1] = std::clamp(sab, -bound, bound);
     }
 
-    xc_mgga_out_params output{&out.energy, first ? out.vrho : nullptr,
-                              first ? out.vsigma : nullptr,
-                              first ? out.vtau : nullptr};
-    const auto kernel = restricted ? (first ? func_vxc_unpol : func_exc_unpol)
-                                   : (first ? func_vxc_pol : func_exc_pol);
-    kernel(&functional, rho, sigma, tau, &output);
+    return s;
+}
+
+} // namespace
+
+Point evaluate(bool restricted, bool first, double ra, double rb, double saa,
+               double sab, double sbb, double ta, double tb) {
+    Point out;
+    const double total = ra + rb;
+    if (total < functional.dens_threshold)
+        return out;
+    const Screened screened = screen(restricted, ra, rb, saa, sab, sbb, ta, tb);
+    const auto& rho = screened.rho;
+    const auto& sigma = screened.sigma;
+    const auto& tau = screened.tau;
+    // As one spin empties, the opposite-spin correlation e_c(n, zeta) minus
+    // the two same-spin terms cancels to O(1 - |zeta|) of its parts, and the
+    // spin-b potentials scale that difference by powers of 1/n_b. binary64
+    // then keeps only eps/(1 - |zeta|) of it (5e-4 relative at the density
+    // floor), so below 1 - |zeta| = 1e-3 the polarized kernel runs in
+    // double-double; elsewhere its binary64 error stays below 3e-13.
+    const bool near_polarized =
+        !restricted && std::min(rho[0], rho[1]) < 5e-4 * (rho[0] + rho[1]);
+    if (near_polarized) {
+        using double_double::dd;
+        const dd xrho[2]{rho[0], rho[1]}, xtau[2]{tau[0], tau[1]},
+            xsigma[3]{sigma[0], sigma[1], sigma[2]};
+        dd energy, vrho[2], vsigma[3], vtau[2];
+        extended::xc_mgga_out_params output{&energy, first ? vrho : nullptr,
+                                            first ? vsigma : nullptr,
+                                            first ? vtau : nullptr};
+        (first ? extended::func_vxc_pol : extended::func_exc_pol)(
+            &functional, xrho, xsigma, xtau, &output);
+        out.energy = double(energy);
+        for (int i = 0; i < 2; ++i) {
+            out.vrho[i] = double(vrho[i]);
+            out.vtau[i] = double(vtau[i]);
+        }
+        for (int i = 0; i < 3; ++i)
+            out.vsigma[i] = double(vsigma[i]);
+    } else {
+        binary64::xc_mgga_out_params output{
+            &out.energy, first ? out.vrho : nullptr,
+            first ? out.vsigma : nullptr, first ? out.vtau : nullptr};
+        const auto kernel =
+            restricted
+                ? (first ? binary64::func_vxc_unpol : binary64::func_exc_unpol)
+                : (first ? binary64::func_vxc_pol : binary64::func_exc_pol);
+        kernel(&functional, rho, sigma, tau, &output);
+    }
     if (restricted && first) {
         // Pull derivatives of the total ingredients back to spin fields.
         out.vrho[1] = out.vrho[0];

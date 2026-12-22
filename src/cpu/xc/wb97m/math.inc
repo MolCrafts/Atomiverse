@@ -7,9 +7,9 @@
 #define M_CBRT2         1.259921049894873164767210607278228350570
 #define M_CBRT3         1.442249570307408382321638310780109588392
 
-static inline double xc_powi(double x, int n) {
+static inline real_t xc_powi(real_t x, int n) {
   unsigned m = (n < 0) ? (unsigned)(-n) : (unsigned)n;
-  double r = 1.0, b = x;
+  real_t r = 1.0, b = x;
   while (m) {
     if (m & 1u) r *= b;
     m >>= 1u;
@@ -31,10 +31,10 @@ static inline double libxc_cbrt(double x) {
 }
 
 /* x**(p/q) with p/q in lowest terms, q in {1,2,3,4,6}. */
-static inline double xc_powr(double x, int p, int q) {
+static inline real_t xc_powr(real_t x, int p, int q) {
   int neg = (p < 0), a = neg ? -p : p;
   int k = a % q, whole = a / q;
-  double root;
+  real_t root;
   switch (q) {
   case 1:  return xc_powi(x, p);
   case 2:  root = sqrt(x);            break;
