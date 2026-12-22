@@ -34,6 +34,8 @@ jobs:
       with:
         persist-credentials: false
     - uses: MolCrafts/molcrafts-ci/actions/setup-molci@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    # molpy from MOLPY_REF in .github/partners.env, into ../molpy (ATV_MOLPY_PATH).
+    - uses: MolCrafts/molcrafts-ci/actions/setup-partners@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
     - uses: MolCrafts/molcrafts-ci/actions/setup-rust@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
     - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
       with:
@@ -63,6 +65,8 @@ jobs:
       with:
         persist-credentials: false
     - uses: MolCrafts/molcrafts-ci/actions/setup-molci@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    # molpy from MOLPY_REF in .github/partners.env, into ../molpy (ATV_MOLPY_PATH).
+    - uses: MolCrafts/molcrafts-ci/actions/setup-partners@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
     - uses: MolCrafts/molcrafts-ci/actions/setup-rust@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
     - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
       with:
