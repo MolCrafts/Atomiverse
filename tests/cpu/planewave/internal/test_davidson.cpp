@@ -409,7 +409,13 @@ TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart) {
     ws.wfc = xt::xarray<Complex>{};
     DavidsonSolver restarted(1, 1e-10, 40);
     restarted.step(ws);
-    EXPECT_LT(ws.eigenvalues[0], before);
+    // The restart must reach the lowest eigenvalue; the capacity-6 seed may or
+    // may not have converged already, depending on the platform's arithmetic.
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix eigenvectors;
+    cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
+    EXPECT_LE(ws.eigenvalues[0], before + 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-10);
     double residual2 = 0;
     double norm2 = 0;
     for (int row = 0; row < ws.n_g; ++row) {

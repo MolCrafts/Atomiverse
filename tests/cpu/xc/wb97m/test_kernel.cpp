@@ -32,10 +32,16 @@ TEST(Wb97mXc, LibxcEnergyAndFirstDerivatives) {
         XcOutput values{out(0), out(1), out(2), out(3),
                         out(4), out(5), out(6), out(7)};
         functional.evaluate(batch, XcOrder::First, values);
+        // libxc agreement to 1e-12, relative once a component exceeds 1:
+        // the tau and gradient derivatives reach 1e15 at tiny densities.
+        const auto tolerance = [](double reference) {
+            return 1e-12 * std::max(1.0, std::abs(reference));
+        };
         for (std::size_t i = 0; i < actual.size(); ++i)
-            EXPECT_NEAR(actual[i], pin.output[i], 1e-12) << "component " << i;
+            EXPECT_NEAR(actual[i], pin.output[i], tolerance(pin.output[i]))
+                << "component " << i;
         functional.evaluate(batch, XcOrder::Energy, values);
-        EXPECT_NEAR(actual[0], pin.output[0], 1e-12);
+        EXPECT_NEAR(actual[0], pin.output[0], tolerance(pin.output[0]));
     }
 }
 
