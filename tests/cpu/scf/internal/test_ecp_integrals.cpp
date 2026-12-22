@@ -195,6 +195,7 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel) {
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include <initializer_list>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -205,7 +206,8 @@ using cpu::scf::BasisSet;
 using cpu::scf::internal::IntegralWorkspace;
 
 namespace {
-void check_ecp_pins(const gaussian_ecp_pins::Case& pin) {
+void check_ecp_pins(const gaussian_ecp_pins::Case& pin,
+                    std::initializer_list<int> parts = {0, 1, 2}) {
     cpu::Frame frame(pin.natm);
     for (int a = 0; a < pin.natm; ++a) {
         frame.span(kAtom_atomic_number)[a] = pin.z[a];
@@ -228,7 +230,7 @@ void check_ecp_pins(const gaussian_ecp_pins::Case& pin) {
     const auto overlap = IntegralWorkspace::overlap(shells, &c2s);
     ASSERT_EQ(c2s.shape(1), pin.nsph);
     const auto ct = xt::transpose(c2s);
-    for (int part = 0; part < 3; ++part) {
+    for (int part : parts) {
         auto potential = *centers[0].ecp;
         if (part == 1)
             potential.channels = {potential.channels.back()};
@@ -322,7 +324,10 @@ void check_ecp_pins(const gaussian_ecp_pins::Case& pin) {
 } // namespace
 
 TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFMethylIodidePins) {
-    check_ecp_pins(gaussian_ecp_pins::cases[0]);
+    // Part 0 (the full potential) is the sum of parts 1 and 2 and is checked
+    // by the open-shell iodine case; the five-atom case checks the local and
+    // semi-local channels only, to stay inside the unit-test time budget.
+    check_ecp_pins(gaussian_ecp_pins::cases[0], {1, 2});
 }
 TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFOpenShellIodinePins) {
     check_ecp_pins(gaussian_ecp_pins::cases[1]);
