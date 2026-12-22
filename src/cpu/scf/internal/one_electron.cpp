@@ -529,8 +529,7 @@ MultipoleIntegrals::MultipoleIntegrals(const native::Shell* shells, int n_ao,
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int kResponseCart = 10;  // orbital s/p/d/f
-constexpr int kResponseTable = 45; // (f+1+f+1+1)*(f+1+1)
+constexpr int kResponseCart = 10; // orbital s/p/d/f
 struct ResponseShell {
     int l, owner, cart, sph;
     double center[3];
@@ -542,98 +541,97 @@ struct ResponsePair {
     std::size_t cart, sph;
 };
 struct ResponseLayout {
-    int dj, nmax, transferred;
-    bool base_a;
     int angular_a[kResponseCart][3], angular_b[kResponseCart][3];
-    int index[kResponseCart * kResponseCart][3];
     ResponseLayout(int la, int lb) {
-        const int ca = la + 1, cb = lb + 1;
-        base_a = ca > cb;
-        dj = base_a ? ca + cb + 1 : ca + 1;
-        nmax = ca + cb;
-        transferred = base_a ? cb : ca;
         fill_cart_comps(la, angular_a);
         fill_cart_comps(lb, angular_b);
-        const int na = n_cart_of(la), nb = n_cart_of(lb);
-        for (int i = 0; i < na; ++i)
-            for (int j = 0; j < nb; ++j)
-                for (int d = 0; d < 3; ++d)
-                    index[i * nb + j][d] =
-                        angular_a[i][d] + dj * angular_b[j][d];
     }
 };
+// One leg's moments: up to f+1 on each center (the +1 derivative spaces).
+constexpr int kResponseLeg = 5;
 struct ResponseWorker {
-    // The source HRR can subtract large high-order moments for mixed
-    // tight/diffuse pairs. Extended intermediates preserve the independently
-    // evaluated legs through that cancellation; published/contracted lanes
-    // remain double and primitive accumulation retains source order.
-    long double g[3][kResponseTable];
+    double g[3][kResponseLeg][kResponseLeg];
     double ket[kResponseCart * kResponseCart];
 };
 
-// CINTg1e_ovlp: build the high-order base once, transfer to the other
-// center with HRR. Both +1 derivative spaces share these xyz tables.
+// g[i][j] = int (x-A)^i (x-B)^j exp(-gamma (x-P)^2) dx, expanded about the
+// Gaussian product centre P from the even moments of the Gaussian. Every
+// term is bounded by the result's own scale for any exponent ratio, so the
+// tables are accurate in double precision. (An HRR transfer from a diffuse
+// base centre to a tight one subtracts moments of size |AB|^n and needed
+// x87 extended precision, which long double does not provide on arm64.)
+void response_leg(double pa, double pb, double inv2, double m0, int na, int nb,
+                  double (*g)[kResponseLeg]) {
+    constexpr double binomial[kResponseLeg][kResponseLeg] = {{1, 0, 0, 0, 0},
+                                                             {1, 1, 0, 0, 0},
+                                                             {1, 2, 1, 0, 0},
+                                                             {1, 3, 3, 1, 0},
+                                                             {1, 4, 6, 4, 1}};
+    double moment[2 * kResponseLeg - 1] = {}, powa[kResponseLeg],
+                                     powb[kResponseLeg];
+    moment[0] = m0;
+    for (int n = 2; n <= na + nb; n += 2)
+        moment[n] = (n - 1) * inv2 * moment[n - 2];
+    powa[0] = powb[0] = 1;
+    for (int n = 1; n <= std::max(na, nb); ++n) {
+        powa[n] = powa[n - 1] * pa;
+        powb[n] = powb[n - 1] * pb;
+    }
+    for (int i = 0; i <= na; ++i)
+        for (int j = 0; j <= nb; ++j) {
+            double sum = 0;
+            for (int k = 0; k <= i; ++k)
+                for (int l = (k & 1); l <= j; l += 2)
+                    sum += binomial[i][k] * binomial[j][l] * powa[i - k]
+                           * powb[j - l] * moment[k + l];
+            g[i][j] = sum;
+        }
+}
+
+// Nuclear-centre derivatives of the Cartesian overlap block for both centres.
 void response_pair(const ResponseShell& a, const ResponseShell& b,
                    const ResponseLayout& m, ResponseWorker& scratch,
                    double* out) {
     const int na = n_cart_of(a.l), nb = n_cart_of(b.l), count = na * nb;
     std::fill_n(out, 6 * count, 0.0);
-    long double rr = 0;
+    double ab_vec[3], rr = 0;
     for (int d = 0; d < 3; ++d) {
-        const long double diff =
-            static_cast<long double>(a.center[d]) - b.center[d];
-        rr += diff * diff;
+        ab_vec[d] = a.center[d] - b.center[d];
+        rr += ab_vec[d] * ab_vec[d];
     }
-    // Source-order accumulation is unchanged for each output component.
     for (std::size_t p = 0; p < a.alpha.size(); ++p)
         for (std::size_t q = 0; q < b.alpha.size(); ++q) {
-            const long double aa = a.alpha[p], ab = b.alpha[q], gamma = aa + ab;
-            const long double inv = 1.0L / gamma, inv2 = 0.5L * inv;
-            const long double factor =
-                a.coeff[p] * b.coeff[q] * std::exp(-rr * aa * ab * inv)
-                * units::pi * std::sqrt(static_cast<long double>(units::pi))
-                * inv * std::sqrt(inv);
-            const int di = m.base_a ? 1 : m.dj;
-            const int dj = m.base_a ? m.dj : 1;
-            for (int d = 0; d < 3; ++d) {
-                long double* g = scratch.g[d];
-                const long double delta =
-                    m.base_a
-                        ? static_cast<long double>(a.center[d]) - b.center[d]
-                        : static_cast<long double>(b.center[d]) - a.center[d];
-                // CINTset_pairdata's weighted displacement, retained in
-                // relative coordinates: avoid subtracting two large absolute
-                // centers again in CINTg1e_ovlp for tight/diffuse pairs.
-                const long double shift = -(m.base_a ? ab : aa) * inv * delta;
-                g[0] = d == 2 ? factor : 1.0;
-                g[di] = shift * g[0];
-                for (int i = 1; i < m.nmax; ++i)
-                    g[(i + 1) * di] =
-                        i * inv2 * g[(i - 1) * di] + shift * g[i * di];
-                for (int j = 1; j <= m.transferred; ++j)
-                    for (int i = 0, n = j * dj; i <= m.nmax - j; ++i, n += di)
-                        g[n] = g[n + di - dj] + delta * g[n - dj];
-            }
+            const double aa = a.alpha[p], ab = b.alpha[q], gamma = aa + ab;
+            const double inv = 1.0 / gamma, inv2 = 0.5 * inv;
+            const double factor = a.coeff[p] * b.coeff[q]
+                                  * std::exp(-rr * aa * ab * inv) * units::pi
+                                  * std::sqrt(units::pi) * inv * std::sqrt(inv);
+            // P - A = -ab/gamma (A - B) and P - B = aa/gamma (A - B): relative
+            // displacements, never differences of large absolute centres.
+            for (int d = 0; d < 3; ++d)
+                response_leg(-ab * inv * ab_vec[d], aa * inv * ab_vec[d], inv2,
+                             d == 2 ? factor : 1.0, a.l + 1, b.l + 1,
+                             scratch.g[d]);
             for (int i = 0; i < na; ++i)
                 for (int j = 0; j < nb; ++j) {
                     const int ij = i * nb + j;
-                    const int* index = m.index[ij];
-                    const long double x = scratch.g[0][index[0]],
-                                      y = scratch.g[1][index[1]],
-                                      z = scratch.g[2][index[2]];
-                    const long double other[] = {y * z, x * z, x * y};
+                    const int* la_xyz = m.angular_a[i];
+                    const int* lb_xyz = m.angular_b[j];
+                    const double x = scratch.g[0][la_xyz[0]][lb_xyz[0]],
+                                 y = scratch.g[1][la_xyz[1]][lb_xyz[1]],
+                                 z = scratch.g[2][la_xyz[2]][lb_xyz[2]];
+                    const double other[] = {y * z, x * z, x * y};
                     for (int d = 0; d < 3; ++d) {
-                        const long double* g = scratch.g[d];
-                        const int n = index[d], la = m.angular_a[i][d],
-                                  lb = m.angular_b[j][d];
+                        const auto& g = scratch.g[d];
+                        const int la = la_xyz[d], lb = lb_xyz[d];
                         // Minus libcint's spatial nabla = nuclear center derivative.
                         // Evaluate each center; never obtain the second by negation.
-                        long double va = 2 * aa * g[n + 1];
-                        long double vb = 2 * ab * g[n + m.dj];
+                        double va = 2 * aa * g[la + 1][lb];
+                        double vb = 2 * ab * g[la][lb + 1];
                         if (la)
-                            va -= la * g[n - 1];
+                            va -= la * g[la - 1][lb];
                         if (lb)
-                            vb -= lb * g[n - m.dj];
+                            vb -= lb * g[la][lb - 1];
                         out[d * count + ij] += va * other[d];
                         out[(3 + d) * count + ij] += vb * other[d];
                     }
