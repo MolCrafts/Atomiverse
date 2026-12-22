@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <gtest/gtest.h>
 #include <iterator>
@@ -417,8 +418,12 @@ void expect_spin_pin(const RealMatrix& matrix, const std::vector<double>& pin,
     EXPECT_LE(error, 1e-8);
 }
 
+// Pins [begin, end). history: repeated/changed/restored densities on each
+// pin. geometry: a genuine geometry change and restore on the last pin.
 template <class Pins>
-void spin_pins(double budget, const Pins& pins) {
+void spin_pins(double budget, const Pins& pins, std::size_t begin = 0,
+               std::size_t end = SIZE_MAX, bool history = true,
+               bool geometry = true) {
     DirectThreads threads;
     cpu::Frame f(3);
     const int z[] = {8, 1, 1};
@@ -433,7 +438,9 @@ void spin_pins(double budget, const Pins& pins) {
                                             units::Length::Angstrom);
     }
     internal::ExactJK full, lr;
-    for (const auto& pin : pins) {
+    for (std::size_t index = begin; index < std::min(end, pins.size());
+         ++index) {
+        const auto& pin = pins[index];
         SCOPED_TRACE(pin.name);
         internal::IntegralWorkspace ints(f, BasisSet::Def2TZVPPD, pin.charge);
         ASSERT_EQ(ints.ERI.size(), 0u);
@@ -456,7 +463,10 @@ void spin_pins(double budget, const Pins& pins) {
         RealMatrix j, ka, kb, la, lb;
         // Repeated, changed and restored densities exercise delta history and
         // scale changes; every output retains an independent oracle target.
-        for (double factor : {1.0, .8, 1.0}) {
+        const std::vector<double> factors =
+            history ? std::vector<double>{1.0, .8, 1.0}
+                    : std::vector<double>{1.0};
+        for (double factor : factors) {
             RealMatrix pta = factor * pa, ptb = factor * pb,
                        pt = factor * total;
             const internal::JKRequest q[] = {{&pt, &j, nullptr, 1, 0},
@@ -474,7 +484,7 @@ void spin_pins(double budget, const Pins& pins) {
         }
         // Reprepare after a genuine geometry change, then restore the pinned
         // geometry. Neither cached ERIs nor incremental output may survive it.
-        if (&pin == &pins.back()) {
+        if (geometry && &pin == &pins.back()) {
             f.span(kAtom_x)[1] += .15;
             internal::IntegralWorkspace moved(f, BasisSet::Def2TZVPPD,
                                               pin.charge);
@@ -509,8 +519,17 @@ void spin_pins(double budget, const Pins& pins) {
 TEST(GaussianJKSpinPins, CachedFullAndErf) {
     spin_pins(4000, gaussian_jk_erf_pins::cases);
 }
-TEST(GaussianJKSpinPins, BoundedFullAndErf) {
-    spin_pins(0, gaussian_jk_erf_pins::cases);
+// Direct (uncached) engines recompute every ERI per step, so the two phases
+// are separate tests to stay inside the per-test budget.
+TEST(GaussianJKSpinPins, BoundedFullAndErfNeutralHistory) {
+    spin_pins(0, gaussian_jk_erf_pins::cases, 0, 2, true, false);
+}
+TEST(GaussianJKSpinPins, BoundedFullAndErfCationHistory) {
+    spin_pins(0, gaussian_jk_erf_pins::cases, 2, SIZE_MAX, true, false);
+}
+TEST(GaussianJKSpinPins, BoundedFullAndErfGeometryChange) {
+    const auto& pins = gaussian_jk_erf_pins::cases;
+    spin_pins(0, pins, pins.size() - 1, SIZE_MAX, false, true);
 }
 
 TEST(GaussianJKSpinPins, InvalidWorkspaceAndRequests) {
