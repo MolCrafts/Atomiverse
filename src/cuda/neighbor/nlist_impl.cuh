@@ -67,7 +67,7 @@ struct NListBuffers {
     DeviceVector<ClusterImage> images;
 
     // The Hilbert/cluster/AABB/CSR pipeline is the CUDA MD force source of
-    // truth. Allocate at build-time capacity; set_active_count can reuse
+    // truth. Allocate at build-time capacity; invalidate_inputs can reuse
     // these buffers for a smaller owned+ghost atom set.
     void resize_cluster_csr(int n, int n_clusters) {
         spatial_keys.resize(n);

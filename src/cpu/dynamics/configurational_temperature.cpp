@@ -96,16 +96,6 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx) {
     return last_;
 }
 
-void CurvatureAssembly::temperature_gradient(double kB,
-                                             std::vector<double>& out) const {
-    const int n = n_owned_;
-    out.resize(static_cast<std::size_t>(3) * n);
-    const double N = last_.force_sq, D = last_.laplacian;
-    const double scale = -1.0 / (kB * D * D);
-    for (int k = 0; k < 3 * n; ++k)
-        out[k] = scale * (2.0 * h_[k] * D + N * g_[k]);
-}
-
 int CurvatureAssembly::pack_forward_comm(int n, const int* list, double* buf,
                                          int /*pbc_flag*/, const int* /*pbc*/) {
     const int nt = n_total_;

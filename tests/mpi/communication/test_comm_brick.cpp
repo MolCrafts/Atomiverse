@@ -20,6 +20,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -276,9 +278,8 @@ void seed_ghost_speed(cpu::Frame& frame) {
 
 // ── borders ────────────────────────────────────────────────────────────────
 
-TEST(CommBrick, BordersBuildsTwoRankBrickGhosts) {
-    if (world_size() != 2)
-        GTEST_SKIP() << "n2 ATV_FORCE_DIMS=2,1,1 golden";
+TEST(CommBrick, BordersBuildsBrickGhostsOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
 
     ForcedDims dims("2,1,1");
     auto frame = make_8_atom_cube();
@@ -302,9 +303,8 @@ TEST(CommBrick, BordersBuildsTwoRankBrickGhosts) {
     backend.shutdown();
 }
 
-TEST(CommBrick, BordersBuildsTriclinicPeriodicSelfImages) {
-    if (world_size() != 2)
-        GTEST_SKIP() << "two-rank brick";
+TEST(CommBrick, BordersBuildsTriclinicPeriodicSelfImagesOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     const int rank = world_rank();
     ForcedDims dims("2,1,1");
     cpu::Frame frame = make_triclinic_pairs();
@@ -368,9 +368,9 @@ TEST(CommBrick, BordersBuildsLocalImagesOnSerialReplica) {
 // A ghost shell built from a uniform grid: after wrapping back into
 // [0, L), every ghost coincides with one of the 64 grid points (positions
 // k * 2.5 + 1.25), i.e. the PBC shift of each swap is a lattice vector.
-TEST(CommBrick, BordersShiftsGhostsOntoPeriodicImagesOfOwners) {
-    if (world_size() <= 1)
-        GTEST_SKIP();
+TEST(CommBrick,
+     BordersShiftsGhostsOntoPeriodicImagesOfOwnersOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     auto frame = make_uniform_grid(4, 10.0);
     cpu::Runtime backend;
@@ -418,10 +418,8 @@ TEST(CommBrick, BordersShiftsGhostsOntoPeriodicImagesOfOwners) {
 
 // A declared 2-component plugin column (row-major wire arm) arrives on every
 // ghost with its owner's values.
-TEST(CommBrick, BordersCarriesRowMajorPluginColumn) {
-    if (world_size() <= 1) {
-        GTEST_SKIP() << "single-rank: no cross-rank symmetry to check";
-    }
+TEST(CommBrick, BordersCarriesRowMajorPluginColumnOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     PluginColumnHalo halo("halo_aux", 2, kWideTagBase);
     seed_halo_aux(halo.frame);
@@ -442,10 +440,8 @@ TEST(CommBrick, BordersCarriesRowMajorPluginColumn) {
 
 // On the steady comm plan (same ghost slots) forward_comm refreshes the
 // row-major plugin column from the owners' new values.
-TEST(CommBrick, ForwardCommRefreshesRowMajorPluginColumn) {
-    if (world_size() <= 1) {
-        GTEST_SKIP() << "single-rank: no cross-rank symmetry to check";
-    }
+TEST(CommBrick, ForwardCommRefreshesRowMajorPluginColumnOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     PluginColumnHalo halo("halo_aux", 2, kWideTagBase);
     seed_halo_aux(halo.frame);
@@ -471,9 +467,8 @@ TEST(CommBrick, ForwardCommRefreshesRowMajorPluginColumn) {
 /// Presence is implied by the requirement, not declared separately: the
 /// value is checked on the ghosts straight out of `borders()`, before any
 /// `forward_comm` has run.
-TEST(CommBrick, BordersCarriesFieldMajorScalarColumn) {
-    if (world_size() <= 1)
-        GTEST_SKIP() << "single-rank: no ghosts to refresh";
+TEST(CommBrick, BordersCarriesFieldMajorScalarColumnOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     PluginColumnHalo halo("ghost_speed", 1, TagInt{1000});
     seed_ghost_speed(halo.frame);
@@ -494,9 +489,8 @@ TEST(CommBrick, BordersCarriesFieldMajorScalarColumn) {
 
 // Owners move on; the refresh pass carries the new scalar values without a
 // rebuild — the guarantee a `stable` declaration would not give.
-TEST(CommBrick, ForwardCommRefreshesFieldMajorScalarColumn) {
-    if (world_size() <= 1)
-        GTEST_SKIP() << "single-rank: no ghosts to refresh";
+TEST(CommBrick, ForwardCommRefreshesFieldMajorScalarColumnOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     PluginColumnHalo halo("ghost_speed", 1, TagInt{1000});
     seed_ghost_speed(halo.frame);
@@ -525,9 +519,8 @@ TEST(CommBrick, ForwardCommRefreshesFieldMajorScalarColumn) {
 //   Σ owner fx = base_x·N_owners + 10·N_ghosts   (likewise fy, fz),
 // with base = (1,2,3) on owners and 10 on every ghost; the runtime reverse
 // column (4 on owners, 7 on ghosts) is conserved the same way.
-TEST(CommBrick, ReverseCommConservesGhostForcesOnOwners) {
-    if (world_size() <= 1)
-        GTEST_SKIP();
+TEST(CommBrick, ReverseCommConservesGhostForcesOnOwnersOnTwoOrEightRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2, 8}));
 
     auto frame = make_uniform_grid(4, 10.0);
     frame.block("atoms").insert(
@@ -599,10 +592,8 @@ TEST(CommBrick, ReverseCommConservesGhostForcesOnOwners) {
 // the sender's owner range, arrives on the receiver with every exchanged
 // per-atom field, and `dd->neighbor_generation` bumps.
 
-TEST(CommBrick, ExchangeMigratesAtomAcrossPosXBoundary) {
-    if (world_size() != 2) {
-        GTEST_SKIP() << "2-rank-specific test; world_size=" << world_size();
-    }
+TEST(CommBrick, ExchangeMigratesAtomAcrossPosXBoundaryOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
 
     auto frame = make_chain_frame(20.0, 8); // 8 atoms in a 20 Å box
     frame.block("atoms").insert(
@@ -719,9 +710,8 @@ TEST(CommBrick, ExchangeMigratesAtomAcrossPosXBoundary) {
 
 // Cross the fractional x cut of a triclinic cell while Cartesian y changes
 // with lattice vector a: ownership follows the fractional coordinate.
-TEST(CommBrick, ExchangeMigratesAcrossTriclinicFractionalCut) {
-    if (world_size() != 2)
-        GTEST_SKIP() << "two-rank brick";
+TEST(CommBrick, ExchangeMigratesAcrossTriclinicFractionalCutOnTwoRanks) {
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     const int rank = world_rank();
     ForcedDims dims("2,1,1");
     cpu::Frame frame = make_triclinic_pairs();
@@ -751,10 +741,8 @@ TEST(CommBrick, ExchangeMigratesAcrossTriclinicFractionalCut) {
 }
 
 // Single-rank degrade: exchange must leave the frame untouched.
-TEST(CommBrick, ExchangeIsNoOpOnSingleRank) {
-    if (world_size() != 1) {
-        GTEST_SKIP() << "single-rank guard";
-    }
+TEST(CommBrick, ExchangeIsNoOpOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     auto frame = make_chain_frame(20.0, 8);
     cpu::Runtime backend;

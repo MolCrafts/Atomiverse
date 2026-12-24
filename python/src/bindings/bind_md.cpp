@@ -673,11 +673,14 @@ void bind_md(nb::module_& m) {
 
     nb::class_<cpu::md::ConfigurationalThermostat>(
         m, "ConfigurationalThermostat",
-        "Configurational Nose-Hoover thermostat for GearPC, Petravic & "
-        "Delhommelle eqs. (12a-c): r' = v + (xi/T0) dT_C1/dr, "
-        "xi' = -Q (T_C1 - T0)/T0, with the first-order configurational "
-        "temperature k_B T_C1 = sum F^2 / sum lap U (eq. 7) of the "
-        "interaction potential (FixEfield excluded). Every force term must "
+        "Configurational Nose-Hoover thermostat for GearPC, Braga & Travis, "
+        "J. Chem. Phys. 123, 134101 (2005): r' = v + xi F, "
+        "xi' = (sum F^2 - k_B T0 sum lap U) / Q, with F the force of the "
+        "interaction potential (FixEfield excluded); the sums, never their "
+        "instantaneous ratio, enter, so a negative sum lap U is a valid "
+        "state. The run samples exp(-U/k_B T0), so the configurational "
+        "temperature <sum F^2> / (k_B <sum lap U>) relaxes to T0. Every "
+        "force term must "
         "supply its curvature: PairBorn, CoulLong and KSpaceEwald do; "
         "KSpacePME and KSpacePPPM do not and are refused.")
         .def(
@@ -687,12 +690,13 @@ void bind_md(nb::module_& m) {
                 new (p) cpu::md::ConfigurationalThermostat{temperature, Q};
             },
             nb::arg("temperature"), nb::arg("Q"),
-            "Target T0 [temperature] and feedback constant Q "
-            "[length^2/time^2]; xi carries length^2/time.")
+            "Target T0 [temperature] and thermostat mass Q "
+            "[energy^3 time^2/length^4]; xi carries "
+            "length^2/(energy time).")
         .def_ro("temperature", &cpu::md::ConfigurationalThermostat::temperature,
                 "Target temperature [temperature].")
         .def_ro("Q", &cpu::md::ConfigurationalThermostat::Q,
-                "Feedback constant [length^2/time^2].");
+                "Thermostat mass [energy^3 time^2/length^4].");
 
     nb::class_<cpu::md::GearPC, cpu::Component>(
         m, "GearPC",
@@ -725,7 +729,7 @@ void bind_md(nb::module_& m) {
                      "Gauss multiplier alpha [1/time] at the last step.")
         .def_prop_ro("xi", &cpu::md::GearPC::xi,
                      "Configurational thermostat variable xi "
-                     "[length^2/time].")
+                     "[length^2/(energy time)].")
         .def_prop_ro("configurational_temperature",
                      &cpu::md::GearPC::configurational_temperature,
                      "T_C1 [temperature] at the last predicted state "

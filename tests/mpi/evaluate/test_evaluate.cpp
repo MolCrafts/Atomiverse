@@ -46,6 +46,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <cmath>
 #include <string>
 
@@ -172,11 +174,10 @@ void run_single_point(cpu::Frame& frame, GhostCountProbe* probe = nullptr) {
 // enter the CSR, and with no auto-injected reduction the number left on the
 // Frame is this rank's partial. GREEN guardrail at world == 1, where every
 // injected component is a documented no-op.
-TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForce) {
+TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForceOnOneOrTwoRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 1 && world != 2)
-        GTEST_SKIP() << "single-split shape covers 1 and 2 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({1, 2}));
 
     cpu::Frame frame = make_sc_lattice(kSide, kLatticeA);
     const cpu::Frame ref = frame; // pristine global copy for the oracle
@@ -209,11 +210,10 @@ TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForce) {
 // The energy identity alone cannot say WHICH missing piece broke it. This
 // case is the halo-specific statement: at 2 ranks some rank must hold ghost
 // rows, and the owned rows must still sum to the global lattice.
-TEST(Evaluate, RunPopulatesGhostShellOnSpatialRanks) {
+TEST(Evaluate, RunPopulatesGhostShellOnOneOrTwoRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 1 && world != 2)
-        GTEST_SKIP() << "single-split shape covers 1 and 2 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({1, 2}));
 
     cpu::Frame frame = make_sc_lattice(kSide, kLatticeA);
     const int n_atoms = frame.nlocal();

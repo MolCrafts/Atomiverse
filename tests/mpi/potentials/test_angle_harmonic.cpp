@@ -10,7 +10,7 @@
 
 using namespace atv_test::potentials;
 
-TEST(AngleHarmonic, ComputeMatchesBruteForceAcrossRankCuts) {
+TEST(AngleHarmonic, ComputeMatchesBruteForceAcrossRankCutsOnOneOrEightRanks) {
     expect_bonded_term_matches_brute_force(
         cpu::AngleHarmonic{{angle_K_eV()}, {kAngleTheta0}}, ATV::kEnergyAngle,
         &BondedEnergies::angle, "angle");

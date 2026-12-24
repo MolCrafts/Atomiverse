@@ -17,6 +17,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <cmath>
 
 #include "atomiverse/core/mat3.h"
@@ -134,11 +136,10 @@ class NullReciprocal : public cpu::Potential, public cpu::LongRangeParticipant {
 
 // ── Real-space Coulomb energy matches brute force at 1 and 8 ranks ───────────
 
-TEST(CoulLong, LaunchMatchesBruteForceEnergyWithGhostChargesAcrossRanks) {
+TEST(CoulLong, LaunchMatchesBruteForceEnergyWithGhostChargesOnOneOrEightRanks) {
     int world_size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world_size);
-    if (world_size != 1 && world_size != 8)
-        GTEST_SKIP() << "1- or 8-rank specific; got world_size=" << world_size;
+    ASSERT_TRUE(atv_test::world_size_is({1, 8}));
 
     const double alpha = 0.30, cutoff = 4.0, q_mag = 1.0;
     auto frame = make_charged_fcc(8, 5.3, q_mag);

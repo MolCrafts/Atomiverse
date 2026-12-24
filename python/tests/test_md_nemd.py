@@ -3,8 +3,9 @@
 J. Petravic and J. Delhommelle, J. Chem. Phys. 118, 7477 (2003): a
 Tosi–Fumi NaCl melt under a uniform electric field, integrated by a
 fifth-order Gear predictor-corrector with Gaussian kinetic thermostats
-(eqs. 9–11) or a configurational Nosé–Hoover thermostat (eqs. 12a–c) that
-holds the first-order configurational temperature (eq. 7).
+(eqs. 9–11) or the configurational Nosé–Hoover thermostat of Braga and
+Travis (J. Chem. Phys. 123, 134101 (2005)) that holds the configurational
+temperature (Petravic eq. 7 as the ratio of run averages).
 
 Every case runs the CPU engine in LAMMPS ``units metal`` (eV, Å, g/mol,
 ps, K, e, V/Å) and compares against a value computed in the test from the
@@ -440,17 +441,17 @@ class TestGearPC:
     def test_configurational_thermostat_drives_tconf_to_the_target(
         self,
     ) -> None:
-        """Eqs. (12a–c) with Q = 100 Å²/ps² cool the melt's configurational
-        temperature to 700 K: after a 300-step run from the 1500 K start,
-        T_CONF = <N>/(k_B <D>) of the 600 steps that continue it lies within
-        10 % of the target (694 K measured; unthermostatted, the same
-        protocol gives 1079 K). The second run continues the trajectory and
-        averages its own 600 evaluations. (At Q = 20 ξ oscillates with a
-        period near 1000 steps, longer than a window of this test.)
+        """The Braga–Travis thermostat with Q = 1 eV³ps²/Å⁴ cools the melt's
+        configurational temperature to 700 K: after a 300-step run from the
+        1500 K start, T_CONF = <N>/(k_B <D>) of the 600 steps that continue it
+        lies within 10 % of the target (700–713 K in the C++ replica of this
+        protocol over two seeds; unthermostatted, 1067–1313 K). The second
+        run continues the trajectory and averages its own 600 evaluations.
+        (At Q = 20 ξ is too slow: the first 300 steps stay near 1000 K.)
         """
         t0 = 700.0
         observer = ConfigurationalTemperature()
-        sim = _melt_md(GearPC(_DT, ConfigurationalThermostat(t0, 100.0)), 1e-4)
+        sim = _melt_md(GearPC(_DT, ConfigurationalThermostat(t0, 1.0)), 1e-4)
         sim.set_observer(observer)
         frame = _rock_salt(_SPACING, jitter=0.25, temperature=1500.0, seed=7)
         sim.run(frame, 300)
@@ -493,7 +494,7 @@ class TestGearPC:
         )
 
     def _configurational_md(self, device: str) -> tuple[MD, GearPC]:
-        gear = GearPC(_DT, ConfigurationalThermostat(1000.0, 20.0), device=device)
+        gear = GearPC(_DT, ConfigurationalThermostat(1000.0, 1.0), device=device)
         return _melt_md(gear, 1e-4, device=device), gear
 
     @pytest.mark.parametrize("device", _DEVICES)

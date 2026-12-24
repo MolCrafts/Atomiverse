@@ -33,9 +33,10 @@ CSVR = _cpp.CSVR
 #: ``GearPC(dt, thermostat)``, not to ``MD.set_thermostat``.
 GaussThermostat = _cpp.GaussThermostat
 
-#: Configurational Nose-Hoover thermostat for ``GearPC`` —
+#: Configurational Nose-Hoover thermostat for ``GearPC`` (Braga & Travis,
+#: J. Chem. Phys. 123, 134101 (2005)) —
 #: ``ConfigurationalThermostat(temperature [temperature], Q
-#: [length^2/time^2])``. Pass it to ``GearPC(dt, thermostat)``.
+#: [energy^3 time^2/length^4])``. Pass it to ``GearPC(dt, thermostat)``.
 ConfigurationalThermostat = _cpp.ConfigurationalThermostat
 
 __all__ = [

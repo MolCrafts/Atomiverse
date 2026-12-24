@@ -221,8 +221,6 @@ TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues) {
 // contraction built on it, so a thread-dependent layout is a thread-dependent
 // Hamiltonian even when every kernel reading it is itself deterministic.
 TEST(Collocate, BuildCompactBasisGridLayoutIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(32);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
 
@@ -244,8 +242,6 @@ TEST(Collocate, BuildCompactBasisGridLayoutIsThreadIndependent) {
 
 // ρ(r) from the compact grid.
 TEST(Collocate, CollocateDensityIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(32);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
     const int nb = static_cast<int>(basis.size());
@@ -264,8 +260,6 @@ TEST(Collocate, CollocateDensityIsThreadIndependent) {
 
 // The KS grid block: the reduction that carried the OT defect.
 TEST(Collocate, IntegratePotentialIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const UniformGrid grid = thr::cube_grid(32);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
     const int nb = static_cast<int>(basis.size());

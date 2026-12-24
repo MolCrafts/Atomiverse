@@ -40,7 +40,9 @@ set(ATV_TEST_THREAD_PROPERTIES
 #   atv_unit_test(<file>
 #       [REQUIRES <domain>...]   skipped unless every ATV_BUILD_<domain> is ON;
 #                                "<a>|<b>" is satisfied by either domain
-#       [RANKS <n>...]           files under mpi/: the rank counts to run at
+#       [RANKS <n>...]           files under mpi/: the rank counts to run at;
+#                                a test named *On<Two>[Or<Four>...]Rank(s)
+#                                runs at the counts its name lists only
 #       [SERIAL]                 ctest runs the suites of this file alone
 #       [OWN_EXE                 own executable instead of the shared one, with
 #        [SOURCES <file>...] [INCLUDES <dir>...] [LINK <lib>...] [DEFINES <def>...]])
@@ -110,13 +112,75 @@ function(atv_unit_test file)
         if(NOT (ATV_USE_MPI AND MPIEXEC_EXECUTABLE))
             return()
         endif()
+        if(NOT T_RANKS)
+            message(FATAL_ERROR "atv_unit_test(${file}): a file under mpi/ needs RANKS")
+        endif()
         set_property(GLOBAL APPEND PROPERTY ATV_UNIT_MPI_SOURCES ${path})
+        # A test named *On<Count>[Or<Count>...]Rank(s) (counts One Two Four
+        # Seven Eight Twelve, e.g. OnOneRank, OnTwoOrFourRanks) runs at those
+        # world sizes only and asserts it; every other test of the file runs
+        # at each of its RANKS. No test skips on its world size.
+        set(rank_words One Two Four Seven Eight Twelve)
+        set(rank_counts 1 2 4 7 8 12)
+        file(READ ${path} content)
+        string(REGEX MATCHALL
+            "\nTEST[_A-Z]*\\([ \t\n]*[A-Za-z0-9_]+[ \t\n]*,[ \t\n]*[A-Za-z0-9_]+"
+            decls "\n${content}")
+        list(LENGTH decls n_tests)
+        set(tagged "")
+        foreach(decl IN LISTS decls)
+            string(REGEX REPLACE
+                "^\nTEST[_A-Z]*\\([ \t\n]*([A-Za-z0-9_]+)[ \t\n]*,[ \t\n]*([A-Za-z0-9_]+)$"
+                "\\1.\\2" test "${decl}")
+            set(word_re "(One|Two|Four|Seven|Eight|Twelve)")
+            if(NOT test MATCHES "On(${word_re}(Or${word_re})*)Ranks?$")
+                continue()
+            endif()
+            string(REPLACE "Or" ";" words "${CMAKE_MATCH_1}")
+            set(counts "")
+            foreach(word IN LISTS words)
+                list(FIND rank_words ${word} k)
+                list(GET rank_counts ${k} count)
+                if(NOT count IN_LIST T_RANKS)
+                    message(FATAL_ERROR "atv_unit_test(${file}): ${test} runs on "
+                        "${count} ranks, which RANKS (${T_RANKS}) does not list")
+                endif()
+                list(APPEND counts ${count})
+            endforeach()
+            if(decl MATCHES "^\nTEST_P")
+                set(pattern "*/${test}/*")
+            else()
+                set(pattern "${test}")
+            endif()
+            # One "<pattern>=<count>,<count>" entry per rank-tagged test.
+            string(REPLACE ";" "," counts "${counts}")
+            list(APPEND tagged "${pattern}=${counts}")
+        endforeach()
         foreach(n IN LISTS T_RANKS)
+            set(excluded "")
+            foreach(entry IN LISTS tagged)
+                string(REGEX MATCH "^([^=]+)=(.*)$" _ "${entry}")
+                set(pattern "${CMAKE_MATCH_1}")
+                string(REPLACE "," ";" counts "${CMAKE_MATCH_2}")
+                if(NOT n IN_LIST counts)
+                    list(APPEND excluded "${pattern}")
+                endif()
+            endforeach()
+            list(LENGTH excluded n_excluded)
+            if(n_excluded EQUAL n_tests)
+                message(FATAL_ERROR "atv_unit_test(${file}): no test runs on "
+                    "${n} ranks; drop ${n} from RANKS")
+            endif()
+            set(rank_filter "${filter}")
+            if(excluded)
+                list(JOIN excluded ":" excluded)
+                set(rank_filter "${filter}-${excluded}")
+            endif()
             add_test(
                 NAME ${name}_n${n}
                 COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${n}
                         ${MPIEXEC_PREFLAGS} $<TARGET_FILE:atv_tests_mpi> ${MPIEXEC_POSTFLAGS}
-                        --gtest_filter=${filter})
+                        --gtest_filter=${rank_filter})
             set_tests_properties(${name}_n${n} PROPERTIES
                 LABELS "mpi"
                 RUN_SERIAL TRUE
@@ -355,11 +419,7 @@ atv_unit_test(cpu/gpw/internal/test_ks_grid_build.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_mbd_dispersion.cpp REQUIRES HF)
 atv_unit_test(cpu/gpw/internal/test_mp2_kernels.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_mt_poisson.cpp REQUIRES GPW PW)
-atv_unit_test(cpu/gpw/internal/test_multigrid.cpp
-    REQUIRES GPW PW
-    OWN_EXE
-    LINK $<$<BOOL:${ATV_BUILD_PW}>:fftw3_stub>
-    DEFINES $<$<BOOL:${ATV_BUILD_PW}>:ATV_GPW_HAS_FFT>)
+atv_unit_test(cpu/gpw/internal/test_multigrid.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_one_electron.cpp REQUIRES GPW)
 atv_unit_test(cpu/gpw/internal/test_periodic.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_poisson_fft.cpp REQUIRES GPW PW)

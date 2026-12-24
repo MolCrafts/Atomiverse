@@ -929,7 +929,6 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/g0w0.cpp
             src/cpu/gpw/gpw_evaluator.cpp
         )
-        target_compile_definitions(atomiverse PUBLIC ATV_GPW_HAS_FFT)
         # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
         # + product ρ collocate / V·shape integrate + composed KS chain
         # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +

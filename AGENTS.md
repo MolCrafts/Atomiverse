@@ -193,7 +193,12 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   (label `multigpu`) only when `-DATV_TEST_GPUS=<count>` (default 1, the
   GPUs of every host that runs the build) covers it, and asserts the count.
   `atv_tests_cuda` fails at start-up on a host with fewer devices than
-  `ATV_TEST_GPUS`. MPI suites follow `RANKS` the same way.
+  `ATV_TEST_GPUS`. MPI files list their world sizes in `RANKS`; a test that
+  holds only at some of them is named `*On<One|Two|...>[Or<...>]Rank(s)`
+  (`OnOneRank`, `OnTwoOrFourRanks`), is registered at those sizes only and
+  asserts the size with `atv_test::world_size_is` (`tests/mpi/world_size.h`).
+  Build-config facts (OpenMP, ID width) gate a test at compile time, never
+  by `GTEST_SKIP`.
 
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.
