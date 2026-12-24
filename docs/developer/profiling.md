@@ -297,7 +297,7 @@ synchronized every device around each phase, is gone.
 
 The engine records; `python -m benchmarks` measures, compares and captures.
 Native cases live in the `atv_perf` executable
-([benchmarks/perf/README.md](../../benchmarks/perf/README.md)); the
+([benchmarks/perf/README.md](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/perf/README.md)); the
 commands below need a build with `-DATV_BUILD_BENCHMARKS=ON` and the
 Python environment of `python/pyproject.toml` (pydantic, numpy).
 
