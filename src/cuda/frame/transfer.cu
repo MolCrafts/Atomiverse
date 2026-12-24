@@ -16,6 +16,7 @@
 // carries the per-atom SoA for migration. See cuda/frame/frame.cuh.
 
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -58,11 +59,12 @@ void reserve_tuples(std::size_t capacity, int count, int*& device_count,
     if (capacity > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         throw std::overflow_error(
             "CUDA bonded list exceeds the local row range");
-    ATV_CUDA_CHECK(cudaMalloc(&device_count, sizeof(int)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device_count, sizeof(int)));
     ATV_CUDA_CHECK(
         cudaMemcpy(device_count, &count, sizeof(int), cudaMemcpyHostToDevice));
     for (auto column : columns)
-        ATV_CUDA_CHECK(cudaMalloc(column, capacity * sizeof(int)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(column, capacity * sizeof(int)));
 }
 
 /// @brief Copy a host column (tier H) to a device column of type D.
@@ -327,51 +329,65 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     d.n_impropers_ = static_cast<int>(flat_imp_i.size());
 
     // Scalar metadata on device
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.d_size, sizeof(int)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.d_size, sizeof(int)));
     ATV_CUDA_CHECK(
         cudaMemcpy(d.atoms.d_size, &n, sizeof(int), cudaMemcpyHostToDevice));
 
     // Per-atom arrays (contract types) — allocated to `cap` for ghost headroom.
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.x, cap * sizeof(pos_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.y, cap * sizeof(pos_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.z, cap * sizeof(pos_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.x, cap * sizeof(pos_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.y, cap * sizeof(pos_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.z, cap * sizeof(pos_t)));
     if constexpr (cuda::kPositionCorrection) {
-        ATV_CUDA_CHECK(cudaMalloc(&d.atoms.x_corr, cap * sizeof(pos_t)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.atoms.y_corr, cap * sizeof(pos_t)));
-        ATV_CUDA_CHECK(cudaMalloc(&d.atoms.z_corr, cap * sizeof(pos_t)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&d.atoms.x_corr, cap * sizeof(pos_t)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&d.atoms.y_corr, cap * sizeof(pos_t)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&d.atoms.z_corr, cap * sizeof(pos_t)));
         // Ghost headroom rows carry no correction until an owner moves in.
         ATV_CUDA_CHECK(cudaMemset(d.atoms.x_corr, 0, cap * sizeof(pos_t)));
         ATV_CUDA_CHECK(cudaMemset(d.atoms.y_corr, 0, cap * sizeof(pos_t)));
         ATV_CUDA_CHECK(cudaMemset(d.atoms.z_corr, 0, cap * sizeof(pos_t)));
     }
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.vx, cap * sizeof(cuda::mixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.vy, cap * sizeof(cuda::mixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.vz, cap * sizeof(cuda::mixed_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.vx, cap * sizeof(cuda::mixed_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.vy, cap * sizeof(cuda::mixed_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.vz, cap * sizeof(cuda::mixed_t)));
     // One block fx|fy|fz (stride = capacity) so a step clears it at once.
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.fx, 3 * cap * sizeof(fixed_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.fx, 3 * cap * sizeof(fixed_t)));
     d.atoms.fy = d.atoms.fx + cap;
     d.atoms.fz = d.atoms.fx + 2 * cap;
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.mass, cap * sizeof(cuda::mixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.charge, cap * sizeof(cuda::force_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.mass, cap * sizeof(cuda::mixed_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.charge, cap * sizeof(cuda::force_t)));
     // The identity columns exist on the device only when the host Frame
     // carries them (`atom_field_how_to`); a consumer checks for null.
     const bool has_type = frame.has("atoms", kAtom_type.key);
     const bool has_species = frame.has("atoms", kAtom_atomic_number.key);
     if (has_type)
-        ATV_CUDA_CHECK(cudaMalloc(&d.atoms.type, cap * sizeof(int)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&d.atoms.type, cap * sizeof(int)));
     if (has_species)
-        ATV_CUDA_CHECK(cudaMalloc(&d.atoms.atomic_number, cap * sizeof(int)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.tag, cap * sizeof(std::int64_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&d.atoms.image, 3 * cap * sizeof(ImageInt)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.atomic_number,
+                                                cap * sizeof(int)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.tag, cap * sizeof(std::int64_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.atoms.image, 3 * cap * sizeof(ImageInt)));
 
     // System scalars: gather the host frame's typed meta into one
     // device-resident SystemScalars struct.
     SystemScalars host_scalars = gather_scalars(frame);
-    ATV_CUDA_CHECK(cudaMalloc(&d.scalars, sizeof(SystemScalars)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.scalars, sizeof(SystemScalars)));
     ATV_CUDA_CHECK(cudaMemcpy(d.scalars, &host_scalars, sizeof(SystemScalars),
                               cudaMemcpyHostToDevice));
     const cuda::ForceFault clean_fault{};
-    ATV_CUDA_CHECK(cudaMalloc(&d.force_fault, sizeof(cuda::ForceFault)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d.force_fault, sizeof(cuda::ForceFault)));
     ATV_CUDA_CHECK(cudaMemcpy(d.force_fault, &clean_fault,
                               sizeof(cuda::ForceFault),
                               cudaMemcpyHostToDevice));
@@ -399,7 +415,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     ATV_CUDA_CHECK(cudaMemset(d.atoms.fx, 0, 3 * cap * sizeof(fixed_t)));
 
     // Box: 3x3 row-major on device (geometry precision)
-    ATV_CUDA_CHECK(cudaMalloc(&d.box, 9 * sizeof(geom_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.box, 9 * sizeof(geom_t)));
     geom_t box_data[9];
     const Mat3& cell = frame.box.cell();
     for (int i = 0; i < 3; ++i)
@@ -450,14 +466,15 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
             const std::size_t ns_n = static_cast<std::size_t>(cap) * 3;
             const std::size_t sp_n =
                 static_cast<std::size_t>(cap) * static_cast<std::size_t>(MS);
-            ATV_CUDA_CHECK(cudaMalloc(&d.atoms.nspecial, ns_n * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.nspecial,
+                                                    ns_n * sizeof(int)));
             ATV_CUDA_CHECK(cudaMemset(d.atoms.nspecial, 0, ns_n * sizeof(int)));
             ATV_CUDA_CHECK(
                 cudaMemcpy(d.atoms.nspecial, frame.span(kAtom_nspecial).data(),
                            static_cast<std::size_t>(n) * 3 * sizeof(int),
                            cudaMemcpyHostToDevice));
-            ATV_CUDA_CHECK(
-                cudaMalloc(&d.atoms.special, sp_n * sizeof(std::int64_t)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &d.atoms.special, sp_n * sizeof(std::int64_t)));
             ATV_CUDA_CHECK(
                 cudaMemset(d.atoms.special, 0, sp_n * sizeof(std::int64_t)));
             copy_h2d(d.atoms.special, frame.span(kAtom_special).data(),
@@ -679,7 +696,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
             p = nullptr; // stride 0 (bonded-free): no wide array to allocate
             return;
         }
-        cudaMalloc(&p, rows * sizeof(int));
+        ATV::cuda::device_malloc(&p, rows * sizeof(int));
         cudaMemset(p, 0, rows * sizeof(int));
     };
     auto alloc_t = [](std::int64_t*& p, std::size_t rows) {
@@ -687,7 +704,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {
             p = nullptr;
             return;
         }
-        cudaMalloc(&p, rows * sizeof(std::int64_t));
+        ATV::cuda::device_malloc(&p, rows * sizeof(std::int64_t));
         cudaMemset(p, 0, rows * sizeof(std::int64_t));
     };
     // Allocate to capacity (+ zero) so ghost/headroom rows are inert (num_*=0)

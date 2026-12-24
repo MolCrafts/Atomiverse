@@ -3,6 +3,7 @@
 ///
 /// Twin of `cpu::gpw::internal::collocate_density_k`. All scientific loops
 /// over grid points run on device — no host loop over g in the hot path.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_collocate.cuh"
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -73,8 +74,9 @@ KpointBasisDevice::KpointBasisDevice(
             throw std::invalid_argument(
                 "GPW device Bloch table requires dense AO values");
     static_assert(sizeof(std::complex<double>) == sizeof(double2));
-    check_cuda(cudaMalloc(&values_, stride * nk_ * sizeof(double2)),
-               "malloc Bloch AO table");
+    check_cuda(
+        ATV::cuda::device_malloc(&values_, stride * nk_ * sizeof(double2)),
+        "malloc Bloch AO table");
     try {
         for (int ik = 0; ik < nk_; ++ik) {
             const auto index = static_cast<std::size_t>(ik);
@@ -101,7 +103,8 @@ void KpointCollocateDevice::build(const KpointBasisDevice& basis) {
     npts_ = basis.npts();
     d_chi_ = basis.data();
     const auto np = static_cast<std::size_t>(nb_) * nb_;
-    check_cuda(cudaMalloc(&d_P_, np * sizeof(double2)), "malloc d_P");
+    check_cuda(ATV::cuda::device_malloc(&d_P_, np * sizeof(double2)),
+               "malloc d_P");
     built_ = true;
 }
 

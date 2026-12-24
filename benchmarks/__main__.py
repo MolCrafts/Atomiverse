@@ -111,6 +111,12 @@ def harness_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--device", type=int, default=0)
 
 
+def source_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--source-manifest", type=Path,
+                        help="verified source identity of a transported snapshot (--cluster passes "
+                             "the one atv_devbox.py sync wrote)")
+
+
 def remote_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cluster", help="run on this devbox (atv_devbox.py name or molq cluster)")
     parser.add_argument("--remote-python", default=None,
@@ -133,6 +139,7 @@ def perf_parsers(sub) -> None:
     run.add_argument("--warmup", type=int, default=1)
     run.add_argument("--timing", choices=("off", "components", "scopes", "trace"), default="off")
     run.add_argument("--out", type=Path, required=True)
+    source_options(run)
     remote_options(run)
     cmp = perf.add_parser("compare", help="verdicts for two perf run outputs (files or directories)")
     cmp.add_argument("a", type=Path)
@@ -150,6 +157,7 @@ def perf_parsers(sub) -> None:
     ab.add_argument("--threshold", type=float)
     ab.add_argument("--floor-seconds", type=float)
     ab.add_argument("--out", type=Path, required=True)
+    source_options(ab)
     remote_options(ab)
 
 
@@ -208,14 +216,16 @@ def perf_command(args: argparse.Namespace) -> int:
     if args.perf_command == "run":
         binary = perf.harness_binary(args.build_dir, args.binary)
         code, results = perf.perf_run(binary, args.case, args.variant, args.out, root=ROOT,
-                                      timing=args.timing, **options)
+                                      timing=args.timing, source_manifest=args.source_manifest,
+                                      **options)
         print(perf.results_table(results), end="")
         print(f"Results: {args.out.resolve()}")
         return code
     comparison = perf.perf_ab(perf.harness_binary(None, args.binary_a),
                               perf.harness_binary(None, args.binary_b), args.case, args.variant,
                               args.out, rounds=args.rounds, root=ROOT, threshold=args.threshold,
-                              floor_seconds=args.floor_seconds, **options)
+                              floor_seconds=args.floor_seconds,
+                              source_manifest=args.source_manifest, **options)
     print(perf.comparison_table(comparison), end="")
     return 0
 

@@ -1,6 +1,7 @@
 /// @file cuda/gpw/internal/kpoint_diis_eigen.cu
 /// @brief Device multi-k Pulay DIIS + cuSOLVER complex Hermitian eigen.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_diis_eigen.cuh"
 
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
@@ -198,37 +199,50 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
 
     for (int ik = 0; ik < nk; ++ik) {
         const size_t i = static_cast<size_t>(ik);
-        check_cuda(cudaMalloc(&d_S_[i], nn * sizeof(Cplx)), "malloc S");
-        check_cuda(cudaMalloc(&d_X_[i], nm * sizeof(Cplx)), "malloc X");
-        check_cuda(cudaMalloc(&d_P_[i], nn * sizeof(Cplx)), "malloc P");
-        check_cuda(cudaMalloc(&d_H_[i], nn * sizeof(Cplx)), "malloc H");
-        check_cuda(cudaMalloc(&d_C_[i], nm * sizeof(Cplx)), "malloc C");
-        check_cuda(cudaMalloc(&d_Cp_[i], mm * sizeof(Cplx)), "malloc Cp");
-        check_cuda(cudaMalloc(&d_err_[i], mm * sizeof(Cplx)), "malloc err");
-        check_cuda(
-            cudaMalloc(&d_eig_[i], static_cast<size_t>(max_m) * sizeof(double)),
-            "malloc eig");
+        check_cuda(ATV::cuda::device_malloc(&d_S_[i], nn * sizeof(Cplx)),
+                   "malloc S");
+        check_cuda(ATV::cuda::device_malloc(&d_X_[i], nm * sizeof(Cplx)),
+                   "malloc X");
+        check_cuda(ATV::cuda::device_malloc(&d_P_[i], nn * sizeof(Cplx)),
+                   "malloc P");
+        check_cuda(ATV::cuda::device_malloc(&d_H_[i], nn * sizeof(Cplx)),
+                   "malloc H");
+        check_cuda(ATV::cuda::device_malloc(&d_C_[i], nm * sizeof(Cplx)),
+                   "malloc C");
+        check_cuda(ATV::cuda::device_malloc(&d_Cp_[i], mm * sizeof(Cplx)),
+                   "malloc Cp");
+        check_cuda(ATV::cuda::device_malloc(&d_err_[i], mm * sizeof(Cplx)),
+                   "malloc err");
+        check_cuda(ATV::cuda::device_malloc(
+                       &d_eig_[i], static_cast<size_t>(max_m) * sizeof(double)),
+                   "malloc eig");
         check_cuda(cudaMemsetAsync(d_X_[i], 0, nm * sizeof(Cplx), stream_),
                    "zero X");
         check_cuda(cudaMemsetAsync(d_err_[i], 0, mm * sizeof(Cplx), stream_),
                    "zero err");
     }
 
-    check_cuda(cudaMalloc(&d_t1_, scratch * sizeof(Cplx)), "malloc t1");
-    check_cuda(cudaMalloc(&d_t2_, scratch * sizeof(Cplx)), "malloc t2");
-    check_cuda(cudaMalloc(&d_t3_, nn * sizeof(Cplx)), "malloc t3");
-    check_cuda(cudaMalloc(&d_info_, sizeof(int)), "malloc info");
+    check_cuda(ATV::cuda::device_malloc(&d_t1_, scratch * sizeof(Cplx)),
+               "malloc t1");
+    check_cuda(ATV::cuda::device_malloc(&d_t2_, scratch * sizeof(Cplx)),
+               "malloc t2");
+    check_cuda(ATV::cuda::device_malloc(&d_t3_, nn * sizeof(Cplx)),
+               "malloc t3");
+    check_cuda(ATV::cuda::device_malloc(&d_info_, sizeof(int)), "malloc info");
 
     if (use_diis_) {
         const size_t h_bytes = static_cast<size_t>(max_vectors_)
                                * static_cast<size_t>(nk) * nn * sizeof(Cplx);
         const size_t e_bytes = static_cast<size_t>(max_vectors_)
                                * static_cast<size_t>(nk) * mm * sizeof(Cplx);
-        check_cuda(cudaMalloc(&d_H_hist_, h_bytes), "malloc H_hist");
-        check_cuda(cudaMalloc(&d_e_hist_, e_bytes), "malloc e_hist");
-        check_cuda(cudaMalloc(&d_c_, static_cast<size_t>(max_vectors_)
-                                         * sizeof(double)),
-                   "malloc c");
+        check_cuda(ATV::cuda::device_malloc(&d_H_hist_, h_bytes),
+                   "malloc H_hist");
+        check_cuda(ATV::cuda::device_malloc(&d_e_hist_, e_bytes),
+                   "malloc e_hist");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_c_, static_cast<size_t>(max_vectors_)
+                                                * sizeof(double)),
+            "malloc c");
         check_cuda(cudaMemsetAsync(d_H_hist_, 0, h_bytes, stream_),
                    "zero H_hist");
         check_cuda(cudaMemsetAsync(d_e_hist_, 0, e_bytes, stream_),
@@ -254,9 +268,9 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
                        max_m, as_z(d_Cp_[0]), max_m, d_eig_[0], &lwork),
                    "zheevd_bufferSize");
     sy_lwork_ = lwork;
-    check_cuda(
-        cudaMalloc(&d_sy_work_, static_cast<size_t>(sy_lwork_) * sizeof(Cplx)),
-        "malloc zheevd work");
+    check_cuda(ATV::cuda::device_malloc(
+                   &d_sy_work_, static_cast<size_t>(sy_lwork_) * sizeof(Cplx)),
+               "malloc zheevd work");
 
     built_ = true;
 }

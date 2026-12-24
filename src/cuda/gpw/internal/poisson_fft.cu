@@ -4,6 +4,7 @@
 /// Mirrors `cpu::gpw::solve_poisson` (FFTW r2c last-axis Hermitian). All
 /// scientific loops are device kernels — no host loops over grid points.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
 
 #include <cmath>
@@ -133,13 +134,15 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
                     "cufftPlan3d Z2D");
         check_cufft(cufftSetStream(r2c_, stream_), "cufftSetStream r2c");
         check_cufft(cufftSetStream(c2r_, stream_), "cufftSetStream c2r");
-        check_cuda(cudaMalloc(&d_cbuf_, static_cast<size_t>(ncplx_)
-                                            * sizeof(cufftDoubleComplex)),
+        check_cuda(ATV::cuda::device_malloc(&d_cbuf_,
+                                            static_cast<size_t>(ncplx_)
+                                                * sizeof(cufftDoubleComplex)),
                    "cudaMalloc cbuf");
-        check_cuda(cudaMalloc(&d_c_scratch_, static_cast<size_t>(ncplx_)
-                                                 * sizeof(cufftDoubleComplex)),
+        check_cuda(ATV::cuda::device_malloc(&d_c_scratch_,
+                                            static_cast<size_t>(ncplx_)
+                                                * sizeof(cufftDoubleComplex)),
                    "cudaMalloc c_scratch");
-        check_cuda(cudaMalloc(&d_e_scratch_, sizeof(double)),
+        check_cuda(ATV::cuda::device_malloc(&d_e_scratch_, sizeof(double)),
                    "cudaMalloc e_scratch");
     } catch (...) {
         if (r2c_)

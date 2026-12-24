@@ -8,7 +8,8 @@
 ///        resolution window,
 ///        initial forces (`prepare_run`), and the LAMMPS Verlet / linear
 ///        communication around the force slot (`step`, `step_stage`,
-///        `run_stage`, `step_plan`) on `ctx.md.comm`.
+///        `run_stage`, `step_plan`) on `ctx.md.comm`, and the profile sites
+///        a nested plan records (`step_plan`).
 ///
 /// Most tests drive a raw Runtime over a hand-built Plan. Where a test runs
 /// a preset (`MD`) or a bare `Driver<>` subclass, the preset is only the
@@ -1669,6 +1670,45 @@ TEST(Runtime, RunStageReentersNestedDriverNode) {
            "(calls stayed at the step value) — Runtime::run_slot_ skips "
            "driver ops, so every line-search trial and every per-replica "
            "force pass evaluates a zeroed frame";
+}
+
+/// A nested electronic plan records its own sites, inside the parent op that
+/// dispatched it, as the CUDA backend does.
+TEST(Runtime, StepPlanRecordsNestedElectronicSites) {
+    cpu::Frame frame = two_atoms();
+    MethodLoop method;
+    Hook fock;
+    fock.label = "fock_probe";
+    method.on(scf::Phase::fock).add_ref(fock);
+    ReplayableLoop outer;
+    outer.on(md::Phase::force).add_ref(method, /*order=*/0, /*budget=*/3);
+    outer.build();
+    outer.enable_profiling(ProfileLevel::components);
+    outer.begin(frame);
+    outer.one_step(0);
+    outer.one_step(1);
+    outer.finish();
+    const Profile& profile = outer.profile();
+    std::uint64_t nested = 0, inner = 0;
+    double nested_s = 0, inner_s = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const auto id = static_cast<SiteId>(i);
+        const ProfileKey key = profile.key(id);
+        if (key.component == "nested_driver") {
+            nested += profile.stat(id).calls;
+            nested_s += profile.stat(id).total_s;
+        }
+        if (key.path() == "scf/fock/fock_probe") {
+            inner += profile.stat(id).calls;
+            inner_s += profile.stat(id).total_s;
+        }
+    }
+    // Two production steps (the initial force setup is outside the profile),
+    // three nested iterations each.
+    EXPECT_EQ(nested, 2u);
+    EXPECT_EQ(inner, 6u);
+    EXPECT_LE(inner_s, nested_s); // the parent op is inclusive
+    EXPECT_EQ(fock.n_launch, 9);  // and the setup pass ran its 3 untimed
 }
 
 TEST(Runtime, RunStageRestoresResolutionWindowOnException) {

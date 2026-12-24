@@ -7,6 +7,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_density.cuh"
 
 #include "cublas_dispatch.cuh"
@@ -63,7 +64,8 @@ void rebuild_spin(cublasHandle_t handle, cudaStream_t stream, int n, int n_occ,
 
 void UHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
-    cudaMalloc(&d_HplusF_, static_cast<size_t>(ws.n * ws.n) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_HplusF_,
+                             static_cast<size_t>(ws.n * ws.n) * sizeof(prec_t));
     cublasHandle_t handle;
     cublasCreate(&handle);
     cublasSetStream(handle, stream);

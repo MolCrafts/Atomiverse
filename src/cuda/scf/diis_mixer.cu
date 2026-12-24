@@ -5,6 +5,7 @@
 /// level shift stay on device. cuBLAS owns dense contractions; cuSOLVER owns
 /// pivoted LU. Build reserves all scratch; step transfers no scientific data.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/diis_mixer.cuh"
 
 #include "atomiverse/cuda/linalg/pulay.cuh"
@@ -77,23 +78,24 @@ void DIISMixer::build(const SolverContext& ctx, SCFWorkspace& ws) {
                              * static_cast<size_t>(max_vectors_)
                              * sizeof(prec_t);
     try {
-        ATV_CUDA_CHECK(cudaMalloc(&d_F_hist_, mat_bytes));
-        ATV_CUDA_CHECK(cudaMalloc(&d_e_hist_, mat_bytes));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_err_, static_cast<size_t>(nn) * sizeof(prec_t)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_temp1_, static_cast<size_t>(nn) * sizeof(prec_t)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_temp2_, static_cast<size_t>(nn) * sizeof(prec_t)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_B_, static_cast<size_t>(max_vectors_)
-                                             * max_vectors_ * sizeof(prec_t)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_pulay_, static_cast<size_t>(dim) * dim
-                                                 * sizeof(prec_t)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_c_, static_cast<size_t>(dim) * sizeof(prec_t)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_pivots_, static_cast<size_t>(dim) * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMalloc(&d_info_, 2 * sizeof(int)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_F_hist_, mat_bytes));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_e_hist_, mat_bytes));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_err_, static_cast<size_t>(nn)
+                                                             * sizeof(prec_t)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_temp1_, static_cast<size_t>(nn) * sizeof(prec_t)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_temp2_, static_cast<size_t>(nn) * sizeof(prec_t)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_B_,
+            static_cast<size_t>(max_vectors_) * max_vectors_ * sizeof(prec_t)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_pulay_, static_cast<size_t>(dim) * dim * sizeof(prec_t)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_c_, static_cast<size_t>(dim)
+                                                           * sizeof(prec_t)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_pivots_, static_cast<size_t>(dim) * sizeof(int)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_info_, 2 * sizeof(int)));
         ATV_CUDA_CHECK(cudaMemsetAsync(d_F_hist_, 0, mat_bytes, stream));
         ATV_CUDA_CHECK(cudaMemsetAsync(d_e_hist_, 0, mat_bytes, stream));
 
@@ -116,7 +118,7 @@ void DIISMixer::build(const SolverContext& ctx, SCFWorkspace& ws) {
                 lwork = required;
         }
         if (lwork > 0)
-            ATV_CUDA_CHECK(cudaMalloc(
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &d_solver_work_, static_cast<size_t>(lwork) * sizeof(prec_t)));
         hist_count_ = 0;
         hist_start_ = 0;

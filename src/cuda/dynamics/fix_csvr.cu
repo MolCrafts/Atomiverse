@@ -7,6 +7,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
@@ -243,11 +244,13 @@ void FixCSVR::build(const BuildContext& ctx) {
         n_dof_ = ATV::md::csvr_group_dof(n_group, n_con);
     }
 
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_state, sizeof(DeviceState)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&state_->d_state, sizeof(DeviceState)));
     ATV_CUDA_CHECK(cudaMemset(state_->d_state, 0, sizeof(DeviceState)));
     state_->n_member = static_cast<int>(member_.size());
     if (!member_.empty()) {
-        ATV_CUDA_CHECK(cudaMalloc(&state_->d_member, member_.size()));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&state_->d_member, member_.size()));
         ATV_CUDA_CHECK(cudaMemcpy(state_->d_member, member_.data(),
                                   member_.size(), cudaMemcpyHostToDevice));
     }

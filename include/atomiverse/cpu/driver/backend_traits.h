@@ -137,7 +137,13 @@ struct backend_traits<cpu::device_tag> {
                     saved_forces && ctx.forces_requested;
                 ctx.runtime.exec.stress_requested =
                     saved_stress && ctx.stress_requested;
-                node->run_nested_erased(ctx.runtime, ctx.frame, budget);
+                const int iterations =
+                    node->run_nested_erased(ctx.runtime, ctx.frame, budget);
+                // The nested loop's iterations (SCF cycles of an electronic
+                // node) on this slot's site, the one running now.
+                if (Profile* profile = ctx.runtime.profile)
+                    profile->add(profile->active(), Metric::iterations,
+                                 static_cast<std::uint64_t>(iterations));
             }
             void destroy(const cpu::DestroyContext& ctx) override {
                 node->destroy_on(require_runtime(ctx.runtime, "destroy"));

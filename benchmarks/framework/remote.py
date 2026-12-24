@@ -1,7 +1,7 @@
 """Run a benchmark command on a GPU devbox through tools/devbox/atv_devbox.py.
 
 `--cluster NAME` on `perf list|run|ab` and `profile nsys|ncu` reuses the devbox
-tool instead of duplicating it: (1) `sync` mirrors this checkout, (2) `run
+tool instead of duplicating it: (1) `sync` mirrors this checkout and its source manifest, (2) `run
 --gpu-lock` executes the same benchmark command in the synced tree under the
 devbox's GPU lock (two timing runs never share a GPU), (3) `pull` copies the
 output directory back to the same relative path here. NAME is the devbox
@@ -19,6 +19,10 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 DEVBOX = ROOT / "tools" / "devbox" / "atv_devbox.py"
 REMOTE_PYTHON = os.environ.get("ATV_REMOTE_PYTHON", "/opt/atv-venv/bin/python")
+# The source identity `atv_devbox.py sync` places beside the synced tree, as
+# seen from its working directory: a synced linked worktree has no git, so
+# the remote verifies its files against this manifest instead.
+SOURCE_MANIFEST = "../Atomiverse.source.json"
 
 
 def devbox_name(cluster: str) -> str:
@@ -65,6 +69,8 @@ def plan(cluster: str, argv: list[str], out: str | Path | None, *, timeout: int,
     if rel is not None:  # the remote writes to the same repository-relative path
         args = [f"--out={rel}" if a.startswith("--out=") else a for a in args]
         args = [rel if i and args[i - 1] == "--out" else a for i, a in enumerate(args)]
+    if args[:2] in (["perf", "run"], ["perf", "ab"]):
+        args += ["--source-manifest", SOURCE_MANIFEST]
     remote = shlex.join([python, "-m", "benchmarks", *args])
     steps = [devbox("sync", name),
              devbox("run", name, "--gpu-lock", "--timeout", str(timeout), "--", remote)]

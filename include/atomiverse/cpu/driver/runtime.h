@@ -388,6 +388,22 @@ class Runtime {
     /// the hot `step()` loop never asks a component for its name or
     /// category (`name()` returns a string by value).
     std::vector<std::vector<SiteId>> op_handle_;
+    /// Profile sites of one nested non-physical plan (an electronic loop
+    /// dispatched through `step_plan`), per slot and op, with the component
+    /// each was registered for: registered on the plan's first dispatch and
+    /// re-registered only for an op whose component changed (a mount, or a
+    /// new plan at a reused address). `ScopedPlan` lends `handles` to
+    /// `op_handle_` while the plan is active.
+    struct NestedSites {
+        const Plan<cpu::Component>* plan = nullptr;
+        std::vector<std::vector<const cpu::Component*>> components;
+        std::vector<std::vector<SiteId>> handles;
+    };
+    /// Heap-held: an active `ScopedPlan` points at its entry while a deeper
+    /// nested plan may append another.
+    std::vector<std::unique_ptr<NestedSites>> nested_sites_;
+    /// The sites of nested plan `plan`, registered or refreshed.
+    NestedSites& nested_sites_for_(const Plan<cpu::Component>& plan);
 
     /// Runtime-level comm timing handles (forward / exchange / borders /
     /// reverse). LAMMPS's `Comm` section covers exactly these calls; they
@@ -452,6 +468,7 @@ class Runtime::ScopedPlan {
     DynamicsServices saved_md_;
     VerletComm saved_verlet_;
     std::vector<std::vector<SiteId>> saved_handles_;
+    NestedSites* nested_ = nullptr; ///< sites lent to `op_handle_`, or null
     std::vector<StageSlot<cpu::Component>> saved_force_bindings_;
     bool saved_contracts_, saved_setup_, saved_forces_;
     bool changed_, physical_;

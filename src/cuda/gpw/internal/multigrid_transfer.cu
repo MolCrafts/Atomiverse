@@ -6,6 +6,7 @@
 /// frequency with Nyquist half/half split, prolong spectral scale Nf/Nc,
 /// both paths inverse-normalize by 1/Nf.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 
 #include <cmath>
@@ -220,12 +221,14 @@ MultigridTransferDevice::MultigridTransferDevice(
             check_cufft(cufftSetStream(bwd_f_, stream_),
                         "cufftSetStream bwd_f");
         }
-        check_cuda(cudaMalloc(&d_c_c_, static_cast<size_t>(ntot_c_)
-                                           * sizeof(cufftDoubleComplex)),
-                   "malloc coarse cplx");
-        check_cuda(cudaMalloc(&d_c_f_, static_cast<size_t>(ntot_f_)
-                                           * sizeof(cufftDoubleComplex)),
-                   "malloc fine cplx");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_c_c_, static_cast<size_t>(ntot_c_)
+                                                  * sizeof(cufftDoubleComplex)),
+            "malloc coarse cplx");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_c_f_, static_cast<size_t>(ntot_f_)
+                                                  * sizeof(cufftDoubleComplex)),
+            "malloc fine cplx");
     } catch (...) {
         if (fwd_c_)
             cufftDestroy(fwd_c_);

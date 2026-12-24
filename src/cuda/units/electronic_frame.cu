@@ -1,3 +1,4 @@
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
@@ -112,7 +113,7 @@ struct ElectronicFrame::Storage {
     template <class T>
     T* allocate(std::size_t count) {
         T* p = nullptr;
-        ATV_CUDA_CHECK(cudaMalloc(&p, count * sizeof(T)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, count * sizeof(T)));
         allocations.push_back(p);
         return p;
     }

@@ -594,9 +594,10 @@ def run_harness(binary: Path, case: str, variant: str, *, size: int | None = Non
     return proc.returncode, results, proc.stdout + proc.stderr
 
 
-def source_identity(root: Path) -> dict:
-    """Commit, dirty state and tree digest of the checkout (not the per-file map)."""
-    info = source_info(root)
+def source_identity(root: Path, manifest: Path | None = None) -> dict:
+    """Commit, dirty state and tree digest of the checkout (not the per-file map);
+    a transported snapshot is verified against its `manifest` instead of git."""
+    info = source_info(root, manifest)
     return {k: info[k] for k in ("commit", "dirty", "diff_sha256", "tree_sha256")}
 
 
@@ -630,9 +631,9 @@ def selected(binary: Path, case: str, variant: str | None) -> list[tuple[dict, s
 
 
 def perf_run(binary: Path, case: str, variant: str | None, out: Path, *, root: Path,
-             **options) -> tuple[int, list[PerfResult]]:
+             source_manifest: Path | None = None, **options) -> tuple[int, list[PerfResult]]:
     code, results = 0, []
-    source = source_identity(root)
+    source = source_identity(root, source_manifest)
     for desc, v in selected(binary, case, variant):
         rc, rs, log = run_harness(binary, desc["id"], v, backend=desc["backend"], source=source,
                                   artifacts=out / "artifacts", **options)
@@ -669,7 +670,8 @@ def merge(rounds: list[PerfResult]) -> PerfResult:
 
 def perf_ab(binary_a: Path, binary_b: Path, case: str, variant: str | None, out: Path, *,
             rounds: int, root: Path, threshold: float | None = None,
-            floor_seconds: float | None = None, **options) -> PerfComparison:
+            floor_seconds: float | None = None, source_manifest: Path | None = None,
+            **options) -> PerfComparison:
     """Interleave A and B (ABBA order) on one device; pool each side's samples."""
     if rounds < 1:
         raise ValueError("--rounds must be positive")
@@ -677,7 +679,7 @@ def perf_ab(binary_a: Path, binary_b: Path, case: str, variant: str | None, out:
     if [(c["id"], v) for c, v in jobs_a] != [(c["id"], v) for c, v in jobs_b]:
         raise ValueError("binaries A and B register different cases or variants")
     rows = []
-    source = source_identity(root)
+    source = source_identity(root, source_manifest)
     for desc, v in jobs_a:
         sides: dict[str, list[PerfResult]] = {"a": [], "b": []}
         for k in range(rounds):

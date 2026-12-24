@@ -14,6 +14,7 @@
 /// enqueues kernels (iron law 10). The flow struct is read through a device
 /// pointer, so its cell is the one the device last wrote.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 
 #include "atomiverse/core/sllod_flow.h"
@@ -469,10 +470,11 @@ void NvtSllod::build(const BuildContext& ctx) {
                                     ctx.runtime.units.boltzmann_constant() * T_,
                                     tau_);
     state_->mass0 = chain[2 * tchain_];
-    ATV_CUDA_CHECK(cudaMalloc(&state_->device, sizeof(Device)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->device, sizeof(Device)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->device, &host, sizeof(Device),
                               cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMalloc(&state_->chain, chain.size() * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->chain,
+                                            chain.size() * sizeof(double)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->chain, chain.data(),
                               chain.size() * sizeof(double),
                               cudaMemcpyHostToDevice));

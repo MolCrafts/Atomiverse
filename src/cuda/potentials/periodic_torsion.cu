@@ -2,6 +2,7 @@
 /// @brief The table-driven periodic torsion kernel (charmm / fourier / cvff).
 
 #include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -118,7 +119,7 @@ template <class T>
 T* upload(const std::vector<T>& host) {
     T* device = nullptr;
     const std::size_t bytes = std::max<std::size_t>(1, host.size()) * sizeof(T);
-    ATV_CUDA_CHECK(cudaMalloc(&device, bytes));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, bytes));
     if (!host.empty())
         ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
                                   cudaMemcpyHostToDevice));

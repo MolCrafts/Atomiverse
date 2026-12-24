@@ -2,6 +2,7 @@
 /// @brief cuFFT wrapper implementation — CUDA mirror of the FFTW3 plane-wave
 ///        FFT. Built only with ATV_BUILD_PW && ATV_BUILD_CUDA.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/fft.cuh"
 #include <stdexcept>
 #include <string>
@@ -40,8 +41,9 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz, cudaStream_t stream)
                     "cufftPlan3d Z2D");
         check_cufft(cufftPlan3d(&c2c_, nz, ny, nx, CUFFT_Z2Z),
                     "cufftPlan3d Z2Z");
-        check_cuda(cudaMalloc(&d_cbuf_, static_cast<size_t>(nc_)
-                                            * sizeof(cufftDoubleComplex)),
+        check_cuda(ATV::cuda::device_malloc(&d_cbuf_,
+                                            static_cast<size_t>(nc_)
+                                                * sizeof(cufftDoubleComplex)),
                    "cudaMalloc scratch");
     } catch (...) {
         if (r2c_)

@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -57,7 +58,8 @@ void Backend::init() {
     release_fault_ring_();
     ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     if (!device_step_)
-        ATV_CUDA_CHECK(cudaMalloc(&device_step_, sizeof(long long)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&device_step_, sizeof(long long)));
     context_.device_step = device_step_;
     device_step_next_ = -1;
     for (int i = 0; i < kFaultRing; ++i)
@@ -114,6 +116,7 @@ void Backend::observe_fault_(BigInt step_idx) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(&fault_ring_[slot],
                                    &frame_.force_fault->kinds, sizeof(unsigned),
                                    cudaMemcpyDeviceToHost, stream));
+    profile_.add(fault_site_, Metric::bytes_d2h, sizeof(unsigned));
     ATV_CUDA_CHECK(cudaEventRecord(fault_ready_[slot], stream));
     fault_pending_[slot] = true;
 }
@@ -221,7 +224,7 @@ void Backend::materialize(const cpu::Frame& frame) {
     if (general_cell_)
         box.ortho = false; // see Component::tilts_box
     Box* resident = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&resident, sizeof(Box)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&resident, sizeof(Box)));
     // Zeroed cache: the first publish is a cell change (revision 1).
     ATV_CUDA_CHECK(cudaMemset(resident, 0, sizeof(Box)));
     box.resident = resident;
@@ -247,7 +250,16 @@ void Backend::load(const Plan<Component>& plan) {
     nvtx_build_ = nvtx::register_string(node + "/build");
     nvtx_retrieve_ = nvtx::register_string(node + "/retrieve");
     nvtx_step_ = nvtx::register_string(node + "/step");
-    forget_graphs_();
+    fault_site_ = profile_.register_site(
+        ProfileKey{node, "runtime", ProfileCategory::other, "fault_poll", ""});
+    // Captured step graphs stay valid across a reload: a segment is keyed by
+    // what it bakes (component identity and graph epoch, phase, evaluation
+    // flags, rRESPA level, builtins), so a plan with the same bindings --
+    // every continued `run()` reloads its rebuilt Plan -- replays the
+    // graphs it captured before, and a changed plan captures under new keys.
+    // The one baked input a reload can change outside those keys is the
+    // by-value cell shape (`host_box.ortho`), checked below.
+    const bool was_ortho = context_.host_box.ortho;
     // MD evaluates energy/virial only on steps a consumer asked for (LAMMPS
     // Integrate::ev_setup). Other plans keep their inherited requests.
     demands_.clear();
@@ -262,6 +274,8 @@ void Backend::load(const Plan<Component>& plan) {
         general_cell_ |= component->tilts_box();
     if (general_cell_)
         context_.host_box.ortho = false;
+    if (context_.host_box.ortho != was_ortho)
+        forget_graphs_();
     report_step_ = -1;
     if (gate_evaluation_)
         for (auto* component : plan.components()) {
@@ -304,9 +318,34 @@ void Backend::build_plan(const Plan<Component>& plan) {
     evaluation_.reserve(plan.components().size());
     BuildContext build{context_, frame_};
     DestroyContext destroy{context_, frame_};
+    PlanSites& sites = sites_for_(plan);
     lifecycle_.build(
-        plan, [&](Component& c) { c.build(build); },
+        plan,
+        [&](Component& c) {
+            // The component's device allocations (a nested driver slot's
+            // include its plan's) on its site.
+            const SiteId site = site_of_component_(sites, plan, c);
+            AllocationTally tally;
+            {
+                const AllocationScope scope(tally);
+                c.build(build);
+            }
+            profile_.add(site, Metric::allocations, tally.count);
+            profile_.add(site, Metric::allocation_bytes, tally.bytes);
+        },
         [&](Component& c) { c.destroy(destroy); });
+}
+
+SiteId Backend::site_of_component_(PlanSites& sites,
+                                   const Plan<Component>& plan,
+                                   const Component& component) {
+    for (int s = 0; s < static_cast<int>(plan.slots.size()); ++s) {
+        const auto& ops = plan.slots[static_cast<std::size_t>(s)].ops;
+        for (std::size_t o = 0; o < ops.size(); ++o)
+            if (ops[o].component == &component)
+                return site_of_(sites, plan, s, o);
+    }
+    return kNoSite; // lifecycle-only (a criterion): no site
 }
 
 void Backend::destroy_plan(const Plan<Component>& plan) {
@@ -929,8 +968,8 @@ void Backend::compile_respa_() {
     const std::size_t nf = respa_levels_ * respa_rows_;
     const std::size_t ne =
         static_cast<std::size_t>(respa_levels_) * kRespaScalars;
-    ATV_CUDA_CHECK(cudaMalloc(&respa_f_, nf * sizeof(fixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&respa_e_, ne * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&respa_f_, nf * sizeof(fixed_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&respa_e_, ne * sizeof(double)));
     const auto stream = static_cast<cudaStream_t>(context_.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(respa_f_, 0, nf * sizeof(fixed_t), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(respa_e_, 0, ne * sizeof(double), stream));

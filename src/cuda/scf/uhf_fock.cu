@@ -7,6 +7,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_fock.cuh"
 
 #include "atomiverse/core/gto.h"
@@ -146,14 +147,14 @@ __global__ void uhf_build_fock_kernel(prec_t* __restrict__ Fa,
 void alloc_spin_mats(UhfBeta& b, int n, cudaStream_t stream) {
     const int nn = n * n;
     const size_t bytes = static_cast<size_t>(nn) * sizeof(prec_t);
-    cudaMalloc(&b.H, bytes);
-    cudaMalloc(&b.P, bytes);
-    cudaMalloc(&b.P_old, bytes);
-    cudaMalloc(&b.C, bytes);
-    cudaMalloc(&b.C_prime, bytes);
-    cudaMalloc(&b.eig, static_cast<size_t>(n) * sizeof(prec_t));
-    cudaMalloc(&b.work, bytes);
-    cudaMalloc(&b.F_prime, bytes);
+    ATV::cuda::device_malloc(&b.H, bytes);
+    ATV::cuda::device_malloc(&b.P, bytes);
+    ATV::cuda::device_malloc(&b.P_old, bytes);
+    ATV::cuda::device_malloc(&b.C, bytes);
+    ATV::cuda::device_malloc(&b.C_prime, bytes);
+    ATV::cuda::device_malloc(&b.eig, static_cast<size_t>(n) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&b.work, bytes);
+    ATV::cuda::device_malloc(&b.F_prime, bytes);
     cudaMemsetAsync(b.P, 0, bytes, stream);
     cudaMemsetAsync(b.P_old, 0, bytes, stream);
     cudaMemsetAsync(b.C_prime, 0, bytes, stream);
@@ -262,17 +263,17 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         }
     }
 
-    cudaMalloc(&ws.d_shell_alpha, nflat * sizeof(prec_t));
-    cudaMalloc(&ws.d_shell_coeff, nflat * sizeof(prec_t));
-    cudaMalloc(&ws.d_shell_center, n_shells * 3 * sizeof(prec_t));
-    cudaMalloc(&ws.d_atom_Z, natm * sizeof(int));
-    cudaMalloc(&ws.d_atom_pos, natm * 3 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.d_shell_alpha, nflat * sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.d_shell_coeff, nflat * sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.d_shell_center, n_shells * 3 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.d_atom_Z, natm * sizeof(int));
+    ATV::cuda::device_malloc(&ws.d_atom_pos, natm * 3 * sizeof(prec_t));
     int* d_ao_start = nullptr;
-    cudaMalloc(&ws.d_shell_L, n_shells * sizeof(int));
-    cudaMalloc(&d_ao_start, n_shells * sizeof(int));
-    cudaMalloc(&ws.d_shell_atom, n_shells * sizeof(int));
-    cudaMalloc(&ws.d_ao_shell, n * sizeof(int));
-    cudaMalloc(&ws.d_ao_cart, n * sizeof(int));
+    ATV::cuda::device_malloc(&ws.d_shell_L, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&d_ao_start, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&ws.d_shell_atom, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&ws.d_ao_shell, n * sizeof(int));
+    ATV::cuda::device_malloc(&ws.d_ao_cart, n * sizeof(int));
 
     cudaMemcpyAsync(ws.d_shell_alpha, h_alpha.data(), nflat * sizeof(prec_t),
                     cudaMemcpyHostToDevice, stream);
@@ -303,7 +304,7 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                                       cuda::kDefaultBlock, 0, stream>>>(
         ws.d_shell_center, ws.d_shell_atom, ws.d_atom_pos, n_shells);
 
-    cudaMalloc(&ws.d_V_nuc, sizeof(double));
+    ATV::cuda::device_malloc(&ws.d_V_nuc, sizeof(double));
     cudaMemsetAsync(ws.d_V_nuc, 0, sizeof(double), stream);
     if (natm >= 2) {
         const int npairs = natm * (natm - 1) / 2;
@@ -314,24 +315,24 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ws.V_nuc = 0.0;
 
     const size_t mat_bytes = static_cast<size_t>(nn) * sizeof(prec_t);
-    cudaMalloc(&ws.H, mat_bytes);
-    cudaMalloc(&ws.P, mat_bytes);
-    cudaMalloc(&ws.P_old, mat_bytes);
-    cudaMalloc(&ws.C, mat_bytes);
-    cudaMalloc(&ws.C_prime, mat_bytes);
+    ATV::cuda::device_malloc(&ws.H, mat_bytes);
+    ATV::cuda::device_malloc(&ws.P, mat_bytes);
+    ATV::cuda::device_malloc(&ws.P_old, mat_bytes);
+    ATV::cuda::device_malloc(&ws.C, mat_bytes);
+    ATV::cuda::device_malloc(&ws.C_prime, mat_bytes);
     cudaMemsetAsync(ws.C_prime, 0, mat_bytes, stream);
-    cudaMalloc(&ws.eig, static_cast<size_t>(n) * sizeof(prec_t));
-    cudaMalloc(&ws.work, mat_bytes);
-    cudaMalloc(&ws.Hcore, mat_bytes);
-    cudaMalloc(&ws.S, mat_bytes);
-    cudaMalloc(&ws.X, mat_bytes);
-    cudaMalloc(&ws.F_prime, mat_bytes);
-    cudaMalloc(&ws.ERI, static_cast<size_t>(n4) * sizeof(prec_t));
-    cudaMalloc(&d_temp_, mat_bytes);
-    cudaMalloc(&d_T_, mat_bytes);
-    cudaMalloc(&d_V_, mat_bytes);
-    cudaMalloc(&ws.d_residual, sizeof(prec_t));
-    cudaMalloc(&ws.d_scalar_scratch, 2 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.eig, static_cast<size_t>(n) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.work, mat_bytes);
+    ATV::cuda::device_malloc(&ws.Hcore, mat_bytes);
+    ATV::cuda::device_malloc(&ws.S, mat_bytes);
+    ATV::cuda::device_malloc(&ws.X, mat_bytes);
+    ATV::cuda::device_malloc(&ws.F_prime, mat_bytes);
+    ATV::cuda::device_malloc(&ws.ERI, static_cast<size_t>(n4) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_temp_, mat_bytes);
+    ATV::cuda::device_malloc(&d_T_, mat_bytes);
+    ATV::cuda::device_malloc(&d_V_, mat_bytes);
+    ATV::cuda::device_malloc(&ws.d_residual, sizeof(prec_t));
+    ATV::cuda::device_malloc(&ws.d_scalar_scratch, 2 * sizeof(prec_t));
     {
         int* h_map = nullptr;
         cudaHostAlloc(reinterpret_cast<void**>(&h_map), sizeof(int),
@@ -343,9 +344,9 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         ws.d_converged = static_cast<int*>(d_ptr);
     }
     ws.device_sp_shells = true;
-    cudaMalloc(&ws.d_W, mat_bytes);
-    ATV_CUDA_CHECK(cudaMalloc(&ws.d_gradient, 3 * static_cast<std::size_t>(natm)
-                                                  * sizeof(double)));
+    ATV::cuda::device_malloc(&ws.d_W, mat_bytes);
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &ws.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
     cudaMemsetAsync(ws.P, 0, mat_bytes, stream);
     cudaMemsetAsync(ws.P_old, 0, mat_bytes, stream);
     alloc_spin_mats(beta, n, stream);
@@ -376,14 +377,16 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     cudaMemcpyAsync(ws.X, ws.S, mat_bytes, cudaMemcpyDeviceToDevice, stream);
     int lwork = 0;
     prec_t* d_eigenvalues = nullptr;
-    cudaMalloc(&d_eigenvalues, static_cast<size_t>(n) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_eigenvalues,
+                             static_cast<size_t>(n) * sizeof(prec_t));
     int* d_info = nullptr;
-    cudaMalloc(&d_info, sizeof(int));
+    ATV::cuda::device_malloc(&d_info, sizeof(int));
     detail::syevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR,
                              CUBLAS_FILL_MODE_LOWER, n, ws.X, n, d_eigenvalues,
                              &lwork);
     prec_t* d_work_solver = nullptr;
-    cudaMalloc(&d_work_solver, static_cast<size_t>(lwork) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_work_solver,
+                             static_cast<size_t>(lwork) * sizeof(prec_t));
     detail::syevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
                   ws.X, n, d_eigenvalues, d_work_solver, lwork, d_info);
 

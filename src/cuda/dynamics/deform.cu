@@ -4,6 +4,7 @@
 ///        `remap x`; `src/fix_deform.cpp` FixDeform::init / apply_strain).
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/deform.cuh"
@@ -109,7 +110,8 @@ void Deform::build(const BuildContext&) {
     // Re-arm the activation snapshot: L0 is taken on the next launch, as
     // LAMMPS re-issuing `fix deform` re-snapshots lo_start / hi_start.
     state_->release();
-    ATV_CUDA_CHECK(cudaMalloc(&state_->device, sizeof(DeviceState)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&state_->device, sizeof(DeviceState)));
     const DeviceState zero{};
     ATV_CUDA_CHECK(cudaMemcpy(state_->device, &zero, sizeof(DeviceState),
                               cudaMemcpyHostToDevice));

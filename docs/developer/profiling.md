@@ -113,13 +113,26 @@ A scope is attributed to the component site that is running, so its key is
 events on `ctx.runtime.stream` (see below).
 
 Metrics (`Metric`) are integer counters beside a site's time. Only metrics
-something consumes are filled: CUDA `launches` (host enqueues of a
-component; a graph replay adds none, so `launches < calls` shows the graph
-at work) and `neighbor_rebuilds` (device-decided rebuilds of
-`cuda::NeighborList`, counted on the device). Device counters live in one
-block of `kMaxSites × Metric::kCount` words owned by the event ring
-(`EventRing::counter(metric)` returns the slot of the launch in flight, null
-when not profiling); `retrieve()` folds it into the profile.
+something consumes are filled:
+
+| Metric | Producer |
+| --- | --- |
+| `launches` | CUDA: host enqueues of a component; a graph replay adds none, so `launches < calls` shows the graph at work |
+| `neighbor_rebuilds` | CUDA: device-decided rebuilds of `cuda::NeighborList`, counted on the device |
+| `iterations` | both backends: the iterations a nested loop ran (SCF cycles of an electronic node), on the parent's `nested_driver` site |
+| `bytes_d2h`, `bytes_h2d` | CUDA: host-known asynchronous copies inside the run (`EventRing::count`): the fault-word poll on `<node>/runtime/fault_poll`, the CUDA minimizer's and NDDO criterion's per-iteration metric copies on the running site |
+| `allocations`, `allocation_bytes` | CUDA: device allocations of a component's `build()` (`cuda::device_malloc`, counted by an `AllocationScope` the Backend opens around it); a `nested_driver` site includes its plan's |
+
+Device counters live in one block of `kMaxSites × Metric::kCount` words
+owned by the event ring (`EventRing::counter(metric)` returns the slot of the
+launch in flight, null when not profiling); `retrieve()` folds it into the
+profile. Host-known counters go through `EventRing::count(metric, value)`
+(CUDA) or `Profile::add`: an amount counted while a step segment is captured
+is stored with that graph instance and added on every replay (`arm`), so a
+copy that the step graph replays is counted once per step. Every engine
+device allocation goes through `cuda::device_malloc`
+(`cuda/device/allocation.cuh`); library allocations (CUB temporaries, cuFFT
+plans) are not seen.
 
 ## JSON (`atomiverse.profile/1`)
 
@@ -138,6 +151,18 @@ when not profiling); `retrieve()` folds it into the profile.
 | `trace[]` | `site`, `step`, `t0_ns`, `t1_ns`, `stream` (`trace` level) |
 
 Non-finite numbers serialize as `null`.
+
+## Nested drivers
+
+A nested loop (an SCF node inside an MD step or an `Evaluate`) records its
+own component sites, `<child node>/<phase>/<component>` (`scf/fock/...`),
+into the parent's profile on both backends; the parent's `nested_driver`
+site is inclusive and carries the child's `iterations`. On the CPU the
+child's sites are registered on its plan's first dispatch through
+`Runtime::step_plan` and reused afterwards (`Runtime::NestedSites`), so a
+nested step allocates nothing; a line-search replay of the parent
+(`run_stage`) stays untimed, while a nested driver it re-enters still records
+its own sites.
 
 ## Ranks and the end-of-run table (CPU)
 
@@ -181,6 +206,13 @@ waits on the device:
 The loop wall and step count are closed at `retrieve()`.
 
 ### Graph-mode timing
+
+Step segments are captured once per signature (components and their graph
+epochs, phase, evaluation flags, rRESPA level) and kept across `run()`
+calls: the reload of an unchanged plan at every continued `run()` replays
+them, so a steady run instantiates no graph (`profile nsys --audit
+residency` reports `graph_instantiations_in_loop`). A profiling-level change
+between `off` and timing recaptures once.
 
 Profiling does not turn CUDA graphs off. When a step segment is captured,
 each component launch inside it records two external events

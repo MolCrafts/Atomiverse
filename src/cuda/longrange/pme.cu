@@ -23,6 +23,7 @@
 /// `make_rho` / `fieldforce_ik` at checkout e8c4c278a8 (Copyright (2003)
 /// Sandia Corporation, GPL-2.0-only), through `core/pppm_ik.h`; smooth PME
 /// keeps the one-sided Essmann stencil.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 #include <cmath>
@@ -773,39 +774,40 @@ void KSpacePME::build(const BuildContext& ctx) {
     if (pppm) {
         double gf_b[12] = {};
         longrange::pppm_gf_b_fill(order_, gf_b);
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_gf_b_, std::size_t(order_) * sizeof(double)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_gf_b_, std::size_t(order_) * sizeof(double)));
         ATV_CUDA_CHECK(cudaMemcpy(d_gf_b_, gf_b,
                                   std::size_t(order_) * sizeof(double),
                                   cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMalloc(&d_potential_,
-                                  std::size_t(nhalf_) * sizeof(PmeComplex)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_ik_, 3 * std::size_t(nhalf_) * sizeof(double)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_potential_, std::size_t(nhalf_) * sizeof(PmeComplex)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_ik_, 3 * std::size_t(nhalf_)
+                                                            * sizeof(double)));
     } else {
-        ATV_CUDA_CHECK(cudaMalloc(&d_moduli_, moduli.size() * sizeof(double)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_moduli_, moduli.size() * sizeof(double)));
         ATV_CUDA_CHECK(cudaMemcpy(d_moduli_, moduli.data(),
                                   moduli.size() * sizeof(double),
                                   cudaMemcpyHostToDevice));
     }
-    ATV_CUDA_CHECK(cudaMalloc(&d_tables_, sizeof(PmeTables)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_tables_, sizeof(PmeTables)));
     // Revision ~0 never matches a published Box: the first replay fills them.
     ATV_CUDA_CHECK(cudaMemset(d_tables_, 0xff, sizeof(PmeTables)));
-    ATV_CUDA_CHECK(
-        cudaMalloc(&d_influence_, std::size_t(nhalf_) * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &d_influence_, std::size_t(nhalf_) * sizeof(double)));
     // Virial coefficients are refreshed with the influence table on every
     // cell change, so a later vflag step never reads a stale table.
-    ATV_CUDA_CHECK(
-        cudaMalloc(&d_virial_, 6 * std::size_t(nhalf_) * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_virial_, 6 * std::size_t(nhalf_)
+                                                            * sizeof(double)));
     // PPPM stores three ik fields back to back. The forward density uses
     // only the first batch; the inverse plan transforms all three at once.
     const int field_batch = pppm ? 3 : 1;
-    ATV_CUDA_CHECK(
-        cudaMalloc(&d_grid_, std::size_t(field_batch) * std::size_t(ntot_)
-                                 * sizeof(force_t)));
-    ATV_CUDA_CHECK(
-        cudaMalloc(&d_spectrum_, std::size_t(field_batch) * std::size_t(nhalf_)
-                                     * sizeof(PmeComplex)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_grid_, std::size_t(field_batch)
+                                                          * std::size_t(ntot_)
+                                                          * sizeof(force_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &d_spectrum_,
+        std::size_t(field_batch) * std::size_t(nhalf_) * sizeof(PmeComplex)));
     cufftHandle forward, inverse;
     constexpr cufftType forward_type =
         std::is_same_v<PmeComplex, cufftDoubleComplex> ? CUFFT_D2Z : CUFFT_R2C;

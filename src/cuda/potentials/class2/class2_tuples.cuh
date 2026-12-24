@@ -10,6 +10,7 @@
 #pragma once
 
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -146,10 +147,12 @@ class Class2Tuples {
                     + std::to_string(t));
         if (rows.empty())
             return;
-        ATV_CUDA_CHECK(cudaMalloc(&rows_, sizeof(Row) * rows.size()));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&rows_, sizeof(Row) * rows.size()));
         ATV_CUDA_CHECK(cudaMemcpy(rows_, rows.data(), sizeof(Row) * rows.size(),
                                   cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMalloc(&row_of_, sizeof(int) * row_of.size()));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&row_of_, sizeof(int) * row_of.size()));
         ATV_CUDA_CHECK(cudaMemcpy(row_of_, row_of.data(),
                                   sizeof(int) * row_of.size(),
                                   cudaMemcpyHostToDevice));

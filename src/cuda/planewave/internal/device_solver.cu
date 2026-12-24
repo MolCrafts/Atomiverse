@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
@@ -700,7 +701,7 @@ void device_free(T*& p) {
 template <typename T>
 T* device_alloc(size_t n) {
     T* p = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&p, n * sizeof(T)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
     return p;
 }
 

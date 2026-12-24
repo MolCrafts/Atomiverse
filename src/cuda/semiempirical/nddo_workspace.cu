@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/nddo_workspace.cu
 /// @brief Native NDDO physical steps over persistent FP64 device storage.
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
@@ -289,7 +291,8 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             sum_eisol = eisol;
             sum_atomic_heat = heat;
             const std::size_t nn = matrix_size(n);
-            ATV_CUDA_CHECK(cudaMalloc(&matrices, 7 * nn * sizeof(double)));
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&matrices, 7 * nn * sizeof(double)));
             h = matrices;
             f = h + nn;
             c = f + nn;
@@ -297,13 +300,17 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             next = p + nn;
             accepted_p = next + nn;
             pending_p = accepted_p + nn;
-            ATV_CUDA_CHECK(cudaMalloc(&atoms, n_atoms * sizeof(NDDOAtom)));
-            ATV_CUDA_CHECK(cudaMalloc(&eigenvalues, n * sizeof(double)));
-            ATV_CUDA_CHECK(cudaMalloc(&charges, n_atoms * sizeof(double)));
             ATV_CUDA_CHECK(
-                cudaMalloc(&forces, 3 * static_cast<std::size_t>(n_atoms)
-                                        * sizeof(double)));
-            ATV_CUDA_CHECK(cudaMalloc(&metrics, sizeof(NddoMetrics)));
+                ATV::cuda::device_malloc(&atoms, n_atoms * sizeof(NDDOAtom)));
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&eigenvalues, n * sizeof(double)));
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&charges, n_atoms * sizeof(double)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &forces,
+                3 * static_cast<std::size_t>(n_atoms) * sizeof(double)));
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&metrics, sizeof(NddoMetrics)));
             ATV_CUDA_CHECK(cudaMallocHost(&host_metrics, sizeof(NddoMetrics)));
             ATV_CUDA_CHECK(
                 cudaMemsetAsync(metrics, 0, sizeof(NddoMetrics), stream));
@@ -317,11 +324,11 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             check_solver(cusolverDnDsyevd_bufferSize(
                 solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c,
                 n, eigenvalues, &eigen_work_size));
-            ATV_CUDA_CHECK(cudaMalloc(&eigen_work, std::max(1, eigen_work_size)
-                                                       * sizeof(double)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &eigen_work, std::max(1, eigen_work_size) * sizeof(double)));
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n),
                                      density_residual_workspace_bytes(n));
-            ATV_CUDA_CHECK(cudaMalloc(&scratch, scratch_bytes));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, scratch_bytes));
             result.mulliken_charges.resize(n_atoms);
             result.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms));
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -500,6 +507,8 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(work_.host_metrics, work_.metrics,
                                    sizeof(NddoMetrics), cudaMemcpyDeviceToHost,
                                    stream));
+    if (cuda::EventRing* ring = state.runtime.profile)
+        ring->count(Metric::bytes_d2h, sizeof(NddoMetrics));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& m = *work_.host_metrics;
     work_.result.iterations = static_cast<int>(state.iteration) + 1;

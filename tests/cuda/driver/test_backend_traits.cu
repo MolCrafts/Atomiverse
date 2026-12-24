@@ -4,11 +4,12 @@
 ///        `nested_slot` forwards the node's capabilities and input-change
 ///        hooks, and on `launch()` ANDs the parent's force / stress request
 ///        into the nested loop, then restores the caller's request channel
-///        and loop services (also when the nested loop throws).
+///        and loop services (also when the nested loop throws), and counts
+///        the nested iterations on the running profile site.
 ///
 /// The suite is `BackendTraits`: the struct is the explicit specialization
 /// `backend_traits<cuda::device_tag>`, which has no plain class name of its
-/// own. These probes launch no kernels.
+/// own. These probes launch no kernels (the profile test creates events).
 
 #include <gtest/gtest.h>
 
@@ -16,6 +17,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "atomiverse/core/profile.h"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 
 using namespace ATV;
@@ -58,10 +61,11 @@ class RequestNode : public cuda::DriverNode {
         ctx.exec = {nullptr, false, false, true, true};
         if (fail)
             throw std::runtime_error("injected nested failure");
-        return 1;
+        return iterations;
     }
     bool energy = true, force = true, stress = true, stress_required = false;
     bool fail = false;
+    int iterations = 1;
     cuda::Context* runtime = nullptr;
     cuda::Frame* device_frame = nullptr;
     int seen_budget = 0;
@@ -155,6 +159,28 @@ TEST(BackendTraits, NestedSlotLaunchPropagatesRequestsAndRestoresParent) {
     EXPECT_FALSE(runtime.exec.trial_evaluation);
     EXPECT_EQ(runtime.loop.status, &parent_status);
     EXPECT_EQ(runtime.loop.metrics, &parent_metrics);
+}
+
+TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnRunningSite) {
+    Profile profile{"cuda", "cuda_event"};
+    profile.set_level(ProfileLevel::components);
+    const SiteId site = profile.register_site(ProfileKey{
+        "md", "force", ProfileCategory::electronic, "nested_driver", ""});
+    cuda::EventRing ring(4);
+    ring.init(profile);
+    cuda::Context runtime;
+    runtime.profile = &ring;
+    cuda::Frame frame;
+    RequestNode node;
+    node.iterations = 6;
+    auto slot = backend_traits<cuda::device_tag>::nested_slot(
+        std::unique_ptr<RequestNode>{}, &node, 7, true, true);
+    profile.set_active(site); // the Backend marks the launch in flight
+    slot->launch({runtime, frame, 0, 0});
+    slot->launch({runtime, frame, 0, 1});
+    EXPECT_EQ(
+        profile.metrics(site)[static_cast<std::size_t>(Metric::iterations)],
+        12u);
 }
 
 TEST(BackendTraits, NestedSlotLaunchCannotWidenParentRequests) {

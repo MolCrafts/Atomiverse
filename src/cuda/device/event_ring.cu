@@ -2,6 +2,7 @@
 /// @brief cuda::EventRing and cuda::ProfileScope: CUDA-event intervals
 ///        harvested without host waits. @see cuda/device/event_ring.cuh
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/event_ring.cuh"
 
 #include <stdexcept>
@@ -44,8 +45,8 @@ void EventRing::init(Profile& profile) {
             ATV_CUDA_CHECK(cudaEventCreate(&stop_[i]));
         }
         ATV_CUDA_CHECK(cudaEventCreate(&origin_));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&counters_, kCounterSlots * sizeof(unsigned long long)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &counters_, kCounterSlots * sizeof(unsigned long long)));
         ATV_CUDA_CHECK(cudaMemset(counters_, 0,
                                   kCounterSlots * sizeof(unsigned long long)));
         ATV_CUDA_CHECK(cudaMallocHost(
@@ -201,7 +202,7 @@ cudaEvent_t EventRing::mark_() {
 }
 
 void EventRing::begin_capture(GraphBrackets& into) {
-    into.brackets_.clear();
+    into.clear();
     marks_used_ = 0;
     capture_ = profile_ ? &into : nullptr;
 }
@@ -233,12 +234,16 @@ void EventRing::end_capture(cudaGraph_t graph) {
 
 void EventRing::abort_capture() noexcept {
     if (capture_)
-        capture_->brackets_.clear();
+        capture_->clear();
     capture_ = nullptr;
 }
 
 void EventRing::arm(const GraphBrackets& brackets, cudaGraphExec_t exec) {
-    if (!profile_ || brackets.brackets_.empty())
+    if (!profile_)
+        return;
+    for (const auto& c : brackets.counts_)
+        profile_->add(c.site, c.metric, c.value);
+    if (brackets.brackets_.empty())
         return;
     // Harvest before reserving, never between reservations: a reserved pair
     // still holds its previous (completed) record until this launch.
@@ -290,6 +295,15 @@ unsigned long long* EventRing::counter(SiteId site,
 
 unsigned long long* EventRing::counter(Metric metric) const noexcept {
     return profile_ ? counter(profile_->active(), metric) : nullptr;
+}
+
+void EventRing::count(Metric metric, std::uint64_t value) {
+    if (!profile_ || profile_->active() == kNoSite)
+        return;
+    if (capture_) // build time: the capture of a step segment
+        capture_->counts_.push_back({profile_->active(), metric, value});
+    else
+        profile_->add(profile_->active(), metric, value);
 }
 
 void EventRing::collect_counters(cudaStream_t stream) {
