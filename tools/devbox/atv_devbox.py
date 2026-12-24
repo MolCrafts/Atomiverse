@@ -9,7 +9,9 @@ SSH access. This tool owns its whole life cycle and nothing else:
     up NAME [--pool P]    create a devbox, install an SSH key, register molq
                           cluster "atv-NAME" (SSH transport, shell scheduler)
     sync NAME             mirror this checkout (and ../molpy) onto it with
-                          molq transfer (rsync over the molq SSH transport)
+                          molq transfer (rsync over the molq SSH transport),
+                          and its source identity (git, read here) as
+                          REMOTE_ROOT/Atomiverse.source.json
     pull NAME REMOTE LOCAL
                           copy REMOTE (relative to the synced tree) back into
                           LOCAL with molq transfer (the reverse of sync)
@@ -54,6 +56,8 @@ SSH_CONFIG = SSH_DIR / "config"
 USER_GROUP = "reproduction"
 GPU_POOLS = ("g5090-base", "a100-base", "g5090-1t-base", "h200-3t-base", "h100-base")
 REMOTE_ROOT = "/root/work"
+# Source identity of the last sync, beside the synced Atomiverse tree.
+SOURCE_MANIFEST = "Atomiverse.source.json"
 EXCLUDE_MOUNTS = ["/mdata", "/mdata_ec", "/WillRawData4"]
 PROXY = "http://172.169.24.13:18119"
 NO_PROXY = "localhost,127.0.0.1,::1,.will,.wq"
@@ -323,14 +327,59 @@ def cmd_sync(args: argparse.Namespace) -> None:
     for source, dest in trees:
         options = ["-a", "--delete", "--info=stats1"]
         options += [f"--exclude={pattern}" for pattern in SYNC_EXCLUDES]
-        if (source / ".gitignore").exists():
-            options.append(f"--filter=:- .gitignore")
-        reply = molq("transfer", "--transfer-deadline", str(args.deadline), *options,
-                     f"{source}/", f"{record['cluster']}:{REMOTE_ROOT}/{dest}/")
+        with tempfile.TemporaryDirectory() as tmp:
+            if (source / ".gitignore").exists():
+                # Every source file git lists is included before .gitignore
+                # filters the rest (force-added oracle outputs, `!` rules).
+                rules = Path(tmp) / "source.rules"
+                rules.write_text(source_file_rules(source))
+                options += [f"--filter=merge {rules}", "--filter=:- .gitignore"]
+            reply = molq("transfer", "--transfer-deadline", str(args.deadline), *options,
+                         f"{source}/", f"{record['cluster']}:{REMOTE_ROOT}/{dest}/")
         stats = (reply.get("result") or {}).get("output", "")
         sent = re.search(r"Total transferred file size: ([\d,]+)", stats)
         print(f"{dest}: synced to {record['cluster']}:{REMOTE_ROOT}/{dest}"
               + (f" ({sent.group(1)} bytes transferred)" if sent else ""))
+    send_source_manifest(record, args.deadline)
+
+
+def source_file_rules(source: Path) -> str:
+    """rsync include rules for every file git counts as source in `source`
+    (tracked, plus untracked and not ignored: the source manifest's list),
+    with their parent directories. rsync's `:- .gitignore` reading drops
+    tracked files a pattern matches and misreads `!` re-includes."""
+    listed = run(["git", "-C", str(source), "ls-files", "-z", "--cached", "--others",
+                  "--exclude-standard"]).stdout
+    rules: list[str] = []
+    for name in filter(None, listed.split("\0")):
+        parts = PurePosixPath(name).parts
+        rules += ["+ /" + "/".join(parts[:k]) + "/" for k in range(1, len(parts))]
+        rules.append("+ /" + name)
+    return "\n".join(dict.fromkeys(rules)) + "\n"
+
+
+def source_manifest() -> dict:
+    """The checkout's source identity (benchmarks/framework/provenance.py),
+    read here where git works: the synced copy of a linked worktree carries
+    only a `.git` file pointing at this host."""
+    sys.path.insert(0, str(ROOT))
+    try:
+        from benchmarks.framework.provenance import source_info
+    finally:
+        sys.path.remove(str(ROOT))
+    return source_info(ROOT)
+
+
+def send_source_manifest(record: dict, deadline: int) -> None:
+    """Place the source manifest beside the synced tree
+    (`REMOTE_ROOT/SOURCE_MANIFEST`); `perf run|ab --cluster` verifies the
+    remote files against it (`--source-manifest`)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / SOURCE_MANIFEST
+        path.write_text(json.dumps(source_manifest()))
+        molq("transfer", "--transfer-deadline", str(deadline), "-a", str(path),
+             f"{record['cluster']}:{REMOTE_ROOT}/{SOURCE_MANIFEST}")
+    print(f"source manifest: {record['cluster']}:{REMOTE_ROOT}/{SOURCE_MANIFEST}")
 
 
 def cmd_pull(args: argparse.Namespace) -> None:

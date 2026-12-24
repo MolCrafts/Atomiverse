@@ -19,7 +19,7 @@ def test_plan_syncs_runs_under_the_gpu_lock_and_pulls():
     assert sync == tool + ["sync", "a100"]
     assert run == tool + ["run", "a100", "--gpu-lock", "--timeout", "600", "--",
                           ("/opt/py -m benchmarks perf run --build-dir build/cuda-perf --case md.residency "
-                          "--out build/perf/demo")]
+                          "--out build/perf/demo --source-manifest ../Atomiverse.source.json")]
     assert pull == tool + ["pull", "a100", "build/perf/demo", str(remote.ROOT / "build/perf/demo")]
 
 
@@ -27,12 +27,21 @@ def test_an_absolute_out_inside_the_repository_travels_relative():
     absolute = str(remote.ROOT / "build/perf/demo")
     argv = [*ARGV[:-4], "--out", absolute]
     _, run, pull = remote.plan("a100", argv, absolute, timeout=60, python="/opt/py")
-    assert run[-1].endswith("--out build/perf/demo") and pull[-2:] == ["build/perf/demo", absolute]
+    assert "--out build/perf/demo " in run[-1] and pull[-2:] == ["build/perf/demo", absolute]
 
 
 def test_list_has_nothing_to_pull():
     steps = remote.plan("a100", ["perf", "list", "--build-dir", "b", "--cluster", "a100"], None, timeout=60)
     assert [s[2] for s in steps] == ["sync", "run"]
+
+
+def test_plan_verifies_only_timed_runs_against_the_source_manifest():
+    profile = ["profile", "nsys", "--build-dir", "b", "--case", "c", "--out", "build/p"]
+    _, run, _ = remote.plan("a100", profile, "build/p", timeout=60)
+    assert "--source-manifest" not in run[-1]
+    ab = ["perf", "ab", "--binary-a", "x", "--binary-b", "y", "--case", "c", "--out", "build/p"]
+    _, run, _ = remote.plan("a100", ab, "build/p", timeout=60)
+    assert run[-1].endswith("--source-manifest ../Atomiverse.source.json")
 
 
 def test_output_outside_the_repository_is_refused():
