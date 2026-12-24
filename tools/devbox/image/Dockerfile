@@ -62,7 +62,10 @@ RUN uv venv --python /usr/bin/python3 /opt/atv-venv && \
     uv pip install --python /opt/atv-venv/bin/python --index-url http://pypi.will/simple/ \
       pytest pytest-cov numpy "nanobind>=2.4" "scikit-build-core>=0.10" "maturin>=1.0,<2.0" \
       "pyscf>=2.11,<3" "threadpoolctl>=3.5" "pydantic>=2.11" && \
-    /opt/atv-venv/bin/python -c "import numpy, pydantic, pyscf, nanobind"
+    /opt/atv-venv/bin/python -c "import numpy, pydantic, pyscf, nanobind" && \
+    printf 'export PATH=/opt/atv-venv/bin:$PATH\n' > /etc/profile.d/atv-venv.sh
+# sshd does not pass the image ENV to sessions; login shells (atv_devbox.py
+# run uses bash -lc) read /etc/profile.d, so python is the benchmark env.
 # Oracles on PATH by name only; the wise MPI stays out of the way of the system one.
 RUN W=/opt/wise/envs/materials-cpu/bin && test -x $W/pw.x && ln -sf $W/pw.x /usr/local/bin/pw.x && \
     for b in cp2k.psmp cp2k.ssmp cp2k pp.x ph.x; do [ -e $W/$b ] && ln -sf $W/$b /usr/local/bin/$b || true; done
