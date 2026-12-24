@@ -76,7 +76,7 @@ int run() {
             frame.span(kAtom_fz)[0] = 0;
     cpu::Evaluate eval;
     eval.on(evaluate::Phase::evaluate).add_ref(cfg);
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(frame);
     if (!std::isfinite(frame.meta.get(kEnergy))) {

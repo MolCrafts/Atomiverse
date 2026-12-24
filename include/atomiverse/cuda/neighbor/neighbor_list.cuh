@@ -138,6 +138,11 @@ struct PairList {
 /// @see PairList for the output data structure
 class NeighborList : public Component, public NeighborProvider {
   public:
+    /// @brief Neighbor-list builds report under Neigh.
+    /// @return `ProfileCategory::neigh`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::neigh;
+    }
     /// @brief Construct with cutoff and optional skin width.
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin   Verlet skin width [length]. Negative = the LAMMPS default

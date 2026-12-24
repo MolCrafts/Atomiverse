@@ -17,3 +17,9 @@ TEST(PlaneWave, ProvidesEnergyIsTrue) {
 TEST(PlaneWave, ProvidesForceIsTrue) {
     EXPECT_TRUE(ProbeStub<ATV::cpu::PlaneWave>{}.provides_force());
 }
+
+TEST(PlaneWave, ProfileCategoryIsElectronic) {
+    EXPECT_EQ(atv_test::component::ProbeStub<ATV::cpu::PlaneWave>{}
+                  .profile_category(),
+              ATV::ProfileCategory::electronic);
+}

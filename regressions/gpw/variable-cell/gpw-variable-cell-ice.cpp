@@ -95,7 +95,7 @@ int run() {
     // The method mounted itself; the cell relaxer reads stress, so the
     // nested GpwDft writes its analytic virial every launch.
     opt.on(minimizer::Phase::force).add_ref(dft);
-    opt.enable_timing(false);
+    opt.enable_profiling(ATV::ProfileLevel::off);
     opt.build();
     opt.run(frame, 12);
 

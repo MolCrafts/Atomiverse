@@ -9,6 +9,8 @@
 ///          while per-atom displacement stays below `skin/2`, the trigger
 ///          shrinks with cell strain (LAMMPS `Neighbor::check_distance`
 ///          corner shrink), and a cell change that consumes the skin rebuilds;
+///        - profiled launches add device-decided rebuilds to the site's
+///          `neighbor_rebuilds` counter;
 ///        - an outgrown CSR reserve raises `ForceFault::kCapacity` and leaves
 ///          an empty list instead of throwing in `launch()`.
 ///
@@ -508,6 +510,47 @@ TEST(NeighborList, LaunchRebuildsWhenDisplacementExceedsHalfSkin) {
     backend.shutdown();
 }
 
+TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite) {
+    // As `LaunchRebuildsWhenDisplacementExceedsHalfSkin`, profiled: the
+    // two device-decided rebuilds reach the site's `neighbor_rebuilds`
+    // counter at retrieve, the skipped launch adds none.
+    auto frame = make_frozen_lattice(4, 1.5);
+    cuda::Backend backend;
+    backend.enable_profiling(ProfileLevel::components);
+    backend.init();
+    backend.materialize(frame);
+    cuda::NeighborList nl{3.0, 0.9};
+    PlanBuilder<cuda::Component> builder;
+    builder.add({0, 0, &nl});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    backend.load(plan);
+    cuda::BuildContext bctx{backend.context(), backend.frame()};
+    nl.build(bctx);
+    backend.step(0);
+    backend.sync();
+    frame.span(kAtom_x)[0] += 0.5;
+    backend.materialize(frame);
+    backend.step(1);
+    backend.step(2);
+    backend.retrieve(frame);
+    const Profile& profile = backend.profile();
+    std::uint64_t rebuilds = 0, calls = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const auto id = static_cast<SiteId>(i);
+        if (profile.key(id).component != "neighbor_list")
+            continue;
+        calls += profile.stat(id).calls;
+        rebuilds += profile.metrics(
+            id)[static_cast<std::size_t>(Metric::neighbor_rebuilds)];
+    }
+    EXPECT_EQ(calls, 3u);
+    EXPECT_EQ(rebuilds, 2u);
+    EXPECT_EQ(nl.rebuild_count(), 2);
+    cuda::DestroyContext dctx{backend.context(), backend.frame()};
+    nl.destroy(dctx);
+    backend.shutdown();
+}
+
 TEST(NeighborList, LaunchIgnoresSubSkinCellStrain) {
     // Each edge +0.2: the hi corner moves 0.35 < skin 0.9.
     EXPECT_EQ(rebuilds_after_strain(6.2, 0.0), 1);
@@ -683,3 +726,8 @@ TEST(NeighborList,
 } // namespace
 } // namespace ATV::cuda::md::nlist
 #endif
+
+TEST(NeighborList, ProfileCategoryIsNeigh) {
+    EXPECT_EQ(cuda::NeighborList(2.5).profile_category(),
+              ProfileCategory::neigh);
+}

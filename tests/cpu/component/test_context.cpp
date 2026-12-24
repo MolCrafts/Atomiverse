@@ -14,7 +14,7 @@ TEST(Context, ConstructorSetsCoreDefaults) {
     EXPECT_EQ(ctx.n_threads, 0);
     EXPECT_EQ(ctx.mpi_rank, 0);
     EXPECT_EQ(ctx.mpi_size, 1);
-    EXPECT_EQ(ctx.timer, nullptr);
+    EXPECT_EQ(ctx.profile, nullptr);
 }
 
 /// The Context borrows the active loop's status; a bare Context is attached

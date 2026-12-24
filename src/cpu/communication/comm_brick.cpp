@@ -41,7 +41,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
-#include "atomiverse/core/timer.h"
 #include "atomiverse/cpu/communication/atom_pack.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/communication/halo.h"
@@ -50,7 +49,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/driver/step_timing.h"
+#include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 #ifdef ATV_HAS_MPI
@@ -431,8 +430,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
                          Halo& swaps, CommBuffers& bufs, int s, int win_first,
                          int win_last, int& frame_cap, int my_rank,
                          int& slot_in_out, PackPlan& plan,
-                         const GhostContract& contract, TimerRegistry* timer) {
-    constexpr int kCommCat = static_cast<int>(md::StepTiming::Comm);
+                         const GhostContract& contract, Profile* profile) {
 
     // A silent swap (no partner, or the partner is this rank) ships and
     // receives nothing, so its send list stays as `setup` left it: empty.
@@ -443,7 +441,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
     }
 
     {
-        ScopedTimer scope(timer, "halo/brd_scan", -1, kCommCat);
+        ATV_PROFILE_SCOPE_ON(profile, "halo/brd_scan");
         swaps.rebuild_sendlist(s, frame, win_first, win_last);
     }
 
@@ -456,7 +454,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
     } else {
 #ifdef ATV_HAS_MPI
         {
-            ScopedTimer scope(timer, "halo/brd_count", -1, kCommCat);
+            ATV_PROFILE_SCOPE_ON(profile, "halo/brd_count");
             int n_send = static_cast<int>(swaps[s].sendlist.size());
             MPI_Sendrecv(&n_send, 1, MPI_INT, swaps[s].sendproc, 0, &n_recv, 1,
                          MPI_INT, swaps[s].recvproc, 0, dd.cart_comm,
@@ -473,7 +471,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
                 checked_mpi_byte_count(rbuf.size(), "halo forward receive"),
                 MPI_BYTE, swaps[s].recvproc, 0, dd.cart_comm, &request);
         {
-            ScopedTimer scope(timer, "halo/brd_pack", -1, kCommCat);
+            ATV_PROFILE_SCOPE_ON(profile, "halo/brd_pack");
             auto& sbuf = bufs.send_pos[0];
             pack_forward_for_swap(frame, swaps[s], plan, sbuf);
             if (!sbuf.empty())
@@ -483,7 +481,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
                     MPI_BYTE, swaps[s].sendproc, 0, dd.cart_comm);
         }
         if (n_recv > 0) {
-            ScopedTimer scope(timer, "halo/brd_wait", -1, kCommCat);
+            ATV_PROFILE_SCOPE_ON(profile, "halo/brd_wait");
             MPI_Wait(&request, MPI_STATUS_IGNORE);
         }
 #endif
@@ -526,7 +524,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
     //
     // Span resolution sits AFTER the capacity guard above: a `set_capacity`
     // there would invalidate anything resolved before it.
-    ScopedTimer unpack_scope(timer, "halo/brd_unpack", -1, kCommCat);
+    ATV_PROFILE_SCOPE_ON(profile, "halo/brd_unpack");
     const int slot = slot_in_out;
     plan.unpack(frame, n_recv, slot, rbuf.data(), plan.bytes(n_recv));
     // Ghost tag→slot tracking exists solely for bonded-tuple resolution
@@ -576,8 +574,7 @@ inline void forward_swap(Frame& frame, md::mpi::DomainDecomposition& dd,
 inline void forward_cascade(Frame& frame, md::mpi::DomainDecomposition& dd,
                             Halo& swaps, CommBuffers& bufs, int& frame_cap,
                             int my_rank, int& slot_in_out, PackPlan& plan,
-                            const GhostContract& contract,
-                            TimerRegistry* timer) {
+                            const GhostContract& contract, Profile* profile) {
     const int nswap = static_cast<int>(swaps.size());
     for (int begin = 0; begin < nswap;) {
         const int stop = swaps.stage_end(begin);
@@ -592,7 +589,7 @@ inline void forward_cascade(Frame& frame, md::mpi::DomainDecomposition& dd,
             for (int s = rbegin; s < rend; ++s)
                 forward_swap(frame, dd, swaps, bufs, s, win_first, win_last,
                              frame_cap, my_rank, slot_in_out, plan, contract,
-                             timer);
+                             profile);
             win_first = round_start;
             win_last = slot_in_out;
             rbegin = rend;
@@ -753,8 +750,7 @@ void CommBrick::borders(const cpu::LaunchContext& ctx) {
     swaps_.setup_uniform(*dd, frame.box, ghost_cutoff_, my_rank);
 
     {
-        ATV_PROFILE_SCOPE(ctx, "halo/tagmap", -1,
-                          static_cast<int>(md::StepTiming::Comm));
+        ATV_PROFILE_SCOPE(ctx, "halo/tagmap");
         for (auto t : dd->ghost_tags)
             dd->tag_to_local.erase(t);
         dd->ghost_tags.clear();
@@ -762,7 +758,7 @@ void CommBrick::borders(const cpu::LaunchContext& ctx) {
 
     int slot = frame.nlocal();
     forward_cascade(frame, *dd, swaps_, bufs, frame_cap, my_rank, slot,
-                    forward_plan, contract_, ctx.runtime.timer);
+                    forward_plan, contract_, ctx.runtime.profile);
     frame.set_nghost(slot - frame.nlocal());
     ++dd->halo_generation;
     map_self_images(swaps_, frame.nlocal(), frame.n_total(), image_owner_);
@@ -843,8 +839,7 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
                       MPI_BYTE, swap.recvproc, 0, dd->cart_comm, &request);
         }
         if (!swap.sendlist.empty()) {
-            ATV_PROFILE_SCOPE(ctx, "halo/fwd_pack", -1,
-                              static_cast<int>(md::StepTiming::Comm));
+            ATV_PROFILE_SCOPE(ctx, "halo/fwd_pack");
             auto& sbuf = bufs.send_pos[0];
             pack_forward_for_swap(frame, swap, forward_plan, sbuf);
             MPI_Send(sbuf.data(),
@@ -853,12 +848,10 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx) {
         }
         if (swap.nrecv > 0) {
             {
-                ATV_PROFILE_SCOPE(ctx, "halo/fwd_wait", -1,
-                                  static_cast<int>(md::StepTiming::Comm));
+                ATV_PROFILE_SCOPE(ctx, "halo/fwd_wait");
                 MPI_Wait(&request, MPI_STATUS_IGNORE);
             }
-            ATV_PROFILE_SCOPE(ctx, "halo/fwd_unpack", -1,
-                              static_cast<int>(md::StepTiming::Comm));
+            ATV_PROFILE_SCOPE(ctx, "halo/fwd_unpack");
             forward_plan.unpack(frame, swap.nrecv, swap.firstrecv, rbuf.data(),
                                 rbuf.size());
         }
@@ -938,8 +931,7 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
                       MPI_BYTE, swap.sendproc, 0, dd->cart_comm, &request);
         }
         if (swap.nrecv != 0) {
-            ATV_PROFILE_SCOPE(ctx, "halo/rev_pack", -1,
-                              static_cast<int>(md::StepTiming::Comm));
+            ATV_PROFILE_SCOPE(ctx, "halo/rev_pack");
             auto& sbuf = bufs.send_pos[0];
             reverse_plan.pack_rows(swap.firstrecv, swap.nrecv, sbuf);
             MPI_Send(sbuf.data(),
@@ -948,12 +940,10 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx) {
         }
         if (!swap.sendlist.empty()) {
             {
-                ATV_PROFILE_SCOPE(ctx, "halo/rev_wait", -1,
-                                  static_cast<int>(md::StepTiming::Comm));
+                ATV_PROFILE_SCOPE(ctx, "halo/rev_wait");
                 MPI_Wait(&request, MPI_STATUS_IGNORE);
             }
-            ATV_PROFILE_SCOPE(ctx, "halo/rev_accum", -1,
-                              static_cast<int>(md::StepTiming::Comm));
+            ATV_PROFILE_SCOPE(ctx, "halo/rev_accum");
             reverse_plan.accumulate(swap.sendlist, rbuf);
         }
 #endif

@@ -121,7 +121,7 @@ void run_traj(Pot& pot, int nsteps, double dt,
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_evaluator_ref(pot);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     for (int s = 0; s < nsteps; ++s) {
         sim.run(f, 1);

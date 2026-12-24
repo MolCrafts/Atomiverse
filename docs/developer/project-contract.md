@@ -517,7 +517,7 @@ rhf.run(frame);        // Frame in / Frame out; workspace private
 
 ### Context tiers
 
-Flat core (threading/MPI topology, timing registry) + per-workflow slices,
+Flat core (threading/MPI topology, the Runtime's `profile`) + per-workflow slices,
 reached via `LaunchContext::runtime` (`ctx.runtime.md.pair_list`).
 
 | Slice | Struct | Key fields |

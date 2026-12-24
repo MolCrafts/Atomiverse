@@ -58,6 +58,11 @@ namespace md {
 /// @endcode
 class PistonElectrode : public cpu::Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     /// @brief Which plate: sets the sign of \(F_{\mathrm{ext}} = \pm P A\).
     enum class Side {
         /// Wall below the fluid; external force \(+P A\) (pushes \(+z\)).

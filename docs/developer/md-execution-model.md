@@ -31,7 +31,7 @@ Every driver runs the same shape, composed from the loop primitives
 ```
 run(frame, n_steps):
     setup_pass(frame)                # once, on the first run() of a trajectory
-        backend.init()               #   allocate backend + timer
+        backend.init()               #   allocate backend; publish its profile
         backend.load(plan)           #   the compiled Plan (phase-ordered slots)
         backend.set_frame(frame)     #   bind the frame; partition atoms (multi-rank)
         ctx.loop = {&status_, &metrics_}   # the Context BORROWS this loop's status

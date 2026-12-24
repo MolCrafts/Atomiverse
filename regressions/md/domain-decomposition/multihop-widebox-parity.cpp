@@ -610,7 +610,7 @@ int run_child(const char* out_path) {
     sim.set_evaluator(cpu::BondHarmonic{{kBondK}, {kBondR0}});
     sim.set_evaluator(cpu::AngleHarmonic{{kAngleK}, {kAngleTheta0}});
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
 
     WideBoxChecker checker;
     sim.on(ATV::md::Phase::end_of_step).add_ref(checker, +900);

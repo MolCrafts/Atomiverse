@@ -2,7 +2,7 @@
 /// @brief cpu::Context -- CPU execution context: flat core state plus
 /// per-workflow service slices (arch-refactor-05-context).
 ///
-/// The core execution state (threads, MPI identity, timer, the borrowed
+/// The core execution state (threads, MPI identity, profile, the borrowed
 /// `loop` slice)
 /// stays flat — it is read by every component. Workflow-specific services
 /// are grouped into nested plain-aggregate slices, each filled only by its
@@ -31,7 +31,7 @@
 
 namespace ATV {
 
-class TimerRegistry;
+class Profile;
 class EvaluationTransaction;
 
 namespace cpu {
@@ -357,11 +357,11 @@ struct Context {
     /// reads the same one. @see core/unit_system.h
     units::UnitSystem units = units::UnitSystem::lj();
 
-    /// @brief Non-owning handle to the per-Backend timing registry.
-    /// Published by `Backend::init()`. Components reach it (via
-    /// `ATV_PROFILE_SCOPE`) to record sub-region timings; null / disabled by
-    /// default so timing is opt-in and zero-cost when off. @see core/timer.h
-    ATV::TimerRegistry* timer = nullptr;
+    /// @brief Non-owning handle to the Runtime's profile (published by
+    /// `Runtime::init()`; null outside a run). Components reach it only
+    /// through `ATV_PROFILE_SCOPE(ctx, "literal")`, which records nothing
+    /// below `ProfileLevel::scopes`. @see core/profile.h
+    ATV::Profile* profile = nullptr;
 
     /// @brief The **active loop node's** status and metrics.
     ///

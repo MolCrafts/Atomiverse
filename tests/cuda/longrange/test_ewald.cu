@@ -26,3 +26,8 @@ TEST(KSpaceEwald, LaunchVirialMatchesStrainDerivativeOnTriclinicChargedCell) {
 TEST(KSpaceEwald, LaunchRefreshesTablesWhenCellChanges) {
     lr::check_changed_cell<ATV::cuda::KSpaceEwald>();
 }
+
+TEST(KSpaceEwald, ProfileCategoryIsKspace) {
+    EXPECT_EQ(ATV::cuda::KSpaceEwald(0.3).profile_category(),
+              ATV::ProfileCategory::kspace);
+}

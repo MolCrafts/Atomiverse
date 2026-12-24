@@ -36,7 +36,7 @@
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nvt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
-#include "atomiverse/cpu/record/timing_report.h"
+#include "atomiverse/cpu/record/profile_report.h"
 
 namespace ATV {
 namespace cpu {
@@ -310,61 +310,24 @@ class MD : public Driver<ATV::md::Phase> {
         return this->backend_->release_dd();
     }
 
-    // enable_timing() / reset_timing() are inherited from Driver — the timing
-    // registry is Backend infrastructure that every category owns, not an MD
-    // privilege.
-
-    /// @brief Raw access to the timing registry (null before the backend
-    /// exists). @see core/timer.h
-    const ATV::TimerRegistry* timing() const {
-        return this->backend_ ? &this->backend_->timing() : nullptr;
-    }
-
-    /// @brief Cross-rank-reduced timing report for this run/stage.
-    cpu::md::ReducedReport timing_report() const {
-        return this->backend_ ? cpu::md::reduce_timing(this->backend_->timing())
-                              : cpu::md::ReducedReport{};
-    }
-
-    /// @brief Emit the timing breakdown: human table (console, rank 0) and,
-    /// if a Csv sink is given, a machine row (metrics file). Routed through
-    /// the log module. @see cpu/md/timing_report.h
-    void emit_timing(std::string_view stage,
-                     ATV::report::Csv* csv = nullptr) const {
-        if (!this->backend_)
-            return;
-        const auto rep = cpu::md::reduce_timing(this->backend_->timing());
-        cpu::md::emit_timing_table(rep, stage);
-        // Always print per-component (bond vs angle vs dihedral vs pair vs
-        // pppm) so the LAMMPS "Bond" bucket can be un-lumped for diagnosis.
-        // Set ATV_TIMER_VERBOSE=0 to suppress.
-        const char* pv = std::getenv("ATV_TIMER_VERBOSE");
-        if (!pv || pv[0] != '0')
-            cpu::md::emit_per_component(this->backend_->timing(), stage);
-        if (csv)
-            cpu::md::emit_timing_csv(rep, *csv, stage);
-    }
-
     /// @brief Built-in end-of-run summary: the LAMMPS-style time breakdown
-    /// (Pair/Bond/Kspace/Neigh/Comm/Output/Modify/Other + Loop) PLUS a
-    /// per-component table (harmonic_bond / harmonic_angle / charmm_dihedral /
-    /// lj/cut/coul/long / pppm / …) so bonded terms are not opaque, AND a
-    /// memory breakdown. Always emitted at the end of every `run()`; disable
-    /// timing with ATV_TIMER=0. Collective; rendered on rank 0.
+    /// (one row per profile category + Loop), the load balance, a
+    /// per-component table (harmonic_bond / charmm_dihedral / pppm / …) so
+    /// bonded terms are not opaque, and a memory breakdown. Emitted at the end
+    /// of every `run()` while the profile records components (the CPU
+    /// default); `enable_profiling(ProfileLevel::off)` silences it. Collective
+    /// over the domain communicator; rendered on rank 0.
     void emit_run_summary(std::string_view stage) override {
-        // On by default; ATV_TIMER=0 / enable_timing(false) opts out (and makes
-        // the one-time report allocation-free for hot-loop micro-benchmarks).
-        if (!this->backend_ || !this->backend_->timing().enabled())
+        if (!this->backend_
+            || this->backend_->profile().level() < ProfileLevel::components)
             return;
-        const auto t = cpu::md::reduce_timing(this->backend_->timing());
-        cpu::md::emit_timing_table(t, stage);
-        const char* pv = std::getenv("ATV_TIMER_VERBOSE");
-        if (!pv || pv[0] != '0')
-            cpu::md::emit_per_component(this->backend_->timing(), stage);
-        const auto m =
-            cpu::md::reduce_memory(this->backend_->collect_component_memory(),
-                                   cpu::md::read_peak_rss_kb());
-        cpu::md::emit_memory_table(m, stage);
+        const cpu::Context& ctx = this->backend_->context();
+        cpu::emit_profile_table(
+            cpu::reduce_profile(this->backend_->profile(), ctx), stage);
+        cpu::emit_memory_table(
+            cpu::reduce_memory(this->backend_->collect_component_memory(),
+                               cpu::read_peak_rss_kb(), ctx),
+            stage);
     }
 
   protected:

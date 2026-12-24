@@ -37,6 +37,11 @@ namespace md {
 /// @endcode
 class DipoleElectrodeJoint : public cpu::Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     /// @param eta Gaussian electrode width \(\eta\) [1/Å].
     /// @param alpha_by_type Isotropic polarizability [Å³] by `kAtom_type`
     ///        index. Electrode types should have \(\alpha=0\). Types outside

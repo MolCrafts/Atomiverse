@@ -36,7 +36,7 @@ int run() {
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::Brownian{dt, D, 300.0, 7});
     sim.set_evaluator(cpu::md::FixAddForce{0.0, 0.0, 0.0, /*type=*/0});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     sim.run(f, n_steps);
 

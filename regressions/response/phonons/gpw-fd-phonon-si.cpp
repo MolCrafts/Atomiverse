@@ -98,7 +98,7 @@ int run() {
     {
         cpu::Evaluate evaluate;
         evaluate.on(evaluate::Phase::evaluate).add_ref(method);
-        evaluate.enable_timing(false);
+        evaluate.enable_profiling(ATV::ProfileLevel::off);
         evaluate.build();
         evaluate.run(frame);
         for (int atom = 0; atom < 2; ++atom)
@@ -138,7 +138,7 @@ int run() {
                                    * cpu::vib::nist::au2wavenumber();
     cpu::vib::Phonon phonon(1, 1, 1);
     phonon.on(vib::Phase::force).add_ref(method);
-    phonon.enable_timing(false);
+    phonon.enable_profiling(ATV::ProfileLevel::off);
     phonon.build();
     const auto spectrum = phonon.run(frame);
     if (spectrum.n_atoms != 2 || spectrum.frequencies.size() != 6) {

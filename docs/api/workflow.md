@@ -42,3 +42,32 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::Component::respa_term
 
 ::: ATV::cuda::Component::supports_respa
+
+## Profiling
+
+What a run records about where its time goes; the model is described on the
+[profiling page](../developer/profiling.md).
+
+::: ATV::Driver::enable_profiling
+
+::: ATV::Driver::profile
+
+::: ATV::Profile
+
+::: ATV::ProfileKey
+
+::: ATV::ProfileStat
+
+::: ATV::ProfileCategory
+
+::: ATV::ProfileLevel
+
+::: ATV::parse_profile_level
+
+::: ATV::cpu::Component::profile_category
+
+::: ATV::cuda::Component::profile_category
+
+::: ATV::cpu::reduce_profile
+
+::: ATV::cpu::emit_profile_table

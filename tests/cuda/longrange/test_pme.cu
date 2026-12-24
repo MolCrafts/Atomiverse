@@ -19,7 +19,9 @@
 ///          odd 9×9×15 mesh has no Nyquist planes; the even 8×8×12 one has
 ///          all three;
 ///        - KSpacePPPM construction from an accuracy request and from an
-///          explicit mesh.
+///          explicit mesh;
+///        - KSpacePME at profile level `scopes`: one scope site per stage,
+///          same forces as the graph replay.
 
 #include <gtest/gtest.h>
 
@@ -36,10 +38,12 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/longrange_math.h"
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
@@ -69,9 +73,11 @@ struct EwaldComparison {
 };
 
 /// @brief Evaluate one reciprocal solver once on a fixed charged cell.
+/// With `ring`, the launch runs on the ring's stream inside its profile's
+/// active site (as a Backend component launch would) and the ring is drained.
 template <class Solver>
 EwaldComparison evaluate(Solver solver, const std::array<double, 9>& cell,
-                         bool neutral) {
+                         bool neutral, cuda::EventRing* ring = nullptr) {
     cpu::Frame host(kEwaldAtoms);
     Mat3 h;
     for (int i = 0; i < 3; ++i)
@@ -118,8 +124,14 @@ EwaldComparison evaluate(Solver solver, const std::array<double, 9>& cell,
     for (auto* f : {device.atoms.fx, device.atoms.fy, device.atoms.fz})
         EXPECT_EQ(cudaMemset(f, 0, kEwaldAtoms * sizeof(cuda::fixed_t)),
                   cudaSuccess);
+    if (ring) {
+        ring->set_stream(stream);
+        ctx.profile = ring;
+    }
     solver.launch({ctx, device, 0, 0});
     EXPECT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    if (ring)
+        ring->harvest_all();
 
     EwaldComparison r;
     SystemScalars scalars{};
@@ -191,6 +203,44 @@ void check_against_ewald(const std::array<double, 9>& cell, bool neutral,
 const std::array<double, 9> kOrtho = {11.5, 0, 0, 0, 11.5, 0, 0, 0, 15.5};
 const std::array<double, 9> kTriclinic = {14.5, 0,    0,    1.25, 12.5,
                                           0,    0.75, -1.0, 14.5};
+
+/// @brief KSpacePME at `scopes` against its graph replay (see the TEST).
+void check_stage_scopes() {
+    // At `scopes` the solver enqueues its stages instead of replaying its
+    // graph, so each stage is a scope site; the result is the same program's.
+    const auto& cell = kOrtho;
+    const EwaldComparison graphed =
+        evaluate(cuda::KSpacePME{kEwaldAlpha, kEwaldSpacing, 6}, cell, true);
+    Profile profile{"cuda", "cuda_event"};
+    profile.set_level(ProfileLevel::scopes);
+    const SiteId site = profile.register_site(
+        ProfileKey{"md", "force", ProfileCategory::kspace, "pme", ""});
+    profile.set_active(site);
+    cuda::EventRing ring(64);
+    ring.init(profile);
+    const EwaldComparison scoped = evaluate(
+        cuda::KSpacePME{kEwaldAlpha, kEwaldSpacing, 6}, cell, true, &ring);
+    ring.shutdown();
+    ASSERT_EQ(scoped.force.size(), graphed.force.size());
+    for (std::size_t i = 0; i < graphed.force.size(); ++i)
+        EXPECT_DOUBLE_EQ(scoped.force[i], graphed.force[i]) << i;
+    EXPECT_NEAR(scoped.energy, graphed.energy,
+                1e-12 * std::abs(graphed.energy));
+    auto calls = [&](const char* scope) -> std::uint64_t {
+        for (std::size_t i = 0; i < profile.size(); ++i) {
+            const auto id = static_cast<SiteId>(i);
+            if (profile.is_scope(id) && profile.key(id).scope == scope)
+                return profile.stat(id).calls;
+        }
+        return 0;
+    };
+    EXPECT_EQ(calls("pme/tables"), 1u);
+    EXPECT_EQ(calls("pme/spread"), 1u);
+    EXPECT_EQ(calls("pme/fft"), 2u); // forward and inverse
+    EXPECT_EQ(calls("pme/solve"), 1u);
+    EXPECT_EQ(calls("pme/interp"), 1u);
+    EXPECT_EQ(profile.dropped_samples(), 0u);
+}
 
 // ── KSpacePPPM against the LAMMPS reference ────────────────────────────────
 
@@ -363,6 +413,10 @@ TEST(KSpacePME, LaunchVirialMatchesStrainDerivativeOnEvenTriclinicNyquistMesh) {
 
 TEST(KSpacePME, LaunchRefreshesTablesWhenCellChanges) {
     lr::check_changed_cell<cuda::KSpacePME>();
+}
+
+TEST(KSpacePME, LaunchRecordsStageScopesWithoutChangingResult) {
+    check_stage_scopes();
 }
 
 // ── KSpacePPPM ─────────────────────────────────────────────────────────────

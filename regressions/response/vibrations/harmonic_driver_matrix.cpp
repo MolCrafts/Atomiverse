@@ -204,7 +204,7 @@ int run() {
         sim.set_integrator(cpu::md::VelocityVerlet{dt});
         sim.on(md::Phase::force).add(HarmonicOscillator{k, r0x, r0y, r0z});
         sim.add_criterion(StopAfterSteps{n_steps});
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
 
         sim.run(frame, n_steps);

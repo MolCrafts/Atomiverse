@@ -9,6 +9,11 @@ namespace cpu {
 
 class ImproperPotential : public Potential {
   public:
+    /// @brief A bonded style reports under Bond.
+    /// @return `ProfileCategory::bond`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
     /// @brief rRESPA: computes on the `improper` level (LAMMPS `level_improper`).
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::improper;

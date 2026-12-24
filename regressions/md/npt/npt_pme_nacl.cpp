@@ -251,7 +251,7 @@ int run() {
     sim.set_evaluator(cpu::PairBorn{tosi_fumi_nacl(), kCut});
     sim.set_evaluator(cpu::CoulLong{kAlpha, kCut});
     sim.set_evaluator(cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     sim.run(dyn, 1);

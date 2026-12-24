@@ -108,6 +108,7 @@ nav = [
     "developer/frame-architecture.md",
     "developer/cpu-internals.md",
     "developer/md-execution-model.md",
+    "developer/profiling.md",
     "developer/extending-components.md",
     "developer/extending-cpu-subsystems.md",
     "developer/kspace-long-range.md",

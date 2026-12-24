@@ -133,7 +133,7 @@ int run() {
     neb.on(ATV::path::Phase::convergence_check).add_ref(band_opt);
     neb.set_threads(
         1); // one atom per image — threads would cost more than the physics
-    neb.enable_timing(false);
+    neb.enable_profiling(ATV::ProfileLevel::off);
     neb.build();
 
     const int iters = neb.run(initial, expand, 1500);

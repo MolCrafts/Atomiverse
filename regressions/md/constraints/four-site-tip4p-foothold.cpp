@@ -123,7 +123,7 @@ int run() {
     eval.set_neighbor(
         cpu::md::NeighborList<>{tip4p.neighbor_cutoff(), 0.3, 1, 0, true});
     eval.set_evaluator(std::move(tip4p));
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
 

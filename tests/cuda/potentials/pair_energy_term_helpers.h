@@ -62,7 +62,7 @@ ATV::cpu::Frame run_cpu(ATV::cpu::Frame f, Styles&&... styles) {
     cpu::Evaluate eval;
     eval.set_neighbor(cpu::md::NeighborList<>{kCut, kSkin, 1, 0, true});
     (eval.set_evaluator(std::forward<Styles>(styles)), ...);
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
     return f;

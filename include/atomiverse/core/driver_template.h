@@ -25,6 +25,7 @@
 #include "atomiverse/core/capture_buffer.h"
 #include "atomiverse/core/device.h"
 #include "atomiverse/core/plan.h"
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 
@@ -183,7 +184,6 @@ class Driver {
     using Component = typename traits::component_type;
     using BackendT = typename traits::backend_type;
     using frame_type = typename traits::frame_type;
-    using Timer = typename traits::timer_type;
 
   public:
     Driver() = default;
@@ -203,7 +203,6 @@ class Driver {
             owned_components_ = std::move(o.owned_components_);
             plan_ = std::move(o.plan_);
             backend_ = std::move(o.backend_);
-            timer_ = std::move(o.timer_);
             capture_buffer_bytes_ = o.capture_buffer_bytes_;
             units_ = o.units_;
             units_bound_ = o.units_bound_;
@@ -303,6 +302,7 @@ class Driver {
             builder.add({pb.phase, pb.order, pb.component});
         plan_ = builder.build(ATV::slot_count<PhaseEnum>());
         plan_.kind = kind_of(PhaseEnum{});
+        plan_.phase_names = phase_names(PhaseEnum{});
     }
 
     /// @brief Live mount table (survives `build()`).
@@ -319,12 +319,22 @@ class Driver {
         return false;
     }
 
-    /// @brief Enable per-component timing (call before run).
-    void enable_timing();
+    /// @brief Select what this loop's runs record into its `Profile`.
+    ///
+    /// Call before `run()`. Clears the samples recorded so far (the sites
+    /// stay), so a call between runs starts a fresh measurement (e.g. after
+    /// a warm-up). The level sticks across runs. Defaults: CPU
+    /// `ProfileLevel::components` (it feeds the end-of-run summary), CUDA
+    /// `ProfileLevel::off`. @see core/profile.h
+    /// @param level What to record.
+    void enable_profiling(ProfileLevel level);
 
-    /// @brief Timing summary (call after run).
-    /// @return Human-readable per-phase timing report, or an empty string on CPU.
-    std::string summary() const;
+    /// @brief The profile of the runs since the last `enable_profiling`.
+    ///
+    /// A measurement of the run, not system state. On CUDA it is complete
+    /// once `run()` has returned (filled at the end-of-run retrieve).
+    /// @return The rank-local profile (empty before the first run).
+    const Profile& profile() const;
 
     /// @brief Shut down Backend and release all resources.
     virtual void shutdown();
@@ -465,7 +475,6 @@ class Driver {
     std::vector<std::unique_ptr<Component>> owned_components_;
     Plan<Component> plan_;
     std::unique_ptr<BackendT> backend_;
-    std::unique_ptr<Timer> timer_;
     std::uint64_t capture_buffer_bytes_ = kCaptureBufferBytes;
     /// The run's unit style, published on the Context by `setup_pass`.
     units::UnitSystem units_ = units::UnitSystem::lj();

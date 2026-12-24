@@ -82,7 +82,7 @@ int run() {
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_evaluator_ref(eval);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     if (sim.run(frame, 1) != 1) {

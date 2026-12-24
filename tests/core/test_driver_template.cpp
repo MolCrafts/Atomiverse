@@ -39,7 +39,6 @@ struct ProbeFrame {
     int steps = 0;
     ATV::units::Style style = ATV::units::Style::lj;
 };
-struct ProbeTimer {};
 struct ProbeNode {};
 struct ProbeComponent {
     virtual ~ProbeComponent() = default;
@@ -48,7 +47,13 @@ struct ProbeComponent {
     int frequency() const { return 0; }
 };
 struct ProbeBackend {
+    ATV::Profile profile_{"probe", "none"};
     void shutdown() {}
+    void enable_profiling(ATV::ProfileLevel level) {
+        profile_.set_level(level);
+        profile_.reset();
+    }
+    const ATV::Profile& profile() const { return profile_; }
 };
 } // namespace
 
@@ -59,10 +64,10 @@ struct backend_traits<ProbeDevice> {
     using backend_type = ProbeBackend;
     using driver_node_type = ProbeNode;
     using frame_type = ProbeFrame;
-    using timer_type = ProbeTimer;
-    static constexpr bool has_device_timing = false;
+    static constexpr const char* profile_backend = "probe";
+    static constexpr const char* profile_clock = "none";
     static void run(backend_type&, frame_type& frame,
-                    const Plan<component_type>& plan, timer_type*,
+                    const Plan<component_type>& plan,
                     const units::UnitSystem& units, int steps) {
         frame.style = units.style;
         EXPECT_EQ(plan.slots[slot_of(evaluate::Phase::evaluate)].ops.size(),
@@ -227,12 +232,19 @@ TEST(Driver, RunDelegatesFrameAndStepCountToBackendTraits) {
     EXPECT_EQ(frame.steps, 3);
 }
 
-TEST(Driver, SummaryIsEmptyWithoutDeviceTiming) {
+TEST(Driver, EnableProfilingForwardsLevelToBackend) {
     ProbeDriver driver;
     driver.on(ATV::evaluate::Phase::evaluate).add(ProbeComponent{});
     driver.build();
-    driver.enable_timing();
-    EXPECT_TRUE(driver.summary().empty());
+    driver.enable_profiling(ATV::ProfileLevel::scopes);
+    EXPECT_EQ(driver.profile().level(), ATV::ProfileLevel::scopes);
+    EXPECT_EQ(driver.profile().backend(), "probe");
+}
+
+TEST(Driver, ProfileIsEmptyWithoutBackend) {
+    const ProbeDriver driver;
+    EXPECT_EQ(driver.profile().size(), 0u);
+    EXPECT_EQ(driver.profile().level(), ATV::ProfileLevel::off);
 }
 
 TEST(Driver, SetUnitsSelectsNamedStyleAndRejectsUnknownOne) {

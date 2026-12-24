@@ -66,6 +66,15 @@ class FailingEvaluator : public cuda::Component {
     std::string label_;
 };
 
+/// Calls recorded into the profile sites of one component.
+std::uint64_t site_calls(const Profile& profile, const std::string& component) {
+    std::uint64_t calls = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i)
+        if (profile.key(static_cast<SiteId>(i)).component == component)
+            calls += profile.stat(static_cast<SiteId>(i)).calls;
+    return calls;
+}
+
 /// @brief Parameter: true = the build fails, false = the launch fails.
 class Evaluate : public ::testing::TestWithParam<bool> {};
 
@@ -74,7 +83,7 @@ TEST_P(Evaluate, RunDiscardsFailedPassAndRetriesSameComponent) {
     cuda::Evaluate evaluator;
     evaluator.set_evaluator_ref(component);
     evaluator.build();
-    evaluator.enable_timing();
+    evaluator.enable_profiling(ProfileLevel::components);
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.meta.get(kEnergy) = 99.0;
@@ -122,7 +131,7 @@ TEST_P(Evaluate, RunDiscardsFailedPassAndRetriesSameComponent) {
         EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], 0.0);
         EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 0.0);
     }
-    EXPECT_NE(evaluator.summary().find("failing_evaluator"), std::string::npos);
+    EXPECT_GT(site_calls(evaluator.profile(), "failing_evaluator"), 0u);
 }
 
 INSTANTIATE_TEST_SUITE_P(BuildOrLaunch, Evaluate, ::testing::Bool());
@@ -133,7 +142,7 @@ TEST(Evaluate, RunContinuesCleanupWhenDestroyFailsAndKeepsLaunchError) {
     evaluator.on(evaluate::Phase::evaluate).add_ref(earlier, -1);
     evaluator.set_evaluator_ref(failing);
     evaluator.build();
-    evaluator.enable_timing();
+    evaluator.enable_profiling(ProfileLevel::components);
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.meta.get(kEnergy) = 99.0;
@@ -165,6 +174,6 @@ TEST(Evaluate, RunContinuesCleanupWhenDestroyFailsAndKeepsLaunchError) {
         EXPECT_EQ(component->workspace, nullptr);
     }
     EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 7.0);
-    EXPECT_NE(evaluator.summary().find("failing_evaluator"), std::string::npos);
+    EXPECT_GT(site_calls(evaluator.profile(), "failing_evaluator"), 0u);
 }
 } // namespace

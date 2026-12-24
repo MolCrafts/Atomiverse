@@ -3,8 +3,8 @@
 ///        in src/cuda/driver/driver.cu): kernel dispatch through a loaded
 ///        Plan (`step`, `run`), the force / stress request each launch sees
 ///        (`execute_phases`, `prepare_run`), the evaluation-history
-///        transaction of one physical step, the timing of a nested driver
-///        slot, in-place refresh of host inputs (`refresh_inputs`), and the
+///        transaction of one physical step, the profile sites of a nested
+///        driver slot and of graph-replayed steps, in-place refresh of host inputs (`refresh_inputs`), and the
 ///        per-step energy / virial demand of consumers and of the report step.
 
 #include <gtest/gtest.h>
@@ -118,6 +118,19 @@ class FreqDoubler : public cuda::Component {
         double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx,
                                                  frame.atoms.d_size);
     }
+};
+
+/// AddOne that joins step graphs and counts its host-side launches: a
+/// replayed step does not call `launch`.
+class CapturedAddOne : public AddOne {
+  public:
+    std::string name() const override { return "captured_add_one"; }
+    bool graph_capturable() const override { return true; }
+    void launch(const cuda::LaunchContext& ctx) override {
+        ++host_launches;
+        AddOne::launch(ctx);
+    }
+    int host_launches = 0;
 };
 
 // ── Request probes ──────────────────────────────────────────────────────────
@@ -384,6 +397,51 @@ TEST(Backend, StepRunsBlockingAndDeferrableComponents) {
     backend.shutdown();
 }
 
+TEST(Backend, StepRecordsComponentSitesOfGraphedSteps) {
+    cpu::Frame frame(32);
+    {
+        auto mass = frame.span(kAtom_mass);
+        for (int i = 0; i < 32; ++i)
+            mass[i] = 1.0;
+    }
+    frame.box = cpu::Box::cubic(10.0);
+    cuda::Backend backend;
+    backend.enable_profiling(ProfileLevel::components);
+    backend.init();
+    backend.materialize(frame);
+    CapturedAddOne adder;
+    PlanBuilder<cuda::Component> builder;
+    builder.add({ATV::slot_of(md::Phase::force), 0, &adder});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    plan.kind = PhaseKind::MD; // MD steps replay graph segments
+    backend.load(plan);
+    constexpr int kSteps = 12;
+    for (int s = 0; s < kSteps; ++s)
+        backend.step(s);
+    backend.retrieve(frame);
+    // Captured once per ring instance, replayed for the remaining steps.
+    EXPECT_LT(adder.host_launches, kSteps);
+    const Profile& profile = backend.profile();
+    std::uint64_t calls = 0, launches = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i)
+        if (profile.key(static_cast<SiteId>(i)).component
+            == "captured_add_one") {
+            const auto id = static_cast<SiteId>(i);
+            calls += profile.stat(id).calls;
+            launches +=
+                profile.metrics(id)[static_cast<std::size_t>(Metric::launches)];
+        }
+    EXPECT_EQ(calls, static_cast<std::uint64_t>(kSteps));
+    // Host enqueues are counted apart from timed calls: replays add none.
+    EXPECT_LT(launches, calls);
+    EXPECT_EQ(profile.dropped_samples(), 0u);
+    EXPECT_EQ(profile.steps(), kSteps);
+    // Every replay ran: the initial force evaluation plus one per step.
+    auto fx = frame.span(kAtom_fx);
+    EXPECT_DOUBLE_EQ(fx[0], (kSteps + 1) * unit_force());
+    backend.shutdown();
+}
+
 TEST(Backend, StepCommitsHistoryOnlyOnCompleteStep) {
     HistoryProbe history;
     RequestProbe trailing;
@@ -524,16 +582,14 @@ TEST(Backend, ExecutePhasesCombinesSlotAndInheritedRequests) {
     EXPECT_TRUE(probe.observed.trial_evaluation);
 }
 
-TEST(Backend, ExecutePhasesTimesNestedDriverOnceInParentEntry) {
+TEST(Backend, ExecutePhasesRecordsNestedDriverSites) {
     BorrowedProbe probe("inner_probe");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(probe);
     auto slot = backend_traits<cuda::device_tag>::nested_slot(
         std::unique_ptr<BorrowedNode>{}, &child, 1, false, false);
-    cuda::Timer timer;
-    timer.init();
     Session session;
-    session.backend.set_timer(&timer);
+    session.backend.enable_profiling(ProfileLevel::components);
     Plan<cuda::Component> parent;
     parent.slots.resize(1);
     parent.slots[0].ops = {{slot.get()}};
@@ -543,12 +599,23 @@ TEST(Backend, ExecutePhasesTimesNestedDriverOnceInParentEntry) {
     EXPECT_THROW(session.backend.execute_phases(0, 0, 1), std::runtime_error);
     probe.fail_launch = false;
     session.backend.execute_phases(1, 0, 1);
-    timer.step_done();
-    const auto summary = timer.summary({"evaluate"});
-    EXPECT_NE(summary.find("nested_driver"), std::string::npos);
-    EXPECT_EQ(summary.find("inner_probe"), std::string::npos);
+    session.backend.sync();
+    const Profile& profile = session.backend.profile();
+    std::uint64_t nested_calls = 0;
+    std::uint64_t inner_calls = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const ProfileKey key = profile.key(static_cast<SiteId>(i));
+        if (key.component == "nested_driver")
+            nested_calls += profile.stat(static_cast<SiteId>(i)).calls;
+        if (key.path() == "evaluate/evaluate/inner_probe")
+            inner_calls += profile.stat(static_cast<SiteId>(i)).calls;
+    }
+    // The failed launch and the successful one: each in the parent's site
+    // and, inside it, in the nested node's own site.
+    EXPECT_EQ(nested_calls, 2u);
+    EXPECT_EQ(inner_calls, 2u);
+    EXPECT_EQ(profile.dropped_samples(), 0u);
     session.backend.destroy_components();
-    timer.shutdown();
 }
 
 TEST(Backend, PrepareRunRetriesAfterFailureWithoutLeakingIntent) {

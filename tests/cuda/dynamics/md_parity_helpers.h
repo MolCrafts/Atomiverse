@@ -1016,8 +1016,8 @@ inline cpu::Frame run_cuda(const Case& c, int steps, bool eager,
     sim.set_units(u.name);
     mount_cuda_forces(sim, c.system);
     c.gpu(sim, u);
-    if (eager)
-        sim.enable_timing();
+    if (eager) // a profiled run stays eager: every launch is bracketed
+        sim.enable_profiling(ProfileLevel::components);
     sim.build();
     sim.run(f, steps);
     return f;

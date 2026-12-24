@@ -27,3 +27,7 @@ TEST(Potential, ProvidesEnergyReturnsTrue) {
 TEST(Potential, ProvidesForceReturnsTrue) {
     EXPECT_TRUE(ProbeStub{}.provides_force());
 }
+
+TEST(Potential, ProfileCategoryIsPair) {
+    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::pair);
+}

@@ -314,29 +314,6 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         rebind_pending_ = live_;
     }
 
-    /// @brief Enable/disable opt-in per-component timing for this run.
-    ///
-    /// Eagerly creates the backend so the flag survives into `run()`; call before
-    /// `run()`. Also enabled by the `ATV_TIMER` env var.
-    ///
-    /// Lives on the loop node, not on one preset: the timing registry is Backend
-    /// infrastructure and every loop has one. (It sat on `cpu::md::MD` alone until
-    /// an out-of-library regression case needed to quiet a chain of `Evaluate`
-    /// single points and found it missing — the second caller that justifies
-    /// hoisting it.)
-    /// @param on True to record per-component timings.
-    void enable_timing(bool on = true) {
-        if (!this->backend_)
-            this->backend_ = std::make_unique<typename Base::BackendT>();
-        this->backend_->enable_timing(on);
-    }
-
-    /// @brief Reset the backend's accumulated step timing (e.g. per stage).
-    void reset_timing() {
-        if (this->backend_)
-            this->backend_->reset_timing();
-    }
-
     /// @brief Cap the OpenMP thread count for this driver.
     ///
     /// The engine otherwise takes whatever `omp_get_max_threads()` reports, which on a
@@ -753,7 +730,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
     /// memory breakdown every driver reports. Called by the preset's `run()`
     /// after the loop (all ranks, in lockstep — the reduction is collective).
     /// Default no-op; a preset overrides it to render its own stage breakdown.
-    /// @see cpu/md/timing_report.h
+    /// @see cpu/record/profile_report.h
     virtual void emit_run_summary(std::string_view /*stage*/) {}
 
     /// @brief Tear down — destroy components + shut down backend.
@@ -1779,6 +1756,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
         next.requires_full_frame = requires_full_frame();
         next.stress_consumed = stress_consumed_();
         next.kind = kind_of(PhaseEnum{});
+        next.phase_names = phase_names(PhaseEnum{});
         for (auto& s : next.slots) {
             s.forces_requested =
                 phase_wants_forces(static_cast<PhaseEnum>(s.phase));

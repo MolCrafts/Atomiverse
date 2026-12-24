@@ -117,7 +117,7 @@ int run() {
     settle.add_water(1, 2, 3);
     settle.add_water(4, 5, 6);
     sim.set_observer(std::move(settle));
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     sim.run(f, n_steps);
 
@@ -184,7 +184,7 @@ int run() {
     cpu::md::FixSettle free_settle(dt, d_oh, d_hh);
     free_settle.add_water(1, 2, 3);
     drift.set_observer(std::move(free_settle));
-    drift.enable_timing(false);
+    drift.enable_profiling(ATV::ProfileLevel::off);
     drift.build();
     drift.run(g, n_steps);
 

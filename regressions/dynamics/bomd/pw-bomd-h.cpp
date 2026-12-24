@@ -65,7 +65,7 @@ int run() {
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.on(md::Phase::force).add(std::move(pw));
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     if (sim.run(frame, 1) != 1) {

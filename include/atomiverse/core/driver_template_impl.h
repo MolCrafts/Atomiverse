@@ -19,30 +19,23 @@ template <typename PhaseEnum, typename DeviceTag>
 void Driver<PhaseEnum, DeviceTag>::run(frame_type& frame, int n_steps) {
     if (!backend_)
         backend_ = std::make_unique<BackendT>();
-    traits::run(*backend_, frame, plan_, timer_.get(), units_, n_steps);
+    traits::run(*backend_, frame, plan_, units_, n_steps);
 }
 
 template <typename PhaseEnum, typename DeviceTag>
-void Driver<PhaseEnum, DeviceTag>::enable_timing() {
-    if constexpr (traits::has_device_timing) {
-        if (!timer_) {
-            timer_ = std::make_unique<Timer>();
-            timer_->init();
-        }
-    }
-    // CPU timing: no-op for now
+void Driver<PhaseEnum, DeviceTag>::enable_profiling(ProfileLevel level) {
+    require_mutable_();
+    if (!backend_)
+        backend_ = std::make_unique<BackendT>();
+    backend_->enable_profiling(level);
 }
 
 template <typename PhaseEnum, typename DeviceTag>
-std::string Driver<PhaseEnum, DeviceTag>::summary() const {
-    if constexpr (traits::has_device_timing) {
-        if (!timer_)
-            return "";
-        auto names = phase_names(PhaseEnum{});
-        return timer_->summary(names);
-    } else {
-        return "";
-    }
+const Profile& Driver<PhaseEnum, DeviceTag>::profile() const {
+    if (backend_)
+        return backend_->profile();
+    static const Profile empty{traits::profile_backend, traits::profile_clock};
+    return empty;
 }
 
 template <typename PhaseEnum, typename DeviceTag>
@@ -56,12 +49,6 @@ void Driver<PhaseEnum, DeviceTag>::shutdown() {
     // selected for the next run.
     units_bound_ = false;
     mutation_lock_ = nullptr;
-    if constexpr (traits::has_device_timing) {
-        if (timer_) {
-            timer_->shutdown();
-            timer_.reset();
-        }
-    }
 }
 
 } // namespace ATV

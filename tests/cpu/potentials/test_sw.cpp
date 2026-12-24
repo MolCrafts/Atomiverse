@@ -57,7 +57,7 @@ double energy_of(cpu::Frame& f) {
     cpu::Evaluate eval;
     eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
     eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{p});
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
     return f.meta.get(ATV::kEnergy);
@@ -128,7 +128,7 @@ TEST(StillingerWeber, LaunchForceMatchesFiniteDifference) {
     cpu::Evaluate eval;
     eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
     eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{p});
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
 
@@ -178,7 +178,7 @@ TEST(StillingerWeber, LaunchForcesSumToZero) {
     cpu::Evaluate eval;
     eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), 0.3, 1, 0, true});
     eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{p});
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
 

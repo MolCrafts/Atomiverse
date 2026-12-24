@@ -172,13 +172,13 @@ atv_unit_test(core/test_plan.cu)
 atv_unit_test(core/test_pppm_accuracy.cpp)
 atv_unit_test(core/test_pppm_ik.cpp)
 atv_unit_test(core/test_quantity.cpp)
+atv_unit_test(core/test_profile.cpp)
 atv_unit_test(core/test_real_harmonics.cpp)
 atv_unit_test(core/test_report.cpp)
 atv_unit_test(core/test_respa.cpp REQUIRES MD)
 atv_unit_test(core/test_sllod_flow.cpp REQUIRES MD)
 atv_unit_test(core/test_stage.cpp)
 atv_unit_test(core/test_thermo_style.cpp)
-atv_unit_test(core/test_timer.cpp)
 atv_unit_test(core/test_unit_constants.cpp)
 atv_unit_test(core/test_unit_system.cpp)
 atv_unit_test(core/test_vec3.cpp)
@@ -232,21 +232,31 @@ atv_unit_test(cpu/communication/test_domain_runtime.cpp)
 atv_unit_test(cpu/communication/test_halo.cpp)
 
 # ── cpu/component ─────────────────────────────────────────────────────
+atv_unit_test(cpu/component/test_barostat.cpp)
 atv_unit_test(cpu/component/test_bias.cpp)
 atv_unit_test(cpu/component/test_comm.cpp)
 atv_unit_test(cpu/component/test_component.cpp)
+atv_unit_test(cpu/component/test_constraint.cpp)
 atv_unit_test(cpu/component/test_context.cpp)
 atv_unit_test(cpu/component/test_gpw.cpp)
 atv_unit_test(cpu/component/test_hf.cpp)
+atv_unit_test(cpu/component/test_integrator.cpp)
+atv_unit_test(cpu/component/test_mover.cpp)
+atv_unit_test(cpu/component/test_observer.cpp)
+atv_unit_test(cpu/component/test_optimizer.cpp)
 atv_unit_test(cpu/component/test_path_coupling.cpp)
 atv_unit_test(cpu/component/test_plane_wave.cpp)
 atv_unit_test(cpu/component/test_potential.cpp)
 atv_unit_test(cpu/component/test_qm_engine.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/component/test_recorder.cpp)
 atv_unit_test(cpu/component/test_semiempirical.cpp)
+atv_unit_test(cpu/component/test_thermostat.cpp)
 atv_unit_test(cpu/component/test_zero.cpp)
 
 # ── cpu/device ────────────────────────────────────────────────────────
 atv_unit_test(cpu/device/test_chunked_range.cpp)
+atv_unit_test(cpu/device/test_device_runtime.cpp)
+atv_unit_test(cpu/device/test_profile_scope.cpp)
 
 # ── cpu/driver ────────────────────────────────────────────────────────
 atv_unit_test(cpu/driver/test_backend_traits.cpp REQUIRES MD EVALUATE)
@@ -254,7 +264,6 @@ atv_unit_test(cpu/driver/test_criteria.cpp)
 atv_unit_test(cpu/driver/test_driver.cpp REQUIRES MD EVALUATE)
 atv_unit_test(cpu/driver/test_outcome_policy.cpp REQUIRES MC)
 atv_unit_test(cpu/driver/test_runtime.cpp)
-atv_unit_test(cpu/driver/test_step_timing.cpp)
 
 # ── cpu/dynamics ──────────────────────────────────────────────────────
 atv_unit_test(cpu/dynamics/test_atom_sort.cpp)
@@ -533,8 +542,8 @@ atv_unit_test(cpu/record/test_density_cube_writer.cpp REQUIRES HF MINIMIZER)
 atv_unit_test(cpu/record/test_mrec.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_mrec_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_orbital_cube_writer.cpp REQUIRES HF MINIMIZER)
+atv_unit_test(cpu/record/test_profile_report.cpp)
 atv_unit_test(cpu/record/test_thermo.cpp REQUIRES MD NEIGHBOR POTENTIALS)
-atv_unit_test(cpu/record/test_timing_report.cpp)
 atv_unit_test(cpu/record/test_xyz_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 
 # ── cpu/replica ───────────────────────────────────────────────────────
@@ -686,15 +695,20 @@ atv_unit_test(cuda/communication/test_multi_gpu.cu REQUIRES MD)
 atv_unit_test(cuda/communication/test_spatial_grid.cu)
 
 # ── cuda/component ────────────────────────────────────────────────────
+atv_unit_test(cuda/component/test_barostat.cu)
 atv_unit_test(cuda/component/test_component.cu)
+atv_unit_test(cuda/component/test_constraint.cu)
 atv_unit_test(cuda/component/test_hf.cu)
+atv_unit_test(cuda/component/test_integrator.cu)
 atv_unit_test(cuda/component/test_observer.cu)
+atv_unit_test(cuda/component/test_optimizer.cu)
 atv_unit_test(cuda/component/test_potential.cu)
 atv_unit_test(cuda/component/test_recorder.cu)
+atv_unit_test(cuda/component/test_thermostat.cu)
 
 # ── cuda/device ───────────────────────────────────────────────────────
 atv_unit_test(cuda/device/test_device_manager.cu)
-atv_unit_test(cuda/device/test_timer.cu)
+atv_unit_test(cuda/device/test_event_ring.cu)
 
 # ── cuda/driver ───────────────────────────────────────────────────────
 atv_unit_test(cuda/driver/test_backend.cu)
@@ -889,6 +903,9 @@ atv_unit_test(mpi/minimize/test_lbfgs.cpp REQUIRES MINIMIZER RANKS 2 4)
 # ── mpi/observe ───────────────────────────────────────────────────────
 atv_unit_test(mpi/observe/test_classical_polarization.cpp RANKS 2)
 
+# ── mpi/record ────────────────────────────────────────────────────────
+atv_unit_test(mpi/record/test_profile_report.cpp RANKS 1 2)
+
 # ── mpi/potentials ────────────────────────────────────────────────────
 atv_unit_test(mpi/potentials/test_angle_harmonic.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
 atv_unit_test(mpi/potentials/test_bond_harmonic.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
@@ -937,13 +954,17 @@ if(_atv_unit_cuda_sources)
         get_property(_atv_hip_tests GLOBAL PROPERTY ATV_HIP_TEST_TARGETS)
         add_custom_target(atv_hip_tests DEPENDS atv_tests_cuda ${_atv_hip_tests})
     endif()
-    add_executable(atv_tests_cuda ${_atv_unit_cuda_sources})
+    # cuda/main.cu replaces gtest_main: one actionable failure without a GPU.
+    if(ATV_BUILD_HIP)
+        set_source_files_properties(cuda/main.cu PROPERTIES LANGUAGE HIP)
+    endif()
+    add_executable(atv_tests_cuda cuda/main.cu ${_atv_unit_cuda_sources})
     if(ATV_BUILD_HIP)
         target_link_options(atv_tests_cuda PRIVATE
             "LINKER:--wrap=hipStreamSynchronize" "LINKER:--wrap=hipEventSynchronize"
             "LINKER:--wrap=hipDeviceSynchronize" "LINKER:--wrap=hipMemcpy")
     endif()
-    target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest_main)
+    target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest)
     target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20
                           CUDA_SEPARABLE_COMPILATION ON)

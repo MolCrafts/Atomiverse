@@ -3,6 +3,9 @@
 
 #include "atomiverse/cuda/communication/multi_gpu.cuh"
 
+#include "atomiverse/cuda/device/event_ring.cuh"
+#include "atomiverse/cuda/device/nvtx.cuh"
+
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/dynamics/nve_limit.cuh"
@@ -37,48 +40,11 @@
 #include <vector>
 
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
-#include <map>
 
 namespace ATV {
 namespace cuda {
 namespace md {
-
-// Env-gated (AV_MG_PROFILE) per-phase wall-clock profiler for run_nve_pe.
-// Off by default (zero overhead — no device syncs added). When on, each timed
-// phase syncs all devices before/after so the accumulated time is the true
-// device-inclusive cost of that phase; totals print to stderr at program exit.
-namespace {
-struct MgPhaseProf {
-    bool on;
-    std::map<std::string, double> sec;
-    std::map<std::string, long> calls;
-    MgPhaseProf() : on(std::getenv("AV_MG_PROFILE") != nullptr) {}
-    void add(const char* k, double s) {
-        sec[k] += s;
-        calls[k] += 1;
-    }
-    ~MgPhaseProf() {
-        if (!on)
-            return;
-        double tot = 0;
-        for (auto& kv : sec)
-            tot += kv.second;
-        std::fprintf(stderr, "\n=== MultiGpu run_nve_pe phase profile ===\n");
-        for (auto& kv : sec)
-            std::fprintf(stderr, "  %-22s %9.4f s  %5.1f%%  (%ld)\n",
-                         kv.first.c_str(), kv.second,
-                         tot > 0 ? 100.0 * kv.second / tot : 0.0,
-                         calls[kv.first]);
-        std::fprintf(stderr, "  %-22s %9.4f s\n", "TOTAL(timed)", tot);
-    }
-};
-inline MgPhaseProf& mg_prof() {
-    static MgPhaseProf p;
-    return p;
-}
-} // namespace
 
 #define CKM(x)                                                                 \
     do {                                                                       \
@@ -87,6 +53,147 @@ inline MgPhaseProf& mg_prof() {
             throw std::runtime_error(std::string("MultiGpu CUDA: ") + #x       \
                                      + ": " + cudaGetErrorString(e_));         \
     } while (0)
+
+// ── Profiling (enable_profiling) ─────────────────────────────────────────
+//
+// Each phase is bracketed on every device's compute stream by that device's
+// EventRing: no device is synchronized for it (iron law 10); samples are
+// harvested by non-blocking queries each step and after the run's final
+// synchronization.
+
+namespace {
+
+struct PhaseInfo {
+    const char* group; ///< "step" or "reneighbor"
+    const char* name;
+    ProfileCategory category;
+};
+
+constexpr PhaseInfo kPhaseInfo[] = {
+    {"step", "vv_first", ProfileCategory::modify},
+    {"step", "integrate_first", ProfileCategory::modify},
+    {"step", "reneighbor", ProfileCategory::neigh},
+    {"step", "forward_comm", ProfileCategory::comm},
+    {"step", "force", ProfileCategory::pair},
+    {"step", "compute_forces", ProfileCategory::pair},
+    {"step", "vv_second", ProfileCategory::modify},
+    {"step", "integrate_final", ProfileCategory::modify},
+    {"reneighbor", "migrate", ProfileCategory::comm},
+    {"reneighbor", "cell_sort", ProfileCategory::neigh},
+    {"reneighbor", "build_halo", ProfileCategory::comm},
+    {"reneighbor", "rebuild_bonded", ProfileCategory::bond},
+    {"reneighbor", "nlist", ProfileCategory::neigh},
+    {"reneighbor", "classify_rows", ProfileCategory::neigh},
+};
+
+/// NVTX message of each phase ("multi_gpu/<group>/<name>"), registered once.
+nvtx::String phase_message(std::size_t phase) {
+    static const auto messages = [] {
+        std::array<nvtx::String, std::size(kPhaseInfo)> m{};
+        for (std::size_t i = 0; i < m.size(); ++i)
+            m[i] = nvtx::register_string(std::string("multi_gpu/")
+                                         + kPhaseInfo[i].group + "/"
+                                         + kPhaseInfo[i].name);
+        return m;
+    }();
+    return messages[phase];
+}
+
+} // namespace
+
+class MultiGpu::PhaseScope {
+  public:
+    PhaseScope(MultiGpu& mg, Phase phase)
+        : mg_(mg), phase_(static_cast<std::size_t>(phase)),
+          range_(phase_message(phase_), kPhaseInfo[phase_].category) {
+        for (std::size_t s = 0; s < mg_.rings_.size(); ++s) {
+            mg_.dm_.set_device(static_cast<int>(s));
+            tickets_[s] =
+                mg_.rings_[s]->begin(stream_(s), mg_.phase_sites_[s][phase_]);
+        }
+    }
+    ~PhaseScope() {
+        for (std::size_t s = 0; s < mg_.rings_.size(); ++s) {
+            mg_.dm_.set_device(static_cast<int>(s));
+            try {
+                mg_.rings_[s]->end(tickets_[s], stream_(s));
+            } catch (...) {
+                // Left open: counted as dropped when the run is harvested.
+            }
+        }
+    }
+    PhaseScope(const PhaseScope&) = delete;
+    PhaseScope& operator=(const PhaseScope&) = delete;
+
+  private:
+    cudaStream_t stream_(std::size_t s) const {
+        return static_cast<cudaStream_t>(mg_.ctx_[s].stream);
+    }
+    MultiGpu& mg_;
+    std::size_t phase_;
+    nvtx::Range range_;
+    std::array<EventRing::Ticket, kMaxProfiledDevices> tickets_{};
+};
+
+void MultiGpu::enable_profiling(ProfileLevel level) {
+    const int n = count();
+    if (n > kMaxProfiledDevices)
+        throw std::length_error("MultiGpu::enable_profiling: "
+                                + std::to_string(n)
+                                + " GPUs; a profiled run brackets at most "
+                                + std::to_string(kMaxProfiledDevices)
+                                + " (profile a subset with MultiGpu(n_gpus))");
+    profile_.set_level(level);
+    profile_.reset();
+    phase_sites_.resize(static_cast<std::size_t>(n));
+    for (int s = 0; s < n; ++s)
+        for (std::size_t p = 0; p < std::size(kPhaseInfo); ++p)
+            phase_sites_[static_cast<std::size_t>(s)][p] =
+                profile_.register_site(ProfileKey{
+                    "multi_gpu", kPhaseInfo[p].group, kPhaseInfo[p].category,
+                    std::string(kPhaseInfo[p].name) + "@gpu"
+                        + std::to_string(s),
+                    ""});
+    for (int s = 0; s < static_cast<int>(rings_.size()); ++s) {
+        dm_.set_device(s);
+        rings_[static_cast<std::size_t>(s)].reset();
+    }
+    rings_.clear();
+    if (level < ProfileLevel::components)
+        return;
+    for (int s = 0; s < n; ++s) {
+        dm_.set_device(s);
+        rings_.push_back(std::make_unique<EventRing>());
+        rings_.back()->init(profile_);
+    }
+}
+
+void MultiGpu::open_profiled_run_() {
+    for (std::size_t s = 0; s < rings_.size(); ++s) {
+        dm_.set_device(static_cast<int>(s));
+        rings_[s]->mark_origin(static_cast<cudaStream_t>(ctx_[s].stream));
+    }
+}
+
+void MultiGpu::harvest_ready_(BigInt step) {
+    profile_.set_step(step);
+    for (std::size_t s = 0; s < rings_.size(); ++s) {
+        dm_.set_device(static_cast<int>(s));
+        rings_[s]->harvest_ready();
+    }
+}
+
+void MultiGpu::close_profiled_run_(double seconds, BigInt steps) {
+    if (rings_.empty())
+        return;
+    LocalInt ghosts = 0;
+    for (std::size_t s = 0; s < rings_.size(); ++s) {
+        dm_.set_device(static_cast<int>(s));
+        rings_[s]->harvest_all();
+        ghosts += static_cast<LocalInt>(frames_[s].n_ghost_);
+    }
+    profile_.set_loop(seconds, steps, static_cast<LocalInt>(n_global_), ghosts);
+}
 
 namespace {
 // Stream-ordered POOLED allocation. The per-reneighbor halo/migrate scratch was
@@ -1630,12 +1737,6 @@ void MultiGpu::classify_force_rows() {
         CKM(cudaMemcpy(&nsel, row_nsel_[s], sizeof(int),
                        cudaMemcpyDeviceToHost));
         n_interior_[s] = nsel;
-        if (mg_prof().on)
-            std::fprintf(stderr, "[MG_ROWS] dev%d interior=%d/%d (%.1f%%)\n", s,
-                         nsel, frames_[s].n_local_,
-                         frames_[s].n_local_ > 0
-                             ? 100.0 * nsel / frames_[s].n_local_
-                             : 0.0);
     }
 }
 
@@ -1643,25 +1744,9 @@ void MultiGpu::reneighbor() {
     if (!engine_ready_)
         throw std::runtime_error(
             "MultiGpu::reneighbor: call setup_force_engine first");
-    auto timed = [&](const char* name, auto&& fn) {
-        auto& P = mg_prof();
-        if (!P.on) {
-            fn();
-            return;
-        }
-        for (int s = 0; s < count(); ++s) {
-            dm_.set_device(s);
-            cudaDeviceSynchronize();
-        }
-        auto t0 = std::chrono::steady_clock::now();
+    auto timed = [&](Phase phase, auto&& fn) {
+        const PhaseScope scope(*this, phase);
         fn();
-        for (int s = 0; s < count(); ++s) {
-            dm_.set_device(s);
-            cudaDeviceSynchronize();
-        }
-        P.add(name, std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - t0)
-                        .count());
     };
     // Drain the async step pipeline first: migrate()/build_halo() read other
     // devices' memory via P2P copies that are NOT ordered behind those
@@ -1674,7 +1759,7 @@ void MultiGpu::reneighbor() {
     }
     // Atoms that drifted out of their subdomain change owner GPU first, THEN
     // the halo is rebuilt around the updated owned sets.
-    timed("R_migrate", [&] { migrate(); });
+    timed(Phase::migrate, [&] { migrate(); });
     // Cell-sort each subdomain's OWNED atoms by neighbor-grid cell index so a
     // warp's atoms share cells — coalesces the Verlet build's bin_pos scan and
     // the force gather (the multi-GPU even-count memory cliff). Runs BEFORE
@@ -1687,7 +1772,7 @@ void MultiGpu::reneighbor() {
     // per-GPU size guard below.) Reused per-slot buffers => no per-reneighbor
     // cudaMalloc/Free in steady state.
     if (count() > 1) {
-        timed("R_cell_sort", [&] {
+        timed(Phase::cell_sort, [&] {
             const double rs = force_cutoff_ + force_skin_;
             const double binsize = 0.5 * rs;
             if (static_cast<int>(sort_buf_.size()) != count()) {
@@ -1736,10 +1821,11 @@ void MultiGpu::reneighbor() {
     }
     // Halo over cutoff+skin so ghosts cover the skin region — no cross-boundary
     // neighbor can appear before the next reneighbor.
-    timed("R_build_halo", [&] { build_halo(force_cutoff_ + force_skin_); });
+    timed(Phase::build_halo, [&] { build_halo(force_cutoff_ + force_skin_); });
     // Resolve cross-GPU bonded tuples against the fresh owned+ghost set.
-    timed("R_rebuild_bonded", [&] { rebuild_bonded_tuples(); });
-    auto t_nlist0 = std::chrono::steady_clock::now();
+    timed(Phase::rebuild_bonded, [&] { rebuild_bonded_tuples(); });
+    // The neighbor rebuild proper, up to the end of reneighbor.
+    const PhaseScope nlist_scope(*this, Phase::nlist);
     const int N = count();
     for (int s = 0; s < N; ++s) {
         const int na = frames_[s].n_local_ + frames_[s].n_ghost_;
@@ -1813,7 +1899,7 @@ void MultiGpu::reneighbor() {
         }
         // Partition owned rows by ghost dependence over the fresh Verlet
         // lists (interior pair force overlaps the next intervals' halos).
-        timed("R_classify_rows", [&] { classify_force_rows(); });
+        timed(Phase::classify_rows, [&] { classify_force_rows(); });
         for (int s = 0; s < N; ++s)
             if (!vl_ok[s])
                 n_interior_[s] = -1; // overflowed slot: owned-prefix fallback
@@ -1834,22 +1920,6 @@ void MultiGpu::reneighbor() {
         cudaMemPool_t pool;
         if (cudaDeviceGetDefaultMemPool(&pool, dm_.device_id(s)) == cudaSuccess)
             cudaMemPoolTrimTo(pool, kPoolKeepBytes);
-    }
-    if (mg_prof().on) {
-        mg_prof().add("R_nlist",
-                      std::chrono::duration<double>(
-                          std::chrono::steady_clock::now() - t_nlist0)
-                          .count());
-        for (int s = 0; s < N; ++s) {
-            dm_.set_device(s);
-            size_t fr = 0, tt = 0;
-            cudaMemGetInfo(&fr, &tt);
-            std::fprintf(stderr,
-                         "[MG_VRAM] reneigh dev%d used=%.1f/%.1f GB "
-                         "n_local=%d n_ghost=%d nlist_cap=%d\n",
-                         s, (tt - fr) / 1e9, tt / 1e9, frames_[s].n_local_,
-                         frames_[s].n_ghost_, nlist_cap_[s]);
-        }
     }
 }
 
@@ -1919,35 +1989,19 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff,
     const mixed_t dtr = static_cast<mixed_t>(dt);
     if (reneigh_every < 1)
         reneigh_every = 1;
-    // Phase timer (no-op unless AV_MG_PROFILE): device-inclusive per-phase
-    // cost, same shape as run_nve_pe. Profiling mode serializes the async
-    // pipeline by design — phase shares, not absolute overlap, are the signal.
-    auto timed = [&](const char* name, auto&& fn) {
-        auto& P = mg_prof();
-        if (!P.on) {
-            fn();
-            return;
-        }
-        for (int s = 0; s < count(); ++s) {
-            dm_.set_device(s);
-            cudaDeviceSynchronize();
-        }
-        auto t0 = std::chrono::steady_clock::now();
+    auto timed = [&](Phase phase, auto&& fn) {
+        const PhaseScope scope(*this, phase);
         fn();
-        for (int s = 0; s < count(); ++s) {
-            dm_.set_device(s);
-            cudaDeviceSynchronize();
-        }
-        P.add(name, std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - t0)
-                        .count());
     };
+    const auto t0 = std::chrono::steady_clock::now();
+    open_profiled_run_();
     for (int step = 0; step < steps; ++step) {
+        harvest_ready_(step);
         // Integrate on the per-device CTX stream (same stream as the force
         // kernels → forces are stream-ordered into vv_first with no host
         // sync). Multi-GPU records ev_pos_ so the comm-stream halo gathers
         // wait on the fresh positions (the steady step loop is sync-free).
-        timed("1_vv_first", [&] {
+        timed(Phase::vv_first, [&] {
             for (int s = 0; s < count(); ++s) {
                 const int nl = frames_[s].n_local_;
                 if (nl == 0)
@@ -1968,11 +2022,11 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff,
             }
         });
         if ((step + 1) % reneigh_every == 0)
-            timed("2_reneighbor", [&] { reneighbor(); });
+            timed(Phase::reneighbor, [&] { reneighbor(); });
         else
-            timed("2_forward_comm", [&] { forward_comm_async(); });
-        timed("3_force", [&] { compute_lj_nlist(); });
-        timed("4_vv_second", [&] {
+            timed(Phase::forward_comm, [&] { forward_comm_async(); });
+        timed(Phase::force, [&] { compute_lj_nlist(); });
+        timed(Phase::vv_second, [&] {
             for (int s = 0; s < count(); ++s) {
                 const int nl = frames_[s].n_local_;
                 if (nl == 0)
@@ -1995,6 +2049,10 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff,
         CKM(cudaDeviceSynchronize());
         cuda::throw_if_force_fault(frames_[s]); // run-return boundary
     }
+    close_profiled_run_(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count(),
+        steps);
 }
 
 void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every) {
@@ -2015,30 +2073,15 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every) {
     constexpr mixed_t kNveLimitXmax = mixed_t(0.05);
     if (reneigh_every < 1)
         reneigh_every = 1;
-    // Phase timer (no-op unless AV_MG_PROFILE is set): syncs all devices around
-    // the phase so the recorded time is device-inclusive.
-    auto timed = [&](const char* name, auto&& fn) {
-        auto& P = mg_prof();
-        if (!P.on) {
-            fn();
-            return;
-        }
-        for (int s = 0; s < count(); ++s) {
-            dm_.set_device(s);
-            cudaDeviceSynchronize();
-        }
-        auto t0 = std::chrono::steady_clock::now();
+    auto timed = [&](Phase phase, auto&& fn) {
+        const PhaseScope scope(*this, phase);
         fn();
-        for (int s = 0; s < count(); ++s) {
-            dm_.set_device(s);
-            cudaDeviceSynchronize();
-        }
-        P.add(name, std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - t0)
-                        .count());
     };
+    const auto t0 = std::chrono::steady_clock::now();
+    open_profiled_run_();
     for (int step = 0; step < steps; ++step) {
-        timed("1_integrate_first", [&] {
+        harvest_ready_(step);
+        timed(Phase::integrate_first, [&] {
             for (int s = 0; s < count(); ++s) {
                 const int nl = frames_[s].n_local_;
                 if (nl == 0)
@@ -2060,12 +2103,12 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every) {
             }
         });
         if ((step + 1) % reneigh_every == 0)
-            timed("2_reneighbor", [&] { reneighbor(); });
+            timed(Phase::reneighbor, [&] { reneighbor(); });
         else
-            timed("2_forward_comm", [&] { forward_comm_async(); });
-        timed("3_compute_forces",
+            timed(Phase::forward_comm, [&] { forward_comm_async(); });
+        timed(Phase::compute_forces,
               [&] { compute_forces(/*read_energy=*/false); });
-        timed("4_integrate_final", [&] {
+        timed(Phase::integrate_final, [&] {
             for (int s = 0; s < count(); ++s) {
                 const int nl = frames_[s].n_local_;
                 if (nl == 0)
@@ -2089,6 +2132,10 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every) {
         CKM(cudaDeviceSynchronize());
         cuda::throw_if_force_fault(frames_[s]); // run-return boundary
     }
+    close_profiled_run_(
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
+            .count(),
+        steps);
 }
 
 // ── Migration: atoms crossing subdomain boundaries change owner GPU ────────

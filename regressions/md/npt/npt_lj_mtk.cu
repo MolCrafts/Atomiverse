@@ -114,7 +114,7 @@ Out run_on_device(Device dev, int steps = 80, bool projected = false) {
             projected ? 1.0
                       : 1.0 / units::UnitSystem::lj().boltzmann_constant();
         sim.set_integrator(cpu::md::NoseHooverNH{T, 0.1, 0.0, 1.0, kDt});
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
         sim.run(frame, steps);
     } else {

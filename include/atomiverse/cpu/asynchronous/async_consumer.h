@@ -50,6 +50,11 @@ class CaptureBuffer;
 /// @brief Base of every CPU asynchronous consumer.
 class AsyncConsumer : public cpu::Component, public CaptureSink {
   public:
+    /// @brief Captured-state consumers (writers) report under Output.
+    /// @return `ProfileCategory::output`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::output;
+    }
     /// @brief No default binding (see file comment).
     std::vector<DefaultBinding> default_bindings() const override { return {}; }
 

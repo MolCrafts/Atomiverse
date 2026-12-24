@@ -94,7 +94,7 @@ int run() {
     opt.set_optimizer_ref(cell);
     opt.add_criterion(cpu::StressConverged{0.0, kStol});
     opt.on(minimizer::Phase::force).add(std::move(method));
-    opt.enable_timing(false);
+    opt.enable_profiling(ATV::ProfileLevel::off);
     opt.build();
     // 3 force launches (seed + up to 2 scale steps); stress-only path ~15–20 s.
     opt.run(frame, 3);

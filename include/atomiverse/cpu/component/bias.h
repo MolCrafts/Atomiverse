@@ -10,6 +10,11 @@ namespace cpu {
 /// @brief Collective-variable or external bias (energy + forces).
 class Bias : public Component {
   public:
+    /// @brief Kind default: a LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     bool provides_energy() const override { return true; }
     bool provides_force() const override { return true; }
 };

@@ -32,7 +32,7 @@ constexpr double kKspaceOnlyCut = 0.05;
 void run(const cg::System& s, const std::string& term, const std::string& out) {
     cpu::Frame f = cg::frame(s);
     cpu::Evaluate eval;
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.set_neighbor(cpu::md::NeighborList<>{s.rc_coul, kSkin, 1, 0, true});
     const double spacing = s.box / s.mesh;
     auto fene = [&] { return cpu::BondFene{{s.fene_k * s.eps0}, {s.fene_r0}}; };

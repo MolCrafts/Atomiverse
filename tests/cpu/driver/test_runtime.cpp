@@ -604,7 +604,7 @@ TEST(Runtime, LoadRefoldsGhostContractOfLivePlan) {
     const auto expanded = combined.build(1);
     cpu::Frame frame(2);
     cpu::Runtime runtime;
-    runtime.enable_timing(true);
+    runtime.enable_profiling(ProfileLevel::components);
     runtime.init();
     runtime.load(initial);
     runtime.set_frame(frame);
@@ -613,7 +613,7 @@ TEST(Runtime, LoadRefoldsGhostContractOfLivePlan) {
     runtime.build_plan(extra);
     runtime.load(expanded);
     EXPECT_TRUE(runtime.context().md.ghost->contains(kAtom_charge.key));
-    // The timing shape follows the new plan too.
+    // The profile sites follow the new plan too.
     EXPECT_NO_THROW(runtime.step(1));
     runtime.destroy_plan(extra);
     runtime.load(initial);
@@ -1238,7 +1238,7 @@ TEST(Runtime, PrepareRunSortsAtomsBetweenExchangeAndBorders) {
     EXPECT_EQ(neighbor.sorting.next_sort, 1);
 }
 
-TEST(Runtime, PrepareRunLeavesInitialForcesOutOfStepTiming) {
+TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile) {
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
@@ -1247,29 +1247,32 @@ TEST(Runtime, PrepareRunLeavesInitialForcesOutOfStepTiming) {
     add_op(plan, md::Phase::force, force);
     cpu::Runtime runtime;
     runtime.init();
-    runtime.enable_timing(true);
+    runtime.enable_profiling(ProfileLevel::components);
     runtime.load(plan);
     runtime.set_frame(frame);
     bind_spy(runtime, comm);
     runtime.build_components();
     force.fail = true;
     EXPECT_THROW(runtime.prepare_run(), std::runtime_error);
-    EXPECT_TRUE(runtime.timing().enabled());
+    const Profile& profile = runtime.profile();
+    EXPECT_EQ(profile.level(), ProfileLevel::components);
     force.fail = false;
     runtime.prepare_run();
-    for (const auto& sample : runtime.timing().per_component())
-        EXPECT_EQ(sample.calls, 0u);
-    EXPECT_EQ(runtime.timing().steps(), 0u);
+    for (std::size_t i = 0; i < profile.size(); ++i)
+        EXPECT_EQ(profile.stat(static_cast<SiteId>(i)).calls, 0u);
+    EXPECT_EQ(profile.steps(), 0);
     runtime.step(0);
-    EXPECT_EQ(runtime.timing().steps(), 1u);
-    const auto& keys = runtime.timing().keys();
-    const auto& samples = runtime.timing().per_component();
+    EXPECT_EQ(profile.steps(), 1);
     std::uint64_t forwards = 0, reverses = 0;
-    for (std::size_t i = 0; i < keys.size(); ++i) {
-        if (keys[i].component == "comm_forward")
-            forwards += samples[i].calls;
-        if (keys[i].component == "comm_reverse")
-            reverses += samples[i].calls;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const ProfileKey key = profile.key(static_cast<SiteId>(i));
+        if (key.component == "comm_forward") {
+            forwards += profile.stat(static_cast<SiteId>(i)).calls;
+            EXPECT_EQ(key.category, ProfileCategory::comm);
+            EXPECT_EQ(key.phase, "runtime");
+        }
+        if (key.component == "comm_reverse")
+            reverses += profile.stat(static_cast<SiteId>(i)).calls;
     }
     EXPECT_EQ(forwards, 1u);
     EXPECT_EQ(reverses, 1u);
@@ -1589,16 +1592,16 @@ TEST(Runtime, StepStageHonoursFrequencyAndCountsCompletedSteps) {
     LiveLoop loop;
     loop.on(P::end_of_step).add_ref(probe);
     loop.build();
-    loop.enable_timing();
+    loop.enable_profiling(ProfileLevel::components);
     loop.begin_run_(frame);
     auto& runtime = loop.runtime();
     runtime.step_stage(slot_of(P::energy), 1);
-    EXPECT_EQ(runtime.timing().steps(), 0);
+    EXPECT_EQ(runtime.profile().steps(), 0);
     runtime.step_stage(slot_of(P::end_of_step), 1);
     EXPECT_EQ(probe.launches, 0);
     runtime.step_stage(slot_of(P::end_of_step), 2);
     EXPECT_EQ(probe.launches, 1);
-    EXPECT_EQ(runtime.timing().steps(), 2);
+    EXPECT_EQ(runtime.profile().steps(), 2);
     loop.flush_live_();
 }
 

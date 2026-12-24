@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/profile.h"
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -129,9 +130,23 @@ class Component {
   public:
     virtual ~Component() = default;
 
-    /// @brief Human-readable component name (used in timing reports).
+    /// @brief Human-readable component name (the component part of its
+    ///        profile key).
     /// @return Component identifier string.
     virtual std::string name() const = 0;
+
+    /// @brief Reporting section of this component's profile site.
+    ///
+    /// Declared, never inferred from `name()`: the profiler scans for it when
+    /// it registers the site at build. Each Kind base supplies its default
+    /// (Potential → pair, Recorder → output, integrators / thermostats /
+    /// barostats / constraints / observers / optimizers / movers / biases →
+    /// modify, NeighborList → neigh, electronic methods → electronic);
+    /// bonded styles override to bond, reciprocal-space solvers to kspace.
+    /// @return The category (default `ProfileCategory::other`).
+    virtual ProfileCategory profile_category() const {
+        return ProfileCategory::other;
+    }
 
     /// @brief RoleFlag set (mirrors cpu::Component). @see facade/component_role.h
     virtual Role role() const { return 0; }

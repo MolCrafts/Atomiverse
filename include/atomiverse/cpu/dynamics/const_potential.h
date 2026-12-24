@@ -40,6 +40,11 @@ namespace cpu {
 /// Default binding: `md::Phase::pre_force @ -500` (after Zero\*, before force).
 class ConstPotentialBO : public cpu::Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     bool requires_full_frame() const override { return true; }
     /// @param electrode_types Atom type id per electrode (order = electrode index).
     /// @param potentials_V    Applied potential \(\Psi\) [V = eV/e] per electrode.

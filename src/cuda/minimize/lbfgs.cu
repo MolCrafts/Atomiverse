@@ -471,7 +471,7 @@ void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue) {
         return;
     }
     if (!ring.ready())
-        ring.build([&]() -> cudaGraph_t {
+        ring.build([&](int) -> cudaGraph_t {
             cudaGraph_t graph = nullptr;
             ATV_CUDA_CHECK(cudaStreamBeginCapture(
                 stream, cudaStreamCaptureModeThreadLocal));

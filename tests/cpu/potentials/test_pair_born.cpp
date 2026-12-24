@@ -72,7 +72,7 @@ Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff) {
         eval.set_neighbor(
             cpu::md::NeighborList<>{*list_cutoff, 0.5, 1, 0, true});
     eval.set_evaluator(cpu::PairBorn{tosi_fumi(), born_cutoff});
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
     Sums s;

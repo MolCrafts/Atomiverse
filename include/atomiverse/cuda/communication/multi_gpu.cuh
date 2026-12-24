@@ -15,11 +15,13 @@
 /// side cross-GPU reduction of energy/virial (gather is host-side) and bonded
 /// interactions across subdomain boundaries.
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string_view>
 #include <vector>
 
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/unit_system.h"
 
 #include "atomiverse/cuda/communication/spatial_grid.cuh"
@@ -43,6 +45,7 @@ namespace cpu {
 class Frame;
 }
 namespace cuda {
+class EventRing;
 namespace md {
 
 namespace nlist {
@@ -304,7 +307,63 @@ class MultiGpu {
     /// ghost positions. The multi-GPU equivalent of the single-GPU PE NVE step.
     void run_nve_pe(int steps, double dt, int reneigh_every = 10);
 
+    /// @brief Select what `run_nve_nlist` / `run_nve_pe` record into
+    ///        `profile()`, and clear its samples (sites stay).
+    ///
+    /// At `components` and above every phase of the step loop
+    /// (`multi_gpu/step/<phase>@gpu<s>`) and of `reneighbor`
+    /// (`multi_gpu/reneighbor/<phase>@gpu<s>`) is bracketed on each device's
+    /// compute stream by that device's `EventRing`: the time between the
+    /// work enqueued before the phase and after it on that stream (halo
+    /// traffic on the comm streams is charged to the phase whose compute
+    /// waits for it). No device is synchronized for it; the samples are
+    /// harvested by non-blocking queries and after the run's final
+    /// synchronization. NVTX ranges `multi_gpu/<phase>/<name>` are pushed
+    /// on the host whatever the level. Default `off`.
+    /// @param level What to record.
+    /// @throws std::length_error with more than `kMaxProfiledDevices` GPUs.
+    void enable_profiling(ProfileLevel level);
+    /// @brief The profile of the runs since `enable_profiling`.
+    /// @return The profile (complete when a run returns).
+    const Profile& profile() const noexcept { return profile_; }
+    /// Most GPUs a profiled run brackets.
+    static constexpr int kMaxProfiledDevices = 64;
+
   private:
+    /// The profiled phases of the step loops and of `reneighbor`.
+    enum class Phase : std::uint8_t {
+        vv_first,
+        integrate_first,
+        reneighbor,
+        forward_comm,
+        force,
+        compute_forces,
+        vv_second,
+        integrate_final,
+        migrate,
+        cell_sort,
+        build_halo,
+        rebuild_bonded,
+        nlist,
+        classify_rows,
+        kCount
+    };
+    /// RAII bracket of one phase on every device (defined in the .cu).
+    class PhaseScope;
+    friend class PhaseScope;
+    /// Record each device's trace origin at the start of a run.
+    void open_profiled_run_();
+    /// Stamp the step and harvest every ring's completed intervals (never
+    /// waits).
+    void harvest_ready_(BigInt step);
+    /// Close a profiled run: harvest every ring (after the final sync) and
+    /// account the loop wall and steps.
+    void close_profiled_run_(double seconds, BigInt steps);
+    Profile profile_{"cuda", "cuda_event"};
+    std::vector<std::unique_ptr<EventRing>> rings_; ///< one per device
+    /// Site of each phase on each device, registered by `enable_profiling`.
+    std::vector<std::array<SiteId, static_cast<std::size_t>(Phase::kCount)>>
+        phase_sites_;
     /// One recorded P2P ghost transfer (one src subdomain → one dst face
     /// neighbor). Stable for the life of a reneighbor interval.
     struct HaloPlan {

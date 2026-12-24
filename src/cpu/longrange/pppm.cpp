@@ -42,10 +42,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/longrange_math.h"
 #include "atomiverse/core/pppm_ik.h"
-#include "atomiverse/core/timer.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/driver/step_timing.h"
+#include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/pme_influence.h"
 #include "atomiverse/cpu/longrange/pme_spline.h"
@@ -108,9 +107,8 @@ inline int wrap_k(int g, int K) noexcept {
 // arm, so the three-arm matrix is read by comparing like-named rows. The five
 // regions are spread / halo / remap / fft / interp; a region that runs twice
 // per compute (both mesh halos, both brick↔FFT remaps) accumulates into its
-// one key. `category` is the component's own MD timing bucket, so a scoped row
-// rolls up beside the KSpacePPPM launch row it lives inside.
-constexpr int kTimerCategory = static_cast<int>(md::StepTiming::Kspace);
+// one key. A scope site hangs under the running component's site (the
+// KSpacePPPM launch), so its key reads `<node>/<phase>/<pppm>/pppm/fft`.
 
 // Mesh modes per thread that repay a team in an elementwise mode loop (as
 // VelocityVerlet's rows): a 20^3 mesh (4400 half modes) stays on one thread.
@@ -815,7 +813,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
     if (!use_brick_mpi) {
         // ── dens_full path (serial, or multi-rank via Allreduce) ───────
         {
-            ATV_PROFILE_SCOPE(ctx, "pppm/spread", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/spread");
             std::fill(dens_full_.begin(), dens_full_.end(), 0.0);
             // LAMMPS make_rho on the periodic full mesh: θ[a] lands on grid
             // point base + a (base = nx + nlower), folded into [0, K).
@@ -866,7 +864,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
             // Same "pppm/halo" bucket as the brick arms' mesh halo: both are
             // the cost of agreeing the spread density across ranks, which is
             // the quantity the three-arm comparison is about.
-            ATV_PROFILE_SCOPE(ctx, "pppm/halo", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/halo");
             MPI_Allreduce(MPI_IN_PLACE, dens_full_.data(),
                           static_cast<int>(dens_full_.size()), MPI_DOUBLE,
                           MPI_SUM, dd->cart_comm);
@@ -876,7 +874,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
         // grid. e_recip is identical on every rank; the caller adds it on
         // first_rank only. Forces are three ik inverse FFTs, gathered with θ.
         {
-            ATV_PROFILE_SCOPE(ctx, "pppm/fft", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/fft");
             fftw_execute(static_cast<fftw_plan>(plan_fwd_));
             const int n2 = n2c;
             const int m2_nyquist = (K2 % 2 == 0) ? (K2 / 2) : -1;
@@ -963,7 +961,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
             }
         }
         if (ctx.forces_requested) {
-            ATV_PROFILE_SCOPE(ctx, "pppm/interp", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/interp");
             const std::size_t ntot = dens_full_.size();
             const double* __restrict ex = field_full_.data();
             const double* __restrict ey = ex + ntot;
@@ -1006,7 +1004,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
 #ifdef ATV_HAS_MPI
         if (mpi && dd->cart_comm != MPI_COMM_NULL) {
         {
-            ATV_PROFILE_SCOPE(ctx, "pppm/spread", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/spread");
             std::fill(brick_.begin(), brick_.end(), 0.0);
             // One image choice per atom, then a branch-free stencil deposit
             // into the contiguous ghost-extended brick (LAMMPS
@@ -1024,8 +1022,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
                 for (int i = 0; i < n_local; ++i)
                     agree[1] += q[i];
                 {
-                    ATV_PROFILE_SCOPE(ctx, "pppm/agree", ctx.stage,
-                                      kTimerCategory);
+                    ATV_PROFILE_SCOPE(ctx, "pppm/agree");
                     MPI_Allreduce(MPI_IN_PLACE, agree, 2, MPI_DOUBLE, MPI_SUM,
                                   dd->cart_comm);
                 }
@@ -1136,7 +1133,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
 
         // ── mesh reverse fold: ghost density into owners ───────────────
         {
-            ATV_PROFILE_SCOPE(ctx, "pppm/halo", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/halo");
             run_grid_plan_(mesh_rev_, comm, /*tag_base=*/310, brick_.data(),
                            /*stride=*/0, /*add=*/true, /*nfield=*/1);
         }
@@ -1160,7 +1157,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
         // this rank's share of the mode sum; the Frame totals are reduced
         // over ranks like every other energy term.
         {
-            ATV_PROFILE_SCOPE(ctx, "pppm/fft", ctx.stage, kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "pppm/fft");
             // LAMMPS brick2fft: the owned cells, without ghosts.
             for (int gx = nxlo_in_; gx <= nxhi_in_; ++gx)
                 for (int gy = nylo_in_; gy <= nyhi_in_; ++gy)
@@ -1207,7 +1204,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
         if (ctx.forces_requested) {
             const std::size_t nbrick = brick_.size();
             {
-                ATV_PROFILE_SCOPE(ctx, "pppm/fft", ctx.stage, kTimerCategory);
+                ATV_PROFILE_SCOPE(ctx, "pppm/fft");
                 std::complex<double>* work = fft_->spectrum();
                 for (int axis = 0; axis < 3; ++axis) {
                     const double* ik_axis = &ik_coef_[axis * nhalf];
@@ -1235,14 +1232,13 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
                 }
             }
             {
-                ATV_PROFILE_SCOPE(ctx, "pppm/halo", ctx.stage, kTimerCategory);
+                ATV_PROFILE_SCOPE(ctx, "pppm/halo");
                 run_grid_plan_(mesh_fwd_, comm, /*tag_base=*/320,
                                field_brick_.data(), nbrick, /*add=*/false,
                                /*nfield=*/3);
             }
             {
-                ATV_PROFILE_SCOPE(ctx, "pppm/interp", ctx.stage,
-                                  kTimerCategory);
+                ATV_PROFILE_SCOPE(ctx, "pppm/interp");
                 const double* __restrict ex = field_brick_.data();
                 const double* __restrict ey = ex + nbrick;
                 const double* __restrict ez = ey + nbrick;

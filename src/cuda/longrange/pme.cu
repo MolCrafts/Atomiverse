@@ -36,6 +36,7 @@
 #include "atomiverse/core/pppm_ik.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -888,6 +889,14 @@ void KSpacePME::compute(const LaunchContext& ctx) {
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     if (!built_atoms_)
         return;
+    // Profiling at `scopes`: enqueue the stages themselves (into the step
+    // capture, or eagerly), so each ATV_PROFILE_SCOPE of enqueue_ brackets
+    // its kernels; the prebuilt graph is one opaque node or launch.
+    const EventRing* ring = ctx.runtime.profile;
+    if (ring && ring->records_scopes()) {
+        enqueue_(ctx, ctx.energy_requested, ctx.stress_requested);
+        return;
+    }
     if (graph_capture::active(stream))
         graph_capture::splice(stream,
                               static_cast<cudaGraph_t>(graphs_[variant]));
@@ -946,10 +955,13 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
                     tables, box, geom, d_moduli_, inv_pi2_a2, d_influence_,
                     d_virial_, nhalf_);
     };
-    if (want_virial)
-        refresh.template operator()<true>();
-    else
-        refresh.template operator()<false>();
+    {
+        ATV_PROFILE_SCOPE(ctx, "pme/tables");
+        if (want_virial)
+            refresh.template operator()<true>();
+        else
+            refresh.template operator()<false>();
+    }
     ATV_CUDA_CHECK(
         cudaMemsetAsync(grid, 0, std::size_t(ntot_) * sizeof(force_t), stream));
     // PPPM spreads on the LAMMPS centred stencil, SPME on Essmann's.
@@ -965,29 +977,43 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
         else
             spread.template operator()<Order, false>();
     };
-    if (order_ == 5)
-        spread_kind.template operator()<5>();
-    else if (order_ == 6)
-        spread_kind.template operator()<6>();
-    else
-        spread_kind.template operator()<0>();
-    if (execute_forward(forward, grid, spectrum) != CUFFT_SUCCESS)
-        throw std::runtime_error(pppm ? "KSpacePPPM: forward FFT failed"
-                                      : "KSpacePME: forward FFT failed");
+    {
+        ATV_PROFILE_SCOPE(ctx, "pme/spread");
+        if (order_ == 5)
+            spread_kind.template operator()<5>();
+        else if (order_ == 6)
+            spread_kind.template operator()<6>();
+        else
+            spread_kind.template operator()<0>();
+    }
+    {
+        ATV_PROFILE_SCOPE(ctx, "pme/fft");
+        if (execute_forward(forward, grid, spectrum) != CUFFT_SUCCESS)
+            throw std::runtime_error(pppm ? "KSpacePPPM: forward FFT failed"
+                                          : "KSpacePME: forward FFT failed");
+    }
     if (pppm) {
         auto* potential = static_cast<PmeComplex*>(d_potential_);
-        if (want_virial)
-            kernels::pppm_energy<true><<<grid_size(nhalf_), blk, 0, stream>>>(
-                spectrum, potential, geom, box, d_influence_, d_virial_, nhalf_,
-                energy, stress);
-        else
-            kernels::pppm_energy<false><<<grid_size(nhalf_), blk, 0, stream>>>(
-                spectrum, potential, geom, box, d_influence_, d_virial_, nhalf_,
-                energy, stress);
-        kernels::pppm_ik_fields<<<grid_size(nhalf_), blk, 0, stream>>>(
-            potential, d_ik_, spectrum, nhalf_);
-        if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
-            throw std::runtime_error("KSpacePPPM: inverse FFT failed");
+        {
+            ATV_PROFILE_SCOPE(ctx, "pme/solve");
+            if (want_virial)
+                kernels::pppm_energy<true>
+                    <<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, potential, geom, box, d_influence_, d_virial_,
+                        nhalf_, energy, stress);
+            else
+                kernels::pppm_energy<false>
+                    <<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, potential, geom, box, d_influence_, d_virial_,
+                        nhalf_, energy, stress);
+            kernels::pppm_ik_fields<<<grid_size(nhalf_), blk, 0, stream>>>(
+                potential, d_ik_, spectrum, nhalf_);
+        }
+        {
+            ATV_PROFILE_SCOPE(ctx, "pme/fft");
+            if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
+                throw std::runtime_error("KSpacePPPM: inverse FFT failed");
+        }
         auto gather = [&]<int Order>() {
             kernels::pppm_gather<Order><<<grid_size(n), blk, 0, stream>>>(
                 frame.atoms.fx, frame.atoms.fy, frame.atoms.fz,
@@ -995,6 +1021,7 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
                 frame.atoms.charge, n, geom, box, grid, ntot_, self_pref,
                 energy);
         };
+        ATV_PROFILE_SCOPE(ctx, "pme/interp");
         if (order_ == 5)
             gather.template operator()<5>();
         else if (order_ == 6)
@@ -1002,23 +1029,31 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
         else
             gather.template operator()<0>();
     } else {
-        if (want_virial)
-            kernels::pme_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
-                spectrum, geom, box, d_influence_, d_virial_, nhalf_, energy,
-                stress);
-        else
-            kernels::pme_influence<false>
-                <<<grid_size(nhalf_), blk, 0, stream>>>(spectrum, geom, box,
-                                                        d_influence_, d_virial_,
-                                                        nhalf_, energy, stress);
-        if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
-            throw std::runtime_error("KSpacePME: inverse FFT failed");
+        {
+            ATV_PROFILE_SCOPE(ctx, "pme/solve");
+            if (want_virial)
+                kernels::pme_influence<true>
+                    <<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, geom, box, d_influence_, d_virial_, nhalf_,
+                        energy, stress);
+            else
+                kernels::pme_influence<false>
+                    <<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, geom, box, d_influence_, d_virial_, nhalf_,
+                        energy, stress);
+        }
+        {
+            ATV_PROFILE_SCOPE(ctx, "pme/fft");
+            if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
+                throw std::runtime_error("KSpacePME: inverse FFT failed");
+        }
         auto interpolate = [&]<int Order>() {
             kernels::pme_interp<Order><<<grid_size(n), blk, 0, stream>>>(
                 frame.atoms.fx, frame.atoms.fy, frame.atoms.fz,
                 frame.force_fault, frame.atoms.x, frame.atoms.y, frame.atoms.z,
                 frame.atoms.charge, n, geom, box, grid, self_pref, energy);
         };
+        ATV_PROFILE_SCOPE(ctx, "pme/interp");
         if (order_ == 5)
             interpolate.template operator()<5>();
         else if (order_ == 6)

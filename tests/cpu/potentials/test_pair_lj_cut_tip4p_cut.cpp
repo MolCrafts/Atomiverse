@@ -125,7 +125,7 @@ void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair) {
     eval.set_neighbor(
         cpu::md::NeighborList<>{pair.neighbor_cutoff(), 0.3, 1, 0, true});
     eval.set_evaluator(std::move(pair));
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
 }
