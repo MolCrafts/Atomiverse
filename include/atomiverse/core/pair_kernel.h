@@ -190,7 +190,9 @@ struct BuckKernel {
         const T u = av_sqrt(r2) * T(inv_rho);
         const T b = T(amplitude) * av_exp(-u);
         const T inv_r2 = T(1) / r2;
-        const T c = T(dispersion) * inv_r2 * inv_r2 * inv_r2;
+        // Near force balance, cubing a rounded reciprocal amplifies
+        // cancellation in b*u - 6*c, especially for FP32 tiles.
+        const T c = T(dispersion) / (r2 * r2 * r2);
         return {(b * u - T(6) * c) * inv_r2, b - c - T(shift)};
     }
 };

@@ -4,6 +4,20 @@
 #include <string>
 #include <vector>
 
+#ifdef RADIAL_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/bond_fene.cuh"
+#include "atomiverse/cuda/potentials/pair_buck.cuh"
+#include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_morse.cuh"
+#include "atomiverse/cuda/potentials/pair_wca.cuh"
+#include "atomiverse/cuda/potentials/pair_yukawa.cuh"
+
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
@@ -14,11 +28,15 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 
+namespace backend = ATV::cpu;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
+
 using namespace ATV;
 
 namespace {
 
-void sample(cpu::Evaluate& eval, const std::string& key, double x, double y,
+void sample(backend::Evaluate& eval, const std::string& key, double x, double y,
             double z, double origin, double q1, double q2, int copies,
             const auto& pair) {
     const bool bonded = key == "fene-wca";
@@ -65,13 +83,13 @@ void sample(cpu::Evaluate& eval, const std::string& key, double x, double y,
 template <class Pair>
 void measure(std::string name, Pair pair, int power = 1) {
     const bool ions = name == "coul-soft";
-    cpu::Evaluate eval;
+    backend::Evaluate eval;
     eval.set_units(ions ? "metal" : "lj");
     eval.enable_profiling(ProfileLevel::off);
-    eval.set_neighbor(cpu::md::NeighborList<>{3.0, 0.3});
+    eval.set_neighbor(List{3.0, 0.3});
     eval.set_evaluator_ref(pair);
     if (name == "fene-wca")
-        eval.set_evaluator(cpu::BondFene{{30.0}, {1.5}});
+        eval.set_evaluator(backend::BondFene{{30.0}, {1.5}});
     eval.build();
     auto oblique = [&](const std::string& key, double q1, double q2) {
         for (int copies : {1, 17})
@@ -112,13 +130,13 @@ void measure(std::string name, Pair pair, int power = 1) {
 } // namespace
 
 int main() {
-    measure("wca", cpu::PairWCA{1, 1});
-    measure("yukawa", cpu::PairYukawa{2, 0.8, 3});
-    measure("buck", cpu::PairBuck{100, 0.25, 1, 3});
-    measure("morse", cpu::PairMorse{1.5, 2, 1.1, 3});
-    measure("fene-wca", cpu::PairWCA{1, 1});
+    measure("wca", backend::PairWCA{1, 1});
+    measure("yukawa", backend::PairYukawa{2, 0.8, 3});
+    measure("buck", backend::PairBuck{100, 0.25, 1, 3});
+    measure("morse", backend::PairMorse{1.5, 2, 1.1, 3});
+    measure("fene-wca", backend::PairWCA{1, 1});
     for (int p : {1, 2}) {
-        measure("lj-soft", cpu::PairLJSoft{1, 1, 3, 0.5, double(p)}, p);
-        measure("coul-soft", cpu::PairCoulSoft{3, 1, 0.5, double(p)}, p);
+        measure("lj-soft", backend::PairLJSoft{1, 1, 3, 0.5, double(p)}, p);
+        measure("coul-soft", backend::PairCoulSoft{3, 1, 0.5, double(p)}, p);
     }
 }

@@ -14,8 +14,10 @@ volume and divided by LAMMPS's `nktv2p`. All quantities use reduced LJ units
 except soft Coulomb, which uses metal units (eV, Å and elementary charge).
 
 Compile the archived `pairs.cpp` as a C++20 client linked to `atomiverse`
-and run with `ATV_LOG_LEVEL=off OMP_NUM_THREADS=1`. It reuses each built
-Evaluate driver with new Frames and a half list of radius 3 plus skin 0.3.
+for CPU. For CUDA compile the same source as CUDA C++20 with
+`-DRADIAL_CUDA` and link to the CUDA build of `atomiverse`. Run both with
+`ATV_LOG_LEVEL=off OMP_NUM_THREADS=1`. Each client reuses the built
+Evaluate driver with new Frames and a neighbor cutoff of 3 plus skin 0.3.
 Match records by key. For `/x17`, repeat the force block 17 times and
 multiply extensive values including the derivative by 17. The copies sit on
 a spacing-4 grid and cannot interact across cells, even across the boundary.
@@ -54,6 +56,22 @@ energy, virial and derivative. The LJ expression needs no softened root.
 The independent derivative pin holds r⁶ at 0.875³ in the expression and
 replaces λ by x−1 for a second dimer at axial separation x = 1+λ.
 The first atom's x force is then +dU/dλ by the chain rule.
+
+## Tile evaluation
+
+On CUDA each warp visits one packed 32 × 32 tile from the neighbor list.
+The upper-triangle mask selects each pair once. The minimum-image displacement
+d = rⱼ − rᵢ gives the same squared separation and strict cutoff as the CPU
+half list. The shared radial law returns f = −U′(r)/r, so the two force
+increments are −f d and +f d and the virial is f d ⊗ d. A slot shuffle
+supplies the second charge for soft Coulomb. Each extensive contribution,
+including ∂U/∂λ, has weight (ownedᵢ + ownedⱼ)/2. Block reductions sum the
+derivative in a separate plane even on force-only steps. The device scalar
+is cleared on every pass and retrieved at the end of the run.
+
+The walk costs O(32² T) for T live tiles plus a reduction over the tile
+reserve. Storage grows with the neighbor reserve and atom capacity. FENE adds
+one O(B) pass for B bonds without excluding bonded pairs from the WCA walk.
 
 ## Printed output
 

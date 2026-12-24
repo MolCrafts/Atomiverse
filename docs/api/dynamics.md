@@ -76,3 +76,17 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::ImproperClass2
 
 ::: ATV::cuda::PairLJClass2CoulLong
+
+## Single-type radial pairs
+
+::: ATV::cuda::PairWCA
+
+::: ATV::cuda::PairYukawa
+
+::: ATV::cuda::PairBuck
+
+::: ATV::cuda::PairMorse
+
+::: ATV::cuda::PairLJSoft
+
+::: ATV::cuda::PairCoulSoft
