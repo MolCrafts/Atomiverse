@@ -1,15 +1,16 @@
 ---
 name: verify-atomiverse
-description: Verify short-range pair energies, forces and virials through Atomiverse's public C++ Evaluate driver against offline LAMMPS dimer pins.
+description: Verify seven radial interactions through CPU and CUDA Evaluate against offline LAMMPS pins and check Python Evaluate and MD evidence.
 ---
 
 # Verify Atomiverse
 
 Use [the feature map](features/README.md) for the exact potential and parameters.
-This is a one-shot C++ client. The Frame carries input and output. No CLI server,
-Python extension or shared port is needed. Use Bash from the verification worktree
-root on the Tack host, in one shell with Python 3.10+ and the offline dependencies.
-Two instances can run side by side with separate shells and the unique directories below.
+For the three CPU dimer spot checks, use Launch through Drive. For the full
+CPU and CUDA comparison, start at [Radial matrix](#radial-matrix).
+Run Bash from the product worktree under test. Set `S` to this skill's
+absolute directory in the verification worktree. The verification branch
+alone may lack the landed product sources. Use Python 3.10+.
 
 ## Launch
 
@@ -20,13 +21,15 @@ directory. Inspect its build.log on failure.
 ```bash
 set -euo pipefail
 R=$(realpath ../../../tack-runs)
-S="$PWD/.agents/skills/verify-atomiverse"
+: "${S:=$PWD/.agents/skills/verify-atomiverse}"
+test -x "$S/check.py"
 mkdir -p ../.tack-autodev-evidence/atomiverse-capability/verifier
 E=$(mktemp -d ../.tack-autodev-evidence/atomiverse-capability/verifier/run.XXXXXXXX)
 E=$(realpath "$E")
 B=$R/autodev-capability/build/verify-${E##*.}-cpu
 git rev-parse HEAD > "$E/commit"
 export JOBS=24 ATV_TEST_TIMEOUT=10 CARGO_HOME_OVERRIDE="$B/cargo"
+mkdir -p "${B%/*}"
 mkdir "$B"
 echo "$E"
 "$R/atv-deps/build.sh" "$PWD" "$B" verify_pairs "" -DATV_BUILD_CUDA=OFF \
@@ -66,24 +69,49 @@ ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" "$style" > "$E/$style.json
 "$S/check.py" "$style" "$E/lammps.jsonl" "$E/$style.json" | tee "$E/$style-errors.json"
 ```
 
-**CUDA** — Check for the actual style before scheduling a device. Inspect the
-public headers, tile terms and binding independently.
+## Radial matrix
+
+Use the product checkout containing `regressions/forcefield/radial/pairs.cpp`.
+The same client runs both backends. To recheck the archived comparison without
+building, run from the product worktree root on the Tack host.
 
 ```bash
-git grep -nEi 'wca|yukawa|morse' -- include/atomiverse/cuda/potentials \
-  src/cuda/potentials python/src/bindings/bind_cuda.cu || test "$?" = 1
+set -euo pipefail
+D=../.tack-autodev-evidence/atomiverse-capability/cuda-radial-tile/merge2-0cb095462
+cat "$D/commit" "$D/merge"
+python3 "$D/check_matrix.py" "$D/gpu/cpu.jsonl" > /dev/null
+python3 "$D/check_matrix.py" "$D/gpu/gpu.jsonl" > /dev/null
+python3 "$D/check_matrix.py" "$D/gpu/gpu.jsonl" "$D/gpu/cpu.jsonl" > /dev/null
 ```
 
-With no matching public evaluator, report the CUDA drive as blocked. Never
-substitute a CPU result or a different pair style. When a style lands, extend
-the client to attach it and a CUDA neighbor list to `ATV::cuda::Evaluate`
-and call `run` on the identical host Frame. Run only via Tack on sm_120.
-Require componentwise FP64 agreement within 1e-9 relative to CPU and 1e-8
-to LAMMPS. CPU proof alone cannot establish parity.
+The first two calls use `lammps.jsonl` beside the checker. The third compares
+CUDA with CPU. A replay verifies saved arrays only.
+
+For a fresh run, use a new Tack job directory. Generate fresh pins with the
+Drive command into the new directory. Stage `clients.cmake`, `check_matrix.py`
+and `python_accuracy.py` from `$D` alongside them. Follow the build and drive
+commands in `$D/run.sh` with the current commit and source checksums.
+Use the RTX 5090 (sm_120) and build `cpu_pairs` and `gpu_pairs` in FP64.
+The CMake include compiles the client as C++20 and CUDA C++20 with
+`RADIAL_CUDA` for CUDA. Run both without arguments. Keep raw stdout and
+extract lines starting with `{` for the three checks above. CUDA warnings can
+share stdout even with `ATV_LOG_LEVEL=off`. Require all 110 records.
+
+For Python, build `_atomiverse` with `/opt/atv-venv/bin` first on PATH.
+From `/src-copy` in the job, run
+
+```bash
+cp /tmp/b/_atomiverse*.so python/src/atomiverse/
+export PYTHONPATH=/src-copy/python/src:/deps/python
+/opt/atv-venv/bin/python /job/python_accuracy.py
+```
+
+The script compares energy and forces for 28 combinations of style,
+driver and device. Use the C++ records for virials and soft derivatives.
 
 ## Evidence
 
-Keep the commit, build and doctor logs, pin output, raw arrays and relative errors
+For the CPU spot check, keep the commit, build and doctor logs, pin output, raw arrays and relative errors
 in $E. Save the exact input and commands with them.
 
 ```bash
@@ -103,7 +131,7 @@ fi
 grep 'exceeds 1e-8' "$E/control.log"
 ```
 
-Keep future GPU job ID, device, state, paired timings and raw outputs with the
+Keep the GPU job ID, device, state, paired timings and raw outputs with the
 run. Archive only offline pins under regressions. Follow
 [atomiverse-test](../atomiverse-test/SKILL.md) for neighboring unit tests.
 Never register this comparison with CTest.

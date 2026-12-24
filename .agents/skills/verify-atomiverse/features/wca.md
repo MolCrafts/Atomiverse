@@ -1,11 +1,10 @@
 # WCA pair
 
-[CPU and CUDA state](../../../../docs/roadmap/force-fields.md#2-nonbonded) —
-WCA / Yukawa / DPD / FENE+WCA.
+[Backend evidence and catalogue](README.md)
 
 The [client](../pairs.cpp) calls `ATV::cpu::Evaluate::set_evaluator`
 with `ATV::cpu::PairWCA{1.0, 1.0}`, then builds and runs on a Frame.
-For CUDA check for `PairWCA` with the [public entry probe](../SKILL.md#drive).
+For CUDA use the `wca` record in the [radial matrix](../SKILL.md#radial-matrix).
 
 ```bash
 style=wca

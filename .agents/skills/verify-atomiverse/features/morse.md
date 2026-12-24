@@ -1,11 +1,10 @@
 # Morse pair
 
-[CPU and CUDA state](../../../../docs/roadmap/force-fields.md#2-nonbonded) —
-Buckingham / Morse / Born. Check Morse separately from Born.
+[Backend evidence and catalogue](README.md)
 
 The [client](../pairs.cpp) calls `ATV::cpu::Evaluate::set_evaluator`
 with `ATV::cpu::PairMorse{1.5, 2.0, 1.1, 3.0}`, then builds and runs on a Frame.
-For CUDA check for `PairMorse` with the [public entry probe](../SKILL.md#drive).
+For CUDA use the `morse` record in the [radial matrix](../SKILL.md#radial-matrix).
 
 ```bash
 style=morse
