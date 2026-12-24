@@ -99,7 +99,7 @@ The exact oracle input is `benchmarks/compare/gaff-peo-openmm/fragment.data` and
 ```sh
 "$OPENMM_ENV/bin/python" benchmarks/compare/gaff-peo-openmm/compare.py \
   --data benchmarks/compare/gaff-peo-openmm/fragment.data \
-  --ff benchmarks/compare/gaff-peo-openmm/fragment.ff --atv "$BUILD/bin/bench_gaff" \
+  --ff benchmarks/compare/gaff-peo-openmm/fragment.ff --atv "$BUILD/bin/atv_perf" \
   --out logs/gaff-fragment-pin --engine openmm --platform CUDA \
   --precision double --steps 1 --warmup 1
 ```

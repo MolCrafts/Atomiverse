@@ -1304,7 +1304,7 @@ target_compile_options(atomiverse PRIVATE
 #   - Integrator translation units (`src/cpu/dynamics/velocity_verlet.cpp`,
 #     `src/cpu/dynamics/nose_hoover.cpp`, `src/cpu/dynamics/init.cpp`) MUST NOT
 #     be in any per-file opt-in list. Document any opt-in here with the
-#     exact compiler + flag string and the `bench_lj_cpu` numbers that
+#     exact compiler + flag string and the `atv_perf` `md.lj-cpu` numbers that
 #     justified it (ac-022).
 #
 # No file currently opts in. When the first FF kernel does, add

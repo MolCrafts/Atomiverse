@@ -179,7 +179,7 @@
       },
       "execution": {
         "timeout": 10,
-        "jobs": 0
+        "jobs": 8
       },
       "filter": {
         "exclude": {

@@ -325,7 +325,7 @@ host NVTX range of a phase is named without the `@gpu<s>` suffix, since it
 spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
 keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
-`bench_multi_gpu_md` shows no synchronize and no blocking `cudaMemcpy`
+the `md.multi-gpu-nve` case of `atv_perf` (`python -m benchmarks profile nsys --case md.multi-gpu-nve`) shows no synchronize and no blocking `cudaMemcpy`
 inside `multi_gpu/run` (iron law 10). The former `AV_MG_PROFILE` environment switch, which
 synchronized every device around each phase, is gone.
 
@@ -352,7 +352,10 @@ and the artifacts land in `--out`. The wrapper pins
 and for CUDA cases samples `nvidia-smi` every 100 ms during the run (SM and
 memory clocks, power limit, temperature, clock-event reasons). `--timing
 components|scopes|trace` attaches the engine profile to each result; such a
-run is instrumented and never compared.
+run is instrumented and never compared. `--param KEY=VALUE` (repeatable)
+passes a case option through to `atv_perf` (the options each case reads are
+in benchmarks/perf/README.md); the options a case read, defaults included,
+are recorded in the result and are part of the pairing key below.
 
 ### Compare
 
@@ -360,7 +363,8 @@ run is instrumented and never compared.
 python -m benchmarks perf compare build/perf/before build/perf/after --out build/perf/cmp
 ```
 
-Results pair by case, variant and parameters. Per pair: median, MAD, a
+Results pair by case, variant and parameters (size, steps, warm-up, threads
+and the case options). Per pair: median, MAD, a
 seeded bootstrap 95 % interval of the median ratio B/A, and a verdict.
 
 | Verdict | When |

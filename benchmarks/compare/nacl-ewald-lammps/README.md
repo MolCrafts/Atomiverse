@@ -8,7 +8,7 @@ is the case where per-pair cost and thread overhead show.
 | Arm | Atomiverse | LAMMPS |
 |---|---|---|
 | Model | `PairBorn` + `CoulLong` + `KSpaceEwald`, `GearPC` + Gauss isokinetic | `born/coul/long` + `ewald`, `fix nvt` |
-| Binary | `bench_nacl_ewald` (`benchmarks/perf`) | `in.nacl` |
+| Binary | `atv_perf` case `md.nacl-ewald` (`benchmarks/perf`) | `in.nacl` |
 
 No results are kept here. A performance claim is the pair of tables `run.py`
 prints on one named node, with the compiler, the LAMMPS version and the
@@ -41,21 +41,26 @@ stands in. Integration is a small share of either engine's step.
 
 ```sh
 cmake -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DATV_BUILD_BENCHMARKS=ON -DATV_BUILD_MD=ON ...
-cmake --build "$BUILD" --target bench_nacl_ewald
-python3 run.py --atv atv="$BUILD/bin/bench_nacl_ewald" --lmp "$LMP" --out "$OUT" \
-    --threads 1 4 8 16 64 --steps 1000 --warm 200
+cmake --build "$BUILD" --target atv_perf
+python3 run.py --atv atv="$BUILD/bin/atv_perf" --lmp "$LMP" --out "$OUT" \
+    --threads 1 4 8 16 64 --steps 1000
 python3 run.py --summarize --out "$OUT"
 ```
 
 - Repeat `--atv LABEL=PATH` to time several builds (before / after a change)
   in the same allocation.
+- Each engine runs a warm-up of `--steps` steps, then `--steps` measured
+  steps. Atomiverse runs with `--timing scopes` (its component buckets);
+  each run's perf-result JSON stays in `$OUT`, beside `results.jsonl`.
 - `--repeats N` runs every cell N times, the engines alternating; the tables
   show the median run and each build's ratio to LAMMPS.
 - `run.py` sets `OMP_NUM_THREADS` per point; LAMMPS runs threaded points
   with `-sf omp -pk omp N` (needs the OPENMP package).
 - `--thermostat config` times Atomiverse's configurational thermostat
-  instead of the Gauss one; it starts in `liquid` only (`--states liquid`),
-  since the expanded `fluid` lattice has a negative ∇²U.
+  (variants `liquid-*-config`) instead of the Gauss one; it starts in
+  `liquid` only (`--states liquid`), since the expanded `fluid` lattice has
+  a negative ∇²U. Its trajectories stop after about 460 steps (∇²U turns
+  negative), so keep `--steps` at 200 or below there.
 - Run the whole matrix inside one batch job, one engine after the other.
   Record `OMP_PROC_BIND` / `OMP_PLACES`: on a shared node, unbound OpenMP
   threads can stall each barrier for a scheduler time slice.

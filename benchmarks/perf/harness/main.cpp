@@ -5,7 +5,10 @@
 ///   atv_perf run --case GLOB [--variant V] [--size N] [--steps N]
 ///                [--repeats 5] [--warmup 1] [--threads N] [--device K]
 ///                [--timing off|components|scopes|trace] [--profile]
-///                [--json OUT|-] [--artifacts DIR]
+///                [--json OUT|-] [--artifacts DIR] [--param KEY=VALUE]...
+///
+/// MPI builds: atv_perf owns the MPI lifetime; every rank runs the selected
+/// cases (launch under mpiexec for multi-rank points) and rank 0 reports.
 ///
 /// Exit codes: 0 every selected case ran and passed its checks; 1 a check
 /// failed (status wrong_answer); 2 usage or runtime error.
@@ -25,6 +28,10 @@
 #include "atomiverse/core/log.h"
 #include "perf.h"
 
+#ifdef ATV_HAS_MPI
+#include <mpi.h>
+#endif
+
 namespace {
 using namespace atv_perf;
 
@@ -34,7 +41,8 @@ constexpr const char* kUsage =
     "                    [--repeats N=5] [--warmup N=1] [--threads N] "
     "[--device K]\n"
     "                    [--timing off|components|scopes|trace] [--profile]\n"
-    "                    [--json OUT|-] [--artifacts DIR]\n"
+    "                    [--json OUT|-] [--artifacts DIR] "
+    "[--param KEY=VALUE]...\n"
     "exit: 0 ok, 1 a check failed, 2 usage or runtime error\n";
 
 template <class T>
@@ -117,7 +125,17 @@ Options parse_run(int argc, char** argv) {
             o.json_path = value();
         else if (arg == "--artifacts")
             o.artifacts_dir = value();
-        else
+        else if (arg == "--param") {
+            const std::string kv = value();
+            const auto eq = kv.find('=');
+            if (eq == 0 || eq == std::string::npos)
+                throw UsageError("--param needs KEY=VALUE, got '" + kv + "'");
+            const std::string key = kv.substr(0, eq);
+            for (const auto& p : o.params)
+                if (p.first == key)
+                    throw UsageError("--param " + key + " given twice");
+            o.params.emplace_back(key, kv.substr(eq + 1));
+        } else
             throw UsageError("unknown argument " + arg);
     }
     if (o.case_glob.empty())
@@ -177,6 +195,19 @@ int run(int argc, char** argv) {
     for (int a = 2; a < argc; ++a)
         device_given |= std::strcmp(argv[a], "--device") == 0;
     apply_environment(o, argv, device_given);
+#ifdef ATV_HAS_MPI
+    // The library never initializes MPI; the executable owns its lifetime,
+    // started after the environment re-exec above.
+    struct MpiLifetime {
+        MpiLifetime() {
+            int provided = 0;
+            MPI_Init_thread(nullptr, nullptr, MPI_THREAD_FUNNELED, &provided);
+            if (provided < MPI_THREAD_FUNNELED)
+                MPI_Abort(MPI_COMM_WORLD, 2);
+        }
+        ~MpiLifetime() { MPI_Finalize(); }
+    } mpi_lifetime;
+#endif
     // Errors only: the CUDA runtime's lazy-loading notices would bury the
     // report. ATV_LOG_LEVEL overrides.
     ATV::log_init({.level = spdlog::level::err});
@@ -209,6 +240,7 @@ int run(int argc, char** argv) {
         throw UsageError("no case matching '" + o.case_glob + "' has variant '"
                          + *o.variant + "'");
 
+    const bool root = mpi_rank() == 0;
     std::ostream& human = o.json_path == "-" ? std::cerr : std::cout;
     std::vector<std::string> results;
     int code = 0;
@@ -217,7 +249,13 @@ int run(int argc, char** argv) {
         std::string status = "ok", reason;
         try {
             job.entry->fn(s);
-            if (s.samples().empty()) {
+            std::string unused;
+            for (const auto& k : s.unused_params())
+                unused += (unused.empty() ? "" : ", ") + k;
+            if (!unused.empty()) {
+                status = "error";
+                reason = "unknown --param for this case: " + unused;
+            } else if (s.samples().empty()) {
                 status = "error";
                 reason = "the case recorded no samples";
             } else if (!s.checks_pass()) {
@@ -235,6 +273,8 @@ int run(int argc, char** argv) {
                               : status == "wrong_answer" ? 1
                                                          : 2);
         results.push_back(s.json(status, reason));
+        if (!root)
+            continue;
 
         human << job.entry->info.id << " [" << job.variant << "] " << status;
         if (!s.samples().empty()) {
@@ -257,6 +297,8 @@ int run(int argc, char** argv) {
             human << "  -- " << reason;
         human << "\n";
     }
+    if (!root)
+        return code;
     std::string doc = "[";
     for (std::size_t i = 0; i < results.size(); ++i)
         doc += (i ? ",\n" : "\n") + results[i];

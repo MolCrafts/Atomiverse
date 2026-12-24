@@ -46,7 +46,7 @@ rules, `docs/developer/project-contract.md` the full recipe.
    --test-dir build-cuda-unit -L multigpu --output-on-failure'` (then
    `-L cuda` for the whole CUDA suite; GH200 batch: `ATV_TEST_GPUS` knob of
    `gpu_job.sh`). The sync-free step loop of `cuda::md::MultiGpu` is checked
-   with `bench_multi_gpu_md` under `nsys profile --trace=cuda,nvtx`:
+   with the `md.multi-gpu-nve` case (`python -m benchmarks profile nsys --case md.multi-gpu-nve --cluster mg`):
    no synchronize and no blocking `cudaMemcpy` inside the `multi_gpu/run`
    range.
 7. **Never hard-code the GPU architecture.** Set

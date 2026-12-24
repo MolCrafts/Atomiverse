@@ -10,7 +10,8 @@ benchmarks/
   scf/          bench_{rhf,uhf,rohf,ghf,rks,uks,rmp2,rmp3}.py  hf.py  dft.py
   periodic/     bench_{pw,gpw}.py
   forcefield/   bench_gaff.py
-  perf/         CMakeLists.txt  harness/  md/  scf/  pw/  semiempirical/{nddo_energy,nddo_forces}/
+  perf/         CMakeLists.txt  harness/  md/  minimize/  scf/  pw/  periodic/
+                semiempirical/{nddo_energy,nddo_forces}/
   compare/      lj-lammps/  gaff-liquid/  gaff-peo-openmm/  gaff-peo-lammps/  am1-sqm/
                 nacl-ewald-lammps/
 ```
@@ -24,9 +25,10 @@ benchmarks/
   public Atomiverse calls with a live independent engine. See
   [scf/README.md](scf/README.md), [periodic/README.md](periodic/README.md) and
   [forcefield/README.md](forcefield/README.md).
-- **`perf/`**: native C++/CUDA timing: the `atv_perf` executable and a few
-  standalone harnesses, built by CMake into `<build>/bin` and driven by
-  `python -m benchmarks perf|profile`. See [perf/README.md](perf/README.md).
+- **`perf/`**: native C++/CUDA timing: the `atv_perf` executable (every
+  timing case, each checked against a CPU twin, an oracle or an invariant)
+  and four non-timing executables, built by CMake into `<build>/bin` and
+  driven by `python -m benchmarks perf|profile`. See [perf/README.md](perf/README.md).
 - **`compare/`**: scripts that drive Atomiverse and an external engine
   (LAMMPS, OpenMM, AmberTools SQM) on the same input. Each subdirectory has
   its own README.

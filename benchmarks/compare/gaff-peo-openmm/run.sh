@@ -16,18 +16,18 @@ BUILD="${1:?build directory required}"
 : "${DATA:?set DATA to GAFF LAMMPS data}"
 : "${FF:?set FF to GAFF coefficients}"
 PY="$OPENMM_ENV/bin/python"
-ATV="$BUILD/bin/bench_gaff"
-[[ -x "$ATV" ]] || { echo "missing $ATV (build target bench_gaff)" >&2; exit 1; }
+ATV="$BUILD/bin/atv_perf"
+[[ -x "$ATV" ]] || { echo "missing $ATV (build target atv_perf)" >&2; exit 1; }
 mkdir -p logs/gaff-openmm
 "$PY" "$HERE/compare.py" \
     --data "$HERE/fragment.data" --ff "$HERE/fragment.ff" --atv "$ATV" \
     --out "logs/gaff-openmm/fragment-${PRECISION:-double}" \
-    --precision "${PRECISION:-double}" --steps 5 --warmup 1 --budget 10
+    --precision "${PRECISION:-double}" --steps 5 --budget 10
 if [[ -n "${REFERENCE_CHECK_DATA:-}" ]]; then
     timeout 10s "$PY" "$HERE/compare.py" \
         --data "$REFERENCE_CHECK_DATA" --ff "$FF" --atv "$ATV" \
         --out logs/gaff-openmm/raw-reference --engine openmm \
-        --platform Reference --term nonbonded --steps 1 --warmup 1
+        --platform Reference --term nonbonded --steps 1
 fi
 cases=()
 for rep in ${REPLICAS:-1 3}; do cases+=("$rep:"); done
@@ -40,8 +40,9 @@ for case in "${cases[@]}"; do
         --data "$DATA" --ff "$FF" --atv "$ATV" \
         --out "$out" --replicate "$rep" ${skew:+--skew} \
         --precision "${PRECISION:-double}" \
-        --steps "${STEPS:-100}" --warmup 10 --budget 10
-    timeout 10s "$ATV" \
-        "$out/input.txt" "$out/profile-forces.txt" 50 10 all 1 0 1 \
-        > "$out/profile.log"
+        --steps "${STEPS:-100}" --budget 10
+    # Per-component profile (CUDA-event intervals, graphs off).
+    timeout 10s "$ATV" run --case md.gaff-pme --param "input=$out/input.txt" \
+        --param twin=0 --steps 50 --repeats 1 --timing components \
+        --json "$out/profile.json" > "$out/profile.log"
 done

@@ -7,8 +7,12 @@
 /// semiempirical.nddo-forces.cpu-warm: one method, `kWarmCalls` untimed calls
 /// per --warmup, then --steps calls per sample, at a fixed geometry or along
 /// the prescribed moving sequence (electronic guess reused; not BOMD).
-/// The monomer (--size 1) is checked against the OpenMOPAC pins; larger
-/// clusters have no external number and report unverified.
+/// Checks: the monomer (--size 1, fixed geometry) against the OpenMOPAC
+/// pins. cpu-warm (every size, fixed or moving): the reused method's last
+/// result against a fresh method at the final geometry (cold restart).
+/// cpu-cold: no external number exists for clusters (OpenMOPAC has none
+/// pinned), so every size also carries the invariants |sum F| = 0 and the
+/// largest force component against a central difference of the energy.
 #include <memory>
 #include <vector>
 
@@ -19,6 +23,7 @@
 #include "nddo_water.h"
 
 namespace {
+using namespace ATV;
 using namespace atv_perf;
 namespace se = ATV::cpu::semiempirical;
 
@@ -59,6 +64,9 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-cold",
         s.metric("scf_iterations", iterations, "count");
         if (waters == 1)
             nddo_water::check_pin(s, methods.back()->last_result(), method);
+        nddo_water::check_force_invariants(
+            s, methods.back()->last_result(), frame,
+            [&](cpu::Frame f) { return fresh()->run(f).total_energy_ev; });
     });
 }
 
@@ -97,6 +105,13 @@ ATV_PERF_CASE(s,
         s.metric("scf_iterations", iterations, "count");
         if (waters == 1 && !move)
             nddo_water::check_pin(s, m.last_result(), method);
+        auto at = nddo_water::water_cluster(waters);
+        if (move)
+            nddo_water::moving_geometry(at, step);
+        M cold(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol,
+               nddo_water::kEnergyTolEv);
+        nddo_water::check_twin(s, m.last_result(), cold.forces(at),
+                               nddo_water::kColdRestartWhy);
     });
 }
 

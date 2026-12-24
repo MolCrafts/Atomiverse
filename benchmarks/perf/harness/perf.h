@@ -75,6 +75,8 @@ struct Options {
     bool profile = false;
     std::string json_path; ///< "" none, "-" stdout
     std::string artifacts_dir;
+    /// --param KEY=VALUE case options, in command-line order (keys unique).
+    std::vector<std::pair<std::string, std::string>> params;
 };
 
 /// @brief Raised by a case for a usage or environment problem (exit 2).
@@ -155,6 +157,17 @@ class Session {
     std::string_view variant() const { return variant_; }
     /// @brief Whether --profile asked for a capture window.
     bool profiling() const { return options_.profile; }
+    /// @brief The --timing level instrument() applies (off under --profile).
+    ATV::ProfileLevel timing() const {
+        return options_.profile ? ATV::ProfileLevel::off : options_.timing;
+    }
+    /// @brief Case option --param KEY=VALUE, else @p dflt; the value used is
+    ///        recorded in params.options either way.
+    std::string param(std::string_view key, std::string_view dflt);
+    /// @brief A numeric case option (a malformed value is a UsageError).
+    double param_number(std::string_view key, double dflt);
+    /// @brief --param keys the case never asked for (an error for the run).
+    std::vector<std::string> unused_params() const;
 
     /// @brief Run @p f --warmup times, untimed.
     template <class F>
@@ -215,8 +228,11 @@ class Session {
     }
 
     /// @brief Write an artifact under --artifacts (skipped without it).
+    ///        Only rank 0 writes unless @p every_rank (then put the rank in
+    ///        @p name).
     void artifact(std::string_view name,
-                  const std::function<void(std::ostream&)>& write);
+                  const std::function<void(std::ostream&)>& write,
+                  bool every_rank = false);
 
     // ── harness side ─────────────────────────────────────────────────────
     /// @brief The perf-result JSON of this session.
@@ -236,6 +252,7 @@ class Session {
     std::string variant_;
     std::optional<int> size_;
     std::optional<BigInt> steps_;
+    std::vector<std::pair<std::string, std::string>> used_params_;
     std::vector<Sample> samples_;
     std::vector<Check> checks_;
     std::vector<Metric> metrics_;
@@ -244,6 +261,15 @@ class Session {
     ATV::ProfileLevel profile_level_ = ATV::ProfileLevel::off;
     std::string profile_json_;
 };
+
+/// @brief MPI rank of this process (0 without MPI). atv_perf owns the MPI
+///        lifetime in MPI builds; every rank runs the cases, rank 0 reports.
+int mpi_rank();
+/// @brief Number of MPI ranks (1 without MPI).
+int mpi_size();
+/// @brief Absolute path of @p relative under the source tree atv_perf was
+///        configured from (default case inputs live there).
+std::string source_path(std::string_view relative);
 
 /// @brief Glob match with '*' and '?'.
 bool glob_match(std::string_view pattern, std::string_view text);

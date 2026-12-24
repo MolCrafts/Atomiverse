@@ -44,7 +44,7 @@ benchmarks/
     hf.json  dft.json  gaff.json
   scf/                        # framework methods: bench_{rhf,uhf,rohf,ghf,rks,uks}.py
   forcefield/                 # framework method: bench_gaff.py
-  perf/                       # native timing: atv_perf cases + standalone harnesses (CMake, <build>/bin)
+  perf/                       # native timing: atv_perf cases + four non-timing executables (CMake, <build>/bin)
   compare/                    # scripts against external engines (LAMMPS, OpenMM, SQM)
 ```
 

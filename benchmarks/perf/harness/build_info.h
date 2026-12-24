@@ -18,4 +18,5 @@ extern const bool kMpi;
 extern const char* const kDomainsJson; ///< "\"MD\":true,..." (object body)
 extern const char* const kCxx;         ///< compiler id and version
 extern const char* const kNvcc;        ///< "" on CPU-only builds
+extern const char* const kSourceDir;   ///< PROJECT_SOURCE_DIR at configure
 } // namespace atv_perf::build_info
