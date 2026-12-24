@@ -29,9 +29,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -753,12 +751,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             }
         }
 
-        const int nT =
-#ifdef _OPENMP
-            omp_get_max_threads();
-#else
-            1;
-#endif
+        const int nT = omp_get_max_threads();
         std::vector<xt::xtensor<double, 2>> grad_local(
             nT, xt::zeros<double>({static_cast<std::size_t>(natm),
                                    static_cast<std::size_t>(3)}));
@@ -767,16 +760,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         //   ½ Pc_ij Pc_kl − ½ Σ_{σσ'} P^{σσ'}_jk P^{σ'σ}_li
         const long long n_quartets =
             1LL * n_blocks * n_blocks * n_blocks * n_blocks;
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
         for (long long q = 0; q < n_quartets; ++q) {
-            const int tid =
-#ifdef _OPENMP
-                omp_get_thread_num();
-#else
-                0;
-#endif
+            const int tid = omp_get_thread_num();
             auto& Gl = grad_local[tid];
             long long t = q;
             const int id = static_cast<int>(t % n_blocks);
@@ -990,12 +976,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     const double schwarz_tol = 1e-13;
 
     // Per-thread gradient accumulators (avoid atomics on `grad`).
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 2>> grad_local(
         nT, xt::zeros<double>(
                 {static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
@@ -1005,16 +986,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
               "blocks={} block_pairs={}",
               natm, n, bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Gl = grad_local[tid];
         const auto& bp_l = bpl.pairs[left];
         const auto& Bsi = bpl.blocks[bp_l.si];
@@ -1498,12 +1472,7 @@ void accumulate_two_electron_fock_derivative(
         }
     }
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 4>> dF_local(
         nT, xt::zeros<double>({natm, 3, n, n}));
 
@@ -1516,16 +1485,9 @@ void accumulate_two_electron_fock_derivative(
     // (closed-shell G = J − ½K contraction with the total density).
     // O(n_blocks⁴) without Schwarz screening — Hessian-assembly scale,
     // executed once per Hessian<RHF>::run() call.
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int bi = 0; bi < n_blocks; ++bi) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& dFl = dF_local[tid];
         const auto& BA = bpl.blocks[bi];
         std::vector<double> deriv(0);
@@ -1630,12 +1592,7 @@ void accumulate_two_electron_fock_derivative_uhf(
         }
     }
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 4>> dFa_local(
         nT, xt::zeros<double>({natm, 3, n, n}));
     std::vector<xt::xtensor<double, 4>> dFb_local(
@@ -1646,16 +1603,9 @@ void accumulate_two_electron_fock_derivative_uhf(
 
     // Full ordered block-quartet enumeration. Coulomb with total density;
     // exchange with factor-1 spin densities (F^σ = h + J[P] − K[P^σ]).
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int bi = 0; bi < n_blocks; ++bi) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& dFal = dFa_local[tid];
         auto& dFbl = dFb_local[tid];
         const auto& BA = bpl.blocks[bi];
@@ -2408,12 +2358,7 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess,
         D_max = 1.0;
     const double schwarz_tol = 1e-14;
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 2>> hess_local(
         nT, xt::zeros<double>({3 * natm, 3 * natm}));
 
@@ -2421,16 +2366,9 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess,
               "block_pairs={}",
               bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Hl = hess_local[tid];
         std::vector<double> d2buf;
         std::vector<double> R_scratch;
@@ -2545,12 +2483,7 @@ void accumulate_two_electron_hessian_uhf(
         D_max = 1.0;
     const double schwarz_tol = 1e-14;
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 2>> hess_local(
         nT, xt::zeros<double>({3 * natm, 3 * natm}));
 
@@ -2558,16 +2491,9 @@ void accumulate_two_electron_hessian_uhf(
               "block_pairs={}",
               bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Hl = hess_local[tid];
         std::vector<double> d2buf;
         std::vector<double> R_scratch;

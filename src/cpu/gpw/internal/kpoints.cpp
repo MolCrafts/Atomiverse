@@ -19,9 +19,7 @@
 #include "atomiverse/cpu/gpw/internal/one_electron.h" // prim_overlap, prim_kinetic
 #include "atomiverse/cpu/linalg/orbital_tangent.h" // c_mul, c_dagger_mul (zgemm)
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {

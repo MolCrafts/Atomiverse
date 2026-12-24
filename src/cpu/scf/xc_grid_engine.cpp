@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/xc_density.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
@@ -23,21 +21,9 @@ namespace scf {
 namespace {
 using linalg::internal::gemm;
 
-int thread_count() {
-#ifdef _OPENMP
-    return omp_get_max_threads();
-#else
-    return 1;
-#endif
-}
+int thread_count() { return omp_get_max_threads(); }
 
-int thread_index() {
-#ifdef _OPENMP
-    return omp_get_thread_num();
-#else
-    return 0;
-#endif
-}
+int thread_index() { return omp_get_thread_num(); }
 
 /// Per-thread block scratch, grown on demand and reused across blocks.
 struct Scratch {
@@ -67,16 +53,12 @@ void XCGridBasis::build(const MolecularGrid& grid,
     gga = is_gga;
     const int nblk = (G + kBlockSize - 1) / kBlockSize;
     blocks.assign(static_cast<std::size_t>(nblk), Block{});
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         // Full-width staging of one block, then compaction to the AOs whose
         // value or gradient exceeds the cutoff anywhere on the block.
         std::vector<double> v, gx, gy, gz;
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic)
-#endif
         for (int b = 0; b < nblk; ++b) {
             Block& blk = blocks[static_cast<std::size_t>(b)];
             blk.g0 = b * kBlockSize;
@@ -167,19 +149,15 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
     std::vector<double> e_t(nt, 0.0), na_t(nt, 0.0), nb_t(nt, 0.0);
     const int nblk = static_cast<int>(aog.blocks.size());
 
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         const int tid = thread_index();
         for (int s = 0; s < nspin; ++s)
             Vt[s][tid].assign(Ns * Ns, 0.0);
         Scratch w;
-#ifdef _OPENMP
         // Static block ownership + fixed-order thread reduction: deterministic
         // for a given thread count.
 #pragma omp for schedule(static)
-#endif
         for (int b = 0; b < nblk; ++b) {
             const auto& blk = aog.blocks[static_cast<std::size_t>(b)];
             const int m = static_cast<int>(blk.ao.size());

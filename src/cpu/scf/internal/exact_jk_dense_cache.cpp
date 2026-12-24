@@ -7,9 +7,7 @@
 #include "exact_jk_contraction.h"
 #include "exact_jk_symmetric_exchange.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV::cpu::scf::internal::exact_jk_detail {
 
@@ -38,21 +36,15 @@ bool try_contract_dense_cache(int n, int rank, int ranks,
         p[index++] = pj[a + a * n];
     }
 
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         int tid = 0;
-#ifdef _OPENMP
         tid = omp_get_thread_num();
-#endif
         js[tid].assign(nn, 0.0);
         double* const j = js[tid].data();
         ks[tid].assign(nn, 0.0);
         double* const k = ks[tid].data();
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4) nowait
-#endif
         for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np);
              ab += ranks) {
             const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);

@@ -16,9 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/core/log.h"
 
@@ -112,10 +110,8 @@ void MeanFieldMethod<D>::set_threads(int n) {
         return;
     requested_threads_ = n;
     cpu::Driver<ATV::scf::Phase>::set_threads(n);
-#ifdef _OPENMP
     if (n > 0)
         omp_set_num_threads(n);
-#endif
 }
 
 template <typename D>
@@ -844,10 +840,8 @@ template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                          const SCFInitialGuess* guess,
                                          const DriveOpts& opts) {
-#ifdef _OPENMP
     if (requested_threads_ > 0)
         omp_set_num_threads(requested_threads_);
-#endif
     // ── Prologue: per-run assembly ────────────────────────────────────────────
     PositionGuard guard(frame, opts.unwrap);
 

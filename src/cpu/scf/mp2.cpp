@@ -40,9 +40,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
     const auto stride = static_cast<std::size_t>(no) * nv;
     constexpr bool pack_output = !std::is_same_v<StoreRow, std::nullptr_t>;
     using linalg::internal::gemm;
-#ifdef _OPENMP
 #pragma omp parallel if (rows >= 64)
-#endif
     {
         auto ao =
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Co.shape(0)});
@@ -50,9 +48,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Cv.shape(1)});
         auto product =
             xt::xtensor<double, 1>::from_shape({pack_output ? stride : 0});
-#ifdef _OPENMP
 #pragma omp for schedule(static)
-#endif
         for (std::size_t row = 0; row < rows; ++row) {
             load_row(row, ao.data());
             // The row's AO matrix is symmetric. In row-major storage the

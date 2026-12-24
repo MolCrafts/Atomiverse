@@ -6,9 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV::cpu::scf::internal::exact_jk_detail {
 namespace {
@@ -17,9 +15,7 @@ void contract_screened_rows(int n, int rank, int ranks, const double* eri,
                             const std::uint8_t* active_rows, const double* pj,
                             double* jt, const double* pk, double* kt,
                             const double* sk) {
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4)
-#endif
     for (std::int64_t ab = rank;
          ab < static_cast<std::int64_t>(n) * (n + 1) / 2; ab += ranks) {
         if (!active_rows[ab])
@@ -90,14 +86,10 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
                           : mk == 2 ? contract_screened_rows<2>
                                     : contract_screened_rows<4>;
     const std::size_t nn = static_cast<std::size_t>(n) * n;
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         int tid = 0;
-#ifdef _OPENMP
         tid = omp_get_thread_num();
-#endif
         js[tid].assign(nn, 0.0);
         ks[tid].assign(nn * mk, 0.0);
         worker(n, rank, ranks, eri.data(), active_rows.data(), pj,

@@ -13,9 +13,7 @@
 
 #include <xsimd/xsimd.hpp>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
