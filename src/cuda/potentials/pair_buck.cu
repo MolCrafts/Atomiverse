@@ -6,9 +6,9 @@
 namespace ATV::cuda {
 
 struct PairBuck::State {
-    using Term = tile::Radial<potentials::internal::BuckKernel>;
-    internal::ClusterTileEngine<Term> tiles;
-    Term term{};
+    internal::ClusterTileEngine<tile::Radial<potentials::internal::BuckKernel>>
+        tiles;
+    tile::Radial<potentials::internal::BuckKernel> term{};
 };
 
 PairBuck::PairBuck(double A, double rho, double C, double cutoff)

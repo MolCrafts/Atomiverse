@@ -6,9 +6,9 @@
 namespace ATV::cuda {
 
 struct PairMorse::State {
-    using Term = tile::Radial<potentials::internal::MorseKernel>;
-    internal::ClusterTileEngine<Term> tiles;
-    Term term{};
+    internal::ClusterTileEngine<tile::Radial<potentials::internal::MorseKernel>>
+        tiles;
+    tile::Radial<potentials::internal::MorseKernel> term{};
 };
 
 PairMorse::PairMorse(double D, double alpha, double r0, double cutoff)

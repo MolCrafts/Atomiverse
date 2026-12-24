@@ -6,9 +6,10 @@
 namespace ATV::cuda {
 
 struct PairYukawa::State {
-    using Term = tile::Radial<potentials::internal::YukawaKernel>;
-    internal::ClusterTileEngine<Term> tiles;
-    Term term{};
+    internal::ClusterTileEngine<
+        tile::Radial<potentials::internal::YukawaKernel>>
+        tiles;
+    tile::Radial<potentials::internal::YukawaKernel> term{};
 };
 
 PairYukawa::PairYukawa(double A, double kappa, double cutoff)
