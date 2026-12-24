@@ -294,7 +294,7 @@ void NeighborList::build(const BuildContext& ctx) {
 }
 
 // ============================================================================
-// set_active_count() — reuse build()-time buffers for a different atom count
+// invalidate_inputs() — reuse build()-time buffers for a different atom count
 // ============================================================================
 //
 // A geometry or cell input change resets the active atom/cluster count (<= the
@@ -303,19 +303,15 @@ void NeighborList::build(const BuildContext& ctx) {
 // reservation here; `Frame::row_counts` bounds every rebuild instead.)
 void NeighborList::invalidate_inputs(InputChange changes,
                                      const BuildContext& ctx) {
-    if (has_input_change(changes, InputChange::Geometry)
-        || has_input_change(changes, InputChange::Cell))
-        set_active_count(ctx.frame.n_atoms());
-}
-
-void NeighborList::set_active_count(int n_active) {
+    if (!has_input_change(changes, InputChange::Geometry)
+        && !has_input_change(changes, InputChange::Cell))
+        return;
     auto& s = *state_;
-    if (n_active < 0)
-        n_active = 0;
+    const int n_active = ctx.frame.n_atoms();
     if (n_active > s.max_atoms)
-        throw std::runtime_error(
-            "NeighborList::set_active_count: " + std::to_string(n_active)
-            + " exceeds build capacity " + std::to_string(s.max_atoms));
+        throw std::runtime_error("NeighborList: " + std::to_string(n_active)
+                                 + " atoms exceed the build capacity "
+                                 + std::to_string(s.max_atoms));
     s.num_atoms = n_active;
     s.num_clusters = (n_active + kClusterSize - 1) / kClusterSize;
     s.first_launch = true; // the atom SET changed — skin-gate cannot be trusted
@@ -468,7 +464,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     auto& frame = ctx.frame;
 
     // Re-publish the pair list (address is stable across the run). num_clusters
-    // can change between intervals via set_active_count(), so republish it too
+    // can change between runs via invalidate_inputs(), so republish it too
     // (the force kernel sizes its grid from pairs_.num_clusters).
     ctx.runtime.md.pair_list = &pairs_;
     const int n = s.num_atoms;
@@ -489,7 +485,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     }
 
     // Multi-GPU owns the cadence: rebuilds are issued explicitly; a launch
-    // only republishes (a set_active_count without an issued rebuild still
+    // only republishes (an input change without an issued rebuild still
     // rebuilds once, on that loop's host path).
     if (rebuild_on_request_) {
         if (s.first_launch) {
