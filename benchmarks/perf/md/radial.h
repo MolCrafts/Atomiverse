@@ -1,7 +1,6 @@
 /// @brief Matched radial MD cases. The including case selects the backend.
 #pragma once
 
-#include "../harness/perf.h"
 #include <cmath>
 #include <utility>
 
@@ -12,7 +11,10 @@ using namespace atv_perf;
 const std::vector<std::string> radial_styles{
     "wca", "yukawa", "buck", "morse", "fene-wca", "lj-soft", "coul-soft"};
 
-void run_radial(Session& s) {
+ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
+                                                 : "md.radial-cuda",
+                  radial_backend, Scope::steady_loop,
+                  "Radial pair styles on a distorted lattice", radial_styles}) {
     const int side = s.size(32);
     const BigInt steps = s.steps(100);
     if (side < 8 || side % 2 || side > 1290)

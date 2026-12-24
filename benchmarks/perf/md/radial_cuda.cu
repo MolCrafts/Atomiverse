@@ -1,4 +1,5 @@
 /// @brief Matched radial MD on CUDA.
+#include "../harness/perf.h"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -12,10 +13,5 @@
 
 namespace backend = ATV::cuda;
 using RadialList = ATV::cuda::NeighborList;
+constexpr auto radial_backend = atv_perf::Backend::cuda;
 #include "radial.h"
-
-ATV_PERF_CASE(s, {"md.radial-cuda", atv_perf::Backend::cuda,
-                  atv_perf::Scope::steady_loop,
-                  "Radial pair styles on a distorted lattice", radial_styles}) {
-    run_radial(s);
-}
