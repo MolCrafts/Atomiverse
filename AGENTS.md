@@ -166,7 +166,11 @@ registered as tests.
 source layout, linked into one gtest executable `atv_tests` (plus
 `atv_tests_cuda` / `atv_tests_mpi`; a dedicated executable only for a test
 that needs its own link line). The suite runs in seconds; presets time out a
-test at 10 s.
+test at 10 s. The test presets run 8 tests at a time (`OMP_NUM_THREADS=2`
+each for the CPU presets, so 16 threads): the 10 s budget assumes a test that
+is not starved by an oversubscribed host, and ctest's unbounded default
+(`jobs: 0`, one test per core plus their OpenMP teams) breaks that on large
+nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 
 - **One test file per source file**: `tests/<path>/test_<stem>.{cpp,cu}` tests
   `include/atomiverse/<path>/<stem>.*` (or `src/<path>/<stem>.*`);
