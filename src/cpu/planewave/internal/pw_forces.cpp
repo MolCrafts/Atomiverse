@@ -42,7 +42,6 @@ namespace {
 MPI_Datatype mpi_real_type() {
     return sizeof(AccReal) == sizeof(double) ? MPI_DOUBLE : MPI_FLOAT;
 }
-#endif
 
 struct MpiLayout {
     int rank = 0;
@@ -52,7 +51,6 @@ struct MpiLayout {
 
 MpiLayout mpi_layout() {
     MpiLayout layout;
-#ifdef ATV_HAS_MPI
     int initialized = 0;
     MPI_Initialized(&initialized);
     if (initialized) {
@@ -60,9 +58,9 @@ MpiLayout mpi_layout() {
         MPI_Comm_size(MPI_COMM_WORLD, &layout.nprocs);
         layout.active = (layout.nprocs > 1);
     }
-#endif
     return layout;
 }
+#endif
 
 /// Local Hellmann–Feynman forces [Hartree/Bohr] from rho(G), the
 /// canonical NC radial form factor and each atomic phase.

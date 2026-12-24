@@ -102,14 +102,6 @@ Prim to_prim(const GridPrimitive& p) {
     return q;
 }
 
-std::vector<GridBasisFunction> global_basis(const std::vector<GpwAtom>& atoms) {
-    std::vector<GridBasisFunction> b;
-    for (const auto& a : atoms)
-        for (const auto& bf : a.basis)
-            b.push_back(bf);
-    return b;
-}
-
 // Γ-point periodic <a | Σ_C v_C | b> — same convention as gpw_forces / SCF.
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
