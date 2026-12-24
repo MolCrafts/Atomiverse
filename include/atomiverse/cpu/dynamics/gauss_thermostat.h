@@ -33,22 +33,45 @@ struct GaussThermostat {
     int axis = 0;             ///< Field axis 0..2 (`Flow`, `Transverse`).
 };
 
-/// @brief Configurational Nosé–Hoover thermostat inside `GearPC`,
-///        Petravic & Delhommelle eqs. (12a–c):
+/// @brief Configurational Nosé–Hoover thermostat inside `GearPC`:
+///        C. Braga and K. P. Travis, J. Chem. Phys. 123, 134101 (2005),
 ///
 /// \[
-///   \dot r_i = v_i + \frac{\xi}{T_0}\frac{\partial T_{C1}}{\partial r_i},
-///   \qquad
-///   \dot\xi = -Q\,\frac{T_{C1} - T_0}{T_0},
+///   \dot r_i = v_i + \xi F_i, \qquad
+///   \dot\xi = \frac{1}{Q}\Bigl(\sum_i |F_i|^2
+///                 - k_B T_0 \sum_i \nabla_i^2 U\Bigr),
 /// \]
-/// with the first-order configurational temperature
-/// \(k_B T_{C1} = \sum_i F_i^2 / \sum_i \nabla_i^2 U\) (eq. 7) of the
-/// interaction potential \(U\) (external drives such as `FixEfield`
-/// excluded). With time in the run's unit (ps for `metal`), \(\xi\) has
-/// units Å²/time and `Q` Å²/time².
+/// \(F_i = -\nabla_i U\) the force of the interaction potential \(U\)
+/// alone (external drives such as `FixEfield` excluded). The extended
+/// system samples \(\exp(-U/k_B T_0)\) in the positions, so the
+/// configurational temperature of Rugh (PRL 78, 772 (1997)) and Butler,
+/// Ayton, Jepps & Evans (JCP 109, 6519 (1998)),
+/// \(T_\mathrm{conf} = \langle\sum_i|F_i|^2\rangle /
+/// (k_B\langle\sum_i\nabla_i^2 U\rangle)\), a ratio of AVERAGES, relaxes to
+/// \(T_0\). The feedback uses the two sums, never their instantaneous ratio:
+/// \(\sum_i\nabla_i^2 U\) of one configuration may be small or negative
+/// (attractive or Coulomb curvature) without making the dynamics singular.
+///
+/// The earlier form \(\dot r_i = v_i + (\xi/T_0)\,\partial T_{C1}/\partial
+/// r_i\), \(\dot\xi = -Q (T_{C1}-T_0)/T_0\) (Delhommelle & Evans, Mol.
+/// Phys. 99, 1825 (2001); Petravic & Delhommelle, JCP 118, 7477 (2003),
+/// eqs. 12a–c) divides by the instantaneous Laplacian and is not used: its
+/// position feedback raises \(T_{C1}\) fastest by closing the stiffest
+/// contact, and in a Tosi–Fumi NaCl melt that runs away (one Na–Cl pair
+/// driven from 2.0 Å to 0.8 Å within ten 1 fs steps) a few hundred steps
+/// into the run.
+///
+/// Units (time in the run's unit, ps for `metal`): \(\xi\) is
+/// length²/(energy·time) and `Q` energy³·time²/length⁴ (eV³ ps²/Å⁴ for
+/// `metal`). \(\xi\) oscillates with angular frequency
+/// \(\omega \approx \sqrt{2\sum_i F_i\cdot(H F)_i / Q}\), \(H\) the
+/// Hessian of \(U\); for 512 molten NaCl ions at 1500 K
+/// (\(\sum F\cdot HF \approx 4.7\times10^3\) eV³/Å⁴) \(Q = 20\) gives a
+/// period of about 0.3 ps. `Q` is extensive: scale it with the number of
+/// atoms to keep that period.
 struct ConfigurationalThermostat {
     double temperature = 0.0; ///< Target \(T_0\) [K] (> 0).
-    double Q = 0.0;           ///< Feedback constant [Å²/time²] (> 0).
+    double Q = 0.0; ///< Thermostat mass [energy³·time²/length⁴] (> 0).
 };
 
 } // namespace ATV::cpu::md

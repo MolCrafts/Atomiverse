@@ -3,10 +3,9 @@
 ///        `CurvatureAssembly::evaluate()` — the assembled second derivatives
 ///        of every mounted `CurvatureSource` against central differences of
 ///        the forces, the Ewald Laplacian sum rule, thread independence and
-///        the removal of external drives — `temperature_gradient()` against
-///        differences of T_C1 (Petravic & Delhommelle, JCP 118, 7477 (2003),
-///        eq. 7), and the run average of the `ConfigurationalTemperature`
-///        observer.
+///        the removal of external drives — and the run average of the
+///        `ConfigurationalTemperature` observer (T_C1: Petravic &
+///        Delhommelle, JCP 118, 7477 (2003), eq. 7).
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -55,7 +54,7 @@ struct Result {
     int n = 0;
     std::vector<double> force;  ///< total frame force, d·n + i
     std::vector<double> charge; ///< per row [e]
-    std::vector<double> u, h, lap, g, grad_t;
+    std::vector<double> u, h, lap, g;
     cpu::ConfigurationalSample sample;
 };
 
@@ -123,8 +122,6 @@ Result evaluate_terms(const std::vector<double>& pos, Terms terms,
     r.h = a.hessian_force();
     r.lap = a.laplacian();
     r.g = a.laplacian_gradient();
-    a.temperature_gradient(
-        units::from_style(units::Style::metal).boltzmann_constant(), r.grad_t);
     r.sample = observer.last();
     return r;
 }
@@ -258,7 +255,6 @@ TEST(CurvatureAssembly, EvaluateIsIndependentOfThreadCount) {
         const double h_tol = 1e-11 * max_abs(one.h);
         const double lap_tol = 1e-11 * max_abs(one.lap);
         const double g_tol = 1e-11 * max_abs(one.g);
-        const double t_tol = 1e-11 * max_abs(one.grad_t);
         for (const int threads : {2, 4, 7}) {
             omp_set_num_threads(threads);
             const Result many = evaluate_terms(pos, terms, side);
@@ -268,8 +264,6 @@ TEST(CurvatureAssembly, EvaluateIsIndependentOfThreadCount) {
                     << "HF row " << k << ", " << threads << " threads";
                 ASSERT_NEAR(many.g[k], one.g[k], g_tol)
                     << "grad D row " << k << ", " << threads << " threads";
-                ASSERT_NEAR(many.grad_t[k], one.grad_t[k], t_tol)
-                    << "grad T row " << k << ", " << threads << " threads";
             }
             for (int i = 0; i < one.n; ++i)
                 ASSERT_NEAR(many.lap[i], one.lap[i], lap_tol)
@@ -306,25 +300,6 @@ TEST(CurvatureAssembly, EvaluateSubtractsExternalDriveFromForce) {
         EXPECT_NEAR(base.u[i], base.force[i] - kField * base.charge[i], 1e-12);
         EXPECT_EQ(base.u[n + i], base.force[n + i]);
     }
-}
-
-TEST(CurvatureAssembly, TemperatureGradientMatchesDifferencesOfTemperature) {
-    const std::vector<double> pos = positions();
-    const Result base = evaluate_terms(pos, Terms::Melt);
-    const int n = base.n;
-    const double scale = max_abs(base.grad_t);
-    for (const int i : kProbe)
-        for (int d = 0; d < 3; ++d) {
-            std::vector<double> p = pos, m = pos;
-            p[d * n + i] += kFdStep;
-            m[d * n + i] -= kFdStep;
-            const double dT =
-                (evaluate_terms(p, Terms::Melt).sample.temperature
-                 - evaluate_terms(m, Terms::Melt).sample.temperature)
-                / (2 * kFdStep);
-            EXPECT_NEAR(base.grad_t[d * n + i], dT, 1e-5 * scale)
-                << "atom " << i << " axis " << d;
-        }
 }
 
 TEST(ConfigurationalTemperature, LaunchAveragesRatioOfMeansOverEachRun) {

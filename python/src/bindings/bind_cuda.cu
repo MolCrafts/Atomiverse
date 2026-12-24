@@ -455,7 +455,7 @@ void bind_cuda_nemd(nb::module_& m) {
                      "Gauss multiplier alpha [1/time] at the last step.")
         .def_prop_ro("xi", &Gear::xi,
                      "Configurational thermostat variable xi "
-                     "[length^2/time].")
+                     "[length^2/(energy time)].")
         .def_prop_ro("configurational_temperature",
                      &Gear::configurational_temperature,
                      "T_C1 [temperature] at the last predicted state "
