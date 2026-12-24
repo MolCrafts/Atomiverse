@@ -1126,11 +1126,12 @@ void Runtime::step_stage(int slot, BigInt step_idx) {
 //
 // A sub-driver runs its own Plan on ITS PARENT'S runtime — this one. No second
 // runtime, no second Context, no rebuilt domain decomposition, no re-bound
-// frame. No profiling of the nested ops: `op_handle_` is dense over the BOUND
-// plan's slots, so `step_plan` (and nested driver ops dispatched from
-// `run_slot_`'s trial replay, below) never index into it. The nested node is
-// timed as its parent's op; per-op nested-driver sites (key
-// `<parent>/<phase>/<child node>/...`) are a later profiler phase.
+// frame. The nested plan's ops record their own profile sites,
+// `<child node>/<phase>/<component>` (`scf/fock/...`), inside the parent op
+// that dispatched them (the `nested_driver` site is inclusive): a physical
+// child re-registers through `refresh_plan_`, any other child borrows the
+// cached `NestedSites` of its plan for the scope of the dispatch. A
+// line-search replay (`run_slot_`, below) stays untimed.
 //
 // ## Resolution windows on the replay paths
 //
@@ -1241,6 +1242,10 @@ Runtime::ScopedPlan::ScopedPlan(Runtime& rt, const Plan<cpu::Component>& plan,
     rt.contracts_ready_ = true;
     rt.verlet_setup_done_ = false;
     rt.forces_ready_ = false;
+    if (!physical_) {
+        nested_ = &rt.nested_sites_for_(plan);
+        rt.op_handle_ = std::move(nested_->handles);
+    }
     if (physical_) {
         try {
             rt.refresh_plan_(step_idx);
@@ -1267,6 +1272,8 @@ Runtime::ScopedPlan::~ScopedPlan() {
     rt.plan_ = saved_plan_;
     if (physical_)
         rt.verlet_ = std::move(saved_verlet_);
+    if (nested_)
+        nested_->handles = std::move(rt.op_handle_);
     rt.op_handle_ = std::move(saved_handles_);
     rt.force_bindings_ = std::move(saved_force_bindings_);
     rt.context_.md = saved_md_;
@@ -1276,6 +1283,42 @@ Runtime::ScopedPlan::~ScopedPlan() {
     rt.contracts_ready_ = saved_contracts_ && !physical_;
     rt.verlet_setup_done_ = saved_setup_ && !physical_;
     rt.forces_ready_ = saved_forces_ && !physical_;
+}
+
+Runtime::NestedSites&
+Runtime::nested_sites_for_(const Plan<cpu::Component>& plan) {
+    NestedSites* sites = nullptr;
+    for (auto& known : nested_sites_)
+        if (known->plan == &plan)
+            sites = known.get();
+    if (sites == nullptr) {
+        nested_sites_.push_back(std::make_unique<NestedSites>());
+        sites = nested_sites_.back().get();
+        sites->plan = &plan;
+    }
+    // Steady state: one pointer compare per op, no allocation.
+    Profile& profile = device_.profile();
+    sites->components.resize(plan.slots.size());
+    sites->handles.resize(plan.slots.size());
+    for (std::size_t s = 0; s < plan.slots.size(); ++s) {
+        const auto& ops = plan.slots[s].ops;
+        auto& components = sites->components[s];
+        auto& handles = sites->handles[s];
+        components.resize(ops.size(), nullptr);
+        handles.resize(ops.size(), kNoSite);
+        for (std::size_t o = 0; o < ops.size(); ++o) {
+            if (components[o] == ops[o].component)
+                continue;
+            handles[o] = profile.register_site(
+                ProfileKey{plan.node_name(),
+                           plan.phase_name(plan.slots[s].phase),
+                           ops[o].component->profile_category(),
+                           ops[o].component->name(), ""},
+                ops[o].component);
+            components[o] = ops[o].component;
+        }
+    }
+    return *sites;
 }
 
 void Runtime::step_plan(const Plan<cpu::Component>& plan, BigInt step_idx) {
@@ -1295,6 +1338,8 @@ void Runtime::step_plan(const Plan<cpu::Component>& plan, BigInt step_idx) {
 }
 
 void Runtime::destroy_plan(const Plan<cpu::Component>& plan) {
+    std::erase_if(nested_sites_,
+                  [&](const auto& sites) { return sites->plan == &plan; });
     const auto objects = plan.components();
     std::exception_ptr failure;
     for (auto it = objects.rbegin(); it != objects.rend(); ++it) {
@@ -1379,8 +1424,9 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx) {
     // back afterwards — see the section note above step_plan. A line-search
     // trial inherits the enclosing phase's force policy, which for Minimize's
     // `force` phase is "yes": the search direction IS the gradient.
-    // Nested ops are deliberately untimed on both replay paths (here and
-    // step_plan): op_handle_ indices belong to the bound outer plan.
+    // The replayed ops are deliberately untimed (a trial is not a step, and
+    // op_handle_ indices belong to the bound plan's step); a nested driver
+    // they re-enter records its own sites through step_plan.
     // Evaluate/Minimize force replay wraps `ctx.md.comm` the same way
     // `step_linear_` does (nflag XOR + reverse), otherwise a line-search
     // trial would see stale ghosts after the Plan lost CommBrick/Recv.
