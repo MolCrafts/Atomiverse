@@ -146,3 +146,43 @@ TEST(SumKernel, CallAddsTermContributions) {
     EXPECT_NEAR(cs.fpair, cl.fpair + cc.fpair, 1e-12);
     EXPECT_NEAR(cs.energy, cl.energy + cc.energy, 1e-12);
 }
+
+TEST(YukawaKernel, RawUsesAmplitudeIndependentlyOfCharge) {
+    const potentials::internal::YukawaKernel law{4, std::log(2.0) / 2, 0.25};
+    const auto c = law.raw(4.0); // At r=2 the unshifted energy is 1.
+    EXPECT_NEAR(c.energy, 0.75, 1e-14);
+    EXPECT_NEAR(c.fpair, (1 + std::log(2.0)) / 4, 1e-14);
+}
+
+TEST(BuckKernel, RawIncludesDispersionInForce) {
+    const potentials::internal::BuckKernel law{2, std::log(2.0) / 2, 32, 0.25};
+    const auto c = law.raw(4.0); // Repulsion 1, dispersion -1/2.
+    EXPECT_NEAR(c.energy, 0.25, 1e-14);
+    EXPECT_NEAR(c.fpair, (std::log(2.0) - 3) / 4, 1e-14);
+}
+
+TEST(MorseKernel, RawAttractiveBranchUsesSquaredFormShift) {
+    const potentials::internal::MorseKernel law{4, std::log(2.0), 1, 3};
+    const auto c = law.raw(4.0); // exp(-alpha*(r-r0)) = 1/2.
+    EXPECT_NEAR(c.energy, -2, 1e-14);
+    EXPECT_NEAR(c.fpair, -std::log(2.0), 1e-14);
+}
+
+TEST(BeutlerKernel, LjUsesQuadraticCouplingInBothDerivatives) {
+    const potentials::internal::BeutlerKernel law{0.5, 0.5, 2};
+    const auto c = law.lj(1., 1., 4., -0.25);
+    // S=9/8, dS/dλ=-1/2, g'(S)=-1792/729.
+    const double v = -32.0 / 81 + 0.25;
+    EXPECT_NEAR(c.energy, v / 2, 1e-14);
+    EXPECT_NEAR(c.fpair, 5376.0 / 729, 1e-14);
+    EXPECT_NEAR(c.derivative, v + 448.0 / 729, 1e-14);
+}
+
+TEST(BeutlerKernel, CoulombIncludesSoftDistanceChainRule) {
+    const potentials::internal::BeutlerKernel law{0.5, 3.5, 2};
+    const auto c = law.coulomb(0.5, -3., 0.25);
+    // S=1, dS/dλ=-3.5, g'(S)=1/2.
+    EXPECT_DOUBLE_EQ(c.energy, -1.125);
+    EXPECT_DOUBLE_EQ(c.fpair, -0.375);
+    EXPECT_DOUBLE_EQ(c.derivative, -3.125);
+}

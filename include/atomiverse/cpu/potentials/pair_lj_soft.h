@@ -7,7 +7,7 @@
 ///   F_r = λ F_LJ(r_λ) (r / r_λ)^5
 ///
 /// Cutoff is on the raw distance r (PairLJCut convention). V_shift is the
-/// hard LJ value at r_c so λ=1 matches shifted PairLJCut bit-for-bit.
+/// hard LJ value at r_c so λ=1 has the shifted PairLJCut limit.
 ///
 /// This is **not** LAMMPS `lj/cut/soft` algebra (different soft-core map).
 ///

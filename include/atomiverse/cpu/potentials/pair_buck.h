@@ -23,9 +23,6 @@ namespace cpu {
 /// Force: \(F=-\nabla U\) with
 /// \(\mathrm{d}U/\mathrm{d}r=-(A/\rho)\,e^{-r/\rho}+6C/r^{7}\) (unshifted;
 /// shift is constant).
-///
-/// O(N²) all-pairs walk (NeighborConsumer withdrawn) — same foothold shape as
-/// `PairYukawa` / `PairWCA`. Production multi-type + NL is deferred to Fumi–Tosi.
 class PairBuck : public Pair {
   public:
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).
@@ -36,7 +33,7 @@ class PairBuck : public Pair {
 
     std::string name() const override { return "buck"; }
 
-    /// @brief O(N²) path: withdraw neighbor-list gate.
+    /// @brief Use a covering half list when available or all owned pairs.
     const NeighborConsumer* as_neighbor_consumer() const final {
         return nullptr;
     }

@@ -1,20 +1,18 @@
 /// @file cpu/potentials/pair_morse.cpp
-/// @brief PairMorse — live "one new pair style = two files" demonstration.
 
 #include "atomiverse/cpu/potentials/pair_morse.h"
-#include "atomiverse/core/mat3.h"
-#include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
-#include "atomiverse/cpu/potentials/force_scratch.h"
-#include "atomiverse/cpu/potentials/pair_loop.h"
+#include "atomiverse/core/pair_kernel.h"
 
 #include <cmath>
+#include <stdexcept>
 
 namespace ATV {
 namespace cpu {
 
 PairMorse::PairMorse(double D, double alpha, double r0, double cutoff)
     : Pair(cutoff), D_(D), alpha_(alpha), r0_(r0) {
+    if (!(cutoff > 0.0))
+        throw std::invalid_argument("PairMorse: cutoff must be > 0");
     cutoff_sq_ = cutoff * cutoff;
     // Shift the potential so V(cutoff) = 0 — no jump at the cutoff,
     // matching LAMMPS `pair_modify shift yes`.
@@ -24,18 +22,12 @@ PairMorse::PairMorse(double D, double alpha, double r0, double cutoff)
 
 void PairMorse::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-
-    const auto kernel = md::RadialKernel{
-        cutoff_sq_, [&](double r2) {
-            const double r = std::sqrt(r2);
-            const double xexp = std::exp(-alpha_ * (r - r0_));
-            const double one_minus_x = 1.0 - xexp;
-            const double v = D_ * one_minus_x * one_minus_x - v_shift_;
-            // dV/dr = 2 D α (1 − x) x
-            const double dvdr = 2.0 * D_ * alpha_ * one_minus_x * xexp;
-            const double fpair = -dvdr / r; // F_ij = fpair · r_ij
-            return md::PairTerm{fpair, v};
-        }};
+    const potentials::internal::MorseKernel law{D_, alpha_, r0_, v_shift_};
+    const auto kernel =
+        md::RadialKernel{cutoff_sq_, [&](double r2) {
+                             const auto c = law.raw(r2);
+                             return md::PairTerm{c.fpair, c.energy};
+                         }};
     const md::PairTotals sums = loop_.run(ctx, kernel, "PairMorse");
     f.meta.get(kEnergy) += sums.energy;
     f.meta.get(kEnergyPair) += sums.energy;

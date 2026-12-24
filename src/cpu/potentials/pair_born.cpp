@@ -184,13 +184,6 @@ const PairBorn::Entry& PairBorn::entry_for_(int ti, int tj) const {
                   + static_cast<std::size_t>(tj)];
 }
 
-const md::PairList* PairBorn::covering_list_(const LaunchContext& ctx) const {
-    const md::PairList* list = ctx.runtime.md.pair_list;
-    return list != nullptr && list->cutoff * list->cutoff >= cutoff_sq_
-               ? list
-               : nullptr;
-}
-
 void PairBorn::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
 
@@ -283,10 +276,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
                         {A_, inv_rho_, sigma_, C_, D_, v_shift_, true},
                         cutoff_sq_,
                         energy_shift_ ? 1.0 : 0.0};
-    const md::PairList* list = covering_list_(ctx);
-    const md::PairTotals sums =
-        list ? loop_.run(ctx, md::PairRows::of(*list), kernel)
-             : loop_.all_pairs(ctx, kernel, "PairBorn");
+    const md::PairTotals sums = loop_.run(ctx, kernel, "PairBorn");
     f.meta.get(kEnergy) += sums.energy;
     f.meta.get(kEnergyPair) += sums.energy;
     if (ctx.stress_requested)
@@ -375,8 +365,9 @@ void PairBorn::add_curvature(const LaunchContext& ctx,
                         multi_ ? ctx.frame.span(kAtom_type).data() : nullptr,
                         {A_, inv_rho_, sigma_, C_, D_, v_shift_, true},
                         cutoff_sq_};
-    curvature_.run(ctx, rows, covering_list_(ctx) != nullptr, "PairBorn",
-                   kernel);
+    curvature_.run(ctx, rows,
+                   md::PairLoop::covering_list(ctx, cutoff_sq_) != nullptr,
+                   "PairBorn", kernel);
 }
 
 } // namespace cpu

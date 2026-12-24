@@ -1,14 +1,9 @@
 /// @file cpu/potentials/pair_buck.cpp
 #include "atomiverse/cpu/potentials/pair_buck.h"
+#include "atomiverse/core/pair_kernel.h"
 
 #include <cmath>
 #include <stdexcept>
-
-#include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
-#include "atomiverse/cpu/potentials/force_scratch.h"
-#include "atomiverse/cpu/potentials/pair_loop.h"
 
 namespace ATV {
 namespace cpu {
@@ -31,22 +26,11 @@ PairBuck::PairBuck(double A, double rho, double C, double cutoff)
 
 void PairBuck::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    const double inv_rho = 1.0 / rho_;
+    const potentials::internal::BuckKernel law{A_, 1.0 / rho_, C_, v_shift_};
     const auto kernel =
         md::RadialKernel{cutoff_sq_, [&](double r2) {
-                             const double r = std::sqrt(r2);
-                             const double r6 = r2 * r2 * r2;
-                             const double expterm = std::exp(-r * inv_rho);
-                             const double v = A_ * expterm - C_ / r6 - v_shift_;
-                             // dU/dr (unshifted) = -(A/rho) exp(-r/rho) + 6 C / r^7
-                             const double dUdr =
-                                 -A_ * inv_rho * expterm + 6.0 * C_ / (r6 * r);
-                             // F on i from j: F_i = -∇_i U; r = |r_j - r_i|, ∇_i r = -r̂
-                             // → F_i = dUdr * r̂ with r̂ = (r_j-r_i)/r → F_i = (dUdr/r) * (r_j-r_i)
-                             // Convention in this codebase (Yukawa/Morse): fpair = -dUdr/r and
-                             // F_i -= fpair * (r_j-r_i)  ⇔  F_i = (dUdr/r) * (r_j-r_i).
-                             const double fpair = -dUdr / r;
-                             return md::PairTerm{fpair, v};
+                             const auto c = law.raw(r2);
+                             return md::PairTerm{c.fpair, c.energy};
                          }};
     const md::PairTotals sums = loop_.run(ctx, kernel, "PairBuck");
     f.meta.get(kEnergy) += sums.energy;

@@ -1,14 +1,9 @@
 /// @file cpu/potentials/pair_yukawa.cpp
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#include "atomiverse/core/pair_kernel.h"
 
 #include <cmath>
 #include <stdexcept>
-
-#include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/component/owned_range.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
-#include "atomiverse/cpu/potentials/force_scratch.h"
-#include "atomiverse/cpu/potentials/pair_loop.h"
 
 namespace ATV {
 namespace cpu {
@@ -26,20 +21,12 @@ PairYukawa::PairYukawa(double A, double kappa, double cutoff)
 
 void PairYukawa::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-
-    const auto kernel = md::RadialKernel{
-        cutoff_sq_, [&](double r2) {
-            const double r = std::sqrt(r2);
-            const double e = std::exp(-kappa_ * r);
-            const double inv_r = 1.0 / r;
-            const double v = A_ * e * inv_r - v_shift_;
-            // The shift is a constant, so it drops out of the derivative:
-            // U = A e^{−κr}/r ⇒ dU/dr = −A e^{−κr}(κ/r + 1/r²).
-            const double dUdr = -A_ * e * (kappa_ * inv_r + inv_r * inv_r);
-            const double fpair =
-                -dUdr / r; // F on i from j: fpair * r_ij with r_ij = r_j-r_i
-            return md::PairTerm{fpair, v};
-        }};
+    const potentials::internal::YukawaKernel law{A_, kappa_, v_shift_};
+    const auto kernel =
+        md::RadialKernel{cutoff_sq_, [&](double r2) {
+                             const auto c = law.raw(r2);
+                             return md::PairTerm{c.fpair, c.energy};
+                         }};
     const md::PairTotals sums = loop_.run(ctx, kernel, "PairYukawa");
     f.meta.get(kEnergy) += sums.energy;
     f.meta.get(kEnergyPair) += sums.energy;
