@@ -1,0 +1,13 @@
+units lj
+atom_style atomic
+region cell block 0 12 0 12 0 12
+create_box 1 cell
+create_atoms 1 single 4 4 4 units box
+create_atoms 1 single 4.75 4.5 4.25 units box
+mass 1 1
+pair_style ${style}
+pair_coeff 1 1 ${coeff}
+pair_modify shift yes
+thermo_style custom step pe pxx pyy pzz pxy pxz pyz
+thermo_modify norm no
+run 0
