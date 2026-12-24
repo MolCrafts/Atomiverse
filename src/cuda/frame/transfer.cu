@@ -553,13 +553,9 @@ void throw_if_force_fault(const Frame& d) {
                                      + std::to_string(fault.step) + ")"
                                : std::string())
             + ". The device state is frozen at that step.");
-    if (fault.kinds & ForceFault::kHalo)
-        throw std::runtime_error(
-            "CUDA multi-GPU fault: a bonded partner of local row "
-            + std::to_string(fault.row)
-            + " is missing from its subdomain's owned and ghost rows; check "
-              "the global tags and widen the halo (cutoff + skin) past the "
-              "longest bonded interaction. The device state is frozen.");
+    // A reserve overflow drops rows (unsent migrants, unlanded ghosts), so a
+    // missing bonded partner recorded after it is its consequence: report
+    // the cause.
     if (fault.kinds & ForceFault::kDomainReserve)
         throw std::runtime_error(
             "CUDA multi-GPU fault: a halo or migration reserve is too small ("
@@ -571,6 +567,13 @@ void throw_if_force_fault(const Frame& d) {
                                      + std::to_string(fault.step) + ")"
                                : std::string())
             + ". The device state is frozen at that step.");
+    if (fault.kinds & ForceFault::kHalo)
+        throw std::runtime_error(
+            "CUDA multi-GPU fault: a bonded partner of local row "
+            + std::to_string(fault.row)
+            + " is missing from its subdomain's owned and ghost rows; check "
+              "the global tags and widen the halo (cutoff + skin) past the "
+              "longest bonded interaction. The device state is frozen.");
     if (fault.kinds & ForceFault::kConstraint)
         throw std::runtime_error(
             "CUDA constraint fault: a SETTLE/RATTLE constraint could not be "
