@@ -138,8 +138,9 @@ TEST(BondFene, LaunchMatchesAnalyticEnergyForcesVirialAndCpu) {
         // Translating a bond to a larger coordinate changes the rounding
         // of its endpoints, but the split coordinates retain the separation.
         auto translated = bonds_frame();
-        for (auto& x : translated.span(kAtom_x))
-            x = std::fmod(x + 3.1234567, kBox);
+        auto x = translated.span(kAtom_x);
+        for (int i = 0; i < translated.nlocal(); ++i)
+            x[i] = std::fmod(x[i] + 3.1234567, kBox);
         DeviceInput shifted(translated);
         bond.build({shifted.context, shifted.frame});
         bond.launch({shifted.context, shifted.frame, 0, 0});
