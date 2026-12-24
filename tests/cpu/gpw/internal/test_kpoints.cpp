@@ -475,8 +475,6 @@ TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros) {
 // The multi-k KS block (the GW / k-point path) on a real Bloch basis grid,
 // bitwise at every width.
 TEST(Kpoints, IntegratePotentialKIsThreadIndependent) {
-    if (!thr::set_width(1))
-        GTEST_SKIP() << "no OpenMP in this build";
     const ATV::cpu::gpw::UniformGrid grid = thr::cube_grid(24);
     const std::vector<GridBasisFunction> basis = thr::lattice_basis();
     std::vector<ATV::cpu::gpw::internal::KPoint> kpts(1);

@@ -176,14 +176,11 @@ TEST(ExactJK, ComputeMatchesLiteralJKForScreenedSymmetricSphericalPairs) {
 }
 
 TEST(ExactJK, ComputeMatchesLiteralJKWithFourThreads) {
-#ifdef _OPENMP
+    // ATV_BUILD_HF requires OpenMP.
     const int previous = omp_get_max_threads();
     omp_set_num_threads(4);
     check(BasisSet::STO3G, true);
     omp_set_num_threads(previous);
-#else
-    GTEST_SKIP() << "OpenMP disabled";
-#endif
 }
 
 // One pass over several densities: J-only, scaled K-only and J+K requests

@@ -29,6 +29,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -250,9 +252,8 @@ TEST(BcastFrame, BcastFrameReplicatesEveryFieldExactly) {
 // Only meaningful at N=1 (at N>1 non-root frames are legitimately rewritten);
 // skipping is world-uniform, so lockstep is preserved.
 
-TEST(BcastFrame, BcastFrameIsNoOpOnSerialWorld) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "serial-degrade contract is a world-size-1 property";
+TEST(BcastFrame, BcastFrameIsNoOpOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     const cpu::Frame want = make_reference_frame();
     cpu::Frame frame = make_reference_frame();

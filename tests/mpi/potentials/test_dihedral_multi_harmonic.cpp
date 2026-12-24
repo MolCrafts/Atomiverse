@@ -10,7 +10,8 @@
 
 using namespace atv_test::potentials;
 
-TEST(DihedralMultiHarmonic, ComputeMatchesBruteForceAcrossRankCuts) {
+TEST(DihedralMultiHarmonic,
+     ComputeMatchesBruteForceAcrossRankCutsOnOneOrEightRanks) {
     expect_bonded_term_matches_brute_force(
         cpu::DihedralMultiHarmonic{{dihedral_Cn_eV()}}, ATV::kEnergyDihedral,
         &BondedEnergies::dihedral, "dihedral");

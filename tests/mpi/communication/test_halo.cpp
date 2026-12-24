@@ -24,6 +24,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -257,11 +259,10 @@ void expect_narrow_subdomain_matches_brute_force(
 // auto halo 6.6 A; at 2 ranks the split-axis span is 7.89 A < 2*6.6, so
 // every rank-partner atom arrives as TWO periodic images. Before the fix
 // this silently computed E 16% too negative; now it must match the oracle.
-TEST(Halo, SetupDualImageOverlapMatchesBruteForce) {
+TEST(Halo, SetupDualImageOverlapMatchesBruteForceOnOneOrTwoRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 1 && world != 2)
-        GTEST_SKIP() << "dual-image shape covers 1 and 2 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({1, 2}));
 
     cpu::Frame frame = make_sc_lattice(3, 5.26);
     const cpu::Frame ref = frame;
@@ -281,11 +282,10 @@ TEST(Halo, SetupDualImageOverlapMatchesBruteForce) {
 // 2-rank span 15.78 A > 2*6.6) must still run and match the brute-force
 // oracle — pinning that the guard fires on exactly the self-overlap
 // predicate and nothing wider.
-TEST(Halo, SetupNonOverlappingTwoRankSplitMatchesBruteForce) {
+TEST(Halo, SetupNonOverlappingSplitMatchesBruteForceOnOneOrTwoRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 1 && world != 2)
-        GTEST_SKIP() << "reference shape covers 1 and 2 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({1, 2}));
 
     cpu::Frame frame = make_sc_lattice(6, 5.26);
     const cpu::Frame ref = frame; // pristine copy for the oracle
@@ -317,8 +317,7 @@ TEST(Halo, SetupNonOverlappingTwoRankSplitMatchesBruteForce) {
 TEST(Halo, SetupTwoHopShellMatchesBruteForceOnFourRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 4)
-        GTEST_SKIP() << "narrow 4-rank x split; needs exactly 4 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({4}));
 
     expect_narrow_subdomain_matches_brute_force("4,1,1",
                                                 make_sc_lattice(3, 5.26));
@@ -332,8 +331,7 @@ TEST(Halo, SetupTwoHopShellMatchesBruteForceOnFourRanks) {
 TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 8)
-        GTEST_SKIP() << "narrow 8-rank x split; needs exactly 8 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({8}));
 
     expect_narrow_subdomain_matches_brute_force("8,1,1",
                                                 make_sc_lattice(3, 5.26));
@@ -376,8 +374,7 @@ TEST(Halo, SetupFourHopShellMatchesBruteForceOnEightRanks) {
 TEST(Halo, DeriveHopsMixesMultiHopAndDualImageAxesOnEightRanks) {
     int world = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
-    if (world != 8)
-        GTEST_SKIP() << "4x2x1 production proxy; needs exactly 8 ranks";
+    ASSERT_TRUE(atv_test::world_size_is({8}));
 
     GhostCountProbe probe;
     expect_narrow_subdomain_matches_brute_force(

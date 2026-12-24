@@ -1050,12 +1050,10 @@ TEST(MolpyExchange, ToMolpySkipsSingularBoxOfMinimalFrame) {
 }
 
 // A tag that does not fit i32 must fail loud (std::runtime_error naming the
-// field), never narrow silently.
+// field), never narrow silently. Only a 64-bit TagInt (-DATV_ID_SIZE=bigbig)
+// can hold such a tag, so the test exists only in that build.
+#ifdef ATV_ID_BIGBIG
 TEST(MolpyExchange, ToMolpyRejectsTagOverflow) {
-    if (sizeof(ATV::TagInt) < 8) {
-        GTEST_SKIP() << "TagInt is 32-bit under -DATV_ID_SIZE=smallbig; "
-                        "a tag > INT32_MAX is unrepresentable";
-    }
 
     auto fr = make_minimal_frame();
     Frame cf = from_molpy(*fr);
@@ -1074,6 +1072,7 @@ TEST(MolpyExchange, ToMolpyRejectsTagOverflow) {
             << "exception message must name the tag field: " << e.what();
     }
 }
+#endif // ATV_ID_BIGBIG
 
 TEST(MolpyExchange, ToMolpyKeepsExtensionColumnsLocalAndWritesTypedMeta) {
     auto fr = make_contract_frame();

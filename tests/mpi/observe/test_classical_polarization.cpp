@@ -9,6 +9,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/component.h"
@@ -18,12 +20,12 @@
 
 using namespace ATV;
 
-TEST(ClassicalPolarization, LaunchReducesOwnedMomentsOnlyOverSpatialRanks) {
+TEST(ClassicalPolarization,
+     LaunchReducesOwnedMomentsOnlyOverSpatialRanksOnTwoRanks) {
     int world = 0, rank = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    if (world < 2)
-        GTEST_SKIP() << "requires spatial ranks";
+    ASSERT_TRUE(atv_test::world_size_is({2}));
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_charge)[0] = 1.0;

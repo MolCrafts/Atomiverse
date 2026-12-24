@@ -10,7 +10,7 @@
 
 using namespace atv_test::potentials;
 
-TEST(BondHarmonic, ComputeMatchesBruteForceAcrossRankCuts) {
+TEST(BondHarmonic, ComputeMatchesBruteForceAcrossRankCutsOnOneOrEightRanks) {
     expect_bonded_term_matches_brute_force(
         cpu::BondHarmonic{{bond_K_eV()}, {kBondR0}}, ATV::kEnergyBond,
         &BondedEnergies::bond, "bond");

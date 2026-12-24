@@ -20,9 +20,7 @@
 
 #include <xsimd/xsimd.hpp>
 
-#ifdef ATV_GPW_HAS_FFT
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
-#endif
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -205,7 +203,6 @@ std::vector<double> restrict_transpose(const UniformGrid& fine,
     return out;
 }
 
-#ifdef ATV_GPW_HAS_FFT
 namespace {
 
 // Forward complex DFT (FFTW c2c, FFTW_FORWARD: F(m) = Σ_r f(r) e^{-iG·r}) of a
@@ -392,7 +389,6 @@ std::vector<double> restrict_fft(const UniformGrid& fine,
     (void)Nc;
     return g;
 }
-#endif // ATV_GPW_HAS_FFT
 
 namespace {
 

@@ -11,8 +11,6 @@
 /// - The restricted single-channel path equals the collinear two-channel
 ///   evaluation of the same closed-shell density.
 
-#ifdef ATV_HAS_HF
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -459,13 +457,3 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
     }
 }
 } // namespace
-
-#else
-
-#include <gtest/gtest.h>
-TEST(TestXcGridEngine, SkippedNoBuildHF) {
-    GTEST_SKIP()
-        << "ATV_BUILD_HF=OFF — XC grid engine tests require -DATV_BUILD_HF=ON";
-}
-
-#endif // ATV_HAS_HF
