@@ -3,8 +3,6 @@
 #include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
 #include "internal/cluster_tile.cuh"
 #include <bit>
-#include <cmath>
-#include <stdexcept>
 
 namespace ATV::cuda {
 
@@ -16,24 +14,13 @@ struct PairLJSoft::State {
 PairLJSoft::PairLJSoft(double epsilon, double sigma, double cutoff,
                        double alpha, double p)
     : Pair(cutoff), p_(p), state_(std::make_unique<State>()) {
-    if (!(epsilon > 0.0))
-        throw std::invalid_argument("PairLJSoft: epsilon must be > 0");
-    if (!(sigma > 0.0))
-        throw std::invalid_argument("PairLJSoft: sigma must be > 0");
-    if (!(cutoff > 0.0))
-        throw std::invalid_argument("PairLJSoft: cutoff must be > 0");
-    if (!(alpha > 0.0))
-        throw std::invalid_argument("PairLJSoft: alpha must be > 0");
-    if (!(p > 0.0))
-        throw std::invalid_argument("PairLJSoft: p must be > 0");
-
-    const double sigma6 = sigma * sigma * sigma * sigma * sigma * sigma;
-    alpha_sigma6_ = alpha * sigma6;
-    const double inv = 1 / (cutoff * cutoff), t = inv * inv * inv * sigma6;
+    const potentials::internal::LJSoftCoefficients coeffs{epsilon, sigma,
+                                                          cutoff, alpha, p};
+    alpha_sigma6_ = coeffs.alpha_sigma6;
     state_->term = {{1, 0, 1},
-                    force_t(sigma6),
-                    force_t(4 * epsilon),
-                    force_t(4 * epsilon * (t * t - t))};
+                    force_t(coeffs.sigma6),
+                    force_t(coeffs.eps4),
+                    force_t(coeffs.shift)};
 }
 
 PairLJSoft::~PairLJSoft() = default;

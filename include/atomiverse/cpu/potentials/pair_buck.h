@@ -7,6 +7,7 @@
 
 #include <string>
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
@@ -45,12 +46,8 @@ class PairBuck : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double A_ = 0;
-    double rho_ = 0;
-    double C_ = 0;
-    double cutoff_sq_ = 0;
-    double v_shift_ = 0; ///< U(r_c) so shifted potential is zero at cutoff
-    md::PairLoop loop_;  ///< shared CPU pair walk (cached row partition)
+    potentials::internal::BuckKernel law_;
+    md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
 } // namespace cpu

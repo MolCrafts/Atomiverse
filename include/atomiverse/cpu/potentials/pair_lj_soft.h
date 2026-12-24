@@ -16,8 +16,8 @@
 #pragma once
 
 #include <string>
-#include <vector>
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
@@ -46,7 +46,6 @@ class PairLJSoft : public Pair {
     std::string name() const override { return "lj/soft"; }
 
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext& ctx) override;
 
     /// @brief Analytic ∂U/∂λ [eV] from the last compute() (fixed geometry).
     double dU_dlambda() const { return dU_dlambda_; }
@@ -55,13 +54,7 @@ class PairLJSoft : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double epsilon_ = 0;
-    double sigma_ = 0;
-    double alpha_ = 0.5;
-    double p_ = 1.0;
-    double sigma6_ = 0;
-    double cutoff_sq_ = 0;
-    double v_shift_ = 0; ///< Hard LJ at raw rc [eV].
+    potentials::internal::LJSoftCoefficients coeffs_;
     double dU_dlambda_ = 0;
 
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

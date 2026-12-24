@@ -148,23 +148,23 @@ TEST(SumKernel, CallAddsTermContributions) {
 }
 
 TEST(YukawaKernel, RawUsesAmplitudeIndependentlyOfCharge) {
-    const potentials::internal::YukawaKernel law{4, std::log(2.0) / 2, 0.25};
+    const potentials::internal::YukawaKernel law{4, std::log(2.0) / 2, 4};
     const auto c = law.raw(4.0); // At r=2 the unshifted energy is 1.
     EXPECT_NEAR(c.energy, 0.75, 1e-14);
     EXPECT_NEAR(c.fpair, (1 + std::log(2.0)) / 4, 1e-14);
 }
 
 TEST(BuckKernel, RawIncludesDispersionInForce) {
-    const potentials::internal::BuckKernel law{2, std::log(2.0) / 2, 32, 0.25};
+    const potentials::internal::BuckKernel law{2, 2 / std::log(2.0), 32, 4};
     const auto c = law.raw(4.0); // Repulsion 1, dispersion -1/2.
-    EXPECT_NEAR(c.energy, 0.25, 1e-14);
+    EXPECT_NEAR(c.energy, 32.0 / 4096, 1e-14);
     EXPECT_NEAR(c.fpair, (std::log(2.0) - 3) / 4, 1e-14);
 }
 
 TEST(MorseKernel, RawAttractiveBranchUsesSquaredFormShift) {
     const potentials::internal::MorseKernel law{4, std::log(2.0), 1, 3};
     const auto c = law.raw(4.0); // exp(-alpha*(r-r0)) = 1/2.
-    EXPECT_NEAR(c.energy, -2, 1e-14);
+    EXPECT_NEAR(c.energy, -1.25, 1e-14);
     EXPECT_NEAR(c.fpair, -std::log(2.0), 1e-14);
 }
 

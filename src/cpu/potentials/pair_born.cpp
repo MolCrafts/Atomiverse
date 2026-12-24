@@ -276,11 +276,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
                         {A_, inv_rho_, sigma_, C_, D_, v_shift_, true},
                         cutoff_sq_,
                         energy_shift_ ? 1.0 : 0.0};
-    const md::PairTotals sums = loop_.run(ctx, kernel, "PairBorn");
-    f.meta.get(kEnergy) += sums.energy;
-    f.meta.get(kEnergyPair) += sums.energy;
-    if (ctx.stress_requested)
-        sums.virial.flush_to(f.meta.get(kStress));
+    loop_.run(ctx, kernel, "PairBorn").flush_to(ctx);
 
     // Tail (LAMMPS pair_modify tail yes): constant prefactors over the fixed
     // type counts, scaled by the current volume because barostats move it.

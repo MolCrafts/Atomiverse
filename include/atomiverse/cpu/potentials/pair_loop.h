@@ -129,6 +129,16 @@ struct PairTotals {
     double energy = 0.0;
     Voigt6 virial;
     double extra = 0.0;
+
+    /// @brief Add this walk's energy and requested virial to the frame.
+    /// @param ctx Launch context for the accumulating frame.
+    void flush_to(const LaunchContext& ctx) const {
+        auto& meta = ctx.frame.meta;
+        meta.get(kEnergy) += energy;
+        meta.get(kEnergyPair) += energy;
+        if (ctx.stress_requested)
+            virial.flush_to(meta.get(kStress));
+    }
 };
 
 /// @brief A chunk's running energy and virial, for kernels that `walk`
@@ -189,6 +199,21 @@ class PairLoop {
                                                                 : nullptr;
     }
 
+    /// @brief Evaluate a single-type radial law and accumulate its totals.
+    /// @param ctx Launch context with force and stress requests.
+    /// @param cutoff Interaction radius in run length units.
+    /// @param law Unmasked radial force and energy kernel.
+    /// @param style Style name for decomposition errors.
+    template <class Law>
+    void run_radial(const LaunchContext& ctx, double cutoff, const Law& law,
+                    const char* style) {
+        const auto term = [&](double r2) {
+            const auto c = law.raw(r2);
+            return PairTerm{c.fpair, c.energy};
+        };
+        run(ctx, RadialKernel{cutoff * cutoff, term}, style).flush_to(ctx);
+    }
+
     /// @brief Walk a covering half list or every owned pair on a single rank.
     /// @param ctx Launch context with force and stress requests.
     /// @param kernel Per-pair physics.
@@ -210,6 +235,18 @@ class PairLoop {
     template <class Kernel>
     PairTotals run(const LaunchContext& ctx, const PairRows& rows,
                    const Kernel& kernel);
+
+    /// @brief Reset the partition and reserve shared force buffers.
+    /// @param ctx Build context with the frame capacity and optional arena.
+    void build(const BuildContext& ctx) {
+        reset();
+        int n_threads = 1;
+#ifdef _OPENMP
+        n_threads = omp_get_max_threads();
+#endif
+        if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
+            arena->reserve(n_threads, ctx.frame.capacity());
+    }
 
     /// @brief Forget the cached partition (a style's `build` / `destroy`).
     void reset() noexcept { source_ = nullptr; }

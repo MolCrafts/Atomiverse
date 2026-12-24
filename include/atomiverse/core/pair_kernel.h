@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_PAIR_HD __host__ __device__
@@ -172,6 +173,16 @@ namespace internal {
 struct YukawaKernel {
     double amplitude, kappa, shift;
 
+    YukawaKernel() = default;
+    YukawaKernel(double A, double kappa, double cutoff)
+        : amplitude(A), kappa(kappa) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairYukawa: cutoff must be > 0");
+        if (!(kappa >= 0.0))
+            throw std::invalid_argument("PairYukawa: kappa must be ≥ 0");
+        shift = A * std::exp(-kappa * cutoff) / cutoff;
+    }
+
     template <class T>
     ATV_PAIR_HD PairContribution<T> raw(T r2) const {
         const T r = av_sqrt(r2);
@@ -184,6 +195,22 @@ struct YukawaKernel {
 
 struct BuckKernel {
     double amplitude, inv_rho, dispersion, shift;
+
+    BuckKernel() = default;
+    BuckKernel(double A, double rho, double C, double cutoff)
+        : amplitude(A), dispersion(C) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairBuck: cutoff must be > 0");
+        if (!(rho > 0.0))
+            throw std::invalid_argument("PairBuck: rho must be > 0");
+        if (!(A >= 0.0))
+            throw std::invalid_argument("PairBuck: A must be ≥ 0");
+        if (!(C >= 0.0))
+            throw std::invalid_argument("PairBuck: C must be ≥ 0");
+        inv_rho = 1 / rho;
+        const double rc2 = cutoff * cutoff;
+        shift = A * std::exp(-cutoff / rho) - C / (rc2 * rc2 * rc2);
+    }
 
     template <class T>
     ATV_PAIR_HD PairContribution<T> raw(T r2) const {
@@ -200,6 +227,15 @@ struct BuckKernel {
 struct MorseKernel {
     double depth, alpha, r0, shift;
 
+    MorseKernel() = default;
+    MorseKernel(double D, double alpha, double r0, double cutoff)
+        : depth(D), alpha(alpha), r0(r0) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairMorse: cutoff must be > 0");
+        const double xc = std::exp(-alpha * (cutoff - r0));
+        shift = D * (1 - xc) * (1 - xc);
+    }
+
     template <class T>
     ATV_PAIR_HD PairContribution<T> raw(T r2) const {
         const T r = av_sqrt(r2);
@@ -207,6 +243,50 @@ struct MorseKernel {
         const T delta = T(1) - x;
         return {-T(2) * T(depth) * T(alpha) * delta * x / r,
                 T(depth) * delta * delta - T(shift)};
+    }
+};
+
+struct LJSoftCoefficients {
+    double eps4, sigma6, shift, alpha_sigma6, power;
+
+    LJSoftCoefficients(double epsilon, double sigma, double cutoff,
+                       double alpha, double p)
+        : eps4(4 * epsilon), power(p) {
+        if (!(epsilon > 0.0))
+            throw std::invalid_argument("PairLJSoft: epsilon must be > 0");
+        if (!(sigma > 0.0))
+            throw std::invalid_argument("PairLJSoft: sigma must be > 0");
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairLJSoft: cutoff must be > 0");
+        if (!(alpha > 0.0))
+            throw std::invalid_argument("PairLJSoft: alpha must be > 0");
+        if (!(p > 0.0))
+            throw std::invalid_argument("PairLJSoft: p must be > 0");
+        sigma6 = sigma * sigma * sigma * sigma * sigma * sigma;
+        alpha_sigma6 = alpha * sigma6;
+        const double inv = 1 / (cutoff * cutoff);
+        const double t = inv * inv * inv * sigma6;
+        shift = eps4 * (t * t - t);
+    }
+};
+
+struct CoulSoftCoefficients {
+    double inv_rc, alpha_sigma6, power;
+
+    CoulSoftCoefficients(double cutoff, double sigma_c, double alpha, double p)
+        : power(p) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairCoulSoft: cutoff must be > 0");
+        if (!(sigma_c > 0.0))
+            throw std::invalid_argument("PairCoulSoft: sigma_c must be > 0");
+        if (!(alpha > 0.0))
+            throw std::invalid_argument("PairCoulSoft: alpha must be > 0");
+        if (!(p > 0.0))
+            throw std::invalid_argument("PairCoulSoft: p must be > 0");
+        const double sigma6 =
+            sigma_c * sigma_c * sigma_c * sigma_c * sigma_c * sigma_c;
+        alpha_sigma6 = alpha * sigma6;
+        inv_rc = 1 / cutoff;
     }
 };
 

@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
@@ -38,8 +39,7 @@ class PairMorse : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double D_, alpha_, r0_;
-    double cutoff_sq_, v_shift_;
+    potentials::internal::MorseKernel law_;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 

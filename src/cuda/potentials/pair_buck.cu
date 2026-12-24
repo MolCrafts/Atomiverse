@@ -2,29 +2,18 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "internal/cluster_tile.cuh"
-#include <cmath>
-#include <stdexcept>
 
 namespace ATV::cuda {
 
 struct PairBuck::State {
-    internal::ClusterTileEngine<tile::Radial<potentials::internal::BuckKernel>>
-        tiles;
-    tile::Radial<potentials::internal::BuckKernel> term{};
+    using Term = tile::Radial<potentials::internal::BuckKernel>;
+    internal::ClusterTileEngine<Term> tiles;
+    Term term{};
 };
 
 PairBuck::PairBuck(double A, double rho, double C, double cutoff)
     : Pair(cutoff), state_(std::make_unique<State>()) {
-    if (!(cutoff > 0.0))
-        throw std::invalid_argument("PairBuck: cutoff must be > 0");
-    if (!(rho > 0.0))
-        throw std::invalid_argument("PairBuck: rho must be > 0");
-    if (!(A >= 0.0))
-        throw std::invalid_argument("PairBuck: A must be ≥ 0");
-    if (!(C >= 0.0))
-        throw std::invalid_argument("PairBuck: C must be ≥ 0");
-    const double rc2 = cutoff * cutoff, rc6 = rc2 * rc2 * rc2;
-    state_->term = {{A, 1 / rho, C, A * std::exp(-cutoff / rho) - C / rc6}};
+    state_->term = {{A, rho, C, cutoff}};
 }
 
 PairBuck::~PairBuck() = default;

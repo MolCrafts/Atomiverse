@@ -2,25 +2,18 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/potentials/pair_yukawa.cuh"
 #include "internal/cluster_tile.cuh"
-#include <cmath>
-#include <stdexcept>
 
 namespace ATV::cuda {
 
 struct PairYukawa::State {
-    internal::ClusterTileEngine<
-        tile::Radial<potentials::internal::YukawaKernel>>
-        tiles;
-    tile::Radial<potentials::internal::YukawaKernel> term{};
+    using Term = tile::Radial<potentials::internal::YukawaKernel>;
+    internal::ClusterTileEngine<Term> tiles;
+    Term term{};
 };
 
 PairYukawa::PairYukawa(double A, double kappa, double cutoff)
     : Pair(cutoff), state_(std::make_unique<State>()) {
-    if (!(cutoff > 0.0))
-        throw std::invalid_argument("PairYukawa: cutoff must be > 0");
-    if (!(kappa >= 0.0))
-        throw std::invalid_argument("PairYukawa: kappa must be ≥ 0");
-    state_->term = {{A, kappa, A * std::exp(-kappa * cutoff) / cutoff}};
+    state_->term = {{A, kappa, cutoff}};
 }
 
 PairYukawa::~PairYukawa() = default;
