@@ -1,6 +1,4 @@
-"""``PairLJCut`` / ``PairCoulCut`` mirror fields: energy shift, per-type rows,
-special weights and Coulomb constant, each checked on a two- or three-atom
-closed form."""
+"""Pair evaluator parameters checked against closed-form energies."""
 
 from __future__ import annotations
 
@@ -8,18 +6,30 @@ import math
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
-import molpy  # noqa: E402
+import molpy
+from atomiverse._binding import _cpp
+from atomiverse.driver import Evaluate
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.bond import Fene
+from atomiverse.potentials.pair import (
+    WCA,
+    Buck,
+    CoulCut,
+    CoulSoft,
+    LJCut,
+    LJSoft,
+    LJTypeCoeff,
+    Morse,
+    Yukawa,
+)
 
-from atomiverse.md import MD  # noqa: E402
-from atomiverse.md.integrator import VelocityVerlet  # noqa: E402
-from atomiverse.neighbor import NeighborList  # noqa: E402
-from atomiverse.potentials.pair import CoulCut, LJCut, LJTypeCoeff  # noqa: E402
-
+DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
 CUTOFF = 8.0
 EPS, SIG = 0.01, 3.0
 
@@ -34,7 +44,8 @@ def _frame(xyz, types, charges, bonds=()) -> molpy.Frame:
     atoms.insert("atomic_number", np.full(len(types), 6, dtype=np.uint64))
     atoms.insert("mass", np.full(len(types), 12.0))
     atoms.insert("type_id", np.asarray(types, dtype=np.uint64))
-    atoms.insert("charge", np.asarray(charges, dtype=np.float64))
+    if charges is not None:
+        atoms.insert("charge", np.asarray(charges, dtype=np.float64))
     frame["atoms"] = atoms
     if bonds:
         b = molpy.Block()
@@ -92,8 +103,61 @@ def test_coulomb_constant_and_special_weights() -> None:
     # weight 0.25, with an explicit constant k.
     k = 14.39914
     q = [0.3, -0.1, 0.2, -0.4]
-    frame = _frame([(1.5 * i, 0, 0) for i in range(4)], [0] * 4, q,
-                   bonds=[(0, 1), (1, 2), (2, 3)])
+    frame = _frame(
+        [(1.5 * i, 0, 0) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
+    )
     energy = _energy(frame, CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k))
     assert energy == pytest.approx(0.25 * k * q[0] * q[3] / 4.5, rel=1e-12)
     assert math.isfinite(energy)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize(
+    ("terms", "expected"),
+    [
+        ((WCA(1, 1),), 1.0),
+        ((Yukawa(2, 0.8, 3),), 2 * (math.exp(-0.8) - math.exp(-2.4) / 3)),
+        ((Buck(100, 0.25, 1, 3),), 100 * (math.exp(-4) - math.exp(-12)) - 1 + 3**-6),
+        (
+            (Morse(1.5, 2, 1.1, 3),),
+            1.5 * ((1 - math.exp(0.2)) ** 2 - (1 - math.exp(-3.8)) ** 2),
+        ),
+        ((WCA(1, 1), Fene([30], [1.5])), 1 - 33.75 * math.log(1 - 1 / 2.25)),
+        (
+            (LJSoft(1, 1, 3, p=2, lambda_=0.5),),
+            0.5 * (_lj(1.125 ** (1 / 6), 1, 1) - _lj(3, 1, 1)),
+        ),
+        ((CoulSoft(3, 1, p=2, lambda_=0.5),), -0.5 * (1.125 ** (-1 / 6) - 1 / 3)),
+    ],
+)
+def test_radial_set_evaluator(device, driver, terms, expected):
+    """A unit separation exposes coefficient order, cutoff shift and coupling."""
+    bonds = [(0, 1)] if len(terms) == 2 else ()
+    frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1], bonds)
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(3, 0.3))
+    for term in terms:
+        sim.set_evaluator(term)
+    if driver is MD:
+        sim.set_integrator(VelocityVerlet(1e-5))
+        sim.run(frame, 0)
+    else:
+        sim.run(frame)
+    assert float(frame.meta["energy"]) == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+def test_coul_soft_requires_charge(device, driver):
+    frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(3, 0.3))
+    sim.set_evaluator(CoulSoft(3, 1))
+    if driver is MD:
+        sim.set_integrator(VelocityVerlet(1e-5))
+    with pytest.raises(RuntimeError, match="charge"):
+        if driver is MD:
+            sim.run(frame, 0)
+        else:
+            sim.run(frame)

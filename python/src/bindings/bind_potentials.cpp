@@ -21,6 +21,7 @@
 
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "radial_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -360,15 +361,19 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's own LJ cutoff (default "
             "off); returns self.");
 
-    // ── The widened real-space catalogue ──
-    //
-    // Six pair styles and three bonded ones, all unconditional: a real-space
-    // style is part of ATV_BUILD_POTENTIALS with no flag of its own, exactly
-    // like PairLJCut / BondHarmonic. None of the six pair styles is a
-    // NeighborConsumer, and each as constructed from these mirrors walks all
-    // pairs O(N^2) — including PairBorn, whose only neighbor-list-aware arm is
-    // the single-type C++ constructor the table mirror never reaches. So a run
-    // that installs only these needs no NeighborList at all.
+    nb::class_<python::LJSoftParams>(
+        m, "PairLJSoft",
+        "Beutler soft-core LJ in run units. Coupling lambda_ is dimensionless.")
+        .def(nb::init<double, double, double, double, double, double>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+             nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
+             nb::arg("lambda_") = 1.);
+    nb::class_<python::CoulSoftParams>(
+        m, "PairCoulSoft",
+        "Beutler soft-core Coulomb in run units. Requires per-atom charges.")
+        .def(nb::init<double, double, double, double, double>(),
+             nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
+             nb::arg("p") = 1., nb::arg("lambda_") = 1.);
 
     nb::class_<cpu::task::PairMorseParams>(
         m, "PairMorse",
@@ -379,10 +384,7 @@ void bind_potentials(nb::module_& m) {
         "finite dissociation energy D as r grows, so the bond can break. "
         "alpha sets how fast that flattening happens; a large alpha is a "
         "narrow, stiff well.\n\n"
-        "The tree's demonstration that a new pair style costs two files and "
-        "no registry, written for readability rather than speed: it walks "
-        "every pair O(N^2) with no neighbor list. Use it at the scale where "
-        "that is honest — a dimer, a small cluster, a teaching example.")
+        "Install a NeighborList covering the cutoff for bulk systems.")
         .def(
             "__init__",
             [](cpu::task::PairMorseParams* p, double D, double alpha, double r0,

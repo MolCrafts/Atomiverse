@@ -96,10 +96,8 @@ LJCutCoulLong = _cpp.PairLJCutCoulLong
 CoulCut = _cpp.PairCoulCut
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
-#: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. The tree's
-#: "a new pair style costs two files" demonstration: it walks every pair
-#: O(N²) with no neighbor list, so use it at the scale where that is honest
-#: (a dimer, a small cluster, a teaching example), not on bulk.
+#: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
+#: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
 
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff (LAMMPS
@@ -138,6 +136,14 @@ Yukawa = _cpp.PairYukawa
 #: from σ, not chosen, and beyond it the contribution is exactly zero.
 WCA = _cpp.PairWCA
 
+#: One-leg Beutler LJ. Supply epsilon [energy], sigma and cutoff [length],
+#: then dimensionless alpha=0.5, p=1 and lambda_=1. Local MD and Evaluate.
+LJSoft = _cpp.PairLJSoft
+
+#: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
+#: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
+CoulSoft = _cpp.PairCoulSoft
+
 #: Groot-Warren dissipative particle dynamics (DPD) —
 #: ``cpu::PairDpd(a [energy/length], gamma [energy·time/length²], temperature [temperature], cutoff [length],
 #: dt [time], seed)``. Coarse-grained: a particle is a blob of fluid, not an
@@ -166,6 +172,8 @@ __all__ = [
     "Born",
     "Yukawa",
     "WCA",
+    "LJSoft",
+    "CoulSoft",
     "Dpd",
 ]
 

@@ -746,11 +746,8 @@ inline bool operator==(const PWParams& a, const PWParams& b) {
 /// the bond can break. \(\alpha\) sets how fast that flattening happens; a
 /// large \(\alpha\) is a narrow, stiff well.
 ///
-/// The style walks all pairs O(N²) and withdraws its `NeighborConsumer`
-/// (`cpu/potentials/pair_morse.h`), so a task naming it needs no
-/// `NeighborListParams` entry — and must not be pointed at a bulk system.
-/// It is the tree's "a new pair style costs two files" demonstration; the
-/// mirror carries that caveat rather than hiding it.
+/// A covering neighbor list is optional. Without one, a single rank
+/// visits all owned pairs.
 struct PairMorseParams {
     /// @brief Well depth D [energy].
     double D = 0.0;
@@ -778,7 +775,7 @@ inline bool operator==(const PairMorseParams& a, const PairMorseParams& b) {
 /// instantaneous dipoles two polarizable atoms induce in each other.
 ///
 /// Same arity as `PairMorseParams`, so the two are told apart on the wire by
-/// their IDs alone. O(N²) all-pairs, like every style of this group.
+/// their IDs alone. Both use a covering half list when supplied.
 struct PairBuckParams {
     /// @brief Born-Mayer prefactor A [energy] (≥ 0).
     double A = 0.0;
@@ -1435,7 +1432,7 @@ enum class ComponentId : std::uint16_t {
     // The widened real-space force-field catalogue. Six pair styles and three
     // bonded ones, all MD-legal force sources on the plural evaluator slot —
     // they JOIN `PairLJCut` and `BondHarmonic` rather than replacing them. All
-    // six pair styles walk pairs O(N²) and withdraw their `NeighborConsumer`,
+    // six pair styles withdraw their `NeighborConsumer`,
     // so none of them requires a `NeighborList` entry beside it.
     PairMorse = 27,  ///< Morse pair — `cpu::PairMorse`.
     PairBuck = 28,   ///< Buckingham pair — `cpu::PairBuck`.

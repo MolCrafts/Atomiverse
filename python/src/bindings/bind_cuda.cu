@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
@@ -25,6 +26,7 @@
 #include <nanobind/stl/vector.h>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #ifdef ATV_HAS_MD
@@ -65,10 +67,17 @@
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
+#include "atomiverse/cuda/potentials/pair_buck.cuh"
+#include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_morse.cuh"
+#include "atomiverse/cuda/potentials/pair_wca.cuh"
+#include "atomiverse/cuda/potentials/pair_yukawa.cuh"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 #include "atomiverse/cuda/record/pressure_series.cuh"
+#include "radial_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
@@ -91,6 +100,7 @@ void require_local_cuda() {
 }
 struct CudaEvaluateHandle {
     cuda::Evaluate driver;
+    bool requires_charge = false;
     bool ran = false;
     void require_configurable() const {
         if (ran)
@@ -100,6 +110,9 @@ struct CudaEvaluateHandle {
     void run(nb::object obj) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
+        if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
+            throw std::runtime_error(
+                "CoulSoft requires a charge column in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
         {
             nb::gil_scoped_release release;
@@ -133,6 +146,15 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
+    auto install = [](Handle& self, auto pair) {
+        self.require_configurable();
+        self.driver.set_evaluator(std::move(pair));
+        if constexpr (std::is_same_v<decltype(pair), cuda::PairCoulSoft>)
+            self.requires_charge = true;
+    };
+    python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
+                              cuda::PairMorse>(cls, install);
+    python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(cls, install);
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
@@ -338,6 +360,7 @@ struct CudaMdHandle {
 #endif
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
     cuda::md::MD driver;
+    bool requires_charge = false;
     bool ran = false;
     void require_configurable() const {
         if (ran)
@@ -349,6 +372,9 @@ struct CudaMdHandle {
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
+        if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
+            throw std::runtime_error(
+                "CoulSoft requires a charge column in frame['atoms']");
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());
         // The same molpy.Frame continues its trajectory; another one is an
         // independent simulation (cuda::md::MD::run on another host frame
