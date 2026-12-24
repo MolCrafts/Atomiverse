@@ -75,12 +75,26 @@ __global__ void initial_density(int count, int n, const NDDOAtom* atoms,
         p[static_cast<std::size_t>(mu) * n + mu] = value;
     }
 }
-__global__ void prepare_metrics(NddoMetrics* m) {
+__global__ void prepare_metrics(NddoMetrics* m, double density_tol,
+                                double energy_tol) {
+    m->density_tol = density_tol;
+    m->energy_tol = energy_tol;
     m->energy = 0;
     m->previous_energy = HUGE_VAL;
     m->energy_delta = HUGE_VAL;
     m->density_delta = HUGE_VAL;
     m->eigen_info = 0;
+}
+/// One verdict of the device-decided SCF: the CPU NDDO convergence rule.
+__global__ void nddo_vote(const NddoMetrics* m, int* vote) {
+    const bool failed = m->pair_error || m->eigen_info || !isfinite(m->energy)
+                        || !isfinite(m->density_delta)
+                        || isnan(m->energy_delta);
+    *vote =
+        failed ? static_cast<int>(Verdict::Stop)
+        : m->density_delta <= m->density_tol && m->energy_delta <= m->energy_tol
+            ? static_cast<int>(Verdict::Converged)
+            : static_cast<int>(Verdict::Continue);
 }
 __global__ void energy_metrics(NddoMetrics* m) {
     m->energy += m->nuclear_energy;
@@ -165,6 +179,13 @@ NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity)
 }
 NddoWorkspace::~NddoWorkspace() { release(); }
 void NddoWorkspace::release() noexcept {
+#ifndef ATV_GPU_HIP
+    if (eigen_params)
+        cusolverDnDestroyParams(static_cast<cusolverDnParams_t>(eigen_params));
+#endif
+    eigen_params = nullptr;
+    eigen_host_work.clear();
+    eigen_work_bytes = 0;
     if (solver)
         cusolverDnDestroy(solver);
     if (blas)
@@ -273,8 +294,14 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
                 d.guess3[g] = a->guess3[g];
             }
             descriptors.push_back(d);
-            if (nao > 46340 - a->n_orbitals)
-                throw std::invalid_argument("CUDA NDDO matrix is too large");
+            if (nao > kDeviceEigenOrderLimit - a->n_orbitals)
+                throw std::invalid_argument(
+                    "CUDA NDDO supports at most "
+                    + std::to_string(kDeviceEigenOrderLimit)
+                    + " atomic orbitals: the device-decided SCF needs a "
+                      "graph-capturable eigen solve (cuSOLVER Xsyev, n <= "
+                    + std::to_string(kDeviceEigenOrderLimit)
+                    + "); use the CPU NDDO method for larger molecules");
             nao += a->n_orbitals;
             electrons += static_cast<int>(a->core_charge);
             eisol += a->eisol;
@@ -321,17 +348,30 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             check_blas(cublasSetStream(blas, stream));
             check_solver(cusolverDnCreate(&solver));
             check_solver(cusolverDnSetStream(solver, stream));
-            check_solver(cusolverDnDsyevd_bufferSize(
-                solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c,
-                n, eigenvalues, &eigen_work_size));
+#ifdef ATV_GPU_HIP
+            throw std::runtime_error(
+                "CUDA NDDO needs CUDA graph conditional nodes and a "
+                "capturable eigen solver; neither exists on HIP");
+#else
+            cusolverDnParams_t params = nullptr;
+            check_solver(cusolverDnCreateParams(&params));
+            eigen_params = params;
+            std::size_t host_bytes = 0;
+            check_solver(cusolverDnXsyevBatched_bufferSize(
+                solver, params, CUSOLVER_EIG_MODE_VECTOR,
+                CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
+                eigenvalues, CUDA_R_64F, &eigen_work_bytes, &host_bytes, 1));
+            eigen_host_work.resize(std::max<std::size_t>(host_bytes, 1));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &eigen_work, std::max(1, eigen_work_size) * sizeof(double)));
+                &eigen_work, std::max<std::size_t>(eigen_work_bytes, 1)));
+#endif
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n),
                                      density_residual_workspace_bytes(n));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, scratch_bytes));
             result.mulliken_charges.resize(n_atoms);
             result.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms));
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            ++generation;
         } catch (...) {
             release();
             throw;
@@ -370,7 +410,8 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream) {
             n_atoms, n, atoms, p);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    prepare_metrics<<<1, 1, 0, stream>>>(metrics);
+    prepare_metrics<<<1, 1, 0, stream>>>(metrics, criterion.density_tol,
+                                         criterion.energy_tol);
     ATV_CUDA_CHECK(cudaGetLastError());
     fock(frame, stream);
     // Do not enter a library eigen solve with failed pair data.
@@ -384,9 +425,17 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(c, f, static_cast<std::size_t>(n) * n * sizeof(double),
                         cudaMemcpyDeviceToDevice, stream));
-    check_solver(cusolverDnDsyevd(
-        solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n,
-        eigenvalues, eigen_work, eigen_work_size, &metrics->eigen_info));
+    // Batch-1 Xsyev: the same eigenpairs as Dsyevd (bitwise on the tested
+    // sizes) without its internal host synchronization, so the SCF
+    // iteration can be replayed by the device loop's graph.
+#ifndef ATV_GPU_HIP
+    check_solver(cusolverDnXsyevBatched(
+        solver, static_cast<cusolverDnParams_t>(eigen_params),
+        CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n,
+        CUDA_R_64F, eigenvalues, CUDA_R_64F, eigen_work, eigen_work_bytes,
+        eigen_host_work.data(), eigen_host_work.size(), &metrics->eigen_info,
+        1));
+#endif
 }
 void NddoWorkspace::density(cudaStream_t stream) {
     const double two = 2, zero = 0;
@@ -394,7 +443,11 @@ void NddoWorkspace::density(cudaStream_t stream) {
                            c, n, c, n, &zero, next, n));
     density_residual(n, p, next, &metrics->density_delta, scratch,
                      scratch_bytes, stream);
-    std::swap(p, next);
+    // A device copy, not a host pointer swap: the captured iteration is
+    // replayed with fixed pointers.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(
+        p, next, static_cast<std::size_t>(n) * n * sizeof(double),
+        cudaMemcpyDeviceToDevice, stream));
 }
 void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream) {
     one_center_fock(n_atoms, n, atoms, h, p, p, f, stream, 0.5);
@@ -410,8 +463,10 @@ void NddoWorkspace::check(cudaStream_t stream) {
     energy_metrics<<<1, 1, 0, stream>>>(metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
-void NddoWorkspace::stage() noexcept {
-    std::swap(p, pending_p);
+void NddoWorkspace::stage(cudaStream_t stream) {
+    ATV_CUDA_CHECK(cudaMemcpyAsync(
+        pending_p, p, static_cast<std::size_t>(n) * n * sizeof(double),
+        cudaMemcpyDeviceToDevice, stream));
     pending = true;
 }
 void NddoWorkspace::commit() noexcept {
@@ -502,14 +557,24 @@ void NddoStep::launch(const cuda::LaunchContext& ctx) {
         throw std::logic_error("Invalid NDDO physical stage");
     }
 }
-Verdict NddoConverged::verdict(const cuda::LoopState& state) {
-    const auto stream = static_cast<cudaStream_t>(state.runtime.stream);
+std::uint64_t NddoStep::graph_epoch() const { return work_.generation; }
+Verdict NddoConverged::verdict(const cuda::LoopState&) {
+    throw std::logic_error(
+        "CUDA NDDO convergence is judged on the device (run_device_loop_)");
+}
+void NddoConverged::enqueue_verdict(const cuda::LaunchContext& ctx, int* vote) {
+    nddo_vote<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+        work_.metrics, vote);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+void NddoConverged::enqueue_retrieve(const cuda::Context& ctx) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(work_.host_metrics, work_.metrics,
                                    sizeof(NddoMetrics), cudaMemcpyDeviceToHost,
-                                   stream));
-    if (cuda::EventRing* ring = state.runtime.profile)
+                                   static_cast<cudaStream_t>(ctx.stream)));
+    if (cuda::EventRing* ring = ctx.profile)
         ring->count(Metric::bytes_d2h, sizeof(NddoMetrics));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+void NddoConverged::conclude(const cuda::LoopState& state) {
     const auto& m = *work_.host_metrics;
     work_.result.iterations = static_cast<int>(state.iteration) + 1;
     if (state.runtime.loop.metrics) {
@@ -519,14 +584,11 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
     }
     if (m.pair_error || m.eigen_info || !std::isfinite(m.energy)
         || !std::isfinite(m.density_delta) || std::isnan(m.energy_delta))
-        return Verdict::Stop;
+        return;
     work_.result.total_energy_ev = m.energy;
     work_.result.electronic_energy_hartree = m.energy * units::kEvInHartree;
     work_.result.heat_of_formation_kcal_mol =
         (m.energy - work_.sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol
         + work_.sum_atomic_heat;
-    return m.density_delta <= density_tol && m.energy_delta <= energy_tol
-               ? Verdict::Converged
-               : Verdict::Continue;
 }
 } // namespace ATV::cuda::semiempirical::internal

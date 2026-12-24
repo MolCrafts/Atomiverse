@@ -1,6 +1,7 @@
 /// @file cuda/scf/synthetic_scf_cycle.cu
 /// @brief internal::SyntheticScfCycle — toy SCF for cuda::scf::SCF tests.
 
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/synthetic_scf_cycle.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -75,8 +76,8 @@ void SyntheticScfCycle::drive(void* stream, cuda::Frame& frame) {
     scf.converged = false;
     scf.iteration = 0;
     if (scf.n > 0)
-        cudaMemsetAsync(scf.P, 0, scf.n * scf.n * sizeof(cuda::prec_t),
-                        cu_stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(
+            scf.P, 0, scf.n * scf.n * sizeof(cuda::prec_t), cu_stream));
 
     iterations_ = 0;
     // Synthetic: fock(H) → diagonalize → density → check (no mix stage).

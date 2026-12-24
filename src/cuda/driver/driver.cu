@@ -512,6 +512,43 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx,
     }
 }
 
+void Backend::capture_phases(const Plan<Component>& plan, BigInt step_idx,
+                             int first_phase, int end_phase) {
+    if (first_phase < 0 || end_phase < first_phase
+        || end_phase > static_cast<int>(plan.slots.size()))
+        throw std::invalid_argument(
+            "CUDA Backend phase range is outside the loaded plan");
+    const auto stream = static_cast<cudaStream_t>(context_.stream);
+    if (!graph_capture::active(stream))
+        throw std::logic_error(
+            "CUDA Backend::capture_phases needs a capturing compute stream");
+    struct DispatchGuard {
+        bool& active;
+        bool saved;
+        ~DispatchGuard() { active = saved; }
+    } guard{dispatching_, dispatching_};
+    dispatching_ = true;
+    for (int phase = first_phase; phase < end_phase; ++phase) {
+        const auto& slot = plan.slots[static_cast<std::size_t>(phase)];
+        for (const auto& op : slot.ops) {
+            if (op.frequency > 0
+                && step_idx % op.frequency != op.frequency_phase)
+                continue;
+            if (op.scheduling == Scheduling::deferrable
+                || !op.component->graph_capturable())
+                throw std::logic_error(
+                    "component '" + op.component->name()
+                    + "' cannot run in a device-decided loop: it is not "
+                      "graph-capturable on the compute stream");
+            LaunchContext ctx{context_, frame_, slot.phase, step_idx};
+            ctx.forces_requested &= slot.forces_requested;
+            ctx.stress_requested &= slot.stress_requested;
+            apply_demand_(ctx, step_idx);
+            op.component->launch(ctx);
+        }
+    }
+}
+
 void Backend::enable_profiling(ProfileLevel level) {
     const bool was_timing = profile_.level() >= ProfileLevel::components;
     const bool timing = level >= ProfileLevel::components;
@@ -621,6 +658,49 @@ void Backend::step(BigInt step_idx) {
     }
     observe_fault_(step_idx);
     ++loop_steps_;
+    evaluation.accept();
+}
+
+BigInt Backend::recover_capacity_fault() {
+    if (!plan_ || plan_->kind != PhaseKind::MD || !respa_events_.empty()
+        || frame_.force_fault == nullptr)
+        return -1;
+    // The error path: the only wait of a recovery (iron law 10).
+    sync();
+    ForceFault fault{};
+    ATV_CUDA_CHECK(cudaMemcpy(&fault, frame_.force_fault, sizeof(fault),
+                              cudaMemcpyDeviceToHost));
+    if (fault.kinds != ForceFault::kCapacity || fault.step < 0
+        || fault.required <= 0)
+        return -1;
+    bool grew = false;
+    for (auto* component : plan_->components())
+        grew |= component->grow_reserve(fault.required);
+    if (!grew)
+        return -1;
+    const ForceFault clean_fault{};
+    ATV_CUDA_CHECK(cudaMemcpy(frame_.force_fault, &clean_fault,
+                              sizeof(clean_fault), cudaMemcpyHostToDevice));
+    forget_fault_();
+    forget_graphs_();
+    device_step_next_ = -1; // the device step ran ahead over frozen steps
+    return static_cast<BigInt>(fault.step);
+}
+
+void Backend::resume_step(BigInt step_idx) {
+    if (!plan_ || plan_->kind != PhaseKind::MD)
+        throw std::logic_error("CUDA Backend::resume_step needs an MD plan");
+    EvaluationTransaction::Scope evaluation(evaluation_);
+    profile_.set_step(step_idx);
+    sync_device_step_(step_idx);
+    const auto first = slot_of(ATV::md::Phase::neighbor);
+    execute_phases(step_idx, first, static_cast<int>(plan_->slots.size()));
+    advance_device_step_(static_cast<cudaStream_t>(context_.stream));
+    if (!evaluation_.empty()) {
+        sync();
+        throw_if_force_fault(frame_);
+    }
+    observe_fault_(step_idx);
     evaluation.accept();
 }
 

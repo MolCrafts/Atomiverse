@@ -137,12 +137,38 @@ class MovingGeometry final : public cuda::Component {
     }
 };
 
-/// Counts the SCF convergence checks the nested method launches.
+__global__ void count_scf_iteration(long long* counter) { ++*counter; }
+
+/// Counts SCF iterations on the device: a stage of the device-decided SCF
+/// loop graph, so the count is read once outside the timed samples.
 class Iterations final : public cuda::Component {
   public:
-    int count = 0;
+    ~Iterations() override { cudaFree(counter_); }
     std::string name() const override { return "benchmark_iteration_count"; }
-    void launch(const cuda::LaunchContext&) override { ++count; }
+    bool graph_capturable() const override { return true; }
+    void build(const cuda::BuildContext&) override {
+        if (counter_)
+            return;
+        ATV_CUDA_CHECK(cudaMalloc(&counter_, sizeof(long long)));
+        ATV_CUDA_CHECK(cudaMemset(counter_, 0, sizeof(long long)));
+    }
+    void launch(const cuda::LaunchContext& ctx) override {
+        count_scf_iteration<<<1, 1, 0,
+                              static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            counter_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+    /// Iterations so far (synchronizes: call outside the timed loop).
+    long long count() const {
+        long long value = 0;
+        if (counter_)
+            ATV_CUDA_CHECK(cudaMemcpy(&value, counter_, sizeof(long long),
+                                      cudaMemcpyDeviceToHost));
+        return value;
+    }
+
+  private:
+    long long* counter_ = nullptr;
 };
 
 /// Benchmark-only composition of the Evaluate lifecycle: setup once, many
@@ -159,18 +185,18 @@ class ResidentEvaluate final : public cuda::Evaluate {
                     step_once(index++);
             });
             s.metric("device_free_live_bytes", free_device_bytes(), "bytes");
-            const int before = iterations.count;
+            const long long before = iterations.count();
             s.measure(static_cast<double>(steps), "step", [&] {
                 for (BigInt k = 0; k < steps; ++k) {
                     ++geometry.step;
-                    const int seen = iterations.count;
                     step_once(index++);
-                    if (iterations.count == seen)
-                        throw std::runtime_error(
-                            "resident step executed no SCF check");
                 }
             });
-            s.metric("scf_iterations", iterations.count - before, "count");
+            const long long done = iterations.count() - before;
+            if (done < steps)
+                throw std::runtime_error(
+                    "resident steps executed fewer SCF checks than steps");
+            s.metric("scf_iterations", static_cast<double>(done), "count");
             teardown_pass(frame);
         } catch (...) {
             // Release the acquired components before the borrowed method is

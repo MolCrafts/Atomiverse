@@ -5,6 +5,7 @@
 ///        correlation, rho < 1e-12 cutoff), and the fixed-tree `xc_energy`
 ///        reduction against a host Kahan sum.
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -62,8 +63,8 @@ struct EnergyCase {
         d_E = static_cast<double*>(dmalloc(sizeof(double)));
         d_scratch =
             static_cast<double*>(dmalloc(kXcEnergyPartials * sizeof(double)));
-        cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
-                   cudaMemcpyHostToDevice);
+        ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
+                                  cudaMemcpyHostToDevice));
         xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
     }
     EnergyCase(const EnergyCase&) = delete;
@@ -81,7 +82,8 @@ struct EnergyCase {
         ATV::cuda::xc::xc_energy(d_rho, d_exc, nr, dV, d_E, d_scratch);
         EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
         double E = 0;
-        cudaMemcpy(&E, d_E, sizeof(double), cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(
+            cudaMemcpy(&E, d_E, sizeof(double), cudaMemcpyDeviceToHost));
         return E;
     }
 };
@@ -150,13 +152,15 @@ TEST(XcLsda, XcLsdaGridDiffersFromPw92Correlation) {
     auto* d_rho = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
+                              cudaMemcpyHostToDevice));
 
     xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> exc(nr);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
+                              cudaMemcpyDeviceToHost));
 
     double max_gap = 0;
     for (int i = 0; i < nr; ++i) {
@@ -248,9 +252,12 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> va(nr), vb(nr), exc(nr);
-    cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(va.data(), d_va, nr * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(vb.data(), d_vb, nr * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
+                              cudaMemcpyDeviceToHost));
 
     // An empty or negative channel continues the CPU boundary point linearly
     // (electronic/vwn5_endpoint.h): e = e(a, 0) + min(m, 0) v_m(a, 0). The
@@ -326,14 +333,17 @@ TEST(XcLsda, XcLsdaGridReturnsExactZeroBelowCutoff) {
     auto* d_rho = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_vxc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
-    cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
+    ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
+                              cudaMemcpyHostToDevice));
 
     xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr), exc(nr);
-    cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
+                              cudaMemcpyDeviceToHost));
     for (int i = 0; i < nr; ++i) {
         EXPECT_EQ(vxc[i], 0.0);
         EXPECT_EQ(exc[i], 0.0);

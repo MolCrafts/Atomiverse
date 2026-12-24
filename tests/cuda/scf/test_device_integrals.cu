@@ -38,15 +38,17 @@ TEST(DeviceIntegrals, LaunchBoysF0TestMatchesCpu) {
     int n = static_cast<int>(h_x.size());
 
     double *d_x, *d_out;
-    cudaMalloc(&d_x, n * sizeof(double));
-    cudaMalloc(&d_out, n * sizeof(double));
-    cudaMemcpy(d_x, h_x.data(), n * sizeof(double), cudaMemcpyHostToDevice);
+    ATV_CUDA_CHECK(cudaMalloc(&d_x, n * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_out, n * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMemcpy(d_x, h_x.data(), n * sizeof(double),
+                              cudaMemcpyHostToDevice));
 
     cuda::scf::launch_boys_f0_test(d_x, d_out, n, nullptr);
-    cudaDeviceSynchronize();
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
 
     std::vector<double> h_out(n);
-    cudaMemcpy(h_out.data(), d_out, n * sizeof(double), cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(h_out.data(), d_out, n * sizeof(double),
+                              cudaMemcpyDeviceToHost));
 
     for (int i = 0; i < n; ++i) {
         double cpu_val = cpu::scf::native::boys_f0(static_cast<double>(h_x[i]));
@@ -122,20 +124,24 @@ struct DeviceBasis {
 
         const std::size_t n_ac = static_cast<std::size_t>(n_shells)
                                  * static_cast<std::size_t>(n_prim);
-        cudaMalloc(&d_alpha, n_ac * sizeof(double));
-        cudaMalloc(&d_coeff, n_ac * sizeof(double));
-        cudaMalloc(&d_centers, 6 * sizeof(double));
-        cudaMalloc(&d_Z, 2 * sizeof(int));
-        cudaMalloc(&d_pos, 6 * sizeof(double));
+        ATV_CUDA_CHECK(cudaMalloc(&d_alpha, n_ac * sizeof(double)));
+        ATV_CUDA_CHECK(cudaMalloc(&d_coeff, n_ac * sizeof(double)));
+        ATV_CUDA_CHECK(cudaMalloc(&d_centers, 6 * sizeof(double)));
+        ATV_CUDA_CHECK(cudaMalloc(&d_Z, 2 * sizeof(int)));
+        ATV_CUDA_CHECK(cudaMalloc(&d_pos, 6 * sizeof(double)));
 
-        cudaMemcpy(d_alpha, h_alpha.data(), n_ac * sizeof(double),
-                   cudaMemcpyHostToDevice);
-        cudaMemcpy(d_coeff, h_coeff.data(), n_ac * sizeof(double),
-                   cudaMemcpyHostToDevice);
-        cudaMemcpy(d_centers, h_centers, 6 * sizeof(double),
-                   cudaMemcpyHostToDevice);
-        cudaMemcpy(d_Z, h_Z, 2 * sizeof(int), cudaMemcpyHostToDevice);
-        cudaMemcpy(d_pos, h_pos, 6 * sizeof(double), cudaMemcpyHostToDevice);
+        ATV_CUDA_CHECK(cudaMemcpy(d_alpha, h_alpha.data(),
+                                  n_ac * sizeof(double),
+                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(d_coeff, h_coeff.data(),
+                                  n_ac * sizeof(double),
+                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(d_centers, h_centers, 6 * sizeof(double),
+                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(
+            cudaMemcpy(d_Z, h_Z, 2 * sizeof(int), cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(d_pos, h_pos, 6 * sizeof(double),
+                                  cudaMemcpyHostToDevice));
     }
 
     ~DeviceBasis() {
@@ -154,19 +160,22 @@ TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu) {
     int nn = db.n_shells * db.n_shells;
 
     double *d_S, *d_T, *d_V;
-    cudaMalloc(&d_S, nn * sizeof(double));
-    cudaMalloc(&d_T, nn * sizeof(double));
-    cudaMalloc(&d_V, nn * sizeof(double));
+    ATV_CUDA_CHECK(cudaMalloc(&d_S, nn * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_T, nn * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMalloc(&d_V, nn * sizeof(double)));
 
     cuda::scf::launch_1e_integrals(d_S, d_T, d_V, db.d_alpha, db.d_coeff,
                                    db.d_centers, db.d_Z, db.d_pos, db.n_shells,
                                    db.n_prim, db.natm, nullptr);
-    cudaDeviceSynchronize();
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
 
     std::vector<double> h_S(nn), h_T(nn), h_V(nn);
-    cudaMemcpy(h_S.data(), d_S, nn * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(h_T.data(), d_T, nn * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(h_V.data(), d_V, nn * sizeof(double), cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(h_S.data(), d_S, nn * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(h_T.data(), d_T, nn * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(h_V.data(), d_V, nn * sizeof(double),
+                              cudaMemcpyDeviceToHost));
 
     for (int i = 0; i < 2; ++i)
         for (int j = 0; j < 2; ++j) {
@@ -193,15 +202,15 @@ TEST(DeviceIntegrals, LaunchEriMatchesCpu) {
     int n4 = 16;
 
     double* d_ERI;
-    cudaMalloc(&d_ERI, n4 * sizeof(double));
+    ATV_CUDA_CHECK(cudaMalloc(&d_ERI, n4 * sizeof(double)));
 
     cuda::scf::launch_eri(d_ERI, db.d_alpha, db.d_coeff, db.d_centers,
                           db.n_shells, db.n_prim, nullptr);
-    cudaDeviceSynchronize();
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
 
     std::vector<double> h_ERI(n4);
-    cudaMemcpy(h_ERI.data(), d_ERI, n4 * sizeof(double),
-               cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(h_ERI.data(), d_ERI, n4 * sizeof(double),
+                              cudaMemcpyDeviceToHost));
 
     int n = 2;
     for (int i = 0; i < n; ++i)

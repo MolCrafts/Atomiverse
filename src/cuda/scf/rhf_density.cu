@@ -5,6 +5,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_density.cuh"
 #include "cublas_dispatch.cuh"
 
@@ -62,11 +63,11 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     int n = scf.n;
     int nn = n * n;
 
-    cudaMemcpyAsync(scf.C_prime, scf.C, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.C_prime, scf.C, nn * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
 
-    cudaMemcpyAsync(d_HplusF_, scf.C, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_HplusF_, scf.C, nn * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
     // gemm needs host-side alpha/beta scalars — cublas device pointer mode
     // only applies to result of reductions; alpha/beta stay host for gemm.
     // Temporarily switch to HOST for gemm constants, then back to DEVICE.
@@ -76,15 +77,15 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n,
                  d_HplusF_, n, &zero, scf.C, n);
 
-    cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
     prec_t two = prec_t(2);
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n,
                  scf.C, n, &zero, scf.P, n);
 
     // Hcore + F → d_HplusF_
-    cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
     detail::axpy(handle, nn, &one, scf.work, 1, d_HplusF_, 1);
 
     // E = 0.5 Tr[(Hcore+F)P] + V_nuc → frame energy [eV]. Prefer fully
@@ -107,8 +108,9 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
                 prec_t(0.5) * dot_val + static_cast<prec_t>(scf.V_nuc);
             prec_t energy_ev =
                 energy_ha * static_cast<prec_t>(units::kHartreeInEv);
-            cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy_ev,
-                            sizeof(prec_t), cudaMemcpyHostToDevice, stream);
+            ATV_CUDA_CHECK(cudaMemcpyAsync(&ctx.frame.scalars->energy,
+                                           &energy_ev, sizeof(prec_t),
+                                           cudaMemcpyHostToDevice, stream));
         }
     }
 }

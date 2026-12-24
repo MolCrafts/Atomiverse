@@ -192,15 +192,26 @@ class MD : public cuda::Driver<ATV::md::Phase> {
             this->backend_->set_report_step(step_counter_ + n_steps - 1);
             BigInt iterations = 0;
             bool early = false;
+            const BigInt first_step = step_counter_;
             for (BigInt s = 0; s < n_steps; ++s) {
                 this->mutable_outer_status().reset();
                 step_once(step_counter_);
                 ++step_counter_;
                 ++iterations;
                 // A device fault froze the state at its step; issuing more
-                // steps only burns GPU time. retrieve() reports it.
-                if (this->backend_->fault_observed())
-                    break;
+                // steps only burns GPU time. An outgrown neighbor reserve is
+                // regrown and its step finished from the frozen state (the
+                // steps issued since are issued again); any other fault is
+                // reported by retrieve().
+                if (this->backend_->fault_observed()) {
+                    const BigInt k = this->backend_->recover_capacity_fault();
+                    if (k < first_step || k >= step_counter_)
+                        break;
+                    this->resume_once(k);
+                    step_counter_ = k + 1;
+                    iterations = step_counter_ - first_step;
+                    s = iterations - 1;
+                }
                 if (this->poll_criteria_(s) != Verdict::Continue) {
                     early = s + 1 < n_steps;
                     break;

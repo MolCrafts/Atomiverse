@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 /// @file cuda/scf/krhf.cu
 /// @brief Device SCF step for cuda::scf::KRHF.
 ///
@@ -474,7 +475,7 @@ struct Engine {
 
     void release() {
         if (stream)
-            cudaStreamSynchronize(stream);
+            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         if (sol) {
             cusolverDnDestroy(sol);
             sol = nullptr;

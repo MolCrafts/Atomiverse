@@ -9,6 +9,7 @@
 ///        them (`ATV_TEST_GPUS`, tests/CMakeLists.txt); every other test
 ///        runs on any device count.
 
+#include "atomiverse/cuda/device/error.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -159,12 +160,12 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus) {
         std::vector<int> ai(nb), aj(nb);
         std::vector<long long> tags(nall);
         // UVA (cudaMemcpyDefault) infers the owning device — no set_device.
-        cudaMemcpy(ai.data(), F.bonds.atomi, nb * sizeof(int),
-                   cudaMemcpyDefault);
-        cudaMemcpy(aj.data(), F.bonds.atomj, nb * sizeof(int),
-                   cudaMemcpyDefault);
-        cudaMemcpy(tags.data(), F.atoms.tag, nall * sizeof(long long),
-                   cudaMemcpyDefault);
+        ATV_CUDA_CHECK(cudaMemcpy(ai.data(), F.bonds.atomi, nb * sizeof(int),
+                                  cudaMemcpyDefault));
+        ATV_CUDA_CHECK(cudaMemcpy(aj.data(), F.bonds.atomj, nb * sizeof(int),
+                                  cudaMemcpyDefault));
+        ATV_CUDA_CHECK(cudaMemcpy(tags.data(), F.atoms.tag,
+                                  nall * sizeof(long long), cudaMemcpyDefault));
         for (int k = 0; k < nb; ++k) {
             long long a = tags[ai[k]], b = tags[aj[k]];
             got.insert({std::min(a, b), std::max(a, b)});
@@ -389,9 +390,10 @@ TEST(MultiGpu, BuildHaloDeliversNeighborSlabGhostsOnTwoGpus) {
         const auto& f = mg.frame(slot);
         int ng = mg.n_ghost(slot);
         std::vector<cuda::pos_t> gx(ng);
-        cudaSetDevice(mg.devices().device_id(slot));
-        cudaMemcpy(gx.data(), f.atoms.x + mg.n_local(slot),
-                   ng * sizeof(cuda::pos_t), cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(cudaSetDevice(mg.devices().device_id(slot)));
+        ATV_CUDA_CHECK(cudaMemcpy(gx.data(), f.atoms.x + mg.n_local(slot),
+                                  ng * sizeof(cuda::pos_t),
+                                  cudaMemcpyDeviceToHost));
         for (int k = 0; k < ng; ++k) {
             if (slot == 0)
                 EXPECT_GE(gx[k], 6.0f) << "slab0 ghost should be slab1 atom";
@@ -435,13 +437,16 @@ TEST(MultiGpu, ForwardCommRefreshesGhostPositionsOnTwoGpus) {
         gz.resize(ng);
         const auto& f = mg.frame(slot);
         int off = mg.n_local(slot);
-        cudaSetDevice(mg.devices().device_id(slot));
-        cudaMemcpy(gx.data(), f.atoms.x + off, ng * sizeof(cuda::pos_t),
-                   cudaMemcpyDeviceToHost);
-        cudaMemcpy(gy.data(), f.atoms.y + off, ng * sizeof(cuda::pos_t),
-                   cudaMemcpyDeviceToHost);
-        cudaMemcpy(gz.data(), f.atoms.z + off, ng * sizeof(cuda::pos_t),
-                   cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(cudaSetDevice(mg.devices().device_id(slot)));
+        ATV_CUDA_CHECK(cudaMemcpy(gx.data(), f.atoms.x + off,
+                                  ng * sizeof(cuda::pos_t),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(gy.data(), f.atoms.y + off,
+                                  ng * sizeof(cuda::pos_t),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(gz.data(), f.atoms.z + off,
+                                  ng * sizeof(cuda::pos_t),
+                                  cudaMemcpyDeviceToHost));
     };
 
     std::vector<std::vector<cuda::pos_t>> bx(2), by(2), bz(2);
@@ -451,7 +456,7 @@ TEST(MultiGpu, ForwardCommRefreshesGhostPositionsOnTwoGpus) {
     const cuda::mixed_t delta = cuda::mixed_t(0.123);
     for (int s = 0; s < 2; ++s) {
         int nl = mg.n_local(s);
-        cudaSetDevice(mg.devices().device_id(s));
+        ATV_CUDA_CHECK(cudaSetDevice(mg.devices().device_id(s)));
         int block = 128, grid = (nl + block - 1) / block;
         shift_owned_x<<<grid, block>>>(mg.frame(s).atoms.x,
                                        mg.frame(s).atoms.x_corr, nl, delta);
@@ -771,14 +776,14 @@ TEST(MultiGpu, MigrateReassignsOwnersOnTwoGpus) {
     const float delta = 6.0f;
     for (int s = 0; s < 2; ++s) {
         int nl = mg.n_local(s);
-        cudaSetDevice(mg.devices().device_id(s));
+        ATV_CUDA_CHECK(cudaSetDevice(mg.devices().device_id(s)));
         int block = 128, grid = (nl + block - 1) / block;
         shift_owned_x<<<grid, block>>>(mg.frame(s).atoms.x,
                                        mg.frame(s).atoms.x_corr, nl, delta);
     }
     for (int s = 0; s < 2; ++s) {
-        cudaSetDevice(mg.devices().device_id(s));
-        cudaDeviceSynchronize();
+        ATV_CUDA_CHECK(cudaSetDevice(mg.devices().device_id(s)));
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
     }
 
     mg.migrate();
@@ -827,7 +832,7 @@ TEST(MultiGpu, MigrationPastChannelReserveRaisesDomainFaultOnTwoGpus) {
     mg.partition(g, 2.0);
     for (int s = 0; s < 2; ++s) {
         int nl = mg.n_local(s);
-        cudaSetDevice(mg.devices().device_id(s));
+        ATV_CUDA_CHECK(cudaSetDevice(mg.devices().device_id(s)));
         shift_owned_x<<<(nl + 127) / 128, 128>>>(
             mg.frame(s).atoms.x, mg.frame(s).atoms.x_corr, nl, 6.0f);
     }

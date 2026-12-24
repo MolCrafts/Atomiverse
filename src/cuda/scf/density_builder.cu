@@ -2,6 +2,7 @@
 /// @brief internal::DensityBuilder: P_old = P, then P = C_occ * C_occ^T
 ///        via cuBLAS gemm.
 
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/density_builder.cuh"
 #include "cublas_dispatch.cuh"
 
@@ -38,8 +39,8 @@ void DensityBuilder::step(const SolverContext& ctx, SCFWorkspace& ws) {
     int n_occ = scf.n_occ;
 
     // Save P -> P_old
-    cudaMemcpyAsync(scf.P_old, scf.P, n * n * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.P_old, scf.P, n * n * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
 
     // P = C_occ * C_occ^T  (gemm: C * C^T, using first n_occ columns)
     // C is n x n column-major. C_occ = C[:, 0:n_occ] = first n_occ*n elements.

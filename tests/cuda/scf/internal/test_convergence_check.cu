@@ -41,7 +41,7 @@ class ConvergenceCheck : public ::testing::Test {
     }
 
     void TearDown() override {
-        cudaStreamSynchronize(stream);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         check.destroy({stream, frame, 0}, ws);
         for (auto ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density,
                          beta_old, ws.d_residual})

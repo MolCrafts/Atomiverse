@@ -172,11 +172,22 @@ void NeighborList::build(const BuildContext& ctx) {
     const double kPi = 3.141592653589793;
     long long cluster_cap_ll = static_cast<long long>(nc) * 128;
     if (box_vol > 0.0 && n > 0) {
-        double density = double(n) / box_vol;
-        double rs = double(r_search);
-        double sphere = (4.0 / 3.0) * kPi * rs * rs * rs;
-        double neigh_clusters = density * sphere / double(kClusterSize);
-        double per_cluster = std::max(128.0, 8.0 * neigh_clusters);
+        // A candidate pair is two cluster boxes closer than r_search, so a
+        // cluster's row counts the cluster boxes whose centres fall in the
+        // Minkowski sum of two boxes and the search ball. A 32-atom Hilbert
+        // cluster of a homogeneous liquid occupies 32/rho; its bounding box
+        // is wider: an edge of 1.4x the cube reproduces the 74178 entries
+        // the 12288-atom md.residency water needed after melting (twice its
+        // lattice count was outgrown), so 1.5x is reserved.
+        const double density = double(n) / box_vol;
+        const double rs = double(r_search);
+        const double edge =
+            1.5 * std::cbrt(double(kClusterSize) / density) * 2.0;
+        const double swept = edge * edge * edge + 6.0 * edge * edge * rs
+                             + 3.0 * kPi * edge * rs * rs
+                             + (4.0 / 3.0) * kPi * rs * rs * rs;
+        const double per_cluster =
+            std::max(128.0, swept * density / double(kClusterSize));
         cluster_cap_ll = std::max(
             cluster_cap_ll, static_cast<long long>(double(nc) * per_cluster));
     }
@@ -268,6 +279,12 @@ void NeighborList::build(const BuildContext& ctx) {
                      static_cast<long long>(std::numeric_limits<int>::max())),
             std::max(cluster_cap_ll, measured_reserve)));
     }
+    // A reserve learned from a capacity fault is a floor (grow_reserve).
+    if (grown_capacity_ > s.pair_capacity)
+        s.pair_capacity = static_cast<int>(std::min(
+            std::min(dense_limit,
+                     static_cast<long long>(std::numeric_limits<int>::max())),
+            grown_capacity_));
     s.buf.resize_pairs(std::max(s.pair_capacity, 1));
 
     // Publish OpenMM cluster CSR (force source of truth). Contents filled on
@@ -722,6 +739,48 @@ NeighborList::NeighborList(double cutoff, double skin,
         throw std::invalid_argument(
             "NeighborList: positive finite cutoff, finite nonnegative skin and "
             "nonnegative cluster pair capacity required");
+}
+
+bool NeighborList::grow_reserve(long long required) {
+    if (!state_ || required <= 0)
+        return false;
+    auto& s = *state_;
+    // Only an overflow of this list's own CSR is ours to repair. The caller
+    // synchronized the stream (fault recovery boundary).
+    int overflowed = 0;
+    ATV_CUDA_CHECK(cudaMemcpy(&overflowed, &s.control.data()->overflow,
+                              sizeof(int), cudaMemcpyDeviceToHost));
+    if (!overflowed)
+        return false;
+    const long long max_clusters =
+        (static_cast<long long>(s.max_atoms) + kClusterSize - 1) / kClusterSize;
+    const long long dense_limit = max_clusters * max_clusters;
+    // A quarter of headroom so a slowly growing list does not fault again a
+    // few rebuilds later; never beyond the full list.
+    const long long grown = std::min(
+        {dense_limit, static_cast<long long>(std::numeric_limits<int>::max()),
+         required + required / 4 + 1});
+    if (grown < required)
+        throw std::overflow_error(
+            "NeighborList: " + std::to_string(required)
+            + " cluster-pair entries exceed int CSR indexing");
+    grown_capacity_ = std::max(grown_capacity_, grown);
+    s.pair_capacity = static_cast<int>(grown);
+    s.buf.resize_pairs(s.pair_capacity);
+    pairs_.cl_col_idx = s.buf.col_idx.data();
+    pairs_.cl_mask = s.buf.interaction_mask.data();
+    pairs_.cluster_pair_capacity = s.pair_capacity;
+    const int cleared = 0;
+    ATV_CUDA_CHECK(cudaMemcpy(&s.control.data()->overflow, &cleared,
+                              sizeof(int), cudaMemcpyHostToDevice));
+    for (const auto& hook : hooks_.list)
+        if (hook.regrow)
+            hook.regrow();
+    ++hooks_.version;
+    s.first_launch = true; // the emptied CSR must be rebuilt
+    s.release_graph();     // it baked the old CSR addresses
+    ++s.epoch;
+    return true;
 }
 
 NeighborList::~NeighborList() = default;

@@ -236,8 +236,15 @@ asynchronous consumer of a driver (recorders and online analysis) reads its
 steps from the driver's one shared capture buffer, and when that buffer's
 byte budget is exhausted the stepping thread waits on a host condition
 variable (no CUDA sync call) in `Component::before_launch`, before enqueueing
-the step, until a consumer frees space — output is never dropped. Detail and
-open violations:
+the step, until a consumer frees space — output is never dropped. An inner
+iterative loop (an SCF) whose termination is a convergence verdict runs as a
+**device-decided loop** (`cuda::Driver::run_device_loop_`: one iteration
+captured into a CUDA graph WHILE node, criteria vote on the device through
+`Criterion::enqueue_verdict`) with one readback after the loop. A growable
+device reserve that overflows (the neighbor CSR) freezes the state like any
+fault; the error path regrows it and finishes the faulting step from the
+frozen state (`Backend::recover_capacity_fault` / `resume_step`); frames
+captured while frozen are void and never consumed. Detail and open violations:
 [cuda-only-no-dh.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/cuda-only-no-dh.md).
 
 ## Design defaults
@@ -769,12 +776,55 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   the changed fields; PME/Ewald charge and identity changes currently reject.
   QM/MM private-frame forwarding and arbitrary mid-chunk thermostat/RNG rollback
   are not covered by the direct NDDO input-refresh contract.
-- **CUDA minimizer host waits.** At `src/cuda/minimize/lbfgs.cu:620`, each
+- **CUDA minimizer host waits.** At `src/cuda/minimize/lbfgs.cu:623`, each
   Armijo trial waits for the device verdict (stream synchronization on CUDA,
-  verdict polling on HIP) before the host replays forces. At
-  `src/cuda/minimize/conv_check.cu:131`, each iteration waits for metrics used
-  by the host Criterion. Removing these waits requires a device-side criterion
-  verdict and device-gated force replay, as in the MD step graph.
+  verdict polling on HIP at :610) before the host replays forces. At
+  `src/cuda/minimize/conv_check.cu:137`, each iteration waits for the metrics
+  the host `ForceConverged` judges, and `trace_` keeps a host `OptRecord`
+  per iteration. Removing them needs (1) the force phase graph-capturable in
+  the minimizer plan (it runs eager today: `gate_evaluation_` is MD-only),
+  (2) the Armijo trial loop as a nested WHILE node (body: force phase,
+  `line_judge`, `line_move`; failure verdicts raised as a frozen fault),
+  (3) `ForceConverged` voting on the device (`Criterion::enqueue_verdict`)
+  and the outer iteration gated like an MD step past a device `done` flag,
+  observed late through the fault ring, and (4) the per-iteration trace and
+  recorder labels taken on the device (frames past `done` void, as frozen
+  MD frames are). `run_device_loop_` alone is not enough: the capture
+  ledger admits one capture per host step.
+- **CUDA Gaussian/PW SCF host waits.** RHF/UHF poll a mapped convergence
+  flag after a stream synchronization every iteration
+  (`src/cuda/scf/rhf_scf_cycle.cu:258`, `uhf_scf_cycle.cu:218`, metrics at
+  `convergence_check.cu:214`); `rhf.cu:309,384` / `uhf.cu:271,340` sync to
+  pull energies; KRHF syncs per iteration (`krhf.cu:478,695,764`); the
+  PW and GPW solvers fence the parent geometry once per solve
+  (`pw_solver.cu:164`, `gpw_solver.cu:762`). The
+  NDDO pattern (`run_device_loop_`) applies once their eigen solves are
+  capturable: `cusolverDnDsyevd` / `syevj` synchronize internally (CUDA
+  13.0), `cusolverDnXsyevBatched` captures only up to n = 512, and the RHF
+  "polishing" extra iteration must become a device-side second exit test.
+- **CUDA NDDO per-solve waits.** The SCF iterations are device-decided (one
+  WHILE-graph launch, one verdict readback at `driver.cuh`
+  `run_device_loop_`), but each resident solve still waits on the device five
+  more times: the identity check in `NddoWorkspace::ensure`
+  (`src/cuda/semiempirical/nddo_workspace.cu:248`), Hcore validation (`:398`)
+  and initial-Fock validation (`:420`) in `prepare`, the force pair-error
+  check in `compute_forces` (`:494`) and the post-publish wait plus
+  force-fault check in `solve_` (`<method>_solver.cu:237`). Measured on
+  `semiempirical.nddo-forces.resident` (RTX 5090, nsys): 8
+  `cudaStreamSynchronize` per Evaluate step, including the outer Evaluate's
+  own. Fix: raise these validations as device faults (`ForceFault`) read at
+  the Evaluate's sanctioned end-of-step check.
+- **CUDA scalar reductions are order-dependent.** Forces and the PME mesh
+  accumulate in 64-bit fixed point, so an NVE trajectory is bitwise
+  reproducible on one GPU and build. Block partials of scalars are still
+  added with double `atomicAdd`, whose arrival order varies: thermostat and
+  barostat inputs (`src/cuda/dynamics/kinetic_energy.cu:81`,
+  `nose_hoover.cu:88`, `nose_hoover_nh.cu:278`, `fix_csvr.cu:91`,
+  `nvt_sllod.cu:187`, `gear_pc.cu:149`), the velocity-init momentum
+  (`init.cu:65`) and virial pieces (`pme.cu:250,364,514`,
+  `fix_rattle.cu:193`). Runs using them agree to the last bits of those sums,
+  not bitwise. Fix: per-launch partial arrays reduced in block order by the
+  last block (or fixed-point scalar accumulators).
 - **CUDA multi-GPU** has no Runtime/DomainRuntime: `cuda::MultiGpu`
   (partition/halo/`run_nve*`) is a second MD stack outside the Plan.
 - **Nested electronic methods:** electronic propagators (CPMD, second-gen CP,

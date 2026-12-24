@@ -667,7 +667,7 @@ void DeviceDensity::free_all() {
     // Drain the density stream, rebind cuFFT off it, then free. Order matters:
     // cufftDestroy in ~FFTPlan3D must not see a destroyed stream handle.
     if (stream_) {
-        cudaStreamSynchronize(stream_);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
         try {
             fft_.set_stream(nullptr);
             xc_fft_.set_stream(nullptr);

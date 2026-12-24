@@ -596,6 +596,7 @@ if(ATV_BUILD_GPU)
         src/cuda/frame/transfer.cu
         src/cuda/units/electronic_frame.cu
         src/cuda/device/event_ring.cu
+        src/cuda/driver/device_loop.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
     )

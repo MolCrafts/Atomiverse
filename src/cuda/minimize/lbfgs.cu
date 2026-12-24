@@ -518,20 +518,21 @@ void LBFGS::build(const BuildContext& ctx) {
     ATV::cuda::device_malloc(&d_alpha_, memory_ * sizeof(mixed_t));
     ATV::cuda::device_malloc(&d_image_prev_,
                              static_cast<size_t>(n3_) * sizeof(ImageInt));
-    cudaMemset(d_image_prev_, 0, static_cast<size_t>(n3_) * sizeof(ImageInt));
+    ATV_CUDA_CHECK(cudaMemset(d_image_prev_, 0,
+                              static_cast<size_t>(n3_) * sizeof(ImageInt)));
     n_dots_ = kFirstPass + 2 * memory_;
     ATV::cuda::device_malloc(&d_dot_, n_dots_ * sizeof(acc_t));
     ATV::cuda::device_malloc(&d_ring_state_, (3 + memory_) * sizeof(int));
-    cudaMemset(d_ring_state_, 0, (3 + memory_) * sizeof(int));
+    ATV_CUDA_CHECK(cudaMemset(d_ring_state_, 0, (3 + memory_) * sizeof(int)));
     ATV::cuda::device_malloc(&d_rho_, 2 * (memory_ + 1) * sizeof(acc_t));
-    cudaMemset(d_rho_, 0, 2 * (memory_ + 1) * sizeof(acc_t));
+    ATV_CUDA_CHECK(cudaMemset(d_rho_, 0, 2 * (memory_ + 1) * sizeof(acc_t)));
     ATV::cuda::device_malloc(&d_ls_, 3 * sizeof(acc_t));
-    cudaMemset(d_xprev_, 0, bytes3n);
-    cudaMemset(d_gprev_, 0, bytes3n);
-    cudaMemset(d_dir_, 0, bytes3n);
-    cudaMemset(d_ls_, 0, 3 * sizeof(acc_t));
+    ATV_CUDA_CHECK(cudaMemset(d_xprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_gprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_dir_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_ls_, 0, 3 * sizeof(acc_t)));
     ATV::cuda::device_malloc(&d_line_state_, sizeof(LineState));
-    cudaMemset(d_line_state_, 0, sizeof(LineState));
+    ATV_CUDA_CHECK(cudaMemset(d_line_state_, 0, sizeof(LineState)));
     ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_verdict_),
                                  sizeof(int),
                                  cudaHostAllocMapped

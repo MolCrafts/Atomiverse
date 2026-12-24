@@ -44,6 +44,9 @@ struct Control {
 /// @brief Frozen per-frame scalars at the head of every slot.
 struct SlotHeader {
     long long step = 0;
+    /// The state was frozen by a device fault when captured: the frame is
+    /// void and its consumers skip it (a recovered step is captured again).
+    int frozen = 0;
     double cell[9] = {};
     SystemScalars scalars{};
 };
@@ -115,7 +118,8 @@ __global__ void acquire_k(Control* c, const long long* step, long long offset,
 __global__ void pack_k(const Control* __restrict__ c,
                        unsigned char* __restrict__ buffer, Layout L,
                        Frame::Atoms a, const geom_t* __restrict__ cell,
-                       const SystemScalars* __restrict__ scalars, int n) {
+                       const SystemScalars* __restrict__ scalars,
+                       const ForceFault* __restrict__ fault, int n) {
     if (!c->fresh)
         return;
     unsigned char* base = buffer + static_cast<std::size_t>(c->slot) * L.bytes;
@@ -124,6 +128,7 @@ __global__ void pack_k(const Control* __restrict__ c,
     if (i == 0) {
         auto* h = reinterpret_cast<SlotHeader*>(base);
         h->step = c->last;
+        h->frozen = state_frozen(fault) ? 1 : 0;
 #pragma unroll
         for (int k = 0; k < 9; ++k)
             h->cell[k] = static_cast<double>(cell[k]);
@@ -420,7 +425,7 @@ void CaptureBuffer::launch(AsyncConsumer& consumer, const LaunchContext& ctx,
                                    s.capacity);
     pack_k<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(
         s.control, s.buffer_dev, s.layout, ctx.frame.atoms, ctx.frame.box,
-        ctx.frame.scalars, s.n);
+        ctx.frame.scalars, ctx.frame.force_fault, s.n);
     const auto uid = static_cast<std::size_t>(id);
     if (s.payload_bytes[uid] > 0) {
         const void* src = consumer.payload_source(ctx);
@@ -450,6 +455,7 @@ CaptureView CaptureBuffer::view(const AsyncConsumer& consumer,
     CaptureView v;
     v.step = ticket.step;
     v.kind = ticket.kind;
+    v.frozen = h->frozen != 0;
     v.n_atoms = s.n;
     v.cell = h->cell;
     v.scalars = &h->scalars;
@@ -577,7 +583,12 @@ void AsyncConsumer::destroy(const DestroyContext& ctx) {
 }
 
 void AsyncConsumer::consume_capture(const CaptureTicket& ticket) {
-    consume(buffer_->view(*this, ticket));
+    const CaptureView view = buffer_->view(*this, ticket);
+    // A frame captured while a device fault froze the state is void: the
+    // run either reports the fault or recovers and captures the step again.
+    if (view.frozen)
+        return;
+    consume(view);
 }
 
 } // namespace cuda

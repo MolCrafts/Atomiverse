@@ -290,6 +290,18 @@ class Component {
     /// @return True when the component implements the required level hooks.
     virtual bool supports_respa() const { return false; }
 
+    /// @brief Accept a `ForceFault::kCapacity` fault this component's device
+    ///        reserve raised: remember a reserve of at least @p required
+    ///        entries for its next `build()`. The backend then rebuilds it
+    ///        (and its neighbor consumers) at the fault's recovery boundary
+    ///        and replays the faulting step from the frozen state.
+    /// @param required Entries the outgrown rebuild needed [count].
+    /// @return True when the next build reserves at least @p required.
+    virtual bool grow_reserve(long long required) {
+        (void)required;
+        return false;
+    }
+
     /// @brief Changes whenever state baked into a captured launch changes
     ///        (active count, attached hooks). Part of the step-graph key.
     virtual std::uint64_t graph_epoch() const { return 0; }

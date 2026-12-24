@@ -76,14 +76,19 @@ struct RebuildHooks {
 #else
     using Enqueue = std::function<void(void*)>;
 #endif
+    /// Host work after the list's CSR reserve grew (the stream is
+    /// synchronized): resize what the consumer sized from
+    /// `PairList::cluster_pair_capacity`.
+    using Regrow = std::function<void()>;
     struct Hook {
         const void* owner;
         Enqueue enqueue;
+        Regrow regrow;
     };
     std::vector<Hook> list;
     std::uint64_t version = 0; ///< Bumped on every change (recapture).
-    void add(const void* owner, Enqueue enqueue) {
-        list.push_back({owner, std::move(enqueue)});
+    void add(const void* owner, Enqueue enqueue, Regrow regrow = {}) {
+        list.push_back({owner, std::move(enqueue), std::move(regrow)});
         ++version;
     }
     void remove(const void* owner) {
@@ -173,9 +178,11 @@ class NeighborList : public Component, public NeighborProvider {
     ///        publish the pair list to `ctx.runtime.md.pair_list`.
     ///
     /// Cluster capacity uses the larger of twice the exact initial count
-    /// and max(128, 8*rho*sphere(search)/32) entries per cluster, bounded by
-    /// the full nc*nc list. An explicit constructor reserve overrides this
-    /// measurement.
+    /// and max(128, rho/32 * V) entries per cluster, V the Minkowski sum of
+    /// two liquid cluster boxes (1.5x the 32/rho cube edge) and the search
+    /// ball, bounded by the full nc*nc list. An explicit constructor reserve overrides this
+    /// measurement. A reserve learned from an earlier capacity fault
+    /// (`grow_reserve`) is a floor for both.
     ///
     /// @param ctx Build context with Runtime and DeviceFrame.
     void build(const BuildContext& ctx) override;
@@ -264,11 +271,26 @@ class NeighborList : public Component, public NeighborProvider {
     bool graph_capturable() const override;
     std::uint64_t graph_epoch() const override;
 
+    /// @brief Grow the CSR reserve in place after a rebuild outgrew it
+    ///        (`ForceFault::kCapacity`): at least @p required entries plus a
+    ///        quarter of headroom, capped by the full nc*nc list. Reallocates
+    ///        the CSR, runs every consumer hook's `regrow`, forces the next
+    ///        launch to rebuild and bumps the graph epoch. Called by the
+    ///        backend at the fault's recovery boundary (stream synchronized),
+    ///        which then replays the faulting step: nothing is truncated.
+    ///        Later builds keep the grown reserve as a floor.
+    /// @param required Entries the overflowing rebuild needed [count].
+    /// @return False when this list did not overflow (the fault is another
+    ///         component's) or the list is not built.
+    bool grow_reserve(long long required) override;
+
   private:
     double cutoff_;                 ///< Interaction cutoff [Angstrom].
     double skin_;                   ///< Verlet skin width [length].
     bool skin_explicit_;            ///< Constructed with a skin >= 0.
     int cluster_pair_capacity_ = 0; ///< Explicit CSR capacity; zero = estimate.
+    /// Floor of the reserve learned from a capacity fault [entries].
+    long long grown_capacity_ = 0;
     bool rebuild_on_request_ = false; ///< Skip the skin auto-gate (multi-GPU).
     PairList pairs_;     ///< Owned device pair list (allocated in build()).
     RebuildHooks hooks_; ///< Consumer rebuild work (see `PairList::hooks`).

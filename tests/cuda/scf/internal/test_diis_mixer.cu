@@ -40,7 +40,7 @@ class DIISMixer : public ::testing::Test {
     }
 
     void TearDown() override {
-        cudaStreamSynchronize(stream);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         mixer.destroy({stream, frame, 0}, ws);
         for (auto ptr : {ws.S, ws.X, ws.P, ws.work, ws.H, ws.F_prime})
             cudaFree(ptr);

@@ -81,6 +81,36 @@ the last build (`core/neighbor_check.h`), and a cell change that alone
 consumes the skin rebuilds; on CUDA the decision is the device skin gate, so a
 deforming cell no longer rebuilds every step.
 
+The CUDA cluster-pair CSR is reserved at build (the larger of twice the
+measured first list and a liquid estimate: the Minkowski sum of two cluster
+boxes, 1.5x the 32/ρ cube edge, and the search ball). A rebuild that outgrows
+it never truncates: it empties the list and raises `ForceFault::kCapacity`,
+freezing the state before the faulting step's neighbor phase. When the host
+observes the fault (non-blocking, every 64 steps) the error path regrows the
+CSR and the packed tiles of its consumers in place (`grow_reserve`, required
+entries + 25 %), forgets every step graph and finishes that step from the
+frozen state; frames captured while frozen are void and never reach a
+consumer, so the continued run is bitwise the run that never overflowed
+(`MD.RunRegrowsAnOutgrownNeighborReserveExactly`). rRESPA runs and the
+multi-GPU host cadence report the fault instead.
+
+CUDA MD is run-to-run deterministic on one GPU and build: forces accumulate
+in 64-bit fixed point (2⁻³²) and PME spreads charges into a 64-bit
+fixed-point mesh (2⁻⁴⁴ e, overflow raises `kAccumulation`) decoded once per
+step, so neither depends on atomic arrival order. Block-partial reductions of
+scalars (kinetic energy, thermostat sums, virial) still add per-block partials
+atomically in double; a thermostat that rescales from such a sum can differ
+in the last bits between runs. Measured on an RTX 5090 (`md.residency`, two
+runs each): `lj-nve`, `ion-pme`, `ethane-rattle` and `water-settle`
+end with bitwise-identical positions and velocities (the reported kinetic and
+potential sums differ in the last ulp; before the fixed-point mesh `ion-pme`
+and `ethane-rattle` trajectories diverged), while `lj-nh` diverges through
+its Nosé–Hoover kinetic-energy sum. `perf ab` of the fixed-point mesh against
+the double-atomic one (4 rounds): ion-pme 1.019 [1.012, 1.027],
+ethane-rattle 1.004 [0.998, 1.010], water-settle 1.007 [0.987, 1.023], all
+verdict unchanged. `water-settle` now runs on the default reserve (3000
+steps, no override).
+
 CPU MD uses one Runtime rebuild sequence and explicit periodic ghost rows for
 both serial and MPI execution. Frame owns row extents; neighbor consumers
 declare interaction coverage independently of skin and communication reach.

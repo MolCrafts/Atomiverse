@@ -142,14 +142,42 @@ __device__ __forceinline__ force_t pick(const force_t (&theta)[Extent], int k) {
     return value;
 }
 
-/// @brief Atomic mesh add. The mesh is plain device memory, where the HIP
-///        hardware add is valid; atomicAdd compiles to a compare-and-swap loop.
-__device__ __forceinline__ void add_to_mesh(force_t* site, force_t value) {
-#ifdef ATV_GPU_HIP
-    unsafeAtomicAdd(site, value);
-#else
-    atomicAdd(site, value);
-#endif
+/// @brief Fixed-point charge-mesh scale [1 / e]: 2^44.
+///
+/// The spread accumulates in 64-bit two's-complement integers, as OpenMM's
+/// PME does, so the mesh (and every force and energy derived from it) is
+/// independent of the order in which threads land their atomics: CUDA MD is
+/// bitwise reproducible run to run for a fixed binary and launch shape. A
+/// mesh point holds at most the summed |q| of the atoms whose stencil covers
+/// it, so 2^63 / 2^44 = 2^19 e is never reached by a physical system; a
+/// contribution or sum that would wrap raises `ForceFault::kAccumulation`.
+/// The resolution 2^-44 e (5.7e-14 e) is far below FP64 PME's own
+/// discretization error.
+constexpr double kMeshFixedScale = 17592186044416.0; // 2^44
+
+/// @brief Encode one mesh contribution and add it to the fixed-point mesh.
+__device__ __forceinline__ void add_to_mesh(unsigned long long* site,
+                                            double value, ForceFault* fault,
+                                            int row) {
+    const double scaled = value * kMeshFixedScale;
+    if (!(scaled < 9.2e18 && scaled > -9.2e18)) {
+        raise_force_fault(fault, ForceFault::kAccumulation, row);
+        return;
+    }
+    const auto encoded = static_cast<unsigned long long>(llrint(scaled));
+    const unsigned long long old = atomicAdd(site, encoded);
+    const unsigned long long sum = old + encoded;
+    if (((old ^ sum) & (encoded ^ sum)) >> 63)
+        raise_force_fault(fault, ForceFault::kAccumulation, row);
+}
+
+/// @brief Decode the fixed-point mesh into the real FFT input.
+__global__ void pme_decode_mesh(const unsigned long long* __restrict__ fixed,
+                                force_t* __restrict__ grid, int ntot) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < ntot)
+        grid[i] =
+            force_t(double(static_cast<long long>(fixed[i])) / kMeshFixedScale);
 }
 
 /// @brief Spread owned charges; order adjacent threads share one atom.
@@ -157,7 +185,8 @@ template <int Order, bool Pppm>
 __global__ void
 pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
            const pos_t* __restrict__ z, const force_t* __restrict__ q,
-           int natoms, PmeGeom g, Box box_arg, force_t* __restrict__ grid) {
+           int natoms, PmeGeom g, Box box_arg,
+           unsigned long long* __restrict__ grid, ForceFault* fault) {
     const int n = Order > 0 ? Order : g.order;
     const int gid = blockIdx.x * blockDim.x + threadIdx.x;
     const int i = gid / n, c = gid % n;
@@ -197,7 +226,7 @@ pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
             const int g1 = wrap_idx(start[1] + b, K1);
             const force_t wab = wa * th[1][b];
             const int idx = g2 + K2 * (g1 + K1 * g0);
-            add_to_mesh(&grid[idx], wab * wz);
+            add_to_mesh(&grid[idx], double(wab * wz), fault, i);
         }
     }
 }
@@ -806,6 +835,8 @@ void KSpacePME::build(const BuildContext& ctx) {
                                                           * std::size_t(ntot_)
                                                           * sizeof(force_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &d_mesh_fixed_, std::size_t(ntot_) * sizeof(unsigned long long)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &d_spectrum_,
         std::size_t(field_batch) * std::size_t(nhalf_) * sizeof(PmeComplex)));
     cufftHandle forward, inverse;
@@ -964,14 +995,15 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
         else
             refresh.template operator()<false>();
     }
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(grid, 0, std::size_t(ntot_) * sizeof(force_t), stream));
+    auto* mesh = static_cast<unsigned long long*>(d_mesh_fixed_);
+    ATV_CUDA_CHECK(cudaMemsetAsync(
+        mesh, 0, std::size_t(ntot_) * sizeof(unsigned long long), stream));
     // PPPM spreads on the LAMMPS centred stencil, SPME on Essmann's.
     auto spread = [&]<int Order, bool Pppm>() {
         kernels::pme_spread<Order, Pppm>
             <<<grid_size(n * order_), blk, 0, stream>>>(
                 frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge,
-                n, geom, box, grid);
+                n, geom, box, mesh, frame.force_fault);
     };
     auto spread_kind = [&]<int Order>() {
         if (pppm)
@@ -987,6 +1019,8 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy,
             spread_kind.template operator()<6>();
         else
             spread_kind.template operator()<0>();
+        kernels::pme_decode_mesh<<<grid_size(ntot_), blk, 0, stream>>>(
+            mesh, grid, ntot_);
     }
     {
         ATV_PROFILE_SCOPE(ctx, "pme/fft");
@@ -1103,6 +1137,8 @@ void KSpacePME::destroy(const DestroyContext& ctx) {
     d_spectrum_ = nullptr;
     cudaFree(d_grid_);
     d_grid_ = nullptr;
+    cudaFree(d_mesh_fixed_);
+    d_mesh_fixed_ = nullptr;
 }
 
 } // namespace cuda

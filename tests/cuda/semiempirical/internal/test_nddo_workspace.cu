@@ -1,7 +1,9 @@
 /// @file tests/cuda/semiempirical/internal/test_nddo_workspace.cu
 /// @brief cuda/semiempirical/internal/nddo_workspace.cuh: the density_residual
-///        reduction (single calls; no SCF loop) and the NddoWorkspace
-///        constructor.
+///        reduction (single calls; no SCF loop), the NddoWorkspace
+///        constructor and the device-decided loop contract of its stages
+///        and criterion (the loop itself runs in the solver tests).
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <array>
 #include <cmath>
@@ -29,7 +31,7 @@ class NddoWorkspace : public ::testing::Test {
         ASSERT_EQ(cudaMalloc(&scratch, bytes), cudaSuccess);
     }
     void TearDown() override {
-        cudaStreamSynchronize(stream);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         cudaFree(scratch);
         cudaFree(data);
         cudaStreamDestroy(stream);
@@ -86,6 +88,19 @@ TEST_F(NddoWorkspace, ConstructorRecordsExplicitMethod) {
         EXPECT_FALSE(workspace.accepted);
         EXPECT_FALSE(workspace.pending);
     }
+}
+
+TEST_F(NddoWorkspace, StagesReplayInTheDeviceLoopKeyedByGeneration) {
+    sei::NddoWorkspace workspace(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    EXPECT_TRUE(workspace.criterion.judges_on_device());
+    EXPECT_TRUE(workspace.criterion.contributes_to_convergence());
+    for (const auto& stage : workspace.stages) {
+        EXPECT_TRUE(stage.graph_capturable());
+        const auto before = stage.graph_epoch();
+        ++workspace.generation;
+        EXPECT_NE(stage.graph_epoch(), before);
+    }
+    EXPECT_EQ(sei::kDeviceEigenOrderLimit, 512);
 }
 
 TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod) {

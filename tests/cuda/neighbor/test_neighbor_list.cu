@@ -12,7 +12,9 @@
 ///        - profiled launches add device-decided rebuilds to the site's
 ///          `neighbor_rebuilds` counter;
 ///        - an outgrown CSR reserve raises `ForceFault::kCapacity` and leaves
-///          an empty list instead of throwing in `launch()`.
+///          an empty list instead of throwing in `launch()`;
+///        - `grow_reserve` regrows only an overflowed list, in place, and the
+///          next launch rebuilds it complete.
 ///
 /// The gate is decided on the device for the current step and selects a
 /// conditional rebuild graph; the host never reads it (iron law 10).
@@ -35,6 +37,7 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 
@@ -89,18 +92,21 @@ struct HostPairList {
         const int CS = ATV::cuda::kOpenmmClusterSize;
         const int MW = ATV::cuda::kOpenmmMaskWords;
         row_ptr.resize(nc + 1);
-        cudaMemcpy(row_ptr.data(), pl.cl_row_ptr, (nc + 1) * sizeof(int),
-                   cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(cudaMemcpy(row_ptr.data(), pl.cl_row_ptr,
+                                  (nc + 1) * sizeof(int),
+                                  cudaMemcpyDeviceToHost));
         col.resize(row_ptr[nc]);
-        cudaMemcpy(col.data(), pl.cl_col_idx, col.size() * sizeof(int),
-                   cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(cudaMemcpy(col.data(), pl.cl_col_idx,
+                                  col.size() * sizeof(int),
+                                  cudaMemcpyDeviceToHost));
         orig.resize(static_cast<std::size_t>(nc) * CS);
-        cudaMemcpy(orig.data(), pl.cl_orig_index, orig.size() * sizeof(int),
-                   cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(cudaMemcpy(orig.data(), pl.cl_orig_index,
+                                  orig.size() * sizeof(int),
+                                  cudaMemcpyDeviceToHost));
         masks.resize(col.size() * MW);
-        cudaMemcpy(masks.data(), pl.cl_mask,
-                   masks.size() * sizeof(std::uint64_t),
-                   cudaMemcpyDeviceToHost);
+        ATV_CUDA_CHECK(cudaMemcpy(masks.data(), pl.cl_mask,
+                                  masks.size() * sizeof(std::uint64_t),
+                                  cudaMemcpyDeviceToHost));
     }
 
     /// @return Every (i, j) carried by a set mask bit, i < j.
@@ -199,22 +205,24 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits) {
     const int MW = ATV::cuda::kOpenmmMaskWords;
 
     std::vector<int> row_ptr(nc + 1);
-    cudaMemcpy(row_ptr.data(), pl->cl_row_ptr, (nc + 1) * sizeof(int),
-               cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(row_ptr.data(), pl->cl_row_ptr,
+                              (nc + 1) * sizeof(int), cudaMemcpyDeviceToHost));
     const int npairs = row_ptr[nc];
     ASSERT_GT(npairs, 0);
 
     std::vector<int> col(npairs);
-    cudaMemcpy(col.data(), pl->cl_col_idx, npairs * sizeof(int),
-               cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(col.data(), pl->cl_col_idx, npairs * sizeof(int),
+                              cudaMemcpyDeviceToHost));
 
     std::vector<int> orig(static_cast<std::size_t>(nc) * CS);
-    cudaMemcpy(orig.data(), pl->cl_orig_index, orig.size() * sizeof(int),
-               cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(orig.data(), pl->cl_orig_index,
+                              orig.size() * sizeof(int),
+                              cudaMemcpyDeviceToHost));
 
     std::vector<std::uint64_t> masks(static_cast<std::size_t>(npairs) * MW);
-    cudaMemcpy(masks.data(), pl->cl_mask, masks.size() * sizeof(std::uint64_t),
-               cudaMemcpyDeviceToHost);
+    ATV_CUDA_CHECK(cudaMemcpy(masks.data(), pl->cl_mask,
+                              masks.size() * sizeof(std::uint64_t),
+                              cudaMemcpyDeviceToHost));
 
     // Host positions
     std::vector<double> x(n), y(n), z(n);
@@ -603,6 +611,61 @@ TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
     EXPECT_GT(fault.required, 1);
     EXPECT_THROW(backend.retrieve(frame), std::runtime_error);
 
+    cuda::DestroyContext dctx{backend.context(), backend.frame()};
+    nl.destroy(dctx);
+    backend.shutdown();
+}
+
+TEST(NeighborList, GrowReserveRegrowsAnOverflowedListInPlace) {
+    auto frame = make_frozen_lattice(4, 1.5);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    cuda::NeighborList nl{3.0, 0.9, 1};
+    PlanBuilder<cuda::Component> builder;
+    builder.add({0, 0, &nl});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    backend.load(plan);
+    cuda::BuildContext bctx{backend.context(), backend.frame()};
+    nl.build(bctx);
+
+    backend.step(0);
+    backend.sync();
+    cuda::ForceFault fault{};
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(&fault, backend.frame().force_fault,
+                                      sizeof(fault), cudaMemcpyDeviceToHost));
+    ASSERT_NE(fault.kinds & cuda::ForceFault::kCapacity, 0u);
+    const auto epoch = nl.graph_epoch();
+    ASSERT_TRUE(nl.grow_reserve(fault.required));
+    EXPECT_NE(nl.graph_epoch(), epoch);
+    EXPECT_GE(nl.pairs().cluster_pair_capacity, fault.required);
+    EXPECT_FALSE(nl.graph_capturable()) << "the regrown list must rebuild";
+    EXPECT_FALSE(nl.grow_reserve(fault.required))
+        << "a list that has not overflowed since has nothing to regrow";
+
+    const cuda::ForceFault clean{};
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(backend.frame().force_fault, &clean,
+                                      sizeof(clean), cudaMemcpyHostToDevice));
+    backend.step(1);
+    backend.sync();
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(&fault, backend.frame().force_fault,
+                                      sizeof(fault), cudaMemcpyDeviceToHost));
+    EXPECT_EQ(fault.kinds, 0u);
+    // Every pair inside the cutoff is carried after the regrown rebuild.
+    const HostPairList host(nl.pairs());
+    const auto pairs = host.pairs();
+    const int n = frame.nlocal();
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j) {
+            const double r2 = min_image_r2(
+                frame.span(kAtom_x)[i] - frame.span(kAtom_x)[j],
+                frame.span(kAtom_y)[i] - frame.span(kAtom_y)[j],
+                frame.span(kAtom_z)[i] - frame.span(kAtom_z)[j], 6.0);
+            if (r2 < 3.0 * 3.0)
+                EXPECT_TRUE(std::binary_search(pairs.begin(), pairs.end(),
+                                               std::make_pair(i, j)))
+                    << i << "-" << j;
+        }
     cuda::DestroyContext dctx{backend.context(), backend.frame()};
     nl.destroy(dctx);
     backend.shutdown();

@@ -4,6 +4,7 @@
 ///        from src/cpu/xc/pade.cpp so device results match the CPU oracle to
 ///        ~1e-12. All scientific loops are device kernels — no host loops over
 ///        grid points.
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
 namespace ATV {
@@ -188,7 +189,7 @@ void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b,
 
 void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w,
                double* d_Exc, cudaStream_t stream) {
-    cudaMemsetAsync(d_Exc, 0, sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_Exc, 0, sizeof(double), stream));
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;
@@ -200,7 +201,7 @@ void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w,
 void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b,
                    const double* d_exc_r, int nr, double w, double* d_Exc,
                    cudaStream_t stream) {
-    cudaMemsetAsync(d_Exc, 0, sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_Exc, 0, sizeof(double), stream));
     if (nr <= 0)
         return;
     constexpr int kBlock = 256;

@@ -5,6 +5,7 @@
 
 #include "atomiverse/cuda/communication/multi_gpu.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/nvtx.cuh"
@@ -1002,7 +1003,7 @@ void MultiGpu::destroy_frames() {
     // Teardown: every device idle before its buffers go.
     for (int s = 0; s < static_cast<int>(frames_.size()); ++s) {
         dm_.set_device(s);
-        cudaDeviceSynchronize();
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
     }
     destroy_force_engine(); // frees per-subdomain NeighborList buffers
     destroy_halo_plan();
@@ -1301,7 +1302,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom,
 void MultiGpu::destroy_halo_plan() {
     for (auto& p : halo_plan_) {
         dm_.set_device(p.src);
-        cudaStreamSynchronize(stream_(p.src));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream_(p.src)));
         cudaFree(p.idx);
         cudaFree(p.selected);
         cudaFree(p.blob_src);
@@ -1310,7 +1311,7 @@ void MultiGpu::destroy_halo_plan() {
         if (p.src_free)
             cudaEventDestroy(p.src_free);
         dm_.set_device(p.dst);
-        cudaStreamSynchronize(stream_(p.dst));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream_(p.dst)));
         cudaFree(p.landed);
         cudaFree(p.blob_dst);
         if (p.reverse_copied)
@@ -1628,7 +1629,7 @@ void MultiGpu::run_nve(int steps, double dt, double cutoff, double epsilon,
 void MultiGpu::destroy_force_engine() {
     for (int s = 0; s < static_cast<int>(nlist_.size()); ++s) {
         dm_.set_device(s);
-        cudaDeviceSynchronize();
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
         cuda::DestroyContext dc{ctx_[s], frames_[s]};
         if (pair_[s])
             pair_[s]->destroy(dc);

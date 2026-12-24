@@ -85,9 +85,11 @@
 #include "atomiverse/cuda/component/integrator.cuh"
 #include "atomiverse/cuda/component/long_range_protocol.cuh"
 #include "atomiverse/cuda/component/optimizer.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
+#include "atomiverse/cuda/driver/device_loop.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -506,6 +508,25 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         this->backend_->step(iter_index);
     }
 
+    /// @brief `Backend::resume_step` under the launch guard of `step_once`
+    ///        (an MD step recovered from a capacity fault).
+    void resume_once(BigInt iter_index) {
+        struct Guard {
+            bool& flag;
+            const bool*& lock;
+            bool saved;
+            const bool* saved_lock;
+            ~Guard() {
+                flag = saved;
+                lock = saved_lock;
+            }
+        } guard{launching_, this->mutation_lock_, launching_,
+                this->mutation_lock_};
+        launching_ = true;
+        this->mutation_lock_ = &launching_;
+        this->backend_->resume_step(iter_index);
+    }
+
     /// @brief Tear down — destroy components, retrieve results (D2H),
     ///        shut down the backend.
     /// @param frame Host-resident frame populated from the device.
@@ -586,6 +607,112 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             status_.reason = std::move(reason);
         return stop ? Verdict::Stop
                     : (satisfied ? Verdict::Converged : Verdict::Continue);
+    }
+
+    /// @brief Run up to @p budget iterations of this plan as a loop the
+    ///        device decides (iron law 10), on a borrowed parent or this
+    ///        driver's own backend.
+    ///
+    /// One iteration (every phase, then each criterion's
+    /// `enqueue_verdict`) is captured once into a WHILE-node graph
+    /// (`cuda::DeviceLoop`) and launched once; the device composes the
+    /// verdicts exactly as `poll_criteria_` does and stops on the deciding
+    /// iteration. The host then makes the loop's single sanctioned
+    /// readback: the control word and each criterion's `enqueue_retrieve`
+    /// copies, one synchronization, then `conclude` and the status.
+    /// @param ctx Execution context the plan was built on.
+    /// @param frame Device frame of that context.
+    /// @param budget Iteration cap [count, >= 1].
+    /// @return Completed iterations [count].
+    /// @throws std::logic_error If a criterion cannot judge on the device,
+    ///         or a guard returned Converged.
+    BigInt run_device_loop_(cuda::Context& ctx, cuda::Frame& frame,
+                            BigInt budget) {
+        auto* execution =
+            borrowed_backend_ ? borrowed_backend_ : this->backend_.get();
+        if (!execution || &execution->context() != &ctx
+            || &execution->frame() != &frame)
+            throw std::logic_error(
+                "CUDA device loop has no matching execution owner");
+        if (budget < 1 || budget > std::numeric_limits<int>::max())
+            throw std::invalid_argument(
+                "CUDA device loop requires a budget in [1, INT_MAX]");
+        if (criteria_.empty())
+            throw std::logic_error(
+                "CUDA device loop requires a termination criterion");
+        std::vector<bool> contributes;
+        std::vector<std::uintptr_t> key{
+            reinterpret_cast<std::uintptr_t>(ctx.stream),
+            reinterpret_cast<std::uintptr_t>(&frame),
+            reinterpret_cast<std::uintptr_t>(frame.atoms.x),
+            reinterpret_cast<std::uintptr_t>(frame.atoms.y),
+            reinterpret_cast<std::uintptr_t>(frame.atoms.z),
+            reinterpret_cast<std::uintptr_t>(frame.box),
+            reinterpret_cast<std::uintptr_t>(frame.scalars),
+            reinterpret_cast<std::uintptr_t>(frame.force_fault),
+            reinterpret_cast<std::uintptr_t>(&this->plan_)};
+        for (auto* c : this->plan_.components()) {
+            key.push_back(reinterpret_cast<std::uintptr_t>(c));
+            key.push_back(static_cast<std::uintptr_t>(c->graph_epoch()));
+        }
+        for (auto* c : criteria_) {
+            if (!c->judges_on_device())
+                throw std::logic_error("criterion '" + c->name()
+                                       + "' cannot judge a device-decided "
+                                         "loop");
+            contributes.push_back(c->contributes_to_convergence());
+            key.push_back(reinterpret_cast<std::uintptr_t>(c));
+            key.push_back(static_cast<std::uintptr_t>(c->graph_epoch()));
+        }
+        struct Guard {
+            bool& flag;
+            const bool*& lock;
+            bool saved;
+            const bool* saved_lock;
+            ~Guard() {
+                flag = saved;
+                lock = saved_lock;
+            }
+        } guard{launching_, this->mutation_lock_, launching_,
+                this->mutation_lock_};
+        launching_ = true;
+        this->mutation_lock_ = &launching_;
+        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        const int end = static_cast<int>(this->plan_.slots.size());
+        device_loop_.launch(
+            stream, key, static_cast<int>(budget), contributes, [&] {
+                execution->capture_phases(this->plan_, 0, 0, end);
+                const LaunchContext lc{ctx, frame, end - 1, 0};
+                for (std::size_t k = 0; k < criteria_.size(); ++k)
+                    criteria_[k]->enqueue_verdict(
+                        lc, device_loop_.votes() + static_cast<int>(k));
+            });
+        // The loop's one sanctioned readback (end of loop, iron law 10).
+        device_loop_.enqueue_retrieve(stream);
+        for (auto* c : criteria_)
+            c->enqueue_retrieve(ctx);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        const LoopControl& lc = device_loop_.control();
+        if (lc.invalid >= 0)
+            throw std::logic_error(
+                "Criterion '"
+                + criteria_[static_cast<std::size_t>(lc.invalid)]->name()
+                + "' returned Converged without declaring "
+                  "contributes_to_convergence()");
+        const bool stop = lc.verdict == static_cast<int>(Verdict::Stop);
+        status_.converged = lc.verdict == static_cast<int>(Verdict::Converged);
+        status_.stop_requested = stop;
+        if (stop && lc.stop >= 0)
+            status_.reason =
+                criteria_[static_cast<std::size_t>(lc.stop)]->name();
+        else if (status_.converged && lc.converged >= 0)
+            status_.reason =
+                criteria_[static_cast<std::size_t>(lc.converged)]->name();
+        const cuda::LoopState st{std::max(lc.iterations - 1, 0), frame, ctx,
+                                 metrics_};
+        for (auto* c : criteria_)
+            c->conclude(st);
+        return lc.iterations;
     }
 
     /// @brief Mutable handle to this loop's iteration status (for the per-iteration
@@ -937,6 +1064,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     std::vector<std::unique_ptr<cuda::Criterion>> criteria_owned_;
     Backend* borrowed_backend_ = nullptr;
     cuda::Frame* borrowed_frame_ = nullptr;
+    /// Control word and WHILE graph of `run_device_loop_`.
+    DeviceLoop device_loop_;
     bool launching_ = false; ///< True inside `step_once` / `launch()`.
     std::unordered_set<cuda::Component*> built_plugins_;
     std::optional<std::string> neighbor_set_;

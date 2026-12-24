@@ -3,6 +3,7 @@
 ///
 /// Periodic: sphere-window integrate twin of collocate (unwrapped r, wrap
 /// index — cuda-gpw-product-collocate-pbc). Non-periodic: full-grid bare shape.
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/product_integrate.cuh"
 
 #include "product_window.cuh"
@@ -109,8 +110,8 @@ void integrate_products(const CollocateGridDesc& grid,
         return;
     const long ntot = grid.npts();
     if (ntot <= 0) {
-        cudaMemsetAsync(d_acc, 0, static_cast<size_t>(nprod) * sizeof(double),
-                        stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(
+            d_acc, 0, static_cast<size_t>(nprod) * sizeof(double), stream));
         return;
     }
     constexpr int kBlock = 256;

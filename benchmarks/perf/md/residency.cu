@@ -424,13 +424,9 @@ ATV_PERF_CASE(s, {"md.residency",
         "same force field, cutoff, PME grid and order on cpu::Evaluate; "
         "differs by summation order (FP64) or float accumulation");
 
-    // The default reserve measures the initial list: the ordered water
-    // lattice packs its clusters tightly, and the melted liquid needs ~6
-    // directed cluster-pair entries per atom (74178 at --size 16, step ~730),
-    // beyond that headroom. 10 per atom covers the liquid at any size; the
-    // count per atom is intensive (density and cutoff only).
-    const int reserve = sys == System::water ? 10 * frame.nlocal() : 0;
-    cuda::NeighborList neighbor{cutoff_of(sys), -1.0, reserve};
+    // The default reserve: a liquid that outgrows it (the water lattice
+    // melts) is regrown at the fault boundary without losing a step.
+    cuda::NeighborList neighbor{cutoff_of(sys)};
     cuda::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor_ref(neighbor);

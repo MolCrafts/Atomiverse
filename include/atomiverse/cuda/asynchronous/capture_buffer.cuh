@@ -60,6 +60,8 @@ struct LaunchContext;
 struct CaptureView {
     long long step = 0;                   ///< [completed steps]
     CaptureKind kind = CaptureKind::step; ///< Why it was captured.
+    /// Captured while a device fault froze the state: void, never consumed.
+    bool frozen = false;
     int n_atoms = 0;
     const double* cell = nullptr; ///< 3×3 row-major [run length].
     const SystemScalars* scalars = nullptr;

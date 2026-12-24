@@ -106,6 +106,22 @@ class Backend {
     void execute_phases(const Plan<Component>& plan, BigInt step_idx,
                         int first_phase, int end_phase);
 
+    /// @brief Record a child schedule into the capture running on the
+    ///        compute stream (the body of a device-decided loop).
+    ///
+    /// Every op must be graph-capturable and scheduled on the compute
+    /// stream; requests and frequencies match `execute_phases`. No profile
+    /// interval is recorded per op: the loop is timed as one launch inside
+    /// its parent's interval.
+    /// @param plan Child plan.
+    /// @param step_idx Step passed to the components (baked into the graph).
+    /// @param first_phase First included phase index [dimensionless].
+    /// @param end_phase First excluded phase index [dimensionless].
+    /// @throws std::logic_error If the stream is not capturing or an op
+    ///         cannot be captured.
+    void capture_phases(const Plan<Component>& plan, BigInt step_idx,
+                        int first_phase, int end_phase);
+
     /// Stable mutation lock borrowed by mounted child drivers.
     const bool* mutation_lock() const { return &dispatching_; }
 
@@ -139,6 +155,28 @@ class Backend {
     /// faulting step, so a loop that stops issuing steps here loses nothing;
     /// `retrieve()` then reports the fault.
     bool fault_observed() const noexcept { return fault_observed_; }
+
+    /// @brief Recover from an observed capacity fault of a growable device
+    ///        reserve (the neighbor list's cluster-pair CSR).
+    ///
+    /// The error path (a sanctioned wait): synchronizes, reads the fault
+    /// record and, when its only kind is `ForceFault::kCapacity` stamped at
+    /// an MD step, asks every component to `grow_reserve` to the entries
+    /// the fault required. When one grew, the fault is cleared, every
+    /// captured graph is forgotten (re-keyed at the next capture) and the
+    /// faulting step is returned: the device state is frozen just before
+    /// its neighbor phase, and every frame captured since is void (skipped
+    /// by its consumers), so `resume_step` of that step continues the run
+    /// exactly. rRESPA runs and other fault kinds are not recovered.
+    /// @return The faulting step, or -1 when the fault is not recoverable
+    ///         (`retrieve()` then reports it).
+    BigInt recover_capacity_fault();
+
+    /// @brief Finish step @p step_idx from its neighbor phase (after
+    ///        `recover_capacity_fault` returned it): the phases
+    ///        [neighbor, end) run eagerly and the device step advances.
+    /// @param step_idx The recovered step.
+    void resume_step(BigInt step_idx);
 
     /// @brief Last step of the current MD run: it evaluates the energy (and
     ///        a demanded virial) whatever the cadences say, so `retrieve()`

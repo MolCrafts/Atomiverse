@@ -1,6 +1,7 @@
 /// @file cuda/scf/uhf_scf_cycle.cu
 /// @brief One-stage UHF helpers. The loop is cuda::scf::UHF.
 
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 
 #include "atomiverse/cuda/device/launch.cuh"
@@ -166,9 +167,9 @@ void UhfScfCycle::begin(void* stream) {
     const size_t bytes =
         static_cast<size_t>(workspace_.n * workspace_.n) * sizeof(prec_t);
     if (workspace_.P)
-        cudaMemsetAsync(workspace_.P, 0, bytes, cu);
+        ATV_CUDA_CHECK(cudaMemsetAsync(workspace_.P, 0, bytes, cu));
     if (beta_.P)
-        cudaMemsetAsync(beta_.P, 0, bytes, cu);
+        ATV_CUDA_CHECK(cudaMemsetAsync(beta_.P, 0, bytes, cu));
     if (diis_alpha_)
         diis_alpha_->reset();
     if (diis_beta_)
@@ -214,7 +215,7 @@ void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
 }
 
 bool UhfScfCycle::poll_converged(void* stream, int step) {
-    cudaStreamSynchronize(static_cast<cudaStream_t>(stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(stream)));
     const bool accepted =
         workspace_.h_converged_mapped && *workspace_.h_converged_mapped != 0;
     if (accepted && !polishing_) {

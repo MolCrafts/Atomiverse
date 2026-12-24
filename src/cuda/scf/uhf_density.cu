@@ -8,6 +8,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_density.cuh"
 
 #include "cublas_dispatch.cuh"
@@ -40,20 +41,23 @@ void rebuild_spin(cublasHandle_t handle, cudaStream_t stream, int n, int n_occ,
                   prec_t* dot_out) {
     const int nn = n * n;
     const size_t bytes = static_cast<size_t>(nn) * sizeof(prec_t);
-    cudaMemcpyAsync(C_prime, C, bytes, cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(C_prime, C, bytes, cudaMemcpyDeviceToDevice, stream));
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     const prec_t one = prec_t(1);
     const prec_t zero = prec_t(0);
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, X, n, C_prime,
                  n, &zero, C, n);
-    cudaMemcpyAsync(P_old, P, bytes, cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(P_old, P, bytes, cudaMemcpyDeviceToDevice, stream));
     if (n_occ <= 0) {
-        cudaMemsetAsync(P, 0, bytes, stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(P, 0, bytes, stream));
     } else {
         detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ, &one, C, n,
                      C, n, &zero, P, n);
     }
-    cudaMemcpyAsync(HplusF, Hcore, bytes, cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(HplusF, Hcore, bytes,
+                                   cudaMemcpyDeviceToDevice, stream));
     detail::axpy(handle, nn, &one, F, 1, HplusF, 1);
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
     detail::dot(handle, nn, HplusF, 1, P, 1, dot_out);

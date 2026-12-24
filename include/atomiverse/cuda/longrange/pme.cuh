@@ -128,6 +128,9 @@ class KSpacePME : public KSpace {
     double* d_ik_ =
         nullptr; ///< PPPM folded ik planes (pppm_half_mode), 3·nhalf.
     void* d_grid_ = nullptr; ///< Real mesh. SPME: ntot. PPPM: 3·ntot, batched.
+    /// Fixed-point charge mesh (ntot, 2^44 / e) the spread accumulates into
+    /// order-independently before it is decoded into `d_grid_`.
+    void* d_mesh_fixed_ = nullptr;
     void* d_spectrum_ =
         nullptr; ///< Half-spectrum. SPME: nhalf. PPPM: 3·nhalf, batched.
 #ifdef ATV_GPU_HIP

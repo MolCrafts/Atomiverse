@@ -2,6 +2,7 @@
 /// @brief Polak-Ribière+ CG kernels: device-resident β + fused step.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -115,10 +116,10 @@ void CG::build(const BuildContext& ctx) {
     ATV::cuda::device_malloc(&d_pr_, 3 * sizeof(acc_t));
     // Zeroed g_prev/d_prev reproduce the CPU step-0 path: den = 0 → β = 0
     // → d = −g (steepest descent on the first moving step).
-    cudaMemset(d_xprev_, 0, bytes3n);
-    cudaMemset(d_gprev_, 0, bytes3n);
-    cudaMemset(d_dprev_, 0, bytes3n);
-    cudaMemset(d_pr_, 0, 3 * sizeof(acc_t));
+    ATV_CUDA_CHECK(cudaMemset(d_xprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_gprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_dprev_, 0, bytes3n));
+    ATV_CUDA_CHECK(cudaMemset(d_pr_, 0, 3 * sizeof(acc_t)));
 
     step_ = 0;
     trace_.clear();
@@ -140,7 +141,7 @@ void CG::launch(const LaunchContext& ctx) {
     int grid = cuda::grid_size(n);
     constexpr int shmem = 0;
 
-    cudaMemsetAsync(d_pr_, 0, 2 * sizeof(acc_t), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_pr_, 0, 2 * sizeof(acc_t), stream));
     pr_dots<<<grid, block, shmem, stream>>>(frame.atoms.fx, frame.atoms.fy,
                                             frame.atoms.fz, d_gprev_, d_pr_, n);
     pr_beta<<<1, 1, 0, stream>>>(d_pr_);

@@ -166,8 +166,8 @@ void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws) {
     int nn = n * n;
 
     // work = P - P_old
-    cudaMemcpyAsync(scf.work, scf.P, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(scf.work, scf.P, nn * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     prec_t neg_one = prec_t(-1);
     detail::axpy(handle, nn, &neg_one, scf.P_old, 1, scf.work, 1);
@@ -190,8 +190,9 @@ void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws) {
             prec_t energy = 0;
             detail::dot(handle, nn, scf.H, 1, scf.P, 1, &energy);
             energy *= static_cast<prec_t>(units::kHartreeInEv);
-            cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy, sizeof(prec_t),
-                            cudaMemcpyHostToDevice, stream);
+            ATV_CUDA_CHECK(cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy,
+                                           sizeof(prec_t),
+                                           cudaMemcpyHostToDevice, stream));
         }
         return;
     }
@@ -205,11 +206,12 @@ void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws) {
         prec_t energy = 0;
         detail::dot(handle, nn, scf.H, 1, scf.P, 1, &energy);
         energy *= static_cast<prec_t>(units::kHartreeInEv);
-        cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy, sizeof(prec_t),
-                        cudaMemcpyHostToDevice, stream);
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&ctx.frame.scalars->energy, &energy,
+                                       sizeof(prec_t), cudaMemcpyHostToDevice,
+                                       stream));
     }
     // Single host-mode fence for residual visibility (legacy paths only).
-    cudaStreamSynchronize(stream);
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     scf.residual = static_cast<double>(norm);
     scf.iteration = ctx.step;

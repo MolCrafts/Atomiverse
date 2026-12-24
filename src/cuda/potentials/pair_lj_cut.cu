@@ -560,13 +560,14 @@ void PairLJCut::build(const BuildContext& ctx) {
 
     // Upload to device.
     ATV::cuda::device_malloc(&d_excl_offsets_, (n + 1) * sizeof(int));
-    cudaMemcpy(d_excl_offsets_, offsets.data(), (n + 1) * sizeof(int),
-               cudaMemcpyHostToDevice);
+    ATV_CUDA_CHECK(cudaMemcpy(d_excl_offsets_, offsets.data(),
+                              (n + 1) * sizeof(int), cudaMemcpyHostToDevice));
     if (n_excl_total_ > 0) {
         ATV::cuda::device_malloc(&d_excl_partners_,
                                  n_excl_total_ * sizeof(int));
-        cudaMemcpy(d_excl_partners_, partners.data(),
-                   n_excl_total_ * sizeof(int), cudaMemcpyHostToDevice);
+        ATV_CUDA_CHECK(cudaMemcpy(d_excl_partners_, partners.data(),
+                                  n_excl_total_ * sizeof(int),
+                                  cudaMemcpyHostToDevice));
     }
     // Publish the CSR so NeighborList::launch can bake exclusions into the
     // per-atom Verlet list (skipping the per-pair scan in the force kernel).

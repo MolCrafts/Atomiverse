@@ -424,10 +424,6 @@ class ClusterTileEngine {
                 &params_, std::size_t(slots_) * sizeof(typename Term::Param)));
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.valid, sizeof(int)));
         ATV_CUDA_CHECK(cudaMemset(packed_.valid, 0, sizeof(int)));
-        // A row contributes at most 32 columns per CSR entry, hence its
-        // packed tile count cannot exceed its entry count: the CSR reserve
-        // bounds the packed arrays and the tile partials.
-        packed_.capacity = list->cluster_pair_capacity;
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(
             &packed_.counts, (max_clusters + 1) * sizeof(int)));
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(
@@ -439,34 +435,19 @@ class ClusterTileEngine {
         if (packed_.scan_bytes)
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.scan_temp,
                                                     packed_.scan_bytes));
-        if (packed_.capacity) {
-            const std::size_t cap = static_cast<std::size_t>(packed_.capacity);
-            ATV_CUDA_CHECK(
-                ATV::cuda::device_malloc(&packed_.ci, cap * sizeof(int)));
-            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &packed_.j, cap * kClusterSize * sizeof(int)));
-            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
-        }
-        tile_slots_ =
-            static_cast<int>((static_cast<long long>(packed_.capacity)
-                              + warp::subgroups_per_block(kTileBlock) - 1)
-                             / warp::subgroups_per_block(kTileBlock));
-        // One block per reserved chunk; blocks past the live (device) count
-        // exit. A resident striding grid measured 15% slower on GH200.
-        tile_grid_ = std::max(1, tile_slots_);
         extra_ = extra_partials;
-        partial_capacity_ = tile_slots_ + extra_;
-        if (partial_capacity_ > 0)
-            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &partial_, static_cast<std::size_t>(partial_capacity_) * 7
-                               * sizeof(acc_t)));
+        size_tiles_();
         hooks_ = list->hooks;
-        hooks_->add(this, [this](void* stream ATV_REBUILD_GATE_PARAM) {
-            const auto s = static_cast<cudaStream_t>(stream);
-            pack_tiles(*list_, packed_, fault_, s ATV_REBUILD_GATE_ARG);
-            gather(s ATV_REBUILD_GATE_ARG);
-        });
+        hooks_->add(
+            this,
+            [this](void* stream ATV_REBUILD_GATE_PARAM) {
+                const auto s = static_cast<cudaStream_t>(stream);
+                pack_tiles(*list_, packed_, fault_, s ATV_REBUILD_GATE_ARG);
+                gather(s ATV_REBUILD_GATE_ARG);
+            },
+            // The list grew its CSR reserve after a capacity fault: the
+            // packed tiles and partials follow it (recovery boundary).
+            [this] { size_tiles_(); });
     }
 
     /// @brief Re-gather the slot parameters (an input edit changed them).
@@ -606,6 +587,42 @@ class ClusterTileEngine {
     }
 
   private:
+    /// Size the packed tiles and the tile partials for the list's current
+    /// CSR reserve (build, and again after the reserve grew). A row
+    /// contributes at most 32 columns per CSR entry, hence its packed tile
+    /// count cannot exceed its entry count: the CSR reserve bounds both.
+    void size_tiles_() {
+        cudaFree(packed_.ci);
+        cudaFree(packed_.j);
+        cudaFree(packed_.masks);
+        cudaFree(partial_);
+        packed_.ci = nullptr;
+        packed_.j = nullptr;
+        packed_.masks = nullptr;
+        partial_ = nullptr;
+        packed_.capacity = list_->cluster_pair_capacity;
+        if (packed_.capacity) {
+            const std::size_t cap = static_cast<std::size_t>(packed_.capacity);
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&packed_.ci, cap * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &packed_.j, cap * kClusterSize * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
+        }
+        tile_slots_ =
+            static_cast<int>((static_cast<long long>(packed_.capacity)
+                              + warp::subgroups_per_block(kTileBlock) - 1)
+                             / warp::subgroups_per_block(kTileBlock));
+        // One block per reserved chunk; blocks past the live (device) count
+        // exit. A resident striding grid measured 15% slower on GH200.
+        tile_grid_ = std::max(1, tile_slots_);
+        partial_capacity_ = tile_slots_ + extra_;
+        if (partial_capacity_ > 0)
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &partial_, static_cast<std::size_t>(partial_capacity_) * 7
+                               * sizeof(acc_t)));
+    }
     const int* tile_count_() const {
         return packed_.offsets + list_->num_clusters;
     }

@@ -225,12 +225,9 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
-    for (int i = 0; i < cap; ++i) {
-        this->step_borrowed_(ctx, frame, i);
-        const auto verdict = this->poll_criteria_(i, frame, ctx);
-        if (verdict != Verdict::Continue)
-            break;
-    }
+    // The device repeats the SCF iteration and judges convergence itself;
+    // the host reads the verdict once, after the loop (iron law 10).
+    this->run_device_loop_(ctx, frame, cap);
     if (!this->converged())
         throw std::runtime_error(
             "CUDA AM1 SCF failed or exhausted its iteration budget");
@@ -262,7 +259,7 @@ AM1Result& AM1::run_host_(const cpu::Frame& frame, bool force_request) {
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
-        workspace_->stage();
+        workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         evaluation.accept();
     } catch (...) {
         workspace_->result.converged = false;
@@ -390,7 +387,7 @@ int AM1::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
                 throw std::logic_error(
                     "CUDA NDDO requires its parent's evaluation transaction");
             ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage();
+            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         }
         return iterations;
     } catch (...) {

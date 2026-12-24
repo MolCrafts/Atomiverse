@@ -13,6 +13,7 @@
 ///     from each other, and (being a tree) slightly MORE accurate than the
 ///     host's serial accumulation.
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include "atomiverse/electronic/vwn5_endpoint.h"
@@ -201,7 +202,7 @@ void xc_lsda_spin_grid(const double* d_rho_a, const double* d_rho_b,
 
 void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV,
                double* d_Exc, double* d_scratch, cudaStream_t stream) {
-    cudaMemsetAsync(d_Exc, 0, sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_Exc, 0, sizeof(double), stream));
     if (nr <= 0)
         return;
     xc_energy_stage1<<<kReduceBlocks, kBlock, 0, stream>>>(d_rho_r, d_exc_r, nr,
@@ -212,7 +213,7 @@ void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV,
 void xc_energy_spin(const double* d_rho_a, const double* d_rho_b,
                     const double* d_exc_r, int nr, double dV, double* d_Exc,
                     double* d_scratch, cudaStream_t stream) {
-    cudaMemsetAsync(d_Exc, 0, sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_Exc, 0, sizeof(double), stream));
     if (nr <= 0)
         return;
     xc_energy_spin_stage1<<<kReduceBlocks, kBlock, 0, stream>>>(
@@ -224,7 +225,7 @@ void xc_int_spin(const double* d_rho_a, const double* d_rho_b,
                  const double* d_vxc_a, const double* d_vxc_b, int nr,
                  double dV, double* d_e_xc_int, double* d_scratch,
                  cudaStream_t stream) {
-    cudaMemsetAsync(d_e_xc_int, 0, sizeof(double), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_e_xc_int, 0, sizeof(double), stream));
     if (nr <= 0)
         return;
     xc_int_spin_stage1<<<kReduceBlocks, kBlock, 0, stream>>>(

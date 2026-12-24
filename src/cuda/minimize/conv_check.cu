@@ -2,6 +2,7 @@
 /// @brief Fused convergence-metric reduction + host five-criteria verdict.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include <cmath>
 
 #include "atomiverse/cuda/device/event_ring.cuh"
@@ -87,8 +88,8 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
 void ConvCheck::build(int n_atoms) {
     n_ = n_atoms;
     ATV::cuda::device_malloc(&d_metrics_, 4 * sizeof(acc_t));
-    cudaMallocHost(&h_metrics_, 4 * sizeof(acc_t));
-    cudaMallocHost(&h_energy_, sizeof(double));
+    ATV_CUDA_CHECK(cudaMallocHost(&h_metrics_, 4 * sizeof(acc_t)));
+    ATV_CUDA_CHECK(cudaMallocHost(&h_energy_, sizeof(double)));
     energy_prev_ = 0;
     last_energy_ = 0;
     max_force_ = 0;
@@ -119,20 +120,21 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
     // iteration counter.
     const bool has_disp = (x_prev != nullptr) && (step > 0);
 
-    cudaMemsetAsync(d_metrics_, 0, 4 * sizeof(acc_t), stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_metrics_, 0, 4 * sizeof(acc_t), stream));
     const auto& a = frame.atoms;
     conv_metrics<<<grid, block, shmem, stream>>>(
         a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr,
         has_disp ? x_prev : nullptr, ctx.runtime.host_box, d_metrics_, n);
-    cudaMemcpyAsync(h_metrics_, d_metrics_, 4 * sizeof(acc_t),
-                    cudaMemcpyDeviceToHost, stream);
-    cudaMemcpyAsync(h_energy_, &frame.scalars->energy, sizeof(double),
-                    cudaMemcpyDeviceToHost, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(h_metrics_, d_metrics_, 4 * sizeof(acc_t),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(h_energy_, &frame.scalars->energy,
+                                   sizeof(double), cudaMemcpyDeviceToHost,
+                                   stream));
     if (EventRing* ring = ctx.runtime.profile)
         ring->count(Metric::bytes_d2h, 4 * sizeof(acc_t) + sizeof(double));
     // The one host sync of the minimizer iteration: the metrics must land on the host,
     // where the driver polls its handlers after step_once().
-    cudaStreamSynchronize(stream);
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     max_force_ = static_cast<double>(h_metrics_[0]);
     const double rms_force =

@@ -39,6 +39,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Heat of formation (MOPAC-style) | ✓ | ✓ | All four methods' executed OpenMOPAC pins; CUDA restricted to neutral closed-shell CHNO |
 | NDDO UHF / COSMO / Γ-PBC | ○ | ○ | Molecular AM1 under wrap unwraps an isolated fragment |
 | CPU NDDO SCF acceleration and input guard | ✓ | ○ | Pulay DIIS (six vectors, residual FP−PF), two-center blocks cached once per geometry (OpenMP build, 2 GiB budget), BLAS-3 pseudo-diagonalization once the commutator is below 0.05 eV, BLAS `dsyrk` density, OpenMP Fock and force pair loops; compensated energy sum. Atom pairs closer than 0.6 × the covalent-radius sum are refused before the SCF. 205-atom PBIX-Br trimer and 674-atom chain vs AmberTools SQM: [`benchmarks/compare/am1-sqm`](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/am1-sqm/README.md); CUDA NDDO keeps its own loop and has no contact guard |
+| CUDA device-decided NDDO SCF | — | ✓ | The SCF iteration (Fock → Xsyev → density → energy) is captured once into a CUDA graph WHILE node (`cuda::Driver::run_device_loop_`); `NddoConverged` votes on the device with the CPU rule (density and energy residuals; Stop on pair/eigen/nonfinite failure) and the host reads the verdict once per solve. Limits: ≤ 512 atomic orbitals (`cusolverDnXsyevBatched` is stream-capturable only to n = 512; `Dsyevd` synchronizes internally, CUDA 13.0), CUDA ≥ 12.4, not on HIP (no conditional nodes). Per-solve validation/publish waits remain (contract Known debt) |
 
 ## 2. DFTB
 

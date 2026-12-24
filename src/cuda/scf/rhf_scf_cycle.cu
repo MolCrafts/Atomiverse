@@ -4,6 +4,7 @@
 /// The iteration loop lives on `cuda::Driver<scf::Phase>`. Each `step_*`
 /// is one phase. Mix is PySCF `scf.diis.CDIIS.update` (device CDIIS).
 
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -209,8 +210,8 @@ void RhfScfCycle::begin(void* stream) {
     if (scf.h_converged_mapped)
         *scf.h_converged_mapped = 0;
     if (scf.n > 0 && scf.P)
-        cudaMemsetAsync(scf.P, 0, scf.n * scf.n * sizeof(cuda::prec_t),
-                        cu_stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(
+            scf.P, 0, scf.n * scf.n * sizeof(cuda::prec_t), cu_stream));
     if (diis_)
         diis_->reset();
     convergence_->reset(stream);
@@ -253,7 +254,8 @@ void RhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
 bool RhfScfCycle::poll_converged(void* stream, int step) {
     auto& scf = workspace_;
     if (path_ == Path::RHFDeviceIntegrals) {
-        cudaStreamSynchronize(static_cast<cudaStream_t>(stream));
+        ATV_CUDA_CHECK(
+            cudaStreamSynchronize(static_cast<cudaStream_t>(stream)));
         const bool accepted =
             scf.h_converged_mapped && *scf.h_converged_mapped != 0;
         if (accepted && !polishing_) {
