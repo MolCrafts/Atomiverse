@@ -122,6 +122,11 @@ class ZeroMomentum : public Component {
 /// @see LAMMPS velocity create: https://docs.lammps.org/velocity.html
 class InitVelocity : public Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     /// @brief Construct velocity initializer.
     /// @param temperature Target temperature [K].
     /// @param seed Random number seed.

@@ -78,3 +78,8 @@ TEST(BondHarmonic, LaunchBooksEnergyToItsOwnTerm) {
     cpu::BondHarmonic c{{350.0 / 23.060547830619026 * 0.5}, {1.54}};
     pot_test::expect_energy_booked_to_term(c, kEnergyBond);
 }
+
+TEST(BondHarmonic, ProfileCategoryIsBond) {
+    EXPECT_EQ(cpu::BondHarmonic({1.0}, {1.5}).profile_category(),
+              ProfileCategory::bond);
+}

@@ -201,7 +201,7 @@ TEST(Hessian, RunYieldsAnalyticCurvatureForAccumulatingSource) {
         /*mode_xyz_prefix=*/tmp + "atv_test_hessian_zeroing_mode");
     hess.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
     hess.set_threads(1);
-    hess.enable_timing(false);
+    hess.enable_profiling(ATV::ProfileLevel::off);
     hess.build();
 
     const ATV::cpu::vib::HessianResult res = hess.run(frame);

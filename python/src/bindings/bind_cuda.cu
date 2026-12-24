@@ -1,4 +1,5 @@
 /// @brief Native CUDA Python boundaries; scientific scheduling stays in Drivers.
+#include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
@@ -595,6 +596,23 @@ void bind_cuda(nb::module_& m) {
         [](const CudaMdHandle& h, const char*) { h.require_configurable(); });
     md.def(nb::init<>())
         .def("build", [](CudaMdHandle& self) { self.driver.build(); })
+        .def(
+            "enable_profiling",
+            [](CudaMdHandle& self, const std::string& level) {
+                self.driver.enable_profiling(ATV::parse_profile_level(level));
+            },
+            nb::arg("level"),
+            "Select what run() records into the driver's profile: 'off' (the "
+            "CUDA default), 'components' (CUDA-event interval per component "
+            "launch; CUDA graphs stay off while profiling), 'scopes' or "
+            "'trace'. Clears the samples recorded so far. Raises ValueError "
+            "on another name.")
+        .def(
+            "profile_json",
+            [](const CudaMdHandle& self) {
+                return self.driver.profile().json();
+            },
+            "The driver's profile as atomiverse.profile/1 JSON.")
         .def(
             "set_respa",
             [](CudaMdHandle& self, std::vector<int> loop,

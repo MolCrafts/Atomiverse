@@ -66,7 +66,7 @@ int run() {
         cpu::Evaluate eval;
         eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
         eval.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{pot});
-        eval.enable_timing(false);
+        eval.enable_profiling(ATV::ProfileLevel::off);
         eval.build();
         eval.run(frame);
 
@@ -125,7 +125,7 @@ int run() {
     cpu::Evaluate eval_fcc;
     eval_fcc.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval_fcc.on(evaluate::Phase::evaluate).add(cpu::StillingerWeber{pot});
-    eval_fcc.enable_timing(false);
+    eval_fcc.enable_profiling(ATV::ProfileLevel::off);
     eval_fcc.build();
     eval_fcc.run(ff);
     const double e_fcc = ff.meta.get(ATV::kEnergy) / double(n_f);

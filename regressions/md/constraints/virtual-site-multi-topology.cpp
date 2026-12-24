@@ -151,7 +151,7 @@ int run() {
     eval.set_evaluator(std::move(lj));
     eval.set_evaluator(std::move(coul));
     eval.on(evaluate::Phase::finalize).add_ref(redist, -100);
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
 

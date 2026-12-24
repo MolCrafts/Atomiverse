@@ -23,11 +23,11 @@ carries its stable core; the contract holds the full mechanism detail.
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
 | `regressions/` | archived scientific case sources and oracle records (`REFERENCE.md`); no runner, not built, not registered with CTest |
-| `benchmarks/` | scientific benchmark framework (`python -m benchmarks`), native perf harnesses (`perf/`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
+| `benchmarks/` | scientific benchmark framework (`python -m benchmarks`), native timing (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`, driven by `python -m benchmarks perf\|profile`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
-| `tools/` | data generators, oracle pin scripts (`tools/*_oracle/`), debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates |
+| `tools/` | data generators, oracle pin scripts (`tools/*_oracle/`), debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates, GPU devboxes (`devbox/atv_devbox.py`: sync / run --gpu-lock / pull; `--cluster` of `benchmarks perf\|profile`) |
 | `cmake/AtvProductModules.cmake` | the `ATV_BUILD_<DOMAIN>` flags and module DAG |
 
 **molpy** (MolCrafts/molpy) supplies the Frame, I/O and analysis. The engine

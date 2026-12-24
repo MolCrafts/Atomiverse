@@ -22,6 +22,8 @@
 #include <string>
 
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -60,8 +62,24 @@ struct GraphKey {
     const int* excl_partners = nullptr;
     double s_excl = 1.0;
     std::uint64_t hooks = 0;
+    unsigned long long* rebuilds = nullptr; ///< profile counter (or null)
     bool operator==(const GraphKey&) const = default;
 };
+
+/// One rebuild into the profile's `neighbor_rebuilds` counter of this
+/// launch's site; inside the conditional body, or behind the HIP gate.
+__global__ void count_rebuild_k(unsigned long long* counter, const int* gate) {
+    if (gate == nullptr || *gate != 0)
+        atomicAdd(counter, 1ull);
+}
+
+void count_rebuild(unsigned long long* counter, cudaStream_t stream,
+                   const int* gate = nullptr) {
+    if (counter == nullptr)
+        return;
+    count_rebuild_k<<<1, 1, 0, stream>>>(counter, gate);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
 } // namespace
 
 // ============================================================================
@@ -488,6 +506,11 @@ void NeighborList::launch(const LaunchContext& ctx) {
                            s.periodic,
                            s.cut_skin_sq,
                            cutoff_};
+    // Device-decided rebuilds are counted on the device (profiling only).
+    unsigned long long* rebuilds =
+        ctx.runtime.profile
+            ? ctx.runtime.profile->counter(Metric::neighbor_rebuilds)
+            : nullptr;
 #ifdef ATV_GPU_HIP
     if (s.first_launch)
         ATV_CUDA_CHECK(
@@ -500,6 +523,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     enqueue_hierarchy(args, ctx, stream, rebuild_gate);
     s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);
     run_hooks(hooks_, stream, rebuild_gate);
+    count_rebuild(rebuilds, stream, rebuild_gate);
     s.first_launch = false;
     ctx.runtime.md.exclusions_baked = s.exclusions_baked;
 #else
@@ -521,6 +545,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                 enqueue_hierarchy(args, ctx, body);
                 s.exclusions_baked = enqueue_csr(args, ctx, body);
                 run_hooks(hooks_, body);
+                count_rebuild(rebuilds, body);
             });
         ctx.runtime.md.exclusions_baked = s.exclusions_baked;
         return;
@@ -538,14 +563,15 @@ void NeighborList::launch(const LaunchContext& ctx) {
                        ctx.runtime.md.excl_offsets,
                        ctx.runtime.md.excl_partners,
                        ctx.runtime.md.s_excl,
-                       hooks_.version};
+                       hooks_.version,
+                       rebuilds};
     if (!s.step_graph.ready() || !(s.key == key)) {
         s.release_graph();
         const auto cs = s.capture_stream;
         constexpr auto mode = cudaStreamCaptureModeThreadLocal;
         // One capture per ring slot: a graph with a conditional node can be
         // instantiated only once.
-        auto make = [&]() -> cudaGraph_t {
+        auto make = [&](int) -> cudaGraph_t {
             cudaGraph_t graph = nullptr;
             check_graph(cudaGraphCreate(&graph, 0), "graph create");
             try {
@@ -596,6 +622,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                     enqueue_hierarchy(args, ctx, cs);
                     s.exclusions_baked = enqueue_csr(args, ctx, cs);
                     run_hooks(hooks_, cs);
+                    count_rebuild(rebuilds, cs);
                 } catch (...) {
                     cudaGraph_t discard = nullptr;
                     cudaStreamEndCapture(cs, &discard);

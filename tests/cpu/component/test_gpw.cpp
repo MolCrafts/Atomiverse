@@ -17,3 +17,9 @@ TEST(GPW, ProvidesEnergyIsTrue) {
 TEST(GPW, ProvidesForceIsTrue) {
     EXPECT_TRUE(ProbeStub<ATV::cpu::GPW>{}.provides_force());
 }
+
+TEST(GPW, ProfileCategoryIsElectronic) {
+    EXPECT_EQ(
+        atv_test::component::ProbeStub<ATV::cpu::GPW>{}.profile_category(),
+        ATV::ProfileCategory::electronic);
+}

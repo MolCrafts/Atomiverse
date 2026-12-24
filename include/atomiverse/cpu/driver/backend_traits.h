@@ -4,7 +4,6 @@
 #include "atomiverse/cpu/units/frame.h"
 
 #include "atomiverse/core/plan.h"
-#include "atomiverse/core/timer.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 #include <memory>
@@ -27,11 +26,12 @@ struct backend_traits<cpu::device_tag> {
     using backend_type = cpu::Runtime;
     using frame_type = cpu::Frame;
     using driver_node_type = cpu::DriverNode;
-    using timer_type = TimerRegistry;
-    static constexpr bool has_device_timing = false;
+    /// Serialized `backend` and `clock` of this backend's profiles.
+    static constexpr const char* profile_backend = "cpu";
+    static constexpr const char* profile_clock = "steady_clock";
 
     static void run(backend_type& backend, frame_type& frame,
-                    const Plan<component_type>& plan, timer_type*,
+                    const Plan<component_type>& plan,
                     const units::UnitSystem& units, int steps) {
         if (!ATV::units::has_frame_units(frame))
             ATV::units::annotate(frame, units.name());
@@ -80,6 +80,13 @@ struct backend_traits<cpu::device_tag> {
             int budget = 0;
 
             std::string name() const override { return "nested_driver"; }
+            ProfileCategory profile_category() const override {
+                // An electronic loop (SCF) nested as a force provider is the
+                // Electronic section; any other nested loop is Other.
+                if constexpr (std::is_base_of_v<cpu::HF, Node>)
+                    return ProfileCategory::electronic;
+                return ProfileCategory::other;
+            }
             cpu::DriverNode* nested_node() const override { return node; }
             bool provides_energy() const override {
                 return backend_traits::node_outputs(*node).first;

@@ -1516,14 +1516,22 @@ providers. A physical provider never owns an electronic Driver.
 Without the `pw` module the PW types are not exported; rebuild with
 `python -m atomiverse config pw …` to use this API.
 
-## Timing
+## Profiling
 
 ```python
-sim.enable_timing()
-sim.build()
+sim.enable_profiling("components")   # "off" | "components" | "scopes" | "trace"
 sim.run(frame, 1000)
-print(sim.summary())   # per-phase wall-clock breakdown
+profile = sim.profile()              # parsed atomiverse.profile/1 JSON
+for site in profile["sites"]:
+    print(site["key"], site["category"], site["calls"], site["total_s"])
 ```
+
+`enable_profiling` clears the samples recorded so far, so calling it after a
+warm-up run starts a fresh measurement. The CPU default is `"components"`,
+which also prints the LAMMPS-style time breakdown at the end of every run;
+`"off"` silences it. The CUDA default is `"off"`: profiling brackets each
+launch with CUDA events and keeps CUDA graphs off. The document's fields are
+described in the [profiling page](../developer/profiling.md).
 
 ## Examples
 

@@ -203,7 +203,7 @@ int run() {
     sim.set_observer(std::move(cpot));
     sim.set_observer(cpu::md::FixFreeze{2});
     sim.set_observer(cpu::md::FixFreeze{3});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     sim.run(frame, 1);

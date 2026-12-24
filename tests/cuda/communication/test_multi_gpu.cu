@@ -3,7 +3,8 @@
 ///        (cuda/communication/multi_gpu.cuh): `partition` / `gather`,
 ///        `build_halo` / `forward_comm` / `migrate`, the re-materialized
 ///        bonded tuples, and owned-atom force parity of the multi-GPU force
-///        paths with a single-GPU run. Most tests skip below 2 (or 4) GPUs.
+///        paths with a single-GPU run, and the phase sites of
+///        `enable_profiling`. Most tests skip below 2 (or 4) GPUs.
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <gtest/gtest.h>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -814,6 +816,25 @@ TEST(MultiGpu, MigrateReassignsOwners) {
         EXPECT_NEAR(out.span(kAtom_vz)[i], g.span(kAtom_vz)[i], 1e-4)
             << "atom " << i;
     }
+}
+
+TEST(MultiGpu, EnableProfilingRegistersPhaseSitesPerDevice) {
+    cuda::md::MultiGpu mg(1);
+    mg.enable_profiling(ProfileLevel::components);
+    const Profile& profile = mg.profile();
+    ASSERT_GT(profile.size(), 0u);
+    bool force = false;
+    bool migrate = false;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const std::string path = profile.key(static_cast<SiteId>(i)).path();
+        force |= path == "multi_gpu/step/force@gpu0";
+        migrate |= path == "multi_gpu/reneighbor/migrate@gpu0";
+    }
+    EXPECT_TRUE(force);
+    EXPECT_TRUE(migrate);
+    EXPECT_EQ(profile.level(), ProfileLevel::components);
+    mg.enable_profiling(ProfileLevel::off); // releases the rings
+    EXPECT_EQ(mg.profile().level(), ProfileLevel::off);
 }
 
 TEST(MultiGpu, PartitionAssignsEachAtomToItsOwnerSlabOnce) {

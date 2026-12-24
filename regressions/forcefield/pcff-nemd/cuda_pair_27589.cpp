@@ -87,7 +87,7 @@ Result run(cpu::Frame f, const std::vector<LJTypeCoeff>& rows, bool tail,
         eval.set_evaluator(
             cpu::PairLJClass2CoulLong(rows, kAlpha, kCut, kW, kW, tail));
         eval.set_evaluator(cpu::KSpaceEwald(kAlpha, 1e-8));
-        eval.enable_timing(false);
+        eval.enable_profiling(ATV::ProfileLevel::off);
         eval.build();
         eval.run(f);
     }

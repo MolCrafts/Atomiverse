@@ -153,7 +153,7 @@ int run() {
         cpu::md::FixDfield dfield(0.0, 0.0, 0.0);
         dfield.polarization_feedback = true;
         sim.set_observer_ref(dfield);
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
 
         // Quarter period (~266 steps): d ≈ 0; run in two legs so we can pin
@@ -214,7 +214,7 @@ int run() {
         sim.set_integrator(cpu::md::VelocityVerlet{dt});
         cpu::md::FixDfield dfield(0.0, 0.0, 0.0); // foothold: E ≡ D = 0
         sim.set_observer_ref(dfield);
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
         sim.run(f, 532);
         const double z0 = double(f.span(kAtom_z)[0]);

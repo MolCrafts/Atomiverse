@@ -35,6 +35,11 @@ namespace scf {
 /// @brief Synthetic-path CUDA SCF component (not molecular RHF).
 class SCF : public cuda::Component, public cuda::HF {
   public:
+    /// @brief An SCF evaluator reports under Electronic.
+    /// @return `ProfileCategory::electronic`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::electronic;
+    }
     /// @brief Synthetic evaluator `H(P) = H0 + alpha*P`.
     /// @param n_occ Occupied orbitals [dimensionless].
     /// @param alpha Density coupling [dimensionless].

@@ -4,7 +4,7 @@
 ///        sub-runtimes.
 ///
 /// backend-mirror-05-dissolve replaced the former god-class: domain
-/// decomposition now lives in `communication::DomainRuntime`, thread + timing
+/// decomposition now lives in `communication::DomainRuntime`, thread + profile
 /// setup in `device::DeviceRuntime`, the asynchronous frame capture in
 /// `cpu::CaptureBuffer`. This type owns those three, binds the Frame,
 /// and dispatches Plans (one per driver node in the tree). It operates directly
@@ -30,8 +30,8 @@
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/stage.h"
-#include "atomiverse/core/timer.h"
 #include "atomiverse/cpu/asynchronous/capture_buffer.h"
 #include "atomiverse/cpu/communication/domain_runtime.h"
 #include "atomiverse/cpu/component/component.h"
@@ -52,6 +52,15 @@ namespace mpi {
 struct DomainDecomposition;
 } // namespace mpi
 } // namespace md
+
+/// @brief Owned heap bytes of one rank, by declared profile category.
+struct ComponentMemory {
+    /// Components' `memory_bytes()` by `profile_category()` [bytes].
+    std::array<std::size_t, static_cast<std::size_t>(ProfileCategory::kCount)>
+        by_category{};
+    std::size_t atoms = 0;  ///< per-atom block (columns + topology) [bytes]
+    std::size_t domain = 0; ///< tag→local map + ghost-tag list [bytes]
+};
 
 /// @brief CPU loop runtime -- lifecycle manager + Plan dispatcher.
 class Runtime {
@@ -204,19 +213,24 @@ class Runtime {
     /// @return True once the Runtime holds a Frame.
     bool has_frame() const noexcept { return frame_ != nullptr; }
 
-    /// @brief The per-component timing registry (opt-in), owned by the device runtime.
-    TimerRegistry& timing() { return device_.timing(); }
-    const TimerRegistry& timing() const { return device_.timing(); }
+    /// @brief The run's profile, owned by the device runtime.
+    /// @return The profile.
+    Profile& profile() { return device_.profile(); }
+    /// @brief The run's profile, owned by the device runtime.
+    /// @return The profile.
+    const Profile& profile() const { return device_.profile(); }
 
-    /// @brief Per-(unique-)component owned heap bytes for the driver memory summary.
-    std::vector<std::pair<std::string, std::size_t>>
-    collect_component_memory() const;
+    /// @brief Owned heap bytes of the run by declared category, plus the
+    ///        per-atom block and the domain maps (driver memory summary).
+    /// @return This rank's bytes.
+    ComponentMemory collect_component_memory() const;
 
-    /// @brief Enable/disable per-launch timing (device runtime; preference sticks).
-    void enable_timing(bool on) { device_.enable_timing(on); }
-
-    /// @brief Clear accumulated step timing.
-    void reset_timing() { device_.reset_timing(); }
+    /// @brief Select what the profile records and clear its samples
+    ///        (sites stay; the level sticks across runs).
+    /// @param level New level.
+    void enable_profiling(ProfileLevel level) {
+        device_.enable_profiling(level);
+    }
 
     /// @brief Adopt an externally-owned DomainDecomposition (before `init()`).
     /// Out-of-line: the unique_ptr is destroyed where DomainDecomposition is complete.
@@ -276,6 +290,10 @@ class Runtime {
     void comm_after_force_(int slot, BigInt step_idx);
     /// Reduce the shared per-thread force accumulators into the frame.
     void flush_chunk_forces_();
+    /// Close the Frame resolution window of `component`'s launch. Its name
+    /// (a string by value) is built only when the window overran and the
+    /// budget error names it.
+    void end_window_(const cpu::Component* component) const;
     /// @brief LAMMPS Verlet::setup: `comm->exchange` then `borders` then
     ///        neighbor build (MPI only). Ghost positions in Å.
     void setup_verlet_comm_(BigInt step_idx = 0);
@@ -366,19 +384,20 @@ class Runtime {
     std::unique_ptr<md::ChunkForces> chunk_forces_ =
         std::make_unique<md::ChunkForces>();
 
-    /// Per-slot, per-op dense timing handles, precomputed in `build_components()`
-    /// so the hot `step()` loop never calls `component->name()`.
-    std::vector<std::vector<int>> op_handle_;
+    /// Per-slot, per-op profile sites, precomputed in `refresh_plan_()` so
+    /// the hot `step()` loop never asks a component for its name or
+    /// category (`name()` returns a string by value).
+    std::vector<std::vector<SiteId>> op_handle_;
 
     /// Runtime-level comm timing handles (forward / exchange / borders /
     /// reverse). LAMMPS's `Comm` section covers exactly these calls; they
     /// are Runtime-driven rather than plan ops, so without their own
     /// handles the breakdown table under-reports Comm by the whole halo.
-    int comm_handle_fwd_ = -1;
-    int comm_handle_exch_ = -1;
-    int comm_handle_bord_ = -1;
-    int comm_handle_rev_ = -1;
-    int flush_handle_ = -1;
+    SiteId comm_handle_fwd_ = kNoSite;
+    SiteId comm_handle_exch_ = kNoSite;
+    SiteId comm_handle_bord_ = kNoSite;
+    SiteId comm_handle_rev_ = kNoSite;
+    SiteId flush_handle_ = kNoSite;
 
     VerletComm verlet_{};
     bool verlet_setup_done_ = false;
@@ -432,7 +451,7 @@ class Runtime::ScopedPlan {
     const Plan<cpu::Component>* saved_plan_;
     DynamicsServices saved_md_;
     VerletComm saved_verlet_;
-    std::vector<std::vector<int>> saved_handles_;
+    std::vector<std::vector<SiteId>> saved_handles_;
     std::vector<StageSlot<cpu::Component>> saved_force_bindings_;
     bool saved_contracts_, saved_setup_, saved_forces_;
     bool changed_, physical_;

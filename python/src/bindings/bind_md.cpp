@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
@@ -91,6 +92,16 @@ using cpu::task::MDBinding;
 using cpu::task::MDComponentEntry;
 
 namespace {
+
+/// The profile lives on this process's driver; under the MPI launcher each
+/// run() is a task on fresh rank drivers, which this handle cannot read.
+void require_local_profile() {
+    if (cpu::task::LauncherGate{}.active())
+        throw std::runtime_error(
+            "MD profiling reads this process's driver; under the MPI "
+            "launcher run() executes as a task on the ranks. Profile "
+            "without the launcher (or from C++ on each rank).");
+}
 
 /// Bound MD driver + TaskSpec mirror of its registrations.
 struct MdHandle {
@@ -1414,9 +1425,26 @@ void bind_md(nb::module_& m) {
              "'charge' column [e] — a forgotten column is indistinguishable "
              "from deliberate zeros once the frame reaches C++, so it is "
              "caught here. Insert an explicit zero column to mean zero.")
-        .def("enable_timing",
-             [](MdHandle& self) { self.driver.enable_timing(); })
-        .def("summary", [](MdHandle& self) { return self.driver.summary(); });
+        .def(
+            "enable_profiling",
+            [](MdHandle& self, const std::string& level) {
+                require_local_profile();
+                self.driver.enable_profiling(ATV::parse_profile_level(level));
+            },
+            nb::arg("level"),
+            "Select what run() records into the driver's profile: 'off', "
+            "'components' (one site per component launch, the CPU default), "
+            "'scopes' (plus ATV_PROFILE_SCOPE regions) or 'trace' (plus a "
+            "per-interval trace). Clears the samples recorded so far; the "
+            "level sticks across runs. Raises ValueError on another name.")
+        .def(
+            "profile_json",
+            [](const MdHandle& self) {
+                require_local_profile();
+                return self.driver.profile().json();
+            },
+            "The driver's profile as atomiverse.profile/1 JSON (this "
+            "process's rank-local profile).");
 
     // ── PhaseBuilder escape hatch ──
     nb::class_<MdPhaseBuilder>(m, "PhaseBuilder",

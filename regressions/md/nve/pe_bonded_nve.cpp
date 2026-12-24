@@ -83,7 +83,7 @@ int run() {
         .add(cpu::BondHarmonic{{bond_K}, {bond_r0}})
         .add(cpu::AngleHarmonic{{angle_K}, {angle_theta0}})
         .add(cpu::DihedralMultiHarmonic{{dihedral_Cn}});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     sim.run(frame, 1);

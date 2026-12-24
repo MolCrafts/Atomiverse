@@ -95,3 +95,8 @@ TEST(AngleHarmonic, LaunchBooksEnergyToItsOwnTerm) {
                          {109.5 * M_PI / 180.0}};
     pot_test::expect_energy_booked_to_term(c, kEnergyAngle);
 }
+
+TEST(AngleHarmonic, ProfileCategoryIsBond) {
+    EXPECT_EQ(cpu::AngleHarmonic({1.0}, {2.0}).profile_category(),
+              ProfileCategory::bond);
+}

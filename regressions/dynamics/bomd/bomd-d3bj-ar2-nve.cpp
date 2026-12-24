@@ -293,7 +293,7 @@ int run() {
     sim.set_integrator(cpu::md::VelocityVerlet{dt_fs});
     sim.set_evaluator_ref(rhf); // borrow: energy_disp() stays readable
     sim.set_threads(1);         // 2 atoms — fork/join dwarfs the physics
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     double e_first = 0.0, worst_drift = 0.0;

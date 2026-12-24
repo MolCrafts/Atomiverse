@@ -20,6 +20,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/respa.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
@@ -108,6 +109,19 @@ class Component {
     virtual ~Component() = default;
 
     virtual std::string name() const = 0;
+
+    /// @brief Reporting section of this component's profile site.
+    ///
+    /// Declared, never inferred from `name()`: the profiler scans for it when
+    /// it registers the site at build. Each Kind base supplies its default
+    /// (Potential → pair, Recorder → output, integrators / thermostats /
+    /// barostats / constraints / observers / optimizers / movers / biases →
+    /// modify, NeighborList → neigh, electronic methods → electronic);
+    /// bonded styles override to bond, reciprocal-space solvers to kspace.
+    /// @return The category (default `ProfileCategory::other`).
+    virtual ProfileCategory profile_category() const {
+        return ProfileCategory::other;
+    }
 
     /// @brief Behavioural RoleFlag set (may combine several flags).
     /// Default 0: main-loop required, may mutate the frame.

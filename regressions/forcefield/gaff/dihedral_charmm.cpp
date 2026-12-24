@@ -57,7 +57,7 @@ int run() {
         cpu::Evaluate eval;
         eval.on(evaluate::Phase::evaluate)
             .add(cpu::DihedralCharmm{{K}, {c.n}, {c.delta}});
-        eval.enable_timing(false);
+        eval.enable_profiling(ATV::ProfileLevel::off);
         eval.build();
         eval.run(f);
 

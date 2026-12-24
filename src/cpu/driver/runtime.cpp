@@ -17,7 +17,6 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver_node.h"
-#include "atomiverse/cpu/driver/step_timing.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/frame/pbc.h"
 
@@ -39,6 +38,37 @@ namespace ATV {
 namespace cpu {
 
 namespace {
+
+std::int64_t steady_ns(std::chrono::steady_clock::time_point t) noexcept {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               t.time_since_epoch())
+        .count();
+}
+
+/// @brief Time one launch or Runtime call into its profile site, as the
+///        running site (scope parent). Below `components`, or without a
+///        site, it only calls `fn`.
+template <typename Fn>
+inline void timed(Profile& profile, SiteId site, Fn&& fn) {
+    if (profile.level() < ProfileLevel::components || site == kNoSite) {
+        fn();
+        return;
+    }
+    struct Active {
+        Profile& profile;
+        SiteId saved;
+        ~Active() { profile.set_active(saved); }
+    } active{profile, profile.active()};
+    profile.set_active(site);
+    const auto t0 = std::chrono::steady_clock::now();
+    fn();
+    const auto t1 = std::chrono::steady_clock::now();
+    profile.record(site, std::chrono::duration<double>(t1 - t0).count());
+    if (profile.level() >= ProfileLevel::trace)
+        profile.trace(site, profile.step(),
+                      steady_ns(t0) - profile.trace_origin_ns(),
+                      steady_ns(t1) - profile.trace_origin_ns());
+}
 
 /// LAMMPS `Neighbor::check_distance` ends in an
 /// `MPI_Allreduce(&flag, &flagall, 1, MPI_INT, MPI_MAX, world)`
@@ -120,8 +150,8 @@ void Runtime::init() {
     ATV_INFO("CPU runtime initialized: {} threads", context_.n_threads);
 #endif
 
-    // Device: publish the timing registry + apply the enable preference.
-    device_.init_timing(context_);
+    // Device: publish the profile.
+    device_.publish_profile(context_);
 
     // Publish the Runtime. A node reached through a LaunchContext asks the
     // Runtime here to run its own Plan — this is what lets a sub-driver nest.
@@ -303,33 +333,35 @@ void Runtime::refresh_plan_(BigInt step_idx) {
         forces_ready_ = false;
     force_bindings_ = std::move(force_bindings);
     capture_->drain(/*raise=*/false);
-    TimerRegistry& timing = device_.timing();
-    // Register one timing handle per op (component name + phase + category
-    // rollup), precomputed so the hot step loop never re-classifies / allocates.
+    // One profile site per op (node / phase / declared category / name) and
+    // the op names, precomputed so the hot step loop never asks a component
+    // for its name or category (both are build-time facts).
+    Profile& profile = device_.profile();
+    const std::string node = plan_->node_name();
     op_handle_.assign(plan_->slots.size(), {});
     for (std::size_t s = 0; s < plan_->slots.size(); ++s) {
         auto& slot = plan_->slots[s];
         op_handle_[s].reserve(slot.ops.size());
-        for (auto& op : slot.ops) {
-            const std::string nm = op.component->name();
-            op_handle_[s].push_back(timing.register_op(
-                TimerKey{nm, slot.phase,
-                         static_cast<int>(md::StepTiming::classify(nm)), ""}));
-        }
+        for (auto& op : slot.ops)
+            op_handle_[s].push_back(profile.register_site(
+                ProfileKey{node, plan_->phase_name(slot.phase),
+                           op.component->profile_category(),
+                           op.component->name(), ""},
+                op.component));
     }
     ATV_INFO("all components built");
-    const int comm_cat = static_cast<int>(md::StepTiming::Comm);
-    comm_handle_fwd_ =
-        timing.register_op(TimerKey{"comm_forward", -1, comm_cat, ""});
-    comm_handle_exch_ =
-        timing.register_op(TimerKey{"comm_exchange", -1, comm_cat, ""});
-    comm_handle_bord_ =
-        timing.register_op(TimerKey{"comm_borders", -1, comm_cat, ""});
-    comm_handle_rev_ =
-        timing.register_op(TimerKey{"comm_reverse", -1, comm_cat, ""});
+    // Runtime-driven communication is the LAMMPS Comm section: without its
+    // own sites the breakdown under-reports Comm by the whole halo.
+    const auto runtime_site = [&](const char* name, ProfileCategory category) {
+        return profile.register_site(
+            ProfileKey{node, "runtime", category, name, ""});
+    };
+    comm_handle_fwd_ = runtime_site("comm_forward", ProfileCategory::comm);
+    comm_handle_exch_ = runtime_site("comm_exchange", ProfileCategory::comm);
+    comm_handle_bord_ = runtime_site("comm_borders", ProfileCategory::comm);
+    comm_handle_rev_ = runtime_site("comm_reverse", ProfileCategory::comm);
     // The threaded force kernels' chunk buffers, reduced after each slot.
-    flush_handle_ = timing.register_op(TimerKey{
-        "flush_forces", -1, static_cast<int>(md::StepTiming::Other), ""});
+    flush_handle_ = runtime_site("flush_forces", ProfileCategory::other);
     cache_verlet_comm_();
     compile_respa_();
     // The fold changed: CommBrick compiled its border/forward/reverse wires
@@ -391,19 +423,20 @@ void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx) {
         ~RestoreWindow() { frame.restore_resolution_window(saved); }
     } restore{*frame_, saved_window};
     frame_->begin_resolution_window(kResolveBudgetPerLaunch);
-    TimerRegistry& timing_reg = device_.timing();
-    const bool timing = timing_reg.enabled();
     const bool have_handles = s < op_handle_.size() && o < op_handle_[s].size();
-    if (timing && have_handles) {
-        const auto t0 = std::chrono::steady_clock::now();
-        op.component->launch(ctx);
-        const auto t1 = std::chrono::steady_clock::now();
-        timing_reg.record(op_handle_[s][o],
-                          std::chrono::duration<double>(t1 - t0).count());
-    } else {
-        op.component->launch(ctx);
+    timed(device_.profile(), have_handles ? op_handle_[s][o] : kNoSite,
+          [&] { op.component->launch(ctx); });
+    end_window_(op.component);
+}
+
+void Runtime::end_window_(const cpu::Component* component) const {
+    const ResolutionWindow window = frame_->resolution_window();
+    if (window.count <= window.budget) {
+        frame_->end_resolution_window(nullptr);
+        return;
     }
-    frame_->end_resolution_window(op.component->name().c_str());
+    frame_->end_resolution_window(component ? component->name().c_str()
+                                            : nullptr);
 }
 
 void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine,
@@ -448,24 +481,16 @@ void Runtime::launch_engine_(cpu::Component* c, int slot, int op, int phase,
         ~RestoreWindow() { frame.restore_resolution_window(saved); }
     } restore{*frame_, saved_window};
     frame_->begin_resolution_window(kResolveBudgetPerLaunch);
-    TimerRegistry& timing_reg = device_.timing();
-    const bool timing = timing_reg.enabled();
     const bool have_handles =
         slot >= 0 && op >= 0 && op_handle_.size() == plan_->slots.size()
         && static_cast<std::size_t>(slot) < op_handle_.size()
         && static_cast<std::size_t>(op)
                < op_handle_[static_cast<std::size_t>(slot)].size();
-    if (timing && have_handles) {
-        const auto t0 = std::chrono::steady_clock::now();
-        c->launch(ctx);
-        const auto t1 = std::chrono::steady_clock::now();
-        timing_reg.record(op_handle_[static_cast<std::size_t>(slot)]
-                                    [static_cast<std::size_t>(op)],
-                          std::chrono::duration<double>(t1 - t0).count());
-    } else {
-        c->launch(ctx);
-    }
-    frame_->end_resolution_window(c->name().c_str());
+    const auto s = static_cast<std::size_t>(slot);
+    const auto o = static_cast<std::size_t>(op);
+    timed(device_.profile(), have_handles ? op_handle_[s][o] : kNoSite,
+          [&] { c->launch(ctx); });
+    end_window_(c);
     flush_chunk_forces_();
 }
 
@@ -593,42 +618,10 @@ bool Runtime::force_slot_trial_invariant_() const {
     return true;
 }
 
-namespace {
-
-// Setup is outside the measured step loop. Preserve the user's timing setting
-// and accumulated production samples, including when initialization throws.
-class SuspendTiming {
-  public:
-    explicit SuspendTiming(TimerRegistry& registry)
-        : registry_(registry), enabled_(registry.enabled()) {
-        registry_.set_enabled(false);
-    }
-    ~SuspendTiming() { registry_.set_enabled(enabled_); }
-
-  private:
-    TimerRegistry& registry_;
-    bool enabled_;
-};
-
-/// @brief Time one Runtime-level call (comm, force flush) into its
-///        registered handle.
-template <typename Fn>
-inline void timed(TimerRegistry& reg, int handle, Fn&& fn) {
-    if (!reg.enabled() || handle < 0) {
-        fn();
-        return;
-    }
-    const auto t0 = std::chrono::steady_clock::now();
-    fn();
-    const auto t1 = std::chrono::steady_clock::now();
-    reg.record(handle, std::chrono::duration<double>(t1 - t0).count());
-}
-
-} // namespace
-
 void Runtime::flush_chunk_forces_() {
     if (chunk_forces_) // null in a moved-from Runtime
-        timed(device_.timing(), flush_handle_, [&] { chunk_forces_->flush(); });
+        timed(device_.profile(), flush_handle_,
+              [&] { chunk_forces_->flush(); });
 }
 
 void Runtime::comm_refresh_(int slot, int step) {
@@ -638,7 +631,7 @@ void Runtime::comm_refresh_(int slot, int step) {
         return;
     LaunchContext comm_ctx{context_, *frame_, slot, step,
                            /*forces_requested=*/true};
-    timed(device_.timing(), comm_handle_fwd_,
+    timed(device_.profile(), comm_handle_fwd_,
           [&] { comm->forward_comm(comm_ctx); });
 }
 
@@ -683,7 +676,7 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step) {
         md::wrap_owned(*frame_, owned_count(comm_ctx));
     apply_ghost_cutoff_();
     cpu::Comm* comm = context_.md.comm;
-    TimerRegistry& reg = device_.timing();
+    Profile& reg = device_.profile();
     if (comm && comm_contract_stale_) {
         // Recompile the wires off the current fold before the first exchange
         // that will use them; the ghost shell below is rebuilt from scratch.
@@ -731,7 +724,7 @@ void Runtime::comm_after_force_(int slot, BigInt step_idx) {
     cpu::Comm* comm = context_.md.comm;
     if (!comm)
         return;
-    TimerRegistry& reg = device_.timing();
+    Profile& reg = device_.profile();
     LaunchContext comm_ctx{context_, *frame_, slot, step_idx,
                            /*forces_requested=*/true};
     timed(reg, comm_handle_rev_, [&] { comm->reverse_comm(comm_ctx); });
@@ -744,7 +737,9 @@ void Runtime::setup_verlet_comm_(BigInt step_idx) {
     // forward_comm. Copyright (2003) Sandia Corporation. GPL-2.0-only.
     if (verlet_setup_done_)
         return;
-    SuspendTiming suspend_timing(device_.timing());
+    // Setup is outside the measured step loop: keep the level and the
+    // accumulated samples, including when initialization throws.
+    Profile::Suspension suspend_profile(device_.profile());
     context_.md.reneighbor = true;
     comm_rebuild_(ATV::slot_of(ATV::md::Phase::pre_exchange),
                   ATV::slot_of(ATV::md::Phase::pre_neighbor), step_idx);
@@ -827,7 +822,7 @@ void Runtime::step_verlet_(BigInt step_idx) {
         LaunchContext comm_ctx{context_, *frame_, ATV::slot_of(P::post_force),
                                step_idx,
                                /*forces_requested=*/true};
-        timed(device_.timing(), comm_handle_rev_,
+        timed(device_.profile(), comm_handle_rev_,
               [&] { comm->reverse_comm(comm_ctx); });
     }
     walk_slot_(ATV::slot_of(P::post_force), step_idx, true);
@@ -898,7 +893,9 @@ void Runtime::prepare_run(BigInt step_idx) {
     }
     if (!plan_ || plan_->kind != PhaseKind::MD || forces_ready_)
         return;
-    SuspendTiming suspend_timing(device_.timing());
+    // Setup is outside the measured step loop: keep the level and the
+    // accumulated samples, including when initialization throws.
+    Profile::Suspension suspend_profile(device_.profile());
     // LAMMPS src/verlet.cpp::setup, a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
     // Copyright (2003) Sandia Corporation. GPL-2.0-only.
     const bool saved = context_.exec.initializing_forces;
@@ -963,7 +960,7 @@ void Runtime::prepare_run(BigInt step_idx) {
                 op.component->launch(ctx);
             else
                 op.component->initialize_forces(ctx);
-            frame_->end_resolution_window(op.component->name().c_str());
+            end_window_(op.component);
         }
         flush_chunk_forces_();
     };
@@ -1037,7 +1034,7 @@ void Runtime::output_pass_(BigInt step_idx, bool final) {
             component->final_output(ctx);
         else
             component->setup_output(ctx);
-        frame_->end_resolution_window(component->name().c_str());
+        end_window_(component);
     }
     flush_chunk_forces_();
 }
@@ -1073,8 +1070,9 @@ void Runtime::step(BigInt step_idx) {
     capture_->check();
     EvaluationTransaction::Scope history(evaluation_history_);
     prepare_run(step_idx);
-    TimerRegistry& timing_reg = device_.timing();
-    const bool timing = timing_reg.enabled();
+    Profile& profile = device_.profile();
+    profile.set_step(step_idx);
+    const bool timing = profile.level() >= ProfileLevel::components;
     const auto step_t0 = timing ? std::chrono::steady_clock::now()
                                 : std::chrono::steady_clock::time_point{};
     if (plan_ && plan_->kind == PhaseKind::MD && context_.md.respa)
@@ -1085,11 +1083,10 @@ void Runtime::step(BigInt step_idx) {
         step_linear_(step_idx);
     if (timing) {
         const auto step_t1 = std::chrono::steady_clock::now();
-        timing_reg.set_loop(
-            std::chrono::duration<double>(step_t1 - step_t0).count(),
-            static_cast<int>(frame_->nlocal()),
-            static_cast<int>(frame_->nghost()));
-        timing_reg.tick_step();
+        profile.set_loop(
+            std::chrono::duration<double>(step_t1 - step_t0).count(), 1,
+            static_cast<LocalInt>(frame_->nlocal()),
+            static_cast<LocalInt>(frame_->nghost()));
     }
     history.accept();
 }
@@ -1102,10 +1099,11 @@ void Runtime::step_stage(int slot, BigInt step_idx) {
     if (plan_->kind == PhaseKind::MD)
         throw std::logic_error("MD stages require the coordinated Verlet step");
     prepare_run(step_idx);
-    auto& timing = device_.timing();
-    const auto start = timing.enabled()
-                           ? std::chrono::steady_clock::now()
-                           : std::chrono::steady_clock::time_point{};
+    Profile& profile = device_.profile();
+    profile.set_step(step_idx);
+    const bool timing = profile.level() >= ProfileLevel::components;
+    const auto start = timing ? std::chrono::steady_clock::now()
+                              : std::chrono::steady_clock::time_point{};
     const bool physical = linear_force_slot(plan_->kind) >= 0;
     const bool force = is_linear_force_slot_(slot);
     if (force)
@@ -1116,26 +1114,23 @@ void Runtime::step_stage(int slot, BigInt step_idx) {
     if (force)
         comm_after_force_(slot, step_idx);
     const bool last = static_cast<std::size_t>(slot + 1) == plan_->slots.size();
-    if (timing.enabled()) {
-        timing.set_loop(std::chrono::duration<double>(
-                            std::chrono::steady_clock::now() - start)
-                            .count(),
-                        static_cast<int>(frame_->nlocal()),
-                        static_cast<int>(frame_->nghost()));
-        if (last)
-            timing.tick_step();
-    }
+    if (timing)
+        profile.set_loop(std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - start)
+                             .count(),
+                         last ? 1 : 0, static_cast<LocalInt>(frame_->nlocal()),
+                         static_cast<LocalInt>(frame_->nghost()));
 }
 
 // ── Nested plans ─────────────────────────────────────────────────────────────
 //
 // A sub-driver runs its own Plan on ITS PARENT'S runtime — this one. No second
 // runtime, no second Context, no rebuilt domain decomposition, no re-bound
-// frame. No timing: `op_handle_` is dense over the BOUND plan's slots, so
-// `step_plan` (and nested driver ops dispatched from `run_slot_`'s trial
-// replay, below) never index into it. Nested ops are deliberately untimed on
-// both replay paths — extending TimerRegistry to sparse nested handles is a
-// separate decision (deferred by esmm-contract-03-runslot-nested).
+// frame. No profiling of the nested ops: `op_handle_` is dense over the BOUND
+// plan's slots, so `step_plan` (and nested driver ops dispatched from
+// `run_slot_`'s trial replay, below) never index into it. The nested node is
+// timed as its parent's op; per-op nested-driver sites (key
+// `<parent>/<phase>/<child node>/...`) are a later profiler phase.
 //
 // ## Resolution windows on the replay paths
 //
@@ -1374,8 +1369,8 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx) {
     } restore_caller_window{*frame_, caller_window};
     frame_->restore_resolution_window(ResolutionWindow{});
     // Replay every binding of one phase on the current frame — used for
-    // line-search trial evaluations. Re-entrant: must not touch the timing
-    // registry (op_handle_ indices belong to the outer step) and must not
+    // line-search trial evaluations. Re-entrant: must not touch the profile
+    // sites (op_handle_ indices belong to the outer step) and must not
     // recurse. Frequency gating is bypassed: a trial is not a simulation step.
     // Nested driver ops dispatch exactly the way step_plan does, resolution
     // window and force-request veto included: this replay runs INSIDE the
@@ -1385,9 +1380,7 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx) {
     // trial inherits the enclosing phase's force policy, which for Minimize's
     // `force` phase is "yes": the search direction IS the gradient.
     // Nested ops are deliberately untimed on both replay paths (here and
-    // step_plan): op_handle_ indices belong to the bound outer plan — extending
-    // TimerRegistry to sparse nested handles is a separate decision (deferred
-    // by esmm-contract-03-runslot-nested).
+    // step_plan): op_handle_ indices belong to the bound outer plan.
     // Evaluate/Minimize force replay wraps `ctx.md.comm` the same way
     // `step_linear_` does (nflag XOR + reverse), otherwise a line-search
     // trial would see stale ghosts after the Plan lost CommBrick/Recv.
@@ -1418,7 +1411,7 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx) {
             } restore{*frame_, saved};
             frame_->begin_resolution_window(kResolveBudgetPerLaunch);
             op.component->launch(ctx);
-            frame_->end_resolution_window(op.component->name().c_str());
+            end_window_(op.component);
         }
     }
     flush_chunk_forces_();
@@ -1433,22 +1426,17 @@ void Runtime::run(int n_steps) {
     ATV_INFO("run complete");
 }
 
-std::vector<std::pair<std::string, std::size_t>>
-Runtime::collect_component_memory() const {
-    std::vector<std::pair<std::string, std::size_t>> out;
-    if (plan_) {
-        for (const auto* c : plan_->components()) {
-            const std::size_t b = c->memory_bytes();
-            if (b)
-                out.emplace_back(c->name(), b);
-        }
-    }
+ComponentMemory Runtime::collect_component_memory() const {
+    ComponentMemory out;
+    if (plan_)
+        for (const auto* c : plan_->components())
+            out.by_category[static_cast<std::size_t>(c->profile_category())] +=
+                c->memory_bytes();
     // Per-atom SoA + topology + tag map (the dominant "Atoms" bucket).
     if (frame_)
-        out.emplace_back("[atoms]", frame_->block("atoms").memory_bytes());
+        out.atoms = frame_->block("atoms").memory_bytes();
     // Domain-decomposition tag→local map + ghost-tag list (Comm bucket).
-    if (const std::size_t b = domain_.memory_bytes())
-        out.emplace_back("[domain]", b);
+    out.domain = domain_.memory_bytes();
     return out;
 }
 

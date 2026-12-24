@@ -1,21 +1,22 @@
 # NDDO complete force-call benchmark
 
 These harnesses time complete AM1, RM1, MNDO and PM3 force calls. None of them
-is registered with CTest. Their outputs are consistency checks, not oracle
-comparisons.
+is registered with CTest. The native timing lives in the `atv_perf` cases of
+`../nddo_forces.cu` (CUDA) and `../nddo_forces_cpu.cpp` (CPU), with shared
+systems and checks in `../nddo_water.h`; this directory keeps the two
+harnesses that stay separate.
 
 | Harness | Target / entry | Measures |
 | --- | --- | --- |
 | `count_allocations.cpp` | `bench_nddo_allocations` | C++ allocation counts for derivative primitives and complete CPU force calls |
 | `run.py` | Python script | CPU force calls through the Python/Frame boundary |
-| `run.cu` | `bench_nddo_forces` | Native CPU against CUDA force calls, including a resident Evaluate loop |
-| `analyze.py` | Python script | Paired-revision timing summary and full-process Nsight trace summary |
+| `../nddo_forces.cu` | `atv_perf` cases `semiempirical.nddo-forces.cold`, `.resident` | CUDA force calls against a CPU twin, and a resident Evaluate loop |
+| `../nddo_forces_cpu.cpp` | `atv_perf` cases `semiempirical.nddo-forces.cpu-cold`, `.cpu-warm` | Native CPU force calls |
 
 ## System and controls
 
-The default sizes are 3, 12, 24 and 48 atoms (1, 4, 8 and 16 distorted waters).
-Native CUDA also accepts an explicit 96-atom selection (32 waters), which is
-outside the default set.
+`--size` is the number of distorted waters (default 16, 48 atoms); the
+historical sizes are 1, 4, 8, 16 and 32 waters.
 
 - Water geometry: O `(0,0,0)`, H `(.96,0,0)`, H `(-.24,.93,.1)`, with 4 Å
   grid spacing and masses 15.999, 1.008 and 1.008.
@@ -24,9 +25,10 @@ outside the default set.
 - SCF: FP64, `max_iter=1000`, density tolerance `1e-10`, energy tolerance
   `1e-12 eV`. Both residuals must converge.
 
-Each run starts with five cold calls; each one constructs a fresh method and
-then calls `forces`. Each warm mode then starts a fresh method, runs five
-evaluations at the original geometry, and times 20 calls:
+A cold sample constructs a fresh method and calls `forces`. A warm or
+resident case starts one method, runs five evaluations at the original
+geometry per warm-up, and times `--steps` calls (default 20) per sample. The
+variant selects the method and the geometry mode (`am1-fixed`, `pm3-moving`):
 
 - **Fixed** mode keeps the coordinates.
 - **Moving** mode starts from the original geometry at step `s = repeat + 1`
@@ -37,9 +39,8 @@ evaluations at the original geometry, and times 20 calls:
 
   This is a prescribed sequence, not integrated BOMD throughput.
 
-Every call records iterations, E/HOF, charges and the complete flat Cartesian
-force vector. Run serially on reserved resources, with no competing builds or
-tests. Keep raw outputs under `build/` or outside the source tree.
+Run serially on reserved resources, with no competing builds or tests. Keep
+raw outputs under `build/` or outside the source tree.
 
 ## CPU allocation counts and Python boundary
 
@@ -76,125 +77,79 @@ changes costs.
 
 `run.py` times the full Python/Frame boundary, including conversion and
 force-return copies. It records the SHA256 of the loaded extension. Its peak
-RSS covers the whole Python process, not one method. Use `run.cu` for native
-CPU against CUDA latency.
+RSS covers the whole Python process, not one method. Use the `atv_perf` cases
+for native CPU and CUDA latency.
 
 ## Native CPU/CUDA force timing
 
-Build `bench_nddo_forces` with these options:
-
-- `ATV_BUILD_BENCHMARKS=ON`
-- `ATV_BUILD_SEMIEMPIRICAL=ON`
-- `ATV_BUILD_CUDA=ON`
-- `ATV_BUILD_EVALUATE=ON`
-- `ATV_CUDA_PREC_MODE=double`
-- `ATV_REAL_STORAGE=double`
-- `ATV_REAL_WORK=double`
-
-HF, PW and GPW are not needed.
+The CUDA cases need `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_CUDA`,
+`ATV_BUILD_EVALUATE` and FP64 (`ATV_CUDA_PREC_MODE=double`,
+`ATV_REAL_STORAGE=double`, `ATV_REAL_WORK=double`); the CPU cases need only
+`ATV_BUILD_SEMIEMPIRICAL`. All four require `--threads 1`.
 
 ```sh
-cmake --build "$BUILD" --target bench_nddo_forces
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ATV_LOG_LEVEL=off \
-  "$BUILD/bin/bench_nddo_forces" "$OUT/forces.json" all 0 20 0 all
+cmake --build "$BUILD" --target atv_perf
+python -m benchmarks perf run --build-dir "$BUILD" \
+  --case 'semiempirical.nddo-forces.*' --variant all --size 16 --out "$OUT"
 ```
 
-The arguments are
-`OUTPUT.json [am1|rm1|mndo|pm3|all] [waters:0|1|4|8|16|32] [warm:1..100] [profile:0|1] [fixed|moving|all]`.
-The defaults are `all 0 20 0 all`, and `waters=0` selects the four default
-sizes. A profiled run requires one method, one nonzero size and one geometry
-mode.
+| Case | Scope | One sample |
+| --- | --- | --- |
+| `semiempirical.nddo-forces.cold` | `warm_e2e` | fresh method, `forces()` with host publication of E, q and F |
+| `semiempirical.nddo-forces.resident` | `steady_loop` | `--steps` mounted Evaluate steps on one device Frame, ending in a checked stream synchronization; in moving mode a device component writes the geometry inside the step |
+| `semiempirical.nddo-forces.cpu-cold` | `warm_e2e` | as `cold`, on the CPU method |
+| `semiempirical.nddo-forces.cpu-warm` | `steady_loop` | `--steps` calls on one CPU method |
 
-The report has two timing scopes:
-
-- `host_frame_energy_charge_force` covers native CPU and CUDA cold and warm
-  series. Each sample includes completion and host publication of E, q and F.
-  The timer excludes Frame setup, edits, destruction and result copies into the
-  report. CUDA context initialization is recorded separately.
-- `resident_evaluate_force` uses a benchmark-only Evaluate author component.
-  It times complete mounted steps on one device Frame, and each sample ends
-  with a checked parent-stream synchronization. In moving mode, a device
-  component writes the geometry inside the timed step. The timer excludes
-  setup/build, the five warm-up steps, teardown and result downloads. Full
-  E, q and F are downloaded and validated only at the final point.
-
-`cudaMemGetInfo` gives whole-device free-memory snapshots. These are not peak
-allocations, and they don't show which code owns the memory.
+The resident timer excludes setup, the warm-up steps, teardown and result
+downloads; full E, q and F are downloaded and checked only after the last
+sample. `cudaMemGetInfo` snapshots become the metrics
+`device_free_{before,live,after}_bytes`: whole-device free memory at three
+labelled points, not peak allocations, and not attributable to an owner.
 
 ## Checks
 
-Standalone CPU and CUDA results are compared for every cold and warm call. The
-resident final results use the same gates:
+- **CPU twin** (CUDA cases): energy within `1e-6 eV`, maximum charge
+  difference within `1e-7 e`, maximum force component within `1e-5 eV/Å`.
+  The resident twin is computed at the final geometry of the loop.
+- **Oracle** (every case at `--size 1`, fixed geometry): OpenMOPAC 23.2.5
+  energy, charges and forces of the water monomer, the pins of
+  `regressions/semiempirical`.
 
-- energy within `1e-6 eV`;
-- maximum charge difference within `1e-7 e`;
-- maximum force-component difference within `1e-5 eV/Å`.
-
-CPU and CUDA iteration counts may differ. The process exits nonzero on a failed
-solve or comparison.
+A failed check makes the result `wrong_answer`: `perf compare` never forms a
+ratio for it. CPU cases at `--size` > 1 have no twin or oracle and are
+reported `unverified` (raw times, no ratio).
 
 ## Paired revision comparison
 
-Build before and after binaries from the same harness source. Run them
-serially on one allocation, with `all 0 20 0 all`, in this order:
-
-| Order | Binary | Output file |
-| --- | --- | --- |
-| 1 | before | `1-paired-before.json` |
-| 2 | after | `2-after.json` |
-| 3 | after | `3-after.json` |
-| 4 | before | `4-paired-before.json` |
-| 5 | before | `5-paired-before.json` |
-| 6 | after | `6-after.json` |
-
-Save all six files in `$PAIRED`, then summarize them:
+Build both revisions, then interleave them on one device:
 
 ```sh
-python benchmarks/perf/semiempirical/nddo_forces/analyze.py --paired "$PAIRED" \
-  > "$PAIRED/summary.json"
+python -m benchmarks perf ab --binary-a "$BEFORE/bin/atv_perf" \
+  --binary-b "$AFTER/bin/atv_perf" --case 'semiempirical.nddo-forces.*' \
+  --variant all --rounds 3 --out "$PAIRED"
 ```
 
-The analyzer checks that metadata, call counts and vectors match. It also
-checks that CUDA agrees with CPU within the stated tolerances. CPU outputs and
-iteration counts must exactly equal those of the first before round, so this
-mode applies only to changes that leave the CPU results unchanged. It reports each round's
-iteration sequence and medians, pooled timings and adjacent-pair ratios. A
-ratio alone can't separate a change in iteration count from a change in
-per-iteration cost.
+`perf ab` runs the rounds in ABBA order, pools the samples per side and writes
+`a/`, `b/` and `comparison.{json,md}`. Iteration counts are recorded as the
+`scf_iterations` metric: a ratio alone cannot separate a change in iteration
+count from a change in per-iteration cost.
 
 ## Full-process residency trace
 
-Keep ordinary timing in `forces.json` and collect traces in separate runs.
-Capture the whole process, including setup and natural exit. The benchmark's
-profiler markers delimit only the resident warm loop.
+The capture must cover the whole process: allocation lifetimes and the
+closing profiler marker require complete collection.
 
 ```sh
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ATV_LOG_LEVEL=off \
-  nsys profile --trace=cuda --sample=none --cuda-memory-usage=true \
-    --cuda-trace-all-apis=true --cuda-um-cpu-page-faults=true \
-    --cuda-um-gpu-page-faults=true \
-    --output="$RAW/am1-48-moving-full" \
-    "$BUILD/bin/bench_nddo_forces" "$RAW/am1-48-moving-full-profile.json" \
-    am1 16 20 1 moving
-nsys export --type=sqlite --output="$RAW/am1-48-moving-full.sqlite" \
-  "$RAW/am1-48-moving-full.nsys-rep"
-python benchmarks/perf/semiempirical/nddo_forces/analyze.py "$RAW" > "$RAW/summary.json"
+python -m benchmarks profile nsys --build-dir "$BUILD" \
+  --case semiempirical.nddo-forces.resident --variant am1-moving --size 16 \
+  --full-process --audit window --out "$RAW"
 ```
 
-`$RAW` must contain `forces.json`, `provenance.json`, `executable.sha256`,
-`CMakeCache.txt` and `numerical-sources.sha256`. Each `*-full.sqlite` needs
-its matching `*-full-profile.json` and `.nsys-rep`. A range-only capture
-doesn't work: allocation lifetimes and the closing marker require complete
-collection.
-
-`analyze.py` reuses the trace-window queries in `../nddo_energy/analyze.py` and
-adds:
-
-- memory-event accounting;
-- a check of profiled final results against the ordinary run;
-- hashes of every input.
-
-Logical GPU allocations are not the same as driver reservations or total VRAM
-use. Runtime and driver API views overlap, so don't sum them. CUDA traces don't
-record host `malloc`/`new`. Profiled timings include overhead and are excluded
-from latency summaries.
+`--audit window` (`benchmarks/framework/nsight.py`) checks the window from
+the return of `cudaProfilerStart` to the entry into `cudaProfilerStop`: one
+profiler interval, no failed runtime or driver API, no device activity
+crossing the window, a final successful synchronization, and it accounts
+logical GPU memory events. Logical GPU allocations are not driver reservations
+or total VRAM use. Runtime and driver API views overlap, so don't sum them.
+CUDA traces don't record host `malloc`/`new`. Profiled timings include
+overhead and are never compared.

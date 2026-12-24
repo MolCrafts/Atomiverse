@@ -36,14 +36,13 @@
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
-#include <map>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/timer.h"
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -212,12 +211,20 @@ struct Buckets {
            other = 0;
 };
 
-Buckets bucket(const TimerRegistry& reg) {
+Buckets bucket(const Profile& profile) {
     Buckets b;
-    std::map<std::string, double> unknown;
-    for (std::size_t i = 0; i < reg.keys().size(); ++i) {
-        const std::string& name = reg.keys()[i].component;
-        const double s = reg.per_component()[i].total_s;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const auto site = static_cast<SiteId>(i);
+        const ProfileKey key = profile.key(site);
+        const double s = profile.stat(site).total_s;
+        if (profile.is_scope(site)) {
+            // The thermostat runs inside gear_pc's launches.
+            if (key.scope == "gear_pc/gauss"
+                || key.scope == "gear_pc/curvature")
+                b.thermostat += s;
+            continue;
+        }
+        const std::string& name = key.component;
         if (name == "born" || name == "coul/long")
             b.pair += s;
         else if (name == "ewald")
@@ -228,12 +235,6 @@ Buckets bucket(const TimerRegistry& reg) {
             b.neigh += s;
         else
             b.other += s;
-    }
-    // The thermostat runs inside gear_pc's launches.
-    for (const char* key : {"gear_pc/gauss", "gear_pc/curvature"}) {
-        const auto it = reg.scoped().find(key);
-        if (it != reg.scoped().end())
-            b.thermostat += it->second.total_s;
     }
     b.integrate -= b.thermostat;
     return b;
@@ -292,20 +293,20 @@ int main(int argc, char** argv) {
                 cpu::md::ConfigurationalThermostat{sp.temperature, 100.0}});
         if (threads > 0)
             sim.set_threads(threads);
-        sim.enable_timing(true);
         sim.build();
         sim.run(frame, warm);
-        sim.reset_timing();
+        // A fresh measurement after the warm-up; scopes split the thermostat
+        // out of gear_pc.
+        sim.enable_profiling(ProfileLevel::scopes);
         const auto t0 = std::chrono::steady_clock::now();
         sim.run(frame, steps);
         const double wall_s =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                 .count();
 
-        const TimerRegistry& reg = *sim.timing();
-        const Buckets b = bucket(reg);
+        const Buckets b = bucket(sim.profile());
         const double to_ms = 1e3 / steps;
-        const double loop_ms = reg.loop_seconds() * to_ms;
+        const double loop_ms = sim.profile().loop_seconds() * to_ms;
         std::printf("bench_nacl_ewald: %d ions, state=%s L=%.4f A T=%.0f K "
                     "dt=%g fs, thermostat=%s, setting=%s rc=%.4f A "
                     "alpha=%.6f 1/A "

@@ -17,3 +17,9 @@ TEST(Potential, ProvidesEnergyIsTrue) {
 TEST(Potential, ProvidesForceIsTrue) {
     EXPECT_TRUE(ProbeStub<ATV::cpu::Potential>{}.provides_force());
 }
+
+TEST(Potential, ProfileCategoryIsPair) {
+    EXPECT_EQ(atv_test::component::ProbeStub<ATV::cpu::Potential>{}
+                  .profile_category(),
+              ATV::ProfileCategory::pair);
+}

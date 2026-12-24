@@ -6,7 +6,6 @@
 
 #include "atomiverse/core/plan.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cuda/device/timer.h"
 #include "atomiverse/cuda/driver/driver_node.h"
 #include <memory>
 #include <string>
@@ -15,6 +14,7 @@
 #include "atomiverse/core/backend_traits.h"
 #include "atomiverse/core/device.h"
 #include "atomiverse/cuda/component/component.cuh"
+#include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 
 namespace ATV {
@@ -26,11 +26,12 @@ struct backend_traits<cuda::device_tag> {
     using backend_type = cuda::Backend;
     using frame_type = cpu::Frame;
     using driver_node_type = cuda::DriverNode;
-    using timer_type = cuda::Timer;
-    static constexpr bool has_device_timing = true;
+    /// Serialized `backend` and `clock` of this backend's profiles.
+    static constexpr const char* profile_backend = "cuda";
+    static constexpr const char* profile_clock = "cuda_event";
 
     static void run(backend_type& backend, frame_type& frame,
-                    const Plan<component_type>& plan, timer_type* timer,
+                    const Plan<component_type>& plan,
                     const units::UnitSystem& units, int steps) {
         if (!ATV::units::has_frame_units(frame))
             ATV::units::annotate(frame, units.name());
@@ -38,8 +39,6 @@ struct backend_traits<cuda::device_tag> {
             ATV::units::require_frame_units(frame, units.style);
         backend.init();
         backend.context().units = ATV::units::for_frame(units, frame);
-        if (timer)
-            backend.set_timer(timer);
         backend.load(plan);
         backend.materialize(frame);
         backend.build_components();
@@ -69,6 +68,13 @@ struct backend_traits<cuda::device_tag> {
             int budget = 0;
 
             std::string name() const override { return "nested_driver"; }
+            ProfileCategory profile_category() const override {
+                // An electronic loop (SCF) nested as a force provider is the
+                // Electronic section; any other nested loop is Other.
+                if constexpr (std::is_base_of_v<cuda::HF, Node>)
+                    return ProfileCategory::electronic;
+                return ProfileCategory::other;
+            }
             bool provides_energy() const override {
                 return backend_traits::node_outputs(*node).first;
             }

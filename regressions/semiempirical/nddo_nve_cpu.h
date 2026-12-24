@@ -158,7 +158,7 @@ Trace run_cpu(const Pin& water, double dt) {
                 label.c_str(), chunk * kSamples);
     {
         cpu::md::MD md;
-        md.enable_timing(false);
+        md.enable_profiling(ATV::ProfileLevel::off);
         md.set_integrator(cpu::md::VelocityVerlet{dt});
         md.on(ATV::md::Phase::force).add_ref(method);
         md.build();

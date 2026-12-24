@@ -127,7 +127,7 @@ bool run_leg(const char* name, bool multi_k, bool linearized, LegResult& out) {
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.set_evaluator_ref(eval);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     // Prime lifecycle BEFORE seed (GPWEvaluator::build resets XL histories).
     if (sim.run(frame, 0) != 0) {

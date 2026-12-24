@@ -31,6 +31,7 @@ namespace cuda {
 struct PairList;
 class Backend;
 class CaptureBuffer;
+class EventRing;
 
 /// @brief Classical force-pipeline services (publishers: `NeighborList`,
 ///        `PairLJCut::build`, the multi-GPU comm layer). Mirrors
@@ -161,6 +162,13 @@ struct Context {
     units::UnitSystem units = units::UnitSystem::lj();
     void* defer_stream =
         nullptr; ///< Secondary stream for deferrable operations.
+
+    /// @brief The backend's profiling handle (owned by the Backend): what
+    ///        `ATV_PROFILE_SCOPE(ctx, "...")` brackets on (`ctx.stream` of the
+    ///        launch in flight, `cuda/device/event_ring.cuh`), and the device
+    ///        counter block (`EventRing::counter`). Records nothing below
+    ///        `ProfileLevel::scopes`; null outside a backend.
+    EventRing* profile = nullptr;
 
     /// @brief The **active loop node's** status and metrics.
     ///

@@ -9,18 +9,24 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <chrono>
 #include <cstdint>
 #include <map>
+#include <memory>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/plan.h"
+#include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cuda/asynchronous/capture_buffer.cuh"
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
-#include "atomiverse/cuda/device/timer.h"
+#include "atomiverse/cuda/device/nvtx.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
 namespace ATV {
@@ -48,9 +54,22 @@ class Backend {
     /// @brief Create CUDA streams and populate Runtime.
     void init();
 
-    /// @brief Attach an external Timer for GPU profiling.
-    /// @param t Non-owning pointer to a Timer (lifetime managed by Driver).
-    void set_timer(Timer* t) { timer_ = t; }
+    /// @brief Select what runs record into this backend's profile.
+    ///
+    /// Clears the recorded samples (sites stay). At `components` and above
+    /// every launch is bracketed by events of the backend's `EventRing`:
+    /// eager launches by plain records, graph replays by the event-record
+    /// nodes of their segment (graphs stay on); `scopes` adds the
+    /// `ATV_PROFILE_SCOPE` regions. Intervals are harvested without host
+    /// waits; the loop wall and step count are closed at `retrieve()`.
+    /// `ProfileLevel::off` (the CUDA default) records nothing and captures
+    /// graphs without event nodes.
+    /// @param level What to record.
+    void enable_profiling(ProfileLevel level);
+
+    /// @brief The rank-local profile of the runs since `enable_profiling`.
+    /// @return The profile (complete after `retrieve()`).
+    const Profile& profile() const { return profile_; }
 
     /// @brief Bind a compiled Plan for execution.
     /// @param plan Plan to execute (non-owning reference, must outlive Backend usage).
@@ -81,7 +100,9 @@ class Backend {
     /// @throws std::invalid_argument If the range is outside the loaded plan.
     void execute_phases(BigInt step_idx, int first_phase, int end_phase);
     /// Dispatch a child schedule using the same lifecycle, requests and streams.
-    /// Nested dispatch is included in its parent's timer entry, not timed twice.
+    /// A nested plan's launches get sites of their own node
+    /// (`<child node>/<phase>/<component>`), inside the parent launch's
+    /// interval.
     void execute_phases(const Plan<Component>& plan, BigInt step_idx,
                         int first_phase, int end_phase);
 
@@ -200,11 +221,13 @@ class Backend {
     void walk_end_(BigInt step_idx);
     void flush_segment_(BigInt step_idx);
     void run_builtin_(Builtin builtin, int level, cudaStream_t stream);
-    /// One eager launch with the timer bracket of `execute_phases`.
+    /// One eager launch, bracketed in the ring and an NVTX range of `site`.
     void launch_eager_(const Operation<Component>& op, LaunchContext& ctx,
-                       bool timed);
+                       SiteId site);
+    /// One captured launch of a segment entry (event nodes + NVTX range).
+    void launch_captured_(Component& component, LaunchContext& ctx, SiteId site,
+                          cudaStream_t stream);
     bool walk_graphed_ = false;
-    bool walk_timed_ = false;
     std::size_t walk_ordinal_ = 0;
 
     // ── rRESPA (LAMMPS src/respa.cpp), single GPU ──
@@ -227,24 +250,33 @@ class Backend {
     void forget_graphs_() noexcept;
     long long* device_step_ = nullptr; ///< context_.device_step storage.
     BigInt device_step_next_ = -1;     ///< Value the device copy holds next.
+    /// The instances of one segment and, while profiling, the event-record
+    /// nodes each instance carries.
+    struct StepGraph {
+        GraphRing ring;
+        std::array<GraphBrackets, GraphRing::kDepth> brackets;
+    };
     /// Step graphs keyed by the ordered (component, epoch, phase, flags)
     /// segment.
-    std::map<std::vector<std::uintptr_t>, GraphRing> step_graphs_;
+    std::map<std::vector<std::uintptr_t>, StepGraph> step_graphs_;
+    /// Arm the next instance's event nodes and launch it.
+    void launch_step_graph_(StepGraph& graph, cudaStream_t stream);
     /// One captured launch of a segment.
     struct SegmentEntry {
         Component* component; ///< Null: `builtin`.
         int phase;
         bool forces, energy, stress, box;
         Builtin builtin = Builtin::none;
-        int level = -1; ///< rRESPA level of the launch or builtin.
-        int iloop = -1; ///< rRESPA pass of the launch.
+        int level = -1;        ///< rRESPA level of the launch or builtin.
+        int iloop = -1;        ///< rRESPA pass of the launch.
+        SiteId site = kNoSite; ///< Profile site of the launch.
     };
-    /// The ring a segment ordinal of the step resolved to last time, with
+    /// The graph a segment ordinal of the step resolved to last time, with
     /// the key it resolved: a steady step re-resolves every segment by one
     /// key comparison, with no allocation and no map lookup.
     struct SegmentMemo {
         std::vector<std::uintptr_t> key;
-        GraphRing* ring = nullptr;
+        StepGraph* graph = nullptr;
     };
     std::vector<SegmentEntry> segment_;       ///< Reused per step.
     std::vector<std::uintptr_t> segment_key_; ///< Reused per segment.
@@ -282,8 +314,37 @@ class Backend {
     CaptureBuffer capture_;
     cuda::Frame frame_{}; ///< Device-resident system state + host metadata.
     const Plan<Component>* plan_ =
-        nullptr;             ///< Non-owning pointer to compiled Plan.
-    Timer* timer_ = nullptr; ///< Non-owning pointer to optional Timer.
+        nullptr; ///< Non-owning pointer to compiled Plan.
+    Profile profile_{"cuda", "cuda_event"}; ///< This backend's profile.
+    /// Event pairs, NVTX site messages and device counters of the profile;
+    /// events exist while the level is at least `components`.
+    EventRing ring_;
+    /// Profile sites of one dispatched plan, per slot and op, with the
+    /// component each was registered for (a mismatch re-registers the slot:
+    /// a nested plan gained a mount, or a new plan reuses the address).
+    struct PlanSites {
+        const Plan<Component>* plan = nullptr;
+        std::vector<std::vector<std::pair<const Component*, SiteId>>> slots;
+    };
+    /// Heap-held: a nested dispatch may register its plan while the parent's
+    /// walk holds a reference to its own entry.
+    std::vector<std::unique_ptr<PlanSites>> plan_sites_;
+    /// The sites of `plan` (registered on its first dispatch).
+    PlanSites& sites_for_(const Plan<Component>& plan);
+    /// The site of op `o` of `slot` in `plan`.
+    SiteId site_of_(PlanSites& sites, const Plan<Component>& plan, int slot,
+                    std::size_t o);
+    /// NVTX messages of the loaded node: `<node>/run`, `/build`,
+    /// `/retrieve`, `/step`.
+    nvtx::String nvtx_run_{}, nvtx_build_{}, nvtx_retrieve_{}, nvtx_step_{};
+    nvtx::RangeId run_range_{};
+    /// Host wall clock of the open loop (first step → retrieve).
+    std::chrono::steady_clock::time_point loop_t0_{};
+    bool loop_open_ = false;
+    BigInt loop_steps_ = 0;
+    /// Close the open loop: its NVTX range, and the loop wall and step count
+    /// into the profile (after the retrieve sync).
+    void close_profiled_loop_();
 };
 
 } // namespace cuda

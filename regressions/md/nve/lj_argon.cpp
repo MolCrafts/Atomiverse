@@ -76,7 +76,8 @@ int run() {
     sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_observer(cpu::md::InitVelocity{temperature, /*seed=*/12345u});
-    sim.enable_timing(false); // this is a correctness check, not a benchmark
+    sim.enable_profiling(
+        ATV::ProfileLevel::off); // this is a correctness check, not a benchmark
     sim.build();
 
     // One step to populate the energies, then take E0 as the reference.

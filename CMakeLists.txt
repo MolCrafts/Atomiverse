@@ -247,6 +247,7 @@ set(ATOMIVERSE_SRCS
     src/core/lj_type_table.cpp
     src/core/periodic_torsion.cpp
     src/core/pppm_accuracy.cpp
+    src/core/profile.cpp
     src/core/real_harmonics.cpp
     src/core/thermo_style.cpp
     # Backend-agnostic longrange operator math (Ewald/PME headers are
@@ -279,7 +280,7 @@ set(ATOMIVERSE_SRCS
     src/cpu/io/lammps_coeffs.cpp
     # molpy-backed IO / ANALYSIS / exchange — gated below (ATV_BUILD_*)
     src/cpu/record/thermo.cpp
-    src/cpu/record/timing_report.cpp
+    src/cpu/record/profile_report.cpp
     # CPU runtime infrastructure (Runtime + composed sub-runtimes)
     src/cpu/frame/frame.cpp
     src/cpu/units/frame.cpp
@@ -594,7 +595,7 @@ if(ATV_BUILD_GPU)
         src/cuda/asynchronous/capture_buffer.cu
         src/cuda/frame/transfer.cu
         src/cuda/units/electronic_frame.cu
-        src/cuda/device/timer.cu
+        src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
     )
@@ -1314,7 +1315,10 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
-    target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver)
+    # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
+    # directory and loads its tool with dlopen.
+    target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver
+        ${CMAKE_DL_LIBS})
     set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
 elseif(ATV_BUILD_HIP)

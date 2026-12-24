@@ -34,6 +34,7 @@
 #   ATV_BLAS_FLAVOUR OpenBLAS flavour: pthread | sequential | openmp | module
 #                    (default: pthread when ATV_CMAKE_FLAGS builds the Python
 #                    extension, else the module's OpenMP install)
+#   ATV_CUDA_ARCHITECTURES  CMAKE_CUDA_ARCHITECTURES (default: 90, the GH200)
 #   ATV_CUDA_ROOT    CUDA toolkit (default: the GH200 manual 13.2.1 install;
 #                    the module's 13.0 toolkit is not used)
 
@@ -112,7 +113,7 @@ BUILD="${ATV_BUILD_DIR:-build-gpu-job}"
 # shellcheck disable=SC2086
 cmake -B "${BUILD}" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CUDA_ARCHITECTURES=90 \
+  -DCMAKE_CUDA_ARCHITECTURES="${ATV_CUDA_ARCHITECTURES:-90}" \
   -DCMAKE_CUDA_COMPILER="${ATV_CUDA_ROOT}/bin/nvcc" \
   -DCUDAToolkit_ROOT="${ATV_CUDA_ROOT}" \
   -DATV_BUILD_CUDA=ON \

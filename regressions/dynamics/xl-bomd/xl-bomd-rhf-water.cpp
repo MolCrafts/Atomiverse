@@ -129,7 +129,7 @@ int run() {
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     // Borrow (add_ref) so the SCF diagnostics stay readable after the run.
     sim.set_evaluator_ref(xl);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     if (sim.run(frame, 0) != 0 || xl.method().xl_advances() != 0) {
         std::printf("FAIL: force initialization advanced XL history\n");
@@ -197,7 +197,7 @@ int run() {
     cpu::md::MD sim_b;
     sim_b.set_integrator(cpu::md::VelocityVerlet{dt});
     sim_b.set_evaluator_ref(reuse);
-    sim_b.enable_timing(false);
+    sim_b.enable_profiling(ATV::ProfileLevel::off);
     sim_b.build();
 
     std::vector<int> reuse_iters;

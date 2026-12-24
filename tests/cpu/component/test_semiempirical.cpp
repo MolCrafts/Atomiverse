@@ -17,3 +17,9 @@ TEST(Semiempirical, ProvidesEnergyIsTrue) {
 TEST(Semiempirical, ProvidesForceIsTrue) {
     EXPECT_TRUE(ProbeStub<ATV::cpu::Semiempirical>{}.provides_force());
 }
+
+TEST(Semiempirical, ProfileCategoryIsElectronic) {
+    EXPECT_EQ(atv_test::component::ProbeStub<ATV::cpu::Semiempirical>{}
+                  .profile_category(),
+              ATV::ProfileCategory::electronic);
+}

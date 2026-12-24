@@ -17,3 +17,9 @@ TEST(PathCoupling, ProvidesEnergyIsTrue) {
 TEST(PathCoupling, ProvidesForceIsTrue) {
     EXPECT_TRUE(ProbeStub<ATV::cpu::PathCoupling>{}.provides_force());
 }
+
+TEST(PathCoupling, ProfileCategoryIsModify) {
+    EXPECT_EQ(atv_test::component::ProbeStub<ATV::cpu::PathCoupling>{}
+                  .profile_category(),
+              ATV::ProfileCategory::modify);
+}

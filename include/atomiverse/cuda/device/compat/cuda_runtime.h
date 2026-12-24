@@ -24,6 +24,8 @@
 #define cudaEventElapsedTime hipEventElapsedTime
 #define cudaEventQuery hipEventQuery
 #define cudaEventRecord hipEventRecord
+#define cudaEventRecordExternal hipEventRecordExternal
+#define cudaEventRecordWithFlags hipEventRecordWithFlags
 #define cudaEventSynchronize hipEventSynchronize
 #define cudaEvent_t hipEvent_t
 #define cudaFree hipFree
@@ -40,11 +42,17 @@
 #define cudaGraphAddChildGraphNode hipGraphAddChildGraphNode
 #define cudaGraphCreate hipGraphCreate
 #define cudaGraphDestroy hipGraphDestroy
+#define cudaGraphEventRecordNodeGetEvent hipGraphEventRecordNodeGetEvent
+#define cudaGraphExecEventRecordNodeSetEvent hipGraphExecEventRecordNodeSetEvent
 #define cudaGraphExecDestroy hipGraphExecDestroy
 #define cudaGraphExec_t hipGraphExec_t
+#define cudaGraphGetNodes hipGraphGetNodes
 #define cudaGraphGetRootNodes hipGraphGetRootNodes
 #define cudaGraphInstantiate hipGraphInstantiateWithFlags
 #define cudaGraphLaunch hipGraphLaunch
+#define cudaGraphNodeGetType hipGraphNodeGetType
+#define cudaGraphNodeType hipGraphNodeType
+#define cudaGraphNodeTypeEventRecord hipGraphNodeTypeEventRecord
 #define cudaGraphNode_t hipGraphNode_t
 #define cudaGraph_t hipGraph_t
 #define cudaHostAlloc hipHostMalloc

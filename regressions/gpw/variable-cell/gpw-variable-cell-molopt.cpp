@@ -101,7 +101,7 @@ int run() {
                                            /*x*/ true, /*y*/ false,
                                            /*z*/ false});
     opt.on(minimizer::Phase::force).add_ref(eval);
-    opt.enable_timing(false);
+    opt.enable_profiling(ATV::ProfileLevel::off);
     opt.build();
     opt.run(frame, 6);
 

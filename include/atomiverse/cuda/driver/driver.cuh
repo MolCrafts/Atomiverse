@@ -388,8 +388,6 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         this->units_bound_ = true;
         prepare_clocks_(this->backend_->context().units);
         this->backend_->capture().set_budget(this->capture_buffer_bytes_);
-        if (this->timer_)
-            this->backend_->set_timer(this->timer_.get());
         this->backend_->load(this->plan_);
         this->backend_->materialize(frame);
         // Point the Context at THIS loop's status + metrics. The loop owns them; the
@@ -844,6 +842,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         }
         this->plan_ = builder.build(ATV::slot_count<PhaseEnum>());
         this->plan_.kind = kind_of(PhaseEnum{});
+        this->plan_.phase_names = phase_names(PhaseEnum{});
         this->plan_.lifecycle_only.assign(criteria_.begin(), criteria_.end());
         if (this->backend_ && !borrowed_backend_)
             this->backend_->load(this->plan());

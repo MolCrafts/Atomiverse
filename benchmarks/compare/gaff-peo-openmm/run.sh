@@ -41,7 +41,7 @@ for case in "${cases[@]}"; do
         --out "$out" --replicate "$rep" ${skew:+--skew} \
         --precision "${PRECISION:-double}" \
         --steps "${STEPS:-100}" --warmup 10 --budget 10
-    ATV_BENCH_TIMING=1 timeout 10s "$ATV" \
-        "$out/input.txt" "$out/profile-forces.txt" 50 10 all 1 \
+    timeout 10s "$ATV" \
+        "$out/input.txt" "$out/profile-forces.txt" 50 10 all 1 0 1 \
         > "$out/profile.log"
 done

@@ -68,7 +68,7 @@ int run() {
         eval.on(evaluate::Phase::evaluate)
             .add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"},
                           cutoff});
-        eval.enable_timing(false);
+        eval.enable_profiling(ATV::ProfileLevel::off);
         eval.build();
         eval.run(frame);
 

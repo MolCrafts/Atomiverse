@@ -24,6 +24,11 @@ inline BigInt loop_output_step(const LaunchContext& ctx) {
 /// @brief Writes outside the process (files, logs, …).
 class Recorder : public Component {
   public:
+    /// @brief Kind default: I/O reports under Output.
+    /// @return `ProfileCategory::output`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::output;
+    }
     Role role() const override {
         return RoleFlag::FrameImmutable | RoleFlag::Deferred
                | RoleFlag::ExternalIO;

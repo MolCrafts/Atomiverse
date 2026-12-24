@@ -75,7 +75,7 @@ int run() {
 
     cpu::Evaluate driver;
     driver.on(evaluate::Phase::evaluate).add_ref(eval);
-    driver.enable_timing(false);
+    driver.enable_profiling(ATV::ProfileLevel::off);
     driver.build();
     driver.run(frame);
 

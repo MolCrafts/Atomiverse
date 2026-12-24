@@ -92,6 +92,11 @@ class ZeroMomentum : public cpu::Component {
 /// launch().
 class InitVelocity : public cpu::Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     bool supports_input_changes(InputChange) const override { return true; }
     /// @param temperature Target temperature [K].
     /// @param seed Random number generator seed.

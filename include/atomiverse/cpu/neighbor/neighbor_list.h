@@ -80,6 +80,11 @@ namespace md {
 template <typename Strategy = CellList>
 class NeighborList : public cpu::Component, public cpu::NeighborProvider {
   public:
+    /// @brief Neighbor-list builds report under Neigh.
+    /// @return `ProfileCategory::neigh`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::neigh;
+    }
     Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
 
     /// @param cutoff Interaction cutoff [Angstrom].

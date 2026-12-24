@@ -70,7 +70,7 @@ int run() {
     PW& pwe = cfg;
     cpu::Evaluate eval;
     eval.on(evaluate::Phase::evaluate).add_ref(pwe);
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(frame);
     if (!std::isfinite(frame.meta.get(kEnergy))) {

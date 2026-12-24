@@ -92,7 +92,7 @@ int run() {
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_evaluator_ref(eval);
     sim.set_observer(cpu::md::CpmdConserved{});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     // Setup: cold SCF seed + BO force evaluation (Te still 0).

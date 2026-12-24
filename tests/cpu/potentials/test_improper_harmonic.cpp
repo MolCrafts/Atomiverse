@@ -119,3 +119,8 @@ TEST(ImproperHarmonic, LaunchForceMatchesEnergyGradient) {
         "cpu::ImproperHarmonic",
         [] { return cpu::ImproperHarmonic({0.3}, {0.0}); }, 1e-6);
 }
+
+TEST(ImproperHarmonic, ProfileCategoryIsBond) {
+    EXPECT_EQ(cpu::ImproperHarmonic({1.0}, {0.0}).profile_category(),
+              ProfileCategory::bond);
+}

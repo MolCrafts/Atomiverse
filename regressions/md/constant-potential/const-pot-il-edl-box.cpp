@@ -267,7 +267,7 @@ int run() {
     sim.set_observer_ref(qobs);
     sim.set_observer_ref(psi);
     sim.set_observer_ref(rho);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     constexpr int kSteps = 600;

@@ -16,7 +16,6 @@
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
-#include "atomiverse/cpu/driver/step_timing.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/ewald.h"
@@ -70,11 +69,9 @@ Exact exact(double r2, double alpha) {
 
 // ── Name, cutoffs, ghost contract ─────────────────────────────────────────
 
-TEST(PairLJCutCoulLong, NameIsClassifiedAsPairStyle) {
+TEST(PairLJCutCoulLong, NameIsLammpsStyle) {
     cpu::PairLJCutCoulLong p({{{0, 0, 0.01, 3.0}}, 0.25, 8.0});
     EXPECT_EQ(p.name(), "lj/cut/coul/long");
-    EXPECT_EQ(cpu::md::StepTiming::classify(p.name()),
-              cpu::md::StepTiming::Pair);
 }
 
 TEST(PairLJCutCoulLong, PairCutoffReportsLargestPairCutoffNotCoulombCutoff) {

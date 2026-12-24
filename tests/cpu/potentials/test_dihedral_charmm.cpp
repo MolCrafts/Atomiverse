@@ -130,3 +130,8 @@ TEST(DihedralCharmm, LaunchForceMatchesEnergyGradient) {
         [] { return cpu::DihedralCharmm({0.15}, {1}, {3.141592653589793}); },
         1e-6);
 }
+
+TEST(DihedralCharmm, ProfileCategoryIsBond) {
+    EXPECT_EQ(cpu::DihedralCharmm({0.2}, {2}, {0.0}).profile_category(),
+              ProfileCategory::bond);
+}
