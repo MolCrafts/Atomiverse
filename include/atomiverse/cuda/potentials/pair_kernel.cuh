@@ -32,14 +32,6 @@ namespace ATV::cuda::tile {
 
 using Contribution = potentials::PairContribution<force_t>;
 
-/// @brief Radial derivatives of one pair energy U(r) for the curvature
-///        (configurational-temperature) walk: `d1` = U′ [eV/Å], `d2` = U″
-///        [eV/Å²], `lap` = U″ + 2U′/r [eV/Å²] and `dlap` = d(lap)/dr
-///        [eV/Å³]. The CUDA twin of `cpu::RadialCurvature`.
-struct RadialCurvature {
-    force_t d1, d2, lap, dlap;
-};
-
 /// One resolved (type_i, type_j) record of `LJTypeTable` in force_t
 /// (LAMMPS lj1..lj4, cut_ljsq, offset; the ATV r^-4 constants).
 struct TypedPairCoeff {
@@ -167,26 +159,16 @@ struct Coulomb {
             return {0, 0};
         return kernel.raw(r2, a.q, b.q);
     }
-    /// @brief Derivatives of q_i q_j k_e erfc(αr)/r (`cpu::CoulLong::
-    ///        add_curvature`): with c = 2α/√π and e = exp(−α²r²),
-    ///        ∇²U = 2α²c·e and its radial derivative −4α⁴c·r·e.
-    __device__ RadialCurvature curvature(force_t r2, Param a, Param b) const {
+    /// @brief Laplacian of q_i q_j k_e erfc(αr)/r (`cpu::CoulLong::
+    ///        add_curvature`): with c = 2α/√π, ∇²U = 2α²c·exp(−α²r²)
+    ///        [eV/Å²].
+    __device__ force_t laplacian(force_t r2, Param a, Param b) const {
         if (masked && !(r2 < force_t(kernel.cutoff_sq)))
-            return {0, 0, 0, 0};
+            return 0;
         const force_t alpha = force_t(kernel.alpha);
         const force_t c = force_t(potentials::CoulKernel::kEwaldF) * alpha;
         const force_t qq = force_t(kernel.qqr2e) * a.q * b.q;
-        const force_t r = sqrt(r2), inv_r = force_t(1) / r;
-        const force_t e = exp(-alpha * alpha * r2);
-        const force_t erfc_r = erfc(alpha * r);
-        const force_t ce = c * e;
-        const force_t g1 = -erfc_r * inv_r * inv_r - ce * inv_r;
-        const force_t g2 = force_t(2) * erfc_r * inv_r * inv_r * inv_r
-                           + force_t(2) * ce * inv_r * inv_r
-                           + force_t(2) * alpha * alpha * ce;
-        const force_t a2 = alpha * alpha;
-        return {qq * g1, qq * g2, qq * force_t(2) * a2 * ce,
-                -qq * force_t(4) * a2 * a2 * ce * r};
+        return qq * force_t(2) * alpha * alpha * c * exp(-alpha * alpha * r2);
     }
 };
 
@@ -229,13 +211,13 @@ struct TypedBorn {
                     + force_t(8) * D * inv_r8 * inv_r2,
                 ae - C * inv_r6 + D * inv_r8 - __ldg(&c->offset)};
     }
-    /// @brief U′ = −(A/ρ)e + 6C/r⁷ − 8D/r⁹, U″ = (A/ρ²)e − 42C/r⁸ + 72D/r¹⁰,
-    ///        U‴ = −(A/ρ³)e + 336C/r⁹ − 720D/r¹¹ (`cpu::PairBorn::
-    ///        add_curvature`).
-    __device__ RadialCurvature curvature(force_t r2, Param a, Param b) const {
+    /// @brief ∇²U = U″ + 2U′/r with U′ = −(A/ρ)e + 6C/r⁷ − 8D/r⁹ and
+    ///        U″ = (A/ρ²)e − 42C/r⁸ + 72D/r¹⁰ (`cpu::PairBorn::add_curvature`)
+    ///        [eV/Å²].
+    __device__ force_t laplacian(force_t r2, Param a, Param b) const {
         const BornPairCoeff* c = coeff(a, b);
         if (!__ldg(&c->set))
-            return {0, 0, 0, 0};
+            return 0;
         const force_t r = sqrt(r2), inv_r = force_t(1) / r;
         const force_t inv_r2 = inv_r * inv_r;
         const force_t inv_r6 = inv_r2 * inv_r2 * inv_r2;
@@ -247,10 +229,7 @@ struct TypedBorn {
                            - force_t(8) * D * inv_r8 * inv_r;
         const force_t d2 = ae * k * k - force_t(42) * C * inv_r8
                            + force_t(72) * D * inv_r8 * inv_r2;
-        const force_t d3 = -ae * k * k * k + force_t(336) * C * inv_r8 * inv_r
-                           - force_t(720) * D * inv_r8 * inv_r2 * inv_r;
-        return {d1, d2, d2 + force_t(2) * d1 * inv_r,
-                d3 + force_t(2) * d2 * inv_r - force_t(2) * d1 * inv_r2};
+        return d2 + force_t(2) * d1 * inv_r;
     }
 };
 

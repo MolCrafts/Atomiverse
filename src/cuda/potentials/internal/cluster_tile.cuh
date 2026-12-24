@@ -265,13 +265,11 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     adds.check(fault);
 }
 
-// The curvature walk of the same packed tiles (configurational
-// temperature, `cuda/component/curvature_protocol.cuh`): per pair, with
-// e = (r_i − r_j)/r and u = u_i − u_j, h = (U′/r) u + (U″ − U′/r)(e·u) e is
-// added to (Hu)_i and subtracted from (Hu)_j, ∇²U to both Laplacians and
-// 2 (∇²U)′ e to the Laplacian gradient of i (minus that of j), exactly
-// `cpu::md::add_pair_curvature`. Pair math runs in force_t; each lane sums
-// its I and J rows in FP64 and issues one atomic per row and field.
+// The Laplacian walk of the same packed tiles (configurational temperature,
+// `cuda/component/curvature_protocol.cuh`): per pair, ∇²U is added to both
+// atoms' Laplacians, exactly `cpu::md::CurvatureLoop`. Pair math runs in
+// force_t; each lane sums its I and J rows in FP64 and issues one atomic
+// per row.
 template <class Term, bool Ortho>
 __global__
 __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
@@ -283,7 +281,6 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
     const int* __restrict__ tile_count, Box box_arg,
     const ClusterImage* __restrict__ images, force_t cut2, CurvatureRows rows) {
     using Param = typename Term::Param;
-    constexpr int kFields = 7; // (Hu)xyz, ∇²U, (∇ Σ∇²U)xyz
     const ForceBox box = box_arg.current().as<force_t>();
     const int num_pairs = *tile_count;
     const int warps = blockDim.x / kClusterSize;
@@ -308,12 +305,6 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
     }
     const bool owned_i = ai >= 0 && ai < rows.n;
     const bool owned_j = bj >= 0 && bj < rows.n;
-    const double ui[3] = {owned_i ? rows.ux[ai] : 0.0,
-                          owned_i ? rows.uy[ai] : 0.0,
-                          owned_i ? rows.uz[ai] : 0.0};
-    const double ub[3] = {owned_j ? rows.ux[bj] : 0.0,
-                          owned_j ? rows.uy[bj] : 0.0,
-                          owned_j ? rows.uz[bj] : 0.0};
     const unsigned mask = masks[slot];
     if (!warp::any(mask != 0))
         return;
@@ -327,16 +318,13 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
                 wrap_to(bx, by, bz, image, box);
         }
     }
-    double acc_i[kFields] = {}, acc_j[kFields] = {};
+    double acc_i = 0.0, acc_j = 0.0;
     for (int step = 0; step < kClusterSize; ++step) {
         const int jlane = (lane + step) & (kClusterSize - 1);
         const int aj = warp::shuffle_converged(bj, jlane);
         force_t dx = warp::shuffle_converged(bx, jlane) - ax;
         force_t dy = warp::shuffle_converged(by, jlane) - ay;
         force_t dz = warp::shuffle_converged(bz, jlane) - az;
-        const double du[3] = {ui[0] - warp::shuffle_converged(ub[0], jlane),
-                              ui[1] - warp::shuffle_converged(ub[1], jlane),
-                              ui[2] - warp::shuffle_converged(ub[2], jlane)};
         const Param pj = Term::shfl(pb, jlane);
         if constexpr (Ortho) {
             if (!single_copy) {
@@ -348,41 +336,20 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
             box.min_image(dx, dy, dz);
         }
         const force_t r2 = dx * dx + dy * dy + dz * dz;
-        // Contribution to row i; row j takes −h, +∇²U, −gradient.
-        double c[kFields] = {};
+        // The same Laplacian goes to row i here and to row j below.
+        double lap = 0.0;
         if (ai >= 0 && aj >= 0 && ai != aj && (mask & warp::lane_bit(jlane))
             && r2 > 0 && r2 < cut2) {
-            const tile::RadialCurvature k = term.curvature(r2, pa, pj);
-            const double inv_r = 1.0 / sqrt(static_cast<double>(r2));
-            // e = (r_i − r_j)/r; the tile holds d = r_j − r_i.
-            const double e[3] = {-double(dx) * inv_r, -double(dy) * inv_r,
-                                 -double(dz) * inv_r};
-            const double eu = e[0] * du[0] + e[1] * du[1] + e[2] * du[2];
-            const double radial = double(k.d1) * inv_r;
-            const double along = (double(k.d2) - radial) * eu;
-            for (int d = 0; d < 3; ++d) {
-                c[d] = radial * du[d] + along * e[d];
-                c[4 + d] = 2.0 * double(k.dlap) * e[d];
-            }
-            c[3] = double(k.lap);
-            for (int d = 0; d < kFields; ++d)
-                acc_i[d] += c[d];
+            lap = double(term.laplacian(r2, pa, pj));
+            acc_i += lap;
         }
         const int source = (lane - step) & (kClusterSize - 1);
-        for (int d = 0; d < kFields; ++d) {
-            const double back = warp::shuffle_converged(c[d], source);
-            acc_j[d] += d == 3 ? back : -back;
-        }
+        acc_j += warp::shuffle_converged(lap, source);
     }
-    double* const columns[kFields] = {rows.hx, rows.hy, rows.hz, rows.lap,
-                                      rows.gx, rows.gy, rows.gz};
-#pragma unroll
-    for (int d = 0; d < kFields; ++d) {
-        if (owned_i)
-            atomicAdd(columns[d] + ai, acc_i[d]);
-        if (owned_j)
-            atomicAdd(columns[d] + bj, acc_j[d]);
-    }
+    if (owned_i)
+        atomicAdd(rows.lap + ai, acc_i);
+    if (owned_j)
+        atomicAdd(rows.lap + bj, acc_j);
 }
 
 /// @brief Host side of the engine for one term: the packed tiles, the
@@ -515,11 +482,11 @@ class ClusterTileEngine {
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 
-    /// @brief Enqueue the curvature walk of the step's tiles (the pairs of
-    ///        `tiles()`): the term's `curvature()` accumulated into `rows`.
+    /// @brief Enqueue the Laplacian walk of the step's tiles (the pairs of
+    ///        `tiles()`): the term's `laplacian()` accumulated into `rows`.
     /// @param ctx Launch context (the list of build() is the published one).
     /// @param cut2 Outer squared cutoff of the term [Å²].
-    /// @param rows Device accumulators and the field u (frame-row indexed).
+    /// @param rows Device Laplacian accumulators (frame-row indexed).
     void curvature(const LaunchContext& ctx, force_t cut2,
                    const CurvatureRows& rows) const {
         const PairList* p = ctx.runtime.md.pair_list;

@@ -310,7 +310,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
 // minimum image.
 void PairBorn::add_curvature(const LaunchContext& ctx,
                              const CurvatureRows& rows) {
-    // φ', φ'', L and L' of the class comment; the exponential of a chunk's
+    // L = φ'' + 2φ'/r of the class comment; the exponential of a chunk's
     // survivors is one xsimd batch at a time.
     struct Kernel {
         const PairBorn* born;
@@ -331,44 +331,37 @@ void PairBorn::add_curvature(const LaunchContext& ctx,
             return type ? born->entry_for_(ri.type, type[j]) : single;
         }
 
-        /// e^{(σ−r)/ρ} of every survivor into chunk.b.
+        /// e^{(σ−r)/ρ} of every survivor into chunk.e.
         void prepare(const Row& ri, const int* j, int n,
                      md::CurvatureChunk& c) const {
             using B = xsimd::batch<double>;
             constexpr int W = static_cast<int>(B::size);
             for (int k = 0; k < n; ++k) {
                 const Entry& e = coeff(ri, j[k]);
-                c.b[k] = e.set ? (e.sigma - c.r[k]) * e.inv_rho : 0.0;
+                c.e[k] = e.set ? (e.sigma - c.r[k]) * e.inv_rho : 0.0;
             }
             for (int k = n; k % W != 0; ++k)
-                c.b[k] = 0.0;
+                c.e[k] = 0.0;
             for (int k = 0; k < n; k += W)
-                xsimd::exp(B::load_aligned(c.b + k)).store_aligned(c.b + k);
+                xsimd::exp(B::load_aligned(c.e + k)).store_aligned(c.e + k);
         }
 
-        md::RadialCurvature operator()(const Row& ri, const md::PairSite& p,
-                                       const md::CurvatureChunk& c) const {
+        double operator()(const Row& ri, const md::PairSite& p,
+                          const md::CurvatureChunk& c) const {
             const Entry& e = coeff(ri, p.j);
             if (!e.set)
-                return {};
+                return 0.0;
             const double inv_r = c.inv_r[p.k];
             const double inv_r2 = inv_r * inv_r;
             const double inv_r6 = inv_r2 * inv_r2 * inv_r2;
             const double inv_r8 = inv_r6 * inv_r2;
-            const double ae = e.A * c.b[p.k];
+            const double ae = e.A * c.e[p.k];
             const double k = e.inv_rho;
             const double d1 = -ae * k + 6.0 * e.C * inv_r6 * inv_r
                               - 8.0 * e.D * inv_r8 * inv_r;
             const double d2 =
                 ae * k * k - 42.0 * e.C * inv_r8 + 72.0 * e.D * inv_r8 * inv_r2;
-            const double d3 = -ae * k * k * k + 336.0 * e.C * inv_r8 * inv_r
-                              - 720.0 * e.D * inv_r8 * inv_r2 * inv_r;
-            md::RadialCurvature out;
-            out.d1 = d1;
-            out.d2 = d2;
-            out.lap = d2 + 2.0 * d1 * inv_r;
-            out.dlap = d3 + 2.0 * d2 * inv_r - 2.0 * d1 * inv_r2;
-            return out;
+            return d2 + 2.0 * d1 * inv_r;
         }
     };
     const Kernel kernel{this,

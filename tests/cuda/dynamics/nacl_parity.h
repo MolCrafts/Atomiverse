@@ -149,15 +149,9 @@ inline constexpr double kTermTol =
     atv_test::tolerance<ATV::cuda::force_t>(1e-9, 12 * nacl_fixture::kN);
 inline constexpr double kSampleStep = 1e-9; // [ps]
 
-/// Per-atom curvature rows by tag: H·F, ∇²U, ∇ Σ∇²U.
-struct Curvature {
-    std::array<double, 3> hf, grad;
-    double lap;
-};
-
 struct Evaluation {
     cpu::Frame frame;
-    std::map<std::int64_t, Curvature> rows;
+    std::map<std::int64_t, double> laplacian_rows; ///< ∇ᵢ²U by tag
     double force_sq = 0, laplacian = 0, temperature = 0;
 };
 
@@ -172,16 +166,9 @@ inline Evaluation evaluate_cpu(const Terms& terms) {
     sim.build();
     sim.run(out.frame, 1);
     const int n = out.frame.nlocal();
-    const auto& a = observer.assembly();
-    for (int i = 0; i < n; ++i) {
-        Curvature c;
-        for (int d = 0; d < 3; ++d) {
-            c.hf[d] = a.hessian_force()[d * n + i];
-            c.grad[d] = a.laplacian_gradient()[d * n + i];
-        }
-        c.lap = a.laplacian()[i];
-        out.rows[out.frame.span(kAtom_tag)[i]] = c;
-    }
+    const std::vector<double>& lap = observer.assembly().laplacian();
+    for (int i = 0; i < n; ++i)
+        out.laplacian_rows[out.frame.span(kAtom_tag)[i]] = lap[i];
     out.force_sq = observer.last().force_sq;
     out.laplacian = observer.last().laplacian;
     out.temperature = observer.last().temperature;
@@ -207,41 +194,25 @@ inline Evaluation evaluate_cuda(const Terms& terms) {
     sim.build();
     sim.run(out.frame, 1);
     const int n = out.frame.nlocal();
-    const cuda::CurvatureRows& r = observer.assembly().rows();
-    const std::vector<double> h[3] = {download(r.hx, n), download(r.hy, n),
-                                      download(r.hz, n)};
-    const std::vector<double> g[3] = {download(r.gx, n), download(r.gy, n),
-                                      download(r.gz, n)};
-    const std::vector<double> lap = download(r.lap, n);
-    for (int i = 0; i < n; ++i) {
-        Curvature c;
-        for (int d = 0; d < 3; ++d) {
-            c.hf[d] = h[d][i];
-            c.grad[d] = g[d][i];
-        }
-        c.lap = lap[i];
-        out.rows[out.frame.span(kAtom_tag)[i]] = c;
-    }
+    const std::vector<double> lap = download(observer.assembly().rows().lap, n);
+    for (int i = 0; i < n; ++i)
+        out.laplacian_rows[out.frame.span(kAtom_tag)[i]] = lap[i];
     out.force_sq = observer.last().force_sq;
     out.laplacian = observer.last().laplacian;
     out.temperature = observer.last().temperature;
     return out;
 }
 
-/// Largest deviation of one curvature field over the atoms, relative to
+/// Largest deviation of the per-atom Laplacian over the atoms, relative to
 /// its largest reference magnitude.
-template <class Get>
-double worst_row(const Evaluation& got, const Evaluation& want, Get get,
-                 const char* what) {
+inline double worst_laplacian_row(const Evaluation& got,
+                                  const Evaluation& want) {
     double scale = 0.0, diff = 0.0;
-    for (const auto& [tag, w] : want.rows) {
-        const Curvature& g = got.rows.at(tag);
-        for (int d = 0; d < 3; ++d) {
-            scale = std::max(scale, std::abs(get(w, d)));
-            diff = std::max(diff, std::abs(get(g, d) - get(w, d)));
-        }
+    for (const auto& [tag, w] : want.laplacian_rows) {
+        scale = std::max(scale, std::abs(w));
+        diff = std::max(diff, std::abs(got.laplacian_rows.at(tag) - w));
     }
-    EXPECT_GT(scale, 0.0) << what << " is vacuous";
+    EXPECT_GT(scale, 0.0) << "Laplacian is vacuous";
     return diff / scale;
 }
 
@@ -274,33 +245,13 @@ inline void expect_energy_force_virial_match_cpu(const Terms& terms) {
 }
 
 /// @brief One sampling step of `terms` on both drivers: the per-atom
-///        curvature rows (H·F, Laplacian, Laplacian gradient) and the
-///        configurational sums N, D and T_C of the CUDA
+///        Laplacian and the configurational sums N, D and T_C of the CUDA
 ///        `ConfigurationalTemperature` match the CPU observer.
 inline void expect_curvature_matches_cpu(const Terms& terms) {
     const Evaluation want = evaluate_cpu(terms);
     const Evaluation got = evaluate_cuda(terms);
-    ASSERT_EQ(got.rows.size(), want.rows.size());
-    EXPECT_LT(worst_row(
-                  got, want, [](const Curvature& c, int d) { return c.hf[d]; },
-                  "H·F"),
-              kTermTol);
-    EXPECT_LT(worst_row(
-                  got, want, [](const Curvature& c, int) { return c.lap; },
-                  "Laplacian"),
-              kTermTol);
-    // For pure Coulomb, the Laplacian vanishes off-site: the uncancelled
-    // real-space tail scales as exp(-(alpha*cut)^2) relative to its summands.
-    const double ac = nacl_fixture::kAlpha * nacl_fixture::kCut;
-    const double grad_tol =
-        terms.coulomb && !terms.born
-            ? atv_test::tolerance<cuda::force_t>(kTermTol, std::exp(ac * ac))
-            : kTermTol;
-    EXPECT_LT(worst_row(
-                  got, want,
-                  [](const Curvature& c, int d) { return c.grad[d]; },
-                  "Laplacian gradient"),
-              grad_tol);
+    ASSERT_EQ(got.laplacian_rows.size(), want.laplacian_rows.size());
+    EXPECT_LT(worst_laplacian_row(got, want), kTermTol);
     ASSERT_GT(want.force_sq, 0.0);
     ASSERT_GT(std::abs(want.laplacian), 0.0);
     EXPECT_NEAR(got.force_sq, want.force_sq, kTermTol * want.force_sq);

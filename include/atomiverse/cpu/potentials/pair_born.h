@@ -81,14 +81,12 @@ struct BornTypeCoeff {
 ///
 /// **Curvature** (`CurvatureSource`, configurational temperature): over the
 /// pairs the force walk visits,
-/// \(\varphi' = -\tfrac{A}{\rho}E + 6C/r^7 - 8D/r^9\),
-/// \(\varphi'' = \tfrac{A}{\rho^2}E - 42C/r^8 + 72D/r^{10}\),
-/// \(\varphi''' = -\tfrac{A}{\rho^3}E + 336C/r^9 - 720D/r^{11}\)
-/// (\(E = e^{(\sigma-r)/\rho}\)) give the Hessian, the Laplacian
-/// \(L = \varphi'' + 2\varphi'/r\) and \(L' = \varphi''' + 2\varphi''/r
-/// - 2\varphi'/r^2\) (`pair_curvature.h`; threaded and batched as the
-/// force walk, `md::CurvatureLoop`). The tail correction depends on the
-/// volume only and adds nothing.
+/// \(\varphi' = -\tfrac{A}{\rho}E + 6C/r^7 - 8D/r^9\) and
+/// \(\varphi'' = \tfrac{A}{\rho^2}E - 42C/r^8 + 72D/r^{10}\)
+/// (\(E = e^{(\sigma-r)/\rho}\)) give the Laplacian
+/// \(L = \varphi'' + 2\varphi'/r\) (`pair_curvature.h`; threaded and
+/// batched as the force walk, `md::CurvatureLoop`). The tail correction
+/// depends on the volume only and adds nothing.
 ///
 /// Writes energy to `kEnergy` + `kEnergyPair` and the pair virial
 /// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV],
