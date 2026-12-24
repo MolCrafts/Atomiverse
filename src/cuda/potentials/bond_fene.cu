@@ -20,13 +20,15 @@ namespace kernels {
 
 __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-    const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
-    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
-    EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ bi,
+    const pos_t* __restrict__ z, const pos_t* __restrict__ xc,
+    const pos_t* __restrict__ yc, const pos_t* __restrict__ zc,
+    fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
+    fixed_t* __restrict__ fz, ForceFault* fault, EnergyTerm energy,
+    acc_t* __restrict__ stress, const int* __restrict__ bi,
     const int* __restrict__ bj, const int* __restrict__ bt,
     const force_t* __restrict__ K, const force_t* __restrict__ R0, int n_types,
     cuda::Box box_arg, int n_bonds, const int* __restrict__ live) {
-    const auto box = box_arg.current().as<force_t>();
+    const auto box = box_arg.current().as<mixed_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
     acc_t v = 0;
@@ -35,24 +37,26 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
 
     if (idx < n_bonds && idx < *live) {
         int i = bi[idx], j = bj[idx], t = bt[idx];
-        force_t dx = x[j] - x[i];
-        force_t dy = y[j] - y[i];
-        force_t dz = z[j] - z[i];
+        // A rounded endpoint shifts the steep spring energy by F times the
+        // lost displacement. Reconstruct both sites before differencing.
+        mixed_t dx = load_position(x, xc, j) - load_position(x, xc, i);
+        mixed_t dy = load_position(y, yc, j) - load_position(y, yc, i);
+        mixed_t dz = load_position(z, zc, j) - load_position(z, zc, i);
         box.min_image(dx, dy, dz);
-        const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
+        const mixed_t r = sqrt(dx * dx + dy * dy + dz * dz);
 
         const bool typed = t >= 0 && t < n_types;
-        const FeneTerm<force_t> term =
-            typed ? fene_term(r, K[t], R0[t])
-                  : FeneTerm<force_t>{force_t(0), force_t(0), true};
+        const FeneTerm<mixed_t> term = typed
+                                           ? fene_term<mixed_t>(r, K[t], R0[t])
+                                           : FeneTerm<mixed_t>{0, 0, true};
         if (!typed || term.overstretched) {
             raise_force_fault(fault, ForceFault::kBond, i);
         } else {
             v = acc_t(term.energy);
             // `dx` is r_j - r_i, so fpair * dx is the force on j.
-            const force_t f_x = term.fpair * dx;
-            const force_t f_y = term.fpair * dy;
-            const force_t f_z = term.fpair * dz;
+            const force_t f_x = force_t(term.fpair) * force_t(dx);
+            const force_t f_y = force_t(term.fpair) * force_t(dy);
+            const force_t f_z = force_t(term.fpair) * force_t(dz);
             adds.add(0, fx, j, f_x, fault);
             adds.add(1, fy, j, f_y, fault);
             adds.add(2, fz, j, f_z, fault);
@@ -136,8 +140,8 @@ void BondFene::compute(const LaunchContext& ctx) {
     int block = kDefaultBlock;
     int grid = grid_size(static_cast<int>(nb));
     kernels::fene_bond_k<<<grid, block, 0, stream>>>(
-        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
-        f.force_fault,
+        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.x_corr, f.atoms.y_corr,
+        f.atoms.z_corr, f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault,
         energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.bonds.atomi,
         f.bonds.atomj, f.bonds.type, state_->d_K, state_->d_R0, state_->n_types,
