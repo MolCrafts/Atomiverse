@@ -200,8 +200,8 @@ TEST(NlistImpl, LaunchBakeCsrExclusionsUsesOriginalIndicesAndClearsPadding) {
     ExclusionMaskInput input;
     EXPECT_TRUE(ATV::cuda::md::nlist::launch_bake_csr_exclusions(
         input.rows.data(), input.columns.data(), input.index.data(),
-        input.slots.data(), 4, 1, input.offsets.data(), input.partners.data(),
-        0.0, input.masks.data()));
+        input.slots.data(), 4, nullptr, 1, input.offsets.data(),
+        input.partners.data(), 0.0, input.masks.data()));
     std::vector<std::uint32_t> actual(32);
     ASSERT_EQ(cudaSuccess, cudaMemcpy(actual.data(), input.masks.data(),
                                       actual.size() * sizeof(std::uint32_t),
@@ -218,8 +218,8 @@ TEST(NlistImpl, LaunchBakeCsrExclusionsKeepsGeometricMaskForPartialScale) {
     ExclusionMaskInput input;
     EXPECT_FALSE(ATV::cuda::md::nlist::launch_bake_csr_exclusions(
         input.rows.data(), input.columns.data(), input.index.data(),
-        input.slots.data(), 4, 1, input.offsets.data(), input.partners.data(),
-        0.5, input.masks.data()));
+        input.slots.data(), 4, nullptr, 1, input.offsets.data(),
+        input.partners.data(), 0.5, input.masks.data()));
     std::vector<std::uint32_t> actual(32);
     ASSERT_EQ(cudaSuccess, cudaMemcpy(actual.data(), input.masks.data(),
                                       actual.size() * sizeof(std::uint32_t),

@@ -290,7 +290,11 @@ device, `multi_gpu/<group>/<phase>@gpu<s>` (for example
 stream; `profile()` returns the profile. `run_nve_nlist` / `run_nve_pe`
 harvest every step and close the loop after their final synchronization. The
 host NVTX range of a phase is named without the `@gpu<s>` suffix, since it
-spans every device. The former `AV_MG_PROFILE` environment switch, which
+spans every device. The step loop of a run is the NVTX range
+`multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
+keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
+`bench_multi_gpu_md` shows no synchronize and no blocking `cudaMemcpy`
+inside `multi_gpu/run` (iron law 10). The former `AV_MG_PROFILE` environment switch, which
 synchronized every device around each phase, is gone.
 
 ## Workflow

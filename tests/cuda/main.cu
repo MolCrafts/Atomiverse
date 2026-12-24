@@ -1,11 +1,14 @@
 /// @file tests/cuda/main.cu
-/// @brief Entry point of atv_tests_cuda: fail fast without a usable device.
+/// @brief Entry point of atv_tests_cuda: fail fast without the devices the
+///        build was configured for.
 ///
-/// Every CUDA unit test needs a device. Without one, each test would fail on
-/// its own with a cryptic launch error; this main fails the process once with
-/// a how-to instead. Listing (`--gtest_list_tests`, used by
-/// `gtest_discover_tests` at ctest time, also on device-less hosts) never
-/// touches the device. There is no skip: a registered test runs.
+/// Every CUDA unit test needs a device, and the build declares how many its
+/// test hosts have (`ATV_TEST_GPUS`, which registers the `*On<N>Gpus`
+/// tests). With fewer, each test would fail on its own with a cryptic launch
+/// error; this main fails the process once with a how-to instead. Listing
+/// (`--gtest_list_tests`, used by `gtest_discover_tests` at ctest time, also
+/// on device-less hosts) never touches the device. There is no skip: a
+/// registered test runs.
 #include <gtest/gtest.h>
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -31,16 +34,17 @@ int main(int argc, char** argv) {
     if (!list) {
         int devices = 0;
         const cudaError_t err = cudaGetDeviceCount(&devices);
-        if (err != cudaSuccess || devices < 1) {
+        if (err != cudaSuccess || devices < ATV_TEST_GPUS) {
             std::fprintf(stderr,
-                         "atv_tests_cuda: no usable GPU (cudaGetDeviceCount: "
-                         "%s, %d device(s)). Run it on a GPU host: "
-                         "tools/devbox/atv_devbox.py run NAME -- cmake "
-                         "--workflow --preset cuda-unit, or tools/gpu_job.sh; "
-                         "check CUDA_VISIBLE_DEVICES and the driver "
-                         "(nvidia-smi).\n",
-                         err == cudaSuccess ? "ok" : cudaGetErrorString(err),
-                         devices);
+                         "atv_tests_cuda: built for hosts with %d GPU(s) "
+                         "(ATV_TEST_GPUS), found %d (cudaGetDeviceCount: %s). "
+                         "Run it on such a host: tools/devbox/atv_devbox.py "
+                         "run NAME -- cmake --workflow --preset cuda-unit, or "
+                         "tools/gpu_job.sh; reconfigure with "
+                         "-DATV_TEST_GPUS=<count> for another host; check "
+                         "CUDA_VISIBLE_DEVICES and the driver (nvidia-smi).\n",
+                         ATV_TEST_GPUS, devices,
+                         err == cudaSuccess ? "ok" : cudaGetErrorString(err));
             return 1;
         }
     }

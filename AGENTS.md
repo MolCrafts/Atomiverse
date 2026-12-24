@@ -184,6 +184,12 @@ test at 10 s.
 - Each file is one line in the table of `tests/CMakeLists.txt`
   (`atv_unit_test(<file> [REQUIRES <domain>...] [RANKS <n>...] [SERIAL]
   [OWN_EXE ...])`).
+- **Hardware is a configure-time fact, never a runtime skip.** A CUDA test
+  named `*On<Two|Four|Eight>Gpus` needs that many devices; it is registered
+  (label `multigpu`) only when `-DATV_TEST_GPUS=<count>` (default 1, the
+  GPUs of every host that runs the build) covers it, and asserts the count.
+  `atv_tests_cuda` fails at start-up on a host with fewer devices than
+  `ATV_TEST_GPUS`. MPI suites follow `RANKS` the same way.
 
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.

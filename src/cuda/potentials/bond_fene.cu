@@ -24,7 +24,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ bi,
     const int* __restrict__ bj, const int* __restrict__ bt,
     const force_t* __restrict__ K, const force_t* __restrict__ R0, int n_types,
-    cuda::Box box_arg, int n_bonds) {
+    cuda::Box box_arg, int n_bonds, const int* __restrict__ live) {
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -32,7 +32,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<6> adds;
 
-    if (idx < n_bonds) {
+    if (idx < n_bonds && idx < *live) {
         int i = bi[idx], j = bj[idx], t = bt[idx];
         force_t dx = x[j] - x[i];
         force_t dy = y[j] - y[i];
@@ -140,7 +140,7 @@ void BondFene::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.bonds.atomi,
         f.bonds.atomj, f.bonds.type, state_->d_K, state_->d_R0, state_->n_types,
-        ctx.runtime.host_box, nb);
+        ctx.runtime.host_box, nb, f.bonds.n_bonds);
 }
 
 void BondFene::destroy(const DestroyContext& /*ctx*/) {

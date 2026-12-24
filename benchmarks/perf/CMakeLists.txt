@@ -52,6 +52,7 @@ if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
         # OpenMM cluster/tile LJ engine: bench_nonbonded_style [N] [steps] [warmup]
         atv_add_bench(bench_nonbonded_style md/bench_nonbonded_style.cu)
         atv_add_bench(bench_multi_gpu_force md/bench_multi_gpu_force.cu)
+        atv_add_bench(bench_multi_gpu_md md/bench_multi_gpu_md.cu)
         if(ATV_BUILD_KSPACE AND ATV_BUILD_EVALUATE)
             atv_add_bench(bench_gaff md/bench_gaff.cu)
         endif()

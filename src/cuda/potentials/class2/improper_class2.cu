@@ -24,7 +24,8 @@ internal::TupleArrays<ImproperClass2Coeff> tuples(const Frame& f) {
     return {{f.impropers.atomi, f.impropers.atomj, f.impropers.atomk,
              f.impropers.atoml},
             f.impropers.type,
-            f.n_impropers()};
+            f.n_impropers(),
+            f.impropers.n_impropers};
 }
 } // namespace
 

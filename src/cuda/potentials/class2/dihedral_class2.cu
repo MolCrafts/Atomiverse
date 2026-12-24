@@ -24,7 +24,8 @@ internal::TupleArrays<DihedralClass2Coeff> tuples(const Frame& f) {
     return {{f.dihedrals.atomi, f.dihedrals.atomj, f.dihedrals.atomk,
              f.dihedrals.atoml},
             f.dihedrals.type,
-            f.n_dihedrals()};
+            f.n_dihedrals(),
+            f.dihedrals.n_dihedrals};
 }
 } // namespace
 

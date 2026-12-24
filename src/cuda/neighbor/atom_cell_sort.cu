@@ -19,6 +19,7 @@
 #include <atomiverse/cuda/device/compat/thrust/scatter.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 
@@ -50,14 +51,21 @@ __device__ __forceinline__ int sort_cell_of(pos_t x, pos_t y, pos_t z,
 
 __global__ void
 compute_cell_key_k(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
-                   const pos_t* __restrict__ z, int n, force_t Lx, force_t Ly,
+                   const pos_t* __restrict__ z, int n,
+                   const int* __restrict__ row_counts, force_t Lx, force_t Ly,
                    force_t Lz, int dx, int dy, int dz, bool periodic,
                    int* __restrict__ key, int* __restrict__ perm) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    key[i] = sort_cell_of(x[i], y[i], z[i], Lx, Ly, Lz, dx, dy, dz, periodic);
     perm[i] = i;
+    // Rows past the device owned count keep their place: the largest key
+    // sorts them, stably, after every owned row.
+    if (row_counts != nullptr && i >= row_counts[0]) {
+        key[i] = INT_MAX;
+        return;
+    }
+    key[i] = sort_cell_of(x[i], y[i], z[i], Lx, Ly, Lz, dx, dy, dz, periodic);
 }
 
 struct RowPermutation {
@@ -138,7 +146,10 @@ void apply_permutation_owned(Frame& frame, const int* order, int n,
 void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx,
                      int dy, int dz, bool periodic, AtomCellSortBuffers& buf,
                      cudaStream_t stream) {
-    const int n = frame.n_local();
+    // A device-decided owned count (`row_counts`) sorts every reserved row;
+    // the rows past it map to themselves.
+    const int n =
+        frame.row_counts != nullptr ? frame.capacity_ : frame.n_local();
     if (n <= 0)
         return;
 
@@ -159,9 +170,9 @@ void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx,
         int block = ATV::cuda::kDefaultBlock;
         int grid = (n + block - 1) / block;
         compute_cell_key_k<<<grid, block, 0, stream>>>(
-            frame.atoms.x, frame.atoms.y, frame.atoms.z, n, force_t(Lx),
-            force_t(Ly), force_t(Lz), dx, dy, dz, periodic, buf.cell_key.data(),
-            buf.perm.data());
+            frame.atoms.x, frame.atoms.y, frame.atoms.z, n, frame.row_counts,
+            force_t(Lx), force_t(Ly), force_t(Lz), dx, dy, dz, periodic,
+            buf.cell_key.data(), buf.perm.data());
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 

@@ -44,12 +44,6 @@ class CoulLong : public Pair,
     void add_curvature(const LaunchContext& ctx,
                        const CurvatureRows& rows) override;
 
-    bool supports_force_rows() const override {
-        // Cluster force currently covers all cluster slots; multi-GPU row
-        // split is phase C of cuda-openmm-neighbor-force.
-        return false;
-    }
-
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes,
                            const BuildContext& ctx) override;

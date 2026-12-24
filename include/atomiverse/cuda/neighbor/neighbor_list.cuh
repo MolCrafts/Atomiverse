@@ -202,13 +202,9 @@ class NeighborList : public Component, public NeighborProvider {
     ///        different (smaller-or-equal) atom count, forcing a full rebuild
     ///        on the next launch() — no reallocation.
     ///
-    /// For single-process multi-GPU domain decomposition: a subdomain's
-    /// owned+ghost count changes each reneighbor interval, but its buffers are
-    /// sized once at build() for the frame's full capacity. Calling this each
-    /// reneighbor (with the current owned+ghost count) avoids the
-    /// destroy()+build() realloc that otherwise dominates the multi-GPU step.
-    /// `n_active` must be <= the atom count passed to build(). The single-GPU
-    /// driver never calls this; its behaviour is unchanged.
+    /// Called on a geometry or cell input change. (A frame whose live row
+    /// count the device decides, `Frame::row_counts`, keeps the build-time
+    /// count here and bounds every rebuild by that device word instead.)
     /// @param n_active Current active atom count (<= build-time capacity).
     void set_active_count(int n_active);
     void invalidate_inputs(InputChange changes,
@@ -224,16 +220,12 @@ class NeighborList : public Component, public NeighborProvider {
     /// the displacement-driven gate.
     void set_rebuild_on_request(bool on) { rebuild_on_request_ = on; }
 
-    /// @brief Submit a full cluster rebuild for driver-owned cadence
-    ///        (multi-GPU only; that loop still reads the count back and
-    ///        throws on overflow before fill). Requires a prior
-    ///        set_active_count().
-    /// Subsequent launch() calls republish without rebuilding.
+    /// @brief Enqueue a full cluster rebuild for driver-owned cadence
+    ///        (multi-GPU). Nothing is read back: rows past
+    ///        `Frame::row_counts[1]` (when set) are pad slots, and an
+    ///        outgrown CSR reserve raises `ForceFault::kCapacity` on the
+    ///        device. Subsequent launch() calls republish without rebuilding.
     void rebuild_issue(const LaunchContext& ctx);
-
-    /// @brief Snapshot reference positions after an issued rebuild.
-    /// @return False; fixed-capacity rebuilds never resize or require retry.
-    bool finalize_rebuild(const LaunchContext& ctx);
 
     /// @brief Free the owned PairList + all internal buffers.
     /// @param ctx Destroy context with Runtime and DeviceFrame.

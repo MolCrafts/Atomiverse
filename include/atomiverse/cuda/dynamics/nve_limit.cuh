@@ -29,8 +29,9 @@ namespace md {
 /// These mirror LAMMPS `fix nve/limit` exactly (ftm2v units, Euclidean speed
 /// cap, orthorhombic PBC wrap on the position update).
 /// @brief First NVE/limit half-step on rows [0, n) of `frame`.
-/// @param frame Device frame (positions, velocities, fixed-point forces).
-/// @param n Number of integrated (owned) rows.
+/// @param frame Device frame (positions, velocities, fixed-point forces);
+///        with `row_counts` set the rows stop at its device owned count.
+/// @param n Number of integrated (owned) rows, or their bound.
 /// @param box Cell kernel argument (resolved in stream order).
 /// @param dt Time step [fs].
 /// @param ftm2v The run's LAMMPS `force->ftm2v`.
@@ -43,8 +44,9 @@ void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box,
                               long long step, cudaStream_t stream = 0,
                               const long long* step_ptr = nullptr);
 /// @brief Second NVE/limit half-step on rows [0, n) of `frame`.
-/// @param frame Device frame (velocities, fixed-point forces).
-/// @param n Number of integrated (owned) rows.
+/// @param frame Device frame (velocities, fixed-point forces); with
+///        `row_counts` set the rows stop at its device owned count.
+/// @param n Number of integrated (owned) rows, or their bound.
 /// @param dt Time step [fs].
 /// @param ftm2v The run's LAMMPS `force->ftm2v`.
 /// @param xmax Maximum displacement per step [Angstrom].

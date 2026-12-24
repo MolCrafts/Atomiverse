@@ -91,6 +91,11 @@ struct ForceFault {
     static constexpr unsigned kCapacity = 8u; ///< Neighbor reserve overflowed.
     /// A holonomic constraint (SETTLE / RATTLE) could not be satisfied.
     static constexpr unsigned kConstraint = 16u;
+    /// A multi-GPU halo or migration reserve overflowed (`required` rows).
+    static constexpr unsigned kDomainReserve = 32u;
+    /// A bonded partner of an owned atom is not among the subdomain's owned
+    /// and ghost rows (the multi-GPU halo is narrower than the topology).
+    static constexpr unsigned kHalo = 64u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.
@@ -274,6 +279,16 @@ struct Frame {
     int n_local_ = 0;
     int n_ghost_ = 0;
     int capacity_ = 0;
+
+    /// Device-decided row counts `{owned, owned + ghost}` [device, 2 ints],
+    /// owned by a driver that changes them on the device without telling the
+    /// host (single-process multi-GPU migration and halo). Null otherwise.
+    /// When set, the host counts above are bounds for launch shapes only
+    /// (`n_atoms_` is the reserve every row-indexed buffer covers) and
+    /// every row-ranged kernel stops at these words. (Bonded kernels always
+    /// stop at their list's device count, `bonds.n_bonds`, ...; under such
+    /// a driver the host tuple count is only the list's reserve.)
+    const int* row_counts = nullptr;
 };
 
 } // namespace cuda

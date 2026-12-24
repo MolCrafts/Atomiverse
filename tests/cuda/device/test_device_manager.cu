@@ -30,14 +30,27 @@ TEST(DeviceManager, ConstructorRespectsRequestedCount) {
     EXPECT_EQ(dm.count(), 1);
 }
 
-// Needs >= 2 GPUs; skips on a single-GPU node.
-TEST(DeviceManager, AllPeersEnabledAllowsPeerCopy) {
+// Registered only on hosts with >= 2 GPUs (ATV_TEST_GPUS).
+TEST(DeviceManager, AllPeersEnabledReportsPeerCapabilityOnTwoGpus) {
     cuda::DeviceManager dm;
-    if (dm.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs for P2P";
-    // On the NVLink-mesh GH200 node every ordered pair should peer-access.
-    EXPECT_TRUE(dm.all_peers_enabled());
-    // And a real peer copy must work between slot 0 and slot 1.
+    ASSERT_GE(dm.count(), 2);
+    // Peer access is enabled exactly where the topology offers it (every
+    // ordered pair of an NVLink mesh; none across a PCIe switch without P2P).
+    bool every_pair = true;
+    for (int a = 0; a < dm.count(); ++a)
+        for (int b = 0; b < dm.count(); ++b) {
+            if (a == b)
+                continue;
+            int can = 0;
+            ASSERT_EQ(
+                cudaDeviceCanAccessPeer(&can, dm.device_id(a), dm.device_id(b)),
+                cudaSuccess);
+            EXPECT_EQ(dm.peer_enabled(a, b), can != 0) << a << " -> " << b;
+            every_pair = every_pair && can != 0;
+        }
+    EXPECT_EQ(dm.all_peers_enabled(), every_pair);
+    // A peer copy between slot 0 and slot 1 is exact either way (direct
+    // P2P, or staged through the host without it).
     cuda::DeviceManager& d = dm;
     const size_t N = 1u << 20;
     int *a0 = nullptr, *a1 = nullptr;

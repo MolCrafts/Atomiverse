@@ -36,8 +36,8 @@ __device__ unsigned long long g_mask_generation = 0;
 __global__ void bake_csr_exclusions_k(
     const int* __restrict__ row_ptr, const int* __restrict__ col_idx,
     const int* __restrict__ original_index, const int* __restrict__ atom_slot,
-    int num_atoms, int num_clusters, const int* __restrict__ offsets,
-    const int* __restrict__ partners,
+    int num_rows, const int* __restrict__ live_atoms, int num_clusters,
+    const int* __restrict__ offsets, const int* __restrict__ partners,
     uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const int slot = blockIdx.x * blockDim.x + threadIdx.x;
@@ -54,9 +54,13 @@ __global__ void bake_csr_exclusions_k(
     auto keep = [&](int p, std::uint32_t bits) {
         mask_set_jbits(masks, p, si, mask_jbits(masks, p, si) & bits);
     };
-    // The pad slots are the tail of the last cluster.
+    // The pad slots are the tail of the last live cluster (clusters past it
+    // are all pads and join no CSR row).
+    const int num_atoms =
+        live_atoms != nullptr ? min(num_rows, *live_atoms) : num_rows;
     const int live = num_atoms % kClusterSize;
-    if (live != 0 && end > begin && col_idx[end - 1] == num_clusters - 1)
+    const int last_live = (num_atoms + kClusterSize - 1) / kClusterSize - 1;
+    if (live != 0 && end > begin && col_idx[end - 1] == last_live)
         keep(end - 1, warp::lane_bit(live) - 1);
     for (int e = offsets[ai]; e < offsets[ai + 1]; ++e) {
         const int aj = partners[e];
@@ -73,8 +77,8 @@ __global__ void bake_csr_exclusions_k(
 
 bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
                                 const int* original_index, const int* atom_slot,
-                                int num_atoms, int num_clusters,
-                                const int* excl_offsets,
+                                int num_atoms, const int* live_atoms,
+                                int num_clusters, const int* excl_offsets,
                                 const int* excl_partners, double special_scale,
                                 uint64_t* masks,
                                 cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
@@ -83,7 +87,7 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx,
     if (num_clusters > 0) {
         const int grid = ATV::cuda::grid_size(num_clusters * kClusterSize);
         bake_csr_exclusions_k<<<grid, ATV::cuda::kDefaultBlock, 0, stream>>>(
-            row_ptr, col_idx, original_index, atom_slot, num_atoms,
+            row_ptr, col_idx, original_index, atom_slot, num_atoms, live_atoms,
             num_clusters, excl_offsets, excl_partners,
             masks ATV_REBUILD_GATE_ARG);
         ATV_CUDA_CHECK(cudaGetLastError());

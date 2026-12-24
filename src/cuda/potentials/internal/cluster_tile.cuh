@@ -138,7 +138,8 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
 // only upper-triangle interactions. Pair math runs in force_t, energy and
 // virial accumulate in acc_t per interaction, and each lane adds its I and J
 // forces to the fixed-point columns once per tile. Rows at or past
-// `n_owned` (multi-GPU halo ghosts) take no force and half the energy and
+// the owned count (multi-GPU halo ghosts; `Frame::row_counts` when the
+// driver decides it on the device) take no force and half the energy and
 // virial of a pair with an owned partner: the ghost's owner counts the other
 // half. One block per reserved chunk of `warps` tiles; a block past the live
 // (device) tile count exits before any barrier (a striding loop cost 17%).
@@ -150,11 +151,13 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     const int* __restrict__ index, const int* __restrict__ packed_ci,
     const int* __restrict__ packed_j, const std::uint32_t* __restrict__ masks,
     const int* __restrict__ tile_count, Box box_arg,
-    const ClusterImage* __restrict__ images, force_t cut2, int n_owned,
-    fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault, acc_t* partial,
-    int partial_stride) {
+    const ClusterImage* __restrict__ images, force_t cut2, int owned_rows,
+    const int* __restrict__ row_counts, fixed_t* fx, fixed_t* fy, fixed_t* fz,
+    ForceFault* fault, acc_t* partial, int partial_stride) {
     using Param = typename Term::Param;
     const ForceBox box = box_arg.current().as<force_t>();
+    // Device-decided owned count (multi-GPU), else the host count.
+    const int n_owned = row_counts != nullptr ? row_counts[0] : owned_rows;
     const int num_pairs = *tile_count;
     const int warps = blockDim.x / kClusterSize;
     const int chunk = blockIdx.x;
@@ -499,8 +502,8 @@ class ClusterTileEngine {
                     term_, p->cl_x, p->cl_y, p->cl_z, params_, p->cl_orig_index,
                     packed_.ci, packed_.j, packed_.masks, tile_count_(),
                     ctx.runtime.host_box, p->cl_image, cut2, n_owned,
-                    f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault, partial_,
-                    partial_capacity_);
+                    f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
+                    f.force_fault, partial_, partial_capacity_);
         };
         if (ctx.runtime.host_box.ortho)
             run(std::true_type{});
