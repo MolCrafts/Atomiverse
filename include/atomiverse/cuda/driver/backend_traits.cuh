@@ -127,8 +127,14 @@ struct backend_traits<cuda::device_tag> {
                 exec.trial_evaluation |= ctx.trial_evaluation;
                 cuda::unit_boundary::ElectronicFrame::Scope units(
                     unit_adapter, ctx.runtime, ctx.frame);
-                node->run_nested_erased(ctx.runtime, units.frame(), budget);
+                const int iterations =
+                    node->run_nested_erased(ctx.runtime, units.frame(), budget);
                 units.publish();
+                // The nested loop's iterations (SCF cycles of an electronic
+                // node) on this slot's site, the one running now.
+                if (cuda::EventRing* ring = ctx.runtime.profile)
+                    ring->count(Metric::iterations,
+                                static_cast<std::uint64_t>(iterations));
             }
             void destroy(const cuda::DestroyContext& ctx) override {
                 cuda::unit_boundary::ElectronicFrame::Scope units(

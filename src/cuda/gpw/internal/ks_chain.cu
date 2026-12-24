@@ -7,6 +7,7 @@
 /// `gradient` / `divergence` conventions). Multigrid path reuses
 /// `MultigridTransferDevice` (CPU `prolong_fft` / `restrict_fft`).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
 
@@ -41,7 +42,8 @@ std::array<double*, N> allocate_fields(std::size_t bytes) {
     std::array<double*, N> fields{};
     try {
         for (auto& field : fields)
-            check_cuda(cudaMalloc(&field, bytes), "allocate spin fields");
+            check_cuda(ATV::cuda::device_malloc(&field, bytes),
+                       "allocate spin fields");
     } catch (...) {
         for (auto* field : fields)
             cudaFree(field);
@@ -176,18 +178,20 @@ KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
     if (ntot_ <= 0)
         throw std::runtime_error("cuda::gpw KsChainDevice: empty grid");
     const size_t bytes = static_cast<size_t>(ntot_) * sizeof(double);
-    check_cuda(cudaMalloc(&d_rho_, bytes), "malloc rho");
-    check_cuda(cudaMalloc(&d_n_tot_, bytes), "malloc n_tot");
-    check_cuda(cudaMalloc(&d_v_es_, bytes), "malloc v_es");
-    check_cuda(cudaMalloc(&d_vxc_, bytes), "malloc vxc");
-    check_cuda(cudaMalloc(&d_exc_, bytes), "malloc exc");
-    check_cuda(cudaMalloc(&d_veff_, bytes), "malloc veff");
-    check_cuda(cudaMalloc(&d_e_xc_, sizeof(double)), "malloc e_xc");
-    check_cuda(cudaMalloc(&d_e_loc_, sizeof(double)), "malloc e_loc");
-    check_cuda(cudaMalloc(&d_gx_, bytes), "malloc gx");
-    check_cuda(cudaMalloc(&d_gy_, bytes), "malloc gy");
-    check_cuda(cudaMalloc(&d_gz_, bytes), "malloc gz");
-    check_cuda(cudaMalloc(&d_div_, bytes), "malloc div");
+    check_cuda(ATV::cuda::device_malloc(&d_rho_, bytes), "malloc rho");
+    check_cuda(ATV::cuda::device_malloc(&d_n_tot_, bytes), "malloc n_tot");
+    check_cuda(ATV::cuda::device_malloc(&d_v_es_, bytes), "malloc v_es");
+    check_cuda(ATV::cuda::device_malloc(&d_vxc_, bytes), "malloc vxc");
+    check_cuda(ATV::cuda::device_malloc(&d_exc_, bytes), "malloc exc");
+    check_cuda(ATV::cuda::device_malloc(&d_veff_, bytes), "malloc veff");
+    check_cuda(ATV::cuda::device_malloc(&d_e_xc_, sizeof(double)),
+               "malloc e_xc");
+    check_cuda(ATV::cuda::device_malloc(&d_e_loc_, sizeof(double)),
+               "malloc e_loc");
+    check_cuda(ATV::cuda::device_malloc(&d_gx_, bytes), "malloc gx");
+    check_cuda(ATV::cuda::device_malloc(&d_gy_, bytes), "malloc gy");
+    check_cuda(ATV::cuda::device_malloc(&d_gz_, bytes), "malloc gz");
+    check_cuda(ATV::cuda::device_malloc(&d_div_, bytes), "malloc div");
 }
 
 KsChainDevice::~KsChainDevice() {
@@ -507,18 +511,19 @@ KsMultiGridChainDevice::KsMultiGridChainDevice(const MultigridDesc& mg,
                 throw std::runtime_error(
                     "cuda::gpw KsMultiGridChainDevice: empty level grid");
             const size_t bytes = static_cast<size_t>(nl) * sizeof(double);
-            check_cuda(
-                cudaMalloc(&d_rho_level_[static_cast<std::size_t>(l)], bytes),
-                "malloc rho_level");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_rho_level_[static_cast<std::size_t>(l)], bytes),
+                       "malloc rho_level");
             if (l > 0)
-                check_cuda(
-                    cudaMalloc(&d_v_level_[static_cast<std::size_t>(l)], bytes),
-                    "malloc v_level");
+                check_cuda(ATV::cuda::device_malloc(
+                               &d_v_level_[static_cast<std::size_t>(l)], bytes),
+                           "malloc v_level");
         }
         const long nfine = mg.fine().npts();
         const size_t fbytes = static_cast<size_t>(nfine) * sizeof(double);
-        check_cuda(cudaMalloc(&d_rho_fine_, fbytes), "malloc rho_fine");
-        check_cuda(cudaMalloc(&d_prolong_scratch_, fbytes),
+        check_cuda(ATV::cuda::device_malloc(&d_rho_fine_, fbytes),
+                   "malloc rho_fine");
+        check_cuda(ATV::cuda::device_malloc(&d_prolong_scratch_, fbytes),
                    "malloc prolong scratch");
 
         xfer_.resize(static_cast<std::size_t>(std::max(0, nlev_ - 1)));

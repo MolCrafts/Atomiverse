@@ -1,7 +1,8 @@
 /// @file tests/cuda/device/test_event_ring.cu
 /// @brief Unit tests of cuda/device/event_ring.cuh: the class `EventRing`
 ///        (eager intervals, non-blocking harvest, overflow, graph event
-///        nodes, device counters) and the class `ProfileScope`.
+///        nodes, device and host-known counters) and the class
+///        `ProfileScope`.
 
 #include <gtest/gtest.h>
 
@@ -205,6 +206,41 @@ TEST(EventRing, ArmTimesEveryGraphReplay) {
               static_cast<std::uint64_t>(kReplays));
     EXPECT_GT(f.profile.stat(f.site).min_s, 0.0);
     EXPECT_EQ(f.profile.dropped_samples(), 0u);
+    cudaGraphExecDestroy(exec);
+    cudaGraphDestroy(graph);
+}
+
+TEST(EventRing, CountAddsToRunningSiteAndEveryCapturedReplay) {
+    Fixture f;
+    cuda::EventRing ring(8);
+    ring.count(Metric::bytes_d2h, 4); // inactive ring: nothing
+    ring.init(f.profile);
+    ring.count(Metric::bytes_d2h, 4); // no site running: nothing
+    f.profile.set_active(f.site);
+    ring.count(Metric::bytes_d2h, 8); // eager: added at once
+    cuda::GraphBrackets brackets;
+    ATV_CUDA_CHECK(
+        cudaStreamBeginCapture(f.stream, cudaStreamCaptureModeThreadLocal));
+    ring.begin_capture(brackets);
+    busy_k<<<1, 1, 0, f.stream>>>(10);
+    ring.count(Metric::bytes_d2h, 16); // captured: added per replay
+    cudaGraph_t graph = nullptr;
+    ATV_CUDA_CHECK(cudaStreamEndCapture(f.stream, &graph));
+    ring.end_capture(graph);
+    f.profile.set_active(kNoSite);
+    const auto bytes = [&] {
+        return f.profile.metrics(
+            f.site)[static_cast<std::size_t>(Metric::bytes_d2h)];
+    };
+    EXPECT_EQ(bytes(), 8u);
+    cudaGraphExec_t exec = nullptr;
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+    for (int i = 0; i < 3; ++i) {
+        ring.arm(brackets, exec);
+        ATV_CUDA_CHECK(cudaGraphLaunch(exec, f.stream));
+    }
+    ATV_CUDA_CHECK(cudaStreamSynchronize(f.stream));
+    EXPECT_EQ(bytes(), 8u + 3u * 16u);
     cudaGraphExecDestroy(exec);
     cudaGraphDestroy(graph);
 }

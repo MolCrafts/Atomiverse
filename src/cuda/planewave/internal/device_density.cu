@@ -24,6 +24,7 @@
 /// mixing and history selection remain on device.
 
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
@@ -378,7 +379,7 @@ void device_free(T*& p) {
 template <typename T>
 T* device_alloc(size_t n) {
     T* p = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&p, n * sizeof(T)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
     return p;
 }
 

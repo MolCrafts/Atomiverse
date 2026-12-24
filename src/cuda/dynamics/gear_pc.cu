@@ -2,6 +2,7 @@
 /// @brief Fifth-order Gear predictor–corrector on the device (see the
 ///        header). Mirrors `src/cpu/dynamics/gear_pc.cpp` and
 ///        `src/cpu/dynamics/gauss_constraint.cpp`.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 
 #include <algorithm>
@@ -557,10 +558,11 @@ void GearPC::build(const BuildContext& ctx) {
     const std::size_t rows = static_cast<std::size_t>(kVars * kHistory)
                              * static_cast<std::size_t>(st.stride);
     if (rows > 0) {
-        ATV_CUDA_CHECK(cudaMalloc(&st.hist, rows * sizeof(double)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&st.hist, rows * sizeof(double)));
         ATV_CUDA_CHECK(cudaMemset(st.hist, 0, rows * sizeof(double)));
     }
-    ATV_CUDA_CHECK(cudaMalloc(&st.scalars, sizeof(GearScalars)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&st.scalars, sizeof(GearScalars)));
     ATV_CUDA_CHECK(cudaMemset(st.scalars, 0, sizeof(GearScalars)));
     if (configurational_)
         assembly_.build(ctx);
@@ -607,8 +609,8 @@ void GearPC::build(const BuildContext& ctx) {
         g.n_species = n_species;
         dof += 1 - n_species;
         if (!species.empty()) {
-            ATV_CUDA_CHECK(
-                cudaMalloc(&st.species_of_type, species.size() * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &st.species_of_type, species.size() * sizeof(int)));
             ATV_CUDA_CHECK(cudaMemcpy(st.species_of_type, species.data(),
                                       species.size() * sizeof(int),
                                       cudaMemcpyHostToDevice));

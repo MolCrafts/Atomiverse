@@ -1,6 +1,7 @@
 /// @file cuda/potentials/angle_harmonic.cu
 /// @brief CUDA AngleHarmonic — V = K(θ − θ₀)² (kernel + class).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -168,8 +169,8 @@ void AngleHarmonic::build(const BuildContext& ctx) {
     for (int i = 0; i < nt; ++i)
         theta0_dev[i] = static_cast<force_t>(theta0_[i]);
 
-    cudaMalloc(&state_->d_K, nt * sizeof(force_t));
-    cudaMalloc(&state_->d_theta0, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_theta0, nt * sizeof(force_t));
     cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t),
                cudaMemcpyHostToDevice);
     cudaMemcpy(state_->d_theta0, theta0_dev.data(), nt * sizeof(force_t),

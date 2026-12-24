@@ -5,7 +5,9 @@
 ///        (`execute_phases`, `prepare_run`), the evaluation-history
 ///        transaction of one physical step, the profile sites of a nested
 ///        driver slot and of graph-replayed steps, in-place refresh of host inputs (`refresh_inputs`), and the
-///        per-step energy / virial demand of consumers and of the report step.
+///        per-step energy / virial demand of consumers and of the report step,
+///        step graphs kept across a reload (`load`), and the allocation and
+///        transfer counters of the profile.
 
 #include <gtest/gtest.h>
 
@@ -21,6 +23,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
@@ -439,6 +443,115 @@ TEST(Backend, StepRecordsComponentSitesOfGraphedSteps) {
     // Every replay ran: the initial force evaluation plus one per step.
     auto fx = frame.span(kAtom_fx);
     EXPECT_DOUBLE_EQ(fx[0], (kSteps + 1) * unit_force());
+    backend.shutdown();
+}
+
+TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings) {
+    cpu::Frame frame(32);
+    {
+        auto mass = frame.span(kAtom_mass);
+        for (int i = 0; i < 32; ++i)
+            mass[i] = 1.0;
+    }
+    frame.box = cpu::Box::cubic(10.0);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    CapturedAddOne adder;
+    PlanBuilder<cuda::Component> builder;
+    builder.add({ATV::slot_of(md::Phase::force), 0, &adder});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    plan.kind = PhaseKind::MD;
+    backend.load(plan);
+    constexpr int kSteps = 6;
+    for (int s = 0; s < kSteps; ++s)
+        backend.step(s);
+    const int captured = adder.host_launches;
+    // A continued run() reloads its rebuilt Plan: the same bindings replay
+    // the graphs captured before, with no capture (no host launch).
+    auto again = builder.build(ATV::slot_count<md::Phase>());
+    again.kind = PhaseKind::MD;
+    backend.load(again);
+    for (int s = kSteps; s < 2 * kSteps; ++s)
+        backend.step(s);
+    backend.retrieve(frame);
+    EXPECT_EQ(adder.host_launches, captured);
+    auto fx = frame.span(kAtom_fx);
+    EXPECT_DOUBLE_EQ(fx[0], (2 * kSteps + 1) * unit_force());
+    backend.shutdown();
+}
+
+TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite) {
+    class Allocating : public AddOne {
+      public:
+        std::string name() const override { return "allocating"; }
+        void build(const cuda::BuildContext&) override {
+            ATV_CUDA_CHECK(cuda::device_malloc(&a_, 256));
+            ATV_CUDA_CHECK(cuda::device_malloc(&b_, 64));
+        }
+        void destroy(const cuda::DestroyContext&) override {
+            cudaFree(a_);
+            cudaFree(b_);
+        }
+
+      private:
+        double* a_ = nullptr;
+        double* b_ = nullptr;
+    } allocating;
+    cpu::Frame frame(8);
+    frame.box = cpu::Box::cubic(10.0);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    PlanBuilder<cuda::Component> builder;
+    builder.add({ATV::slot_of(md::Phase::force), 0, &allocating});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    backend.load(plan);
+    backend.build_components();
+    const Profile& profile = backend.profile();
+    bool found = false;
+    for (std::size_t i = 0; i < profile.size(); ++i) {
+        const auto id = static_cast<SiteId>(i);
+        if (profile.key(id).component != "allocating")
+            continue;
+        found = true;
+        const auto& m = profile.metrics(id);
+        EXPECT_EQ(m[static_cast<std::size_t>(Metric::allocations)], 2u);
+        EXPECT_EQ(m[static_cast<std::size_t>(Metric::allocation_bytes)], 320u);
+    }
+    EXPECT_TRUE(found);
+    backend.destroy_components();
+    backend.shutdown();
+}
+
+TEST(Backend, StepCountsFaultWordCopiesOnRuntimeSite) {
+    cpu::Frame frame(8);
+    {
+        auto mass = frame.span(kAtom_mass);
+        for (int i = 0; i < 8; ++i)
+            mass[i] = 1.0;
+    }
+    frame.box = cpu::Box::cubic(10.0);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    AddOne adder;
+    PlanBuilder<cuda::Component> builder;
+    builder.add({ATV::slot_of(md::Phase::force), 0, &adder});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    plan.kind = PhaseKind::MD;
+    backend.load(plan);
+    for (int s = 0; s < 3; ++s) // the fault word is polled on step 0 only
+        backend.step(s);
+    backend.retrieve(frame);
+    const Profile& profile = backend.profile();
+    std::uint64_t bytes = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i)
+        if (profile.key(static_cast<SiteId>(i)).path()
+            == "md/runtime/fault_poll")
+            bytes += profile.metrics(static_cast<SiteId>(
+                i))[static_cast<std::size_t>(Metric::bytes_d2h)];
+    EXPECT_EQ(bytes, sizeof(unsigned));
     backend.shutdown();
 }
 

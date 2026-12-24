@@ -1,6 +1,7 @@
 /// @file cuda/planewave/internal/pw_forces.cu
 /// @brief Device analytic plane-wave ionic forces (local HF + Ewald + KB).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
 
 #include "atomiverse/core/frame_schema.h"
@@ -29,7 +30,7 @@ inline int n_blocks(int n) { return (n + kBlock - 1) / kBlock; }
 template <typename T>
 T* device_alloc(std::size_t n) {
     T* p = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&p, n * sizeof(T)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
     return p;
 }
 

@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
@@ -423,7 +424,7 @@ struct FrozenFunctionalWorkspace::Impl {
         T* p = nullptr;
         if (!n)
             return p;
-        ATV_CUDA_CHECK(cudaMalloc(&p, n * sizeof(T)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
         try {
             memory.push_back(p);
         } catch (...) {

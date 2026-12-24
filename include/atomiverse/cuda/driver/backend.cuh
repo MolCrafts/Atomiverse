@@ -300,6 +300,9 @@ class Backend {
     cudaEvent_t fault_ready_[kFaultRing] = {};
     bool fault_pending_[kFaultRing] = {};
     int fault_slot_ = 0;
+    /// `<node>/runtime/fault_poll`: the site the fault-word copies count
+    /// their bytes on (`Metric::bytes_d2h`); registered by `load`.
+    SiteId fault_site_ = kNoSite;
     bool fault_observed_ = false;
     ATV::detail::ComponentLifecycle<Component> lifecycle_;
     EvaluationTransaction evaluation_;
@@ -334,6 +337,10 @@ class Backend {
     /// The site of op `o` of `slot` in `plan`.
     SiteId site_of_(PlanSites& sites, const Plan<Component>& plan, int slot,
                     std::size_t o);
+    /// The site of `component`'s first op in `plan`, or `kNoSite` for a
+    /// lifecycle-only member.
+    SiteId site_of_component_(PlanSites& sites, const Plan<Component>& plan,
+                              const Component& component);
     /// NVTX messages of the loaded node: `<node>/run`, `/build`,
     /// `/retrieve`, `/step`.
     nvtx::String nvtx_run_{}, nvtx_build_{}, nvtx_retrieve_{}, nvtx_step_{};

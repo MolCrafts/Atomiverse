@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 /// @file cuda/scf/krhf.cu
 /// @brief Device SCF step for cuda::scf::KRHF.
 ///
@@ -554,57 +555,69 @@ struct Engine {
 
         const std::size_t nmat = static_cast<std::size_t>(nk) * nao * nao;
         try {
-            check_cuda(cudaMalloc(&d_ao, h_ao.size() * sizeof(Z)), "ao");
-            check_cuda(cudaMalloc(&d_H, nmat * sizeof(Z)), "H");
-            check_cuda(cudaMalloc(&d_X, nmat * sizeof(Z)), "X");
-            check_cuda(cudaMalloc(&d_dm, nmat * sizeof(Z)), "dm");
-            check_cuda(cudaMalloc(&d_vj, nmat * sizeof(Z)), "vj");
-            check_cuda(cudaMalloc(&d_vk, nmat * sizeof(Z)), "vk");
-            check_cuda(cudaMalloc(&d_F, nmat * sizeof(Z)), "F");
-            check_cuda(cudaMalloc(&d_vhf, nmat * sizeof(Z)), "vhf");
-            check_cuda(
-                cudaMalloc(&d_rho, static_cast<std::size_t>(ng) * sizeof(Z)),
-                "rho");
-            check_cuda(
-                cudaMalloc(&d_tmp, static_cast<std::size_t>(ng) * sizeof(Z)),
-                "tmp");
-            check_cuda(
-                cudaMalloc(&d_rho1, static_cast<std::size_t>(nao * nao * ng)
+            check_cuda(ATV::cuda::device_malloc(&d_ao, h_ao.size() * sizeof(Z)),
+                       "ao");
+            check_cuda(ATV::cuda::device_malloc(&d_H, nmat * sizeof(Z)), "H");
+            check_cuda(ATV::cuda::device_malloc(&d_X, nmat * sizeof(Z)), "X");
+            check_cuda(ATV::cuda::device_malloc(&d_dm, nmat * sizeof(Z)), "dm");
+            check_cuda(ATV::cuda::device_malloc(&d_vj, nmat * sizeof(Z)), "vj");
+            check_cuda(ATV::cuda::device_malloc(&d_vk, nmat * sizeof(Z)), "vk");
+            check_cuda(ATV::cuda::device_malloc(&d_F, nmat * sizeof(Z)), "F");
+            check_cuda(ATV::cuda::device_malloc(&d_vhf, nmat * sizeof(Z)),
+                       "vhf");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_rho, static_cast<std::size_t>(ng) * sizeof(Z)),
+                       "rho");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_tmp, static_cast<std::size_t>(ng) * sizeof(Z)),
+                       "tmp");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_rho1, static_cast<std::size_t>(nao * nao * ng)
                                         * sizeof(Z)),
-                "rho1");
-            check_cuda(cudaMalloc(&d_aodm, static_cast<std::size_t>(nao * ng)
-                                               * sizeof(Z)),
-                       "aodm");
-            check_cuda(cudaMalloc(&d_vrdm, static_cast<std::size_t>(nao * ng)
-                                               * sizeof(Z)),
-                       "vrdm");
-            check_cuda(cudaMalloc(&d_Hp, static_cast<std::size_t>(nao * nao)
-                                             * sizeof(Z)),
-                       "Hp");
-            check_cuda(cudaMalloc(&d_C, nmat * sizeof(Z)), "C");
+                       "rho1");
+            check_cuda(
+                ATV::cuda::device_malloc(
+                    &d_aodm, static_cast<std::size_t>(nao * ng) * sizeof(Z)),
+                "aodm");
+            check_cuda(
+                ATV::cuda::device_malloc(
+                    &d_vrdm, static_cast<std::size_t>(nao * ng) * sizeof(Z)),
+                "vrdm");
+            check_cuda(
+                ATV::cuda::device_malloc(
+                    &d_Hp, static_cast<std::size_t>(nao * nao) * sizeof(Z)),
+                "Hp");
+            check_cuda(ATV::cuda::device_malloc(&d_C, nmat * sizeof(Z)), "C");
             const std::size_t norb = static_cast<std::size_t>(nk) * nao;
-            check_cuda(cudaMalloc(&d_eps, norb * sizeof(double)), "eps");
-            check_cuda(cudaMalloc(&d_idx, norb * sizeof(int)), "idx");
-            check_cuda(cudaMalloc(&d_infos,
-                                  static_cast<std::size_t>(nk) * sizeof(int)),
-                       "infos");
-            check_cuda(cudaMalloc(&d_occ, norb * sizeof(double)), "occ");
-            check_cuda(cudaMalloc(&d_coul_j, static_cast<std::size_t>(ng)
-                                                 * sizeof(double)),
-                       "coul_j");
+            check_cuda(ATV::cuda::device_malloc(&d_eps, norb * sizeof(double)),
+                       "eps");
+            check_cuda(ATV::cuda::device_malloc(&d_idx, norb * sizeof(int)),
+                       "idx");
             check_cuda(
-                cudaMalloc(&d_coul_k, sys.coul_k.size() * sizeof(double)),
-                "coul_k");
+                ATV::cuda::device_malloc(&d_infos, static_cast<std::size_t>(nk)
+                                                       * sizeof(int)),
+                "infos");
+            check_cuda(ATV::cuda::device_malloc(&d_occ, norb * sizeof(double)),
+                       "occ");
             check_cuda(
-                cudaMalloc(&d_coords, sys.coords.size() * sizeof(double)),
-                "coords");
-            check_cuda(cudaMalloc(&d_e, sizeof(double)), "e");
-            check_cuda(cudaMalloc(&d_col, static_cast<std::size_t>(nao * nao)
-                                              * sizeof(cuDoubleComplex)),
+                ATV::cuda::device_malloc(&d_coul_j, static_cast<std::size_t>(ng)
+                                                        * sizeof(double)),
+                "coul_j");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_coul_k, sys.coul_k.size() * sizeof(double)),
+                       "coul_k");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_coords, sys.coords.size() * sizeof(double)),
+                       "coords");
+            check_cuda(ATV::cuda::device_malloc(&d_e, sizeof(double)), "e");
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_col, static_cast<std::size_t>(nao * nao)
+                                       * sizeof(cuDoubleComplex)),
                        "col");
-            check_cuda(cudaMalloc(&d_eig, static_cast<std::size_t>(nao)
-                                              * sizeof(double)),
-                       "eig");
+            check_cuda(
+                ATV::cuda::device_malloc(&d_eig, static_cast<std::size_t>(nao)
+                                                     * sizeof(double)),
+                "eig");
             check_cuda(cudaMemcpyAsync(d_ao, h_ao.data(),
                                        h_ao.size() * sizeof(Z),
                                        cudaMemcpyHostToDevice, stream),
@@ -635,8 +648,9 @@ struct Engine {
                                                   CUBLAS_FILL_MODE_LOWER, nao,
                                                   d_col, nao, d_eig, &lwork),
                       "buffer");
-            check_cuda(cudaMalloc(&d_work, static_cast<std::size_t>(lwork)
-                                               * sizeof(cuDoubleComplex)),
+            check_cuda(ATV::cuda::device_malloc(&d_work,
+                                                static_cast<std::size_t>(lwork)
+                                                    * sizeof(cuDoubleComplex)),
                        "work");
 
             check_cuda(cudaMemsetAsync(d_C, 0, nmat * sizeof(Z), stream),

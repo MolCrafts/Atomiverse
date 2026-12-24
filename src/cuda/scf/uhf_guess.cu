@@ -2,6 +2,7 @@
 /// @brief Device MINAO projection using cuSOLVER Cholesky and cuBLAS.
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_guess.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
@@ -101,7 +102,7 @@ void UhfMinaoGuess::build(const SCFWorkspace& ws, cudaStream_t stream) {
     try {
         auto upload = [&](auto*& dst, const auto& source) {
             const std::size_t bytes = source.size() * sizeof(source[0]);
-            ATV_CUDA_CHECK(cudaMalloc(&dst, bytes));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&dst, bytes));
             ATV_CUDA_CHECK(cudaMemcpyAsync(dst, source.data(), bytes,
                                            cudaMemcpyHostToDevice, stream));
         };
@@ -117,9 +118,9 @@ void UhfMinaoGuess::build(const SCFWorkspace& ws, cudaStream_t stream) {
             static_cast<std::size_t>(n_) * n_ * sizeof(double);
         const std::size_t projection_bytes =
             static_cast<std::size_t>(n_) * m_ * sizeof(double);
-        ATV_CUDA_CHECK(cudaMalloc(&factor_, matrix_bytes));
-        ATV_CUDA_CHECK(cudaMalloc(&projected_, projection_bytes));
-        ATV_CUDA_CHECK(cudaMalloc(&scaled_, projection_bytes));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&factor_, matrix_bytes));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&projected_, projection_bytes));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scaled_, projection_bytes));
         check_blas(cublasCreate(&blas_));
         check_blas(cublasSetStream(blas_, stream));
         check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST));
@@ -131,9 +132,9 @@ void UhfMinaoGuess::build(const SCFWorkspace& ws, cudaStream_t stream) {
             throw std::runtime_error(
                 "CUDA UHF MINAO: invalid solver workspace");
         if (potrf_size_)
-            ATV_CUDA_CHECK(
-                cudaMalloc(&potrf_work_, static_cast<std::size_t>(potrf_size_)
-                                             * sizeof(double)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &potrf_work_,
+                static_cast<std::size_t>(potrf_size_) * sizeof(double)));
         // Only normalization / factorization / solve success bits are visible
         // to the host. All scientific results remain in device storage.
         ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_status_),

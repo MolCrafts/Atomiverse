@@ -2,6 +2,7 @@
 /// @brief MultiGpu orchestrator — partition / gather (Phase-4 foundation).
 
 #include "atomiverse/cuda/communication/multi_gpu.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/nvtx.cuh"
@@ -1319,16 +1320,17 @@ void MultiGpu::build_tag_maps() {
         dm_.set_device(s);
         if (!tagmap_tag_[s]) {
             const int cap = frames_[s].capacity_;
-            CKM(cudaMalloc(&tagmap_tag_[s], cap * sizeof(std::int64_t)));
-            CKM(cudaMalloc(&tagmap_idx_[s], cap * sizeof(int)));
-            CKM(cudaMalloc(&tagmap_iota_[s], cap * sizeof(int)));
+            CKM(ATV::cuda::device_malloc(&tagmap_tag_[s],
+                                         cap * sizeof(std::int64_t)));
+            CKM(ATV::cuda::device_malloc(&tagmap_idx_[s], cap * sizeof(int)));
+            CKM(ATV::cuda::device_malloc(&tagmap_iota_[s], cap * sizeof(int)));
             // Size the CUB temp storage once for the full capacity (the query is
             // a no-op that only computes bytes); reuse the blob every reneighbor.
             std::size_t need = 0;
             cub::DeviceRadixSort::SortPairs(nullptr, need, tagmap_tag_[s],
                                             tagmap_tag_[s], tagmap_iota_[s],
                                             tagmap_idx_[s], cap);
-            CKM(cudaMalloc(&tagmap_tmp_[s], need));
+            CKM(ATV::cuda::device_malloc(&tagmap_tmp_[s], need));
             tagmap_tmp_sz_[s] = need;
         }
         if (na <= 0)
@@ -1700,15 +1702,16 @@ void MultiGpu::classify_force_rows() {
         dm_.set_device(s);
         if (!rows_[s]) {
             const int cap = frames_[s].capacity_;
-            CKM(cudaMalloc(&rows_[s], cap * sizeof(int)));
-            CKM(cudaMalloc(&row_flags_[s], cap * sizeof(unsigned char)));
-            CKM(cudaMalloc(&row_nsel_[s], sizeof(int)));
+            CKM(ATV::cuda::device_malloc(&rows_[s], cap * sizeof(int)));
+            CKM(ATV::cuda::device_malloc(&row_flags_[s],
+                                         cap * sizeof(unsigned char)));
+            CKM(ATV::cuda::device_malloc(&row_nsel_[s], sizeof(int)));
             // Size the CUB temp blob once for full capacity (bytes query).
             std::size_t need = 0;
             thrust::counting_iterator<int> cit(0);
             cub::DevicePartition::Flagged(nullptr, need, cit, row_flags_[s],
                                           rows_[s], row_nsel_[s], cap);
-            CKM(cudaMalloc(&row_tmp_[s], need));
+            CKM(ATV::cuda::device_malloc(&row_tmp_[s], need));
             row_tmp_sz_[s] = need;
         }
         auto st = static_cast<cudaStream_t>(ctx_[s].stream);

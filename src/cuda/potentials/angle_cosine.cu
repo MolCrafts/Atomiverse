@@ -7,6 +7,7 @@
 /// the energy/virial block reduction follow `cuda::AngleHarmonic`.
 
 #include "atomiverse/core/angle_cosine.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -136,7 +137,8 @@ void AngleCosine::build(const BuildContext& ctx) {
     }
 
     const std::vector<force_t> K_dev(K_.begin(), K_.end());
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_K, nt * sizeof(force_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t),
                               cudaMemcpyHostToDevice));
 }

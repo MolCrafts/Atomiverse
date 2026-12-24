@@ -5,6 +5,7 @@
 /// Ref: S. Miyamoto and P. A. Kollman, J. Comput. Chem. 13, 952 (1992),
 /// Appendix (positions) and §II.B (velocities).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/fix_settle.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -427,11 +428,13 @@ void FixSettle::build(const BuildContext& ctx) {
     }
     destroy({ctx.runtime, ctx.frame});
     state_->n_waters = static_cast<int>(rows.size());
-    ATV_CUDA_CHECK(cudaMalloc(&state_->rows, rows.size() * sizeof(int3)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&state_->rows, rows.size() * sizeof(int3)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->rows, rows.data(),
                               rows.size() * sizeof(int3),
                               cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMalloc(&state_->ref, 9 * rows.size() * sizeof(mixed_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->ref,
+                                            9 * rows.size() * sizeof(mixed_t)));
     ATV_CUDA_CHECK(
         cudaMemset(state_->ref, 0, 9 * rows.size() * sizeof(mixed_t)));
 }

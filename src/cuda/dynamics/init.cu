@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/velocity_create.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/init.cuh"
@@ -146,7 +147,8 @@ void InitVelocity::build(const BuildContext& ctx) {
     const std::vector<double> draws = ATV::md::velocity_create_draws(
         rng, ATV::md::VelocityDist::gaussian, tags.data(), n);
     double* d_draws = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&d_draws, draws.size() * sizeof(double)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d_draws, draws.size() * sizeof(double)));
     std::unique_ptr<double, decltype(&cudaFree)> draws_guard(d_draws, cudaFree);
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_draws, draws.data(),
                                    draws.size() * sizeof(double),
@@ -161,10 +163,10 @@ void InitVelocity::build(const BuildContext& ctx) {
     acc_t* d_py;
     acc_t* d_pz;
     acc_t* d_M;
-    cudaMalloc(&d_px, sizeof(acc_t));
-    cudaMalloc(&d_py, sizeof(acc_t));
-    cudaMalloc(&d_pz, sizeof(acc_t));
-    cudaMalloc(&d_M, sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_px, sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_py, sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_pz, sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_M, sizeof(acc_t));
     cudaMemsetAsync(d_px, 0, sizeof(acc_t), stream);
     cudaMemsetAsync(d_py, 0, sizeof(acc_t), stream);
     cudaMemsetAsync(d_pz, 0, sizeof(acc_t), stream);
@@ -265,7 +267,7 @@ void ZeroMomentum::build(const BuildContext& /*ctx*/) {
     // 4 contiguous acc_t = {Σ mv_x, Σ mv_y, Σ mv_z, Σ m}. One alloc per
     // component instance; preserved across launches.
     acc_t* scratch = nullptr;
-    cudaMalloc(&scratch, 4 * sizeof(acc_t));
+    ATV::cuda::device_malloc(&scratch, 4 * sizeof(acc_t));
     d_scratch_ = scratch;
 }
 

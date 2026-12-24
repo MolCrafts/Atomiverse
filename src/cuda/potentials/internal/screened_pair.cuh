@@ -20,6 +20,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -111,7 +112,7 @@ template <class T>
 void upload_rows(T*& device, const std::vector<T>& host) {
     if (host.empty())
         return;
-    ATV_CUDA_CHECK(cudaMalloc(&device, host.size() * sizeof(T)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, host.size() * sizeof(T)));
     ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
                               cudaMemcpyHostToDevice));
 }

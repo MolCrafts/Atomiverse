@@ -1,6 +1,7 @@
 /// @file cuda/dynamics/configurational_temperature.cu
 /// @brief First-order configurational temperature on the device (see the
 ///        header).
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -111,7 +112,7 @@ void CurvatureAssembly::build(const BuildContext& ctx) {
             "configurational temperature: needs a single GPU (no ghost rows)");
     const std::size_t stride = static_cast<std::size_t>(ctx.frame.capacity());
     const std::size_t count = kRowFields * stride + 2;
-    ATV_CUDA_CHECK(cudaMalloc(&store_, count * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&store_, count * sizeof(double)));
     ATV_CUDA_CHECK(cudaMemset(store_, 0, count * sizeof(double)));
     sums_ = store_ + kRowFields * stride;
     double* const s = store_;
@@ -196,7 +197,7 @@ void ConfigurationalTemperature::build(const BuildContext& ctx) {
     assembly_.build(ctx);
     cudaFree(stats_);
     stats_ = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&stats_, kStats * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&stats_, kStats * sizeof(double)));
     ATV_CUDA_CHECK(cudaMemset(stats_, 0, kStats * sizeof(double)));
     last_ = mean_ = ConfigurationalSample{};
     samples_ = 0;

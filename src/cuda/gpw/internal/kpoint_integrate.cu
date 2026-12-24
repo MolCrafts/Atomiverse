@@ -6,6 +6,7 @@
 /// (deterministic within the block tree — not bit-identical to host chunked
 /// fold; dual-gate energy tol covers residual). H assemble is elementwise
 /// complex add of resident H0_k (T+Vnl, once) and last Vmat.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
 
 #include <atomiverse/cuda/device/compat/cuComplex.h>
@@ -97,11 +98,11 @@ void KpointIntegrateDevice::build(const KpointBasisDevice& basis) {
                              * sizeof(cuDoubleComplex);
     for (int ik = 0; ik < nk_; ++ik) {
         void* h0 = nullptr;
-        check_cuda(cudaMalloc(&h0, mat_bytes), "malloc d_H0");
+        check_cuda(ATV::cuda::device_malloc(&h0, mat_bytes), "malloc d_H0");
         d_H0_[static_cast<std::size_t>(ik)] = h0;
     }
-    check_cuda(cudaMalloc(&d_Vmat_, mat_bytes), "malloc d_Vmat");
-    check_cuda(cudaMalloc(&d_H_, mat_bytes), "malloc d_H");
+    check_cuda(ATV::cuda::device_malloc(&d_Vmat_, mat_bytes), "malloc d_Vmat");
+    check_cuda(ATV::cuda::device_malloc(&d_H_, mat_bytes), "malloc d_H");
     built_ = true;
 }
 

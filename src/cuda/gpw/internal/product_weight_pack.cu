@@ -4,6 +4,7 @@
 /// Twins of host `product_density_weight` / `scatter_product_acc` in
 /// `gpw_solver.cu`. All product loops run on device; P is column-major
 /// matching `cpu::linalg::RealMatrix` / `AoDiisEigenDevice::d_P()`.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
 
 #include <stdexcept>
@@ -184,8 +185,9 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
     d_prims_ = d_prims;
     d_contribs_ = d_contribs;
     v_bytes_ = static_cast<size_t>(ncells) * nb * nb * sizeof(double);
-    check_cuda(cudaMalloc(&d_V_, v_bytes_), "malloc d_V");
-    check_cuda(cudaMalloc(&d_reduce_, sizeof(double)), "malloc d_reduce");
+    check_cuda(ATV::cuda::device_malloc(&d_V_, v_bytes_), "malloc d_V");
+    check_cuda(ATV::cuda::device_malloc(&d_reduce_, sizeof(double)),
+               "malloc d_reduce");
     built_ = true;
 }
 

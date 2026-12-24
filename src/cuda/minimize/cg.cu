@@ -1,6 +1,7 @@
 /// @file cuda/minimize/cg.cu
 /// @brief Polak-Ribière+ CG kernels: device-resident β + fused step.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -108,10 +109,10 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
 void CG::build(const BuildContext& ctx) {
     n_ = ctx.frame.n_atoms();
     const size_t bytes3n = static_cast<size_t>(3) * n_ * sizeof(mixed_t);
-    cudaMalloc(&d_xprev_, bytes3n);
-    cudaMalloc(&d_gprev_, bytes3n);
-    cudaMalloc(&d_dprev_, bytes3n);
-    cudaMalloc(&d_pr_, 3 * sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_xprev_, bytes3n);
+    ATV::cuda::device_malloc(&d_gprev_, bytes3n);
+    ATV::cuda::device_malloc(&d_dprev_, bytes3n);
+    ATV::cuda::device_malloc(&d_pr_, 3 * sizeof(acc_t));
     // Zeroed g_prev/d_prev reproduce the CPU step-0 path: den = 0 → β = 0
     // → d = −g (steepest descent on the first moving step).
     cudaMemset(d_xprev_, 0, bytes3n);

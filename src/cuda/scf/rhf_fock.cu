@@ -9,6 +9,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
@@ -224,20 +225,20 @@ void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
     scf.converged = false;
 
     // Allocate device matrices
-    cudaMalloc(&scf.H, nn * sizeof(prec_t));
-    cudaMalloc(&scf.P, nn * sizeof(prec_t));
-    cudaMalloc(&scf.P_old, nn * sizeof(prec_t));
-    cudaMalloc(&scf.C, nn * sizeof(prec_t));
-    cudaMalloc(&scf.C_prime, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.H, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.P, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.P_old, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.C, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.C_prime, nn * sizeof(prec_t));
     cudaMemsetAsync(scf.C_prime, 0, nn * sizeof(prec_t), stream);
-    cudaMalloc(&scf.eig, n * sizeof(prec_t));
-    cudaMalloc(&scf.work, nn * sizeof(prec_t));
-    cudaMalloc(&scf.Hcore, nn * sizeof(prec_t));
-    cudaMalloc(&scf.S, nn * sizeof(prec_t));
-    cudaMalloc(&scf.X, nn * sizeof(prec_t));
-    cudaMalloc(&scf.F_prime, nn * sizeof(prec_t));
-    cudaMalloc(&scf.ERI, n4 * sizeof(prec_t));
-    cudaMalloc(&d_temp_, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.eig, n * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.work, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.Hcore, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.S, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.X, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.F_prime, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.ERI, n4 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_temp_, nn * sizeof(prec_t));
 
     // Zero P
     cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
@@ -532,12 +533,13 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
             "cuda::scf::RHF: spherical AO count does not match shell L");
     }
     prec_t* dC = nullptr;
-    cudaMalloc(&dC, hC.size() * sizeof(prec_t));
+    ATV::cuda::device_malloc(&dC, hC.size() * sizeof(prec_t));
     cudaMemcpyAsync(dC, hC.data(), hC.size() * sizeof(prec_t),
                     cudaMemcpyHostToDevice, stream);
     prec_t* temp = nullptr;
-    cudaMalloc(&temp, static_cast<std::size_t>(n_cart)
-                          * static_cast<std::size_t>(n_sph) * sizeof(prec_t));
+    ATV::cuda::device_malloc(&temp, static_cast<std::size_t>(n_cart)
+                                        * static_cast<std::size_t>(n_sph)
+                                        * sizeof(prec_t));
     const prec_t one = 1;
     const prec_t zero = 0;
     auto sand2 = [&](prec_t* src, prec_t* dst) {
@@ -555,7 +557,7 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
     const std::size_t n4c =
         static_cast<std::size_t>(n_c2) * static_cast<std::size_t>(n_c2);
     prec_t* scratch = nullptr;
-    cudaMalloc(&scratch, n4c * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scratch, n4c * sizeof(prec_t));
     // Contract i (fastest): (n_sph × n_cart^3) = C^T * ERI.
     detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n_sph, n_c3, n_cart, &one,
                  dC, n_cart, ERI_cart, n_cart, &zero, scratch, n_sph);
@@ -698,18 +700,19 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     }
 
     // ── 1. Device geometry + shell SoA ────────────────────────────────
-    cudaMalloc(&scf.d_shell_alpha, nflat * sizeof(prec_t));
-    cudaMalloc(&scf.d_shell_coeff, nflat * sizeof(prec_t));
-    cudaMalloc(&scf.d_shell_center, n_shells * 3 * sizeof(prec_t));
-    cudaMalloc(&scf.d_atom_Z, natm * sizeof(int));
-    cudaMalloc(&scf.d_atom_pos, natm * 3 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_shell_alpha, nflat * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_shell_coeff, nflat * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_shell_center,
+                             n_shells * 3 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_atom_Z, natm * sizeof(int));
+    ATV::cuda::device_malloc(&scf.d_atom_pos, natm * 3 * sizeof(prec_t));
 
     int* d_ao_start = nullptr;
-    cudaMalloc(&scf.d_shell_L, n_shells * sizeof(int));
-    cudaMalloc(&d_ao_start, n_shells * sizeof(int));
-    cudaMalloc(&scf.d_shell_atom, n_shells * sizeof(int));
-    cudaMalloc(&scf.d_ao_shell, n_cart * sizeof(int));
-    cudaMalloc(&scf.d_ao_cart, n_cart * sizeof(int));
+    ATV::cuda::device_malloc(&scf.d_shell_L, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&d_ao_start, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&scf.d_shell_atom, n_shells * sizeof(int));
+    ATV::cuda::device_malloc(&scf.d_ao_shell, n_cart * sizeof(int));
+    ATV::cuda::device_malloc(&scf.d_ao_cart, n_cart * sizeof(int));
 
     cudaMemcpyAsync(scf.d_shell_alpha, h_alpha.data(), nflat * sizeof(prec_t),
                     cudaMemcpyHostToDevice, stream);
@@ -748,7 +751,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
 
     // V_nuc: device-only reduction (Wave 7 — no mid-build D2H/H2D rewrite).
     // Energy reads d_V_nuc on device (RHFDensity); no unused host mirror.
-    cudaMalloc(&scf.d_V_nuc, sizeof(double));
+    ATV::cuda::device_malloc(&scf.d_V_nuc, sizeof(double));
     cudaMemsetAsync(scf.d_V_nuc, 0, sizeof(double), stream);
     if (natm >= 2) {
         const int npairs = natm * (natm - 1) / 2;
@@ -760,25 +763,25 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     scf.V_nuc = 0.0;
 
     // ── 2. Allocate SCF workspace matrices ────────────────────────────
-    cudaMalloc(&scf.H, nn * sizeof(prec_t));
-    cudaMalloc(&scf.P, nn * sizeof(prec_t));
-    cudaMalloc(&scf.P_old, nn * sizeof(prec_t));
-    cudaMalloc(&scf.C, nn * sizeof(prec_t));
-    cudaMalloc(&scf.C_prime, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.H, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.P, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.P_old, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.C, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.C_prime, nn * sizeof(prec_t));
     cudaMemsetAsync(scf.C_prime, 0, nn * sizeof(prec_t), stream);
-    cudaMalloc(&scf.eig, n * sizeof(prec_t));
-    cudaMalloc(&scf.work, nn * sizeof(prec_t));
-    cudaMalloc(&scf.Hcore, nn * sizeof(prec_t));
-    cudaMalloc(&scf.S, nn * sizeof(prec_t));
-    cudaMalloc(&scf.X, nn * sizeof(prec_t));
-    cudaMalloc(&scf.F_prime, nn * sizeof(prec_t));
-    cudaMalloc(&scf.ERI, n4 * sizeof(prec_t));
-    cudaMalloc(&d_temp_, nn * sizeof(prec_t));
-    cudaMalloc(&d_T_, nn * sizeof(prec_t));
-    cudaMalloc(&d_V_, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.eig, n * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.work, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.Hcore, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.S, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.X, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.F_prime, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.ERI, n4 * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_temp_, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_T_, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_V_, nn * sizeof(prec_t));
     // Device control scalars + force W (no mid-SCF scientific D2H).
-    cudaMalloc(&scf.d_residual, sizeof(prec_t));
-    cudaMalloc(&scf.d_scalar_scratch, sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_residual, sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.d_scalar_scratch, sizeof(prec_t));
     // Mapped convergence flag: device writes, host polls without cudaMemcpy.
     {
         int* h_map = nullptr;
@@ -794,10 +797,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     // Ragged l≤2 energy does not own launch_rhf_forces_lgt1.
     scf.device_sp_shells = !ragged_;
     if (!ragged_) {
-        cudaMalloc(&scf.d_W, nn * sizeof(prec_t));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&scf.d_gradient,
-                       3 * static_cast<std::size_t>(natm) * sizeof(double)));
+        ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &scf.d_gradient,
+            3 * static_cast<std::size_t>(natm) * sizeof(double)));
     }
 
     cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
@@ -817,8 +820,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             scf.d_shell_L, d_ao_start, scf.d_ao_shell, scf.d_ao_cart, n_shells,
             n, n_prim_, stream);
     } else {
-        cudaMalloc(&d_nprim, n_shells * sizeof(int));
-        cudaMalloc(&d_prim_off, n_shells * sizeof(int));
+        ATV::cuda::device_malloc(&d_nprim, n_shells * sizeof(int));
+        ATV::cuda::device_malloc(&d_prim_off, n_shells * sizeof(int));
         cudaMemcpyAsync(d_nprim, nprim_.data(), n_shells * sizeof(int),
                         cudaMemcpyHostToDevice, stream);
         cudaMemcpyAsync(d_prim_off, prim_off_.data(), n_shells * sizeof(int),
@@ -835,10 +838,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             const std::size_t n2c = static_cast<std::size_t>(n_cart)
                                     * static_cast<std::size_t>(n_cart);
             const std::size_t n4c = n2c * n2c;
-            cudaMalloc(&S_cart_d, n2c * sizeof(prec_t));
-            cudaMalloc(&T_cart_d, n2c * sizeof(prec_t));
-            cudaMalloc(&V_cart_d, n2c * sizeof(prec_t));
-            cudaMalloc(&ERI_cart_d, n4c * sizeof(prec_t));
+            ATV::cuda::device_malloc(&S_cart_d, n2c * sizeof(prec_t));
+            ATV::cuda::device_malloc(&T_cart_d, n2c * sizeof(prec_t));
+            ATV::cuda::device_malloc(&V_cart_d, n2c * sizeof(prec_t));
+            ATV::cuda::device_malloc(&ERI_cart_d, n4c * sizeof(prec_t));
             S_tgt = S_cart_d;
             T_tgt = T_cart_d;
             V_tgt = V_cart_d;
@@ -895,15 +898,15 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
 
     int lwork = 0;
     prec_t* d_eigenvalues;
-    cudaMalloc(&d_eigenvalues, n * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_eigenvalues, n * sizeof(prec_t));
     int* d_info;
-    cudaMalloc(&d_info, sizeof(int));
+    ATV::cuda::device_malloc(&d_info, sizeof(int));
 
     detail::syevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR,
                              CUBLAS_FILL_MODE_LOWER, n, scf.X, n, d_eigenvalues,
                              &lwork);
     prec_t* d_work_solver;
-    cudaMalloc(&d_work_solver, lwork * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_work_solver, lwork * sizeof(prec_t));
 
     detail::syevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
                   scf.X, n, d_eigenvalues, d_work_solver, lwork, d_info);

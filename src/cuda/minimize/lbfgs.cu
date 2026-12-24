@@ -9,6 +9,7 @@
 ///        Armijo line search, multi-criteria convergence via the shared
 ///        ConvCheck.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -505,30 +506,31 @@ void LBFGS::build(const BuildContext& ctx) {
     n3_ = 3 * n_;
     const size_t bytes3n = static_cast<size_t>(n3_) * sizeof(mixed_t);
 
-    cudaMalloc(&d_x_, bytes3n);
-    cudaMalloc(&d_g_, bytes3n);
-    cudaMalloc(&d_xprev_, bytes3n);
-    cudaMalloc(&d_gprev_, bytes3n);
-    cudaMalloc(&d_q_, bytes3n);
-    cudaMalloc(&d_dir_, bytes3n);
+    ATV::cuda::device_malloc(&d_x_, bytes3n);
+    ATV::cuda::device_malloc(&d_g_, bytes3n);
+    ATV::cuda::device_malloc(&d_xprev_, bytes3n);
+    ATV::cuda::device_malloc(&d_gprev_, bytes3n);
+    ATV::cuda::device_malloc(&d_q_, bytes3n);
+    ATV::cuda::device_malloc(&d_dir_, bytes3n);
     // memory + 1 pair buffers: the ring plus the staging spare.
-    cudaMalloc(&d_s_, static_cast<size_t>(memory_ + 1) * bytes3n);
-    cudaMalloc(&d_y_, static_cast<size_t>(memory_ + 1) * bytes3n);
-    cudaMalloc(&d_alpha_, memory_ * sizeof(mixed_t));
-    cudaMalloc(&d_image_prev_, static_cast<size_t>(n3_) * sizeof(ImageInt));
+    ATV::cuda::device_malloc(&d_s_, static_cast<size_t>(memory_ + 1) * bytes3n);
+    ATV::cuda::device_malloc(&d_y_, static_cast<size_t>(memory_ + 1) * bytes3n);
+    ATV::cuda::device_malloc(&d_alpha_, memory_ * sizeof(mixed_t));
+    ATV::cuda::device_malloc(&d_image_prev_,
+                             static_cast<size_t>(n3_) * sizeof(ImageInt));
     cudaMemset(d_image_prev_, 0, static_cast<size_t>(n3_) * sizeof(ImageInt));
     n_dots_ = kFirstPass + 2 * memory_;
-    cudaMalloc(&d_dot_, n_dots_ * sizeof(acc_t));
-    cudaMalloc(&d_ring_state_, (3 + memory_) * sizeof(int));
+    ATV::cuda::device_malloc(&d_dot_, n_dots_ * sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_ring_state_, (3 + memory_) * sizeof(int));
     cudaMemset(d_ring_state_, 0, (3 + memory_) * sizeof(int));
-    cudaMalloc(&d_rho_, 2 * (memory_ + 1) * sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_rho_, 2 * (memory_ + 1) * sizeof(acc_t));
     cudaMemset(d_rho_, 0, 2 * (memory_ + 1) * sizeof(acc_t));
-    cudaMalloc(&d_ls_, 3 * sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_ls_, 3 * sizeof(acc_t));
     cudaMemset(d_xprev_, 0, bytes3n);
     cudaMemset(d_gprev_, 0, bytes3n);
     cudaMemset(d_dir_, 0, bytes3n);
     cudaMemset(d_ls_, 0, 3 * sizeof(acc_t));
-    cudaMalloc(&d_line_state_, sizeof(LineState));
+    ATV::cuda::device_malloc(&d_line_state_, sizeof(LineState));
     cudaMemset(d_line_state_, 0, sizeof(LineState));
     ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_verdict_),
                                  sizeof(int),

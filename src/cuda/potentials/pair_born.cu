@@ -3,6 +3,7 @@
 ///        engine (`internal/cluster_tile.cuh`, term `tile::TypedBorn`), with
 ///        the LAMMPS `pair_modify tail` correction and the curvature walk
 ///        of the configurational temperature. Mirrors `cpu::PairBorn`.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -170,8 +171,8 @@ void PairBorn::build(const BuildContext& ctx) {
     }
     cudaFree(state_->table);
     state_->table = nullptr;
-    ATV_CUDA_CHECK(
-        cudaMalloc(&state_->table, host.size() * sizeof(tile::BornPairCoeff)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &state_->table, host.size() * sizeof(tile::BornPairCoeff)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->table, host.data(),
                               host.size() * sizeof(tile::BornPairCoeff),
                               cudaMemcpyHostToDevice));

@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 /// @file cuda/scf/mp2.cu
 /// @brief Device-only RHF-to-RMP2 handoff, occupied-tiled AO-to-MO and energies.
 #ifdef ATV_HAS_HF
@@ -215,17 +216,19 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
             "cuda::scf::MP2: insufficient free device memory for scratch");
 
     try {
-        ATV_CUDA_CHECK(cudaMalloc(&packet_, sizeof(Packet)));
-        ATV_CUDA_CHECK(cudaMalloc(&channels_, sizeof(Channels)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packet_, sizeof(Packet)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&channels_, sizeof(Channels)));
         ATV_CUDA_CHECK(
             cudaHostAlloc(&h_status_, sizeof(unsigned), cudaHostAllocMapped));
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(&d_status_, h_status_, 0));
         *h_status_ = 4u; // Pending: no scientific payload may be read yet.
         if (first_bytes) {
-            ATV_CUDA_CHECK(cudaMalloc(&first_, first_bytes));
-            ATV_CUDA_CHECK(cudaMalloc(&second_, second_bytes));
-            ATV_CUDA_CHECK(cudaMalloc(&reduction_scratch_, reduction_bytes_));
-            ATV_CUDA_CHECK(cudaMalloc(&batch_pointers_, pointer_bytes));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&first_, first_bytes));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&second_, second_bytes));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&reduction_scratch_,
+                                                    reduction_bytes_));
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&batch_pointers_, pointer_bytes));
             check_blas(cublasCreate(&blas_));
             check_blas(cublasSetStream(blas_, stream));
             check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST));

@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
@@ -124,10 +125,11 @@ void NoseHoover::build(const BuildContext& ctx) {
                                      * ctx.runtime.units.boltzmann_constant()
                                      * T_target_ * tau_ * tau_);
 
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_xi, sizeof(mixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_ke_temp, sizeof(acc_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_scale, sizeof(mixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_block_count, sizeof(unsigned int)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_xi, sizeof(mixed_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_ke_temp, sizeof(acc_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_scale, sizeof(mixed_t)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&state_->d_block_count, sizeof(unsigned int)));
     ATV_CUDA_CHECK(cudaMemset(state_->d_xi, 0, sizeof(mixed_t)));
     ATV_CUDA_CHECK(cudaMemset(state_->d_block_count, 0, sizeof(unsigned int)));
 

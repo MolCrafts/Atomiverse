@@ -53,12 +53,25 @@ class GraphBrackets {
     /// @brief The brackets in capture order.
     /// @return Brackets.
     const std::vector<Bracket>& brackets() const noexcept { return brackets_; }
-    /// @brief Forget every bracket (the graph is gone).
-    void clear() noexcept { brackets_.clear(); }
+    /// @brief One host-known counter of the graph, added on every replay.
+    struct Count {
+        SiteId site = kNoSite;            ///< site the work belongs to
+        Metric metric = Metric::launches; ///< counter
+        std::uint64_t value = 0;          ///< amount per replay
+    };
+    /// @brief The counters in capture order.
+    /// @return Counts.
+    const std::vector<Count>& counts() const noexcept { return counts_; }
+    /// @brief Forget every bracket and counter (the graph is gone).
+    void clear() noexcept {
+        brackets_.clear();
+        counts_.clear();
+    }
 
   private:
     friend class EventRing;
     std::vector<Bracket> brackets_;
+    std::vector<Count> counts_;
 };
 
 /// @brief Fixed ring of CUDA-event pairs timing launches into a Profile.
@@ -171,6 +184,14 @@ class EventRing {
     /// @param metric Counter.
     /// @return Device pointer or null.
     unsigned long long* counter(Metric metric) const noexcept;
+    /// @brief Add a host-known amount (the bytes of an async copy of known
+    ///        size, a nested loop's iterations) to the counter of the site
+    ///        running now. Enqueued work that a step graph captures is
+    ///        counted on every replay of that graph (`arm`), not once at
+    ///        capture. Nothing outside a site, or while inactive.
+    /// @param metric Counter.
+    /// @param value Amount [count or bytes].
+    void count(Metric metric, std::uint64_t value);
     /// @brief Whether the bound profile records `ATV_PROFILE_SCOPE`
     ///        regions (level `scopes` or `trace`). A component whose work
     ///        is a prebuilt graph enqueues its stages instead when this holds,

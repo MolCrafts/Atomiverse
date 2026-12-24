@@ -1,6 +1,7 @@
 /// @file cuda/potentials/dihedral_multi_harmonic.cu
 /// @brief CUDA DihedralMultiHarmonic — V = Σₙ Cₙ cosⁿ(φ).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -267,7 +268,7 @@ void DihedralMultiHarmonic::build(const BuildContext& ctx) {
     for (int t = 0; t < nt; ++t)
         for (int c = 0; c < 5; ++c)
             flat[t * 5 + c] = C_[t][c];
-    cudaMalloc(&state_->d_C, nt * 5 * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_C, nt * 5 * sizeof(force_t));
     cudaMemcpy(state_->d_C, flat.data(), nt * 5 * sizeof(force_t),
                cudaMemcpyHostToDevice);
 }

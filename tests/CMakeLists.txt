@@ -707,6 +707,7 @@ atv_unit_test(cuda/component/test_recorder.cu)
 atv_unit_test(cuda/component/test_thermostat.cu)
 
 # ── cuda/device ───────────────────────────────────────────────────────
+atv_unit_test(cuda/device/test_allocation.cu)
 atv_unit_test(cuda/device/test_device_manager.cu)
 atv_unit_test(cuda/device/test_event_ring.cu)
 

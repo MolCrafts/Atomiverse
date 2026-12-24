@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 /// @file cuda/gpw/gpw_solver.cu
 /// @brief `cuda::gpw::GpwDft` — Γ and multi-k RKS/UKS DIIS.
 ///
@@ -400,8 +401,8 @@ struct DeviceKsBuffers {
         free_grids();
         npts = n;
         const size_t bytes = static_cast<size_t>(n) * sizeof(double);
-        check_cuda(cudaMalloc(&d_n_ion, bytes), "malloc d_n_ion");
-        check_cuda(cudaMalloc(&d_v_loc, bytes), "malloc d_v_loc");
+        check_cuda(ATV::cuda::device_malloc(&d_n_ion, bytes), "malloc d_n_ion");
+        check_cuda(ATV::cuda::device_malloc(&d_v_loc, bytes), "malloc d_v_loc");
     }
     void ensure_prods(int nprod, bool uks = false) {
         if (nprod <= nprod_cap && (!uks || d_prods_b != nullptr))
@@ -410,19 +411,22 @@ struct DeviceKsBuffers {
         nprod_cap = nprod;
         if (nprod <= 0)
             return;
-        check_cuda(cudaMalloc(&d_prods, static_cast<size_t>(nprod)
-                                            * sizeof(DeviceProduct)),
-                   "malloc d_prods");
         check_cuda(
-            cudaMalloc(&d_acc, static_cast<size_t>(nprod) * sizeof(double)),
-            "malloc d_acc");
+            ATV::cuda::device_malloc(&d_prods, static_cast<size_t>(nprod)
+                                                   * sizeof(DeviceProduct)),
+            "malloc d_prods");
+        check_cuda(ATV::cuda::device_malloc(&d_acc, static_cast<size_t>(nprod)
+                                                        * sizeof(double)),
+                   "malloc d_acc");
         if (uks) {
-            check_cuda(cudaMalloc(&d_prods_b, static_cast<size_t>(nprod)
-                                                  * sizeof(DeviceProduct)),
+            check_cuda(ATV::cuda::device_malloc(&d_prods_b,
+                                                static_cast<size_t>(nprod)
+                                                    * sizeof(DeviceProduct)),
                        "malloc d_prods_b");
-            check_cuda(cudaMalloc(&d_acc_b,
-                                  static_cast<size_t>(nprod) * sizeof(double)),
-                       "malloc d_acc_b");
+            check_cuda(
+                ATV::cuda::device_malloc(&d_acc_b, static_cast<size_t>(nprod)
+                                                       * sizeof(double)),
+                "malloc d_acc_b");
         }
     }
     void free_grids() {
@@ -479,7 +483,7 @@ struct DeviceBuf {
         if (host.empty())
             return;
         const auto bytes = host.size() * sizeof(T);
-        check_cuda(cudaMalloc(&p, bytes), label);
+        check_cuda(ATV::cuda::device_malloc(&p, bytes), label);
         check_cuda(cudaMemcpyAsync(p, host.data(), bytes,
                                    cudaMemcpyHostToDevice, stream),
                    label);
@@ -570,11 +574,13 @@ class ProductMultigridWorkspace {
             const int count = tables_.counts[l];
             if (count == 0)
                 continue;
-            check_cuda(cudaMalloc(&products_[l].p, static_cast<size_t>(count)
-                                                       * sizeof(DeviceProduct)),
+            check_cuda(ATV::cuda::device_malloc(&products_[l].p,
+                                                static_cast<size_t>(count)
+                                                    * sizeof(DeviceProduct)),
                        "allocate multigrid product weights");
-            check_cuda(cudaMalloc(&integrals_[l].p,
-                                  static_cast<size_t>(count) * sizeof(double)),
+            check_cuda(ATV::cuda::device_malloc(&integrals_[l].p,
+                                                static_cast<size_t>(count)
+                                                    * sizeof(double)),
                        "allocate multigrid product integrals");
             d_products_[l] = products_[l].as<DeviceProduct>();
             d_integrals_[l] = integrals_[l].as<double>();
@@ -836,8 +842,9 @@ void accumulate_host_forces(const std::vector<std::array<double, 3>>& force,
                 cudaFree(p);
         }
     } buffer{nullptr, stream};
-    check_cuda(cudaMalloc(&buffer.p, packed.size() * sizeof(double)),
-               "allocate host force publication");
+    check_cuda(
+        ATV::cuda::device_malloc(&buffer.p, packed.size() * sizeof(double)),
+        "allocate host force publication");
     check_cuda(cudaMemcpyAsync(buffer.p, packed.data(),
                                packed.size() * sizeof(double),
                                cudaMemcpyHostToDevice, stream),
@@ -1107,14 +1114,17 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             for (const auto phase : row)
                 phases.push_back(make_double2(phase.real(), phase.imag()));
         d_phases.upload(phases, stream, "upload product Bloch phases");
-        check_cuda(cudaMalloc(&d_stack.p, stack_size * sizeof(double)),
-                   "allocate Bloch product density stack");
-        check_cuda(cudaMalloc(&d_product_h.p, nn * sizeof(double2)),
-                   "allocate Bloch product Hamiltonian");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_stack.p, stack_size * sizeof(double)),
+            "allocate Bloch product density stack");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_product_h.p, nn * sizeof(double2)),
+            "allocate Bloch product Hamiltonian");
     } else {
-        check_cuda(cudaMalloc(&d_rho.p, bytes), "malloc d_rho multi-k");
+        check_cuda(ATV::cuda::device_malloc(&d_rho.p, bytes),
+                   "malloc d_rho multi-k");
         if (uks)
-            check_cuda(cudaMalloc(&d_rho_beta.p, bytes),
+            check_cuda(ATV::cuda::device_malloc(&d_rho_beta.p, bytes),
                        "malloc d_rho_beta multi-k");
         device_basis = std::make_unique<const KpointBasisDevice>(stream, kbg);
         kcoll.build(*device_basis);
@@ -1188,7 +1198,8 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     std::vector<double*> d_T_k(static_cast<std::size_t>(nk), nullptr);
     std::vector<double*> d_Vnl_k(static_cast<std::size_t>(nk), nullptr);
     DeviceBuf re_dot_buf;
-    check_cuda(cudaMalloc(&re_dot_buf.p, sizeof(double)), "malloc re_dot");
+    check_cuda(ATV::cuda::device_malloc(&re_dot_buf.p, sizeof(double)),
+               "malloc re_dot");
     double* d_re_dot = re_dot_buf.as<double>();
     auto upload_rm_to_cm = [&](const CplxMatrix& M, double* d_cm) {
         std::vector<Cplx> cm(static_cast<std::size_t>(nb)
@@ -1203,11 +1214,13 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                    "H2D T/Vnl cm setup");
     };
     for (int ik = 0; ik < nk; ++ik) {
-        check_cuda(cudaMalloc(&t_k_bufs[static_cast<std::size_t>(ik)].p,
-                              static_cast<size_t>(nb) * nb * sizeof(Cplx)),
+        check_cuda(ATV::cuda::device_malloc(
+                       &t_k_bufs[static_cast<std::size_t>(ik)].p,
+                       static_cast<size_t>(nb) * nb * sizeof(Cplx)),
                    "malloc d_T_k");
-        check_cuda(cudaMalloc(&vnl_k_bufs[static_cast<std::size_t>(ik)].p,
-                              static_cast<size_t>(nb) * nb * sizeof(Cplx)),
+        check_cuda(ATV::cuda::device_malloc(
+                       &vnl_k_bufs[static_cast<std::size_t>(ik)].p,
+                       static_cast<size_t>(nb) * nb * sizeof(Cplx)),
                    "malloc d_Vnl_k");
         d_T_k[static_cast<std::size_t>(ik)] =
             t_k_bufs[static_cast<std::size_t>(ik)].as<double>();
@@ -1890,12 +1903,12 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     // T / Vpp on device for mid-SCF energy pieces without downloading P.
     DeviceBuf t_buf;
     DeviceBuf vpp_buf;
-    check_cuda(
-        cudaMalloc(&t_buf.p, static_cast<size_t>(nb) * nb * sizeof(double)),
-        "malloc d_T");
-    check_cuda(
-        cudaMalloc(&vpp_buf.p, static_cast<size_t>(nb) * nb * sizeof(double)),
-        "malloc d_Vpp");
+    check_cuda(ATV::cuda::device_malloc(&t_buf.p, static_cast<size_t>(nb) * nb
+                                                      * sizeof(double)),
+               "malloc d_T");
+    check_cuda(ATV::cuda::device_malloc(&vpp_buf.p, static_cast<size_t>(nb) * nb
+                                                        * sizeof(double)),
+               "malloc d_Vpp");
     double* d_T = t_buf.as<double>();
     double* d_Vpp = vpp_buf.as<double>();
     wpack.upload_matrix(T.data(), d_T);
@@ -1907,8 +1920,9 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     DeviceBuf h_work_buf;
     const size_t mat_bytes =
         static_cast<size_t>(nb) * static_cast<size_t>(nb) * sizeof(double);
-    check_cuda(cudaMalloc(&h0_buf.p, mat_bytes), "malloc d_H0");
-    check_cuda(cudaMalloc(&h_work_buf.p, mat_bytes), "malloc d_H_work");
+    check_cuda(ATV::cuda::device_malloc(&h0_buf.p, mat_bytes), "malloc d_H0");
+    check_cuda(ATV::cuda::device_malloc(&h_work_buf.p, mat_bytes),
+               "malloc d_H_work");
     double* d_H0 = h0_buf.as<double>();
     double* d_H_work = h_work_buf.as<double>();
     launch_add_mats(d_T, d_Vpp, d_H0, nb * nb, stream);
@@ -1920,8 +1934,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     double* d_Pb = nullptr;
     if (uks) {
         const size_t nn = static_cast<size_t>(nb) * nb * sizeof(double);
-        check_cuda(cudaMalloc(&pa_buf.p, nn), "malloc d_Pa");
-        check_cuda(cudaMalloc(&pb_buf.p, nn), "malloc d_Pb");
+        check_cuda(ATV::cuda::device_malloc(&pa_buf.p, nn), "malloc d_Pa");
+        check_cuda(ATV::cuda::device_malloc(&pb_buf.p, nn), "malloc d_Pb");
         d_Pa = pa_buf.as<double>();
         d_Pb = pb_buf.as<double>();
     }
@@ -1983,8 +1997,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         // Device H workspaces for α/β (cuda-gpw-uks-device-h).
         DeviceBuf ha_buf;
         DeviceBuf hb_buf;
-        check_cuda(cudaMalloc(&ha_buf.p, mat_bytes), "malloc d_Ha");
-        check_cuda(cudaMalloc(&hb_buf.p, mat_bytes), "malloc d_Hb");
+        check_cuda(ATV::cuda::device_malloc(&ha_buf.p, mat_bytes),
+                   "malloc d_Ha");
+        check_cuda(ATV::cuda::device_malloc(&hb_buf.p, mat_bytes),
+                   "malloc d_Hb");
         double* d_Ha = ha_buf.as<double>();
         double* d_Hb = hb_buf.as<double>();
 
@@ -2197,7 +2213,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
                 // Diagnostic: ∫ρ after device product collocate (PBC check).
                 DeviceBuf chg;
-                check_cuda(cudaMalloc(&chg.p, sizeof(double)), "malloc chg");
+                check_cuda(ATV::cuda::device_malloc(&chg.p, sizeof(double)),
+                           "malloc chg");
                 collocate_integrate_rho(ks_sg->d_rho(), npts, w_grid,
                                         chg.as<double>(), stream);
                 double q_el = 0.0;
@@ -2281,7 +2298,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                eps_drop, kxc);
                 if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
                     DeviceBuf chg;
-                    check_cuda(cudaMalloc(&chg.p, sizeof(double)),
+                    check_cuda(ATV::cuda::device_malloc(&chg.p, sizeof(double)),
                                "malloc mg chg");
                     collocate_integrate_rho(ks_mg->fine_chain().d_rho(), npts,
                                             w_fine, chg.as<double>(), stream);
