@@ -494,16 +494,19 @@ __global__ void rematerialize_dihedrals_k(
 // Special-bonds exclusion list of every row, fixed stride MS: an owned row
 // lists the local rows of its 1-2/1-3/1-4 partners (all fully excluded), a
 // partner absent from the rows (or the row itself) and every unused entry is
-// -1, which the neighbor list's mask baking skips. Ghost rows list nothing.
+// -1, which the neighbor list's mask baking skips. Ghost rows are left empty
+// here, with their append counts zeroed, for ghost_exclusions_k.
 __global__ void special_exclusions_k(const int* __restrict__ nspecial,
                                      const std::int64_t* __restrict__ special,
                                      int MS, const int* c, int capacity,
                                      const std::int64_t* __restrict__ st,
                                      const int* __restrict__ si,
-                                     int* __restrict__ partners) {
+                                     int* __restrict__ partners,
+                                     int* __restrict__ ghost_fill) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= capacity)
         return;
+    ghost_fill[i] = 0;
     int n14 = 0;
     if (i < c[kOwned]) {
         auto clamp = [MS](int v) { return v < 0 ? 0 : (v > MS ? MS : v); };
@@ -519,6 +522,38 @@ __global__ void special_exclusions_k(const int* __restrict__ nspecial,
                 j = -1;
         }
         partners[i * MS + t] = j;
+    }
+}
+
+// The cluster tiles hold each pair once (upper triangle), in the row of the
+// lower cluster, and the baking clears a pair's bit from the lists of THAT
+// row's atoms. A ghost in a lower cluster than its owned special partner
+// therefore must list the partner too, or the pair stays live. A ghost's
+// topology is on its owner, but the relation is symmetric: the owned rows
+// that list a ghost are exactly its partners here (ghost-ghost pairs take no
+// force and no energy). One thread per owned row appends itself to each ghost
+// partner's list; the order of a list is free (bits are cleared). Run after
+// special_exclusions_k on the same stream.
+__global__ void ghost_exclusions_k(int MS, const int* c, int capacity,
+                                   int* __restrict__ partners,
+                                   int* __restrict__ ghost_fill,
+                                   ForceFault* fault) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= capacity || i >= c[kOwned])
+        return;
+    const int owned = c[kOwned];
+    for (int t = 0; t < MS; ++t) {
+        const int j = partners[i * MS + t];
+        if (j < owned)
+            continue; // unused entry (-1) or an owned partner (lists i itself)
+        const int slot = atomicAdd(ghost_fill + j, 1);
+        // A symmetric special list never gives a ghost more than MS owned
+        // partners; more is a corrupt list, not a reserve to widen.
+        if (slot >= MS) {
+            raise_force_fault(fault, ForceFault::kHalo, i);
+            continue;
+        }
+        partners[j * MS + slot] = i;
     }
 }
 
@@ -1658,9 +1693,11 @@ void MultiGpu::destroy_force_engine() {
         dm_.set_device(s);
         cudaFree(excl_offsets_[s]);
         cudaFree(excl_partners_[s]);
+        cudaFree(excl_fill_[s]);
     }
     excl_offsets_.clear();
     excl_partners_.clear();
+    excl_fill_.clear();
     nlist_.clear();
     pair_.clear();
     kspace_.clear();
@@ -1826,7 +1863,10 @@ void MultiGpu::rebuild_bonded_tuples() {
         if (special_bonds_) {
             special_exclusions_k<<<blocks_for(cap), kBlock, 0, st>>>(
                 a.nspecial, a.special, a.maxspecial, counts_[s], cap, tags,
-                rows, excl_partners_[s]);
+                rows, excl_partners_[s], excl_fill_[s]);
+            ghost_exclusions_k<<<blocks_for(cap), kBlock, 0, st>>>(
+                a.maxspecial, counts_[s], cap, excl_partners_[s], excl_fill_[s],
+                F.force_fault);
             CKM(cudaGetLastError());
         }
     }
@@ -1942,6 +1982,7 @@ void MultiGpu::enable_special_bonds() {
                 "list; build it first (cpu::Frame::build_special_list)");
     excl_offsets_.assign(N, nullptr);
     excl_partners_.assign(N, nullptr);
+    excl_fill_.assign(N, nullptr);
     for (int s = 0; s < N; ++s) {
         dm_.set_device(s);
         const int cap = frames_[s].capacity_;
@@ -1951,6 +1992,7 @@ void MultiGpu::enable_special_bonds() {
         CKM(ATV::cuda::device_malloc(&excl_partners_[s],
                                      static_cast<std::size_t>(cap) * MS
                                          * sizeof(int)));
+        CKM(ATV::cuda::device_malloc(&excl_fill_[s], cap * sizeof(int)));
         CKM(cudaMemset(excl_partners_[s], 0xff,
                        static_cast<std::size_t>(cap) * MS * sizeof(int)));
         stride_offsets_k<<<blocks_for(cap + 1), kBlock>>>(excl_offsets_[s], cap,

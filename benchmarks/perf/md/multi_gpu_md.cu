@@ -7,6 +7,7 @@
 ///        range, the window of the iron-law-10 nsys check (no host
 ///        synchronization, no blocking copy). Check: atoms are conserved
 ///        across the migrations. Needs 2 visible GPUs.
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -78,9 +79,16 @@ ATV_PERF_CASE(s,
 
     cuda::md::MultiGpu mg(2);
     const cpu::Frame g = make_drifting_chains(side);
-    // Ghost bands of 2.8 sigma on both faces of a slab: reserve as many rows
-    // again as each subdomain owns.
-    mg.partition(g, 1.0, 0.1);
+    // The lattice drifts along x as a whole, so its x-layers (side^2 atoms,
+    // spacing 1.2) cross the subdomain faces one whole layer at a time; a
+    // subdomain owns side^3/2 atoms, one layer is 2/side of them. The ghost
+    // band of cutoff + skin = 2.8 holds 2 to 3 layers per face. A halo
+    // transfer reserves (1 + ghost_headroom) x the rows it first carried (2
+    // layers per face, so >= 0.5), and a subdomain's rows past its owned ones
+    // hold 2 faces x 3 layers of ghosts plus a layer and a half of migrants;
+    // a migration channel carries a layer and a half.
+    const double layer = 2.0 / side;
+    mg.partition(g, std::max(0.5, 7.5 * layer), 1.5 * layer);
     mg.setup_force_engine(2.5, 1.0, 1.0, 0.3);
     mg.setup_bonded({100.0}, {1.2});
     mg.enable_special_bonds();

@@ -843,6 +843,142 @@ TEST(MultiGpu, MigrationPastChannelReserveRaisesDomainFaultOnTwoGpus) {
     }
 }
 
+namespace {
+// side^3 LJ lattice (spacing 1.2 sigma, box side*1.2) with harmonic bonds
+// between x-neighbors of each row, drifting along x (vx = 2 plus a
+// deterministic jitter): every reneighbor migrates atoms across the x split,
+// a whole x-layer (side^2 atoms) at a time (the md.multi-gpu-nve system).
+cpu::Frame make_drifting_chains(int side) {
+    const double spacing = 1.2;
+    const int n = side * side * side;
+    cpu::Frame f(n);
+    f.box.set_cell(Mat3::cubic(side * spacing));
+    auto tag_of = [side](int ix, int iy, int iz) {
+        return (ix * side + iy) * side + iz;
+    };
+    for (int ix = 0; ix < side; ++ix)
+        for (int iy = 0; iy < side; ++iy)
+            for (int iz = 0; iz < side; ++iz) {
+                const int i = tag_of(ix, iy, iz);
+                f.span(kAtom_x)[i] = (ix + 0.5) * spacing;
+                f.span(kAtom_y)[i] = (iy + 0.5) * spacing;
+                f.span(kAtom_z)[i] = (iz + 0.5) * spacing;
+                f.span(kAtom_vx)[i] = 2.0 + 0.3 * std::sin(0.7 * i);
+                f.span(kAtom_vy)[i] = 0.3 * std::sin(1.3 * i + 0.2);
+                f.span(kAtom_vz)[i] = 0.3 * std::sin(1.9 * i + 0.4);
+                f.span(kAtom_mass)[i] = 1.0;
+                f.span(kAtom_type)[i] = 0;
+                f.span(kAtom_tag)[i] = i;
+            }
+    f.rebuild_tag_index(0, f.nlocal());
+    for (int iy = 0; iy < side; ++iy)
+        for (int iz = 0; iz < side; ++iz)
+            for (int ix = 0; ix < side - 1; ++ix)
+                f.add_bond(tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
+    f.build_special_list();
+    return f;
+}
+
+// Pair + bond engine of the drifting chains (cutoff 2.5 + skin 0.3).
+void setup_drifting_chains(cuda::md::MultiGpu& mg, const cpu::Frame& g,
+                           double ghost_headroom, double migrate_headroom) {
+    mg.partition(g, ghost_headroom, migrate_headroom);
+    mg.setup_force_engine(2.5, 1.0, 1.0, 0.3);
+    mg.setup_bonded({100.0}, {1.2});
+    mg.enable_special_bonds();
+}
+} // namespace
+
+// The cluster tiles hold a pair once, in the row of the lower cluster, and
+// the exclusion baking clears it from the lists of that row's atoms. On the
+// high slab the ghosts (x < 6) sort into lower clusters than the owned atoms
+// they are 1-2/1-3/1-4 partners of, so a ghost row must list its owned
+// partners or the excluded pair stays live: an unexcluded LJ pair at r = 3
+// (|F| = 0.058) on every high-slab atom. Bonded strengths are zero, so the
+// energy and forces are the special-excluded LJ alone, pinned tight to the
+// single-GPU run (no ghosts).
+TEST(MultiGpu, ComputeForcesExcludesSpecialPartnersOfGhostsOnTwoGpus) {
+    auto g = make_bonded_grid(12.0); // every x-row: one dihedral chain
+    const std::vector<double> K{0.0}, r0{2.0}, aK{0.0}, aT{1.9};
+    const std::vector<std::array<double, 5>> dC{{0.0, 0.0, 0.0, 0.0, 0.0}};
+    auto run = [&](int gpus, cpu::Frame& out) {
+        cuda::md::MultiGpu m(gpus);
+        m.partition(g);
+        m.setup_force_engine(5.0, 0.1, 2.0, 2.0);
+        m.setup_bonded(K, r0, aK, aT, dC);
+        m.enable_special_bonds();
+        m.reneighbor();
+        m.compute_forces();
+        m.gather_forces(out);
+        return m.bonded_energy(); // total PE: excluded LJ only
+    };
+    cpu::Frame fmulti(g.nlocal()), fref(g.nlocal());
+    const double emulti = run(2, fmulti), eref = run(1, fref);
+    ASSERT_NE(eref, 0.0);
+    EXPECT_NEAR(emulti, eref, 1e-5 * std::abs(eref));
+    for (int i = 0; i < g.nlocal(); ++i) {
+        EXPECT_NEAR(fmulti.span(kAtom_fx)[i], fref.span(kAtom_fx)[i], 2e-3)
+            << "fx atom " << i;
+        EXPECT_NEAR(fmulti.span(kAtom_fy)[i], fref.span(kAtom_fy)[i], 2e-3)
+            << "fy atom " << i;
+        EXPECT_NEAR(fmulti.span(kAtom_fz)[i], fref.span(kAtom_fz)[i], 2e-3)
+            << "fz atom " << i;
+    }
+}
+
+// A 16^3 drifting lattice moves a whole x-layer (256 atoms) across a face in
+// one reneighbor; a 10% channel reserve (205 rows) drops the excess, and the
+// bonds of the dropped atoms then miss their partners. The fault names the
+// cause, the reserve, not the missing partners that follow from it.
+TEST(MultiGpu, MigrationOverflowInRunReportsTheReserveOnTwoGpus) {
+    const auto g = make_drifting_chains(16);
+    cuda::md::MultiGpu mg(2);
+    setup_drifting_chains(mg, g, 1.0, 0.1);
+    try {
+        mg.run_nve_pe(100, 0.005, 10);
+        FAIL() << "a migration past its reserve must fault";
+    } catch (const std::runtime_error& e) {
+        EXPECT_NE(std::string(e.what()).find("migrate_headroom"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
+// run_nve_pe called repeatedly on one MultiGpu continues the trajectory: four
+// 50-step calls end where one 200-step call does (same reneighbor cadence;
+// each call's opening reneighbor and force at unchanged positions repeat the
+// previous call's last ones). Reserves sized for a layer and a half of
+// migrants per channel.
+TEST(MultiGpu, RunNvePeContinuesAcrossCallsOnTwoGpus) {
+    const int side = 16;
+    const auto g = make_drifting_chains(side);
+    const double layer = 2.0 / side; // one x-layer / owned atoms
+    auto run = [&](int calls, int steps, cpu::Frame& out) {
+        cuda::md::MultiGpu mg(2);
+        setup_drifting_chains(mg, g, 7.5 * layer, 1.5 * layer);
+        for (int c = 0; c < calls; ++c)
+            mg.run_nve_pe(steps, 0.005, 10);
+        EXPECT_EQ(mg.n_local(0) + mg.n_local(1), g.nlocal());
+        mg.gather(out);
+    };
+    cpu::Frame one = g, four = g;
+    run(1, 200, one);
+    run(4, 50, four);
+    const double L = side * 1.2;
+    double worst = 0.0, moved = 0.0;
+    for (int i = 0; i < g.nlocal(); ++i) {
+        double d[3] = {four.span(kAtom_x)[i] - one.span(kAtom_x)[i],
+                       four.span(kAtom_y)[i] - one.span(kAtom_y)[i],
+                       four.span(kAtom_z)[i] - one.span(kAtom_z)[i]};
+        for (double& v : d)
+            worst = std::max(worst, std::abs(v - L * std::nearbyint(v / L)));
+        const double dx = one.span(kAtom_x)[i] - g.span(kAtom_x)[i];
+        moved = std::max(moved, std::abs(dx - L * std::nearbyint(dx / L)));
+    }
+    EXPECT_GT(moved, 1.0) << "the lattice drifted ~2 sigma";
+    EXPECT_LT(worst, 1e-4) << "positions of the continued run";
+}
+
 TEST(MultiGpu, EnableProfilingRegistersPhaseSitesPerDevice) {
     cuda::md::MultiGpu mg(1);
     mg.enable_profiling(ProfileLevel::components);
