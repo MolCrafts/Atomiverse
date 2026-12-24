@@ -17,7 +17,10 @@
 ///
 /// minimize.lbfgs: per-iteration cost of the CUDA L-BFGS loop from a
 /// displaced lattice; each sample is a run of 200 + --steps iterations minus
-/// a run of 200 (fresh driver and frame each), so setup cancels.
+/// a run of 200 (fresh driver and frame each), so setup cancels. Checks:
+/// the energy the minimizer leaves on the Frame after the last long run
+/// against cpu::Evaluate at those positions, and the energy and largest
+/// force decrease from the displaced start.
 #include <array>
 #include <cmath>
 #include <ostream>
@@ -61,6 +64,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+#include "twin_tolerance.cuh"
 
 using namespace ATV;
 using namespace atv_perf;
@@ -395,21 +399,6 @@ double single_point(System s, cpu::Frame frame) {
     return frame.meta.get(kEnergy);
 }
 
-/// CPU-twin tolerance of a potential energy by CUDA precision mode: FP64
-/// differs from the CPU only by summation order (pair, PME grid and FFT);
-/// mixed and single accumulate in float.
-double twin_rtol() {
-    switch (cuda::kPrecisionMode) {
-    case cuda::PrecisionMode::Double:
-        return 1e-9;
-    case cuda::PrecisionMode::Mixed:
-        return 1e-5;
-    case cuda::PrecisionMode::Single:
-        return 1e-4;
-    }
-    return 0.0;
-}
-
 ATV_PERF_CASE(s, {"md.residency",
                   Backend::cuda,
                   Scope::steady_loop,
@@ -430,11 +419,18 @@ ATV_PERF_CASE(s, {"md.residency",
     const double e_cpu = single_point<CpuFF, cpu::Evaluate>(sys, frame);
     const double e_cuda = single_point<CudaFF, cuda::Evaluate>(sys, frame);
     s.check_cpu_twin(
-        "initial_potential_energy", e_cuda, e_cpu, 0.0, twin_rtol(), "eV",
+        "initial_potential_energy", e_cuda, e_cpu, 0.0, twin::energy_rtol(),
+        "eV",
         "same force field, cutoff, PME grid and order on cpu::Evaluate; "
         "differs by summation order (FP64) or float accumulation");
 
-    cuda::NeighborList neighbor{cutoff_of(sys)};
+    // The default reserve measures the initial list: the ordered water
+    // lattice packs its clusters tightly, and the melted liquid needs ~6
+    // directed cluster-pair entries per atom (74178 at --size 16, step ~730),
+    // beyond that headroom. 10 per atom covers the liquid at any size; the
+    // count per atom is intensive (density and cutoff only).
+    const int reserve = sys == System::water ? 10 * frame.nlocal() : 0;
+    cuda::NeighborList neighbor{cutoff_of(sys), -1.0, reserve};
     cuda::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor_ref(neighbor);
@@ -528,8 +524,10 @@ ATV_PERF_CASE(s,
     };
     std::vector<BigInt> done;
     done.reserve(static_cast<std::size_t>(2 * s.repeats() + 2));
+    cpu::Frame last = displaced(); // the frame of the latest run
     auto minimize = [&](BigInt budget) {
-        auto frame = displaced();
+        auto& frame = last;
+        frame = displaced();
         cuda::minimizer::Minimize min;
         min.set_units("metal");
         min.set_neighbor(cuda::NeighborList{kCutoff});
@@ -553,6 +551,46 @@ ATV_PERF_CASE(s,
                 + std::to_string(done[i]) + " of " + std::to_string(kShort)
                 + " iterations, the long run " + std::to_string(done[i + 1])
                 + " of " + std::to_string(kShort + steps) + " (lower --steps)");
+
+    auto max_force = [](const cpu::Frame& f) {
+        double m = 0;
+        for (int i = 0; i < f.nlocal(); ++i)
+            m = std::max({m, std::abs(double(f.span(kAtom_fx)[i])),
+                          std::abs(double(f.span(kAtom_fy)[i])),
+                          std::abs(double(f.span(kAtom_fz)[i]))});
+        return m;
+    };
+    // Energies and forces at a geometry, on cpu::Evaluate.
+    auto evaluated = [](cpu::Frame f) {
+        cpu::Evaluate eval;
+        eval.set_units("metal");
+        eval.set_neighbor(CpuFF::NeighborList{kCutoff});
+        add_force_field<CpuFF>(eval, System::liquid, evaluate::Phase::evaluate);
+        eval.build();
+        eval.run(f);
+        return f;
+    };
+    const cpu::Frame at_start = evaluated(displaced());
+    // The last measured run is the long one (kShort + steps iterations).
+    const cpu::Frame at_end = evaluated(last);
+    const double e_start = at_start.meta.get(kEnergy);
+    const double e_cpu = at_end.meta.get(kEnergy);
+    s.check_cpu_twin("final_potential_energy", last.meta.get(kEnergy), e_cpu,
+                     0.0, twin::energy_rtol(), "eV",
+                     "cpu::Evaluate at the positions the CUDA minimizer "
+                     "committed: its reported energy is that geometry's; "
+                     "summation order (FP64) or float arithmetic apart");
+    s.check_invariant("energy_increase", std::max(0.0, e_cpu - e_start), 0.0,
+                      "eV",
+                      "L-BFGS descends from the displaced lattice: a final "
+                      "energy above the start is a broken step");
+    s.check_invariant(
+        "max_force_ratio",
+        std::max(0.0, max_force(at_end) / max_force(at_start) - 0.5), 0.0,
+        "fraction",
+        "200 + --steps L-BFGS iterations from a 0.4 A "
+        "displacement leave the largest force well below half "
+        "its start; a stalled optimizer does not");
 }
 
 } // namespace

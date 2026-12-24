@@ -109,6 +109,24 @@ inline void check_publication(const Result& r, const ATV::cpu::Frame& frame) {
     }
 }
 
+/// Throws unless an energy call (run(), no forces) converged and E and q
+/// on the Frame equal the returned result.
+inline void check_energy_publication(const Result& r,
+                                     const ATV::cpu::Frame& frame) {
+    using namespace ATV;
+    const auto n = static_cast<std::size_t>(frame.nlocal());
+    if (!r.converged || r.iterations <= 0 || !std::isfinite(r.total_energy_ev)
+        || r.mulliken_charges.size() != n)
+        throw std::runtime_error("invalid or unconverged NDDO result");
+    if (!(std::abs(frame.meta.get(kEnergy) - r.total_energy_ev) <= 1e-9))
+        throw std::runtime_error("Frame/result energy publication mismatch");
+    for (std::size_t i = 0; i < n; ++i)
+        if (!(std::abs(frame.span(kAtom_charge)[i] - r.mulliken_charges[i])
+              <= 1e-12))
+            throw std::runtime_error(
+                "Frame/result charge publication mismatch");
+}
+
 /// Records one check on the component with the largest |v - ref|: every
 /// component is within atol iff that one is.
 inline void check_vector(Session& s, std::string_view name, bool oracle,
@@ -127,14 +145,77 @@ inline void check_vector(Session& s, std::string_view name, bool oracle,
         s.check_cpu_twin(name, v[worst], ref[worst], atol, 0.0, unit, why);
 }
 
-/// E, worst charge and worst force component against the CPU result.
-inline void check_twin(Session& s, const Result& gpu, const Result& cpu) {
-    s.check_cpu_twin("energy", gpu.total_energy_ev, cpu.total_energy_ev,
-                     kTwinEnergyEv, 0.0, "eV", kTwinWhy);
-    check_vector(s, "max_charge", false, gpu.mulliken_charges,
-                 cpu.mulliken_charges, kTwinChargeE, "e", kTwinWhy);
-    check_vector(s, "max_force", false, gpu.forces_ev_a, cpu.forces_ev_a,
-                 kTwinForceEvA, "eV/A", kTwinWhy);
+/// E, worst charge and (when both carry forces) worst force component
+/// against the CPU result.
+inline void check_twin(Session& s, const Result& r, const Result& cpu,
+                       std::string_view why = kTwinWhy) {
+    s.check_cpu_twin("energy", r.total_energy_ev, cpu.total_energy_ev,
+                     kTwinEnergyEv, 0.0, "eV", why);
+    check_vector(s, "max_charge", false, r.mulliken_charges,
+                 cpu.mulliken_charges, kTwinChargeE, "e", why);
+    if (!r.forces_ev_a.empty() && !cpu.forces_ev_a.empty())
+        check_vector(s, "max_force", false, r.forces_ev_a, cpu.forces_ev_a,
+                     kTwinForceEvA, "eV/A", why);
+}
+
+/// Twin of a reused CPU method: a fresh method (Hcore guess, no history)
+/// at the same geometry must converge to the same SCF solution.
+constexpr const char* kColdRestartWhy =
+    "fresh CPU method at the same geometry (Hcore guess, no reused density): "
+    "the reused-guess solve must reach the same SCF solution, bounded by the "
+    "1e-10 density / 1e-12 eV energy convergence of both solves";
+
+/// |sum of Mulliken charges| of a neutral closed-shell solve: NDDO's
+/// q_A = Z_A - sum P_mumu, so the sum is Z_total - N_electrons = 0 up to the
+/// density convergence.
+inline void check_neutral(Session& s, const Result& r) {
+    double q = 0;
+    for (const double c : r.mulliken_charges)
+        q += c;
+    s.check_invariant("net_charge", q, 1e-8, "e",
+                      "neutral closed shell: the Mulliken charges sum to "
+                      "Z_total - N_electrons = 0; 1e-8 e covers the 1e-10 "
+                      "density convergence over all orbitals");
+}
+
+/// Translational invariance and the energy gradient: |sum F| and the
+/// largest force component against a central finite difference of the
+/// energy (h = 1e-4 Å, fresh methods). @p energy returns E [eV] of a
+/// geometry.
+template <class EnergyAt>
+void check_force_invariants(Session& s, const Result& r,
+                            const ATV::cpu::Frame& frame, EnergyAt&& energy) {
+    using namespace ATV;
+    double net[3] = {};
+    std::size_t big = 0;
+    for (std::size_t k = 0; k < r.forces_ev_a.size(); ++k) {
+        net[k % 3] += r.forces_ev_a[k];
+        if (std::abs(r.forces_ev_a[k]) > std::abs(r.forces_ev_a[big]))
+            big = k;
+    }
+    s.check_invariant(
+        "net_force",
+        std::max({std::abs(net[0]), std::abs(net[1]), std::abs(net[2])}), 1e-6,
+        "eV/A",
+        "an isolated molecule's energy is translation invariant, so the "
+        "analytic forces sum to zero (pairwise equal and opposite terms)");
+    constexpr double h = 1e-4;
+    const int atom = static_cast<int>(big / 3),
+              axis = static_cast<int>(big % 3);
+    auto displaced = [&](double d) {
+        cpu::Frame f = frame;
+        auto x = axis == 0   ? f.span(kAtom_x)
+                 : axis == 1 ? f.span(kAtom_y)
+                             : f.span(kAtom_z);
+        x[atom] += d;
+        return energy(f);
+    };
+    const double fd = -(displaced(h) - displaced(-h)) / (2 * h);
+    s.check_invariant(
+        "fd_force", r.forces_ev_a[big] - fd, 1e-5, "eV/A",
+        "largest analytic force component minus a central difference of the "
+        "SCF energy (h = 1e-4 A): truncation ~h^2 F''' and 1e-12 eV SCF noise "
+        "/ 2h stay below 1e-6 eV/A; a force that is not the gradient fails");
 }
 
 /// Executed OpenMOPAC 23.2.5 pins of the distorted water monomer (no OLDCON;

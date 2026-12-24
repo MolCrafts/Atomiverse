@@ -15,7 +15,7 @@ BUILD="${1:?build directory required}"
 : "${FF:?set FF to GAFF coefficients}"
 for rep in ${REPLICAS:-1}; do
     "$OPENMM_ENV/bin/python" "$HERE/compare.py" \
-        --data "$DATA" --ff "$FF" --atv "$BUILD/bin/bench_gaff" \
+        --data "$DATA" --ff "$FF" --atv "$BUILD/bin/atv_perf" \
         --out "logs/gaff-drift/${PRECISION:-double}-r$rep" --replicate "$rep" \
         --precision "${PRECISION:-double}" --drift --dt "${DT:-0.25}" \
         --drift-time "${DRIFT_TIME:-4000}" --drift-every "${DRIFT_EVERY:-10}" \

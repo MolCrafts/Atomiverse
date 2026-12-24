@@ -13,6 +13,10 @@
 
 #include "build_info.h"
 
+#ifdef ATV_HAS_MPI
+#include <mpi.h>
+#endif
+
 namespace atv_perf {
 
 std::vector<Entry>& registry() {
@@ -160,6 +164,74 @@ BigInt Session::steps(BigInt dflt) {
     return *steps_;
 }
 
+std::string Session::param(std::string_view key, std::string_view dflt) {
+    std::string value(dflt);
+    for (const auto& [k, v] : options_.params)
+        if (k == key)
+            value = v;
+    for (auto& [k, v] : used_params_)
+        if (k == key) {
+            v = value;
+            return value;
+        }
+    used_params_.emplace_back(std::string(key), value);
+    return value;
+}
+
+double Session::param_number(std::string_view key, double dflt) {
+    char buf[32];
+    const auto r = std::to_chars(buf, buf + sizeof buf, dflt);
+    const std::string text = param(key, std::string_view(buf, r.ptr - buf));
+    double value = 0;
+    const auto p =
+        std::from_chars(text.data(), text.data() + text.size(), value);
+    if (p.ec != std::errc{} || p.ptr != text.data() + text.size()
+        || !std::isfinite(value))
+        throw UsageError("--param " + std::string(key)
+                         + " needs a finite number, got '" + text + "'");
+    return value;
+}
+
+std::vector<std::string> Session::unused_params() const {
+    std::vector<std::string> out;
+    for (const auto& [k, v] : options_.params) {
+        bool used = false;
+        for (const auto& u : used_params_)
+            used |= u.first == k;
+        if (!used)
+            out.push_back(k);
+    }
+    return out;
+}
+
+int mpi_rank() {
+#ifdef ATV_HAS_MPI
+    int initialized = 0, rank = 0;
+    MPI_Initialized(&initialized);
+    if (initialized)
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    return rank;
+#else
+    return 0;
+#endif
+}
+
+int mpi_size() {
+#ifdef ATV_HAS_MPI
+    int initialized = 0, size = 1;
+    MPI_Initialized(&initialized);
+    if (initialized)
+        MPI_Comm_size(MPI_COMM_WORLD, &size);
+    return size;
+#else
+    return 1;
+#endif
+}
+
+std::string source_path(std::string_view relative) {
+    return (std::filesystem::path(build_info::kSourceDir) / relative).string();
+}
+
 namespace {
 using Clock = std::chrono::steady_clock;
 
@@ -259,8 +331,9 @@ void Session::metric(std::string_view name, double value,
 }
 
 void Session::artifact(std::string_view name,
-                       const std::function<void(std::ostream&)>& write) {
-    if (options_.artifacts_dir.empty())
+                       const std::function<void(std::ostream&)>& write,
+                       bool every_rank) {
+    if (options_.artifacts_dir.empty() || (!every_rank && mpi_rank() != 0))
         return;
     const std::string file =
         std::string(entry_.info.id) + "--" + variant_ + "." + std::string(name);
@@ -294,7 +367,11 @@ std::string Session::json(std::string_view status,
       << ",\"params\":{\"size\":" << opt(size_) << ",\"steps\":" << opt(steps_)
       << ",\"warmup\":" << options_.warmup
       << ",\"repeats\":" << options_.repeats
-      << ",\"threads\":" << options_.threads << "}"
+      << ",\"threads\":" << options_.threads << ",\"options\":{";
+    for (std::size_t i = 0; i < used_params_.size(); ++i)
+        o << (i ? "," : "") << json_string(used_params_[i].first) << ":"
+          << json_string(used_params_[i].second);
+    o << "}}"
       << ",\"threshold\":" << json_number(info.threshold)
       << ",\"floor_seconds\":" << json_number(info.floor_seconds) << "}"
       << ",\"status\":" << json_string(status)

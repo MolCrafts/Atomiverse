@@ -5,7 +5,8 @@ PySCF calculation using the same molecular input and Hamiltonian. They are manua
 scientific benchmarks, not CTest regressions. Each method exports `SPEC`; the
 shared framework owns processes, timing, numerical comparisons and reports.
 Campaign output goes under `build/` or outside the source tree, never into git.
-The native C++ HF diagnostic (`bench_hf_cpu` and `profile_hf_cpu.py`) lives in
+The native C++ HF diagnostic (the `atv_perf` case `scf.hf-cpu` and
+`profile_hf_cpu.py`) lives in
 [`../perf/scf/`](../perf/README.md#scf).
 
 ## Environment and native backends
@@ -132,7 +133,7 @@ it cannot promote the entire HF roadmap to complete coverage.
 The chain contains exactly 48 atoms and 112 STO-3G AOs. Water coordinates are
 O `(4w, 0, 0.1173)`, H `(4w, 0.7572, -0.4692)`, H
 `(4w, -0.7572, -0.4692)` Angstrom for `w=0..15`, matching the native
-`perf/scf/bench_hf_cpu` water geometry. Ordinary small/high-basis energy tolerances are 1e-8 Ha,
+`perf/scf/hf_cpu.cpp` (`scf.hf-cpu`) water geometry. Ordinary small/high-basis energy tolerances are 1e-8 Ha,
 analytic-force component gates are 1e-6 Ha/Bohr, and the chain energy gate is
 1e-6 Ha. These tolerances are not loosened for an unavailable engine or timeout.
 

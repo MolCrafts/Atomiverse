@@ -115,9 +115,17 @@ labelled points, not peak allocations, and not attributable to an owner.
   energy, charges and forces of the water monomer, the pins of
   `regressions/semiempirical`.
 
+- **CPU cases**: `cpu-cold` checks the net force (≤ 1e-6 eV/Å, translation
+  invariance) and the largest force component against a central finite
+  difference of the energy (h = 1e-4 Å, ≤ 1e-5 eV/Å); `cpu-warm` compares
+  its last call with a fresh method at the same geometry (the final geometry
+  of a moving run), the same tolerances as the CPU twin: a warm call that
+  reuses the accepted density must land on the same SCF solution.
+- Every result's Mulliken charges sum to zero (neutral closed shell,
+  ≤ 1e-8 e).
+
 A failed check makes the result `wrong_answer`: `perf compare` never forms a
-ratio for it. CPU cases at `--size` > 1 have no twin or oracle and are
-reported `unverified` (raw times, no ratio).
+ratio for it.
 
 ## Paired revision comparison
 

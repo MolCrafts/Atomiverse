@@ -1,7 +1,9 @@
 # GAFF PEO: Atomiverse CUDA vs OpenMM CUDA
 
-`bench_gaff` (Atomiverse CUDA MD) and `compare.py` (which builds an OpenMM
-`System`) read the same LAMMPS `units real` data and coefficients. OpenMM
+`atv_perf` case `md.gaff-pme` (Atomiverse CUDA MD) and `compare.py` (which
+builds an OpenMM `System`) read the same LAMMPS `units real` data and
+coefficients: `compare.py` prepares the system once and passes it to
+`atv_perf run --case md.gaff-pme --param input=PREPARED`. OpenMM
 computes its own energies and forces; reference numbers never come from
 Atomiverse formulas. A timing counts only after the initial energy, every
 initial force component, the final positions and the final energy all agree.
@@ -22,7 +24,7 @@ initial force component, the final positions and the final energy all agree.
 cmake -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DATV_BUILD_BENCHMARKS=ON \
       -DATV_BUILD_CUDA=ON -DATV_BUILD_KSPACE=ON -DATV_BUILD_EVALUATE=ON \
       -DATV_CUDA_PREC_MODE=double          # or mixed; one build tree per mode
-cmake --build "$BUILD" --target bench_gaff   # -> $BUILD/bin/bench_gaff
+cmake --build "$BUILD" --target atv_perf   # -> $BUILD/bin/atv_perf
 ```
 
 ## Run
@@ -44,7 +46,7 @@ OPENMM_ENV=... DATA=... FF=... PRECISION=double bash run.sh "$BUILD"
 `gpu_job.sh` is the cluster-specific Slurm wrapper. It loads the GPU toolchain
 and Python modules (`ATV_GPU_MODULE`, `ATV_PYTHON_MODULE`; the defaults name
 the Arrhenius GH200 stack, so override them on other clusters), builds
-`bench_gaff`, prepares `OPENMM_ENV`, hashes the relevant sources, and runs
+`atv_perf`, prepares `OPENMM_ENV`, hashes the relevant sources, and runs
 `RUN_SCRIPT` (default `run.sh`):
 
 ```sh
@@ -55,9 +57,12 @@ OPENMM_ENV=... DATA=... FF=... PRECISION=mixed BUILD=build-gaff-mixed \
 
 ## Matched protocol
 
-- Unconstrained NVE, dt 0.25 fs, zero initial velocities, 10 warmup steps,
-  3 timed samples (median). Each engine process has a 10 s deadline
-  (`--budget`), and setup counts against it.
+- Unconstrained NVE, dt 0.25 fs, zero initial velocities, one untimed
+  warm-up run of `--steps` steps, 3 timed samples of `--steps` (median).
+  Each engine process has a 10 s deadline (`--budget`), and setup counts
+  against it. The ATV run skips the case's CPU twin (`--param twin=0`):
+  OpenMM is the oracle here. Its perf-result JSON is `atv.json` beside
+  `summary.json`.
 - LJ: unshifted Lorentz–Berthelot, no tail correction, cutoff 9 Å. Neighbor
   skin is 8 % of the cutoff (OpenMM CUDA's default padding).
 - Coulomb: Ewald α 0.35 Å⁻¹, order-5 PME. The mesh is rounded from 1 Å
@@ -87,8 +92,9 @@ OPENMM_ENV=... DATA=... FF=... PRECISION=mixed BUILD=build-gaff-mixed \
 | final positions (minimum image) | ≤ 1e-4 Å | ≤ 1e-2 Å |
 | final energy | \|ΔE\| ≤ max(1e-3 eV, 3e-5 \|E\|) | same |
 
-`compare.py` also rejects non-finite values. It rejects a binary whose
-reported `real_bytes`/`work_bytes`/`accum_bytes` do not match `--precision`
+`compare.py` also rejects non-finite values and an `atv_perf` result whose
+status is not `ok`. It rejects a build whose `real_bytes`/`work_bytes`/
+`accum_bytes` metrics do not match `--precision`
 (8/8/8 double, 4/4/8 mixed). It rejects engines that ran on different GPUs.
 A failed acceptance exits nonzero.
 

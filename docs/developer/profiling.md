@@ -316,7 +316,10 @@ and the artifacts land in `--out`. The wrapper pins
 and for CUDA cases samples `nvidia-smi` every 100 ms during the run (SM and
 memory clocks, power limit, temperature, clock-event reasons). `--timing
 components|scopes|trace` attaches the engine profile to each result; such a
-run is instrumented and never compared.
+run is instrumented and never compared. `--param KEY=VALUE` (repeatable)
+passes a case option through to `atv_perf` (the options each case reads are
+in benchmarks/perf/README.md); the options a case read, defaults included,
+are recorded in the result and are part of the pairing key below.
 
 ### Compare
 
@@ -324,7 +327,8 @@ run is instrumented and never compared.
 python -m benchmarks perf compare build/perf/before build/perf/after --out build/perf/cmp
 ```
 
-Results pair by case, variant and parameters. Per pair: median, MAD, a
+Results pair by case, variant and parameters (size, steps, warm-up, threads
+and the case options). Per pair: median, MAD, a
 seeded bootstrap 95 % interval of the median ratio B/A, and a verdict.
 
 | Verdict | When |

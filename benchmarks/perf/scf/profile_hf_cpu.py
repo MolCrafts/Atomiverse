@@ -1,7 +1,8 @@
 """Diagnostic CPU HF comparison, including exact-J/K phase logs.
 
-Run on a compute allocation after building bench_hf_cpu (benchmarks/perf):
-  profile_hf_cpu.py --binary $BUILD/bin/bench_hf_cpu --out DIR [--validate]
+Run on a compute allocation after building atv_perf (benchmarks/perf); it
+drives the case scf.hf-cpu:
+  profile_hf_cpu.py --binary $BUILD/bin/atv_perf --out DIR [--validate]
 This is separate from the Python benchmark framework; native C++ and PySCF
 entry boundaries are recorded explicitly. DIR must not exist; keep it outside
 the source tree or under build/.
@@ -65,8 +66,14 @@ def main():
     records = []
     for method, basis, system, waters, forces, memory in cases:
         label = f"{method}-{basis}-{system}{waters}-cache{memory:g}"
-        command = [str(args.binary.resolve()), method, basis, system, str(waters),
-                   str(args.threads), str(args.repeats), str(memory), str(int(forces))]
+        case_dir = args.out / label
+        command = [str(args.binary.resolve()), "run", "--case", "scf.hf-cpu",
+                   "--variant", f"{method.lower()}-{system}-{basis}",
+                   *(["--size", str(waters)] if system == "water" else []),
+                   "--threads", str(args.threads), "--repeats", str(args.repeats),
+                   "--warmup", "0", "--param", f"cache_mb={memory:g}",
+                   "--param", f"forces={int(forces)}",
+                   "--artifacts", str(case_dir), "--json", str(case_dir / "atv.json")]
         env = dict(os.environ, ATV_LOG_LEVEL="debug")
         # OpenMP can pin the Python caller to one core. Let the native
         # subprocess inherit the full allocation before it binds its team.
@@ -82,25 +89,31 @@ def main():
                 os.sched_setaffinity(0, parent_cpus)
         (args.out / f"{label}.log").write_text(result.stdout)
         result.check_returncode()
-        native, build_ms, caches = [], [], []
-        for line in result.stdout.splitlines():
-            build = re.search(r"\[exact_jk\] cache_bytes=(\d+) build_ms=([\d.]+)", line)
-            if build:
-                caches.append(int(build[1]))
-                build_ms.append(float(build[2]))
-            elif line.startswith('{"repeat"'):
-                if not caches or bool(caches[0]) != (memory > 0):
-                    raise RuntimeError(f"{label}: ATV used an unexpected SCF integral strategy")
-                sample = json.loads(line)
-                if sample["threads"] != args.threads:
-                    raise RuntimeError(f"{label}: ATV used an unexpected thread count")
-                sample["eri_cache_bytes"] = caches[0]
-                # ROHF forces can prepare a separate exchange operator.
-                sample["auxiliary_eri_cache_bytes"] = caches[1:]
-                native.append(sample)
-                caches.clear()
-        if len(native) != args.repeats or caches:
+        perf = json.loads((case_dir / "atv.json").read_text())
+        if perf["status"] != "ok":
+            raise RuntimeError(f"{label}: atv_perf {perf['status']} ({perf['reason']})")
+        if perf["host"]["omp_threads"] != args.threads:
+            raise RuntimeError(f"{label}: ATV used an unexpected thread count")
+        # One [exact_jk] build line per sample (no warm-up), ROHF forces can
+        # add a separate exchange operator's build after it.
+        builds = [(int(m[1]), float(m[2])) for m in re.finditer(
+            r"\[exact_jk\] cache_bytes=(\d+) build_ms=([\d.]+)", result.stdout)]
+        build_ms = [ms for _, ms in builds]
+        lines = (case_dir / "scf.hf-cpu--{}.samples.jsonl".format(
+            f"{method.lower()}-{system}-{basis}")).read_text().splitlines()
+        native = [json.loads(line) for line in lines]
+        if len(native) != args.repeats or len(perf["samples"]) != args.repeats:
             raise RuntimeError("missing or incomplete native samples")
+        per_sample = len(builds) // args.repeats
+        if per_sample < 1 or len(builds) % args.repeats:
+            raise RuntimeError(f"{label}: unexpected exact-J/K build log")
+        for k, sample in enumerate(native):
+            caches = [c for c, _ in builds[k * per_sample:(k + 1) * per_sample]]
+            if bool(caches[0]) != (memory > 0):
+                raise RuntimeError(f"{label}: ATV used an unexpected SCF integral strategy")
+            sample["eri_cache_bytes"] = caches[0]
+            sample["auxiliary_eri_cache_bytes"] = caches[1:]
+            sample["seconds"] = perf["samples"][k]["seconds"]
         oracle = []
         for repeat in range(args.repeats):
             start = time.perf_counter()

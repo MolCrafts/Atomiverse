@@ -1,93 +1,48 @@
-# Native performance harnesses, one subdirectory per domain. Built only with
+# Native performance cases, one subdirectory per domain. Built only with
 # -DATV_BUILD_BENCHMARKS=ON; binaries land in <build>/bin. Never registered
-# with CTest. Cases registered with ATV_PERF_CASE (harness/perf.h) link into
-# the one atv_perf executable (see the end of this file); the remaining
-# standalone harnesses use atv_add_bench until they migrate.
+# with CTest. Every timed case is registered with ATV_PERF_CASE
+# (harness/perf.h) and linked into the one atv_perf executable (see the end
+# of this file). Four executables stay outside it by design (README.md,
+# "Separate executables"): the PW/GPW accuracy participant atv_periodic_dft,
+# the MPI GAFF harnesses run_atv_gaff and fd_check, and the allocation
+# counter bench_nddo_allocations (it replaces operator new process-wide).
 
-find_package(OpenMP)
+set(_atv_bench_bin ${CMAKE_BINARY_DIR}/bin)
 
-# atv_add_bench(<name> <source> [MPI] [OPENMP] [SEPARABLE])
-function(atv_add_bench name src)
-    cmake_parse_arguments(ARG "MPI;OPENMP;SEPARABLE" "" "" ${ARGN})
-    add_executable(${name} ${src})
-    target_link_libraries(${name} PRIVATE atomiverse)
-    set_target_properties(${name} PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-    if(ARG_SEPARABLE)
-        set_target_properties(${name} PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-    endif()
-    if(ARG_MPI)
-        target_link_libraries(${name} PRIVATE MPI::MPI_CXX)
-    endif()
-    if(ARG_OPENMP AND OpenMP_CXX_FOUND)
-        target_link_libraries(${name} PRIVATE OpenMP::OpenMP_CXX)
-        target_compile_definitions(${name} PRIVATE ATV_BENCH_HAS_OPENMP)
-    endif()
-endfunction()
-
-# Public C++ participant for the PW/QE and GPW/CP2K accuracy campaigns.
+# Public C++ participant for the PW/QE and GPW/CP2K accuracy campaigns
+# (benchmarks/pw, benchmarks/gpw drive it); not a performance case.
 if(ATV_BUILD_PW)
     if(ATV_BUILD_CUDA)
         set_source_files_properties(periodic/periodic_dft.cpp PROPERTIES LANGUAGE CUDA)
-        atv_add_bench(atv_periodic_dft periodic/periodic_dft.cpp SEPARABLE)
-    else()
-        atv_add_bench(atv_periodic_dft periodic/periodic_dft.cpp)
     endif()
-endif()
-
-# ── md ──────────────────────────────────────────────────────────────────────
-if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
-    # CPU LJ/EAM/SW MD; compare/lj-lammps/compare.py checks it against LAMMPS.
-    atv_add_bench(bench_lj_cpu md/bench_lj_cpu.cpp)
-    # 512-ion molten NaCl (Born + CoulLong + direct Ewald, GearPC + Gauss):
-    # ms/step per component; compare/nacl-ewald-lammps sets it beside LAMMPS.
-    atv_add_bench(bench_nacl_ewald md/bench_nacl_ewald.cpp)
-    if(ATV_USE_MPI AND ATV_BUILD_KSPACE)
-        # MPI GAFF (PPPM/PME) timing and finite-difference force check;
-        # driven by compare/gaff-liquid and compare/gaff-peo-lammps.
-        atv_add_bench(run_atv_gaff md/run_atv_gaff.cpp MPI)
-        atv_add_bench(fd_check md/fd_check.cpp MPI)
-    endif()
+    add_executable(atv_periodic_dft periodic/periodic_dft.cpp)
+    target_link_libraries(atv_periodic_dft PRIVATE atomiverse)
+    set_target_properties(atv_periodic_dft PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
     if(ATV_BUILD_CUDA)
-        # OpenMM cluster/tile LJ engine: bench_nonbonded_style [N] [steps] [warmup]
-        atv_add_bench(bench_nonbonded_style md/bench_nonbonded_style.cu)
-        atv_add_bench(bench_multi_gpu_force md/bench_multi_gpu_force.cu)
-        if(ATV_BUILD_KSPACE AND ATV_BUILD_EVALUATE)
-            atv_add_bench(bench_gaff md/bench_gaff.cu)
-        endif()
+        set_target_properties(atv_periodic_dft PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
     endif()
 endif()
 
-# ── minimize ────────────────────────────────────────────────────────────────
-if(ATV_BUILD_MINIMIZER AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
-    # CPU minimizer overhead + force-call counts (Rosenbrock / LJ fcc).
-    atv_add_bench(bench_minimize_cpu minimize/bench_minimize_cpu.cpp)
+# MPI GAFF (PPPM) timing and finite-difference force check; driven by
+# compare/gaff-liquid and compare/gaff-peo-lammps. Multi-rank by nature.
+if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR
+   AND ATV_USE_MPI AND ATV_BUILD_KSPACE)
+    foreach(_mpi_harness run_atv_gaff fd_check)
+        add_executable(${_mpi_harness} md/${_mpi_harness}.cpp)
+        target_link_libraries(${_mpi_harness} PRIVATE atomiverse MPI::MPI_CXX)
+        set_target_properties(${_mpi_harness} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
+    endforeach()
 endif()
 
-# ── scf ─────────────────────────────────────────────────────────────────────
-if(ATV_BUILD_HF)
-    # CPU HF diagnostic with J/K phase logs (profile_hf_cpu.py drives it).
-    atv_add_bench(bench_hf_cpu scf/bench_hf_cpu.cpp)
-    if(ATV_BUILD_CUDA)
-        atv_add_bench(bench_mp2_cpu_vs_cuda scf/bench_mp2_cpu_vs_cuda.cu
-                      SEPARABLE OPENMP)
-    endif()
-endif()
-
-# ── pw ──────────────────────────────────────────────────────────────────────
-# CPU vs CUDA plane-wave wall over Si supercells.
-# Run: bench_pw_large_cell <upf> <n_rep> <cpu|cuda|both> [ecut_ry] [k_mesh]
-if(ATV_BUILD_PW AND ATV_BUILD_CUDA)
-    atv_add_bench(bench_pw_large_cell pw/bench_pw_large_cell.cu SEPARABLE OPENMP)
-endif()
-
-# ── semiempirical ───────────────────────────────────────────────────────────
+# C++ new counts of NDDO derivative primitives and public CPU force calls.
 if(ATV_BUILD_SEMIEMPIRICAL)
-    atv_add_bench(bench_nddo_allocations
-                  semiempirical/nddo_forces/count_allocations.cpp)
-    if(ATV_BUILD_CUDA AND ATV_BUILD_EVALUATE)
-        atv_add_bench(bench_nddo_energy semiempirical/nddo_energy/run.cu)
-    endif()
+    add_executable(bench_nddo_allocations
+                   semiempirical/nddo_forces/count_allocations.cpp)
+    target_link_libraries(bench_nddo_allocations PRIVATE atomiverse)
+    set_target_properties(bench_nddo_allocations PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
 endif()
 
 # ── atv_perf ────────────────────────────────────────────────────────────────
@@ -113,11 +68,35 @@ function(atv_perf_cases)
     set_property(GLOBAL APPEND PROPERTY ATV_PERF_CASE_SOURCES ${ARG_SOURCES})
 endfunction()
 
+# md
+atv_perf_cases(SOURCES md/lj_cpu.cpp
+               REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/nacl_ewald.cpp
+               REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/lj_cuda.cu
+               REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/multi_gpu.cu
+               REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/gaff.cu
+               REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)
 atv_perf_cases(SOURCES md/residency.cu
                REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
+# minimize
+atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
+               REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+# scf
+atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
+# pw
+atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
+atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)
+# semiempirical
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp
+                       semiempirical/nddo_energy_cpu.cpp
                REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/nddo_forces.cu
+                       semiempirical/nddo_energy.cu
                REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 
 # Build fingerprint: configure-time facts in build_info.cpp; the commit and

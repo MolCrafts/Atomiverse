@@ -130,6 +130,13 @@ def test_nsys_command_captures_the_profiler_window():
     assert "--cuda-memory-usage=true" in full and not any("capture-range" in a for a in full)
 
 
+def test_harness_command_passes_case_options():
+    argv = nsight.harness_argv(nsight.Path("atv_perf"), "md.gaff-pme", "all", nsight.Path("p.json"),
+                               size=None, steps=10, threads=1, device=0,
+                               params=("input=x.input", "twin=0"))
+    assert argv[-4:] == ["--param", "input=x.input", "--param", "twin=0"]
+
+
 def test_ncu_raw_page_is_tabulated_per_kernel():
     raw = ('"ID","Kernel Name","gpu__time_duration.sum","sm__throughput.avg.pct_of_peak_sustained_elapsed",'
            '"launch__registers_per_thread"\n'

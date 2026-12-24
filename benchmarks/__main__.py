@@ -109,6 +109,8 @@ def harness_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--steps", type=int)
     parser.add_argument("--threads", type=int, default=1, help="pins OMP/OPENBLAS threads (default 1)")
     parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--param", action="append", default=[], metavar="KEY=VALUE",
+                        help="case option passed to atv_perf (repeatable; see benchmarks/perf/README.md)")
 
 
 def remote_options(parser: argparse.ArgumentParser) -> None:
@@ -197,7 +199,7 @@ def perf_command(args: argparse.Namespace) -> int:
         if args.threads < 1 or args.repeats < 1 or args.warmup < 0:
             raise ValueError("threads and repeats must be positive, warmup non-negative")
         options = {"size": args.size, "steps": args.steps, "repeats": args.repeats, "warmup": args.warmup,
-                       "threads": args.threads, "device": args.device}
+                       "threads": args.threads, "device": args.device, "params": tuple(args.param)}
     if args.perf_command == "list":
         binary = perf.harness_binary(args.build_dir, args.binary)
         for case in perf.list_cases(binary):
@@ -233,7 +235,7 @@ def profile_command(args: argparse.Namespace) -> int:
 
     binary = harness_binary(args.build_dir, args.binary)
     common = {"size": args.size, "steps": args.steps, "threads": args.threads, "device": args.device,
-                  "env": harness_env(args.threads)}
+                  "env": harness_env(args.threads), "params": tuple(args.param)}
     if args.profile_command == "nsys":
         summary = nsight.profile_nsys(binary, args.case, args.variant, args.out,
                                       audits=tuple(args.audit), full_process=args.full_process, **common)

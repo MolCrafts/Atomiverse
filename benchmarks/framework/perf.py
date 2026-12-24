@@ -98,6 +98,8 @@ class Params(Strict):
     warmup: int
     repeats: int
     threads: int
+    # every --param KEY=VALUE the case read, defaults included
+    options: dict[str, str] = Field(default_factory=dict)
 
 
 class CaseRef(Strict):
@@ -211,7 +213,7 @@ class PerfResult(Strict):
     def key(self) -> tuple:
         p = self.case.params
         return (self.case.id, self.case.variant, self.case.backend, p.size, p.steps, p.warmup,
-                p.threads)
+                p.threads, tuple(sorted(p.options.items())))
 
     def dump(self) -> dict:
         return self.model_dump(mode="json", by_alias=True)
@@ -559,7 +561,8 @@ def harness_env(threads: int) -> dict[str, str]:
 def run_harness(binary: Path, case: str, variant: str, *, size: int | None = None,
                 steps: int | None = None, repeats: int = 5, warmup: int = 1, threads: int = 1,
                 device: int = 0, timing: str = "off", artifacts: Path | None = None,
-                backend: str = "cuda", source: dict | None = None) -> tuple[int, list[PerfResult], str]:
+                backend: str = "cuda", source: dict | None = None,
+                params: tuple[str, ...] = ()) -> tuple[int, list[PerfResult], str]:
     """One atv_perf process for one case and variant, with GPU observation."""
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "raw.json"
@@ -569,6 +572,8 @@ def run_harness(binary: Path, case: str, variant: str, *, size: int | None = Non
         argv += ["--size", str(size)] if size is not None else []
         argv += ["--steps", str(steps)] if steps is not None else []
         argv += ["--artifacts", str(artifacts)] if artifacts is not None else []
+        for p in params:
+            argv += ["--param", p]
         env = harness_env(threads)
         if backend == "cuda":
             with GpuSampler(physical_gpu(device)) as sampler:

@@ -115,6 +115,14 @@ def test_results_pair_by_case_variant_and_params(tmp_path):
         compare_paths(tmp_path / "a", tmp_path / "b")
 
 
+def test_case_options_are_part_of_the_pairing_key(tmp_path):
+    a, b = result(BASE), result(BASE)
+    b.case.params.options = {"input": "other.input"}
+    assert a.key() != b.key()
+    b.case.params.options = {}
+    assert a.key() == b.key()
+
+
 def test_merge_pools_rounds_and_keeps_the_worst_status():
     merged = merge([result(BASE[:3]), result(BASE[3:], status="wrong_answer")])
     assert len(merged.samples) == len(BASE) and merged.status == "wrong_answer"

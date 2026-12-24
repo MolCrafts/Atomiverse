@@ -1,4 +1,5 @@
-# Shared initial state written by bench_lj_cpu; metal eV/Angstrom/ps/amu.
+# Shared initial state written by atv_perf md.lj-cpu (--artifacts DIR,
+# PREFIX = DIR/md.lj-cpu--MODEL); metal eV/Angstrom/ps/amu.
 # Required CLI vars: PREFIX, WARM, STEPS. Set -sf omp -pk omp THREADS for OPENMP.
 units metal
 atom_style atomic

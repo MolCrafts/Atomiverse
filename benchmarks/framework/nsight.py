@@ -18,9 +18,7 @@ optionally filtered to one NVTX key) and tabulates per kernel: duration,
 SM and DRAM throughput as % of peak, achieved occupancy, registers per
 thread and shared memory per block.
 
-The trace-window SQL (QUERIES, BOUNDARY_QUERY, WINDOW_QUERIES) is shared with
-benchmarks/perf/semiempirical/nddo_energy/analyze.py. Standard library only;
-SQLite files are opened read-only.
+Standard library only; SQLite files are opened read-only.
 """
 
 from __future__ import annotations
@@ -557,12 +555,15 @@ def summary_markdown(s: dict) -> str:
 # ────────────────────────────────────────────────────────────── commands ──
 
 def harness_argv(binary: Path, case: str, variant: str | None, perf_json: Path, *,
-                 size: int | None, steps: int | None, threads: int, device: int) -> list[str]:
+                 size: int | None, steps: int | None, threads: int, device: int,
+                 params: tuple[str, ...] = ()) -> list[str]:
     argv = [str(binary), "run", "--case", case, "--profile", "--repeats", "1",
             "--threads", str(threads), "--device", str(device), "--json", str(perf_json)]
     argv += ["--variant", variant] if variant else []
     argv += ["--size", str(size)] if size is not None else []
     argv += ["--steps", str(steps)] if steps is not None else []
+    for p in params:
+        argv += ["--param", p]
     return argv
 
 
@@ -603,13 +604,13 @@ def sample_steps(perf_json: Path) -> float:
 
 def profile_nsys(binary: Path, case: str, variant: str | None, out: Path, *, size: int | None,
                  steps: int | None, threads: int, device: int, audits: tuple[str, ...],
-                 full_process: bool, env: dict[str, str]) -> dict:
+                 full_process: bool, env: dict[str, str], params: tuple[str, ...] = ()) -> dict:
     if "window" in audits and not full_process:
         raise ValueError("--audit window needs --full-process (profiler boundaries and memory events)")
     out.mkdir(parents=True, exist_ok=True)
     perf_json, report, sqlite = out / "perf.json", out / "capture", out / "capture.sqlite"
     harness = harness_argv(binary, case, variant, perf_json, size=size, steps=steps,
-                           threads=threads, device=device)
+                           threads=threads, device=device, params=params)
     subprocess.run(nsys_argv(report, harness, full_process=full_process), check=True, env=env)
     subprocess.run(export_argv(report.with_suffix(".nsys-rep"), sqlite), check=True,
                    capture_output=True)
@@ -685,11 +686,12 @@ def ncu_markdown(rows_: list[dict]) -> str:
 
 def profile_ncu(binary: Path, case: str, variant: str | None, out: Path, *, size: int | None,
                 steps: int | None, threads: int, device: int, nvtx_range: str | None,
-                section_set: str, launch_count: int, env: dict[str, str]) -> list[dict]:
+                section_set: str, launch_count: int, env: dict[str, str],
+                params: tuple[str, ...] = ()) -> list[dict]:
     out.mkdir(parents=True, exist_ok=True)
     report = out / "capture"
     harness = harness_argv(binary, case, variant, out / "perf.json", size=size, steps=steps,
-                           threads=threads, device=device)
+                           threads=threads, device=device, params=params)
     subprocess.run(ncu_argv(report, harness, nvtx_range=nvtx_range, domain=DOMAIN,
                             section_set=section_set, launch_count=launch_count),
                    check=True, env=env)
