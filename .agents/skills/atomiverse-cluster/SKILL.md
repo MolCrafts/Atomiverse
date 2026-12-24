@@ -38,13 +38,24 @@ rules, `docs/developer/project-contract.md` the full recipe.
    `--cluster atv-NAME`: it does sync, `run --gpu-lock` and pull for you
    (`--build-dir` and `--out` relative to the repository; see
    `docs/developer/profiling.md`, Workflow).
-6. **Never hard-code the GPU architecture.** Set
+6. **Run the multi-GPU tests on a box with that many GPUs.** They are
+   registered only for `-DATV_TEST_GPUS=<count>` (AGENTS.md, Testing): on a
+   2-GPU devbox,
+   `run NAME -- 'export ATV_CUDA_ARCHITECTURES=120; cmake --preset cuda-unit
+   -DATV_TEST_GPUS=2 && cmake --build build-cuda-unit -j48 && ctest
+   --test-dir build-cuda-unit -L multigpu --output-on-failure'` (then
+   `-L cuda` for the whole CUDA suite; GH200 batch: `ATV_TEST_GPUS` knob of
+   `gpu_job.sh`). The sync-free step loop of `cuda::md::MultiGpu` is checked
+   with `bench_multi_gpu_md` under `nsys profile --trace=cuda,nvtx`:
+   no synchronize and no blocking `cudaMemcpy` inside the `multi_gpu/run`
+   range.
+7. **Never hard-code the GPU architecture.** Set
    `ATV_CUDA_ARCHITECTURES` for the target card (90 GH200, 120 RTX 5090,
    80 A100); `gpu_job.sh` and the `cuda-unit` / `cuda-perf` presets read it.
-7. **Submit and inspect through `molq`.** Use the public `molq` CLI (see
+8. **Submit and inspect through `molq`.** Use the public `molq` CLI (see
    `molq --help`) within the authorized budget; reuse a running job and
    never resubmit when unsure whether a submission landed.
-8. **Time BLAS paths unbound.** Never set `OMP_PROC_BIND` / `OMP_PLACES`
+9. **Time BLAS paths unbound.** Never set `OMP_PROC_BIND` / `OMP_PLACES`
    for SCF, GPW, plane-wave or DFTB SCC timing.
 
 ## Done when

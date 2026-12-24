@@ -180,18 +180,8 @@ int host_cell_of(double x, double y, double z, double L, int dim) {
 
 } // namespace
 
-class AtomCellSort : public ::testing::Test {
-  protected:
-    void SetUp() override {
-        int count = 0;
-        if (cudaGetDeviceCount(&count) != cudaSuccess || count == 0)
-            GTEST_SKIP() << "no CUDA device";
-    }
-};
-
 // ── (a) consistent permutation + (c) non-decreasing cell index ──────────────
-TEST_F(AtomCellSort,
-       CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
+TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell) {
     const int n_side = 8; // 512 atoms across multiple cells
     const double spacing = 1.5;
     const int dim = 4; // 4^3 = 64 cells
@@ -293,7 +283,7 @@ TEST_F(AtomCellSort,
 }
 
 // ── identity columns exist on the device only when the host carries them ──
-TEST_F(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn) {
+TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn) {
     const int n_side = 4;
     const double spacing = 1.5;
     const double L = double(n_side) * spacing;
@@ -315,7 +305,7 @@ TEST_F(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn) {
 }
 
 // ── (b) permute∘inverse == identity, byte-for-byte ──────────────────────────
-TEST_F(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray) {
+TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray) {
     const int n_side = 8;
     const double spacing = 1.5;
     const int dim = 4;

@@ -4,7 +4,10 @@
 ///        `build_halo` / `forward_comm` / `migrate`, the re-materialized
 ///        bonded tuples, and owned-atom force parity of the multi-GPU force
 ///        paths with a single-GPU run, and the phase sites of
-///        `enable_profiling`. Most tests skip below 2 (or 4) GPUs.
+///        `enable_profiling`. A test named `*On<Two|Four>Gpus` needs that
+///        many devices and is registered only on a build configured for
+///        them (`ATV_TEST_GPUS`, tests/CMakeLists.txt); every other test
+///        runs on any device count.
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -123,10 +126,9 @@ cpu::Frame make_bonded_grid(double L) {
 // bond lists re-materialized from per-atom topology (partner tags resolved to
 // local/ghost rows) must, mapped back to global tags, exactly reproduce the
 // single global bond set — each bond owned by exactly one GPU, none dropped.
-TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSet) {
+TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus) {
     cuda::md::MultiGpu mg;
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >=2 GPUs for cross-boundary bonds";
+    ASSERT_GE(mg.count(), 2) << "cross-boundary bonds need two subdomains";
     auto g = make_bonded_grid(12.0); // x-bond length = spacing 3.0
     mg.partition(g);
     mg.build_halo(3.5); // ghost shell covers the 3.0 cross-split bond
@@ -146,8 +148,12 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSet) {
     std::set<std::pair<long long, long long>> got;
     for (int s = 0; s < mg.count(); ++s) {
         const auto& F = mg.frame(s);
-        const int nb = F.n_bonds();
+        // n_local / n_ghost wait for the device; the tuple count is
+        // device-resident (the host count is the reserve).
         const int nall = mg.n_local(s) + mg.n_ghost(s);
+        int nb = 0;
+        ASSERT_EQ(cudaSuccess, cudaMemcpy(&nb, F.bonds.n_bonds, sizeof(int),
+                                          cudaMemcpyDefault));
         if (nb == 0)
             continue;
         std::vector<int> ai(nb), aj(nb);
@@ -184,10 +190,9 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSet) {
 // partners, then reverse_comm'd home) plus the total bonded energy must match a
 // single-GPU run. Cross-GPU bonds/angles/dihedrals exercise the ghost-deposit +
 // reverse_comm path for all three tuple types.
-TEST(MultiGpu, ComputeBondedForcesMatchesSingleGpu) {
+TEST(MultiGpu, ComputeBondedForcesMatchesSingleGpuOnTwoGpus) {
     cuda::md::MultiGpu mg; // all visible GPUs
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >=2 GPUs for cross-boundary bonds";
+    ASSERT_GE(mg.count(), 2) << "cross-boundary bonds need two subdomains";
     auto g = make_bonded_grid(12.0);             // x-bond length 3.0
     const std::vector<double> K{100.0}, r0{2.0}; // stretched (force nonzero)
     const std::vector<double> aK{50.0}, aT{109.5};
@@ -229,10 +234,9 @@ TEST(MultiGpu, ComputeBondedForcesMatchesSingleGpu) {
 // The combined per-atom force and total energy on 2/4 GPUs must match a 1-GPU
 // run — exercises cross-GPU special-bonds exclusion (1-2 partner is a ghost on
 // the owner) together with the cross-GPU bonded forces.
-TEST(MultiGpu, ComputeForcesMatchesSingleGpuWithSpecialBonds) {
+TEST(MultiGpu, ComputeForcesMatchesSingleGpuWithSpecialBondsOnTwoGpus) {
     cuda::md::MultiGpu mg;
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >=2 GPUs for cross-boundary topology";
+    ASSERT_GE(mg.count(), 2) << "cross-boundary topology needs two subdomains";
     auto g = make_bonded_grid(12.0);
     const std::vector<double> K{100.0}, r0{2.0};
     const std::vector<double> aK{50.0}, aT{109.5};
@@ -277,10 +281,9 @@ TEST(MultiGpu, ComputeForcesMatchesSingleGpuWithSpecialBonds) {
 // force; cross-boundary pair energy counted on both GPUs). The bonded-grid
 // FullPotentialParity test cannot see this — its bond energy dominates the
 // 1e-3 relative band — so this one pins the LJ-only parity TIGHT.
-TEST(MultiGpu, ComputeForcesCountsCrossBoundaryLjPairsOnce) {
+TEST(MultiGpu, ComputeForcesCountsCrossBoundaryLjPairsOnceOnTwoGpus) {
     cuda::md::MultiGpu mg;
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >=2 GPUs for cross-boundary pairs";
+    ASSERT_GE(mg.count(), 2) << "cross-boundary pairs need two subdomains";
     auto g = make_bonded_grid(12.0);
     const std::vector<double> K{0.0}, r0{2.0}; // zero bonds ⇒ energy is pure LJ
 
@@ -365,11 +368,10 @@ TEST(MultiGpu, GatherRoundTripsPartitionedState) {
     }
 }
 
-TEST(MultiGpu, BuildHaloDeliversNeighborSlabGhosts) {
+TEST(MultiGpu, BuildHaloDeliversNeighborSlabGhostsOnTwoGpus) {
     // 2-GPU x-split (dims {2,1,1}); a single forward halo pass is complete.
     cuda::md::MultiGpu mg(2);
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs";
+    ASSERT_EQ(mg.count(), 2);
 
     auto g = make_grid(12.0); // grid coords 1.5/4.5/7.5/10.5
     mg.partition(g);          // creates the SpatialGrid
@@ -412,14 +414,13 @@ __global__ void shift_owned_x(ATV::cuda::pos_t* x, ATV::cuda::pos_t* x_corr,
 }
 } // namespace
 
-TEST(MultiGpu, ForwardCommRefreshesGhostPositions) {
+TEST(MultiGpu, ForwardCommRefreshesGhostPositionsOnTwoGpus) {
     // build_halo establishes the ghost SET + a gather plan; forward_comm then
     // refreshes only ghost POSITIONS from the current owners. Moving every
     // owned atom by a fixed delta in x must move every ghost by the same delta
     // (a ghost is a copy of some owner), with y/z and the ghost count unchanged.
     cuda::md::MultiGpu mg(2);
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs";
+    ASSERT_EQ(mg.count(), 2);
     auto g = make_grid(12.0);
     mg.partition(g);
     mg.build_halo(3.0);
@@ -471,7 +472,7 @@ TEST(MultiGpu, ForwardCommRefreshesGhostPositions) {
     }
 }
 
-TEST(MultiGpu, ComputeLjBruteforceMatchesSingleGpu) {
+TEST(MultiGpu, ComputeLjBruteforceMatchesSingleGpuOnTwoGpus) {
     // The crux of multi-GPU correctness: an owned atom must feel the SAME LJ
     // force whether the system runs on one GPU or is split across GPUs with a
     // halo. Same brute-force kernel both ways; only the atom set in each owned
@@ -490,8 +491,7 @@ TEST(MultiGpu, ComputeLjBruteforceMatchesSingleGpu) {
     const double cut = 3.5, eps = 1.0, sig = 2.5;
 
     cuda::md::MultiGpu mg(2);
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs";
+    ASSERT_EQ(mg.count(), 2);
 
     cpu::Frame ref(n);
     for (int i = 0; i < n; ++i)
@@ -549,7 +549,7 @@ cpu::Frame make_grid_n(int s, double L) {
 }
 } // namespace
 
-TEST(MultiGpu, BuildHaloSendsOverlapBandOnceWhenAxisSplitsInTwo) {
+TEST(MultiGpu, BuildHaloSendsOverlapBandOnceOnTwoGpus) {
     // Regression for the dims==2 double-send bug: along an axis split into
     // exactly 2 subdomains, both faces point to the SAME neighbor (periodic
     // self-pair). An atom in the overlap band (within cutoff of BOTH shared
@@ -569,8 +569,7 @@ TEST(MultiGpu, BuildHaloSendsOverlapBandOnceWhenAxisSplitsInTwo) {
     const double cut = 4.5, eps = 1.0, sig = 2.5;
 
     cuda::md::MultiGpu mg(2);
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs";
+    ASSERT_EQ(mg.count(), 2);
 
     cpu::Frame ref(n);
     for (int i = 0; i < n; ++i)
@@ -669,10 +668,9 @@ TEST(MultiGpu, ComputeLjNlistMatchesBruteforceOnSingleGpu) {
                 maxabs, maxdiff_bf);
 }
 
-TEST(MultiGpu, ComputeLjNlistMatchesSingleGpu) {
+TEST(MultiGpu, ComputeLjNlistMatchesSingleGpuOnTwoGpus) {
     cuda::md::MultiGpu mg(2);
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs";
+    ASSERT_EQ(mg.count(), 2);
     ClusterParityCase data;
     const auto& g = data.g;
     const auto& ref = data.ref;
@@ -704,9 +702,7 @@ TEST(MultiGpu, BuildHaloCascadesCornerGhostsOnFourGpus) {
     // then y-pass forwarding x-ghosts) does. This test fails without the
     // cascade and passes with it — owned-atom LJ forces must match single-GPU.
     cuda::md::MultiGpu mg(4);
-    if (mg.count() < 4)
-        GTEST_SKIP() << "needs 4 GPUs";
-    ASSERT_EQ(mg.devices().count(), 4);
+    ASSERT_EQ(mg.count(), 4);
 
     auto g = make_grid(12.0);
     const int n = g.nlocal();
@@ -752,15 +748,14 @@ TEST(MultiGpu, BuildHaloCascadesCornerGhostsOnFourGpus) {
     }
 }
 
-TEST(MultiGpu, MigrateReassignsOwners) {
+TEST(MultiGpu, MigrateReassignsOwnersOnTwoGpus) {
     // Shift every owned atom +6 in x (box 24, dims {2,1,1}, boundary x=12) so a
     // large fraction crosses into the neighbor subdomain, then migrate(). After
     // migration: (a) owned counts per subdomain match owner_of on the shifted
     // positions, (b) total owned atoms conserved, (c) every atom's full state
     // (shifted position + velocity, resolved by tag) is preserved.
     cuda::md::MultiGpu mg(2);
-    if (mg.count() < 2)
-        GTEST_SKIP() << "needs >= 2 GPUs";
+    ASSERT_EQ(mg.count(), 2);
     auto g = make_grid_n(8, 24.0);
     const int n = g.nlocal();
     for (int i = 0; i < n; ++i) {
@@ -768,7 +763,9 @@ TEST(MultiGpu, MigrateReassignsOwners) {
         g.span(kAtom_vy)[i] = 0.017 * std::sin(0.9 * i);
         g.span(kAtom_vz)[i] = 0.019 * std::sin(1.1 * i);
     }
-    mg.partition(g, 2.0);
+    // Half of each slab moves: a migration channel reserves 50% of the
+    // largest owned count (the default 10% would fault, see below).
+    mg.partition(g, 2.0, 0.5);
     ASSERT_EQ(mg.domain().dims(), (std::array<int, 3>{2, 1, 1}));
 
     const float delta = 6.0f;
@@ -818,6 +815,34 @@ TEST(MultiGpu, MigrateReassignsOwners) {
     }
 }
 
+TEST(MultiGpu, MigrationPastChannelReserveRaisesDomainFaultOnTwoGpus) {
+    // The same half-slab move with the default 10% channel reserve (64 rows
+    // here, 128 leavers per slab): the device records ForceFault::
+    // kDomainReserve instead of reading the counts back, and the next host
+    // read of the state reports it.
+    cuda::md::MultiGpu mg(2);
+    ASSERT_EQ(mg.count(), 2);
+    auto g = make_grid_n(8, 24.0);
+    const int n = g.nlocal();
+    mg.partition(g, 2.0);
+    for (int s = 0; s < 2; ++s) {
+        int nl = mg.n_local(s);
+        cudaSetDevice(mg.devices().device_id(s));
+        shift_owned_x<<<(nl + 127) / 128, 128>>>(
+            mg.frame(s).atoms.x, mg.frame(s).atoms.x_corr, nl, 6.0f);
+    }
+    mg.migrate();
+    cpu::Frame out(n);
+    try {
+        mg.gather(out);
+        FAIL() << "a migration past its reserve must fault";
+    } catch (const std::runtime_error& e) {
+        EXPECT_NE(std::string(e.what()).find("migrate_headroom"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
 TEST(MultiGpu, EnableProfilingRegistersPhaseSitesPerDevice) {
     cuda::md::MultiGpu mg(1);
     mg.enable_profiling(ProfileLevel::components);
@@ -845,8 +870,6 @@ TEST(MultiGpu, PartitionAssignsEachAtomToItsOwnerSlabOnce) {
     for (int s = 0; s < mg.count(); ++s)
         total += mg.n_local(s);
     EXPECT_EQ(total, g.nlocal()); // every atom owned by exactly one GPU
-    if (mg.count() < 2)
-        GTEST_SKIP() << "single GPU: trivially one slab";
     // Owner count per slab should match SpatialGrid::owner_of.
     const auto& dd = mg.domain();
     std::vector<int> expect(mg.count(), 0);

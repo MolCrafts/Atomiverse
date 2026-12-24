@@ -6,6 +6,15 @@ set(ATV_TEST_OMP_THREADS 1 CACHE STRING
     "OMP_NUM_THREADS for single-process unit tests")
 set(ATV_TEST_MPI_OMP_THREADS 1 CACHE STRING
     "OMP_NUM_THREADS per rank for MPI unit tests")
+# GPUs on every host that runs this build's CUDA tests. A CUDA test named
+# `*On<Two|Four|Eight>Gpus` needs that many devices: it is registered (label
+# `multigpu`) only when this count covers it, and never registered otherwise;
+# atv_tests_cuda fails at start-up on a host with fewer devices. No test skips.
+set(ATV_TEST_GPUS 1 CACHE STRING
+    "GPUs of every host that runs this build's CUDA tests")
+if(NOT ATV_TEST_GPUS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "ATV_TEST_GPUS=${ATV_TEST_GPUS}: a positive GPU count")
+endif()
 # Every ctest entry is killed at this wall time.
 set(ATV_TEST_TIMEOUT_SECONDS 10 CACHE STRING
     "Maximum wall seconds for any unit test under ctest")
@@ -967,11 +976,40 @@ if(_atv_unit_cuda_sources)
     endif()
     target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest)
     target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(atv_tests_cuda PRIVATE
+        ATV_TEST_GPUS=${ATV_TEST_GPUS})
     set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20
                           CUDA_SEPARABLE_COMPILATION ON)
+    # Multi-GPU tests carry their device count in the name. Those the test
+    # hosts cover are registered with label multigpu; the others are not
+    # registered at all (ATV_TEST_GPUS above).
+    set(_atv_gpu_words Two Four Eight)
+    set(_atv_gpu_counts 2 4 8)
+    set(_atv_multigpu_tests "")
+    set(_atv_uncovered_tests "")
+    foreach(k RANGE 2)
+        list(GET _atv_gpu_words ${k} word)
+        list(GET _atv_gpu_counts ${k} gpus)
+        if(ATV_TEST_GPUS GREATER_EQUAL gpus)
+            list(APPEND _atv_multigpu_tests "*On${word}Gpus")
+        else()
+            list(APPEND _atv_uncovered_tests "*On${word}Gpus")
+        endif()
+    endforeach()
+    set(_atv_all_multigpu ${_atv_multigpu_tests} ${_atv_uncovered_tests})
+    list(JOIN _atv_all_multigpu ":" _atv_multigpu_filter)
     gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
+        TEST_FILTER "*-${_atv_multigpu_filter}"
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda
                    ${ATV_TEST_THREAD_PROPERTIES})
+    if(_atv_multigpu_tests)
+        list(JOIN _atv_multigpu_tests ":" _atv_covered_filter)
+        gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
+            TEST_FILTER "${_atv_covered_filter}"
+            PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
+                       LABELS "cuda\;multigpu"
+                       ${ATV_TEST_THREAD_PROPERTIES})
+    endif()
 endif()
 
 get_property(_atv_unit_mpi_sources GLOBAL PROPERTY ATV_UNIT_MPI_SOURCES)

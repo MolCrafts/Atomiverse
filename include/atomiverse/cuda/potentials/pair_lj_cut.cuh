@@ -155,11 +155,6 @@ class PairLJCut : public Pair {
     double sigma() const { return sigma_; }
     double cutoff() const { return cutoff_; }
 
-    /// @brief The tile engine writes every owned atom of each tile it
-    ///        evaluates. Arbitrary interior/boundary row subsets are not
-    ///        supported.
-    bool supports_force_rows() const override { return false; }
-
   protected:
     void compute(const LaunchContext& ctx) override;
 

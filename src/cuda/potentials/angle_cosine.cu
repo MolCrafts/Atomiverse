@@ -51,7 +51,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ ai,
     const int* __restrict__ aj, const int* __restrict__ ak,
     const int* __restrict__ at, const force_t* __restrict__ K,
-    cuda::Box box_arg, int n_angles) {
+    cuda::Box box_arg, int n_angles, const int* __restrict__ live) {
     const auto box = box_arg.current().as<force_t>();
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -60,7 +60,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<9> adds;
 
-    if (idx < n_angles) {
+    if (idx < n_angles && idx < *live) {
         const int i = ai[idx], j = aj[idx], k = ak[idx];
         // LAMMPS delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
         force_t d1[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
@@ -157,7 +157,7 @@ void AngleCosine::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi,
         f.angles.atomj, f.angles.atomk, f.angles.type, state_->d_K,
-        ctx.runtime.host_box, na);
+        ctx.runtime.host_box, na, f.angles.n_angles);
 }
 
 void AngleCosine::destroy(const DestroyContext& /*ctx*/) {
