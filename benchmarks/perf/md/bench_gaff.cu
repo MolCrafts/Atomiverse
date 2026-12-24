@@ -29,7 +29,7 @@ int main(int argc, char** argv) try {
         throw std::runtime_error(
             "usage: bench_gaff input.txt output.txt [steps=100] [warmup=10] "
             "[all|nonbonded|bond|angle|dihedral] [samples=3] "
-            "[drift_every=0]");
+            "[drift_every=0] [profile=0]");
     std::ifstream in(argv[1]);
     in.exceptions(std::ios::failbit | std::ios::badbit);
     int n, nt, nbt, nat, ndt, nb, na, nd, order, nv;
@@ -131,6 +131,9 @@ int main(int argc, char** argv) try {
               warm = argc > 4 ? std::stoi(argv[4]) : 10,
               samples = argc > 6 ? std::stoi(argv[6]) : 3,
               drift_every = argc > 7 ? std::stoi(argv[7]) : 0;
+    // profile=1 records one CUDA-event interval per component launch (graphs
+    // off) and writes the profile JSON to OUTPUT.profile.json.
+    const bool profile = argc > 8 && std::stoi(argv[8]) != 0;
     if (steps < 1 || warm < 1 || samples < 1 || drift_every < 0)
         throw std::invalid_argument("positive step counts required");
     // MD keeps the nonbonded pieces by reference so their rebuild and tile
@@ -154,8 +157,8 @@ int main(int argc, char** argv) try {
         md.set_evaluator(ATV::cuda::AngleHarmonic{ak, at});
     if (term == "all" || term == "dihedral")
         md.set_evaluator(ATV::cuda::DihedralMultiHarmonic{dc});
-    if (std::getenv("ATV_BENCH_TIMING"))
-        md.enable_timing();
+    if (profile)
+        md.enable_profiling(ATV::ProfileLevel::components);
     md.set_integrator(ATV::cuda::md::VelocityVerlet{dt / kFsPerPs});
     md.build();
     if (drift_every > 0) {
@@ -223,8 +226,11 @@ int main(int argc, char** argv) try {
               << " candidate_tiles=" << md_neighbor.candidate_tiles()
               << " valid_tiles=" << md_pair.valid_tiles()
               << " packed_tiles=" << md_pair.packed_tiles() << '\n';
-    if (std::getenv("ATV_BENCH_TIMING"))
-        std::cout << md.summary();
+    if (profile) {
+        std::ofstream profile_out(std::string(argv[2]) + ".profile.json");
+        profile_out.exceptions(std::ios::failbit | std::ios::badbit);
+        profile_out << md.profile().json() << '\n';
+    }
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

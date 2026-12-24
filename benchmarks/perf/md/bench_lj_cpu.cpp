@@ -286,21 +286,28 @@ int main(int argc, char** argv) {
                             n, threads, warm + steps, frame.meta.get(kEnergy));
         } else {
             sim.set_threads(threads);
-            sim.enable_timing(true);
             sim.build();
             sim.run(frame, 0);
             snapshot(frame, "initial");
             sim.run(frame, warm);
-            sim.reset_timing();
+            // A fresh measurement after the warm-up (clears the samples).
+            sim.enable_profiling(ProfileLevel::components);
             sim.run(frame, steps);
-            const auto report = sim.timing_report();
+            // The slowest rank's loop wall is the run's.
+            double loop_max = sim.profile().loop_seconds();
+            int ranks = 1;
+#ifdef ATV_HAS_MPI
+            MPI_Comm_size(MPI_COMM_WORLD, &ranks);
+            MPI_Allreduce(MPI_IN_PLACE, &loop_max, 1, MPI_DOUBLE, MPI_MAX,
+                          MPI_COMM_WORLD);
+#endif
             if (rank == 0)
                 std::printf(
                     "BENCH engine=ATV model=%s N=%d ranks=%d threads=%d "
                     "warm=%d steps=%d "
                     "dt_fs=%.17g loop_s=%.9g matom_step_s=%.9g energy=%.17g\n",
-                    model.c_str(), n, report.ranks, threads, warm, steps, dt,
-                    report.loop_max, double(n) * steps / report.loop_max / 1e6,
+                    model.c_str(), n, ranks, threads, warm, steps, dt, loop_max,
+                    double(n) * steps / loop_max / 1e6,
                     frame.meta.get(kEnergy));
         }
         snapshot(frame, "final");

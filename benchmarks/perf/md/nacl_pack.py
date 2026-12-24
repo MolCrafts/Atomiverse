@@ -38,11 +38,10 @@ import sys
 import time
 from dataclasses import dataclass
 
-os.environ.setdefault("ATV_TIMER", "0")
 os.environ.setdefault("ATV_LOG_LEVEL", "warn")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-# Atomiverse reads the three switches above when it is imported.
+# Atomiverse reads the two switches above when it is imported.
 import molpy
 import numpy as np
 from atomiverse.longrange import CoulLong, KSpaceEwald
@@ -141,6 +140,8 @@ def make_md(state: StatePoint, thermostat: str, device: str, field: float) -> MD
     sim.set_evaluator(KSpaceEwald(alpha, EWALD_ACCURACY))
     if field != 0.0:
         sim.set_evaluator(FixEfield(field, 0.0, 0.0))
+    # The packed workers are timed by wall clock; no per-run summary table.
+    sim.enable_profiling("off")
     return sim
 
 

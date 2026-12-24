@@ -123,7 +123,7 @@ The directory must contain:
 - `{am1,rm1}-48-full.sqlite`, `.nsys-rep` and `-profile.json`.
 
 ```sh
-python3 benchmarks/perf/semiempirical/nddo_energy/analyze.py "$OUT" > "$OUT/summary.json"
+python -m benchmarks.perf.semiempirical.nddo_energy.analyze "$OUT" > "$OUT/summary.json"
 ```
 
 The analyzer opens each SQLite file read-only and selects the window from the

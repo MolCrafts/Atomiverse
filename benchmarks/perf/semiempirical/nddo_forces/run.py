@@ -2,7 +2,8 @@
 
 Run serially before and after a change, with OMP_NUM_THREADS=1 and
 OPENBLAS_NUM_THREADS=1. Usage: run.py OUTPUT.json [AM1|RM1|MNDO|PM3].
-Not a CTest test. Native CPU/CUDA comparisons use the separate run.cu harness.
+Not a CTest test. Native CPU/CUDA comparisons are the atv_perf cases
+semiempirical.nddo-forces.{cpu-cold,cpu-warm,cold,resident}.
 """
 import hashlib
 import json

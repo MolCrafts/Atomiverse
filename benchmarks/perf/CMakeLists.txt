@@ -1,6 +1,8 @@
 # Native performance harnesses, one subdirectory per domain. Built only with
-# -DATV_BUILD_BENCHMARKS=ON; binaries land in <build>/bin. Each binary prints
-# wall times; a perf claim is the number it printed on a named node.
+# -DATV_BUILD_BENCHMARKS=ON; binaries land in <build>/bin. Never registered
+# with CTest. Cases registered with ATV_PERF_CASE (harness/perf.h) link into
+# the one atv_perf executable (see the end of this file); the remaining
+# standalone harnesses use atv_add_bench until they migrate.
 
 find_package(OpenMP)
 
@@ -50,11 +52,6 @@ if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
         # OpenMM cluster/tile LJ engine: bench_nonbonded_style [N] [steps] [warmup]
         atv_add_bench(bench_nonbonded_style md/bench_nonbonded_style.cu)
         atv_add_bench(bench_multi_gpu_force md/bench_multi_gpu_force.cu)
-        if(ATV_BUILD_KSPACE)
-            # Steady-step CUDA MD: no-D2H Nsight audit, bitwise trajectory
-            # comparison and the md/mps_pack.sh MPS packing driver.
-            atv_add_bench(md-residency md/residency/run.cu)
-        endif()
         if(ATV_BUILD_KSPACE AND ATV_BUILD_EVALUATE)
             atv_add_bench(bench_gaff md/bench_gaff.cu)
         endif()
@@ -89,7 +86,86 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     atv_add_bench(bench_nddo_allocations
                   semiempirical/nddo_forces/count_allocations.cpp)
     if(ATV_BUILD_CUDA AND ATV_BUILD_EVALUATE)
-        atv_add_bench(bench_nddo_forces semiempirical/nddo_forces/run.cu)
         atv_add_bench(bench_nddo_energy semiempirical/nddo_energy/run.cu)
     endif()
 endif()
+
+# ── atv_perf ────────────────────────────────────────────────────────────────
+# atv_perf_cases(SOURCES <file>... [REQUIRES <gate>...]) adds case sources
+# when every gate holds. A gate is an ATV_BUILD_<gate> option (CUDA, MD,
+# KSPACE, ...) or FP64 (double storage, work and CUDA precision). Case
+# objects are linked straight into atv_perf, never through a static library,
+# so their static registrars are not dropped by the linker.
+function(atv_perf_cases)
+    cmake_parse_arguments(ARG "" "" "SOURCES;REQUIRES" ${ARGN})
+    foreach(gate IN LISTS ARG_REQUIRES)
+        if(gate STREQUAL "FP64")
+            if(NOT ATV_REAL_STORAGE STREQUAL "double"
+               OR NOT ATV_REAL_WORK STREQUAL "double"
+               OR (ATV_BUILD_CUDA AND NOT ATV_CUDA_PREC_MODE STREQUAL "double"))
+                return()
+            endif()
+        elseif(NOT ATV_BUILD_${gate})
+            return()
+        endif()
+    endforeach()
+    list(TRANSFORM ARG_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set_property(GLOBAL APPEND PROPERTY ATV_PERF_CASE_SOURCES ${ARG_SOURCES})
+endfunction()
+
+atv_perf_cases(SOURCES md/residency.cu
+               REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
+atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp
+               REQUIRES SEMIEMPIRICAL)
+atv_perf_cases(SOURCES semiempirical/nddo_forces.cu
+               REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
+
+# Build fingerprint: configure-time facts in build_info.cpp; the commit and
+# dirty state are refreshed by git_info.cmake on every build (rewritten only
+# when they change).
+set(ATV_PERF_DOMAINS_JSON "")
+foreach(domain MD MC MINIMIZER VIB PATH SEMIEMPIRICAL CLASS2 POTENTIALS
+        NEIGHBOR EVALUATE ANALYSIS IO MOLPY KSPACE HF PW GPW PYTHON CUDA HIP)
+    if(ATV_BUILD_${domain})
+        string(APPEND ATV_PERF_DOMAINS_JSON "\"${domain}\":true,")
+    else()
+        string(APPEND ATV_PERF_DOMAINS_JSON "\"${domain}\":false,")
+    endif()
+endforeach()
+string(REGEX REPLACE ",$" "" ATV_PERF_DOMAINS_JSON "${ATV_PERF_DOMAINS_JSON}")
+if(ATV_USE_MPI)
+    set(ATV_PERF_MPI true)
+else()
+    set(ATV_PERF_MPI false)
+endif()
+if(ATV_BUILD_CUDA)
+    set(ATV_PERF_CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}")
+    set(ATV_PERF_CUDA_PREC_MODE "${ATV_CUDA_PREC_MODE}")
+    set(ATV_PERF_NVCC "${CMAKE_CUDA_COMPILER_VERSION}")
+    set(_atv_perf_device harness/device_cuda.cu)
+else()
+    set(ATV_PERF_CUDA_ARCHITECTURES "")
+    set(ATV_PERF_CUDA_PREC_MODE "")
+    set(ATV_PERF_NVCC "")
+    set(_atv_perf_device harness/device_none.cpp)
+endif()
+set(_atv_perf_gen "${CMAKE_CURRENT_BINARY_DIR}/atv_perf")
+configure_file(harness/build_info.cpp.in "${_atv_perf_gen}/build_info.cpp" @ONLY)
+add_custom_target(atv_perf_git_info
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DOUTPUT=${_atv_perf_gen}/git_info.cpp"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/harness/git_info.cmake"
+    BYPRODUCTS "${_atv_perf_gen}/git_info.cpp"
+    COMMENT "atv_perf: refresh git sha and dirty state"
+    VERBATIM)
+
+get_property(_atv_perf_cases GLOBAL PROPERTY ATV_PERF_CASE_SOURCES)
+add_executable(atv_perf harness/main.cpp harness/perf.cpp ${_atv_perf_device}
+               "${_atv_perf_gen}/build_info.cpp" "${_atv_perf_gen}/git_info.cpp"
+               ${_atv_perf_cases})
+add_dependencies(atv_perf atv_perf_git_info)
+target_include_directories(atv_perf PRIVATE harness)
+# nvtx3 is header-only (CUDA toolkit include dir); it needs only dlopen.
+target_link_libraries(atv_perf PRIVATE atomiverse ${CMAKE_DL_LIBS})
+set_target_properties(atv_perf PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

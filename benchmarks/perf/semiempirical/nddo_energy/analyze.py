@@ -1,118 +1,21 @@
 """Summarize an NDDO energy run and its full-process Nsight captures.
 
-Usage: python analyze.py RAW_DIRECTORY > summary.json
+Usage: python -m benchmarks.perf.semiempirical.nddo_energy.analyze RAW_DIRECTORY > summary.json
 Required: energy.json, provenance.json, executable.sha256, CMakeCache.txt,
           numerical-sources.sha256 and {am1,rm1}-48-full{.sqlite,.nsys-rep,-profile.json}.
 Only the Python standard library is used. SQLite files are opened read-only.
+The trace-window SQL lives in benchmarks/framework/nsight.py.
 Environment metadata is deliberately selected, never copied wholesale.
 """
 
 import hashlib
 import json
-from pathlib import Path
 import sqlite3
 import statistics
 import sys
+from pathlib import Path
 
-
-QUERIES = {
-    "memcpy": """
-SELECT e.label AS direction, m.bytes AS bytes_per_copy,
-       COUNT(*) AS events, SUM(m.bytes) AS total_bytes,
-       SUM(m.end-m.start) AS summed_duration_ns
-FROM CUPTI_ACTIVITY_KIND_MEMCPY m
-JOIN ENUM_CUDA_MEMCPY_OPER e ON e.id=m.copyKind
-GROUP BY e.label,m.bytes ORDER BY e.label,m.bytes
-""",
-    "runtime": """
-SELECT s.value AS api, COUNT(*) AS calls,
-       SUM(r.end-r.start) AS summed_duration_ns,
-       COUNT(r.callchainId) AS calls_with_callchain,
-       SUM(r.returnValue != 0) AS nonzero_return_values
-FROM CUPTI_ACTIVITY_KIND_RUNTIME r JOIN StringIds s ON s.id=r.nameId
-GROUP BY s.value ORDER BY s.value
-""",
-    "allocation_apis": """
-SELECT s.value AS api, COUNT(*) AS calls,
-       SUM(r.end-r.start) AS summed_duration_ns
-FROM CUPTI_ACTIVITY_KIND_RUNTIME r JOIN StringIds s ON s.id=r.nameId
-WHERE LOWER(s.value) LIKE '%alloc%' OR LOWER(s.value) LIKE '%free%'
-GROUP BY s.value ORDER BY s.value
-""",
-    "runtime_bounds": """
-SELECT MIN(start) AS first_start_ns, MAX(end) AS last_end_ns,
-       MAX(end)-MIN(start) AS observed_api_span_ns
-FROM CUPTI_ACTIVITY_KIND_RUNTIME
-""",
-    "kernels": """
-SELECT COUNT(*) AS events, COUNT(DISTINCT streamId) AS distinct_streams
-FROM CUPTI_ACTIVITY_KIND_KERNEL
-""",
-    "diagnostic_warnings_errors": """
-SELECT d.severity, d.text FROM DIAGNOSTIC_EVENT d
-JOIN ENUM_DIAGNOSTIC_SEVERITY_LEVEL e ON e.id=d.severity
-WHERE e.label IN ('Warning','Error') ORDER BY d.timestamp
-""",
-    "capture_flags": """
-SELECT name,value FROM META_DATA_CAPTURE
-WHERE name IN ('DEVICE_DISPLAY_NAME','PROCESS_0:COLLECT_CUDA_TRACE',
-'PROCESS_0:COLLECT_CPU_TRACE','PROCESS_0:COLLECT_GPU_MEMORY_USAGE',
-'PROCESS_0:COLLECT_UVM_CPU_PAGE_FAULTS','PROCESS_0:COLLECT_UVM_GPU_PAGE_FAULTS',
-'PROCESS_0:CUDA_SKIP_SOME_API_CALLS','SHOW_BACKTRACE') ORDER BY name
-""",
-    "export_metadata": """
-SELECT name,value FROM META_DATA_EXPORT
-WHERE name IN ('EXPORT_PRODUCT_VERSION','EXPORT_SCHEMA_VERSION',
-'EXPORT_TIME_UTC','EXPORT_HOST') ORDER BY name
-""",
-}
-
-BOUNDARY_QUERY = """
-SELECT s.value AS api,r.start,r.end,r.correlationId,r.returnValue
-FROM CUPTI_ACTIVITY_KIND_RUNTIME r JOIN StringIds s ON s.id=r.nameId
-WHERE s.value LIKE 'cudaProfilerStart%' OR s.value LIKE 'cudaProfilerStop%'
-ORDER BY r.start
-"""
-WINDOW_RUNTIME = """WITH scoped_runtime AS (
-SELECT * FROM CUPTI_ACTIVITY_KIND_RUNTIME WHERE start>=:lo AND end<=:hi
-) """
-WINDOW_QUERIES = {
-    name: WINDOW_RUNTIME + QUERIES[name].replace(
-        "CUPTI_ACTIVITY_KIND_RUNTIME r", "scoped_runtime r")
-    for name in ("runtime", "allocation_apis")
-}
-WINDOW_QUERIES["memcpy"] = """WITH scoped_memcpy AS (
-SELECT g.* FROM CUPTI_ACTIVITY_KIND_MEMCPY g
-JOIN CUPTI_ACTIVITY_KIND_RUNTIME r ON r.correlationId=g.correlationId
-WHERE r.start>=:lo AND r.end<=:hi
-) """ + QUERIES["memcpy"].replace("CUPTI_ACTIVITY_KIND_MEMCPY m", "scoped_memcpy m")
-WINDOW_QUERIES["final_sync"] = """
-SELECT r.start,r.end,r.returnValue FROM CUPTI_ACTIVITY_KIND_RUNTIME r
-JOIN StringIds s ON s.id=r.nameId
-WHERE r.start>=:lo AND r.end<=:hi AND s.value LIKE 'cudaStreamSynchronize%'
-ORDER BY r.end DESC LIMIT 1
-"""
-WINDOW_QUERIES["duplicate_runtime_correlations"] = """
-SELECT COUNT(*) AS duplicate_ids FROM (
-SELECT correlationId FROM CUPTI_ACTIVITY_KIND_RUNTIME
-GROUP BY correlationId HAVING COUNT(*)>1)
-"""
-for activity in ("KERNEL", "MEMCPY", "MEMSET", "SYNCHRONIZATION"):
-    table = "CUPTI_ACTIVITY_KIND_" + activity
-    WINDOW_QUERIES[activity.lower() + "_api_correlated"] = f"""
-SELECT COUNT(*) AS events,MIN(g.start) AS first_start_ns,
-       MAX(g.end) AS last_end_ns,COUNT(DISTINCT g.streamId) AS distinct_streams,
-       SUM(g.start<:lo OR g.end>:hi) AS events_outside_window
-FROM {table} g
-JOIN CUPTI_ACTIVITY_KIND_RUNTIME r ON r.correlationId=g.correlationId
-WHERE r.start>=:lo AND r.end<=:hi
-"""
-    WINDOW_QUERIES[activity.lower() + "_overlapping_other_api"] = f"""
-SELECT COUNT(*) AS events FROM {table} g
-LEFT JOIN CUPTI_ACTIVITY_KIND_RUNTIME r ON r.correlationId=g.correlationId
-WHERE g.start<:hi AND g.end>:lo
-AND (r.start<:lo OR r.end>:hi OR r.correlationId IS NULL)
-"""
+from benchmarks.framework.nsight import BOUNDARY_QUERY, QUERIES, WINDOW_QUERIES
 
 
 def sha256(path):
