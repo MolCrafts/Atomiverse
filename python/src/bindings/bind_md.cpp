@@ -17,10 +17,13 @@
 /// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
 /// real C++ components on each setter and records the mirror entry.
 
+#include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "radial_setters.h"
 #include "respa_schedule.h"
 
 #include <nanobind/stl/array.h>
@@ -1314,6 +1317,13 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
+        md, [](MdHandle& self, auto pair) {
+            constexpr bool coulomb =
+                std::is_same_v<decltype(pair), cpu::PairCoulSoft>;
+            self.set_unmirrored_evaluator(
+                std::move(pair), coulomb ? "coul/soft" : "lj/soft", coulomb);
+        });
     bind_evaluator_setters(
         md,
         // set_evaluator_pw — the MD reading of the same component.

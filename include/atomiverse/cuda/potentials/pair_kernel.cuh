@@ -94,6 +94,18 @@ struct LJ {
     }
 };
 
+/// @brief Single-type shifted Yukawa, Buckingham or Morse law.
+template <class Law>
+struct Radial {
+    Law kernel;
+    using Param = LJ::Param;
+    __device__ Param param(int) const { return {}; }
+    __device__ static Param shfl(Param p, int) { return p; }
+    __device__ Contribution pair(force_t r2, Param, Param) const {
+        return kernel.raw(r2);
+    }
+};
+
 /// @brief Per-type LJ table (+ r⁻⁴), each pair inside its own cut_ljsq;
 ///        `Repulsion` selects the LJ form (`typed_lj`).
 template <class Repulsion>
@@ -251,6 +263,37 @@ struct TypedBorn {
                            - force_t(720) * D * inv_r8 * inv_r2 * inv_r;
         return {d1, d2, d2 + force_t(2) * d1 * inv_r,
                 d3 + force_t(2) * d2 * inv_r - force_t(2) * d1 * inv_r2};
+    }
+};
+
+/// @brief Beutler LJ with a hard-cutoff energy shift.
+struct LJSoft {
+    potentials::internal::BeutlerKernel law{1, 0, 1};
+    force_t sigma6, eps4, shift;
+    using Param = LJ::Param;
+    __device__ Param param(int) const { return {}; }
+    __device__ static Param shfl(Param p, int) { return p; }
+    __device__ potentials::internal::SoftContribution<force_t>
+    pair(force_t r2, Param, Param) const {
+        return law.lj(r2, sigma6, eps4, shift);
+    }
+};
+
+/// @brief Beutler Coulomb in the run's units, including dielectric.
+struct CoulSoft {
+    potentials::internal::BeutlerKernel law{1, 0, 1};
+    const force_t* charge;
+    force_t k, inv_rc;
+    using Param = Coulomb::Param;
+    __device__ Param param(int row) const { return {charge[row]}; }
+    __device__ static Param shfl(Param p, int lane) {
+        return Coulomb::shfl(p, lane);
+    }
+    __device__ potentials::internal::SoftContribution<force_t>
+    pair(force_t r2, Param a, Param b) const {
+        if (a.q == 0 || b.q == 0)
+            return {};
+        return law.coulomb(r2, k * a.q * b.q, inv_rc);
     }
 };
 

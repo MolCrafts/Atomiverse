@@ -162,10 +162,9 @@ replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
 ``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
 ``DihedralCharmm`` and ``ImproperHarmonic``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
-type. Three practical notes. Among the *pair* styles only ``PairLJCut`` and
-the electrostatic ones consume a ``NeighborList``; the other six walk all
-pairs O(N²) and need none, so size the system accordingly (the bonded styles
-walk topology tuples, not pairs, and never take a neighbor list either).
+type. Supply a ``NeighborList`` covering the longest pair cutoff. Morse,
+Buckingham, Yukawa and WCA can also walk all owned pairs on one CPU rank
+when a covering list is absent. Bonded styles walk topology tuples.
 ``PairBorn``'s type keys are FORCE-FIELD TYPES — the frame's
 ``atoms.type_id`` column, not ``atomic_number`` (the species). And
 ``PairDpd`` thermostats as well as

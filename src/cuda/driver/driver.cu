@@ -234,11 +234,17 @@ void Backend::materialize(const cpu::Frame& frame) {
 }
 
 void Backend::load(const Plan<Component>& plan) {
-    std::vector<std::pair<int, Component*>> bindings;
+    // A changed force argument (e.g. soft-core lambda) invalidates the
+    // first Verlet half-kick's cached force as well as the captured graph.
+    decltype(force_bindings_) bindings;
     if (plan.kind == PhaseKind::MD || plan.kind == PhaseKind::Minimizer)
         for (const auto& slot : plan.slots)
-            for (const auto& op : slot.ops)
-                bindings.emplace_back(slot.phase, op.component);
+            for (const auto& op : slot.ops) {
+                auto* c = op.component;
+                const auto epoch =
+                    c && c->provides_force() ? c->graph_epoch() : 0;
+                bindings.emplace_back(slot.phase, c, epoch);
+            }
     if (bindings != force_bindings_)
         forces_ready_ = false;
     force_bindings_ = std::move(bindings);

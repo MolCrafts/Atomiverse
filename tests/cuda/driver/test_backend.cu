@@ -142,6 +142,9 @@ class CapturedAddOne : public AddOne {
 class RequestProbe : public cuda::Component {
   public:
     std::string name() const override { return "request_probe"; }
+    bool provides_force() const override { return true; }
+    std::uint64_t graph_epoch() const override { return epoch; }
+    std::uint64_t epoch = 0;
     void launch(const cuda::LaunchContext& ctx) override {
         observed = {nullptr, ctx.forces_requested, ctx.stress_requested,
                     ctx.initializing_forces, ctx.trial_evaluation};
@@ -479,6 +482,22 @@ TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings) {
     auto fx = frame.span(kAtom_fx);
     EXPECT_DOUBLE_EQ(fx[0], (2 * kSteps + 1) * unit_force());
     backend.shutdown();
+}
+
+TEST(Backend, LoadInvalidatesInitialForceOnChangedKernelArgument) {
+    RequestProbe probe;
+    Plan<cuda::Component> plan;
+    plan.kind = PhaseKind::MD;
+    plan.slots.push_back({slot_of(md::Phase::force), {{&probe}}});
+    cuda::Backend backend;
+    backend.load(plan);
+    backend.prepare_run();
+    ASSERT_EQ(probe.calls, 1);
+    ++probe.epoch;
+    backend.load(plan);
+    backend.prepare_run();
+    EXPECT_EQ(probe.calls, 2);
+    EXPECT_TRUE(probe.observed.initializing_forces);
 }
 
 TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite) {

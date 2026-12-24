@@ -309,12 +309,8 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
 
     // ── The widened real-space catalogue ──
     //
-    // Six pair styles and three bonded ones. Every one of the six withdraws
-    // its NeighborConsumer, so none of them REQUIRES a NeighborList, and every
-    // one of them as constructed here walks all pairs O(N^2) — including
-    // PairBorn, whose only neighbor-list-aware arm is the single-type
-    // constructor this path never takes (it always builds the table arm).
-    // Installing a NeighborList beside them changes nothing but the cost.
+    // Morse, Buckingham, Yukawa and WCA use a covering half list when
+    // supplied. Without one, the single-rank walk visits all owned pairs.
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_morse"),
@@ -325,13 +321,8 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         },
         nb::arg("comp"),
         "Append the Morse pair evaluator, V = D(1 - exp(-alpha(r - r0)))^2, "
-        "shifted to zero at the cutoff.\n\n"
-        "This style is the tree's DEMONSTRATION that a new pair style costs "
-        "two files and no registry (cpu/potentials/pair_morse.h), and it is "
-        "written to stay readable rather than to be fast: it walks every pair "
-        "O(N^2) with no neighbor list at all. Use it on the scale where that "
-        "is honest — a dimer, a cluster, a teaching example — not on a bulk "
-        "system.");
+        "shifted to zero at the cutoff. Install a covering NeighborList "
+        "for bulk systems.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_buck"),

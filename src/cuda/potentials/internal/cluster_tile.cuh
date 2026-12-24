@@ -77,18 +77,24 @@ __global__ void gather_tile_params(
     out[s] = i >= 0 ? term.param(i) : typename Term::Param{};
 }
 
+template <class Term>
+inline constexpr bool soft_term = requires(Term term) { term.law.lambda; };
+
 // Like OpenMM's nonbonded energy buffer, each producer writes a disjoint
 // partial; a separate reduction avoids serializing every force block on one
 // system energy/stress address. The caller supplies its block size to CUB.
-template <bool Virial, int BlockSize>
+template <bool Virial, int BlockSize, bool Derivative = false>
 __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
-                      int partial_stride, int slot) {
-    constexpr int components = Virial ? 7 : 1;
+                      int partial_stride, int slot, acc_t derivative = 0) {
+    constexpr int base = Virial ? 7 : 1;
+    constexpr int components = base + int(Derivative);
     using Values = ::cuda::std::array<acc_t, components>;
     using Reduce = cub::BlockReduce<Values, BlockSize>;
     __shared__ typename Reduce::TempStorage reduction;
     Values values{};
     values[0] = e;
+    if constexpr (Derivative)
+        values[base] = derivative;
     if constexpr (Virial)
         for (int d = 0; d < 6; ++d)
             values[d + 1] = v[d];
@@ -96,6 +102,8 @@ __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
         Reduce(reduction).Reduce(values, SumComponents<acc_t, components>{});
     if (threadIdx.x == 0) {
         partial[slot] = out[0];
+        if constexpr (Derivative)
+            partial[std::size_t(7) * partial_stride + slot] = out[base];
         if constexpr (Virial)
             for (int d = 0; d < 6; ++d)
                 partial[static_cast<std::size_t>(d + 1) * partial_stride
@@ -107,28 +115,34 @@ __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
 // style's extra partials follow the reserve. Logical index i enumerates the
 // live tile chunks, then the extras, so each block sums the same partials in
 // the same order as a contiguous layout would.
-template <bool Energy, bool Virial>
+template <bool Energy, bool Virial, bool Derivative>
 __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
                                 int tile_slots, int extra_slots, int stride,
-                                EnergyTerm energy, acc_t* stress) {
+                                EnergyTerm energy, acc_t* stress,
+                                acc_t* derivative) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const int chunks = (*tile_count + warp::subgroups_per_block(kTileBlock) - 1)
                        / warp::subgroups_per_block(kTileBlock);
-    constexpr int components = Virial ? 7 : 1;
+    constexpr int base = Virial ? 7 : 1;
+    constexpr int components = base + int(Derivative);
     using Values = ::cuda::std::array<acc_t, components>;
     using Reduce = cub::BlockReduce<Values, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
     Values values{};
     if (i < chunks + extra_slots) {
         const int slot = i < chunks ? i : tile_slots + (i - chunks);
-        for (int d = 0; d < components; ++d)
+        for (int d = 0; d < base; ++d)
             values[d] = partial[static_cast<std::size_t>(d) * stride + slot];
+        if constexpr (Derivative)
+            values[base] = partial[std::size_t(7) * stride + slot];
     }
     const auto reduced =
         Reduce(reduction).Reduce(values, SumComponents<acc_t, components>{});
     if (threadIdx.x == 0) {
         if constexpr (Energy)
             energy.add(reduced[0]);
+        if constexpr (Derivative)
+            atomicAdd(derivative, reduced[base]);
         if constexpr (Virial)
             for (int d = 0; d < 6; ++d)
                 atomicAdd(stress + d, reduced[d + 1]);
@@ -166,7 +180,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
         return;
     const int lane = threadIdx.x % kClusterSize;
     const int p = chunk * warps + threadIdx.x / kClusterSize;
-    acc_t e = 0, v[6] = {};
+    acc_t e = 0, derivative = 0, v[6] = {};
     DeferredForceAdds<6> adds;
     if (p < num_pairs) {
         const int ci = packed_ci[p];
@@ -219,19 +233,21 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 if (ai >= 0 && aj >= 0 && ai != aj
                     && (mask & (warp::lane_bit(jlane))) && r2 > 0
                     && r2 < cut2) {
-                    const tile::Contribution c = term.pair(r2, pa, pj);
+                    const auto c = term.pair(r2, pa, pj);
                     const force_t fr = c.fpair;
                     contribution[0] = fr * dx;
                     contribution[1] = fr * dy;
                     contribution[2] = fr * dz;
                     for (int d = 0; d < 3; ++d)
                         fi[d] -= contribution[d];
-                    if constexpr (Energy || Virial) {
+                    if constexpr (Energy || Virial || soft_term<Term>) {
                         const acc_t w =
                             acc_t(0.5)
                             * acc_t(int(ai < n_owned) + int(aj < n_owned));
                         if constexpr (Energy)
                             e += w * acc_t(c.energy);
+                        if constexpr (soft_term<Term>)
+                            derivative += w * acc_t(c.derivative);
                         if constexpr (Virial) {
                             v[0] += w * acc_t(fr * dx * dx);
                             v[1] += w * acc_t(fr * dy * dy);
@@ -260,8 +276,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
             adds.add(3 + d, columns[d], row_j, fj[d], fault);
         }
     }
-    if constexpr (Energy || Virial)
-        tally<Virial, kTileBlock>(e, v, partial, partial_stride, chunk);
+    if constexpr (Energy || Virial || soft_term<Term>)
+        tally<Virial, kTileBlock, soft_term<Term>>(
+            e, v, partial, partial_stride, chunk, derivative);
     adds.check(fault);
 }
 
@@ -457,10 +474,12 @@ class ClusterTileEngine {
         tile_grid_ = std::max(1, tile_slots_);
         extra_ = extra_partials;
         partial_capacity_ = tile_slots_ + extra_;
-        if (partial_capacity_ > 0)
+        if (partial_capacity_ > 0 || soft_term<Term>)
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &partial_, static_cast<std::size_t>(partial_capacity_) * 7
-                               * sizeof(acc_t)));
+                &partial_,
+                (std::size_t(partial_capacity_) * (soft_term<Term> ? 8 : 7)
+                 + int(soft_term<Term>))
+                    * sizeof(acc_t)));
         hooks_ = list->hooks;
         hooks_->add(this, [this](void* stream ATV_REBUILD_GATE_PARAM) {
             const auto s = static_cast<cudaStream_t>(stream);
@@ -548,16 +567,62 @@ class ClusterTileEngine {
     template <bool Energy, bool Virial>
     void reduce(const LaunchContext& ctx, EnergyTerm energy,
                 acc_t* stress) const {
-        if constexpr (Energy || Virial) {
+        acc_t* derivative = nullptr;
+        if constexpr (soft_term<Term>) {
+            // The final word after the eight planes belongs to this evaluator.
+            // Clear it even when the new list has no live tiles.
+            derivative = partial_ + std::size_t(8) * partial_capacity_;
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(derivative, 0, sizeof(acc_t),
+                                static_cast<cudaStream_t>(ctx.runtime.stream)));
+        }
+        if constexpr (Energy || Virial || soft_term<Term>) {
             if (!partial_capacity_ || !list_ || list_->num_clusters == 0)
                 return;
-            reduce_partials<Energy, Virial>
+            reduce_partials<Energy, Virial, soft_term<Term>>
                 <<<grid_size(partial_capacity_), kDefaultBlock, 0,
                    static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
                     partial_, tile_count_(), tile_slots_, extra_,
-                    partial_capacity_, energy, stress);
+                    partial_capacity_, energy, stress, derivative);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
+    }
+
+    /// @brief Read the last soft derivative during end-of-run retrieval.
+    acc_t derivative() const
+        requires soft_term<Term>
+    {
+        acc_t value;
+        ATV_CUDA_CHECK(cudaMemcpy(&value,
+                                  partial_ + std::size_t(8) * partial_capacity_,
+                                  sizeof(value), cudaMemcpyDeviceToHost));
+        return value;
+    }
+
+    /// @brief Enqueue an uncorrected pair pass with the requested tallies.
+    void compute(const LaunchContext& ctx, force_t cut2) const {
+        auto run = [&]<bool E, bool V>() {
+            tiles<E, V>(ctx, cut2);
+            auto* scalars = ctx.frame.scalars;
+            reduce<E, V>(ctx, energy_term(scalars, EnergyKind::Pair, E),
+                         V ? &scalars->stress[0] : nullptr);
+        };
+        if (ctx.energy_requested) {
+            if (ctx.stress_requested)
+                run.template operator()<true, true>();
+            else
+                run.template operator()<true, false>();
+        } else if (ctx.stress_requested)
+            run.template operator()<false, true>();
+        else
+            run.template operator()<false, false>();
+    }
+
+    /// @brief Update the by-value kernel argument before launch or capture.
+    void set_law(potentials::internal::BeutlerKernel law)
+        requires soft_term<Term>
+    {
+        term_.law = law;
     }
 
     acc_t* partial() const { return partial_; }
@@ -616,7 +681,8 @@ class ClusterTileEngine {
     ForceFault* fault_ = nullptr;
     typename Term::Param* params_ = nullptr;
     PackedTileWorkspace packed_{};
-    acc_t* partial_ = nullptr; ///< SoA: energy, then six virial planes.
+    acc_t* partial_ =
+        nullptr; ///< Energy, six virials, optional derivative plane and total.
     int slots_ = 0;
     int tile_slots_ = 0;
     int tile_grid_ = 0;

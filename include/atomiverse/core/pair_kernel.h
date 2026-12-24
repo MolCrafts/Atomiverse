@@ -25,7 +25,9 @@
 /// ever instantiates the device scalar type).
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_PAIR_HD __host__ __device__
@@ -164,6 +166,173 @@ inline xsimd::batch<double> pair_inside(xsimd::batch<double> r2,
 #endif
 
 // ── Kernels ──────────────────────────────────────────────────────────────────
+
+namespace internal {
+
+// Unmasked radial laws. The traversal has already selected 0 < r² < rc².
+struct YukawaKernel {
+    double amplitude, kappa, shift;
+
+    YukawaKernel() = default;
+    YukawaKernel(double A, double kappa, double cutoff)
+        : amplitude(A), kappa(kappa) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairYukawa: cutoff must be > 0");
+        if (!(kappa >= 0.0))
+            throw std::invalid_argument("PairYukawa: kappa must be ≥ 0");
+        shift = A * std::exp(-kappa * cutoff) / cutoff;
+    }
+
+    template <class T>
+    ATV_PAIR_HD PairContribution<T> raw(T r2) const {
+        const T r = av_sqrt(r2);
+        const T kr = T(kappa) * r;
+        const T inv_r = T(1) / r;
+        const T b = T(amplitude) * av_exp(-kr) * inv_r;
+        return {b * (kr + T(1)) * inv_r * inv_r, b - T(shift)};
+    }
+};
+
+struct BuckKernel {
+    double amplitude, inv_rho, dispersion, shift;
+
+    BuckKernel() = default;
+    BuckKernel(double A, double rho, double C, double cutoff)
+        : amplitude(A), dispersion(C) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairBuck: cutoff must be > 0");
+        if (!(rho > 0.0))
+            throw std::invalid_argument("PairBuck: rho must be > 0");
+        if (!(A >= 0.0))
+            throw std::invalid_argument("PairBuck: A must be ≥ 0");
+        if (!(C >= 0.0))
+            throw std::invalid_argument("PairBuck: C must be ≥ 0");
+        inv_rho = 1 / rho;
+        const double rc2 = cutoff * cutoff;
+        shift = A * std::exp(-cutoff / rho) - C / (rc2 * rc2 * rc2);
+    }
+
+    template <class T>
+    ATV_PAIR_HD PairContribution<T> raw(T r2) const {
+        const T u = av_sqrt(r2) * T(inv_rho);
+        const T b = T(amplitude) * av_exp(-u);
+        const T inv_r2 = T(1) / r2;
+        // Near force balance, cubing a rounded reciprocal amplifies
+        // cancellation in b*u - 6*c, especially for FP32 tiles.
+        const T c = T(dispersion) / (r2 * r2 * r2);
+        return {(b * u - T(6) * c) * inv_r2, b - c - T(shift)};
+    }
+};
+
+struct MorseKernel {
+    double depth, alpha, r0, shift;
+
+    MorseKernel() = default;
+    MorseKernel(double D, double alpha, double r0, double cutoff)
+        : depth(D), alpha(alpha), r0(r0) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairMorse: cutoff must be > 0");
+        const double xc = std::exp(-alpha * (cutoff - r0));
+        shift = D * (1 - xc) * (1 - xc);
+    }
+
+    template <class T>
+    ATV_PAIR_HD PairContribution<T> raw(T r2) const {
+        const T r = av_sqrt(r2);
+        const T x = av_exp(-T(alpha) * (r - T(r0)));
+        const T delta = T(1) - x;
+        return {-T(2) * T(depth) * T(alpha) * delta * x / r,
+                T(depth) * delta * delta - T(shift)};
+    }
+};
+
+struct LJSoftCoefficients {
+    double eps4, sigma6, shift, alpha_sigma6, power;
+
+    LJSoftCoefficients(double epsilon, double sigma, double cutoff,
+                       double alpha, double p)
+        : eps4(4 * epsilon), power(p) {
+        if (!(epsilon > 0.0))
+            throw std::invalid_argument("PairLJSoft: epsilon must be > 0");
+        if (!(sigma > 0.0))
+            throw std::invalid_argument("PairLJSoft: sigma must be > 0");
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairLJSoft: cutoff must be > 0");
+        if (!(alpha > 0.0))
+            throw std::invalid_argument("PairLJSoft: alpha must be > 0");
+        if (!(p > 0.0))
+            throw std::invalid_argument("PairLJSoft: p must be > 0");
+        sigma6 = sigma * sigma * sigma * sigma * sigma * sigma;
+        alpha_sigma6 = alpha * sigma6;
+        const double inv = 1 / (cutoff * cutoff);
+        const double t = inv * inv * inv * sigma6;
+        shift = eps4 * (t * t - t);
+    }
+};
+
+struct CoulSoftCoefficients {
+    double inv_rc, alpha_sigma6, power;
+
+    CoulSoftCoefficients(double cutoff, double sigma_c, double alpha, double p)
+        : power(p) {
+        if (!(cutoff > 0.0))
+            throw std::invalid_argument("PairCoulSoft: cutoff must be > 0");
+        if (!(sigma_c > 0.0))
+            throw std::invalid_argument("PairCoulSoft: sigma_c must be > 0");
+        if (!(alpha > 0.0))
+            throw std::invalid_argument("PairCoulSoft: alpha must be > 0");
+        if (!(p > 0.0))
+            throw std::invalid_argument("PairCoulSoft: p must be > 0");
+        const double sigma6 =
+            sigma_c * sigma_c * sigma_c * sigma_c * sigma_c * sigma_c;
+        alpha_sigma6 = alpha * sigma6;
+        inv_rc = 1 / cutoff;
+    }
+};
+
+template <class T>
+struct SoftContribution {
+    T fpair, energy, derivative;
+};
+
+// One-leg Beutler map. Prepare the lambda-dependent terms outside the walk.
+// Both legs shift by the hard potential at rc, independent of lambda.
+struct BeutlerKernel {
+    double lambda, offset, slope;
+
+    BeutlerKernel(double coupling, double alpha_sigma6, double p)
+        : lambda(std::clamp(coupling, 0.0, 1.0)),
+          offset(alpha_sigma6 * std::pow(1 - lambda, p)),
+          slope(p == 1 ? -alpha_sigma6
+                       : -alpha_sigma6 * p * std::pow(1 - lambda, p - 1)) {}
+
+    template <class T>
+    ATV_PAIR_HD SoftContribution<T> lj(T r2, T sigma6, T eps4, T shift) const {
+        const T r4 = r2 * r2;
+        const T inv_s = T(1) / (r4 * r2 + T(offset));
+        const T t = sigma6 * inv_s;
+        const T v = eps4 * (t * t - t) - shift;
+        return apply(r4, v, eps4 * (t - T(2) * t * t) * inv_s);
+    }
+
+    template <class T>
+    ATV_PAIR_HD SoftContribution<T> coulomb(T r2, T qq, T inv_rc) const {
+        const T r4 = r2 * r2;
+        const T s = r4 * r2 + T(offset);
+        const T g = qq * std::pow(s, -T(1) / T(6));
+        return apply(r4, g - qq * inv_rc, -g / (T(6) * s));
+    }
+
+  private:
+    // S = r^6 + offset. Differentiate lambda * v(S) in both variables.
+    template <class T>
+    ATV_PAIR_HD SoftContribution<T> apply(T r4, T v, T dv_ds) const {
+        const T scaled = T(lambda) * dv_ds;
+        return {-T(6) * r4 * scaled, T(lambda) * v, v + scaled * T(slope)};
+    }
+};
+
+} // namespace internal
 
 /// @brief Lennard-Jones 12-6 with shifted potential. Parameters held as
 /// `double`; the math runs in `T`. Single-type; per-type tables can layer on

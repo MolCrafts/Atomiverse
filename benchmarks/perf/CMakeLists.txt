@@ -69,11 +69,11 @@ function(atv_perf_cases)
 endfunction()
 
 # md
-atv_perf_cases(SOURCES md/lj_cpu.cpp
+atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/nacl_ewald.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lj_cuda.cu
+atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/multi_gpu.cu md/multi_gpu_md.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)

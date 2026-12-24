@@ -14,6 +14,19 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_POTENTIALS
+#ifdef ATV_HAS_NEIGHBOR
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
+#include "atomiverse/cpu/potentials/bond_fene.h"
+#include "atomiverse/cpu/potentials/pair_buck.h"
+#include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "atomiverse/cpu/potentials/pair_lj_soft.h"
+#include "atomiverse/cpu/potentials/pair_morse.h"
+#include "atomiverse/cpu/potentials/pair_wca.h"
+#include "atomiverse/cpu/potentials/pair_yukawa.h"
+#include "radial_setters.h"
+#endif
 #include "atv_source_stamp.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
@@ -245,6 +258,29 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    auto install = [](ATV::cpu::Evaluate& self, auto pair) {
+        self.set_evaluator(std::move(pair));
+    };
+    ATV::python::bind_radial_pairs<ATV::cpu::PairWCA, ATV::cpu::PairYukawa,
+                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
+        evaluate, install);
+    ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
+        evaluate, install);
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::BondFeneParams& p) {
+            self.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
+        },
+        nb::arg("evaluator"));
+#ifdef ATV_HAS_NEIGHBOR
+    evaluate.def(
+        "set_neighbor",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::NeighborListParams& p) {
+            self.set_neighbor(ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
+        },
+        nb::arg("comp"));
+#endif
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);

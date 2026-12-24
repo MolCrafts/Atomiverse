@@ -500,7 +500,9 @@ class MD:
         method_device = getattr(component, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
-        if self.device == "cuda":
+        if self.device == "cuda" or isinstance(
+            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft)
+        ):
             self._cpp.set_evaluator(component)
         else:
             _bind_evaluator(self._cpp, component)

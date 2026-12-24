@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -44,8 +45,8 @@ namespace cuda {
 /// 2. materialize() -- transfer Frame to device (DeviceFrame)
 /// 3. build_components() -- one-time resource allocation
 /// 4. run() / step() -- per-step kernel dispatch
-/// 5. destroy_components() -- release build-time resources (reverse order)
-/// 6. retrieve() -- transfer results back to host
+/// 5. retrieve() -- transfer results while component resources are live
+/// 6. destroy_components() -- release build-time resources (reverse order)
 /// 7. shutdown() -- free all device memory and streams
 ///
 /// @see Driver::run() which orchestrates this full sequence
@@ -311,7 +312,7 @@ class Backend {
     bool identity_dirty_ = false;
     bool forces_ready_ = false;
     bool dispatching_ = false;
-    std::vector<std::pair<int, Component*>> force_bindings_;
+    std::vector<std::tuple<int, Component*, std::uint64_t>> force_bindings_;
     cuda::Context context_{}; ///< CUDA stream handles.
     /// Every asynchronous consumer's frames (published on context_.capture).
     CaptureBuffer capture_;

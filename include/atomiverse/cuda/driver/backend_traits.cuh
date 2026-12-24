@@ -43,8 +43,8 @@ struct backend_traits<cuda::device_tag> {
         backend.materialize(frame);
         backend.build_components();
         backend.run(steps);
-        backend.destroy_components();
         backend.retrieve(frame);
+        backend.destroy_components();
         backend.shutdown();
     }
 
