@@ -596,7 +596,7 @@ label = "Fixed point-charge embedding"
 scope = "Standalone molecular RHF/STO-3G energy, nuclear forces and ordered site forces, with optional pair self energy."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public C++ comparison against PySCF and an analytic site pair in regressions/scf/embedding. No live benchmark row."
 
 [[capabilities]]

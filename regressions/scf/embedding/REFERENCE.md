@@ -17,9 +17,13 @@ finite differences below are independent of these analytic results.
 [point_charge.cpp](point_charge.cpp) is a standalone C++20 client. Link it to
 `atomiverse` with HF enabled and run without arguments. It reuses one RHF
 method for all four records and repeats the axial case with site self energy.
+Compile the client as CUDA to run both public methods on the same inputs.
 Both programs use neutral singlet Cartesian STO-3G, 1.8897261245650618 Bohr/Å,
 a 200-cycle limit and energy tolerance 1e-12 Ha. PySCF uses gradient tolerance
-1e-6. Require convergence and finite results, absolute energy error ≤1e-8 Ha,
+1e-6. For the backend comparison the CPU DIIS error threshold is 1e-13
+and the device density and energy thresholds are 1e-13. This keeps the
+warm-start residual below the scale of the weakest displaced force.
+Require convergence and finite results, absolute energy error ≤1e-8 Ha,
 each force error ≤1e-5 Ha/Bohr, and both the total force norm and the norm of
 its difference from PySCF ≤1e-9 eV/Å. The latter sums include the sites.
 For FP64 backend comparisons use 1e-9 relative error for energy and nonzero
@@ -44,6 +48,15 @@ N basis functions at fixed contraction length, without a site-by-AO-pair
 tensor. PySCF excludes site pairs. For the axial self-energy control add
 q₁q₂/r to the energy and ±q₁q₂/r² to the site z forces by differentiating
 with respect to the separation r = 6 Å converted to Bohr.
+
+The CUDA implementation assigns one block to each unordered AO pair and
+strides over sites. It reduces the potential into both symmetric core entries.
+After convergence it weights the two center derivatives by the density and
+the pair multiplicity (one on the diagonal, two elsewhere). Block reductions
+accumulate nuclear forces and each lane deposits the opposite site force.
+A separate block per site sums nuclear interactions and, when requested,
+the lower site triangle. The classical work is O(M × nuclei) plus O(M²)
+only with self energy enabled. Additional global storage is O(M).
 
 
 ## Reference — H₂O RHF/STO-3G point-charge-embedding (QM/MM) forces
