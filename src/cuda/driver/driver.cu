@@ -1299,6 +1299,9 @@ void Backend::shutdown() {
 template class Driver<md::Phase, cuda::device_tag>;
 template class Driver<minimizer::Phase, cuda::device_tag>;
 template class Driver<evaluate::Phase, cuda::device_tag>;
+#ifdef ATV_HAS_VIB
+template class Driver<vib::Phase, cuda::device_tag>;
+#endif
 template class Driver<scf::Phase, cuda::device_tag>;
 #ifdef ATV_HAS_PW
 template class Driver<pw::Phase, cuda::device_tag>;

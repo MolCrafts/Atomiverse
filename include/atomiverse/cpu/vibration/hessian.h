@@ -124,8 +124,8 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// Sizes the shared workspace from `frame.nlocal()`, runs the fixed
     /// budget (`6N` displacement passes + one finalize pass), and returns the
     /// symmetrized Hessian. The result is also
-    /// cached for `last_result()`. On return the frame carries the
-    /// equilibrium geometry again.
+    /// cached for `last_result()`. Force evaluations use a private copy.
+    /// The input frame is unchanged even if an evaluation throws.
     ///
     /// @param frame Host-resident system state (positions in Angstrom).
     /// @return `HessianResult` with the `[3N,3N]` Hessian in eV/Angstrom^2.

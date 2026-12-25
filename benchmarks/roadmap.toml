@@ -568,3 +568,23 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "fd-hessian"
+chapter = "molecular-dynamics.md"
+label = "Cartesian finite-difference Hessian"
+scope = "Harmonic bonds in metal units, central displacements of 0.001 Å."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."
+
+[[capabilities]]
+id = "normal-modes"
+chapter = "molecular-dynamics.md"
+label = "Projected molecular normal modes"
+scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
