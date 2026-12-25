@@ -35,6 +35,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::DriverNode
 
+::: ATV::cpu::Component::force_revision
+
 ::: ATV::cpu::Component::respa_term
 
 ::: ATV::cpu::Component::supports_respa

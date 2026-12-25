@@ -35,6 +35,7 @@
 /// @see minimizer::Phase for the minimizer phase sequence
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -44,7 +45,10 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cuda/component/zero.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -98,8 +102,25 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
         if (max_iter < 0)
             throw std::invalid_argument(
                 "Minimize iteration budget must be nonnegative");
+        const auto mobile =
+            cpu::minimizer::internal::mobile_count(frame, false);
+        // Keep the immutable mask alive through graph destruction, including
+        // partial teardown on failure. No mask storage for unselected runs.
+        std::unique_ptr<int, decltype(&cudaFree)> mask(nullptr, cudaFree);
         try {
             setup_pass(frame);
+            auto& opt = this->backend_->context().opt;
+            if (mobile && *mobile != frame.nlocal()) {
+                const auto bytes = frame.nlocal() * sizeof(int);
+                int* device = nullptr;
+                ATV_CUDA_CHECK(device_malloc(&device, bytes));
+                mask.reset(device);
+                ATV_CUDA_CHECK(cudaMemcpy(
+                    device, frame.span(ATV::minimizer::kAtomFixed).data(),
+                    bytes, cudaMemcpyHostToDevice));
+            }
+            opt.fixed = mask.get();
+            opt.mobile = mobile.value_or(frame.nlocal());
             this->backend_->prepare_run();
             // Enqueue only: the caller (the L-BFGS line search) judges the
             // trial on the device, the force fault included.

@@ -12,6 +12,8 @@
 /// @see Backend::step() for how Plans are executed
 #pragma once
 
+#include <cstdint>
+
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -36,6 +38,7 @@ struct Operation {
     /// End-of-step output sets `frequency - 1`, i.e. it fires after every
     /// `frequency`-th completed step (LAMMPS `update->ntimestep % every`).
     int frequency_phase = 0;
+    std::uint64_t force_revision = 0; ///< Force parameters at plan compilation.
     bool operator==(const Operation&) const = default;
 };
 
@@ -289,6 +292,8 @@ class PlanBuilder {
             // Optional on a component type (contract probes omit it).
             if constexpr (requires { e.component->frequency_phase(); })
                 op.frequency_phase = e.component->frequency_phase();
+            if constexpr (requires { e.component->force_revision(); })
+                op.force_revision = e.component->force_revision();
             slot_entries[e.phase].push_back({e.order, op});
         }
 
