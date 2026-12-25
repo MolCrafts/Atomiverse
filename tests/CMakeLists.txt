@@ -391,6 +391,14 @@ atv_unit_test(cpu/electronic/test_aspc_predictor.cpp REQUIRES HF)
 atv_unit_test(cpu/evaluate/test_evaluate.cpp REQUIRES EVALUATE)
 atv_unit_test(cpu/evaluate/test_single_point.cpp REQUIRES EVALUATE HF)
 
+# ── cpu/finite_element ────────────────────────────────────────────────
+atv_unit_test(cpu/finite_element/test_element.cpp REQUIRES FEM)
+atv_unit_test(cpu/finite_element/test_linear_solver.cpp REQUIRES FEM)
+atv_unit_test(cpu/finite_element/test_molpy_exchange.cpp REQUIRES FEM MOLPY)
+atv_unit_test(cpu/finite_element/test_sparse_matrix.cpp REQUIRES FEM)
+atv_unit_test(cpu/finite_element/test_static_problem.cpp REQUIRES FEM)
+atv_unit_test(cpu/finite_element/test_weak_form.cpp REQUIRES FEM)
+
 # ── cpu/frame ─────────────────────────────────────────────────────────
 atv_unit_test(cpu/frame/test_block.cpp)
 atv_unit_test(cpu/frame/test_box.cpp)

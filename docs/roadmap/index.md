@@ -21,6 +21,7 @@ below are the same spine as the Tutorial nav — status here, pedagogy there.
 | [Geometry Optimization](optimization.md) | [Geometry optimization](../tutorial/ch12-geometry-optimization.md) |
 | [Sampling](sampling.md) | [Sampling](../tutorial/sampling.md) |
 | [Multiscale](multiscale.md) | [Environment](../tutorial/molecular-environment.md), [charges](../tutorial/ch20-hf-properties-environment.md) |
+| [Finite Elements](finite-elements.md) | none yet; [guide](../user-guide/finite-elements.md) |
 | [Observables](observables.md) | [Trajectory analysis](../tutorial/ch13-observables.md) |
 
 Tutorial-only foundations (no status table): [systems](../tutorial/ch01-foundations.md),

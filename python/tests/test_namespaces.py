@@ -97,6 +97,13 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     # deep module is `atomiverse.vibration` — not a member of `md/`.
     ("Hessian", "atomiverse.vibration", "Hessian"),
     ("HessianResult", "atomiverse.vibration", "HessianResult"),
+    ("StaticProblem", "atomiverse.finite_element", "StaticProblem"),
+    ("LinearTetrahedron", "atomiverse.finite_element", "LinearTetrahedron"),
+    ("QuadraticTetrahedron", "atomiverse.finite_element", "QuadraticTetrahedron"),
+    ("Elasticity", "atomiverse.finite_element", "Elasticity"),
+    ("Conduction", "atomiverse.finite_element", "Conduction"),
+    ("ConjugateGradient", "atomiverse.finite_element", "ConjugateGradient"),
+    ("BandCholesky", "atomiverse.finite_element", "BandCholesky"),
     # Force-field catalogue (spec py-pair-styles): unconditional, part of
     # ATV_BUILD_POTENTIALS like PairLJCut / BondHarmonic above. The deep
     # name drops the category prefix the top-level composite name carries
@@ -166,6 +173,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.pw": ("ATV_BUILD_PW",),
     "atomiverse.scf": ("ATV_BUILD_HF",),
     "atomiverse.vibration": ("ATV_BUILD_VIB",),
+    "atomiverse.finite_element": ("ATV_BUILD_FEM",),
 }
 
 _DEEP_MODULES: tuple[str, ...] = (
@@ -187,6 +195,7 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.pw",
     "atomiverse.scf",
     "atomiverse.vibration",
+    "atomiverse.finite_element",
 )
 
 
@@ -208,14 +217,14 @@ class TestDeepModulesImportable:
 
 class TestTopLevelIdentity:
     def test_mapping_table_matches_compiled_surface(self) -> None:
-        """The base has 56 entries: 14 core rows, 7 Monte Carlo, 8 NDDO
+        """The base has 63 entries: 14 core rows, 7 Monte Carlo, 8 NDDO
         semiempirical (AM1/RM1/MNDO/PM3 + results), Evaluate and
-        single_point, 2 vibration, 8 geometry-optimization, 9 force-field
-        catalogue rows, the typed-LJ trio (PairLJCutCoulLong, LJTypeCoeff,
+        single_point, 2 vibration, 7 finite-element, 8 geometry-optimization,
+        9 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong, LJTypeCoeff,
         R4TypeCoeff), AngleCosine + FixEfield, and the Amber/GAFF
         ImproperCvff of atomiverse.forcefield; a PW build contributes two
         types (PW, PWResult) and an HF build the four concrete SCF methods."""
-        expected = 56 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
+        expected = 63 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
         assert len(_MAPPING) == expected
 
     @pytest.mark.parametrize(
@@ -339,6 +348,7 @@ _DOMAIN_NAMES: dict[str, str] = {
     "Minimize": "ATV_BUILD_MINIMIZER",
     "MC": "ATV_BUILD_MC",
     "Hessian": "ATV_BUILD_VIB",
+    "StaticProblem": "ATV_BUILD_FEM",
     "AM1": "ATV_BUILD_SEMIEMPIRICAL",
     "RHF": "ATV_BUILD_HF",
     "PW": "ATV_BUILD_PW",
