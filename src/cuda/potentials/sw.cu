@@ -97,14 +97,14 @@ __global__ void discover(Tiles t, Work w) {
                         atomicOr(w.error, 1);
                         return;
                     }
-                    const double h = 1 / (r - pair.cutoff);
+                    const auto leg = pair.leg(r);
                     legs.row[q] = j;
                     legs.x[q] = u;
                     legs.y[q] = v;
                     legs.z[q] = zleg;
-                    legs.inv[q] = 1 / r;
-                    legs.g[q] = exp(pair.gamma_sigma * h);
-                    legs.radial[q] = pair.gamma_sigma * h * h / r;
+                    legs.inv[q] = leg.inv;
+                    legs.g[q] = leg.g;
+                    legs.radial[q] = leg.radial;
                 }
                 ++count;
             };
@@ -202,27 +202,18 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
                     const int k = legs.row[r],
                               c = t.species && t.species[k] == 7;
                     const auto& angle = w.table->angle[a][b][c];
-                    const double u = legs.x[r], y2 = legs.y[r], z2 = legs.z[r],
-                                 inv2 = legs.inv[r];
-                    const double cosine =
-                        (x * u + y * y2 + z * z2) * inv * inv2;
-                    const double delta = cosine - angle.cosine,
-                                 pref =
-                                     angle.lambda_eps * legs.g[q] * legs.g[r];
-                    const double energy = pref * delta * delta,
-                                 angular = 2 * pref * delta;
-                    e += energy;
-                    const double cross = angular * inv * inv2;
-                    const double left =
-                        energy * legs.radial[q] + cosine * angular * inv * inv;
-                    const double right = energy * legs.radial[r]
-                                         + cosine * angular * inv2 * inv2;
-                    fj.x += x * left - u * cross;
-                    fj.y += y * left - y2 * cross;
-                    fj.z += z * left - z2 * cross;
-                    const double3 fk{u * right - x * cross,
-                                     y2 * right - y * cross,
-                                     z2 * right - z * cross};
+                    const double u = legs.x[r], y2 = legs.y[r], z2 = legs.z[r];
+                    SWAngle::Coefficients coeff;
+                    e += angle.three_body(
+                        x * u + y * y2 + z * z2,
+                        {inv, legs.g[q], legs.radial[q]},
+                        {legs.inv[r], legs.g[r], legs.radial[r]}, &coeff);
+                    fj.x += x * coeff.left - u * coeff.cross;
+                    fj.y += y * coeff.left - y2 * coeff.cross;
+                    fj.z += z * coeff.left - z2 * coeff.cross;
+                    const double3 fk{u * coeff.right - x * coeff.cross,
+                                     y2 * coeff.right - y * coeff.cross,
+                                     z2 * coeff.right - z * coeff.cross};
                     moment(r, fk);
                     if (forces)
                         deposit(atoms, fault, k, fk);
@@ -348,13 +339,20 @@ void StillingerWeber::launch(const LaunchContext& ctx) {
     interact<<<centers, threads, 0, stream>>>(t, w, f.atoms, f.force_fault,
                                               threebody_, ctx.forces_requested);
     // CSR starts at zero. SW has no packed tiles, only vertex partials.
-    if (ctx.energy_requested || ctx.stress_requested)
-        internal::reduce_partials<true, true, false>
+    auto reduce = [&]<bool E, bool V>() {
+        internal::reduce_partials<E, V, false>
             <<<grid_size(centers), kDefaultBlock, 0, stream>>>(
                 w.partial, t.rows, 0, centers, centers,
-                energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested),
-                ctx.stress_requested ? &f.scalars->stress[0] : nullptr,
-                nullptr);
+                energy_term(f.scalars, EnergyKind::Pair, E),
+                V ? &f.scalars->stress[0] : nullptr, nullptr);
+    };
+    if (ctx.energy_requested) {
+        if (ctx.stress_requested)
+            reduce.template operator()<true, true>();
+        else
+            reduce.template operator()<true, false>();
+    } else if (ctx.stress_requested)
+        reduce.template operator()<false, true>();
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 void StillingerWeber::on_retrieve(const BuildContext&) {

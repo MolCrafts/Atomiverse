@@ -70,7 +70,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
     };
     struct Leg {
         int atom, type;
-        double x, y, z, inv, g, radial;
+        double x, y, z;
+        potentials::internal::SWLeg leg;
     };
     const bool derivatives = ctx.forces_requested || ctx.stress_requested;
 
@@ -133,17 +134,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                     const double r = std::sqrt(r2);
                     if (r >= pair.cutoff)
                         continue;
-                    if (threebody_) {
-                        const double h = 1 / (r - pair.cutoff);
-                        legs[count++] = {j,
-                                         type,
-                                         -dx,
-                                         -dy,
-                                         -dz,
-                                         1 / r,
-                                         std::exp(pair.gamma_sigma * h),
-                                         pair.gamma_sigma * h * h / r};
-                    }
+                    if (threebody_)
+                        legs[count++] = {j, type, -dx, -dy, -dz, pair.leg(r)};
                     if (!tally)
                         continue;
                     // LAMMPS full-list Newton ownership. XOR gives the parity of
@@ -208,30 +200,25 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx) {
                             const int k = b.atom;
                             const double bx = b.x, by = b.y, bz = b.z;
                             const auto& angle = angles[a.type][b.type];
-                            const double rinv12 = a.inv * b.inv;
-                            const double cs =
-                                (ax * bx + ay * by + az * bz) * rinv12;
-                            const double delta = cs - angle.cosine;
-                            const double prefactor =
-                                angle.lambda_eps * a.g * b.g;
-                            const double energy = prefactor * delta * delta;
-                            e_total += energy;
+                            potentials::internal::SWAngle::Coefficients coeff;
+                            e_total += angle.three_body(
+                                ax * bx + ay * by + az * bz, a.leg, b.leg,
+                                derivatives ? &coeff : nullptr);
                             if (!derivatives)
                                 continue;
 
-                            const double angular = 2.0 * prefactor * delta;
-                            const double angular12 = rinv12 * angular;
-                            const double csangular = cs * angular;
-                            const double coeff1 =
-                                energy * a.radial + csangular * a.inv * a.inv;
-                            const double coeff2 =
-                                energy * b.radial + csangular * b.inv * b.inv;
-                            const double fjx = ax * coeff1 - bx * angular12;
-                            const double fjy = ay * coeff1 - by * angular12;
-                            const double fjz = az * coeff1 - bz * angular12;
-                            const double fkx = bx * coeff2 - ax * angular12;
-                            const double fky = by * coeff2 - ay * angular12;
-                            const double fkz = bz * coeff2 - az * angular12;
+                            const double fjx =
+                                ax * coeff.left - bx * coeff.cross;
+                            const double fjy =
+                                ay * coeff.left - by * coeff.cross;
+                            const double fjz =
+                                az * coeff.left - bz * coeff.cross;
+                            const double fkx =
+                                bx * coeff.right - ax * coeff.cross;
+                            const double fky =
+                                by * coeff.right - ay * coeff.cross;
+                            const double fkz =
+                                bz * coeff.right - az * coeff.cross;
 
                             if (ctx.forces_requested) {
                                 fjx_sum += fjx;

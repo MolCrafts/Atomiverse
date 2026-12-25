@@ -13,11 +13,24 @@ struct SWParameters {
     static constexpr int p = 4, q = 0;
 };
 
+struct SWLeg {
+    double inv, g, radial;
+};
+
 struct SWPair {
     double sigma, cutoff, cutoff_sq, gamma_sigma, amplitude, b;
     constexpr SWPair(SWParameters row)
         : sigma(row.sigma), cutoff(row.a * sigma), cutoff_sq(cutoff * cutoff),
           gamma_sigma(row.gamma * sigma), amplitude(row.A * row.eps), b(row.B) {
+    }
+
+    // Called only inside the leg cutoff. radial = -g'(r)/(r g(r)).
+#if defined(__CUDACC__) || defined(__HIPCC__)
+    __host__ __device__
+#endif
+        SWLeg leg(double r) const {
+        const double h = 1 / (r - cutoff);
+        return {1 / r, std::exp(gamma_sigma * h), gamma_sigma * h * h / r};
     }
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
@@ -42,6 +55,31 @@ struct SWPair {
 
 struct SWAngle {
     double lambda_eps, cosine;
+
+    struct Coefficients {
+        double left, right, cross;
+    };
+
+    // For leg vectors x and y, F_j = left*x - cross*y and
+    // F_k = right*y - cross*x. Omit coefficients for energy alone.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+    __host__ __device__
+#endif
+        double three_body(double dot, SWLeg a, SWLeg b,
+                          Coefficients* force) const {
+        const double inv = a.inv * b.inv;
+        const double cs = dot * inv;
+        const double delta = cs - cosine;
+        const double prefactor = lambda_eps * a.g * b.g;
+        const double energy = prefactor * delta * delta;
+        if (force) {
+            const double angular = 2 * prefactor * delta;
+            *force = {energy * a.radial + cs * angular * a.inv * a.inv,
+                      energy * b.radial + cs * angular * b.inv * b.inv,
+                      angular * inv};
+        }
+        return energy;
+    }
 };
 
 // The two equal-neighbor rows use the corresponding pair epsilon.

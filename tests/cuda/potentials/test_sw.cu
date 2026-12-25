@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/sw.h"
+#include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/sw.cuh"
@@ -53,7 +54,6 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows) {
                 }
             }
             a.run(left);
-            b.run(right);
             auto check = [](double x, double y) {
                 const double tol =
                     std::abs(x) <= 1e-12 ? 1e-11 : 1e-9 * std::abs(x);
@@ -61,6 +61,38 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows) {
                             atv_test::tolerance<ATV::cuda::pos_t>(
                                 tol, 128 * std::max(1., std::abs(x))));
             };
+            // Evaluate always requests energy. Exercise MD's independent
+            // tally flags on the same silicon images with a single launch.
+            if (!gan && full) {
+                for (bool energy : {false, true}) {
+                    auto result = right;
+                    ATV::cuda::Backend backend;
+                    backend.init();
+                    backend.materialize(result);
+                    auto& runtime = backend.context();
+                    auto& frame = backend.frame();
+                    ATV::cuda::NeighborList list{si.cutoff(), .3};
+                    ATV::cuda::StillingerWeber style{si};
+                    list.build({runtime, frame});
+                    style.build({runtime, frame});
+                    list.launch({runtime, frame, 0, 0});
+                    ATV::cuda::LaunchContext ctx{runtime, frame, 0, 0};
+                    ctx.energy_requested = energy;
+                    ctx.stress_requested = !energy;
+                    style.launch(ctx);
+                    backend.retrieve(result);
+                    style.on_retrieve({runtime, frame});
+                    style.destroy({runtime, frame});
+                    list.destroy({runtime, frame});
+                    backend.shutdown();
+                    check(energy ? left.meta.get(kEnergyPair) : 0,
+                          result.meta.get(kEnergyPair));
+                    for (int d = 0; d < 6; ++d)
+                        check(energy ? 0 : left.meta.get(kStress)[d],
+                              result.meta.get(kStress)[d]);
+                }
+            }
+            b.run(right);
             check(left.meta.get(kEnergy), right.meta.get(kEnergy));
             check(left.meta.get(kEnergyPair), right.meta.get(kEnergyPair));
             for (int d = 0; d < 6; ++d)
