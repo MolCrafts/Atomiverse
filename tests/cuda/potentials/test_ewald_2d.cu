@@ -40,5 +40,14 @@ TEST(Ewald2D, LaunchMatchesCpuAcrossPlanarAndOpenBoundaries) {
     };
     check(run_cuda(lattice_frame(), ATV::cuda::Ewald2D{kAlpha, kCut}));
     check(run_cpu(translated, cpu::Ewald2D{kAlpha, kCut}));
-    check(run_cuda(std::move(translated), ATV::cuda::Ewald2D{kAlpha, kCut}));
+    ATV::cuda::Ewald2D slab{kAlpha, kCut};
+    // Translation preserves the cached slab. A simultaneous edit to any
+    // fixed input must prevent the driver from launching with stale data.
+    EXPECT_TRUE(slab.supports_input_changes(InputChange::None));
+    EXPECT_TRUE(slab.supports_input_changes(InputChange::Geometry));
+    EXPECT_TRUE(slab.supports_input_changes(InputChange::Velocity));
+    for (auto edit :
+         {InputChange::Identity, InputChange::Cell, InputChange::Charge})
+        EXPECT_FALSE(slab.supports_input_changes(InputChange::Geometry | edit));
+    check(run_cuda(std::move(translated), std::move(slab)));
 }

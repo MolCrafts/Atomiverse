@@ -163,12 +163,9 @@ void Ewald2D::build(const BuildContext& ctx) {
     const auto& box = ctx.runtime.host_box;
     const double lx = box.cell[0], ly = box.cell[4], lz = box.cell[8];
     const int n = ctx.frame.n_local();
-    if (!box.ortho || n <= 0 || ctx.frame.row_counts
-        || !(lx > 2 * cutoff_ && ly > 2 * cutoff_ && lz > 0
-             && std::isfinite(lx + ly + lz)))
-        throw std::invalid_argument(
-            "Ewald2D: require one GPU, occupied orthorhombic cell and planar "
-            "periods > 2*cutoff");
+    if (ctx.frame.row_counts)
+        throw std::invalid_argument("Ewald2D: require one GPU");
+    ATV::longrange::internal::validate_slab(box.ortho, n, lx, ly, lz, cutoff_);
     const auto& a = ctx.frame.atoms;
     std::vector<force_t> x(n), y(n), z(n), q(n);
     const auto bytes = n * sizeof(force_t);

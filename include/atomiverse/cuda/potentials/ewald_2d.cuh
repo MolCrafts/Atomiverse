@@ -23,6 +23,14 @@ class Ewald2D final : public Pair {
     /// @brief Report CUDA graph support.
     /// @return True for the fixed slab.
     bool graph_capturable() const override { return true; }
+    /// @brief Check whether cached modes and tile charges remain valid.
+    /// @param changes Frame edits since the last evaluation.
+    /// @return False if identity, cell or charge changed.
+    bool supports_input_changes(InputChange changes) const override {
+        return !has_input_change(changes, InputChange::Identity
+                                              | InputChange::Cell
+                                              | InputChange::Charge);
+    }
     /// @brief Validate the slab and prepare device tables.
     /// @param ctx Driver setup context.
     void build(const BuildContext& ctx) override;

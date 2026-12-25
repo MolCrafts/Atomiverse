@@ -18,6 +18,16 @@ inline void validate_split(double alpha, double cutoff, double accuracy) {
                                     "and cutoff, 0 < accuracy < 1");
 }
 
+inline void validate_slab(bool orthorhombic, int count, double lx, double ly,
+                          double lz, double cutoff) {
+    if (!orthorhombic || count <= 0
+        || !(lx > 2 * cutoff && ly > 2 * cutoff && lz > 0
+             && std::isfinite(lx + ly + lz)))
+        throw std::invalid_argument(
+            "Ewald2D: require occupied orthorhombic cell and planar periods "
+            "> 2*cutoff");
+}
+
 template <class Position, class Normal, class Charge>
 double occupied_span(int n, Position x, Position y, Normal z, Charge q) {
     double low = std::numeric_limits<double>::infinity(), high = -low;

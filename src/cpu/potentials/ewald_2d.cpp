@@ -53,12 +53,10 @@ void Ewald2D::build(const BuildContext& ctx) {
     lx_ = h(0, 0);
     ly_ = h(1, 1);
     count_ = f.nlocal();
-    if (ctx.runtime.mpi_size != 1 || !f.box.is_orthorhombic() || count_ <= 0
-        || !(lx_ > 2 * cutoff_ && ly_ > 2 * cutoff_ && h(2, 2) > 0
-             && std::isfinite(lx_ + ly_ + h(2, 2))))
-        throw std::invalid_argument(
-            "Ewald2D: require one rank, occupied orthorhombic cell and planar "
-            "periods > 2*cutoff");
+    if (ctx.runtime.mpi_size != 1)
+        throw std::invalid_argument("Ewald2D: require one rank");
+    ATV::longrange::internal::validate_slab(f.box.is_orthorhombic(), count_,
+                                            lx_, ly_, h(2, 2), cutoff_);
     open_z_.resize(count_);
     span_ = occupied_span(f, open_z_.data()) + 1 / alpha_;
     grid_.emplace(lx_, ly_, span_, alpha_, accuracy_);
