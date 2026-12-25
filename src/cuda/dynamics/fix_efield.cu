@@ -14,7 +14,6 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
-#include <cstring>
 
 namespace ATV {
 namespace cuda {
@@ -90,20 +89,10 @@ __global__ void efield_subtract_k(const force_t* __restrict__ charge,
     fz[i] -= qi * ez;
 }
 
-std::uint64_t bits_of(double v) {
-    std::uint64_t b = 0;
-    std::memcpy(&b, &v, sizeof b);
-    return b;
-}
-
 } // namespace
 
 std::uint64_t FixEfield::graph_epoch() const {
-    // Any field change re-captures: the components are kernel arguments.
-    std::uint64_t h = bits_of(Ex);
-    h = h * 0x9E3779B97F4A7C15ull ^ bits_of(Ey);
-    h = h * 0x9E3779B97F4A7C15ull ^ bits_of(Ez);
-    return h;
+    return revision_.observe(Ex, Ey, Ez);
 }
 
 void FixEfield::launch(const LaunchContext& ctx) {

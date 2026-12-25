@@ -43,9 +43,11 @@ For the device client compile as CUDA C++20 with `FORCE_EPOCH_CUDA`.
 The client edits the borrowed fix between one-step public MD calls on
 the same Frame. A separate driver starts from a copy of the A boundary
 with B mounted fresh. Compare both B outputs to the same B row.
-The CPU force revision compares three double bit patterns and the type
+The CPU force revision and CUDA graph epoch each compare three double bit patterns and the type
 selector in constant time per observation. A changed snapshot advances
-the generation so the driver recomputes the initial force. Multiplying by
+the generation so the driver recomputes the initial force. CUDA also
+uses that generation in the graph key and for field subtraction. The
+resident force kernels and block energy reductions are unchanged. Multiplying by
 an odd integer preserves a change in bit 63, so XOR with a second changed
 sign bit would otherwise cancel the first change.
 
