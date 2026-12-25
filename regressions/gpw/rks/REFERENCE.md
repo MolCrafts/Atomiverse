@@ -1553,6 +1553,28 @@ preserves negative weights and costs O(n²m) for n AOs and retained rank
 m per spin and k point. Only active, successful trials publish matrices.
 These unit checks cover filling and projection independently of SCF.
 
+To isolate the choice of root from the density iteration, link
+`metallic-frozen.cu` with `atomiverse` as a standalone executable named
+`frozen`. Run from the repository root with the executable in the current
+directory or replace `./frozen` with its path.
+
+```bash
+set -eo pipefail
+for deck in h2_gap h2_fd h2_mp1 h3_fd h3_mp1; do
+  awk -v d="$deck" '
+    $4 == d && ($5 == "Electronic" || $5 == "Smearing" || $5 == "Fermi") {print $NF}
+    $4 == d && $5 == "MO|" && $6 ~ /^[0-9]+$/ {print $7, $9}
+  ' regressions/gpw/{rks,uks}/REFERENCE.md | ./frozen "$deck"
+done
+```
+
+The input starts with the free-energy correction and μ in Ha, followed by
+the printed (ε in Ha, q) pairs in k-point order with adjacent spins.
+The replay checks μ, the correction, every q and each weighted population
+against the printed spectrum at the tolerances below. It checks the electron
+count to 1e−10. This isolates filling and cannot establish SCF energy or
+force agreement.
+
 Compare printed FORCE_EVAL energy, entropic term and Fermi level within
 1e−5 Ha, each force component within 1e−5 Ha/Bohr and each occupation
 and weighted population within 1e−5 electrons. For an insulating plateau

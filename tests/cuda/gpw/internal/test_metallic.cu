@@ -59,6 +59,7 @@ TEST(Metallic, FillMatchesCpuAcrossSpinsRanksAndGapPlateaus) {
             EXPECT_NEAR(levels[i], expected[i], 1e-10);
     };
     compare(a, b, Smearing::fermi_dirac, 1, .2, 2.3);
+    compare(a, b, Smearing::methfessel_paxton, 1, .35, 2.2);
     compare(a, b, Smearing::methfessel_paxton, 2, .35, 2.2);
     const std::vector<std::vector<double>> restricted;
     compare(a, restricted, Smearing::fermi_dirac, 1, .001, 2.);
@@ -66,23 +67,40 @@ TEST(Metallic, FillMatchesCpuAcrossSpinsRanksAndGapPlateaus) {
     for (int i = 0; i < 620; ++i)
         many[1].push_back(1. + i * .01);
     compare(many, restricted, Smearing::fermi_dirac, 1, .3, 55.);
+    compare(many, restricted, Smearing::methfessel_paxton, 1, .3, 55.);
 }
 
 TEST(Metallic, FillReportsNonfiniteSpectrumOnDevice) {
     Metallic device(1, std::array{1}, std::array{1.}, 1, .2,
                     Smearing::fermi_dirac, 1);
+    int* inactive;
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&inactive, sizeof(int)));
+    std::unique_ptr<int, decltype(&cudaFree)> guard(inactive, cudaFree);
+    ATV_CUDA_CHECK(cudaMemset(inactive, 0, sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemset(device.levels(0), 0, sizeof(double)));
+    device.fill(nullptr, nullptr);
     const double invalid = NAN;
     ATV_CUDA_CHECK(cudaMemcpy(device.levels(0), &invalid, sizeof(double),
                               cudaMemcpyHostToDevice));
-    device.fill(nullptr, nullptr);
+    device.fill(nullptr, inactive);
     Filling got;
     ATV_CUDA_CHECK(
         cudaMemcpy(&got, device.result(), sizeof(got), cudaMemcpyDeviceToHost));
+    ASSERT_EQ(got.status, Filling::success);
+    EXPECT_DOUBLE_EQ(got.mu, 0.);
+    EXPECT_DOUBLE_EQ(got.alpha, 1.);
+    EXPECT_NEAR(got.minus_ts, -.4 * std::log(2.), 1e-14);
+    device.fill(nullptr, nullptr);
+    ATV_CUDA_CHECK(
+        cudaMemcpy(&got, device.result(), sizeof(got), cudaMemcpyDeviceToHost));
     EXPECT_EQ(got.status, Filling::invalid_spectrum);
+    double q;
+    ATV_CUDA_CHECK(cudaMemcpy(&q, device.occupations(0), sizeof(q),
+                              cudaMemcpyDeviceToHost));
+    EXPECT_DOUBLE_EQ(q, 1.);
 }
 
-TEST(Metallic,
-     ProjectMatchesSignedComplexCpuContractionsAndFreezesInactiveState) {
+TEST(Metallic, ProjectPublishesSignedMatricesOnlyForSuccessfulActiveTrials) {
     using namespace ATV::cpu::gpw::internal;
     using Z = std::complex<double>;
     const double h = std::sqrt(.5);
@@ -113,12 +131,29 @@ TEST(Metallic,
     for (bool weighted : {false, true}) {
         device.project(handle, 0, data, weighted, data + 6, nullptr);
         device.project(handle, 0, data, !weighted, data + 6, inactive);
+        // Leave W in place when a subsequent P trial fails.
+        if (weighted) {
+            const double invalid = INFINITY;
+            ATV_CUDA_CHECK(cudaMemcpy(device.levels(0), &invalid,
+                                      sizeof(double), cudaMemcpyHostToDevice));
+            device.fill(nullptr, nullptr);
+            device.project(handle, 0, data, false, data + 6, nullptr);
+        }
+        // For columns (1,i,0) and (i,1,0) divided by sqrt(2), the
+        // diagonals are (a+b)/2 and the upper off-diagonal is i(b-a)/2.
+        const double a = weighted ? -occ.occ[0] : occ.occ[0];
+        const double b = occ.occ[1];
+        const double d = (a + b) / 2;
+        const Z off(0, (b - a) / 2);
+        const Z expected[] = {d, std::conj(off), 0., off, d, 0., 0., 0., 0.};
         cuDoubleComplex got[9];
         ATV_CUDA_CHECK(
             cudaMemcpy(got, data + 6, sizeof(got), cudaMemcpyDeviceToHost));
         for (int j = 0; j < 3; ++j)
             for (int i = 0; i < 3; ++i) {
                 auto v = got[i + 3 * j];
+                EXPECT_NEAR(std::abs(Z(v.x, v.y) - expected[i + 3 * j]), 0,
+                            1e-12);
                 EXPECT_NEAR(std::abs(Z(v.x, v.y) - (weighted ? W : P)(i, j)), 0,
                             1e-12);
             }

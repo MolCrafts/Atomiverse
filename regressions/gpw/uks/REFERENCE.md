@@ -562,6 +562,9 @@ The third H is at (9.5, 6, 6) Bohr. The initial doublet has two alpha
 and one beta electrons. Both spins share μ with no fixed magnetization.
 Each spin retains six bands with σ = 0.04 Ha. CP2K prints the final
 per-spin populations on its total charge and spin line.
+For the frozen replay, keep the six alpha levels followed by the six beta
+levels at each k point. The reference populations use the full printed
+occupations with weights 2/3 and 1/3 to avoid rounding the spin totals.
 
 The FD result meets the external gates and relaxes to equal populations.
 MP1 retains asymmetric populations. The beta density trace is 1 for
