@@ -73,6 +73,12 @@ Python calls `Evaluate(device=device, units=units).run(frame)` on CPU and CUDA.
 For both torsions it installs the evaluators returned by `forcefield.compile`
 before the run.
 
+Run `python proof.py compare` to evaluate each of the 47 inputs on both
+devices and emit the CUDA record after checking tags and componentwise
+parity. This direct FP64 check uses zero absolute tolerance, including
+for the small central force in the obtuse angle. Compare the emitted
+records separately against LAMMPS as described below.
+
 Compare the full set of unique IDs and tags, rejecting nonfinite or
 missing components. Require relative error at most 1e-8 against LAMMPS and
 1e-9 for CUDA against CPU in FP64, separately for energy, each force and

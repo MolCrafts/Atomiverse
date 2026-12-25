@@ -110,8 +110,27 @@ def evaluate(case, device):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("device", choices=("cpu", "cuda"))
+    parser.add_argument("device", choices=("cpu", "cuda", "compare"))
     args = parser.parse_args()
     with Path(__file__).with_name("lammps-20250722.jsonl").open() as cases:
-        for line in cases:
-            print(json.dumps(evaluate(json.loads(line), args.device), allow_nan=False))
+        records = list(map(json.loads, cases))
+    if len(records) != 47 or len({case["id"] for case in records}) != 47:
+        raise ValueError("Expected 47 distinct LAMMPS cases")
+    for case in records:
+        if args.device == "compare":
+            reference = evaluate(case, "cpu")
+            result = evaluate(case, "cuda")
+            for row in (reference, result):
+                np.testing.assert_array_equal(row["tags"], case["tags"])
+            for key in ("energy", "forces", "virial"):
+                np.testing.assert_allclose(
+                    result[key],
+                    reference[key],
+                    rtol=1e-9,
+                    atol=0,
+                    equal_nan=False,
+                    err_msg=f"{case['id']} {key}",
+                )
+        else:
+            result = evaluate(case, args.device)
+        print(json.dumps(result, allow_nan=False))
