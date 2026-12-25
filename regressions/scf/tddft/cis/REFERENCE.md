@@ -67,3 +67,44 @@ dark. For CH₂O also check the three historical singlet pins, f₁ < 1e-3 and
 As a negative control change the triplet coefficient in
 `OrbitalHessian::dense_A` to 2 in an isolated build. Both singlet cases
 must still pass and both triplet spectra must fail despite zero moments.
+
+## Dense CUDA replay
+
+Enable CUDA and HF with the same CMake include above. Build both
+`verify_cis` and `verify_cis_cuda`. The CPU client tightens the RHF orbital
+residual to 1e-11 because the default square root of the energy threshold
+leaves errors in the virtual orbital gaps. Both clients retain the 1e-12 Ha
+energy threshold. The CUDA client disables nuclear gradients. In the
+single precision build both clients round the input coordinates to the
+device Frame's FP32 storage before RHF. Electronic arithmetic remains FP64
+and the comparisons use the original PySCF pins and limits.
+
+```sh
+"$build/verify_cis" > cpu.out
+"$build/verify_cis_cuda" | python regressions/scf/tddft/cis/check.py --cpu cpu.out
+```
+
+This checks each client against PySCF and compares the two at 1e-9 relative
+for RHF and excitation energies, with the same group and dipole limits above.
+The clients time each public TDA call separately from RHF and print seconds
+on stderr. For a negative control, include the direct slab for triplets
+in both the transform and scatter. Only the triplet spectra should fail.
+
+The CUDA method retains the converged device C, orbital energies, AO ERIs
+and shell data when standalone RHF releases its stream. A subsequent TDA
+call owns one stream for all contractions, diagonalization and projection.
+For each occupied i a GEMV contracts the first AO index. The remaining
+three contractions use GEMM, batching the middle contraction over the last
+AO index. The same first contraction feeds the direct (a,j,b) and exchange
+(j,a,b) slabs. Each thread writes one lower triangle element with row
+a·o+i and column b·o+j. Triplets omit the direct transform. This costs
+O(n⁵) work for n AOs and O(n³ + m²) extra space for m orbital pairs,
+in addition to the resident AO ERIs and the dense eigensolver workspace.
+The symmetric eigenproblem costs O(m³). The limit is m ≤ 512.
+
+For singlets each Cartesian AO pair uses the raised overlap
+S(a+e_d,b) + A_d S(a,b) with the original contraction normalization.
+The three occupied–virtual projections use the same row ordering as A,
+so one multiplication by √2 Uᵀ yields all requested moments. Only the
+requested roots, their properties and solver status return to the host.
+Spherical transforms and larger iterative solves are outside this replay.

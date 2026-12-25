@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 
-def check(geom, channel, rows):
+def check(geom, channel, rows, cpu=None):
     n, k = (208, 5) if geom == "ch2o-tda" else (20, 20)
     pin = json.loads(Path(__file__).with_name(f"{geom}-{channel}-{n}.json").read_text())
     if (
@@ -53,6 +53,10 @@ def check(geom, channel, rows):
 
     moments = np.array(pin["transition_dipole_au"])
     osc = np.array(pin["oscillator_strength"])
+    if cpu is not None:
+        np.testing.assert_allclose(rows[:, :2], cpu[:, :2], rtol=1e-9, atol=0)
+        moments = cpu[:, 3:]
+        osc = cpu[:, 2]
     boundaries = np.flatnonzero(np.diff(ref[:k]) > 1e-6) + 1
     errors = []
     for group in np.split(np.arange(k), boundaries):
@@ -72,27 +76,41 @@ def check(geom, channel, rows):
     print(
         geom,
         channel,
-        "PySCF",
-        pin["pyscf"],
+        "CPU" if cpu is not None else f"PySCF {pin['pyscf']}",
         "roots",
         k,
         "max abs errors (Ha, eV, aligned au, group f)",
         *map(
             float,
             [
-                max(abs(hf - pin["e_tot_ha"])),
-                max(abs(energy - ref[:k])),
+                max(abs(hf - (cpu[:, 0] if cpu is not None else pin["e_tot_ha"]))),
+                max(abs(energy - (cpu[:, 1] if cpu is not None else ref[:k]))),
                 *np.max(errors, axis=0),
             ],
         ),
     )
 
 
-if __name__ == "__main__":
+def read_cases(stream):
     cases = {(g, c): [] for g in ("ch2o-tda", "ch4") for c in ("singlet", "triplet")}
-    for line in sys.stdin:
+    for line in stream:
         if line.startswith("CIS "):
             _, geom, channel, *values = line.split()
             cases[geom, channel].append(list(map(float, values)))
-    for (geom, channel), rows in cases.items():
-        check(geom, channel, np.array(rows))
+    return {key: np.array(rows) for key, rows in cases.items()}
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cpu", type=Path, help="also compare with this CPU output")
+    args = parser.parse_args()
+    if args.cpu:
+        with args.cpu.open() as stream:
+            reference = read_cases(stream)
+    for key, rows in read_cases(sys.stdin).items():
+        check(*key, rows)
+        if args.cpu:
+            check(*key, reference[key])
+            check(*key, rows, reference[key])

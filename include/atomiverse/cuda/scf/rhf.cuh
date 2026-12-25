@@ -60,13 +60,15 @@ namespace scf {
 
 struct RhfLoopState;
 class MP2;
+template <class Method>
+class TDA;
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
 ///
 /// Closed-shell RHF. Construct with basis (and optional SCF knobs); Frame
 /// in/out only. The self-consistency loop is this Driver. Private device
-/// workspace is owned by this object and released when `run` / `forces`
-/// returns.
+/// scratch is released on return. Standalone results retain the device
+/// orbitals, ERIs and shell data for TDA until the next solve or destruction.
 class RHF : public cuda::Driver<ATV::scf::Phase>,
             public cuda::DriverNode,
             public cuda::HF {
@@ -194,6 +196,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
   private:
     friend class MP2;
+    friend class TDA<RHF>;
+    const SCFWorkspace& reference_() const;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).
     void cache_host_types(const cpu::Frame& frame);
 

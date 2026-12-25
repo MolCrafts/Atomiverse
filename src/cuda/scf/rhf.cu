@@ -193,6 +193,11 @@ class RhfConverged : public cuda::Criterion {
 
 struct RhfLoopState {
     EngineSlot slot;
+    SCFWorkspace reference;
+    ~RhfLoopState() {
+        if (reference.C)
+            internal::RhfScfCycle::free_workspace_device(reference);
+    }
     internal::NuclearIdentity identity;
     RhfStage fock;
     RhfStage mix;
@@ -423,6 +428,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_force_device_ = false;
     energy_available_ = false;
     this->status_.reset();
+    if (loop_->reference.C)
+        internal::RhfScfCycle::free_workspace_device(loop_->reference);
     assemble_(ctx, frame, nuclear_forces, host_current);
     const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
@@ -462,12 +469,22 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             energy_ha_ = correlation->retrieve_result_(ctx);
     } else if (retrieve) {
         pull_energy_(ctx, frame);
+#ifndef ATV_GPU_HIP
+        loop_->slot.cycle->detach_reference(loop_->reference);
+#endif
     }
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = device;
     guard.complete = true;
     return iters;
+}
+
+const SCFWorkspace& RHF::reference_() const {
+    if (!energy_available_ || !loop_ || !loop_->reference.C)
+        throw std::runtime_error(
+            "CUDA TDA requires a converged standalone RHF run");
+    return loop_->reference;
 }
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {

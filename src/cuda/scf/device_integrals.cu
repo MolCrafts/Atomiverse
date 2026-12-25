@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -119,6 +120,56 @@ __device__ void os_overlap_1d_device(work_t PA, work_t PB, work_t inv2g,
                 + inv2g * (work_t(i) * s_im1 + work_t(j) * s_jm1);
         }
     }
+}
+
+// One lane owns both symmetric entries and reuses the three 1D
+// overlap tables for all Cartesian moments. Raise the polynomial only.
+__global__ void position_integrals(double* out, SCFWorkspace ws,
+                                   const int* offsets) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = blockIdx.y * blockDim.y + threadIdx.y;
+    if (i >= ws.n || j > i)
+        return;
+    const int a = ws.d_ao_shell[i], b = ws.d_ao_shell[j];
+    int l[3], r[3];
+    cart_ang_device(ws.d_shell_L[a], ws.d_ao_cart[i], l);
+    cart_ang_device(ws.d_shell_L[b], ws.d_ao_cart[j], r);
+    const double* A = ws.d_shell_center + 3 * a;
+    const double* B = ws.d_shell_center + 3 * b;
+    double sum[3] = {};
+    for (int p = offsets[a]; p < offsets[a + 1]; ++p) {
+        for (int q = offsets[b]; q < offsets[b + 1]; ++q) {
+            const double x = ws.d_shell_alpha[p], y = ws.d_shell_alpha[q];
+            const double g = x + y;
+            double s[3], moment[3];
+            for (int d = 0; d < 3; ++d) {
+                double table[20]; // (f + 1) against f
+                const double delta = A[d] - B[d];
+                const double base =
+                    sqrt(ATV::units::pi / g) * exp(-x * y / g * delta * delta);
+                os_overlap_1d_device(-y * delta / g, x * delta / g, 0.5 / g,
+                                     base, l[d] + 1, r[d], table);
+                const int index = l[d] * (r[d] + 1) + r[d];
+                s[d] = table[index];
+                moment[d] = table[index + r[d] + 1] + A[d] * s[d];
+            }
+            const double c = ws.d_shell_coeff[p] * ws.d_shell_coeff[q];
+            for (int d = 0; d < 3; ++d)
+                sum[d] += c * moment[d] * s[(d + 1) % 3] * s[(d + 2) % 3];
+        }
+    }
+    for (int d = 0; d < 3; ++d) {
+        double* axis = out + d * ws.n * ws.n;
+        axis[i + ws.n * j] = axis[j + ws.n * i] = sum[d];
+    }
+}
+
+void launch_position_integrals(double* moments, const SCFWorkspace& ws,
+                               const int* offsets, void* stream) {
+    const int blocks = (ws.n + 15) / 16;
+    position_integrals<<<dim3(blocks, blocks), dim3(16, 16), 0,
+                         static_cast<cudaStream_t>(stream)>>>(moments, ws,
+                                                              offsets);
 }
 
 __device__ work_t overlap_prim_3d_device(const int a_ang[3], const int b_ang[3],

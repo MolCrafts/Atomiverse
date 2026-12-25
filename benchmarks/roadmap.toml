@@ -19,7 +19,7 @@ label = "Closed-shell RHF CIS"
 scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G* and CH4/STO-3G."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
+cuda = "pending_migration"
 reason = "Public C++ cases and PySCF pins are archived under regressions/scf/tddft/cis. No benchmark rows yet."
 
 [[capabilities]]
