@@ -1,6 +1,49 @@
 # scf/embedding
 
-One case; every section below is run by `atv_regressions --case scf/embedding` and keeps its own oracle record.
+## Public RHF point-charge replay (PySCF 2.15.1)
+
+Regenerate the analytic reference from the repository root with
+
+```sh
+python tools/pyscf_oracle/pin_point_charge.py --input tools/pyscf_oracle/inputs/point_charge.json > regressions/scf/embedding/pyscf_point_charge.jsonl
+```
+
+Lines 1–4 of [the capture](pyscf_point_charge.jsonl) give the axial, displaced,
+zero-charge and vacuum cases. Each records the full input, energy in Ha,
+gradients and forces in Ha/Bohr, ordered O, H(+y), H(−y), then sites in input
+order. The axial energy is −74.9841893192054 Ha. The historical PySCF 2.14.0
+finite differences below are independent of these analytic results.
+
+[point_charge.cpp](point_charge.cpp) is a standalone C++20 client. Link it to
+`atomiverse` with HF enabled and run without arguments. It reuses one RHF
+method for all four records and repeats the axial case with site self energy.
+Both programs use neutral singlet Cartesian STO-3G, 1.8897261245650618 Bohr/Å,
+a 200-cycle limit and energy tolerance 1e-12 Ha. PySCF uses gradient tolerance
+1e-6. Require convergence and finite results, absolute energy error ≤1e-8 Ha,
+each force error ≤1e-5 Ha/Bohr, and both the total force norm and the norm of
+its difference from PySCF ≤1e-9 eV/Å. The latter sums include the sites.
+For FP64 backend comparisons use 1e-9 relative error for energy and nonzero
+forces. Symmetry zeros use the absolute gates above. In the planar symmetric
+cases these are all x components and the oxygen and site y components.
+Uncharged sites have zero force. No component of the displaced case is exempt.
+
+PySCF `qmmm/itrf.py` adds the density-independent attraction to
+`QMMMSCF.get_hcore` and the nuclear–site Coulomb term to `energy_nuc`.
+`Gradients.kernel` supplies the nuclear gradient. For each site the script
+adds `QMMMGrad.grad_hcore_mm` and `grad_nuc_mm`. The former creates spherical
+auxiliary functions, so `df.incore.aux_e2` rejects a Cartesian molecule.
+Only this contraction uses a spherical copy with the same Cartesian RHF
+density. The s and p functions have identical normalization and order in
+both conventions. The script rejects higher angular momentum.
+
+The analytic implementation contracts the density with derivatives of
+−q I, where I is the positive attraction integral. For Gaussian center A,
+∂Ax I(a,b) = 2α I(a+ex,b) − ax I(a−ex,b). Translation invariance gives the
+site derivative −(∂A + ∂B)I. Direct contraction costs O(M N²) for M sites and
+N basis functions at fixed contraction length, without a site-by-AO-pair
+tensor. PySCF excludes site pairs. For the axial self-energy control add
+q₁q₂/r to the energy and ±q₁q₂/r² to the site z forces by differentiating
+with respect to the separation r = 6 Å converted to Bohr.
 
 
 ## Reference — H₂O RHF/STO-3G point-charge-embedding (QM/MM) forces
@@ -37,8 +80,7 @@ reproduces the QM gradient to **5.4e-11 Ha/Bohr**.
 嵌入 1e 算符 V_embed = Σ_C −q_C⟨μ|1/|r−R_C||ν⟩ 在 SCF 前折进 Hcore(密度无关,
 同 ECP U),经典核–MM 库仑 Σ_A Σ_C Z_A q_C/|R_A−R_C| 进 v_nuc。梯度加两个显式导数
 (密度响应已在收敛的 P/W 里):
-- 电子–MM:Tr[P·dV_embed/dR_A](对 `PointChargeEmbedding::core_matrix` 中心差分,
-  半数值,同 ECP 模式,h=1e-4 Bohr);
+- 电子–MM:Tr[P·dV_embed/dR_A](解析计算高斯中心导数并直接与密度矩阵收缩);
 - 核–MM:−Σ_C Z_A q_C (R_A−R_C)/|R_A−R_C|³(解析)。
 MM–MM 对 QM 核导数为 0。外场力见 `field_h2o_grad`；C-PCM 自由能力见
 `pcm-grad-h2o`（真空 HF 项 + 固定密度下 ΔG_el 的半数值导数）。

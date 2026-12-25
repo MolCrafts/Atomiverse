@@ -49,7 +49,7 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Fixed point-charge embedding | ✓ | ○ | + analytic forces |
+| Fixed point-charge embedding | ✓ | ○ | Standalone RHF/STO-3G energy and analytic nuclear and site forces against PySCF 2.15.1, including displaced and zero-charge controls |
 | Uniform external E-field | ✓ | ○ | + analytic forces |
 | ECP | ✓ | ○ | Semi-numerical forces |
 | x2c-1e | ✓ | ○ | Analytic nuclear forces. No device path |
