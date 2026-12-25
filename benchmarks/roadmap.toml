@@ -22,7 +22,7 @@ cpu_rows = ["forcefield.gasteiger.assign"]
 cuda_rows = ["forcefield.gasteiger.assign"]
 cpu = "implemented"
 cuda = "implemented"
-reason = "Both paths use molpy GAS typing and check molecular charge. CUDA performs FP64 PEOE sweeps on device."
+reason = "Evaluate.run(frame) uses molpy GAS typing and checks molecular charge. CUDA performs FP64 PEOE sweeps on device."
 
 [[capabilities]]
 id = "post-hf.rmp2.energy"

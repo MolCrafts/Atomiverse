@@ -1,4 +1,4 @@
-"""Replay archived AmberTools GAS labels and charges against the public graph API."""
+"""Replay archived AmberTools GAS labels and charges against Evaluate and the graph API."""
 
 import argparse
 import json
@@ -25,16 +25,29 @@ def check(name, device="cpu"):
     typed = AtdTypifier(parameter_set="gas", bond_orders=BondOrderSource.Connectivity).typify(mol)
     labels = typed.to_frame()["atoms"]["type"]
     np.testing.assert_array_equal(labels, [atom["gas"] for atom in pin["atoms"]])
-    q = atv.GasteigerCharges(charge=case["charge"], device=device).assign(mol)
+    model = atv.GasteigerCharges(charge=case["charge"], device=device)
+    frame = mol.to_frame()
+    atv.Evaluate(device=device).set_evaluator(model).run(frame)
+    q = np.asarray(frame["atoms"]["charge"])
+    graph_q = model.assign(mol)
     reference = np.array([float(atom["charge_e"]) for atom in pin["atoms"]])
     np.testing.assert_allclose(q, reference, atol=5e-7, rtol=0)
+    np.testing.assert_allclose(graph_q, reference, atol=5e-7, rtol=0)
+    np.testing.assert_allclose(q, graph_q, atol=0, rtol=1e-9)
+    assert abs(math.fsum(graph_q) - case["charge"]) <= 1e-10
     if device == "cuda":
         cpu = atv.GasteigerCharges(charge=case["charge"]).assign(mol)
-        np.testing.assert_allclose(q, cpu, atol=0, rtol=1e-9)
+        np.testing.assert_allclose(graph_q, cpu, atol=0, rtol=1e-9)
+        cpu_frame = mol.to_frame()
+        atv.Evaluate().set_evaluator(atv.GasteigerCharges(charge=case["charge"])).run(cpu_frame)
+        np.testing.assert_allclose(q, cpu_frame["atoms"]["charge"], atol=0, rtol=1e-9)
     error = abs(math.fsum(q) - case["charge"])
     assert error <= 1e-10
-    print(json.dumps(dict(case=name, device=device, ambertools=pin["version"], build=pin["build"],
-                          atoms=len(q), max_error_e=max(abs(q - reference)), net_error_e=error)))
+    print(json.dumps({
+        "case": name, "device": device, "ambertools": pin["version"], "build": pin["build"],
+        "atoms": len(q), "max_error_e": max(abs(q - reference)), "net_error_e": error,
+        "graph_difference_e": max(abs(q - graph_q)),
+    }))
 
 
 if __name__ == "__main__":

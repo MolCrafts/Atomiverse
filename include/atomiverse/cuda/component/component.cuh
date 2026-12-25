@@ -172,6 +172,9 @@ class Component {
     /// @brief True when this plugin contributes a system energy term.
     /// @return Dimensionless predicate. Default false; energy kinds override.
     virtual bool provides_energy() const { return false; }
+    /// @brief Does this component publish per-atom charges?
+    /// @return True for a charge updater.
+    virtual bool updates_owned_charges() const { return false; }
     /// @brief True when this plugin contributes a force / gradient term.
     /// @return Dimensionless predicate. Default false; force kinds override.
     virtual bool provides_force() const { return false; }

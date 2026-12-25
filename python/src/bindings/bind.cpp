@@ -36,6 +36,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
@@ -184,6 +185,9 @@ NB_MODULE(_atomiverse, m) {
               ATV::cpu::to_molpy(work, *frame);
           });
 
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    m.def("_gas_type_id", &ATV::cpu::semiempirical::GasteigerCharges::type_id);
+#endif
     nb::class_<ATV::cpu::Evaluate> evaluate(m, "_Evaluate");
     ATV::python::bind_units(
         evaluate,
@@ -192,6 +196,11 @@ NB_MODULE(_atomiverse, m) {
     evaluate
         .def(nb::init<>())
 #ifdef ATV_HAS_SEMIEMPIRICAL
+        .def("set_gasteiger",
+             [](ATV::cpu::Evaluate& self) {
+                 self.set_evaluator(
+                     ATV::cpu::semiempirical::GasteigerCharges{});
+             })
         .def(
             "set_evaluator",
             [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::AM1& method) {

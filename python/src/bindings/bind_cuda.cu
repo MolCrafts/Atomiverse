@@ -14,6 +14,7 @@
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
 #endif
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
@@ -574,6 +575,12 @@ void bind_cuda(nb::module_& m) {
         .def("build", [](CudaEvaluateHandle& self) { self.driver.build(); })
         .def("run", &CudaEvaluateHandle::run, nb::arg("frame"));
     bind_cuda_evaluators(eval);
+#if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
+    eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
+        self.require_configurable();
+        self.driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});
+    });
+#endif
 #ifdef ATV_HAS_MD
     bind_cuda_classical(eval);
     // Evaluate has no bond/angle slot. The force phase is set_evaluator.

@@ -13,6 +13,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::SCF
 
+::: ATV::cuda::semiempirical::GasteigerCharges
+
 ::: ATV::cuda::Evaluate
 
 ::: ATV::cuda::single_point

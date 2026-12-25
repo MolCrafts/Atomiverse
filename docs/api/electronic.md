@@ -51,6 +51,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::semiempirical::GasteigerCharges
+
 ::: ATV::cpu::semiempirical::AM1
 
 ::: ATV::cpu::semiempirical::RM1

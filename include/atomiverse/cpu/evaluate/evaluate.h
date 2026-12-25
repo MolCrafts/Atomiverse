@@ -159,7 +159,10 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     }
 
     void validate_components() const override {
-        this->require_energy_or_force();
+        const auto outputs = this->scan_pending_infra_();
+        if (!outputs.has_charge_updater && !outputs.has_energy
+            && !outputs.has_force)
+            this->throw_missing("energy or force source or charge updater");
     }
 };
 

@@ -42,7 +42,16 @@ This conserves the seed sum. Stop after the first RMS change ≤ 1e-5 e
 or 500 sweeps, without equivalencing or renormalization. Sparse bond
 iteration costs O(atoms + bonds) per sweep.
 
-CUDA uses molpy's connectivity-based GAS typifier on an untyped copy.
+The replay checks both the graph assignment and `Evaluate.run(frame)`.
+For the latter, molpy types an untyped copy of the connected molecular
+graph. The native drivers receive a transient Frame with GAS parameter
+indices in `type_id` and one entry per bond. This keeps the original
+force-field type namespace intact. The CPU component resolves partner
+tags at setup. Both components gather from the same sparse adjacency
+format and publish charges in Frame row order. Only the validated
+charge column returns to the input Frame.
+
+CUDA builds the adjacency and allocates scratch during setup.
 One block owns the molecule. A stable CSR scatter lists each bond at
 both ends in input order. Each row gathers only its own signed transfer
 from the frozen χ values, so the two visits update different atoms and

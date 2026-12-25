@@ -4,8 +4,8 @@ import atomiverse as atv
 import molpy as mp
 import numpy as np
 import pytest
-from atomiverse._binding import _cpp
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp
 from test_am1bcc_graph import _snapshot, _tetrahedron
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
@@ -66,3 +66,30 @@ class TestGasteigerCharges:
     def test_constructor_rejects_unknown_device(self):
         with pytest.raises(ValueError, match="device"):
             atv.GasteigerCharges(device="unknown")
+
+    @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
+    def test_evaluate_writes_only_charges_and_retypes_each_frame(self, device):
+        driver = atv.Evaluate(device=device).set_evaluator(atv.GasteigerCharges(device=device))
+        for mol in (_tetrahedron(6), _tetrahedron(7, formal_charge=1)):
+            frame = mol.to_frame()
+            original = list(frame["atoms"]["type"])
+            driver.run(frame)
+            np.testing.assert_allclose(frame["atoms"]["charge"], atv.GasteigerCharges().assign(mol),
+                                       atol=0, rtol=1e-9)
+            assert list(frame["atoms"]["type"]) == original
+
+    def test_evaluate_preserves_charge_column_on_failure(self):
+        frame = _tetrahedron(7, formal_charge=1).to_frame()
+        before = list(frame["atoms"]["charge"])
+        with pytest.raises(ValueError, match="expected 0 e"):
+            atv.Evaluate().set_evaluator(atv.GasteigerCharges(charge=0)).run(frame)
+        np.testing.assert_array_equal(frame["atoms"]["charge"], before)
+
+    def test_evaluate_converts_charge_to_frame_units(self):
+        mol = _tetrahedron(6)
+        frame = mol.to_frame()
+        frame.meta["units_style"] = "si"
+        atv.Evaluate(units="metal").set_evaluator(atv.GasteigerCharges()).run(frame)
+        np.testing.assert_allclose(frame["atoms"]["charge"],
+                                   atv.GasteigerCharges().assign(mol) * 1.602176634e-19,
+                                   atol=0, rtol=1e-9)

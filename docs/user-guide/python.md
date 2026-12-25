@@ -407,7 +407,19 @@ for term in system.evaluators:
 opt.run(system.frame, 2000)
 ```
 
-For Gasteiger–Marsili partial charges, use
+To write Gasteiger–Marsili charges into a molecular Frame, run a separate
+evaluation before assigning force-field parameters.
+
+```python
+frame = mol.to_frame()
+model = av.GasteigerCharges(charge=1, device=device)
+av.Evaluate(device=device).set_evaluator(model).run(frame)
+charges = frame["atoms"]["charge"]  # elementary charges, in atom order
+```
+
+The calculation uses explicit bonds and leaves existing atom types and other
+columns untouched. An annotated Frame receives charges in its declared units.
+For an owned array directly from the graph, use
 `charges = av.GasteigerCharges(charge=1).assign(mol)` at the charge assignment
 step above. Supply one connected `molpy.Atomistic` graph with explicit
 hydrogens. GAS typing uses the connectivity and ignores existing GAFF labels.

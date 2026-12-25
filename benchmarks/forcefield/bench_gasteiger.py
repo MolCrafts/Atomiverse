@@ -4,7 +4,8 @@ import os
 import tempfile
 from pathlib import Path
 
-from benchmarks.forcefield.bench_gaff import CANONICAL, SPEC as GAFF, SYSTEMS, _graph
+from benchmarks.forcefield.bench_gaff import CANONICAL, SYSTEMS, _graph
+from benchmarks.forcefield.bench_gaff import SPEC as GAFF
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row
 from tools.gasteiger_oracle.pin import run_antechamber
@@ -41,8 +42,10 @@ def atv_adapter(row, system, participant, threads):
 
     def run():
         model = atv.GasteigerCharges(charge=system.charge, device=participant.backend)
-        charges = model.assign(_graph(mp, case))
-        return {"observables": {"charges_e": charges.tolist()}, "metadata": metadata}
+        frame = _graph(mp, case).to_frame()
+        atv.Evaluate(device=participant.backend).set_evaluator(model).run(frame)
+        charges = frame["atoms"]["charge"]
+        return {"observables": {"charges_e": list(map(float, charges))}, "metadata": metadata}
 
     return run
 

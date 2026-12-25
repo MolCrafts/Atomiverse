@@ -89,7 +89,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
 
 
 class Evaluate:
-    """One native energy/force evaluation with borrowed, kept-alive methods.
+    """One native energy, force or charge evaluation with borrowed, kept-alive methods.
 
     ``units`` is the run's LAMMPS ``units`` style (see
     :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
@@ -98,6 +98,8 @@ class Evaluate:
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
         self.device = device
         self._requires_charge = False
+        self._gasteiger = None
+        self._has_terms = False
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
@@ -120,7 +122,20 @@ class Evaluate:
         method_device = getattr(method, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
+        if self._gasteiger is not None:
+            raise ValueError("Gasteiger requires a separate Evaluate pass")
+        if has_domain("am1"):
+            from atomiverse.semiempirical.gasteiger import GasteigerCharges
+
+            if isinstance(method, GasteigerCharges):
+                if self._has_terms:
+                    raise ValueError("Gasteiger requires a separate Evaluate pass")
+                self._cpp.set_gasteiger()
+                self._gasteiger = method
+                self._built = False
+                return self
         self._cpp.set_evaluator(method)
+        self._has_terms = True
         if (
             self.device == "cpu"
             and has_domain("potentials")
@@ -145,7 +160,10 @@ class Evaluate:
             self.build()
         if self._requires_charge and "charge" not in frame["atoms"]:
             raise RuntimeError("CoulSoft requires a charge column in frame['atoms']")
-        self._cpp.run(frame)
+        if self._gasteiger is not None:
+            self._gasteiger._evaluate(self._cpp, frame)
+        else:
+            self._cpp.run(frame)
 
 
 __all__ = ["single_point", "Evaluate"]
