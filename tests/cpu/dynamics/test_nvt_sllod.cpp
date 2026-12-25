@@ -257,3 +257,42 @@ TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump) {
     EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
     EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], vx);
 }
+
+TEST(NvtSllod, LaunchCorrectsOnlyCrossingsOutstandingBeforeFlipDrift) {
+    for (int sign : {-1, 1}) {
+        for (bool prior : {true, false}) {
+            auto cell = Mat3::diagonal(10., 9., 8.);
+            cell(0, 1) = sign * 4.95;
+            auto f = small_input(cell);
+            f.set_nlocal(1);
+            f.span(kAtom_x)[0] = 3. + sign * 5.;
+            f.span(kAtom_image)(0, 1) = 2;
+            cpu::Context ctx;
+            ctx.md.n_dof_global = 0;
+            const double rate = sign * .01;
+            cpu::md::NvtSllod bath(1., 10., 1., rate, md::kFlowXY);
+            bath.build({ctx, f});
+            launch(bath, ctx, f, md::Phase::end_of_step, 0);
+            ASSERT_TRUE(ctx.md.reneighbor_requested);
+            // Compare the same half-kick with a prior or a fresh crossing.
+            const double y = prior ? 9.05 : 8.95;
+            f.span(kAtom_y)[0] = y;
+            const double vx = .01 + rate * y - .5 * rate * .12;
+            launch(bath, ctx, f, md::Phase::initial_integrate, 1);
+            EXPECT_EQ(f.span(kAtom_image)(0, 1), 2 + prior);
+            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.),
+                        1e-12);
+            const double c = vx - rate * (y + .12);
+            const double wrapped =
+                f.span(kAtom_vx)[0] - rate * f.span(kAtom_y)[0];
+            EXPECT_NEAR(.5 * (wrapped * wrapped + .12 * .12),
+                        .5 * (c * c + .12 * .12), 1e-14);
+            launch(bath, ctx, f, md::Phase::pre_exchange, 1);
+            EXPECT_EQ(f.span(kAtom_image)(0, 1), 3);
+            EXPECT_EQ(f.span(kAtom_image)(0, 0), sign * 3);
+            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.),
+                        1e-12);
+            EXPECT_NEAR(f.span(kAtom_x)[0], 3. + vx - sign * .04, 1e-12);
+        }
+    }
+}

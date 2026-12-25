@@ -1,0 +1,10 @@
+{"openmm": "8.6.1.dev-b399af4", "case": "anisotropic", "step": 0, "position_A": [6, 5.5, 6], "energy_eV": 2.2500000000000036, "force_eV_A": [-1.000000000000001, -1.000000000000001, -3.0000000000000027]}
+{"openmm": "8.6.1.dev-b399af4", "case": "anisotropic", "step": 1, "position_A": [5.75, 5.25, 5.25], "energy_eV": 0.4375000000000008, "force_eV_A": [-0.7500000000000007, -0.5000000000000006, -0.7500000000000007]}
+{"openmm": "8.6.1.dev-b399af4", "case": "anisotropic", "step": 2, "position_A": [5.53125, 5.09375, 4.96875], "energy_eV": 0.15136718749999992, "force_eV_A": [-0.5312499999999998, -0.18750000000000044, 0.09374999999999967]}
+{"openmm": "8.6.1.dev-b399af4", "case": "isotropic", "step": 0, "position_A": [6, 5.5, 6], "energy_eV": 1.125000000000002, "force_eV_A": [-1.000000000000001, -0.5000000000000006, -1.000000000000001]}
+{"openmm": "8.6.1.dev-b399af4", "case": "isotropic", "step": 1, "position_A": [5, 5, 5], "energy_eV": 0.0, "force_eV_A": [0.0, 0.0, 0.0]}
+{"openmm": "8.6.1.dev-b399af4", "case": "stationary", "step": 0, "position_A": [5, 5, 5], "energy_eV": 0.0, "force_eV_A": [0.0, 0.0, 0.0]}
+{"openmm": "8.6.1.dev-b399af4", "case": "stationary", "step": 1, "position_A": [5, 5, 5], "energy_eV": 0.0, "force_eV_A": [0.0, 0.0, 0.0]}
+{"openmm": "8.6.1.dev-b399af4", "case": "restart", "step": 0, "position_A": [6, 5, 5], "energy_eV": 0.5000000000000009, "force_eV_A": [-1.000000000000001, 0.0, 0.0]}
+{"openmm": "8.6.1.dev-b399af4", "case": "restart", "step": 1, "position_A": [3, 5, 5], "energy_eV": 1.9999999999999991, "force_eV_A": [1.9999999999999998, 0.0, 0.0]}
+{"openmm": "8.6.1.dev-b399af4", "case": "restart", "step": 2, "position_A": [9, 5, 5], "energy_eV": 8.000000000000002, "force_eV_A": [-4.000000000000001, 0.0, 0.0]}

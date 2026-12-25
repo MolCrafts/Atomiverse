@@ -1,6 +1,7 @@
 /// @file cuda/potentials/periodic_torsion.cu
 /// @brief Shared CUDA traversal for periodic torsions and harmonic impropers.
 
+#include "atomiverse/core/internal/cvff_force.h"
 #include "atomiverse/core/internal/improper_harmonic.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -26,23 +27,6 @@ namespace cuda {
 namespace {
 
 constexpr int kTorsionBlock = 128;
-
-struct TableView {
-    const int* offset;
-    const double* K;
-    const int* n;
-    const double* cos_delta;
-    const double* sin_delta;
-    const char* active;
-
-    __device__ bool enabled(int t) const { return active[t]; }
-    __device__ void evaluate(int t, const dihedral_geom::Geometry& g, double& e,
-                             double& first) const {
-        double second;
-        torsion_sum(offset[t], offset[t + 1], K, n, cos_delta, sin_delta,
-                    g.cos_phi, g.sin_phi, e, first, second);
-    }
-};
 
 struct TupleView {
     const int *i, *j, *k, *l, *type;
@@ -73,13 +57,10 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
         if (dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3],
                                 y[i3], z[i3], x[i4], y[i4], z[i4], min_image,
                                 g)) {
-            double e, dE_dphi;
-            table.evaluate(t, g, e, dE_dphi);
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dE_dphi(g, dE_dphi, f1x, f1y, f1z, f2x,
-                                               f2y, f2z, f3x, f3y, f3z, f4x,
-                                               f4y, f4z);
-            v = acc_t(e);
+            v = acc_t(ATV::internal::torsion_force(table, t, g, f1x, f1y, f1z,
+                                                   f2x, f2y, f2z, f3x, f3y, f3z,
+                                                   f4x, f4y, f4z));
             if (fx) {
                 adds.add(0, fx, i1, f1x, fault);
                 adds.add(1, fy, i1, f1y, fault);
@@ -205,10 +186,13 @@ void PeriodicTorsionSet::build(const BuildContext& ctx) {
 void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
     if (!state_)
         throw std::logic_error(std::string(style_) + ": launch before build");
-    const TableView table{state_->offset.get(),    state_->K.get(),
-                          state_->n.get(),         state_->cos_delta.get(),
-                          state_->sin_delta.get(), state_->active.get()};
-    launch_torsion(ctx, topology_ == Topology::Improper, table);
+    const ATV::internal::PeriodicView table{
+        state_->offset.get(),    state_->K.get(),         state_->n.get(),
+        state_->cos_delta.get(), state_->sin_delta.get(), state_->active.get()};
+    if (topology_ == Topology::Improper)
+        launch_torsion(ctx, true, ATV::internal::CvffView{table});
+    else
+        launch_torsion(ctx, false, table);
 }
 
 void PeriodicTorsionSet::destroy() { state_.reset(); }
