@@ -50,7 +50,8 @@ class DIISMixer : public ::testing::Test {
 
     std::array<prec_t, 4> step(const std::array<prec_t, 4>& fock,
                                int iteration) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, fock.data(), sizeof(fock),
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.hermite ? ws.F_prime : ws.work,
+                                       fock.data(), sizeof(fock),
                                        cudaMemcpyHostToDevice, stream));
         mixer.step({stream, frame, iteration}, ws);
         std::array<prec_t, 4> result{};
@@ -80,8 +81,20 @@ TEST_F(DIISMixer, StepExtrapolatesAndOverwritesHistoryRing) {
 
 TEST_F(DIISMixer, StepPreservesPulayWeightsForTinyRaggedResiduals) {
     ws.hermite = std::make_shared<scfi::HermiteIntegrals>();
+    ws.n_occ = 1;
+    ws.C_prime = ws.X;
+    // An AO contribution below one ulp of the core can still be resolved
+    // after transformation. Never reconstruct the mixed F' from rounded F.
+    const std::array<prec_t, 4> core{256, 256, 256, 256};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, core.data(), sizeof(core),
+                                   cudaMemcpyHostToDevice, stream));
     step({1, 1e-11, 1e-11, 2}, 0);
     expect_matrix(step({3, 2e-11, 2e-11, 4}, 1), {-1, 0, 0, 0});
+    std::array<prec_t, 4> physical{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(physical.data(), ws.work, sizeof(physical),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    EXPECT_EQ(core, physical);
 }
 
 TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors) {

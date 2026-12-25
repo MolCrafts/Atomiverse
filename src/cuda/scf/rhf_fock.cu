@@ -182,9 +182,10 @@ nuclear_repulsion_pairs_kernel(double* __restrict__ v_nuc_out,
 // converged flag: callers zero G then add Hcore+G; skipping the write
 // yields F=Hcore and corrupts the public energy if the host loop still runs.
 template <bool Compensated = false>
-__global__ void build_G_kernel(prec_t* __restrict__ G,
-                               const prec_t* __restrict__ P,
-                               const prec_t* __restrict__ ERI, int n) {
+__global__ void
+build_G_kernel(prec_t* __restrict__ G, const prec_t* __restrict__ P,
+               const prec_t* __restrict__ ERI, int n,
+               const double* core = nullptr, double* low = nullptr) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     int total = n * n;
     const int n2 = n * n;
@@ -212,8 +213,42 @@ __global__ void build_G_kernel(prec_t* __restrict__ G,
                 }
             }
         }
-        G[ij] = val;
+        if constexpr (Compensated) {
+            // TwoSum retains the low part of h + G for the basis change.
+            const double sum = core[ij] + val;
+            const double v = sum - core[ij];
+            low[ij] = ((core[ij] - (sum - v)) + (val - v)) - correction;
+            G[ij] = sum;
+        } else {
+            G[ij] = val;
+        }
     }
+}
+
+// Carry the product and summation tails through both sides of X^T F X.
+// Diffuse Cartesian combinations can amplify a rounded AO entry twice.
+template <bool Left>
+__global__ void transform_fock(const double* x, const double* f,
+                               const double* low, double* out, double* tail,
+                               int n) {
+    const int ij = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ij >= n * n)
+        return;
+    const int i = ij % n, j = ij / n;
+    double sum = 0, error = 0;
+    for (int k = 0; k < n; ++k) {
+        const double a = x[Left ? k + i * n : k + j * n];
+        const int b = Left ? k + j * n : i + k * n;
+        const double product = a * f[b];
+        const double next = sum + product;
+        const double v = next - sum;
+        error += ((sum - (next - v)) + (product - v)) + fma(a, f[b], -product)
+                 + a * low[b];
+        sum = next;
+    }
+    out[ij] = sum + error;
+    if constexpr (!Left)
+        tail[ij] = (sum - out[ij]) + error;
 }
 
 void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
@@ -786,12 +821,18 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
-    if (ragged_)
-        build_G_kernel<true>
-            <<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI, n);
-    else
-        build_G_kernel<<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI,
-                                                       n);
+    if (ragged_) {
+        // The setup T and V buffers are dead once Hcore is assembled.
+        build_G_kernel<true><<<blocks, threads, 0, stream>>>(
+            scf.work, scf.P, scf.ERI, n, scf.Hcore, d_T_);
+        transform_fock<false><<<blocks, threads, 0, stream>>>(
+            scf.X, scf.work, d_T_, d_temp_, d_V_, n);
+        transform_fock<true><<<blocks, threads, 0, stream>>>(
+            scf.X, d_temp_, d_V_, scf.F_prime, nullptr, n);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
+    build_G_kernel<<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI, n);
 
     cudaMemcpyAsync(scf.H, scf.Hcore, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
