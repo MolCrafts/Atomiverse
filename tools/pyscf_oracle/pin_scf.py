@@ -77,6 +77,7 @@ O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
 H  0.000000 -0.757200 -0.469200
 """,
+        "he": "He 0 0 0",
         "h2": """
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.740000
@@ -206,9 +207,10 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "method",
-        choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
+        choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "fci", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
+    p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
     p.add_argument("--charge", type=int, default=0)
@@ -1474,6 +1476,56 @@ def main() -> int:
         out["ea0_ha"] = float(e_adc[0])
         out["ea0_ev"] = float(e_adc[0]) * _HA_TO_EV
         out["spec_factor"] = [float(x) for x in p_spec]
+    elif m == "fci":
+        from math import comb
+
+        import numpy as np
+        from pyscf import ao2mo
+        from pyscf.fci import direct_spin1
+
+        if args.spin or not mf.converged:
+            raise ValueError("FCI requires a converged closed-shell RHF reference")
+        coeff = mf.mo_coeff
+        norb = coeff.shape[1]
+        sector = mol.nelec
+        shape = tuple(comb(norb, n) for n in sector)
+        if norb > 14 or shape[0] * shape[1] > 2000:
+            raise ValueError("FCI pin exceeds 14 orbitals or 2000 determinants")
+        h1 = coeff.T @ mf.get_hcore() @ coeff
+        eri = ao2mo.kernel(mol, coeff)
+        solver = direct_spin1.FCISolver(mol)
+        solver.conv_tol = 1e-12
+        solver.conv_tol_residual = 1e-11
+        solver.davidson_only = args.davidson
+        solver.pspace_size = 0 if args.davidson else shape[0] * shape[1]
+        nuclear = mol.energy_nuc()
+        total, ci = solver.kernel(h1, eri, norb, sector, ecore=nuclear)
+        if not solver.converged or ci.shape != shape:
+            raise RuntimeError("FCI failed to converge in the complete sector")
+        packed = direct_spin1.absorb_h1e(h1, eri, norb, sector, 0.5)
+        hc = direct_spin1.contract_2e(packed, ci, norb, sector)
+        norm = np.linalg.norm(ci)
+        residual = np.linalg.norm(hc - (total - nuclear) * ci) / norm
+        traces = [float(dm.trace()) for dm in direct_spin1.make_rdm1s(ci, norb, sector)]
+        if not (
+            residual <= 1e-10
+            and abs(norm - 1) <= 1e-10
+            and np.allclose(traces, sector, atol=1e-10, rtol=0)
+        ):
+            raise RuntimeError(f"Invalid CI state: {norm=}, {residual=}, {traces=}")
+        out.update(
+            norb=norb,
+            sector=sector,
+            shape=ci.shape,
+            dimension=ci.size,
+            norm=float(norm),
+            spin_traces=traces,
+            residual_ha=float(residual),
+            fci_converged=bool(solver.converged),
+            davidson=args.davidson,
+            e_fci_ha=float(total),
+            e_corr_ha=float(total - e),
+        )
     elif m == "casci":
         # Closed-shell CASCI on the RHF reference (PySCF mcscf.CASCI).
         from pyscf import mcscf

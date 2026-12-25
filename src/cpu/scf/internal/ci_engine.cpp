@@ -170,10 +170,11 @@ double ci_element(std::uint64_t a_i, std::uint64_t b_i, std::uint64_t a_j,
     return 0.0; // Case D (differ by >= 3 spin-orbitals)
 }
 
-CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
-                          const xt::xtensor<double, 4>& g, double v_shift,
-                          int n_alpha, int n_beta) {
-    const int n_mo = static_cast<int>(h.shape(0));
+long long ci_dimension(int n_mo, int n_alpha, int n_beta) {
+    if (n_mo <= 0 || n_alpha < 0 || n_alpha > n_mo || n_beta < 0
+        || n_beta > n_mo)
+        throw std::invalid_argument(
+            "CI: invalid orbital or spin population count");
     if (n_mo > 14) {
         throw std::invalid_argument("dense_ci_solve: ncas="
                                     + std::to_string(n_mo)
@@ -185,43 +186,74 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
                                     + std::to_string(n_det)
                                     + " exceeds the TINY cap (N_det <= 2000)");
     }
+    return n_det;
+}
+
+xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
+                                 const std::vector<std::uint64_t>& betas,
+                                 const xt::xtensor<double, 2>& h,
+                                 const xt::xtensor<double, 4>& g,
+                                 double v_shift) {
+    const auto nb = betas.size();
+    const auto nd = alphas.size() * nb;
+    auto matrix = xt::xtensor<double, 2>::from_shape({nd, nd});
+    for (std::size_t i = 0; i < nd; ++i) {
+        for (std::size_t j = i; j < nd; ++j) {
+            const double value =
+                ci_element(alphas[i / nb], betas[i % nb], alphas[j / nb],
+                           betas[j % nb], h, g, v_shift);
+            matrix(i, j) = matrix(j, i) = value;
+        }
+    }
+    return matrix;
+}
+
+CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
+                          const xt::xtensor<double, 4>& g, double v_shift,
+                          int n_alpha, int n_beta, CiDiagnostics* diagnostics) {
+    const int n_mo = static_cast<int>(h.shape(0));
+    const auto expected = ci_dimension(n_mo, n_alpha, n_beta);
     CiSolution sol;
     sol.alphas = enumerate_strings(n_mo, n_alpha);
-    sol.betas = enumerate_strings(n_mo, n_beta);
+    sol.betas =
+        n_alpha == n_beta ? sol.alphas : enumerate_strings(n_mo, n_beta);
     const std::size_t n_a = sol.alphas.size();
     const std::size_t n_b = sol.betas.size();
     const std::size_t nd = n_a * n_b;
+    if (nd != static_cast<std::size_t>(expected))
+        throw std::logic_error("CI: incomplete determinant sector");
     sol.c = xt::zeros<double>({nd});
 
+    const auto hci = ci_matrix(sol.alphas, sol.betas, h, g, v_shift);
     if (nd == 1) {
-        sol.energy =
-            diagonal_element(sol.alphas[0], sol.betas[0], h, g, v_shift);
-        sol.c(0) = 1.0;
-        return sol;
+        sol.energy = hci(0, 0);
+        sol.c(0) = 1;
+    } else {
+        auto [w, U] = xt::linalg::eigh(hci);
+        sol.energy = w(0);
+        for (std::size_t i = 0; i < nd; ++i)
+            sol.c(i) = U(i, 0);
     }
-
-    xt::xtensor<double, 2> hci = xt::zeros<double>({nd, nd});
-    for (std::size_t ia = 0; ia < n_a; ++ia) {
-        for (std::size_t ib = 0; ib < n_b; ++ib) {
-            const std::size_t idx_i = ia * n_b + ib;
-            for (std::size_t ja = 0; ja < n_a; ++ja) {
-                for (std::size_t jb = 0; jb < n_b; ++jb) {
-                    const std::size_t idx_j = ja * n_b + jb;
-                    if (idx_j < idx_i)
-                        continue;
-                    const double e = ci_element(sol.alphas[ia], sol.betas[ib],
-                                                sol.alphas[ja], sol.betas[jb],
-                                                h, g, v_shift);
-                    hci(idx_i, idx_j) = e;
-                    hci(idx_j, idx_i) = e;
-                }
-            }
+    if (diagnostics) {
+        const auto hc = xt::linalg::dot(hci, sol.c);
+        double norm2 = 0, residual2 = 0, alpha = 0, beta = 0;
+        for (std::size_t i = 0; i < nd; ++i) {
+            const int a = __builtin_popcountll(sol.alphas[i / n_b]);
+            const int b = __builtin_popcountll(sol.betas[i % n_b]);
+            if (a != n_alpha || b != n_beta)
+                throw std::logic_error("CI: invalid determinant population");
+            const double weight = sol.c(i) * sol.c(i);
+            const double r = hc(i) - sol.energy * sol.c(i);
+            norm2 += weight;
+            residual2 += r * r;
+            alpha += weight * a;
+            beta += weight * b;
         }
+        if (!(std::abs(norm2 - 1) <= 1e-10))
+            throw std::runtime_error("CI: ground state is not normalized");
+        *diagnostics = {std::sqrt(residual2 / norm2), alpha / norm2,
+                        beta / norm2};
     }
-    auto [w, U] = xt::linalg::eigh(hci);
-    sol.energy = w(0);
-    for (std::size_t i = 0; i < nd; ++i)
-        sol.c(i) = U(i, 0);
     return sol;
 }
 

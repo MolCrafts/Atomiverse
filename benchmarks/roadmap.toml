@@ -47,6 +47,16 @@ cuda = "not_implemented"
 reason = "The independent CPU oracle combines PySCF orbitals and integrals with the spatial MP3 diagram sum."
 
 [[capabilities]]
+id = "post-hf.fci.energy"
+chapter = "post-hf.md"
+label = "Closed-shell full CI energy"
+scope = "All-electron, full spatial RHF basis with up to 14 orbitals and 2000 determinants. Total and correlation energies for He, H2, water and its dication in Cartesian STO-3G."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The public CPU FCI replay in regressions/scf/multireference matches PySCF 2.15.1 within 1e-6 Ha. No live benchmark row exists."
+
+[[capabilities]]
 id = "hf.rhf.energy"
 chapter = "hartree-fock.md"
 label = "RHF molecular energy"

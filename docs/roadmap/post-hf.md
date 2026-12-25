@@ -30,7 +30,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| FCI (determinant-driven) | ✓ | ○ | Dense matrix; cap `n_mo > 14` or `N_det > 2000` — oracle tool, not production |
+| FCI (determinant-driven) | ✓ | ○ | `cpu::scf::FCI<RHF>{mf}.run(frame)` uses all orbitals and electrons up to 14 spatial orbitals and 2,000 determinants. PySCF checks in `regressions/scf/multireference/REFERENCE.md` cover He, H₂, H₂O and H₂O²⁺ in Cartesian STO-3G. |
 | Selected / heat-bath CI | ○ | ○ | |
 
 CIS excitation energies live under
