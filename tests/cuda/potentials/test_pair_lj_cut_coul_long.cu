@@ -305,6 +305,34 @@ TEST(PairLJCutCoulLong, SetForceSwitchMatchesCpuAndPreservesUnitWeightBonds) {
     }
 }
 
+TEST(PairLJCutCoulLong,
+     SetForceSwitchSeparatesTypedChainTiersFromOrdinaryPair) {
+    // Only the end-to-end pair uses the switched cross row. The 1-4
+    // separation also tests both sides of the type-dependent cutoff.
+    const std::vector<LJTypeCoeff> rows{
+        {0, 0, 1, 1, 3}, {1, 1, 2, 1, 3}, {0, 1, 4, 0.875, 5}};
+    auto chain = [] { return line({0, 1, 0, 1, 1}, {4, 5, 6, 7, 8}, true); };
+    const auto c = run_cpu(chain(),
+                           cpu::PairLJCutCoulLong(rows, kAlpha, 3)
+                               .set_special_bonds(0.25, 0.5, 0.75, 1, 1, 1)
+                               .set_force_switch(2),
+                           cpu::KSpaceEwald(kAlpha, 1e-6));
+    const auto g = run_cuda(chain(),
+                            cuda::PairLJCutCoulLong(rows, kAlpha, 3)
+                                .set_special_bonds(0.25, 0.5, 0.75, 1, 1, 1)
+                                .set_force_switch(2),
+                            cuda::KSpaceEwald(kAlpha, 1e-6));
+    EXPECT_NEAR(g.meta.get(kEnergy), c.meta.get(kEnergy),
+                pair_tolerance(c.meta.get(kEnergy)));
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_EQ(g.span(kAtom_tag)[i], c.span(kAtom_tag)[i]);
+        EXPECT_NEAR(g.span(kAtom_fx)[i], c.span(kAtom_fx)[i],
+                    pair_tolerance(c.span(kAtom_fx)[i]));
+    }
+    EXPECT_NEAR(g.meta.get(kStress)[0], c.meta.get(kStress)[0],
+                pair_tolerance(c.meta.get(kStress)[0]));
+}
+
 #ifdef ATV_HAS_KSPACE
 // The fused LJ + real-space Coulomb style with a tail, under PPPM.
 TEST(PairLJCutCoulLong, LaunchReportsEnergyAndTailInPairTermLikeCpuUnderPppm) {

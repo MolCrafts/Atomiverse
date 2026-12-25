@@ -422,6 +422,14 @@ TEST(PairLJCutCoulLong, SetForceSwitchUsesResolvedCutoffs) {
                           -0.03885280424984718, 2.5);
 }
 
+TEST(PairLJCutCoulLong, SetForceSwitchIgnoresInactiveShortCutoffs) {
+    const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 0, 1, 1}};
+    const auto got = coul_long(pot_test::typed_dimer(0, 0, 2.5),
+                               typed_coul_long(rows).set_force_switch(2));
+    pot_test::expect_pair(got, -0.004931990878440313, -0.03034313868079458,
+                          2.5);
+}
+
 TEST(PairLJCutCoulLong, SetForceSwitchLeavesOtherTermsIndependent) {
     // Inactive LJ row with a shorter cutoff than the switch. Compare the
     // same charged dimer with and without a longer-ranged attraction.
@@ -477,6 +485,7 @@ TEST(PairLJCutCoulLong,
 TEST(PairLJCutCoulLong, SetForceSwitchRejectsNegativeRadius) {
     cpu::PairLJCutCoulLong pair{diagonal_rows(), kAlpha, kCutoff};
     EXPECT_THROW(pair.set_force_switch(-1.0), std::invalid_argument);
+    EXPECT_THROW(pair.set_force_switch(INFINITY), std::invalid_argument);
     EXPECT_THROW(pair.set_force_switch(std::nan("")), std::invalid_argument);
 }
 

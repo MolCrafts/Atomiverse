@@ -66,10 +66,51 @@ including those with unit weights, use the sparse unswitched pass. Setup
 stores three extra scalars per type pair. Each tile pair and each listed
 pair takes constant additional work.
 
-For the FP64 relative comparison run the dimer client with arguments
+For the first 14 rows run the dimer client with arguments
 `2 256` on both backends. The second argument sets the interacting ε.
 Multiply the last 13 pin columns by 256 because both U and H are linear
 in ε. This keeps even the smallest nonzero force component above 0.0006,
 so a fixed-point quantum (2.42 × 10⁻¹³) is below 10⁻⁹ of its magnitude.
 Use 10⁻⁹ relative for CUDA against CPU, exact zeros, and the same 10⁻⁸
 analytic and LAMMPS bounds as above.
+
+## Boundary stencils
+
+The first 14 rows retain the original spacing h = 1/16 and ε = 256.
+Run rows 15–30 with arguments `2 4096` for h = 1/32 and 1/64. Scale
+the corresponding unit pins by 4096. The smallest projected nonzero force
+then exceeds 0.00066. Apply the same component bounds before differencing.
+
+For each cutoff, recover F as three times tag 1's x force and divide
+both E and F by the run's ε. At a = s and R, compare the two quotients
+(g(a ± h) − g(a))/(±h) for g = F and E against the same quotients of
+the rational values from `analytic.switched`. As h halves, the errors
+relative to the limiting slopes must decrease on each side (the exterior
+at R stays exactly zero). At s the limits are F′(s) = −624/s¹⁴ + 168/s⁸
+and E′(s) = −F(s). At R both are zero. This checks the integral and
+separates stencil truncation from component error.
+
+GROMACS v2025.2 computes the two inverse-power corrections in
+`src/gromacs/mdtypes/interaction_const.cpp` (`force_switch_constants`)
+and applies them in `src/gromacs/nbnxm/simd_lennardjones_functions.h`
+(`addLJForceSwitch`, `ljForceSwitchPotential`).
+
+## Typed chain
+
+[analytic_tiers.txt](analytic_tiers.txt) is CPython 3.12.16 stdout from
+`python3 -B analytic_tiers.py`. Pipe its first three columns into
+`./client tiers` on each backend. They give the LJ weights for graph
+distances 1, 2 and 3. Compare the remaining 22 columns (energy, five xyz
+forces in tag order and six virials) with the same relative bounds and
+exact zeros. As a negative control, replace the middle row's third weight
+with zero and compare against the unchanged pin.
+
+The [deck](analytic_tiers.py) places five neutral sites of types 0,1,0,1,1
+at intervals of 9/8 along x. Consecutive tags are bonded. With σ = 1,
+the diagonal ε values are 64 and 128 at R = 3. Both orders of the
+explicit unlike row use ε = 256 and R = 5. Of the two pairs three bonds
+apart, only tags 0 and 3 are inside their cutoff. For listed pairs inside
+R, multiply unshifted U and F by ε and the tier weight. Only tags 0 and 4
+use the Hermite integral at s = 2. Sum pair energies, add the signed
+force to the higher tag and its negative to the lower tag, and sum rF
+for xx. Zero listed weights isolate the ordinary term.
