@@ -37,6 +37,10 @@ def compare(record, ref, context, tolerance):
 def moments(raw, name):
     # Pool seeds, tags and Cartesian components separately at each checkpoint.
     force, velocity = raw.transpose(3, 0, 2, 1, 4).reshape(2, 2, 4, -1)
+    for schedule in raw:
+        draws = schedule[:, :, 0].reshape(-1, 12288)
+        if len(np.unique(draws, axis=0)) != len(draws):
+            raise ValueError((name, "repeated force sample"))
     steps = np.array(RAMP)[:, None]
     noise = force + velocity - np.where(steps, 0.002 * force, 0)
     z = noise / np.sqrt(2 * (1 + steps / 6) / 0.004)
@@ -54,15 +58,25 @@ def moments(raw, name):
             raise ValueError((name, values, limit))
     print(
         json.dumps(
-            dict(
-                engine=name,
-                mean=mean.tolist(),
-                second=second.tolist(),
-                correlation=corr.tolist(),
-            )
+            {
+                "engine": name,
+                "mean": mean.tolist(),
+                "second": second.tolist(),
+                "correlation": corr.tolist(),
+            }
         )
     )
     return np.stack((mean, second))
+
+
+def ramp_sample(records, step):
+    record = next(records)
+    if record["step"] != step:
+        raise ValueError(("unexpected ramp step", record["step"], step))
+    for key in ("x", "v", "f"):
+        if len(record[key]) != 12288 or not np.isfinite(record[key]).all():
+            raise ValueError((step, key, "invalid ramp sample"))
+    return record
 
 
 def check(path, pins, oracle, cpu=None):
@@ -86,19 +100,17 @@ def check(path, pins, oracle, cpu=None):
             compare(next(records), record, context, 1e-9)
             for ref in saved[-3:]:
                 compare(next(records), ref, context, 1e-9)
-        print(json.dumps(dict(engine=path.name, lammps_max=external, cpu_max=parity)))
+        print(
+            json.dumps({"engine": path.name, "lammps_max": external, "cpu_max": parity})
+        )
         raw = np.empty((2, 8, 4, 2, 12288))
         for i, seed in product(range(2), range(8)):
             for j, step in enumerate(RAMP):
-                record = next(records)
-                if record["step"] != step or not np.isfinite(record["x"]).all():
-                    raise ValueError((i, seed, step))
+                record = ramp_sample(records, step)
                 raw[i, seed, j] = record["f"], record["v"]
-            compare(next(records), record, (i, seed), 1e-9)
+            compare(ramp_sample(records, 12), record, (i, seed), 1e-9)
             for step in (3, 7, 12):
-                chunk = next(records)
-                if chunk["step"] != step:
-                    raise ValueError((i, seed, step))
+                chunk = ramp_sample(records, step)
             compare(chunk, record, (i, seed), 1e-9)
         if next(records, None) is not None:
             raise ValueError("extra samples")

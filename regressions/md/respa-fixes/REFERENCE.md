@@ -61,3 +61,11 @@ Normalize F + v* by sqrt(2 T/dt), where v* = v − dt F/2 except at setup (v).
 For M components require mean and adjacent correlation within 5/sqrt(M)
 of zero and second moment within 5 sqrt(2/M) of one. Compare independent
 engine moments with these bounds multiplied by sqrt(2).
+
+## Placement control
+
+In a private build, overriding only the resolved force level of
+`fix_langevin` to level zero (innermost) left the no-fix and field-only
+checks intact. For schedule [4] with drag alone the first production step
+failed on the first atom's x coordinate (6.00054472 Å versus the LAMMPS
+pin 6.000544961607421 Å). The normal client uses the schedule unchanged.
