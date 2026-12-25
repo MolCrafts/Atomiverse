@@ -1,0 +1,411 @@
+#include "atomiverse/core/path/internal/dimer.h"
+#include "atomiverse/cuda/component/zero.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/path/dimer.cuh"
+#include <cub/device/device_reduce.cuh>
+
+namespace ATV::cuda::path {
+namespace {
+using namespace ATV::path::internal;
+using Handle = cudaGraphConditionalHandle;
+using Phase = ATV::evaluate::Phase;
+
+struct State {
+    DimerAngles rotation;
+    double dot, angle, scale, force;
+    int rotations, iterations;
+    bool converged, failed;
+    long long step;
+    SystemScalars physical;
+};
+
+__global__ void planar(Frame f, int n, double kx, double ky) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    auto a = f.atoms;
+    double x = load_position(a.x, a.x_corr, i),
+           y = load_position(a.y, a.y_corr, i);
+    store_force(a.fx, i, -kx * x, f.force_fault);
+    store_force(a.fy, i, ky * y, f.force_fault);
+    atomicAdd(&f.scalars->energy, .5 * (kx * x * x - ky * y * y));
+}
+
+__global__ void check_result(Frame f, State* s) {
+    if (!forces_consumable(f.force_fault, f.atoms.tag, s->iterations)
+        || !isfinite(f.scalars->energy))
+        s->failed = true;
+}
+
+// All search arrays use three contiguous planes in original Frame row order.
+// The neighbor hierarchy sorts its private cluster slots only.
+__global__ void midpoint(Frame f, int n, double* r, double* force,
+                         fixed_t* packed, State* s, bool save) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    if (!i) {
+        if (save)
+            s->physical = *f.scalars;
+        else
+            *f.scalars = s->physical;
+    }
+    auto a = f.atoms;
+    pos_t* x[] = {a.x, a.y, a.z};
+    pos_t* corr[] = {a.x_corr, a.y_corr, a.z_corr};
+    fixed_t* words[] = {a.fx, a.fy, a.fz};
+    for (int k = 0; k < 3; ++k) {
+        int j = k * n + i;
+        if (save) {
+            r[j] = load_position(x[k], corr[k], i);
+            packed[j] = words[k][i];
+            force[j] = decode_force<double>(packed[j]);
+        } else {
+            store_position(x[k], corr[k], i, r[j]);
+            words[k][i] = packed[j];
+        }
+    }
+}
+__global__ void displace(Frame f, int n, const double* r, const double* v,
+                         double amount, const State* s) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    auto a = f.atoms;
+    const double scale = s->failed ? 0 : (amount == 0 ? s->scale : amount);
+    store_position(a.x, a.x_corr, i, r[i] + scale * v[i]);
+    store_position(a.y, a.y_corr, i, r[n + i] + scale * v[n + i]);
+    store_position(a.z, a.z_corr, i, r[2 * n + i] + scale * v[2 * n + i]);
+}
+__global__ void difference(Frame f, int n, double* d, bool plus) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    fixed_t* words[] = {f.atoms.fx, f.atoms.fy, f.atoms.fz};
+    for (int k = 0; k < 3; ++k) {
+        int j = k * n + i;
+        double value = decode_force<double>(words[k][i]);
+        d[j] = plus ? value : d[j] - value;
+    }
+}
+__global__ void product(int size, const double* a, const double* b,
+                        double* out) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < size)
+        out[j] = a[j] * b[j];
+}
+__global__ void project(int size, const double* input, const double* mode,
+                        double* out, const State* s, double factor) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < size)
+        out[j] = input[j] - factor * s->dot * mode[j];
+}
+__global__ void rotate(int size, const double* mode, const double* p,
+                       double* out, const State* s) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < size)
+        out[j] = cos(s->angle) * mode[j]
+                 + sin(s->angle) / s->rotation.residual * p[j];
+}
+__global__ void normalize(int size, double* mode, const State* s) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < size)
+        mode[j] /= sqrt(s->dot);
+}
+__global__ void reset(State* s, Handle inner) {
+    s->rotations = 0;
+    cudaGraphSetConditional(inner, !s->failed);
+}
+__global__ void curvature(State* s, double delta, bool trial) {
+    double c = -s->dot / (2 * delta);
+    if (trial)
+        s->angle = s->rotation.minimum_angle(s->angle, c);
+    else
+        s->rotation.curvature = c;
+    if (!isfinite(c) || (trial && !isfinite(s->angle)))
+        s->failed = true;
+}
+__global__ void decide_rotation(State* s, double delta, double tol, int cap,
+                                Handle inner, Handle trial) {
+    auto& r = s->rotation;
+    r.residual = sqrt(s->dot);
+    r.derivative = -r.residual / delta;
+    if (!isfinite(r.derivative))
+        s->failed = true;
+    s->angle = r.trial_angle();
+    bool again =
+        !s->failed && s->rotations < cap && r.residual >= tol && s->angle != 0;
+    if (again)
+        ++s->rotations;
+    cudaGraphSetConditional(trial, again);
+    cudaGraphSetConditional(inner, again);
+}
+__global__ void decide_translation(State* s, double dR, double f_tol,
+                                   double rot_tol, int cap, Handle outer,
+                                   Handle move) {
+    s->force = sqrt(s->dot);
+    if (!isfinite(s->force))
+        s->failed = true;
+    s->converged = s->rotation.at_saddle(s->force, f_tol, rot_tol);
+    ++s->iterations;
+    bool search = !s->failed && !s->converged;
+    bool translate = search && s->force > 0;
+    if (translate)
+        s->scale = translation(dR, s->force) / s->force;
+    cudaGraphSetConditional(move, translate);
+    cudaGraphSetConditional(outer, search && s->iterations < cap);
+}
+
+struct Search {
+    Backend& backend;
+    cudaStream_t stream, side{};
+    const long long* previous_step;
+    cudaGraph_t graph{};
+    cudaGraphExec_t exec{};
+    State* s{};
+    double* arrays{};
+    fixed_t* packed{};
+    void* temp{};
+    size_t bytes{};
+    bool capturing = false;
+
+    explicit Search(Backend& b)
+        : backend(b), stream(static_cast<cudaStream_t>(b.context().stream)),
+          previous_step(b.context().device_step) {}
+    ~Search() {
+        if (capturing) {
+            cudaGraph_t discard{};
+            cudaStreamEndCapture(stream, &discard);
+        }
+        backend.context().device_step = previous_step;
+        if (exec)
+            cudaGraphExecDestroy(exec);
+        if (graph)
+            cudaGraphDestroy(graph);
+        if (side)
+            cudaStreamDestroy(side);
+        cudaFree(temp);
+        cudaFree(packed);
+        cudaFree(arrays);
+        cudaFree(s);
+    }
+    void begin(cudaGraph_t body, cudaGraphNode_t* dep = nullptr) {
+        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+            stream, body, dep, nullptr, dep ? 1 : 0,
+            cudaStreamCaptureModeThreadLocal));
+        capturing = true;
+    }
+    void end() {
+        cudaGraph_t captured{};
+        capturing = false;
+        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+    }
+    cudaGraph_t loop(cudaGraph_t parent, Handle handle, cudaGraphNode_t& node,
+                     std::span<cudaGraphNode_t> deps = {}) {
+        cudaGraphNodeParams p{};
+        p.type = cudaGraphNodeTypeConditional;
+        p.conditional.type = cudaGraphCondTypeWhile;
+        p.conditional.handle = handle;
+        p.conditional.size = 1;
+        ATV_CUDA_CHECK(cudaGraphAddNode(&node, parent, deps.data(), nullptr,
+                                        deps.size(), &p));
+        return p.conditional.phGraph_out[0];
+    }
+    State run(const Dimer& d, int cap, double kx, double ky) {
+        Frame& f = backend.frame();
+        const int n = f.n_atoms(), size = 3 * n;
+        const int atoms = (n + 255) / 256, blocks = (size + 255) / 256;
+        ATV_CUDA_CHECK(device_malloc(&s, sizeof(State)));
+        ATV_CUDA_CHECK(device_malloc(&arrays, 7ULL * size * sizeof(double)));
+        ATV_CUDA_CHECK(device_malloc(&packed, size * sizeof(fixed_t)));
+        double *r = arrays, *force = r + size, *mode = force + size,
+               *p = mode + size, *trial = p + size, *work = trial + size,
+               *terms = work + size;
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, terms, &s->dot,
+                                              size, stream));
+        ATV_CUDA_CHECK(device_malloc(&temp, bytes));
+        ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
+        std::vector<double> host(size), planes(size);
+        initial_mode(host, n, d.seed, kx != 0);
+        for (int j = 0; j < size; ++j)
+            planes[(j % 3) * n + j / 3] = host[j];
+        ATV_CUDA_CHECK(cudaMemcpyAsync(mode, planes.data(),
+                                       size * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemsetAsync(s, 0, sizeof(State), stream));
+        // No MD clock advance for any static evaluation, including probes.
+        auto& ctx = backend.context();
+        ctx.device_step = &s->step;
+        auto evaluate = [&](cudaStream_t lane) {
+            struct Restore {
+                Context& ctx;
+                void* stream;
+                ~Restore() { ctx.stream = stream; }
+            } restore{ctx, ctx.stream};
+            ctx.stream = lane;
+            backend.execute_phases(0, 0, slot_of(Phase::finalize));
+            if (kx)
+                planar<<<atoms, 256, 0, lane>>>(f, n, kx, ky);
+            check_result<<<1, 1, 0, lane>>>(f, s);
+        };
+        auto dot = [&](cudaStream_t lane, double* a, double* b) {
+            product<<<blocks, 256, 0, lane>>>(size, a, b, terms);
+            ATV_CUDA_CHECK(cub::DeviceReduce::Sum(temp, bytes, terms, &s->dot,
+                                                  size, lane));
+        };
+        auto endpoints = [&](cudaStream_t lane, double* direction,
+                             double* diff) {
+            for (int sign : {1, -1}) {
+                displace<<<atoms, 256, 0, lane>>>(f, n, r, direction,
+                                                  sign * d.delta, s);
+                evaluate(lane);
+                difference<<<atoms, 256, 0, lane>>>(f, n, diff, sign == 1);
+            }
+            dot(lane, diff, direction);
+        };
+        auto turn = [&](cudaStream_t lane, double* out) {
+            rotate<<<blocks, 256, 0, lane>>>(size, mode, p, out, s);
+            dot(lane, out, out);
+            normalize<<<blocks, 256, 0, lane>>>(size, out, s);
+        };
+        // The setup evaluation warms the list and supplies the first midpoint.
+        evaluate(stream);
+        for (auto* component : d.plan().components())
+            if (!component->graph_capturable())
+                throw std::invalid_argument("Dimer: not graph capturable: "
+                                            + component->name());
+        ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
+        Handle outer, inner;
+        cudaGraphNode_t outer_node, inner_node;
+        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+            &outer, graph, 1, cudaGraphCondAssignDefault));
+        auto body = loop(graph, outer, outer_node);
+        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+            &inner, body, 0, cudaGraphCondAssignDefault));
+        begin(body);
+        midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, true);
+        reset<<<1, 1, 0, stream>>>(s, inner);
+        cudaStreamCaptureStatus status;
+        const cudaGraphNode_t* tails = nullptr;
+        size_t count = 0;
+        ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
+            stream, &status, nullptr, nullptr, &tails, nullptr, &count));
+        std::vector<cudaGraphNode_t> deps(tails, tails + count);
+        end();
+        begin(loop(body, inner, inner_node, deps));
+        endpoints(stream, mode, p);
+        curvature<<<1, 1, 0, stream>>>(s, d.delta, false);
+        project<<<blocks, 256, 0, stream>>>(size, p, mode, p, s, 1);
+        dot(stream, p, p);
+        graph_capture::splice_if(
+            stream, side,
+            [&](Handle gate) {
+                decide_rotation<<<1, 1, 0, stream>>>(
+                    s, d.delta, d.rot_tol, d.max_rotations, inner, gate);
+            },
+            [&](cudaStream_t lane) {
+                turn(lane, trial);
+                endpoints(lane, trial, work);
+                curvature<<<1, 1, 0, lane>>>(s, d.delta, true);
+                turn(lane, mode);
+            });
+        end();
+        begin(body, &inner_node);
+        midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, false);
+        dot(stream, force, mode);
+        project<<<blocks, 256, 0, stream>>>(size, force, mode, work, s, 2);
+        dot(stream, work, work);
+        graph_capture::splice_if(
+            stream, side,
+            [&](Handle gate) {
+                decide_translation<<<1, 1, 0, stream>>>(
+                    s, d.dR, d.f_tol, d.rot_tol, cap, outer, gate);
+            },
+            [&](cudaStream_t lane) {
+                displace<<<atoms, 256, 0, lane>>>(f, n, r, work, 0, s);
+                evaluate(lane);
+            });
+        end();
+        ATV_CUDA_CHECK(cudaGetLastError());
+        ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+        ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+        // Reflection is orthogonal. The physical norm also covers the final
+        // translated point when the budget runs out before another rotation.
+        midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, true);
+        dot(stream, force, force);
+        State result{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, s, sizeof(State),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        return result;
+    }
+};
+} // namespace
+
+Dimer::Dimer(double separation, double step, int rotations, double rotation_tol,
+             double force_tol, std::uint64_t initial_seed)
+    : delta(separation), dR(step), max_rotations(rotations),
+      rot_tol(rotation_tol), f_tol(force_tol), seed(initial_seed) {
+    validate_search(delta, dR, rot_tol, f_tol, max_rotations);
+    on(Phase::prepare).add(ZeroForces{}, -1000);
+    on(Phase::prepare).add(ZeroEnergy{}, -999);
+    on(Phase::prepare).add(ZeroStress{}, -998);
+}
+void Dimer::use_inverted_harmonic(double kx, double ky) {
+    if (!(kx > 0 && ky > 0 && std::isfinite(kx) && std::isfinite(ky)))
+        throw std::invalid_argument(
+            "Dimer: expected finite positive spring constants");
+    kx_ = kx;
+    ky_ = ky;
+}
+void Dimer::validate_components() const {
+    auto scan = scan_pending_infra_();
+    if (kx_ && scan.has_force)
+        throw std::invalid_argument(
+            "Dimer: choose either planar or mounted forces");
+    if (!kx_)
+        require_force();
+    throw_if_missing_neighbor_list_(scan, "cuda::path::Dimer",
+                                    "Use set_neighbor.");
+}
+int Dimer::run(cpu::Frame& frame, int max_iter) {
+    converged_ = false;
+    validate_search(delta, dR, rot_tol, f_tol, max_rotations);
+    if (max_iter < 1 || frame.nlocal() < 1
+        || frame.nlocal() > (INT_MAX - 255) / 3)
+        throw std::invalid_argument(
+            "Dimer: invalid atom count or iteration budget");
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        for (int i = 0; i < frame.nlocal(); ++i)
+            if (!std::isfinite(frame.span(key)[i]))
+                throw std::domain_error("Dimer: nonfinite position");
+    build();
+    for (auto& slot : plan().slots)
+        for (auto& op : slot.ops)
+            if (op.scheduling == Scheduling::deferrable
+                || slot.phase == slot_of(Phase::finalize) || op.frequency > 1)
+                throw std::invalid_argument(
+                    "Dimer: only synchronous force phases at every evaluation "
+                    "are supported");
+    try {
+        setup_pass(frame);
+        State result = Search(*backend_).run(*this, max_iter, kx_, ky_);
+        teardown_pass(frame);
+        if (result.failed || !std::isfinite(result.dot))
+            throw std::domain_error("Dimer: invalid device evaluation");
+        converged_ = result.converged;
+        force_ = std::sqrt(result.dot);
+        return result.iterations;
+    } catch (...) {
+        try {
+            backend_->shutdown();
+        } catch (...) {
+        }
+        built_plugins_.clear();
+        throw;
+    }
+}
+} // namespace ATV::cuda::path

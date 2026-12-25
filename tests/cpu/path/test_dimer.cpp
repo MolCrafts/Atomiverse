@@ -139,4 +139,23 @@ TEST(Dimer, RunRejectsNonfinitePositionOrForce) {
     f.span(kAtom_y)[0] = NAN;
     EXPECT_THROW(d.run(f, 1), std::domain_error);
 }
+TEST(Dimer, RunPreservesIdentityWhenEvaluatorReordersRows) {
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    f.span(kAtom_x)[0] = .1;
+    f.span(kAtom_x)[1] = .2;
+    Dimer d;
+    d.set_force_fn([](cpu::Frame& p) {
+        for (int i = 0; i < 2; ++i)
+            p.span(kAtom_fx)[i] = -p.span(kAtom_x)[i];
+        const TagInt reverse[]{2, 1};
+        ASSERT_TRUE(p.restore_import_order(reverse, 2));
+    });
+    d.run(f, 1);
+    EXPECT_EQ(f.span(kAtom_tag)[0], 1);
+    EXPECT_EQ(f.span(kAtom_tag)[1], 2);
+    for (int i = 0; i < 2; ++i)
+        EXPECT_EQ(f.span(kAtom_fx)[i], -f.span(kAtom_x)[i]);
+}
 } // namespace

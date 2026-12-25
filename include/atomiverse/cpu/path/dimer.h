@@ -61,7 +61,7 @@ class Dimer {
     double max_force() const { return f_mod_; }
 
   private:
-    void eval_force_(cpu::Frame& f);
+    void eval_force_(cpu::Frame& f, std::span<const TagInt> tags);
     void validate_() const;
     void end_force_difference_(const cpu::Frame& mid, cpu::Frame& end,
                                std::span<const double> mode,

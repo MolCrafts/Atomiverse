@@ -5,7 +5,6 @@
 #include <array>
 #include <cmath>
 #include <numeric>
-#include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -52,27 +51,6 @@ DimerRotation::DimerRotation(std::span<const double> mode,
         throw std::domain_error("Dimer: nonfinite rotation");
 }
 
-// Kästner & Sherwood, JCP 128, 014106 (2008), eqs. 5–8.
-// atan2 gives π/4 for zero curvature and a nonzero residual.
-double DimerRotation::trial_angle() const {
-    const double angle = 0.5 * std::atan2(-derivative, 2 * std::abs(curvature));
-    return 1 - std::cos(2 * angle) > 1e-14 ? angle : 0;
-}
-
-double DimerRotation::minimum_angle(double trial,
-                                    double trial_curvature) const {
-    const double b = 0.5 * derivative;
-    const double a = (curvature - trial_curvature + b * std::sin(2 * trial))
-                     / (1 - std::cos(2 * trial));
-    // Select the minimum of const + a cos(2φ) + b sin(2φ).
-    return 0.5 * std::atan2(-b, -a);
-}
-
-bool DimerRotation::at_saddle(double force, double f_tol,
-                              double rot_tol) const {
-    return force < f_tol && residual < rot_tol && curvature < 0;
-}
-
 void rotate_mode(std::span<double> result, std::span<const double> mode,
                  std::span<const double> perpendicular, double angle,
                  double residual) {
@@ -102,12 +80,8 @@ Dimer::Dimer(double delta_, double dR_, int max_rotations_, double rot_tol_,
 }
 
 void Dimer::validate_() const {
-    for (double value : {delta, dR, rot_tol, f_tol})
-        if (!(value > 0) || !std::isfinite(value))
-            throw std::invalid_argument(
-                "Dimer: steps and tolerances must be positive and finite");
-    if (max_rotations < 1)
-        throw std::invalid_argument("Dimer: max_rotations must be ≥ 1");
+    ATV::path::internal::validate_search(delta, dR, rot_tol, f_tol,
+                                         max_rotations);
 }
 
 void Dimer::set_force_fn(ForceFn fn) {
@@ -125,7 +99,7 @@ void Dimer::use_inverted_harmonic(double kx, double ky) {
     force_fn_ = nullptr;
 }
 
-void Dimer::eval_force_(Frame& f) {
+void Dimer::eval_force_(Frame& f, std::span<const TagInt> tags) {
     const auto r = positions(f);
     const auto force = forces(f);
     for (int axis = 0; axis < 3; ++axis) {
@@ -149,6 +123,10 @@ void Dimer::eval_force_(Frame& f) {
             throw std::runtime_error(
                 "Dimer: set_force_fn or use_inverted_harmonic before run");
         force_fn_(f);
+        if (f.nlocal() != static_cast<int>(tags.size())
+            || (!std::equal(tags.begin(), tags.end(), f.span(kAtom_tag).data())
+                && !f.restore_import_order(tags.data(), f.nlocal())))
+            throw std::domain_error("Dimer: evaluator changed atom identities");
     }
     if (!std::isfinite(f.meta.get(kEnergy)))
         throw std::domain_error("Dimer: nonfinite energy");
@@ -167,7 +145,8 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end,
         for (int axis = 0; axis < 3; ++axis)
             for (int i = 0; i < mid.nlocal(); ++i)
                 x[axis][i] = r[axis][i] + sign * delta * mode[3 * i + axis];
-        eval_force_(end);
+        eval_force_(end, {mid.span(kAtom_tag).data(),
+                          static_cast<std::size_t>(mid.nlocal())});
         auto force = forces(end);
         for (int axis = 0; axis < 3; ++axis)
             for (int i = 0; i < mid.nlocal(); ++i) {
@@ -187,16 +166,9 @@ int Dimer::run(Frame& frame, int max_iter) {
 
     std::vector<double> mode(3ULL * n), perpendicular(mode.size()),
         trial(mode.size()), work(mode.size());
-    if (use_test_pot_) {
-        for (int i = 0; i < n; ++i)
-            mode[3 * i + 1] = 1;
-    } else {
-        std::mt19937_64 rng(seed);
-        std::normal_distribution<double> gaussian;
-        for (auto& v : mode)
-            v = gaussian(rng);
-    }
-    normalize(mode);
+    ATV::path::internal::initial_mode(mode, n, seed, use_test_pot_);
+    const auto ids = frame.span(kAtom_tag);
+    const std::vector<TagInt> tags(ids.data(), ids.data() + n);
     const auto modified_force = [&] {
         const auto force = forces(frame);
         for (int axis = 0; axis < 3; ++axis)
@@ -205,7 +177,7 @@ int Dimer::run(Frame& frame, int max_iter) {
         return internal::reflect_force(work, mode);
     };
     Frame end = frame;
-    eval_force_(frame);
+    eval_force_(frame, tags);
     for (int it = 0; it < max_iter; ++it) {
         // Henkelman & Jónsson, JCP 111, 7010 (1999). Always measure
         // the accepted mode, including after the last allowed rotation.
@@ -233,12 +205,12 @@ int Dimer::run(Frame& frame, int max_iter) {
             return it + 1;
         if (f_mod_ == 0)
             continue;
-        const double step = f_mod_ < 1 ? std::min(dR, 0.5 * f_mod_) : dR;
+        const double step = ATV::path::internal::translation(dR, f_mod_);
         auto r = positions(frame);
         for (int axis = 0; axis < 3; ++axis)
             for (int i = 0; i < n; ++i)
                 r[axis][i] += step / f_mod_ * work[3 * i + axis];
-        eval_force_(frame);
+        eval_force_(frame, tags);
     }
     f_mod_ = modified_force();
     return max_iter;

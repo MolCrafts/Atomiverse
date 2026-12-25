@@ -1,21 +1,14 @@
 #pragma once
 
-#include <span>
+#include "atomiverse/core/path/internal/dimer.h"
 
 namespace ATV::cpu::path::internal {
 
 // Cartesian arrays are interleaved (x0,y0,z0,...). The residual is a force,
 // not a curvature derivative. Keep it in force units for the stopping test.
-struct DimerRotation {
-    double curvature;
-    double residual;
-    double derivative;
-
+struct DimerRotation : ATV::path::internal::DimerAngles {
     DimerRotation(std::span<const double> mode, std::span<double> difference,
                   double delta);
-    double trial_angle() const;
-    double minimum_angle(double trial, double trial_curvature) const;
-    bool at_saddle(double force, double f_tol, double rot_tol) const;
 };
 
 void rotate_mode(std::span<double> result, std::span<const double> mode,

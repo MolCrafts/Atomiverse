@@ -58,6 +58,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::path::Dimer
 
+::: ATV::cuda::path::Dimer
+
 ::: ATV::minimizer::kAtomFixed
 
 ::: ATV::cpu::minimizer::LBFGS
