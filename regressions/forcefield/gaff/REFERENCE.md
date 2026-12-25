@@ -195,3 +195,54 @@ Four atoms with orthogonal bond vectors (owner = atom 2):
 | 0.4             | 0          | \(0.4\,(\pi/2)^2\) | analytic |
 
 Tolerance: \(10^{-10}\) eV.
+
+## LAMMPS 22 Jul 2025 four-atom references
+
+The earlier GAFF2 record above retains its original LAMMPS revision.
+The [JSON lines archive](four_atom.jsonl) records a separate run with the
+LAMMPS Python library (version 20250722, one rank, MOLECULE and
+EXTRA-MOLECULE). Regenerate from the repository root with Python 3.11+
+and that library on the search path.
+
+~~~sh
+python -B tools/lammps_oracle/pin_four_atom.py > regressions/forcefield/gaff/four_atom.jsonl
+~~~
+
+Each line identifies the deck by `case` and reflection by `z`. At step zero
+the script reads `energy` (potential energy), `edihed` and `eimp` from
+LAMMPS thermo and gathers `forces` as Cartesian triples in atom tag order.
+Line 1 (`gaff_fourier_cvff`, `z=null`) uses the original `in.torsion` deck
+and data above through `run 0`, omitting `write_dump` to preserve the
+historical file. Its `units real` output in kcal/mol and kcal/mol/Å starts
+with `energy=36.70163232724917`, `edihed=36.49905496491296` and
+`eimp=0.2025773623362151`.
+
+Lines 2–6 and 7–11 use `tools/lammps_oracle/inputs/four_atom/in.four_atom`
+with \(z=+1\) and \(-1\) respectively. Tags 1 through 4 have positions
+\((1,2,3z),(0,0,0),(2,1,z),(3,3,-z)\) in Å. Each `units metal` deck
+has one ordered interaction and zero pair energy. Energies are in eV and
+forces in eV/Å. With angles in radians after conversion from input degrees,
+the LAMMPS `stable_22Jul2025` sources give the following forms.
+
+- [DihedralFourier::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/EXTRA-MOLECULE/dihedral_fourier.cpp#L69)
+  gives \(E=\sum_m K_m[1+\cos(n_m\phi-\delta_m)]\).
+  `fourier` combines \((K,n,\delta)=(4,1,37^\circ),(3,3,112^\circ)\).
+- [ImproperCvff::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/MOLECULE/improper_cvff.cpp#L56)
+  gives \(E=5[1+d\cos(3\phi)]\), with \(d=+1\) for `cvff_plus`
+  and \(-1\) for `cvff_minus`.
+- [ImproperHarmonic::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/MOLECULE/improper_harmonic.cpp#L58)
+  gives \(E=10(\theta-\theta_0)^2\) with \(\theta=\arccos(\cos\chi)\).
+  Atomiverse uses \(\chi=\operatorname{atan2}(\sin\phi,\cos\phi)\)
+  and the unwrapped displacement \(\Delta=\chi-\chi_0\). For
+  \(E=K\Delta^2\), the first and second derivatives with respect to
+  \(\chi\) are \(2K\Delta\) and \(2K\). For these ordered atoms,
+  \(\operatorname{sign}(\chi)=-z\). On each branch, setting
+  \(\theta_0=-z\chi_0\) gives \(10(\chi-\chi_0)^2\) and the same Cartesian
+  forces \(-\nabla E\). Thus `harmonic_25` uses LAMMPS inputs \(-25^\circ\)
+  and \(+25^\circ\) for a single signed target \(+25^\circ\).
+  `harmonic_0` uses zero for both reflections.
+
+For double precision, compare energy and each Cartesian force component
+to LAMMPS at \(10^{-8}\) relative tolerance. Compare CUDA against CPU
+at \(10^{-9}\) relative tolerance for energy, each force component and
+each virial component. Use \(10^{-10}\) absolute tolerance for exact zeros.

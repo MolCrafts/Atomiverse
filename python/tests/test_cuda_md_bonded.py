@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import math
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -37,7 +36,7 @@ _SKIN = 1.0  # [Å]
 _CHARGES = (0.25, -0.4, 0.3, -0.4, 0.25)  # neutral 5-site chain [e]
 
 
-def _chains() -> "molpy.Frame":
+def _chains() -> molpy.Frame:
     """12 five-site chains on a 3×2×2 grid, perturbed zigzag geometry (so
     every dihedral has a nonzero torque), small random velocities."""
     rng = np.random.default_rng(2026)
@@ -105,12 +104,12 @@ def _molecular_md(device: str, *, charmm: bool) -> MD:
     return sim
 
 
-def _by_tag(frame: "molpy.Frame") -> np.ndarray:
+def _by_tag(frame: molpy.Frame) -> np.ndarray:
     atoms = frame["atoms"]
-    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms.keys() else slice(None)
+    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms else slice(None)
 
 
-def _cols(frame: "molpy.Frame", keys) -> np.ndarray:
+def _cols(frame: molpy.Frame, keys) -> np.ndarray:
     a = frame["atoms"]
     return np.stack([np.asarray(a[k], dtype=np.float64) for k in keys], axis=1)[
         _by_tag(frame)
@@ -166,3 +165,65 @@ class TestCudaMolecularParity:
         sim = MD(device="cuda", units="metal")
         with pytest.raises(ValueError, match="cos\\^0..cos\\^4"):
             sim.set_evaluator(av.DihedralMultiHarmonic([[0.0] * 6]))
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
+@pytest.mark.parametrize("driver", ["Evaluate", "MD"])
+@pytest.mark.parametrize("style", ["charmm", "fourier", "cvff", "harmonic", "combined"])
+def test_torsion_registration(bonded_frame, device, driver, style):
+    """At the fixture's right angle, d(phi)/d(z0) = -1, so Fz0 = dV/dphi."""
+    half_pi = math.pi / 2
+    offset = half_pi - 0.3
+    # Each entry gives the evaluator, energy channel, energy and first derivative.
+    cases = {
+        "charmm": (av.DihedralCharmm([0.1], [1], [0.0]), "dihedral", 0.1, -0.1),
+        "fourier": (
+            av.DihedralFourier(
+                terms=[
+                    [
+                        av.TorsionTerm(K=0.25, n=1, delta=half_pi),
+                        av.TorsionTerm(K=0.125, n=3, delta=0.0),
+                    ],
+                    [],
+                ]
+            ),
+            "dihedral",
+            0.625,
+            0.375,
+        ),
+        "cvff": (av.ImproperCvff([0.2], [-1], [3]), "improper", 0.2, -0.6),
+        "harmonic": (
+            av.ImproperHarmonic([0.4], [0.3]),
+            "improper",
+            0.4 * offset**2,
+            0.8 * offset,
+        ),
+    }
+    sim = (
+        av.Evaluate(device=device, units="lj")
+        if driver == "Evaluate"
+        else MD(device=device, units="lj", dt=0.001)
+    )
+    energy = {"dihedral": 0.0, "improper": 0.0}
+    fz0 = 0.0
+    for potential, channel, value, derivative in (
+        cases.values() if style == "combined" else [cases[style]]
+    ):
+        sim.set_evaluator(potential)
+        energy[channel] += value
+        fz0 += derivative
+    if driver == "Evaluate":
+        sim.run(bonded_frame)
+    else:
+        sim.run(bonded_frame, 0)
+    assert float(bonded_frame.meta["energy"]) == pytest.approx(sum(energy.values()))
+    for channel, expected in energy.items():
+        assert float(bonded_frame.meta[f"energy_{channel}"]) == pytest.approx(expected)
+    assert _cols(bonded_frame, ("fz",))[0, 0] == pytest.approx(fz0)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
+def test_fourier_rejects_invalid_multiplicity(device):
+    sim = av.Evaluate(device=device, units="lj")
+    with pytest.raises(ValueError, match="multiplicity 7 at type 1"):
+        sim.set_evaluator(av.DihedralFourier([[], [av.TorsionTerm(0.25, 7, 0.0)]]))

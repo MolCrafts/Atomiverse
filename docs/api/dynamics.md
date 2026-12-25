@@ -43,6 +43,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::NoseHooverNH
 
+## Harmonic impropers
+
+::: ATV::cpu::ImproperHarmonic
+
+::: ATV::cuda::ImproperHarmonic
+
 ## Class2 coefficients
 
 ::: ATV::BondClass2Coeff

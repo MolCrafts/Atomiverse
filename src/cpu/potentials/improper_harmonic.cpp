@@ -2,14 +2,12 @@
 /// @brief CPU ImproperHarmonic — V = K(χ − χ₀)².
 
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
-#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/internal/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
-#include <string>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -21,17 +19,7 @@ namespace cpu {
 ImproperHarmonic::ImproperHarmonic(std::vector<double> K,
                                    std::vector<double> chi0)
     : K_(std::move(K)), chi0_(std::move(chi0)) {
-    if (K_.empty() || K_.size() != chi0_.size()) {
-        throw std::invalid_argument(
-            "ImproperHarmonic: K and chi0 must be non-empty and same size");
-    }
-    for (std::size_t t = 0; t < K_.size(); ++t) {
-        if (!std::isfinite(K_[t]) || !std::isfinite(chi0_[t])) {
-            throw std::invalid_argument(
-                "ImproperHarmonic: non-finite K or chi0 at type "
-                + std::to_string(t));
-        }
-    }
+    ATV::internal::validate_improper_harmonic(K_, chi0_);
 }
 
 void ImproperHarmonic::build(const BuildContext& ctx) {
@@ -118,14 +106,10 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
 
             const double K = K_[static_cast<std::size_t>(type)];
             const double chi0 = chi0_[static_cast<std::size_t>(type)];
-            const double chi = std::atan2(g.sin_phi, g.cos_phi);
-            const double dchi = chi - chi0;
-            const double energy = K * dchi * dchi;
+            double energy, dE_dchi, d2E_dchi2;
+            ATV::internal::improper_harmonic(K, chi0, g, energy, dE_dchi,
+                                             d2E_dchi2);
             energy_total += energy;
-
-            // dE/dχ = 2 K (χ − χ₀); d²E/dχ² = 2 K
-            const double dE_dchi = 2.0 * K * dchi;
-            const double d2E_dchi2 = 2.0 * K;
             const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
                 dE_dchi, g.sin_phi, g.cos_phi, d2E_dchi2);
 
