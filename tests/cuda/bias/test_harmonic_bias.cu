@@ -226,8 +226,9 @@ TEST_F(HarmonicBias, InvalidateInputsDetectsDuplicateOutsideCachedRmsdRows) {
     cpu::Frame ref(2);
     for (int i = 0; i < 2; ++i) {
         ref.span(kAtom_tag)[i] = host.span(kAtom_tag)[i];
-        ref.span(kAtom_x)[i] = 3 * i;
-        ref.span(kAtom_y)[i] = ref.span(kAtom_z)[i] = 0;
+        // A collinear stretch gives an exactly representable unit yy moment.
+        ref.span(kAtom_y)[i] = 3 * (1 - i);
+        ref.span(kAtom_x)[i] = ref.span(kAtom_z)[i] = 0;
     }
     ATV::cuda::bias::HarmonicBias rmsd(std::make_unique<cpu::bias::RmsdCV>(ref),
                                        2, 0);
@@ -236,6 +237,9 @@ TEST_F(HarmonicBias, InvalidateInputsDetectsDuplicateOutsideCachedRmsdRows) {
     step.forces_requested = step.energy_requested = false;
     step.stress_requested = true;
     rmsd.launch(step);
+    ATV::cuda::to_cpu(device, host);
+    const auto before = host.meta.get(kStress);
+    EXPECT_EQ(before[1], 3);
     const std::int64_t duplicate = 4;
     ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag + 4, &duplicate,
                               sizeof(duplicate), cudaMemcpyHostToDevice));
@@ -245,7 +249,8 @@ TEST_F(HarmonicBias, InvalidateInputsDetectsDuplicateOutsideCachedRmsdRows) {
     EXPECT_THROW(rmsd.on_retrieve({runtime, device}), std::runtime_error);
     ATV::cuda::to_cpu(device, host);
     EXPECT_EQ(host.meta.get(kEnergy), 1);
-    EXPECT_EQ(host.meta.get(kStress)[1], 3);
+    for (int j = 0; j < 6; ++j)
+        EXPECT_EQ(host.meta.get(kStress)[j], before[j]);
     EXPECT_EQ(host.span(kAtom_fy)[0], 0);
     rmsd.destroy({runtime, device});
 }

@@ -115,13 +115,13 @@ must agree with the force moment and each other within this budget.
 This check does not change the primary comparison tolerance. Rigid fits
 with nonzero restraint centers need not have smooth derivatives.
 
-Build `rmsd_md.cpp` with MD, PATH and EVALUATE enabled. Pipe only the
+Build `rmsd_md.cpp` as C++20 or CUDA C++20 with MD, PATH and EVALUATE enabled. Pipe only the
 `asymmetric` record from the stream above to it. Read lines starting with
 `{` and compare by tag. The five unit-mass atoms start at rest in a 50 Å
 cube. Velocity Verlet uses a 0.001 ps step, pressure output requests the
-virial and the neighbor list sorts on every rebuild. The client checks
-that spatial sorting changed row order and that replacing a selected tag
-between runs fails before integration. Compare the zero-step result with
+virial and the neighbor list sorts on every rebuild. CPU sorting permutes Frame rows, which the client checks. CUDA sorts
+neighbor indices. Both runs check that replacing a selected tag between
+runs fails before integration. Compare the zero-step result with
 record 8. Records 10–11 pin the instantaneous observables at the positions
 captured after one and four steps. The trajectory supplies coordinates
 only, with all reference observables computed separately by OpenMM.
@@ -130,16 +130,29 @@ after 0 + 1 + 3 steps with a fresh uninterrupted four-step run.
 
 ## Device evaluation
 
-Each `cuda::Evaluate::run` materializes the current Frame and builds the
-restraint before the single pass. Setup resolves the uploaded tags in
-reference order. No row permutation occurs between setup and retrieval.
+Setup uploads reference tags in selection order and a sorted copy with
+reference indices. Before each fit a block checks cached row bounds and
+exact tags. A miss or input refresh clears the cache. Each owned row
+then searches the sorted tags and claims a matching slot with atomic
+compare-and-swap. Duplicate or missing claims latch an error and prevent
+further writes. For $M$ owned rows and $N$ selected atoms the remap costs
+$O(M\log(N+1))$ work. Cache hits skip the searches. Dynamic multi-GPU
+ownership is unsupported.
+
 A single 256-thread block strides over this selection. CUB block reductions
 sum the centroid offsets, nine covariance entries and squared residuals.
 One thread solves the same scaled quaternion problem as the CPU. Block
 barriers publish the centroid, rotation and derivative factor. Each thread
 adds forces to its own unique rows using the Frame's fixed-point codec.
-The work and storage are linear in the selection size after setup. Only
-retrieval reads the distance, energy and latched fit error on the host.
+For stress, the same pass reduces the six products above using the selected
+centroid as origin and the unencoded forces, even on stress-only calls.
+The fit takes linear work and storage in the selection size. After setup
+only retrieval reads the distance, energy and latched error on the host.
+
+In FP64 the eleven single points and four MD outputs agreed with OpenMM
+8.6.1 within 1.3e-13 relative error and between backends within 9e-14.
+Reversing the CUDA xx contribution gives +0.4411898172480746 eV for
+`deformed`, opposite to the pinned −0.44118981724807566 eV.
 
 Across the original seven records in FP64, the largest relative differences in
 distance, energy or a force component were below 1e-13 against OpenMM
