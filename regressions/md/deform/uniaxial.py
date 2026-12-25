@@ -3,12 +3,17 @@
 import argparse
 import json
 from itertools import product
+from operator import itemgetter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import molpy
 import numpy as np
 from atomiverse import MD, Evaluate, NeighborList, PairLJCut
+
+
+CASE_FIELDS = ("mode", "axis", "rate")
+case_key = itemgetter(*CASE_FIELDS)
 
 
 def sample(case, device, chunks):
@@ -25,7 +30,6 @@ def sample(case, device, chunks):
     frame["atoms"] = atoms
 
     sim = MD(dt=0.01, device=device, units="lj")
-    sim.enable_profiling("off")
     # A distinct fallback makes the comparison sensitive to clock negotiation.
     sim.set_deform(case["mode"], case["rate"], 0.03, "xyz".index(case["axis"]))
     sim.set_neighbor(NeighborList(2.5))
@@ -41,7 +45,6 @@ def sample(case, device, chunks):
             sim.run(frame, steps)
     if stretch:
         static = MD(dt=0.01, device=device, units="lj")
-        static.enable_profiling("off")
         static.set_neighbor(NeighborList(2.5))
         static.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
         static.run(frame, 0)
@@ -58,7 +61,11 @@ def sample(case, device, chunks):
     atoms = frame["atoms"]
     tags = np.asarray(atoms["tag"])
     order = np.argsort(tags)
-    np.testing.assert_array_equal(tags[order], case["ids"])
+    np.testing.assert_array_equal(
+        tags[order],
+        case["ids"],
+        err_msg=f"ids {device} {case_key(case)} {chunks}",
+    )
     return {
         "cell": np.asarray(frame.box.matrix),
         "positions": np.column_stack([atoms[k] for k in "xyz"])[order],
@@ -68,12 +75,16 @@ def sample(case, device, chunks):
     }
 
 
-def compare(result, reference, tolerance):
+def compare(result, reference, tolerance, context=None):
+    if context is None:
+        context = case_key(reference)
     errors = {}
     for key, actual in result.items():
         expected = np.asarray(reference[key])
-        assert actual.shape == expected.shape, key
-        assert np.isfinite(actual).all() and np.isfinite(expected).all(), key
+        if actual.shape != expected.shape:
+            raise AssertionError((key, context, "shape", actual.shape, expected.shape))
+        if not (np.isfinite(actual).all() and np.isfinite(expected).all()):
+            raise AssertionError((key, context, "nonfinite", actual, expected))
         delta = abs(actual - expected)
         nonzero = expected != 0
         relative = np.max(delta[nonzero] / abs(expected[nonzero]), initial=0)
@@ -82,7 +93,8 @@ def compare(result, reference, tolerance):
             "relative": float(relative),
             "zero_absolute": float(absolute),
         }
-        assert relative <= tolerance and absolute <= 1e-12, (key, actual, expected)
+        if relative > tolerance or absolute > 1e-12:
+            raise AssertionError((key, context, errors[key], actual, expected))
     return errors
 
 
@@ -96,22 +108,28 @@ if __name__ == "__main__":
         json.loads(line)
         for line in Path(__file__).with_name("lammps.jsonl").read_text().splitlines()
     ]
-    expected = set(product(("erate", "trate"), "xyz", (-1, 1)))
-    assert len(pins) == len(expected)
-    assert {(p["mode"], p["axis"], p["rate"]) for p in pins} == expected
-    assert all(p["version"] == 20250722 for p in pins)
-    for case in pins:
+    expected = list(product(("erate", "trate"), "xyz", (-1, 1)))
+    cases = [case_key(p) for p in pins]
+    if sorted(cases) != expected:
+        raise AssertionError(f"Expected one pin per case {expected}, got {cases}")
+    for case, identity in zip(pins, cases):
+        if case["version"] != 20250722:
+            raise AssertionError(
+                (identity, "expected LAMMPS 20250722", case["version"])
+            )
         case["positions"] = np.reshape(case["positions"], (2, 3)) - case["lo"]
         case["forces"] = np.reshape(case["forces"], (2, 3))
         for chunks in ((4,), (1, 3)):
-            record = {k: case[k] for k in ("mode", "axis", "rate")}
-            record["chunks"] = chunks
+            context = (*identity, chunks)
+            record = dict(zip((*CASE_FIELDS, "chunks"), context))
             result = sample(case, "cpu", chunks)
-            record["errors"] = compare(result, case, 1e-8)
+            record["errors"] = compare(result, case, 1e-8, (context, "cpu"))
             record["cpu"] = {k: v.tolist() for k, v in result.items()}
             if args.cuda:
                 gpu = sample(case, "cuda", chunks)
-                record["cuda_errors"] = compare(gpu, case, 1e-8)
-                record["parity"] = compare(gpu, result, 1e-9)
+                record["cuda_errors"] = compare(
+                    gpu, case, 1e-8, (context, "cuda")
+                )
+                record["parity"] = compare(gpu, result, 1e-9, (context, "parity"))
                 record["cuda"] = {k: v.tolist() for k, v in gpu.items()}
             print(json.dumps(record, allow_nan=False))

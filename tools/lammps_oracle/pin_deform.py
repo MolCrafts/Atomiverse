@@ -9,7 +9,9 @@ DECK = (Path(__file__).parent / "inputs/deform/in.uniaxial").read_text()
 
 if __name__ == "__main__":
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
-        assert sim.version() == 20250722
+        version = sim.version()
+        if version != 20250722:
+            raise RuntimeError(f"Expected LAMMPS 20250722, got {version}")
         for mode in ("erate", "trate"):
             for axis, tilts in zip("xyz", (("xy", "xz"), ("yz",), ())):
                 for rate, distance in [(-1, 2.555), (1, 1.6)]:
@@ -37,7 +39,7 @@ if __name__ == "__main__":
                     print(
                         json.dumps(
                             {
-                                "version": sim.version(),
+                                "version": version,
                                 "mode": mode,
                                 "axis": axis,
                                 "rate": rate,
