@@ -33,6 +33,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::pw::PW
 
+::: ATV::cpu::pw::Bands
+
+::: ATV::cpu::pw::Dos
+
 ::: ATV::pw::Dispersion
 
 ::: ATV::pw::D3

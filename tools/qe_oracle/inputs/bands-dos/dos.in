@@ -1,0 +1,4 @@
+&DOS
+ prefix='si', outdir='./tmp', fildos='si.dos', ngauss=0,
+ degauss=0.07071067811865476, Emin=-15, Emax=25, DeltaE=0.05
+/
