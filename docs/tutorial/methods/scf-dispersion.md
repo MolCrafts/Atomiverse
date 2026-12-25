@@ -4,17 +4,53 @@
 
 Grimme-type dispersion corrections add a geometry-only London dispersion
 energy to a molecular SCF; the correction is independent of the electronic
-density and basis. Two corrections are public as concrete types with their
-parameters as members (PBE defaults): `cpu::scf::D3BJ` and `cpu::scf::D4`
-(`cpu/scf/dftd4.h`), each evaluated with `energy(frame)` [Hartree]. A
-mean-field method folds them in with the `d3bj` / `d4` flags, after which
-`energy()` includes \(E_{\mathrm{disp}}\) and `energy_disp()` returns it.
+density and basis. `cpu::scf::D3BJ` is a single-pass Potential with constructor
+parameters (PBE defaults). Its `run(const Frame&)` returns an owned energy and
+force result in Hartree and Hartree/Bohr without modifying Frame.
+`run(Frame&)` overwrites Frame energy in eV; `forces(Frame&)` also overwrites
+Frame forces in eV/Å. Mounted beside RKS/UKS, it accumulates one correction
+into the parent's energy and requested forces. There is no molecular SCF
+`d3bj` flag.
+
+`cpu::scf::D4` (`cpu/scf/dftd4.h`) retains its legacy mutable parameters,
+`energy(frame)` [Hartree], and mean-field `d4` flag. With that flag,
+the method's `energy()` includes \(E_{\mathrm{disp}}\) and `energy_disp()`
+returns it.
+
+## Composing molecular D3(BJ)
+
+For omegaB97M-D3BJ, use the two-body parameters below (ATM is disabled).
+The Frame supplies elemental atomic numbers and positions in Å, including
+the original elemental Z for atoms treated with an ECP.
+
+```cpp
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/scf/dftd3.h"
+#include "atomiverse/cpu/scf/rks.h"
+
+using namespace ATV;
+cpu::scf::RKS rks{cpu::scf::BasisSet::Def2TZVPPD, cpu::xc::XCType::WB97M};
+cpu::scf::D3BJ d3{1.0, 0.3908, 0.5660, 3.1280};
+cpu::Evaluate evaluation;
+evaluation.set_serial_on_replica();
+evaluation.on(evaluate::Phase::evaluate).add_ref(rks);
+evaluation.on(evaluate::Phase::evaluate).add_ref(d3, 1);
+evaluation.build();
+evaluation.run(frame); // Frame receives combined energy and forces.
+```
+
+The default independent CN/pair cutoffs are 40/60 Bohr. See the CPU D3(BJ) qualification record
+(`tools/pyscf_oracle/wb97m_d3bj_cpu.md` in the repository) for source provenance, offline dual-oracle pins and scoped validation.
+
+## Archived molecular dispersion cases
 
 All sections run on CPU and evaluate isolated (non-periodic) molecules — the
 Frame box is ignored. Besides the D4 section below, the case carries
 `d3bj-molecular-pbe` (H₂O D3(BJ) energy with PBE parameters,
-`cpu::scf::D3BJ{}.energy(frame)`), whose oracle record lives in the case
-`REFERENCE.md`. Periodic D3 / D4 live under GPW
+historically `cpu::scf::D3BJ{}.energy(frame)`), whose oracle record lives in
+the case `REFERENCE.md`. The current standalone equivalent is
+`cpu::scf::D3BJ{}.run(static_cast<const cpu::Frame&>(frame)).energy`.
+Periodic D3 / D4 live under GPW
 ([gpw-d3.md](gpw-d3.md), [gpw-d4.md](gpw-d4.md)).
 
 Case: `ctest -R '^scf/dispersion$'` — sources and oracle record in [`regressions/scf/dispersion/`](../../../regressions/scf/dispersion/). One section of the case per `##` heading below: `atv_regressions --case scf/dispersion --section <name>`.

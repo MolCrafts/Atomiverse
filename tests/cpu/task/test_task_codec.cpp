@@ -272,7 +272,8 @@ TaskSpec make_md_spec() {
                                   0.7,
                                   false,
                                   {{0, 1, 0.07, 2.6, 5.5}},
-                                  /*tail=*/true};
+                                  /*tail=*/true,
+                                  /*switch_inner=*/7.5};
     entries.push_back(MDComponentEntry{fused, std::nullopt});
     // `AngleCosineParams` — one K [eV] run, two distinct types; and
     // `FixEfieldParams` — three distinct field components [V/Å], bound
@@ -288,6 +289,9 @@ TaskSpec make_md_spec() {
         MrecRecorderParams{"run/traj.mrec", /*every=*/25, /*flush_every=*/9,
                            /*durable=*/false},
         std::nullopt});
+    entries.push_back(MDComponentEntry{ZeroMomentumParams{71}, std::nullopt});
+    entries.push_back(MDComponentEntry{
+        KSpacePppmParams{0.27, 1.1, 5, {24, 32, 40}}, std::nullopt});
     // The driver's capture budget exceeds 2^32 so a narrowed wire field
     // cannot roundtrip either.
     return TaskSpec(MDTask{std::move(entries), 7,

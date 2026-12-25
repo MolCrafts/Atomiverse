@@ -1,6 +1,7 @@
 /// @file cuda/potentials/dihedral_multi_harmonic.cu
 /// @brief CUDA DihedralMultiHarmonic — V = Σₙ Cₙ cosⁿ(φ).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -46,7 +47,7 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
     const int* __restrict__ dj, const int* __restrict__ dk,
     const int* __restrict__ dl, const int* __restrict__ dt,
     const force_t* __restrict__ C, // [n_types * 5]
-    cuda::Box box_arg, int n_dihedrals) {
+    cuda::Box box_arg, int n_dihedrals, const int* __restrict__ live) {
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -54,7 +55,7 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
     acc_t v = 0;
     acc_t my_v[6] = {};
     DeferredForceAdds<12> adds;
-    bool active = (idx < n_dihedrals);
+    bool active = (idx < n_dihedrals && idx < *live);
 
     // Predeclare locals used by the active branch — referenced from the
     // virial accumulation block at the bottom of the active section.
@@ -267,7 +268,7 @@ void DihedralMultiHarmonic::build(const BuildContext& ctx) {
     for (int t = 0; t < nt; ++t)
         for (int c = 0; c < 5; ++c)
             flat[t * 5 + c] = C_[t][c];
-    cudaMalloc(&state_->d_C, nt * 5 * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_C, nt * 5 * sizeof(force_t));
     cudaMemcpy(state_->d_C, flat.data(), nt * 5 * sizeof(force_t),
                cudaMemcpyHostToDevice);
 }
@@ -295,7 +296,7 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr,
         f.dihedrals.atomi, f.dihedrals.atomj, f.dihedrals.atomk,
         f.dihedrals.atoml, f.dihedrals.type, state_->d_C, ctx.runtime.host_box,
-        nd);
+        nd, f.dihedrals.n_dihedrals);
 }
 
 void DihedralMultiHarmonic::destroy(const DestroyContext& /*ctx*/) {

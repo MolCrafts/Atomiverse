@@ -131,6 +131,20 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     PairLJCutCoulLong& set_tail_correction(bool on) &;
     PairLJCutCoulLong set_tail_correction(bool on) &&;
 
+    /// @brief GROMACS `vdw-modifier = force-switch`: from `inner` to each
+    ///        pair's LJ cutoff the r⁻¹² and r⁻⁶ forces gain a quadratic and
+    ///        cubic term so force and its derivative vanish at the cutoff;
+    ///        the energy is the matching integral, zero at the cutoff
+    ///        (`set_energy_shift` is then moot). Bonded pairs (any
+    ///        special tier) keep the unswitched LJ, as GROMACS listed pairs
+    ///        do. CPU only; incompatible with `set_tail_correction`.
+    /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
+    ///        `build()` throws unless r₁ is below every active LJ cutoff.
+    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
+    /// @throws std::invalid_argument for a negative or non-finite radius.
+    PairLJCutCoulLong& set_force_switch(double inner) &;
+    PairLJCutCoulLong set_force_switch(double inner) &&;
+
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
     std::size_t memory_bytes() const override;
@@ -152,6 +166,9 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     double lj12_ = 1.0, lj13_ = 1.0, lj14_ = 1.0;
     double c12_ = 1.0, c13_ = 1.0, c14_ = 1.0;
 
+    double switch_inner_ = 0; ///< Force-switch radius [Å]; 0 = off.
+    /// Per type pair, laid out like the LJ table; empty when off.
+    std::vector<internal::LJForceSwitch> switch_pairs_;
     bool energy_shift_ = true;
     bool tail_ = false;
 

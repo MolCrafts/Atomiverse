@@ -379,7 +379,7 @@ int run_child(const char* out_path) {
     sim.set_neighbor(cpu::md::NeighborList<>{kCut, kSkin, kNeighEvery,
                                              kNeighEvery, /*check=*/false});
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
 
     MultiHopHaloChecker checker;
     sim.on(ATV::md::Phase::end_of_step).add_ref(checker, +900);

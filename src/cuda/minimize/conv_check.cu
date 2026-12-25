@@ -1,8 +1,10 @@
 /// @file cuda/minimize/conv_check.cu
 /// @brief Fused convergence-metric reduction + host five-criteria verdict.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include <cmath>
 
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -84,7 +86,7 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
 
 void ConvCheck::build(int n_atoms) {
     n_ = n_atoms;
-    cudaMalloc(&d_metrics_, 4 * sizeof(acc_t));
+    ATV::cuda::device_malloc(&d_metrics_, 4 * sizeof(acc_t));
     cudaMallocHost(&h_metrics_, 4 * sizeof(acc_t));
     cudaMallocHost(&h_energy_, sizeof(double));
     energy_prev_ = 0;
@@ -126,6 +128,8 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
                     cudaMemcpyDeviceToHost, stream);
     cudaMemcpyAsync(h_energy_, &frame.scalars->energy, sizeof(double),
                     cudaMemcpyDeviceToHost, stream);
+    if (EventRing* ring = ctx.runtime.profile)
+        ring->count(Metric::bytes_d2h, 4 * sizeof(acc_t) + sizeof(double));
     // The one host sync of the minimizer iteration: the metrics must land on the host,
     // where the driver polls its handlers after step_once().
     cudaStreamSynchronize(stream);

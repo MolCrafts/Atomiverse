@@ -24,6 +24,7 @@
 #pragma once
 
 #include "../../neighbor/rebuild_gate.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
@@ -138,7 +139,8 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
 // only upper-triangle interactions. Pair math runs in force_t, energy and
 // virial accumulate in acc_t per interaction, and each lane adds its I and J
 // forces to the fixed-point columns once per tile. Rows at or past
-// `n_owned` (multi-GPU halo ghosts) take no force and half the energy and
+// the owned count (multi-GPU halo ghosts; `Frame::row_counts` when the
+// driver decides it on the device) take no force and half the energy and
 // virial of a pair with an owned partner: the ghost's owner counts the other
 // half. One block per reserved chunk of `warps` tiles; a block past the live
 // (device) tile count exits before any barrier (a striding loop cost 17%).
@@ -150,11 +152,13 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     const int* __restrict__ index, const int* __restrict__ packed_ci,
     const int* __restrict__ packed_j, const std::uint32_t* __restrict__ masks,
     const int* __restrict__ tile_count, Box box_arg,
-    const ClusterImage* __restrict__ images, force_t cut2, int n_owned,
-    fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault, acc_t* partial,
-    int partial_stride) {
+    const ClusterImage* __restrict__ images, force_t cut2, int owned_rows,
+    const int* __restrict__ row_counts, fixed_t* fx, fixed_t* fy, fixed_t* fz,
+    ForceFault* fault, acc_t* partial, int partial_stride) {
     using Param = typename Term::Param;
     const ForceBox box = box_arg.current().as<force_t>();
+    // Device-decided owned count (multi-GPU), else the host count.
+    const int n_owned = row_counts != nullptr ? row_counts[0] : owned_rows;
     const int num_pairs = *tile_count;
     const int warps = blockDim.x / kClusterSize;
     const int chunk = blockIdx.x;
@@ -416,30 +420,32 @@ class ClusterTileEngine {
                  * kClusterSize;
         const int max_clusters = slots_ / kClusterSize;
         if (slots_)
-            ATV_CUDA_CHECK(cudaMalloc(
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &params_, std::size_t(slots_) * sizeof(typename Term::Param)));
-        ATV_CUDA_CHECK(cudaMalloc(&packed_.valid, sizeof(int)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.valid, sizeof(int)));
         ATV_CUDA_CHECK(cudaMemset(packed_.valid, 0, sizeof(int)));
         // A row contributes at most 32 columns per CSR entry, hence its
         // packed tile count cannot exceed its entry count: the CSR reserve
         // bounds the packed arrays and the tile partials.
         packed_.capacity = list->cluster_pair_capacity;
-        ATV_CUDA_CHECK(
-            cudaMalloc(&packed_.counts, (max_clusters + 1) * sizeof(int)));
-        ATV_CUDA_CHECK(
-            cudaMalloc(&packed_.offsets, (max_clusters + 1) * sizeof(int)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &packed_.counts, (max_clusters + 1) * sizeof(int)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &packed_.offsets, (max_clusters + 1) * sizeof(int)));
         // No tile before the first rebuild packs some.
         ATV_CUDA_CHECK(
             cudaMemset(packed_.offsets, 0, (max_clusters + 1) * sizeof(int)));
         packed_.scan_bytes = packed_tiles_scan_bytes(max_clusters);
         if (packed_.scan_bytes)
-            ATV_CUDA_CHECK(cudaMalloc(&packed_.scan_temp, packed_.scan_bytes));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.scan_temp,
+                                                    packed_.scan_bytes));
         if (packed_.capacity) {
             const std::size_t cap = static_cast<std::size_t>(packed_.capacity);
-            ATV_CUDA_CHECK(cudaMalloc(&packed_.ci, cap * sizeof(int)));
             ATV_CUDA_CHECK(
-                cudaMalloc(&packed_.j, cap * kClusterSize * sizeof(int)));
-            ATV_CUDA_CHECK(cudaMalloc(
+                ATV::cuda::device_malloc(&packed_.ci, cap * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &packed_.j, cap * kClusterSize * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
         }
         tile_slots_ =
@@ -452,7 +458,7 @@ class ClusterTileEngine {
         extra_ = extra_partials;
         partial_capacity_ = tile_slots_ + extra_;
         if (partial_capacity_ > 0)
-            ATV_CUDA_CHECK(cudaMalloc(
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &partial_, static_cast<std::size_t>(partial_capacity_) * 7
                                * sizeof(acc_t)));
         hooks_ = list->hooks;
@@ -499,8 +505,8 @@ class ClusterTileEngine {
                     term_, p->cl_x, p->cl_y, p->cl_z, params_, p->cl_orig_index,
                     packed_.ci, packed_.j, packed_.masks, tile_count_(),
                     ctx.runtime.host_box, p->cl_image, cut2, n_owned,
-                    f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault, partial_,
-                    partial_capacity_);
+                    f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
+                    f.force_fault, partial_, partial_capacity_);
         };
         if (ctx.runtime.host_box.ortho)
             run(std::true_type{});

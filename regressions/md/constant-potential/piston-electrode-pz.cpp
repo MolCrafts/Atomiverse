@@ -125,7 +125,7 @@ int run() {
         probe_sim.on(md::Phase::post_force).add_ref(probe, +900);
         probe_sim.on(md::Phase::post_integrate).add_ref(probe, 0);
         probe_sim.on(md::Phase::final_integrate).add_ref(probe, +200);
-        probe_sim.enable_timing(false);
+        probe_sim.enable_profiling(ATV::ProfileLevel::off);
         probe_sim.build();
         // Zero steps: the setup force evaluation (LAMMPS Verlet::setup, with
         // the probe's post_force via initialize_forces) measures P_z on the
@@ -200,7 +200,7 @@ int run() {
     sim.set_observer(cpu::md::InitVelocity{T, /*seed=*/42u});
     sim.set_observer(cpu::md::FixFreeze{lower_type});
     sim.set_observer_ref(piston);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     // Force-balance residual at first force eval with P_target=P_pin.

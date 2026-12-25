@@ -4,9 +4,10 @@
 ///        (configurational temperature and its thermostat). CUDA-free.
 ///
 /// The configurational temperature of Petravic & Delhommelle (JCP 118, 7477
-/// (2003), eq. 7) and its gradient need, besides the forces, the Laplacian of
-/// the potential energy \(U\), the Hessian \(H = \nabla\nabla U\) applied to a
-/// per-atom vector field, and the gradient of the total Laplacian. Every
+/// (2003), eq. 7) and the configurational thermostat need, besides the
+/// forces, the Laplacian of the potential energy \(U\); the observer also
+/// publishes the Hessian \(H = \nabla\nabla U\) applied to a per-atom vector
+/// field and the gradient of the total Laplacian. Every
 /// force term must either supply them (`CurvatureSource`) or declare itself
 /// outside \(U\) (`ExternalDrive`: a field that drives the system and is not
 /// part of the configurational distribution). The Driver hands both lists to

@@ -75,6 +75,7 @@ enum class XCType {
     CAMB3LYP, ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
     PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
     PW86PBE,  ///< Original PW86 exchange and PBE correlation (QE exchange 21).
+    WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
@@ -130,8 +131,8 @@ struct RshExchangeParams {
 /// @brief RSH exact-exchange parameters for a functional.
 ///
 /// @param type XC functional type.
-/// @return CAM-B3LYP: (0.19, 0.46, 0.33); every other type: (α_hf, 0, 0)
-///         with α_hf from `hybrid_exchange_fraction`.
+/// @return CAM-B3LYP: (0.19, 0.46, 0.33); WB97M: (0.15, 0.85, 0.3);
+///         other types: (α_hf, 0, 0) from `hybrid_exchange_fraction`.
 RshExchangeParams rsh_exchange_params(XCType type);
 
 /// @brief Fraction of exact Hartree-Fock exchange (`alpha_hf`) for a functional.
@@ -160,7 +161,7 @@ double hybrid_pt2_fraction(XCType type);
 /// @brief Whether a functional has a gradient (GGA) dependence.
 ///
 /// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
-/// `PBE0`, `CAMB3LYP` and `B2PLYP` (all carry a semi-local GGA term); false for the pure-LDA
+/// `PBE0`, `CAMB3LYP`, `B2PLYP` and `WB97M` (all carry a semi-local GGA term); false for the pure-LDA
 /// `LSDA` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
 /// basis-function gradients.
 ///

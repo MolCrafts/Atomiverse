@@ -106,7 +106,7 @@ TypedResult evaluate_typed(ATV::cpu::Frame f, Pair pair, Extra extra = {}) {
         cpu::md::NeighborList<>{typed_lj_cases::kNeighbor, 0.5, 1, 0, true});
     eval.set_evaluator(std::move(pair));
     extra(eval);
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
     TypedResult out{f.meta.get(kEnergy), {}, {}};

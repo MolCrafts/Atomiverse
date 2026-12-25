@@ -11,6 +11,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -254,9 +256,7 @@ void expect_skin_image_is_not_another_interaction(bool mixed_lj) {
     int rank = 0, size = 1;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    if (size != 4)
-        GTEST_SKIP()
-            << "the skin-image case requires a four-way x decomposition";
+    ASSERT_TRUE(atv_test::world_size_is({4}));
 
     const char* previous = std::getenv("ATV_FORCE_DIMS");
     const bool had_previous = previous != nullptr;
@@ -356,10 +356,11 @@ TEST(StillingerWeber, LaunchWithHalfListLjMatchesBruteForceAcrossRanks) {
     expect_launch_matches_brute_force(/*mixed_lj=*/true);
 }
 
-TEST(StillingerWeber, LaunchIgnoresSkinImageBeyondHalfBox) {
+TEST(StillingerWeber, LaunchIgnoresSkinImageBeyondHalfBoxOnFourRanks) {
     expect_skin_image_is_not_another_interaction(/*mixed_lj=*/false);
 }
 
-TEST(StillingerWeber, LaunchWithHalfListLjIgnoresSkinImageBeyondHalfBox) {
+TEST(StillingerWeber,
+     LaunchWithHalfListLjIgnoresSkinImageBeyondHalfBoxOnFourRanks) {
     expect_skin_image_is_not_another_interaction(/*mixed_lj=*/true);
 }

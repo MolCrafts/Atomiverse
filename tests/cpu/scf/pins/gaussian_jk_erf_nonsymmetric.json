@@ -1,0 +1,736 @@
+{
+  "pyscf": "2.15.1",
+  "command": [
+    "tools/pyscf_oracle/pin_gaussian_jk_erf.py",
+    "--basis",
+    "def2-tzvppd",
+    "--molecules",
+    "H2O",
+    "--omega",
+    "0.3",
+    "--include-zero-beta",
+    "--nonsymmetric",
+    "--output",
+    "tests/cpu/scf/pins/gaussian_jk_erf_nonsymmetric.h"
+  ],
+  "omega": 0.3,
+  "units": "Hartree; geometry Bohr; omega Bohr^-1",
+  "order": "PySCF real spherical, C-order matrices",
+  "hermi": 0,
+  "density_recipe": "Pa_ij=sin(.31*(i+1)+.73*(j+1))/nao; Pb_ij=cos(.57*(i+1)-.19*(j+1))/nao",
+  "cases": [
+    {
+      "name": "H2O-nonsymmetric",
+      "charge": 0,
+      "spin": 0,
+      "atoms_bohr": [
+        [
+          "O",
+          [
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        [
+          "H",
+          [
+            1.41,
+            1.09,
+            -0.22
+          ]
+        ],
+        [
+          "H",
+          [
+            -1.28,
+            1.13,
+            0.62
+          ]
+        ]
+      ],
+      "basis": {
+        "H": [
+          [
+            0,
+            [
+              34.061341,
+              0.0060251978
+            ],
+            [
+              5.1235746,
+              0.045021094
+            ],
+            [
+              1.1646626,
+              0.20189726
+            ]
+          ],
+          [
+            0,
+            [
+              0.32723041,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.10307241,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              1.407,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.388,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.095774129632,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              1.057,
+              1.0
+            ]
+          ]
+        ],
+        "O": [
+          [
+            0,
+            [
+              27032.382631,
+              0.00021726302465
+            ],
+            [
+              4052.3871392,
+              0.0016838662199
+            ],
+            [
+              922.3272271,
+              0.0087395616265
+            ],
+            [
+              261.24070989,
+              0.035239968808
+            ],
+            [
+              85.354641351,
+              0.11153519115
+            ],
+            [
+              31.035035245,
+              0.25588953961
+            ]
+          ],
+          [
+            0,
+            [
+              12.260860728,
+              0.39768730901
+            ],
+            [
+              4.9987076005,
+              0.2462784943
+            ]
+          ],
+          [
+            0,
+            [
+              1.1703108158,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.46474740994,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.18504536357,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.07028802627,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              63.274954801,
+              0.0060685103418
+            ],
+            [
+              14.627049379,
+              0.041912575824
+            ],
+            [
+              4.4501223456,
+              0.16153841088
+            ],
+            [
+              1.5275799647,
+              0.35706951311
+            ]
+          ],
+          [
+            1,
+            [
+              0.52935117943,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.1747842127,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.051112745706,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              2.314,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              0.645,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              0.14696477366,
+              1.0
+            ]
+          ],
+          [
+            3,
+            [
+              1.428,
+              1.0
+            ]
+          ]
+        ]
+      },
+      "ao_labels": [
+        "0 O 1s    ",
+        "0 O 2s    ",
+        "0 O 3s    ",
+        "0 O 4s    ",
+        "0 O 5s    ",
+        "0 O 6s    ",
+        "0 O 2px   ",
+        "0 O 2py   ",
+        "0 O 2pz   ",
+        "0 O 3px   ",
+        "0 O 3py   ",
+        "0 O 3pz   ",
+        "0 O 4px   ",
+        "0 O 4py   ",
+        "0 O 4pz   ",
+        "0 O 5px   ",
+        "0 O 5py   ",
+        "0 O 5pz   ",
+        "0 O 3dxy  ",
+        "0 O 3dyz  ",
+        "0 O 3dz^2 ",
+        "0 O 3dxz  ",
+        "0 O 3dx2-y2",
+        "0 O 4dxy  ",
+        "0 O 4dyz  ",
+        "0 O 4dz^2 ",
+        "0 O 4dxz  ",
+        "0 O 4dx2-y2",
+        "0 O 5dxy  ",
+        "0 O 5dyz  ",
+        "0 O 5dz^2 ",
+        "0 O 5dxz  ",
+        "0 O 5dx2-y2",
+        "0 O 4f-3  ",
+        "0 O 4f-2  ",
+        "0 O 4f-1  ",
+        "0 O 4f+0  ",
+        "0 O 4f+1  ",
+        "0 O 4f+2  ",
+        "0 O 4f+3  ",
+        "1 H 1s    ",
+        "1 H 2s    ",
+        "1 H 3s    ",
+        "1 H 2px   ",
+        "1 H 2py   ",
+        "1 H 2pz   ",
+        "1 H 3px   ",
+        "1 H 3py   ",
+        "1 H 3pz   ",
+        "1 H 4px   ",
+        "1 H 4py   ",
+        "1 H 4pz   ",
+        "1 H 3dxy  ",
+        "1 H 3dyz  ",
+        "1 H 3dz^2 ",
+        "1 H 3dxz  ",
+        "1 H 3dx2-y2",
+        "2 H 1s    ",
+        "2 H 2s    ",
+        "2 H 3s    ",
+        "2 H 2px   ",
+        "2 H 2py   ",
+        "2 H 2pz   ",
+        "2 H 3px   ",
+        "2 H 3py   ",
+        "2 H 3pz   ",
+        "2 H 4px   ",
+        "2 H 4py   ",
+        "2 H 4pz   ",
+        "2 H 3dxy  ",
+        "2 H 3dyz  ",
+        "2 H 3dz^2 ",
+        "2 H 3dxz  ",
+        "2 H 3dx2-y2"
+      ],
+      "ao_loc": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+        12,
+        15,
+        18,
+        23,
+        28,
+        33,
+        40,
+        41,
+        42,
+        43,
+        46,
+        49,
+        52,
+        57,
+        58,
+        59,
+        60,
+        63,
+        66,
+        69,
+        74
+      ],
+      "density_electrons": [
+        -0.0422462297769883,
+        -0.1307549795581649
+      ]
+    },
+    {
+      "name": "H2O-zero-beta-nonsymmetric",
+      "charge": 0,
+      "spin": 0,
+      "atoms_bohr": [
+        [
+          "O",
+          [
+            0.0,
+            0.0,
+            0.0
+          ]
+        ],
+        [
+          "H",
+          [
+            1.41,
+            1.09,
+            -0.22
+          ]
+        ],
+        [
+          "H",
+          [
+            -1.28,
+            1.13,
+            0.62
+          ]
+        ]
+      ],
+      "basis": {
+        "H": [
+          [
+            0,
+            [
+              34.061341,
+              0.0060251978
+            ],
+            [
+              5.1235746,
+              0.045021094
+            ],
+            [
+              1.1646626,
+              0.20189726
+            ]
+          ],
+          [
+            0,
+            [
+              0.32723041,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.10307241,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              1.407,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.388,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.095774129632,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              1.057,
+              1.0
+            ]
+          ]
+        ],
+        "O": [
+          [
+            0,
+            [
+              27032.382631,
+              0.00021726302465
+            ],
+            [
+              4052.3871392,
+              0.0016838662199
+            ],
+            [
+              922.3272271,
+              0.0087395616265
+            ],
+            [
+              261.24070989,
+              0.035239968808
+            ],
+            [
+              85.354641351,
+              0.11153519115
+            ],
+            [
+              31.035035245,
+              0.25588953961
+            ]
+          ],
+          [
+            0,
+            [
+              12.260860728,
+              0.39768730901
+            ],
+            [
+              4.9987076005,
+              0.2462784943
+            ]
+          ],
+          [
+            0,
+            [
+              1.1703108158,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.46474740994,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.18504536357,
+              1.0
+            ]
+          ],
+          [
+            0,
+            [
+              0.07028802627,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              63.274954801,
+              0.0060685103418
+            ],
+            [
+              14.627049379,
+              0.041912575824
+            ],
+            [
+              4.4501223456,
+              0.16153841088
+            ],
+            [
+              1.5275799647,
+              0.35706951311
+            ]
+          ],
+          [
+            1,
+            [
+              0.52935117943,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.1747842127,
+              1.0
+            ]
+          ],
+          [
+            1,
+            [
+              0.051112745706,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              2.314,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              0.645,
+              1.0
+            ]
+          ],
+          [
+            2,
+            [
+              0.14696477366,
+              1.0
+            ]
+          ],
+          [
+            3,
+            [
+              1.428,
+              1.0
+            ]
+          ]
+        ]
+      },
+      "ao_labels": [
+        "0 O 1s    ",
+        "0 O 2s    ",
+        "0 O 3s    ",
+        "0 O 4s    ",
+        "0 O 5s    ",
+        "0 O 6s    ",
+        "0 O 2px   ",
+        "0 O 2py   ",
+        "0 O 2pz   ",
+        "0 O 3px   ",
+        "0 O 3py   ",
+        "0 O 3pz   ",
+        "0 O 4px   ",
+        "0 O 4py   ",
+        "0 O 4pz   ",
+        "0 O 5px   ",
+        "0 O 5py   ",
+        "0 O 5pz   ",
+        "0 O 3dxy  ",
+        "0 O 3dyz  ",
+        "0 O 3dz^2 ",
+        "0 O 3dxz  ",
+        "0 O 3dx2-y2",
+        "0 O 4dxy  ",
+        "0 O 4dyz  ",
+        "0 O 4dz^2 ",
+        "0 O 4dxz  ",
+        "0 O 4dx2-y2",
+        "0 O 5dxy  ",
+        "0 O 5dyz  ",
+        "0 O 5dz^2 ",
+        "0 O 5dxz  ",
+        "0 O 5dx2-y2",
+        "0 O 4f-3  ",
+        "0 O 4f-2  ",
+        "0 O 4f-1  ",
+        "0 O 4f+0  ",
+        "0 O 4f+1  ",
+        "0 O 4f+2  ",
+        "0 O 4f+3  ",
+        "1 H 1s    ",
+        "1 H 2s    ",
+        "1 H 3s    ",
+        "1 H 2px   ",
+        "1 H 2py   ",
+        "1 H 2pz   ",
+        "1 H 3px   ",
+        "1 H 3py   ",
+        "1 H 3pz   ",
+        "1 H 4px   ",
+        "1 H 4py   ",
+        "1 H 4pz   ",
+        "1 H 3dxy  ",
+        "1 H 3dyz  ",
+        "1 H 3dz^2 ",
+        "1 H 3dxz  ",
+        "1 H 3dx2-y2",
+        "2 H 1s    ",
+        "2 H 2s    ",
+        "2 H 3s    ",
+        "2 H 2px   ",
+        "2 H 2py   ",
+        "2 H 2pz   ",
+        "2 H 3px   ",
+        "2 H 3py   ",
+        "2 H 3pz   ",
+        "2 H 4px   ",
+        "2 H 4py   ",
+        "2 H 4pz   ",
+        "2 H 3dxy  ",
+        "2 H 3dyz  ",
+        "2 H 3dz^2 ",
+        "2 H 3dxz  ",
+        "2 H 3dx2-y2"
+      ],
+      "ao_loc": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        9,
+        12,
+        15,
+        18,
+        23,
+        28,
+        33,
+        40,
+        41,
+        42,
+        43,
+        46,
+        49,
+        52,
+        57,
+        58,
+        59,
+        60,
+        63,
+        66,
+        69,
+        74
+      ],
+      "density_electrons": [
+        -0.0422462297769883,
+        0.0
+      ]
+    }
+  ],
+  "sha256": {
+    "/mdata/lijichen/dft-loop/wt/gaussian-jk-erf-cuda/tools/pyscf_oracle/pin_gaussian_jk_erf.py": "a5502c4feaa16242e417e3022fc66d53ca6d5db98e945403641c5d9e9d226aa7",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/scf/hf.py": "2bd6632044aeb5a4dce289d98122a29eac6cb61f1960f3b799a28110a0c38738",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/scf/_vhf.py": "ef0a04f43338780a7f57d9268f9634c1079ae989ba3030d6154c8612798f82ba",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/vhf/nr_direct.c": "9c181daa8ce689e312e548694f47a2935105094fab1e685e82b4bf485e0639c4",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/vhf/nr_direct_dot.c": "3db439ca3438b8291ac3510e463d8b8cb7c7ba66d8e95f305161843819745fc8",
+    "/root/data/dft-loop/oracle-src/libcint-v6.2.0/src/cint2e.c": "144e220d5efbf8ce73e9cc8db87b18a222ad30b10837dd56fecc932401cbdc89",
+    "/root/data/dft-loop/oracle-src/libcint-v6.2.0/src/g2e.c": "631289b1a9ff1198e585f8ba610e97445e8bdfa3effe14d2578418f42a482a12",
+    "/root/data/dft-loop/oracle-src/libcint-v6.2.0/src/rys_roots.c": "493a38a47d7230a85ae7f52aa10ef02831f967704933dcd3fa445ca14ba4c14f",
+    "/root/data/dft-loop/oracle-src/libcint-v6.2.0/src/cart2sph.c": "453e74452af82d3a6053f09b66adc807cf3e4ecc94b9f5d492024c8cbf084389",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/deps/lib/libcint.so": "a8e7c93c6297f436f79d22bc8434c765877561df7d1e7be9ee0a25b2de51bfd1",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/deps/lib/libxc.so": "59d51d8b43b17dc384dd566f16df7c35014c697649bfac4778613ec7e014524c",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/deps/lib64/libxcfun.so": "69a381159a6dc1646a963d23f3376f2770f8d2cb2148cce015c2b9184ec55c5e",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libagf2.so": "302fca3489bf88d81d64b3a2e98d3c2b5cb3960a1780683c34d9986724d607d1",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libao2mo.so": "db9c39a886621416b69e698e6e8c521356428b4a40ac37143ad014160574f36b",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libcc.so": "f9db28ac8996e7006d3d77cf8be160e5f608ab337d9460fa52f3aeab2851cc35",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libccsdt.so": "855b57c237145ebadc9c6f14bebde4a4351d93567549273b2b73fb7ccf8e212d",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libcgto.so": "6a51b0b3ca90df193479a5847d0511d397f0fdbb0edfb0600565de1990d5fba2",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libcvhf.so": "adec4da74c46a936c0609194fa1abab18d18e3b4a59b6f562493524b47bc8570",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libdft.so": "b6b11966785d6754b9c35c68bfbfe2069f96a66f9aaaeb68af4122c72999fbfb",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libdftd4.so": "4245c7e0d3012381daca7a903d07115d683a088b32fdaedeb7637e546e3530a7",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libfci.so": "df1a6c5f5c175a536e2d2f4727e9af47cc0ce60ff334f10e0796315df05adcde",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libmcscf.so": "b9ff5ebe2a9f10a7418d407b56658300a6d3e0f4f927c3d517eca84d667907df",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libmp.so": "c6c2aa1bcf962d90a6aeabf82ea8001ec7706d06facf89b11e709b3bdb2b0c73",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libnp_helper.so": "22367859ca19057d29013075accc0c1d47e78e7d213295e686bf9a40fee735eb",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libopenblas-r0-f650aae0.3.3.so": "79ec02b53f573cd7116a89f04c397473018e7fda05720b354d43505c19d47958",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libpbc.so": "c9580c7d41044505c1f27565fb53aaa257bf4770127090adc4068146020107c7",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libpdft.so": "ddae4328048c360b75f7d1bd1da98c1dff42288ddd33d396c813522518e6734f",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libri.so": "7c549d5c0a068d1c1ea5b13ae1e47aa58eaec13b0b326b649397906372fcfe40",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libs-dftd3.so": "c497754f6052eaf2fe364b9a989cce4d01b24b399b6c659bbc6abca7e84c4eb4",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libsolvent.so": "6b5ac2a3e60e71c71f905c9506ddac773ae3ffa2582d0ee7c6915520d2f53bdf",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libxc_itrf.so": "cd0689eaf1599001c92274da19c972c31cd35c95c72737e8a60d4b8a3b29bfd1",
+    "/root/work/.x86_64/lib/python3.12/site-packages/pyscf/lib/libxcfun_itrf.so": "5ba15b20c81767b2ef434b087caceb2f4f163db5fe376d2ec267501b25136aac"
+  },
+  "output_sha256": "180afd80263e185f552cbec3c491b4bf0b174e71cf3e5605a09560f22df93564"
+}

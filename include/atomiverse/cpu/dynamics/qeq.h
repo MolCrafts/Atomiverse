@@ -43,6 +43,11 @@ namespace md {
 /// @endcode
 class QEq : public cpu::Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     bool requires_full_frame() const override { return true; }
     /// @param cutoff Coulomb coupling cutoff \(r_c\) [length] (> 0).
     explicit QEq(double cutoff);

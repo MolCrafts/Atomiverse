@@ -2,13 +2,16 @@
 /// @brief Several executable instances of one CUDA graph, launched in turn.
 ///
 /// A launch of an executable graph is ordered behind the previous launch of
-/// the same instance, and the host call itself waits for that instance to
-/// retire. Re-launching one instance every step therefore keeps the host at
-/// most one step ahead, which is a host synchronization by another name
-/// (iron law 10). Rotating over a few instances of the same graph keeps the
-/// stream order (all launches go to one stream) while the host runs ahead.
+/// the same instance. Some drivers also make the host call wait for that
+/// launch to retire, which keeps the host at most one step ahead -- a host
+/// synchronization by another name (iron law 10). Rotating over a few
+/// instances of the same graph keeps the stream order (all launches go to one
+/// stream) while the host runs ahead. (Measured on an RTX 5090, driver
+/// 590.48, CUDA 13.0: the call does not wait; 300 back-to-back launches of a
+/// 3-instance ring were all enqueued before the first one retired.)
 /// A graph with conditional nodes cannot be instantiated twice; `build()`
-/// captures one graph per slot for those.
+/// captures one graph per slot for those, and keeps each slot's graph alive
+/// so its nodes stay addressable for exec updates (`EventRing::arm`).
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -34,6 +37,8 @@ class GraphRing {
             for (int i = 0; i < kDepth; ++i) {
                 exec_[i] = o.exec_[i];
                 o.exec_[i] = nullptr;
+                graph_[i] = o.graph_[i];
+                o.graph_[i] = nullptr;
             }
             next_ = o.next_;
         }
@@ -55,18 +60,18 @@ class GraphRing {
         }
     }
 
-    /// @brief Instantiate every slot from its own graph, built by `make()`
-    ///        once per slot. Graphs with conditional nodes may be
-    ///        instantiated only once, so each slot needs a fresh capture.
+    /// @brief Instantiate every slot from its own graph, built by
+    ///        `make(slot)` once per slot. Graphs with conditional nodes may be
+    ///        instantiated only once, so each slot needs a fresh capture. The
+    ///        ring keeps each slot's graph until `reset()`.
     template <typename Make>
     void build(Make&& make) {
         reset();
-        for (auto& exec : exec_) {
-            cudaGraph_t graph = make();
-            const cudaError_t e = cudaGraphInstantiate(&exec, graph, 0);
-            cudaGraphDestroy(graph);
+        for (int i = 0; i < kDepth; ++i) {
+            graph_[i] = make(i);
+            const cudaError_t e = cudaGraphInstantiate(&exec_[i], graph_[i], 0);
             if (e != cudaSuccess) {
-                exec = nullptr;
+                exec_[i] = nullptr;
                 reset();
                 throw std::runtime_error(std::string("GraphRing: instantiate: ")
                                          + cudaGetErrorString(e));
@@ -75,6 +80,11 @@ class GraphRing {
     }
 
     bool ready() const noexcept { return exec_[0] != nullptr; }
+
+    /// @brief Slot the next `launch()` uses.
+    int next() const noexcept { return next_; }
+    /// @brief Executable graph of a slot (null before `build`).
+    cudaGraphExec_t exec(int slot) const noexcept { return exec_[slot]; }
 
     /// @brief Launch the next instance on `stream`.
     cudaError_t launch(cudaStream_t stream) {
@@ -89,11 +99,17 @@ class GraphRing {
                 cudaGraphExecDestroy(exec);
                 exec = nullptr;
             }
+        for (auto& graph : graph_)
+            if (graph) {
+                cudaGraphDestroy(graph);
+                graph = nullptr;
+            }
         next_ = 0;
     }
 
   private:
     cudaGraphExec_t exec_[kDepth] = {};
+    cudaGraph_t graph_[kDepth] = {}; ///< kept by `build` (null otherwise)
     int next_ = 0;
 };
 

@@ -1,6 +1,7 @@
 /// @file cuda/gpw/internal/ao_diis_eigen.cu
 /// @brief Device Pulay DIIS + cuSOLVER eigen for GPW Γ RKS/UKS mid-SCF.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
 
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
@@ -118,30 +119,44 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
     // Scratch must cover n×n (commutator), n×m (X products), m×m (F′).
     const size_t scratch = std::max(nn, std::max(nm, mm));
 
-    check_cuda(cudaMalloc(&d_S_, nn * sizeof(double)), "malloc S");
-    check_cuda(cudaMalloc(&d_X_, nm * sizeof(double)), "malloc X");
-    check_cuda(cudaMalloc(&d_P_, nn * sizeof(double)), "malloc P");
-    check_cuda(cudaMalloc(&d_H_, nn * sizeof(double)), "malloc H");
-    check_cuda(cudaMalloc(&d_C_, nm * sizeof(double)), "malloc C");
-    check_cuda(cudaMalloc(&d_Cp_, mm * sizeof(double)), "malloc Cp");
-    check_cuda(cudaMalloc(&d_eig_, static_cast<size_t>(m) * sizeof(double)),
+    check_cuda(ATV::cuda::device_malloc(&d_S_, nn * sizeof(double)),
+               "malloc S");
+    check_cuda(ATV::cuda::device_malloc(&d_X_, nm * sizeof(double)),
+               "malloc X");
+    check_cuda(ATV::cuda::device_malloc(&d_P_, nn * sizeof(double)),
+               "malloc P");
+    check_cuda(ATV::cuda::device_malloc(&d_H_, nn * sizeof(double)),
+               "malloc H");
+    check_cuda(ATV::cuda::device_malloc(&d_C_, nm * sizeof(double)),
+               "malloc C");
+    check_cuda(ATV::cuda::device_malloc(&d_Cp_, mm * sizeof(double)),
+               "malloc Cp");
+    check_cuda(ATV::cuda::device_malloc(&d_eig_, static_cast<size_t>(m)
+                                                     * sizeof(double)),
                "malloc eig");
-    check_cuda(cudaMalloc(&d_err_, mm * sizeof(double)), "malloc err");
-    check_cuda(cudaMalloc(&d_t1_, scratch * sizeof(double)), "malloc t1");
-    check_cuda(cudaMalloc(&d_t2_, scratch * sizeof(double)), "malloc t2");
-    check_cuda(cudaMalloc(&d_t3_, nn * sizeof(double)), "malloc t3");
-    check_cuda(cudaMalloc(&d_info_, sizeof(int)), "malloc info");
+    check_cuda(ATV::cuda::device_malloc(&d_err_, mm * sizeof(double)),
+               "malloc err");
+    check_cuda(ATV::cuda::device_malloc(&d_t1_, scratch * sizeof(double)),
+               "malloc t1");
+    check_cuda(ATV::cuda::device_malloc(&d_t2_, scratch * sizeof(double)),
+               "malloc t2");
+    check_cuda(ATV::cuda::device_malloc(&d_t3_, nn * sizeof(double)),
+               "malloc t3");
+    check_cuda(ATV::cuda::device_malloc(&d_info_, sizeof(int)), "malloc info");
 
     if (use_diis_) {
-        check_cuda(cudaMalloc(&d_H_hist_, static_cast<size_t>(max_vectors_) * nn
-                                              * sizeof(double)),
+        check_cuda(ATV::cuda::device_malloc(&d_H_hist_,
+                                            static_cast<size_t>(max_vectors_)
+                                                * nn * sizeof(double)),
                    "malloc H_hist");
-        check_cuda(cudaMalloc(&d_e_hist_, static_cast<size_t>(max_vectors_) * mm
-                                              * sizeof(double)),
+        check_cuda(ATV::cuda::device_malloc(&d_e_hist_,
+                                            static_cast<size_t>(max_vectors_)
+                                                * mm * sizeof(double)),
                    "malloc e_hist");
-        check_cuda(cudaMalloc(&d_c_, static_cast<size_t>(max_vectors_)
-                                         * sizeof(double)),
-                   "malloc c");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_c_, static_cast<size_t>(max_vectors_)
+                                                * sizeof(double)),
+            "malloc c");
         check_cuda(cudaMemsetAsync(d_H_hist_, 0,
                                    static_cast<size_t>(max_vectors_) * nn
                                        * sizeof(double),
@@ -172,9 +187,10 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
                                                m, d_eig_, &lwork),
                    "syevd_bufferSize");
     sy_lwork_ = lwork;
-    check_cuda(cudaMalloc(&d_sy_work_,
-                          static_cast<size_t>(sy_lwork_) * sizeof(double)),
-               "malloc syevd work");
+    check_cuda(
+        ATV::cuda::device_malloc(&d_sy_work_, static_cast<size_t>(sy_lwork_)
+                                                  * sizeof(double)),
+        "malloc syevd work");
 
     built_ = true;
 }
@@ -684,8 +700,10 @@ void AoDiisEigenDevice::reserve_force_state() {
     double* physical_W = nullptr;
     double* accepted_P = nullptr;
     try {
-        check_cuda(cudaMalloc(&physical_W, bytes), "malloc physical W");
-        check_cuda(cudaMalloc(&accepted_P, bytes), "malloc accepted P backup");
+        check_cuda(ATV::cuda::device_malloc(&physical_W, bytes),
+                   "malloc physical W");
+        check_cuda(ATV::cuda::device_malloc(&accepted_P, bytes),
+                   "malloc accepted P backup");
     } catch (...) {
         if (physical_W)
             cudaFree(physical_W);

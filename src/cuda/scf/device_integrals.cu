@@ -11,6 +11,7 @@
 
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 
@@ -2589,9 +2590,10 @@ void launch_eri_lgt1(double* ERI, const double* prim_alpha,
         constexpr int kWorkers = 128;
         const int rdim = kFDim * kFDim * kFDim * kFDim;
         work_t* scratch = nullptr;
-        cudaMalloc(&scratch, static_cast<std::size_t>(kWorkers)
-                                 * static_cast<std::size_t>(rdim + kFOut)
-                                 * sizeof(work_t));
+        ATV::cuda::device_malloc(&scratch,
+                                 static_cast<std::size_t>(kWorkers)
+                                     * static_cast<std::size_t>(rdim + kFOut)
+                                     * sizeof(work_t));
         compute_eri_f_kernel<<<4, 32, 0, s>>>(
             ERI, prim_alpha, prim_coeff, shell_nprim, shell_prim_off,
             shell_centers, shell_L, shell_ao_start, n_shells, n_ao, scratch,

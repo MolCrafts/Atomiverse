@@ -88,7 +88,7 @@ int run() {
         eval.set_evaluator(std::move(recip));
     }
     eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(frame);
 
@@ -133,7 +133,7 @@ int run() {
     eval3d.set_evaluator(cpu::CoulLong{alpha, cutoff});
     eval3d.set_evaluator(cpu::KSpaceEwald{alpha, accuracy}); // slab_factor=0
     eval3d.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
-    eval3d.enable_timing(false);
+    eval3d.enable_profiling(ATV::ProfileLevel::off);
     eval3d.build();
     eval3d.run(frame);
     const double e_3d = frame.meta.get(kEnergy);

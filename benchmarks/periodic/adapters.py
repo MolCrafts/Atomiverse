@@ -12,11 +12,9 @@ import sys
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
+from typing import TYPE_CHECKING
 
-from benchmarks.framework.comparison import compare_values
 from benchmarks.framework.provenance import file_hash
-from benchmarks.framework.specification import Participant, Row, System
-from benchmarks.periodic.cases import ROOT
 from benchmarks.scf.hf import (
     BOHR_IN_ANGSTROM,
     HARTREE_IN_EV,
@@ -24,6 +22,9 @@ from benchmarks.scf.hf import (
     NotConverged,
     ScientificFailure,
 )
+
+if TYPE_CHECKING:
+    from benchmarks.framework.specification import Participant, Row, System
 
 NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[EeDd][-+]?\d+)?"
 TRIPLE = rf"({NUMBER})\s+({NUMBER})\s+({NUMBER})"
@@ -77,11 +78,13 @@ def check_qe_xc(output: str, xc: str) -> str:
 
 
 def qe_observables(
-    output: str, system: System, *, fermi_dirac: bool
+    output: str, system: System, *, fermi_dirac: bool, mp1: bool = False
 ) -> tuple[str, dict]:
     version = _required(r"Program PWSCF\s+v\.\s*(\S+)", output, "QE version")[1]
     if "convergence has been achieved" not in output or "JOB DONE." not in output:
         raise NotConverged("QE did not finish a converged SCF")
+    # The smearing kind is printed once in the setup summary, before the SCF.
+    mp_header = "Methfessel-Paxton smearing" in output
     # Earlier SCF iterations can have a different moment and entropy.
     output = output[output.rfind("\n!") + 1:]
     energy = _number(
@@ -89,7 +92,11 @@ def qe_observables(
             rf"^!\s+total energy\s*=\s*({NUMBER})\s+Ry", output, "QE total energy"
         )[1]
     )
-    if fermi_dirac:
+    if mp1 and (fermi_dirac or version != "7.6"):
+        raise ScientificFailure("MP1 requires QE 7.6 and excludes FD")
+    if mp1 and not mp_header:
+        raise ScientificFailure("Expected a QE MP1 occupation table")
+    if fermi_dirac or mp1:
         entropy = _number(
             _required(
                 rf"smearing contrib\.\s*\(-TS\)\s*=\s*({NUMBER})",
@@ -97,7 +104,7 @@ def qe_observables(
                 "QE entropy term",
             )[1]
         )
-        if entropy >= -1e-5:
+        if not math.isfinite(entropy) or (fermi_dirac and entropy >= -1e-5):
             raise ScientificFailure("QE reference has no nontrivial smearing energy")
     if system.spin:
         moment = _number(
@@ -141,7 +148,10 @@ def qe_observables(
         tensor[i][j] * STRESS_AU_IN_EV_ANG3
         for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
     ]
-    return version, _observables(energy / 2, forces, stress, n, 6)
+    observed = _observables(energy / 2, forces, stress, n, 6)
+    if mp1:
+        observed["entropy_energy_ry"] = entropy
+    return version, observed
 
 
 def check_cp2k_grid_levels(
@@ -189,6 +199,8 @@ def check_cp2k_grid_levels(
 
 
 def _check_cp2k_quadrature(output: str, expected: list, inversion_only: bool) -> None:
+    from benchmarks.framework.comparison import compare_values
+
     symmetry = "ON" if inversion_only else "OFF"
     _required(rf"BRILLOUIN\| K-Point point group symmetrization[ \t]+{symmetry}",
               output, "CP2K symmetry setting")
@@ -304,6 +316,8 @@ def _run(
 
 
 def atv_observables(output: str, row: Row, system: System) -> dict:
+    from benchmarks.framework.comparison import compare_values
+
     n = len(system.atomic_numbers)
     lanes = len(row.model["stress_components"])
 
@@ -338,6 +352,8 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
+    from benchmarks.periodic.cases import ROOT
+
     cuda = participant.backend == "cuda"
     binary = (
         _binary("ATV_BENCH_PERIODIC_CUDA", "atv_periodic_dft_cuda")
@@ -448,6 +464,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
 
 
 def oracle_adapter(row: Row, system: System, participant: Participant, threads: int):
+    from benchmarks.periodic.cases import ROOT
+
     qe = participant.engine == "qe"
     if qe:
         binary = _binary("ATV_BENCH_PW_X", "pw.x")

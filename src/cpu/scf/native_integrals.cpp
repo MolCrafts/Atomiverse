@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -1046,51 +1047,91 @@ static inline void boys_fn_vec(double T, int n_max, double Fm[]);
 //   out[ia * B.n_cart + ib] += <A_ia|op|B_ib>
 // Caller must pre-zero the output buffer.
 
+// Transplanted from libcint v6.2.0 (Apache-2.0), src/cint1e.c
+// CINT1e_loop/CINTgout1e, src/g1e.c CINTg1e_ovlp/CINTg1e_index_xyz,
+// and src/optimizer.c CINTset_pairdata/CINTOpt_log_max_pgto_coeff.
+// Copyright (C) 2013- Qiming Sun <osirpt.sun@gmail.com>.
+// Source SHA256 values are recorded in def2_tzvppd_overlap.json.
+// ATV coefficients already include physical primitive normalization; keep
+// that convention and the caller's additive Cartesian output unchanged.
 void overlap_block(const ShellBlock& A, const ShellBlock& B, double* out) {
     int a_ang[kMaxNCart][3], b_ang[kMaxNCart][3];
     fill_cart_comps(A.l, a_ang);
     fill_cart_comps(B.l, b_ang);
-
-    const int imax = A.l;
-    const int jmax = B.l;
-    const int jstride = jmax + 1;
-
-    for (int p = 0; p < A.n_prim; ++p) {
-        for (int q = 0; q < B.n_prim; ++q) {
-            const double aa = A.alpha[p];
-            const double ab = B.alpha[q];
-            const double gamma = aa + ab;
-            const double mu = aa * ab / gamma;
-            const double inv2g = 0.5 / gamma;
-            const double sqrt_pi_g = std::sqrt(units::pi / gamma);
+    const bool base_a = A.l > B.l;
+    const int nmax = A.l + B.l;
+    const int small_l = base_a ? B.l : A.l;
+    const int stride = nmax + 1;
+    const int nc = A.n_cart * B.n_cart;
+    int idx[3][kMaxNCart * kMaxNCart];
+    for (int i = 0; i < A.n_cart; ++i)
+        for (int j = 0; j < B.n_cart; ++j)
+            for (int d = 0; d < 3; ++d)
+                idx[d][i * B.n_cart + j] =
+                    base_a ? a_ang[i][d] + stride * b_ang[j][d]
+                           : b_ang[j][d] + stride * a_ang[i][d];
+    double delta[3];
+    double rr = 0;
+    for (int d = 0; d < 3; ++d) {
+        delta[d] = A.center[d] - B.center[d];
+        rr += delta[d] * delta[d];
+    }
+    // Evaluate the diffuse-aware bound only when screening might help.
+    // Omitting screening for eij<=20 is conservative, not a distance cutoff.
+    double log_rr = 0;
+    bool have_bound = false;
+    for (int q = 0; q < B.n_prim; ++q) {
+        for (int p = 0; p < A.n_prim; ++p) {
             const double cpq = A.coeff[p] * B.coeff[q];
-
-            // Build 1D overlap tables once per primitive pair, per axis.
-            // Sized for the largest shell pair: (imax+1)(jmax+1) with
-            // imax, jmax <= kMaxLOrbital — 16 for f-shells.
-            double S1d[3][(kMaxLOrbital + 1) * (kMaxLOrbital + 1)];
-            for (int d = 0; d < 3; ++d) {
-                const double dd = A.center[d] - B.center[d];
-                const double Pd = (aa * A.center[d] + ab * B.center[d]) / gamma;
-                const double PA = Pd - A.center[d];
-                const double PB = Pd - B.center[d];
-                const double S00 = sqrt_pi_g * std::exp(-mu * dd * dd);
-                os_overlap_1d(PA, PB, inv2g, S00, imax, jmax, S1d[d]);
-            }
-
-            // Scatter across angular combinations — shared 1D tables.
-            for (int ia = 0; ia < A.n_cart; ++ia) {
-                const int ax = a_ang[ia][0], ay = a_ang[ia][1],
-                          az = a_ang[ia][2];
-                for (int ib = 0; ib < B.n_cart; ++ib) {
-                    const int bx = b_ang[ib][0], by = b_ang[ib][1],
-                              bz = b_ang[ib][2];
-                    const double v = S1d[0][ax * jstride + bx]
-                                     * S1d[1][ay * jstride + by]
-                                     * S1d[2][az * jstride + bz];
-                    out[ia * B.n_cart + ib] += cpq * v;
+            if (cpq == 0)
+                continue;
+            const double aa = A.alpha[p], ab = B.alpha[q];
+            const double invg = 1.0 / (aa + ab);
+            const double eij = rr * aa * ab * invg;
+            if (eij > 20) {
+                if (!have_bound) {
+                    double amin = A.alpha[0], bmin = B.alpha[0];
+                    for (int k = 1; k < A.n_prim; ++k)
+                        amin = std::min(amin, A.alpha[k]);
+                    for (int k = 1; k < B.n_prim; ++k)
+                        bmin = std::min(bmin, B.alpha[k]);
+                    const double gmin = amin + bmin;
+                    log_rr = 1.7 - 1.5 * std::log(gmin);
+                    if (nmax)
+                        log_rr +=
+                            nmax
+                            * std::log(std::sqrt(rr)
+                                       + std::max(1.0, 1.0 / std::sqrt(gmin)));
+                    have_bound = true;
                 }
+                // libcint's default EXPCUTOFF=60. Coefficients enter the
+                // bound explicitly; diffuse high-l pairs retain 1/sqrt(gmin).
+                if (eij - log_rr - std::log(std::abs(cpq)) > 60)
+                    continue;
             }
+            double g[3][(2 * kMaxL + 1) * (kMaxL + 1)];
+            g[0][0] = 1;
+            g[1][0] = 1;
+            g[2][0] = cpq * std::exp(-eij) * units::pi
+                      * std::sqrt(units::pi * invg) * invg;
+            for (int d = 0; d < 3; ++d) {
+                const double rx =
+                    base_a ? -ab * invg * delta[d] : aa * invg * delta[d];
+                const double shift = base_a ? delta[d] : -delta[d];
+                if (nmax)
+                    g[d][1] = rx * g[d][0];
+                for (int i = 1; i < nmax; ++i)
+                    g[d][i + 1] = i * (0.5 * invg) * g[d][i - 1] + rx * g[d][i];
+                // Transfer angular momentum from the larger shell, sharing
+                // the same recurrence across all Cartesian components.
+                for (int j = 1; j <= small_l; ++j)
+                    for (int i = 0; i <= nmax - j; ++i)
+                        g[d][j * stride + i] =
+                            g[d][(j - 1) * stride + i + 1]
+                            + shift * g[d][(j - 1) * stride + i];
+            }
+            for (int k = 0; k < nc; ++k)
+                out[k] += g[0][idx[0][k]] * g[1][idx[1][k]] * g[2][idx[2][k]];
         }
     }
 }

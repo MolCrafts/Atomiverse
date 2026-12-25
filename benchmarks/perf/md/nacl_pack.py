@@ -15,8 +15,7 @@ drivers a production script uses.
 L = 49.8957 A, 0.5 fs); ``THERMOSTAT`` is ``gauss`` or ``config``.
 
 One process melts the rock-salt start for ``--melt`` Gauss-thermostatted
-steps (the expanded lattice has a negative Laplacian sum, which the
-configurational thermostat refuses), runs ``--warm`` untimed steps of the
+steps, runs ``--warm`` untimed steps of the
 thermostat under test, then times ``--steps`` steps and prints one ``BENCH``
 line. ``--pack K`` starts K such processes, each bound to its own core of
 this process's affinity mask, releases their timed intervals together once
@@ -38,11 +37,10 @@ import sys
 import time
 from dataclasses import dataclass
 
-os.environ.setdefault("ATV_TIMER", "0")
 os.environ.setdefault("ATV_LOG_LEVEL", "warn")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-# Atomiverse reads the three switches above when it is imported.
+# Atomiverse reads the two switches above when it is imported.
 import molpy
 import numpy as np
 from atomiverse.longrange import CoulLong, KSpaceEwald
@@ -62,7 +60,7 @@ BOLTZ = 8.617333262145179e-5  # [eV/K], units metal
 MVV2E = 1.0364269656262175e-4  # [eV per g/mol A^2/ps^2]
 SKIN = 2.0  # [A]
 EWALD_ACCURACY = 1.4947e-5  # e^(-100/9): |k| <= 6 * 2 pi / L
-CONFIGURATIONAL_Q = 100.0  # [A^2/ps^2]
+CONFIGURATIONAL_Q = 20.0  # Braga-Travis thermostat mass [eV^3 ps^2/A^4]
 #: Tosi-Fumi NaCl rows (type_i, type_j, A [eV], rho [A], sigma [A],
 #: C [eV A^6], D [eV A^8]); ``Born`` adds +D/r^8.
 TOSI_FUMI = (
@@ -141,6 +139,8 @@ def make_md(state: StatePoint, thermostat: str, device: str, field: float) -> MD
     sim.set_evaluator(KSpaceEwald(alpha, EWALD_ACCURACY))
     if field != 0.0:
         sim.set_evaluator(FixEfield(field, 0.0, 0.0))
+    # The packed workers are timed by wall clock; no per-run summary table.
+    sim.enable_profiling("off")
     return sim
 
 

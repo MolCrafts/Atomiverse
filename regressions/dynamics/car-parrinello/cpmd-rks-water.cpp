@@ -97,7 +97,7 @@ int run() {
     // frame.meta[kConserved] [eV] at end_of_step @ -90 (after KineticEnergy
     // @ -100, so the nuclear term is this step's).
     sim.set_observer(cpu::md::CpmdConserved{});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     // ── Setup: the cold seed — one full converged KS SCF + BO forces ─────

@@ -115,3 +115,7 @@ TEST(ComponentLifetime, CopyConstructorGivesCopyItsOwnFlag) {
     EXPECT_EQ(destroys, 1);
 }
 #endif
+
+TEST(Component, ProfileCategoryDefaultsToOther) {
+    EXPECT_EQ(PlainComponent{}.profile_category(), ProfileCategory::other);
+}

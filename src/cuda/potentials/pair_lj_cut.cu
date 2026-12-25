@@ -24,6 +24,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -308,8 +309,8 @@ void PairLJCut::build(const BuildContext& ctx) {
         }
         cudaFree(d_table_);
         d_table_ = nullptr;
-        ATV_CUDA_CHECK(
-            cudaMalloc(&d_table_, host.size() * sizeof(tile::TypedPairCoeff)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+            &d_table_, host.size() * sizeof(tile::TypedPairCoeff)));
         ATV_CUDA_CHECK(cudaMemcpy(d_table_, host.data(),
                                   host.size() * sizeof(tile::TypedPairCoeff),
                                   cudaMemcpyHostToDevice));
@@ -531,12 +532,12 @@ void PairLJCut::build(const BuildContext& ctx) {
                                            force_t(0)};
             cudaFree(d_table_);
             d_table_ = nullptr;
-            ATV_CUDA_CHECK(cudaMalloc(&d_table_, sizeof(one)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_table_, sizeof(one)));
             ATV_CUDA_CHECK(cudaMemcpy(d_table_, &one, sizeof(one),
                                       cudaMemcpyHostToDevice));
         }
         n_exceptions_ = static_cast<int>(exceptions.size());
-        ATV_CUDA_CHECK(cudaMalloc(
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
             &d_exceptions_, exceptions.size() * sizeof(kernels::LJException)));
         ATV_CUDA_CHECK(
             cudaMemcpy(d_exceptions_, exceptions.data(),
@@ -558,11 +559,12 @@ void PairLJCut::build(const BuildContext& ctx) {
     }
 
     // Upload to device.
-    cudaMalloc(&d_excl_offsets_, (n + 1) * sizeof(int));
+    ATV::cuda::device_malloc(&d_excl_offsets_, (n + 1) * sizeof(int));
     cudaMemcpy(d_excl_offsets_, offsets.data(), (n + 1) * sizeof(int),
                cudaMemcpyHostToDevice);
     if (n_excl_total_ > 0) {
-        cudaMalloc(&d_excl_partners_, n_excl_total_ * sizeof(int));
+        ATV::cuda::device_malloc(&d_excl_partners_,
+                                 n_excl_total_ * sizeof(int));
         cudaMemcpy(d_excl_partners_, partners.data(),
                    n_excl_total_ * sizeof(int), cudaMemcpyHostToDevice);
     }

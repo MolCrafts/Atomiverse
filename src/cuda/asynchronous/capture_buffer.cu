@@ -6,6 +6,7 @@
 ///        docs/developer/project-contract.md.
 
 #include "atomiverse/cuda/asynchronous/capture_buffer.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 
 #include <algorithm>
 #include <atomic>
@@ -353,7 +354,7 @@ void CaptureBuffer::ensure(const BuildContext& ctx) {
             s.words[k] = Word{};
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(
             reinterpret_cast<void**>(&s.words_dev), s.words, 0));
-        ATV_CUDA_CHECK(cudaMalloc(&s.control, sizeof(Control)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&s.control, sizeof(Control)));
         const Control fresh{};
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.control, &fresh, sizeof(Control),
                                        cudaMemcpyHostToDevice, s.compute));

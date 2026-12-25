@@ -30,7 +30,7 @@ CPU backend now has three collaborating pieces:
 
 | | What it is | How many |
 |---|---|---|
-| **Runtime** (`cpu::Backend`) | frame binding, plan execution, timing, MPI, domain decomposition | one per run, shared by the whole driver tree |
+| **Runtime** (`cpu::Backend`) | frame binding, plan execution, profiling, MPI, domain decomposition | one per run, shared by the whole driver tree |
 | **Driver** (`cpu::Driver<P>`) | one **loop node**: stages + plan + criteria | any number, nestable |
 | **Criterion** (`cpu::Criterion`) | a Component polled once per iteration: stop or not? | any number, composable, user-definable |
 

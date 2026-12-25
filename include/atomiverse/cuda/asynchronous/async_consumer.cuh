@@ -44,6 +44,11 @@ namespace cuda {
 /// @brief Base of every CUDA asynchronous consumer.
 class AsyncConsumer : public Component, public CaptureSink {
   public:
+    /// @brief Captured-state consumers (writers) report under Output.
+    /// @return `ProfileCategory::output`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::output;
+    }
     /// @brief The per-atom columns `consume` reads.
     virtual CaptureColumns capture_columns() const = 0;
 

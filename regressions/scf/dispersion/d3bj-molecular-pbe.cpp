@@ -37,7 +37,8 @@ int run() {
     constexpr double kEDispRef = -0.0003594686557095473; // Ha
     constexpr double kTol = 1.0e-6;                      // Ha
 
-    const double got = cpu::scf::D3BJ{}.energy(frame);
+    cpu::scf::D3BJ d3;
+    const double got = d3.run(static_cast<const cpu::Frame&>(frame)).energy;
 
     if (!std::isfinite(got) || std::abs(got - kEDispRef) > kTol) {
         std::fprintf(stderr,

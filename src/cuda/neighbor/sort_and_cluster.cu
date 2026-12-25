@@ -23,17 +23,23 @@ namespace ATV::cuda::md::nlist {
 // ---------------------------------------------------------------------------
 
 template <typename T>
-__global__ void
-compute_spatial_keys(const pos_t* __restrict__ pos_x,
-                     const pos_t* __restrict__ pos_y,
-                     const pos_t* __restrict__ pos_z, int num_atoms,
-                     const force_t* __restrict__ inv_cell, bool periodic,
-                     uint32_t* __restrict__ spatial_keys,
-                     int* __restrict__ atom_indices ATV_REBUILD_GATE_PARAM) {
+__global__ void compute_spatial_keys(
+    const pos_t* __restrict__ pos_x, const pos_t* __restrict__ pos_y,
+    const pos_t* __restrict__ pos_z, int num_atoms,
+    const int* __restrict__ live_atoms, const force_t* __restrict__ inv_cell,
+    bool periodic, uint32_t* __restrict__ spatial_keys,
+    int* __restrict__ atom_indices ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= num_atoms)
         return;
+    if (live_atoms != nullptr && i >= *live_atoms) {
+        // The largest 30-bit key: the stable sort keeps it after every live
+        // row (all of which have smaller indices).
+        spatial_keys[i] = (1u << 30) - 1u;
+        atom_indices[i] = i;
+        return;
+    }
 
     T rx = pos_x[i], ry = pos_y[i], rz = pos_z[i];
 
@@ -58,16 +64,17 @@ compute_spatial_keys(const pos_t* __restrict__ pos_x,
 template <typename T>
 void launch_compute_spatial_keys(const pos_t* pos_x, const pos_t* pos_y,
                                  const pos_t* pos_z, int num_atoms,
-                                 const force_t* inv_cell, bool periodic,
-                                 uint32_t* spatial_keys, int* atom_indices,
+                                 const int* live_atoms, const force_t* inv_cell,
+                                 bool periodic, uint32_t* spatial_keys,
+                                 int* atom_indices,
                                  cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_atoms == 0)
         return;
     int block = ATV::cuda::kDefaultBlock;
     int grid = (num_atoms + block - 1) / block;
     compute_spatial_keys<T><<<grid, block, 0, stream>>>(
-        pos_x, pos_y, pos_z, num_atoms, inv_cell, periodic, spatial_keys,
-        atom_indices ATV_REBUILD_GATE_ARG);
+        pos_x, pos_y, pos_z, num_atoms, live_atoms, inv_cell, periodic,
+        spatial_keys, atom_indices ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -247,12 +254,13 @@ template <typename T>
 __global__ void scatter_and_aabb(
     const int* __restrict__ sorted_indices, const pos_t* __restrict__ src_x,
     const pos_t* __restrict__ src_y, const pos_t* __restrict__ src_z,
-    int num_atoms, int num_clusters, pos_t* __restrict__ dst_x,
-    pos_t* __restrict__ dst_y, pos_t* __restrict__ dst_z,
-    int* __restrict__ original_index, int* __restrict__ atom_slot,
-    int* __restrict__ cluster_count, force_t* __restrict__ min_x,
-    force_t* __restrict__ min_y, force_t* __restrict__ min_z,
-    force_t* __restrict__ max_x, force_t* __restrict__ max_y,
+    int num_rows, const int* __restrict__ live_atoms, int num_clusters,
+    pos_t* __restrict__ dst_x, pos_t* __restrict__ dst_y,
+    pos_t* __restrict__ dst_z, int* __restrict__ original_index,
+    int* __restrict__ atom_slot, int* __restrict__ cluster_count,
+    force_t* __restrict__ min_x, force_t* __restrict__ min_y,
+    force_t* __restrict__ min_z, force_t* __restrict__ max_x,
+    force_t* __restrict__ max_y,
     force_t* __restrict__ max_z ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
 
@@ -262,6 +270,8 @@ __global__ void scatter_and_aabb(
 
     if (ci >= num_clusters)
         return;
+    const int num_atoms =
+        live_atoms != nullptr ? min(num_rows, *live_atoms) : num_rows;
 
     int i = ci * kClusterSize + lane;
     bool valid = (i < num_atoms);
@@ -328,21 +338,22 @@ __global__ void scatter_and_aabb(
 template <typename T>
 void launch_scatter_and_aabb(
     const int* sorted_indices, const pos_t* pos_x, const pos_t* pos_y,
-    const pos_t* pos_z, int num_atoms, int num_clusters, pos_t* cluster_x,
-    pos_t* cluster_y, pos_t* cluster_z, int* original_index, int* atom_slot,
-    int* cluster_count, force_t* aabb_min_x, force_t* aabb_min_y,
-    force_t* aabb_min_z, force_t* aabb_max_x, force_t* aabb_max_y,
-    force_t* aabb_max_z, cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
+    const pos_t* pos_z, int num_atoms, const int* live_atoms, int num_clusters,
+    pos_t* cluster_x, pos_t* cluster_y, pos_t* cluster_z, int* original_index,
+    int* atom_slot, int* cluster_count, force_t* aabb_min_x,
+    force_t* aabb_min_y, force_t* aabb_min_z, force_t* aabb_max_x,
+    force_t* aabb_max_y, force_t* aabb_max_z,
+    cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_clusters == 0)
         return;
     int threads_needed = num_clusters * kClusterSize;
     int block = ATV::cuda::kDefaultBlock;
     int grid = (threads_needed + block - 1) / block;
     scatter_and_aabb<T><<<grid, block, 0, stream>>>(
-        sorted_indices, pos_x, pos_y, pos_z, num_atoms, num_clusters, cluster_x,
-        cluster_y, cluster_z, original_index, atom_slot, cluster_count,
-        aabb_min_x, aabb_min_y, aabb_min_z, aabb_max_x, aabb_max_y,
-        aabb_max_z ATV_REBUILD_GATE_ARG);
+        sorted_indices, pos_x, pos_y, pos_z, num_atoms, live_atoms,
+        num_clusters, cluster_x, cluster_y, cluster_z, original_index,
+        atom_slot, cluster_count, aabb_min_x, aabb_min_y, aabb_min_z,
+        aabb_max_x, aabb_max_y, aabb_max_z ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

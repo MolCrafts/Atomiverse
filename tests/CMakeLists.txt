@@ -6,6 +6,15 @@ set(ATV_TEST_OMP_THREADS 1 CACHE STRING
     "OMP_NUM_THREADS for single-process unit tests")
 set(ATV_TEST_MPI_OMP_THREADS 1 CACHE STRING
     "OMP_NUM_THREADS per rank for MPI unit tests")
+# GPUs on every host that runs this build's CUDA tests. A CUDA test named
+# `*On<Two|Four|Eight>Gpus` needs that many devices: it is registered (label
+# `multigpu`) only when this count covers it, and never registered otherwise;
+# atv_tests_cuda fails at start-up on a host with fewer devices. No test skips.
+set(ATV_TEST_GPUS 1 CACHE STRING
+    "GPUs of every host that runs this build's CUDA tests")
+if(NOT ATV_TEST_GPUS MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "ATV_TEST_GPUS=${ATV_TEST_GPUS}: a positive GPU count")
+endif()
 # Every ctest entry is killed at this wall time.
 set(ATV_TEST_TIMEOUT_SECONDS 10 CACHE STRING
     "Maximum wall seconds for any unit test under ctest")
@@ -31,7 +40,9 @@ set(ATV_TEST_THREAD_PROPERTIES
 #   atv_unit_test(<file>
 #       [REQUIRES <domain>...]   skipped unless every ATV_BUILD_<domain> is ON;
 #                                "<a>|<b>" is satisfied by either domain
-#       [RANKS <n>...]           files under mpi/: the rank counts to run at
+#       [RANKS <n>...]           files under mpi/: the rank counts to run at;
+#                                a test named *On<Two>[Or<Four>...]Rank(s)
+#                                runs at the counts its name lists only
 #       [SERIAL]                 ctest runs the suites of this file alone
 #       [OWN_EXE                 own executable instead of the shared one, with
 #        [SOURCES <file>...] [INCLUDES <dir>...] [LINK <lib>...] [DEFINES <def>...]])
@@ -101,13 +112,75 @@ function(atv_unit_test file)
         if(NOT (ATV_USE_MPI AND MPIEXEC_EXECUTABLE))
             return()
         endif()
+        if(NOT T_RANKS)
+            message(FATAL_ERROR "atv_unit_test(${file}): a file under mpi/ needs RANKS")
+        endif()
         set_property(GLOBAL APPEND PROPERTY ATV_UNIT_MPI_SOURCES ${path})
+        # A test named *On<Count>[Or<Count>...]Rank(s) (counts One Two Four
+        # Seven Eight Twelve, e.g. OnOneRank, OnTwoOrFourRanks) runs at those
+        # world sizes only and asserts it; every other test of the file runs
+        # at each of its RANKS. No test skips on its world size.
+        set(rank_words One Two Four Seven Eight Twelve)
+        set(rank_counts 1 2 4 7 8 12)
+        file(READ ${path} content)
+        string(REGEX MATCHALL
+            "\nTEST[_A-Z]*\\([ \t\n]*[A-Za-z0-9_]+[ \t\n]*,[ \t\n]*[A-Za-z0-9_]+"
+            decls "\n${content}")
+        list(LENGTH decls n_tests)
+        set(tagged "")
+        foreach(decl IN LISTS decls)
+            string(REGEX REPLACE
+                "^\nTEST[_A-Z]*\\([ \t\n]*([A-Za-z0-9_]+)[ \t\n]*,[ \t\n]*([A-Za-z0-9_]+)$"
+                "\\1.\\2" test "${decl}")
+            set(word_re "(One|Two|Four|Seven|Eight|Twelve)")
+            if(NOT test MATCHES "On(${word_re}(Or${word_re})*)Ranks?$")
+                continue()
+            endif()
+            string(REPLACE "Or" ";" words "${CMAKE_MATCH_1}")
+            set(counts "")
+            foreach(word IN LISTS words)
+                list(FIND rank_words ${word} k)
+                list(GET rank_counts ${k} count)
+                if(NOT count IN_LIST T_RANKS)
+                    message(FATAL_ERROR "atv_unit_test(${file}): ${test} runs on "
+                        "${count} ranks, which RANKS (${T_RANKS}) does not list")
+                endif()
+                list(APPEND counts ${count})
+            endforeach()
+            if(decl MATCHES "^\nTEST_P")
+                set(pattern "*/${test}/*")
+            else()
+                set(pattern "${test}")
+            endif()
+            # One "<pattern>=<count>,<count>" entry per rank-tagged test.
+            string(REPLACE ";" "," counts "${counts}")
+            list(APPEND tagged "${pattern}=${counts}")
+        endforeach()
         foreach(n IN LISTS T_RANKS)
+            set(excluded "")
+            foreach(entry IN LISTS tagged)
+                string(REGEX MATCH "^([^=]+)=(.*)$" _ "${entry}")
+                set(pattern "${CMAKE_MATCH_1}")
+                string(REPLACE "," ";" counts "${CMAKE_MATCH_2}")
+                if(NOT n IN_LIST counts)
+                    list(APPEND excluded "${pattern}")
+                endif()
+            endforeach()
+            list(LENGTH excluded n_excluded)
+            if(n_excluded EQUAL n_tests)
+                message(FATAL_ERROR "atv_unit_test(${file}): no test runs on "
+                    "${n} ranks; drop ${n} from RANKS")
+            endif()
+            set(rank_filter "${filter}")
+            if(excluded)
+                list(JOIN excluded ":" excluded)
+                set(rank_filter "${filter}-${excluded}")
+            endif()
             add_test(
                 NAME ${name}_n${n}
                 COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${n}
                         ${MPIEXEC_PREFLAGS} $<TARGET_FILE:atv_tests_mpi> ${MPIEXEC_POSTFLAGS}
-                        --gtest_filter=${filter})
+                        --gtest_filter=${rank_filter})
             set_tests_properties(${name}_n${n} PROPERTIES
                 LABELS "mpi"
                 RUN_SERIAL TRUE
@@ -172,13 +245,13 @@ atv_unit_test(core/test_plan.cu)
 atv_unit_test(core/test_pppm_accuracy.cpp)
 atv_unit_test(core/test_pppm_ik.cpp)
 atv_unit_test(core/test_quantity.cpp)
+atv_unit_test(core/test_profile.cpp)
 atv_unit_test(core/test_real_harmonics.cpp)
 atv_unit_test(core/test_report.cpp)
 atv_unit_test(core/test_respa.cpp REQUIRES MD)
 atv_unit_test(core/test_sllod_flow.cpp REQUIRES MD)
 atv_unit_test(core/test_stage.cpp)
 atv_unit_test(core/test_thermo_style.cpp)
-atv_unit_test(core/test_timer.cpp)
 atv_unit_test(core/test_unit_constants.cpp)
 atv_unit_test(core/test_unit_system.cpp)
 atv_unit_test(core/test_vec3.cpp)
@@ -232,21 +305,31 @@ atv_unit_test(cpu/communication/test_domain_runtime.cpp)
 atv_unit_test(cpu/communication/test_halo.cpp)
 
 # ── cpu/component ─────────────────────────────────────────────────────
+atv_unit_test(cpu/component/test_barostat.cpp)
 atv_unit_test(cpu/component/test_bias.cpp)
 atv_unit_test(cpu/component/test_comm.cpp)
 atv_unit_test(cpu/component/test_component.cpp)
+atv_unit_test(cpu/component/test_constraint.cpp)
 atv_unit_test(cpu/component/test_context.cpp)
 atv_unit_test(cpu/component/test_gpw.cpp)
 atv_unit_test(cpu/component/test_hf.cpp)
+atv_unit_test(cpu/component/test_integrator.cpp)
+atv_unit_test(cpu/component/test_mover.cpp)
+atv_unit_test(cpu/component/test_observer.cpp)
+atv_unit_test(cpu/component/test_optimizer.cpp)
 atv_unit_test(cpu/component/test_path_coupling.cpp)
 atv_unit_test(cpu/component/test_plane_wave.cpp)
 atv_unit_test(cpu/component/test_potential.cpp)
 atv_unit_test(cpu/component/test_qm_engine.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/component/test_recorder.cpp)
 atv_unit_test(cpu/component/test_semiempirical.cpp)
+atv_unit_test(cpu/component/test_thermostat.cpp)
 atv_unit_test(cpu/component/test_zero.cpp)
 
 # ── cpu/device ────────────────────────────────────────────────────────
 atv_unit_test(cpu/device/test_chunked_range.cpp)
+atv_unit_test(cpu/device/test_device_runtime.cpp)
+atv_unit_test(cpu/device/test_profile_scope.cpp)
 
 # ── cpu/driver ────────────────────────────────────────────────────────
 atv_unit_test(cpu/driver/test_backend_traits.cpp REQUIRES MD EVALUATE)
@@ -254,7 +337,6 @@ atv_unit_test(cpu/driver/test_criteria.cpp)
 atv_unit_test(cpu/driver/test_driver.cpp REQUIRES MD EVALUATE)
 atv_unit_test(cpu/driver/test_outcome_policy.cpp REQUIRES MC)
 atv_unit_test(cpu/driver/test_runtime.cpp)
-atv_unit_test(cpu/driver/test_step_timing.cpp)
 
 # ── cpu/dynamics ──────────────────────────────────────────────────────
 atv_unit_test(cpu/dynamics/test_atom_sort.cpp)
@@ -284,6 +366,7 @@ atv_unit_test(cpu/dynamics/test_fix_settle.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_fix_shake.cpp REQUIRES MD POTENTIALS)
 atv_unit_test(cpu/dynamics/test_fix_wall_lj1043.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_gear_pc.cpp REQUIRES MD)
+atv_unit_test(cpu/dynamics/test_init.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_md.cpp REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/dynamics/test_nose_hoover.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_nose_hoover_nh.cpp REQUIRES MD)
@@ -344,11 +427,7 @@ atv_unit_test(cpu/gpw/internal/test_ks_grid_build.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_mbd_dispersion.cpp REQUIRES HF)
 atv_unit_test(cpu/gpw/internal/test_mp2_kernels.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_mt_poisson.cpp REQUIRES GPW PW)
-atv_unit_test(cpu/gpw/internal/test_multigrid.cpp
-    REQUIRES GPW PW
-    OWN_EXE
-    LINK $<$<BOOL:${ATV_BUILD_PW}>:fftw3_stub>
-    DEFINES $<$<BOOL:${ATV_BUILD_PW}>:ATV_GPW_HAS_FFT>)
+atv_unit_test(cpu/gpw/internal/test_multigrid.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_one_electron.cpp REQUIRES GPW)
 atv_unit_test(cpu/gpw/internal/test_periodic.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/internal/test_poisson_fft.cpp REQUIRES GPW PW)
@@ -540,8 +619,8 @@ atv_unit_test(cpu/record/test_density_cube_writer.cpp REQUIRES HF MINIMIZER)
 atv_unit_test(cpu/record/test_mrec.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_mrec_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/record/test_orbital_cube_writer.cpp REQUIRES HF MINIMIZER)
+atv_unit_test(cpu/record/test_profile_report.cpp)
 atv_unit_test(cpu/record/test_thermo.cpp REQUIRES MD NEIGHBOR POTENTIALS)
-atv_unit_test(cpu/record/test_timing_report.cpp)
 atv_unit_test(cpu/record/test_xyz_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIALS)
 
 # ── cpu/replica ───────────────────────────────────────────────────────
@@ -553,6 +632,7 @@ atv_unit_test(cpu/scf/test_basis_set.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/test_cart.cpp)
 atv_unit_test(cpu/scf/test_complex_ghf.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/test_dhf.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/test_dftd3.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/test_ecp_potential.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/test_gradient_result.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/test_grid.cpp REQUIRES HF)
@@ -575,29 +655,35 @@ atv_unit_test(cpu/scf/test_xc_grid_engine.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_aug_ccpvdz.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_def2_jkfit.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_def2_svp.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/basis_data/test_def2_tzvppd.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_def2_tzvp.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_ecp_def2.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_pople_631g.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_pople_631gs.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_pople_631pgs.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_basis_workspace.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_becke_grid.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_cart2sph.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_cartesian_shell_pack.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_cc_diis.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_cfmm_j.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_ci_engine.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_complex_ghf.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_core_derivatives.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_density_builder.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_density_fitting.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_ecp_integrals.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_ediis_adiis.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_eigen_solver.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_eom_ccsd_common.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_eri_derivatives.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_exact_jk.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_gradient.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_hamiltonian_builder.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_hueckel_guess.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_integral_derivatives.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_integral_view.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_overlap_derivatives.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_integrals.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_kpoint_hf.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_level_shift.cpp REQUIRES HF)
@@ -609,6 +695,7 @@ atv_unit_test(cpu/scf/internal/test_orbital_hessian.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_periodic_hf.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_sap_data.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_sap_guess.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_scf_moments.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_scf_types.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_soscf.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_spin_orbital_eri.cpp REQUIRES HF)
@@ -675,6 +762,7 @@ atv_unit_test(cpu/vibration/test_supercell.cpp REQUIRES VIB)
 # ── cpu/xc ────────────────────────────────────────────────────────────
 atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES "HF|PW")
 atv_unit_test(cpu/xc/test_xc_internal.cpp REQUIRES HF)
+atv_unit_test(cpu/xc/wb97m/test_kernel.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────
 atv_unit_test(cuda/asynchronous/test_capture_buffer.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
@@ -684,15 +772,21 @@ atv_unit_test(cuda/communication/test_multi_gpu.cu REQUIRES MD)
 atv_unit_test(cuda/communication/test_spatial_grid.cu)
 
 # ── cuda/component ────────────────────────────────────────────────────
+atv_unit_test(cuda/component/test_barostat.cu)
 atv_unit_test(cuda/component/test_component.cu)
+atv_unit_test(cuda/component/test_constraint.cu)
 atv_unit_test(cuda/component/test_hf.cu)
+atv_unit_test(cuda/component/test_integrator.cu)
 atv_unit_test(cuda/component/test_observer.cu)
+atv_unit_test(cuda/component/test_optimizer.cu)
 atv_unit_test(cuda/component/test_potential.cu)
 atv_unit_test(cuda/component/test_recorder.cu)
+atv_unit_test(cuda/component/test_thermostat.cu)
 
 # ── cuda/device ───────────────────────────────────────────────────────
+atv_unit_test(cuda/device/test_allocation.cu)
 atv_unit_test(cuda/device/test_device_manager.cu)
-atv_unit_test(cuda/device/test_timer.cu)
+atv_unit_test(cuda/device/test_event_ring.cu)
 
 # ── cuda/driver ───────────────────────────────────────────────────────
 atv_unit_test(cuda/driver/test_backend.cu)
@@ -887,6 +981,9 @@ atv_unit_test(mpi/minimize/test_lbfgs.cpp REQUIRES MINIMIZER RANKS 2 4)
 # ── mpi/observe ───────────────────────────────────────────────────────
 atv_unit_test(mpi/observe/test_classical_polarization.cpp RANKS 2)
 
+# ── mpi/record ────────────────────────────────────────────────────────
+atv_unit_test(mpi/record/test_profile_report.cpp RANKS 1 2)
+
 # ── mpi/potentials ────────────────────────────────────────────────────
 atv_unit_test(mpi/potentials/test_angle_harmonic.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
 atv_unit_test(mpi/potentials/test_bond_harmonic.cpp REQUIRES MD NEIGHBOR POTENTIALS RANKS 1 8)
@@ -935,19 +1032,52 @@ if(_atv_unit_cuda_sources)
         get_property(_atv_hip_tests GLOBAL PROPERTY ATV_HIP_TEST_TARGETS)
         add_custom_target(atv_hip_tests DEPENDS atv_tests_cuda ${_atv_hip_tests})
     endif()
-    add_executable(atv_tests_cuda ${_atv_unit_cuda_sources})
+    # cuda/main.cu replaces gtest_main: one actionable failure without a GPU.
+    if(ATV_BUILD_HIP)
+        set_source_files_properties(cuda/main.cu PROPERTIES LANGUAGE HIP)
+    endif()
+    add_executable(atv_tests_cuda cuda/main.cu ${_atv_unit_cuda_sources})
     if(ATV_BUILD_HIP)
         target_link_options(atv_tests_cuda PRIVATE
             "LINKER:--wrap=hipStreamSynchronize" "LINKER:--wrap=hipEventSynchronize"
             "LINKER:--wrap=hipDeviceSynchronize" "LINKER:--wrap=hipMemcpy")
     endif()
-    target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest_main)
+    target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest)
     target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(atv_tests_cuda PRIVATE
+        ATV_TEST_GPUS=${ATV_TEST_GPUS})
     set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20
                           CUDA_SEPARABLE_COMPILATION ON)
+    # Multi-GPU tests carry their device count in the name. Those the test
+    # hosts cover are registered with label multigpu; the others are not
+    # registered at all (ATV_TEST_GPUS above).
+    set(_atv_gpu_words Two Four Eight)
+    set(_atv_gpu_counts 2 4 8)
+    set(_atv_multigpu_tests "")
+    set(_atv_uncovered_tests "")
+    foreach(k RANGE 2)
+        list(GET _atv_gpu_words ${k} word)
+        list(GET _atv_gpu_counts ${k} gpus)
+        if(ATV_TEST_GPUS GREATER_EQUAL gpus)
+            list(APPEND _atv_multigpu_tests "*On${word}Gpus")
+        else()
+            list(APPEND _atv_uncovered_tests "*On${word}Gpus")
+        endif()
+    endforeach()
+    set(_atv_all_multigpu ${_atv_multigpu_tests} ${_atv_uncovered_tests})
+    list(JOIN _atv_all_multigpu ":" _atv_multigpu_filter)
     gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
+        TEST_FILTER "*-${_atv_multigpu_filter}"
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda
                    ${ATV_TEST_THREAD_PROPERTIES})
+    if(_atv_multigpu_tests)
+        list(JOIN _atv_multigpu_tests ":" _atv_covered_filter)
+        gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
+            TEST_FILTER "${_atv_covered_filter}"
+            PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
+                       LABELS "cuda\;multigpu"
+                       ${ATV_TEST_THREAD_PROPERTIES})
+    endif()
 endif()
 
 get_property(_atv_unit_mpi_sources GLOBAL PROPERTY ATV_UNIT_MPI_SOURCES)

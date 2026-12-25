@@ -1,6 +1,7 @@
 /// @file cuda/scf/convergence_check.cu
 /// @brief internal::ConvergenceCheck: ||P - P_old||_F on device (no D2H).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/convergence_check.cuh"
 #include "cublas_dispatch.cuh"
 
@@ -82,10 +83,11 @@ void ConvergenceCheck::build(const SolverContext& ctx, SCFWorkspace& ws) {
         cublas_handle_ = handle;
         check_blas(cublasSetStream(handle, stream));
         if (!compute_energy_) {
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_difference_,
+                                                    static_cast<std::size_t>(n_)
+                                                        * n_ * sizeof(prec_t)));
             ATV_CUDA_CHECK(
-                cudaMalloc(&d_difference_,
-                           static_cast<std::size_t>(n_) * n_ * sizeof(prec_t)));
-            ATV_CUDA_CHECK(cudaMalloc(&d_metrics_, 6 * sizeof(prec_t)));
+                ATV::cuda::device_malloc(&d_metrics_, 6 * sizeof(prec_t)));
             reset(ctx.stream);
         }
     } catch (...) {

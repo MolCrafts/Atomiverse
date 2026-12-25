@@ -10,6 +10,8 @@
 
 #include "atomiverse/cpu/xc/xc_functional.h"
 
+#include "wb97m/kernel.h"
+
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
@@ -612,6 +614,8 @@ double hybrid_exchange_fraction(XCType type) {
         return 0.25; // libxc XC_HYB_GGA_XC_PBEH
     case XCType::B2PLYP:
         return 0.53; // Grimme B2PLYP a_x (JCP 124, 034108 (2006))
+    case XCType::WB97M:
+        return 0.15; // Full Coulomb; the erf part adds 0.85 at long range.
     case XCType::CAMB3LYP:
         return 0.19; // Yanai α (short-range / bare-Coulomb HF weight)
     }
@@ -624,6 +628,9 @@ RshExchangeParams rsh_exchange_params(XCType type) {
     if (type == XCType::CAMB3LYP) {
         p.beta = 0.46; // Yanai β (erf-Coulomb HF weight)
         p.mu = 0.33;   // Yanai μ [1/Bohr]
+    } else if (type == XCType::WB97M) {
+        p.beta = 0.85;
+        p.mu = 0.3;
     }
     return p;
 }
@@ -645,6 +652,7 @@ double hybrid_pt2_fraction(XCType type) {
     case XCType::B3LYP:
     case XCType::PBE0:
     case XCType::CAMB3LYP:
+    case XCType::WB97M:
         return 0.0;
     }
     return 0.0;
@@ -678,7 +686,8 @@ bool is_gga(XCType type) {
     case XCType::B2PLYP:
         return true; // B88 + LYP semi-local GGA
     case XCType::CAMB3LYP:
-        return true; // short-range B88 exchange + VWN5/LYP correlation
+    case XCType::WB97M:
+        return true;
     }
     return false;
 }
@@ -910,6 +919,10 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         throw std::invalid_argument(
             "XC: select a built-in kernel or supply an XcFunctional");
 
+    if (type == XCType::WB97M)
+        throw std::invalid_argument(
+            "XC: WB97M requires tau; use the batch interface");
+
     XCOutput out{};
     double ra = static_cast<double>(rho_a);
     double rb = static_cast<double>(rho_b);
@@ -1017,6 +1030,8 @@ BuiltinXc::BuiltinXc(XCType type) : type_(type) {
 
 ATV::electronic::XcIngredients BuiltinXc::ingredients() const noexcept {
     using I = ATV::electronic::XcIngredients;
+    if (type_ == XCType::WB97M)
+        return I::Rho | I::Sigma | I::Tau;
     return is_gga(type_) ? I::Rho | I::Sigma : I::Rho;
 }
 
@@ -1030,6 +1045,28 @@ bool BuiltinXc::supports(ATV::electronic::XcSpin spin,
 void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
                                ATV::electronic::XcOrder order,
                                ATV::electronic::XcOutput& out) const {
+    using namespace ATV::electronic;
+    if (type_ == XCType::WB97M) {
+        const bool restricted = in.spin == XcSpin::Restricted;
+        const bool first = order == XcOrder::First;
+        for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
+            const auto p = internal::wb97m::evaluate(
+                restricted, first, in.rho_alpha[i], in.rho_beta[i],
+                in.sigma_aa[i], in.sigma_ab[i], in.sigma_bb[i], in.tau_alpha[i],
+                in.tau_beta[i]);
+            out.energy_density[i] = p.energy;
+            if (first) {
+                out.vrho_alpha[i] = p.vrho[0];
+                out.vrho_beta[i] = p.vrho[1];
+                out.vsigma_aa[i] = p.vsigma[0];
+                out.vsigma_ab[i] = p.vsigma[1];
+                out.vsigma_bb[i] = p.vsigma[2];
+                out.vtau_alpha[i] = p.vtau[0];
+                out.vtau_beta[i] = p.vtau[1];
+            }
+        }
+        return;
+    }
     const bool gga = is_gga(type_);
     for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
         const auto point = evaluate_xc(

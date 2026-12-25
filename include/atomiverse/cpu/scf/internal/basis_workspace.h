@@ -5,6 +5,7 @@
 /// integral kernels only.
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -14,6 +15,10 @@
 namespace ATV {
 namespace cpu {
 namespace scf {
+
+namespace internal {
+struct EcpCenter;
+}
 
 /// @brief Private: atoms in Bohr + electron count (from Frame + charge).
 ///
@@ -25,10 +30,14 @@ namespace scf {
 struct AtomList {
     std::vector<native::Atom> atoms;
     /// @brief True elemental Z for each atom (parallel to `atoms`). Used
-    ///        only for basis-table lookup; equals `atoms[i].Z` for real
-    ///        atoms and the pre-ghost Z for ghost atoms.
+    ///        only for basis-table lookup; retains the original element
+    ///        for ghost and ECP centers.
     std::vector<int> basis_z;
     int n_electrons = 0;
+
+    /// Apply a resolved ECP family to real atoms, retaining elemental basis Z.
+    std::vector<internal::EcpCenter> apply_ecp(std::string_view family,
+                                               bool x2c = false);
 
     AtomList() = default;
     /// @brief Build from Frame geometry.
@@ -45,6 +54,8 @@ struct AtomList {
 /// @brief Private: shells + owned coefficient storage for one basis.
 struct ShellList {
     std::vector<native::Shell> shells;
+    std::vector<int>
+        atom_of; ///< Per-AO ownership, separate from kernel descriptors.
     std::vector<std::vector<double>> shell_storage;
     int n_basis = 0;
     BasisSet basis = BasisSet::STO3G;

@@ -96,7 +96,9 @@ struct AtomCellSortBuffers {
 /// row k holds what was row `perm_out[k]`. `buf.inverse` is filled so a
 /// subsequent `apply_inverse_permutation` restores the original order.
 ///
-/// @param frame    device Frame (mutated in place, rows [0, n_local) only).
+/// @param frame    device Frame (mutated in place, rows [0, n_local) only;
+///                 with `row_counts` set, every reserved row is sorted and
+///                 the rows past the device owned count keep their place).
 /// @param Lx,Ly,Lz orthorhombic box edge lengths [Angstrom], geometry
 ///                 precision (narrowed to force_t for the key math).
 /// @param dx,dy,dz neighbor-grid cell counts per axis.

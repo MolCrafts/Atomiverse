@@ -210,6 +210,9 @@ class TestPairLJSetters:
                                      0.3, 8.5)
         assert fused.set_type_coeff(av.LJTypeCoeff(1, 1, 0.011, 3.4)) is fused
         assert fused.set_tail_correction(True) is fused
+        assert fused.set_force_switch(7.0) is fused
+        with pytest.raises(ValueError, match="force-switch"):
+            fused.set_force_switch(-1.0)
 
     def test_set_type_coeff_overrides_the_row(self, argon_frame):
         e_ref = self._energy(argon_frame, LJCut(0.011, 3.4, 8.5))
@@ -540,6 +543,19 @@ class TestThermostatsAndNpt:
         sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
         sim.run(argon_frame, 5)
         assert np.isfinite(argon_frame.meta["energy"])
+
+    def test_zero_momentum_observer_removes_drift(self, argon_frame):
+        from atomiverse.md import ZeroMomentum
+
+        sim = self._lj_nvt(CSVR(10.0, 50.0 * _FS, 0.001 * _FS, 7))
+        sim.set_observer(ZeroMomentum(1))
+        sim.run(argon_frame, 3)
+        atoms = argon_frame["atoms"]
+        mass = np.asarray(atoms["mass"])
+        for axis in ("vx", "vy", "vz"):
+            assert abs(np.sum(mass * np.asarray(atoms[axis]))) < 1e-10
+        with pytest.raises(ValueError, match="interval must be positive"):
+            MD(units="metal").set_observer(ZeroMomentum(0))
 
     def test_set_thermostat_rejects_unknown_type(self, argon_frame):
         sim = MD(units="metal")

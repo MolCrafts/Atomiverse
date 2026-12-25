@@ -31,6 +31,7 @@ namespace cuda {
 struct PairList;
 class Backend;
 class CaptureBuffer;
+class EventRing;
 
 /// @brief Classical force-pipeline services (publishers: `NeighborList`,
 ///        `PairLJCut::build`, the multi-GPU comm layer). Mirrors
@@ -73,27 +74,6 @@ struct DynamicsServices {
     const int* excl_partners = nullptr;
     double s_excl = 1.0;
     bool exclusions_baked = false; ///< Current tile masks contain exclusions.
-
-    /// @brief Pair-force row restriction (multi-GPU owned/ghost split).
-    ///
-    /// A pair style computes one force row per atom. On a multi-GPU
-    /// subdomain the frame's atom range is [owned | ghost]; ghost rows
-    /// must NOT be computed: each owned atom's force is already complete
-    /// from its own full neighbor list, so a ghost row's pair force is (a)
-    /// wasted work and (b) WRONG when `reverse_comm` later ships ghost
-    /// rows home — the pair part would double onto the owner (only bonded
-    /// ghost deposits may travel). It also double-counts cross-boundary
-    /// pair energy (each half-pair contribution appears on both GPUs).
-    ///
-    /// `n_force_rows < 0` (default): compute every atom row (single-GPU /
-    /// driver path — unchanged). `n_force_rows >= 0` with `force_rows ==
-    /// nullptr`: compute the owned prefix [0, n_force_rows). With
-    /// `force_rows != nullptr`: compute the explicit row subset
-    /// `force_rows[0..n_force_rows)` — the multi-GPU interior/boundary
-    /// split that overlaps interior force with the halo exchange. Neighbor
-    /// POSITIONS are always read from the full owned+ghost set regardless.
-    int n_force_rows = -1;
-    const int* force_rows = nullptr;
 
     /// @brief rRESPA schedule of the run (LAMMPS `run_style respa`), or
     ///        null under velocity Verlet. Published by the MD driver before
@@ -161,6 +141,13 @@ struct Context {
     units::UnitSystem units = units::UnitSystem::lj();
     void* defer_stream =
         nullptr; ///< Secondary stream for deferrable operations.
+
+    /// @brief The backend's profiling handle (owned by the Backend): what
+    ///        `ATV_PROFILE_SCOPE(ctx, "...")` brackets on (`ctx.stream` of the
+    ///        launch in flight, `cuda/device/event_ring.cuh`), and the device
+    ///        counter block (`EventRing::counter`). Records nothing below
+    ///        `ProfileLevel::scopes`; null outside a backend.
+    EventRing* profile = nullptr;
 
     /// @brief The **active loop node's** status and metrics.
     ///

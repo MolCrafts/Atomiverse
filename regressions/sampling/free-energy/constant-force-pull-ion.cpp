@@ -151,7 +151,7 @@ int run() {
         cpu::md::MD sim;
         sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/1.0});
         sim.set_evaluator(cpu::md::FixAddForce{0.0, 0.0, Fz, ion_type});
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
         sim.run(frame, /*n_steps=*/100);
 

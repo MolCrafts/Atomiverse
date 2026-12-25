@@ -32,6 +32,11 @@ struct KSpaceLifecycleStats {
 /// @brief Abstract base for reciprocal-space electrostatics styles (CPU).
 class KSpace : public cpu::Potential, public cpu::LongRangeParticipant {
   public:
+    /// @brief A reciprocal-space solver reports under Kspace.
+    /// @return `ProfileCategory::kspace`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::kspace;
+    }
     /// @brief rRESPA: computes on the `kspace` level (LAMMPS `level_kspace`).
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::kspace;

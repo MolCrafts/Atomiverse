@@ -157,6 +157,8 @@ struct PairLJCutCoulLongParams {
     std::vector<R4TypeCoeff> r4 = {};
     /// LAMMPS `pair_modify tail yes` (`set_tail_correction`).
     bool tail = false;
+    double switch_inner =
+        0; ///< Start of the CPU force switch [Å], zero disables it.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a,
                        const PairLJCutCoulLongParams& b) {
@@ -164,7 +166,8 @@ inline bool operator==(const PairLJCutCoulLongParams& a,
            && a.cutoff == b.cutoff && a.lj12 == b.lj12 && a.lj13 == b.lj13
            && a.lj14 == b.lj14 && a.c12 == b.c12 && a.c13 == b.c13
            && a.c14 == b.c14 && a.energy_shift == b.energy_shift
-           && detail::same_rows(a.r4, b.r4) && a.tail == b.tail;
+           && a.switch_inner == b.switch_inner && detail::same_rows(a.r4, b.r4)
+           && a.tail == b.tail;
 }
 
 struct NeighborListParams {
@@ -209,6 +212,11 @@ inline bool operator==(const VelocityVerletParams& a,
                        const VelocityVerletParams& b) {
     return a.dt == b.dt;
 }
+
+struct ZeroMomentumParams {
+    int every;
+    bool operator==(const ZeroMomentumParams&) const = default;
+};
 
 struct InitVelocityParams {
     double temperature;
@@ -558,11 +566,7 @@ inline bool operator==(const KSpacePmeParams& a, const KSpacePmeParams& b) {
 
 /// @brief Constructor arguments of ik PPPM (`cpu::KSpacePPPM`, `cuda::KSpacePPPM`).
 ///
-/// Same three numbers as `KSpacePmeParams`. This struct is not an
-/// `MDComponentParams` or `MinimizeComponentParams` alternative: PPPM owns
-/// FFT plans and is registered beside the wire, so a launcher payload cannot
-/// name it and then run without the reciprocal term. The ik Green's function
-/// is selected by the C++ type, not by a flag on the PME mirror.
+/// Each MD rank constructs its own FFT plans from the same mesh specification.
 struct KSpacePppmParams {
     /// Ewald splitting parameter α [1/Å]. Must equal the paired `CoulLong`.
     double alpha;
@@ -574,6 +578,13 @@ struct KSpacePppmParams {
     /// Explicit mesh (LAMMPS `kspace_modify mesh`, the solvers' mesh
     /// constructor); all zero = derive it from `grid_spacing`.
     std::array<int, 3> mesh{0, 0, 0};
+
+    template <typename Solver>
+    Solver component() const {
+        if (mesh[0] > 0)
+            return Solver{alpha, mesh, order};
+        return Solver{alpha, grid_spacing, order};
+    }
 };
 inline bool operator==(const KSpacePppmParams& a, const KSpacePppmParams& b) {
     return a.alpha == b.alpha && a.grid_spacing == b.grid_spacing
@@ -1452,6 +1463,8 @@ enum class ComponentId : std::uint16_t {
     FixRattle = 42,
     /// LINCS distance constraints — `cpu::md::FixLincs`. MD-only, CPU.
     FixLincs = 43,
+    ZeroMomentum = 44,
+    KSpacePPPM = 45,
 };
 
 inline const char* component_name(ComponentId id) noexcept {
@@ -1476,6 +1489,10 @@ inline const char* component_name(ComponentId id) noexcept {
         return "FixRattle";
     case ComponentId::FixLincs:
         return "FixLincs";
+    case ComponentId::ZeroMomentum:
+        return "ZeroMomentum";
+    case ComponentId::KSpacePPPM:
+        return "KSpacePPPM";
     case ComponentId::NoseHoover:
         return "NoseHoover";
     case ComponentId::Thermo:
@@ -1590,7 +1607,7 @@ using MDComponentParams = std::variant<
     PairWcaParams, PairDpdParams, BondFeneParams, DihedralCharmmParams,
     ImproperHarmonicParams, PairLJCutCoulLongParams, AngleCosineParams,
     FixEfieldParams, MrecRecorderParams, FixShakeParams, FixRattleParams,
-    FixLincsParams>;
+    FixLincsParams, ZeroMomentumParams, KSpacePppmParams>;
 
 using MinimizeComponentParams =
     std::variant<PairLJCutParams, NeighborListParams, LBFGSParams, CGParams,
@@ -1627,6 +1644,10 @@ inline ComponentId component_id(const MDComponentParams& params) noexcept {
                 return ComponentId::FixRattle;
             else if constexpr (std::is_same_v<P, FixLincsParams>)
                 return ComponentId::FixLincs;
+            else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
+                return ComponentId::ZeroMomentum;
+            else if constexpr (std::is_same_v<P, KSpacePppmParams>)
+                return ComponentId::KSpacePPPM;
             else if constexpr (std::is_same_v<P, NoseHooverParams>)
                 return ComponentId::NoseHoover;
             else if constexpr (std::is_same_v<P, ThermoParams>)

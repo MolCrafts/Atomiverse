@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
@@ -84,7 +85,7 @@ __global__ void berendsen_scale_k(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
 
 void Barostat::build(const BuildContext& ctx) {
     state_->n_atoms = ctx.frame.n_atoms();
-    ATV_CUDA_CHECK(cudaMalloc(&state_->d_mu, sizeof(mixed_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_mu, sizeof(mixed_t)));
 }
 
 void Barostat::launch(const LaunchContext& ctx) {

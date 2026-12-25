@@ -5,6 +5,7 @@
 /// Ref: S. Miyamoto and P. A. Kollman, J. Comput. Chem. 13, 952 (1992),
 /// Appendix (positions) and §II.B (velocities).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/fix_settle.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -312,8 +313,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
                          * (fabs(vnew[pc[c]][d]) + fabs(vnew[qc[c]][d])
                             + fabs(dv[pc[c]][d]) + fabs(dv[qc[c]][d]));
             // Negated comparison: a NaN along or an inf bound counts as bad.
-            bad |= !(fabs(along) <= kVelocityRoundoff * scale)
-                   || !isfinite(scale);
+            bad |=
+                !(fabs(along) <= kVelocityRoundoff * scale) || !isfinite(scale);
         } else {
             const mixed_t norm2 =
                 rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];
@@ -427,11 +428,13 @@ void FixSettle::build(const BuildContext& ctx) {
     }
     destroy({ctx.runtime, ctx.frame});
     state_->n_waters = static_cast<int>(rows.size());
-    ATV_CUDA_CHECK(cudaMalloc(&state_->rows, rows.size() * sizeof(int3)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&state_->rows, rows.size() * sizeof(int3)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->rows, rows.data(),
                               rows.size() * sizeof(int3),
                               cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMalloc(&state_->ref, 9 * rows.size() * sizeof(mixed_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->ref,
+                                            9 * rows.size() * sizeof(mixed_t)));
     ATV_CUDA_CHECK(
         cudaMemset(state_->ref, 0, 9 * rows.size() * sizeof(mixed_t)));
 }

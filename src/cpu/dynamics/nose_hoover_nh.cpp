@@ -53,6 +53,14 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target,
     // `pdim = p_flag[0] + p_flag[1] + p_flag[2]`).
     pdim_ = (couple_axis_[0] ? 1 : 0) + (couple_axis_[1] ? 1 : 0)
             + (couple_axis_[2] ? 1 : 0);
+    // LAMMPS sets `pstat_flag` only when some `p_flag` is set. With no
+    // barostatted axis the cell is fixed: take the NVT path, which drifts
+    // without rewriting the identical cell (a rewrite bumps the box revision
+    // and rebuilds everything keyed to it, such as k-space coefficients).
+    if (pdim_ == 0) {
+        barostat_ = false;
+        mpchain_ = 0;
+    }
     if (mtchain_ < 1 || mpchain_ < 0)
         throw std::invalid_argument("NPT requires tchain >= 1 and pchain >= 0");
     if (tau_T_ < 0.0)

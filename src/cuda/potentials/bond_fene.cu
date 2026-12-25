@@ -2,6 +2,7 @@
 /// @brief CUDA BondFene — Kremer–Grest, same `fene_term` as the CPU bond.
 
 #include "atomiverse/core/fene.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -24,7 +25,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ bi,
     const int* __restrict__ bj, const int* __restrict__ bt,
     const force_t* __restrict__ K, const force_t* __restrict__ R0, int n_types,
-    cuda::Box box_arg, int n_bonds) {
+    cuda::Box box_arg, int n_bonds, const int* __restrict__ live) {
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -32,7 +33,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<6> adds;
 
-    if (idx < n_bonds) {
+    if (idx < n_bonds && idx < *live) {
         int i = bi[idx], j = bj[idx], t = bt[idx];
         force_t dx = x[j] - x[i];
         force_t dy = y[j] - y[i];
@@ -118,8 +119,8 @@ void BondFene::build(const BuildContext& /*ctx*/) {
     state_->n_types = nt;
     const std::vector<force_t> device_K(K_.begin(), K_.end());
     const std::vector<force_t> device_R0(R0_.begin(), R0_.end());
-    cudaMalloc(&state_->d_K, nt * sizeof(force_t));
-    cudaMalloc(&state_->d_R0, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_R0, nt * sizeof(force_t));
     cudaMemcpy(state_->d_K, device_K.data(), nt * sizeof(force_t),
                cudaMemcpyHostToDevice);
     cudaMemcpy(state_->d_R0, device_R0.data(), nt * sizeof(force_t),
@@ -140,7 +141,7 @@ void BondFene::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.bonds.atomi,
         f.bonds.atomj, f.bonds.type, state_->d_K, state_->d_R0, state_->n_types,
-        ctx.runtime.host_box, nb);
+        ctx.runtime.host_box, nb, f.bonds.n_bonds);
 }
 
 void BondFene::destroy(const DestroyContext& /*ctx*/) {

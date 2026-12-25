@@ -1,6 +1,7 @@
 /// @file cuda/potentials/angle_harmonic.cu
 /// @brief CUDA AngleHarmonic — V = K(θ − θ₀)² (kernel + class).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -37,7 +38,8 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_angle_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ ai,
     const int* __restrict__ aj, const int* __restrict__ ak,
     const int* __restrict__ at, const force_t* __restrict__ K,
-    const force_t* __restrict__ theta0, cuda::Box box_arg, int n_angles) {
+    const force_t* __restrict__ theta0, cuda::Box box_arg, int n_angles,
+    const int* __restrict__ live) {
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -46,7 +48,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_angle_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<9> adds;
 
-    if (idx < n_angles) {
+    if (idx < n_angles && idx < *live) {
         int i = ai[idx], j = aj[idx], k = ak[idx];
         int type = at[idx];
 
@@ -168,8 +170,8 @@ void AngleHarmonic::build(const BuildContext& ctx) {
     for (int i = 0; i < nt; ++i)
         theta0_dev[i] = static_cast<force_t>(theta0_[i]);
 
-    cudaMalloc(&state_->d_K, nt * sizeof(force_t));
-    cudaMalloc(&state_->d_theta0, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_theta0, nt * sizeof(force_t));
     cudaMemcpy(state_->d_K, K_dev.data(), nt * sizeof(force_t),
                cudaMemcpyHostToDevice);
     cudaMemcpy(state_->d_theta0, theta0_dev.data(), nt * sizeof(force_t),
@@ -192,7 +194,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi,
         f.angles.atomj, f.angles.atomk, f.angles.type, state_->d_K,
-        state_->d_theta0, ctx.runtime.host_box, na);
+        state_->d_theta0, ctx.runtime.host_box, na, f.angles.n_angles);
 }
 
 void AngleHarmonic::destroy(const DestroyContext& /*ctx*/) {

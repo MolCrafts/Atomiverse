@@ -24,11 +24,11 @@ carries its stable core; the contract holds the full mechanism detail.
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
 | `regressions/` | archived scientific case sources and oracle records (`REFERENCE.md`); no runner, not built, not registered with CTest |
-| `benchmarks/` | scientific benchmark framework (`python -m benchmarks`), native perf harnesses (`perf/`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
+| `benchmarks/` | scientific benchmark framework (`python -m benchmarks`), native timing (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`, driven by `python -m benchmarks perf\|profile`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
-| `tools/` | data generators, oracle pin scripts (`tools/*_oracle/`), debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates |
+| `tools/` | data generators, oracle pin scripts (`tools/*_oracle/`), debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates, GPU devboxes (`devbox/atv_devbox.py`: sync / run --gpu-lock / pull; `--cluster` of `benchmarks perf\|profile`) |
 | `cmake/AtvProductModules.cmake` | the `ATV_BUILD_<DOMAIN>` flags and module DAG |
 
 **molpy** (MolCrafts/molpy) supplies the Frame, I/O and analysis. The engine
@@ -167,7 +167,11 @@ registered as tests.
 source layout, linked into one gtest executable `atv_tests` (plus
 `atv_tests_cuda` / `atv_tests_mpi`; a dedicated executable only for a test
 that needs its own link line). The suite runs in seconds; presets time out a
-test at 10 s.
+test at 10 s. The test presets run 8 tests at a time (`OMP_NUM_THREADS=2`
+each for the CPU presets, so 16 threads): the 10 s budget assumes a test that
+is not starved by an oversubscribed host, and ctest's unbounded default
+(`jobs: 0`, one test per core plus their OpenMP teams) breaks that on large
+nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 
 - **One test file per source file**: `tests/<path>/test_<stem>.{cpp,cu}` tests
   `include/atomiverse/<path>/<stem>.*` (or `src/<path>/<stem>.*`);
@@ -185,6 +189,17 @@ test at 10 s.
 - Each file is one line in the table of `tests/CMakeLists.txt`
   (`atv_unit_test(<file> [REQUIRES <domain>...] [RANKS <n>...] [SERIAL]
   [OWN_EXE ...])`).
+- **Hardware is a configure-time fact, never a runtime skip.** A CUDA test
+  named `*On<Two|Four|Eight>Gpus` needs that many devices; it is registered
+  (label `multigpu`) only when `-DATV_TEST_GPUS=<count>` (default 1, the
+  GPUs of every host that runs the build) covers it, and asserts the count.
+  `atv_tests_cuda` fails at start-up on a host with fewer devices than
+  `ATV_TEST_GPUS`. MPI files list their world sizes in `RANKS`; a test that
+  holds only at some of them is named `*On<One|Two|...>[Or<...>]Rank(s)`
+  (`OnOneRank`, `OnTwoOrFourRanks`), is registered at those sizes only and
+  asserts the size with `atv_test::world_size_is` (`tests/mpi/world_size.h`).
+  Build-config facts (OpenMP, ID width) gate a test at compile time, never
+  by `GTEST_SKIP`.
 
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.
@@ -212,7 +227,9 @@ test at 10 s.
 CI checks CPU units and Python distributions. Nightly runs cover all CPU modules. Before handing work
 off, build and test with the CMake presets below; CUDA, MPI and the
 all-module build run on the GH200 node through `tools/gpu_job.sh`. Format C++
-with `clang-format -i` (`.clang-format` pins the style).
+with `clang-format -i` (`.clang-format` pins the style). Install the
+molcrafts-ci hooks once per clone with `molci doctor --install-hooks`
+(`molci-commit` / `molci-push`); never bypass them with `--no-verify`.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
 

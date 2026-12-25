@@ -21,9 +21,9 @@ if [[ "${MEASURE_MEMORY:-1}" == "1" ]]; then
 fi
 for rep in ${REPLICAS:-1 2 3 4}; do
     "$OPENMM_ENV/bin/python" "$HERE/compare.py" \
-        --data "$DATA" --ff "$FF" --atv "$BUILD/bin/bench_gaff" \
+        --data "$DATA" --ff "$FF" --atv "$BUILD/bin/atv_perf" \
         --out "${OUT_ROOT:-logs/gaff-scaling}/${PRECISION:-double}-r$rep" \
         --replicate "$rep" --precision "${PRECISION:-double}" \
-        --steps "${STEPS:-30}" --warmup 10 --samples "${SAMPLES:-3}" --budget 10 \
+        --steps "${STEPS:-30}" --samples "${SAMPLES:-3}" --budget 10 \
         "${resource_args[@]}"
 done

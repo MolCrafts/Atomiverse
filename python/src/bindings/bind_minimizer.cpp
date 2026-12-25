@@ -187,7 +187,8 @@ struct MinimizeHandle {
                       || std::is_same_v<P, cpu::task::FixEfieldParams>)
             driver.set_evaluator(std::move(component));
 #ifdef ATV_HAS_KSPACE
-        else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>)
+        else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>
+                           || std::is_same_v<P, cpu::task::KSpacePppmParams>)
             // Move-only (it owns FFTW plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(component));

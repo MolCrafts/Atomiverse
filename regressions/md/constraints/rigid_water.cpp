@@ -129,7 +129,7 @@ int run() {
     rattle.constrain_angle(0, d_hh); // the H-H distance IS the angle
     sim.set_observer_ref(rattle);
 
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     sim.run(frame, n_equil);

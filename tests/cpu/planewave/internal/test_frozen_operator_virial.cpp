@@ -339,6 +339,28 @@ TEST(FrozenOperatorVirial,
     }
 }
 
+TEST(FrozenOperatorVirial, NonlocalFrozenVirialBatchesSignedBandsAtNonzeroK) {
+    const Model model(true, true);
+    const auto view = model.orbitals();
+    const auto count = model.g.g.size();
+    const auto batch = nonlocal_frozen_virial(model.d, model.g, model.atoms,
+                                              view, model.volume);
+    FrozenOperatorVirial separate;
+    for (std::size_t band = 0; band < view.occupations.size(); ++band) {
+        const FrozenBandView single{
+            view.coefficients.subspan(band * count, count),
+            view.occupations.subspan(band, 1), view.k_weight};
+        const auto term = nonlocal_frozen_virial(model.d, model.g, model.atoms,
+                                                 single, model.volume);
+        separate.energy_ha += term.energy_ha;
+        for (int lane = 0; lane < 9; ++lane)
+            separate.virial_ha[lane] += term.virial_ha[lane];
+    }
+    EXPECT_NEAR(batch.energy_ha, separate.energy_ha, 1e-12);
+    for (int lane = 0; lane < 9; ++lane)
+        EXPECT_NEAR(batch.virial_ha[lane], separate.virial_ha[lane], 1e-12);
+}
+
 TEST(FrozenOperatorVirial, NonlocalFrozenVirialIgnoresUnusedProjectorSuffix) {
     Model model(true, false);
     const auto before = term_virial(kOpNonlocal, model, model.g, model.atoms);

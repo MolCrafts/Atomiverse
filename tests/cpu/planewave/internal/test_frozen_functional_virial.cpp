@@ -129,8 +129,8 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref,
         FrozenBandView v{{b.coefficients.data(), b.coefficients.size()},
                          b.occupations,
                          b.k_weight};
-        kinetic += pwt::value_t(p.mesh.gv_k[0], v);
-        nonlocal += pwt::value_nl(*p.ions.species.front(), p.mesh.gv_k[0],
+        kinetic += pwt::value_t(p.mesh.gv_k[b.ik], v);
+        nonlocal += pwt::value_nl(*p.ions.species.front(), p.mesh.gv_k[b.ik],
                                   w.atom_pos_bohr, v, w.omega);
     }
     const auto rho = std::span<const C>{w.rho_G.data(), w.rho_G.size()};
@@ -145,17 +145,20 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref,
             p.ions.ew_total,
             kinetic + nonlocal + hartree + local + w.E_xc + p.ions.ew_total};
 }
-void run(bool spin) {
+void run(bool spin, bool mp = false, bool empty = false) {
     auto f = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
         molrs::Element::Si, "GTH-PBE-q4");
     cpu::pw::PW m{{potential}, kCutoffRy, 1, cpu::xc::XCType::PBEsol};
     m.tol = 1e-10;
     m.spin_polarized = spin;
-    m.multiplicity = 1;
-    m.smearing =
-        spin ? electronic::Smearing::fermi_dirac : electronic::Smearing::none;
+    // empty: all eight valence electrons in alpha, a canonical empty beta.
+    m.multiplicity = empty ? 9 : 1;
+    m.smearing = spin && !empty ? electronic::Smearing::fermi_dirac
+                                : electronic::Smearing::none;
     m.degauss = .08;
+    if (mp)
+        m.smearing = electronic::Smearing::methfessel_paxton;
     m.extra_bands = 2;
     PWSetup p;
     PWWorkspace ws;
@@ -163,6 +166,10 @@ void run(bool spin) {
     if (spin) {
         ws.nspin = 2;
         ws.rho_spin_G = {.65 * ws.rho_G, .35 * ws.rho_G};
+        if (empty) {
+            ws.rho_spin_G[0] = ws.rho_G;
+            ws.rho_spin_G[1].fill(C{});
+        }
     }
     ws.V_H_G.fill(7);
     ws.V_xc_G.fill(-5);
@@ -182,8 +189,9 @@ void run(bool spin) {
     const auto before = snapshot(ws);
     const auto* fft = ws.fft.get();
     const auto* binding = ws.gvec;
-    const auto bands = extract_final_bands(
-        p.grid(), p.ions, p.mesh, ws.density(), ws.wfc, m, reference, 6);
+    const auto bands =
+        extract_final_bands(p.grid(), p.ions, p.mesh, ws.density(), ws.wfc, m,
+                            reference, empty ? 8 : 6);
     require(bands.density_mismatch_l2 > 1e-6,
             "must distinguish rhoorb from rhoref");
     std::vector<Vec3> positions;
@@ -202,7 +210,8 @@ void run(bool spin) {
     close(primal(f, p, bands, spin, 1, scratch).back(), result.total.energy_ha,
           1e-11, "internal functional energy primal");
     auto metadata = bands;
-    metadata.auxiliary_entropy += 2.75;
+    if (!empty) // a fixed declaration admits no entropy
+        metadata.auxiliary_entropy += 2.75;
     metadata.auxiliary_mu_ha = 72;
     metadata.reference_result.energy = 1000;
     metadata.reference_result.energy_ha = 500;
@@ -245,6 +254,22 @@ void run(bool spin) {
         }
     }
     require(rejects == (spin ? 3 : 1), "shape/spin admission rejects");
+    if (empty) {
+        // A missing beta block and a finite tail in an exactly empty channel
+        // are both rejected, never treated as the zero-density tangent.
+        ASSERT_EQ(bands.local_blocks.back().coefficients.shape(0), 0u);
+        for (bool missing : {true, false}) {
+            bad = bands;
+            if (missing)
+                bad.local_blocks.pop_back();
+            else
+                bad.orbital_spin_density_G[1].back() = 1e-40;
+            EXPECT_THROW(assemble_frozen_functional_virial(
+                             p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights,
+                             ws.density(), bad, m.xc, ew, scratch),
+                         std::invalid_argument);
+        }
+    }
     const FrozenOperatorVirial* terms[] = {
         &result.kinetic, &result.nonlocal, &result.hartree, &result.local,
         &result.xc,      &result.ionic,    &result.total};
@@ -288,11 +313,18 @@ void run(bool spin) {
                 "E_internal_Ha=%.17g max_dW_Ha=%.17g metadata_invariance=1 "
                 "rejects=%d primal_energy_calls=%d SCF_calls=0 band_sweeps=1 "
                 "spin_band_solves=%d\n",
-                spin ? "UKS_FD_PBEsol" : "RKS_fixed_PBEsol",
+                empty  ? "EmptyBeta_PBEsol"
+                : mp   ? "UKS_MP1_PBEsol"
+                : spin ? "UKS_FD_PBEsol"
+                       : "RKS_fixed_PBEsol",
                 bands.density_mismatch_l2, result.total.energy_ha, maxerr,
                 rejects, energies + 1, bands.local_band_solves);
 }
 } // namespace
+TEST(FrozenFunctionalVirial,
+     AssembleFrozenFunctionalVirialMatchesEmptyBetaAffineTangent) {
+    EXPECT_NO_THROW(run(true, false, true));
+}
 TEST(FrozenFunctionalVirial,
      AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFixedPbeSol) {
     EXPECT_NO_THROW(run(false));
@@ -300,4 +332,8 @@ TEST(FrozenFunctionalVirial,
 TEST(FrozenFunctionalVirial,
      AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksFermiDiracPbeSol) {
     EXPECT_NO_THROW(run(true));
+}
+TEST(FrozenFunctionalVirial,
+     AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksMp1PbeSol) {
+    EXPECT_NO_THROW(run(true, true));
 }

@@ -273,7 +273,6 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame) {
     elec_group_.clear();
     psi_vec_.clear();
     eta_vec_.clear();
-    const int n = frame.nlocal();
     auto type = frame.span(kAtom_type);
     // Tag order: the site order must survive atom sorting (ElectrodeRows).
     for (int i : ElectrodeRows::owned_by_tag(frame)) {

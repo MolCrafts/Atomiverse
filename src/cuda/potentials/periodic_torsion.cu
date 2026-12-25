@@ -2,6 +2,7 @@
 /// @brief The table-driven periodic torsion kernel (charmm / fourier / cvff).
 
 #include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -43,13 +44,14 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void periodic_torsion_k(
     const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
     fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
     EnergyTerm energy, acc_t* __restrict__ stress, TupleView tuples,
-    TableView table, cuda::Box box_arg, int n_tuples) {
+    TableView table, cuda::Box box_arg, int n_tuples,
+    const int* __restrict__ live) {
     const auto box = box_arg.current().as<double>();
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t v = 0;
     acc_t my_v[6] = {};
     DeferredForceAdds<12> adds;
-    if (q < n_tuples && table.active[tuples.type[q]]) {
+    if (q < n_tuples && q < *live && table.active[tuples.type[q]]) {
         const int i1 = tuples.i[q], i2 = tuples.j[q], i3 = tuples.k[q],
                   i4 = tuples.l[q], t = tuples.type[q];
         dihedral_geom::Geometry g;
@@ -118,7 +120,7 @@ template <class T>
 T* upload(const std::vector<T>& host) {
     T* device = nullptr;
     const std::size_t bytes = std::max<std::size_t>(1, host.size()) * sizeof(T);
-    ATV_CUDA_CHECK(cudaMalloc(&device, bytes));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, bytes));
     if (!host.empty())
         ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
                                   cudaMemcpyHostToDevice));
@@ -210,7 +212,8 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
                     improper ? EnergyKind::Improper : EnergyKind::Dihedral,
                     ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, tuples, table,
-        ctx.runtime.host_box, count);
+        ctx.runtime.host_box, count,
+        improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

@@ -164,7 +164,10 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
             .add_ref(*springs_[static_cast<std::size_t>(s)]);
         if (builder_)
             builder_(*md, s, builder_user_);
-        md->enable_timing(false);
+        // A replica run is one bead block: its end-of-run summary would print
+        // once per replica per bead block. (The summary's reduction is over the
+        // driver's domain communicator, so recording here would be safe.)
+        md->enable_profiling(ProfileLevel::off);
         md->build();
         // Seed Maxwell–Boltzmann velocities on the replica Frame.
         // InitVelocity always subtracts COM velocity; for nlocal==1 that

@@ -57,8 +57,10 @@ current dense HF indices require `nAO^4 <= INT_MAX` (at most 215 AOs).
 The method can also borrow an energy-only parent CUDA driver; its physical
 result remains in that parent's Frame.
 
-`bench_mp2_cpu_vs_cuda` measures complete first and repeated RHF→MP2 calls,
-including setup and final output. Interpret its thread counts, iteration
+The `atv_perf` cases `scf.mp2-cpu` and `scf.mp2` (`benchmarks/perf/scf/`)
+measure complete first (`cold`) and repeated (`warm`) RHF→MP2 calls,
+including setup and final output, checked against the CPU call and the PySCF
+pins. Interpret its thread counts, iteration
 counts and memory planning alongside the numerical comparisons; a memory
 snapshot alone does not establish peak use or device residency.
 

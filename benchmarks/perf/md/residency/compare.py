@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two md-residency final states (hex floats).
+"""Compare two md.residency final_state artifacts (hex floats; atv_perf --artifacts).
 
 Prints whether positions/velocities are bitwise identical, how many atom rows
 differ and the largest absolute difference, plus the scalar header lines.

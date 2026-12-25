@@ -2,7 +2,7 @@
 
 `capture_qe.py` generates `tests/electronic/smearing_qe_pins.h`, the
 independent reference for the shared CPU/CUDA smearing translation unit
-`src/cpu/planewave/internal/smearing.cpp` (unit target `test_cpu_pw_smearing`).
+`src/cpu/electronic/smearing.cpp` (`Smearing` suite in `atv_tests`).
 It compiles **unmodified Quantum ESPRESSO 7.6 routines**, including the actual
 Fermi-level search, and records 65 local occupation/entropy points and 20
 five-band spectra for Fermi–Dirac, Gaussian and Methfessel–Paxton orders 1–3,

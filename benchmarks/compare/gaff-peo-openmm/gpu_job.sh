@@ -7,7 +7,7 @@
 #SBATCH -o gaff-gpu-%j.log
 
 # Cluster-specific Slurm wrapper for the GAFF PEO CUDA-vs-OpenMM comparison:
-# load the GPU toolchain, build bench_gaff, prepare the OpenMM env, then run
+# load the GPU toolchain, build atv_perf, prepare the OpenMM env, then run
 # RUN_SCRIPT. Submit from the repository root:
 #
 #   OPENMM_ENV=/path/to/env DATA=... FF=... \
@@ -16,7 +16,7 @@
 # Required: OPENMM_ENV  Python venv with openmm (created here if missing)
 # Optional: RUN_SCRIPT  [benchmarks/compare/gaff-peo-openmm/run.sh]
 #           BUILD       [build-gaff-gpu]   PRECISION [double] (double|mixed)
-#           TARGETS     [bench_gaff]
+#           TARGETS     [atv_perf]
 #           ATV_GPU_MODULE     Lmod CUDA toolchain [GPU/buildenv-gcccuda/2026.03-cu13.0]
 #           ATV_PYTHON_MODULE  Lmod Python         [GPU/Python/3.13.5-bare-gcc-2025b-eb]
 # The module defaults name the Arrhenius GH200 stack; override them elsewhere.
@@ -48,7 +48,7 @@ cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
     -DATV_BUILD_PATH=OFF -DATV_BUILD_SEMIEMPIRICAL=OFF \
     -DATV_BUILD_ANALYSIS=OFF -DATV_BUILD_IO=OFF -DBLA_VENDOR=OpenBLAS \
     -DATV_CUDA_PREC_MODE="${PRECISION:-double}"
-read -r -a targets <<< "${TARGETS:-bench_gaff}"
+read -r -a targets <<< "${TARGETS:-atv_perf}"
 cmake --build "$BUILD" -j "${SLURM_CPUS_PER_TASK:-8}" --target "${targets[@]}"
 
 module load "${ATV_PYTHON_MODULE:-GPU/Python/3.13.5-bare-gcc-2025b-eb}"
@@ -60,7 +60,7 @@ export OPENMM_ENV
 "$OPENMM_ENV/bin/python" -m pip freeze
 
 mkdir -p logs/gaff-openmm
-sha256sum benchmarks/perf/md/bench_gaff.cu \
+sha256sum benchmarks/perf/md/gaff.cu \
     src/cuda/potentials/pair_lj_cut_coul_long.cu \
     src/cuda/potentials/internal/packed_tiles.cuh \
     src/cuda/neighbor/hilbert.cuh src/cuda/neighbor/sort_and_cluster.cu \

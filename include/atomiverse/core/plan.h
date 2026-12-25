@@ -79,6 +79,30 @@ struct Plan {
     ///        `nflag` comm block in `Runtime::step`; other kinds walk slots
     ///        linearly. Stamped by `Driver::build()` from `kind_of(Phase)`.
     PhaseKind kind = PhaseKind::Evaluate;
+    /// @brief Names of the phases of the Phase enum this Plan was compiled
+    ///        for, indexed by slot (`phase_names(PhaseEnum{})`). Stamped by
+    ///        `Driver::build()` with `kind`; profile keys are made of them.
+    std::vector<std::string> phase_names;
+
+    /// @brief Name of a phase slot (its decimal index when unnamed).
+    /// @param slot Phase slot.
+    /// @return Phase name.
+    std::string phase_name(int slot) const {
+        if (slot >= 0 && static_cast<std::size_t>(slot) < phase_names.size())
+            return phase_names[static_cast<std::size_t>(slot)];
+        return std::to_string(slot);
+    }
+
+    /// @brief Profile node name of this loop: the lower-case workflow name
+    ///        ("md", "minimizer", "evaluate", "vib", "sampling", "path", "scf").
+    /// @return Node name.
+    std::string node_name() const {
+        std::string name = phase_kind_name(kind);
+        for (char& ch : name)
+            ch = static_cast<char>((ch >= 'A' && ch <= 'Z') ? ch - 'A' + 'a'
+                                                            : ch);
+        return name;
+    }
 
     /// Initial force preparation schedule for MD and minimization. Force-slot evaluators run normally;
     /// other operations opt in through initialize_forces. Integration and

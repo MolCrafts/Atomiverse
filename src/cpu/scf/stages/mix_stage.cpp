@@ -1,6 +1,6 @@
 /// @file cpu/scf/stages/mix_stage.cpp
 /// @brief MixStage::launch — DIIS error + Fock-space extrapolation + level
-///        shift, byte-for-byte the shipping SCF loop body (steps 2 + 2b).
+///        shift, using the PySCF 2.15.1 Gaussian CDIIS source policy.
 
 #include "atomiverse/cpu/scf/stages/mix_stage.h"
 #include "atomiverse/cpu/linalg/pulay.h"
@@ -22,9 +22,9 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
         return;
 
     // Step 2: DIIS error from the UNSHIFTED Fock (scf_solver.cpp:246-249).
-    err_alpha_ = linalg::diis_error(F_alpha_, P_alpha_, S_, X_);
+    diis_.error_into(F_alpha_, P_alpha_, S_, &X_, err_alpha_);
     if (!restricted_)
-        err_beta_ = linalg::diis_error(F_beta_, P_beta_, S_, X_);
+        diis_.error_into(F_beta_, P_beta_, S_, &X_, err_beta_);
 
     // SOSCF escalation latch: once max|DIIS error| falls below soscf_start
     // (or from the earliest eligible iteration when soscf_start <= 0), the
@@ -63,7 +63,7 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     }
 
     // Step 2: mixer extrapolation in Fock space. The CDIIS branch is
-    // byte-for-byte the shipping loop (scf_solver.cpp:251-263); EDIIS/ADIIS
+    // source-correct Gaussian history; EDIIS/ADIIS
     // extrapolate from their own (F, D[, E]) histories and push the
     // UNSHIFTED Fock exactly like CDIIS does.
     if (use_diis_ && iter_ >= diis_start_iter_) {
@@ -104,19 +104,22 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // its error and extrapolated the unshifted Fock) and strictly before
     // diagonalization (scf_solver.cpp:270-282). Restricted D_occ = 0.5*P
     // (occupancy-1 convention); unrestricted P_sigma is already S-idempotent.
-    const bool shift_active =
-        std::abs(level_shift_) > internal::kLevelShiftSkipThreshold;
+    const bool shift_active = std::abs(level_shift_) * (restricted_ ? 1.0 : 2.0)
+                              > internal::kLevelShiftSkipThreshold;
     if (shift_active) {
         if (restricted_) {
-            RealMatrix D_occ = 0.5 * P_alpha_;
-            F_alpha_ =
-                internal::apply_level_shift(F_alpha_, S_, D_occ, level_shift_);
+            shift_density_.resize(P_alpha_.shape());
+            for (std::size_t i = 0; i < P_alpha_.size(); ++i)
+                shift_density_.data()[i] = 0.5 * P_alpha_.data()[i];
+            F_alpha_ = internal::apply_level_shift(F_alpha_, S_, shift_density_,
+                                                   level_shift_, false,
+                                                   &shift_product_);
             F_beta_ = F_alpha_;
         } else {
-            F_alpha_ = internal::apply_level_shift(F_alpha_, S_, P_alpha_,
-                                                   level_shift_);
-            F_beta_ =
-                internal::apply_level_shift(F_beta_, S_, P_beta_, level_shift_);
+            F_alpha_ = internal::apply_level_shift(
+                F_alpha_, S_, P_alpha_, level_shift_, true, &shift_product_);
+            F_beta_ = internal::apply_level_shift(
+                F_beta_, S_, P_beta_, level_shift_, true, &shift_product_);
         }
     }
 }

@@ -104,6 +104,30 @@
         "ATV_BUILD_GPW": "ON",
         "ATV_BUILD_KSPACE": "ON"
       }
+    },
+    {
+      "name": "cuda-unit",
+      "inherits": "cpu-unit-base",
+      "displayName": "CUDA unit (classical; optional physics OFF)",
+      "description": "CUDA unit gate on a GPU host (devbox or GH200 job). CMAKE_CUDA_ARCHITECTURES comes from ATV_CUDA_ARCHITECTURES (the devbox image sets \"80;90;100;120\"; set e.g. 120 for a quick native build).",
+      "binaryDir": "${sourceDir}/build-cuda-unit",
+      "cacheVariables": {
+        "ATV_BUILD_CUDA": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "$env{ATV_CUDA_ARCHITECTURES}"
+      }
+    },
+    {
+      "name": "cuda-perf",
+      "inherits": "cpu-unit-base",
+      "displayName": "CUDA perf harnesses (no tests)",
+      "description": "Release CUDA build of the native perf harnesses under benchmarks/perf; never registered with ctest.",
+      "binaryDir": "${sourceDir}/build-cuda-perf",
+      "cacheVariables": {
+        "ATV_BUILD_CUDA": "ON",
+        "ATV_BUILD_TESTS": "OFF",
+        "ATV_BUILD_BENCHMARKS": "ON",
+        "CMAKE_CUDA_ARCHITECTURES": "$env{ATV_CUDA_ARCHITECTURES}"
+      }
     }
   ],
   "buildPresets": [
@@ -133,6 +157,16 @@
       "name": "cpu-unit-all",
       "configurePreset": "cpu-unit-all",
       "displayName": "Build CPU unit + all optional"
+    },
+    {
+      "name": "cuda-unit",
+      "configurePreset": "cuda-unit",
+      "displayName": "Build CUDA unit"
+    },
+    {
+      "name": "cuda-perf",
+      "configurePreset": "cuda-perf",
+      "displayName": "Build CUDA perf harnesses"
     }
   ],
   "testPresets": [
@@ -145,7 +179,7 @@
       },
       "execution": {
         "timeout": 10,
-        "jobs": 4
+        "jobs": 8
       },
       "filter": {
         "exclude": {
@@ -175,6 +209,24 @@
       "configurePreset": "cpu-unit-all",
       "displayName": "ctest all registered units (\u226410s)",
       "inherits": "cpu-unit"
+    },
+    {
+      "name": "cuda-unit",
+      "configurePreset": "cuda-unit",
+      "displayName": "ctest CUDA units (label cuda, \u226410s)",
+      "output": {
+        "outputOnFailure": true,
+        "outputJUnitFile": "cuda-unit.junit.xml"
+      },
+      "execution": {
+        "timeout": 10,
+        "jobs": 8
+      },
+      "filter": {
+        "include": {
+          "label": "cuda"
+        }
+      }
     }
   ],
   "workflowPresets": [
@@ -231,6 +283,40 @@
         {
           "type": "test",
           "name": "cpu-unit-all"
+        }
+      ]
+    },
+    {
+      "name": "cuda-unit",
+      "displayName": "CUDA unit configure+build+test",
+      "description": "CUDA configure, build and test on a GPU host.",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cuda-unit"
+        },
+        {
+          "type": "build",
+          "name": "cuda-unit"
+        },
+        {
+          "type": "test",
+          "name": "cuda-unit"
+        }
+      ]
+    },
+    {
+      "name": "cuda-perf",
+      "displayName": "CUDA perf configure+build",
+      "description": "Configure and build the native perf harnesses for CUDA.",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cuda-perf"
+        },
+        {
+          "type": "build",
+          "name": "cuda-perf"
         }
       ]
     }

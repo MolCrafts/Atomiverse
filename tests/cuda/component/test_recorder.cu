@@ -26,3 +26,7 @@ TEST(Recorder, RoleIncludesExternalIO) {
     EXPECT_EQ(r, ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred
                      | ATV::RoleFlag::ExternalIO);
 }
+
+TEST(Recorder, ProfileCategoryIsOutput) {
+    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::output);
+}

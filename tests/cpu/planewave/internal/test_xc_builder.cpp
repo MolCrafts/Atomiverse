@@ -525,10 +525,15 @@ struct FrozenDensity {
 };
 // All six strain derivatives of the existing discrete energy.
 void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin,
-                                              bool clipped, const char* name) {
+                                              bool clipped, const char* name,
+                                              bool empty_beta = false) {
     GVectorList modes;
     PWWorkspace ws;
     configure_triclinic(ws, modes, spin, clipped);
+    if (empty_beta) {
+        ws.rho_spin_G[1].fill(Complex{});
+        ws.rho_G = ws.rho_spin_G[0];
+    }
     XCBuilder builder;
     builder.prepare(ws);
     evaluate_step(ws, builder, xc);
@@ -536,7 +541,8 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin,
     const auto baseline = direct_quadrature(ws, xc);
     EXPECT_NEAR(ws.E_xc, baseline.energy, 2e-11);
     if (cpu::xc::is_gga(xc) && spin == 2) {
-        EXPECT_LT(baseline.min_cross, -1e-5);
+        if (!empty_beta)
+            EXPECT_LT(baseline.min_cross, -1e-5);
         for (int k = 3; k < 6; ++k)
             EXPECT_GT(std::abs(virial[k]), 1e-6);
     }
@@ -714,9 +720,9 @@ TEST(XCBuilder, StepSpinTranslatesPotentialAndPreservesVirial) {
     builder.step_spin(ws, cpu::xc::XCType::PBEsol);
     for (int spin = 0; spin < 2; ++spin)
         for (int mode = 0; mode < ws.n_g; ++mode)
-            EXPECT_LT(std::abs(ws.V_xc_spin_G[spin][mode]
-                               - expected[spin][mode]),
-                      1e-12);
+            EXPECT_LT(
+                std::abs(ws.V_xc_spin_G[spin][mode] - expected[spin][mode]),
+                1e-12);
     for (int lane = 0; lane < 6; ++lane)
         EXPECT_NEAR(builder.virial_ha()[lane], virial[lane], 1e-11);
 }
@@ -851,6 +857,11 @@ TEST(XCBuilder, StepSpinVirialMatchesAffineDerivativeOfEnergy) {
         }
 }
 
+TEST(XCBuilder, StepSpinVirialFollowsConstantZeroBetaTangent) {
+    for (auto model : kFunctionals)
+        expect_virial_matches_affine_derivatives(model, 2, false, "EmptyBeta",
+                                                 true);
+}
 TEST(XCBuilder, StepVirialEqualsUniformDensityPressure) {
     for (auto xc : kFunctionals) {
         SCOPED_TRACE(static_cast<int>(xc));
@@ -910,9 +921,9 @@ TEST(XCBuilder, StepSpinIntegratesUnequalUniformDensitiesAcrossPartialBlocks) {
     constexpr auto xc = cpu::xc::XCType::PBEsol;
     builder.step_spin(ws, xc);
     const auto point = cpu::xc::evaluate_xc(xc, .03, .01);
-    const double virial = ws.omega * (.03 * point.vrho_alpha
-                                      + .01 * point.vrho_beta
-                                      - point.energy_density);
+    const double virial = ws.omega
+                          * (.03 * point.vrho_alpha + .01 * point.vrho_beta
+                             - point.energy_density);
     EXPECT_NEAR(ws.E_xc, ws.omega * point.energy_density, 2e-11);
     for (int lane = 0; lane < 6; ++lane)
         EXPECT_NEAR(builder.virial_ha()[lane], lane < 3 ? virial : 0, 2e-11);

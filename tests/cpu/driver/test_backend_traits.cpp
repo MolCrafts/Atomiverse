@@ -62,6 +62,10 @@ class InnerLoop : public cpu::Driver<minimizer::Phase> {
 class ReplayableLoop : public cpu::Driver<md::Phase> {
   public:
     void begin(cpu::Frame& frame) { setup_pass(frame); }
+    void one_step(int s) {
+        mutable_outer_status().reset();
+        step_once(s);
+    }
     void replay(md::Phase phase, int s) { this->backend_->run_stage(phase, s); }
     void finish() { teardown_pass(); }
 
@@ -245,6 +249,32 @@ TEST(BackendTraits, NestedSlotExposesInheritedTimestepConsumer) {
 /// `phase_wants_forces` — `true` for every SCF stage. The outer energy-only
 /// veto (MC's `energy` phase) has to ride the Context channel and AND itself
 /// into the child's slots, and be restored for the outer phases after it.
+/// The slot counts the nested loop's iterations (SCF cycles of an
+/// electronic node) on its own profile site.
+TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnItsSite) {
+    cpu::Frame frame = atv_test::make_trivial_frame(2);
+    MethodLoop method;
+    ForcesFlagProbe probe{"probe_fock"};
+    method.on(scf::Phase::fock).add_ref(probe);
+    ReplayableLoop outer;
+    outer.on(md::Phase::force).add_ref(method, /*order=*/0, /*budget=*/4);
+    outer.build();
+    outer.enable_profiling(ProfileLevel::components);
+    outer.begin(frame);
+    outer.one_step(0);
+    outer.one_step(1);
+    outer.replay(md::Phase::force, 1); // a trial replay has no running site
+    outer.finish();
+    const Profile& profile = outer.profile();
+    std::uint64_t iterations = 0;
+    for (std::size_t i = 0; i < profile.size(); ++i)
+        if (profile.key(static_cast<SiteId>(i)).component == "nested_driver")
+            iterations += profile.metrics(static_cast<SiteId>(
+                i))[static_cast<std::size_t>(Metric::iterations)];
+    EXPECT_EQ(iterations, 8u);     // two profiled steps, four iterations each
+    EXPECT_EQ(probe.launches, 16); // plus the untimed setup and replay
+}
+
 TEST(BackendTraits, NestedSlotLaunchAndsForcesVetoIntoNestedPlan) {
     struct StubMover final : cpu::Mover {
         std::string name() const override { return "stub_mover"; }

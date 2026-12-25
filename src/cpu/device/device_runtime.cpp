@@ -6,9 +6,9 @@
 
 #include "atomiverse/cpu/component/context.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <string>
 
 #include <dlfcn.h>
 
@@ -40,6 +40,8 @@ int openblas_thread_count() {
 namespace ATV {
 namespace cpu {
 namespace device {
+
+DeviceRuntime::DeviceRuntime() { enable_profiling(ProfileLevel::components); }
 
 void DeviceRuntime::set_threads(Context& ctx, int n) {
     ctx.n_threads = (n < 1) ? 0 : n;
@@ -102,20 +104,15 @@ void DeviceRuntime::configure_threads(Context& ctx) {
     }
 }
 
-void DeviceRuntime::init_timing(Context& ctx) {
-    // Per-component timing is ON BY DEFAULT (near-zero overhead) so every driver
-    // can emit the built-in end-of-run time+memory summary. Opt OUT with
-    // ATV_TIMER=0/off. Re-apply the remembered preference so a pre-run
-    // enable_timing(false) sticks; ATV_TIMER overrides.
-    timing_.set_enabled(timing_pref_);
-    if (const char* tv = std::getenv("ATV_TIMER")) {
-        const std::string v = tv;
-        if (v == "0" || v == "false" || v == "FALSE" || v == "off")
-            timing_.set_enabled(false);
-        else if (v == "1" || v == "true" || v == "TRUE" || v == "on")
-            timing_.set_enabled(true);
-    }
-    ctx.timer = &timing_;
+void DeviceRuntime::publish_profile(Context& ctx) { ctx.profile = &profile_; }
+
+void DeviceRuntime::enable_profiling(ProfileLevel level) {
+    profile_.set_level(level);
+    profile_.reset();
+    profile_.set_trace_origin_ns(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
 }
 
 } // namespace device

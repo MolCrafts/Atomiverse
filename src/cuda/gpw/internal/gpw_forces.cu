@@ -4,6 +4,7 @@
 /// All scientific grid loops run on device — no host loop over grid points
 /// in the force hot path. Formulas match CPU `assemble_gpw_forces` grid
 /// terms (Quickstep GPW forces).
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 
 #include <cmath>
@@ -356,7 +357,7 @@ struct GpwForceWorkspace::Impl {
         if (n > static_cast<std::size_t>(-1) / sizeof(T))
             throw std::overflow_error("GPW force geometry allocation overflow");
         T* pointer = nullptr;
-        force_check(cudaMalloc(&pointer, n * sizeof(T)),
+        force_check(ATV::cuda::device_malloc(&pointer, n * sizeof(T)),
                     "allocate cold force table");
         allocations[count++] = pointer;
         (scratch ? work_bytes : fixed_bytes) += n * sizeof(T);

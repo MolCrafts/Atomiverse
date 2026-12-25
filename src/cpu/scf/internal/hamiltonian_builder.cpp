@@ -92,8 +92,9 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
                 "[scf] grid build start natm={} level={} radial={} angular={}",
                 integrals.atoms.size(), static_cast<int>(grid_level), n_radial,
                 n_angular);
-            grid_ = MolecularGrid(integrals.atoms.data(),
-                                  static_cast<int>(integrals.atoms.size()),
+            const auto grid_atoms = integrals.elemental_atoms();
+            grid_ = MolecularGrid(grid_atoms.data(),
+                                  static_cast<int>(grid_atoms.size()),
                                   grid_level, n_radial, n_angular);
             ATV_INFO("[scf] grid build done points={} ms={:.1f}",
                      grid_.points.size(), elapsed_ms(t_grid));
@@ -262,10 +263,11 @@ FockResult HamiltonianBuilder::step(
         builtin.emplace(xc_type);
         functional = &*builtin;
     }
-    const bool gga =
-        (static_cast<unsigned>(functional->ingredients()) & 2u) != 0;
-    if (!xc_basis_.built || xc_basis_.gga != gga)
-        xc_basis_.build(grid_, integrals.shells, integrals.n_ao_cart(), gga);
+    const bool needs_gradients =
+        (static_cast<unsigned>(functional->ingredients()) & 6u) != 0;
+    if (!xc_basis_.built || xc_basis_.gga != needs_gradients)
+        xc_basis_.build(grid_, integrals.shells, integrals.n_ao_cart(),
+                        needs_gradients);
     const RealMatrix Pa_xc = restricted
                                  ? RealMatrix(double(0.5) * to_eng(P_alpha))
                                  : to_eng(P_alpha);

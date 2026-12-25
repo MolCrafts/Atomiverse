@@ -1,0 +1,23 @@
+{
+  "pyscf": "2.15.1",
+  "libxc": "7.1.2",
+  "basis": "def2-tzvppd",
+  "nlc": false,
+  "xc": "wb97m-v",
+  "natom": 50,
+  "nao": 1459,
+  "points": 592732,
+  "threads": 16,
+  "grid": "complete level3 Treutler/NWChem/original Becke; abs(w)>1e-30; unsorted; alignment=1",
+  "density": "alpha=.01 I+.00001 outer(sin(i+.7)); beta=.73 alpha; no SCF",
+  "geometry_source": "wb97m_d3bj_cuda_spice.json",
+  "source_sha256": "27928e26acaa39890500f88814e1474b5e21f55a11b5afff0098f923cc7576f8",
+  "source_files": {
+    "dft/numint.py": "495e90f0b88260bac1c2bd47601edd06d83fe3d1afb9d077488ce048839beb29",
+    "grad/rks.py": "b7905056657f0dac2d57f895b51d6a846d041c681127dc0d3647dd7ecdfc7a34",
+    "dft/gen_grid.py": "98e2f5549e0d81529cd5001f08e4773aceaa67049848f9cde6208625dccd4d51"
+  },
+  "format": "ATVTILE1; u32 natom,nao,ng; atoms u32 Z,f64 xyz; f64 points[ng,6]; dm[2,n,n]; E; V[2,n,n]",
+  "units": "Bohr,Hartree",
+  "sha256": "36e42da28cd9ab42fd82532a89be7feca7c466b03bbcab5eea93344fd375d491"
+}

@@ -20,6 +20,9 @@ writes positions / velocities / forces / energy back into the *same*
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 from atomiverse._binding import _cpp, require_domain, backend_type
 
 require_domain(__name__, "md")
@@ -423,6 +426,7 @@ class MD:
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if not configurational and type(component) not in (
             _cpp.InitVelocity,
+            _cpp.ZeroMomentum,
             _cpp.FixShake,
             _cpp.FixRattle,
             _cpp.FixLincs,
@@ -437,6 +441,8 @@ class MD:
                 "FixLincs is implemented on device='cpu' only; use FixShake "
                 "or FixRattle with device='cuda'"
             )
+        if isinstance(component, _cpp.ZeroMomentum):
+            self._require_same_device("ZeroMomentum", "cpu")
         if configurational:
             self._require_same_device(
                 "ConfigurationalTemperature",
@@ -668,17 +674,32 @@ class MD:
         """
         return dict(self._cpp.capture_stats())
 
-    def enable_timing(self) -> None:
-        """Enable per-component timing."""
-        if self.device == "cuda":
-            raise ValueError("CUDA Python enable_timing is not implemented for this molecular slice")
-        self._cpp.enable_timing()
+    def enable_profiling(self, level: str = "components") -> None:
+        """Select what :meth:`run` records into the driver's profile.
 
-    def summary(self) -> str:
-        """Return a timing summary string."""
-        if self.device == "cuda":
-            raise ValueError("CUDA Python summary is not implemented for this molecular slice")
-        return self._cpp.summary()
+        *level* is ``"off"``, ``"components"`` (one site per component
+        launch), ``"scopes"`` (plus regions inside components) or
+        ``"trace"`` (plus a per-interval trace). The default level is
+        ``"components"`` on CPU (it feeds the end-of-run summary table) and
+        ``"off"`` on CUDA (profiling brackets every launch with CUDA events
+        and keeps CUDA graphs off). Calling it clears the samples recorded so
+        far, so a call after a warm-up run starts a fresh measurement.
+
+        Raises ``ValueError`` for another level name.
+        """
+        self._cpp.enable_profiling(level)
+
+    def profile(self) -> dict[str, Any]:
+        """The profile of the runs since the last :meth:`enable_profiling`.
+
+        Returns the parsed ``atomiverse.profile/1`` document: ``schema``,
+        ``backend``, ``level``, ``clock``, ``ranks``, ``steps``,
+        ``loop_seconds``, ``dropped_samples``, ``incomplete``, ``sites``
+        (one entry per site: ``key`` = ``node/phase/component[/scope]``,
+        ``category``, ``calls``, ``total_s``, ``min_s``, ``max_s``, ...),
+        ``gauges`` and ``trace``. See docs/developer/profiling.md.
+        """
+        return json.loads(self._cpp.profile_json())
 
     def __repr__(self) -> str:
         state = "built" if self._built else "not built"
@@ -692,6 +713,7 @@ InitVelocity = _cpp.InitVelocity
 FixShake = _cpp.FixShake
 FixRattle = _cpp.FixRattle
 FixLincs = _cpp.FixLincs
+ZeroMomentum = _cpp.ZeroMomentum
 
 #: Constant uniform electric field (LAMMPS ``fix efield``) —
 #: ``cpu::md::FixEfield`` / ``cuda::md::FixEfield``. ``Ex, Ey, Ez`` in the
@@ -725,4 +747,5 @@ __all__ = [
     "FixShake",
     "FixRattle",
     "FixLincs",
+    "ZeroMomentum",
 ]

@@ -24,6 +24,7 @@
 /// and added with FP64 atomics; the chain pass consumes the completed
 /// adjoints on the same stream.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/periodic_dispersion.cuh"
 
 #include <cub/block/block_reduce.cuh>
@@ -399,7 +400,7 @@ struct DeviceArray {
             ATV_CUDA_CHECK(cudaFree(data));
         data = nullptr;
         size = 0;
-        ATV_CUDA_CHECK(cudaMalloc(&data, n * sizeof(T)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&data, n * sizeof(T)));
         size = n;
     }
     ~DeviceArray() {

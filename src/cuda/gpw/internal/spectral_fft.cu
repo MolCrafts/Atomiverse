@@ -5,6 +5,7 @@
 /// with Nyquist modes of odd derivatives zeroed, unnormalized c2r scaled by
 /// 1/N. Layout idx = (i0 * n1 + i1) * n2c + i2.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/spectral_fft.cuh"
 
 #include <stdexcept>
@@ -151,9 +152,10 @@ SpectralFftDevice::SpectralFftDevice(const GpwGridDesc& grid,
         check_cufft(cufftSetStream(c2r_, stream_), "cufftSetStream c2r");
         const size_t cbytes =
             static_cast<size_t>(ncplx_) * sizeof(cufftDoubleComplex);
-        check_cuda(cudaMalloc(&d_c_in_, cbytes), "malloc c_in");
-        check_cuda(cudaMalloc(&d_c_work_, cbytes), "malloc c_work");
-        check_cuda(cudaMalloc(&d_c_acc_, cbytes), "malloc c_acc");
+        check_cuda(ATV::cuda::device_malloc(&d_c_in_, cbytes), "malloc c_in");
+        check_cuda(ATV::cuda::device_malloc(&d_c_work_, cbytes),
+                   "malloc c_work");
+        check_cuda(ATV::cuda::device_malloc(&d_c_acc_, cbytes), "malloc c_acc");
     } catch (...) {
         if (r2c_)
             cufftDestroy(r2c_);

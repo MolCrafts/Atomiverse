@@ -36,12 +36,13 @@ __global__ void initial_integrate_limit(
     const mixed_t* __restrict__ mass, ImageInt* __restrict__ image,
     ForceFault* fault, const std::int64_t* __restrict__ tag,
     const long long* step_ptr, long long step, cuda::Box box, mixed_t dt,
-    mixed_t ftm2v, mixed_t vmax, mixed_t vmax_sq, int n) {
+    mixed_t ftm2v, mixed_t vmax, mixed_t vmax_sq, int n,
+    const int* __restrict__ live) {
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || (live != nullptr && i >= *live))
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
     mixed_t vxi = vx[i] + scale * decode_force<mixed_t>(fx[i]);
@@ -61,19 +62,18 @@ __global__ void initial_integrate_limit(
     store_position(z, zc, i, pz);
 }
 
-__global__ void
-final_integrate_limit(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
-                      mixed_t* __restrict__ vz, const fixed_t* __restrict__ fx,
-                      const fixed_t* __restrict__ fy,
-                      const fixed_t* __restrict__ fz,
-                      const mixed_t* __restrict__ mass, ForceFault* fault,
-                      const std::int64_t* __restrict__ tag,
-                      const long long* step_ptr, long long step, mixed_t dt,
-                      mixed_t ftm2v, mixed_t vmax, mixed_t vmax_sq, int n) {
+__global__ void final_integrate_limit(
+    mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
+    mixed_t* __restrict__ vz, const fixed_t* __restrict__ fx,
+    const fixed_t* __restrict__ fy, const fixed_t* __restrict__ fz,
+    const mixed_t* __restrict__ mass, ForceFault* fault,
+    const std::int64_t* __restrict__ tag, const long long* step_ptr,
+    long long step, mixed_t dt, mixed_t ftm2v, mixed_t vmax, mixed_t vmax_sq,
+    int n, const int* __restrict__ live) {
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || (live != nullptr && i >= *live))
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
     mixed_t vxi = vx[i] + scale * decode_force<mixed_t>(fx[i]);
@@ -99,7 +99,7 @@ void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box,
                               stream>>>(
         a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx,
         a.fy, a.fz, a.mass, a.image, frame.force_fault, a.tag, step_ptr, step,
-        box, dt, ftm2v, vmax, vmax * vmax, n);
+        box, dt, ftm2v, vmax, vmax * vmax, n, frame.row_counts);
 }
 
 void launch_nve_limit_final(Frame& frame, int n, mixed_t dt, mixed_t ftm2v,
@@ -112,7 +112,7 @@ void launch_nve_limit_final(Frame& frame, int n, mixed_t dt, mixed_t ftm2v,
     final_integrate_limit<<<cuda::grid_size(n), cuda::kDefaultBlock, 0,
                             stream>>>(
         a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, frame.force_fault, a.tag,
-        step_ptr, step, dt, ftm2v, vmax, vmax * vmax, n);
+        step_ptr, step, dt, ftm2v, vmax, vmax * vmax, n, frame.row_counts);
 }
 
 void NVELimit::launch(const LaunchContext& ctx) {

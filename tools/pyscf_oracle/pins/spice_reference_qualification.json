@@ -1,0 +1,1211 @@
+{
+  "spice_acceptance": "pending",
+  "spice_acceptance_bounds": null,
+  "pending_evidence": [
+    "independently justified grid/SCF convergence bounds",
+    "independently justified geometry-response uncertainty bounds",
+    "residual density-fitting/grid/engine-version uncertainty"
+  ],
+  "pyscf_reproducibility_limits": {
+    "energy": 1e-06,
+    "gradient": 3e-06,
+    "dipole": 1e-05,
+    "raw_quadrupole": 1e-05
+  },
+  "records": [
+    {
+      "source_group": "/c#n",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 7.105427357601002e-15,
+        "gradient": [
+          [
+            9.313225746154785e-10,
+            9.313225746154785e-10,
+            9.313225746154785e-10
+          ],
+          [
+            4.656612873077393e-10,
+            9.313225746154785e-10,
+            9.313225746154785e-10
+          ],
+          [
+            2.3283064365386963e-10,
+            1.1641532182693481e-10,
+            4.656612873077393e-10
+          ]
+        ],
+        "dipole": [
+          2.9802322387695312e-08,
+          2.9802322387695312e-08,
+          7.450580596923828e-09
+        ],
+        "raw_quadrupole": [
+          [
+            2.384185791015625e-07,
+            1.1920928955078125e-07,
+            3.725290298461914e-09
+          ],
+          [
+            1.1920928955078125e-07,
+            2.384185791015625e-07,
+            7.450580596923828e-09
+          ],
+          [
+            3.725290298461914e-09,
+            7.450580596923828e-09,
+            4.76837158203125e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 94481353,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 1.5180070079168217e-05,
+        "gradient": 3.5480102175834694e-05,
+        "dipole": 3.726296162864795e-05,
+        "raw_quadrupole": 0.00017003286614425406
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 1.7053025658242404e-13,
+        "gradient": 3.108624468950438e-14,
+        "dipole": 5.3290705182007514e-14,
+        "raw_quadrupole": 1.2079226507921703e-13
+      },
+      "max_geometry_displacement_bohr": 1.049053954815804e-07
+    },
+    {
+      "source_group": "/c#n",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 7.105427357601002e-15,
+        "gradient": [
+          [
+            3.725290298461914e-09,
+            1.862645149230957e-09,
+            4.656612873077393e-10
+          ],
+          [
+            3.725290298461914e-09,
+            1.862645149230957e-09,
+            4.656612873077393e-10
+          ],
+          [
+            1.1641532182693481e-10,
+            2.3283064365386963e-10,
+            7.275957614183426e-12
+          ]
+        ],
+        "dipole": [
+          5.960464477539063e-08,
+          1.4901161193847656e-08,
+          7.450580596923828e-09
+        ],
+        "raw_quadrupole": [
+          [
+            4.76837158203125e-07,
+            5.960464477539063e-08,
+            3.725290298461914e-09
+          ],
+          [
+            5.960464477539063e-08,
+            2.384185791015625e-07,
+            1.4901161193847656e-08
+          ],
+          [
+            3.725290298461914e-09,
+            1.4901161193847656e-08,
+            4.76837158203125e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 94481148,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 1.4086299358950782e-05,
+        "gradient": 5.36712340191009e-05,
+        "dipole": 1.6645000105341978e-05,
+        "raw_quadrupole": 0.0001428769534932428
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 3.126388037344441e-13,
+        "gradient": 2.3092638912203256e-14,
+        "dipole": 4.263256414560601e-13,
+        "raw_quadrupole": 5.329070518200751e-13
+      },
+      "max_geometry_displacement_bohr": 1.1572753910726874e-07
+    },
+    {
+      "source_group": "/134973820",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.842170943040401e-14,
+        "gradient": [
+          [
+            3.725290298461914e-09,
+            1.862645149230957e-09,
+            3.725290298461914e-09
+          ],
+          [
+            4.656612873077393e-10,
+            1.1641532182693481e-10,
+            2.3283064365386963e-10
+          ],
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            1.862645149230957e-09
+          ]
+        ],
+        "dipole": [
+          1.4901161193847656e-08,
+          7.450580596923828e-09,
+          1.4901161193847656e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            1.4901161193847656e-08,
+            2.9802322387695312e-08
+          ],
+          [
+            1.4901161193847656e-08,
+            9.5367431640625e-07,
+            1.4901161193847656e-08
+          ],
+          [
+            2.9802322387695312e-08,
+            1.4901161193847656e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 106007550,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 2.2923780989003717e-06,
+        "gradient": 2.3113362671939308e-05,
+        "dipole": 4.4366636167580964e-05,
+        "raw_quadrupole": 0.00010932800071827842
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 6.821210263296962e-13,
+        "gradient": 1.2612133559741778e-13,
+        "dipole": 1.4210854715202004e-13,
+        "raw_quadrupole": 3.1441516057384433e-13
+      },
+      "max_geometry_displacement_bohr": 4.334045411447107e-08
+    },
+    {
+      "source_group": "/134973820",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.842170943040401e-14,
+        "gradient": [
+          [
+            3.725290298461914e-09,
+            3.725290298461914e-09,
+            7.450580596923828e-09
+          ],
+          [
+            4.656612873077393e-10,
+            3.725290298461914e-09,
+            9.313225746154785e-10
+          ],
+          [
+            3.725290298461914e-09,
+            1.862645149230957e-09,
+            3.725290298461914e-09
+          ]
+        ],
+        "dipole": [
+          7.450580596923828e-09,
+          1.4901161193847656e-08,
+          1.4901161193847656e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            7.450580596923828e-09,
+            1.4901161193847656e-08
+          ],
+          [
+            7.450580596923828e-09,
+            9.5367431640625e-07,
+            2.9802322387695312e-08
+          ],
+          [
+            1.4901161193847656e-08,
+            2.9802322387695312e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 106007562,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 6.45515751784842e-06,
+        "gradient": 4.579875100936548e-05,
+        "dipole": 5.183931857288826e-05,
+        "raw_quadrupole": 9.502839171204869e-05
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 6.821210263296962e-13,
+        "gradient": 2.886579864025407e-14,
+        "dipole": 2.4158453015843406e-13,
+        "raw_quadrupole": 1.2221335055073723e-12
+      },
+      "max_geometry_displacement_bohr": 4.113281271145297e-08
+    },
+    {
+      "source_group": "/134976653",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 5.684341886080802e-14,
+        "gradient": [
+          [
+            1.862645149230957e-09,
+            3.725290298461914e-09,
+            3.725290298461914e-09
+          ],
+          [
+            1.1641532182693481e-10,
+            1.862645149230957e-09,
+            9.313225746154785e-10
+          ],
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            1.862645149230957e-09
+          ]
+        ],
+        "dipole": [
+          7.450580596923828e-09,
+          2.9802322387695312e-08,
+          2.9802322387695312e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            2.9802322387695312e-08,
+            5.960464477539063e-08
+          ],
+          [
+            2.9802322387695312e-08,
+            4.76837158203125e-07,
+            1.4901161193847656e-08
+          ],
+          [
+            5.960464477539063e-08,
+            1.4901161193847656e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 106007638,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 5.057628641225165e-06,
+        "gradient": 7.772554535653148e-05,
+        "dipole": 2.8265547143746517e-05,
+        "raw_quadrupole": 0.0001151876621356962
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 2.9558577807620168e-12,
+        "gradient": 2.2737367544323206e-13,
+        "dipole": 7.673861546209082e-13,
+        "raw_quadrupole": 1.5063505998114124e-12
+      },
+      "max_geometry_displacement_bohr": 1.0660705562770545e-07
+    },
+    {
+      "source_group": "/134976653",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 5.684341886080802e-14,
+        "gradient": [
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            4.656612873077393e-10
+          ],
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            9.313225746154785e-10
+          ],
+          [
+            4.656612873077393e-10,
+            5.820766091346741e-11,
+            4.656612873077393e-10
+          ]
+        ],
+        "dipole": [
+          2.9802322387695312e-08,
+          2.9802322387695312e-08,
+          1.4901161193847656e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            1.862645149230957e-09,
+            5.960464477539063e-08
+          ],
+          [
+            1.862645149230957e-09,
+            9.5367431640625e-07,
+            1.4901161193847656e-08
+          ],
+          [
+            5.960464477539063e-08,
+            1.4901161193847656e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 106007482,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 4.8094790372488205e-06,
+        "gradient": 6.192859887868551e-05,
+        "dipole": 3.2904670225875066e-05,
+        "raw_quadrupole": 8.928085247816853e-05
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 2.8421709430404007e-12,
+        "gradient": 1.865174681370263e-13,
+        "dipole": 9.414691248821327e-13,
+        "raw_quadrupole": 1.8189894035458565e-12
+      },
+      "max_geometry_displacement_bohr": 1.0101440439669318e-07
+    },
+    {
+      "source_group": "/135099414",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 5.684341886080802e-14,
+        "gradient": [
+          [
+            9.313225746154785e-10,
+            4.656612873077393e-10,
+            4.656612873077393e-10
+          ],
+          [
+            4.656612873077393e-10,
+            9.313225746154785e-10,
+            1.862645149230957e-09
+          ],
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            9.313225746154785e-10
+          ]
+        ],
+        "dipole": [
+          1.862645149230957e-09,
+          3.725290298461914e-09,
+          7.450580596923828e-09
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            7.450580596923828e-09,
+            2.9802322387695312e-08
+          ],
+          [
+            7.450580596923828e-09,
+            9.5367431640625e-07,
+            1.4901161193847656e-08
+          ],
+          [
+            2.9802322387695312e-08,
+            1.4901161193847656e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 102274519,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 3.483365208012401e-05,
+        "gradient": 0.00022009096225092048,
+        "dipole": 5.5637463084678984e-05,
+        "raw_quadrupole": 0.0003188130380635812
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 1.5916157281026244e-12,
+        "gradient": 2.2026824808563106e-13,
+        "dipole": 2.2026824808563106e-12,
+        "raw_quadrupole": 8.810729923425242e-12
+      },
+      "max_geometry_displacement_bohr": 2.169885249259096e-07
+    },
+    {
+      "source_group": "/135099414",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 5.684341886080802e-14,
+        "gradient": [
+          [
+            1.4551915228366852e-11,
+            1.862645149230957e-09,
+            4.656612873077393e-10
+          ],
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            1.862645149230957e-09
+          ],
+          [
+            1.862645149230957e-09,
+            9.313225746154785e-10,
+            9.313225746154785e-10
+          ]
+        ],
+        "dipole": [
+          3.725290298461914e-09,
+          2.3283064365386963e-10,
+          1.862645149230957e-09
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            1.4901161193847656e-08,
+            1.4901161193847656e-08
+          ],
+          [
+            1.4901161193847656e-08,
+            9.5367431640625e-07,
+            2.9802322387695312e-08
+          ],
+          [
+            1.4901161193847656e-08,
+            2.9802322387695312e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 102274356,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 2.1642624005835387e-05,
+        "gradient": 8.192908352170963e-05,
+        "dipole": 7.869687040340523e-05,
+        "raw_quadrupole": 0.00024940080766100436
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 3.410605131648481e-13,
+        "gradient": 1.580957587066223e-13,
+        "dipole": 1.8687273950490635e-12,
+        "raw_quadrupole": 9.43600753089413e-12
+      },
+      "max_geometry_displacement_bohr": 4.41461183164904e-08
+    },
+    {
+      "source_group": "/134987421",
+      "recovered_settings": {
+        "psi4_version": "1.8.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "6.2.2",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.842170943040401e-14,
+        "gradient": [
+          [
+            9.313225746154785e-10,
+            9.313225746154785e-10,
+            1.1641532182693481e-10
+          ],
+          [
+            9.313225746154785e-10,
+            1.862645149230957e-09,
+            5.820766091346741e-11
+          ],
+          [
+            2.9103830456733704e-11,
+            2.3283064365386963e-10,
+            2.3283064365386963e-10
+          ]
+        ],
+        "dipole": [
+          3.725290298461914e-09,
+          1.862645149230957e-09,
+          7.450580596923828e-09
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            2.384185791015625e-07,
+            1.862645149230957e-09
+          ],
+          [
+            2.384185791015625e-07,
+            9.5367431640625e-07,
+            3.725290298461914e-09
+          ],
+          [
+            1.862645149230957e-09,
+            3.725290298461914e-09,
+            4.76837158203125e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 119064389,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 2.5757669106951653e-05,
+        "gradient": 4.707713443148631e-05,
+        "dipole": 1.5609031566776732e-05,
+        "raw_quadrupole": 0.000653187143640821
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 5.684341886080801e-13,
+        "gradient": 4.263256414560601e-14,
+        "dipole": 4.604649994632837e-14,
+        "raw_quadrupole": 2.4158453015843406e-13
+      },
+      "max_geometry_displacement_bohr": 4.906616224431559e-09
+    },
+    {
+      "source_group": "/134987421",
+      "recovered_settings": {
+        "psi4_version": "1.8.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "6.2.2",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.842170943040401e-14,
+        "gradient": [
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            4.656612873077393e-10
+          ],
+          [
+            4.656612873077393e-10,
+            4.656612873077393e-10,
+            1.1641532182693481e-10
+          ],
+          [
+            1.862645149230957e-09,
+            1.862645149230957e-09,
+            4.656612873077393e-10
+          ]
+        ],
+        "dipole": [
+          1.4901161193847656e-08,
+          3.725290298461914e-09,
+          4.656612873077393e-10
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            2.384185791015625e-07,
+            5.960464477539063e-08
+          ],
+          [
+            2.384185791015625e-07,
+            9.5367431640625e-07,
+            5.960464477539063e-08
+          ],
+          [
+            5.960464477539063e-08,
+            5.960464477539063e-08,
+            4.76837158203125e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 119064435,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 3.4463161568965006e-05,
+        "gradient": 5.671625558435062e-05,
+        "dipole": 1.7970837248748595e-05,
+        "raw_quadrupole": 0.0006419672503312768
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 2.2737367544323206e-13,
+        "gradient": 5.5067062021407764e-14,
+        "dipole": 3.5887959271008185e-14,
+        "raw_quadrupole": 3.410605131648481e-13
+      },
+      "max_geometry_displacement_bohr": 4.49794768098144e-09
+    },
+    {
+      "source_group": "/135097142",
+      "recovered_settings": {
+        "psi4_version": "1.8.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "6.2.2",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.2737367544323206e-13,
+        "gradient": [
+          [
+            4.656612873077393e-10,
+            2.3283064365386963e-10,
+            2.3283064365386963e-10
+          ],
+          [
+            4.656612873077393e-10,
+            1.1641532182693481e-10,
+            1.862645149230957e-09
+          ],
+          [
+            9.313225746154785e-10,
+            5.820766091346741e-11,
+            1.862645149230957e-09
+          ]
+        ],
+        "dipole": [
+          7.450580596923828e-09,
+          1.4901161193847656e-08,
+          2.9802322387695312e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            1.862645149230957e-09,
+            2.9802322387695312e-08
+          ],
+          [
+            1.862645149230957e-09,
+            9.5367431640625e-07,
+            2.9802322387695312e-08
+          ],
+          [
+            2.9802322387695312e-08,
+            2.9802322387695312e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 119126801,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 0.00012644795424421318,
+        "gradient": 0.00014351576835436308,
+        "dipole": 0.00016968300445796558,
+        "raw_quadrupole": 0.0014316378461671775
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 1.3642420526593924e-12,
+        "gradient": 1.8474111129762605e-13,
+        "dipole": 6.821210263296962e-13,
+        "raw_quadrupole": 1.8758328224066645e-12
+      },
+      "max_geometry_displacement_bohr": 4.804840081362727e-09
+    },
+    {
+      "source_group": "/135097142",
+      "recovered_settings": {
+        "psi4_version": "1.8.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "6.2.2",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "no ECP gradient addition in retained stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.2737367544323206e-13,
+        "gradient": [
+          [
+            5.820766091346741e-11,
+            9.313225746154785e-10,
+            9.313225746154785e-10
+          ],
+          [
+            2.3283064365386963e-10,
+            1.1641532182693481e-10,
+            9.313225746154785e-10
+          ],
+          [
+            1.1641532182693481e-10,
+            9.313225746154785e-10,
+            2.3283064365386963e-10
+          ]
+        ],
+        "dipole": [
+          7.450580596923828e-09,
+          1.4901161193847656e-08,
+          5.960464477539063e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            7.450580596923828e-09,
+            7.450580596923828e-09
+          ],
+          [
+            7.450580596923828e-09,
+            9.5367431640625e-07,
+            2.9802322387695312e-08
+          ],
+          [
+            7.450580596923828e-09,
+            2.9802322387695312e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 119126788,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 0.00012030732841594727,
+        "gradient": 0.00013352266912861066,
+        "dipole": 0.00012432113344118534,
+        "raw_quadrupole": 0.001038983621810985
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 9.094947017729282e-13,
+        "gradient": 6.927791673660977e-14,
+        "dipole": 7.673861546209082e-13,
+        "raw_quadrupole": 1.2505552149377763e-12
+      },
+      "max_geometry_displacement_bohr": 4.899902344979168e-09
+    },
+    {
+      "source_group": "/135100620",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "numerical in retained Psi4 stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.842170943040401e-14,
+        "gradient": [
+          [
+            3.725290298461914e-09,
+            1.1641532182693481e-10,
+            3.725290298461914e-09
+          ],
+          [
+            2.3283064365386963e-10,
+            4.656612873077393e-10,
+            4.656612873077393e-10
+          ],
+          [
+            1.862645149230957e-09,
+            4.656612873077393e-10,
+            3.725290298461914e-09
+          ]
+        ],
+        "dipole": [
+          4.656612873077393e-10,
+          7.450580596923828e-09,
+          1.4901161193847656e-08
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            2.9802322387695312e-08,
+            1.4901161193847656e-08
+          ],
+          [
+            2.9802322387695312e-08,
+            9.5367431640625e-07,
+            7.450580596923828e-09
+          ],
+          [
+            1.4901161193847656e-08,
+            7.450580596923828e-09,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 0,
+      "archive_record_id": 98089142,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 0.00013129965856251147,
+        "gradient": 7.501365990360276e-05,
+        "dipole": 6.861821179615646e-05,
+        "raw_quadrupole": 0.00022658597643676615
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 4.547473508864641e-13,
+        "gradient": 9.237055564881302e-14,
+        "dipole": 2.1671553440683056e-13,
+        "raw_quadrupole": 5.542233338928781e-13
+      },
+      "max_geometry_displacement_bohr": 9.742797857370533e-08
+    },
+    {
+      "source_group": "/135100620",
+      "recovered_settings": {
+        "psi4_version": "1.4.1",
+        "radial_scheme": "TREUTLER",
+        "nuclear_scheme": "TREUTLER",
+        "pruning": "NONE",
+        "radial_points": 75,
+        "spherical_points": 302,
+        "spherical_harmonics": "true",
+        "density_fitting": true,
+        "auxiliary_basis": "DEF2-UNIVERSAL-JKFIT",
+        "schwarz_cutoff": 1e-12,
+        "fitting_condition": 1e-10,
+        "libxc_version": "5.1.5",
+        "xc_density_threshold": 1e-13,
+        "weights_tolerance": 1e-15,
+        "ecp_gradient": "numerical in retained Psi4 stdout",
+        "d3bj_parameters": {
+          "s6": 1.0,
+          "s8": 0.3908,
+          "a1": 0.566,
+          "a2": 3.128
+        },
+        "atm": "not explicit in stdout; disabled for D3BJ by retained QCEngine source"
+      },
+      "output_rounding_half_widths": {
+        "energy": 2.842170943040401e-14,
+        "gradient": [
+          [
+            3.725290298461914e-09,
+            3.725290298461914e-09,
+            3.725290298461914e-09
+          ],
+          [
+            1.1641532182693481e-10,
+            4.656612873077393e-10,
+            4.656612873077393e-10
+          ],
+          [
+            3.725290298461914e-09,
+            3.725290298461914e-09,
+            3.725290298461914e-09
+          ]
+        ],
+        "dipole": [
+          9.313225746154785e-10,
+          1.862645149230957e-09,
+          1.862645149230957e-09
+        ],
+        "raw_quadrupole": [
+          [
+            9.5367431640625e-07,
+            2.9802322387695312e-08,
+            1.862645149230957e-09
+          ],
+          [
+            2.9802322387695312e-08,
+            9.5367431640625e-07,
+            1.4901161193847656e-08
+          ],
+          [
+            1.862645149230957e-09,
+            1.4901161193847656e-08,
+            9.5367431640625e-07
+          ]
+        ]
+      },
+      "conformer_index": 1,
+      "archive_record_id": 98089311,
+      "spice_pyscf_max_absolute_difference": {
+        "energy": 0.0001333455422809493,
+        "gradient": 8.826867926399473e-05,
+        "dipole": 0.00012147343907287222,
+        "raw_quadrupole": 0.00025150907994131444
+      },
+      "pyscf_replay_max_absolute_difference": {
+        "energy": 1.1368683772161603e-13,
+        "gradient": 1.4921397450962104e-13,
+        "dipole": 1.7177370637000422e-12,
+        "raw_quadrupole": 1.7763568394002505e-12
+      },
+      "max_geometry_displacement_bohr": 8.062988277046657e-08
+    }
+  ],
+  "spice_pyscf_max_absolute_difference": {
+    "energy": 0.0001333455422809493,
+    "gradient": 0.00022009096225092048,
+    "dipole": 0.00016968300445796558,
+    "raw_quadrupole": 0.0014316378461671775
+  },
+  "pyscf_replay_max_absolute_difference": {
+    "energy": 2.9558577807620168e-12,
+    "gradient": 2.2737367544323206e-13,
+    "dipole": 2.2026824808563106e-12,
+    "raw_quadrupole": 9.43600753089413e-12
+  },
+  "exact_hdf5_reextraction": true,
+  "input_sha256": {
+    "retained": "6d871690da3fe65a9a4bb063aa0faf5703eca65570dd03938472b9240a4e4607",
+    "candidate": "7b3623160701e3670c9e3a52f5f53680ce26bda488babee79f927d0f3a239cf3",
+    "provenance": "f97487cadac5ffc1cf5bc96df98bc2a2ae127c2e169f67cd85d015c11ec03df9"
+  }
+}

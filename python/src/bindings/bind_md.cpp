@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/profile.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
@@ -91,6 +92,16 @@ using cpu::task::MDBinding;
 using cpu::task::MDComponentEntry;
 
 namespace {
+
+/// The profile lives on this process's driver; under the MPI launcher each
+/// run() is a task on fresh rank drivers, which this handle cannot read.
+void require_local_profile() {
+    if (cpu::task::LauncherGate{}.active())
+        throw std::runtime_error(
+            "MD profiling reads this process's driver; under the MPI "
+            "launcher run() executes as a task on the ranks. Profile "
+            "without the launcher (or from C++ on each rank).");
+}
 
 /// Bound MD driver + TaskSpec mirror of its registrations.
 struct MdHandle {
@@ -148,11 +159,8 @@ struct MdHandle {
 
     /// @brief Register a force source the task wire cannot carry.
     ///
-    /// `KSpacePPPM` is move-only and is not an `MDComponentParams`
-    /// alternative. `set_categorical` would either fail its variant
-    /// static_assert or append a mirror entry and then drop the solver on
-    /// a launcher replay. `coulomb` feeds `require_charge_column`, because
-    /// this registration never lands in `mirror`.
+    /// A local-only electrostatic evaluator still requires a charge column
+    /// even though its parameters are absent from the launcher task.
     template <typename Component>
     void set_unmirrored_evaluator(Component comp, const char* name,
                                   bool coulomb) {
@@ -187,10 +195,10 @@ struct MdHandle {
     }
 
     /// @brief Borrow a live `ConfigurationalTemperature` observer.
-    void set_configurational_temperature_(
-        cpu::ConfigurationalTemperature& observer) {
+    template <typename Observer>
+    void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
-        unmirrored_.push_back("configurational_temperature");
+        unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
     }
 
@@ -224,7 +232,8 @@ struct MdHandle {
                       || std::is_same_v<P, cpu::task::FixEfieldParams>)
             driver.set_evaluator(std::move(comp));
 #ifdef ATV_HAS_KSPACE
-        else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>)
+        else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>
+                           || std::is_same_v<P, cpu::task::KSpacePppmParams>)
             // Move-only (it owns FFTW plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(comp));
@@ -272,7 +281,8 @@ struct MdHandle {
         else if constexpr (std::is_same_v<P, cpu::task::InitVelocityParams>
                            || std::is_same_v<P, cpu::task::FixShakeParams>
                            || std::is_same_v<P, cpu::task::FixRattleParams>
-                           || std::is_same_v<P, cpu::task::FixLincsParams>)
+                           || std::is_same_v<P, cpu::task::FixLincsParams>
+                           || std::is_same_v<P, cpu::task::ZeroMomentumParams>)
             driver.set_observer(std::move(comp));
         else if constexpr (std::is_same_v<P, cpu::task::ThermoParams>)
             driver.set_thermo(
@@ -663,11 +673,14 @@ void bind_md(nb::module_& m) {
 
     nb::class_<cpu::md::ConfigurationalThermostat>(
         m, "ConfigurationalThermostat",
-        "Configurational Nose-Hoover thermostat for GearPC, Petravic & "
-        "Delhommelle eqs. (12a-c): r' = v + (xi/T0) dT_C1/dr, "
-        "xi' = -Q (T_C1 - T0)/T0, with the first-order configurational "
-        "temperature k_B T_C1 = sum F^2 / sum lap U (eq. 7) of the "
-        "interaction potential (FixEfield excluded). Every force term must "
+        "Configurational Nose-Hoover thermostat for GearPC, Braga & Travis, "
+        "J. Chem. Phys. 123, 134101 (2005): r' = v + xi F, "
+        "xi' = (sum F^2 - k_B T0 sum lap U) / Q, with F the force of the "
+        "interaction potential (FixEfield excluded); the sums, never their "
+        "instantaneous ratio, enter, so a negative sum lap U is a valid "
+        "state. The run samples exp(-U/k_B T0), so the configurational "
+        "temperature <sum F^2> / (k_B <sum lap U>) relaxes to T0. Every "
+        "force term must "
         "supply its curvature: PairBorn, CoulLong and KSpaceEwald do; "
         "KSpacePME and KSpacePPPM do not and are refused.")
         .def(
@@ -677,12 +690,13 @@ void bind_md(nb::module_& m) {
                 new (p) cpu::md::ConfigurationalThermostat{temperature, Q};
             },
             nb::arg("temperature"), nb::arg("Q"),
-            "Target T0 [temperature] and feedback constant Q "
-            "[length^2/time^2]; xi carries length^2/time.")
+            "Target T0 [temperature] and thermostat mass Q "
+            "[energy^3 time^2/length^4]; xi carries "
+            "length^2/(energy time).")
         .def_ro("temperature", &cpu::md::ConfigurationalThermostat::temperature,
                 "Target temperature [temperature].")
         .def_ro("Q", &cpu::md::ConfigurationalThermostat::Q,
-                "Feedback constant [length^2/time^2].");
+                "Thermostat mass [energy^3 time^2/length^4].");
 
     nb::class_<cpu::md::GearPC, cpu::Component>(
         m, "GearPC",
@@ -715,7 +729,7 @@ void bind_md(nb::module_& m) {
                      "Gauss multiplier alpha [1/time] at the last step.")
         .def_prop_ro("xi", &cpu::md::GearPC::xi,
                      "Configurational thermostat variable xi "
-                     "[length^2/time].")
+                     "[length^2/(energy time)].")
         .def_prop_ro("configurational_temperature",
                      &cpu::md::GearPC::configurational_temperature,
                      "T_C1 [temperature] at the last predicted state "
@@ -778,6 +792,10 @@ void bind_md(nb::module_& m) {
                 return o.mean().laplacian;
             },
             "<D> [energy/length^2] over the last run().");
+
+    nb::class_<cpu::task::ZeroMomentumParams>(m, "ZeroMomentum")
+        .def(nb::init<int>(), nb::arg("every") = 1,
+             "Remove net linear momentum every specified number of steps.");
 
     nb::class_<cpu::task::InitVelocityParams>(
         m, "InitVelocity", "Maxwell-Boltzmann velocity initialization.")
@@ -1248,7 +1266,7 @@ void bind_md(nb::module_& m) {
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
-                self.set_configurational_temperature_(observer);
+                self.set_local_observer_(observer);
             },
             nb::arg("comp"), nb::keep_alive<1, 2>(),
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
@@ -1262,6 +1280,13 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("comp"), "LAMMPS-style set_observer (e.g. InitVelocity).");
 
+    md.def(
+        "set_observer",
+        [](MdHandle& self, const cpu::task::ZeroMomentumParams& p) {
+            self.set_categorical("set_observer", p,
+                                 cpu::md::ZeroMomentum{p.every});
+        },
+        nb::arg("comp"));
     md.def(
         "set_observer",
         [](MdHandle& self, const cpu::task::FixShakeParams& p) {
@@ -1404,9 +1429,26 @@ void bind_md(nb::module_& m) {
              "'charge' column [e] — a forgotten column is indistinguishable "
              "from deliberate zeros once the frame reaches C++, so it is "
              "caught here. Insert an explicit zero column to mean zero.")
-        .def("enable_timing",
-             [](MdHandle& self) { self.driver.enable_timing(); })
-        .def("summary", [](MdHandle& self) { return self.driver.summary(); });
+        .def(
+            "enable_profiling",
+            [](MdHandle& self, const std::string& level) {
+                require_local_profile();
+                self.driver.enable_profiling(ATV::parse_profile_level(level));
+            },
+            nb::arg("level"),
+            "Select what run() records into the driver's profile: 'off', "
+            "'components' (one site per component launch, the CPU default), "
+            "'scopes' (plus ATV_PROFILE_SCOPE regions) or 'trace' (plus a "
+            "per-interval trace). Clears the samples recorded so far; the "
+            "level sticks across runs. Raises ValueError on another name.")
+        .def(
+            "profile_json",
+            [](const MdHandle& self) {
+                require_local_profile();
+                return self.driver.profile().json();
+            },
+            "The driver's profile as atomiverse.profile/1 JSON (this "
+            "process's rank-local profile).");
 
     // ── PhaseBuilder escape hatch ──
     nb::class_<MdPhaseBuilder>(m, "PhaseBuilder",

@@ -43,7 +43,7 @@ int run() {
     sim.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
     sim.set_evaluator(cpu::PairLJCut{1.0, 1.0, 2.5});
     sim.set_integrator(cpu::md::NoseHooverNH{1.0, 0.1, 0.0, 1.0, 0.005});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     sim.run(frame, 80);
 

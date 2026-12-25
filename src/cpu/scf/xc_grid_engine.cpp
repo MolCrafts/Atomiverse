@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/xc_density.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -47,7 +48,7 @@ struct Scratch {
     std::vector<double> rho[2];   // ng
     std::vector<double> grad[2];  // 3 × ng, direction-major
     std::vector<double> sigma[3]; // aa, ab, bb
-    std::vector<double> f, vrho[2], vsigma[3];
+    std::vector<double> f, vrho[2], vsigma[3], tau[2], vtau[2];
     std::vector<double> wt;        // quadrature weights of the block
     std::vector<double> grad_coef; // w g_d, 3 × ng
 };
@@ -141,13 +142,14 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                     const ATV::electronic::XcFunctional& functional,
                     ATV::electronic::XcSpin spin) {
     const auto mask = static_cast<unsigned>(functional.ingredients());
-    if ((mask & 1u) == 0 || (mask & ~3u) != 0)
+    if ((mask & 1u) == 0 || (mask & ~7u) != 0)
         throw std::invalid_argument(
-            "Molecular XC: only rho and sigma channels are implemented");
+            "Molecular XC: only rho, sigma and tau channels are implemented");
     const bool is_gga = (mask & 2u) != 0;
-    if (is_gga && !aog.gga)
+    const bool needs_tau = (mask & 4u) != 0;
+    if ((is_gga || needs_tau) && !aog.gga)
         throw std::invalid_argument(
-            "Molecular XC: GGA functional on an LDA-only AO basis");
+            "Molecular XC: functional requires cached AO gradients");
     const int N = aog.n_basis;
     const std::size_t Ns = static_cast<std::size_t>(N);
     if (P_alpha.shape()[0] != Ns || P_alpha.shape()[1] != Ns
@@ -184,7 +186,9 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
             const int ng = blk.ng;
             if (m == 0 || ng == 0)
                 continue;
-            const std::size_t gm = static_cast<std::size_t>(ng) * m;
+            const auto n = static_cast<std::size_t>(ng);
+            const auto gm = n * m;
+            const int beta = restricted ? 0 : 1;
             const double* phi = blk.phi.data();
             const double* dphi[3] = {blk.dx.data(), blk.dy.data(),
                                      blk.dz.data()};
@@ -202,44 +206,31 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                     for (int i = 0; i < m; ++i)
                         w.P[s][i + static_cast<std::size_t>(j) * m] =
                             (*P[s])(blk.ao[i], blk.ao[j]);
-                gemm('N', 'N', ng, m, m, 1.0, phi, ng, w.P[s].data(), m, 0.0,
-                     w.T[s].data(), ng);
-                const double* T = w.T[s].data();
-                double* rho = w.rho[s].data();
-                std::fill_n(rho, ng, 0.0);
-                for (int k = 0; k < m; ++k)
-                    for (int g = 0; g < ng; ++g)
-                        rho[g] += T[k * ng + g] * phi[k * ng + g];
-                for (int g = 0; g < ng; ++g)
-                    rho[g] = std::max(rho[g], 0.0);
-                if (is_gga) {
-                    grow(w.grad[s], 3 * static_cast<std::size_t>(ng));
-                    double* gr = w.grad[s].data();
-                    std::fill_n(gr, 3 * ng, 0.0);
-                    for (int d = 0; d < 3; ++d)
-                        for (int k = 0; k < m; ++k)
-                            for (int g = 0; g < ng; ++g)
-                                gr[d * ng + g] +=
-                                    2.0 * T[k * ng + g] * dphi[d][k * ng + g];
-                }
+                if (is_gga)
+                    grow(w.grad[s], 3 * n);
+                if (needs_tau)
+                    grow(w.tau[s], n);
+                internal::contract_xc_density(
+                    ng, m, phi, dphi, w.P[s].data(), w.T[s].data(),
+                    w.rho[s].data(), is_gga ? w.grad[s].data() : nullptr,
+                    needs_tau ? w.tau[s].data() : nullptr);
             }
             const double* ra = w.rho[0].data();
-            const double* rb = w.rho[restricted ? 0 : 1].data();
+            const double* rb = w.rho[beta].data();
             const double* ga = is_gga ? w.grad[0].data() : nullptr;
-            const double* gb =
-                is_gga ? w.grad[restricted ? 0 : 1].data() : nullptr;
+            const double* gb = is_gga ? w.grad[beta].data() : nullptr;
 
             // 2. One batched functional evaluation.
             for (auto* v : {&w.f, &w.vrho[0], &w.vrho[1]})
                 grow(*v, ng);
             ATV::electronic::XcBatch batch;
             batch.spin = spin;
-            batch.rho_alpha = {ra, static_cast<std::size_t>(ng)};
-            batch.rho_beta = {rb, static_cast<std::size_t>(ng)};
+            batch.rho_alpha = {ra, n};
+            batch.rho_beta = {rb, n};
             ATV::electronic::XcOutput out;
-            out.energy_density = {w.f.data(), static_cast<std::size_t>(ng)};
-            out.vrho_alpha = {w.vrho[0].data(), static_cast<std::size_t>(ng)};
-            out.vrho_beta = {w.vrho[1].data(), static_cast<std::size_t>(ng)};
+            out.energy_density = {w.f.data(), n};
+            out.vrho_alpha = {w.vrho[0].data(), n};
+            out.vrho_beta = {w.vrho[1].data(), n};
             if (is_gga) {
                 for (int c = 0; c < 3; ++c) {
                     grow(w.sigma[c], ng);
@@ -257,13 +248,20 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                     w.sigma[1][g] = ab;
                     w.sigma[2][g] = bb;
                 }
-                const std::size_t n = static_cast<std::size_t>(ng);
                 batch.sigma_aa = {w.sigma[0].data(), n};
                 batch.sigma_ab = {w.sigma[1].data(), n};
                 batch.sigma_bb = {w.sigma[2].data(), n};
                 out.vsigma_aa = {w.vsigma[0].data(), n};
                 out.vsigma_ab = {w.vsigma[1].data(), n};
                 out.vsigma_bb = {w.vsigma[2].data(), n};
+            }
+            if (needs_tau) {
+                grow(w.vtau[0], n);
+                grow(w.vtau[1], n);
+                batch.tau_alpha = {w.tau[0].data(), n};
+                batch.tau_beta = {w.tau[beta].data(), n};
+                out.vtau_alpha = {w.vtau[0].data(), n};
+                out.vtau_beta = {w.vtau[1].data(), n};
             }
             functional.evaluate(batch, ATV::electronic::XcOrder::First, out);
 
@@ -303,6 +301,18 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                 }
                 gemm('T', 'N', m, m, ng, 1.0, phi, ng, X, ng, 0.0, w.V.data(),
                      m);
+                if (needs_tau) {
+                    // The final symmetrization doubles the gradient product.
+                    // Together with τ's 1/2, this gives the 1/4 below.
+                    for (const double* D : dphi) {
+                        for (int k = 0; k < m; ++k)
+                            for (int g = 0; g < ng; ++g)
+                                X[k * ng + g] =
+                                    0.25 * wt[g] * w.vtau[s][g] * D[k * ng + g];
+                        gemm('T', 'N', m, m, ng, 1.0, D, ng, X, ng, 1.0,
+                             w.V.data(), m);
+                    }
+                }
                 double* Vacc = Vt[s][tid].data();
                 for (int j = 0; j < m; ++j)
                     for (int i = 0; i < m; ++i)
@@ -343,7 +353,7 @@ evaluate_xc_batched(const MolecularGrid& grid,
                     const ATV::electronic::XcFunctional& functional) {
     XCGridBasis aog;
     aog.build(grid, shells, n_basis,
-              (static_cast<unsigned>(functional.ingredients()) & 2u) != 0);
+              (static_cast<unsigned>(functional.ingredients()) & 6u) != 0);
     return evaluate_xc_batched(aog, grid, P_alpha, P_beta, functional);
 }
 

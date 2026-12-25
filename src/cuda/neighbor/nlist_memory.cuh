@@ -3,6 +3,7 @@
 /// @file cuda/neighbor/nlist_memory.cuh
 /// @brief RAII device memory wrapper for neighborlist internals.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "nlist_error.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
@@ -62,7 +63,8 @@ class DeviceVector {
             // Geometric growth to amortize allocation cost
             std::size_t new_cap = std::max(count, capacity_ * 2);
             if (new_cap > 0) {
-                ATV_CUDA_CHECK(cudaMalloc(&ptr_, new_cap * sizeof(T)));
+                ATV_CUDA_CHECK(
+                    ATV::cuda::device_malloc(&ptr_, new_cap * sizeof(T)));
                 capacity_ = new_cap;
             } else {
                 capacity_ = 0;

@@ -97,7 +97,7 @@ int run() {
     // CpmdConserved sums E_UHF + T_nuc + T_e(α)+T_e(β) + E_therm^e onto
     // frame.meta[kConserved] [eV] at end_of_step @ -90.
     sim.set_observer(cpu::md::CpmdConserved{});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     // ── Setup: the cold seed — one full converged UHF SCF + BO forces ────

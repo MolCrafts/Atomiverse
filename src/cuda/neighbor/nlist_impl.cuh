@@ -67,7 +67,7 @@ struct NListBuffers {
     DeviceVector<ClusterImage> images;
 
     // The Hilbert/cluster/AABB/CSR pipeline is the CUDA MD force source of
-    // truth. Allocate at build-time capacity; set_active_count can reuse
+    // truth. Allocate at build-time capacity; invalidate_inputs can reuse
     // these buffers for a smaller owned+ghost atom set.
     void resize_cluster_csr(int n, int n_clusters) {
         spatial_keys.resize(n);
@@ -128,10 +128,14 @@ void launch_update_inverse_cell(const geom_t* box, force_t* inverse,
                                 cudaStream_t stream = 0);
 
 template <typename T>
+/// Rows at or past `*live_atoms` (when non-null: a device count of the
+/// live rows, `<= num_atoms`) get the largest key, so the stable sort puts
+/// them after every live row and they become pad slots.
 void launch_compute_spatial_keys(
     const pos_t* pos_x, const pos_t* pos_y, const pos_t* pos_z, int num_atoms,
-    const force_t* inv_cell, bool periodic, uint32_t* spatial_keys,
-    int* atom_indices, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
+    const int* live_atoms, const force_t* inv_cell, bool periodic,
+    uint32_t* spatial_keys, int* atom_indices,
+    cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 struct ClusterBounds {
     const force_t* min_x;
@@ -142,11 +146,13 @@ struct ClusterBounds {
     const force_t* max_z;
 };
 
+/// `live_atoms` (nullable) is the device count of the live rows.
 bool launch_bake_csr_exclusions(
     const int* row_ptr, const int* col_idx, const int* original_index,
-    const int* atom_slot, int num_atoms, int num_clusters,
-    const int* excl_offsets, const int* excl_partners, double special_scale,
-    uint64_t* masks, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
+    const int* atom_slot, int num_atoms, const int* live_atoms,
+    int num_clusters, const int* excl_offsets, const int* excl_partners,
+    double special_scale, uint64_t* masks,
+    cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 void launch_large_cluster_bounds(
     ClusterBounds bounds, int num_clusters, force_t* large_bounds,
@@ -196,15 +202,18 @@ struct CubTempBytes {
 };
 CubTempBytes query_cub_temp_bytes(int num_atoms, int num_clusters);
 
-// Fused scatter-to-cluster + AABB computation
+// Fused scatter-to-cluster + AABB computation. Sorted positions at or past
+// `*live_atoms` (nullable device count) are pad slots; a cluster of pads
+// only has an empty (inverted) box and joins no cluster pair.
 template <typename T>
 void launch_scatter_and_aabb(
     const int* sorted_indices, const pos_t* pos_x, const pos_t* pos_y,
-    const pos_t* pos_z, int num_atoms, int num_clusters, pos_t* cluster_x,
-    pos_t* cluster_y, pos_t* cluster_z, int* original_index, int* atom_slot,
-    int* cluster_count, force_t* aabb_min_x, force_t* aabb_min_y,
-    force_t* aabb_min_z, force_t* aabb_max_x, force_t* aabb_max_y,
-    force_t* aabb_max_z, cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
+    const pos_t* pos_z, int num_atoms, const int* live_atoms, int num_clusters,
+    pos_t* cluster_x, pos_t* cluster_y, pos_t* cluster_z, int* original_index,
+    int* atom_slot, int* cluster_count, force_t* aabb_min_x,
+    force_t* aabb_min_y, force_t* aabb_min_z, force_t* aabb_max_x,
+    force_t* aabb_max_y, force_t* aabb_max_z,
+    cudaStream_t stream = 0 ATV_REBUILD_GATE_DEFAULT);
 
 /// Slot-ordered live state of the cluster list: what the skin gate reads
 /// (the slot map, the slot-ordered reference positions of the last rebuild)

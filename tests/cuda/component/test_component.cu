@@ -30,6 +30,10 @@ TEST(Component, ProvidesForceDefaultsFalse) {
     EXPECT_FALSE(ProbeStub{}.provides_force());
 }
 
+TEST(Component, ProfileCategoryDefaultsToOther) {
+    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::other);
+}
+
 TEST(Component, ProvidesHessianDefaultsFalse) {
     EXPECT_FALSE(ProbeStub{}.provides_hessian());
 }

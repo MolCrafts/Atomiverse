@@ -64,7 +64,7 @@ int run() {
     sim.set_integrator(
         cpu::md::ParrinelloRahmanNPT{T, P_target, tau_T, tau_P, dt});
     sim.set_observer(cpu::md::InitVelocity{T, 42u});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     sim.run(frame, n_steps);

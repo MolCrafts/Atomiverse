@@ -1,0 +1,25 @@
+&CONTROL
+ calculation='scf', prefix='empty', pseudo_dir='./', outdir='./scratch',
+ tprnfor=.true., tstress=.true., verbosity='high'
+/
+&SYSTEM
+ ibrav=0, nat=2, ntyp=1, ecutwfc=6.0, ecutrho=24.0,
+ nr1=72, nr2=72, nr3=72, nr1s=72, nr2s=72, nr3s=72,
+ input_dft='SLA+VWN+NOGX+NOGC', nspin=2,
+ occupations='fixed', tot_magnetization=2, nbnd=2,
+ nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, electron_maxstep=250, mixing_beta=0.35,
+ diagonalization='david', diago_thr_init=1.0d-12
+/
+ATOMIC_SPECIES
+H 1.008 H_GTH_PBE_q1.gth
+CELL_PARAMETERS angstrom
+4.2 0.0 0.0
+0.3 4.0 0.0
+0.2 0.1 3.8
+ATOMIC_POSITIONS angstrom
+H 1.2 1.1 1.0
+H 2.8 1.9 1.6
+K_POINTS gamma

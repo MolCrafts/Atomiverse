@@ -37,6 +37,11 @@ namespace md {
 /// `cuda::md::MD` validation does not count it toward `require_force()`.
 class KineticEnergy : public Component {
   public:
+    /// @brief A per-step observable reports under Modify, as the Observer Kind does.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     bool supports_input_changes(InputChange) const override { return true; }
     /// @brief Component name.
     /// @return "kinetic_energy".

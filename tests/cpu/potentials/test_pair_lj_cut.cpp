@@ -74,7 +74,7 @@ double energy_of(cpu::Frame& f, cpu::PairLJCut pair, double cutoff) {
     cpu::Evaluate eval;
     eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval.set_evaluator(std::move(pair));
-    eval.enable_timing(false);
+    eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
     return f.meta.get(kEnergy);

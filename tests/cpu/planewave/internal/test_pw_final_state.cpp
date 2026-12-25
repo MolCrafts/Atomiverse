@@ -57,6 +57,17 @@ void expect_same_array(const Array& a, const Array& b) {
     EXPECT_TRUE(std::equal(a.begin(), a.end(), b.begin()));
 }
 class PwFinalState : public ::testing::TestWithParam<Case> {};
+TEST(MinorityWeights, ObserveDistinguishesTinyTailsAndSignedCancellation) {
+    MinorityWeights weights;
+    weights.observe(0);
+    EXPECT_TRUE(weights.empty());
+    weights.observe(1e-40);
+    EXPECT_FALSE(weights.empty());
+    EXPECT_FALSE(weights.negative);
+    weights.observe(-1e-40);
+    EXPECT_TRUE(weights.positive && weights.negative);
+    EXPECT_FALSE(weights.empty());
+}
 TEST_P(PwFinalState,
        ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep) {
     const auto c = GetParam();
@@ -110,7 +121,9 @@ TEST_P(PwFinalState,
     reference.n_kpts_local = 3;
     const auto state = extract_final_bands(
         problem.grid(), problem.ions, problem.mesh, ws.density(), ws.wfc,
-        method, reference, c.style == 2 ? 8 : 6);
+        // Empty beta: a ten-band window, so the solved set never ends inside
+        // the near-degenerate beta cluster above the eighth band at K2.
+        method, reference, c.style == 2 ? 10 : 6);
     expect_same_result(state.reference_result, reference);
     EXPECT_EQ(state.reference_density_G,
               std::vector<Complex>(rho.begin(), rho.end()));
@@ -135,7 +148,13 @@ TEST_P(PwFinalState,
 
     const int nk = c.mesh * c.mesh * c.mesh;
     ASSERT_EQ(state.local_blocks.size(), std::size_t(nk * (c.style ? 2 : 1)));
-    EXPECT_EQ(state.local_band_solves, nk * (c.style == 1 ? 2 : 1));
+    const bool empty_fixed =
+        c.style == 2 && c.smearing == electronic::Smearing::none;
+    EXPECT_EQ(state.local_band_solves, nk * (c.style && !empty_fixed ? 2 : 1));
+    EXPECT_EQ(state.fixed_spin_occupations.has_value(),
+              c.style && c.smearing == electronic::Smearing::none);
+    if (c.style)
+        EXPECT_EQ(state.minority.empty(), empty_fixed);
     double number = 0, magnetization = 0, min_f = 0;
     for (const auto& block : state.local_blocks) {
         ASSERT_GE(block.ik, 0);
@@ -209,7 +228,7 @@ TEST_P(PwFinalState,
             EXPECT_GT(std::abs(density_magnetization), 1e-4)
                 << "Shared mu must allow M to change from the fixed-filling "
                    "seed";
-        if (c.style == 2)
+        if (empty_fixed)
             for (auto value : state.orbital_spin_density_G[1])
                 EXPECT_EQ(value, Complex{});
     } else {
@@ -235,7 +254,8 @@ std::vector<Case> cases() {
                  {electronic::Smearing::none, electronic::Smearing::fermi_dirac,
                   electronic::Smearing::gaussian,
                   electronic::Smearing::methfessel_paxton}) {
-                if (style == 2 && smearing != electronic::Smearing::none)
+                if (style == 2 && smearing != electronic::Smearing::none
+                    && smearing != electronic::Smearing::gaussian)
                     continue;
                 result.push_back({mesh, style, smearing,
                                   std::string(style == 0   ? "RKS"

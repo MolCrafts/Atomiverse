@@ -29,6 +29,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -250,9 +252,8 @@ TEST(BcastFrame, BcastFrameReplicatesEveryFieldExactly) {
 // Only meaningful at N=1 (at N>1 non-root frames are legitimately rewritten);
 // skipping is world-uniform, so lockstep is preserved.
 
-TEST(BcastFrame, BcastFrameIsNoOpOnSerialWorld) {
-    if (world_size() != 1)
-        GTEST_SKIP() << "serial-degrade contract is a world-size-1 property";
+TEST(BcastFrame, BcastFrameIsNoOpOnOneRank) {
+    ASSERT_TRUE(atv_test::world_size_is({1}));
 
     const cpu::Frame want = make_reference_frame();
     cpu::Frame frame = make_reference_frame();
@@ -408,6 +409,17 @@ TEST(BcastFrame, BcastFrameThrowsOnMismatchedExchangedRegistration) {
         EXPECT_THROW(cpu::comm::bcast_frame(frame, /*root=*/0),
                      std::runtime_error);
     }
+}
+
+TEST(BcastFrame, BcastFrameAdoptsRootMetadataIntoFreshFrame) {
+    // A task worker starts from an empty Frame: it takes the root's typed
+    // entries instead of requiring a matching schema.
+    constexpr MetaKey<std::string> label{"run_label", true};
+    cpu::Frame frame(0);
+    if (world_rank() == 0)
+        frame.meta.insert(label, std::string{"initial-state"});
+    cpu::comm::bcast_frame(frame, /*root=*/0, /*adopt_source_meta=*/true);
+    EXPECT_EQ(frame.meta.get(label), "initial-state");
 }
 
 TEST(BcastFrame, BcastFramePreservesTypedRuntimeMetadata) {

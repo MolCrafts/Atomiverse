@@ -61,13 +61,11 @@ class ScfGradient {
     /// @param n_angular Angular grid points per atom (SG0 grid only).
     /// @param xc_grad_project_translation Project out the net translational XC
     ///        gradient (debug / fixed-grid comparison; production leaves false).
-    /// @param d3bj    The method adds PBE-D3(BJ) dispersion to its total
-    ///        energy, so the gradient must carry the matching leg.
     /// @param d4      The method adds PBE-D4 dispersion to its total energy
-    ///        (wins over `d3bj` when both are set, mirroring the energy).
+    ///        with the matching force leg.
     ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type,
                 GridLevel grid_level, int n_radial, int n_angular,
-                bool xc_grad_project_translation, bool d3bj, bool d4,
+                bool xc_grad_project_translation, bool d4,
                 const ATV::electronic::XcFunctional* functional = nullptr);
 
     /// @brief Unified analytic nuclear gradient at the current geometry.
@@ -125,6 +123,14 @@ class ScfGradient {
                                       const RealMatrix& F_beta,
                                       double e_ha) const;
 
+    /// XC-only fixed-density nuclear derivative [Hartree/Bohr], including
+    /// basis centers, parent-grid coordinates and Becke weight response.
+    /// Densities are per-spin in the workspace AO convention. No projection.
+    xt::xtensor<double, 2>
+    xc_contribution(const internal::IntegralView& integrals,
+                    const xt::xtensor<double, 2>& Pa,
+                    const xt::xtensor<double, 2>& Pb) const;
+
   private:
     /// @brief The gradient assembly shared by both entry points.
     ///
@@ -159,7 +165,6 @@ class ScfGradient {
     int n_radial_;                     ///< Radial grid points (SG0 only).
     int n_angular_;                    ///< Angular grid points (SG0 only).
     bool xc_grad_project_translation_; ///< Project net translational XC.
-    bool d3bj_;                        ///< Add the D3(BJ) dispersion leg.
     bool d4_;                          ///< Add the D4 dispersion leg.
 };
 

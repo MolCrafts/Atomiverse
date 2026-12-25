@@ -25,6 +25,8 @@ molpy style                 Atomiverse evaluator
 ``improper class2``          ``ImproperClass2`` (Wilson inversion and angle-angle coupling)
 ``bond harmonic``           ``BondHarmonic``
 ``angle harmonic``          ``AngleHarmonic``
+``dihedral opls``           ``DihedralMultiHarmonic`` (exact molpy polynomial conversion)
+``dihedral multi/harmonic`` ``DihedralMultiHarmonic``
 ``dihedral periodic``       ``DihedralCharmm`` (one row per nonzero term)
 ``dihedral charmm``         ``DihedralCharmm``
 ``improper cvff``           ``ImproperCvff``
@@ -152,6 +154,9 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         )
     specs = {(s.category, s.name): s for s in style_registry.GlobalRegistry().styles()}
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
+    if any(style.category == "dihedral" and style.name == "opls" for style in styles):
+        forcefield = forcefield.to_form("dihedral", "multi/harmonic")
+        styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
     pair_styles = {s.name: s for s in styles if s.category == "pair"}
     class2_pair = "lj/class2" in pair_styles
     class2_bonded = {s.category for s in styles if s.name == "class2" and s.category in _BLOCKS}
@@ -303,6 +308,8 @@ _ARMS = {
     ("improper", "class2"),
     ("bond", "harmonic"),
     ("angle", "harmonic"),
+    ("dihedral", "opls"),
+    ("dihedral", "multi/harmonic"),
     ("dihedral", "periodic"),
     ("dihedral", "charmm"),
     ("improper", "cvff"),
@@ -700,7 +707,9 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
 
     if style.category == "dihedral" and style.name == "periodic":
         return _periodic_dihedrals(block, conv.factor(dims["k"]), conv.factor(dims["phase"]), out)
-    if style.category == "dihedral":  # charmm
+    if style.category == "dihedral" and style.name == "multi/harmonic":
+        columns = [col(f"a{i}") for i in range(1, 6)]
+    elif style.category == "dihedral":  # charmm
         if np.any(col("w") != 0.0):
             raise ForceFieldError("dihedral charmm: a nonzero 1-4 weight 'w' is not translated")
         columns = [col("k"), col("periodicity"), col("phase")]
@@ -722,6 +731,8 @@ def _make_bonded(category: str, name: str, t: np.ndarray) -> Any:
         return _cpp.BondHarmonic(list(t[:, 0]), list(t[:, 1]))
     if category == "angle":
         return _cpp.AngleHarmonic(list(t[:, 0]), list(t[:, 1]))
+    if category == "dihedral" and name == "multi/harmonic":
+        return _cpp.DihedralMultiHarmonic(t.tolist())
     if category == "dihedral":
         return _cpp.DihedralCharmm(list(t[:, 0]), [_multiplicity(n) for n in t[:, 1]], list(t[:, 2]))
     if name == "cvff":

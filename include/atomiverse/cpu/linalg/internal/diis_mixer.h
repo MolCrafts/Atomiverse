@@ -1,79 +1,128 @@
 /// @file cpu/linalg/internal/diis_mixer.h
-/// @brief internal::DIISMixer — combined DIIS accelerator for spin-resolved SCF.
-///
-/// **Shared CPU matrix helper.** Does NOT inherit `cpu::Component` and is
-/// not registered into any outer Driver Plan. Owned by the DIIS / mix stage
-/// inside the driver-ized RHF/UHF/RKS/UKS loop (and by tests, via direct
-/// include of this header).
-///
-/// Pulay's Direct Inversion of the Iterative Subspace (DIIS) with combined
-/// error metric across alpha/beta spin channels. Shared extrapolation
-/// coefficients ensure consistent convergence for both spins.
-///
-/// References:
-///   - Pulay, Chem. Phys. Lett. 73, 393 (1980)
-///   - Pulay, J. Comp. Chem. 3, 556 (1982)
+/// @brief Gaussian coupled-spin CDIIS, with physical circular history slots.
+/// Transplanted from PySCF 2.15.1, scf/diis.py (CDIIS/get_err_vec) and
+/// lib/diis.py (DIIS.update/extrapolate), Apache-2.0.
+/// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
+/// Licensed under the Apache License, Version 2.0; see
+/// https://www.apache.org/licenses/LICENSE-2.0 . Distributed WITHOUT WARRANTIES
+/// OR CONDITIONS OF ANY KIND, express or implied.
 #pragma once
 
-#include <deque>
-#include <stdexcept>
-#include <utility>
-
-#include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/containers/xtensor.hpp>
-
 #include "atomiverse/cpu/linalg/matrix.h"
+#include <cstddef>
+#include <deque>
+#include <utility>
+#include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace linalg {
-namespace internal {
+namespace ATV::cpu::linalg::internal {
 
-/// @brief Combined DIIS accelerator for spin-resolved Fock matrices.
-///
-/// Stores history of Fock matrices and DIIS error vectors for both spin
-/// channels. Solves the Pulay B-matrix equations with combined error
-/// metric: `B_ij = Tr(e^α_i · e^α_j) + Tr(e^β_i · e^β_j)`.
-///
-/// For restricted (single-spin), pass the same F/e for both channels or
-/// use the single-channel overload. The combined B matrix naturally
-/// reduces to standard single-channel DIIS when e_alpha == e_beta.
+/// @brief Gaussian CDIIS coefficient policy; other Pulay callers are unchanged.
+/// @param gram Physical-slot residual Gram matrix.
+/// @param eigenvalues Optional bordered-system spectrum output.
+/// @param projected Optional output: true when any abs(eigenvalue)<1e-14.
+/// @return Physical-slot coefficients, without renormalization.
+RealVector cdiis_coefficients(const RealMatrix& gram,
+                              RealVector* eigenvalues = nullptr,
+                              bool* projected = nullptr);
+
+/// @brief Joint-spin Fock extrapolation with PySCF's singular-subspace policy.
 class DIISMixer {
   public:
-    /// @param max_vectors Maximum number of stored (F, e) pairs.
-    explicit DIISMixer(int max_vectors = 6) : max_vectors_(max_vectors) {
-        if (max_vectors < 1)
-            throw std::invalid_argument(
-                "DIISMixer: history depth must be positive");
+    /// @brief Retain the established generic mixer policy for GPW callers.
+    /// @param max_vectors Positive history depth.
+    explicit DIISMixer(int max_vectors = 6);
+
+    /// @brief Construct a Gaussian CDIIS history.
+    /// @param max_vectors History depth, positive.
+    /// @param rollback Retained bookkeeping entries at capacity; 0 disables.
+    /// @param damp CDIIS Fock-history damping; errors always remain physical.
+    DIISMixer(int max_vectors, int rollback, double damp);
+
+    /// @brief Build A^T-A with A=X^T S P F X (or S P F without X).
+    /// @param F Unshifted physical AO Fock, Hartree, n by n.
+    /// @param P Physical density, n by n.
+    /// @param S Overlap, n by n.
+    /// @param X Optional immutable orthogonalizer, n by r.
+    /// @return Physical error in AO or working coordinates.
+    static RealMatrix error(const RealMatrix& F, const RealMatrix& P,
+                            const RealMatrix& S, const RealMatrix* X = nullptr);
+
+    /// @brief Reserve product scratch for n AOs and r working coordinates.
+    /// @param n AO dimension, positive and within BLAS integer limits.
+    /// @param r Working rank, 1 through n; n without an orthogonalizer.
+    void prepare(std::size_t n, std::size_t r);
+
+    /// @brief Write the physical residual using reusable contiguous scratch.
+    /// @param F Physical Fock [Hartree]; P/S are density/overlap.
+    /// @param P Physical density, n by n.
+    /// @param S AO overlap, n by n.
+    /// @param X Optional n by r working transform.
+    /// @param result Error A^T-A [Hartree]; never changes history.
+    void error_into(const RealMatrix& F, const RealMatrix& P,
+                    const RealMatrix& S, const RealMatrix* X,
+                    RealMatrix& result);
+
+    /// @brief Left-associated X^T F X using the same product workspace.
+    /// @param F Physical or shifted AO operator [Hartree], n by n.
+    /// @param X Supplied immutable transform, n by r.
+    /// @return Working operator [Hartree]; never pushes or shifts history.
+    RealMatrix working_fock(const RealMatrix& F, const RealMatrix& X);
+
+    /// @brief Push both physical errors and mix both Focks with ONE coefficient vector.
+    /// @param F_alpha Alpha Fock, Hartree.
+    /// @param e_alpha Alpha physical error.
+    /// @param F_beta Beta Fock, Hartree.
+    /// @param e_beta Beta physical error.
+    /// @param previous_alpha Optional previous Fock for CDIIS damping.
+    /// @param previous_beta Optional previous beta Fock for CDIIS damping.
+    /// @return Both mixed AO Focks. Invalid input leaves history unchanged.
+    std::pair<RealMatrix, RealMatrix>
+    step(const RealMatrix& F_alpha, const RealMatrix& e_alpha,
+         const RealMatrix& F_beta, const RealMatrix& e_beta,
+         const RealMatrix* previous_alpha = nullptr,
+         const RealMatrix* previous_beta = nullptr);
+
+    /// @brief Restricted update with exactly ONE physical error block.
+    /// @param F Physical AO Fock, Hartree.
+    /// @param e Single physical error.
+    /// @param previous Optional previous Fock for damping.
+    /// @return Mixed AO Fock.
+    RealMatrix step(const RealMatrix& F, const RealMatrix& e,
+                    const RealMatrix* previous = nullptr);
+
+    /// @brief Number of slots admitted to the last solve.
+    int size() const {
+        return source_ ? count_ : static_cast<int>(legacy_fa_.size());
     }
-
-    /// @brief Store a new Fock/error pair and return extrapolated Fock matrices.
-    std::pair<RealMatrix, RealMatrix> step(const RealMatrix& F_alpha,
-                                           const RealMatrix& e_alpha,
-                                           const RealMatrix& F_beta,
-                                           const RealMatrix& e_beta);
-
-    /// @brief Single-channel convenience (for restricted SCF).
-    RealMatrix step(const RealMatrix& F, const RealMatrix& e);
-
-    /// @brief Number of stored Fock/error pairs.
-    int size() const { return static_cast<int>(Fa_hist_.size()); }
-
-    /// @brief Clear all history.
-    void reset() {
-        Fa_hist_.clear();
-        Fb_hist_.clear();
-        ea_hist_.clear();
-        eb_hist_.clear();
-    }
+    /// @brief Source head (one past last physical slot, before next wrap).
+    int head() const { return head_; }
+    /// @brief Physical slots in source bookkeeping order (diagnostic).
+    const std::vector<int>& slots() const { return slots_; }
+    /// @brief Last active physical-slot Gram (diagnostic).
+    const RealMatrix& gram() const { return gram_; }
+    /// @brief Last physical-slot coefficients (diagnostic).
+    const RealVector& coefficients() const { return coefficients_; }
+    /// @brief Last bordered-system eigenvalues (diagnostic).
+    const RealVector& eigenvalues() const { return eigenvalues_; }
+    /// @brief Whether the last solve retained only abs(w)>1e-14 modes.
+    bool projected() const { return projected_; }
+    /// @brief Release all history and diagnostic storage; reusable afterwards.
+    void reset();
 
   private:
-    int max_vectors_;
-    std::deque<RealMatrix> Fa_hist_, Fb_hist_;
-    std::deque<RealMatrix> ea_hist_, eb_hist_;
+    std::pair<RealMatrix, RealMatrix>
+    update(const RealMatrix&, const RealMatrix&, const RealMatrix*,
+           const RealMatrix*, const RealMatrix*, const RealMatrix*);
+    bool source_ = true;
+    std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
+    int max_vectors_, rollback_;
+    double damp_;
+    int head_ = 0, count_ = 0, channels_ = 0;
+    std::vector<int> slots_;
+    std::vector<RealMatrix> fa_, fb_, ea_, eb_;
+    RealMatrix work_left_, work_right_, work_square_;
+    RealMatrix gram_;
+    RealVector coefficients_, eigenvalues_;
+    bool projected_ = false;
 };
-
-} // namespace internal
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg::internal

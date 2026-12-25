@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 """ATV OpenMM-style CUDA tile engine vs LAMMPS Kokkos CUDA — LJ NVE throughput.
 
-Runs `bench_nonbonded_style N STEPS WARM` and `lmp -k on g 1 -sf kk -in
-in.lj_nve.kk` at each size and prints ms/step, Matom*step/s and the
-ATV/LAMMPS ratio. No correctness gate: compare only same-node numbers.
+Runs `atv_perf run --case md.lj-cluster --size SIDE --steps STEPS` and
+`lmp -k on g 1 -sf kk -in in.lj_nve.kk` at each size and prints ms/step,
+Matom*step/s and the ATV/LAMMPS ratio. No cross-engine correctness gate
+(the ATV case checks itself): compare only same-node numbers.
 
 CUDA precision is a compile-time mode (`-DATV_CUDA_PREC_MODE=double|mixed|
-single`, aligned with LAMMPS `KOKKOS_PREC`); pass the matching binary with
---atv-bench. The LAMMPS neighbor / Newton model is a run-time choice
+single`, aligned with LAMMPS `KOKKOS_PREC`); pass the matching atv_perf with
+--atv-perf. The LAMMPS neighbor / Newton model is a run-time choice
 (--lmp-neigh, --lmp-newton, ...). ATV's classical CUDA path is a FULL cluster
 list; `--lmp-neigh full --lmp-newton off` is the closer arithmetic match.
 
-Required: --atv-bench (or ATV_BENCH; not needed with --sweep-lmp),
+Required: --atv-perf (or ATV_PERF; not needed with --sweep-lmp),
 --lmp-bin (or LMP_BIN), --out (or OUT; LAMMPS screen logs + summary).
 
-  python3 run_compare_cuda.py --atv-bench "$BUILD/bin/bench_nonbonded_style" \\
+  python3 run_compare_cuda.py --atv-perf "$BUILD/bin/atv_perf" \\
       --lmp-bin "$LMP_BIN" --out "$OUT" --tag double
 """
 from __future__ import annotations
 
 import argparse
+import json
+import math
 import os
 import re
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -51,10 +55,10 @@ def steps_for(n: int) -> tuple[int, int]:
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "--atv-bench",
+        "--atv-perf",
         type=Path,
-        default=_env_path("ATV_BENCH"),
-        help="<build>/bin/bench_nonbonded_style built in the wanted precision",
+        default=_env_path("ATV_PERF"),
+        help="<build>/bin/atv_perf built in the wanted precision",
     )
     p.add_argument(
         "--lmp-bin",
@@ -126,8 +130,8 @@ def parse_args() -> argparse.Namespace:
         p.error("set --lmp-bin or LMP_BIN to a LAMMPS binary with KOKKOS CUDA")
     if args.out is None:
         p.error("set --out or OUT to an output directory")
-    if args.atv_bench is None and not args.sweep_lmp:
-        p.error("set --atv-bench or ATV_BENCH to <build>/bin/bench_nonbonded_style")
+    if args.atv_perf is None and not args.sweep_lmp:
+        p.error("set --atv-perf or ATV_PERF to <build>/bin/atv_perf")
     return args
 
 
@@ -142,21 +146,31 @@ def lmp_pk_tokens(args: argparse.Namespace) -> list[str]:
     return pk
 
 
-def run_atv(bench: Path, n: int, steps: int, warm: int) -> tuple[int, float, float] | None:
-    r = subprocess.run(
-        [str(bench), str(n), str(steps), str(warm)],
-        capture_output=True,
-        text=True,
-    )
-    for line in r.stdout.splitlines():
-        if not line.startswith("path="):
-            continue
-        m = re.search(
-            r"N=(\d+).*ms/step=([0-9.]+).*Matom\*step/s=([0-9.]+)", line
+def run_atv(atv_perf: Path, n: int, steps: int, warm: int) -> tuple[int, float, float] | None:
+    """(atoms, median ms/step, Matom*step/s) of md.lj-cluster at side ceil(n^(1/3)).
+
+    One warm-up run of `warm` steps is not expressible (the case warms up
+    with one run of --steps), so the warm-up is one run of `steps`.
+    """
+    side = math.ceil(round(n ** (1 / 3), 9))
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "atv.json"
+        r = subprocess.run(
+            [str(atv_perf), "run", "--case", "md.lj-cluster", "--size", str(side),
+             "--steps", str(steps), "--repeats", "3", "--json", str(out)],
+            capture_output=True, text=True, check=False,
         )
-        if m:
-            return int(m.group(1)), float(m.group(2)), float(m.group(3))
-    return None
+        if r.returncode != 0 or not out.exists():
+            print(f"  ATV FAIL rc={r.returncode} {r.stdout[-200:]}{r.stderr[-200:]}")
+            return None
+        result = json.loads(out.read_text())
+    if result.get("status") != "ok":
+        print(f"  ATV {result.get('status')}: {result.get('reason', '')}")
+        return None
+    atoms = int(result["metrics"]["atoms"]["value"])
+    per_step = sorted(s["seconds"] / s["units"] for s in result["samples"])
+    ms = 1000.0 * per_step[len(per_step) // 2]
+    return atoms, ms, atoms / ms * 1e-3
 
 
 def run_lmp(
@@ -257,7 +271,7 @@ def main() -> None:
 
     pk = lmp_pk_tokens(args)
     print(f"host={os.uname().nodename} date={time.strftime('%Y-%m-%dT%H:%M:%S')}")
-    print(f"ATV={args.atv_bench}")
+    print(f"ATV={args.atv_perf}")
     print(f"LMP={args.lmp_bin}")
     print(f"LMP -pk {' '.join(pk)}")
     print(f"tag={tag}")
@@ -270,7 +284,7 @@ def main() -> None:
     for N in sizes:
         warm, steps = steps_for(N)
 
-        atv = run_atv(args.atv_bench, N, steps, warm)
+        atv = run_atv(args.atv_perf, N, steps, warm)
         if atv is None:
             print(f"{N:<12} {'atv':<10} {'FAIL':<14} {'-':<14}")
             atv_ms = None
@@ -303,7 +317,7 @@ def main() -> None:
             f"# density=0.8 cut=2.5 skin=0.3 dt=0.005 eps=sig=1 tag={tag}\n"
         )
         f.write(f"# LMP -pk {' '.join(pk)}\n")
-        f.write(f"# ATV_BENCH={args.atv_bench}\n")
+        f.write(f"# ATV_PERF={args.atv_perf}\n")
         f.write(
             f"{'N':<12} {'engine':<10} {'ms_step':<14} "
             f"{'Matom_step_s':<14} {'atv_over_lmp_ms':<16}\n"

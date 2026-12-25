@@ -44,7 +44,7 @@ benchmarks/
     hf.json  dft.json  gaff.json
   scf/                        # framework methods: bench_{rhf,uhf,rohf,ghf,rks,uks}.py
   forcefield/                 # framework method: bench_gaff.py
-  perf/                       # native C++/CUDA timing harnesses (CMake, <build>/bin)
+  perf/                       # native timing: atv_perf cases + four non-timing executables (CMake, <build>/bin)
   compare/                    # scripts against external engines (LAMMPS, OpenMM, SQM)
 ```
 
@@ -59,9 +59,15 @@ belong only under `perf/`, and cross-code scripts only under `compare/`.
 `benchmarks/**/results/`. Documentation may quote a number with its hardware
 and date but does not link to a result bundle.
 
-Do not revive the removed C++ registry, CMake option
-or CTest end-to-end runner. Unit tests for the new framework itself live
-under `tests/benchmarks/`; scientific solves remain outside the unit suite.
+Do not revive the removed C++ regression registry (`ATV_REGRESSION`), CMake
+option or CTest end-to-end runner. The one native registry allowed is
+`ATV_PERF_CASE` in `benchmarks/perf/harness/perf.h`: cases linked into the
+`atv_perf` executable, driven by `python -m benchmarks perf|profile`. It is
+never registered with CTest and never gates a build, a test run or CI; a
+timing difference becomes a claim only through a `perf compare` / `perf ab`
+verdict (see `docs/developer/profiling.md`). Unit tests for the new framework
+itself live under `tests/benchmarks/`; scientific solves remain outside the
+unit suite.
 
 Each `bench_*.py` owns a scientific method or explicitly named model combination.
 It defines systems, supported participants, calculations, checks, tolerances
@@ -76,7 +82,7 @@ Do not create a second simulation API inside the benchmark framework.
 ### Clean replacement, without backward compatibility
 
 The new suite has one CLI, one method contract and one result schema. Do not
-support the removed C++ registry, old `reg_*.py` names, legacy command aliases,
+support the removed C++ regression registry, old `reg_*.py` names, legacy command aliases,
 old result readers, schema conversion layers or dual runner paths. Adapt
 molcrafts-ci to the new benchmark contract directly, including snapshot identity
 and rendering. Do not distort the domain schema to fit an old generic view.

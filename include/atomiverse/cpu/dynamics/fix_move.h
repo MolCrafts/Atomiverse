@@ -28,6 +28,11 @@ namespace md {
 /// Parameters are ctor args / members — no Config bag.
 class FixMove : public cpu::Component, public cpu::TimestepConsumer {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }

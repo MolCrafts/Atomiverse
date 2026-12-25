@@ -19,8 +19,8 @@ class UKS : public MeanFieldMethod<UKS> {
     const int n_beta;    ///< Beta (spin-down) electrons.
     const xc::XCType xc; ///< Exchange–correlation functional.
 
-    /// @brief Construct UKS (Hcore guess, 0.5 damping, DIIS 6 vectors,
-    ///        energy tolerance 1e-8 Ha).
+    /// @brief Construct UKS (Hcore guess, DIIS 6 vectors,
+    ///        energy tolerance 1e-8 Ha; damping is 0 for WB97M and 0.5 otherwise).
     /// @param basis Basis set.
     /// @param n_alpha Spin-up electrons.
     /// @param n_beta  Spin-down electrons.

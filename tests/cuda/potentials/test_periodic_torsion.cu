@@ -49,3 +49,8 @@ TEST(PeriodicTorsionSet,
 TEST(PeriodicTorsionSet, ComputeCharmmDihedralsMatchCpuAfterOneMdStep) {
     atv_test::dynamics::expect_one_step_matches_cpu("DihedralCharmm");
 }
+
+TEST(DihedralCharmm, ProfileCategoryIsBond) {
+    EXPECT_EQ(cuda::DihedralCharmm({0.03}, {3}, {0.0}).profile_category(),
+              ProfileCategory::bond);
+}

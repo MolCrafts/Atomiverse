@@ -8,6 +8,7 @@
 /// are recomputed in stream order whenever `Box::revision` moves, so a
 /// changing cell (deform, barostat) needs no rebuild. The cutoff sphere is
 /// not re-chosen when the cell changes.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -319,17 +320,18 @@ void KSpaceEwald::build(const BuildContext& ctx) {
             }
     ng_ = static_cast<int>(modes.size() / 3);
     const size_t bytes = ng_ * sizeof(double);
-    ATV_CUDA_CHECK(cudaMalloc(&d_modes_, modes.size() * sizeof(int)));
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&d_modes_, modes.size() * sizeof(int)));
     ATV_CUDA_CHECK(cudaMemcpy(d_modes_, modes.data(),
                               modes.size() * sizeof(int),
                               cudaMemcpyHostToDevice));
     for (double** table :
          {&d_kx_, &d_ky_, &d_kz_, &d_kw_, &d_sr_, &d_si_, &d_tr_, &d_ti_})
-        ATV_CUDA_CHECK(cudaMalloc(table, bytes));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(table, bytes));
     // Strain coefficients refresh with the wave vectors on every cell change,
     // so a later vflag step never reads a stale table.
-    ATV_CUDA_CHECK(cudaMalloc(&d_virial_, 6 * bytes));
-    ATV_CUDA_CHECK(cudaMalloc(&d_tables_, sizeof(EwaldTables)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_virial_, 6 * bytes));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_tables_, sizeof(EwaldTables)));
     // Revision ~0 never matches a published Box: the first launch fills them.
     ATV_CUDA_CHECK(cudaMemset(d_tables_, 0xff, sizeof(EwaldTables)));
 

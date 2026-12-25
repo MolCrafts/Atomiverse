@@ -206,3 +206,8 @@ TEST(KSpaceEwald, AsLongRangeParticipantDeclaresReciprocalRoleAndAlpha) {
               cpu::LongRangeRole::ReciprocalSpace);
     EXPECT_DOUBLE_EQ(lr->long_range_contract().alpha, 0.3);
 }
+
+TEST(KSpaceEwald, ProfileCategoryIsKspace) {
+    EXPECT_EQ(cpu::KSpaceEwald(0.3, 1e-7).profile_category(),
+              ProfileCategory::kspace);
+}

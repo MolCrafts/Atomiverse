@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Time bench_nacl_ewald (one or more builds) and LAMMPS on the same 512-ion
-NaCl system, state points, Ewald settings and thread counts; print ms/step
-tables. Standard library only.
+"""Time atv_perf case md.nacl-ewald (one or more builds) and LAMMPS on the
+same 512-ion NaCl system, state points, Ewald settings and thread counts;
+print ms/step tables. Standard library only.
 
-    run.py --atv before=/path/bench_nacl_ewald --atv after=/path/... \\
+    run.py --atv before=/path/atv_perf --atv after=/path/... \\
            --lmp /path/lmp_omp --out DIR [--threads 1 4 8 16 64] [--repeats 3]
+
+Each engine runs one untimed warm-up of --steps steps, then --steps measured
+steps on the same trajectory. Atomiverse runs with --timing scopes; its
+per-component buckets and loop time are the case's metrics.
     run.py --summarize --out DIR
 
 Every run appends one JSON line to DIR/results.jsonl; --summarize only
@@ -37,28 +41,40 @@ LAMMPS_SECTIONS = {
 }
 
 
-def run_atv(label, binary, state, setting, threads, steps, warm, prefix, thermostat):
-    env = dict(os.environ, OMP_NUM_THREADS=str(threads))
-    out = subprocess.run(
+def run_atv(label, binary, state, setting, threads, steps, out_dir, thermostat):
+    variant = f"{state}-{setting}" + ("-config" if thermostat == "config" else "")
+    result_path = out_dir / f"{variant}.{label}.t{threads}.json"
+    subprocess.run(
         [
             binary,
-            state,
-            setting,
+            "run",
+            "--case",
+            "md.nacl-ewald",
+            "--variant",
+            variant,
+            "--threads",
             str(threads),
+            "--steps",
             str(steps),
-            str(warm),
-            "--thermostat",
-            thermostat,
-            "--lammps",
-            str(prefix),
+            "--warmup",
+            "1",
+            "--repeats",
+            "1",
+            "--timing",
+            "scopes",
+            "--artifacts",
+            str(out_dir),
+            "--json",
+            str(result_path),
         ],
-        env=env,
         capture_output=True,
         text=True,
         check=True,
     )
-    line = next(ln for ln in out.stdout.splitlines() if ln.startswith("BENCH "))
-    fields = dict(item.split("=", 1) for item in line.split()[1:])
+    result = json.loads(result_path.read_text())
+    if result["status"] != "ok":
+        raise RuntimeError(f"{label} {variant}: {result['status']} ({result['reason']})")
+    metrics = {name: m["value"] for name, m in result["metrics"].items()}
     if thermostat != "gauss":
         label = f"{label}/{thermostat}"
     row = {
@@ -66,11 +82,11 @@ def run_atv(label, binary, state, setting, threads, steps, warm, prefix, thermos
         "state": state,
         "setting": setting,
         "threads": threads,
-        "nk": int(fields["nk"]),
-        "ms": float(fields["loop_ms"]),
+        "nk": int(metrics["k_vectors"]),
+        "ms": float(metrics["loop_ms"]),
     }
     for b in BUCKETS:
-        row[b] = float(fields[f"{b}_ms"])
+        row[b] = float(metrics[f"{b}_ms"])
     return row
 
 
@@ -218,8 +234,8 @@ def main():
     ap.add_argument("--threads", type=int, nargs="+", default=[1, 4, 8, 16, 64])
     ap.add_argument("--states", nargs="+", default=["liquid", "fluid"])
     ap.add_argument("--settings", nargs="+", default=["paper", "accuracy"])
-    ap.add_argument("--steps", type=int, default=1000)
-    ap.add_argument("--warm", type=int, default=200)
+    ap.add_argument("--steps", type=int, default=1000,
+                    help="warm-up and measured steps per engine")
     ap.add_argument("--repeats", type=int, default=1, help="runs per cell")
     ap.add_argument(
         "--thermostat",
@@ -237,7 +253,10 @@ def main():
         with open(a.out / "results.jsonl", "a") as log:
             for state in a.states:
                 for setting in a.settings:
-                    prefix = a.out / f"{state}-{setting}"
+                    variant = f"{state}-{setting}" + (
+                        "-config" if a.thermostat == "config" else "")
+                    # atv_perf writes PREFIX.data / PREFIX.lammps (in.nacl).
+                    prefix = a.out / f"md.nacl-ewald--{variant}"
                     for t in a.threads:
                         for _ in range(a.repeats):
                             rows = [
@@ -248,8 +267,7 @@ def main():
                                     setting,
                                     t,
                                     a.steps,
-                                    a.warm,
-                                    prefix,
+                                    a.out,
                                     a.thermostat,
                                 )
                                 for label, path in atv
@@ -262,7 +280,7 @@ def main():
                                         setting,
                                         t,
                                         a.steps,
-                                        a.warm,
+                                        a.steps,
                                         prefix,
                                     )
                                 )

@@ -111,3 +111,8 @@ TEST(BondHarmonic, LaunchWithoutEnergyRequestLeavesEveryTermAtZero) {
     for (const TermKey& t : kTerms)
         EXPECT_EQ(host.meta.get(*t.key), 0.0) << t.name;
 }
+
+TEST(BondHarmonic, ProfileCategoryIsBond) {
+    EXPECT_EQ(cuda::BondHarmonic({1.75}, {0.9}).profile_category(),
+              ProfileCategory::bond);
+}

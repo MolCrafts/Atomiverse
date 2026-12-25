@@ -247,6 +247,7 @@ set(ATOMIVERSE_SRCS
     src/core/lj_type_table.cpp
     src/core/periodic_torsion.cpp
     src/core/pppm_accuracy.cpp
+    src/core/profile.cpp
     src/core/real_harmonics.cpp
     src/core/thermo_style.cpp
     # Backend-agnostic longrange operator math (Ewald/PME headers are
@@ -260,6 +261,7 @@ set(ATOMIVERSE_SRCS
     # band gradient, tangent projection, Löwdin re-orthonormalization) are
     # used by the GPW OT minimizer and by the electronic-state propagators,
     # so they are never gated on a method flag.
+    src/cpu/linalg/density.cpp
     src/cpu/linalg/orbital_tangent.cpp
     src/cpu/linalg/pulay.cpp
     src/cpu/linalg/internal/diis_mixer.cpp
@@ -278,7 +280,7 @@ set(ATOMIVERSE_SRCS
     src/cpu/io/lammps_coeffs.cpp
     # molpy-backed IO / ANALYSIS / exchange — gated below (ATV_BUILD_*)
     src/cpu/record/thermo.cpp
-    src/cpu/record/timing_report.cpp
+    src/cpu/record/profile_report.cpp
     # CPU runtime infrastructure (Runtime + composed sub-runtimes)
     src/cpu/frame/frame.cpp
     src/cpu/units/frame.cpp
@@ -607,7 +609,7 @@ if(ATV_BUILD_GPU)
         src/cuda/asynchronous/capture_buffer.cu
         src/cuda/frame/transfer.cu
         src/cuda/units/electronic_frame.cu
-        src/cuda/device/timer.cu
+        src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
     )
@@ -715,8 +717,11 @@ atv_apply_product_module_defs(atomiverse)
 
 if(ATV_BUILD_HF)
     target_sources(atomiverse PRIVATE
+        src/cpu/scf/slater_determinant.cpp
         src/cpu/scf/basis_set.cpp
         src/cpu/scf/internal/one_electron.cpp
+        src/cpu/scf/internal/core_derivatives.cpp
+        src/cpu/scf/internal/scf_moments.cpp
         src/cpu/scf/two_electron.cpp
         src/cpu/scf/internal/integrals.cpp
         src/cpu/scf/ecp_potential.cpp
@@ -737,6 +742,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/sap_guess.cpp
         src/cpu/scf/internal/hamiltonian_builder.cpp
         src/cpu/scf/internal/exact_jk.cpp
+        src/cpu/scf/internal/exact_jk_direct.cpp
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
         src/cpu/scf/internal/periodic_hf.cpp
         src/cpu/scf/internal/kpoint_hf.cpp
@@ -858,6 +864,9 @@ if(ATV_BUILD_HF)
             src/cuda/scf/krhf.cu
         )
     endif()
+    # Preserve PySCF's separate operations at saturated Becke switches.
+    set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_HF)
 endif()
 
@@ -866,8 +875,12 @@ endif()
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp
+        src/cpu/xc/wb97m/kernel.cpp
         src/cpu/xc/xc_gga.cpp
         src/cpu/xc/pade.cpp)
+    # Match the libxc oracle rounding at density/sigma/tau endpoints.
+    set_property(SOURCE src/cpu/xc/wb97m/kernel.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
 endif()
 
 if(ATV_BUILD_GPW)
@@ -930,7 +943,6 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/g0w0.cpp
             src/cpu/gpw/gpw_evaluator.cpp
         )
-        target_compile_definitions(atomiverse PUBLIC ATV_GPW_HAS_FFT)
         # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
         # + product ρ collocate / V·shape integrate + composed KS chain
         # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
@@ -1164,6 +1176,22 @@ endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
 
+# FindBLAS supplies the library but no CBLAS header usage requirement.
+# Gaussian CDIIS and density products use the vendor C API.
+set(_atv_cblas_hints)
+foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
+    if(_atv_blas_library MATCHES "\\.framework$")
+        list(APPEND _atv_cblas_hints
+            "${_atv_blas_library}/Frameworks/vecLib.framework/Headers")
+    elseif(IS_ABSOLUTE "${_atv_blas_library}")
+        get_filename_component(_atv_blas_directory "${_atv_blas_library}" DIRECTORY)
+        list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
+    endif()
+endforeach()
+find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
+    HINTS ${_atv_cblas_hints} "$ENV{OPENBLAS_ROOT}/include"
+    PATH_SUFFIXES openblas REQUIRED)
+
 # ── The Python extension must not use an OpenMP-flavour BLAS ────────
 #
 # An OpenBLAS built USE_OPENMP **deadlocks** in threaded `dgemm` once it is
@@ -1216,6 +1244,7 @@ include(GNUInstallDirs)
 target_include_directories(atomiverse PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_include_directories(atomiverse PRIVATE ${ATV_CBLAS_INCLUDE_DIR})
 target_compile_features(atomiverse PUBLIC cxx_std_20)
 target_link_libraries(atomiverse PUBLIC xtensor xtensor-blas xsimd spdlog::spdlog
     LAPACK::LAPACK BLAS::BLAS)
@@ -1286,7 +1315,7 @@ target_compile_options(atomiverse PRIVATE
 #   - Integrator translation units (`src/cpu/dynamics/velocity_verlet.cpp`,
 #     `src/cpu/dynamics/nose_hoover.cpp`, `src/cpu/dynamics/init.cpp`) MUST NOT
 #     be in any per-file opt-in list. Document any opt-in here with the
-#     exact compiler + flag string and the `bench_lj_cpu` numbers that
+#     exact compiler + flag string and the `atv_perf` `md.lj-cpu` numbers that
 #     justified it (ac-022).
 #
 # No file currently opts in. When the first FF kernel does, add
@@ -1297,7 +1326,10 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
-    target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver)
+    # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
+    # directory and loads its tool with dlopen.
+    target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver
+        ${CMAKE_DL_LIBS})
     set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
 elseif(ATV_BUILD_HIP)

@@ -1,11 +1,16 @@
 /// @file cpu/scf/basis_data/def2_jkfit.h
 /// @brief def2-universal-jkfit basis-set table (auto-generated; do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py` from PySCF's `mol._basis`
-/// dictionary, so numerical values match the PySCF ground-truth path
-/// bit-for-bit. Contraction coefficients use the unnormalized
-/// convention (physical GTO normalization is applied by
-/// `ShellList` constructor).
+/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction
+/// coefficients are the unnormalized PySCF basis rows.
+///
+/// Source: PySCF 2.15.1, gto/basis/def2-universal-jkfit.dat,
+/// Apache-2.0 (PySCF LICENSE/NOTICE). Basis Set Exchange v0.8.12,
+/// data version 1 from Turbomole 7.3.
+/// Source SHA256: 8970edf068a6010954535eb2b1ee978900dbea989b20e305c730dabb0298de5a
+/// Loaded with gto.basis.load(..., optimize=False); source shell
+/// order, exponents and signed/nonunit coefficients are unchanged.
+/// No normalization, shell merging or truncation occurs here.
 ///
 /// Density-fitting AUXILIARY basis (not an orbital basis).
 /// Single-table decision: only the universal JKFIT set is shipped,
@@ -16,13 +21,13 @@
 /// unchanged accuracy (Weigend, PCCP 8, 1057 (2006), DOI
 /// 10.1039/b515623h). Robust-fit background: Vahtras, Almlof,
 /// Feyereisen, CPL 213, 514 (1993), DOI 10.1016/0009-2614(93)89151-7.
-/// Rows include l = 4 (g) shells; heavy def2 elements (Rb-Rn) need
-/// l >= 5 and are not emitted (aux ShellList throws, no fallback).
+/// B includes g; Br and I include h (l = 5). Table availability
+/// does not imply integral-engine support for those angular momenta.
 ///
-/// Supported elements: H, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar.
+/// Supported elements: H, B, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar, Br, I.
 ///
 /// Regenerate:
-///   python tools/gen_basis_data.py def2-universal-jkfit def2_jkfit H C N O F Na Mg Al Si P S Cl Ar
+///   python tools/gen_basis_data.py def2-universal-jkfit def2_jkfit H B C N O F Na Mg Al Si P S Cl Ar Br I
 #pragma once
 
 #include <vector>
@@ -36,7 +41,8 @@ namespace basis_data {
 
 /// @brief Get the def2-universal-jkfit table, indexed by atomic number Z.
 /// @return Reference to a static table with AtomBasis entries for
-///         Z=1..18; position 0 and any unsupported Z are empty.
+///         Z=1..53; position 0 and any unsupported Z are empty.
+// clang-format off
 inline const std::vector<AtomBasis>& def2_jkfit() {
     static const std::vector<AtomBasis> data = []() {
         return std::vector<AtomBasis>{
@@ -55,7 +61,44 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             AtomBasis{}, // Z=2 unsupported
             AtomBasis{}, // Z=3 unsupported
             AtomBasis{}, // Z=4 unsupported
-            AtomBasis{}, // Z=5 unsupported
+            // Z=5 (B): 25 shells
+            AtomBasis{{
+                ContractedShell{/*l=*/0 /* s */,
+                                {305.0512594, 137.9004753, 65.111853,
+                                 32.0450799, 16.3992559},
+                                {0.1648587229, 0.0747183972, 0.4507942667,
+                                 0.4621853659, 0.651439905}},
+                ContractedShell{/*l=*/0 /* s */, {8.7025338}, {0.3234647313}},
+                ContractedShell{/*l=*/0 /* s */, {4.7737916}, {0.1463030996}},
+                ContractedShell{/*l=*/0 /* s */, {2.6974657}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {1.5640429}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.9266701}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.5585253}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.3408434}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.2095733}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.129185}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {94.469984, 36.8198129, 15.710121},
+                                {0.0560612328, 0.1510208515, 0.4583819863}},
+                ContractedShell{/*l=*/1 /* p */, {6.7457081}, {0.7142691127}},
+                ContractedShell{/*l=*/1 /* p */, {3.1084655}, {0.5037414316}},
+                ContractedShell{/*l=*/1 /* p */, {1.4682066}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.7130179}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.353384}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.1773294}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.0902499}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */,
+                                {5.366408, 2.0479009},
+                                {0.4133226505, 0.91058464}},
+                ContractedShell{/*l=*/2 /* d */, {0.8743697}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.4079433}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.201544}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.1015676}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */,
+                                {1.5043374, 0.5948718},
+                                {0.3091640226, 0.6221642974}},
+                ContractedShell{/*l=*/4 /* g */, {0.8766557}, {0.7192560004}},
+            }},
             // Z=6 (C): 25 shells
             AtomBasis{{
                 ContractedShell{/*l=*/0 /* s */,
@@ -205,10 +248,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             AtomBasis{}, // Z=10 unsupported
             // Z=11 (Na): 34 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {1671.8975852, 586.0697539, 218.3426052, 86.3660339},
-                    {0.1103240356, 0.2313991184, 0.5971697646, 0.7600469245}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {1671.8975852, 586.0697539, 218.3426052,
+                                 86.3660339},
+                                {0.1103240356, 0.2313991184, 0.5971697646,
+                                 0.7600469245}},
                 ContractedShell{/*l=*/0 /* s */, {36.2193848}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {16.0730137}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {7.5289891}, {1.0}},
@@ -221,10 +265,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
                 ContractedShell{/*l=*/0 /* s */, {0.120223}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {0.0735129}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {0.0451232}, {1.0}},
-                ContractedShell{
-                    /*l=*/1 /* p */,
-                    {349.7521385, 136.7278063, 55.8170157, 23.7262572},
-                    {0.0921416633, 0.2685337274, 0.6681248014, 0.6877563528}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {349.7521385, 136.7278063, 55.8170157,
+                                 23.7262572},
+                                {0.0921416633, 0.2685337274, 0.6681248014,
+                                 0.6877563528}},
                 ContractedShell{/*l=*/1 /* p */, {10.4662639}, {1.0}},
                 ContractedShell{/*l=*/1 /* p */, {4.7731711}, {1.0}},
                 ContractedShell{/*l=*/1 /* p */, {2.240985}, {1.0}},
@@ -250,10 +295,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=12 (Mg): 34 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {2128.2495853, 807.9304205, 323.7532314, 136.7720926},
-                    {0.1064331935, 0.1678929136, 0.4754367683, 0.6957336202}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {2128.2495853, 807.9304205, 323.7532314,
+                                 136.7720926},
+                                {0.1064331935, 0.1678929136, 0.4754367683,
+                                 0.6957336202}},
                 ContractedShell{/*l=*/0 /* s */, {60.8157036}, {0.5003983952}},
                 ContractedShell{/*l=*/0 /* s */, {28.4040429}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {13.8997073}, {1.0}},
@@ -266,10 +312,10 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
                 ContractedShell{/*l=*/0 /* s */, {0.2519901}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {0.1543511}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {0.0948428}, {1.0}},
-                ContractedShell{
-                    /*l=*/1 /* p */,
-                    {396.4815262, 152.1094508, 61.142601, 25.6738602},
-                    {0.0989330602, 0.2952773096, 0.7162550142, 0.624501653}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {396.4815262, 152.1094508, 61.142601, 25.6738602},
+                                {0.0989330602, 0.2952773096, 0.7162550142,
+                                 0.624501653}},
                 ContractedShell{/*l=*/1 /* p */, {11.2223478}, {1.0}},
                 ContractedShell{/*l=*/1 /* p */, {5.086089}, {1.0}},
                 ContractedShell{/*l=*/1 /* p */, {2.3792166}, {1.0}},
@@ -295,10 +341,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=13 (Al): 38 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {3311.4623116, 818.812003, 329.32328, 148.0181831},
-                    {0.0894008737, 0.2779107445, 0.4631406004, 0.7047338967}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {3311.4623116, 818.812003, 329.32328,
+                                 148.0181831},
+                                {0.0894008737, 0.2779107445, 0.4631406004,
+                                 0.7047338967}},
                 ContractedShell{/*l=*/0 /* s */, {67.3569565}, {0.451247184}},
                 ContractedShell{/*l=*/0 /* s */, {30.7115064}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {14.8515319}, {1.0}},
@@ -343,10 +390,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=14 (Si): 38 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {2858.338883, 1053.2201584, 410.8390779, 169.4603248},
-                    {0.1146803905, 0.2056114091, 0.5570196665, 0.7964304412}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {2858.338883, 1053.2201584, 410.8390779,
+                                 169.4603248},
+                                {0.1146803905, 0.2056114091, 0.5570196665,
+                                 0.7964304412}},
                 ContractedShell{/*l=*/0 /* s */, {73.7956599}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {33.8600909}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {16.3287613}, {1.0}},
@@ -391,10 +439,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=15 (P): 38 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {3184.8068027, 1332.8502381, 583.6621571, 267.052696},
-                    {0.1277827615, 0.1276633521, 0.438787331, 0.6173794957}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {3184.8068027, 1332.8502381, 583.6621571,
+                                 267.052696},
+                                {0.1277827615, 0.1276633521, 0.438787331,
+                                 0.6173794957}},
                 ContractedShell{/*l=*/0 /* s */, {127.4482163}, {0.6274407309}},
                 ContractedShell{/*l=*/0 /* s */, {63.3114097}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {32.6594173}, {1.0}},
@@ -439,10 +488,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=16 (S): 38 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {3681.2546546, 1517.4576115, 655.4777757, 296.279921},
-                    {0.1234173651, 0.132231655, 0.4418160622, 0.6300022808}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {3681.2546546, 1517.4576115, 655.4777757,
+                                 296.279921},
+                                {0.1234173651, 0.132231655, 0.4418160622,
+                                 0.6300022808}},
                 ContractedShell{/*l=*/0 /* s */, {139.8936849}, {0.6125182746}},
                 ContractedShell{/*l=*/0 /* s */, {68.8574614}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {35.2463716}, {1.0}},
@@ -487,10 +537,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=17 (Cl): 38 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {4314.492304, 1746.8053292, 742.2892199, 330.6050871},
-                    {0.1139521356, 0.139790512, 0.4354271754, 0.6467786489}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {4314.492304, 1746.8053292, 742.2892199,
+                                 330.6050871},
+                                {0.1139521356, 0.139790512, 0.4354271754,
+                                 0.6467786489}},
                 ContractedShell{/*l=*/0 /* s */, {154.0662704}, {0.599628283}},
                 ContractedShell{/*l=*/0 /* s */, {74.9669272}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {37.9959262}, {1.0}},
@@ -535,10 +586,11 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
             }},
             // Z=18 (Ar): 38 shells
             AtomBasis{{
-                ContractedShell{
-                    /*l=*/0 /* s */,
-                    {5263.6806109, 2131.1025016, 905.59284828, 403.33820626},
-                    {0.1139521356, 0.139790512, 0.4354271754, 0.6467786489}},
+                ContractedShell{/*l=*/0 /* s */,
+                                {5263.6806109, 2131.1025016, 905.59284828,
+                                 403.33820626},
+                                {0.1139521356, 0.139790512, 0.4354271754,
+                                 0.6467786489}},
                 ContractedShell{/*l=*/0 /* s */, {187.96084989}, {0.599628283}},
                 ContractedShell{/*l=*/0 /* s */, {91.459651184}, {1.0}},
                 ContractedShell{/*l=*/0 /* s */, {46.355029964}, {1.0}},
@@ -554,8 +606,9 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
                 ContractedShell{/*l=*/1 /* p */,
                                 {741.79866192, 271.1717047},
                                 {0.1599512416, 0.4879075447}},
-                ContractedShell{
-                    /*l=*/1 /* p */, {104.61552155}, {0.8581152767}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {104.61552155},
+                                {0.8581152767}},
                 ContractedShell{/*l=*/1 /* p */, {42.462299714}, {1.0}},
                 ContractedShell{/*l=*/1 /* p */, {18.065408518}, {1.0}},
                 ContractedShell{/*l=*/1 /* p */, {8.020785812}, {1.0}},
@@ -582,10 +635,178 @@ inline const std::vector<AtomBasis>& def2_jkfit() {
                 ContractedShell{/*l=*/3 /* f */, {0.433346928}, {1.0}},
                 ContractedShell{/*l=*/4 /* g */, {1.259020846}, {1.0}},
             }},
+            AtomBasis{}, // Z=19 unsupported
+            AtomBasis{}, // Z=20 unsupported
+            AtomBasis{}, // Z=21 unsupported
+            AtomBasis{}, // Z=22 unsupported
+            AtomBasis{}, // Z=23 unsupported
+            AtomBasis{}, // Z=24 unsupported
+            AtomBasis{}, // Z=25 unsupported
+            AtomBasis{}, // Z=26 unsupported
+            AtomBasis{}, // Z=27 unsupported
+            AtomBasis{}, // Z=28 unsupported
+            AtomBasis{}, // Z=29 unsupported
+            AtomBasis{}, // Z=30 unsupported
+            AtomBasis{}, // Z=31 unsupported
+            AtomBasis{}, // Z=32 unsupported
+            AtomBasis{}, // Z=33 unsupported
+            AtomBasis{}, // Z=34 unsupported
+            // Z=35 (Br): 60 shells
+            AtomBasis{{
+                ContractedShell{/*l=*/0 /* s */,
+                                {18095.306651, 8408.8418054, 4014.7685139,
+                                 1967.7342548},
+                                {0.1450629052, 0.0579142686, 0.4122994302,
+                                 0.4823169854}},
+                ContractedShell{/*l=*/0 /* s */, {989.1062181}, {0.7569558749}},
+                ContractedShell{/*l=*/0 /* s */, {509.3769625}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {268.4506966}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {144.6061943}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {79.512228}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {44.5648957}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {25.422121}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {14.7367157}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {8.6663048}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {5.1612221}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {3.1071865}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {1.8873939}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {1.1545163}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.70978}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.4376878}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.2701749}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {3076.1003663, 1316.0389161},
+                                {0.1651691364, 0.3687210355}},
+                ContractedShell{/*l=*/1 /* p */, {577.1122556}, {0.9147480278}},
+                ContractedShell{/*l=*/1 /* p */, {258.9879094}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {118.7340335}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {55.5063132}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {26.4073046}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {12.7589454}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {6.2468981}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {3.0923127}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {1.544004}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.7757273}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.3911968}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.1975261}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */,
+                                {826.5709033, 298.3545006},
+                                {0.2618527742, 0.9651078306}},
+                ContractedShell{/*l=*/2 /* d */, {133.2466347}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {63.6708624}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {29.1834148}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {13.0611018}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {6.4290003}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {3.1059673}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {1.5194996}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.7507429}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.3735683}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.1866863}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.0934281}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */,
+                                {313.2525701, 120.080711},
+                                {0.2269381838, 0.9739091645}},
+                ContractedShell{/*l=*/3 /* f */, {55.0966963}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {27.0413819}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {13.0176465}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {6.2809991}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {2.8802464}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {1.385371}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {0.7372923}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {0.3649227}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */,
+                                {112.1374121, 42.9595502},
+                                {0.1975596464, 0.9802908681}},
+                ContractedShell{/*l=*/4 /* g */, {18.8588002}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {8.579437}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {3.9274925}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {1.624022}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {0.761551}, {1.0}},
+                ContractedShell{/*l=*/5 /* h */, {9.4347027}, {1.0}},
+                ContractedShell{/*l=*/5 /* h */, {3.1449009}, {1.0}},
+                ContractedShell{/*l=*/5 /* h */, {1.0483003}, {1.0}},
+            }},
+            AtomBasis{}, // Z=36 unsupported
+            AtomBasis{}, // Z=37 unsupported
+            AtomBasis{}, // Z=38 unsupported
+            AtomBasis{}, // Z=39 unsupported
+            AtomBasis{}, // Z=40 unsupported
+            AtomBasis{}, // Z=41 unsupported
+            AtomBasis{}, // Z=42 unsupported
+            AtomBasis{}, // Z=43 unsupported
+            AtomBasis{}, // Z=44 unsupported
+            AtomBasis{}, // Z=45 unsupported
+            AtomBasis{}, // Z=46 unsupported
+            AtomBasis{}, // Z=47 unsupported
+            AtomBasis{}, // Z=48 unsupported
+            AtomBasis{}, // Z=49 unsupported
+            AtomBasis{}, // Z=50 unsupported
+            AtomBasis{}, // Z=51 unsupported
+            AtomBasis{}, // Z=52 unsupported
+            // Z=53 (I): 46 shells
+            AtomBasis{{
+                ContractedShell{/*l=*/0 /* s */,
+                                {78.6636245, 48.5410314, 29.9537888},
+                                {0.0226723938, -0.1815234984, 0.9831252118}},
+                ContractedShell{/*l=*/0 /* s */, {18.4842362}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {11.4066339}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {7.0391304}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {4.3439548}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {2.6807457}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {1.6543571}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {1.0209523}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.6300623}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.3888326}, {1.0}},
+                ContractedShell{/*l=*/0 /* s */, {0.2399618}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */,
+                                {58.5649439, 32.5249863, 18.0636126},
+                                {4.78185e-05, 0.0916924644, -0.9957873717}},
+                ContractedShell{/*l=*/1 /* p */, {10.0322731}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {5.5718636}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {3.0946187}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {1.7187729}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.954627}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.5302148}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.2944911}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.1635663}, {1.0}},
+                ContractedShell{/*l=*/1 /* p */, {0.0908481}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */,
+                                {36.6604167, 20.124038},
+                                {0.0382846973, 0.9992668722}},
+                ContractedShell{/*l=*/2 /* d */, {11.0738635}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {6.1069764}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {3.3742113}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {1.8672931}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {1.0347167}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.5739491}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.3185972}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.1769296}, {1.0}},
+                ContractedShell{/*l=*/2 /* d */, {0.0982704}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */,
+                                {23.9242988, 12.0791854},
+                                {0.0005215094, 0.999999864}},
+                ContractedShell{/*l=*/3 /* f */, {6.0988158}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {3.0793646}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {1.524193}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {0.7696014}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {0.3964031}, {1.0}},
+                ContractedShell{/*l=*/3 /* f */, {0.200155}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */,
+                                {13.3900888, 6.8285453},
+                                {0.0361448816, 0.9993465603}},
+                ContractedShell{/*l=*/4 /* g */, {3.447896}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {1.5914891}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {0.7004476}, {1.0}},
+                ContractedShell{/*l=*/4 /* g */, {0.2395274}, {1.0}},
+                ContractedShell{/*l=*/5 /* h */, {6.0092723096}, {1.0}},
+                ContractedShell{/*l=*/5 /* h */, {2.1631969278}, {1.0}},
+                ContractedShell{/*l=*/5 /* h */, {0.7787001}, {1.0}},
+            }},
         };
     }();
     return data;
 }
+// clang-format on
 
 } // namespace basis_data
 } // namespace scf

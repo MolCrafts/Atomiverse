@@ -21,7 +21,10 @@
 namespace ATV::cuda {
 namespace {
 internal::TupleArrays<BondClass2Coeff> tuples(const Frame& f) {
-    return {{f.bonds.atomi, f.bonds.atomj}, f.bonds.type, f.n_bonds()};
+    return {{f.bonds.atomi, f.bonds.atomj},
+            f.bonds.type,
+            f.n_bonds(),
+            f.bonds.n_bonds};
 }
 } // namespace
 

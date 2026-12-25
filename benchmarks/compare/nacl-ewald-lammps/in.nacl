@@ -1,7 +1,8 @@
-# 512-ion molten NaCl, Born + coul/long + direct Ewald, beside
-# bench_nacl_ewald. PREFIX.data (the initial state) and PREFIX.lammps (pair,
-# kspace, neighbor, timestep and T) are written by
-#   bench_nacl_ewald STATE SETTING THREADS STEPS WARM --lammps PREFIX
+# 512-ion molten NaCl, Born + coul/long + direct Ewald, beside atv_perf
+# case md.nacl-ewald. PREFIX.data (the initial state) and PREFIX.lammps
+# (pair, kspace, neighbor, timestep and T) are its artifacts:
+#   atv_perf run --case md.nacl-ewald --variant STATE-SETTING --artifacts DIR
+# writes them with PREFIX = DIR/md.nacl-ewald--STATE-SETTING,
 # so both engines run the same model, cell, Ewald α and reciprocal sphere.
 # LAMMPS has no Gear predictor-corrector or Gauss thermostat; fix nvt stands
 # in (its cost is in Modify, a small share either way).

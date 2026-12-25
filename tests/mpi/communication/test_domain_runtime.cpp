@@ -11,6 +11,8 @@
 
 #include <mpi.h>
 
+#include "mpi/world_size.h"
+
 #include <array>
 #include <stdexcept>
 
@@ -130,11 +132,11 @@ TEST(DomainRuntime, BindFramePartitionsReplacementFrame) {
 // Switching a spatial session to replica mode rejects the retained shard
 // before mutating it, and accepts a new complete Frame, which then stays
 // whole on a 1 x 1 x 1 grid.
-TEST(DomainRuntime, BindFrameRejectsRetainedShardInReplicaMode) {
+TEST(DomainRuntime,
+     BindFrameRejectsRetainedShardInReplicaModeOnTwoOrFourOrEightRanks) {
     int size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-    if (size == 1)
-        GTEST_SKIP() << "requires a spatial shard";
+    ASSERT_TRUE(atv_test::world_size_is({2, 4, 8}));
     auto shard = make_uniform_grid(2, 8.0);
     auto replica = make_uniform_grid(3, 12.0);
     cpu::Runtime runtime;

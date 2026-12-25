@@ -140,6 +140,32 @@ schema. Boundary code works from a key-sorted serializable plan and its
 fingerprint — it never stringifies a typed value and never accepts the old
 string-meta format.
 
+### Molecular SCF moments
+
+Successful CPU `scf::RKS` and `scf::UKS` mutable `run(Frame&)`,
+`forces(Frame&)` and nested mounts overwrite these serializable properties
+from the final accepted density:
+
+| Key | Units | Components and origin |
+| --- | --- | --- |
+| `kScfDipole` (`scf_dipole`) | e·Å | x,y,z, origin (0,0,0) |
+| `kScfQuadrupoleRaw` (`scf_quadrupole_raw`) | e·Å² | xx,xy,xz,yx,yy,yz,zx,zy,zz, origin (0,0,0) |
+
+The charge density uses the RKS total density or the sum of UKS spin
+densities. Nuclear terms use effective ECP charges (iodine in def2-ECP: 25)
+and zero ghost charges. These are molecular nuclei/electron properties;
+external embedding charges are excluded. The quadrupole is the raw second
+charge moment, without division by two or a traceless transform. Coordinates
+are the geometry used by the accepted SCF calculation, including its molecular
+unwrapping on a nested mount.
+
+`run(const Frame&)` writes no fields. Failed/nonconverged calls leave existing
+moment values untouched and invalidate result readiness; callers must require
+successful completion and `has_result()` before consuming them. Each key is independently
+inserted or overwritten. Existing `kDipole`, `kQuadrupole` and
+`kMultipoleOrigin` retain the observer's center-of-charge origin and Debye /
+Buckingham conventions. CUDA publication has a separate qualification stage.
+
 ## 4. Box owns the cell
 
 `box` is the Frame's only cell. It owns the cell matrix together with the

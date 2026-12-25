@@ -487,10 +487,10 @@ Settle settle_waters(const Style& u) {
 /// Ethane constraint geometry that bounds the error a SHAKE / RATTLE
 /// projection adds to one FP32 step (see `constraint_error`).
 struct ConstraintGeometry {
-    double length = 0.0;    ///< Bound length [Å]; 0: no projection error.
-    int per_molecule = 0;   ///< Constraints per ethane.
-    int impulses = 0;       ///< Impulses per atom; 0: forces and velocities
-                            ///< are not projected (RATTLE).
+    double length = 0.0;  ///< Bound length [Å]; 0: no projection error.
+    int per_molecule = 0; ///< Constraints per ethane.
+    int impulses = 0;     ///< Impulses per atom; 0: forces and velocities
+                          ///< are not projected (RATTLE).
 };
 
 struct Case {
@@ -523,8 +523,8 @@ inline ExtraError constraint_error(const ConstraintGeometry& g,
         return e;
     // Each projected separation rounds two box-scale coordinates and stops
     // at 64 ε in r².
-    const double dx = atv_test::tolerance<cuda::mixed_t>(
-        0, 2 * kEthaneBox + 64 * g.length);
+    const double dx =
+        atv_test::tolerance<cuda::mixed_t>(0, 2 * kEthaneBox + 64 * g.length);
     // The bond force that moves a hydrogen by dx within one step.
     const double bond_force = 2 * kMassH * dx / (kDt2fs * kDt2fs);
     const int bonds = g.per_molecule * (want.nlocal() / kEthaneAtoms);
@@ -831,7 +831,8 @@ inline std::vector<Case> cases() {
                    }});
     // Noise keyed on (seed, tag, step): only graph-vs-eager is meaningful.
     out.push_back(
-        {"ShakeXH", System::ethane,
+        {"ShakeXH",
+         System::ethane,
          [](cpu::md::MD& s, const Style& u) {
              s.set_integrator(cpu::md::VelocityVerlet{u.time(kDt2fs)});
              cpu::md::FixShake c{u.time(kDt2fs),
@@ -848,7 +849,8 @@ inline std::vector<Case> cases() {
          kExact,
          {kCH, 6, 3}});
     out.push_back(
-        {"ShakeXHAngles", System::ethane,
+        {"ShakeXHAngles",
+         System::ethane,
          [](cpu::md::MD& s, const Style& u) {
              s.set_integrator(cpu::md::VelocityVerlet{u.time(kDt2fs)});
              cpu::md::FixShake c{u.time(kDt2fs),
@@ -1014,8 +1016,8 @@ inline cpu::Frame run_cuda(const Case& c, int steps, bool eager,
     sim.set_units(u.name);
     mount_cuda_forces(sim, c.system);
     c.gpu(sim, u);
-    if (eager)
-        sim.enable_timing();
+    if (eager) // a profiled run stays eager: every launch is bracketed
+        sim.enable_profiling(ProfileLevel::components);
     sim.build();
     sim.run(f, steps);
     return f;
@@ -1134,8 +1136,7 @@ inline void expect_one_step_matches_cpu(const std::string& name) {
         const cpu::Frame got = run_cuda(c, 1, /*eager=*/false, u);
         ASSERT_GT(std::abs(want.meta.get(kEnergy)), 1e-8) << "vacuous energy";
         const ExtraError e = constraint_error(c.constraint, want, u);
-        expect_same_state(got, want, c.tol.step, e.velocity, e.force,
-                          e.virial);
+        expect_same_state(got, want, c.tol.step, e.velocity, e.force, e.virial);
     }
 }
 

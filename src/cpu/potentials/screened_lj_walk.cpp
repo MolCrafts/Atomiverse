@@ -6,7 +6,8 @@
 #endif
 namespace ATV::cpu::internal {
 void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj,
-                           std::array<double, 3> coul) {
+                           std::array<double, 3> coul,
+                           bool list_every_special) {
     scale_source_ = nullptr;
     loop_.reset();
     n_threads_ = 1;
@@ -18,7 +19,8 @@ void ScreenedLJWalk::build(const BuildContext& ctx, std::array<double, 3> lj,
 
     types_source_ = nullptr;
     tail_ready_ = false;
-    any_special_ = false;
+    list_every_special_ = list_every_special;
+    any_special_ = list_every_special;
     for (int i = 0; i < 3; ++i) {
         tier_lj_[i + 1] = lj[i];
         tier_coul_[i + 1] = coul[i];
@@ -40,7 +42,7 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
     // Owner → (partner tag, tier) CSR. kAtom_special lists 1-2, then 1-3,
     // then 1-4 partners, so a ring atom seen at two tiers keeps the nearer
     // one (first match below), as LAMMPS does. Tiers whose LJ and Coulomb
-    // weights are both 1 are not listed at all.
+    // weights are both 1 are not listed unless every bonded pair is tagged.
     special_off_.assign(static_cast<std::size_t>(n) + 1, 0);
     special_tag_.clear();
     special_tier_.clear();
@@ -49,7 +51,8 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f,
         int s = 0;
         for (int tier = 1; tier <= 3; ++tier)
             for (; s < end[tier - 1]; ++s) {
-                if (tier_lj_[tier] == 1.0 && tier_coul_[tier] == 1.0)
+                if (!list_every_special_ && tier_lj_[tier] == 1.0
+                    && tier_coul_[tier] == 1.0)
                     continue;
                 const TagInt tj = special(i, s);
                 if (tj == tag[i])

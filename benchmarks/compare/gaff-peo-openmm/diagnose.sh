@@ -14,8 +14,8 @@ BUILD="${1:?build directory required}"
 RC=0
 for term in nonbonded bond angle dihedral; do
     "$OPENMM_ENV/bin/python" "$HERE/compare.py" \
-        --data "$DATA" --ff "$FF" --atv "$BUILD/bin/bench_gaff" \
+        --data "$DATA" --ff "$FF" --atv "$BUILD/bin/atv_perf" \
         --out "logs/gaff-openmm/diagnose-$term" --term "$term" \
-        --steps 5 --warmup 1 --budget 10 || RC=1
+        --steps 5 --budget 10 || RC=1
 done
 exit "$RC"

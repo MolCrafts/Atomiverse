@@ -124,3 +124,19 @@ TEST(Plan, PrepareForcesRunsPlacementBeforeNeighborsWithoutIntegration) {
     EXPECT_EQ(normal_launches,
               (std::vector<int>{ATV::slot_of(ATV::md::Phase::force)}));
 }
+
+TEST(Plan, PhaseNameReturnsStampedNameOrSlotIndex) {
+    ATV::Plan<LifecycleProbe> plan;
+    plan.phase_names = phase_names(ATV::md::Phase{}); // ADL: md::phase_names
+    EXPECT_EQ(plan.phase_name(ATV::slot_of(ATV::md::Phase::force)), "force");
+    EXPECT_EQ(plan.phase_name(-1), "-1");
+    EXPECT_EQ(plan.phase_name(1000), "1000");
+}
+
+TEST(Plan, NodeNameIsLowerCaseWorkflowKind) {
+    ATV::Plan<LifecycleProbe> plan;
+    plan.kind = ATV::PhaseKind::MD;
+    EXPECT_EQ(plan.node_name(), "md");
+    plan.kind = ATV::PhaseKind::Evaluate;
+    EXPECT_EQ(plan.node_name(), "evaluate");
+}

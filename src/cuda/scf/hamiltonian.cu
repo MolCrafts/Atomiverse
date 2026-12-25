@@ -1,6 +1,7 @@
 /// @file cuda/scf/hamiltonian.cu
 /// @brief internal::Hamiltonian: allocate SCF workspace + build H = H0 + alpha * P.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/internal/hamiltonian.cuh"
 #include "cublas_dispatch.cuh"
@@ -56,13 +57,13 @@ void Hamiltonian::build(const SolverContext& ctx, SCFWorkspace& ws) {
     int nn = n * n;
 
     // Allocate all SCF workspace matrices
-    cudaMalloc(&scf.H0, nn * sizeof(prec_t));
-    cudaMalloc(&scf.H, nn * sizeof(prec_t));
-    cudaMalloc(&scf.P, nn * sizeof(prec_t));
-    cudaMalloc(&scf.P_old, nn * sizeof(prec_t));
-    cudaMalloc(&scf.C, nn * sizeof(prec_t));
-    cudaMalloc(&scf.eig, n * sizeof(prec_t));
-    cudaMalloc(&scf.work, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.H0, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.H, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.P, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.P_old, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.C, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.eig, n * sizeof(prec_t));
+    ATV::cuda::device_malloc(&scf.work, nn * sizeof(prec_t));
 
     // Zero-initialize P
     cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);

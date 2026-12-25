@@ -83,7 +83,7 @@ int run() {
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     // Borrow (add_ref) so SCF diagnostics stay readable after the run.
     sim.set_evaluator_ref(eval);
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     if (sim.run(frame, 1) != 1) {

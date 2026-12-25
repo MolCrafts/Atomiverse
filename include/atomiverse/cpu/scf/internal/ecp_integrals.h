@@ -41,6 +41,7 @@ struct EcpCenter {
     double pos[3]; ///< Center position [Bohr].
     const basis_data::AtomEcp*
         ecp; ///< Borrowed table row (static-table or caller-owned lifetime).
+    int atom = -1; ///< Owning Frame atom (never inferred from coordinates).
 };
 
 /// @brief Private workspace computing the ECP matrix U over Cartesian AOs.
@@ -53,7 +54,7 @@ class EcpIntegrals {
   public:
     /// @brief Bind the AO basis and the ECP centers.
     /// @param shells  Engine shell list (centers in Bohr); borrowed — must
-    ///                outlive this object.
+    ///                outlive this object and remain unchanged.
     /// @param centers ECP centers (positions in Bohr + table rows).
     EcpIntegrals(const std::vector<native::Shell>& shells,
                  std::vector<EcpCenter> centers);
@@ -62,9 +63,18 @@ class EcpIntegrals {
     /// @return Symmetric (n_ao_cart × n_ao_cart) matrix [Hartree].
     xt::xtensor<double, 2> matrix();
 
+    /// Spatial bra derivative <nabla mu|U_center|nu>, PySCF iprinv sign.
+    /// Evaluated once per center; the returned tensor owns its storage.
+    xt::xtensor<double, 3> bra_derivative(std::size_t center);
+
+    /// Atom-resolved dU/dR, including both AO legs and moving ECP centers.
+    xt::xtensor<double, 4> nuclear_derivative(int natm,
+                                              const std::vector<int>& atom_of);
+
   private:
     const std::vector<native::Shell>& shells_;
     std::vector<EcpCenter> centers_;
+    std::vector<xt::xtensor<double, 3>> bra_derivatives_;
     int lmax_harm_ = 0; ///< Highest harmonic order any sum can reach.
 
     /// Real spherical harmonics r^l Y_lm as Cartesian polynomials, [l][m].
@@ -80,8 +90,9 @@ class EcpIntegrals {
     const std::vector<double>& omega2(int l, int lam, int i, int j, int k);
 
     /// One AO pair against one ECP center: type-1 (local) + type-2 sum.
+    struct BlockRadials;
     double pair_center(const native::Shell& a, const native::Shell& b,
-                       const EcpCenter& center);
+                       const EcpCenter& center, BlockRadials& radial);
 };
 
 } // namespace internal

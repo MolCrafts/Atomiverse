@@ -150,7 +150,8 @@ int check_conservation(Device dev) {
         cpu_sim->set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
         cpu_sim->set_integrator(cpu::md::VelocityVerlet{kDt});
         cpu_sim->set_observer(cpu::md::InitVelocity{kTemperature, kSeed});
-        cpu_sim->enable_timing(false); // correctness check, not a benchmark
+        cpu_sim->enable_profiling(
+            ATV::ProfileLevel::off); // correctness check, not a benchmark
         cpu_sim->build();
         advance = [&](int steps) { cpu_sim->run(frame, steps); };
     } else {
@@ -247,7 +248,7 @@ int lattice_energy(Device dev, double& e_pot) {
         sim.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
         sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
         sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
         sim.run(frame, 1);
         e_pot = frame.meta.get(kEnergy);

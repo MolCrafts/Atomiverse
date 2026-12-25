@@ -1,0 +1,123 @@
+{
+  "source_md5": "bfba2224b6540e1390a579569b475510",
+  "selection": "Small connected neutral closed-shell mapped-SMILES records, two original conformers each; no transformations.",
+  "covered_elements": [
+    "H",
+    "B",
+    "C",
+    "N",
+    "O",
+    "F",
+    "Si",
+    "P",
+    "S",
+    "Cl",
+    "Br",
+    "I"
+  ],
+  "uncovered_elements": {
+    "Li": "Only ionic/disconnected records excluded from this molecular subset",
+    "Na": "Only ionic/disconnected records excluded from this molecular subset",
+    "K": "Only ionic/disconnected records excluded from this molecular subset"
+  },
+  "oracle_settings": {
+    "xc": "wb97m-v",
+    "libxc_id": 531,
+    "nlc": false,
+    "basis": "def2-tzvppd",
+    "cart": false,
+    "ecp": "def2-tzvppd for Z>36 (I: 28 core electrons)",
+    "grid_level": 3,
+    "radial": "treutler_ahlrichs",
+    "pruning": "nwchem_prune",
+    "radii_adjust": "treutler_atomic_radii_adjust",
+    "atomic_radii": "BRAGG_RADII",
+    "becke": "original_becke",
+    "alignment": 1,
+    "small_rho_cutoff": 0,
+    "conv_tol": 1e-11,
+    "conv_tol_grad": 1e-07,
+    "max_cycle": 200,
+    "grid_response": true,
+    "origin_bohr": [
+      0,
+      0,
+      0
+    ],
+    "quadrupole": "raw Cartesian, nuclear minus electronic; no 1/2 or traceless transform",
+    "units": {
+      "energy": "hartree",
+      "gradient": "hartree/bohr",
+      "forces": "hartree/bohr",
+      "dipole": "elementary_charge*bohr",
+      "quadrupole": "elementary_charge*bohr^2"
+    },
+    "d3bj": {
+      "method": "wb97m",
+      "s6": 1,
+      "s8": 0.3908,
+      "a1": 0.566,
+      "a2": 3.128,
+      "atm": false
+    },
+    "psi4_record_settings": "Recovered separately in pins/spice_reference_provenance.json; independent SPICE numerical bounds pending. These PySCF settings are not matched historical Psi4 settings."
+  },
+  "records": [
+    {
+      "group": "c#n",
+      "mapped_smiles": "[H:3][C:2]#[N:1]",
+      "conformers": [
+        0,
+        1
+      ]
+    },
+    {
+      "group": "134973820",
+      "mapped_smiles": "[C:3](=[O:1])=[S:2]",
+      "conformers": [
+        0,
+        1
+      ]
+    },
+    {
+      "group": "134976653",
+      "mapped_smiles": "[C:3](#[N:1])[Cl:2]",
+      "conformers": [
+        0,
+        1
+      ]
+    },
+    {
+      "group": "135099414",
+      "mapped_smiles": "[F:1][P:3]=[S:2]",
+      "conformers": [
+        0,
+        1
+      ]
+    },
+    {
+      "group": "134987421",
+      "mapped_smiles": "[O:1]=[Si:3]=[O:2]",
+      "conformers": [
+        0,
+        1
+      ]
+    },
+    {
+      "group": "135097142",
+      "mapped_smiles": "[O:1]=[B:3][Br:2]",
+      "conformers": [
+        0,
+        1
+      ]
+    },
+    {
+      "group": "135100620",
+      "mapped_smiles": "[N:3](=[O:1])[I:2]",
+      "conformers": [
+        0,
+        1
+      ]
+    }
+  ]
+}

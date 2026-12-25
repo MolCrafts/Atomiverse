@@ -1,4 +1,5 @@
 /// @brief Native CUDA Python boundaries; scientific scheduling stays in Drivers.
+#include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
@@ -161,6 +162,9 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
             self.require_configurable();
+            if (p.switch_inner != 0)
+                throw std::invalid_argument(
+                    "PairLJCutCoulLong: the LJ force switch is CPU-only");
             // Fused typed LJ + Ewald real space; pairs with KSpacePME.
             auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
             pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)
@@ -451,7 +455,7 @@ void bind_cuda_nemd(nb::module_& m) {
                      "Gauss multiplier alpha [1/time] at the last step.")
         .def_prop_ro("xi", &Gear::xi,
                      "Configurational thermostat variable xi "
-                     "[length^2/time].")
+                     "[length^2/(energy time)].")
         .def_prop_ro("configurational_temperature",
                      &Gear::configurational_temperature,
                      "T_C1 [temperature] at the last predicted state "
@@ -592,6 +596,23 @@ void bind_cuda(nb::module_& m) {
         [](const CudaMdHandle& h, const char*) { h.require_configurable(); });
     md.def(nb::init<>())
         .def("build", [](CudaMdHandle& self) { self.driver.build(); })
+        .def(
+            "enable_profiling",
+            [](CudaMdHandle& self, const std::string& level) {
+                self.driver.enable_profiling(ATV::parse_profile_level(level));
+            },
+            nb::arg("level"),
+            "Select what run() records into the driver's profile: 'off' (the "
+            "CUDA default), 'components' (CUDA-event interval per component "
+            "launch; CUDA graphs stay off while profiling), 'scopes' or "
+            "'trace'. Clears the samples recorded so far. Raises ValueError "
+            "on another name.")
+        .def(
+            "profile_json",
+            [](const CudaMdHandle& self) {
+                return self.driver.profile().json();
+            },
+            "The driver's profile as atomiverse.profile/1 JSON.")
         .def(
             "set_respa",
             [](CudaMdHandle& self, std::vector<int> loop,

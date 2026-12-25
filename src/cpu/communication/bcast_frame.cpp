@@ -239,7 +239,7 @@ std::size_t checked_product(std::size_t a, std::size_t b) {
 
 } // namespace
 
-void bcast_frame(Frame& frame, int root) {
+void bcast_frame(Frame& frame, int root, bool adopt_source_meta) {
     int initialized = 0;
     MPI_Initialized(&initialized);
     if (!initialized)
@@ -286,8 +286,9 @@ void bcast_frame(Frame& frame, int root) {
         frame.block("atoms").resolve_columns(kColExchange);
     require_collective_fingerprint(column_schema_fingerprint(fields),
                                    MPI_COMM_WORLD, "bcast_frame/atoms");
-    require_collective_fingerprint(frame.meta.serializable_fingerprint(),
-                                   MPI_COMM_WORLD, "bcast_frame/meta");
+    if (!adopt_source_meta)
+        require_collective_fingerprint(frame.meta.serializable_fingerprint(),
+                                       MPI_COMM_WORLD, "bcast_frame/meta");
 
     std::vector<std::byte> meta_payload;
     std::array<double, 9> cell{};
@@ -325,7 +326,8 @@ void bcast_frame(Frame& frame, int root) {
     if (header[1] > std::numeric_limits<std::size_t>::max())
         throw std::length_error(
             "bcast_frame: payload exceeds addressable size");
-    if (header[2] != frame.meta.serializable_fingerprint())
+    if (!adopt_source_meta
+        && header[2] != frame.meta.serializable_fingerprint())
         throw std::runtime_error(
             "bcast_frame: typed-meta schema changed during broadcast");
     if (header[4] != static_cast<std::uint64_t>(fields.size()))
@@ -360,12 +362,22 @@ void bcast_frame(Frame& frame, int root) {
         MPI_Bcast(meta_payload.data(), meta_mpi_count, MPI_BYTE, root,
                   MPI_COMM_WORLD);
 
+    int valid_meta = 1;
     if (rank != root) {
-        deserialize_meta(meta_payload, frame.meta);
-        if (frame.meta.serializable_fingerprint() != header[2])
-            throw std::runtime_error(
-                "bcast_frame: decoded typed-meta schema mismatch");
+        try {
+            deserialize_meta(meta_payload, frame.meta);
+            valid_meta = frame.meta.serializable_fingerprint() == header[2];
+        } catch (const meta_error&) {
+            valid_meta = 0;
+        }
+    }
+    MPI_Allreduce(MPI_IN_PLACE, &valid_meta, 1, MPI_INT, MPI_MIN,
+                  MPI_COMM_WORLD);
+    if (!valid_meta)
+        throw std::runtime_error(
+            "bcast_frame: decoded typed-meta schema mismatch");
 
+    if (rank != root) {
         Mat3 matrix{};
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
@@ -462,7 +474,7 @@ namespace ATV {
 namespace cpu {
 namespace comm {
 
-void bcast_frame(Frame& /*frame*/, int /*root*/) {}
+void bcast_frame(Frame& /*frame*/, int /*root*/, bool /*adopt_source_meta*/) {}
 
 } // namespace comm
 } // namespace cpu

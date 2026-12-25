@@ -2,8 +2,8 @@
 /// @brief cpu::md::DistanceConstraints — shared table, clusters, halo packer
 ///        and the SHAKE/RATTLE Gauss–Seidel stages (LINCS: fix_lincs.cpp).
 
-#include "atomiverse/core/timer.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
 
 #include <algorithm>
@@ -16,7 +16,6 @@
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/comm.h"
-#include "atomiverse/cpu/driver/step_timing.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 #ifdef ATV_HAS_MPI
@@ -29,7 +28,6 @@ namespace md {
 
 namespace {
 // Scoped regions of the two stages roll up under Modify, like the component.
-constexpr int kTimerCategory = static_cast<int>(StepTiming::Modify);
 
 // The communicator a constraint stage must refresh ghosts through, or null.
 // Constraint rows are resolved by tag: across ranks a partner may be a ghost
@@ -796,11 +794,11 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
                     predicted[i][d] = col_[d][i] + dt_ * col_[3 + d][i]
                                       + dtfsq * im * force_col_[d][i];
     if (cpu::Comm* comm = halo_comm_(ctx)) {
-        ATV_PROFILE_SCOPE(ctx, "constraint/halo", ctx.stage, kTimerCategory);
+        ATV_PROFILE_SCOPE(ctx, "constraint/halo");
         comm_mode_ = CommMode::PREDICTED;
         comm->forward_comm(*this);
     }
-    ATV_PROFILE_SCOPE(ctx, "constraint/solve", ctx.stage, kTimerCategory);
+    ATV_PROFILE_SCOPE(ctx, "constraint/solve");
     for (std::size_t c = 0; c + 1 < local_offset_.size(); ++c) {
         const int begin = local_offset_[c], end = local_offset_[c + 1];
         int iteration = 0;
@@ -923,11 +921,10 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
     if (ctx.at(ATV::md::Phase::post_integrate)) {
         comm_mode_ = CommMode::XSHAKE;
         if (cpu::Comm* comm = halo_comm_(ctx)) {
-            ATV_PROFILE_SCOPE(ctx, "constraint/halo", ctx.stage,
-                              kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "constraint/halo");
             comm->forward_comm(*this);
         }
-        ATV_PROFILE_SCOPE(ctx, "constraint/solve", ctx.stage, kTimerCategory);
+        ATV_PROFILE_SCOPE(ctx, "constraint/solve");
         if (algorithm_ == Algorithm::Lincs)
             solve_lincs_positions_(ctx);
         else
@@ -955,11 +952,10 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
         refresh_local_(ctx);
         comm_mode_ = CommMode::VP;
         if (cpu::Comm* comm = halo_comm_(ctx)) {
-            ATV_PROFILE_SCOPE(ctx, "constraint/halo", ctx.stage,
-                              kTimerCategory);
+            ATV_PROFILE_SCOPE(ctx, "constraint/halo");
             comm->forward_comm(*this);
         }
-        ATV_PROFILE_SCOPE(ctx, "constraint/solve", ctx.stage, kTimerCategory);
+        ATV_PROFILE_SCOPE(ctx, "constraint/solve");
         if (algorithm_ == Algorithm::Lincs)
             solve_lincs_velocities_(ctx);
         else

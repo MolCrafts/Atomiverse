@@ -86,7 +86,7 @@ int run() {
     sim.set_integrator(
         cpu::md::SurfaceTensionNPT{T, tau_T, P_n, gamma, tau_P, dt, n_surf});
     sim.set_observer(cpu::md::InitVelocity{T, 777u});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     sim.run(frame, n_steps);
 

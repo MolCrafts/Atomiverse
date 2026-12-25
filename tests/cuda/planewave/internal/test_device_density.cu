@@ -333,8 +333,9 @@ void compare_pulay_history(bool device_index) {
                   cudaSuccess);
         den.collect();
         if (device_index)
-            ASSERT_EQ(cudaMemcpyAsync(step, &t, sizeof(int), cudaMemcpyHostToDevice,
-                                      den.stream()), cudaSuccess);
+            ASSERT_EQ(cudaMemcpyAsync(step, &t, sizeof(int),
+                                      cudaMemcpyHostToDevice, den.stream()),
+                      cudaSuccess);
         den.mix(device_index ? 0 : t, step);
         den.fetch_g(GField::rho, dev.data());
 

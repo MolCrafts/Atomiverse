@@ -22,6 +22,8 @@
 #include <string>
 
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -60,8 +62,24 @@ struct GraphKey {
     const int* excl_partners = nullptr;
     double s_excl = 1.0;
     std::uint64_t hooks = 0;
+    unsigned long long* rebuilds = nullptr; ///< profile counter (or null)
     bool operator==(const GraphKey&) const = default;
 };
+
+/// One rebuild into the profile's `neighbor_rebuilds` counter of this
+/// launch's site; inside the conditional body, or behind the HIP gate.
+__global__ void count_rebuild_k(unsigned long long* counter, const int* gate) {
+    if (gate == nullptr || *gate != 0)
+        atomicAdd(counter, 1ull);
+}
+
+void count_rebuild(unsigned long long* counter, cudaStream_t stream,
+                   const int* gate = nullptr) {
+    if (counter == nullptr)
+        return;
+    count_rebuild_k<<<1, 1, 0, stream>>>(counter, gate);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
 } // namespace
 
 // ============================================================================
@@ -205,7 +223,7 @@ void NeighborList::build(const BuildContext& ctx) {
     // Build-time synchronization is allowed; the run loop never reads back.
     if (cluster_pair_capacity_ == 0 && initial_clusters > 0) {
         launch_compute_spatial_keys<force_t>(
-            frame.atoms.x, frame.atoms.y, frame.atoms.z, initial_atoms,
+            frame.atoms.x, frame.atoms.y, frame.atoms.z, initial_atoms, nullptr,
             s.d_inv_cell.data(), s.periodic, s.buf.spatial_keys.data(),
             s.buf.atom_indices.data(), stream);
         launch_radix_sort(
@@ -214,7 +232,7 @@ void NeighborList::build(const BuildContext& ctx) {
             initial_atoms, s.buf.sort_temp, stream);
         launch_scatter_and_aabb<force_t>(
             s.buf.indices_sorted.data(), frame.atoms.x, frame.atoms.y,
-            frame.atoms.z, initial_atoms, initial_clusters,
+            frame.atoms.z, initial_atoms, nullptr, initial_clusters,
             s.buf.cluster_x.data(), s.buf.cluster_y.data(),
             s.buf.cluster_z.data(), s.buf.original_index.data(),
             s.buf.atom_slot.data(), s.buf.cluster_count.data(),
@@ -276,30 +294,24 @@ void NeighborList::build(const BuildContext& ctx) {
 }
 
 // ============================================================================
-// set_active_count() — reuse build()-time buffers for a different atom count
+// invalidate_inputs() — reuse build()-time buffers for a different atom count
 // ============================================================================
 //
-// Multi-GPU domain decomposition: a subdomain's owned+ghost count changes every
-// reneighbor interval, but the per-subdomain buffers were sized once for the
-// frame's full capacity at build(). Rather than destroy()+build() (reallocating
-// GB-scale buffers each reneighbor — the dominant multi-GPU overhead), the
-// driver calls this to reset the active atom/cluster count (<= the build-time
-// capacity) and force a full CSR rebuild on the next launch(). No allocation.
+// A geometry or cell input change resets the active atom/cluster count (<= the
+// build-time reservation) and forces a full CSR rebuild on the next launch(),
+// with no allocation. (A frame whose live rows the device decides keeps the
+// reservation here; `Frame::row_counts` bounds every rebuild instead.)
 void NeighborList::invalidate_inputs(InputChange changes,
                                      const BuildContext& ctx) {
-    if (has_input_change(changes, InputChange::Geometry)
-        || has_input_change(changes, InputChange::Cell))
-        set_active_count(ctx.frame.n_atoms());
-}
-
-void NeighborList::set_active_count(int n_active) {
+    if (!has_input_change(changes, InputChange::Geometry)
+        && !has_input_change(changes, InputChange::Cell))
+        return;
     auto& s = *state_;
-    if (n_active < 0)
-        n_active = 0;
+    const int n_active = ctx.frame.n_atoms();
     if (n_active > s.max_atoms)
-        throw std::runtime_error(
-            "NeighborList::set_active_count: " + std::to_string(n_active)
-            + " exceeds build capacity " + std::to_string(s.max_atoms));
+        throw std::runtime_error("NeighborList: " + std::to_string(n_active)
+                                 + " atoms exceed the build capacity "
+                                 + std::to_string(s.max_atoms));
     s.num_atoms = n_active;
     s.num_clusters = (n_active + kClusterSize - 1) / kClusterSize;
     s.first_launch = true; // the atom SET changed — skin-gate cannot be trusted
@@ -318,12 +330,21 @@ struct RebuildArgs {
     Control* control;
     Box* reference_box;
     int n;
+    /// Device count of the live rows (`Frame::row_counts[1]`), or null when
+    /// all `n` rows are live.
+    const int* live;
     int nc;
     int capacity;
     bool periodic;
     force_t cut_skin_sq;
     double cutoff;
 };
+
+// The device count of the live rows when a driver decides it on the device
+// (`Frame::row_counts`: owned + ghost), else null (all `n` rows live).
+const int* live_rows(const Frame& frame) {
+    return frame.row_counts != nullptr ? frame.row_counts + 1 : nullptr;
+}
 
 // The slot-ordered live state the gate reads and publishes.
 ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff) {
@@ -350,7 +371,7 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx,
                                          a.inv_cell ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
     launch_compute_spatial_keys<force_t>(
-        frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.inv_cell,
+        frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.live, a.inv_cell,
         a.periodic, b.spatial_keys.data(), b.atom_indices.data(),
         stream ATV_REBUILD_GATE_ARG);
     launch_radix_sort(b.spatial_keys.data(), b.spatial_sorted.data(),
@@ -358,11 +379,11 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx,
                       b.sort_temp, stream ATV_REBUILD_GATE_ARG);
     launch_scatter_and_aabb<force_t>(
         b.indices_sorted.data(), frame.atoms.x, frame.atoms.y, frame.atoms.z,
-        a.n, a.nc, b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
-        b.original_index.data(), b.atom_slot.data(), b.cluster_count.data(),
-        b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
-        b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data(),
-        stream ATV_REBUILD_GATE_ARG);
+        a.n, a.live, a.nc, b.cluster_x.data(), b.cluster_y.data(),
+        b.cluster_z.data(), b.original_index.data(), b.atom_slot.data(),
+        b.cluster_count.data(), b.aabb_min_x.data(), b.aabb_min_y.data(),
+        b.aabb_min_z.data(), b.aabb_max_x.data(), b.aabb_max_y.data(),
+        b.aabb_max_z.data(), stream ATV_REBUILD_GATE_ARG);
     // The new layout's cluster images (the gate computed the old one's).
     launch_refresh_clusters<force_t>(
         cluster_slots(b, a.nc, a.cutoff), frame.atoms.x, frame.atoms.y,
@@ -410,7 +431,7 @@ bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
         stream ATV_REBUILD_GATE_ARG);
     const bool baked = launch_bake_csr_exclusions(
         b.row_ptr.data(), b.col_idx.data(), b.original_index.data(),
-        b.atom_slot.data(), a.n, a.nc, ctx.runtime.md.excl_offsets,
+        b.atom_slot.data(), a.n, a.live, a.nc, ctx.runtime.md.excl_offsets,
         ctx.runtime.md.excl_partners, ctx.runtime.md.s_excl,
         b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
     launch_snapshot_ref_slots(b.cluster_x.data(), b.cluster_y.data(),
@@ -443,7 +464,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     auto& frame = ctx.frame;
 
     // Re-publish the pair list (address is stable across the run). num_clusters
-    // can change between intervals via set_active_count(), so republish it too
+    // can change between runs via invalidate_inputs(), so republish it too
     // (the force kernel sizes its grid from pairs_.num_clusters).
     ctx.runtime.md.pair_list = &pairs_;
     const int n = s.num_atoms;
@@ -464,12 +485,11 @@ void NeighborList::launch(const LaunchContext& ctx) {
     }
 
     // Multi-GPU owns the cadence: rebuilds are issued explicitly; a launch
-    // only republishes (a set_active_count without an issued rebuild still
+    // only republishes (an input change without an issued rebuild still
     // rebuilds once, on that loop's host path).
     if (rebuild_on_request_) {
         if (s.first_launch) {
             rebuild_issue(ctx);
-            finalize_rebuild(ctx);
         } else {
             launch_refresh_clusters<force_t>(
                 cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y,
@@ -483,11 +503,17 @@ void NeighborList::launch(const LaunchContext& ctx) {
                            s.control.data(),
                            s.reference_box.data(),
                            n,
+                           live_rows(ctx.frame),
                            nc,
                            s.pair_capacity,
                            s.periodic,
                            s.cut_skin_sq,
                            cutoff_};
+    // Device-decided rebuilds are counted on the device (profiling only).
+    unsigned long long* rebuilds =
+        ctx.runtime.profile
+            ? ctx.runtime.profile->counter(Metric::neighbor_rebuilds)
+            : nullptr;
 #ifdef ATV_GPU_HIP
     if (s.first_launch)
         ATV_CUDA_CHECK(
@@ -500,6 +526,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
     enqueue_hierarchy(args, ctx, stream, rebuild_gate);
     s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);
     run_hooks(hooks_, stream, rebuild_gate);
+    count_rebuild(rebuilds, stream, rebuild_gate);
     s.first_launch = false;
     ctx.runtime.md.exclusions_baked = s.exclusions_baked;
 #else
@@ -521,6 +548,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                 enqueue_hierarchy(args, ctx, body);
                 s.exclusions_baked = enqueue_csr(args, ctx, body);
                 run_hooks(hooks_, body);
+                count_rebuild(rebuilds, body);
             });
         ctx.runtime.md.exclusions_baked = s.exclusions_baked;
         return;
@@ -538,14 +566,15 @@ void NeighborList::launch(const LaunchContext& ctx) {
                        ctx.runtime.md.excl_offsets,
                        ctx.runtime.md.excl_partners,
                        ctx.runtime.md.s_excl,
-                       hooks_.version};
+                       hooks_.version,
+                       rebuilds};
     if (!s.step_graph.ready() || !(s.key == key)) {
         s.release_graph();
         const auto cs = s.capture_stream;
         constexpr auto mode = cudaStreamCaptureModeThreadLocal;
         // One capture per ring slot: a graph with a conditional node can be
         // instantiated only once.
-        auto make = [&]() -> cudaGraph_t {
+        auto make = [&](int) -> cudaGraph_t {
             cudaGraph_t graph = nullptr;
             check_graph(cudaGraphCreate(&graph, 0), "graph create");
             try {
@@ -596,6 +625,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                     enqueue_hierarchy(args, ctx, cs);
                     s.exclusions_baked = enqueue_csr(args, ctx, cs);
                     run_hooks(hooks_, cs);
+                    count_rebuild(rebuilds, cs);
                 } catch (...) {
                     cudaGraph_t discard = nullptr;
                     cudaStreamEndCapture(cs, &discard);
@@ -628,12 +658,14 @@ void NeighborList::launch(const LaunchContext& ctx) {
 }
 
 // ============================================================================
-// rebuild_issue() / finalize_rebuild() — multi-GPU concurrent reneighbor
+// rebuild_issue() — multi-GPU concurrent reneighbor
 // ============================================================================
 //
 // OpenMM cluster rebuild (same pipeline as the single-GPU graph body) on the
-// multi-GPU driver's host cadence. That loop still reads the total back before
-// fill and throws on overflow; it is retired with MultiGpu (md-unification).
+// multi-GPU driver's cadence. Nothing is read back: the CSR capacity verdict
+// stays on the device (an outgrown reserve empties the CSR and raises
+// ForceFault::kCapacity, freezing the run), and the live row count comes from
+// `Frame::row_counts`.
 
 void NeighborList::rebuild_issue(const LaunchContext& ctx) {
     auto& s = *state_;
@@ -647,33 +679,17 @@ void NeighborList::rebuild_issue(const LaunchContext& ctx) {
                            s.control.data(),
                            s.reference_box.data(),
                            n,
+                           live_rows(ctx.frame),
                            nc,
                            s.pair_capacity,
                            s.periodic,
                            s.cut_skin_sq,
                            cutoff_};
     enqueue_hierarchy(args, ctx, stream);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(s.h_cluster_pair_count,
-                                   s.buf.row_ptr.data() + nc, sizeof(int),
-                                   cudaMemcpyDeviceToHost, stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    const int total_cluster_pairs = *s.h_cluster_pair_count;
-    if (total_cluster_pairs > s.pair_capacity) {
-        throw std::runtime_error(
-            "NeighborList: cluster pair capacity "
-            + std::to_string(s.pair_capacity)
-            + " is too small; construct NeighborList(cutoff, skin, "
-            + std::to_string(total_cluster_pairs) + ") or a larger reserve");
-    }
     ctx.runtime.md.exclusions_baked = enqueue_csr(args, ctx, stream);
     run_hooks(hooks_, stream);
     launch_publish_generation(s.control.data(), stream);
     s.first_launch = false;
-}
-
-bool NeighborList::finalize_rebuild(const LaunchContext&) {
-    // The reference snapshot is part of the issued rebuild.
-    return false;
 }
 
 // ============================================================================

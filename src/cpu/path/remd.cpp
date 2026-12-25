@@ -71,7 +71,10 @@ void Remd::ensure_built_(cpu::Frame& frame) {
             t_i, thermostat_tau, dt,
             static_cast<std::uint32_t>((seed * 2654435761u) ^ (i + 1u))});
         builder_(*md, t_i, builder_user_);
-        md->enable_timing(false);
+        // A replica run is one exchange interval: its end-of-run summary would print
+        // once per replica per exchange interval. (The summary's reduction is over the
+        // driver's domain communicator, so recording here would be safe.)
+        md->enable_profiling(ProfileLevel::off);
         md->build();
         programs_.push_back(std::move(md));
     }

@@ -1,0 +1,11 @@
+{
+  "retained_branch": "dft/gaussian-overlap-derivatives-cuda",
+  "retained_head": "d101e8c75",
+  "binary_sha256": "c6ef1614d00768faf9057433ecf253a396cce12e59f6da3923419ddc3c5b38c7",
+  "original_metadata_sha256": "e87c9ccf2c2c4a47cfdcb1ccb5d45373b8429290951c8344aa5a01ac68d78326",
+  "geometry_sha256": "0ac536767488cbf53c30c31c41384985d00c9aa9e74282b2c52703ff76f98009",
+  "original_generator_sha256": "c3d408a3d17ee5cd275762acce0b5e987771e5beeabd248091479e0b6e691b3f",
+  "cpu_generator_sha256": "9662e949d62bfe7d71f5a0cd0b44164a0f329d02862e6df5b56e8dd78563a5e4",
+  "original_reader_sha256": "d13c872c94dc191b19ef881640e1a920642c8afdc9526dff2cf0960e6748d723",
+  "reproduction": "Both original and CPU-prefixed independent PySCF 2.15.1 generators reproduced the immutable binary byte for byte on 2026-11-23, one thread."
+}

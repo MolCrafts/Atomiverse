@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
@@ -51,8 +52,7 @@ __global__ void sum_terms(dev::FrozenOperatorVirial* t) {
 __global__ void publish_candidate(cuda::Frame target, const double* F,
                                   const dev::FrozenOperatorVirial* terms, int n,
                                   bool force, bool stress, double force_scale,
-                                  double physical_energy_ev,
-                                  double hartree_ev,
+                                  double physical_energy_ev, double hartree_ev,
                                   const int* approved = nullptr,
                                   const FermiState* scf = nullptr) {
     if (approved && !*approved)
@@ -67,9 +67,10 @@ __global__ void publish_candidate(cuda::Frame target, const double* F,
                         target.force_fault);
     }
     if (i == 0) {
-        target.scalars->energy += scf ? scf->energy / cpu::pw::qe_units::rydberg_to_hartree
-                                           * cpu::pw::qe_units::rydberg_to_ev
-                                      : physical_energy_ev;
+        target.scalars->energy +=
+            scf ? scf->energy / cpu::pw::qe_units::rydberg_to_hartree
+                      * cpu::pw::qe_units::rydberg_to_ev
+                : physical_energy_ev;
         if (stress) {
             const int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
             for (int v = 0; v < 6; ++v)
@@ -228,26 +229,28 @@ struct DerivativePacket {
 // Device acceptance of the whole candidate: certificate, final bands (Gamma),
 // filling and SCF status, and for spin the charge packet and XC domain. The
 // stress lanes are formed only for an approved candidate.
-__global__ void qualify_candidate(DerivativePacket* packet, bool spin, bool fixed,
-                                  FixedSpinOccupations expected, int electrons,
-                                  bool final_bands,
+__global__ void qualify_candidate(DerivativePacket* packet, bool spin,
+                                  bool fixed, FixedSpinOccupations expected,
+                                  int electrons, bool final_bands,
                                   const FrozenOperatorVirial* terms,
                                   double hartree_ev, double volume) {
     const auto& cert = packet->certificate;
     bool valid = cert.finite && cert.reference_unchanged
                  && isfinite(cert.density_mismatch_squared)
                  && cert.max_antisymmetric_ha <= 1e-9;
-    valid &= (!final_bands
-              || (packet->bands[0].complete
-                  && (!spin || packet->bands[1].complete)))
-             && !packet->filling.failure && !packet->scf.failure;
+    valid &=
+        (!final_bands
+         || (packet->bands[0].complete && (!spin || packet->bands[1].complete)))
+        && !packet->filling.failure && !packet->scf.failure;
     if (spin) {
         const auto& charge = packet->charge;
-        valid &= charge.finite && (!fixed || charge.prefix_exact)
-                 && fabs(charge.f_count[0] + charge.f_count[1] - electrons) < 1e-8;
+        valid &=
+            charge.finite && (!fixed || charge.prefix_exact)
+            && fabs(charge.f_count[0] + charge.f_count[1] - electrons) < 1e-8;
         for (int channel = 0; channel < 2; ++channel) {
-            const double count = fixed ? (channel ? expected.beta : expected.alpha)
-                                       : charge.f_count[channel];
+            const double count =
+                fixed ? (channel ? expected.beta : expected.alpha)
+                      : charge.f_count[channel];
             valid &= fabs(charge.f_count[channel] - count) < 1e-8
                      && fabs(charge.orbital_charge[channel] - count) < 1e-8
                      && fabs(charge.rho_charge[channel] - count) < 1e-8;
@@ -260,8 +263,9 @@ __global__ void qualify_candidate(DerivativePacket* packet, bool spin, bool fixe
         constexpr int col[] = {0, 1, 2, 1, 2, 2};
         for (int lane = 0; lane < 6; ++lane)
             packet->stress_ev_ang3[lane] =
-                .5 * (terms[6].virial_ha[3 * row[lane] + col[lane]]
-                      + terms[6].virial_ha[3 * col[lane] + row[lane]])
+                .5
+                * (terms[6].virial_ha[3 * row[lane] + col[lane]]
+                   + terms[6].virial_ha[3 * col[lane] + row[lane]])
                 * hartree_ev / volume;
     }
     packet->approved = valid;
@@ -420,7 +424,7 @@ struct FrozenFunctionalWorkspace::Impl {
         T* p = nullptr;
         if (!n)
             return p;
-        ATV_CUDA_CHECK(cudaMalloc(&p, n * sizeof(T)));
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&p, n * sizeof(T)));
         try {
             memory.push_back(p);
         } catch (...) {
@@ -658,8 +662,9 @@ struct FrozenFunctionalWorkspace::Impl {
             d_spectrum = allocate<double>(packed_bands);
         // Certificate, statuses, charge, domain and forces share one packet
         // so finish() reads them back with a single pinned copy.
-        packet_bytes = sizeof(DerivativePacket)
-                       + (need_force ? force_values.size() * sizeof(double) : 0);
+        packet_bytes =
+            sizeof(DerivativePacket)
+            + (need_force ? force_values.size() * sizeof(double) : 0);
         device_packet = reinterpret_cast<DerivativePacket*>(
             allocate<unsigned char>(packet_bytes));
         ATV_CUDA_CHECK(cudaMallocHost(&host_packet, packet_bytes));
@@ -854,16 +859,19 @@ struct FrozenFunctionalWorkspace::Impl {
             if (polarized)
                 den.assemble_veff_spin(channel);
             solver.enqueue_final_bands(
-                {ng, bands, dC + std::size_t(channel) * ng * bands,
-                 residual_work, device_norms, {}},
+                {ng,
+                 bands,
+                 dC + std::size_t(channel) * ng * bands,
+                 residual_work,
+                 device_norms,
+                 {}},
                 d_spectrum + std::size_t(channel) * bands,
                 device_packet->bands + channel, band_tolerance);
         }
         if (filling == electronic::Smearing::fermi_dirac)
-            DeviceBandSolver::fill_fermi(d_spectrum, df,
-                                         &device_packet->filling, bands,
-                                         value.spin_channels, n_elec, width_ha,
-                                         stream);
+            DeviceBandSolver::fill_fermi(
+                d_spectrum, df, &device_packet->filling, bands,
+                value.spin_channels, n_elec, width_ha, stream);
         solver.bind_grids(rho_acc, den.effective_potential());
         try {
             for (int channel = 0; channel < value.spin_channels; ++channel) {
@@ -1077,10 +1085,10 @@ struct FrozenFunctionalWorkspace::Impl {
                 resident ? &device_packet->scf : nullptr);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
-        ATV_CUDA_CHECK(cudaMemcpyAsync(
-            host_packet, device_packet,
-            force_out ? packet_bytes : sizeof(DerivativePacket),
-            cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(host_packet, device_packet,
+                            force_out ? packet_bytes : sizeof(DerivativePacket),
+                            cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         const auto& host_certificate = host_packet->certificate;
         const auto& host_domain = host_packet->domain;
@@ -1095,8 +1103,9 @@ struct FrozenFunctionalWorkspace::Impl {
                     const auto& status = host_packet->bands[channel];
                     value.spin_auxiliary[channel] = status;
                     value.auxiliary.complete &= status.complete;
-                    value.auxiliary.max_residual_ha = std::max(
-                        value.auxiliary.max_residual_ha, status.max_residual_ha);
+                    value.auxiliary.max_residual_ha =
+                        std::max(value.auxiliary.max_residual_ha,
+                                 status.max_residual_ha);
                     value.auxiliary.max_normalization_error =
                         std::max(value.auxiliary.max_normalization_error,
                                  status.max_normalization_error);
@@ -1138,10 +1147,12 @@ struct FrozenFunctionalWorkspace::Impl {
         value.certificate = host_certificate;
         if (force_out) {
             std::vector<std::array<double, 3>> forces_ev(natoms);
-            const auto* packed = reinterpret_cast<const double*>(host_packet + 1);
+            const auto* packed =
+                reinterpret_cast<const double*>(host_packet + 1);
             for (int atom = 0; atom < natoms; ++atom)
                 for (int axis = 0; axis < 3; ++axis)
-                    forces_ev[atom][axis] = packed[3 * atom + axis] * conversion;
+                    forces_ev[atom][axis] =
+                        packed[3 * atom + axis] * conversion;
             *force_out = std::move(forces_ev);
         }
         if (stress_out && !target)
@@ -1252,8 +1263,7 @@ FermiState FrozenFunctionalWorkspace::scf_result() const {
     return impl_->host_packet->scf;
 }
 FrozenFinishResult FrozenFunctionalWorkspace::finish(
-    DeviceDensity& den, DeviceBandSolver& solver,
-    const cpu::pw::PWResult& r,
+    DeviceDensity& den, DeviceBandSolver& solver, const cpu::pw::PWResult& r,
     std::vector<std::array<double, 3>>* f, std::array<double, 6>* w,
     cuda::Frame* target, std::span<const AccReal> occupations) {
     return impl_->finish(den, solver, r, f, w, target, occupations);

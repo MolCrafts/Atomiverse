@@ -10,7 +10,6 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import re
 import statistics
 import sys
 import time
@@ -257,7 +256,8 @@ def openmm_run(d, args, result):
     internal_forces=state.getForces(asNumpy=True).value_in_unit(unit.kilojoule_per_mole/unit.nanometer)
     mass=np.asarray([a[5] for a in d['atoms']])
     context.setVelocities(-0.5*(args.dt/1000)*internal_forces/mass[:,None])
-    integrator.step(args.warmup)
+    # Warm-up: --warmup runs of --steps, as atv_perf's md.gaff-pme.
+    integrator.step(args.warmup*args.steps)
     context.getState(getEnergy=True)
     times=[]
     for sample in range(args.samples):
@@ -338,11 +338,13 @@ def run_drift(d, args, out):
             tag = out/f'drift-s{seed}-dt{dt:g}'
             tag.mkdir(parents=True, exist_ok=True)
             prepare(case, tag/'input.txt', run_args)
-            proc = subprocess.run([args.atv, str(tag/'input.txt'), str(tag/'atv.txt'), str(steps), '1', 'all', '1', str(every)],
-                                  capture_output=True, text=True, timeout=args.budget)
+            command = atv_command(args, tag/'input.txt', tag, steps=1, warmup=0, samples=1, term='all',
+                                  extra=['--param', f'drift_every={every}', '--param', f'drift_steps={steps}'])
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=args.budget)
             if proc.returncode:
                 raise RuntimeError(f'ATV drift run failed:\n{proc.stdout}\n{proc.stderr}')
-            atv = [tuple(map(float, line.split())) for line in (tag/'atv.txt.drift').read_text().splitlines()]
+            atv_result(tag)
+            atv = [tuple(map(float, line.split())) for line in (tag/'md.gaff-pme--all.drift').read_text().splitlines()]
             omm = openmm_drift(case, run_args, dt, steps, every, v)
             (tag/'openmm.drift').write_text(''.join(f'{a} {b!r} {c!r}\n' for a, b, c in omm))
             sa, ra = drift_fit(atv, dt, len(d['atoms']))
@@ -375,14 +377,33 @@ def run_drift(d, args, out):
     print(json.dumps(summary))
 
 
+def atv_command(args, prepared, out, *, steps, warmup, samples, term, extra=()):
+    """atv_perf run of md.gaff-pme on a prepared input; artifacts and the
+    perf-result JSON (atv.json) go to ``out``. The CPU twin is off: OpenMM is
+    this comparison's oracle, and the engine deadline covers the engine."""
+    return [args.atv, 'run', '--case', 'md.gaff-pme', '--variant', term,
+            '--param', f'input={prepared}', '--param', 'twin=0',
+            '--steps', str(steps), '--warmup', str(warmup), '--repeats', str(samples),
+            '--artifacts', str(out), '--json', str(Path(out)/'atv.json'), *extra]
+
+
+def atv_result(out):
+    """The perf-result JSON of an atv_command run; raises unless status ok."""
+    result = json.loads((Path(out)/'atv.json').read_text())
+    if result['status'] != 'ok':
+        raise RuntimeError(f"atv_perf md.gaff-pme: {result['status']} ({result['reason']})")
+    return result
+
+
 def main():
     benchmark_start=time.perf_counter()
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--data',required=True);p.add_argument('--ff',required=True)
-    p.add_argument('--atv',required=True);p.add_argument('--out',required=True)
+    p.add_argument('--atv',required=True,help='<build>/bin/atv_perf (case md.gaff-pme)');p.add_argument('--out',required=True)
     p.add_argument('--replicate',type=int,default=1)
     p.add_argument('--skew',action='store_true',help='tilted supercell of the same replicated system (A=n a, B=a+n b, C=b+n c)')
-    p.add_argument('--steps',type=int,default=100);p.add_argument('--warmup',type=int,default=10)
+    p.add_argument('--steps',type=int,default=100)
+    p.add_argument('--warmup',type=int,default=1,help='untimed runs of --steps before the samples (both engines)')
     p.add_argument('--samples',type=int,default=3)
     p.add_argument('--budget',type=float,default=10)
     p.add_argument('--measure-memory',action='store_true',help='after the unmonitored timed run, sample process GPU memory and host peak RSS in a separate identical engine run')
@@ -431,11 +452,14 @@ def main():
     # Both children consume the same already validated geometry/topology. This
     # cache only removes duplicate input replication, not OpenMM force work.
     (out/'system.json').write_text(json.dumps(d,separators=(',',':')))
-    atv_command=[args.atv,str(out/'input.txt'),str(out/'atv.txt'),str(args.steps),str(args.warmup),args.term,str(args.samples)]
-    atv_probe=[*atv_command[:2],str(out/'memory-atv.txt'),*atv_command[3:]]
-    atv, atv_wall, atv_resources=run_engine(atv_command,args.budget,args.measure_memory,atv_probe)
+    run_kw={'steps':args.steps,'warmup':args.warmup,'samples':args.samples,'term':args.term}
+    command=atv_command(args,out/'input.txt',out,**run_kw)
+    probe=atv_command(args,out/'input.txt',out/'memory-atv',**run_kw)
+    atv, atv_wall, atv_resources=run_engine(command,args.budget,args.measure_memory,probe)
     print(atv.stdout,end='');(out/'atv.log').write_text(atv.stdout+atv.stderr)
-    sizes={name:int(re.search(name+r'=(\d+)',atv.stdout)[1]) for name in ('real_bytes','work_bytes','accum_bytes','mixed_bytes')}
+    atv_json=atv_result(out)
+    metric={name:m['value'] for name,m in atv_json['metrics'].items()}
+    sizes={name:int(metric[name]) for name in ('real_bytes','work_bytes','accum_bytes','mixed_bytes')}
     expected=4 if args.precision=='mixed' else 8
     if sizes!={'real_bytes':expected,'work_bytes':expected,'accum_bytes':8,'mixed_bytes':8}:
         raise RuntimeError(f'Atomiverse binary precision mismatch: {sizes}')
@@ -445,15 +469,16 @@ def main():
     ref, ref_wall, ref_resources=run_engine(cmd,args.budget,args.measure_memory,ref_probe)
     print(ref.stdout,end='');(out/'openmm.log').write_text(ref.stdout+ref.stderr)
     import numpy as np
-    a=np.loadtxt(out/'atv.txt',skiprows=1);b=np.loadtxt(out/'openmm.txt',skiprows=1)
-    ea=float((out/'atv.txt').read_text().splitlines()[0]);eb=float((out/'openmm.txt').read_text().splitlines()[0])
+    forces=out/f'md.gaff-pme--{args.term}.forces'
+    a=np.loadtxt(forces,skiprows=1);b=np.loadtxt(out/'openmm.txt',skiprows=1)
+    ea=float(forces.read_text().splitlines()[0]);eb=float((out/'openmm.txt').read_text().splitlines()[0])
     if not (np.isfinite(a).all() and np.isfinite(b).all() and math.isfinite(ea) and math.isfinite(eb)):
         raise RuntimeError('non-finite initial energy or force')
     err=float(np.max(np.abs(a-b)));rel=err/max(1,float(np.max(np.abs(b))))
     summary=dict(N=len(a),energy_atv_ev=ea,energy_openmm_ev=eb,energy_error_ev=ea-eb,
                  max_force_error_ev_A=err,relative_max_force_error=rel,
                  atv_process_seconds=atv_wall,openmm_process_seconds=ref_wall,
-                 atv=atv.stdout.strip(),openmm=json.loads(ref.stdout))
+                 atv={'metrics':metric,'samples':atv_json['samples']},openmm=json.loads(ref.stdout))
     summary['protocol']=dict(steps=args.steps,warmup=args.warmup,samples=args.samples,dt_fs=args.dt,cutoff_A=args.cutoff,neighbor_skin_A=0.08*args.cutoff,alpha_inv_A=args.alpha,grid_spacing_A=args.spacing,cell_A=d['cell'],skew=args.skew,precision=args.precision,term=args.term,initial_position_storage='exact float32 in Angstrom and nm' if args.precision=='mixed' else 'float64',position_quantum_A=position_quantum)
     summary['protocol']['neighbor_reserve']='default build-time density/initial-count headroom'
     summary['protocol']['mixed_bytes']=sizes['mixed_bytes']
@@ -465,11 +490,13 @@ def main():
         summary['resources']={'atv':atv_resources,'openmm':ref_resources}
     summary['inputs_sha256']={name:hashlib.sha256(Path(path).read_bytes()).hexdigest()
                              for name,path in (('data',args.data),('ff',args.ff),('prepared_input',out/'input.txt'),('openmm_input',out/'system.json'),('atv_binary',args.atv))}
-    summary['atv_ms_per_step']=float(re.search(r'ms_per_step=(\S+)',atv.stdout)[1])
-    summary['atv_final_energy_ev']=float(re.search(r' energy=(\S+)',atv.stdout)[1])
+    summary['atv_case']={'id':'md.gaff-pme','variant':args.term}
+    per_step=sorted(s['seconds']/s['units'] for s in atv_json['samples'])
+    summary['atv_ms_per_step']=1000*statistics.median(per_step)
+    summary['atv_final_energy_ev']=float(metric['final_energy'])
     if not math.isfinite(summary['atv_final_energy_ev']):
         raise RuntimeError('Atomiverse final energy is non-finite')
-    pa=np.loadtxt(out/'atv.txt.final');pb=np.loadtxt(out/'openmm.txt.final')
+    pa=np.loadtxt(out/f'md.gaff-pme--{args.term}.final');pb=np.loadtxt(out/'openmm.txt.final')
     delta=pa-pb
     cell=np.asarray(d['cell']).reshape(3,3)
     fractional=delta@np.linalg.inv(cell)

@@ -27,6 +27,11 @@ namespace md {
 /// Bound at `initial_integrate @ +200`, after the integrator's drift.
 class Deform : public Component {
   public:
+    /// @brief A LAMMPS fix-like step reports under Modify.
+    /// @return `ProfileCategory::modify`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     /// @brief Per-axis strain mode -- LAMMPS `fix deform` keywords.
     enum class Mode {
         /// Engineering strain `L = L0 (1 + R t)` (LAMMPS `erate`).

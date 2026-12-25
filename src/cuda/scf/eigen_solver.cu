@@ -5,6 +5,7 @@
 /// residency permits it. Larger supported matrices use a device-controlled
 /// cyclic Jacobi sweep: the installed library downloads a norm per sweep.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
@@ -327,7 +328,8 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
             }
         }
         if (device_work_bytes_ > 0)
-            ATV_CUDA_CHECK(cudaMalloc(&d_work_, device_work_bytes_));
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&d_work_, device_work_bytes_));
         ATV_CUDA_CHECK(cudaHostAlloc(reinterpret_cast<void**>(&h_info_),
                                      2 * sizeof(int), cudaHostAllocMapped));
         h_info_[0] = h_info_[1] = 0;

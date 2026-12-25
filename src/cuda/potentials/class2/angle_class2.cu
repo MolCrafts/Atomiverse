@@ -23,7 +23,8 @@ namespace {
 internal::TupleArrays<AngleClass2Coeff> tuples(const Frame& f) {
     return {{f.angles.atomi, f.angles.atomj, f.angles.atomk},
             f.angles.type,
-            f.n_angles()};
+            f.n_angles(),
+            f.angles.n_angles};
 }
 } // namespace
 

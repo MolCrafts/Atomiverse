@@ -51,6 +51,30 @@ TEST(NoseHooverNH, LaunchMtkUsesAtomCountIndependentlyOfConstraintDof) {
     }
 }
 
+TEST(NoseHooverNH, LaunchWithoutBarostatAxisDriftsAtFixedCellRevision) {
+    ATV::cpu::Frame frame(2);
+    frame.box = ATV::cpu::Box::cubic(10);
+    frame.span(ATV::kAtom_mass)[0] = frame.span(ATV::kAtom_mass)[1] = 1;
+    frame.span(ATV::kAtom_vx)[0] = 1;
+    frame.span(ATV::kAtom_vx)[1] = -1;
+    ATV::cpu::Context context;
+    ATV::cpu::publish_global_dof(context, frame, 0);
+    constexpr double dt = 0.01;
+    // tau_P > 0 but no coupled axis: LAMMPS pstat_flag = 0.
+    ATV::cpu::md::NoseHooverNH nvt(1, 1, 0, 1, dt, 0, 1, 1,
+                                   {false, false, false});
+    EXPECT_FALSE(nvt.requires_system_stress());
+    nvt.build({context, frame});
+    const auto revision = frame.box.revision();
+    nvt.launch(
+        {context, frame, ATV::slot_of(ATV::md::Phase::initial_integrate), 0});
+    EXPECT_EQ(frame.box.revision(), revision);
+    EXPECT_GT(frame.span(ATV::kAtom_x)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(ATV::kAtom_x)[0],
+                     frame.span(ATV::kAtom_vx)[0] * dt);
+    nvt.destroy({context, frame});
+}
+
 TEST(NoseHooverNH, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
     atv_test::dynamics::expect_launch_uses_live_dof_count(
         ATV::cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, 1.0},

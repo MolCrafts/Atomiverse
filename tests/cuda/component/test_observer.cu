@@ -25,3 +25,7 @@ TEST(Observer, RoleIsFrameImmutableDeferred) {
     const ATV::Role r = ProbeStub{}.role();
     EXPECT_EQ(r, ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred);
 }
+
+TEST(Observer, ProfileCategoryIsModify) {
+    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
+}

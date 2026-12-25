@@ -83,7 +83,7 @@ int run() {
     // Seed fluid (and briefly wall); FixFreeze.build re-zeros wall v.
     sim.set_observer(cpu::md::InitVelocity{/*T=*/200.0, /*seed=*/99u});
     sim.set_observer(cpu::md::FixFreeze{wall_type});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     const auto t0 = std::chrono::steady_clock::now();

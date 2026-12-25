@@ -289,17 +289,25 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
         }
         if (spin)
             for (int ik = 0; ik < nk; ++ik)
-                for (int b = 0; b < bands; ++b)
+                for (int b = 0; b < bands; ++b) {
+                    const auto beta = fill.occ[(nk + ik) * bands + b];
+                    result.minority.observe(beta);
                     result.auxiliary_magnetization +=
-                        mesh.kg.weights[ik]
-                        * (fill.occ[ik * bands + b]
-                           - fill.occ[(nk + ik) * bands + b]);
+                        mesh.kg.weights[ik] * (fill.occ[ik * bands + b] - beta);
+                }
     } else {
+        if (spin && nb > 0)
+            result.minority.observe(1);
         result.auxiliary_electron_count = ions.n_elec;
         result.auxiliary_magnetization = spin ? na - nb : 0;
     }
     result.orbital_density_G.assign(grid.modes.g.size(), Complex{});
     for (int s = 0; s < ns; ++s) {
+        if (s == 1 && result.minority.empty()) {
+            result.orbital_spin_density_G.emplace_back(grid.modes.g.size(),
+                                                       Complex{});
+            continue;
+        }
         ws.bind({grid.modes});
         density.begin(ws);
         for (const auto& block : result.local_blocks) {

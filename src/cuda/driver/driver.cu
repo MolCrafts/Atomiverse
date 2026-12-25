@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -10,8 +11,10 @@
 #include <cstdlib>
 #include <string_view>
 #endif
+#include <chrono>
 #include <exception>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -24,7 +27,6 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/device/log_callback.h"
-#include "atomiverse/cuda/device/timer.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -46,6 +48,9 @@ void Backend::init() {
     context_.defer_stream = defer;
     context_.exec.backend = this;
     context_.exec.evaluation_transaction = &evaluation_;
+    context_.profile = &ring_;
+    if (profile_.level() >= ProfileLevel::components)
+        ring_.init(profile_);
     // The shared capture buffer of the asynchronous consumers (allocated
     // when a run starts with consumers subscribed).
     context_.capture = &capture_;
@@ -53,7 +58,8 @@ void Backend::init() {
     release_fault_ring_();
     ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     if (!device_step_)
-        ATV_CUDA_CHECK(cudaMalloc(&device_step_, sizeof(long long)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&device_step_, sizeof(long long)));
     context_.device_step = device_step_;
     device_step_next_ = -1;
     for (int i = 0; i < kFaultRing; ++i)
@@ -110,6 +116,7 @@ void Backend::observe_fault_(BigInt step_idx) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(&fault_ring_[slot],
                                    &frame_.force_fault->kinds, sizeof(unsigned),
                                    cudaMemcpyDeviceToHost, stream));
+    profile_.add(fault_site_, Metric::bytes_d2h, sizeof(unsigned));
     ATV_CUDA_CHECK(cudaEventRecord(fault_ready_[slot], stream));
     fault_pending_[slot] = true;
 }
@@ -217,7 +224,7 @@ void Backend::materialize(const cpu::Frame& frame) {
     if (general_cell_)
         box.ortho = false; // see Component::tilts_box
     Box* resident = nullptr;
-    ATV_CUDA_CHECK(cudaMalloc(&resident, sizeof(Box)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&resident, sizeof(Box)));
     // Zeroed cache: the first publish is a cell change (revision 1).
     ATV_CUDA_CHECK(cudaMemset(resident, 0, sizeof(Box)));
     box.resident = resident;
@@ -236,7 +243,23 @@ void Backend::load(const Plan<Component>& plan) {
         forces_ready_ = false;
     force_bindings_ = std::move(bindings);
     plan_ = &plan;
-    forget_graphs_();
+    plan_sites_.clear();
+    sites_for_(plan);
+    const std::string node = plan.node_name();
+    nvtx_run_ = nvtx::register_string(node + "/run");
+    nvtx_build_ = nvtx::register_string(node + "/build");
+    nvtx_retrieve_ = nvtx::register_string(node + "/retrieve");
+    nvtx_step_ = nvtx::register_string(node + "/step");
+    fault_site_ = profile_.register_site(
+        ProfileKey{node, "runtime", ProfileCategory::other, "fault_poll", ""});
+    // Captured step graphs stay valid across a reload: a segment is keyed by
+    // what it bakes (component identity and graph epoch, phase, evaluation
+    // flags, rRESPA level, builtins), so a plan with the same bindings --
+    // every continued `run()` reloads its rebuilt Plan -- replays the
+    // graphs it captured before, and a changed plan captures under new keys.
+    // The one baked input a reload can change outside those keys is the
+    // by-value cell shape (`host_box.ortho`), checked below.
+    const bool was_ortho = context_.host_box.ortho;
     // MD evaluates energy/virial only on steps a consumer asked for (LAMMPS
     // Integrate::ev_setup). Other plans keep their inherited requests.
     demands_.clear();
@@ -251,6 +274,8 @@ void Backend::load(const Plan<Component>& plan) {
         general_cell_ |= component->tilts_box();
     if (general_cell_)
         context_.host_box.ortho = false;
+    if (context_.host_box.ortho != was_ortho)
+        forget_graphs_();
     report_step_ = -1;
     if (gate_evaluation_)
         for (auto* component : plan.components()) {
@@ -281,22 +306,46 @@ void Backend::apply_demand_(LaunchContext& ctx, BigInt step) const {
 }
 
 void Backend::build_components() {
+    const nvtx::Range range(nvtx_build_, ProfileCategory::other);
     forget_graphs_(); // captured segments bake component buffers
     build_plan(*plan_);
     compile_respa_();
     ATV_CUDA_CHECK(
         cudaStreamSynchronize(static_cast<cudaStream_t>(context_.stream)));
-    if (timer_)
-        timer_->impl()->flush();
 }
 
 void Backend::build_plan(const Plan<Component>& plan) {
     evaluation_.reserve(plan.components().size());
     BuildContext build{context_, frame_};
     DestroyContext destroy{context_, frame_};
+    PlanSites& sites = sites_for_(plan);
     lifecycle_.build(
-        plan, [&](Component& c) { c.build(build); },
+        plan,
+        [&](Component& c) {
+            // The component's device allocations (a nested driver slot's
+            // include its plan's) on its site.
+            const SiteId site = site_of_component_(sites, plan, c);
+            AllocationTally tally;
+            {
+                const AllocationScope scope(tally);
+                c.build(build);
+            }
+            profile_.add(site, Metric::allocations, tally.count);
+            profile_.add(site, Metric::allocation_bytes, tally.bytes);
+        },
         [&](Component& c) { c.destroy(destroy); });
+}
+
+SiteId Backend::site_of_component_(PlanSites& sites,
+                                   const Plan<Component>& plan,
+                                   const Component& component) {
+    for (int s = 0; s < static_cast<int>(plan.slots.size()); ++s) {
+        const auto& ops = plan.slots[static_cast<std::size_t>(s)].ops;
+        for (std::size_t o = 0; o < ops.size(); ++o)
+            if (ops[o].component == &component)
+                return site_of_(sites, plan, s, o);
+    }
+    return kNoSite; // lifecycle-only (a criterion): no site
 }
 
 void Backend::destroy_plan(const Plan<Component>& plan) {
@@ -435,14 +484,10 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx,
     // parent's walk state.
     struct RestoreWalk {
         Backend& b;
-        bool graphed, timed;
-        ~RestoreWalk() {
-            b.walk_graphed_ = graphed;
-            b.walk_timed_ = timed;
-        }
-    } restore{*this, walk_graphed_, walk_timed_};
+        bool graphed;
+        ~RestoreWalk() { b.walk_graphed_ = graphed; }
+    } restore{*this, walk_graphed_};
     walk_graphed_ = false;
-    walk_timed_ = timer_ && !dispatching_;
     struct DispatchGuard {
         bool& active;
         bool saved;
@@ -467,16 +512,97 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx,
     }
 }
 
+void Backend::enable_profiling(ProfileLevel level) {
+    const bool was_timing = profile_.level() >= ProfileLevel::components;
+    const bool timing = level >= ProfileLevel::components;
+    profile_.set_level(level);
+    profile_.reset();
+    loop_steps_ = 0;
+    // Event-record nodes are captured only while timing: a level change
+    // recaptures, so production graphs (`off`) carry none.
+    if (timing != was_timing)
+        forget_graphs_();
+    if (!timing)
+        ring_.shutdown();
+    else if (context_.stream)
+        ring_.init(profile_);
+}
+
+Backend::PlanSites& Backend::sites_for_(const Plan<Component>& plan) {
+    for (auto& sites : plan_sites_)
+        if (sites->plan == &plan)
+            return *sites;
+    auto sites = std::make_unique<PlanSites>();
+    sites->plan = &plan;
+    sites->slots.resize(plan.slots.size());
+    for (int s = 0; s < static_cast<int>(plan.slots.size()); ++s)
+        for (std::size_t o = 0; o < plan.slots[s].ops.size(); ++o)
+            site_of_(*sites, plan, s, o);
+    plan_sites_.push_back(std::move(sites));
+    return *plan_sites_.back();
+}
+
+SiteId Backend::site_of_(PlanSites& sites, const Plan<Component>& plan,
+                         int slot, std::size_t o) {
+    const auto& ops = plan.slots[static_cast<std::size_t>(slot)].ops;
+    const Component* component = ops[o].component;
+    if (sites.slots.size() != plan.slots.size())
+        sites.slots.resize(plan.slots.size());
+    auto& known = sites.slots[static_cast<std::size_t>(slot)];
+    if (o < known.size() && known[o].first == component)
+        return known[o].second;
+    // A new plan, or a mount since the last dispatch: register (build-time
+    // work, once per op) and name the site for NVTX.
+    known.resize(ops.size(), {nullptr, kNoSite});
+    const std::string node = plan.node_name();
+    const std::string phase = plan.phase_name(slot);
+    for (std::size_t k = 0; k < ops.size(); ++k) {
+        if (known[k].first == ops[k].component)
+            continue;
+        const SiteId site = profile_.register_site(
+            ProfileKey{node, phase, ops[k].component->profile_category(),
+                       ops[k].component->name(), ""},
+            ops[k].component);
+        ring_.name(profile_, site);
+        known[k] = {ops[k].component, site};
+    }
+    return known[o].second;
+}
+
+void Backend::close_profiled_loop_() {
+    if (!loop_open_)
+        return;
+    nvtx::end(run_range_);
+    if (profile_.level() >= ProfileLevel::components)
+        profile_.set_loop(std::chrono::duration<double>(
+                              std::chrono::steady_clock::now() - loop_t0_)
+                              .count(),
+                          loop_steps_, static_cast<LocalInt>(frame_.n_atoms()),
+                          0);
+    loop_open_ = false;
+    loop_steps_ = 0;
+}
+
 void Backend::step(BigInt step_idx) {
     // A failed asynchronous consumer stops the run at the next step: a host
     // atomic flag, no device read.
     capture_.check();
+    profile_.set_step(step_idx);
+    if (!loop_open_) {
+        loop_t0_ = std::chrono::steady_clock::now();
+        loop_open_ = true;
+        run_range_ = nvtx::start(nvtx_run_, ProfileCategory::other, step_idx);
+        ring_.mark_origin(static_cast<cudaStream_t>(context_.stream));
+    }
+    // Completed intervals of earlier steps, by non-blocking event queries.
+    ring_.harvest_ready();
+    const nvtx::Range range(nvtx_step_, ProfileCategory::other, step_idx);
     EvaluationTransaction::Scope evaluation(evaluation_);
     prepare_run(step_idx);
     sync_device_step_(step_idx);
-    // Graph replay is optional on HIP. A profiled step stays eager so the
-    // timer brackets every component.
-    const bool graphed = gate_evaluation_ && !timer_
+    // Graph replay is optional on HIP. Profiling keeps graphs: replays are
+    // timed by the event-record nodes of their segments.
+    const bool graphed = gate_evaluation_
 #ifdef ATV_GPU_HIP
                          && hip_md_graphs_
 #endif
@@ -494,8 +620,7 @@ void Backend::step(BigInt step_idx) {
         throw_if_force_fault(frame_);
     }
     observe_fault_(step_idx);
-    if (timer_)
-        timer_->step_done();
+    ++loop_steps_;
     evaluation.accept();
 }
 
@@ -545,39 +670,74 @@ void Backend::execute_step_graphed_(BigInt step_idx) {
 void Backend::walk_begin_(BigInt step_idx, bool graphed) {
     (void)step_idx;
     walk_graphed_ = graphed;
-    walk_timed_ = !graphed && timer_ && !dispatching_;
     walk_ordinal_ = 0;
     segment_.clear();
 }
 
+namespace {
+/// The running component site and the stream scopes record on, restored
+/// when a (possibly nested) launch returns.
+struct ActiveSite {
+    Profile& profile;
+    EventRing& ring;
+    SiteId site;
+    cudaStream_t stream;
+    std::uint8_t lane;
+    ActiveSite(Profile& p, EventRing& r, SiteId next, cudaStream_t s,
+               std::uint8_t l) noexcept
+        : profile(p), ring(r), site(p.active()), stream(r.stream()),
+          lane(r.lane()) {
+        profile.set_active(next);
+        ring.set_stream(s, l);
+    }
+    ~ActiveSite() {
+        profile.set_active(site);
+        ring.set_stream(stream, lane);
+    }
+    ActiveSite(const ActiveSite&) = delete;
+    ActiveSite& operator=(const ActiveSite&) = delete;
+};
+} // namespace
+
 void Backend::launch_eager_(const Operation<Component>& op, LaunchContext& ctx,
-                            bool timed) {
-    auto stream = static_cast<cudaStream_t>(
-        (op.scheduling == Scheduling::deferrable) ? context_.defer_stream
-                                                  : context_.stream);
-    if (timed)
-        timer_->impl()->begin(stream);
+                            SiteId site) {
+    const bool deferred = op.scheduling == Scheduling::deferrable;
+    const auto stream = static_cast<cudaStream_t>(
+        deferred ? context_.defer_stream : context_.stream);
+    const std::uint8_t lane = deferred ? 1 : 0;
+    const ActiveSite active(profile_, ring_, site, stream, lane);
+    const nvtx::Range range(ring_.name(profile_, site), profile_.category(site),
+                            ctx.step);
+    const EventRing::Ticket ticket = ring_.begin(stream, site, lane);
     try {
         op.component->launch(ctx);
     } catch (...) {
-        if (timed) {
-            try {
-                timer_->impl()->end(stream, ctx.stage, op.component->name());
-            } catch (...) {
-                // Profiling failure must not replace the component error.
-            }
-            try {
-                timer_->impl()->flush();
-            } catch (...) {
-                // Consume the pending batch even if recording end failed.
-            }
+        try {
+            ring_.end(ticket, stream);
+        } catch (...) {
+            // Profiling failure must not replace the component error; the
+            // open interval is counted as dropped at harvest_all.
         }
         throw;
     }
     if (op.component->changes_box(ctx.stage))
         publish_box_();
-    if (timed)
-        timer_->impl()->end(stream, ctx.stage, op.component->name());
+    ring_.end(ticket, stream);
+    // Host enqueues of the component; a graphed component replays without
+    // one, so `launches < calls` shows the graph at work.
+    profile_.add(site, Metric::launches, 1);
+}
+
+void Backend::launch_captured_(Component& component, LaunchContext& ctx,
+                               SiteId site, cudaStream_t stream) {
+    const ActiveSite active(profile_, ring_, site, stream, 0);
+    // Pushed at capture time, so a node-level graph trace can attribute the
+    // captured nodes to the site.
+    const nvtx::Range range(ring_.name(profile_, site), profile_.category(site),
+                            ctx.step);
+    const EventRing::Ticket ticket = ring_.begin(stream, site, 0);
+    component.launch(ctx);
+    ring_.end(ticket, stream);
 }
 
 void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level,
@@ -585,6 +745,7 @@ void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level,
     const auto& slot = plan.slots[static_cast<std::size_t>(phase)];
     if (slot.ops.empty())
         return;
+    PlanSites& sites = sites_for_(plan);
     struct RestoreLevel {
         DynamicsServices& md;
         int level, iloop;
@@ -617,18 +778,17 @@ void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level,
         // sanctioned exception), never inside a graph.
         op.component->before_launch(ctx);
         const bool box = op.component->changes_box(slot.phase);
+        const SiteId site = site_of_(sites, plan, phase, o);
         if (walk_graphed_ && op.scheduling != Scheduling::deferrable
             && op.component->graph_capturable()) {
             segment_.push_back({op.component, slot.phase, ctx.forces_requested,
                                 ctx.energy_requested, ctx.stress_requested, box,
-                                Builtin::none, level, iloop});
+                                Builtin::none, level, iloop, site});
             continue;
         }
         flush_segment_(step_idx);
-        launch_eager_(op, ctx, walk_timed_);
+        launch_eager_(op, ctx, site);
     }
-    if (walk_timed_)
-        timer_->impl()->flush();
 }
 
 void Backend::walk_builtin_(Builtin builtin, int level, BigInt step_idx) {
@@ -651,6 +811,13 @@ void Backend::walk_end_(BigInt step_idx) {
     ++device_step_next_;
 }
 
+void Backend::launch_step_graph_(StepGraph& graph, cudaStream_t stream) {
+    const int next = graph.ring.next();
+    ring_.arm(graph.brackets[static_cast<std::size_t>(next)],
+              graph.ring.exec(next));
+    ATV_CUDA_CHECK(graph.ring.launch(stream));
+}
+
 void Backend::flush_segment_(BigInt step_idx) {
     if (segment_.empty())
         return;
@@ -671,19 +838,22 @@ void Backend::flush_segment_(BigInt step_idx) {
     if (walk_ordinal_ >= segment_memo_.size())
         segment_memo_.resize(walk_ordinal_ + 1);
     SegmentMemo& memo = segment_memo_[walk_ordinal_++];
-    if (memo.ring && memo.key == key) {
-        ATV_CUDA_CHECK(memo.ring->launch(stream));
+    if (memo.graph && memo.key == key) {
+        launch_step_graph_(*memo.graph, stream);
         segment_.clear();
         return;
     }
     auto found = step_graphs_.find(key);
     if (found == step_graphs_.end()) {
+        StepGraph built;
         // One capture per ring slot: a spliced conditional node (the
-        // neighbor rebuild) allows a single instantiation per graph.
-        auto capture = [&]() -> cudaGraph_t {
+        // neighbor rebuild) allows a single instantiation per graph. While
+        // profiling, each capture carries its own event-record nodes.
+        auto capture = [&](int slot) -> cudaGraph_t {
             cudaGraph_t graph = nullptr;
             ATV_CUDA_CHECK(cudaStreamBeginCapture(
                 stream, cudaStreamCaptureModeThreadLocal));
+            ring_.begin_capture(built.brackets[static_cast<std::size_t>(slot)]);
             struct RestoreLevel {
                 DynamicsServices& md;
                 int level, iloop;
@@ -705,26 +875,27 @@ void Backend::flush_segment_(BigInt step_idx) {
                     ctx.forces_requested = e.forces;
                     ctx.energy_requested = e.energy;
                     ctx.stress_requested = e.stress;
-                    e.component->launch(ctx);
+                    launch_captured_(*e.component, ctx, e.site, stream);
                     if (e.box)
                         publish_box_();
                 }
             } catch (...) {
+                ring_.abort_capture();
                 cudaStreamEndCapture(stream, &graph);
                 if (graph)
                     cudaGraphDestroy(graph);
                 throw;
             }
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+            ring_.end_capture(graph);
             return graph;
         };
-        GraphRing ring;
-        ring.build(capture);
-        found = step_graphs_.emplace(key, std::move(ring)).first;
+        built.ring.build(capture);
+        found = step_graphs_.emplace(key, std::move(built)).first;
     }
     memo.key = key;
-    memo.ring = &found->second;
-    ATV_CUDA_CHECK(found->second.launch(stream));
+    memo.graph = &found->second;
+    launch_step_graph_(found->second, stream);
     segment_.clear();
 }
 
@@ -797,8 +968,8 @@ void Backend::compile_respa_() {
     const std::size_t nf = respa_levels_ * respa_rows_;
     const std::size_t ne =
         static_cast<std::size_t>(respa_levels_) * kRespaScalars;
-    ATV_CUDA_CHECK(cudaMalloc(&respa_f_, nf * sizeof(fixed_t)));
-    ATV_CUDA_CHECK(cudaMalloc(&respa_e_, ne * sizeof(double)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&respa_f_, nf * sizeof(fixed_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&respa_e_, ne * sizeof(double)));
     const auto stream = static_cast<cudaStream_t>(context_.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(respa_f_, 0, nf * sizeof(fixed_t), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(respa_e_, 0, ne * sizeof(double), stream));
@@ -918,7 +1089,12 @@ void Backend::destroy_components() {
 }
 
 void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
+    const nvtx::Range range(nvtx_retrieve_, ProfileCategory::output);
     sync();
+    // The sanctioned end-of-run point: every interval is complete.
+    ring_.harvest_all();
+    ring_.collect_counters(static_cast<cudaStream_t>(context_.stream));
+    close_profiled_loop_();
     cuda::to_cpu(frame_, frame, copy_forces);
     input_snapshot_.capture(frame, device_input);
     inputs_dirty_ = identity_dirty_ = false;
@@ -1026,6 +1202,9 @@ void Backend::sync() {
         cudaStreamSynchronize(static_cast<cudaStream_t>(context_.stream)));
     ATV_CUDA_CHECK(cudaStreamSynchronize(
         static_cast<cudaStream_t>(context_.defer_stream)));
+    // Every closed interval is complete now; one still open (a launch in
+    // flight on this thread) stays pending.
+    ring_.harvest_ready();
 }
 
 void Backend::shutdown() {
@@ -1056,6 +1235,8 @@ void Backend::shutdown() {
     }
     // Pinned slots and device words go while the streams still exist.
     capture_.release();
+    cleanup([&] { ring_.harvest_all(); });
+    ring_.shutdown();
     if (context_.host_box.resident)
         cleanup([&] {
             ATV_CUDA_CHECK(

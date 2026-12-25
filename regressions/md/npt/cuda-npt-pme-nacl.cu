@@ -173,7 +173,7 @@ NptOut npt_cpu(int steps) {
     sim.set_evaluator(cpu::PairLJCutCoulLong{lb_coeffs(), kAlpha, kCut});
     sim.on(md::Phase::force).add(cpu::KSpacePME{kAlpha, kSpacing, kOrder}, 100);
     sim.set_integrator(cpu::md::NoseHooverNH{kT, kTauT, kPressure, kTauP, kDt});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
     sim.run(g, 1);
     out.H0 = g.meta.get(kConserved);

@@ -1,6 +1,7 @@
 /// @file cuda/potentials/bond_harmonic.cu
 /// @brief CUDA BondHarmonic — V = K(r − r₀)² (kernel + class).
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
@@ -23,7 +24,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ bi,
     const int* __restrict__ bj, const int* __restrict__ bt,
     const force_t* __restrict__ K, const force_t* __restrict__ r0,
-    cuda::Box box_arg, int n_bonds) {
+    cuda::Box box_arg, int n_bonds, const int* __restrict__ live) {
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -32,7 +33,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     acc_t my_v[6] = {};
     DeferredForceAdds<6> adds;
 
-    if (idx < n_bonds) {
+    if (idx < n_bonds && idx < *live) {
         int i = bi[idx], j = bj[idx], t = bt[idx];
 
         force_t dx = x[j] - x[i];
@@ -122,8 +123,8 @@ void BondHarmonic::build(const BuildContext& ctx) {
     state_->n_types = nt;
     const std::vector<force_t> device_K(K_.begin(), K_.end());
     const std::vector<force_t> device_r0(r0_.begin(), r0_.end());
-    cudaMalloc(&state_->d_K, nt * sizeof(force_t));
-    cudaMalloc(&state_->d_r0, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
+    ATV::cuda::device_malloc(&state_->d_r0, nt * sizeof(force_t));
     cudaMemcpy(state_->d_K, device_K.data(), nt * sizeof(force_t),
                cudaMemcpyHostToDevice);
     cudaMemcpy(state_->d_r0, device_r0.data(), nt * sizeof(force_t),
@@ -146,7 +147,7 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.bonds.atomi,
         f.bonds.atomj, f.bonds.type, state_->d_K, state_->d_r0,
-        ctx.runtime.host_box, nb);
+        ctx.runtime.host_box, nb, f.bonds.n_bonds);
 }
 
 void BondHarmonic::destroy(const DestroyContext& /*ctx*/) {

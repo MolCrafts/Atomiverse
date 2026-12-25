@@ -10,6 +10,7 @@
 #pragma once
 
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -35,7 +36,8 @@ template <class Row>
 struct TupleArrays {
     const int* atom[potentials::class2::Tuple<Row>::kAtoms];
     const int* type;
-    int count;
+    int count;       ///< Reserved tuples (host bound of the launch).
+    const int* live; ///< Device count of the live tuples (<= count).
 };
 
 template <class Row>
@@ -54,7 +56,7 @@ __global__ __launch_bounds__(kDefaultBlock) void class2_tuples_k(
     // Tail lanes contribute zero and still join the block reduction.
     ::cuda::std::array<acc_t, 7> sums{};
     DeferredForceAdds<3 * A> adds;
-    if (idx < tuples.count) {
+    if (idx < tuples.count && idx < *tuples.live) {
         int atom[A];
 #pragma unroll
         for (int k = 0; k < A; ++k)
@@ -146,10 +148,12 @@ class Class2Tuples {
                     + std::to_string(t));
         if (rows.empty())
             return;
-        ATV_CUDA_CHECK(cudaMalloc(&rows_, sizeof(Row) * rows.size()));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&rows_, sizeof(Row) * rows.size()));
         ATV_CUDA_CHECK(cudaMemcpy(rows_, rows.data(), sizeof(Row) * rows.size(),
                                   cudaMemcpyHostToDevice));
-        ATV_CUDA_CHECK(cudaMalloc(&row_of_, sizeof(int) * row_of.size()));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&row_of_, sizeof(int) * row_of.size()));
         ATV_CUDA_CHECK(cudaMemcpy(row_of_, row_of.data(),
                                   sizeof(int) * row_of.size(),
                                   cudaMemcpyHostToDevice));

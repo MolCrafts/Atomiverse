@@ -3,6 +3,7 @@
 ///        Gauss–Seidel sweeps of `src/cpu/dynamics/fix_rattle.cpp`, one
 ///        thread per cluster.
 
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
 
 #include <algorithm>
@@ -341,8 +342,8 @@ std::vector<T> download(const T* device, int n) {
 template <typename T>
 T* upload(const std::vector<T>& host) {
     T* device = nullptr;
-    ATV_CUDA_CHECK(
-        cudaMalloc(&device, std::max<std::size_t>(1, host.size()) * sizeof(T)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &device, std::max<std::size_t>(1, host.size()) * sizeof(T)));
     if (!host.empty())
         ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
                                   cudaMemcpyHostToDevice));

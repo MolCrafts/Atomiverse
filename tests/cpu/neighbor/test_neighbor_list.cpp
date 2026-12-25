@@ -432,3 +432,8 @@ TEST(NeighborList, DecideReneighborRebuildsWhenCellChangeConsumesSkin) {
     // the hi corner moves 0.52 > skin.
     EXPECT_TRUE(decide_after(Mat3::diagonal(10.3, 10.3, 10.3), 0.0));
 }
+
+TEST(NeighborList, ProfileCategoryIsNeigh) {
+    EXPECT_EQ(cpu::md::NeighborList<>(2.0, 0.4).profile_category(),
+              ProfileCategory::neigh);
+}

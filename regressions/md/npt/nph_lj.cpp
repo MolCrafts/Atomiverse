@@ -65,7 +65,7 @@ int run() {
     // the barostat masses use the starting temperature (T_target = 0).
     sim.set_integrator(cpu::md::NoseHooverNH{0.0, 0.0, P_target, tau_P, dt});
     sim.set_observer(cpu::md::InitVelocity{T_init, 99u});
-    sim.enable_timing(false);
+    sim.enable_profiling(ATV::ProfileLevel::off);
     sim.build();
 
     sim.run(frame, n_warm);

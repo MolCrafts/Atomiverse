@@ -56,6 +56,7 @@ inline constexpr bool is_coulomb_params_v =
     || std::is_same_v<P, ATV::cpu::task::CoulLongParams>
     || std::is_same_v<P, ATV::cpu::task::PairLJCutCoulLongParams>
     || std::is_same_v<P, ATV::cpu::task::KSpacePmeParams>
+    || std::is_same_v<P, ATV::cpu::task::KSpacePppmParams>
     || std::is_same_v<P, ATV::cpu::task::FixEfieldParams>;
 
 /// @brief Is this mirror entry an electrostatic evaluator?

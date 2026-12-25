@@ -234,7 +234,7 @@ int run() {
             /*tau_P=*/0.5, /*dt=*/0.001}); // [K, ps, bar] (`units metal`)
         sim.set_observer(cpu::md::InitVelocity{T, 20260727u});
         sim.add_criterion_ref(vol);
-        sim.enable_timing(false);
+        sim.enable_profiling(ATV::ProfileLevel::off);
         sim.build();
         sim.run(f, n_steps);
 

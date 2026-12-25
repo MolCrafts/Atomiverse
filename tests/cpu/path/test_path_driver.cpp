@@ -264,7 +264,7 @@ TEST(PathDriver, RunZeroesForcesBeforeEachReplicaPass) {
     band.on(ATV::path::Phase::search_direction)
         .add(FrozenOptimizer{}, /*order=*/0);
     band.set_threads(1);
-    band.enable_timing(false);
+    band.enable_profiling(ATV::ProfileLevel::off);
     band.build();
 
     const int iters = band.run(initial, expand, kIterations);

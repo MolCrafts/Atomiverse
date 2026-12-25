@@ -6,6 +6,7 @@
 /// pair; live lattice images screened by reach; Bloch phase accumulate into
 /// every k. Vnl: zero-fill on device when no nonlocal channels; otherwise host
 /// `add_nonlocal_kb_k` + H2D (H dual-gate has zero channels).
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_stvnl.cuh"
 
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -454,10 +455,10 @@ void KpointStvnlDevice::compute(
     const size_t mat_bytes = static_cast<size_t>(nk) * static_cast<size_t>(nb)
                              * static_cast<size_t>(nb)
                              * sizeof(cuDoubleComplex);
-    check_cuda(cudaMalloc(&d_S_, mat_bytes), "malloc d_S");
-    check_cuda(cudaMalloc(&d_T_, mat_bytes), "malloc d_T");
-    check_cuda(cudaMalloc(&d_Vnl_, mat_bytes), "malloc d_Vnl");
-    check_cuda(cudaMalloc(&d_H0_, mat_bytes), "malloc d_H0");
+    check_cuda(ATV::cuda::device_malloc(&d_S_, mat_bytes), "malloc d_S");
+    check_cuda(ATV::cuda::device_malloc(&d_T_, mat_bytes), "malloc d_T");
+    check_cuda(ATV::cuda::device_malloc(&d_Vnl_, mat_bytes), "malloc d_Vnl");
+    check_cuda(ATV::cuda::device_malloc(&d_H0_, mat_bytes), "malloc d_H0");
     check_cuda(cudaMemsetAsync(d_S_, 0, mat_bytes, stream), "zero d_S");
     check_cuda(cudaMemsetAsync(d_T_, 0, mat_bytes, stream), "zero d_T");
     check_cuda(cudaMemsetAsync(d_Vnl_, 0, mat_bytes, stream), "zero d_Vnl");
@@ -471,20 +472,22 @@ void KpointStvnlDevice::compute(
     const size_t img_bytes = h_imgs.size() * sizeof(DevImg);
     const size_t phase_bytes = h_phase.size() * sizeof(cuDoubleComplex);
     if (!h_prims.empty()) {
-        check_cuda(cudaMalloc(&d_prims, prim_bytes), "malloc d_prims");
+        check_cuda(ATV::cuda::device_malloc(&d_prims, prim_bytes),
+                   "malloc d_prims");
         check_cuda(cudaMemcpyAsync(d_prims, h_prims.data(), prim_bytes,
                                    cudaMemcpyHostToDevice, stream),
                    "H2D prims");
     }
-    check_cuda(cudaMalloc(&d_bfs, bf_bytes), "malloc d_bfs");
+    check_cuda(ATV::cuda::device_malloc(&d_bfs, bf_bytes), "malloc d_bfs");
     check_cuda(cudaMemcpyAsync(d_bfs, h_bfs.data(), bf_bytes,
                                cudaMemcpyHostToDevice, stream),
                "H2D bfs");
-    check_cuda(cudaMalloc(&d_imgs, img_bytes), "malloc d_imgs");
+    check_cuda(ATV::cuda::device_malloc(&d_imgs, img_bytes), "malloc d_imgs");
     check_cuda(cudaMemcpyAsync(d_imgs, h_imgs.data(), img_bytes,
                                cudaMemcpyHostToDevice, stream),
                "H2D imgs");
-    check_cuda(cudaMalloc(&d_phase, phase_bytes), "malloc d_phase");
+    check_cuda(ATV::cuda::device_malloc(&d_phase, phase_bytes),
+               "malloc d_phase");
     check_cuda(cudaMemcpyAsync(d_phase, h_phase.data(), phase_bytes,
                                cudaMemcpyHostToDevice, stream),
                "H2D phase");

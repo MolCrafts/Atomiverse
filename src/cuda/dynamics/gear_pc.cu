@@ -2,6 +2,7 @@
 /// @brief Fifth-order Gear predictor–corrector on the device (see the
 ///        header). Mirrors `src/cpu/dynamics/gear_pc.cpp` and
 ///        `src/cpu/dynamics/gauss_constraint.cpp`.
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 
 #include <algorithm>
@@ -44,8 +45,7 @@ enum GaussAxis : int {
 
 /// Thermostat faults, reported when the run returns.
 enum GearFault : int {
-    kZeroKinetic = 1,  ///< Σ m w² ≤ 0
-    kBadLaplacian = 2, ///< Σ ∇²U ≤ 0
+    kZeroKinetic = 1, ///< Σ m w² ≤ 0
 };
 
 /// Build-time constants of the Gaussian constraint (kernel argument).
@@ -79,10 +79,9 @@ struct GearScalars {
     // Configurational thermostat.
     double xi[ATV::md::kGearValues]; ///< Nordsieck vector of ξ.
     double xi_rate;                  ///< ξ̇ of the last evaluation.
-    double gain;                     ///< ξ / T0 of the last evaluation.
-    double kick;                     ///< Start-up h²/2 · ξ̇/T0.
+    double gain;                     ///< ξ of the last evaluation.
+    double kick;                     ///< Start-up h²/2 · ξ̇.
     double t_c1;                     ///< T_C1 of the last evaluation [K].
-    double laplacian;                ///< Σ ∇²U of the last evaluation.
     int status;                      ///< `GearFault` bits.
 };
 
@@ -255,9 +254,11 @@ __global__ void gauss_project(GearColumns c, GaussSetup g, const GearScalars* s,
     }
 }
 
-/// One thread: T_C1 = N/(k_B D), ξ̇ = −Q (T_C1 − T0)/T0 and the gain ξ/T0
-/// of the position rates; at the start, ξ's first Nordsieck value and the
-/// position kick h²/2 · ξ̇/T0.
+/// One thread, the Braga–Travis feedback (J. Chem. Phys. 123, 134101
+/// (2005)): ξ̇ = (N − k_B T0 D)/Q from the sums N = Σ|F_U|², D = Σ∇²U (never
+/// their ratio, so any sign of D is a valid state), the gain ξ of the
+/// position rates, and the diagnostic T_C1 = N/(k_B D); at the start, ξ's
+/// first Nordsieck value and the position kick h²/2 · ξ̇.
 __global__ void configurational_rate(const double* __restrict__ sums,
                                      GearScalars* s, const ForceFault* fault,
                                      double kB, double t0, double q, double dt,
@@ -265,41 +266,33 @@ __global__ void configurational_rate(const double* __restrict__ sums,
     if (state_frozen(fault) || s->status != 0)
         return;
     const double force_sq = sums[0], laplacian = sums[1];
-    s->laplacian = laplacian;
-    if (!(laplacian > 0.0)) {
-        s->status |= kBadLaplacian;
-        return;
-    }
     s->t_c1 = force_sq / (kB * laplacian);
-    s->xi_rate = -q * (s->t_c1 - t0) / t0;
+    s->xi_rate = (force_sq - kB * t0 * laplacian) / q;
     if (start) {
         s->xi[1] = dt * s->xi_rate;
         s->gain = 0.0;
-        s->kick = 0.5 * dt * s->xi[1] / t0;
+        s->kick = 0.5 * dt * s->xi[1];
     } else {
-        s->gain = s->xi[0] / t0;
+        s->gain = s->xi[0];
     }
 }
 
-/// ∂T_C1/∂r of one atom: −(2 (H F) D + N ∇D) / (k_B D²).
-__device__ __forceinline__ void temperature_gradient(const CurvatureRows& rows,
-                                                     const double* sums,
-                                                     double kB, int i,
-                                                     double* out) {
-    const double force_sq = sums[0], laplacian = sums[1];
-    const double scale = -1.0 / (kB * laplacian * laplacian);
-    out[0] = scale * (2.0 * rows.hx[i] * laplacian + force_sq * rows.gx[i]);
-    out[1] = scale * (2.0 * rows.hy[i] * laplacian + force_sq * rows.gy[i]);
-    out[2] = scale * (2.0 * rows.hz[i] * laplacian + force_sq * rows.gz[i]);
+/// The interaction force F_U of one atom (`rows.u`, drives removed), the
+/// direction of the configurational feedback.
+__device__ __forceinline__ void interaction_force(const CurvatureRows& rows,
+                                                  int i, double* out) {
+    out[0] = rows.ux[i];
+    out[1] = rows.uy[i];
+    out[2] = rows.uz[i];
 }
 
-/// The right-hand side of one atom at the frame's state: ṙ = v + gain·∂T,
-/// v̇ = ftm2v F/m − α w. `grad` is ∂T_C1/∂r (zeros without the
-/// configurational thermostat).
+/// The right-hand side of one atom at the frame's state: ṙ = v + gain·F_U,
+/// v̇ = ftm2v F/m − α w. `push` is F_U (zeros without the configurational
+/// thermostat).
 __device__ __forceinline__ void rates_of(const GearColumns& c,
                                          const GaussSetup& g,
                                          const GearScalars* s, double ftm2v,
-                                         const double* grad, int i,
+                                         const double* push, int i,
                                          const double* v, double* rate) {
     const double inv_m = ftm2v / static_cast<double>(c.mass[i]);
     const double f[3] = {decode_force<double>(c.fx[i]),
@@ -307,7 +300,7 @@ __device__ __forceinline__ void rates_of(const GearColumns& c,
                          decode_force<double>(c.fz[i])};
     const int species = g.active ? species_of(g, c.type, i) : 0;
     for (int d = 0; d < 3; ++d) {
-        rate[d] = v[d] + s->gain * grad[d];
+        rate[d] = v[d] + s->gain * push[d];
         rate[3 + d] = inv_m * f[d];
         if (g.active)
             rate[3 + d] -= s->alpha * peculiar(g, s, d, species, v[d]);
@@ -340,21 +333,21 @@ store_state(const GearColumns& c, const Box& box, int i, const double* y) {
 }
 
 /// Nordsieck start: z1 = h ẏ; z2 = h²/2 r̈ for the positions, with
-/// r̈ = v̇ + (ξ̇/T0) ∂T_C1/∂r at ξ = 0; the higher ones zero.
+/// r̈ = v̇ + ξ̇ F_U at ξ = 0; the higher ones zero.
 __global__ void gear_start(GearColumns c, GaussSetup g, const GearScalars* s,
-                           CurvatureRows rows, const double* sums, double kB,
-                           double* hist, int stride, double dt, double ftm2v,
-                           bool configurational, int n) {
+                           CurvatureRows rows, double* hist, int stride,
+                           double dt, double ftm2v, bool configurational,
+                           int n) {
     if (state_frozen(c.fault) || s->status != 0)
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    double y[kVars], rate[kVars], grad[3] = {};
+    double y[kVars], rate[kVars], push[3] = {};
     load_state(c, i, y);
     if (configurational)
-        temperature_gradient(rows, sums, kB, i, grad);
-    rates_of(c, g, s, ftm2v, grad, i, y + 3, rate);
+        interaction_force(rows, i, push);
+    rates_of(c, g, s, ftm2v, push, i, y + 3, rate);
     for (int var = 0; var < kVars; ++var) {
         hist_of(hist, stride, var, 1)[i] = dt * rate[var];
         for (int k = 2; k <= kHistory; ++k)
@@ -362,7 +355,7 @@ __global__ void gear_start(GearColumns c, GaussSetup g, const GearScalars* s,
     }
     for (int d = 0; d < 3; ++d)
         hist_of(hist, stride, d, 2)[i] =
-            0.5 * dt * dt * rate[3 + d] + s->kick * grad[d];
+            0.5 * dt * dt * rate[3 + d] + s->kick * push[d];
 }
 
 /// Predictor: Taylor-advance every variable (and ξ) one step.
@@ -397,9 +390,8 @@ __global__ void gear_predict_step(GearColumns c, Box box_arg, GearScalars* s,
 /// the corrected velocities for the projection.
 __global__ void gear_correct_step(GearColumns c, Box box_arg, GaussSetup g,
                                   GearScalars* s, CurvatureRows rows,
-                                  const double* sums, double kB, double* hist,
-                                  int stride, double dt, double ftm2v,
-                                  bool configurational, int n) {
+                                  double* hist, int stride, double dt,
+                                  double ftm2v, bool configurational, int n) {
     const bool live =
         forces_consumable(c.fault, c.tag, c.step_ptr, c.step) && s->status == 0;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -408,11 +400,11 @@ __global__ void gear_correct_step(GearColumns c, Box box_arg, GaussSetup g,
     int species = 0;
     if (live && i < n) {
         const Box box = box_arg.current();
-        double y[kVars], rate[kVars], grad[3] = {};
+        double y[kVars], rate[kVars], push[3] = {};
         load_state(c, i, y);
         if (configurational)
-            temperature_gradient(rows, sums, kB, i, grad);
-        rates_of(c, g, s, ftm2v, grad, i, y + 3, rate);
+            interaction_force(rows, i, push);
+        rates_of(c, g, s, ftm2v, push, i, y + 3, rate);
         for (int var = 0; var < kVars; ++var) {
             double z[ATV::md::kGearValues] = {y[var]};
             for (int k = 1; k <= kHistory; ++k)
@@ -557,10 +549,11 @@ void GearPC::build(const BuildContext& ctx) {
     const std::size_t rows = static_cast<std::size_t>(kVars * kHistory)
                              * static_cast<std::size_t>(st.stride);
     if (rows > 0) {
-        ATV_CUDA_CHECK(cudaMalloc(&st.hist, rows * sizeof(double)));
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&st.hist, rows * sizeof(double)));
         ATV_CUDA_CHECK(cudaMemset(st.hist, 0, rows * sizeof(double)));
     }
-    ATV_CUDA_CHECK(cudaMalloc(&st.scalars, sizeof(GearScalars)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&st.scalars, sizeof(GearScalars)));
     ATV_CUDA_CHECK(cudaMemset(st.scalars, 0, sizeof(GearScalars)));
     if (configurational_)
         assembly_.build(ctx);
@@ -607,8 +600,8 @@ void GearPC::build(const BuildContext& ctx) {
         g.n_species = n_species;
         dof += 1 - n_species;
         if (!species.empty()) {
-            ATV_CUDA_CHECK(
-                cudaMalloc(&st.species_of_type, species.size() * sizeof(int)));
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+                &st.species_of_type, species.size() * sizeof(int)));
             ATV_CUDA_CHECK(cudaMemcpy(st.species_of_type, species.data(),
                                       species.size() * sizeof(int),
                                       cudaMemcpyHostToDevice));
@@ -656,16 +649,11 @@ void GearPC::project_(const LaunchContext& ctx) {
         columns_of(ctx), st.gauss, st.scalars, n);
 }
 
-void GearPC::throw_on_fault_(int status, double laplacian) const {
+void GearPC::throw_on_fault_(int status) const {
     if (status & kZeroKinetic)
         throw std::runtime_error(
             "GearPC: the constrained kinetic energy is zero; give the atoms "
             "peculiar velocities before a Gaussian-thermostatted run");
-    if (status & kBadLaplacian)
-        throw std::runtime_error(
-            "GearPC: the configurational thermostat needs a positive "
-            "Laplacian of the potential energy, got "
-            + std::to_string(laplacian));
 }
 
 // Setup, outside the step loop: project onto the constraint, evaluate the
@@ -691,8 +679,7 @@ void GearPC::start_(const LaunchContext& ctx) {
             /*start=*/true);
     }
     gear_start<<<grid_size(n), kDefaultBlock, 0, stream>>>(
-        columns_of(ctx), st.gauss, st.scalars, assembly_.rows(),
-        assembly_.sums(), ctx.runtime.units.boltzmann_constant(), st.hist,
+        columns_of(ctx), st.gauss, st.scalars, assembly_.rows(), st.hist,
         st.stride, dt_, ctx.runtime.units.velocity_impulse.scale(),
         configurational_.has_value(), n);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -700,7 +687,7 @@ void GearPC::start_(const LaunchContext& ctx) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     ATV_CUDA_CHECK(cudaMemcpy(&host, st.scalars, sizeof(GearScalars),
                               cudaMemcpyDeviceToHost));
-    throw_on_fault_(host.status, host.laplacian);
+    throw_on_fault_(host.status);
     started_ = true;
 }
 
@@ -739,8 +726,7 @@ void GearPC::launch(const LaunchContext& ctx) {
     }
     gear_correct_step<<<grid_size(n, kGearBlock), kGearBlock, 0, stream>>>(
         columns_of(ctx), ctx.runtime.host_box, st.gauss, st.scalars,
-        assembly_.rows(), assembly_.sums(),
-        ctx.runtime.units.boltzmann_constant(), st.hist, st.stride, dt_,
+        assembly_.rows(), st.hist, st.stride, dt_,
         ctx.runtime.units.velocity_impulse.scale(), configurational, n);
     if (gauss_)
         project_(ctx);
@@ -758,7 +744,7 @@ void GearPC::on_retrieve(const BuildContext&) {
     alpha_ = host.alpha;
     xi_ = host.xi[0];
     t_c1_ = host.t_c1;
-    throw_on_fault_(host.status, host.laplacian);
+    throw_on_fault_(host.status);
 }
 
 } // namespace md

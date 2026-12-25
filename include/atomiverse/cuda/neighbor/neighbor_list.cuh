@@ -138,6 +138,11 @@ struct PairList {
 /// @see PairList for the output data structure
 class NeighborList : public Component, public NeighborProvider {
   public:
+    /// @brief Neighbor-list builds report under Neigh.
+    /// @return `ProfileCategory::neigh`.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::neigh;
+    }
     /// @brief Construct with cutoff and optional skin width.
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin   Verlet skin width [length]. Negative = the LAMMPS default
@@ -193,24 +198,18 @@ class NeighborList : public Component, public NeighborProvider {
     void launch(const LaunchContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 
-    /// @brief Reset the active atom count to reuse build()-time buffers for a
-    ///        different (smaller-or-equal) atom count, forcing a full rebuild
-    ///        on the next launch() — no reallocation.
+    /// @brief A geometry or cell change between runs: take the frame's atom
+    ///        count (<= the build-time capacity; the buffers are reused, no
+    ///        reallocation) and force a full rebuild on the next launch().
     ///
-    /// For single-process multi-GPU domain decomposition: a subdomain's
-    /// owned+ghost count changes each reneighbor interval, but its buffers are
-    /// sized once at build() for the frame's full capacity. Calling this each
-    /// reneighbor (with the current owned+ghost count) avoids the
-    /// destroy()+build() realloc that otherwise dominates the multi-GPU step.
-    /// `n_active` must be <= the atom count passed to build(). The single-GPU
-    /// driver never calls this; its behaviour is unchanged.
-    /// @param n_active Current active atom count (<= build-time capacity).
-    void set_active_count(int n_active);
+    /// (A frame whose live row count the device decides,
+    /// `Frame::row_counts`, keeps the build-time count here and bounds every
+    /// rebuild by that device word instead.)
     void invalidate_inputs(InputChange changes,
                            const BuildContext& ctx) override;
 
     /// @brief Rebuild the list ONLY on explicit request (first launch after a
-    ///        set_active_count), never via the per-step Verlet-skin auto-gate.
+    ///        an input change), never via the per-step Verlet-skin auto-gate.
     ///
     /// The multi-GPU driver reneighbors on a fixed cadence (every N steps) and
     /// owns the rebuild trigger, so the skin auto-gate is redundant — and it
@@ -219,16 +218,12 @@ class NeighborList : public Component, public NeighborProvider {
     /// the displacement-driven gate.
     void set_rebuild_on_request(bool on) { rebuild_on_request_ = on; }
 
-    /// @brief Submit a full cluster rebuild for driver-owned cadence
-    ///        (multi-GPU only; that loop still reads the count back and
-    ///        throws on overflow before fill). Requires a prior
-    ///        set_active_count().
-    /// Subsequent launch() calls republish without rebuilding.
+    /// @brief Enqueue a full cluster rebuild for driver-owned cadence
+    ///        (multi-GPU). Nothing is read back: rows past
+    ///        `Frame::row_counts[1]` (when set) are pad slots, and an
+    ///        outgrown CSR reserve raises `ForceFault::kCapacity` on the
+    ///        device. Subsequent launch() calls republish without rebuilding.
     void rebuild_issue(const LaunchContext& ctx);
-
-    /// @brief Snapshot reference positions after an issued rebuild.
-    /// @return False; fixed-capacity rebuilds never resize or require retry.
-    bool finalize_rebuild(const LaunchContext& ctx);
 
     /// @brief Free the owned PairList + all internal buffers.
     /// @param ctx Destroy context with Runtime and DeviceFrame.

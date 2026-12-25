@@ -2184,3 +2184,18 @@ TEST(Driver, RunNestedKeepsMdClockAcrossInvocations) {
     EXPECT_EQ(observer_steps.size(), 3u);
     child.destroy_on(runtime);
 }
+
+TEST(Driver, EnableProfilingSetsLevel) {
+    cpu::Evaluate eval;
+    eval.enable_profiling(ProfileLevel::scopes);
+    EXPECT_EQ(eval.profile().level(), ProfileLevel::scopes);
+    eval.enable_profiling(ProfileLevel::off);
+    EXPECT_EQ(eval.profile().level(), ProfileLevel::off);
+}
+
+TEST(Driver, ProfileEmptyBeforeRun) {
+    cpu::Evaluate eval;
+    EXPECT_EQ(eval.profile().size(), 0u);
+    EXPECT_EQ(eval.profile().steps(), 0);
+    EXPECT_EQ(eval.profile().backend(), "cpu");
+}

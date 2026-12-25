@@ -17,3 +17,9 @@ TEST(Bias, ProvidesEnergyIsTrue) {
 TEST(Bias, ProvidesForceIsTrue) {
     EXPECT_TRUE(ProbeStub<ATV::cpu::Bias>{}.provides_force());
 }
+
+TEST(Bias, ProfileCategoryIsModify) {
+    EXPECT_EQ(
+        atv_test::component::ProbeStub<ATV::cpu::Bias>{}.profile_category(),
+        ATV::ProfileCategory::modify);
+}

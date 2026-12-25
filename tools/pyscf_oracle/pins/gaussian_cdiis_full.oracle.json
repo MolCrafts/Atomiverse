@@ -1,0 +1,124 @@
+{
+  "pyscf": "2.15.1",
+  "threads": 16,
+  "source_sha256": {
+    "scf/diis.py": "634e25c42f8d3a22c36cccbe4e4ae717256d95db8d4cd4696f121adfddca00ff",
+    "lib/diis.py": "ccb9fdd8219047cb2dda449cd4c3e3ed2a2a1821e58602619bc821bf181d5a3c",
+    "scf/hf.py": "2bd6632044aeb5a4dce289d98122a29eac6cb61f1960f3b799a28110a0c38738",
+    "scf/uhf.py": "c915f61e849ec9fa6b44e8e12ec9d22782b1ec6370eb6903477836fd3a238ce9"
+  },
+  "frozen_input_sha256": "9230814c3bc47e58fd1058b82541a07d7dda9247b3d54cfd5bb7b11564d0514e",
+  "pin_sha256": "4376e55206bc074b7c022ae15f7ab706d5fc1ff0db40ce192b6422b927e4ff29",
+  "units": "Hartree; density/overlap dimensionless",
+  "ordering": "matrices column-major; errors A.T-A; physical slots 0..count-1; H border first, positive ones",
+  "coefficients": "captured from the unmodified extrapolate RETURN-frame, no second solver",
+  "depth_one": "PySCF space=1 rollback=0 raises KeyError on second update; repeated depth-one uses rollback=1",
+  "source_license": "Apache-2.0; Copyright 2014-2020 The PySCF Developers",
+  "records": [
+    {
+      "name": "water",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "water_cation_rect",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "B_Br_I",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "iodomethane",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "spice_135046734_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "spice_103147721_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    {
+      "name": "spice_85856655_0",
+      "projected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    }
+  ]
+}

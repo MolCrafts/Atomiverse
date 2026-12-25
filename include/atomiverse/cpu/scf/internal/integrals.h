@@ -125,6 +125,7 @@ struct IntegralWorkspace {
     /// @brief Shell descriptors with owned coefficient storage.
     /// Each shell has n_prim, alpha (pointer into coeff_storage), coeff (pointer into coeff_storage), center.
     std::vector<native::Shell> shells;
+    std::vector<int> shell_atom; ///< AO ownership, separate from kernel shells.
 
     /// @brief Backing storage for shell exponents and normalized coefficients.
     /// One inner vector per shell, length `2 * n_prim`, laid out as
@@ -175,13 +176,14 @@ struct IntegralWorkspace {
     /// n_core per atom, and the semi-local ECP matrix U is added into the
     /// nuclear-attraction block of Hcore (before any spherical sandwich).
     /// Atoms absent from the table stay all-electron (def2 convention:
-    /// Z ≤ 36). S/T/ERI are untouched by the ECP.
+    /// Z ≤ 36). S/T/ERI are untouched by the ECP. Def2TZVPPD selects
+    /// def2-ECP by default; other orbital bases default to all-electron.
     ///
     /// @param frame       CPU Frame with atom positions and types (atoms.atomic_number = Z).
     /// @param basis       Which basis set to resolve (STO3G, 6-31G, ...).
     /// @param charge      Molecular charge (0 = neutral, +1 = cation, etc.).
     /// @param compute_eri If true, compute and store the full ERI tensor [default false].
-    /// @param ecp         ECP family name ("" = all-electron; unknown names throw).
+    /// @param ecp         ECP family name (empty = basis default; unknown names throw).
     /// @param ghost_atoms Local atom indices treated as ghosts (basis only;
     ///                    Z → 0 for nuclear attraction / repulsion and electron
     ///                    count). Empty = no ghosts. Out-of-range indices throw.
@@ -224,7 +226,8 @@ struct IntegralWorkspace {
                             solvent_model,
                             atoms,
                             shells,
-                            shell_data};
+                            shell_data,
+                            shell_atom};
     }
 
     /// @brief Implicit conversion for engine APIs that take `IntegralView`.
@@ -243,14 +246,15 @@ struct IntegralWorkspace {
         return view().eri_working();
     }
 
+    /// @brief Assemble the overlap in Cartesian AO order by default.
+    /// If transform is supplied, fill the normalized Cartesian-to-spherical
+    /// transform and return the overlap in spherical AO order.
+    [[nodiscard]] static xt::xtensor<double, 2>
+    overlap(const ShellList& shells,
+            xt::xtensor<double, 2>* transform = nullptr);
+
   private:
     friend struct IntegralView; // eri_working uses eri_dense / eri_to_spherical
-
-    /// @brief Overlap matrix S_ij = <φ_i|φ_j>.
-    /// @param shells Resolved shell list.
-    /// @return (n_basis × n_basis) symmetric matrix [unitless].
-    [[nodiscard]] static xt::xtensor<double, 2>
-    overlap(const ShellList& shells);
 
     /// @brief Kinetic-energy matrix T_ij = <φ_i|-½∇²|φ_j>.
     /// @param shells Resolved shell list.

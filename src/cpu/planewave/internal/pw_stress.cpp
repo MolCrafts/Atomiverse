@@ -50,6 +50,7 @@
 #include <cmath>
 #include <complex>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace ATV {
@@ -120,10 +121,16 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain) {
     }
 }
 
-double scf_energy_ry(const cpu::Frame& frame, const PW& method) {
+double scf_energy_ry(const cpu::Frame& frame, const PW& method, int lane,
+                     double strain) {
     PW solver = copy_pw_params(method);
     solver.build(frame);
-    return solver.run(frame).energy;
+    const auto& sample = solver.run(frame);
+    if (!sample.converged || !std::isfinite(sample.energy))
+        throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane "
+                                 + std::to_string(lane) + " strain "
+                                 + std::to_string(strain));
+    return sample.energy;
 }
 
 // Fourier coefficients are naturally indexed by fractional lattice modes.
@@ -444,11 +451,10 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
 
 } // namespace
 
-bool qualifies_mp_tensor(cpu::xc::XCType functional, bool spin_polarized,
-                         int order, bool gamma_only) {
-    return order == 1 && gamma_only
-           && (functional == cpu::xc::XCType::PBE
-               || (spin_polarized && functional == cpu::xc::XCType::LSDA));
+bool qualifies_mp_tensor(cpu::xc::XCType functional, int order) {
+    return order == 1
+           && (functional == cpu::xc::XCType::LSDA
+               || cpu::xc::is_pbe_family(functional));
 }
 
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
@@ -480,8 +486,8 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
         cpu::Frame fm = frame;
         apply_strain(fp, ep);
         apply_strain(fm, em);
-        const double ep_ry = scf_energy_ry(fp, method);
-        const double em_ry = scf_energy_ry(fm, method);
+        const double ep_ry = scf_energy_ry(fp, method, v, h);
+        const double em_ry = scf_energy_ry(fm, method, v, -h);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
         // Symmetric shear varies ε_ab and ε_ba together: its energy
