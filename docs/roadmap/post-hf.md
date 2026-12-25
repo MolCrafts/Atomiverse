@@ -13,7 +13,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| RMP2 | ✓ | ✓ | Canonical O(N⁵). Python `scf.MP2(rhf).run(frame)` runs RHF and correlation. The CUDA Python entry `scf.CudaMP2(cuda_rhf).run(frame)` awaits device verification. The [scientific benchmark](../../benchmarks/scf/bench_rmp2.py) compares energy components against live PySCF. `cuda::scf::MP2{cuda_rhf}.run(Frame&)` consumes device RHF orbitals/ERIs for energy; occupied tiling, cuBLAS contractions and CUB spin-channel reduction. Dense reference limit 215 AOs; timed by `benchmarks/perf/scf/mp2.cu` |
+| RMP2 | ✓ | ✓ | Canonical O(N⁵). Python `scf.MP2(rhf).run(frame)` and `scf.CudaMP2(cuda_rhf).run(frame)` each run fresh RHF and correlation. Both match PySCF within 1e-6 Ha for all five [benchmark](../../benchmarks/scf/bench_rmp2.py) energies on water and the eight-water chain in STO-3G. `cuda::scf::MP2{cuda_rhf}.run(Frame&)` consumes device RHF orbitals/ERIs for energy; occupied tiling, cuBLAS contractions and CUB spin-channel reduction. Dense reference limit 215 AOs; timed by `benchmarks/perf/scf/mp2.cu` |
 | UMP2 | ✓ | ○ | `MP2` on `UHF` |
 | ROMP2 | ✓ | ○ | UMP2 on ROHF reference |
 | Frozen-core MP2 | ✓ | ✓ | `MP2::frozen = N`; CUDA canonical RHF energy, pinned by frozen-core water / 6-31G*. CPU RI-MP2 combination reachable |
