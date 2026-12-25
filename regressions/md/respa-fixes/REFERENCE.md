@@ -50,7 +50,9 @@ per outer force evaluation adds drag and independent Gaussian noise using
 the outer timestep, irrespective of inner subdivisions. LAMMPS uses
 centered uniform draws, so only their moments are compared across engines.
 The CPU tagged Gaussian stream and CUDA Philox keep the original random
-counter separate from the temperature clock. Seeds are 12345–12352 for
+counter separate from the temperature clock. Reinitializing forces at step
+N reuses production counter N − 1. At step zero, unsigned subtraction
+selects the draw preceding the first production kick. Seeds are 12345–12352 for
 LAMMPS and 23456–23463 for Atomiverse.
 
 ## Stochastic checks fixed before comparison

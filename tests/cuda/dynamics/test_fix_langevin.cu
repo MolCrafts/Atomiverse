@@ -15,6 +15,7 @@
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/zero.cuh"
@@ -24,6 +25,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;
@@ -144,4 +146,58 @@ TEST(FixLangevin, BeforeLaunchUsesCompletedOuterStepForRespaRamp) {
     input.context.md.respa = nullptr;
     thermostat.before_launch({input.context, input.frame, 0, 10});
     EXPECT_EQ(thermostat.T_target(), 250);
+}
+
+TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
+    cpu::Frame host(1);
+    host.span(kAtom_tag)[0] = 1;
+    host.span(kAtom_mass)[0] = 2;
+    host.span(kAtom_vx)[0] = 1;
+    host.span(kAtom_vy)[0] = -2;
+    host.span(kAtom_vz)[0] = 3;
+    const md::Respa schedule({2, 3});
+    const int phase = slot_of(md::Phase::post_force);
+    thrust::device_vector<long long> step(1, 10);
+    StreamDeviceInput input(host);
+    input.context.md.respa = &schedule;
+    input.context.device_step = step.data().get();
+    cpu::Context context;
+    context.md.respa = &schedule;
+    context.md.respa_level = schedule.outermost();
+    cpu::md::FixLangevin reference(100, 0, 4, 1, 42);
+    ATV::cuda::md::FixLangevin thermostat(100, 0, 4, 1, 42);
+    // At the end of cooling both streams give pure, exactly representable
+    // drag. The captured host step is deliberately stale.
+    reference.set_run_span(7, 11).launch({context, host, phase, 10});
+    thermostat.set_run_span(7, 11).launch(
+        {input.context, input.frame, phase, 7});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    cpu::Frame actual(1);
+    ATV::cuda::to_cpu(input.frame, actual);
+    ASSERT_EQ(reference.T_target(), 0);
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        EXPECT_EQ(actual.span(key)[0], host.span(key)[0]);
+}
+
+TEST(FixLangevin, InitializeForcesReplaysPreviousRespaDrawOnRepreparation) {
+    cpu::Frame host(1);
+    host.span(kAtom_tag)[0] = 1;
+    host.span(kAtom_mass)[0] = 1;
+    StreamDeviceInput input(host);
+    const md::Respa schedule({4});
+    input.context.md.respa = &schedule;
+    const int phase = slot_of(md::Phase::post_force);
+    ATV::cuda::md::FixLangevin thermostat(100, 300, 20, 1, 42);
+    thermostat.set_run_span(0, 12);
+    thermostat.launch({input.context, input.frame, phase, 6});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    ATV::cuda::to_cpu(input.frame, host);
+    ATV::cuda::ZeroForces zero;
+    zero.launch({input.context, input.frame, phase, 7});
+    thermostat.initialize_forces({input.context, input.frame, phase, 7, true});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    cpu::Frame actual(1);
+    ATV::cuda::to_cpu(input.frame, actual);
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        EXPECT_EQ(actual.span(key)[0], host.span(key)[0]);
 }

@@ -42,9 +42,10 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
     const mixed_t T_live = static_cast<mixed_t>(ATV::md::ramp_target(
         T_start, T_stop, BigInt(now) + (respa && !setup && now < nlast), nfirst,
         nlast));
-    // The setup force pass draws from its own counter window.
+    // Match CPU re-preparation at a completed step. Unsigned subtraction
+    // gives initial setup its own draw before production counter zero.
     const std::uint64_t counter =
-        setup ? ~std::uint64_t(0) : static_cast<std::uint64_t>(now);
+        static_cast<std::uint64_t>(now) - static_cast<std::uint64_t>(setup);
     const mixed_t m = mass[i];
     // gfactor1 (drag): `-m / (damp · ftm2v)`. Force = gfactor1 · v.
     const mixed_t gfactor1 = -m / (damp * ftm2v);
