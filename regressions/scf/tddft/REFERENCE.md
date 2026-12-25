@@ -1244,3 +1244,75 @@ export OMP_NUM_THREADS=1 OMP_PROC_BIND=close
 | **ratio** \(T_{\mathrm{atv}}/T_{\mathrm{pyscf}}\) | **9.56** (≤ 10.0 ✓) |
 
 `within_10x = true`. Protocol: median of 5 runs; `OMP_NUM_THREADS=1`.
+
+## Spin-conserving UHF TDA on O₂ and H₂O⁺
+
+External oracle, PySCF 2.15.1. Run these commands from the repository root.
+The geometry presets in `tools/pyscf_oracle/pin_scf.py` use Å. The O₂ bond
+is 1.207500 along z. Water has O at (0, 0, 0.117300) and H at
+(0, ±0.757200, −0.469200).
+
+```bash
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --nstates 30 --conv-tol 1e-12
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom water --basis sto-3g --cart --charge 1 --spin 1 --nstates 22 --conv-tol 1e-12
+```
+
+The complete printed records are [O₂](uhf-tda-o2.json) and
+[H₂O⁺](uhf-tda-water.json). Both calculations use MINAO, an SCF gradient
+threshold of 1e-10, TDA tolerance 1e-10 and a 200-cycle limit. Request the
+entire trial space. PySCF `tdscf/uhf.py:TDA.kernel` returns these positive
+roots above 0.001 Ha. Its `transition_dipole` and length-gauge
+`oscillator_strength` supply the properties.
+
+| PySCF 2.15.1 | α, β | e_tot_ha | positive_roots | excitation_ha[0] |
+| --- | --- | ---: | ---: | ---: |
+| O₂ | 9, 7 | -147.6339467854503 | 30 | 0.1483832148153555 |
+| H₂O⁺ | 5, 4 | -74.65589871362087 | 22 | 0.08638101598126702 |
+
+### Public replay and method
+
+Link [uhf-tda.cpp](uhf-tda.cpp) against Atomiverse with HF enabled and
+run once with `o2` and once with `water`. The final ten lines give UHF energy
+in Ha, occupations and row-major MO coefficients for each spin (α first),
+energies in eV, strengths, dipoles in atomic units, Xα and Xβ. The client
+calls `UHF::run(frame)`, then `TDA<UHF>::run(n_states)` and `amplitudes()`.
+Only the separate spin-flip replays use an ROHF warm start.
+
+For real integer occupations, order singles by spin, occupied orbital i,
+then virtual orbital a. PySCF's `tdscf/uhf.py:get_ab/add_hf_` gives
+
+\[
+A_{iaσ,jbτ}=δ_{στ}δ_{ij}δ_{ab}(ε_{aσ}-ε_{iσ})
+ +(iσ aσ|jτ bτ)-δ_{στ}(iσ jσ|aσ bσ).
+\]
+
+The dense solver uses four successive rectangular contractions per ERI
+block, three Coulomb blocks and two same-spin exchange blocks. Symmetry
+supplies the other triangle. Diagonalizing A yields the same eigenproblem
+as PySCF's `gen_tda_operation` with Y zero. For N basis functions and
+D ≤ 512 singles the costs are O(N⁵ + D³) time and O(N⁴ + D²) storage.
+Normalize X across both spins, sum their contributions to
+\(μ=\sum_{σia} X_{iaσ}\langle iσ|r|aσ\rangle\), and use
+\(f=2ω|μ|^2/3\) with ω in Ha.
+
+### Checks
+
+Match occupations and determinants first (absolute energy error below
+1e-6 Ha). Convert the native pins with 27.211386245988 eV/Ha. Require
+every ordered energy error below 1e-4 eV. Group adjacent pinned energies
+within 1e-6 eV, retaining all members. Compare summed strengths within
+1e-3 and compare the dipole Gram matrix μᵀμ per group. Rotate each spin
+block into the oracle basis with the occupied and virtual submatrices
+of C_refᵀ S C_run. Compare principal angles between orthonormalized
+subspaces, projector differences and spin-block traces, each below 1e-4.
+This preserves arbitrary phases and rotations inside a multiplet.
+
+| Maximum absolute error | O₂ (21 groups) | H₂O⁺ (22 groups) |
+| --- | ---: | ---: |
+| UHF energy (Ha) | 5.12e-13 | 8.53e-14 |
+| Excitation (eV) | 6.10e-10 | 1.13e-9 |
+| Summed f | 5.49e-11 | 3.28e-11 |
+| Dipole Gram (Frobenius, a.u.²) | 6.69e-11 | 7.15e-11 |
+| Principal angle (rad) | 2.21e-9 | 5.06e-9 |
+| Projector (Frobenius) | 6.44e-8 | 3.91e-8 |
+| Spin trace | 9.06e-8 | 3.81e-8 |

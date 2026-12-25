@@ -48,6 +48,9 @@ TEST(TDA, RunRejectsProviderWithoutSecondOrderKernel) {
 }
 
 TEST(TDA, RunRejectsReferenceThatHasNotRun) {
+    cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
+    EXPECT_THROW((cpu::scf::TDA<cpu::scf::UHF>{uhf}.run(1)),
+                 std::runtime_error);
     cpu::scf::RKS pbe(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
     EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{pbe}.run(1)),
                  std::runtime_error);

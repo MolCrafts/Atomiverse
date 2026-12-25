@@ -202,7 +202,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "method",
-        choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
+        choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "uhf-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
@@ -665,7 +665,7 @@ def main() -> int:
 
     if m == "rhf":
         mf = scf.RHF(mol)
-    elif m in ("uhf", "ump2", "sf-tda", "sf-tddft"):
+    elif m in ("uhf", "uhf-tda", "ump2", "sf-tda", "sf-tddft"):
         mf = scf.UHF(mol)
     elif m in ("rohf", "romp2"):
         mf = scf.ROHF(mol)
@@ -915,6 +915,10 @@ def main() -> int:
         out["x2c"] = "sfx2c1e"
         out["xuncontract"] = False
 
+    if m == "uhf-tda":
+        mf.init_guess = "minao"
+        mf.conv_tol_grad = 1e-10
+        mf.max_cycle = 200
     mf.conv_tol = args.conv_tol
     e = mf.kernel()
     out["e_tot_ha"] = float(e)
@@ -1023,13 +1027,20 @@ def main() -> int:
             ss, mult = mf.spin_square()
             out["s2"] = float(ss)
             out["multiplicity"] = float(mult)
-    elif m in ("tda", "tdhf", "rks-tda", "rks-tddft", "uks-tda", "uks-tddft"):
+    elif m in ("uhf-tda", "tda", "tdhf", "rks-tda", "rks-tddft", "uks-tda", "uks-tddft"):
         # rks-tda: hybrid/pure TDDFT-TDA on the KS reference (exact-exchange
         # kernel for hybrids via PySCF's Casida A matrix).
         # rks-tddft / uks-tddft: full RPA TDDFT (Casida A,B) — tdscf.TDDFT, not TDA.
         # uks-tda: open-shell spin-conserving TDA on a UKS reference
         # (PySCF tdscf.TDA on dft.UKS; no closed-shell singlet/triplet split).
-        if m == "tdhf":
+        if m == "uhf-tda":
+            if not mf.converged:
+                raise RuntimeError("UHF did not converge")
+            td = tdscf.uhf.TDA(mf)
+            td.conv_tol = 1e-10
+            td.max_cycle = 200
+            td.positive_eig_threshold = 1e-3
+        elif m == "tdhf":
             td = tdscf.TDHF(mf)
         elif m in ("rks-tddft", "uks-tddft"):
             td = tdscf.TDDFT(mf)
@@ -1037,6 +1048,14 @@ def main() -> int:
             td = tdscf.TDA(mf)
         td.nstates = args.nstates
         td.kernel()
+        if m == "uhf-tda":
+            if not len(td.e) or not all(td.converged):
+                raise RuntimeError("UHF-TDA roots did not converge")
+            out.update(nstates=args.nstates, positive_roots=len(td.e),
+                       nelec=mol.nelec, mo_coeff=mf.mo_coeff.tolist(),
+                       mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
+                       transition_dipole_au=td.transition_dipole().tolist(),
+                       amplitudes=[[spin.tolist() for spin in x] for x, _ in td.xy])
         out["excitation_ha"] = [float(x) for x in td.e]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in td.e]
         if hasattr(td, "converged"):

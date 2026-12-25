@@ -16,6 +16,7 @@
 /// DOI 10.1016/S0009-2614(99)01149-5 (TDA); Szabo & Ostlund §7.
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -32,7 +33,7 @@ namespace scf {
 enum class ExcitationChannel { singlet, triplet };
 
 /// @brief Excitation energies and length-gauge transition properties of a
-///        TDA or TDHF/RPA solve on a converged closed-shell reference.
+///        TDA or TDHF/RPA solve on a converged reference.
 struct ExcitedStatesResult {
     /// @brief Excitation energies ω_0n [eV], ascending.
     std::vector<double> energy_ev;
@@ -41,7 +42,8 @@ struct ExcitedStatesResult {
     ///        shape [n_states, 3]. Singlet channel:
     ///        μ_0n = √2 Σ_ia (X+Y)_ia ⟨φ_i|r|φ_a⟩ (overall sign is the
     ///        arbitrary eigenvector phase); triplet channel: exactly zero
-    ///        (spin-forbidden from the singlet ground state).
+    ///        (spin-forbidden from the singlet ground state). Unrestricted
+    ///        spin-conserving response sums both spins without √2.
     xt::xtensor<double, 2> transition_dipole_au;
 
     /// @brief Length-gauge oscillator strengths (dimensionless):
@@ -49,7 +51,8 @@ struct ExcitedStatesResult {
     ///        channel.
     std::vector<double> oscillator_strength;
 
-    /// @brief Which spin channel was solved.
+    /// @brief Closed-shell spin channel. Unrestricted spin-conserving
+    /// response leaves this at singlet without implying spin purity.
     ExcitationChannel channel = ExcitationChannel::singlet;
 
     /// @brief true = Tamm-Dancoff approximation (B = 0; CIS on an HF
@@ -128,6 +131,32 @@ class TDA {
 
   private:
     const Method* mf_ = nullptr;
+};
+
+class UHF;
+
+/// @brief Spin-conserving CIS on a real unrestricted determinant. Both spins
+/// couple in one manifold with no singlet/triplet selector.
+template <>
+class TDA<UHF> {
+  public:
+    /// @brief Borrow a UHF reference.
+    /// @param mf Reference that must outlive this solver.
+    explicit TDA(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Solve after UHF::run(frame), for at most 512 singles.
+    /// @param n_states Number of lowest roots above 0.001 Ha.
+    /// @return Energies [eV], length-gauge dipoles [a.u.] and strengths.
+    ExcitedStatesResult run(int n_states);
+
+    /// @brief Normalized X from the last successful solve.
+    /// @return Dimensionless [root, occupied, virtual] tensors, alpha then
+    /// beta. The two blocks together have unit norm per root.
+    const auto& amplitudes() const { return x_; }
+
+  private:
+    const UHF& mf_;
+    std::array<xt::xtensor<double, 3>, 2> x_;
 };
 
 /// @brief Full TDHF/RPA excitations of a converged closed-shell RHF.
