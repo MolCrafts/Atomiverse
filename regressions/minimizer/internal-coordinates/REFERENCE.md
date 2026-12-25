@@ -114,3 +114,29 @@ The minimum-norm radial correction takes the trial to
 (1,−0.1,0)/√1.01. These checks isolate the transform from the energy test.
 Only the global slope and energy enter the backtracking decision. Its
 first acceptance fixes the step for all subsequent scheduled trials.
+
+## Device trials and force replay
+
+Link `cuda.cu` against atomiverse in FP64. Feed the same line format as
+`cpu.cpp`, once for **each** initial and minimum geometry in `openmm.jsonl`.
+The `evaluate` lines report the public Evaluate result at the supplied
+coordinates. Compare the energy, all six virial components and all forces
+against that record with the componentwise tolerances above. This isolates
+the force calculation from the optimizer's choice of coordinates.
+
+For each candidate, a block reduces the actual Cartesian slope and maximum
+absolute displacement of one fragment. A device reduction sums the slopes
+and LSQR counts, takes the largest displacement and propagates any failure.
+A singular fragment vetoes the entire candidate before any position changes.
+All trials start with the saved image counters. If no trial is accepted,
+restore the original primary and correction words, image counters, encoded
+forces (including reactions) and system scalars (including the energy
+breakdown and stress). These operations need linear storage and linear work
+outside the fragment solves.
+
+For example, pin the first of three sites at x = (0, 1, 2) and apply
+x forces of (8, −2, 1) times 2048. The factor 2048 gives integral fixed-point
+ticks. With no bonds and a displacement cap of 0.5, the mobile sites move
+by (−0.5, 0.25) and the global slope is −2560. With a unit bond between
+the first two sites and a cap of 1, the first trial collapses the bond.
+The isolated site must stay at 2 until the halved step succeeds.

@@ -316,7 +316,8 @@ struct TrialFrame {
             host.build_special_list();
         }
         frame = cpu::to_cuda(host);
-        thrust::device_vector<double> fx{8., -2., 1.}, zero(3);
+        // Multiples of 2048 encode exactly even in the one-word force modes.
+        thrust::device_vector<double> fx{16384., -4096., 2048.}, zero(3);
         ATV::cuda::store_forces(frame, fx.data().get(), zero.data().get(),
                                 zero.data().get(), 3, nullptr);
     }
@@ -366,8 +367,8 @@ TEST(WilsonTrials, ProposeUsesOneScaleAndOneSlopeWithoutTopology) {
     trials.propose(data.box, 0.5, nullptr);
     auto t = data.read(trials);
     EXPECT_TRUE(t.evaluate);
-    EXPECT_DOUBLE_EQ(t.search.step, 0.25);
-    EXPECT_DOUBLE_EQ(t.slope, -1.25);
+    EXPECT_DOUBLE_EQ(t.search.step, 0.25 / 2048);
+    EXPECT_DOUBLE_EQ(t.slope, -1.25 * 2048);
 }
 TEST(WilsonTrials, ProposeWithholdsEveryFragmentUntilSingularBondRecovers) {
     using namespace ATV;
@@ -423,8 +424,8 @@ TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection) {
     ATV::cuda::to_cpu(data.frame, data.host);
     EXPECT_EQ(data.host.span(kAtom_image)(2, 0), 4);
     EXPECT_EQ(data.host.span(kAtom_x)[2], 2);
-    EXPECT_NEAR(data.host.span(kAtom_fx)[0], 8, 1e-12);
-    EXPECT_NEAR(data.host.span(kAtom_fx)[1], -2, 1e-12);
+    EXPECT_NEAR(data.host.span(kAtom_fx)[0], 16384, 1e-12);
+    EXPECT_NEAR(data.host.span(kAtom_fx)[1], -4096, 1e-12);
     EXPECT_EQ(data.host.meta.get(kEnergy), 5);
     EXPECT_EQ(data.host.meta.get(kEnergyBond), 5);
     EXPECT_EQ(data.host.meta.get(kStress)[3], 6);
