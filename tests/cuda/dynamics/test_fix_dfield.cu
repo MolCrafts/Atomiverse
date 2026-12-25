@@ -85,12 +85,25 @@ TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback) {
                  std::runtime_error);
     field.polarization_feedback = false;
     field.invalidate_inputs(InputChange::Cell, {runtime, device});
+    field.build({runtime, device});
+    field.polarization_feedback = true;
+    EXPECT_THROW(field.initialize_forces({runtime, device, 0, 0}),
+                 std::runtime_error);
+    EXPECT_THROW(field.launch({runtime, device, 0, 0}), std::runtime_error);
+    field.polarization_feedback = false;
     runtime.host_box.ortho = false;
     EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}),
                  std::runtime_error);
 }
 
 TEST_F(FixDfield, GraphEpochTracksFieldsAndFeedback) {
+    const auto initial = field.graph_epoch();
+    EXPECT_EQ(field.graph_epoch(), initial);
+    field.Dx = -field.Dx;
+    field.Dy = -field.Dy;
+    const auto reversed = field.graph_epoch();
+    EXPECT_GT(reversed, initial);
+    EXPECT_EQ(field.graph_epoch(), reversed);
     for (double* d : {&field.Dx, &field.Dy, &field.Dz}) {
         const auto key = field.graph_epoch();
         *d += 1;

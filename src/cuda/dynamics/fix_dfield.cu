@@ -22,10 +22,14 @@ __global__ void apply_field(Frame::Atoms atoms, int n, ForceFault* fault,
 } // namespace
 
 std::uint64_t FixDfield::graph_epoch() const {
-    std::uint64_t key = polarization_feedback;
-    for (double v : {Dx, Dy, Dz})
-        key = key * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(v);
-    return key;
+    const std::array<std::uint64_t, 4> parameters{
+        std::bit_cast<std::uint64_t>(Dx), std::bit_cast<std::uint64_t>(Dy),
+        std::bit_cast<std::uint64_t>(Dz), polarization_feedback};
+    if (parameters != last_parameters_) {
+        last_parameters_ = parameters;
+        ++epoch_;
+    }
+    return epoch_;
 }
 
 void FixDfield::build(const BuildContext& ctx) {

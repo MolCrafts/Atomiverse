@@ -1,9 +1,10 @@
 #pragma once
 
 #include "atomiverse/cuda/component/component.cuh"
+#include "atomiverse/cuda/device/compat/cuda/std/array.h"
 
 namespace ATV::cuda::md::internal {
-struct MomentBlock;
+using Moment = ::cuda::std::array<double, 3>;
 struct PolarizationResult {
     double mu[3], p[3];
     double ez, reported_ez, energy;
@@ -27,7 +28,7 @@ class Polarization {
     PolarizationResult* device = nullptr;
 
   private:
-    MomentBlock* partials_ = nullptr;
+    Moment* partials_ = nullptr;
     int blocks_ = 0;
 };
 } // namespace ATV::cuda::md::internal

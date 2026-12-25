@@ -6,16 +6,12 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 
 namespace ATV::cuda::md::internal {
-using Moment = ::cuda::std::array<double, 3>;
-struct MomentBlock {
-    Moment mu;
-};
 namespace {
 using Reduce = cub::BlockReduce<Moment, kDefaultBlock>;
 using Add = SumComponents<double, 3>;
 
 __global__ void accumulate(Frame::Atoms a, int n, Box box_arg,
-                           MomentBlock* partials) {
+                           Moment* partials) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     Moment m{};
     if (i < n) {
@@ -35,16 +31,16 @@ __global__ void accumulate(Frame::Atoms a, int n, Box box_arg,
     __shared__ Reduce::TempStorage storage;
     const Moment sum = Reduce(storage).Reduce(m, Add{});
     if (threadIdx.x == 0)
-        partials[blockIdx.x].mu = sum;
+        partials[blockIdx.x] = sum;
 }
 
 template <bool Apply>
-__global__ void finalize(const MomentBlock* partials, int count, Box box_arg,
+__global__ void finalize(const Moment* partials, int count, Box box_arg,
                          PolarizationResult* result, Displacement d,
                          acc_t* energy) {
     Moment m{};
     for (int i = threadIdx.x; i < count; i += blockDim.x)
-        m = Add{}(m, partials[i].mu);
+        m = Add{}(m, partials[i]);
     __shared__ Reduce::TempStorage storage;
     const Moment mu = Reduce(storage).Reduce(m, Add{});
     if (threadIdx.x != 0)
@@ -65,6 +61,12 @@ __global__ void finalize(const MomentBlock* partials, int count, Box box_arg,
             atomicAdd(energy, result->energy);
     }
 }
+
+void require_positive_volume(const Box& box) {
+    if (!(box.volume() > 0))
+        throw std::runtime_error(
+            "Itinerant polarization requires positive cell volume");
+}
 } // namespace
 
 void Polarization::prepare(const BuildContext& ctx, bool require_volume) {
@@ -72,13 +74,12 @@ void Polarization::prepare(const BuildContext& ctx, bool require_volume) {
     if (!box.ortho)
         throw std::runtime_error(
             "Itinerant polarization requires an orthorhombic cell");
-    if (require_volume && !(box.volume() > 0))
-        throw std::runtime_error(
-            "Itinerant polarization requires positive cell volume");
+    if (require_volume)
+        require_positive_volume(box);
     const int count = grid_size(ctx.frame.capacity());
     if (count > blocks_) {
-        MomentBlock* next = nullptr;
-        ATV_CUDA_CHECK(device_malloc(&next, count * sizeof(MomentBlock)));
+        Moment* next = nullptr;
+        ATV_CUDA_CHECK(device_malloc(&next, count * sizeof(Moment)));
         ATV_CUDA_CHECK(cudaFree(partials_));
         partials_ = next;
         blocks_ = count;
@@ -94,6 +95,8 @@ void Polarization::reduce(const LaunchContext& ctx, const Displacement* field) {
     const int n = ctx.frame.n_local();
     const int count = grid_size(n);
     const auto box = ctx.runtime.host_box;
+    if (field && field->feedback)
+        require_positive_volume(box);
     accumulate<<<count, kDefaultBlock, 0, stream>>>(ctx.frame.atoms, n, box,
                                                     partials_);
     if (field)
