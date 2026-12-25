@@ -142,14 +142,14 @@ def test_radial_set_evaluator(device, driver, terms, expected):
     assert energy == pytest.approx(expected, rel=1e-9)
 
 
-def _radial_energy(device, driver, frame, *terms):
+def _radial_energy(device, driver, frame, *terms, request_stress=False):
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3, 0.3))
     for term in terms:
         sim.set_evaluator(term)
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
-        if device == "cuda":
+        if request_stress and device == "cuda":
             # CUDA MD tallies the step-zero virial only for a pressure consumer.
             sim.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
         sim.run(frame, 0)
@@ -194,7 +194,7 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     pair = LJCut(*args, s12=0.5, **options)
     pair.set_tail_correction(True)
     frame = _frame([(0, 0, 0), (1.25, 0, 0)], [1, 0], [0, 0], bonds=[(0, 1)])
-    energy = _radial_energy(device, driver, frame, pair)
+    energy = _radial_energy(device, driver, frame, pair, request_stress=True)
 
     # Atomiverse also permits a shifted pair with the analytic LJ tail.
     tail = sum(
