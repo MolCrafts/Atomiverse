@@ -7,7 +7,6 @@
 #include <cmath>
 #include <stdexcept>
 
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -28,6 +27,7 @@ namespace md {
 ///     \mathbf{E}(t) = \mathbf{E}_0\cos\!\bigl(2\pi\, t / T + \varphi\bigr),
 ///     \quad t = n_{\mathrm{step}}\,\Delta t
 ///   \]
+///
 ///   \[
 ///     \mathbf{F}_i \mathrel{+}= q_i\,\texttt{qe2f}\,\mathbf{E}(t),\qquad
 ///     U \mathrel{+}= -q_i\,\texttt{qe2f}\,\mathbf{E}(t)\cdot
@@ -44,6 +44,8 @@ namespace md {
 /// a timestep; pin energy via `potential` atom-style variable matching
 /// \(\phi=-\mathbf{E}\cdot\mathbf{r}\)).
 ///
+/// Setup samples the current completed step. A Verlet force evaluation
+/// after drift samples the next step, including across continued runs.
 /// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE mask).
 ///
 /// ── Not in scope (see spec `oscillating-efield-md`) ───────────────────

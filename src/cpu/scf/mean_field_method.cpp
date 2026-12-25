@@ -1203,11 +1203,16 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             guess && guess->has_beta && guess->P_beta.dimension() == 2
             && static_cast<int>(guess->P_beta.shape()[0]) == n
             && static_cast<int>(guess->P_beta.shape()[1]) == n;
-        const bool want_minao = (init_guess == InitGuess::MINAO)
-                                && !valid_guess_alpha && minao_supported(ints);
+        const bool request_minao =
+            init_guess == InitGuess::MINAO && !valid_guess_alpha;
+        int missing_z = 0;
+        const bool want_minao =
+            request_minao && minao_supported(ints, &missing_z);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
+        else if (missing_z)
+            ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
 
         // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
         // through the same orbital-based density branches below (open shell
@@ -1245,9 +1250,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_alpha = P_minao;
             P_beta = P_alpha;
         } else if (want_minao) {
-            // pyscf.scf.uhf.UHF.init_guess_by_minao: dma = dmb = ½ P_MINAO.
-            // _break_dm_spin_symm acts only when mol.spin == 0, so an open
-            // shell keeps the spin-averaged projection.
+            // PySCF UHF.init_guess_by_minao(breaksym=0) for either spin.
             P_alpha = 0.5 * P_minao;
             P_beta = 0.5 * P_minao;
         } else if (restricted) {
@@ -1258,9 +1261,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             const bool is_ks = (method_ == MeanFieldType::KS);
             // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
             // Different spin occupations already give a polarized Hcore
-            // density, so preserve its Aufbau orbitals.
+            // density. Preserve Aufbau orbitals also for a MINAO request
+            // that reached this branch because the pack was unsupported.
             const bool polarized_hcore =
-                is_hf && n_alpha != n_beta && init_guess == InitGuess::Hcore;
+                is_hf && n_alpha != n_beta
+                && (init_guess == InitGuess::Hcore || request_minao);
             const bool skip_mixing =
                 (is_ks && (n_alpha == n_beta)) || rohf || polarized_hcore;
             if (n_alpha > 0 && n_beta > 0 && !skip_mixing)
@@ -1373,7 +1378,23 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     const bool did_converge = this->converged();
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
-    // KS retains the unmodified physical Fock from this loop. HF level shifts
+    // DensityStage advances P after the last physical build. Reuse the
+    // prepared grid and J engine so the standalone LSDA total, moments and
+    // semicanonical orbitals all refer to that accepted density.
+    if constexpr (std::is_same_v<D, RKS>) {
+        if (did_converge && !opts.nested && !opts.forces && !pcm_
+            && xc_type_ == xc::XCType::LSDA) {
+            fock_stage_->build_physical_fock_();
+            const auto e = internal::mean_field_energy_at_density(
+                restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
+                P_beta_, P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
+                v_nuc_, e_solvent_, e_pcm_fock_half_);
+            e_total_ = e.total;
+            e_one_ = e.one_electron;
+            e_coulomb_ = e.coulomb;
+        }
+    }
+    // KS retains the unmodified physical Fock. HF level shifts
     // and the SOSCF finish use the existing unshifted canonicalization below.
     if (did_converge && !is_hf && !rohf && mom == MomStyle::Off) {
         // KS energy convergence does not constrain the eigenvalues of a DIIS
@@ -1406,16 +1427,33 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         } else {
             std::tie(eig_beta_, C_beta_) = diagonalize(fock.F_beta);
         }
+        // Deshifting changes the orbital order. Select again in that basis.
+        if (mom != MomStyle::Off) {
+            density_stage_->select_(C_alpha_, mom_ref_C_alpha_, n_alpha,
+                                    density_stage_->alpha_);
+            if (!restricted)
+                density_stage_->select_(C_beta_, mom_ref_C_beta_, n_beta,
+                                        density_stage_->beta_);
+        }
     }
 
     iterations_ = executed; // loop state lives on the Driver (converged()).
 
     // Publish the wavefunction: assign into the stable shared slot (the
-    // handle-before-run contract). Integer Aufbau occupations per spin.
+    // handle-before-run contract). Preserve the density stage's MO indices.
     const int n_mo = static_cast<int>(C_alpha_.shape()[1]);
-    RealVector f_alpha = xt::zeros<double>({n_mo});
-    for (int i = 0; i < n_alpha && i < n_mo; ++i)
-        f_alpha(i) = 1.0;
+    const bool locked = mom != MomStyle::Off;
+    auto occupations = [&](int count, const auto& selected) -> RealVector {
+        if (locked)
+            return selected.mask;
+        RealVector f = xt::zeros<double>({n_mo});
+        for (int i = 0; i < count && i < n_mo; ++i)
+            f(i) = 1.0;
+        return f;
+    };
+    const auto& alpha = density_stage_->alpha_;
+    const auto& beta = density_stage_->beta_;
+    const RealVector f_alpha = occupations(n_alpha, alpha);
     if (generalized) {
         // Spinor determinant: one channel, N electrons aufbau over the 2n
         // spinors (n_alpha carries the total N for the generalized form).
@@ -1424,13 +1462,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     } else if (restricted) {
         *det_sp_ = SlaterDeterminant(C_alpha_, eig_alpha_, f_alpha, n_alpha);
     } else {
-        RealVector f_beta = xt::zeros<double>({n_mo});
-        for (int i = 0; i < n_beta && i < n_mo; ++i)
-            f_beta(i) = 1.0;
+        const RealVector f_beta = occupations(n_beta, beta);
         *det_sp_ = SlaterDeterminant(C_alpha_, eig_alpha_, f_alpha, n_alpha,
                                      C_beta_, eig_beta_, f_beta, n_beta);
-        det_sp_->set_spin_contamination(
-            compute_spin_contamination(C_alpha_, C_beta_, S_, n_alpha, n_beta));
+        det_sp_->set_spin_contamination(compute_spin_contamination(
+            locked ? alpha.occupied : C_alpha_,
+            locked ? beta.occupied : C_beta_, S_, n_alpha, n_beta));
     }
 
     // Geometry-only D4 correction, with its matching gradient leg below and
@@ -1891,7 +1928,7 @@ GradientResult MeanFieldMethod<D>::forces(Frame& frame,
 
 // ── MOM/IMOM reference install ────────────────────────────────────────────────
 
-namespace {
+namespace internal {
 
 RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
                                    SlaterDeterminant::Spin spin) {
@@ -1903,7 +1940,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
     for (int i = 0; i < n_mo; ++i)
         if (f(i) > 0.5)
             ++n_occ;
-    if (n_occ == 0)
+    if (n_occ == 0 && spin == SlaterDeterminant::Spin::alpha)
         throw std::invalid_argument(
             "MeanFieldMethod::set_mom_reference: spin channel has no occupied "
             "orbitals (f_i > 0.5)");
@@ -1918,7 +1955,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
     return C_occ;
 }
 
-} // namespace
+} // namespace internal
 
 template <typename D>
 void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
@@ -1928,11 +1965,11 @@ void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
                                     "generalized (GHF) determinants "
                                     "are not supported for MOM/IMOM in this "
                                     "link — use RHF/UHF/RKS/UKS");
-    mom_ref_C_alpha_ = gather_occupied_columns(det, Spin::alpha);
+    mom_ref_C_alpha_ = internal::gather_occupied_columns(det, Spin::alpha);
     if (det.restricted())
         mom_ref_C_beta_ = mom_ref_C_alpha_;
     else
-        mom_ref_C_beta_ = gather_occupied_columns(det, Spin::beta);
+        mom_ref_C_beta_ = internal::gather_occupied_columns(det, Spin::beta);
 }
 
 // ── QmEngine / EmbeddingEngine (esmm-qmmm-02) ─────────────────────────

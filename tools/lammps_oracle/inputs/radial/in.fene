@@ -1,0 +1,5 @@
+create_atoms 1 single 5.5 5 4.5
+special_bonds fene
+bond_style fene
+bond_coeff 1 30 1.5 1 1
+create_bonds single/bond 1 1 2

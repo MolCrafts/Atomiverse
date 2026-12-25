@@ -13,6 +13,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -138,22 +139,31 @@ void expect_projection(DeviceInput& input,
 }
 
 TEST(UhfMinaoGuess, SeedMatchesCpuProjectionForSupportedElements) {
-    // The target STO-3G tables and MINAO tables intersect at H/C/N/O.
+    // The target STO-3G tables and MINAO tables intersect at H through O.
     // MINAO also provides F, but the target basis has no F entry.
-    for (int z : {1, 6, 7, 8}) {
-        const auto frame = geometry({z}, {0.23, -0.71, 0.49});
+    const auto check = [](const std::vector<int>& z,
+                          const std::vector<double>& xyz) {
+        const auto frame = geometry(z, xyz);
         const cpu::scf::internal::IntegralWorkspace cpu{
             frame, cpu::scf::BasisSet::STO3G};
         DeviceInput input(cpu);
-        cuda::scf::internal::UhfMinaoGuess guess(&z, 1);
+        cuda::scf::internal::UhfMinaoGuess guess(z.data(), z.size());
         guess.build(input.ws, input.stream);
         expect_projection(input, guess, cpu);
-    }
+    };
+    for (int z : {1, 2, 3, 4, 5, 6, 7, 8})
+        check({z}, {0.23, -0.71, 0.49});
+    const double a = units::kAngstromInBohr;
+    check({8, 1, 1}, {0, 0, 0.117 * a, 0, 0.757 * a, -0.468 * a, 0, -0.757 * a,
+                      -0.468 * a});
+    const double h = 0.629 * a;
+    check({6, 1, 1, 1, 1}, {0, 0, 0, h, h, h, -h, -h, h, -h, h, -h, h, -h, -h});
 }
 
 TEST(UhfMinaoGuess,
      SeedReusesSetupForChangedGeometryAndNeutralAtomicOccupations) {
-    for (const std::vector<int> z : {std::vector<int>{8, 1}, {8, 8}}) {
+    for (const std::vector<int> z :
+         {std::vector<int>{8, 1}, {8, 8}, {2, 1}, {3, 1}, {4, 1}, {5, 1}}) {
         auto frame = geometry(z, {0.13, -0.21, 0.37, 1.62, 0.49, -1.13});
         cpu::scf::internal::IntegralWorkspace cpu{
             frame, cpu::scf::BasisSet::STO3G, /*charge=*/1};
@@ -188,6 +198,24 @@ TEST(UhfMinaoGuess,
     }
 }
 
+TEST(UhfMinaoGuess, SeedRetainsTargetOrbitalsOnAnInteriorGhost) {
+    const auto frame =
+        geometry({5, 1, 2}, {0, 0, 0, 1.3, -0.8, 0.5, 0.4, 2.1, 1.7});
+    const cpu::scf::internal::IntegralWorkspace cpu{
+        frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {1}};
+    DeviceInput input(cpu);
+    const int z[] = {5, 0, 2};
+    cuda::scf::internal::UhfMinaoGuess guess(z, 3);
+    guess.build(input.ws, input.stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(input.ws.P, 0,
+                                   cpu.n_basis * cpu.n_basis * sizeof(double),
+                                   input.stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(input.beta, 0,
+                                   cpu.n_basis * cpu.n_basis * sizeof(double),
+                                   input.stream));
+    expect_projection(input, guess, cpu);
+}
+
 TEST(UhfMinaoGuess, SeedRejectsSingularOverlapWithoutPublishingDensity) {
     const int z = 1;
     const auto frame = geometry({z}, {0, 0, 0});
@@ -212,20 +240,25 @@ TEST(UhfMinaoGuess, SeedRejectsSingularOverlapWithoutPublishingDensity) {
 }
 
 TEST(UhfMinaoGuess, SeedKeepsCoreHamiltonianStartForUnsupportedElement) {
-    const int z = 2;
-    const auto frame = geometry({z}, {0, 0, 0});
+    const int z = 10; // Missing metadata, with a valid one-AO workspace.
+    const auto frame = geometry({2}, {0, 0, 0});
     const cpu::scf::internal::IntegralWorkspace cpu{frame,
                                                     cpu::scf::BasisSet::STO3G};
     DeviceInput input(cpu);
+    ::testing::internal::CaptureStdout();
     cuda::scf::internal::UhfMinaoGuess guess(&z, 1);
+    EXPECT_NE(::testing::internal::GetCapturedStdout().find(
+                  "MINAO unavailable for Z=10, using Hcore"),
+              std::string::npos);
     guess.build(input.ws, input.stream);
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(input.ws.P, 0, sizeof(double), input.stream));
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(input.beta, 0, sizeof(double), input.stream));
+    const double alpha = 0.75, beta = 0.25;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(input.ws.P, &alpha, sizeof(double),
+                                   cudaMemcpyHostToDevice, input.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(input.beta, &beta, sizeof(double),
+                                   cudaMemcpyHostToDevice, input.stream));
     EXPECT_NO_THROW(guess.seed(input.ws, input.beta, input.stream));
-    EXPECT_EQ(input.read(input.ws.P)[0], 0);
-    EXPECT_EQ(input.read(input.beta)[0], 0);
+    EXPECT_EQ(input.read(input.ws.P)[0], alpha);
+    EXPECT_EQ(input.read(input.beta)[0], beta);
 }
 
 } // namespace

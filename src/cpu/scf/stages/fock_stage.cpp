@@ -73,6 +73,10 @@ void FockStage::launch(const cpu::LaunchContext& ctx) {
     if (!ctx.at(ATV::scf::Phase::fock))
         return;
 
+    build_physical_fock_();
+}
+
+void FockStage::build_physical_fock_() {
     if (generalized_) {
         // GHF spinor Fock: F^{σσ'} = δ_{σσ'}(h + J[P^αα+P^ββ]) − K[P^{σσ'}].
         // The common exact engine contracts each working-basis spin block;

@@ -80,7 +80,11 @@ namespace scf {
 
 namespace internal {
 class Pcm; // continuum solvent private workspace (pcm.h)
-}
+
+// Pack occupied MOs in determinant order for MOM references and spin analysis.
+RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
+                                   SlaterDeterminant::Spin spin);
+} // namespace internal
 
 // Post-HF, solvent, and response are friends so they can read the converged
 // reference. They are not methods of this class (PySCF: MP2(mf),
@@ -93,6 +97,7 @@ template <typename Method>
 class MP4;
 template <typename Method>
 class FCI;
+class SelectedCI;
 template <typename Method>
 class CASCI;
 template <typename Method>
@@ -203,12 +208,14 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class ATV::cpu::electronic::XlBomdMethod;
     template <typename Method>
     friend class MP2;
+    friend class RKS;
     template <typename Method>
     friend class MP3;
     template <typename Method>
     friend class MP4;
     template <typename Method>
     friend class FCI;
+    friend class SelectedCI;
     template <typename Method>
     friend class CASCI;
     template <typename Method>
@@ -426,7 +433,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        each spin channel into the private reference buffers used by
     ///        the density stage. No-op side effect on the determinant.
     /// @param det Seed wavefunction; occupations select the columns.
-    /// @throws std::invalid_argument on empty occupation or dimension
+    /// @throws std::invalid_argument on empty alpha occupation or dimension
     ///         mismatch with a subsequent `run` basis.
     void set_mom_reference(const SlaterDeterminant& det);
 
@@ -834,6 +841,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool restricted_ = false;    ///< spin_ == Restricted (per-run cache).
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
+    friend class UHF; // Scope temporary reference columns to delta_scf.
     /// MOM/IMOM reference occupied MO columns (n × n_σ). Empty when
     /// `mom == Off`. Updated in-place by DensityStage under MomStyle::MOM.
     RealMatrix mom_ref_C_alpha_;

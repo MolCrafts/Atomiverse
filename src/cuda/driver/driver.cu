@@ -29,6 +29,7 @@
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
@@ -157,7 +158,15 @@ bool device_input(std::string_view block, const cpu::ColumnRef& column) {
 
 __global__ void set_step_k(long long* step, long long value) { *step = value; }
 
-__global__ void advance_step_k(long long* step) { ++*step; }
+// Setup and the final rRESPA sum can fault without another integrator
+// launch. Preserve any earlier refusal and stamp a late fault before the
+// device counter advances, including on graph replay.
+__global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag,
+                              long long* step, long long setup_step) {
+    forces_consumable(fault, tag, step, setup_step);
+    if (step)
+        ++*step;
+}
 
 __global__ void publish_cell(const geom_t* cell, Box seed, Box* cache) {
     const Box previous = *cache;
@@ -234,11 +243,17 @@ void Backend::materialize(const cpu::Frame& frame) {
 }
 
 void Backend::load(const Plan<Component>& plan) {
-    std::vector<std::pair<int, Component*>> bindings;
+    // A changed force argument (e.g. soft-core lambda) invalidates the
+    // first Verlet half-kick's cached force as well as the captured graph.
+    decltype(force_bindings_) bindings;
     if (plan.kind == PhaseKind::MD || plan.kind == PhaseKind::Minimizer)
         for (const auto& slot : plan.slots)
-            for (const auto& op : slot.ops)
-                bindings.emplace_back(slot.phase, op.component);
+            for (const auto& op : slot.ops) {
+                auto* c = op.component;
+                const auto epoch =
+                    c && c->provides_force() ? c->graph_epoch() : 0;
+                bindings.emplace_back(slot.phase, c, epoch);
+            }
     if (bindings != force_bindings_)
         forces_ready_ = false;
     force_bindings_ = std::move(bindings);
@@ -418,6 +433,9 @@ void Backend::prepare_run(BigInt step_idx) {
         run_builtin_(Builtin::respa_sum, -1, stream);
         setup_phase(P::end_of_step, -1);
     }
+    finish_step_k<<<1, 1, 0, static_cast<cudaStream_t>(context_.stream)>>>(
+        frame_.force_fault, frame_.atoms.tag, nullptr, step_idx);
+    ATV_CUDA_CHECK(cudaGetLastError());
     forces_ready_ = true;
 }
 
@@ -638,8 +656,7 @@ void Backend::sync_device_step_(BigInt step_idx) {
 void Backend::advance_device_step_(cudaStream_t stream) {
     if (!device_step_)
         return;
-    advance_step_k<<<1, 1, 0, stream>>>(device_step_);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    run_builtin_(Builtin::advance_step, -1, stream);
     ++device_step_next_;
 }
 
@@ -906,7 +923,7 @@ void Backend::flush_segment_(BigInt step_idx) {
 // e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
 // Corporation. GPL-2.0-only. The step's events come from
 // `ATV::md::Respa::step_events`, the op levels from `respa_op_levels`, as on
-// the CPU. Forces are 64-bit fixed point, so the level sum is exact. A level
+// the CPU. Forces are fixed point, so the level sum is exact. A level
 // also stores its energy terms and virial: force kernels accumulate into the
 // Frame's scalars, which `force_clear` resets on every level. Single GPU:
 // rows never move and there are no ghost atoms to refresh.
@@ -943,14 +960,19 @@ __global__ void respa_sum_scalars_k(SystemScalars* scalars, const double* in,
 }
 
 __global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in,
-                                   std::size_t rows, int levels) {
+                                   std::size_t rows, int levels,
+                                   ForceFault* fault) {
     const std::size_t i =
         static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= rows)
         return;
     fixed_t total = in[i];
     for (int k = 1; k < levels; ++k)
-        total += in[k * rows + i];
+        if (!force_codec::sum_fixed(total, in[k * rows + i], total)) {
+            raise_force_fault(fault, ForceFault::kAccumulation,
+                              static_cast<int>(i % (rows / 3)));
+            return; // Never publish a wrapped sum over the last level.
+        }
     f[i] = total;
 }
 
@@ -995,7 +1017,8 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
     case Builtin::none:
         return;
     case Builtin::advance_step:
-        advance_step_k<<<1, 1, 0, stream>>>(device_step_);
+        finish_step_k<<<1, 1, 0, stream>>>(frame_.force_fault, frame_.atoms.tag,
+                                           device_step_, 0);
         break;
     case Builtin::respa_load:
         ATV_CUDA_CHECK(cudaMemcpyAsync(f, respa_f_ + level * respa_rows_, bytes,
@@ -1012,7 +1035,7 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
                                  (respa_rows_ + kDefaultBlock - 1)
                                  / kDefaultBlock),
                              kDefaultBlock, 0, stream>>>(
-            f, respa_f_, respa_rows_, respa_levels_);
+            f, respa_f_, respa_rows_, respa_levels_, frame_.force_fault);
         respa_sum_scalars_k<<<1, 32, 0, stream>>>(frame_.scalars, respa_e_,
                                                   respa_levels_);
         break;
@@ -1276,6 +1299,12 @@ void Backend::shutdown() {
 template class Driver<md::Phase, cuda::device_tag>;
 template class Driver<minimizer::Phase, cuda::device_tag>;
 template class Driver<evaluate::Phase, cuda::device_tag>;
+#if defined(ATV_HAS_PATH) && !defined(ATV_GPU_HIP)
+template class Driver<path::Phase, cuda::device_tag>;
+#endif
+#ifdef ATV_HAS_VIB
+template class Driver<vib::Phase, cuda::device_tag>;
+#endif
 template class Driver<scf::Phase, cuda::device_tag>;
 #ifdef ATV_HAS_PW
 template class Driver<pw::Phase, cuda::device_tag>;

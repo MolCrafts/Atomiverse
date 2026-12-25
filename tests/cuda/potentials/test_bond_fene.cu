@@ -134,6 +134,22 @@ TEST(BondFene, LaunchMatchesAnalyticEnergyForcesVirialAndCpu) {
 
     auto tol = [](double ref) { return kTolerance * (1.0 + std::abs(ref)); };
     EXPECT_NEAR(host.meta.get(kEnergy), energy, tol(energy));
+    if constexpr (ATV::cuda::kPositionCorrection) {
+        // Translating a bond to a larger coordinate changes the rounding
+        // of its endpoints, but the split coordinates retain the separation.
+        auto translated = bonds_frame();
+        auto x = translated.span(kAtom_x);
+        for (int i = 0; i < translated.nlocal(); ++i)
+            x[i] = std::fmod(x[i] + 3.1234567, kBox);
+        DeviceInput shifted(translated);
+        bond.build({shifted.context, shifted.frame});
+        bond.launch({shifted.context, shifted.frame, 0, 0});
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
+        ATV::cuda::to_cpu(shifted.frame, translated);
+        bond.destroy({shifted.context, shifted.frame});
+        EXPECT_NEAR(translated.meta.get(kEnergy), host.meta.get(kEnergy),
+                    1e-10);
+    }
     EXPECT_NEAR(cpu_frame.meta.get(kEnergy), energy, 1e-12 * (1 + energy));
     const ColKey<AccReal>* fkeys[3] = {&kAtom_fx, &kAtom_fy, &kAtom_fz};
     for (int i = 0; i < 6; ++i)

@@ -186,6 +186,15 @@ class AccumulatingStub final : public cpu::Potential {
 
 } // namespace
 
+TEST(MeanFieldMethod, SetMomReferenceAcceptsEmptyBetaChannel) {
+    UHF method{BasisSet::STO3G, 1, 0};
+    const RealMatrix C = {{1., 0.}, {0., 1.}};
+    const RealVector eps = {-0.5, 0.5};
+    const SlaterDeterminant det(C, eps, RealVector{0., 1.}, 1, C, eps,
+                                RealVector{0., 0.}, 0);
+    EXPECT_NO_THROW(method.set_mom_reference(det));
+}
+
 TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
     // HF is a pure tag; a mean-field method is a nestable Driver, not a
     // Component.
@@ -347,6 +356,24 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
                              - explicit_aufbau.determinant().density(spin)))(),
             1e-11);
     }
+}
+
+TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
+    cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 11;
+    UHF hcore{BasisSet::Pople631G, 6, 5};
+    UHF fallback{BasisSet::Pople631G, 6, 5};
+    fallback.init_guess = InitGuess::MINAO;
+    ::testing::internal::CaptureStdout();
+    for (auto* method : {&hcore, &fallback}) {
+        method->max_iter = 1;
+        method->set_threads(1);
+        method->run(frame);
+    }
+    EXPECT_NE(::testing::internal::GetCapturedStdout().find(
+                  "MINAO unavailable for Z=11, using Hcore"),
+              std::string::npos);
+    EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
 
 #ifdef ATV_HAS_EVALUATE

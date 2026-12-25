@@ -35,7 +35,8 @@ class UHFFockDevice {
                   const double* coeff_mol, const int* L_mol,
                   const int* atom_of_mol, int n_alpha, int n_beta);
 
-    void build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
+    void build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
+               const double* positions_bohr = nullptr);
     void step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 

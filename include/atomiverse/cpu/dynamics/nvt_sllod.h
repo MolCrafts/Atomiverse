@@ -20,7 +20,10 @@ namespace ATV {
 namespace cpu {
 namespace md {
 
-/// @brief Reversible NVT SLLOD with one ERATE direction and `remap v`.
+/// @brief NVT SLLOD with one ERATE direction and `remap v`.
+/// Supply peculiar velocities on input. After integration the Frame holds
+/// laboratory velocities. Shear follows LAMMPS stable_22Jul2025.
+/// Extension uses the reversible split drift.
 ///
 /// `temperature_K` is the thermostat target, `tau_fs` is LAMMPS `Tdamp`
 /// (100 fs in the mechanical protocol), `dt_fs` is the timestep, and
@@ -35,10 +38,12 @@ namespace md {
 /// the peculiar KE and thermostats; `end_of_step` deforms the cell and
 /// decides a box flip when a tilt passes half its box length (`flip yes`).
 /// A decided flip forces the next step to reneighbor; its `pre_exchange`
-/// installs the flipped tilts, flips the image flags and remaps. Owned atoms
-/// are wrapped (with the `remap v` velocity jump) only at `pre_exchange`,
-/// i.e. on reneighbor steps (LAMMPS `Domain::pbc` before `Comm::exchange`),
-/// so the Verlet displacement check sees continuous coordinates.
+/// installs the flipped tilts, flips the image flags and remaps.
+/// Ordinary rebuilds wrap with a velocity jump at `pre_exchange`. On a
+/// pending flip, the drift first accounts for crossings deferred during
+/// list reuse in the old basis. Crossings during that drift get only the
+/// position remap in the new basis. Between rebuilds coordinates remain
+/// continuous for the Verlet displacement check.
 ///
 /// The strain clock is an internal counter, snapshotted from the live cell
 /// on the first launch after `build()`. It is not `LaunchContext::step`.

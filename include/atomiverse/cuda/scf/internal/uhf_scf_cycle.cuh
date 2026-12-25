@@ -34,6 +34,7 @@ namespace cuda {
 namespace scf {
 namespace internal {
 
+class DeltaScf;
 class EigenSolver;
 class DIISMixer;
 class UHFFockDevice;
@@ -65,8 +66,11 @@ class UhfScfCycle {
                 int natm);
     ~UhfScfCycle();
 
-    void build(void* stream, cuda::Frame& frame);
+    void build(void* stream, cuda::Frame& frame,
+               const double* positions_bohr = nullptr);
     void begin(void* stream);
+    DeltaScf* delta = nullptr;
+    void promote(void* stream, int from, int to);
     void step_fock(void* stream, cuda::Frame& frame, int step);
     void step_mix(void* stream, cuda::Frame& frame, int step);
     void step_diagonalize(void* stream, cuda::Frame& frame, int step);

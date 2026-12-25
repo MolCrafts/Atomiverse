@@ -8,7 +8,11 @@ truncate, plus a smooth long-range part that converges in a handful of
 Fourier components. The splitting parameter ``alpha`` [1/Å] sets where the
 boundary between them falls:
 
-``CoulLong``
+``CoulLong(alpha, cutoff, s12=1, s13=1, s14=1)``
+    For pairs one, two or three bonds apart inside the cutoff, the real
+    term subtracts ``(1 - s) * k * qi * qj / r`` using the corresponding
+    weight. The reciprocal term is unchanged.
+
     Real space — ``erfc(alpha·r) q_i q_j / r`` over the neighbor list
     (``cpu::CoulLong``, LAMMPS ``pair_style coul/long``). ``erfc`` is the
     complementary error function: 1 at ``r = 0``, decaying to 0 as

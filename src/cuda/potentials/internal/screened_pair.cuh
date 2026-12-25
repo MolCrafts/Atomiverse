@@ -6,6 +6,7 @@
 ///        tile engine. `Repulsion` selects the LJ form (`tile::typed_lj`).
 ///
 /// A pair whose nearest bond-graph shell (1, 2, 3) has weights ≠ (1, 1)
+/// (or any weights when the ordinary LJ interaction is switched)
 /// leaves the tiles and is evaluated here, with minimum image, as LAMMPS
 /// `PairLJCutCoulLong::compute` / `PairLJClass2CoulLong::compute` do with a
 /// kspace partner (`src/KSPACE/pair_lj_cut_coul_long.cpp`,
@@ -47,14 +48,14 @@ struct ScreenedException {
     force_t lj_scale, coul_scale;
 };
 
-template <bool Energy, bool Virial, class Repulsion>
+template <bool Energy, bool Virial, class Repulsion, class Coeff>
 __global__ void
 screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
                     const pos_t* y, const pos_t* z, const force_t* q,
-                    const tile::TypedPairCoeff* table, Box box_arg,
-                    force_t alpha, force_t qqrd2e, force_t coul_cut2,
-                    fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault,
-                    acc_t* partial, int partial_stride, int partial_offset) {
+                    const Coeff* table, Box box_arg, force_t alpha,
+                    force_t qqrd2e, force_t coul_cut2, fixed_t* fx, fixed_t* fy,
+                    fixed_t* fz, ForceFault* fault, acc_t* partial,
+                    int partial_stride, int partial_offset) {
     const BoxGeometry<force_t> box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t e = 0, v[6] = {};
@@ -66,22 +67,47 @@ screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
         box.min_image(dx, dy, dz);
         const force_t r2 = dx * dx + dy * dy + dz * dz;
         if (r2 > 0) {
-            const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2), ar = alpha / inv;
             force_t fr = 0, en = 0;
-            if (t.lj_scale != 0) {
-                const tile::Contribution lj =
-                    tile::typed_lj<Repulsion>(table + t.ab, r2, t.lj_scale);
-                fr = lj.fpair;
-                en = lj.energy;
-            }
-            if (r2 < coul_cut2) {
-                const force_t qq = qqrd2e * q[i] * q[j] * inv;
-                const force_t screened = t.coul_scale - erf(ar);
-                fr += qq
-                      * (screened
-                         + force_t(1.1283791670955126) * ar * exp(-ar * ar))
-                      * inv2;
-                en += qq * screened;
+            if constexpr (requires {
+                              Repulsion::screened(r2, alpha, t.lj_scale,
+                                                  table[t.ab]);
+                          }) {
+                // Even scale zero must subtract the bare attraction supplied
+                // by the dispersion mesh. No electrostatic term in this style.
+                if (r2 < coul_cut2) {
+                    const auto lj =
+                        Repulsion::screened(r2, alpha, t.lj_scale, table[t.ab]);
+                    fr = lj.fpair;
+                    en = lj.energy;
+                }
+            } else {
+                if (t.lj_scale != 0) {
+                    const tile::Contribution lj =
+                        tile::typed_lj<Repulsion>(table + t.ab, r2, t.lj_scale);
+                    fr = lj.fpair;
+                    en = lj.energy;
+                }
+                if (r2 < coul_cut2) {
+                    if (t.coul_scale == 1) {
+                        // Match the ordinary tile even when erf(alpha*r) rounds to one.
+                        const potentials::CoulKernel coul{qqrd2e, alpha,
+                                                          coul_cut2};
+                        const auto c = coul.raw(r2, q[i], q[j]);
+                        fr += c.fpair;
+                        en += c.energy;
+                    } else {
+                        const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2),
+                                      ar = alpha / inv;
+                        const force_t qq = qqrd2e * q[i] * q[j] * inv;
+                        const force_t screened = t.coul_scale - erf(ar);
+                        fr += qq
+                              * (screened
+                                 + force_t(potentials::CoulKernel::kEwaldF) * ar
+                                       * exp(-ar * ar))
+                              * inv2;
+                        en += qq * screened;
+                    }
+                }
             }
             const force_t f[3] = {fr * dx, fr * dy, fr * dz};
             adds.add(0, fx, i, -f[0], fault);
@@ -138,11 +164,12 @@ class ScreenedExceptions {
     /// @param lj LJ weight by graph distance; index 0 unused.
     /// @param coul Coulomb weight by graph distance; index 0 unused.
     /// @param who Style name for error messages.
+    /// @param list_all Keep even unit-weight bonded pairs unswitched.
     void build(const Frame& f, const std::vector<int>& types, int n_types,
                const double (&lj)[4], const double (&coul)[4],
-               const std::string& who) {
+               const std::string& who, bool list_all) {
         const int n = f.n_atoms();
-        bool any_special = false;
+        bool any_special = list_all;
         for (int d = 1; d <= 3; ++d)
             any_special = any_special || lj[d] != 1.0 || coul[d] != 1.0;
         std::vector<std::vector<int>> graph(n);
@@ -183,7 +210,7 @@ class ScreenedExceptions {
             }
             depth.erase(i);
             for (auto [j, d] : depth) {
-                if (lj[d] == 1.0 && coul[d] == 1.0)
+                if (!list_all && lj[d] == 1.0 && coul[d] == 1.0)
                     continue; // an ordinary pair: stays in the tiles
                 partners.push_back(j);
                 if (i < j)
@@ -221,10 +248,10 @@ class ScreenedExceptions {
     int blocks() const { return blocks_; }
 
     /// @brief Enqueue the pass into the engine's extra partial slots.
-    template <bool Energy, bool Virial, class Repulsion, class Engine>
+    template <bool Energy, bool Virial, class Repulsion, class Engine,
+              class Coeff>
     void launch(const LaunchContext& ctx, const Engine& engine,
-                const tile::TypedPairCoeff* table, double alpha,
-                force_t coul_cut2) const {
+                const Coeff* table, double alpha, force_t coul_cut2) const {
         if (!count_)
             return;
         auto& f = ctx.frame;
@@ -304,7 +331,7 @@ class ScreenedTiles {
     void build(const BuildContext& ctx, const LJTypeTable& table,
                const std::vector<int>& types, const double (&lj)[4],
                const double (&coul)[4], const std::string& who,
-               MakeTerm make_term) {
+               MakeTerm make_term, bool list_all = false) {
         std::vector<tile::TypedPairCoeff> host(table.pairs().size());
         for (std::size_t k = 0; k < host.size(); ++k) {
             const LJPairCoeff& c = table.pairs()[k];
@@ -316,9 +343,10 @@ class ScreenedTiles {
         }
         upload_rows(table_, host);
         // Exceptions: the nearest bond-graph shell (1, 2, 3) of a pair
-        // decides its weights; only shells whose (LJ, Coulomb) weights differ
-        // from (1, 1) leave the tiles.
-        exceptions_.build(ctx.frame, types, table.n_types(), lj, coul, who);
+        // decides its weights; a force switch also distinguishes
+        // unit-weight listed pairs from ordinary pairs.
+        exceptions_.build(ctx.frame, types, table.n_types(), lj, coul, who,
+                          list_all);
         tiles_.build(ctx, make_term(table_), exceptions_.blocks());
         exceptions_.publish(ctx);
     }

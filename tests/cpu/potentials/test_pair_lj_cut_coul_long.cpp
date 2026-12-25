@@ -24,6 +24,7 @@
 
 #include "core/typed_lj_cases.h"
 #include "cpu/potentials/ghost_charge_helpers.h"
+#include "cpu/potentials/special_bonds_helpers.h"
 #include "cpu/potentials/typed_lj_helpers.h"
 
 using namespace ATV;
@@ -162,6 +163,81 @@ TEST(PairLJCutCoulLong, LaunchInitializesSpecialScaleCacheAtZeroListVersion) {
     pair.destroy({context, frame});
 }
 
+TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds) {
+    auto f = pot_test::four_atom_chain();
+    f.box = cpu::Box::cubic(20);
+    const double xyz[][3] = {{0, 0, 0},
+                             {1.25, 0.5, 0.375},
+                             {1.75, 1.625, 1.25},
+                             {2.25, 2.25, 2.125}};
+    const double q[] = {0.7, -0.2, 0.1, -0.6};
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_charge)[i] = q[i];
+        f.span(kAtom_x)[i] = xyz[i][0];
+        f.span(kAtom_y)[i] = xyz[i][1];
+        f.span(kAtom_z)[i] = xyz[i][2];
+    }
+
+    // Only the first row is published. All six pairs lie inside the style cutoff.
+    cpu::md::PairList pairs;
+    pairs.cutoff = 1;
+    pairs.inum = 4;
+    pairs.ilist = {0, 1, 2, 3};
+    pairs.numneigh = {3, 0, 0, 0};
+    pairs.firstneigh = {0, 3, 3, 3};
+    pairs.neighbors = {3, 1, 2};
+    pairs.total_pairs = 3;
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    const double lj[] = {0.25, 0.5, 0.75}, coul[] = {0.875, 0.625, 0.375};
+    cpu::PairLJCutCoulLong pair({{0, 0, 1, 1}}, kAlpha, 8);
+    pair.set_special_bonds(lj[0], lj[1], lj[2], coul[0], coul[1], coul[2])
+        .set_energy_shift(false);
+    pair.build({ctx, f});
+
+    // For the chain's first atom, partner index equals bond distance.
+    double energy = 0, force[4][3]{}, virial[6]{};
+    for (int j = 1; j < 4; ++j) {
+        const auto& [x, y, z] = xyz[j];
+        const double r2 = x * x + y * y + z * z, r = std::sqrt(r2);
+        const double u6 = 1 / (r2 * r2 * r2), qq = q[0] * q[j];
+        const Exact ref = exact(r2, kAlpha);
+        const double correction = (1 - coul[j - 1]) / r;
+        energy += 4 * lj[j - 1] * u6 * (u6 - 1) + qq * (ref.e - correction);
+        const double scalar = 24 * lj[j - 1] * u6 * (2 * u6 - 1) / r2
+                              + qq * (ref.f - correction / r2);
+        for (int d = 0; d < 3; ++d) {
+            force[j][d] = scalar * xyz[j][d];
+            force[0][d] -= force[j][d];
+        }
+        const double tensor[] = {x * x, y * y, z * z, x * y, x * z, y * z};
+        for (int d = 0; d < 6; ++d)
+            virial[d] += scalar * tensor[d];
+    }
+    for (int version = 0; version < 2; ++version) {
+        if (version == 1) {
+            std::swap(pairs.neighbors[0], pairs.neighbors[1]);
+            ++pairs.version;
+        }
+        for (bool stress : {true, false}) {
+            pot_test::zero_forces_energy(f);
+            f.meta.get(kStress).fill(17);
+            pair.launch({ctx, f, 0, 0, true, stress});
+            EXPECT_NEAR(f.meta.get(kEnergy), energy, 1e-13);
+            EXPECT_NEAR(f.meta.get(kEnergyPair), energy, 1e-13);
+            for (int i = 0; i < 4; ++i) {
+                EXPECT_NEAR(f.span(kAtom_fx)[i], force[i][0], 1e-13);
+                EXPECT_NEAR(f.span(kAtom_fy)[i], force[i][1], 1e-13);
+                EXPECT_NEAR(f.span(kAtom_fz)[i], force[i][2], 1e-13);
+            }
+            for (int d = 0; d < 6; ++d)
+                EXPECT_NEAR(f.meta.get(kStress)[d],
+                            17 + (stress ? virial[d] : 0), 1e-13);
+        }
+    }
+    pair.destroy({ctx, f});
+}
+
 // ── Typed per-pair cutoffs (shared with PairLJCut) ────────────────────────
 
 TEST(PairLJCutCoulLong, LaunchInteractsInsideMixedCutoff) {
@@ -287,6 +363,13 @@ cpu::PairLJCutCoulLong switched_coul_long() {
 } // namespace
 
 TEST(PairLJCutCoulLong, SetForceSwitchZeroesForceAndEnergyAtCutoff) {
+    for (double r : {kCut01, kCut01 + 1e-6}) {
+        const auto at =
+            coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
+        EXPECT_EQ(at.energy, 0);
+        EXPECT_EQ(at.fx[1], 0);
+        EXPECT_EQ(at.w[0], 0);
+    }
     const double r = kCut01 - 1e-6;
     const auto got =
         coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
@@ -317,6 +400,61 @@ TEST(PairLJCutCoulLong, SetForceSwitchKeepsForceBelowInnerAndEnergyIntegral) {
     EXPECT_GT(std::abs(mid.fx[1] - lj_force(kEps01, kSig01, kCut01, r)), 1e-6);
 }
 
+TEST(PairLJCutCoulLong, SetForceSwitchUsesResolvedCutoffs) {
+    // Hermite integrals in regressions/forcefield/lj-force-switch/analytic.txt.
+    // The x force in the off-axis record for tag 1 is one third of F.
+    const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 1, 2, 5}};
+    auto run = [&](int type, double r) {
+        return coul_long(pot_test::typed_dimer(0, type, r),
+                         typed_coul_long(rows)
+                             .set_type_coeff({0, 1, 1, 1, 4.5})
+                             .set_energy_shift(type == 0)
+                             .set_force_switch(2));
+    };
+    pot_test::expect_pair(run(0, 1.9375), -0.06111158315465779,
+                          -0.2253103599489765, 1.9375);
+    pot_test::expect_pair(run(0, 2), -0.04844913156157556, -0.181640625, 2);
+    pot_test::expect_pair(run(0, 2.0625), -0.03821845683168106,
+                          -0.1470220674836132, 2.0625);
+    pot_test::expect_pair(run(0, 2.5), -0.004931990878440313,
+                          -0.03034313868079458, 2.5);
+    pot_test::expect_pair(run(1, 2.5), -0.014538158494990106,
+                          -0.03885280424984718, 2.5);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchIgnoresInactiveShortCutoffs) {
+    const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 0, 1, 1}};
+    const auto got = coul_long(pot_test::typed_dimer(0, 0, 2.5),
+                               typed_coul_long(rows).set_force_switch(2));
+    pot_test::expect_pair(got, -0.004931990878440313, -0.03034313868079458,
+                          2.5);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchLeavesOtherTermsIndependent) {
+    // Inactive LJ row with a shorter cutoff than the switch. Compare the
+    // same charged dimer with and without a longer-ranged attraction.
+    const std::vector<LJTypeCoeff> rows{{0, 0, 0, 1, 1}};
+    const double r = 3;
+    auto frame = [=] {
+        return pot_test::typed_dimer(0, 0, r, false, 0.1, -0.1);
+    };
+    const auto plain = coul_long(frame(), typed_coul_long(rows));
+    const auto got =
+        coul_long(frame(), typed_coul_long(rows)
+                               .set_r4_attraction({{0, 0, 1, 1, 4}})
+                               .set_force_switch(2));
+    EXPECT_NEAR(got.energy, plain.energy + r4(1, 1, 4, r), kTol);
+    EXPECT_NEAR(got.fx[1], plain.fx[1] + r4_force(1, 1, 4, r), kTol);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchZeroRestoresEnergyShift) {
+    const double r = 7;
+    pot_test::expect_pair(coul_long(pot_test::typed_dimer(0, 1, r),
+                                    switched_coul_long().set_force_switch(0)),
+                          lj_shifted(kEps01, kSig01, kCut01, r),
+                          lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
 TEST(PairLJCutCoulLong, SetForceSwitchLeavesBondedPairUnswitched) {
     const double r = 7.0;
     pot_test::expect_pair(
@@ -325,15 +463,40 @@ TEST(PairLJCutCoulLong, SetForceSwitchLeavesBondedPairUnswitched) {
         lj(kEps01, kSig01, r), lj_force(kEps01, kSig01, kCut01, r), r);
 }
 
+TEST(PairLJCutCoulLong,
+     SetForceSwitchDistinguishesAdjacentOrdinaryAndListedPairs) {
+    // Only the first of two equal-length interactions is listed.
+    auto f = pot_test::typed_line({0, 0, 0}, {10, 12.5, 15}, false);
+    f.add_bond(0, 1, 0);
+    f.build_special_list();
+    const auto got =
+        coul_long(std::move(f), typed_coul_long({{0, 0, 1, 1, 3}})
+                                    .set_special_bonds(1, 1, 1, 1, 1, 1)
+                                    .set_force_switch(2));
+    const double listed = lj_force(1, 1, 3, 2.5);
+    constexpr double ordinary = -0.03034313868079458;
+    EXPECT_NEAR(got.energy, lj(1, 1, 2.5) - 0.004931990878440313, kTol);
+    EXPECT_NEAR(got.fx[0], -listed, kTol);
+    EXPECT_NEAR(got.fx[1], listed - ordinary, kTol);
+    EXPECT_NEAR(got.fx[2], ordinary, kTol);
+    EXPECT_NEAR(got.w[0], 2.5 * (listed + ordinary), kTol);
+}
+
 TEST(PairLJCutCoulLong, SetForceSwitchRejectsNegativeRadius) {
     cpu::PairLJCutCoulLong pair{diagonal_rows(), kAlpha, kCutoff};
     EXPECT_THROW(pair.set_force_switch(-1.0), std::invalid_argument);
+    EXPECT_THROW(pair.set_force_switch(INFINITY), std::invalid_argument);
     EXPECT_THROW(pair.set_force_switch(std::nan("")), std::invalid_argument);
 }
 
 TEST(PairLJCutCoulLong, BuildRejectsForceSwitchWithTailOrPastCutoff) {
     EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 1, 4.0),
                            switched_coul_long().set_tail_correction(true)),
+                 std::invalid_argument);
+    EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 1, 4.0),
+                           typed_coul_long(diagonal_rows())
+                               .set_tail_correction(true)
+                               .set_force_switch(kSwitchInner)),
                  std::invalid_argument);
     // kCut0 = 6 is the smallest active cutoff.
     EXPECT_THROW(

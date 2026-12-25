@@ -1,0 +1,164 @@
+/// @file cuda/minimize/fire.cu
+/// @brief Bitzek et al., PRL 97, 170201 (2006), with the CPU FIRE cold start.
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/minimize/fire.cuh"
+
+namespace ATV::cuda::minimizer {
+namespace internal {
+struct FireState {
+    mixed_t dt, alpha;
+    BigInt positive = 0;
+    mixed_t retain = 0, scale = 0;
+    acc_t dots[3]{};
+};
+} // namespace internal
+
+namespace {
+using internal::FireState;
+
+__global__ void fire_dots(Frame::Atoms a, const mixed_t* velocity,
+                          FireState* state, const int* fixed, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    ::cuda::std::array<acc_t, 3> dots{};
+    // Reaction forces stay on the frame but contribute zero to the mix.
+    if (i < n && (!fixed || !fixed[i])) {
+        const acc_t f[] = {decode_force<acc_t>(a.fx[i]),
+                           decode_force<acc_t>(a.fy[i]),
+                           decode_force<acc_t>(a.fz[i])};
+#pragma unroll
+        for (int c = 0; c < 3; ++c) {
+            const acc_t v = velocity[c * n + i];
+            dots[0] += f[c] * v;
+            dots[1] += v * v;
+            dots[2] += f[c] * f[c];
+        }
+    }
+    using Reduce = cub::BlockReduce<decltype(dots), kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage scratch;
+    const auto sum = Reduce(scratch).Reduce(dots, SumComponents<acc_t, 3>{});
+    if (threadIdx.x == 0) {
+#pragma unroll
+        for (int c = 0; c < 3; ++c)
+            atomicAdd(&state->dots[c], sum[c]);
+    }
+}
+
+__global__ void adapt(FireState* state, int n_min, mixed_t dt_max, mixed_t inc,
+                      mixed_t dec, mixed_t alpha0, mixed_t decay) {
+    auto& s = *state;
+    const auto [power, speed2, force2] = s.dots;
+    // This single thread owns the sums between successive reductions.
+    s.dots[0] = s.dots[1] = s.dots[2] = 0;
+    const acc_t speed = sqrt(speed2);
+    constexpr acc_t eps = 1e-30;
+    s.retain = 1;
+    s.scale = 0;
+    if (power > 0 && speed > eps) {
+        // Mix with this move's alpha, then kick with the updated timestep.
+        const acc_t force = sqrt(force2);
+        if (force > eps) {
+            s.retain = 1 - s.alpha;
+            s.scale = s.alpha * speed / force;
+        }
+        if (++s.positive > n_min) {
+            s.dt = fmin(s.dt * inc, dt_max);
+            s.alpha *= decay;
+        }
+    } else {
+        s.positive = 0;
+        s.alpha = alpha0;
+        if (speed > eps) {
+            s.retain = 0;
+            s.dt *= dec;
+        }
+    }
+}
+
+__global__ void fire_step(Frame::Atoms a, ForceFault* fault, BigInt step,
+                          Box box, mixed_t* velocity, mixed_t* previous,
+                          const FireState* state, mixed_t cap, const int* fixed,
+                          int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n || (fixed && fixed[i]) || !forces_consumable(fault, a.tag, step))
+        return;
+    mixed_t pos[] = {load_position(a.x, a.x_corr, i),
+                     load_position(a.y, a.y_corr, i),
+                     load_position(a.z, a.z_corr, i)};
+    const mixed_t f[] = {decode_force<mixed_t>(a.fx[i]),
+                         decode_force<mixed_t>(a.fy[i]),
+                         decode_force<mixed_t>(a.fz[i])};
+    mixed_t dx[3], norm2 = 0;
+#pragma unroll
+    for (int c = 0; c < 3; ++c) {
+        const int j = c * n + i;
+        previous[j] = pos[c];
+        mixed_t v = state->retain * velocity[j] + state->scale * f[c];
+        v += state->dt * f[c];
+        velocity[j] = v;
+        dx[c] = state->dt * v;
+        norm2 += dx[c] * dx[c];
+    }
+    const mixed_t length = sqrt(norm2);
+    const mixed_t scale = cap > 0 && length > cap ? cap / length : mixed_t(1);
+#pragma unroll
+    for (int c = 0; c < 3; ++c)
+        pos[c] += scale * dx[c];
+    box.current().wrap_position(pos[0], pos[1], pos[2],
+                                a.image ? a.image + 3 * i : nullptr);
+    store_position(a.x, a.x_corr, i, pos[0]);
+    store_position(a.y, a.y_corr, i, pos[1]);
+    store_position(a.z, a.z_corr, i, pos[2]);
+}
+} // namespace
+
+void FIRE::build(const BuildContext& ctx) {
+    const int n = ctx.frame.n_atoms();
+    const auto bytes = 3ULL * n * sizeof(mixed_t);
+    step_ = 0;
+    history_.clear();
+    history_.reserve(2);
+    ATV_CUDA_CHECK(device_malloc(&velocity_, bytes));
+    ATV_CUDA_CHECK(device_malloc(&previous_, bytes));
+    ATV_CUDA_CHECK(device_malloc(&state_, sizeof(FireState)));
+    ATV_CUDA_CHECK(cudaMemset(velocity_, 0, bytes));
+    const FireState initial{.dt = mixed_t(dt0), .alpha = mixed_t(alpha0)};
+    ATV_CUDA_CHECK(
+        cudaMemcpy(state_, &initial, sizeof(initial), cudaMemcpyHostToDevice));
+    conv_.build(n);
+}
+
+void FIRE::launch(const LaunchContext& ctx) {
+    if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
+        conv_.measure(ctx, previous_, step_, history_);
+        // ConvCheck uses an empty history to identify the first sample.
+        history_.resize(1);
+        return;
+    }
+    if (!ctx.at(ATV::minimizer::Phase::search_direction))
+        return;
+    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    const auto& frame = ctx.frame;
+    const int n = frame.n_atoms();
+    const int grid = grid_size(n);
+    fire_dots<<<grid, kDefaultBlock, 0, stream>>>(
+        frame.atoms, velocity_, state_, ctx.runtime.opt.fixed, n);
+    adapt<<<1, 1, 0, stream>>>(state_, n_min, dt_max, f_inc, f_dec, alpha0,
+                               f_alpha);
+    fire_step<<<grid, kDefaultBlock, 0, stream>>>(
+        frame.atoms, frame.force_fault, ctx.step, ctx.runtime.host_box,
+        velocity_, previous_, state_, max_step, ctx.runtime.opt.fixed, n);
+    ++step_;
+}
+
+void FIRE::destroy(const DestroyContext&) {
+    cudaFree(velocity_);
+    cudaFree(previous_);
+    cudaFree(state_);
+    velocity_ = previous_ = nullptr;
+    state_ = nullptr;
+    conv_.destroy();
+}
+} // namespace ATV::cuda::minimizer

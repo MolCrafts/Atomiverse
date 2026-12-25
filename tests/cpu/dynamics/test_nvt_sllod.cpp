@@ -205,6 +205,11 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
                 }
             }
             flipped_step = static_cast<int>(step);
+        } else {
+            // Wrap ordinary crossings before testing the pure basis change.
+            launch(sllod, ctx, f, md::Phase::pre_exchange, step);
+            EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+            EXPECT_EQ(f.span(kAtom_image)(3, 1), -1);
         }
         launch(sllod, ctx, f, md::Phase::final_integrate, step);
         launch(sllod, ctx, f, md::Phase::end_of_step, step);
@@ -214,4 +219,80 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
     // Later steps continue the linear tilt shifted by one box length.
     EXPECT_NEAR(f.box.cell()(0, 1), 4.8 + 0.09 * 4 - 10.0, 1e-12);
     EXPECT_FALSE(ctx.md.reneighbor_requested);
+}
+
+TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing) {
+    for (int count : {1, kN}) {
+        auto f = small_input(Mat3::diagonal(10., 9., 8.));
+        f.set_nlocal(count);
+        cpu::Context ctx;
+        ctx.md.n_dof_global = md::degrees_of_freedom(count);
+        cpu::md::NvtSllod bath(1., 10., 1., .25, md::kFlowXY);
+        bath.build({ctx, f});
+        launch(bath, ctx, f, md::Phase::initial_integrate, 0);
+        // One atom has no thermostat. Otherwise infer its scale from vy.
+        const double scale = count == 1 ? 1. : f.span(kAtom_vy)[0] / .12;
+        const double vx = .25 * 8.95 + scale * .01 - .5 * .25 * .12;
+        EXPECT_NEAR(f.span(kAtom_vx)[0], vx, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_x)[0], .5 + vx, 1e-12);
+        launch(bath, ctx, f, md::Phase::pre_exchange, 0);
+        EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+        EXPECT_NEAR(f.span(kAtom_vx)[0], vx - .25 * 9., 1e-12);
+    }
+}
+
+TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump) {
+    Mat3 cell = Mat3::diagonal(10., 9., 8.);
+    cell(0, 1) = 4.95;
+    auto f = small_input(cell);
+    cpu::Context ctx;
+    cpu::md::NvtSllod bath(1., 10., 1., .01, md::kFlowXY);
+    bath.build({ctx, f});
+    launch(bath, ctx, f, md::Phase::end_of_step, 0);
+    ASSERT_TRUE(ctx.md.reneighbor_requested);
+    f.span(kAtom_y)[0] = 9.1;
+    const double vx = f.span(kAtom_vx)[0];
+    launch(bath, ctx, f, md::Phase::pre_exchange, 1);
+    EXPECT_NEAR(f.span(kAtom_y)[0], .1, 1e-12);
+    EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], vx);
+}
+
+TEST(NvtSllod, LaunchCorrectsOnlyCrossingsOutstandingBeforeFlipDrift) {
+    for (int sign : {-1, 1}) {
+        for (bool prior : {true, false}) {
+            auto cell = Mat3::diagonal(10., 9., 8.);
+            cell(0, 1) = sign * 4.95;
+            auto f = small_input(cell);
+            f.set_nlocal(1);
+            f.span(kAtom_x)[0] = 3. + sign * 5.;
+            f.span(kAtom_image)(0, 1) = 2;
+            cpu::Context ctx;
+            ctx.md.n_dof_global = 0;
+            const double rate = sign * .01;
+            cpu::md::NvtSllod bath(1., 10., 1., rate, md::kFlowXY);
+            bath.build({ctx, f});
+            launch(bath, ctx, f, md::Phase::end_of_step, 0);
+            ASSERT_TRUE(ctx.md.reneighbor_requested);
+            // Compare the same half-kick with a prior or a fresh crossing.
+            const double y = prior ? 9.05 : 8.95;
+            f.span(kAtom_y)[0] = y;
+            const double vx = .01 + rate * y - .5 * rate * .12;
+            launch(bath, ctx, f, md::Phase::initial_integrate, 1);
+            EXPECT_EQ(f.span(kAtom_image)(0, 1), 2 + prior);
+            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.),
+                        1e-12);
+            const double c = vx - rate * (y + .12);
+            const double wrapped =
+                f.span(kAtom_vx)[0] - rate * f.span(kAtom_y)[0];
+            EXPECT_NEAR(.5 * (wrapped * wrapped + .12 * .12),
+                        .5 * (c * c + .12 * .12), 1e-14);
+            launch(bath, ctx, f, md::Phase::pre_exchange, 1);
+            EXPECT_EQ(f.span(kAtom_image)(0, 1), 3);
+            EXPECT_EQ(f.span(kAtom_image)(0, 0), sign * 3);
+            EXPECT_NEAR(f.span(kAtom_vx)[0], vx - (prior ? 9 * rate : 0.),
+                        1e-12);
+            EXPECT_NEAR(f.span(kAtom_x)[0], 3. + vx - sign * .04, 1e-12);
+        }
+    }
 }

@@ -12,10 +12,12 @@ flag. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
-| Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear; Fletcher–Reeves not shipped |
-| FIRE | ✓ | ○ | |
-| Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |
+| Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear CG default |
+| Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` |
+| FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
+| Steepest descent | ✓ | ✓ | Mass-weighted, fixed-step C++ optimizer. CPU also accepts a per-atom displacement bound. Analytic steps and OpenMM forces in `regressions/minimizer/sd/`. |
 | Cartesian coordinates | ✓ | ✓ | |
+| Fixed Cartesian atoms | ✓ | ✓ | Single-rank `atoms.fixed` with fixed-cell CG, L-BFGS, FIRE and steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
 | Internal / redundant internals | ○ | ○ | |
 | Variable-cell (iso / aniso) | ✓ | ○ | + joint atom+cell; cell geometry must be supported by the evaluator |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |
@@ -34,6 +36,7 @@ triclinic cell updates require an evaluator with triclinic support.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
+| Replica storage and expansion | ✓ | ✓ | Linear and identity bands preserve global tags, stop collectively and collapse to one image. CUDA replay supports harmonic bonds and graph-capturable band operations only. Analytic case in `regressions/path/replica-storage/` |
 | CI-NEB | ✓ | ○ | |
 | Dimer | ✓ | ○ | |
 | Growing string | ✓ | ○ | |

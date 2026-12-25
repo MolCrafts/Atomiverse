@@ -28,19 +28,30 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/cg.h"
+#include "atomiverse/cpu/minimize/fire.h"
+#include "atomiverse/cpu/minimize/lbfgs.h"
+#include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/optimizer.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
 #include "atomiverse/cuda/record/thermo.cuh"
@@ -516,3 +527,92 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter) {
     }
 }
 #endif
+
+TEST(Minimize, RunProjectsFixedAtomsLikeCpu) {
+    for (bool all_fixed : {false, true}) {
+        cpu::Frame host(2);
+        host.box = cpu::Box::cubic(16);
+        host.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core,
+                                             0, kColNone, kDynamicFieldId});
+        for (int i = 0; i < 2; ++i) {
+            host.span(kAtom_tag)[i] = i + 1;
+            host.span(kAtom_mass)[i] = 12;
+            host.span(kAtom_type)[i] = 0;
+            host.span(kAtom_x)[i] = i == 0 ? 17 : 3;
+            host.span(kAtom_image)(i, 0) = 7;
+            host.span(minimizer::kAtomFixed)[i] = i == 0 || all_fixed;
+        }
+        host.clear_tag_index();
+        host.rebuild_tag_index(0, 2);
+        host.add_bond(1, 2, 0);
+        host.build_special_list();
+        auto compare = [&](auto&& ref_opt, auto&& gpu_opt, int budget) {
+            SCOPED_TRACE(gpu_opt.name());
+            SCOPED_TRACE(all_fixed);
+            auto reference = host;
+            auto device = host;
+            cpu::minimizer::Minimize cpu_min;
+            cpu_min.set_optimizer_ref(ref_opt);
+            cpu_min.set_evaluator(cpu::BondHarmonic{{0.5}, {1}});
+            cpu_min.build();
+            cpu_min.run(reference, budget);
+
+            cuda::minimizer::Minimize gpu_min;
+            gpu_min.set_optimizer_ref(gpu_opt);
+            gpu_min.set_evaluator(cuda::BondHarmonic{{0.5}, {1}});
+            gpu_min.build();
+            gpu_min.run(device, budget);
+
+            constexpr double tol = atv_test::tolerance<cuda::pos_t>(1e-11, 4);
+            ASSERT_FALSE(ref_opt.trace().empty());
+            const auto& ref = ref_opt.trace().back();
+            EXPECT_NEAR(gpu_opt.max_force(), ref.max_force, tol);
+            if constexpr (requires { gpu_opt.trace(); }) {
+                ASSERT_EQ(ref_opt.trace().size(), 1u);
+                ASSERT_EQ(gpu_opt.trace().size(), 1u);
+                const auto& got = gpu_opt.trace().front();
+                EXPECT_NEAR(got.max_force, ref.max_force, tol);
+                EXPECT_NEAR(got.rms_force, ref.rms_force, tol);
+                // SD updates in place and publishes no displacement sample.
+                using Method = std::remove_cvref_t<decltype(gpu_opt)>;
+                if constexpr (std::is_same_v<
+                                  Method, cuda::minimizer::SteepestDescent>) {
+                    EXPECT_EQ(got.rms_displacement, 0);
+                    EXPECT_EQ(got.max_displacement, 0);
+                } else {
+                    EXPECT_NEAR(got.rms_displacement, ref.rms_displacement,
+                                tol);
+                    EXPECT_NEAR(got.max_displacement, ref.max_displacement,
+                                tol);
+                }
+            }
+            EXPECT_NEAR(device.meta.get(kEnergy), reference.meta.get(kEnergy),
+                        tol);
+            EXPECT_GT(device.span(kAtom_fx)[0], 0);
+            for (int i = 0; i < 2; ++i) {
+                if (i == 0 || all_fixed)
+                    EXPECT_EQ(device.span(kAtom_x)[i], host.span(kAtom_x)[i]);
+                else
+                    EXPECT_NEAR(device.span(kAtom_x)[i],
+                                reference.span(kAtom_x)[i], tol);
+                EXPECT_EQ(device.span(kAtom_image)(i, 0), 7);
+                EXPECT_NEAR(device.span(kAtom_fx)[i],
+                            reference.span(kAtom_fx)[i], tol);
+            }
+        };
+        cpu::minimizer::CG cg(0.125);
+        cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+        compare(cg, cuda::minimizer::CG{0.125}, 1);
+        // Fresh CG has beta zero. SD scales the force by alpha / mass.
+        compare(cg, cuda::minimizer::SteepestDescent{1.5}, 1);
+        cpu::minimizer::LBFGS lbfgs(5, 0.0625);
+        lbfgs.line_search(cpu::minimizer::LineSearchMode::Fixed);
+        compare(lbfgs, cuda::minimizer::LBFGS{5, 0.0625}, 1);
+        // The second move also detects an anchor in the FIRE mixing norm.
+        cpu::minimizer::FIRE fire;
+        cuda::minimizer::FIRE gpu_fire;
+        fire.dt0 = gpu_fire.dt0 = 0.25;
+        fire.alpha0 = gpu_fire.alpha0 = 0.5;
+        compare(fire, gpu_fire, 2);
+    }
+}

@@ -97,4 +97,19 @@ TEST(KUHF, ForcesThrowsNamingTheMissingKernel) {
     }
 }
 
+TEST(KUHF, RunRejectsWrongMeshTotalWithoutWritingFrame) {
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    frame.box = cpu::Box::cubic(2.0);
+    frame.meta.get(kEnergy) = 11;
+    frame.meta.get(kEnergyElectronic) = 12;
+    cpu::scf::KUHF kuhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 1, 0};
+    EXPECT_THROW(kuhf.run(frame), std::runtime_error);
+    EXPECT_EQ(frame.meta.get(kEnergy), 11);
+    EXPECT_EQ(frame.meta.get(kEnergyElectronic), 12);
+    EXPECT_EQ(kuhf.iterations(), 0);
+}
+
 #endif // ATV_HAS_HF

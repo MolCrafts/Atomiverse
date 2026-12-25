@@ -1,0 +1,34 @@
+units lj
+atom_style atomic
+boundary p p p
+region domain prism 0 10 0 9 0 8 {xy} 0 0 units box
+create_box 1 domain
+create_atoms 1 single {x} {y} 3 units box
+create_atoms 1 single 4.3 .95 3.55 units box
+create_atoms 1 single 3.12 1.27 3.21 units box
+mass 1 1
+set atom 2 image 0 1 0
+set atom 1 vx {vx1} vy .6 vz -.23
+set atom 2 vx {vx2} vy -.31 vz .11
+set atom 3 vx {vx3} vy .27 vz .18
+pair_style lj/cut 2.5
+pair_coeff 1 1 1 1
+pair_modify shift {shift} tail no
+neighbor .3 bin
+neigh_modify every 1 delay 0 check {check}
+timestep {dt}
+fix flow all deform 1 xy erate {rate} remap v flip yes units box
+fix bath all nvt/sllod temp 1 1 .1 tchain {length} tloop 1 psllod no
+compute peculiar all temp/deform
+compute pv all pressure NULL virial
+compute lab all temp
+compute total all pressure lab
+variable cx atom vx-({rate})*y
+compute images all property/atom iy
+variable ux atom vx+({rate})*9*c_images
+dump atoms all custom 1 {dump} id ix iy iz x y z vx vy vz fx fy fz xu yu zu v_cx v_ux
+dump_modify atoms sort id format float %.17g
+thermo 1
+thermo_style custom step xlo ylo zlo xhi yhi zhi xy xz yz pe ke etotal c_peculiar c_pv[*] c_total[*] {chain}
+thermo_modify norm no format float %.17g
+run 7

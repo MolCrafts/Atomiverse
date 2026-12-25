@@ -1,0 +1,7 @@
+special_bonds lj {weights}
+bond_style zero
+bond_coeff 1
+{bonds}
+pair_style lepton {rc}
+pair_coeff * * "0*r"
+pair_coeff 1 1 "-A/r^4-4*A*r/rc^5+5*A/rc^4;A={strength}*{sigma}^4;rc={rc}"

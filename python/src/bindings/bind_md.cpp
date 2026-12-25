@@ -17,10 +17,14 @@
 /// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
 /// real C++ components on each setter and records the mirror entry.
 
+#include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
+#include "deform_setter.h"
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "radial_setters.h"
 #include "respa_schedule.h"
 
 #include <nanobind/stl/array.h>
@@ -46,6 +50,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
+#include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
@@ -125,6 +130,7 @@ struct MdHandle {
     std::vector<TagInt> import_tags;      ///< molpy row order, by tag
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
 
+    python::SoftTerms soft_terms;
     cpu::md::MD driver;
     std::vector<MDComponentEntry> mirror;
 
@@ -151,9 +157,11 @@ struct MdHandle {
 
     // Borrow a live component/node; nanobind keeps its Python owner alive.
     template <typename Evaluator>
-    void set_local_evaluator(Evaluator& evaluator, const char* name) {
+    void set_local_evaluator(Evaluator& evaluator, const char* name,
+                             bool coulomb = false) {
         require_configurable_("set_evaluator");
         driver.set_evaluator_ref(evaluator);
+        unmirrored_coulomb_ |= coulomb;
         unmirrored_.push_back(name);
     }
 
@@ -178,6 +186,13 @@ struct MdHandle {
         require_configurable_("set_respa");
         driver.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
         unmirrored_.push_back("respa");
+    }
+
+    void set_deform(const std::string& mode, double rate, double dt, int axis) {
+        require_configurable_("set_deform");
+        ATV::python::register_deform<cpu::md::Deform>(driver, mode, rate, dt,
+                                                      axis);
+        unmirrored_.push_back("deform");
     }
 
     void set_nvt_sllod_(cpu::md::NvtSllod integrator) {
@@ -351,6 +366,7 @@ struct MdHandle {
     }
 
     void run(nb::object frame_obj, std::int64_t n_steps) {
+        python::SoftRun soft_run(soft_terms);
         const cpu::task::LauncherGate gate;
         if (!gate.active()) {
             run_local_(frame_obj, n_steps);
@@ -358,6 +374,7 @@ struct MdHandle {
             // integrator, chargeless frame, ...) left no compiled plan behind,
             // so the caller must still be able to finish configuring.
             ran_ = true;
+            soft_run.success = true;
             return;
         }
 #ifdef ATV_HAS_MPI
@@ -1215,6 +1232,8 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("comp"),
             "NVT SLLOD. Not mirrored into the MPI task payload.")
+        .def("set_deform", &MdHandle::set_deform, nb::arg("mode"),
+             nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
         .def(
             "set_barostat",
             [](MdHandle& self, const cpu::task::BerendsenBarostatParams& p) {
@@ -1314,6 +1333,11 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
+        md, [](MdHandle& self, auto& pair, bool coulomb) {
+            self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
+                                     coulomb);
+        });
     bind_evaluator_setters(
         md,
         // set_evaluator_pw — the MD reading of the same component.

@@ -51,11 +51,9 @@ so parallel machinery is **ported from LAMMPS, not independently derived**.
 
 ## Build & test
 
-Git hooks are molcrafts-ci's `molci-commit` / `molci-push`, pinned at `CI_REF`
-in `.pre-commit-config.yaml`; install them once per clone with
-`molci doctor --install-hooks` (a bare `prek install` drops the pre-push ref
-capture molci needs). CI
-(`.github/workflows/test.yml`) checks CPU units and Python distributions.
+Install the git hooks once per clone with `uvx pre-commit install`. A commit checks
+its own files; a push runs the checks of `.github/ci.toml` that it affects, through
+`tools/check.py`; `master` runs all of them on every platform.
 Beyond that, build and test with the recipes below against a local MolPy
 checkout; CUDA and MPI run on the GH200 node.
 
@@ -89,8 +87,8 @@ bash -lc '
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`
-  wheel together. CI checks molpy out at `MOLPY_REF` from
-  `.github/partners.env`.
+  wheel together. CI checks molpy out at `MOLPY_COMMIT` from
+  `.github/ci.toml`.
 - Source transport into a reused build tree must invalidate changed files;
   do not preserve older timestamps over newer compiled objects. After class
   layout changes, rebuild every consuming translation unit, including tests
@@ -566,7 +564,8 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   OpenMM mixed strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
   `pos_t` coordinates (+ FP32 correction column in mixed mode), `mixed_t`
   integration state, `geom_t` cell (FP64), `acc_t` reductions (FP64),
-  `fixed_t` 64-bit fixed-point forces. Integrators reconstruct/split
+  `fixed_t` fixed-point forces (a 64-bit coarse sum plus a 64-bit residual in
+  double mode, the coarse sum alone otherwise). Integrators reconstruct/split
   coordinates (`precision.cuh`) and refuse a faulted force (`ForceFault`;
   `cuda::to_cpu` reports tag and step). Every per-atom move (sort, migration,
   snapshot, transfer) carries correction and velocity columns untruncated.

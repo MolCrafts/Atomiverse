@@ -31,19 +31,24 @@ sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         const fixed_t* __restrict__ fz, const mixed_t* __restrict__ mass,
         ImageInt* __restrict__ image, ForceFault* fault,
         const std::int64_t* __restrict__ tag, long long step, cuda::Box box,
-        mixed_t alpha, mixed_t ftm2v, int n) {
+        mixed_t alpha, mixed_t ftm2v, const int* __restrict__ fixed, int n) {
     if (!forces_consumable(fault, tag, step))
         return;
     box = box.current();
 
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || (fixed && fixed[i]))
         return;
 
+    // Divide by the original tick scale as in CG. A rounded reciprocal
+    // shifts the exact unit-force overshoot by one FP64 ulp.
     const mixed_t scale = alpha * ftm2v / mass[i];
-    mixed_t px = load_position(x, xc, i) + scale * decode_force<mixed_t>(fx[i]);
-    mixed_t py = load_position(y, yc, i) + scale * decode_force<mixed_t>(fy[i]);
-    mixed_t pz = load_position(z, zc, i) + scale * decode_force<mixed_t>(fz[i]);
+    mixed_t px =
+        load_position(x, xc, i) + scale * decode_force<mixed_t, true>(fx[i]);
+    mixed_t py =
+        load_position(y, yc, i) + scale * decode_force<mixed_t, true>(fy[i]);
+    mixed_t pz =
+        load_position(z, zc, i) + scale * decode_force<mixed_t, true>(fz[i]);
     // PBC wrap by whole lattice vectors, counted into the image flags as in
     // the MD integrators (r + H·image follows the relaxation).
     box.wrap_position(px, py, pz, image ? image + 3 * i : nullptr);
@@ -82,7 +87,7 @@ void SteepestDescent::launch(const LaunchContext& ctx) {
         a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.mass,
         a.image, frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
         mixed_t(alpha_), mixed_t(ctx.runtime.units.velocity_impulse.scale()),
-        n);
+        ctx.runtime.opt.fixed, n);
     ++step_;
 }
 

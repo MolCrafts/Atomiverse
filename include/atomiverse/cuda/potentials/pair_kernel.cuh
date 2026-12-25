@@ -23,14 +23,73 @@
 
 #include <cstddef>
 
+#include "atomiverse/core/dpd.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cuda/device/warp.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV::cuda::tile {
 
 using Contribution = potentials::PairContribution<force_t>;
+
+/// Stable metadata follows the neighbor rebuild. Velocity follows the
+/// integrator and must be read even when the packed list survives a step.
+struct Dpd {
+    struct Param {
+        long long tag;
+        int type;
+    };
+    struct Site {
+        Param id;
+        mixed_t x, y, z;
+    };
+    struct Result {
+        force_t fpair, energy, fvirial;
+    };
+
+    const std::int64_t* tags;
+    const int* types;
+    const double* amplitudes;
+    std::size_t width;
+    double cutoff, gamma, sigma, inv_sqrt_dt;
+    std::uint64_t seed, origin;
+    const mixed_t *vx, *vy, *vz;
+    const long long* device_step;
+    long long step;
+
+    __device__ Param param(int i) const {
+        return {tags[i], types ? types[i] : 0};
+    }
+    __device__ Site live(Param id, int i) const {
+        return i >= 0 ? Site{id, vx[i], vy[i], vz[i]} : Site{};
+    }
+    __device__ static Site shfl(Site p, int lane) {
+        return {{warp::shuffle_converged(p.id.tag, lane),
+                 warp::shuffle_converged(p.id.type, lane)},
+                warp::shuffle_converged(p.x, lane),
+                warp::shuffle_converged(p.y, lane),
+                warp::shuffle_converged(p.z, lane)};
+    }
+    __device__ Result pair(force_t r2, Site i, Site j, force_t dx, force_t dy,
+                           force_t dz) const {
+        const potentials::internal::DpdPair law{
+            r2, cutoff, amplitudes[i.id.type * width + j.id.type]};
+        if (law.weight == 0)
+            return {};
+        double force = law.conservative;
+        if (gamma != 0) {
+            const double dot =
+                dx * (j.x - i.x) + dy * (j.y - i.y) + dz * (j.z - i.z);
+            const double theta = potentials::internal::dpd_gaussian(
+                seed, origin + current_step(device_step, step), i.id.tag,
+                j.id.tag);
+            force = law.force(dot, gamma, sigma, inv_sqrt_dt, theta);
+        }
+        return {force_t(force), force_t(law.energy), force_t(law.conservative)};
+    }
+};
 
 /// @brief Radial derivatives of one pair energy U(r) for the curvature
 ///        (configurational-temperature) walk: `d1` = U′ [eV/Å], `d2` = U″
@@ -91,6 +150,18 @@ struct LJ {
     __device__ static Param shfl(Param p, int) { return p; }
     __device__ Contribution pair(force_t r2, Param, Param) const {
         return kernel.raw(r2, force_t(0), force_t(0));
+    }
+};
+
+/// @brief Single-type shifted Yukawa, Buckingham or Morse law.
+template <class Law>
+struct Radial {
+    Law kernel;
+    using Param = LJ::Param;
+    __device__ Param param(int) const { return {}; }
+    __device__ static Param shfl(Param p, int) { return p; }
+    __device__ Contribution pair(force_t r2, Param, Param) const {
+        return kernel.raw(r2);
     }
 };
 
@@ -170,7 +241,8 @@ struct Coulomb {
     /// @brief Derivatives of q_i q_j k_e erfc(αr)/r (`cpu::CoulLong::
     ///        add_curvature`): with c = 2α/√π and e = exp(−α²r²),
     ///        ∇²U = 2α²c·e and its radial derivative −4α⁴c·r·e.
-    __device__ RadialCurvature curvature(force_t r2, Param a, Param b) const {
+    __device__ RadialCurvature curvature(force_t r2, Param a, Param b,
+                                         force_t excluded = 0) const {
         if (masked && !(r2 < force_t(kernel.cutoff_sq)))
             return {0, 0, 0, 0};
         const force_t alpha = force_t(kernel.alpha);
@@ -178,7 +250,7 @@ struct Coulomb {
         const force_t qq = force_t(kernel.qqr2e) * a.q * b.q;
         const force_t r = sqrt(r2), inv_r = force_t(1) / r;
         const force_t e = exp(-alpha * alpha * r2);
-        const force_t erfc_r = erfc(alpha * r);
+        const force_t erfc_r = erfc(alpha * r) - excluded;
         const force_t ce = c * e;
         const force_t g1 = -erfc_r * inv_r * inv_r - ce * inv_r;
         const force_t g2 = force_t(2) * erfc_r * inv_r * inv_r * inv_r
@@ -251,6 +323,37 @@ struct TypedBorn {
                            - force_t(720) * D * inv_r8 * inv_r2 * inv_r;
         return {d1, d2, d2 + force_t(2) * d1 * inv_r,
                 d3 + force_t(2) * d2 * inv_r - force_t(2) * d1 * inv_r2};
+    }
+};
+
+/// @brief Beutler LJ with a hard-cutoff energy shift.
+struct LJSoft {
+    potentials::internal::BeutlerKernel law{1, 0, 1};
+    force_t sigma6, eps4, shift;
+    using Param = LJ::Param;
+    __device__ Param param(int) const { return {}; }
+    __device__ static Param shfl(Param p, int) { return p; }
+    __device__ potentials::internal::SoftContribution<force_t>
+    pair(force_t r2, Param, Param) const {
+        return law.lj(r2, sigma6, eps4, shift);
+    }
+};
+
+/// @brief Beutler Coulomb in the run's units, including dielectric.
+struct CoulSoft {
+    potentials::internal::BeutlerKernel law{1, 0, 1};
+    const force_t* charge;
+    force_t k, inv_rc;
+    using Param = Coulomb::Param;
+    __device__ Param param(int row) const { return {charge[row]}; }
+    __device__ static Param shfl(Param p, int lane) {
+        return Coulomb::shfl(p, lane);
+    }
+    __device__ potentials::internal::SoftContribution<force_t>
+    pair(force_t r2, Param a, Param b) const {
+        if (a.q == 0 || b.q == 0)
+            return {};
+        return law.coulomb(r2, k * a.q * b.q, inv_rc);
     }
 };
 
