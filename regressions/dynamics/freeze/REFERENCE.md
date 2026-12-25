@@ -35,9 +35,11 @@ the extensive configurational virial.
 
 ## Public comparison
 
-Link `client.cpp` against `atomiverse` with C++20 and MD enabled. Compile it as CUDA C++20 for both backends. Run
+Link `client.cpp` against `atomiverse` with C++20 and MD enabled.
+Compile it as CUDA C++20 for both backends. Run
 `freeze_client cpu` and `freeze_client cuda`. Standard error reports wall
-time for the last 90 steps, including the return to the host. The client attaches `FixFreeze{1}` via
+time for the last 90 steps, including the return to the host.
+The client attaches `FixFreeze{1}` via
 `MD::set_observer`, requests sorting on every CPU neighbor rebuild and checks
 that the CPU row order changes. It runs 0, 1, 9 and 90 steps on the same
 Frame. A separate zero-step run reads the global and mobile group
@@ -56,8 +58,9 @@ step. Force and final velocity projection need only the type, so each is a
 linear scan. As in the deck, projecting after accumulation leaves pair
 energy and virial intact.
 
-The unit test `FixFreeze.LaunchPostIntegrateRestoresByTagAfterPermutation`
-checks a stronger analytic condition. After arbitrary drift and a row
+The CPU test `FixFreeze.LaunchPostIntegrateRestoresByTagAfterPermutation`
+and CUDA test `FixFreeze.LaunchRestoresReorderedRowsLikeCpu`
+check a stronger analytic condition. After arbitrary drift and a row
 permutation, the frozen position is the build-time position for that tag
 and the velocity is zero. The projection leaves mobile rows unchanged.
 
