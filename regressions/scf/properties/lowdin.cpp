@@ -105,8 +105,10 @@ int main() {
     // Only single mode rounds the reconstructed coordinates to FP32.
     for (auto* frame : {&water, &oh})
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            for (auto& x : frame->span(key))
+            for (int i = 0; i < frame->nlocal(); ++i) {
+                auto& x = frame->span(key)[i];
                 x = static_cast<ATV::cuda::mixed_t>(x);
+            }
 #endif
 
     RHF pople{BasisSet::Pople631Gs, 0, 1e-12, 200};
