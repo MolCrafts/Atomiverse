@@ -58,16 +58,18 @@ const DftbPairSkRow& pair_sk(int za, int zb) {
                              + std::to_string(za) + "-" + std::to_string(zb));
 }
 
-/// Occupied density \f$P = 2 C C^{\mathsf T}\f$ and energy-weighted
+/// Occupied density \f$P = 2 C C^{\mathsf T}\f$ and, for forces, energy-weighted
 /// \f$W = 2 C\,\mathrm{diag}(\varepsilon)\,C^{\mathsf T}\f$ [e], [eV].
 void build_density_weighted(const linalg::RealMatrix& C,
                             const linalg::RealVector& eps, int n_ao, int n_occ,
-                            linalg::RealMatrix& P, linalg::RealMatrix& W,
+                            linalg::RealMatrix& P, linalg::RealMatrix* W,
                             std::vector<double>& scaled) {
     constexpr double fill = 2.0;
     constexpr double beta = 0.0;
     dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, C.data(), &n_ao, C.data(),
            &n_ao, &beta, P.data(), &n_ao);
+    if (!W)
+        return;
     for (int o = 0; o < n_occ; ++o) {
         const double e = eps(o);
         const double* col =
@@ -80,7 +82,7 @@ void build_density_weighted(const linalg::RealMatrix& C,
             dst[mu] = e * col[mu];
     }
     dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, scaled.data(), &n_ao,
-           C.data(), &n_ao, &beta, W.data(), &n_ao);
+           C.data(), &n_ao, &beta, W->data(), &n_ao);
 }
 
 } // namespace
@@ -222,7 +224,7 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
     }
     assemble(f);
     build_density_weighted(eigen->eigenvectors(), eigen->eigenvalues(), n_ao,
-                           n_occ, P, W, scaled);
+                           n_occ, P, want_forces ? &W : nullptr, scaled);
     for (int a = 0; a < n_at; ++a) {
         double population = 0;
         for (int mu = ao0[a]; mu < ao0[a + 1]; ++mu)
