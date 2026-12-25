@@ -346,6 +346,21 @@ No oracle executable is required by the regression.
 | Atomic charge | 1e-7 e | Tight SCF and high-precision AUX population output |
 | Every Cartesian force | 1e-5 eV/Å | Independent oracle gradient qualification |
 
+The shared [Python regression](../python_nddo_checks.py) also checks the
+first converged iteration for these six cases and the six [MNDO and PM3
+pins](../../../tools/tb_oracle/inputs/mopac/mndo-pm3-23.2.5/pins.json).
+Run each of `am1/python_nddo.py`, `mndo/python_nddo.py` and `pm3/python_nddo.py`
+with `--device cpu` or `--device both` from `regressions/semiempirical`.
+
+For each method and geometry, a cold solve with a 1000-step cap gives
+the first count k where both max|ΔP| ≤ 1e-10 and |ΔE| ≤ 1e-12 eV.
+The initial energy change is infinite. Fresh solves at k−1 must exhaust
+the budget without accepting a density, while k and k+1 must return at k
+and satisfy the same physical pins. A one-step retry after success must
+also fail and retain the accepted density. Each backend supplies its own k
+because SCF acceleration changes the trajectory. OpenMOPAC supplies the
+physical observables only.
+
 MOPAC's printed gradient is a fixed-density pair finite difference, not an
 analytic derivative. Its error was qualified using 324 independently
 re-converged MOPAC single points and two Richardson refinements: maximum

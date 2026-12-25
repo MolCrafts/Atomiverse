@@ -5,6 +5,7 @@
 ///        tolerance update).
 
 #include <gtest/gtest.h>
+#include <limits>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/verdict.h"
@@ -70,19 +71,23 @@ TEST(NddoConverged, NameIsNddoConverged) {
 TEST(NddoConverged, VerdictRequiresBothResidualsAtTolerance) {
     LoopHarness harness;
     double density_residual = 1e-8;
-    double energy_residual = 1.0;
-    NddoConverged on_density(density_residual, energy_residual, 1e-8, 1e-10);
-    EXPECT_EQ(on_density.verdict(harness.state()), ATV::Verdict::Continue);
-
+    // The first energy change is infinite even with an exact density guess.
+    double energy_residual = std::numeric_limits<double>::infinity();
+    NddoConverged criterion(density_residual, energy_residual, 1e-8, 1e-10);
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
+    energy_residual = 1.0;
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
     density_residual = 2e-8;
-    NddoConverged above(density_residual, energy_residual, 1e-8, 1e-10);
-    EXPECT_EQ(above.verdict(harness.state()), ATV::Verdict::Continue);
-
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
     energy_residual = 1e-10;
-    NddoConverged on_energy(density_residual, energy_residual, 1e-8, 1e-10);
-    EXPECT_EQ(on_energy.verdict(harness.state()), ATV::Verdict::Continue);
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
     density_residual = 1e-8;
-    EXPECT_EQ(on_energy.verdict(harness.state()), ATV::Verdict::Converged);
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Converged);
+    energy_residual = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
+    energy_residual = 0;
+    density_residual = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
 }
 
 TEST(NddoConverged, SetTolerancesUpdatesWithoutRebindingResiduals) {

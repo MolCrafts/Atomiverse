@@ -10,9 +10,9 @@ import gc
 import json
 from pathlib import Path
 
-import numpy as np
-import molpy
 import atomiverse as av
+import molpy
+import numpy as np
 from atomiverse._binding import _cpp
 
 Z = {"H": 1, "C": 6, "N": 7, "O": 8}
@@ -21,6 +21,8 @@ MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999}
 
 def frame_for(pin):
     frame, atoms = molpy.Frame(), molpy.Block()
+    # Metal preserves the pins in eV and Å. The MD timestep is 0.01 fs in ps.
+    frame.meta["units_style"] = "metal"
     xyz = np.asarray(pin["coordinates_angstrom"], dtype=np.float64)
     for axis, key in enumerate(("x", "y", "z")):
         atoms.insert(key, np.ascontiguousarray(xyz[:, axis]))
@@ -58,17 +60,46 @@ def check_pin(method, frame, pin, force=True):
         near(np.asarray(result.forces_ev_a).reshape(-1, 3), pin["forces_ev_angstrom"], 1e-5)
 
 
+def exhaust_budget(method, frame, budget):
+    method.max_iter = budget
+    before = columns(frame, ("fx", "fy", "fz")).copy()
+    try:
+        method.forces(frame)
+    except (RuntimeError, ValueError) as error:
+        assert "budget" in str(error).lower() or "iteration" in str(error).lower()
+    else:
+        raise AssertionError(f"unexpected convergence with budget {budget}")
+    near(columns(frame, ("fx", "fy", "fz")), before, 0)
+    if budget > 0:  # Zero is rejected during control validation, before SCF.
+        result = method.last_result()
+        assert not result.converged and result.iterations == budget
+        assert len(result.forces_ev_a) == 0
+
+
 def boundaries(pin, device):
     method, frame = method_for(pin, device), frame_for(pin)
     force = method.forces(frame)
     check_pin(method, frame, pin)
+    # Each backend determines its own first converged iteration from a cold start.
+    k = method.last_result().iterations
+    assert k > 1
+    cold = method_for(pin, device)
+    exhaust_budget(cold, frame_for(pin), k - 1)
+    assert not cold.has_density()
+    for budget in (k, k + 1):
+        cold, fresh = method_for(pin, device), frame_for(pin)
+        cold.max_iter = budget
+        cold.forces(fresh)
+        assert cold.last_result().iterations == k
+        check_pin(cold, fresh, pin)
+    print(f"PASS {device} {pin['method']} {pin['elements']} cold convergence k={k}")
     preserved = np.array(force, copy=True)
     assert method.run(frame) is None
     check_pin(method, frame, pin, force=False)
     near(columns(frame, ("fx", "fy", "fz")), preserved, 0)
     near(force, preserved, 0)  # the returned array owns its memory
     assert len(method.last_result().forces_ev_a) == 0
-    evaluation = av.Evaluate(device=device).set_evaluator(method)
+    evaluation = av.Evaluate(units="metal", device=device).set_evaluator(method)
     evaluation.run(frame)
     check_pin(method, frame, pin)
     # The method keeps its public result and remains valid after owner cleanup.
@@ -76,17 +107,13 @@ def boundaries(pin, device):
     gc.collect()
     method.forces(frame)
     check_pin(method, frame, pin)
-    # Explicit finite-budget failure leaves the public object retryable.
-    method.max_iter = 0
-    try:
+    # Even an accepted density cannot bypass the first infinite energy change.
+    for budget in (1, 0):
+        exhaust_budget(method, frame, budget)
+        assert method.has_density()
+        method.max_iter = 1000
         method.forces(frame)
-    except (RuntimeError, ValueError) as error:
-        assert "budget" in str(error).lower() or "iteration" in str(error).lower()
-    else:
-        raise AssertionError("zero iteration budget unexpectedly succeeded")
-    method.max_iter = 1000
-    method.forces(frame)
-    check_pin(method, frame, pin)
+        check_pin(method, frame, pin)
     av.single_point(frame, method, device=device)
     check_pin(method, frame, pin)
 
@@ -94,6 +121,7 @@ def boundaries(pin, device):
 def copy_state(frame):
     """Independent Frame storage, including the old force passed to a restart."""
     copied, atoms = molpy.Frame(), molpy.Block()
+    copied.meta["units_style"] = frame.meta["units_style"]
     for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz", "mass", "atomic_number"):
         atoms.insert(key, np.array(frame["atoms"][key], copy=True))
     copied["atoms"] = atoms
@@ -113,10 +141,10 @@ def md_edits(pin, device, driver, method, frame, pins):
     x[1] += .013
     frame["atoms"].insert("x", x)
     vz = np.array(frame["atoms"]["vz"], copy=True)
-    vz[0] -= .0003
+    vz[0] -= .3
     frame["atoms"].insert("vz", vz)
     reference = copy_state(frame)
-    restart = av.MD(dt=.01, device=device)
+    restart = av.MD(units="metal", dt=1e-5, device=device)
     restart.set_evaluator(method_for(pin, device))
     driver.run(frame, 1)
     restart.run(reference, 1)
@@ -170,7 +198,8 @@ def composition(pin, device, pins):
     if hasattr(_cpp, "MD") and (device == "cpu" or hasattr(_cpp, "_CudaMD")):
         split_frame, whole_frame = frame_for(pin), frame_for(pin)
         split_method, whole_method = method_for(pin, device), method_for(pin, device)
-        split, whole = av.MD(dt=.01, device=device), av.MD(dt=.01, device=device)
+        split = av.MD(units="metal", dt=1e-5, device=device)
+        whole = av.MD(units="metal", dt=1e-5, device=device)
         split.set_evaluator(split_method)
         whole.set_evaluator(whole_method)
         split.run(split_frame, 0)
@@ -195,7 +224,7 @@ def composition(pin, device, pins):
         frame, method = frame_for(pin), method_for(pin, device)
         optimizer = (av.LBFGS(alpha0=.01) if device == "cpu" else
                      av.SteepestDescent(alpha=.01, device=device))
-        minimize = av.Minimize(device=device)
+        minimize = av.Minimize(units="metal", device=device)
         minimize.set_optimizer(optimizer)
         minimize.set_evaluator(method)
         minimize.add_criterion(av.ForceConverged(1e-10))
