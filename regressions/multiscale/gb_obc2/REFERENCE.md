@@ -87,3 +87,36 @@ tag index maps image endpoints to owned accumulators on the single rank.
 Thread slots reduce in index order. For P candidate pairs, N atoms and T
 threads the work is O(P + NT) and auxiliary storage is O(NT), excluding
 the neighbor list. Geometry is recomputed without storing a pair tape.
+
+### CUDA comparison
+
+With the CUDA backend enabled, compile the same client as CUDA C++20.
+Add these commands alongside the CPU target above.
+
+```cmake
+configure_file("${CMAKE_SOURCE_DIR}/regressions/multiscale/gb_obc2/evaluate.cpp"
+               "${CMAKE_BINARY_DIR}/gb_gpu.cu" COPYONLY)
+add_executable(gb_gpu "${CMAKE_BINARY_DIR}/gb_gpu.cu")
+target_compile_definitions(gb_gpu PRIVATE GB_CUDA)
+target_link_libraries(gb_gpu PRIVATE atomiverse)
+set_target_properties(gb_gpu PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+```
+
+Run the same comparison with `"$BUILD/gb_gpu"`. Match the printed arrays
+by case and channel against the CPU run at the tighter tolerance above.
+
+A warp owns 32 slots. For each adjacent cluster, lanes broadcast coordinates
+and parameters in turn. The full CSR precedes topology filtering, so the
+walk ignores the exclusion masks and checks distinct live rows and current
+distances on every pass. Only periodic mode applies minimum images. Without
+a cutoff the row visits all clusters implicitly.
+
+The first pass computes B and its derivative. The second saves direct
+forces and replaces the derivative with Hᵢ = (∂E/∂Bᵢ)(∂Bᵢ/∂sumᵢ). The
+third adds both directed screening derivatives using Hᵢ and Hⱼ, then writes
+each owner's combined force once. Each owner needs a full force and radius
+gradient. Both walks count a distinct pair twice across owners, so only its
+energy and virial receive half weight. Self and surface energies occur once.
+Block reductions collect the two energy channels and six virial components.
+For M directed cluster entries, work is O(N + 32² M) with O(N) scratch
+beyond the list and type table. Without a cutoff M = ⌈N/32⌉².

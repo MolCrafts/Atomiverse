@@ -3,6 +3,7 @@
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/potentials/internal/gb_obc2.h"
 #include <array>
 #include <span>
 #include <vector>
@@ -59,13 +60,10 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext&) override;
 
   private:
-    struct Type {
-        double radius, offset, scaled, area_energy;
-    };
     std::vector<double> radii_, scales_;
     Mode mode_;
     double cutoff_, dielectric_difference_, gamma_, k_ = 0;
-    std::vector<Type> types_;
+    std::vector<potentials::internal::ObcType> types_;
     std::vector<TagInt> tags_;
     std::vector<double> born_, chain_, partials_;
     double polar_ = 0, ace_ = 0;

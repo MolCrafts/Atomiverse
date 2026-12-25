@@ -19,6 +19,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::GbObc2
 
+::: ATV::cuda::GbObc2
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043

@@ -5,7 +5,6 @@
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <optional>
 #include <stdexcept>
 
@@ -14,23 +13,9 @@ GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode,
                double cutoff, double solute, double solvent, double gamma)
     : radii_(std::move(radii)), scales_(std::move(scales)), mode_(mode),
       cutoff_(cutoff), gamma_(gamma) {
-    if (radii_.empty() || radii_.size() != scales_.size())
-        throw std::invalid_argument(
-            "GbObc2: supply a radius and screen for each type");
-    for (const auto* table : {&radii_, &scales_})
-        for (double value : *table)
-            if (!std::isfinite(value) || value <= 0)
-                throw std::invalid_argument(
-                    "GbObc2: radii and screens must be finite and positive");
-    if (!std::isfinite(solute) || solute <= 0 || !std::isfinite(solvent)
-        || solvent <= 0 || !std::isfinite(gamma) || gamma < 0)
-        throw std::invalid_argument("GbObc2: supply positive dielectrics and "
-                                    "nonnegative surface tension");
-    dielectric_difference_ = 1 / solvent - 1 / solute;
-    if (!std::isfinite(cutoff)
-        || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
-        throw std::invalid_argument(
-            "GbObc2: use zero for NoCutoff or a positive cutoff");
+    dielectric_difference_ = potentials::internal::obc_dielectric(
+        radii_, scales_, mode == Mode::NoCutoff, cutoff, solute, solvent,
+        gamma);
 }
 
 void GbObc2::build(const BuildContext& ctx) {
@@ -39,20 +24,8 @@ void GbObc2::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "GbObc2: supply atoms.type and atoms.charge");
     const auto& units = ctx.runtime.units;
-    const double nm = units.length_from_angstrom(10);
-    const double gamma =
-        gamma_ * 1000
-        / (units::avogadro * units.physical().energy().scale * nm * nm);
     k_ = units.coulomb_constant() * dielectric_difference_;
-    types_.resize(radii_.size());
-    for (size_t i = 0; i < types_.size(); ++i) {
-        const double a = radii_[i] - 0.009 * nm,
-                     surface = radii_[i] + 0.14 * nm;
-        if (!(a > 0))
-            throw std::invalid_argument("GbObc2: radius must exceed 0.009 nm");
-        types_[i] = {radii_[i], a, a * scales_[i],
-                     4 * std::numbers::pi * gamma * surface * surface};
-    }
+    types_ = potentials::internal::obc_types(units, radii_, scales_, gamma_);
     const int n = ctx.frame.nlocal();
     tags_.resize(n);
     born_.resize(n);

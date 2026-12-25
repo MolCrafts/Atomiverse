@@ -1,13 +1,25 @@
 // Public single-point client. Feed cases as described in REFERENCE.md.
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#ifdef GB_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/gb_obc2.cuh"
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
+namespace backend = ATV::cpu;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
 #include <iomanip>
 #include <iostream>
 #include <vector>
 using namespace ATV;
 
 int main() {
+    log_init({.console = false});
     std::cout << std::setprecision(17);
     int n, nt, bonded;
     double box, cutoff, gamma, solute, solvent, reference_k;
@@ -36,20 +48,21 @@ int main() {
             f.rebuild_tag_index(0, n);
             f.add_bond(n, n - 1, 0);
         }
-        cpu::Evaluate eval;
+        backend::Evaluate eval;
         eval.enable_profiling(ProfileLevel::off);
         eval.set_units("real");
         // Match OpenMM's electrostatic constant without changing the dielectric ratio.
         const double factor = eval.units().coulomb_constant() * 0.4184
                               * (1 / solvent - 1 / solute) / reference_k;
-        using Mode = cpu::GbObc2::Mode;
-        cpu::GbObc2 gb(radius, scale,
-                       box      ? Mode::CutoffPeriodic
-                       : cutoff ? Mode::CutoffNonPeriodic
-                                : Mode::NoCutoff,
-                       10 * cutoff, solute * factor, solvent * factor, gamma);
+        using Mode = backend::GbObc2::Mode;
+        backend::GbObc2 gb(radius, scale,
+                           box      ? Mode::CutoffPeriodic
+                           : cutoff ? Mode::CutoffNonPeriodic
+                                    : Mode::NoCutoff,
+                           10 * cutoff, solute * factor, solvent * factor,
+                           gamma);
         if (cutoff)
-            eval.set_neighbor(cpu::md::NeighborList<>{10 * cutoff, 0.5});
+            eval.set_neighbor(List{10 * cutoff, 0.5});
         eval.set_evaluator_ref(gb);
         eval.build();
         if (n >= 31) {
