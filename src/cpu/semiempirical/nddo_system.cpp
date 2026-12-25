@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -68,23 +69,26 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     }
 
     n_orbitals = next_ao;
-    n_electrons = static_cast<int>(std::lround(electron_count));
-    if (n_electrons < 0 || n_electrons > 2 * n_orbitals) {
+    const auto electrons = std::llround(electron_count);
+    if (electrons <= 0 || electrons > 2LL * n_orbitals
+        || electrons > std::numeric_limits<int>::max()) {
         throw std::runtime_error(
             "NDDO electron count is outside the AO capacity");
     }
 
+    n_electrons = static_cast<int>(electrons);
     const int unpaired = multiplicity - 1;
-    if ((n_electrons + unpaired) % 2 != 0) {
+    if ((electrons + unpaired) % 2 != 0) {
         throw std::runtime_error(
             "NDDO multiplicity is inconsistent with the electron count");
     }
-    n_alpha = (n_electrons + unpaired) / 2;
-    n_beta = n_electrons - n_alpha;
-    if (n_beta < 0 || n_alpha > n_orbitals) {
+    const auto alpha = (electrons + unpaired) / 2;
+    if (alpha > electrons || alpha > n_orbitals) {
         throw std::runtime_error(
             "NDDO spin electron count is outside AO capacity");
     }
+    n_alpha = static_cast<int>(alpha);
+    n_beta = n_electrons - n_alpha;
 }
 
 std::vector<double> atomic_populations_from_packed_density(

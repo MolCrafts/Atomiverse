@@ -53,7 +53,7 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: ``s12``, ``s13``, ``s14`` are the 1-2 / 1-3 / 1-4 weights (fractional
 #: weights such as Amber 0/0/½ on both backends; on CUDA a fractional weight
 #: needs a single GPU). ``energy_shift`` is LAMMPS ``pair_modify shift``
-#: (``False`` is CPU-only). Chainable setters (each returns the object):
+#: (default on). Chainable setters (each returns the object):
 #: ``.set_r4_attraction([R4TypeCoeff, ...])`` (per-type form only) adds the
 #: r⁻⁴ term in the same pair walk, scaled by the same weight;
 #: ``.set_type_coeff(LJTypeCoeff)`` (per-type form only) adds or overrides
@@ -137,28 +137,17 @@ Yukawa = _cpp.PairYukawa
 WCA = _cpp.PairWCA
 
 #: One-leg Beutler LJ. Supply epsilon [energy], sigma and cutoff [length],
-#: then dimensionless alpha=0.5, p=1 and lambda_=1. Local MD and Evaluate.
+#: then dimensionless alpha=0.5, p=1 and lambda_=1. Change lambda_ between
+#: local MD or Evaluate runs. dU_dlambda() returns the last successful run's
+#: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
+#: The live lambda_ and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
-#: Groot-Warren dissipative particle dynamics (DPD) —
-#: ``cpu::PairDpd(a [energy/length], gamma [energy·time/length²], temperature [temperature], cutoff [length],
-#: dt [time], seed)``. Coarse-grained: a particle is a blob of fluid, not an
-#: atom, so the conservative force is soft — ``F^C = a·w(r)·r̂`` with
-#: ``w = 1 − r/r_c``, reported energy ``U^C = ½·a·r_c·w²`` [energy] — and the
-#: coarsened-away motion returns as a pairwise dissipative/random thermostat
-#: with ``σ² = 2·gamma·k_B·T``. It is therefore a THERMOSTAT as well as a
-#: potential: install it instead of, not beside, a thermostat (it does *not*
-#: replace the integrator), and pass the integrator's own ``dt`` — the random
-#: force scales as ``1/√dt``. The reported stress carries the conservative
-#: virial only, and the random force is redrawn every step from a stream keyed
-#: on atom indices, so a run repeats for a given seed, step budget and atom
-#: ordering; ``gamma=0`` switches both thermostat terms off and is the only
-#: reproducible *single point*. Only the single-``a`` constructor is bound;
-#: the C++ multi-component ``a_matrix`` one is not.
+#: Single-amplitude pair evaluator. See ``PairDpd`` for units and thermostat semantics.
 Dpd = _cpp.PairDpd
 
 __all__ = [

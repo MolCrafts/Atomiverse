@@ -662,6 +662,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>,
                 publish_dof_(frame, this->backend_->context());
             return false;
         }
+        // A borrowed force source can change after build() or between
+        // independent Frames. Stamp the parameters used by the first kick.
+        if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
+            for (auto& slot : this->plan_.slots)
+                for (auto& op : slot.ops)
+                    op.force_revision = op.component->force_revision();
         setup_pass(frame);
         mark_built_from_pending_();
         frame_ptr_ = &frame;

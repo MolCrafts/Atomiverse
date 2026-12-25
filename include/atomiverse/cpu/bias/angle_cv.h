@@ -2,8 +2,14 @@
 /// @brief Three-atom angle collective variable ξ = ∠ijk [rad].
 #pragma once
 
+#include <cstdint>
+
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
+
+namespace ATV::cpu::bias::internal {
+struct BuiltinCV;
+}
 
 namespace ATV {
 namespace cpu {
@@ -22,8 +28,10 @@ class AngleCV : public CollectiveVariable {
     const char* name() const override { return "angle_cv"; }
 
   private:
-    TagInt tag_i_, tag_j_, tag_k_;
-    int row_i_ = -1, row_j_ = -1, row_k_ = -1;
+    friend struct internal::BuiltinCV;
+    TagInt tags_[3];
+    mutable int rows_[3]{};
+    mutable std::uint64_t revision_ = 0;
 };
 
 } // namespace bias

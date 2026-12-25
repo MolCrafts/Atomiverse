@@ -81,8 +81,8 @@ struct ImproperList {
 /// reserve that a rebuild outgrew raises `kCapacity` with the entry count it
 /// needed. A constraint solver that cannot satisfy its constraints (an
 /// unconverged iteration, a degenerate or out-of-plane molecule) raises
-/// `kConstraint`. The first integrator that refuses the forces stamps `step` and
-/// that row's global `tag`; every state writer stops at the first fault, so
+/// `kConstraint`. The first integrator refusal or the end of setup or stepping
+/// stamps `step` and that row's global `tag`. State writers stop at the fault, so
 /// the device state stays at the faulting step until `cuda::to_cpu` throws.
 struct ForceFault {
     static constexpr unsigned kConversion = 1u;   ///< Encode out of range.
@@ -96,6 +96,8 @@ struct ForceFault {
     /// A bonded partner of an owned atom is not among the subdomain's owned
     /// and ghost rows (the multi-GPU halo is narrower than the topology).
     static constexpr unsigned kHalo = 64u;
+    /// Invalid isolated molecular geometry or elemental identity.
+    static constexpr unsigned kMolecule = 128u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

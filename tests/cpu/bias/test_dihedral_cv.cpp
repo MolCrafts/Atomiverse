@@ -53,7 +53,7 @@ TEST(DihedralCV, EvaluateReturnsPiForPlanarCis) {
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
     const double phi = cv.evaluate(f, nullptr);
-    EXPECT_NEAR(std::fabs(phi), units::pi, 1e-12);
+    EXPECT_NEAR(phi, units::pi, 1e-12);
 }
 
 TEST(DihedralCV, EvaluateGradientMatchesFiniteDifference) {
@@ -83,4 +83,25 @@ TEST(DihedralCV, EvaluateGradientMatchesFiniteDifference) {
             EXPECT_NEAR(g[3 * a + d], gp, 2e-5) << "atom " << a << " dim " << d;
         }
     }
+}
+
+TEST(DihedralCV, EvaluateRetainsPlanarGradientAcrossRowChanges) {
+    auto f = planar_dihedral(1, 1);
+    cpu::bias::DihedralCV cv(1, 2, 3, 4);
+    cv.build(f);
+    double grad[12];
+    for (double x : {1., -1.}) {
+        f.span(kAtom_x)[3] = x;
+        cv.evaluate(f, grad);
+        EXPECT_DOUBLE_EQ(grad[2], 1);
+        EXPECT_DOUBLE_EQ(grad[5], -1);
+        EXPECT_DOUBLE_EQ(grad[8], x);
+        EXPECT_DOUBLE_EQ(grad[11], -x);
+    }
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 4);
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, nullptr), 0);
+    f.span(kAtom_x)[3] = 0;
+    EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
 }

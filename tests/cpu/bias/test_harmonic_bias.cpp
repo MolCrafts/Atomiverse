@@ -3,7 +3,12 @@
 ///        driven through a `DistanceCV`.
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <memory>
+
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/bias/angle_cv.h"
+#include "atomiverse/cpu/bias/dihedral_cv.h"
 
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
@@ -13,16 +18,15 @@
 using namespace ATV;
 
 TEST(HarmonicBias, LaunchAddsEnergyAndForce) {
-    cpu::Frame f(2);
+    cpu::Frame f(64);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
     f.span(kAtom_z)[0] = 0;
     f.span(kAtom_x)[1] = 2.0;
     f.span(kAtom_y)[1] = 0;
     f.span(kAtom_z)[1] = 0;
-    f.span(kAtom_tag)[0] = 1;
-    f.span(kAtom_tag)[1] = 2;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < f.nlocal(); ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_type)[i] = 0;
@@ -35,7 +39,9 @@ TEST(HarmonicBias, LaunchAddsEnergyAndForce) {
     cpu::bias::HarmonicBias bias(std::move(cv), k, center);
     cpu::Context ctx;
     bias.build({ctx, f});
+    f.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
     bias.launch({ctx, f, 0, 0});
+    EXPECT_NO_THROW(f.end_resolution_window("harmonic_bias"));
 
     // ξ=2, d=-1, U=0.5*k*1=1
     EXPECT_NEAR(bias.last_cv(), 2.0, 1e-12);
@@ -65,4 +71,108 @@ TEST(HarmonicBias, LaunchSkipsForceWhenForcesNotRequested) {
     EXPECT_NEAR(f.meta.get(kEnergy), 1.0, 1e-12);
     EXPECT_EQ(f.span(kAtom_fx)[0], 0.0);
     EXPECT_EQ(f.span(kAtom_fx)[1], 0.0);
+}
+
+TEST(HarmonicBias, LaunchGatesStressIndependentlyAndAccumulatesOnlyBias) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    f.span(kAtom_tag)[0] = 7;
+    f.span(kAtom_tag)[1] = 3;
+    f.span(kAtom_x)[0] = 9;
+    f.span(kAtom_x)[1] = 1;
+    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::DistanceCV>(7, 3),
+                                 2, 3);
+    cpu::Context ctx;
+    bias.build({ctx, f});
+    cpu::LaunchContext launch{ctx, f, 0, 0};
+    for (bool force : {false, true})
+        for (bool stress : {false, true}) {
+            launch.forces_requested = force;
+            launch.stress_requested = stress;
+            f.span(kAtom_fx)[0] = 5;
+            f.span(kAtom_fx)[1] = 6;
+            f.meta.get(kEnergy) = 4;
+            f.meta.get(kStress)[0] = 9;
+            bias.launch(launch);
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 5);
+            EXPECT_DOUBLE_EQ(bias.last_bias_energy(), 1);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], force ? 3 : 5);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], force ? 8 : 6);
+            EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], stress ? 13 : 9);
+        }
+}
+
+TEST(HarmonicBias, LaunchUsesOverriddenDenseGradientWithoutInferringStress) {
+    struct Custom : cpu::bias::DistanceCV {
+        using DistanceCV::DistanceCV;
+        double evaluate(const cpu::Frame& f, double* grad) const override {
+            if (grad)
+                std::fill_n(grad, 3 * f.nlocal(), 1.);
+            return 2;
+        }
+    };
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 7;
+    f.span(kAtom_tag)[1] = 3;
+    f.span(kAtom_x)[0] = 1;
+    f.span(kAtom_fx)[0] = 0;
+    f.meta.get(kStress)[0] = 4;
+    cpu::bias::HarmonicBias bias(std::make_unique<Custom>(7, 3), 2, 3);
+    cpu::Context ctx;
+    bias.build({ctx, f});
+    bias.launch({ctx, f, 0, 0});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 2);
+    EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 4);
+}
+
+TEST(HarmonicBias, LaunchProjectsRightAngleGradientAndShear) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(10);
+    for (int i = 0; i < 3; ++i)
+        f.span(kAtom_tag)[i] = i + 1;
+    f.span(kAtom_x)[0] = 1;
+    f.span(kAtom_y)[2] = 1;
+    cpu::Context ctx;
+    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::AngleCV>(1, 2, 3),
+                                 2, units::pi / 2 - 0.5);
+    bias.build({ctx, f});
+    bias.launch({ctx, f, 0, 0});
+    EXPECT_DOUBLE_EQ(bias.last_bias_energy(), 0.25);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[1], -1);
+    EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], 1);
+}
+
+TEST(HarmonicBias, LaunchUsesPrincipalTorsionAndUnwrappedSpringDisplacement) {
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(10);
+    for (int i = 0; i < 4; ++i)
+        f.span(kAtom_tag)[i] = i + 1;
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_x)[2] = f.span(kAtom_x)[3] = 1;
+    f.span(kAtom_y)[3] = -1;
+    constexpr double h = 1e-4;
+    f.span(kAtom_z)[3] = -h;
+    cpu::Context ctx;
+    cpu::bias::HarmonicBias bias(
+        std::make_unique<cpu::bias::DihedralCV>(1, 2, 3, 4), 2, 3.1);
+    bias.build({ctx, f});
+    bias.launch({ctx, f, 0, 0});
+    const double phi = -units::pi + std::atan(h);
+    const double d = phi - 3.1;
+    EXPECT_NEAR(bias.last_cv(), phi, 1e-12);
+    EXPECT_NEAR(bias.last_bias_energy(), d * d, 1e-12);
+    const double shear = 2 * d * h * h / (1 + h * h);
+    EXPECT_NEAR(f.meta.get(kStress)[5], shear, 1e-9 * std::abs(shear));
+    cpu::bias::DihedralCV cv(1, 2, 3, 4);
+    cv.build(f);
+    double grad[12];
+    cv.evaluate(f, grad);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_NEAR(f.span(kAtom_fx)[i], -2 * d * grad[3 * i], 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fy)[i], -2 * d * grad[3 * i + 1], 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fz)[i], -2 * d * grad[3 * i + 2], 1e-12);
+    }
 }

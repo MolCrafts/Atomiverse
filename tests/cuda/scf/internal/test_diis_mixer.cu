@@ -77,6 +77,36 @@ TEST_F(DIISMixer, StepExtrapolatesAndOverwritesHistoryRing) {
     expect_matrix(step({5, 3, 3, 7}, 2), {-1, 0, 0, -2});
 }
 
+TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors) {
+    // Equal residuals confined to different spins give joint weights (1/2,1/2).
+    // Their squared norms are below the absolute LU pivot guard.
+    auto beta = ws;
+    for (auto ptr : {&beta.work, &beta.H, &beta.F_prime})
+        ATV_CUDA_CHECK(cudaMalloc(ptr, 4 * sizeof(prec_t)));
+    scfi::DIISMixer partner{2, 0};
+    partner.build({stream, frame, 0}, beta);
+    const std::array<prec_t, 4> first{1, 1e-9, 1e-9, 2}, second{3, 0, 0, 4};
+    for (int i : {0, 1}) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, (i ? second : first).data(),
+                                       sizeof(first), cudaMemcpyHostToDevice,
+                                       stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(beta.work, (i ? first : second).data(),
+                                       sizeof(first), cudaMemcpyHostToDevice,
+                                       stream));
+        mixer.step({stream, frame, i}, ws, &partner, &beta);
+    }
+    for (auto* H : {ws.H, beta.H}) {
+        std::array<prec_t, 4> got{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), H, sizeof(got),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        expect_matrix(got, {2, 5e-10, 5e-10, 3});
+    }
+    partner.destroy({stream, frame, 0}, beta);
+    for (auto* ptr : {beta.work, beta.H, beta.F_prime})
+        cudaFree(ptr);
+}
+
 TEST_F(DIISMixer, StepRetainsLatestFockOnSingularHistory) {
     step({1, 1, 1, 2}, 0);
     // Equal commutators yield dependent Pulay rows, even though F differs.

@@ -529,6 +529,7 @@ if(ATV_BUILD_PATH)
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
+        src/cpu/bias/rmsd_cv.cpp
         src/cpu/bias/harmonic_bias.cpp
         src/cpu/bias/metadynamics_1d.cpp
         src/cpu/bias/metadynamics.cpp
@@ -559,6 +560,11 @@ endif()
 # CPU potentials — globbed so new pair/bond/angle/dihedral styles drop in.
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
+    # Preserve the separate products and sums in the CVFF bond projection.
+    set_property(SOURCE src/cpu/potentials/periodic_torsion.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
+    set_property(SOURCE src/cuda/potentials/periodic_torsion.cu APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
     file(GLOB CPU_POTENTIALS_SRCS CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/src/cpu/potentials/*.cpp"
     )
@@ -609,6 +615,9 @@ if(ATV_BUILD_GPU)
             src/cuda/scf/scf_evaluator.cu)
     endif()
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
+    if(ATV_BUILD_PATH)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
+    endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
@@ -622,9 +631,11 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_langevin.cu
             src/cuda/dynamics/fix_csvr.cu
             src/cuda/dynamics/fix_rattle.cu
+            src/cuda/dynamics/fix_freeze.cu
             src/cuda/dynamics/fix_settle.cu
             src/cuda/dynamics/fix_efield.cu
             src/cuda/dynamics/fix_addforce.cu
+            src/cuda/dynamics/fix_move.cu
             src/cuda/dynamics/fix_wall_lj1043.cu
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/dynamics/gear_pc.cu
@@ -665,11 +676,15 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/rm1_solver.cu
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
+        endif()
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/sd.cu
             src/cuda/minimize/cg.cu
+            src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu
             src/cuda/minimize/conv_check.cu
         )
@@ -819,6 +834,7 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/mbd_dispersion.cpp
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
+        src/cpu/scf/d3_zero.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
@@ -836,6 +852,7 @@ if(ATV_BUILD_HF)
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
+            src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
@@ -844,6 +861,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
             src/cuda/scf/uhf_scf_cycle.cu
@@ -851,6 +869,10 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
         )
+        if(ATV_BUILD_CUDA)
+            target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        endif()
     endif()
     # Preserve PySCF's separate operations at saturated Becke switches.
     set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY
@@ -1316,6 +1338,9 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
+    if(ATV_BUILD_VIB AND ATV_BUILD_POTENTIALS)
+        target_sources(atomiverse PRIVATE src/cuda/vibration/hessian.cu)
+    endif()
     # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
     # directory and loads its tool with dlopen.
     target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver
