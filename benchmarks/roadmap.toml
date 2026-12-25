@@ -19,10 +19,10 @@ label = "Gasteiger–Marsili partial charges"
 scope = "Eight connected explicit-hydrogen graphs against antechamber -c gas -eq 0, including acetate and methylammonium."
 rows = ["forcefield.gasteiger.assign"]
 cpu_rows = ["forcefield.gasteiger.assign"]
-cuda_rows = []
+cuda_rows = ["forcefield.gasteiger.assign"]
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "CPU assignment uses molpy GAS typing and PEOE with a molecular charge check."
+cuda = "implemented"
+reason = "Both paths use molpy GAS typing and check molecular charge. CUDA performs FP64 PEOE sweeps on device."
 
 [[capabilities]]
 id = "post-hf.rmp2.energy"

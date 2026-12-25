@@ -655,6 +655,9 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
+        endif()
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu

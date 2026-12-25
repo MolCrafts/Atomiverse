@@ -13,6 +13,9 @@
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
+#endif
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
 #include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
@@ -553,6 +556,9 @@ struct CudaMinimizeHandle {
 void bind_cuda(nb::module_& m) {
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#ifndef ATV_GPU_HIP
+    m.def("_cuda_gasteiger", &cuda::semiempirical::internal::equalize);
+#endif
     bind_nddo_method<cuda::semiempirical::AM1>(m, "_CudaAM1", "cuda");
     bind_nddo_method<cuda::semiempirical::RM1>(m, "_CudaRM1", "cuda");
     bind_nddo_method<cuda::semiempirical::MNDO>(m, "_CudaMNDO", "cuda");

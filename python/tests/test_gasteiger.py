@@ -4,6 +4,7 @@ import atomiverse as atv
 import molpy as mp
 import numpy as np
 import pytest
+from atomiverse._binding import _cpp
 from _domains import skip_module_unless
 from test_am1bcc_graph import _snapshot, _tetrahedron
 
@@ -26,6 +27,20 @@ class TestGasteigerCharges:
         before = _snapshot(labelled)
         np.testing.assert_array_equal(model.assign(labelled), q)
         assert _snapshot(labelled) == before
+
+    @pytest.mark.skipif(not hasattr(_cpp, "_CudaEvaluate"), reason="needs ATV_BUILD_CUDA")
+    def test_assign_cuda_matches_cpu(self):
+        for mol in (_tetrahedron(6), _tetrahedron(7, formal_charge=1)):
+            before = _snapshot(mol)
+            reference = atv.GasteigerCharges().assign(mol)
+            q = atv.GasteigerCharges(device="cuda").assign(mol)
+            assert _snapshot(mol) == before
+            assert q.dtype == np.float64 and q.flags.owndata
+            np.testing.assert_allclose(q, reference, atol=0, rtol=1e-9)
+        with pytest.raises(ValueError, match="expected 0 e"):
+            atv.GasteigerCharges(charge=0, device="cuda").assign(mol)
+        with pytest.raises(ValueError, match="atom type"):
+            atv.GasteigerCharges(device="cuda").assign(_tetrahedron(0))
 
     def test_assign_checks_molecular_charge_without_rescaling(self):
         mol = _tetrahedron(7, formal_charge=1)

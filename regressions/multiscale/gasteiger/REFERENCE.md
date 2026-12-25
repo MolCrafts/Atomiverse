@@ -21,7 +21,7 @@ python -m regressions.multiscale.gasteiger.check
 
 Require identical GAS labels in graph order and absolute charge errors at
 most 5e-7 e per atom (half the last printed digit). Compare the unrounded
-sum to the specified molecular charge within 1e-10 e. For a future FP64
+sum to the specified molecular charge within 1e-10 e. For the FP64
 device comparison require absolute error at most 1e-9 times the magnitude
 of each CPU charge, including exact agreement at zero.
 
@@ -41,3 +41,16 @@ subtract it from the other. The donor divisor for hydrogen is 20.02.
 This conserves the seed sum. Stop after the first RMS change ≤ 1e-5 e
 or 500 sweeps, without equivalencing or renormalization. Sparse bond
 iteration costs O(atoms + bonds) per sweep.
+
+CUDA uses molpy's connectivity-based GAS typifier on an untyped copy.
+One block owns the molecule. A stable CSR scatter lists each bond at
+both ends in input order. Each row gathers only its own signed transfer
+from the frozen χ values, so the two visits update different atoms and
+need no atomics. CUB reduces squared changes before the block decides
+whether to stop. Work per sweep and storage are linear in atoms plus
+bonds. Up to 2048 atoms the two FP64 arrays occupy at most 32 KiB of
+shared memory. Larger molecules use global scratch with the same
+block-stride traversal.
+
+Run the device comparison on a CUDA build with
+`python -m regressions.multiscale.gasteiger.check --cuda`.

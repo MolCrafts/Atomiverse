@@ -20,6 +20,9 @@ SPEC = Method(id="gasteiger", rows=[Row(
     participants=[
         Participant(id="atv.cpu", engine="atomiverse+molpy", backend="cpu", role="atv",
                     required=True, entrypoint="benchmarks.forcefield.bench_gasteiger:atv_adapter"),
+        Participant(id="atv.cuda", engine="atomiverse+molpy", backend="cuda", role="atv",
+                    cpu_reference="atv.cpu",
+                    required=True, entrypoint="benchmarks.forcefield.bench_gasteiger:atv_adapter"),
         Participant(id="ambertools.cpu", engine="AmberTools", backend="cpu", role="oracle",
                     required=True, entrypoint="benchmarks.forcefield.bench_gasteiger:amber_adapter"),
     ], reference="ambertools.cpu",

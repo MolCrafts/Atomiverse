@@ -1,5 +1,6 @@
 """Replay archived AmberTools GAS labels and charges against the public graph API."""
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -27,6 +28,9 @@ def check(name, device="cpu"):
     q = atv.GasteigerCharges(charge=case["charge"], device=device).assign(mol)
     reference = np.array([float(atom["charge_e"]) for atom in pin["atoms"]])
     np.testing.assert_allclose(q, reference, atol=5e-7, rtol=0)
+    if device == "cuda":
+        cpu = atv.GasteigerCharges(charge=case["charge"]).assign(mol)
+        np.testing.assert_allclose(q, cpu, atol=0, rtol=1e-9)
     error = abs(math.fsum(q) - case["charge"])
     assert error <= 1e-10
     print(json.dumps(dict(case=name, device=device, ambertools=pin["version"], build=pin["build"],
@@ -34,5 +38,8 @@ def check(name, device="cpu"):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cuda", action="store_true")
+    args = parser.parse_args()
     for name in CASES:
-        check(name)
+        check(name, "cuda" if args.cuda else "cpu")
