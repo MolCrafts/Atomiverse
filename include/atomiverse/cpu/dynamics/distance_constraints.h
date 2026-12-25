@@ -17,6 +17,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/shake_chain.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/comm.h"
 #include "atomiverse/cpu/component/constraint.h"
@@ -281,6 +282,8 @@ class DistanceConstraints : public cpu::Constraint,
 
   private:
     friend class NoseHooverNH;
+    using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
+    friend ShakeChain;
     DistanceConstraints* next_shake_ = nullptr;
     /// A constraint as discovered from the topology: two global TAGS and a distance.
     struct Spec {

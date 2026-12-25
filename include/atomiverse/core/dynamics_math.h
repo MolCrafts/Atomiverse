@@ -24,11 +24,16 @@ namespace internal {
 // Combine both NH half-remaps before rounding at the coordinate scale.
 // strain = expm1(dt * omega_dot), drift = dt * exp(dt * omega_dot / 2).
 template <typename T>
-ATV_MD_HD inline T nh_drift(T x, T v, T strain, T drift) {
+ATV_MD_HD inline T nh_drift(T x, T v, T strain, T drift,
+                            T* increment = nullptr) {
+    // SHAKE also needs the displacement before rounding at bond scale.
+    const T delta = std::fma(x, strain, v * drift);
+    if (increment)
+        *increment = delta;
     // Fixed axes use the same single rounding as the fixed-cell drift.
     if (strain == T(0))
         return std::fma(v, drift, x);
-    return x + std::fma(x, strain, v * drift);
+    return x + delta;
 }
 
 // Round the displacement before adding it to the coordinate. A second

@@ -522,9 +522,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     // LAMMPS remap: exp(dto * omega_dot) with dto = dt/2 of this level.
-    const double ax = std::exp(0.5 * dt * eps_dot_[0]);
-    const double ay = std::exp(0.5 * dt * eps_dot_[1]);
-    const double az = std::exp(0.5 * dt * eps_dot_[2]);
+    double half[3];
+    for (int d = 0; d < 3; ++d)
+        half[d] = std::exp(0.5 * dt * eps_dot_[d]);
 
     // Hoisted once for both the owned drift loop and the ghost rescale
     // loop below.
@@ -536,37 +536,35 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     const StorageReal* sp_vz = f.span(kAtom_vz);
 
     const int total = force_count(ctx);
-    const double half[] = {ax, ay, az};
     Mat3 cell = f.box.cell();
     if (f.box.is_orthorhombic()
         || (eps_dot_[0] == eps_dot_[1] && eps_dot_[1] == eps_dot_[2])) {
         using ATV::md::internal::nh_drift;
-        const double sx = std::expm1(dt * eps_dot_[0]);
-        const double sy = std::expm1(dt * eps_dot_[1]);
-        const double sz = std::expm1(dt * eps_dot_[2]);
-        const double strain[] = {sx, sy, sz};
-        const double drift[] = {dt * ax, dt * ay, dt * az};
-        for (int j = 0; j < 3; ++j)
+        double strain[3], drift[3];
+        for (int j = 0; j < 3; ++j) {
+            strain[j] = std::expm1(dt * eps_dot_[j]);
+            drift[j] = dt * half[j];
             for (int i = 0; i < 3; ++i)
                 cell(i, j) = std::fma(cell(i, j), strain[j], cell(i, j));
+        }
         for (auto* shake = ctx.runtime.md.shake; shake;
              shake = shake->next_shake_)
             shake->solve_shake_(ctx, true, barostat_ ? &cell : nullptr, strain,
                                 drift);
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], sx, drift[0]);
-            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], sy, drift[1]);
-            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], sz, drift[2]);
+            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], strain[0], drift[0]);
+            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], strain[1], drift[1]);
+            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], strain[2], drift[2]);
         }
         if (!barostat_)
             return; // Fixed cell, including its revision.
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)
         for (int i = n; i < total; ++i) {
-            sp_x[i] = std::fma(sp_x[i], sx, sp_x[i]);
-            sp_y[i] = std::fma(sp_y[i], sy, sp_y[i]);
-            sp_z[i] = std::fma(sp_z[i], sz, sp_z[i]);
+            sp_x[i] = std::fma(sp_x[i], strain[0], sp_x[i]);
+            sp_y[i] = std::fma(sp_y[i], strain[1], sp_y[i]);
+            sp_z[i] = std::fma(sp_z[i], strain[2], sp_z[i]);
         }
     } else {
         // FixNH::remap scales xy with y, and xz/yz with z. Frame stores

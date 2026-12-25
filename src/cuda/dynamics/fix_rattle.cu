@@ -248,11 +248,9 @@ __global__ void shake_predict_forces(
                 const mixed_t dv[] = {vx[i] - vx[j], vy[i] - vy[j],
                                       vz[i] - vz[j]};
                 for (int d = 0; d < 3; ++d) {
-                    increment[d] = std::fma(ref[3 * k + d], mixed_t(strain[d]),
-                                            dv[d] * mixed_t(nh_step[d]));
-                    r[d] += ATV::md::internal::nh_drift(ref[3 * k + d], dv[d],
-                                                        mixed_t(strain[d]),
-                                                        mixed_t(nh_step[d]));
+                    r[d] += ATV::md::internal::nh_drift(
+                        ref[3 * k + d], dv[d], mixed_t(strain[d]),
+                        mixed_t(nh_step[d]), &increment[d]);
                 }
             }
             box.min_image(r[0], r[1], r[2]);
@@ -617,9 +615,7 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     state_->acceleration =
         upload(std::vector<mixed_t>(3 * f.n_atoms(), mixed_t(0)));
     if (!velocity_projection_) {
-        auto** link = &ctx.runtime.md.shake;
-        while (*link && *link != this)
-            link = &(*link)->next_shake_;
+        auto** link = ShakeChain::find(ctx.runtime.md.shake, this);
         *link = this;
     }
 }
@@ -739,12 +735,7 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx) {
 }
 
 void DistanceConstraints::destroy(const DestroyContext& ctx) {
-    auto** link = &ctx.runtime.md.shake;
-    while (*link && *link != this)
-        link = &(*link)->next_shake_;
-    if (*link)
-        *link = next_shake_;
-    next_shake_ = nullptr;
+    ShakeChain::unlink(ctx.runtime.md.shake, this);
     cudaFree(state_->offset);
     cudaFree(state_->pair);
     cudaFree(state_->d2);

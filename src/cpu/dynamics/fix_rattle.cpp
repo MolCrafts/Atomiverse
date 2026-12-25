@@ -363,20 +363,13 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     rows_cache_.clear();
     if (!velocity_projection_) {
-        auto** link = &ctx.runtime.md.shake;
-        while (*link && *link != this)
-            link = &(*link)->next_shake_;
+        auto** link = ShakeChain::find(ctx.runtime.md.shake, this);
         *link = this;
     }
 }
 
 void DistanceConstraints::destroy(const cpu::DestroyContext& ctx) {
-    auto** link = &ctx.runtime.md.shake;
-    while (*link && *link != this)
-        link = &(*link)->next_shake_;
-    if (*link)
-        *link = next_shake_;
-    next_shake_ = nullptr;
+    ShakeChain::unlink(ctx.runtime.md.shake, this);
 }
 
 void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
@@ -849,10 +842,9 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
                             r[d] += y[d];
                     } else {
                         for (int d = 0; d < 3; ++d) {
-                            increment[d] =
-                                std::fma(ref[d], strain[d], dv[d] * drift[d]);
                             r[d] += ATV::md::internal::nh_drift(
-                                ref[d], dv[d], strain[d], drift[d]);
+                                ref[d], dv[d], strain[d], drift[d],
+                                &increment[d]);
                         }
                     }
                 } else if (trial) {

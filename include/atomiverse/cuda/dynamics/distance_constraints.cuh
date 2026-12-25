@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/shake_chain.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/frame/types.cuh"
 
@@ -111,6 +112,8 @@ class DistanceConstraints : public cuda::Constraint,
 
   private:
     friend class NoseHooverNH;
+    using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
+    friend ShakeChain;
     DistanceConstraints* next_shake_ = nullptr;
     void solve_shake_(const LaunchContext& ctx, bool full_step_velocity,
                       const Box* next_box = nullptr,
