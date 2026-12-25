@@ -113,6 +113,28 @@ TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge) {
     EXPECT_NEAR(q[0] + q[1], 0.0, 1e-10); // ΣZ − N = 2 − 2 = 0
 }
 
+// Rescale just the second AO by 3 and its MO coefficient by 1/3.
+// The normalized bonding orbital still has one electron on each H.
+// Taking the square root of the raw metric would break that symmetry.
+TEST(Lowdin, LowdinChargeIsInvariantUnderUnequalAoScaling) {
+    constexpr double r = 1.4;
+    SyntheticSystem sys{{{0, 0, 0}, {0, 0, r}}};
+    const double scaled = 3.0 * sys.storage[1];
+    sys.shells->at(1).coeff = &scaled;
+    const double n = 1.0 / std::sqrt(2.0 * (1.0 + std::exp(-0.5 * r * r)));
+    cpu::linalg::RealMatrix C = {{n}, {n / 3.0}};
+    cpu::linalg::RealVector eps = {0.0};
+    cpu::linalg::RealVector occ = {1.0};
+    sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
+
+    const auto frame =
+        frame_at({{0, 0, 0}, {0, 0, r * units::kBohrInAngstrom}}, {1, 1});
+    const auto q = cpu::lowdin_charge(sys.handle(), frame);
+    ASSERT_EQ(q.size(), 2u);
+    EXPECT_NEAR(q[0], 0.0, 1e-12);
+    EXPECT_NEAR(q[1], 0.0, 1e-12);
+}
+
 /// Unrestricted determinant: the α-only electron gives σ_A = 0.5 per atom
 /// (symmetric), and the restricted form gives exact zeros.
 TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted) {

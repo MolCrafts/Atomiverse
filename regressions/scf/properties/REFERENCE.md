@@ -156,3 +156,56 @@ bash tools/setup_pyscf_env.sh
   unphysically small (~0.04 a.u.). The regression is engine-vs-engine at
   identical theory level, not a comparison to experiment (~9–10 a.u.
   isotropic for water).
+
+## Ordinary Löwdin charge and spin (lowdin.cpp)
+
+Run `python tools/pin_charges_oracle.py` from the repository root with
+PySCF 2.15.1. The three neutral Cartesian calculations converged with MINAO
+and `conv_tol=1e-12`. Coordinates in Å follow the atom order below.
+Water uses O (0, 0, 0.1173), H (0, 0.7572, −0.4692), H (0, −0.7572, −0.4692).
+OH uses O at the origin and H (0, 0, 0.96966).
+
+| PySCF 2.15.1 | (α, β) | Energy (Ha) | Charges (e) | Spin (electrons) |
+| --- | --- | --- | --- | --- |
+| H₂O RHF/6-31G* | (5, 5) | −76.01050498825703 | −0.7284015337457603, 0.36420076687288194, 0.36420076687288094 | 0, 0, 0 |
+| H₂O RHF/STO-3G | (5, 5) | −74.96302313846292 | −0.25302172635316467, 0.126510863176583, 0.12651086317657412 | 0, 0, 0 |
+| OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
+
+Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
+with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons
+per spin population and 1e-10 for each sum in the same units. Charge sums
+to zero and spin sums to α − β. Restricted spin must vanish exactly.
+The original PySCF 2.14.0 water pin above still applies.
+
+PySCF's `lo/orth.py::orth_ao` with method `lowdin`, phase adjustment off
+and pre-orthogonalizer D = diag(1/√Sᵢᵢ) gives C = D (DSD)⁻¹ᐟ².
+Require CᵀSC = I to exclude rank loss. With T = CᵀS, pass T P Tᵀ and I
+to `scf/hf.py::mulliken_pop` or the spin-resolved `scf/uhf.py::mulliken_pop`
+and `mulliken_spin_pop`. Meta-Löwdin would partition the AO space differently.
+
+PySCF 2.15.1 printed the following AO populations (electrons, rounded).
+For 6-31G* the order is O 1s, 2s, 3s, 2p(x,y,z), 3p(x,y,z),
+3d(xx,xy,xz,yy,yz,zz), then 1s, 2s on each H. For STO-3G it is
+O 1s, 2s, 2p(x,y,z), then 1s on each H.
+
+```text
+H2O 6-31G* total
+1.977702493397 0.714179707677 0.482480712045
+1.126512726254 0.745091703341 0.900491766166
+0.871188614858 0.587899386386 0.740574579690
+0.168703200254 0.000000000000 0.002298658888
+0.203476255642 0.027721908631 0.180079820516
+0.429875563373 0.205923669754 0.429875563373 0.205923669754
+H2O STO-3G total
+1.996016901458 1.676035174865 2.000000000000 1.100757574973 1.480212075057 0.873489136823 0.873489136823
+OH STO-3G total
+1.998074702996 1.848159058344 1.999544198967 1.000455801033 1.263363385887 0.890402852773
+OH STO-3G spin
+0.000223071188 0.014202308237 0.000455801033 0.999544198967 0.041489490784 -0.055914870210
+OH pi alpha, beta off-diagonal [-1.1331613098391524e-16, 0.021344631146645365]
+```
+
+OH's degenerate π orbitals can rotate around z between solves. Compare
+the O 2px, 2py block in its principal axes using the printed off-diagonal
+(sum for total, difference for spin). Its eigenvalues are 1 and 2 for
+population, 0 and 1 for spin. The atomic checks use the unrotated results.
