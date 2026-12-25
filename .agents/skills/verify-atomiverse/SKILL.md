@@ -30,10 +30,11 @@ test -x "$S/check.py"
 mkdir -p ../.tack-autodev-evidence/atomiverse-capability/verifier
 E=$(mktemp -d ../.tack-autodev-evidence/atomiverse-capability/verifier/run.XXXXXXXX)
 E=$(realpath "$E")
-slot=(tack autodev slot --cluster testbox --cpus 32 --memory-gib 64 --)
+slot=(tack autodev slot --cluster testbox --cpus 8 --memory-gib 32 --)
 B=/tmp/autodev-atv/verify-${E##*.}-cpu
 git rev-parse HEAD > "$E/commit"
-export ATV_TEST_TIMEOUT=10 CARGO_HOME_OVERRIDE="$B/cargo-home"
+unset CARGO_HOME_OVERRIDE
+export ATV_TEST_TIMEOUT=10 CTEST_J=64
 "${slot[@]}" bash -ec 'mkdir -p "${1%/*}" && mkdir "$1"' _ "$B"
 echo "$E"
 "${slot[@]}" "$R/atv-deps/build.sh" "$PWD" "$B" verify_pairs "" -DATV_BUILD_CUDA=OFF \
@@ -106,6 +107,9 @@ T=$(dirname "$E")/run.sPAoyt3I
 J=$R/autodev-capability/verify-wca-cuda-${E##*.}
 mkdir "$J"
 cp "$T"/{run.sh,clients.cmake,check_matrix.py} "$E"/{commit,lammps.jsonl} "$J/"
+sed -i 's/JOBS=16/CTEST_J=64/
+  /^LD_LIBRARY_PATH=/s/ PYTHONPATH=/\nPYTHONPATH=/
+  s/^LD_LIBRARY_PATH=/export LD_LIBRARY_PATH=/' "$J/run.sh"
 test "$(git rev-parse HEAD)" = "$(cat "$E/commit")"
 git diff --quiet HEAD
 git ls-files -z | xargs -0 sha256sum > "$J/checksums"
@@ -118,7 +122,7 @@ tack compute submit --label "$label" --request-key "$label" --project-root "$J" 
   --mount "$R/oracles/lammps:/oracle" --json -- bash /job/run.sh > "$J/job.json"
 ```
 
-Resume a queued job from its saved receipt. The job uses 16 build workers,
+Resume a queued job from its saved receipt. The job uses all available build workers,
 checks FP64 and dynamic libraries, runs the PairWCA CUDA unit and drives
 `cpu_pairs` and `gpu_pairs` without arguments. Both use the public Evaluate
 driver. Require 110 records per comparison. The WCA benchmark times both
