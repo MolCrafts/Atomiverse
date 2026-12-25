@@ -180,7 +180,7 @@ struct GFN0::Workspace {
     syevjInfo_t params{};
     int *pivots, *info, *species, *indices{}, *order{};
     double **batch, *scratch{}, *rotation{}, *values{};
-    int elements{};
+    int scratch_size{};
     size_t bytes{};
     Orbital* ao;
     PairAtom* pair;
@@ -279,8 +279,8 @@ struct GFN0::Workspace {
             library(cusolverDnXsyevjSetSortEig(params, 1));
             library(cusolverDnDsyevjBatched_bufferSize(
                 solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                s.h, m, s.eps, &elements, params, 1));
-            scratch = allocate<double>(elements);
+                s.h, m, s.eps, &scratch_size, params, 1));
+            scratch = allocate<double>(scratch_size);
         } else {
             rotation = allocate<double>(m);
             values = allocate<double>(m);
@@ -348,7 +348,7 @@ struct GFN0::Workspace {
         if (params) {
             library(cusolverDnDsyevjBatched(
                 solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                s.h, m, s.eps, scratch, elements, info + 3, params, 1));
+                s.h, m, s.eps, scratch, scratch_size, info + 3, params, 1));
             check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
         } else {
             diagonalize<<<1, 256, 0, stream>>>(s, rotation, values, indices);
