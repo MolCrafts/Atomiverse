@@ -44,9 +44,9 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_hf_matrix_has_four_methods_and_twenty_two_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 9, "uhf": 6, "rohf": 4, "ghf": 3}
-    assert len({r.id for r in ROWS}) == 22
+def test_hf_matrix_has_four_methods_and_twenty_four_distinct_scientific_rows():
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 6, "rohf": 4, "ghf": 3}
+    assert len({r.id for r in ROWS}) == 24
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
         assert {r.model["method"] for r in method.rows} == {method.id.upper()}
