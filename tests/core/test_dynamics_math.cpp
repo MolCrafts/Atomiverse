@@ -11,6 +11,26 @@
 
 using namespace ATV;
 
+TEST(DynamicsMath, NhDriftPreservesTranslationOnFixedAxis) {
+    // The rounded product alone would cancel x exactly.
+    const double v = -std::nextafter(1., 0.);
+    const double dt = std::nextafter(1., 2.);
+    EXPECT_EQ(md::internal::nh_drift(1., v, 0., dt), -0x1p-53 + 0x1p-105);
+}
+
+TEST(DynamicsMath, NhDriftCombinesSubUlpRemapAndTranslation) {
+    // The half-dilation rounds to one and the translation alone ties down.
+    EXPECT_EQ(md::internal::nh_drift(1., 0x1p-53, std::expm1(0x1p-54), 1.),
+              std::nextafter(1., 2.));
+}
+
+TEST(DynamicsMath, ShakePredictRetainsSubUlpDisplacements) {
+    // Both terms are below half a spacing at x, but together round up.
+    constexpr double x = 16.0;
+    EXPECT_EQ(md::internal::shake_predict(x, 0x1p-50, 0x1p-50, 1.0, 1.5),
+              std::nextafter(x, 17.0));
+}
+
 TEST(DynamicsMath,
      IsotropicPressureIncludesKineticAndVolumeWithCompressiveSign) {
     const double virial[6]{6, 12, 18};

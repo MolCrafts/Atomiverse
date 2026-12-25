@@ -212,15 +212,18 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         const mixed_t im[2] = {imi[k], imj[k]};
         for (int a = 0; a < 2; ++a) {
             const int i = atoms[a];
-            predicted[3 * i] =
-                load_position(p.x, p.xc, i) + mixed_t(dt) * vx[i]
-                + mixed_t(dtfsq) * im[a] * decode_force<mixed_t>(fx[i]);
-            predicted[3 * i + 1] =
-                load_position(p.y, p.yc, i) + mixed_t(dt) * vy[i]
-                + mixed_t(dtfsq) * im[a] * decode_force<mixed_t>(fy[i]);
-            predicted[3 * i + 2] =
-                load_position(p.z, p.zc, i) + mixed_t(dt) * vz[i]
-                + mixed_t(dtfsq) * im[a] * decode_force<mixed_t>(fz[i]);
+            predicted[3 * i] = ATV::md::internal::shake_predict(
+                load_position(p.x, p.xc, i), vx[i],
+                decode_force<mixed_t>(fx[i]), mixed_t(dt),
+                mixed_t(dtfsq) * im[a]);
+            predicted[3 * i + 1] = ATV::md::internal::shake_predict(
+                load_position(p.y, p.yc, i), vy[i],
+                decode_force<mixed_t>(fy[i]), mixed_t(dt),
+                mixed_t(dtfsq) * im[a]);
+            predicted[3 * i + 2] = ATV::md::internal::shake_predict(
+                load_position(p.z, p.zc, i), vz[i],
+                decode_force<mixed_t>(fz[i]), mixed_t(dt),
+                mixed_t(dtfsq) * im[a]);
         }
     }
     int iteration = 0;
@@ -255,9 +258,8 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         for (int d = 0; d < 3; ++d)
             delta[3 * pair[k].x + d] = delta[3 * pair[k].y + d] = 0;
     for (int k = begin; k < end; ++k) {
-        const mixed_t scale = lambda[k] / mixed_t(dt);
         for (int d = 0; d < 3; ++d) {
-            const mixed_t impulse = scale * ref[3 * k + d];
+            const mixed_t impulse = lambda[k] * ref[3 * k + d] / mixed_t(dt);
             delta[3 * pair[k].x + d] += impulse * imi[k];
             delta[3 * pair[k].y + d] -= impulse * imj[k];
         }
@@ -278,14 +280,14 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
 }
 
 __global__ void add_shake_forces(const int2* pair, const mixed_t* ref,
-                                 const mixed_t* lambda, int n, double scale,
+                                 const mixed_t* lambda, int n, double dtfsq,
                                  fixed_t* fx, fixed_t* fy, fixed_t* fz,
                                  ForceFault* fault) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n || state_frozen(fault))
         return;
     const int i = pair[k].x, j = pair[k].y;
-    const double l = double(lambda[k]) * scale;
+    const double l = double(lambda[k]) / dtfsq;
     fixed_t* f[3] = {fx, fy, fz};
     for (int d = 0; d < 3; ++d) {
         const double force = l * double(ref[3 * k + d]);
@@ -661,7 +663,7 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
     }
     add_shake_forces<<<cuda::grid_size(s.n_constraints, block), block, 0,
                        stream>>>(s.pair, s.ref, s.lambda, s.n_constraints,
-                                 1.0 / dtfsq, a.fx, a.fy, a.fz, f.force_fault);
+                                 dtfsq, a.fx, a.fy, a.fz, f.force_fault);
     if (ctx.stress_requested)
         constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0,
                             stream>>>(s.lambda, s.ref, s.n_constraints,

@@ -20,18 +20,37 @@ ATV_MD_HD inline BigInt degrees_of_freedom(BigInt atoms,
 }
 
 namespace internal {
+// Combine both NH half-remaps before rounding at the coordinate scale.
+// strain = expm1(dt * omega_dot), drift = dt * exp(dt * omega_dot / 2).
+template <typename T>
+ATV_MD_HD inline T nh_drift(T x, T v, T strain, T drift) {
+    // Fixed axes use the same single rounding as the fixed-cell drift.
+    if (strain == T(0))
+        return std::fma(v, drift, x);
+    return x + std::fma(x, strain, v * drift);
+}
+
+// Round the displacement before adding it to the coordinate. A second
+// rounding at box scale would be amplified by 1/dt² in the reaction force.
+template <typename T>
+ATV_MD_HD inline T shake_predict(T x, T v, T force, T dt, T dtfsq_over_mass) {
+    return x + std::fma(dtfsq_over_mass, force, dt * v);
+}
+
 // One SHAKE bond update. Return the pre-update relative residual so
 // singular or infeasible bonds still reach the cluster convergence check.
 template <typename T>
 ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
                                 T imi, T imj, T tolerance, bool isolated,
                                 T& lambda) {
-    const T sigma = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - d2;
+    // Fix the contraction order on host and device before cancellation.
+    const T sigma =
+        std::fma(r[2], r[2], std::fma(r[1], r[1], r[0] * r[0])) - d2;
     const T error = std::abs(sigma) / d2;
     if (error <= tolerance)
         return error;
 
-    const T dot = r[0] * ref[0] + r[1] * ref[1] + r[2] * ref[2];
+    const T dot = std::fma(r[2], ref[2], std::fma(r[1], ref[1], r[0] * ref[0]));
     const T inv_mass = imi + imj;
     const T b = T(2) * inv_mass * dot;
     if (std::abs(b) < T(1e-12))
@@ -41,7 +60,8 @@ ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
     // rationalize the smaller quadratic root to avoid cancellation.
     T g;
     if (isolated) {
-        const T rr = ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2];
+        const T rr =
+            std::fma(ref[2], ref[2], std::fma(ref[1], ref[1], ref[0] * ref[0]));
         const T disc = b * b - T(4) * inv_mass * inv_mass * rr * sigma;
         if (disc < 0)
             return error;

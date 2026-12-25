@@ -35,7 +35,7 @@ struct NptParameters {
 struct NptHistory {
     double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b, *dotdot_t, *dotdot_b;
     double kt, mass, kinetic, reference_volume;
-    double eps[3], scale[3], half_dilation[3];
+    double eps[3], scale[3], strain[3], drift[3];
     Box next_box;
     bool anisotropic;
 };
@@ -160,8 +160,9 @@ __device__ void next_cell(NptHistory& h, const geom_t* cell, Box seed,
         next[k] = cell[k];
     for (int a = 0; a < 3; ++a) {
         const double half = exp(0.5 * dt * h.eps[a]);
-        h.half_dilation[a] = half;
-        next[4 * a] = cell[4 * a] * half * half;
+        h.drift[a] = dt * half;
+        h.strain[a] = expm1(dt * h.eps[a]);
+        next[4 * a] = std::fma(cell[4 * a], h.strain[a], cell[4 * a]);
     }
     seed.resident = nullptr;
     seed.assign_cell(next);
@@ -201,10 +202,14 @@ __device__ void clear_kinetic(double* ke) {
 // ── Fused launches: one single-thread kernel between grid passes ──────────
 
 /// initial_integrate P1-P2: barostat and atom chains at the ramped target.
-__global__ void initial_chains(NptHistory* history, NptParameters p,
+__global__ void initial_chains(NptHistory* history, NptParameters p, double* ke,
                                const long long* step_ptr, long long step) {
     if (state_frozen(p.fault))
         return;
+    if (p.thermostat) {
+        history->kinetic = 0.5 * p.mvv2e * ke[0];
+        clear_kinetic(ke);
+    }
     atom_chain(*history, p, current_step(step_ptr, step), true);
 }
 
@@ -341,9 +346,9 @@ scale_kick(mixed_t* vx, mixed_t* vy, mixed_t* vz, const fixed_t* fx,
             uz *= mixed_t(history->scale[2]);
         }
         const mixed_t factor = half_dt * ftm2v / mass[i];
-        vx[i] = ux + factor * decode_force<mixed_t>(fx[i]);
-        vy[i] = uy + factor * decode_force<mixed_t>(fy[i]);
-        vz[i] = uz + factor * decode_force<mixed_t>(fz[i]);
+        vx[i] = std::fma(factor, decode_force<mixed_t>(fx[i]), ux);
+        vy[i] = std::fma(factor, decode_force<mixed_t>(fy[i]), uy);
+        vz[i] = std::fma(factor, decode_force<mixed_t>(fz[i]), uz);
     }
 }
 
@@ -360,7 +365,7 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
                                     pos_t* yc, pos_t* zc, const mixed_t* vx,
                                     const mixed_t* vy, const mixed_t* vz,
                                     ImageInt* image, const NptHistory* history,
-                                    geom_t* cell, mixed_t dt, int n,
+                                    geom_t* cell, int n,
                                     const ForceFault* fault) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (state_frozen(fault))
@@ -371,12 +376,13 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
             cell[4 * a] = h.next_box.cell[4 * a];
     if (i >= n)
         return;
-    const mixed_t ax = mixed_t(h.half_dilation[0]);
-    const mixed_t ay = mixed_t(h.half_dilation[1]);
-    const mixed_t az = mixed_t(h.half_dilation[2]);
-    mixed_t value[3] = {(load_position(x, xc, i) * ax + vx[i] * dt) * ax,
-                        (load_position(y, yc, i) * ay + vy[i] * dt) * ay,
-                        (load_position(z, zc, i) * az + vz[i] * dt) * az};
+    using ATV::md::internal::nh_drift;
+    mixed_t value[3] = {nh_drift(load_position(x, xc, i), vx[i],
+                                 mixed_t(h.strain[0]), mixed_t(h.drift[0])),
+                        nh_drift(load_position(y, yc, i), vy[i],
+                                 mixed_t(h.strain[1]), mixed_t(h.drift[1])),
+                        nh_drift(load_position(z, zc, i), vz[i],
+                                 mixed_t(h.strain[2]), mixed_t(h.drift[2]))};
     for (int a = 0; a < 3; ++a) {
         const mixed_t shift = floor(value[a] * mixed_t(h.next_box.inv_l[a]));
         value[a] -= mixed_t(h.next_box.cell[4 * a]) * shift;
@@ -541,8 +547,7 @@ void NoseHooverNH::before_launch(const LaunchContext& ctx) {
             nfirst_, nlast_);
 }
 
-// Five launches per stage (two single-thread scalar kernels between three
-// grid passes), every one reading the step from the device: capturable.
+// The ramp reads the device step during graph replay.
 void NoseHooverNH::launch(const LaunchContext& ctx) {
     auto& s = *state_;
     auto& f = ctx.frame;
@@ -568,11 +573,16 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     const double level_dt = respa ? respa->step(level, dt_) : dt_;
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
         if (outermost) {
-            initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr,
+            // SHAKE may have changed velocities since the final chain half.
+            // Measure before P2, then reuse the buffer for the P3 tensor.
+            if (thermostat_)
+                scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+            initial_chains<<<1, 1, 0, stream>>>(history, p, ke, step_ptr,
                                                 step); // P1-2
             if (!barostat_) {
                 // fix nvt: P2 scales the velocities; no pressure, so no
-                // kinetic reduction and no P3-4.
+                // pressure tensor reduction and no P3-4.
                 scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
                     a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
                 scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(
@@ -611,7 +621,7 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
                                             level_dt); // P6 cell
             propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
-                a.image, history, f.box, mixed_t(level_dt), n,
+                a.image, history, f.box, n,
                 f.force_fault); // P6
         }
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
