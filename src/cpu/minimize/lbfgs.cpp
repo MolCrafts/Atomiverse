@@ -81,7 +81,7 @@ void LBFGS::build(const cpu::BuildContext& ctx) {
 
     direction_.assign(dim, 0);
     x_ws_.assign(dim, 0);
-    reactions_.resize(mobile_ ? dim : 0);
+    reactions_.force.resize(mobile_ ? dim : 0);
     g_ws_.assign(dim, 0);
 
     x_prev_valid_ = false;
@@ -121,6 +121,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
     AccReal* __restrict sp_fy = f.span(kAtom_fy);
     AccReal* __restrict sp_fz = f.span(kAtom_fz);
+    const internal::TrialRows rows{n,    fixed, sp_x,  sp_y,
+                                   sp_z, sp_fx, sp_fy, sp_fz};
     require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
 
     // Capacity growth (driver-level rebuild_frame after a migration influx)
@@ -235,14 +237,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
             if (ls_dir_max_ > 1e-20)
                 alpha =
                     std::min(alpha0_, 0.1 / ls_dir_max_); // legacy 0.1 Å cap
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                if (fixed && fixed[i])
-                    continue;
-                sp_x[i] = xp[i * 3 + 0] + alpha * direction_[i * 3 + 0];
-                sp_y[i] = xp[i * 3 + 1] + alpha * direction_[i * 3 + 1];
-                sp_z[i] = xp[i * 3 + 2] + alpha * direction_[i * 3 + 2];
-            }
+            rows.move(xp.data(), direction_.data(), alpha);
             return;
         }
 
@@ -258,18 +253,9 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         // that step, the frame already holds the committed geometry's forces.
         double last_alpha = 0;
         bool last_valid = false;
-        const bool projected_wolfe =
-            mobile_.value_or(n) < n && ls_mode_ == LineSearchMode::StrongWolfe;
         auto phi = [&](double alpha, bool need_slope) -> LsSample {
             last_valid = false;
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                if (fixed && fixed[i])
-                    continue;
-                sp_x[i] = xp[i * 3 + 0] + alpha * direction_[i * 3 + 0];
-                sp_y[i] = xp[i * 3 + 1] + alpha * direction_[i * 3 + 1];
-                sp_z[i] = xp[i * 3 + 2] + alpha * direction_[i * 3 + 2];
-            }
+            rows.move(xp.data(), direction_.data(), alpha);
             ctx.runtime.opt.reeval_forces(need_slope);
             if (need_slope)
                 require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
@@ -287,9 +273,6 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
                             + -sp_fz[i] * dir[i * 3 + 2];
             }
             s.dphi = global_sum(ctx, gd_local);
-            if (projected_wolfe)
-                s.f = internal::projected_energy_change(ls_phi0_, s.f, alpha,
-                                                        ls_gd0_, s.dphi);
             return s;
         };
 
@@ -303,32 +286,16 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
             const double alpha_max = std::max(cap_now, ls_min_alpha_);
             const double alpha_init = std::min(1.0, alpha_max);
             if (ls_mode_ == LineSearchMode::StrongWolfe)
-                return strong_wolfe(phi, projected_wolfe ? 0.0 : ls_phi0_,
-                                    ls_gd0_, alpha_init, ls_c1_, ls_c2_,
-                                    max_ls_, alpha_max);
+                return detail::optimizer_wolfe(
+                    phi, mobile_.value_or(n) < n, ls_phi0_, ls_gd0_, alpha_init,
+                    ls_c1_, ls_c2_, max_ls_, alpha_max);
             return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
                                     ls_contract_, max_ls_, ls_min_alpha_);
         };
         // Trials never own the accepted geometry: put back the origin,
         // its forces and its energy.
         auto restore_origin = [&] {
-            if (fixed)
-                f.meta.get(kStress) = origin_stress_;
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                if (fixed && fixed[i]) {
-                    sp_fx[i] = reactions_[3 * i];
-                    sp_fy[i] = reactions_[3 * i + 1];
-                    sp_fz[i] = reactions_[3 * i + 2];
-                    continue;
-                }
-                sp_x[i] = xp[i * 3 + 0];
-                sp_y[i] = xp[i * 3 + 1];
-                sp_z[i] = xp[i * 3 + 2];
-                sp_fx[i] = -g_ws_[i * 3 + 0];
-                sp_fy[i] = -g_ws_[i * 3 + 1];
-                sp_fz[i] = -g_ws_[i * 3 + 2];
-            }
+            rows.restore(xp.data(), g_ws_.data(), reactions_, f);
             f.meta.get(kEnergy) = ls_phi0_;
             last_valid = false;
         };
@@ -402,14 +369,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         if (reuse) {
             ctx.runtime.opt.forces_current = true;
         } else {
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                if (fixed && fixed[i])
-                    continue;
-                sp_x[i] = xp[i * 3 + 0] + alpha * direction_[i * 3 + 0];
-                sp_y[i] = xp[i * 3 + 1] + alpha * direction_[i * 3 + 1];
-                sp_z[i] = xp[i * 3 + 2] + alpha * direction_[i * 3 + 2];
-            }
+            rows.move(xp.data(), direction_.data(), alpha);
         }
         ATV_DEBUG("[lbfgs] line_search step={} mode={} alpha={:.6e} ok={} "
                   "n_eval={} reuse={}",
@@ -423,22 +383,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
     // Gradient = -force (we minimize energy, force = -grad E).
     auto& x = x_ws_;
     auto& g = g_ws_;
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-    for (int i = 0; i < n; ++i) {
-        x[i * 3 + 0] = sp_x[i];
-        x[i * 3 + 1] = sp_y[i];
-        x[i * 3 + 2] = sp_z[i];
-        if (fixed && fixed[i]) {
-            reactions_[3 * i] = sp_fx[i];
-            reactions_[3 * i + 1] = sp_fy[i];
-            reactions_[3 * i + 2] = sp_fz[i];
-            g[3 * i] = g[3 * i + 1] = g[3 * i + 2] = 0;
-            continue;
-        }
-        g[i * 3 + 0] = -sp_fx[i];
-        g[i * 3 + 1] = -sp_fy[i];
-        g[i * 3 + 2] = -sp_fz[i];
-    }
+    rows.capture(x.data(), g.data(), reactions_, f);
 
     ATV_DEBUG("[lbfgs] search_direction step={} stored_history={}", step_,
               hist_->stored());
@@ -475,8 +420,6 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         dir_max = max_abs_local(direction_.data(), dim);
     }
     ls_dir_max_ = global_max(ctx, dir_max);
-    if (fixed)
-        origin_stress_ = f.meta.get(kStress);
     ls_gd0_ = gd0;
     ls_phi0_ =
         f.meta.get(kEnergy); // energy at x_prev_ (pre-step, this geometry)

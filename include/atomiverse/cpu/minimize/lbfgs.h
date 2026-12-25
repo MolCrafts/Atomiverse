@@ -33,7 +33,6 @@
 ///   Nocedal, Math. Comp. 35, 773 (1980) -- L-BFGS algorithm
 ///   Nocedal & Wright, Numerical Optimization, Ch. 7
 #pragma once
-#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/optimization_record.h"
 
 #include <cstdint>
@@ -46,6 +45,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/driver/backend_traits.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
@@ -133,9 +133,7 @@ class LBFGS : public cpu::Optimizer {
 
   private:
     std::optional<int> mobile_;
-    // Unprojected fixed forces for trial rollback.
-    std::vector<double> reactions_;
-    MetaF64x6 origin_stress_{};
+    internal::FixedReactions reactions_;
     int memory_;
     double alpha0_;
     int max_ls_;

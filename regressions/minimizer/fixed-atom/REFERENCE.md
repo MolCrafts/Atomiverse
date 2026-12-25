@@ -44,7 +44,7 @@ The coupled minimum has a finite baseline of 2 eV. Close to it even a
 meaningful gradient can predict a decrease below the resolution of the
 total energy. When at least one atom is fixed, CPU CG and
 L-BFGS supply the shared strong-Wolfe search with the energy change from
-the origin. If both |αφ′(0)| and |φ(α)−φ(0)| are at most 4 ε |φ(0)|
+the origin. Only if φ(α) = φ(0) and |αφ′(0)| ≤ 4 ε |φ(0)|
 (double machine epsilon ε), the projected callback estimates the change
 as α(φ′(0)+φ′(α))/2. This trapezoidal integral is exact here because the
 projected slope is linear in α. For a smooth nonquadratic objective it
