@@ -60,9 +60,15 @@ TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
     auto frame = chains_frame();
     // Tilt the plane so endpoint forces have measurable components on all
     // axes. The small displacement out of that plane drives the virial.
-    for (int i = 0; i < frame.nlocal(); ++i)
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        // Give both backends identical coordinates even with FP32 storage.
+        for (auto axis : {kAtom_x, kAtom_y}) {
+            auto& coordinate = frame.span(axis)[i];
+            coordinate = std::round(coordinate * 1024) / 1024;
+        }
         frame.span(kAtom_z)[i] =
             5.0 + frame.span(kAtom_y)[i] / 8.0 + (i % 3) / 4096.0;
+    }
     ChainsDeviceInput input(frame);
     cpu::Context ctx;
     cpu::ImproperCvff ref({0.5, 0.25}, {-1, -1}, {2, 2});
