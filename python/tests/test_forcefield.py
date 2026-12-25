@@ -208,9 +208,13 @@ def test_compile_opls_fourth_harmonic_at_45_degrees():
         ("opls", dict(k1=1.0, k2=-2.0, k3=-3.0, k4=4.0)),
     ],
 )
-def test_compile_torsion_cuda_matches_cpu(style, coefficients):
+@pytest.mark.parametrize("reflect", [False, True], ids=["oblique", "reflected"])
+def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
     # An oblique chain exercises the signed phase and all six virial entries.
     xyz = [(4, 4, 4), (4.75, 4.5, 4.25), (5.3, 4.2, 5.4), (6.4, 5.5, 5.8)]
+    # Reflection reverses the signed angle while preserving every bond length.
+    if reflect:
+        xyz = [(x, y, 8 - z) for x, y, z in xyz]
     frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
     tags = np.array([4, 1, 3, 2], dtype=np.int32)
     frame["atoms"].insert("tag", tags)
