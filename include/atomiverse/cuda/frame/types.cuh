@@ -15,7 +15,7 @@
 /// | reconstructed coordinate, velocity, integration mass, dt, thermostat/barostat state | `mixed_t` | FP64 | FP64 | FP32 |
 /// | cell and derived geometry | `geom_t` | FP64 | FP64 | FP64 |
 /// | energy, virial, kinetic energy, global reductions | `acc_t` | FP64 | FP64 | FP64 |
-/// | classical force accumulation | `fixed_t` | 64-bit fixed point | 64-bit fixed point | 64-bit fixed point |
+/// | classical force accumulation | `fixed_t` | two 64-bit words | 64-bit fixed point | 64-bit fixed point |
 ///
 /// In mixed mode a coordinate is `x + x_corr`: integrators reconstruct it in
 /// FP64, update it, and split it again (`cuda/frame/precision.cuh`); ordinary
@@ -55,15 +55,24 @@ using mixed_t =
 using geom_t = double;
 /// Energy, virial, kinetic energy and every global reduction.
 using acc_t = double;
-/// Classical force accumulation word (signed 64-bit fixed point).
-using fixed_t = long long;
+/// @brief Independent sums in coarse ticks and 2^-24 fractions of a tick.
+struct alignas(16) ForceWords {
+    long long coarse;
+    long long residual;
+    bool operator==(const ForceWords&) const = default;
+};
+
+/// Classical force storage. Only FP64 force math needs the residual.
+using fixed_t = std::conditional_t<kPrecisionMode == PrecisionMode::Double,
+                                   ForceWords, long long>;
 
 /// True when stored coordinates carry a separate correction column.
 inline constexpr bool kPositionCorrection = !std::is_same_v<pos_t, mixed_t>;
 
 static_assert(sizeof(force_t) <= sizeof(mixed_t),
               "integration state must not be narrower than force math");
-static_assert(sizeof(fixed_t) == 8, "fixed-point forces are 64-bit");
+static_assert(sizeof(long long) == 8 && sizeof(ForceWords) == 16);
+static_assert(std::is_trivially_copyable_v<ForceWords>);
 
 /// @name Electronic-structure kernel tiers (Gaussian SCF only).
 /// Gaussian SCF is FP64 in every mode: its CPU↔CUDA energy/force contract is

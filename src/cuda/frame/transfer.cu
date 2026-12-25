@@ -4,7 +4,7 @@
 /// Implements host<->device conversion through the CUDA precision contract
 /// (cuda/frame/types.cuh): coordinates are split into primary + correction,
 /// velocities and masses stay in integration precision, charges in force
-/// precision, and forces are encoded as 64-bit fixed point. The host cpu::Frame is
+/// precision, and forces are encoded as fixed point. The host cpu::Frame is
 /// blocks+meta+box: per-atom columns are read via span(kAtom_*), the
 /// per-frame scalars are gathered from / scattered to typed meta through the
 /// device-resident SystemScalars bundle, and the cell is frame.box.
@@ -548,7 +548,7 @@ void throw_if_force_fault(const Frame& d) {
         what = "a force is NaN/Inf or exceeds the fixed-point range";
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
-                + "a fixed-point force sum wrapped";
+                + "a fixed-point force sum exceeded its range";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";
@@ -598,7 +598,7 @@ void throw_if_force_fault(const Frame& d) {
     throw std::runtime_error(
         "CUDA force fault: " + what + " (|F| must stay below "
         + std::to_string(kFixedLimit * kForceFixedResolution)
-        + " eV/Angstrom); atom tag " + std::to_string(tag)
+        + " in run force units); atom tag " + std::to_string(tag)
         + (fault.step >= 0
                ? ", integration refused at step " + std::to_string(fault.step)
                : std::string(", detected after force evaluation"))
