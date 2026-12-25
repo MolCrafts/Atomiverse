@@ -25,6 +25,13 @@ class MKCharges {
     std::vector<std::array<double, 3>> grid(const cpu::Frame& frame) const;
 
     /// @brief Run restricted HF and fit its resident density before release.
+    ///
+    /// The orbital gradient norm must also converge to 1e-11 or below.
+    /// After success, method.energy() [Hartree] and method.iterations() describe
+    /// this fit. The fit clears prior Löwdin populations and the RHF reference.
+    /// method.result_handle() throws even if you enabled with_lowdin().
+    /// Run method.run(frame) separately to retain a reference, or call
+    /// method.with_lowdin().run(frame) to retain populations as well.
     /// @param method RHF method with basis, molecular charge [e] and convergence settings.
     /// @param frame Geometry in Frame units with atomic numbers.
     /// @return Charges in Frame order and charge units.
@@ -64,6 +71,13 @@ class ChelpgCharges {
     std::vector<std::array<double, 3>> grid(const cpu::Frame& frame) const;
 
     /// @brief Run restricted HF and fit its resident density before release.
+    ///
+    /// The orbital gradient norm must also converge to 1e-11 or below.
+    /// After success, method.energy() [Hartree] and method.iterations() describe
+    /// this fit. The fit clears prior Löwdin populations and the RHF reference.
+    /// method.result_handle() throws even if you enabled with_lowdin().
+    /// Run method.run(frame) separately to retain a reference, or call
+    /// method.with_lowdin().run(frame) to retain populations as well.
     /// @param method RHF method with basis, molecular charge [e] and convergence settings.
     /// @param frame Geometry in Frame units with atomic numbers.
     /// @return Charges in Frame order and charge units.

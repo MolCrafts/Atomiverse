@@ -160,8 +160,19 @@ int main() {
 }
 ```
 
-Use `ATV::cuda::ChelpgCharges` for a Cartesian probe grid. Both molecular
-fits require restricted HF. For an external potential, evaluate one sample
+Use `ATV::cuda::ChelpgCharges` for a Cartesian probe grid. Both CUDA fits
+require restricted HF. In addition to the configured convergence criteria,
+the orbital gradient norm must reach `1e-11` or less within the iteration budget.
+
+After a successful fit, `method.energy()` (Hartree) and `method.iterations()`
+describe the RHF calculation used for the fit. The fit clears the method’s
+previous Löwdin populations and standalone RHF reference without retaining
+replacements. Even if you enabled `with_lowdin()`, `method.result_handle()`
+throws after fitting. Run `method.run(frame)` separately after the fit to
+retain a reference. To obtain populations too, use
+`method.with_lowdin().run(frame)` and then call `method.result_handle()`.
+
+For an external potential, evaluate one sample
 per point in the order returned by `auto points = mk.grid(frame)`, then call
 `mk.fit_potential(samples, points, frame, 0.0)` for a neutral molecule.
 This skips RHF. With an unannotated Frame, use Å and Hartree/e.
