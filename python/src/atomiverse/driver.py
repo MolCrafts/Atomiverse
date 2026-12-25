@@ -6,7 +6,7 @@ Canonical deep path: ``atomiverse.driver.single_point``; top-level
 runs one pass of the ``Evaluate`` driver preset.
 """
 
-from atomiverse._binding import _cpp, has_domain, require_cpp, backend_type
+from atomiverse._binding import _cpp, backend_type, has_domain, require_cpp
 from atomiverse._units import resolve as _resolve_units
 
 
@@ -89,7 +89,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
 
 
 class Evaluate:
-    """One native energy, force or charge evaluation with borrowed, kept-alive methods.
+    """One native energy, force or charge evaluation with owned terms or borrowed methods.
 
     ``units`` is the run's LAMMPS ``units`` style (see
     :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
@@ -97,9 +97,9 @@ class Evaluate:
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
         self.device = device
-        self._requires_charge = False
         self._gasteiger = None
         self._has_terms = False
+        self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
@@ -136,12 +136,13 @@ class Evaluate:
                 return self
         self._cpp.set_evaluator(method)
         self._has_terms = True
-        if (
-            self.device == "cpu"
-            and has_domain("potentials")
-            and isinstance(method, _cpp.PairCoulSoft)
-        ):
-            self._requires_charge = True
+        if self.device == "cpu" and self._charge_source is None:
+            if (
+                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
+                or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
+                or (has_domain("md") and isinstance(method, _cpp.FixEfield))
+            ):
+                self._charge_source = type(method).__name__
         self._built = False
         return self
 
@@ -156,14 +157,23 @@ class Evaluate:
         self._built = True
 
     def run(self, frame: object) -> None:
+        """Evaluate the mounted methods on *frame*.
+
+        A local soft pair belongs to one driver at a time. Change its
+        ``lambda_`` between runs without registering it again. Read
+        ``dU_dlambda()`` after a successful run, before changing the
+        coupling, starting another run or releasing the driver.
+        """
         if not self._built:
             self.build()
-        if self._requires_charge and "charge" not in frame["atoms"]:
-            raise RuntimeError("CoulSoft requires a charge column in frame['atoms']")
+        if self._charge_source and "charge" not in frame["atoms"]:
+            raise RuntimeError(
+                f"{self._charge_source} requires a charge column in frame['atoms']"
+            )
         if self._gasteiger is not None:
             self._gasteiger._evaluate(self._cpp, frame)
         else:
             self._cpp.run(frame)
 
 
-__all__ = ["single_point", "Evaluate"]
+__all__ = ["Evaluate", "single_point"]

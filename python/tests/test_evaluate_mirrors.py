@@ -1,0 +1,167 @@
+"""CPU Evaluate owns the classical components converted from parameter mirrors."""
+
+import molpy
+import numpy as np
+import pytest
+from _domains import needs, skip_module_unless
+
+skip_module_unless("ATV_BUILD_POTENTIALS")
+
+from atomiverse import Evaluate
+from atomiverse._binding import _cpp
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials import angle, bond, dihedral, pair
+
+needs_neighbor = pytest.mark.skipif(
+    not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
+)
+
+
+def _frame(topology=None, *, typed=True, charges=None):
+    f = molpy.Frame()
+    f.meta["units_style"] = "lj"
+    f.box = molpy.Box.cube(12)
+    atoms = molpy.Block()
+    for key, col in zip("xyz", ([4, 5, 5.5, 6], [4, 4.5, 5, 5.2], [4, 4.25, 5, 6])):
+        atoms.insert(key, np.array(col, dtype=np.float64))
+    if typed:
+        atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+    if charges is not None:
+        atoms.insert("charge", np.array(charges, dtype=np.float64))
+    f["atoms"] = atoms
+    if topology:
+        block = molpy.Block()
+        for i, key in enumerate(
+            {"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl"}[topology]
+        ):
+            block.insert("atom" + key, np.array([i], dtype=np.uint64))
+        block.insert("type_id", np.array([1], dtype=np.uint64))
+        f[topology] = block
+    return f
+
+
+@pytest.mark.parametrize(
+    "topology,term",
+    [
+        ("bonds", bond.Harmonic([0, 3], [1, 1.2])),
+        ("angles", angle.Harmonic([0, 2], [1, 1.5])),
+        ("angles", angle.Cosine([0, 2])),
+        ("dihedrals", dihedral.MultiHarmonic([[0] * 5, [1, -2, 3, 0.2, -0.1]])),
+        pytest.param(
+            None,
+            pair.Born([0], [0], [10], [0.3], [0.5], [0.2], [0.1], 3),
+            marks=needs_neighbor,
+        ),
+    ],
+)
+def test_set_evaluator_uses_frame_types(topology, term):
+    f = _frame(topology)
+    driver = Evaluate(units="lj")
+    if topology is None:
+        driver.set_neighbor(NeighborList(3, 0.5))
+    driver.set_evaluator(term).run(f)
+    assert np.isfinite(f.meta["energy"]) and f.meta["energy"] != 0
+    stress = np.asarray(f.meta["stress"])
+    assert stress.shape == (6,) and np.isfinite(stress).all() and stress.any()
+    forces = np.column_stack([f["atoms"][key] for key in ("fx", "fy", "fz")])
+    assert np.isfinite(forces).all() and forces.any()
+    np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
+
+
+def test_set_evaluator_rejects_mismatched_born_columns():
+    with pytest.raises(ValueError, match="same length"):
+        Evaluate().set_evaluator(pair.Born([0], [0], [], [1], [1], [1], [1], 3))
+
+
+@needs_neighbor
+def test_run_requires_born_types():
+    driver = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
+    driver.set_evaluator(pair.Born([0], [0], [10], [0.3], [0.5], [0.2], [0.1], 3))
+    with pytest.raises(RuntimeError, match="type"):
+        driver.run(_frame(typed=False))
+
+
+@needs("ATV_BUILD_MD")
+def test_run_field_requires_explicit_charges_after_another_registration():
+    from atomiverse.md import FixEfield
+
+    driver = Evaluate(units="lj").set_evaluator(FixEfield(0.1, -0.2, 0.35))
+    driver.set_evaluator(angle.Cosine([1, 2]))
+    with pytest.raises(RuntimeError, match="FixEfield requires a charge"):
+        driver.run(_frame("angles"))
+    f = _frame("angles", charges=[0] * 4)
+    driver.run(f)
+    assert np.isfinite(f.meta["energy"])
+
+
+def test_failed_registration_does_not_require_charge():
+    driver = Evaluate(units="lj")
+    with pytest.raises(ValueError, match="alpha"):
+        driver.set_evaluator(pair.LJCutCoulLong([pair.LJTypeCoeff(0, 0, 0.1, 1)], 0, 3))
+    f = _frame("angles")
+    driver.set_evaluator(angle.Cosine([1, 2])).run(f)
+    assert np.isfinite(f.meta["energy"])
+
+
+@pytest.fixture
+def real():
+    return pair.LJCutCoulLong([pair.LJTypeCoeff(0, 0, 0.1, 1)], 0.35, 3)
+
+
+@needs_neighbor
+def test_build_requires_reciprocal_partner(real):
+    driver = Evaluate().set_neighbor(NeighborList(3, 0.5)).set_evaluator(real)
+    with pytest.raises(RuntimeError, match="reciprocal-space partner"):
+        driver.build()
+
+
+@needs_neighbor
+@needs("ATV_BUILD_KSPACE")
+@pytest.mark.parametrize("mode", ["pme", "spacing", "mesh"])
+def test_set_evaluator_snapshots_special_weights(mode, real):
+    from atomiverse.longrange import KSpacePME, KSpacePPPM
+
+    mesh = {
+        "pme": KSpacePME(0.35, 0.5, 6),
+        "spacing": KSpacePPPM(0.35, 0.5, 6),
+        "mesh": KSpacePPPM(0.35, mesh=(24, 24, 24)),
+    }[mode]
+    first = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
+    first.set_evaluator(real).set_evaluator(mesh)
+    real.set_special_bonds(0.25, 0.5, 0.75, 0.875, 0.625, 0.375)
+    second = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
+    second.set_evaluator(mesh).set_evaluator(real)
+    a, b = [_frame("bonds", charges=[1, -1, 0.5, -0.5]) for _ in range(2)]
+    for driver, f in ((first, a), (second, b)):
+        with pytest.raises(RuntimeError, match="requires a charge"):
+            driver.run(_frame("bonds"))
+        driver.run(f)
+    assert a.meta["energy"] != pytest.approx(b.meta["energy"])
+    assert not np.allclose(a["atoms"]["fx"], b["atoms"]["fx"])
+
+
+@needs_neighbor
+@needs("ATV_BUILD_KSPACE")
+def test_build_rejects_invalid_splits(real):
+    from atomiverse.longrange import KSpacePME, KSpacePPPM
+
+    mesh = KSpacePME(0.35)
+    for terms, error in (
+        ([mesh], "real-space partner"),
+        ([real, mesh, mesh], "duplicate reciprocal"),
+        ([real, real, mesh], "duplicate real"),
+        ([real, KSpacePPPM(0.4)], "alpha mismatch"),
+    ):
+        driver = Evaluate().set_neighbor(NeighborList(3, 0.5))
+        for term in terms:
+            driver.set_evaluator(term)
+        with pytest.raises(RuntimeError, match=error):
+            driver.build()
+
+
+@needs("ATV_BUILD_KSPACE")
+def test_pppm_rejects_invalid_mesh():
+    from atomiverse.longrange import KSpacePPPM
+
+    with pytest.raises(ValueError, match="mesh"):
+        KSpacePPPM(0.35, mesh=(16, 0, 16))

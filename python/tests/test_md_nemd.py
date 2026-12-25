@@ -516,14 +516,22 @@ class TestGearPC:
         assert gear2.xi == pytest.approx(gear.xi, rel=1e-10)
 
     @pytest.mark.parametrize("device", _DEVICES)
-    def test_an_edited_frame_restarts_the_history(self, device: str) -> None:
+    @pytest.mark.parametrize("column", ["vx", "x"])
+    def test_an_edited_frame_restarts_the_history(
+        self, device: str, column: str
+    ) -> None:
         """A run on a frame edited since the last run returned starts the
         Gear history and ξ afresh: it ends where a new MD started on the
         edited frame ends."""
         frame = _rock_salt(_SPACING, jitter=0.25, temperature=1500.0, seed=7)
         sim, gear = self._configurational_md(device)
         sim.run(frame, 40)
-        frame["atoms"]["vx"] = 0.5 * np.asarray(frame["atoms"]["vx"])
+        values = np.asarray(frame["atoms"][column]).copy()
+        if column == "vx":
+            values *= 0.5
+        else:
+            values[0] += 0.02
+        frame["atoms"][column] = values
         fresh = frame.copy()
         sim.run(frame, 40)
         sim2, gear2 = self._configurational_md(device)

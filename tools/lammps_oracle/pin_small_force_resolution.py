@@ -1,4 +1,4 @@
-"""Pin the obtuse angle and GAFF atom 13 deposits with serial LAMMPS."""
+"""Pin the obtuse angle, GAFF torsions and near-planar CVFF controls with serial LAMMPS."""
 
 import json
 from contextlib import chdir
@@ -16,6 +16,7 @@ def decks():
     yield (
         "cosine-obtuse",
         "metal",
+        3,
         (INPUT / "small_force_resolution/in.cosine").read_text(),
     )
     deck = (
@@ -44,7 +45,13 @@ def decks():
             if rows:
                 text += f"\n{section}\n\n" + "\n".join(rows) + "\n"
         Path("system.data").write_text(text)
-        yield name, "real", deck
+        yield name, "real", 37, deck
+
+    controls = INPUT / "small_force_resolution"
+    for name, natoms in (("cvff-plane", 4), ("cvff-chains", 15)):
+        for suffix in (".data", ".ff"):
+            Path(name + suffix).symlink_to(controls / (name + suffix))
+        yield name, "real", natoms, (controls / f"in.{name}").read_text()
 
 
 def measure(sim, name, units, natoms, steps):
@@ -83,8 +90,8 @@ if __name__ == "__main__":
     ):
         if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
             raise RuntimeError("Use one rank of LAMMPS 20250722")
-        for name, units, deck in decks():
+        for name, units, natoms, deck in decks():
             sim.command("clear")
             sim.commands_string(deck)
-            record = measure(sim, name, units, 3 if units == "metal" else 37, 0)
+            record = measure(sim, name, units, natoms, 0)
             print(json.dumps(record, allow_nan=False))

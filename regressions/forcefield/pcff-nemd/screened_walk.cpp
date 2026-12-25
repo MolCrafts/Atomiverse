@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -28,7 +29,7 @@ using List = ATV::cpu::md::NeighborList<>;
 
 using namespace ATV;
 
-int main() {
+int main(int argc, char** argv) {
     constexpr double xyz[][3] = {{4, 4, 4},
                                  {5.125, 4.5, 4.375},
                                  {5.75, 5.625, 5.25},
@@ -72,6 +73,7 @@ int main() {
                     backend::PairLJCutCoulLong(rows, alpha, cutoff)
                         .set_special_bonds(lj[0], lj[1], lj[2], coul[0],
                                            coul[1], coul[2])
+                        .set_force_switch(argc > 1 ? std::stod(argv[1]) : 0)
                         .set_energy_shift(false));
             }
             eval.set_evaluator(backend::KSpaceEwald(alpha, accuracy));

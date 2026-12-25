@@ -86,12 +86,10 @@ struct Deform::State {
 };
 
 Deform::Deform(Mode mode, double rate, double dt, int axis)
-    : mode_(mode), rate_(rate), dt_(dt), axis_(axis),
-      state_(std::make_unique<State>()) {
+    : mode_(mode), rate_(rate), axis_(axis), state_(std::make_unique<State>()) {
     if (!std::isfinite(rate_))
         throw std::invalid_argument("Deform: rate must be finite");
-    if (!(dt_ > 0.0) || !std::isfinite(dt_))
-        throw std::invalid_argument("Deform: dt must be finite and positive");
+    set_timestep(dt);
     if (axis_ < 0 || axis_ > 2)
         throw std::invalid_argument("Deform: axis must be 0, 1 or 2");
 }
