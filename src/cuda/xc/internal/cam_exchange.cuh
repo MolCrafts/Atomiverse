@@ -19,7 +19,8 @@ __device__ inline Exchange exchange(double r, double sigma,
         return {};
     constexpr double beta = 0.0042, c = 0.9305257363491000;
     const double root = cbrt(r), r43 = r * root;
-    const double x = sqrt(sigma) / r43;
+    const double x =
+        sqrt(fmax(sigma, electronic::internal::kSpinSigmaFloor)) / r43;
     const double h = asinh(x);
     const double d = 1 + 6 * beta * x * h;
     const double f = c + beta * x * x / d;

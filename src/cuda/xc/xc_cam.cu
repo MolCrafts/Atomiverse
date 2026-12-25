@@ -13,6 +13,7 @@ namespace ATV::cuda::xc {
 namespace {
 using cpu::xc::RshExchangeParams;
 using electronic::internal::kSpinDensityFloor;
+using electronic::internal::kSpinSigmaFloor;
 using internal::exchange;
 
 // LYP diagonal coefficient after factoring out n^(-8/3). Differentiate
@@ -42,13 +43,13 @@ __device__ cpu::xc::XCOutput point(double a, double b, double aa, double ab,
         return {};
     const double limit = 0.5 * (fmax(aa, 0.) + fmax(bb, 0.));
     ab = fmin(limit, fmax(-limit, ab));
-    aa = fmax(aa, 1e-40);
-    bb = fmax(bb, 1e-40);
     const auto ea = exchange(a, aa, cam), eb = exchange(b, bb, cam);
     double va, vb;
     const double vwn =
         electronic::internal::VwnSpin::correlation<false>(a, b, va, vb);
 
+    aa = fmax(aa, kSpinSigmaFloor);
+    bb = fmax(bb, kSpinSigmaFloor);
     const double ra = fmax(a, kSpinDensityFloor),
                  rb = fmax(b, kSpinDensityFloor);
     const double n = ra + rb, t = 1 / cbrt(n);

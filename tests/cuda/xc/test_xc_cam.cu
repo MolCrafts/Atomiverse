@@ -87,8 +87,8 @@ using ATV::cuda::xc::internal::Exchange;
 
 __global__ void ityh_samples(const double2* inputs, Exchange* outputs) {
     const auto i = threadIdx.x;
-    outputs[i] = ATV::cuda::xc::internal::exchange(
-        inputs[i].x, fmax(inputs[i].y, 1e-40), {0, 1, 0.33});
+    outputs[i] = ATV::cuda::xc::internal::exchange(inputs[i].x, inputs[i].y,
+                                                   {0, 1, 0.33});
 }
 
 TEST(XcCam, ExchangeMatchesStandaloneItyh) {

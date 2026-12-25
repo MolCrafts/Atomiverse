@@ -37,9 +37,8 @@ namespace xc {
 
 // ── Constants ────────────────────────────────────────────────────────────
 
-// LibXC 7.2.2 work_gga floors |grad rho| at dens_threshold^(4/3).
 static constexpr double kRhoMin = electronic::internal::kSpinDensityFloor;
-static constexpr double kSigmaMin = 1e-40;
+using electronic::internal::kSpinSigmaFloor;
 
 // Dirac exchange constant in libxc's convention:
 //   X_FACTOR_C = (3/8) (3/pi)^{1/3} 4^{2/3}
@@ -91,7 +90,7 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
     // Reduced gradient x = |grad rho_s| / rho_s^{4/3}.
     const double r13 = std::cbrt(rho_s);
     const double r43 = rho_s * r13;
-    const double g = std::sqrt(std::max(sigma_ss, kSigmaMin));
+    const double g = std::sqrt(std::max(sigma_ss, kSpinSigmaFloor));
     const double x = g / r43;
 
     // Becke enhancement factor F(x) = 1 + k x^2 / D,
@@ -256,8 +255,8 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
     // normalizes exc, and the gradient invariants remain independent inputs.
     rho0 = std::max(rho0, kRhoMin);
     rho1 = std::max(rho1, kRhoMin);
-    sigma0 = std::max(sigma0, kSigmaMin);
-    sigma2 = std::max(sigma2, kSigmaMin);
+    sigma0 = std::max(sigma0, kSpinSigmaFloor);
+    sigma2 = std::max(sigma2, kSpinSigmaFloor);
     const double limit = 0.5 * (sigma0 + sigma2);
     sigma1 = std::clamp(sigma1, -limit, limit);
 
