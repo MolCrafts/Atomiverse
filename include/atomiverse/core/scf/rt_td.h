@@ -27,6 +27,24 @@ struct RTTrajectory {
     std::vector<RTSample> samples; ///< History in atomic units.
 };
 namespace internal {
+// Samples 0 and 1 are the two sides of the impulse. The last sample
+// always has a slot, even when the final stride is incomplete.
+struct RTSnapshots {
+    BigInt steps, stride;
+#if defined(__CUDACC__) || defined(__HIPCC__)
+    __host__ __device__
+#endif
+        constexpr BigInt slot(BigInt sample) const {
+        if (sample == 0)
+            return 0;
+        const BigInt step = sample - 1;
+        if (step % stride == 0)
+            return 1 + step / stride;
+        return step == steps ? 2 + step / stride : -1;
+    }
+    constexpr BigInt size() const { return slot(steps + 1) + 1; }
+};
+
 inline void validate_impulse(double dt, BigInt steps,
                              const std::array<double, 3>& kick, BigInt stride) {
     if (!(dt > 0) || steps <= 0

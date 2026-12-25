@@ -160,19 +160,18 @@ struct Combine {
 
 __global__ void observe(int n, const Z* p, const Z* d, const Z* square,
                         const double* overlap, const double* r, double3 nuclear,
-                        BigInt count, BigInt stride, Control* control,
-                        double* history, Z* snapshots) {
+                        BigInt count, ATV::scf::internal::RTSnapshots layout,
+                        Control* control, double* history, Z* snapshots) {
     using Reduce = cub::BlockReduce<Invariants, threads>;
     __shared__ Reduce::TempStorage storage;
-    BigInt index = control->index, step = index - 1;
-    bool save = index == 0 || index == count - 1 || step % stride == 0;
-    BigInt slot = index == 0 ? 0 : 1 + step / stride + (step % stride != 0);
+    const BigInt index = control->index;
+    const BigInt slot = layout.slot(index);
     int nn = n * n;
     Invariants a{};
     for (int i = threadIdx.x; i < nn; i += threads) {
         int j = i / n + i % n * n;
         Z v = p[i];
-        if (save)
+        if (slot >= 0)
             snapshots[slot * nn + i] = v;
         a = Combine{}(
             a, {v.x * r[i], v.x * r[nn + i], v.x * r[2 * nn + i],
@@ -243,7 +242,8 @@ struct Propagator {
             || moments.position.size() != 3u * nn)
             throw std::invalid_argument(
                 "RTTDHF inconsistent RHF basis or occupation");
-        const BigInt count = steps + 2, saved = 3 + (steps - 1) / stride;
+        const ATV::scf::internal::RTSnapshots layout{steps, stride};
+        const BigInt count = steps + 2, saved = layout.size();
         constexpr size_t limit = std::numeric_limits<size_t>::max() / 2;
         if (count > limit / (6 * sizeof(double))
             || saved > (limit - sizeof(Control)) / (nn * sizeof(Z)))
@@ -297,7 +297,7 @@ struct Propagator {
             product(square, d, d, n, n);
             observe<<<1, threads, 0, stream>>>(
                 n, p, d, square, ws.S, position, {mu[0], mu[1], mu[2]}, count,
-                stride, control, history, snapshots);
+                layout, control, history, snapshots);
         };
         auto rebuild = [&] {
             fock<<<dim3((n + 31) / 32, n), dim3(32, 8), 0, stream>>>(
@@ -353,8 +353,9 @@ struct Propagator {
                 "RTTDHF invalid propagation or exponential scaling overflow");
         ATV::scf::RTTrajectory trace{n, {}};
         trace.samples.resize(count);
-        auto* snapshot = reinterpret_cast<Z*>(host + 1);
-        const auto* data = reinterpret_cast<double*>(snapshot + saved * nn);
+        const auto* densities = reinterpret_cast<const Z*>(host + 1);
+        const auto* data =
+            reinterpret_cast<const double*>(densities + saved * nn);
         for (BigInt i = 0; i < count; ++i) {
             auto& s = trace.samples[i];
             s.time = i ? (i - 1) * dt : 0;
@@ -363,11 +364,11 @@ struct Propagator {
             s.electrons = data[3 * count + i];
             s.hermiticity = data[4 * count + i];
             s.idempotency = data[5 * count + i];
-            if (!i || i == count - 1 || (i - 1) % stride == 0) {
+            if (const BigInt slot = layout.slot(i); slot >= 0) {
+                const auto* snapshot = densities + slot * nn;
                 s.density.reserve(nn);
                 for (int j = 0; j < nn; ++j)
                     s.density.emplace_back(snapshot[j].x, snapshot[j].y);
-                snapshot += nn;
             }
         }
         return trace;

@@ -1,10 +1,9 @@
 #include "atomiverse/cpu/scf/rt_td.h"
-#include "atomiverse/cpu/scf/internal/one_electron.h"
+#include "atomiverse/cpu/scf/internal/rt_dipoles.h"
 #include "atomiverse/cpu/scf/internal/rt_propagator.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <cmath>
-#include <limits>
 #include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu::scf {
@@ -36,12 +35,8 @@ class Observe final : public Component {
 
   public:
     Observe(internal::RTPropagator& rt, const internal::IntegralView& ints,
-            ATV::scf::RTTrajectory& trace)
-        : rt_(rt), ints_(ints), trace_(trace) {
-        for (const auto& atom : ints.atoms)
-            for (int a = 0; a < 3; ++a)
-                nuclear_[a] += atom.Z * atom.pos[a];
-    }
+            ATV::scf::RTTrajectory& trace, const std::array<double, 3>& nuclear)
+        : rt_(rt), ints_(ints), nuclear_(nuclear), trace_(trace) {}
     std::string name() const override { return "rt_tdhf_observe"; }
     void record() { rt_.sample(trace_.samples[index_++], ints_.S, nuclear_); }
     void launch(const LaunchContext&) override { record(); }
@@ -109,7 +104,7 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
                 "RTTDHF requires integral Aufbau occupations");
 
     const double n = ints.n_basis, cart = ints.n_ao_cart();
-    const double snapshots = 3 + (steps_ - 1) / stride_;
+    const ATV::scf::internal::RTSnapshots snapshots{steps_, stride_};
     // eri_to_spherical retains the Cartesian input and several intermediate
     // tensors during the four-index transformation. Bound each by cart^4.
     const double eri_bytes =
@@ -119,7 +114,8 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
             : (ints.spherical() ? 6. : 1.) * sizeof(double) * std::pow(cart, 4);
     const double bytes =
         (steps_ + 2.) * sizeof(ATV::scf::RTSample)
-        + (snapshots + 24) * n * n * sizeof(std::complex<double>) + eri_bytes;
+        + (snapshots.size() + 24.) * n * n * sizeof(std::complex<double>)
+        + eri_bytes;
     if (!(bytes <= reference_.max_memory_mb * 1e6))
         throw std::length_error(
             "RTTDHF workspace and snapshots exceed RHF max_memory_mb");
@@ -128,7 +124,7 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
     for (BigInt i = 0; i <= steps_ + 1; ++i) {
         auto& sample = trace.samples[i];
         sample.time = i > 0 ? (i - 1) * dt_ : 0;
-        if (i == 0 || i == steps_ + 1 || (i - 1) % stride_ == 0)
+        if (snapshots.slot(i) >= 0)
             sample.density.resize(ints.S.size());
     }
 
@@ -137,21 +133,14 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
         eri = ints.eri_working();
     internal::RTPropagator rt(c, no, ints.Hcore,
                               ints.ERI.size() ? ints.ERI : eri);
-    const double origin[3] = {};
-    const MultipoleIntegrals moments(
-        ints.shells.data(), static_cast<int>(ints.shells.size()), origin);
+    const internal::RTDipoles dipoles(ints.atoms, ints.shells, ints.c2s);
     rt.h.fill(0.);
     for (int a = 0; a < 3; ++a) {
-        auto r = moments.dipole(a);
-        if (ints.spherical()) {
-            const RealMatrix temp = xt::linalg::dot(r, ints.c2s);
-            r = xt::linalg::dot(xt::transpose(ints.c2s), temp);
-        }
-        const RealMatrix temp = xt::linalg::dot(r, c);
+        const RealMatrix temp = xt::linalg::dot(dipoles.position[a], c);
         rt.position[a] = xt::linalg::dot(xt::transpose(c), temp);
         rt.h += kick_[a] * rt.position[a];
     }
-    Observe observe(rt, ints, trace);
+    Observe observe(rt, ints, trace, dipoles.nuclear);
     observe.record();
     rt.action(rt.h, 1., rt.q);
     rt.density(rt.q);

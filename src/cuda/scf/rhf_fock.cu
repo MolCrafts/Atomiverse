@@ -13,6 +13,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "cublas_dispatch.cuh"
 #include <type_traits>
@@ -23,7 +24,6 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -40,15 +40,6 @@ using cuda::work_t;
 
 namespace scf {
 namespace internal {
-
-// Dense ERI kernels use signed-int linear indices. Check before computing
-// n*n or allocating; widening only the allocation would leave kernel overflow.
-static void require_dense_eri_index_range(int n) {
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n / n / n)
-        throw std::invalid_argument(
-            "CUDA RHF: dense ERI requires nAO^4 within signed-int index range; "
-            "reduce the basis or system size");
-}
 
 // Level-shift diagonal kernel lives in diis_mixer.cu (CDIIS owns shift).
 
