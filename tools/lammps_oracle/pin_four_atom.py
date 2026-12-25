@@ -18,10 +18,12 @@ def decks():
     for z in (1, -1):
         for case, kind, style, coeff in (
             ("fourier", "dihedral", "fourier", "2 4 1 37 3 3 112"),
+            ("charmm", "dihedral", "charmm", "1.5 3 37 0"),
             ("cvff_plus", "improper", "cvff", "5 1 3"),
             ("cvff_minus", "improper", "cvff", "5 -1 3"),
             # LAMMPS uses acos. The signed angle has sign -z on these branches.
             ("harmonic_25", "improper", "harmonic", f"10 {-z * 25}"),
+            ("harmonic_minus25", "improper", "harmonic", f"10 {z * 25}"),
             ("harmonic_0", "improper", "harmonic", "10 0"),
         ):
             yield case, z, template.format(

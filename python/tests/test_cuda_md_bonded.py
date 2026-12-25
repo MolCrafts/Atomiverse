@@ -169,11 +169,23 @@ class TestCudaMolecularParity:
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
 @pytest.mark.parametrize("driver", ["Evaluate", "MD"])
-@pytest.mark.parametrize("style", ["charmm", "fourier", "cvff", "harmonic", "combined"])
-def test_torsion_registration(bonded_frame, device, driver, style):
+@pytest.mark.parametrize(
+    "style, sign",
+    [
+        ("charmm", 1),
+        ("fourier", 1),
+        ("cvff", -1),
+        ("cvff", 1),
+        ("harmonic", -1),
+        ("harmonic", 1),
+        ("combined", -1),
+    ],
+)
+def test_torsion_registration(bonded_frame, device, driver, style, sign):
     """At the fixture's right angle, d(phi)/d(z0) = -1, so Fz0 = dV/dphi."""
     half_pi = math.pi / 2
-    offset = half_pi - 0.3
+    target = sign * 0.3
+    offset = half_pi - target
     # Each entry gives the evaluator, energy channel, energy and first derivative.
     cases = {
         "charmm": (av.DihedralCharmm([0.1], [1], [0.0]), "dihedral", 0.1, -0.1),
@@ -191,9 +203,9 @@ def test_torsion_registration(bonded_frame, device, driver, style):
             0.625,
             0.375,
         ),
-        "cvff": (av.ImproperCvff([0.2], [-1], [3]), "improper", 0.2, -0.6),
+        "cvff": (av.ImproperCvff([0.2], [sign], [3]), "improper", 0.2, 0.6 * sign),
         "harmonic": (
-            av.ImproperHarmonic([0.4], [0.3]),
+            av.ImproperHarmonic([0.4], [target]),
             "improper",
             0.4 * offset**2,
             0.8 * offset,
@@ -223,7 +235,19 @@ def test_torsion_registration(bonded_frame, device, driver, style):
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
-def test_fourier_rejects_invalid_multiplicity(device):
+@pytest.mark.parametrize(
+    "potential, message",
+    [
+        (av.DihedralCharmm([1.0], [0], [0.0]), "multiplicity n must be >= 1"),
+        (
+            av.DihedralFourier([[], [av.TorsionTerm(0.25, 7, 0.0)]]),
+            "multiplicity 7 at type 1",
+        ),
+        (av.ImproperCvff([1.0], [0], [3]), r"d must be \+1 or -1"),
+        (av.ImproperHarmonic([1.0], [math.inf]), "non-finite K or chi0"),
+    ],
+)
+def test_torsion_rejects_invalid_coefficients(device, potential, message):
     sim = av.Evaluate(device=device, units="lj")
-    with pytest.raises(ValueError, match="multiplicity 7 at type 1"):
-        sim.set_evaluator(av.DihedralFourier([[], [av.TorsionTerm(0.25, 7, 0.0)]]))
+    with pytest.raises(ValueError, match=message):
+        sim.set_evaluator(potential)

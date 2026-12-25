@@ -640,9 +640,9 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",
-        "Harmonic improper torsion V = K(chi - chi0)^2 (LAMMPS "
-        "`improper_style harmonic`), where chi is the angle between the two "
-        "planes of the 4-tuple.\n\n"
+        "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
+        "[-pi, pi] and unwrapped displacement. LAMMPS "
+        "`improper_style harmonic` uses the unsigned angle.\n\n"
         "Reads the frame's IMPROPER topology — a separate block from "
         "`dihedrals`, holding the out-of-plane tuples that keep a group "
         "planar (an sp2 centre, an aromatic ring).")

@@ -217,7 +217,7 @@ historical file. Its `units real` output in kcal/mol and kcal/mol/Å starts
 with `energy=36.70163232724917`, `edihed=36.49905496491296` and
 `eimp=0.2025773623362151`.
 
-Lines 2–6 and 7–11 use `tools/lammps_oracle/inputs/four_atom/in.four_atom`
+Lines 2–8 and 9–15 use `tools/lammps_oracle/inputs/four_atom/in.four_atom`
 with \(z=+1\) and \(-1\) respectively. Tags 1 through 4 have positions
 \((1,2,3z),(0,0,0),(2,1,z),(3,3,-z)\) in Å. Each `units metal` deck
 has one ordered interaction and zero pair energy. Energies are in eV and
@@ -227,6 +227,9 @@ the LAMMPS `stable_22Jul2025` sources give the following forms.
 - [DihedralFourier::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/EXTRA-MOLECULE/dihedral_fourier.cpp#L69)
   gives \(E=\sum_m K_m[1+\cos(n_m\phi-\delta_m)]\).
   `fourier` combines \((K,n,\delta)=(4,1,37^\circ),(3,3,112^\circ)\).
+- [DihedralCharmm::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/MOLECULE/dihedral_charmm.cpp#L64)
+  uses one term with \((K,n,\delta)=(1.5,3,37^\circ)\) for `charmm`.
+  The optional 1–4 weight is zero.
 - [ImproperCvff::compute](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/MOLECULE/improper_cvff.cpp#L56)
   gives \(E=5[1+d\cos(3\phi)]\), with \(d=+1\) for `cvff_plus`
   and \(-1\) for `cvff_minus`.
@@ -240,9 +243,27 @@ the LAMMPS `stable_22Jul2025` sources give the following forms.
   \(\theta_0=-z\chi_0\) gives \(10(\chi-\chi_0)^2\) and the same Cartesian
   forces \(-\nabla E\). Thus `harmonic_25` uses LAMMPS inputs \(-25^\circ\)
   and \(+25^\circ\) for a single signed target \(+25^\circ\).
+  `harmonic_minus25` reverses those inputs for a target of \(-25^\circ\).
   `harmonic_0` uses zero for both reflections.
 
 For double precision, compare energy and each Cartesian force component
 to LAMMPS at \(10^{-8}\) relative tolerance. Compare CUDA against CPU
 at \(10^{-9}\) relative tolerance for energy, each force component and
 each virial component. Use \(10^{-10}\) absolute tolerance for exact zeros.
+
+[The single-point client](four_atom.cpp) links against `atomiverse` as C++20
+or as CUDA C++20 with `FOUR_ATOM_CUDA` defined. Run it from the repository
+root. Match its JSON lines by `(case, z)`. The six additional `virial`
+entries are xx, yy, zz, xy, xz and yz in the run's energy units. The isolated
+cases translate every site by (10, 10, 10) Å and leave coefficient row zero
+unused. Translation leaves all bond vectors unchanged.
+
+Both implementations use one plane-normal geometry per ordered tuple.
+Fourier sums the terms for its type and CVFF uses a single term with phase
+zero or π. The harmonic law evaluates the signed angle with `atan2` and
+uses the unwrapped displacement. The Cartesian force follows from the sum
+of the angular derivatives. For N tuples and M terms visited this costs
+O(N + M) with bounded multiplicity. On the GPU, each thread handles one
+tuple, adds four fixed-point force vectors and participates in a block
+reduction of the requested energy and virial. The coefficient tables
+and topology stay on the device between launches.

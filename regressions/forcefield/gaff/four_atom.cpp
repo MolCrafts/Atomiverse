@@ -14,6 +14,7 @@
 namespace backend = ATV::cuda;
 #else
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
@@ -71,6 +72,9 @@ int main() {
             f.rebuild_tag_index(0, 4);
             if (proper) {
                 f.add_dihedral(0, 1, 2, 3, 1);
+                measure(
+                    f, "charmm", z,
+                    backend::DihedralCharmm({0, 1.5}, {1, 3}, {0, 37 * deg}));
                 measure(f, "fourier", z,
                         backend::DihedralFourier(
                             {{}, {{4, 1, 37 * deg}, {3, 3, 112 * deg}}}));
@@ -79,9 +83,13 @@ int main() {
                 for (int sign : {-1, 1})
                     measure(f, sign > 0 ? "cvff_plus" : "cvff_minus", z,
                             backend::ImproperCvff({0, 5}, {1, sign}, {1, 3}));
-                for (int angle : {0, 25})
+                for (int angle : {-25, 0, 25})
                     measure(
-                        f, angle ? "harmonic_25" : "harmonic_0", z,
+                        f,
+                        angle < 0 ? "harmonic_minus25"
+                        : angle   ? "harmonic_25"
+                                  : "harmonic_0",
+                        z,
                         backend::ImproperHarmonic({0, 10}, {0, angle * deg}));
             }
         }
