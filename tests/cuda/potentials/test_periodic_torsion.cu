@@ -73,7 +73,19 @@ TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
     auto result = chains_frame();
     cuda::to_cpu(input.frame, result);
     style.destroy({input.context, input.frame});
-    ASSERT_GT(frame.meta.get(kEnergyImproper), 0);
+    const double energy = frame.meta.get(kEnergyImproper);
+    ASSERT_GT(energy, 0);
+    EXPECT_NEAR(result.meta.get(kEnergyImproper), energy,
+                atv_test::tolerance<cuda::pos_t>(1e-9 * energy, 1.0));
+    for (auto axis : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        const auto cpu_force = frame.span(axis);
+        const auto gpu_force = result.span(axis);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            EXPECT_NEAR(gpu_force[i], cpu_force[i],
+                        atv_test::tolerance<cuda::pos_t>(
+                            1e-9 * std::abs(cpu_force[i]), 1.0))
+                << "atom " << i;
+    }
     for (int i = 0; i < 6; ++i) {
         const double expected = frame.meta.get(kStress)[i];
         EXPECT_NEAR(
