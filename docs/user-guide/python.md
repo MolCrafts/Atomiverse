@@ -1261,8 +1261,9 @@ The optional arguments belong together. Each dihedral type has one weight
 in [0, 1]. It scales the pair energy and forces even when K is zero.
 The angular energy is independent of the weight.
 
-This four-site chain uses reduced LJ units. The distance between the ends
-is √3, so the half-weight Coulomb contribution is −1/(2√3).
+This four-site chain uses reduced LJ units on a single GPU. Keep the entire
+chain in one frame. For CPU execution, set `device="cpu"`. The distance
+between the ends is √3, so the half-weight Coulomb contribution is −1/(2√3).
 
 ```python
 import atomiverse as av
@@ -1287,7 +1288,7 @@ for name, ends, count in [("bonds", "ij", 3), ("dihedrals", "ijkl", 1)]:
     block.insert("type_id", np.zeros(count, dtype=np.uint32))
     frame[name] = block
 
-sim = av.Evaluate(units="lj")
+sim = av.Evaluate(device="cuda", units="lj")
 lj14 = [av.LJTypeCoeff(0, 0, 0.25, 1.0)]
 sim.set_evaluator(av.DihedralCharmm([0.0], [1], [0.0], [0.5], lj14))
 sim.run(frame)
