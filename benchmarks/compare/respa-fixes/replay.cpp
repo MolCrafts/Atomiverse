@@ -1,7 +1,9 @@
 // Public rRESPA replay. See regressions/md/respa-fixes/REFERENCE.md.
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -63,27 +65,22 @@ void sample(cpu::Frame& f, int step, bool ramp) {
 
 void trajectory(const std::vector<int>& loops, bool drag, bool field, int seed,
                 std::initializer_list<int> steps) {
-    const bool timing = steps.size() == 0;
     const bool ramp = seed != 0;
-    int cells = timing ? 12 : 1;
-    cpu::Frame f(ramp ? 4096 : 4 * cells * cells * cells);
-    f.box = cpu::Box::cubic(ramp ? 16 : 24 * cells);
+    cpu::Frame f(ramp ? 4096 : 4);
+    f.box = cpu::Box::cubic(ramp ? 16 : 24);
     constexpr double atoms[][7] = {{6, 6, 6, .001, .002, -.003, .2},
                                    {7.2, 6.4, 6.5, .004, -.006, -.002, .3},
                                    {9.8, 8.1, 8.4, -.002, .003, .001, -.5},
                                    {8.6, 5.4, 10.2, .002, -.003, .004, .1}};
     for (int i = 0; i < f.nlocal(); ++i) {
         const auto& a = atoms[i % 4];
-        int cell = i / 4;
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_mass)[i] = ramp ? 1 : (i % 4 < 2 ? 12 : 16);
         f.span(kAtom_charge)[i] = ramp ? 0 : a[6];
-        f.span(kAtom_x)[i] = ramp ? .5 + i % 16 : a[0] + 24 * (cell % cells);
-        f.span(kAtom_y)[i] =
-            ramp ? .5 + i / 16 % 16 : a[1] + 24 * (cell / cells % cells);
-        f.span(kAtom_z)[i] =
-            ramp ? .5 + i / 256 : a[2] + 24 * (cell / cells / cells);
+        f.span(kAtom_x)[i] = ramp ? .5 + i % 16 : a[0];
+        f.span(kAtom_y)[i] = ramp ? .5 + i / 16 % 16 : a[1];
+        f.span(kAtom_z)[i] = ramp ? .5 + i / 256 : a[2];
         f.span(kAtom_vx)[i] = ramp ? 0 : a[3];
         f.span(kAtom_vy)[i] = ramp ? 0 : a[4];
         f.span(kAtom_vz)[i] = ramp ? 0 : a[5];
@@ -103,8 +100,7 @@ void trajectory(const std::vector<int>& loops, bool drag, bool field, int seed,
         driver.set_evaluator(backend::BondHarmonic{{60.}, {1.25}});
         driver.set_evaluator(
             backend::PairLJCut{.15, 3.4, 8.}.set_special_bonds(0, 1, 1));
-        if (!timing)
-            driver.set_thermo(1, {"pe", "press"});
+        driver.set_thermo(1, {"pe", "press"});
     }
     if (field) {
         const double scale =
@@ -120,17 +116,6 @@ void trajectory(const std::vector<int>& loops, bool drag, bool field, int seed,
         driver.set_thermostat(std::move(thermostat));
     }
     driver.build();
-    if (timing) {
-        driver.run(f, 10);
-        auto start = std::chrono::steady_clock::now();
-        driver.run(f, 100);
-        std::printf("{\"atoms\":%d,\"steps_per_second\":%.9g}\n", f.nlocal(),
-                    100
-                        / std::chrono::duration<double>(
-                              std::chrono::steady_clock::now() - start)
-                              .count());
-        return;
-    }
     int previous = 0;
     for (int step : steps) {
         if (driver.run(f, step - previous) != step - previous)
@@ -139,14 +124,75 @@ void trajectory(const std::vector<int>& loops, bool drag, bool field, int seed,
         previous = step;
     }
 }
+void time_liquid(const std::vector<int>& loops) {
+    constexpr int side = 36, n = side * side * side;
+    constexpr double dt = .004, cutoff = 2.5;
+    const double spacing = std::cbrt(1. / .8);
+    cpu::Frame f(n);
+    f.box = cpu::Box::cubic(side * spacing);
+    std::mt19937 rng(1327);
+    std::normal_distribution<double> velocity;
+    for (int i = 0; i < n; ++i) {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_charge)[i] = i % 2 ? -.2 : .2;
+        f.span(kAtom_x)[i] = (i % side + .5) * spacing;
+        f.span(kAtom_y)[i] = (i / side % side + .5) * spacing;
+        f.span(kAtom_z)[i] = (i / side / side + .5) * spacing;
+        f.span(kAtom_vx)[i] = velocity(rng);
+        f.span(kAtom_vy)[i] = velocity(rng);
+        f.span(kAtom_vz)[i] = velocity(rng);
+    }
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, n);
+    for (int i = 0; i < n; i += 2)
+        f.add_bond(i, i + 1, 0);
+    f.build_special_list();
+
+    backend::md::MD driver;
+    driver.enable_profiling(ProfileLevel::off);
+    driver.set_units("lj");
+    driver.set_integrator(backend::md::VelocityVerlet{dt});
+    driver.set_respa(md::Respa(loops).set_level(md::RespaTerm::pair, 2));
+    driver.set_neighbor(List{cutoff, .3});
+    driver.set_evaluator(backend::BondHarmonic{{100.}, {spacing}});
+    driver.set_evaluator(
+        backend::PairLJCut{1., 1., cutoff}.set_special_bonds(0, 1, 1));
+    driver.set_evaluator(backend::md::FixEfield{.3, -.1, .2});
+    driver.set_thermostat(backend::md::FixLangevin{1., 1., 1., dt, 23456});
+    constexpr int warmup = 300, steps = 100;
+    driver.set_thermo(steps, {"pe", "press"});
+    driver.build();
+    if (driver.run(f, warmup) != warmup)
+        throw std::runtime_error("liquid warmup stopped early");
+    const auto start = std::chrono::steady_clock::now();
+    if (driver.run(f, steps) != steps)
+        throw std::runtime_error("liquid timing stopped early");
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    if (!std::isfinite(f.meta.get(kEnergy)) || !(seconds > 0))
+        throw std::runtime_error("invalid liquid measurement");
+    for (int i = 0; i < n; ++i)
+        for (double value :
+             {f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i],
+              f.span(kAtom_vx)[i], f.span(kAtom_vy)[i], f.span(kAtom_vz)[i],
+              f.span(kAtom_fx)[i], f.span(kAtom_fy)[i], f.span(kAtom_fz)[i]})
+            if (!std::isfinite(value))
+                throw std::runtime_error("nonfinite liquid state");
+    std::printf("{\"atoms\":%d,\"levels\":%zu,\"steps_per_second\":%.9g}\n", n,
+                loops.size() + 1, steps / seconds);
+}
 } // namespace
 
 int main(int argc, char** argv) {
+    const std::vector<int> schedules[] = {{4}, {2, 3}};
     if (argc == 2 && std::string(argv[1]) == "time") {
-        trajectory({4}, true, true, 0, {});
+        for (const auto& loops : schedules)
+            time_liquid(loops);
         return 0;
     }
-    const std::vector<int> schedules[] = {{4}, {2, 3}};
     const auto uninterrupted = {12};
     const auto chunked = {3, 7, 12};
     for (const auto& loops : schedules) {
@@ -158,8 +204,10 @@ int main(int argc, char** argv) {
     }
     for (const auto& loops : schedules)
         for (int seed = 23456; seed < 23464; ++seed)
-            for (auto steps : {std::initializer_list<int>{0, 1, 2, 12},
-                               uninterrupted, chunked})
+            for (auto steps :
+                 {std::initializer_list<int>{0, 1, 2, 12},
+                  std::initializer_list<int>{3}, std::initializer_list<int>{7},
+                  uninterrupted, chunked})
                 trajectory(loops, true, false, seed, steps);
     for (const auto& loops : schedules)
         trajectory(loops, true, false, 23456,

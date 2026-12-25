@@ -64,6 +64,20 @@ For M components require mean and adjacent correlation within 5/sqrt(M)
 of zero and second moment within 5 sqrt(2/M) of one. Compare independent
 engine moments with these bounds multiplied by sqrt(2).
 
+For every seed and schedule, compare the tag-ordered positions, velocities
+and forces after each chunk of the 3 + 4 + 5 run with independent runs from
+step zero to steps 3, 7 and 12. Require 1e-9 relative agreement within a
+backend (1e-12 absolute for zero references). Changing only one force at
+step 3 or 7 must fail even when the final checkpoint agrees.
+
+## Timing
+
+Run each client with `time` for both schedules. The periodic liquid has
+36³ atoms at reduced density 0.8, LJ cutoff 2.5 and skin 0.3. Adjacent
+oppositely charged atoms form harmonic dimers at the initial lattice
+spacing. With a constant field and Langevin temperature 1, discard 300
+warmup steps and measure 100 outer steps at dt 0.004.
+
 ## Placement control
 
 In a private build, overriding only the resolved force level of

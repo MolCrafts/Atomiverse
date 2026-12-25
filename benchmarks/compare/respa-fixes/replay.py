@@ -83,6 +83,14 @@ def ramp_sample(records, step):
     return record
 
 
+def check_continuation(records, checkpoint, context):
+    prefixes = [ramp_sample(records, step) for step in (3, 7, 12)]
+    compare(prefixes[-1], checkpoint, context, 1e-9)
+    for ref in prefixes:
+        step = ref["step"]
+        compare(ramp_sample(records, step), ref, (*context, step), 1e-9)
+
+
 def check(path, pins, oracle, cpu=None):
     with path.open() as stream:
         records = iter(json.loads(line) for line in stream if line.startswith("{"))
@@ -112,10 +120,7 @@ def check(path, pins, oracle, cpu=None):
             for j, step in enumerate(RAMP):
                 record = ramp_sample(records, step)
                 raw[i, seed, j] = record["f"], record["v"]
-            compare(ramp_sample(records, 12), record, (i, seed), 1e-9)
-            for step in (3, 7, 12):
-                chunk = ramp_sample(records, step)
-            compare(chunk, record, (i, seed), 1e-9)
+            check_continuation(records, record, (i, seed))
         # The same free particles must receive the same kick regardless of
         # inner subdivisions. Remove drag at the pre-final-kick velocity.
         kicks = np.empty((2, 13, 12288))
@@ -128,7 +133,9 @@ def check(path, pins, oracle, cpu=None):
                     np.testing.assert_array_equal(
                         [force, velocity], raw[i, 0, RAMP.index(step)]
                     )
-                schedule[step] = force + (velocity - 0.002 * force if step else velocity)
+                schedule[step] = force + (
+                    velocity - 0.002 * force if step else velocity
+                )
             if len(np.unique(schedule, axis=0)) != len(schedule):
                 raise ValueError((path.name, i, "repeated kick"))
             # A reused draw changes magnitude with temperature. Test all
