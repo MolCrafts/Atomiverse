@@ -122,7 +122,9 @@ by 0.05 Å per outer step of 0.001 ps.
 Use the tolerances above on every finite result. LAMMPS and the CPU
 client return finite totals for all six cases. Each individual level
 fits. For lines 2, 3 and 6 require a force **sum** error on Frame tag 1
-(LAMMPS ID 2). A conversion error or a wrapped value fails the check.
+(LAMMPS ID 2). Require step 0 at setup and zero-based step 2 for the
+third outer step of `cross`. A conversion error or a wrapped value fails
+the check.
 
 ## Nearly planar CVFF 8
 

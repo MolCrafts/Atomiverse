@@ -479,8 +479,8 @@ void bind_cuda_nemd(nb::module_& m) {
         m, "_CudaGearPC",
         "CUDA twin of GearPC: fifth-order Gear predictor-corrector with the "
         "Gauss or configurational thermostat inside the step. The history "
-        "and the thermostat sums stay on the device; a thermostat failure "
-        "(zero constrained kinetic energy, non-positive Laplacian sum) "
+        "and the thermostat sums stay on the device; zero constrained kinetic "
+        "energy in a Gaussian thermostat "
         "freezes the state at the failing step and is raised when run() "
         "returns.")
         .def(nb::init<double>(), nb::arg("dt"),
