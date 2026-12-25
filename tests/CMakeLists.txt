@@ -732,6 +732,7 @@ atv_unit_test(cpu/semiempirical/internal/test_dftb_gamma_lattice.cpp REQUIRES SE
 atv_unit_test(cpu/semiempirical/internal/test_dftb_spin.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_derivative.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_solver.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/internal/test_nddo_system.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_scc_mixer.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/stages/test_nddo_stages.cpp REQUIRES SEMIEMPIRICAL)
 

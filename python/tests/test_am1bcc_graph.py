@@ -71,10 +71,13 @@ def test_methane_charges_follow_graph_order_without_modifying_chemistry(correcti
     assert abs(float(charges.sum())) < 1e-10
 
 
-def test_charged_graph_keeps_formal_and_existing_partial_charges():
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+def test_charged_graph_keeps_formal_and_existing_partial_charges(correction):
     mol = _tetrahedron(7, formal_charge=1)
     before = _snapshot(mol)
-    model = atv.AM1BCCCharges(method=atv.AM1(charge=1), correction="bcc")
+    model = atv.AM1BCCCharges(
+        method=atv.AM1(charge=1, device="cpu"), correction=correction
+    )
 
     charges = model.assign(mol)
 
@@ -163,3 +166,42 @@ def test_charge_model_converts_declared_geometry_and_charge_units():
             atom[axis] *= 1.e-10
     si = atv.AM1BCCCharges().assign(molecule, units="si")
     np.testing.assert_allclose(si / 1.602176634e-19, native, rtol=1.e-10, atol=1.e-12)
+
+
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+def test_borrowed_am1_result_tracks_successful_assignments(correction):
+    model = atv.AM1BCCCharges(atv.AM1(device="cpu"), correction)
+    model.assign(_tetrahedron(6))
+    result = model.last_am1_result()
+    before = np.array(result.mulliken_charges)
+    molecule = _tetrahedron(6)
+    molecule.atoms[0]["x"] += 0.1
+    model.assign(molecule)
+    assert result is model.last_am1_result()
+    assert result.converged
+    assert not np.allclose(result.mulliken_charges, before)
+    saved = np.array(result.mulliken_charges)
+    with pytest.raises(RuntimeError, match="electron count"):
+        model.assign(_tetrahedron(7))
+    del model
+    gc.collect()
+    np.testing.assert_array_equal(result.mulliken_charges, saved)
+
+
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+@pytest.mark.parametrize(
+    ("species", "charge", "message"),
+    [
+        (99, 0, "parameters unavailable"),
+        (2, 0, "missing BCC correction"),
+        (6, 1, "electron count"),
+        (6, 8, "electron count"),
+    ],
+)
+def test_invalid_electronic_input_preserves_graph(correction, species, charge, message):
+    molecule = _tetrahedron(species)
+    before = _snapshot(molecule)
+    model = atv.AM1BCCCharges(atv.AM1(charge=charge), correction)
+    with pytest.raises(RuntimeError, match=message):
+        model.assign(molecule)
+    assert _snapshot(molecule) == before

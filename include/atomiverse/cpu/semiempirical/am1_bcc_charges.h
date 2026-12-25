@@ -19,20 +19,23 @@ namespace ATV::cpu::semiempirical {
 /// default optimized geometry, optimize separately with AM1 first.
 class AM1BCCCharges {
   public:
-    /// @param method AM1 method; its charge is the net molecular charge [e].
+    /// @brief Select a closed-shell charge model at fixed geometry.
+    /// @param method Singlet AM1 method with net molecular charge [e].
     /// @param correction "bcc" (AM1-BCC) or "abcg2" (ABCG2).
     explicit AM1BCCCharges(AM1 method = AM1{},
                            std::string_view correction = "bcc");
 
-    /// Compute owned partial charges [e] for one complete chemical molecule.
+    /// @brief Compute partial charges for one complete chemical molecule.
     /// @param molecule Frame with atoms.{atomic_number,x,y,z} and
-    ///                 bonds.{atomi,atomj}. Coordinates are angstrom.
+    ///                 bonds.{atomi,atomj}. Coordinates use the declared units.
+    /// @return Owned charges in graph order and the declared charge units.
     /// @throws std::invalid_argument for missing coordinates or connectivity.
     /// @throws std::runtime_error for SCF failure or unsupported chemistry.
     std::vector<double> assign(molrs::FrameRef& molecule);
 
-    /// AM1 result before equivalencing and bond corrections; borrowed.
-    const AM1Result& last_am1_result() const { return am1_.last_result(); }
+    /// @brief AM1 populations before equivalencing and bond corrections.
+    /// @return Borrowed result updated after each successful assignment.
+    const AM1Result& last_am1_result() const { return last_result_; }
 
     /// The selected correction family, independent of GAFF generation.
     const std::string& correction() const { return correction_; }
@@ -43,6 +46,7 @@ class AM1BCCCharges {
   private:
     AM1 am1_;
     std::string correction_;
+    AM1Result last_result_;
 };
 
 } // namespace ATV::cpu::semiempirical
