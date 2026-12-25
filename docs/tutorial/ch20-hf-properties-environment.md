@@ -119,8 +119,9 @@ Atomic charges are conventions, not observables.
 | MK / CHELPG | Fit exterior electrostatic potential (ESP) |
 
 Löwdin uses unit-normalised AOs here so Cartesian d/f norms cancel. ESP
-fitting is ill-conditioned for buried atoms; the engine falls back to an SVD
-minimum-norm solution when needed.
+fitting is ill-conditioned for buried atoms; the CPU solver uses an SVD for rank-deficient
+fits. The CUDA solver obtains the same minimum-norm solution from the
+eigenvectors of the symmetric constrained system.
 
 ### Practice
 
@@ -133,6 +134,39 @@ auto q_mk = mk.fit(rhf.result_handle(), frame);
 cpu::ChelpgCharges chelpg;
 auto q_chelpg = chelpg.fit(rhf.result_handle(), frame);
 ```
+
+With HF and CUDA enabled, pass the RHF method itself to `fit`. The method
+runs once and evaluates the potential from the density on the device.
+This C++20 example fits neutral H₂ and prints both charges in units of e.
+
+```cpp
+#include "atomiverse/cuda/observe/esp_charges.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include <iostream>
+
+int main() {
+    ATV::cpu::Frame frame(2);
+    frame.box = ATV::cpu::Box::cubic(20.0);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(ATV::kAtom_atomic_number)[i] = 1;
+        frame.span(ATV::kAtom_x)[i] = 0.0;
+        frame.span(ATV::kAtom_y)[i] = 0.0;
+        frame.span(ATV::kAtom_z)[i] = 0.74 * i;
+    }
+    ATV::cuda::scf::RHF method{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
+    ATV::cuda::MKCharges mk;
+    for (double q : mk.fit(method, frame))
+        std::cout << q << '\n';
+}
+```
+
+Use `ATV::cuda::ChelpgCharges` for a Cartesian probe grid. Both molecular
+fits require restricted HF. For an external potential, evaluate one sample
+per point in the order returned by `auto points = mk.grid(frame)`, then call
+`mk.fit_potential(samples, points, frame, 0.0)` for a neutral molecule.
+This skips RHF. With an unannotated Frame, use Å and Hartree/e.
+The dense design matrix needs eight device bytes per probe per atom,
+in addition to the solver workspace.
 
 ### Results
 
