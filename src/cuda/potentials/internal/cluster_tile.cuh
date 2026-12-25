@@ -244,11 +244,19 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 } else {
                     box.min_image(dx, dy, dz);
                 }
-                const force_t r2 = dx * dx + dy * dy + dz * dz;
+                force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
                 if (ai >= 0 && aj >= 0 && ai != aj
                     && (mask & (warp::lane_bit(jlane))) && r2 > 0
                     && r2 < cut2) {
+                    // Virtual sites keep the physical neighbor guard but
+                    // use their own separation for both force and virial.
+                    if constexpr (requires {
+                                      term.displace(a, pj, dx, dy, dz);
+                                  }) {
+                        term.displace(a, pj, dx, dy, dz);
+                        r2 = dx * dx + dy * dy + dz * dz;
+                    }
                     const auto c = [&] {
                         if constexpr (requires {
                                           term.pair(r2, a, pj, dx, dy, dz);
@@ -549,15 +557,18 @@ class ClusterTileEngine {
             gather(stream);
         auto& f = ctx.frame;
         const int n_owned = f.n_local();
+        const auto& term = live ? *live : term_;
+        auto fx = f.atoms.fx, fy = f.atoms.fy, fz = f.atoms.fz;
+        if constexpr (requires { term.force_columns(fx, fy, fz); })
+            term.force_columns(fx, fy, fz);
         auto run = [&](auto ortho) {
             constexpr bool O = decltype(ortho)::value;
             cluster_tile<Term, O, Energy, Virial, OpenZ>
                 <<<tile_grid_, kTileBlock, 0, stream>>>(
-                    live ? *live : term_, p->cl_x, p->cl_y, p->cl_z, open_z,
-                    params_, p->cl_orig_index, packed_.ci, packed_.j,
-                    packed_.masks, tile_count_(), ctx.runtime.host_box,
-                    p->cl_image, cut2, n_owned, f.row_counts, f.atoms.fx,
-                    f.atoms.fy, f.atoms.fz, f.force_fault, partial_,
+                    term, p->cl_x, p->cl_y, p->cl_z, open_z, params_,
+                    p->cl_orig_index, packed_.ci, packed_.j, packed_.masks,
+                    tile_count_(), ctx.runtime.host_box, p->cl_image, cut2,
+                    n_owned, f.row_counts, fx, fy, fz, f.force_fault, partial_,
                     partial_capacity_);
         };
         if (ctx.runtime.host_box.ortho)
