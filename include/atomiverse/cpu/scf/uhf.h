@@ -27,7 +27,6 @@ class UHF : public MeanFieldMethod<UHF> {
     /// CUDA twin: `cuda::scf::UHF{basis, n_alpha, n_beta, charge}`.
     /// `n_alpha + n_beta` must equal ΣZ − charge; the integral build checks it.
     /// Post-HF, solvent, and the analytic Hessian stay off this class.
-    /// `delta_scf` is the MOM/IMOM loop on the CPU type only.
     ///
     /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
     /// @param n_alpha_in Spin-up electrons.
@@ -56,7 +55,7 @@ class UHF : public MeanFieldMethod<UHF> {
     /// @param style `MomStyle::IMOM` (default) or `MomStyle::MOM`.
     /// @param guess Optional density guess for the ground-state UHF only.
     /// @return `DeltaScfResult` with e_ground / e_excited [Ha], delta_e_ev.
-    /// @throws std::invalid_argument on bad indices or style==Off.
+    /// @throws std::invalid_argument on invalid indices, counts or style.
     /// @throws std::runtime_error when either SCF does not converge.
     DeltaScfResult delta_scf(Frame& frame, int from, int to,
                              MomStyle style = MomStyle::IMOM,

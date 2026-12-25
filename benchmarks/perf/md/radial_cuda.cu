@@ -6,6 +6,8 @@
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_dpd.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
 #include "atomiverse/cuda/potentials/pair_morse.cuh"
 #include "atomiverse/cuda/potentials/pair_wca.cuh"

@@ -4,6 +4,7 @@
 ///        `field_z()`, `set_timestep()`, and the force F = qE and energy U
 ///        of one `launch()`.
 #include <cmath>
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -111,4 +112,66 @@ TEST(FixOscillatingEfield, SetTimestepReplacesConstructorTimestep) {
             return cpu::md::FixOscillatingEfield(1, 2, 3, 10, dt);
         },
         md::Phase::post_force);
+}
+
+TEST(FixOscillatingEfield, LaunchAdvancesOnlyAfterDrift) {
+    auto f = two_ions();
+    cpu::Context ctx;
+    cpu::md::FixOscillatingEfield osc(1., -2., 3., 4., 1., M_PI / 6);
+    for (auto phase : {md::Phase::force, md::Phase::post_force}) {
+        ctx.exec.initializing_forces = true;
+        osc.launch({ctx, f, slot_of(phase), 0});
+        EXPECT_NEAR(osc.last_Ex(), std::sqrt(3.) / 2, 1e-15);
+        ctx.exec.initializing_forces = false;
+        osc.launch({ctx, f, slot_of(phase), 0});
+        EXPECT_NEAR(osc.last_Ex(), -.5, 1e-15);
+        EXPECT_NEAR(osc.last_Ey(), 1., 1e-15);
+        EXPECT_NEAR(osc.last_Ez(), -1.5, 1e-15);
+    }
+}
+
+TEST(FixOscillatingEfield, LaunchUnwrapsSignedImagesWithoutWritingForces) {
+    auto f = two_ions();
+    f.span(kAtom_image)(0, 0) = -1;
+    f.span(kAtom_image)(1, 1) = 2;
+    f.span(kAtom_image)(0, 2) = 1;
+    cpu::Context ctx;
+    cpu::md::FixOscillatingEfield osc(1., -2., 3., 4., 1.);
+    osc.launch({ctx, f, 0, 0, false});
+    EXPECT_DOUBLE_EQ(osc.last_energy(), 22. - 80. - 60.);
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (int i = 0; i < 2; ++i)
+            EXPECT_DOUBLE_EQ(f.span(key)[i], 0.);
+}
+
+TEST(FixOscillatingEfield, LaunchRejectsInvalidSchedule) {
+    auto f = two_ions();
+    cpu::Context ctx;
+    cpu::md::FixOscillatingEfield osc(1., 2., 3., 4., 1.);
+    for (auto* param :
+         {&osc.Ex0, &osc.Ey0, &osc.Ez0, &osc.period, &osc.dt, &osc.phase}) {
+        const double saved = *param;
+        for (double value : {std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()}) {
+            *param = value;
+            EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::invalid_argument);
+        }
+        *param = saved;
+    }
+    for (auto* param : {&osc.period, &osc.dt}) {
+        const double saved = *param;
+        *param = 0.;
+        EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::invalid_argument);
+        *param = saved;
+    }
+}
+
+TEST(FixOscillatingEfield, LaunchRejectsTiltedCell) {
+    auto f = two_ions();
+    auto cell = f.box.cell();
+    cell(0, 1) = 1.;
+    f.box.set_cell(cell);
+    cpu::Context ctx;
+    cpu::md::FixOscillatingEfield osc(1., 0., 0., 4., 1.);
+    EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::runtime_error);
 }

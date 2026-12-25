@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
 using ATV::cpu::scf::BasisSet;
@@ -36,6 +37,20 @@ TEST(UHF, NameIsUhf) {
     const UHF uhf{BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
                   /*charge=*/1,    /*tol=*/1e-12, /*max_iter=*/50};
     EXPECT_EQ(uhf.name(), "uhf");
+}
+
+TEST(UHF, DeltaScfRejectsInvalidPolicyAndRestoresPolicyOnGroundError) {
+    using ATV::cpu::scf::MomStyle;
+    ATV::cpu::Frame frame(1);
+    UHF uhf{BasisSet::STO3G, 1, 0};
+    uhf.mom = MomStyle::MOM;
+    EXPECT_THROW(uhf.delta_scf(frame, 0, 1, MomStyle::Off),
+                 std::invalid_argument);
+    EXPECT_THROW(uhf.delta_scf(frame, 0, 1, static_cast<MomStyle>(99)),
+                 std::invalid_argument);
+    frame.span(ATV::kAtom_atomic_number)[0] = 2; // He requires two electrons.
+    EXPECT_THROW(uhf.delta_scf(frame, 0, 1), std::invalid_argument);
+    EXPECT_EQ(uhf.mom, MomStyle::MOM);
 }
 
 #endif

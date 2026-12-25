@@ -376,6 +376,7 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
             const std::string message = e.what();
             EXPECT_NE(message.find("fixed-point force sum"), std::string::npos);
             EXPECT_NE(message.find("atom tag 41,"), std::string::npos);
+            EXPECT_NE(message.find("step 0."), std::string::npos) << message;
         }
     }
 }

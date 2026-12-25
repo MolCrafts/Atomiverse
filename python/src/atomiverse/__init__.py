@@ -66,6 +66,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
 ``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
+``potentials.dihedral.Fourier``       ``DihedralFourier``         ``cpu::DihedralFourier``
+``potentials.dihedral.TorsionTerm``   ``TorsionTerm``             ``ATV::TorsionTerm``
 ``potentials.improper.Harmonic``      ``ImproperHarmonic``        ``cpu::ImproperHarmonic``
 ``potentials.improper.Cvff``          ``ImproperCvff``            ``cpu::ImproperCvff``
 ``recorder.Thermo``                   ``Thermo``                  ``cpu::Thermo``
@@ -87,10 +89,11 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
-``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>``
+``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
+``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
 ``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
@@ -160,7 +163,8 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
 ``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
-``DihedralCharmm`` and ``ImproperHarmonic``, each reading the matching
+``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
+``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
 type. Supply a ``NeighborList`` covering the longest pair cutoff. Morse,
 Buckingham, Yukawa and WCA can also walk all owned pairs on one CPU rank
@@ -286,6 +290,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
     "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
+    "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
+    "TorsionTerm": ("atomiverse.potentials.dihedral", "TorsionTerm"),
     "ImproperHarmonic": ("atomiverse.potentials.improper", "Harmonic"),
     "ImproperCvff": ("atomiverse.potentials.improper", "Cvff"),
     "Thermo": ("atomiverse.recorder", "Thermo"),
@@ -352,6 +358,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP2Result": ("atomiverse.scf", "MP2Result"),
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),
+    "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
@@ -437,6 +444,8 @@ _PUBLIC: tuple[str, ...] = (
     "ConfigurationalTemperature",
     "DihedralMultiHarmonic",
     "DihedralCharmm",
+    "DihedralFourier",
+    "TorsionTerm",
     "ImproperHarmonic",
     "ImproperCvff",
     "Thermo",
@@ -493,6 +502,7 @@ _PUBLIC: tuple[str, ...] = (
     "MP3Result",
     "RKS",
     "UKS",
+    "CudaMP2",
     "CudaRHF",
     "CudaUHF",
 )

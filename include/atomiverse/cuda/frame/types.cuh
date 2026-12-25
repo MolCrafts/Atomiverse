@@ -55,7 +55,7 @@ using mixed_t =
 using geom_t = double;
 /// Energy, virial, kinetic energy and every global reduction.
 using acc_t = double;
-/// @brief Independent sums in coarse ticks and 2^-38 fractions of a tick.
+/// @brief Independent coarse and fractional tick sums (see kResidualScale).
 struct alignas(16) ForceWords {
     long long coarse;
     long long residual;

@@ -1,0 +1,17 @@
+clear
+units lj
+atom_style full
+region box block 0 12 0 12 0 12
+create_box 1 box bond/types 2 angle/types 2 dihedral/types 1 extra/bond/per/atom 2 extra/angle/per/atom 2 extra/dihedral/per/atom 1 extra/special/per/atom 4
+create_atoms 1 single 4 4 4
+create_atoms 1 single 5.125 4.5 4.375
+create_atoms 1 single 5.75 5.625 5.25
+create_atoms 1 single 6.25 6.25 6.125
+mass 1 1
+pair_style zero 4
+pair_coeff * *
+{interaction}
+compute pv all pressure NULL virial
+thermo_style custom step pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+run 0 post no

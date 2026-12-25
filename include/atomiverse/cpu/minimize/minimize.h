@@ -59,6 +59,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #endif
@@ -221,6 +222,25 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
         if (max_iter < 0)
             throw std::invalid_argument(
                 "Minimize iteration budget must be nonnegative");
+        // Neighbor rebuilds wrap owned rows before force evaluation. Reject
+        // anchors that would change coordinates or image at that boundary.
+        if (frame.has("atoms", "fixed")
+            && this->scan_pending_infra_().has_neighbor_list) {
+            internal::mobile_count(frame, false);
+            const auto fixed = frame.span(internal::kAtomFixed);
+            const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+                       z = frame.span(kAtom_z);
+            for (int i = 0; i < frame.nlocal(); ++i) {
+                if (!fixed[i])
+                    continue;
+                double a = x[i], b = y[i], c = z[i];
+                frame.box.wrap_into(a, b, c, nullptr);
+                if (a != x[i] || b != y[i] || c != z[i])
+                    throw std::invalid_argument(
+                        "Neighbor rebuild would move atoms.fixed. Supply "
+                        "anchors invariant under box wrapping.");
+            }
+        }
         setup_pass(frame);
         this->backend_->prepare_run();
         // Publish the re-entrant force re-eval handle so an Optimizer component can

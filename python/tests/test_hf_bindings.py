@@ -1,6 +1,8 @@
 """Public HF binding contracts; tiny frames exercise bridges, not new oracles."""
 from __future__ import annotations
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -14,13 +16,13 @@ skip_module_unless("ATV_BUILD_HF")
 scf = pytest.importorskip("atomiverse.scf")
 
 
-def h2_frame():
+def h2_frame(distance=0.74):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
     atoms.insert("x", np.array([0.0, 0.0], dtype=np.float64))
     atoms.insert("y", np.array([0.0, 0.0], dtype=np.float64))
-    atoms.insert("z", np.array([0.0, 0.74], dtype=np.float64))
+    atoms.insert("z", np.array([0.0, distance], dtype=np.float64))
     atoms.insert("mass", np.array([1.008, 1.008], dtype=np.float64))
     atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
     for name, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
@@ -94,11 +96,19 @@ def test_ghf_density_requires_converged_result():
         method.spin_density_block()
 
 
-def test_cpu_mp2_publishes_correlated_total_and_retains_rhf_energy():
+_HAS_CUDA = "CudaRHF" in scf.__all__
+
+
+@pytest.mark.parametrize("prefix", ["", "Cuda"] if _HAS_CUDA else [""])
+def test_mp2_publishes_correlated_total_and_retains_rhf_energy(prefix):
     frame = h2_frame()
-    rhf = scf.RHF("STO-3G", tol=1e-12)
-    rhf.set_threads(1)
-    result = scf.MP2(rhf).run(frame)
+    rhf = getattr(scf, prefix + "RHF")("STO-3G", tol=1e-12)
+    if not prefix:
+        rhf.set_threads(1)
+    method = getattr(scf, prefix + "MP2")(rhf)
+    result = method.run(frame)
+    if prefix:
+        assert rhf.last_scf_on_device()
     assert isinstance(result, scf.MP2Result)
     assert result.frozen == 0 and not result.ri
     assert rhf.converged() and result.e_corr < 0
@@ -107,6 +117,19 @@ def test_cpu_mp2_publishes_correlated_total_and_retains_rhf_energy():
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8)
     for key, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
         np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
+
+    first = result.e_tot
+    assert method.run(h2_frame(0.90)).e_tot != pytest.approx(first)
+    assert result.e_tot == first
+    assert method.run(h2_frame()).e_tot == pytest.approx(first, abs=1e-10)
+
+    real = h2_frame()
+    real.meta["units_style"] = "real"
+    repeated = method.run(real)
+    assert repeated.e_tot == pytest.approx(first, abs=1e-10)
+    assert rhf.energy() == pytest.approx(first - result.e_corr, abs=1e-10)
+    assert real.meta["units_style"] == "real"
+    assert real.meta["energy"] == pytest.approx(first * 27.211386245988 * 23.060547830619, abs=1e-8)
 
 
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
@@ -154,7 +177,68 @@ def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name
     assert frame.meta["energy"] == -314.15
 
 
-_HAS_CUDA = "CudaRHF" in scf.__all__
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+@pytest.mark.parametrize("method", ["MP2", "CudaMP2"])
+def test_cuda_mp2_frozen_water_matches_cpu(method):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+    atoms.insert("x", np.zeros(3))
+    atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+    atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+
+    cpu = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    cpu.init_guess = "hcore"
+    cpu.conv_tol_grad = 1e-8
+    cuda = scf.CudaRHF("STO-3G", tol=1e-12, max_iter=200)
+    expected = scf.MP2(cpu, frozen=1).run(frame)
+    frame_energy = frame.meta["energy"]
+    frame.meta["energy"] = 0.0
+    actual = getattr(scf, method)(cuda, frozen=1).run(frame)
+
+    assert cuda.last_scf_on_device()
+    assert actual.frozen == expected.frozen == 1
+    assert expected.e_corr_os < 0 and expected.e_corr_ss < 0
+    assert cuda.energy() == pytest.approx(cpu.energy(), rel=1e-9, abs=0)
+    for field in ("e_tot", "e_corr", "e_corr_os", "e_corr_ss"):
+        assert getattr(actual, field) == pytest.approx(getattr(expected, field), rel=1e-9, abs=0)
+    assert frame.meta["energy"] == pytest.approx(frame_energy, rel=1e-9, abs=0)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_mp2_reference_lifetime_and_frozen_space():
+    with pytest.raises(TypeError):
+        scf.CudaMP2(scf.RHF("STO-3G"))
+    rhf = scf.CudaRHF("STO-3G")
+    with pytest.raises(ValueError, match="frozen"):
+        scf.CudaMP2(rhf, frozen=-1)
+    method = scf.CudaMP2(rhf, frozen=1)
+    del rhf
+    gc.collect()
+    result = method.run(h2_frame())
+    assert method.frozen == result.frozen == 1
+    assert result.e_corr == result.e_corr_os == result.e_corr_ss == 0.0
+    assert scf.CudaMP2(scf.CudaRHF("STO-3G")).run(h2_frame()).e_corr < 0
+    assert scf.MP2(scf.CudaRHF("STO-3G")).run(h2_frame()).e_corr < 0
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_mp2_failure_preserves_frame_and_invalidates_reference():
+    rhf = scf.CudaRHF("STO-3G")
+    scf.CudaMP2(rhf).run(h2_frame())
+    frame = h2_frame()
+    with pytest.raises(ValueError, match="frozen"):
+        scf.CudaMP2(rhf, frozen=2).run(frame)
+    with pytest.raises(RuntimeError, match="standalone"):
+        rhf.energy()
+    with pytest.raises(RuntimeError, match="converge"):
+        scf.CudaMP2(scf.CudaRHF("STO-3G", max_iter=1)).run(frame)
+    assert frame.meta["energy"] == -314.15
+    np.testing.assert_array_equal(np.asarray(frame["atoms"]["fx"]), [0.125, 0.125])
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")

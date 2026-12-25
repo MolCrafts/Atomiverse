@@ -14,14 +14,15 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-#include <cmath>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
+#include "torsion_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -39,6 +40,30 @@
 
 namespace nb = nanobind;
 using namespace ATV;
+
+static void validate_coulomb_weights(double s12, double s13, double s14) {
+    if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
+        throw nb::value_error("Coulomb shell weights must be finite");
+}
+
+namespace ATV::python {
+
+SoftRun::SoftRun(SoftTerms& terms) : terms(terms) {
+    if (terms.running)
+        throw std::runtime_error("soft pair is already running");
+    terms.running = true;
+    for (auto& term : terms.attachments)
+        term->state = SoftAttachment::State::busy;
+}
+
+SoftRun::~SoftRun() {
+    terms.running = false;
+    for (auto& term : terms.attachments)
+        term->state = success ? SoftAttachment::State::ready
+                              : SoftAttachment::State::stale;
+}
+
+} // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
     nb::class_<LJTypeCoeff>(
@@ -309,18 +334,15 @@ void bind_potentials(nb::module_& m) {
         .def(
             "set_force_switch",
             [](nb::object self, double inner) {
-                if (!std::isfinite(inner) || inner < 0)
-                    throw std::invalid_argument(
-                        "PairLJCutCoulLong: force-switch radius must be "
-                        "finite and >= 0");
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self)
-                    .switch_inner = inner;
+                auto& p = nb::cast<cpu::task::PairLJCutCoulLongParams&>(self);
+                p.switch_inner =
+                    ATV::internal::LJForceSwitch::checked_inner(inner);
                 return self;
             },
             nb::arg("inner"),
             "GROMACS force switch of the LJ term from inner [length] to each "
             "pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
-            "CPU only, not with set_tail_correction; returns self.")
+            "Incompatible with set_tail_correction. Returns self.")
         .def(
             "set_energy_shift",
             [](nb::object self, bool on) {
@@ -361,19 +383,35 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's own LJ cutoff (default "
             "off); returns self.");
 
-    nb::class_<python::LJSoftParams>(
-        m, "PairLJSoft",
-        "Beutler soft-core LJ in run units. Coupling lambda_ is dimensionless.")
-        .def(nb::init<double, double, double, double, double, double>(),
-             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
-             nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
-             nb::arg("lambda_") = 1.);
-    nb::class_<python::CoulSoftParams>(
-        m, "PairCoulSoft",
-        "Beutler soft-core Coulomb in run units. Requires per-atom charges.")
-        .def(nb::init<double, double, double, double, double>(),
-             nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
-             nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto soft_properties = [](auto& cls) {
+        using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def_prop_rw(
+               "lambda_", [](const Params& p) { return p.coupling; },
+               [](Params& p, double value) { p.set_lambda(value); },
+               "Dimensionless coupling in [0, 1]. Change between runs.")
+            .def(
+                "dU_dlambda", [](const Params& p) { return p.derivative(); },
+                "Extensive derivative in run energy units after a successful "
+                "run at this coupling.");
+    };
+    auto lj_soft =
+        nb::class_<python::LJSoftParams>(m, "PairLJSoft",
+                                         "Beutler soft-core LJ in run units. "
+                                         "Coupling lambda_ is dimensionless.")
+            .def(nb::init<double, double, double, double, double, double>(),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+                 nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
+                 nb::arg("lambda_") = 1.);
+    soft_properties(lj_soft);
+    auto coul_soft =
+        nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
+                                           "Beutler soft-core Coulomb in run "
+                                           "units. Requires per-atom charges.")
+            .def(nb::init<double, double, double, double, double>(),
+                 nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
+                 nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+
+    soft_properties(coul_soft);
 
     nb::class_<cpu::task::PairMorseParams>(
         m, "PairMorse",
@@ -523,36 +561,17 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::PairDpdParams>(
         m, "PairDpd",
         "Groot-Warren dissipative particle dynamics (DPD).\n\n"
-        "DPD is a COARSE-GRAINED method: a particle stands for a blob of "
-        "fluid rather than an atom, so the pair force is soft (finite at "
-        "r = 0) and the degrees of freedom that were coarsened away come back "
-        "as a pairwise thermostat. The conservative half is "
-        "F^C = a w(r) rhat with w = 1 - r/r_c, rhat the unit vector along "
-        "r_i - r_j; the energy reported for it is U^C = a r_c w^2 / 2 "
-        "[energy]. "
-        "The thermostat half is a matched dissipative/random pair with "
-        "sigma^2 = 2 gamma k_B T.\n\n"
-        "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, NoseHoover / Langevin / CSVR, and give it the same dt "
-        "the integrator uses (the random force scales as 1/sqrt(dt)). It does "
-        "NOT replace the integrator: VelocityVerlet still advances the "
-        "positions.\n\n"
-        "Single-amplitude only: the C++ class also has a multi-component "
-        "constructor taking a square a_matrix[type_i][type_j], and that one is "
-        "NOT bound here (it has no wire mirror either — it is a dense matrix "
-        "indexed by atomic number, not a list of keyed rows like PairBorn's "
-        "table). One `a` applies to every pair.\n\n"
-        "Two consequences worth knowing before reading a number off a run:\n"
-        "  * the reported stress carries the CONSERVATIVE virial only. The "
-        "dissipative and random forces are thermostat terms with zero mean at "
-        "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
-        "them would put timestep-dependent noise into every pressure without "
-        "changing its average.\n"
-        "  * the random force is REDRAWN every step from the {seed, step, i, "
-        "j} stream, where i and j are atom INDICES. A run is reproducible for "
-        "a given seed, step budget and atom ordering; a single point is not "
-        "reproducible across different steps unless gamma = 0, which switches "
-        "both thermostat terms off and leaves the conservative half alone.")
+        "One amplitude a applies to all pairs. Inside the cutoff, w = 1 - "
+        "r/cutoff. The soft repulsion a w acts along r_i - r_j and contributes "
+        "energy a cutoff w^2 / 2. Stress includes only its conservative "
+        "virial.\n\n"
+        "DPD supplies a pairwise thermostat with sigma^2 = 2 gamma k_B T. "
+        "Use it with an integrator and omit other thermostats. MD uses the "
+        "integrator timestep for the 1/sqrt(dt) noise scale. Single points "
+        "use the constructor dt.\n\n"
+        "The random draw repeats for the same seed, step and sorted global "
+        "atom tags, even after row reordering. Set gamma = 0 to disable "
+        "drag and noise and make the force independent of step.")
         .def(
             "__init__",
             [](cpu::task::PairDpdParams* p, double a, double gamma,
@@ -564,16 +583,9 @@ void bind_potentials(nb::module_& m) {
             nb::arg("a"), nb::arg("gamma"), nb::arg("temperature"),
             nb::arg("cutoff"), nb::arg("dt"),
             nb::arg("seed") = std::uint64_t(1),
-            "Construct with soft repulsion amplitude a [force] — a FORCE, the "
-            "value of F^C at contact, not an energy — dissipative friction "
-            "gamma [energy*time/length^2], thermostat temperature "
-            "[temperature], cutoff r_c [length], "
-            "timestep dt [time], and the random-stream seed "
-            "(dimensionless).\n\n"
-            "gamma = 0 switches BOTH the dissipative and the random term off "
-            "(sigma = sqrt(2 gamma k_B T)), leaving the conservative soft "
-            "repulsion alone — which is the only way to get a reproducible "
-            "single point out of this style.");
+            "Use run units for a [force], gamma [energy*time/length^2], "
+            "temperature [temperature], cutoff [length] and dt [time]. "
+            "The random seed is dimensionless.");
 
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
@@ -596,6 +608,21 @@ void bind_potentials(nb::module_& m) {
             nb::arg("K"), nb::arg("R0"),
             "Construct with spring constants K [energy/length^2] and maximum "
             "extensions R0 [length] per bond type.");
+
+    nb::class_<TorsionTerm>(
+        m, "TorsionTerm", "One K [energy], n (0..6), delta [rad] Fourier term.")
+        .def(nb::init<double, int, double>(), nb::arg("K"), nb::arg("n"),
+             nb::arg("delta"))
+        .def_ro("K", &TorsionTerm::K)
+        .def_ro("n", &TorsionTerm::n)
+        .def_ro("delta", &TorsionTerm::delta);
+    nb::class_<python::DihedralFourierParams>(
+        m, "DihedralFourier",
+        "Sum K(1 + cos(n phi - delta)) over TorsionTerm rows indexed by "
+        "dihedral type_id. An empty row disables that type.")
+        .def(nb::init<std::vector<std::vector<TorsionTerm>>>(),
+             nb::arg("terms"))
+        .def_ro("terms", &python::DihedralFourierParams::terms);
 
     nb::class_<cpu::task::DihedralCharmmParams>(
         m, "DihedralCharmm",
@@ -624,9 +651,9 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",
-        "Harmonic improper torsion V = K(chi - chi0)^2 (LAMMPS "
-        "`improper_style harmonic`), where chi is the angle between the two "
-        "planes of the 4-tuple.\n\n"
+        "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
+        "[-pi, pi] and unwrapped displacement. LAMMPS "
+        "`improper_style harmonic` uses the unsigned angle.\n\n"
         "Reads the frame's IMPROPER topology — a separate block from "
         "`dihedrals`, holding the out-of-plane tuples that keep a group "
         "planar (an sp2 centre, an aromatic ring).")
@@ -657,6 +684,7 @@ void bind_potentials(nb::module_& m) {
                 if (coulomb && !(*coulomb > 0.0))
                     throw nb::value_error(
                         "PairCoulCut: coulomb must be finite and > 0");
+                validate_coulomb_weights(s12, s13, s14);
                 new (p) cpu::task::PairCoulCutParams{cutoff, s12, s13, s14,
                                                      coulomb.value_or(0.0)};
             },
@@ -696,10 +724,15 @@ void bind_potentials(nb::module_& m) {
         "build() refuses a run that installs only one of the two halves.")
         .def(
             "__init__",
-            [](cpu::task::CoulLongParams* p, double alpha, double cutoff) {
-                new (p) cpu::task::CoulLongParams{alpha, cutoff};
+            [](cpu::task::CoulLongParams* p, double alpha, double cutoff,
+               double s12, double s13, double s14) {
+                validate_coulomb_weights(s12, s13, s14);
+                new (p) cpu::task::CoulLongParams{alpha, cutoff, s12, s13, s14};
             },
-            nb::arg("alpha"), nb::arg("cutoff"),
+            nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.0,
+            nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
+            "s12, s13 and s14 weight the full Coulomb interaction for pairs "
+            "one, two and three bonds apart inside the cutoff. "
             "Construct with the Ewald splitting parameter alpha [1/length] — "
             "which must equal the KSpacePME alpha — and the real-space "
             "cutoff [length]. The neighbor list must be built with a cutoff >= "

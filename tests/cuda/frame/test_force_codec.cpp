@@ -21,18 +21,33 @@ static_assert(Encodable<ForceWords> && Decodable<ForceWords>);
 static_assert(Encodable<long long> && Decodable<long long>);
 static_assert(!Encodable<int> && !Decodable<int>);
 
+TEST(ForceCodec, DecodeForceByScalePreservesUnitForceExactly) {
+    ForceWords word{};
+    ASSERT_TRUE(encode_force(1.0, word));
+    EXPECT_EQ((decode_force<double, true>(word)), 1.0);
+}
+
 TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
     for (double x : {0., -1e-15, 1e-15, 0.25 * kForceFixedResolution,
                      -0.25 * kForceFixedResolution, -1.3262031161120555e-5,
                      1.3262031161120555e-5}) {
         ForceWords word{};
         ASSERT_TRUE(encode_force(x, word));
+        EXPECT_LT(std::abs(word.residual), kResidualScale);
         EXPECT_EQ(word.coarse, static_cast<long long>(x * kForceFixedScale));
         if (x != 0.)
             EXPECT_NEAR(decode_force<double>(word), x, 1e-9 * std::abs(x));
         EXPECT_NEAR(decode_force<double>(word), x,
                     kForceFixedResolution / kResidualScale
                         + std::abs(x) * std::numeric_limits<double>::epsilon());
+    }
+}
+
+TEST(ForceCodec, EncodeForceResolvesDiffuseForces) {
+    for (double x : {-1.e-15, 1.e-15}) {
+        ForceWords word{};
+        ASSERT_TRUE(encode_force(x, word));
+        EXPECT_NEAR(decode_force<double>(word), x, 1.e-9 * std::abs(x));
     }
 }
 
@@ -73,6 +88,24 @@ TEST(ForceCodec, SumFixedPreservesCancellationInEveryOrder) {
     } while (std::next_permutation(values.begin(), values.end()));
 }
 
+TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces) {
+    ForceWords positive{}, negative{}, total{};
+    ASSERT_TRUE(encode_force(1200001., positive));
+    ASSERT_TRUE(encode_force(-1200000., negative));
+    // Both scaled products round down. After the whole-tick carry,
+    // their exact positive fractions are 431/2048 and 15/16.
+    EXPECT_EQ(positive.coarse, 4972820296173237672LL);
+    EXPECT_EQ(positive.residual, 431 * kResidualScale / 2048);
+    EXPECT_EQ(negative.coarse, -4972816152159777540LL);
+    EXPECT_EQ(negative.residual, 15 * kResidualScale / 16);
+    // Without carrying, each pair leaves 677 whole ticks in the residual.
+    for (int i = 0; i < 50000; ++i) {
+        ASSERT_TRUE(force_codec::sum_fixed(total, positive, total));
+        ASSERT_TRUE(force_codec::sum_fixed(total, negative, total));
+    }
+    EXPECT_DOUBLE_EQ(decode_force<double>(total), 50000.);
+}
+
 TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
     long long single;
     EXPECT_FALSE(force_codec::sum_fixed(LLONG_MIN + 1, -1, single));
@@ -96,7 +129,8 @@ TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
 }
 
 TEST(ForceCodec, DecodeForceCancelsIntegerCarryBeforeConversion) {
-    constexpr long long ticks = LLONG_MAX / kResidualScale;
+    // Cancel at bit 62 of the residual word, retaining just its low bit.
+    constexpr long long ticks = (1LL << 62) / kResidualScale;
     const ForceWords word{ticks, 1 - ticks * kResidualScale};
     EXPECT_EQ(decode_force<double>(word),
               kForceFixedResolution / kResidualScale);

@@ -9,7 +9,11 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+::: ATV::cpu::scf::KUHF
+
 ::: ATV::cpu::scf::RKS
+
+::: ATV::cpu::scf::D3Zero
 
 ::: ATV::cpu::scf::UKS
 
@@ -52,6 +56,10 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::gpw::GpwDft
 
 ::: ATV::cpu::semiempirical::AM1
+
+::: ATV::cpu::semiempirical::AM1BCCCharges
+
+::: ATV::cuda::semiempirical::AM1BCCCharges
 
 ::: ATV::cpu::semiempirical::RM1
 

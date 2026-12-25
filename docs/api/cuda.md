@@ -9,10 +9,26 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::UHF
 
+::: ATV::cuda::scf::KUHF
+
+::: ATV::cuda::scf::UHF::delta_scf
+
+::: ATV::cuda::scf::UHF::determinant
+
 ::: ATV::cuda::scf::MP2
+
+::: ATV::cuda::scf::D3Zero
 
 ::: ATV::cuda::scf::SCF
 
 ::: ATV::cuda::Evaluate
 
 ::: ATV::cuda::single_point
+
+## Harmonic restraints
+
+::: ATV::cuda::bias::HarmonicBias
+
+## Vibrations
+
+::: ATV::cuda::vib::Hessian

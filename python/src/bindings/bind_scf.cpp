@@ -53,6 +53,7 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
+#include "bind_restricted_mp.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -287,39 +288,6 @@ void bind_single_point(
             });
 }
 
-template <typename Method>
-void bind_restricted_mp(nb::module_& m, const char* name,
-                        const char* description) {
-    using RHF = ATV::cpu::scf::RHF;
-    nb::class_<Method>(m, name, description)
-        .def(
-            "__init__",
-            [](Method* self, MethodHandle<RHF>& rhf, int frozen) {
-                if (frozen < 0)
-                    throw std::invalid_argument("frozen must be nonnegative");
-                new (self) Method(rhf.method);
-                self->frozen = frozen;
-            },
-            nb::arg("rhf"), nb::arg("frozen") = 0, nb::keep_alive<1, 2>())
-        .def_ro("frozen", &Method::frozen)
-        .def(
-            "run",
-            [](Method& self, nb::object frame_obj) {
-                auto fref = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh RHF and the correlation method. Return energies in "
-            "Hartree and write the correlated total energy in eV to "
-            "frame.meta['energy'].");
-}
-
 /// Named quadrature policy shared by the two Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
@@ -406,7 +374,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
-    bind_restricted_mp<ATV::cpu::scf::MP2<RHF>>(
+    bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2", "Canonical MP2 on a CPU RHF reference.");
 
     nb::class_<MP3Result>(m, "MP3Result", "Canonical RMP3 energies in Hartree.")
@@ -415,7 +383,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
-    bind_restricted_mp<ATV::cpu::scf::MP3<RHF>>(
+    bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(

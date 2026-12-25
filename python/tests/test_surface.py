@@ -21,7 +21,7 @@ namespace (pinned per row in test_namespaces.py):
   ``RHF`` / ``UHF`` / ``ROHF`` / ``GHF`` / ``RKS`` / ``UKS`` through
   ``atomiverse.scf``. They are compile-optional (``ATV_BUILD_HF``) and are
   included in the top-level ``__all__`` when the installed extension carries them.
-  CUDA HF builds additionally expose ``CudaRHF`` and ``CudaUHF``.
+  CUDA HF builds additionally expose ``CudaRHF``, ``CudaUHF`` and ``CudaMP2``.
 * Plane-wave DFT uses the concrete ``PW`` method (members → build → run).
   PW types are present only when the extension was
   built with ``ATV_BUILD_PW=ON``; the deleted functional entry is absent on
@@ -80,7 +80,7 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 _SCF_METHODS: tuple[str, ...] = (
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
 )
-_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaUHF")
+_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaUHF", "CudaMP2")
 
 # ── Shared surface definitions ──────────────────────────────────────
 
@@ -195,6 +195,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MP3Result",
         "RKS",
         "UKS",
+        "CudaMP2",
         "CudaRHF",
         "CudaUHF",
         "Hessian",
@@ -211,6 +212,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairDpd",
         "BondFene",
         "DihedralCharmm",
+        "DihedralFourier",
+        "TorsionTerm",
         "ImproperHarmonic",
         # NVT SLLOD (CPU + CUDA) and the coarse-grained polymer-electrolyte
         # pair: the cosine bending angle and the uniform electric field.
@@ -362,7 +365,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 117
+        assert len(_CANONICAL_ALL) == 120
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
