@@ -243,27 +243,15 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             if (r2 >= rc2 || !(r2 > 0.0))
                 continue;
             const double r = std::sqrt(r2);
-            const double r3 = r2 * r;
-            const double r5 = r3 * r2;
-            const double r7 = r5 * r2;
-
-            // Differentiate A (qj mi·r - qi mj·r - mi·mj) + B (mi·r)(mj·r).
-            // The pure Thole identities for A'/r and B'/r require a
-            // product rule when the two TT factors differ.
             const auto d =
                 pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
-            const double A = d.l3 * d.f3 / r3;
-            const double B = 3 * d.l5 * d.f5 / r5;
-            const double dA = -3 * d.l5 * d.f3 / r5 + d.l3 * d.df3 / (r3 * r);
-            const double dB =
-                -15 * d.l7 * d.f5 / r7 + 3 * d.l5 * d.df5 / (r5 * r);
             const double u = mui[0] * dx + mui[1] * dy + mui[2] * dz;
             const double v = muj[0] * dx + muj[1] * dy + muj[2] * dz;
             const double dot =
                 mui[0] * muj[0] + mui[1] * muj[1] + mui[2] * muj[2];
-            const double radial = dA * (qj * u - qi * v - dot) + dB * u * v;
-            const double ci = A * qj + B * v;
-            const double cj = B * u - A * qi;
+            const auto [radial, ci, cj] =
+                potentials::internal::pim_force_coefficients(d, r, r2, qi, qj,
+                                                             u, v, dot);
             const double fpx = ci * mui[0] + cj * muj[0] + radial * dx;
             const double fpy = ci * mui[1] + cj * muj[1] + radial * dy;
             const double fpz = ci * mui[2] + cj * muj[2] + radial * dz;

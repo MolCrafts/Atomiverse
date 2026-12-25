@@ -58,4 +58,27 @@ __host__ __device__
     return d;
 }
 
+struct PimCoefficients {
+    double radial, ci, cj;
+};
+
+// At fixed moments, differentiate A (qj u - qi v - mi·mj) + B u v,
+// where u = mi·r and v = mj·r. The radial derivatives A'/r and B'/r
+// include the product rule for the two distinct Tang–Toennies factors.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline PimCoefficients
+    pim_force_coefficients(const PimDamping& d, double r, double r2, double qi,
+                           double qj, double u, double v, double dot) {
+    const double r3 = r2 * r, r5 = r3 * r2;
+    const double A = d.l3 * d.f3 / r3;
+    const double B = 3 * d.l5 * d.f5 / r5;
+    const double dA = -3 * d.l5 * d.f3 / r5 + d.l3 * d.df3 / (r3 * r);
+    const double dB =
+        -15 * d.l7 * d.f5 / (r5 * r2) + 3 * d.l5 * d.df5 / (r5 * r);
+    return {dA * (qj * u - qi * v - dot) + dB * u * v, A * qj + B * v,
+            B * u - A * qi};
+}
+
 } // namespace ATV::potentials::internal

@@ -110,28 +110,25 @@ __global__ void walk(Tiles t, Work w, int old, Frame::Atoms atoms,
                 const double r = sqrt(r2), r3 = r2 * r, r5 = r3 * r2;
                 const auto d = potentials::internal::pim_damping(
                     r, t.a3 * w.root[s] * root, t.b);
-                const double A = d.l3 * d.f3 / r3, B = 3 * d.l5 * d.f5 / r5;
-                const double p = mi[0] * dx + mi[1] * dy + mi[2] * dz;
                 const double q = mj[0] * dx + mj[1] * dy + mj[2] * dz;
-                double radial = A * qj, ci_coef = 0, cj_coef = 0;
-                if constexpr (pass == Pass::Update) {
-                    radial = B * q;
-                    cj_coef = -A;
-                } else if constexpr (pass == Pass::Force) {
-                    const double dA =
-                        -3 * d.l5 * d.f3 / r5 + d.l3 * d.df3 / (r3 * r);
-                    const double dB = -15 * d.l7 * d.f5 / (r5 * r2)
-                                      + 3 * d.l5 * d.df5 / (r5 * r);
+                potentials::internal::PimCoefficients coef{};
+                if constexpr (pass == Pass::Permanent) {
+                    coef.radial = d.l3 * d.f3 / r3 * qj;
+                } else if constexpr (pass == Pass::Update) {
+                    coef.radial = 3 * d.l5 * d.f5 / r5 * q;
+                    coef.cj = -d.l3 * d.f3 / r3;
+                } else {
+                    const double p = mi[0] * dx + mi[1] * dy + mi[2] * dz;
                     const double dot =
                         mi[0] * mj[0] + mi[1] * mj[1] + mi[2] * mj[2];
-                    radial = dA * (qj * p - qi * q - dot) + dB * p * q;
-                    ci_coef = A * qj + B * q;
-                    cj_coef = B * p - A * qi;
+                    coef = potentials::internal::pim_force_coefficients(
+                        d, r, r2, qi, qj, p, q, dot);
                 }
                 const double dr[] = {dx, dy, dz};
                 double f[3];
                 for (int c = 0; c < 3; ++c) {
-                    f[c] = radial * dr[c] + ci_coef * mi[c] + cj_coef * mj[c];
+                    f[c] =
+                        coef.radial * dr[c] + coef.ci * mi[c] + coef.cj * mj[c];
                     sum[c] += f[c];
                 }
                 if constexpr (pass == Pass::Force) {
