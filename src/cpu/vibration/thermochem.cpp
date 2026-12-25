@@ -77,7 +77,9 @@ std::array<double, 3> rotation_const(const std::vector<double>& mass,
     const double unit_hz = nist::HBAR / (4.0 * nist::PI * unit_im);
     std::array<double, 3> rc{};
     for (int i = 0; i < 3; ++i) {
-        if (e[i] != 0.0)
+        // Inertia is positive semidefinite. A linear rotor's zero moment
+        // can round slightly negative after rotating the molecule.
+        if (e[i] > 0.0)
             rc[i] = unit_hz / e[i] * 1e-9; // GHz
         else
             rc[i] = std::numeric_limits<double>::infinity();

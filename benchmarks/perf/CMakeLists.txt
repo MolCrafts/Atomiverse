@@ -84,6 +84,8 @@ atv_perf_cases(SOURCES md/residency.cu
 # minimize
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+# vibration
+atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)

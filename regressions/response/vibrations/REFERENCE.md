@@ -1,6 +1,6 @@
 # response/vibrations
 
-One case; every section below is run by `atv_regressions --case response/vibrations` and keeps its own oracle record.
+Archived vibration cases. The finite-difference bond case below has a standalone client.
 
 
 ## Reference — H₂O HF/6-31G* harmonic frequencies (analytic CPHF Hessian)
@@ -200,3 +200,63 @@ code knows these types.
 
 `k = 1.0` eV/Å², `m = 12.0` amu, `r₀ = (0,0,0)`, initial displacement
 `A = 0.1` Å along x, `dt = 0.5` fs.
+
+## Finite differences and projected modes (harmonic bonds)
+
+The deck in `fd_hessian.json` uses Å, amu, eV and zero-based endpoint
+indices. OpenMM ReferenceHarmonicBondIxn::calculateBondIxn uses
+U = k(r−l)²/2, so the Atomiverse harmonic coefficient is k/2. For
+d = r_j−r_i, r = |d|, u = d/r, differentiation of k(r−l)u gives
+A = k[(1−l/r)I + (l/r)uuᵀ]. Add A to both diagonal blocks and −A to
+both cross blocks. At l = 0 this gives kI exactly. At equilibrium
+it gives kuuᵀ. A dimer's mass-weighted stretch has eigenvalue
+k(1/m₁ + 1/m₂). For the regular tetrahedron the displacements E r_i
+with E symmetric give all six internal directions. Substitution in the
+bond blocks yields eigenvalues k/m for traceless diagonal strains,
+2k/m for symmetric off-diagonal strains and 4k/m for dilation (2,3,1).
+
+Use h = 0.001 Å. For each contributing edge allow
+6|k|l h²/(r−h)³ per entry from central differencing (the third derivative
+of d/|d| along the step is bounded by 36/(r−h)³), plus 1e−10 eV/Å²
+roundoff per entry. Require exact symmetry. Divide errors by √(m_i m_j)
+and use the maximum absolute row sum ε to bound eigenvalue errors.
+Map both endpoints through the signed square root in cm⁻¹. For each
+cluster compare projectors in spectral norm within 2ε/(gap−ε).
+Require orthonormality, rigid orthogonality and projected residuals
+within 1e−12 in eV/Å²/amu or dimensionless as appropriate. Compare
+OpenMM energy and force samples and future FP64 backend results (H,
+mass-weighted H, frequencies, energy, forces and applicable virials)
+at 1e−9 relative with 1e−12 absolute floor. Backend projector differences
+must be ≤1e−9 in spectral norm.
+
+### External records and replay
+
+Run from the repository root with OpenMM 8.6.1.dev-b399af4
+(b399af4725573963b46d6c1083fdcf7a37615857) and PySCF 2.15.1.
+
+```sh
+V=regressions/response/vibrations
+python tools/openmm_oracle/pin_fd_hessian.py --input "$V/fd_hessian.json" \
+  --platform Reference --step-angstrom 0.001 > "$V/fd_hessian_openmm.jsonl"
+```
+
+The 97 OpenMM records contain equilibrium (coordinate −1) and ±h
+energies and forces, with conversions in each record. For example, line 2
+is the positive hydrogen x displacement. Line 14 uses PySCF
+`pyscf.hessian.thermo.harmonic_analysis` on the supplied H–O curvature
+block and explicit masses. It prints 1071.0191705422592 cm⁻¹.
+Multiply each atom's `norm_mode` components by √mass for comparison.
+The analytic frequency scale in the checker uses CODATA 2014,
+√(e × 10²⁰ / amu)/(2πc) with c in cm/s.
+
+Compile `fd_hessian.cpp` as a standalone C++20 executable linked to
+`atomiverse` with VIB and POTENTIALS enabled in double precision.
+Run `python regressions/response/vibrations/check_fd_hessian.py /path/to/fd_hessian`.
+The client binds BondHarmonic and a read-only observer to the public
+Hessian force phase. It emits the 6N samples in displacement order,
+then the equilibrium sample, the symmetrized Hessian, signed frequencies
+and mass-weighted mode columns. The checker also checks the projected
+eigen-equation using the analytic internal basis, including the unstable
+spring. The isolated atom has no internal directions. For timing use
+`atv_perf run --case vibration.hessian.cpu --threads 1 --timing components`
+with benchmarks enabled. This uses the same tetrahedron without sample capture.
