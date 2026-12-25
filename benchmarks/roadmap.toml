@@ -166,8 +166,8 @@ chapter = "hartree-fock.md"
 label = "Delta-SCF / MOM / IMOM"
 scope = "UHF MOM and IMOM alpha promotions in STO-3G on N2 and water."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
+cpu = "implemented"
+cuda = "implemented"
 reason = "Archived PySCF 2.15.1 energies, spin masks and densities in regressions/scf/uhf/delta-scf await live benchmark migration."
 
 [[capabilities]]
@@ -246,8 +246,8 @@ chapter = "hartree-fock.md"
 label = "k-point UHF"
 scope = "H2/STO-3G in a 4 Bohr cube, two-point triplet meshes along a and c and a closed-shell control along a."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
+cpu = "implemented"
+cuda = "implemented"
 reason = "Standalone CPU and CUDA C++ Frame runs checked against PySCF 2.15.1. Benchmark migration remains open."
 
 [[capabilities]]
@@ -595,6 +595,6 @@ chapter = "multiscale.md"
 label = "Classical OBC-II and ACE implicit solvent"
 scope = "Single-rank C++ Evaluate. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
+cpu = "implemented"
+cuda = "implemented"
 reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."

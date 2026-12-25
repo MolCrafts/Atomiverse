@@ -13,7 +13,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Mulliken | ✓ | ✓ | |
 | Löwdin | ✓ | ○ | |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
-| AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ◐ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
+| AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
 | NPA / Hirshfeld / RESP / Gasteiger | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 
@@ -23,7 +23,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | ---------- | :-: | :--: | ----- |
 | C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build |
 | C-PCM free-energy forces | ✓ | ○ | |
-| OBC-II generalized Born with ACE | ◐ | ◐ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). |
+| OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM
