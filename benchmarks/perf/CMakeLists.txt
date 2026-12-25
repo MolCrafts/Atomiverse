@@ -89,6 +89,7 @@ atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/uhf_tda_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/uhf_tda.cu REQUIRES CUDA HF)
 # pw
 atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
 atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)
