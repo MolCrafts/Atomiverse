@@ -43,8 +43,9 @@ Use `--time` for a 4×4×4 replication with unchanged density and topology.
 The client reports the median of nine wall times after one warmup.
 [proof.py](proof.py) reads the adjacent archive directly. Run
 `python proof.py cpu` and `python proof.py cuda` with the matching extension.
-Python uses zero-step MD and installs the evaluators returned by
-`forcefield.compile` for both torsions.
+Python uses zero-step CPU MD and CUDA `Evaluate` to request the full virial.
+Both drivers install the evaluators returned by `forcefield.compile` for
+the two torsions.
 
 Compare the full set of unique IDs and tags, rejecting nonfinite or
 missing components. Require relative error at most 1e-8 against LAMMPS and

@@ -1,4 +1,4 @@
-"""Evaluate the archived LAMMPS geometries with Python MD at step zero."""
+"""Evaluate the archived LAMMPS geometries with the public Python drivers."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 from atomiverse import forcefield
+from atomiverse.driver import Evaluate
 from atomiverse.md import MD
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.angle import Cosine
@@ -43,7 +44,13 @@ def evaluate(case, device):
             block.insert("type_id", np.zeros_like(rows))
         frame[name] = block
 
-    md = MD(device=device, units=units, dt=0.001)
+    # CUDA MD gates virial accumulation on demand. Evaluate requests all
+    # six components. CPU MD accepts the complete set of bonded mirrors.
+    driver = (
+        Evaluate(device=device, units=units)
+        if device == "cuda"
+        else MD(device=device, units=units, dt=0.001)
+    )
     style, params = case["style"], case["params"]
     if style in ("opls", "charmm"):
         topology("dihedrals", 4)
@@ -60,16 +67,16 @@ def evaluate(case, device):
         system = forcefield.compile(ff, frame, units=units)
         frame = system.frame
         for term in system.evaluators:
-            md.set_evaluator(term)
+            driver.set_evaluator(term)
     elif style == "fene":
         topology("bonds", 2)
         k, r0, epsilon, _sigma = params
         if epsilon != 0:
             raise ValueError("The isolated FENE spring requires zero WCA strength")
-        md.set_evaluator(Fene([k], [r0]))
+        driver.set_evaluator(Fene([k], [r0]))
     elif style == "cosine":
         topology("angles", 3)
-        md.set_evaluator(Cosine(params))
+        driver.set_evaluator(Cosine(params))
     elif style == "r4":
         if n > 2 or "-12-" in case["id"]:
             topology("bonds", 2)
@@ -77,8 +84,8 @@ def evaluate(case, device):
         rows = [LJTypeCoeff(t, t, 0.0, sigma) for t in sorted(set(case["types"]))]
         pair = LJCut(rows, rc, *weights)
         pair.set_r4_attraction([R4TypeCoeff(1, 1, strength, sigma, rc)])
-        md.set_neighbor(NeighborList(rc, 1.0))
-        md.set_evaluator(pair)
+        driver.set_neighbor(NeighborList(rc, 1.0))
+        driver.set_evaluator(pair)
     elif style == "born":
         rc, shift, tail, *coeffs = params
         pairs = combinations_with_replacement(sorted(set(case["types"])), 2)
@@ -86,12 +93,15 @@ def evaluate(case, device):
         columns = np.asarray(coeffs).reshape(len(type_i), 5).T.tolist()
         pair = Born(type_i, type_j, *columns, rc, energy_shift=bool(shift))
         pair.set_tail_correction(bool(tail))
-        md.set_neighbor(NeighborList(rc, 1.0))
-        md.set_evaluator(pair)
+        driver.set_neighbor(NeighborList(rc, 1.0))
+        driver.set_evaluator(pair)
     else:
         raise ValueError(f"Unknown style {style}")
 
-    md.run(frame, 0)
+    if device == "cuda":
+        driver.run(frame)
+    else:
+        driver.run(frame, 0)
     atoms = frame["atoms"]
     return {
         "id": case["id"],
