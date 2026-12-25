@@ -51,7 +51,10 @@ drift and before forces. For compression the stationary pair crosses the
 2.51140 and 2.48619 (erate) or 2.51252 and 2.48818 (trate). Only the
 final half-kick changes velocities. For stretch the client uses zero
 epsilon during remap and evaluates the final frame with unit epsilon.
-Both cases use unit sigma, dt = 0.01 and |R| = 1.
+Both cases use unit sigma, dt = 0.01 and |R| = 1. The MD run has no
+pressure consumer to request a CUDA virial. The replay uses CUDA
+`Evaluate.run` on a copy of the final frame for that quantity alone.
+Energy and forces come from MD on both backends.
 
 Require matching IDs, shapes and finite entries. Compare every cell,
 position, energy, force and virial component to LAMMPS at relative tolerance

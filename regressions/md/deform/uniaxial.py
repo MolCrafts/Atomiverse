@@ -6,7 +6,7 @@ from pathlib import Path
 
 import molpy
 import numpy as np
-from atomiverse import MD, NeighborList, PairLJCut
+from atomiverse import MD, Evaluate, NeighborList, PairLJCut
 
 
 def sample(case, device):
@@ -36,6 +36,16 @@ def sample(case, device):
         static.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
         static.run(frame, 0)
 
+    # CUDA MD gates virial accumulation on demand. Sample the final
+    # geometry separately so the MD energy and forces remain under test.
+    stress_frame = frame
+    if device == "cuda":
+        stress_frame = frame.copy()
+        probe = Evaluate(device=device, units="lj")
+        probe.set_neighbor(NeighborList(2.5))
+        probe.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
+        probe.run(stress_frame)
+
     atoms = frame["atoms"]
     tags = np.asarray(atoms["tag"])
     order = np.argsort(tags)
@@ -45,7 +55,7 @@ def sample(case, device):
         "positions": np.column_stack([atoms[k] for k in "xyz"])[order],
         "energy": np.asarray(frame.meta["energy"]),
         "forces": np.column_stack([atoms["f" + k] for k in "xyz"])[order],
-        "virial": np.asarray(frame.meta["stress"]),
+        "virial": np.asarray(stress_frame.meta["stress"]),
     }
 
 
