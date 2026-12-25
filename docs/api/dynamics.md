@@ -25,6 +25,13 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::LBFGS
 
+`ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
+line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
+constructor argument to use the ratio of successive squared gradient norms.
+Both formulas restart along the force if the direction fails to descend.
+
+::: ATV::minimizer::CGFormula
+
 ::: ATV::cpu::minimizer::CG
 
 ## Multiple timesteps

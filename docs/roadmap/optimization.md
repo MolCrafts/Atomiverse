@@ -12,7 +12,8 @@ flag. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
-| Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear; Fletcher–Reeves not shipped |
+| Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear CG default |
+| Fletcher–Reeves CG | ✓ | ○ | C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` |
 | FIRE | ✓ | ○ | |
 | Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |
 | Cartesian coordinates | ✓ | ✓ | |

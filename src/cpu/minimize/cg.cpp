@@ -1,5 +1,5 @@
 /// @file cpu/minimize/cg.cpp
-/// @brief Polak-Ribière+ CG step; publishes ConvergenceMetrics (mirrors LBFGS).
+/// @brief Nonlinear CG step; publishes ConvergenceMetrics (mirrors LBFGS).
 ///        MPI-aware: owned-row loops + cross-rank reductions.
 
 #include "atomiverse/cpu/minimize/cg.h"
@@ -20,7 +20,8 @@ namespace ATV {
 namespace cpu {
 namespace minimizer {
 
-CG::CG(double alpha0) : alpha0_(alpha0) {}
+CG::CG(double alpha0, ATV::minimizer::CGFormula formula)
+    : alpha0_(alpha0), formula_(formula) {}
 
 double CG::steepest_descent_(const std::vector<double>& g,
                              std::vector<double>& d, int dim) {
@@ -170,7 +171,7 @@ void CG::launch(const cpu::LaunchContext& ctx) {
 
     // ── Line-search phase ───────────────────────────────────────────────
     //
-    // search_direction (this step) stored the PR+ direction in d_prev_, the
+    // search_direction (this step) stored the CG direction in d_prev_, the
     // origin geometry in x_prev_, and the descent slope/origin energy. Here we
     // pick the step length and write x_prev_ + alpha*d_prev_; the driver's
     // force phase (next) recomputes forces/energy at that geometry.
@@ -317,7 +318,7 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         return;
     }
 
-    // ── Search direction (Polak-Ribière+) ──────────────────────────────
+    // ── Search direction ──────────────────────────────
     auto& g = g_ws_;
     auto& x = x_ws_;
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
@@ -337,16 +338,24 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         for (int k = 0; k < dim; ++k)
             d[k] = -g[k];
     } else {
-        // β = max(0, (g · (g - g_prev)) / (g_prev · g_prev)) — both inner
-        // products are global sums so every rank applies the identical β.
+        // Reduce both products together so every rank uses the same β.
         const double* __restrict gc = g.data();
         const double* __restrict gp = g_prev_.data();
         double num = 0, den = 0;
+        if (formula_ == ATV::minimizer::CGFormula::FletcherReeves) {
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : num, den) if (parallel : dim >= kParallelMinElements)
-        for (int k = 0; k < dim; ++k) {
-            num += gc[k] * (gc[k] - gp[k]);
-            den += gp[k] * gp[k];
+            for (int k = 0; k < dim; ++k) {
+                num += gc[k] * gc[k];
+                den += gp[k] * gp[k];
+            }
+        } else {
+#pragma omp parallel for simd schedule(static)                                 \
+    reduction(+ : num, den) if (parallel : dim >= kParallelMinElements)
+            for (int k = 0; k < dim; ++k) {
+                num += gc[k] * (gc[k] - gp[k]);
+                den += gp[k] * gp[k];
+            }
         }
         double nd[2] = {num, den};
         global_sum(ctx, nd, 2);
@@ -359,7 +368,7 @@ void CG::launch(const cpu::LaunchContext& ctx) {
             dc[k] = -gc[k] + beta * dp[k];
     }
 
-    // Descent precheck: PR+ does not always yield a descent direction (N&W
+    // Descent precheck: CG does not always yield a descent direction (N&W
     // §5.2). Reset to steepest descent if g·d ≥ 0. Globally reduced.
     double gd0 = global_sum(ctx, dot_local(g.data(), d.data(), dim));
     if (!(gd0 < 0))

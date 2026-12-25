@@ -1,0 +1,56 @@
+# Fletcher–Reeves on a diagonal quadratic
+
+## Analytic coordinates
+
+Fletcher and Reeves, *The Computer Journal* 7 (1964), 149–154,
+[doi:10.1093/comjnl/7.2.149](https://doi.org/10.1093/comjnl/7.2.149),
+give the nonlinear conjugate-gradient recurrence. Write \(u=x-c\), with
+\(c=(5,5,5)\) Å. For positive diagonal \(A\) in eV/Å²,
+\(E=u^T A u/2\) has gradient \(g=A u\), force \(-g\), and unique
+minimum \(E(c)=0\). Use \(d_0=-g_0\) and then
+\(d_k=-g_k+\beta_k d_{k-1}\) with
+\(\beta_k=g_k^Tg_k/(g_{k-1}^Tg_{k-1})\). Use zero β without history or
+after a zero gradient. Restart along \(-g_k\) if \(g_k^Td_k\ge0\).
+Both squared norms fit in one linear pass and one paired global reduction.
+
+The fixed step is \(u_{k+1}=u_k+\alpha d_k\), with α in Å²/eV.
+
+- **Anisotropic** uses \(A=\mathrm{diag}(1,2,3)\), \(u_0=(1,1/2,1)\),
+  α = 1/4. Then \(g_0=(1,1,3)\), \(u_1=(3/4,1/4,1/4)\),
+  \(g_1=(3/4,1/2,3/4)\), and β = (11/8)/11 = 1/8.
+  Thus \(d_1=(-7/8,-5/8,-9/8)\) and \(u_2=(17,3,-1)/32\).
+  In particular, the y displacement is 1/4 − 5/32 = 3/32.
+  PR+ clips its negative numerator to zero and gives a different second step.
+- **Isotropic** starts at the same displacement with \(A=I\). Differentiating
+  \(E(x+\alpha d)\) gives \(\alpha_*=-g^Td/(d^TAd)=1\) along \(-g\).
+  One step reaches the exact minimum.
+- **Stationary** starts at the center with \(A=I\) and α = 1.
+- **Restart** uses \(A=I\), α = 3 and only x displaced. The displacement
+  changes from 1 to −2. With β = 4 the proposed direction is −2, uphill.
+  Restarting along +2 gives a final displacement of 4.
+
+## External energies and forces
+
+From the repository root, with OpenMM 8.6.1.dev-b399af4 installed, run
+
+```sh
+python -B tools/openmm_oracle/pin_fr_cg.py tools/openmm_oracle/inputs/fr_cg.json
+```
+
+[openmm.jsonl](openmm.jsonl) archives the printed records in case order
+(lines 1–3, 4–5, 6–7 and 8–10). The pin uses the Reference platform at
+revision b399af4725573963b46d6c1083fdcf7a37615857. In
+`platforms/reference/src/ReferenceKernels.cpp`,
+`ReferenceCalcCustomExternalForceKernel::initialize` compiles the energy
+and symbolic derivatives. Its `execute` calls
+`ReferenceCustomExternalIxn::calculateForce` in
+`SimTKReference/ReferenceCustomExternalIxn.cpp`.
+OpenMM evaluates prescribed positions. Its own minimizer uses L-BFGS.
+One nm equals 10 Å and one eV per particle equals 96.48533212331002 kJ/mol.
+
+Link [cpu.cpp](cpu.cpp) as a standalone C++20 executable against
+`atomiverse`. Each budget starts from a fresh frame in metal units,
+including budget zero for the initial evaluation. Compare the printed case,
+iteration count, x/y/z (Å), energy (eV) and three force components (eV/Å)
+in order with the JSON lines. Require exact coordinates, exact zeros and
+FP64 relative error at most 1e-9 for every nonzero energy and force component.
