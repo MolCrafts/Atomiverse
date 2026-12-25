@@ -546,3 +546,23 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "excited-states.ip-adc2"
+chapter = "excited-states.md"
+label = "Closed-shell IP-ADC(2)"
+scope = "Five lowest ordinary ionizations of water and formaldehyde in Cartesian STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Native scf.ip-adc2-cpu variant ordinary checks the first water root. The scientific campaign has no live ADC adapter."
+
+[[capabilities]]
+id = "excited-states.cvs-ip-adc2"
+chapter = "excited-states.md"
+label = "Closed-shell CVS-IP-ADC(2)"
+scope = "Water and formaldehyde in Cartesian STO-3G, one core orbital or both formaldehyde core orbitals."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Native scf.ip-adc2-cpu variant cvs checks the first water core root. The scientific campaign has no live ADC adapter."

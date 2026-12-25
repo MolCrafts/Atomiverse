@@ -28,8 +28,10 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | ADC(2) | ✓ | ○ | `ADC<RHF>::adc2` after `RHF::run` |
 | ADC(2)-x | ✓ | ○ | `ADC<RHF>::adc2x` |
-| IP-ADC(2) / EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ip_adc2` / `ea_adc2` |
-| ADC(3) / CVS-ADC / ADC gradient | ○ | ○ | |
+| IP-ADC(2) | ✓ | ○ | `ADC<RHF>::ip_adc2`, five lowest roots of water and formaldehyde in STO-3G |
+| CVS-IP-ADC(2) | ✓ | ○ | `ADC<RHF>::cvs_ip_adc2`, one or two core orbitals and all-electron MP2. [PySCF pins](../../regressions/scf/adc/REFERENCE.md) |
+| EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` |
+| ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
 
 ## 3. EOM coupled cluster
 

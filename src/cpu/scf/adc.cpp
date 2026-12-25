@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/ip_adc.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -1267,25 +1268,21 @@ ADC2Result ADC<Method>::adc2x(int n_states) const {
                               mf.integral_view_(), mf.determinant());
 }
 
-inline int idx_ajk_(int a, int j, int k, int nocc) {
-    return (a * nocc + j) * nocc + k;
-}
-
-/// Second-order occupied–occupied intermediate M_ij [nocc × nocc].
+/// Second-order occupied–occupied intermediate M_ij [core × core].
 /// Twin of PySCF `radc_ip.get_imds` for `method == "adc(2)"` (no ADC(3)).
 xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2,
                                        const xt::xtensor<double, 4>& ovvo,
                                        const RealVector& eps, int nocc,
-                                       int nvir) {
+                                       int nvir, int core) {
     xt::xtensor<double, 2> M = xt::zeros<double>(
-        {static_cast<std::size_t>(nocc), static_cast<std::size_t>(nocc)});
+        {static_cast<std::size_t>(core), static_cast<std::size_t>(core)});
     // Zeroth order: M_ij = δ_ij ε_j
-    for (int i = 0; i < nocc; ++i)
+    for (int i = 0; i < core; ++i)
         M(i, i) = eps(static_cast<std::size_t>(i));
 
     // Second-order t2 × ovvo (PySCF radc_ip get_imds, adc(2) branch only).
-    for (int i = 0; i < nocc; ++i) {
-        for (int j = 0; j < nocc; ++j) {
+    for (int i = 0; i < core; ++i) {
+        for (int j = 0; j < core; ++j) {
             double s = 0.0;
             for (int l = 0; l < nocc; ++l) {
                 for (int d = 0; d < nvir; ++d) {
@@ -1324,106 +1321,51 @@ xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2,
     return M;
 }
 
-/// IP-ADC(2) matvec in the PySCF pre-flip convention (caller applies s*=−1).
-/// Layout: r[0:nocc] = 1h; r[nocc:] = 2h1p with index a*nocc*nocc + j*nocc + k.
-void matvec_ip_(const xt::xtensor<double, 2>& Mij,
-                const xt::xtensor<double, 4>& ovoo, const RealVector& eps,
-                int nocc, int nvir, const std::vector<double>& r,
-                std::vector<double>& s) {
-    const int ns = nocc;
-    const int nd = nvir * nocc * nocc;
-    const int dim = ns + nd;
-    s.assign(static_cast<std::size_t>(dim), 0.0);
-
-    // s1 = M_ij @ r1
-    for (int i = 0; i < nocc; ++i) {
-        double v = 0.0;
-        for (int j = 0; j < nocc; ++j)
-            v += Mij(i, j) * r[static_cast<std::size_t>(j)];
-        s[static_cast<std::size_t>(i)] = v;
-    }
-
-    // s1 += 2 * einsum('jaki,ajk->i', ovoo, r2)
-    //     −     einsum('kaji,ajk->i', ovoo, r2)
-    for (int i = 0; i < nocc; ++i) {
-        double acc = 0.0;
-        for (int a = 0; a < nvir; ++a) {
-            for (int j = 0; j < nocc; ++j) {
-                for (int k = 0; k < nocc; ++k) {
-                    const double r2 = r[static_cast<std::size_t>(
-                        ns + idx_ajk_(a, j, k, nocc))];
-                    // ovoo[j,a,k,i] = (ja|ki)
-                    acc += 2.0 * ovoo(j, a, k, i) * r2;
-                    // ovoo[k,a,j,i] = (ka|ji)
-                    acc -= ovoo(k, a, j, i) * r2;
-                }
-            }
-        }
-        s[static_cast<std::size_t>(i)] += acc;
-    }
-
-    // s2 = D_ajk * r2 + einsum('jaki,i->ajk', ovoo, r1)
-    // D_ajk = ε_j + ε_k − ε_a
-    for (int a = 0; a < nvir; ++a) {
-        for (int j = 0; j < nocc; ++j) {
-            for (int k = 0; k < nocc; ++k) {
-                const int p = ns + idx_ajk_(a, j, k, nocc);
-                const double D = eps(static_cast<std::size_t>(j))
-                                 + eps(static_cast<std::size_t>(k))
-                                 - eps(static_cast<std::size_t>(nocc + a));
-                double acc = D * r[static_cast<std::size_t>(p)];
-                for (int i = 0; i < nocc; ++i)
-                    acc += ovoo(j, a, k, i) * r[static_cast<std::size_t>(i)];
-                s[static_cast<std::size_t>(p)] = acc;
-            }
+// Assemble the nonzero blocks directly instead of applying sigma to d unit
+// vectors. PySCF radc_ip[_cvs].matvec uses -(M, B^T (2I-P); B, D).
+xt::xtensor<double, 2> internal::ip_adc_matrix(
+    ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
+    const xt::xtensor<double, 4>& ovoo, const RealVector& eps) {
+    const auto dim = static_cast<std::size_t>(space.dimension());
+    if (dim > std::vector<double>().max_size() / dim)
+        throw std::overflow_error("IP-ADC matrix is too large");
+    xt::xtensor<double, 2> h = xt::zeros<double>({dim, dim});
+    for (int i = 0; i < space.core(); ++i)
+        for (int j = 0; j < space.core(); ++j)
+            h(i, j) = -mij(i, j);
+    for (int row = space.core(); row < space.dimension(); ++row) {
+        const auto [a, j, k] = space.unpack(row);
+        h(row, row) = eps(space.occupied() + a) - eps(j) - eps(k);
+        for (int i = 0; i < space.core(); ++i) {
+            const double b = ovoo(j, a, k, i);
+            h(row, i) = -b;
+            h(i, row) = ovoo(k, a, j, i) - 2 * b;
         }
     }
-
-    // PySCF flips the sign so eigenvalues are positive IPs.
-    for (double& v : s)
-        v = -v;
-}
-
-/// Dense eigenproblem for IP-ADC(2); returns lowest nroots real positive IPs.
-std::vector<double> solve_ip_adc_(const xt::xtensor<double, 2>& Mij,
-                                  const xt::xtensor<double, 4>& ovoo,
-                                  const RealVector& eps, int nocc, int nvir,
-                                  int nroots) {
-    const int ns = nocc;
-    const int nd = nvir * nocc * nocc;
-    const int dim = ns + nd;
-
-    xt::xtensor<double, 2> H = xt::zeros<double>(
-        {static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
-    std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
-    std::vector<double> s;
-    for (int k = 0; k < dim; ++k) {
-        e[static_cast<std::size_t>(k)] = 1.0;
-        matvec_ip_(Mij, ovoo, eps, nocc, nvir, e, s);
-        for (int i = 0; i < dim; ++i)
-            H(i, k) = s[static_cast<std::size_t>(i)];
-        e[static_cast<std::size_t>(k)] = 0.0;
-    }
-    auto w = dgeev_real_sorted_(H);
-    if (static_cast<int>(w.size()) < nroots)
-        throw std::runtime_error(
-            "ADC::ip_adc2: fewer real eigenvalues than n_states");
-    w.resize(static_cast<std::size_t>(nroots));
-    return w;
+    return h;
 }
 
 template <typename Method>
 IPADC2Result ADC<Method>::ip_adc2(int n_states) const {
+    return solve_ip(n_states, 0);
+}
+
+template <typename Method>
+IPADC2Result ADC<Method>::cvs_ip_adc2(int n_core, int n_states) const {
+    if (n_core < 1)
+        throw std::invalid_argument(
+            "ADC::cvs_ip_adc2 requires positive n_core");
+    return solve_ip(n_states, n_core);
+}
+
+template <typename Method>
+IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error(
             "ADC::ip_adc2: no SCF result — call run(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
     const RealVector& f = det.occupations(SlaterDeterminant::Spin::alpha);
     const RealVector& eps =
@@ -1434,23 +1376,28 @@ IPADC2Result ADC<Method>::ip_adc2(int n_states) const {
         if (f(static_cast<std::size_t>(p)) > 0.0)
             ++n_occ;
     const int n_vir = n_mo - n_occ;
-    if (n_occ == 0 || n_vir == 0)
-        throw std::invalid_argument(
-            "ADC::ip_adc2: no virtual orbitals (e.g. He/STO-3G — no "
-            "fallback)");
-    if (n_states < 1 || n_states > n_occ)
-        throw std::invalid_argument(
-            "ADC::ip_adc2: n_states must be in [1, n_occ="
-            + std::to_string(n_occ) + "]");
+    const ATV::scf::internal::IpAdcSpace space(n_occ, n_vir,
+                                               n_core ? n_core : n_occ);
+    const int limit = n_core ? space.dimension() : n_occ;
+    if (n_states < 1 || n_states > limit)
+        throw std::invalid_argument("IP-ADC n_states must be in [1, "
+                                    + std::to_string(limit) + "]");
+
+    const internal::IntegralView pack = mf.integral_view_();
+    const xt::xtensor<double, 4> eri_ao =
+        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
     const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
     const xt::xtensor<double, 2> Mij =
-        compute_mij_ip_(t2, bl.ovvo, eps, n_occ, n_vir);
+        compute_mij_ip_(t2, bl.ovvo, eps, n_occ, n_vir, space.core());
 
-    const std::vector<double> ip_ha =
-        solve_ip_adc_(Mij, bl.ovoo, eps, n_occ, n_vir, n_states);
+    const auto ip_ha =
+        dgeev_real_sorted_(internal::ip_adc_matrix(space, Mij, bl.ovoo, eps));
+    if (static_cast<int>(ip_ha.size()) < n_states)
+        throw std::runtime_error(
+            "IP-ADC returned fewer real roots than requested");
 
     IPADC2Result out;
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, bl.ovvo, n_occ, n_vir);

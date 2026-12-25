@@ -245,7 +245,7 @@ Oracle protocol: `docs/tutorial/appendix-pyscf-oracle.md` (offline pin only;
 ```bash
 bash tools/setup_pyscf_env.sh   # once
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py ip-adc2 \
-    --geom water --basis sto-3g --nstates 5 --conv-tol 1e-12
+    --geom water --basis sto-3g --nstates 5 --conv-tol 1e-12 --ip-space 55
 ```
 
 ### Pinned values
@@ -403,3 +403,203 @@ Recorded 2026-07-23 (login node, `OMP_NUM_THREADS=8`, Release build):
   ./build/regressions/reg_ea-adc2-h2-sto3g
 ## → ratio_atv_over_pyscf=0.2135, within_10x=true
 ```
+
+## Ordinary and CVS IP-ADC(2) on water and formaldehyde
+
+The standalone C++20 client `cvs-ip-adc2.cpp` links to `atomiverse` with
+HF enabled. It calls `RHF::run(const Frame&)`, then `ADC<RHF>::ip_adc2`
+and `cvs_ip_adc2`. It also checks repeated projections and the identity
+projection onto all occupied orbitals. Run with `--ordinary-as-cvs` for a
+negative control. Exit 2 indicates a numerical mismatch on water.
+
+Both inputs are neutral singlets in Cartesian STO-3G. Positions in Å are
+O(0,0,0.1173), H(0,±0.7572,−0.4692) for water and C(0,0,0),
+O(0,0,1.21), H(0,±0.943,−0.587) for formaldehyde. RHF tolerance,
+PySCF ADC energy tolerance and ADC residual tolerance are 1e-12.
+Require finite values, converged calculations, the exact root count,
+absolute error <1e-4 eV per sorted root and ≤1e-6 Ha each for RHF and
+all-electron MP2. Conversion uses 27.211386245988 eV/Ha.
+
+### Pin commands
+
+PySCF 2.15.1 reported unconverged roots for short Davidson runs. The
+commands below supply complete diagonal guess spaces through `--ip-space`.
+The pin checks every printed convergence flag before selecting the lowest
+`--nstates` roots. Each call prints one JSON record.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+pin_ip_adc() {
+    python tools/pyscf_oracle/pin_scf.py ip-adc2 --basis sto-3g --cart --conv-tol 1e-12 "$@"
+}
+pin_ip_adc --geom water --nstates 5 --ip-space 55
+pin_ip_adc --geom water --nstates 1 --ip-space 19 --ncvs 1
+pin_ip_adc --geom h2co --nstates 5 --ip-space 264
+pin_ip_adc --geom h2co --nstates 1 --ip-space 61 --ncvs 1
+pin_ip_adc --geom h2co --nstates 2 --ip-space 114 --ncvs 2
+pin_ip_adc --geom h2co --nstates 114 --ip-space 114 --ncvs 2
+```
+
+### Operator and ordering
+
+PySCF `adc/radc.py:RADC.kernel` uses `radc_ao2mo.transform_integrals_incore`
+and `radc_amplitudes.compute_amplitudes_energy` before dispatching to
+`radc_ip` or `radc_ip_cvs`. The reference functions are `get_imds`,
+`get_diag`, `matvec` and `get_init_guess` in those modules, followed by
+`lib.linalg_helper.davidson_nosym1`.
+
+For o occupied, v virtual and c selected occupied orbitals, retain one-hole
+indices i < c and ordered triples (a,j,k) with j < c or k < c. For each a,
+store c full rows followed by o−c rows of width c. This permutes PySCF's
+three sectors while keeping both exchange partners. The dimension is
+d = c + vc(2o−c). All occupied orbitals contribute to MP2 and to the
+internal contraction in M. Only its two external indices are projected.
+
+The dense CPU calculation fills the signed blocks directly. With
+B[(a,j,k),i] = (ja|ki), exchange P swapping j and k, and diagonal
+D = εⱼ + εₖ − εₐ, the blocks are −M, −Bᵀ(2I−P), −B and −D.
+These are the columns of the projected PySCF action. After zeroing d²
+entries, filling the blocks costs O(cd). The nonsymmetric dense solve
+costs O(d³) time and O(d²) storage.
+
+### PySCF 2.15.1 output
+
+All six records returned `converged=true` and `adc_converged=true`.
+The RHF and MP2 values are common to all projections of a molecule.
+Water gave −74.96302313846287 and −0.03554565164691782 Ha, respectively.
+Formaldehyde gave −112.35399036952246 and −0.11721403041668992 Ha.
+
+For formaldehyde with c = 2, the squared one-hole amplitudes after
+`radc_ip_cvs.renormalize_eigenvectors` peak at root 1 for carbon
+(0.8286922953403802) and root 50 for oxygen (0.7713308431004727).
+The two-root pin matches the first two rows of the complete spectrum.
+Root 2 is a satellite. Indices below start at 1.
+
+| Geometry | Core count | Root | IP (Ha) | IP (eV) |
+| --- | ---: | ---: | ---: | ---: |
+| water | ordinary | 1 | 0.3041808831610892 | 8.277183500342145 |
+| water | ordinary | 2 | 0.3959079810655287 | 10.773204990643405 |
+| water | ordinary | 3 | 0.604352918363041 | 16.44528069046676 |
+| water | ordinary | 4 | 1.1919535470659655 | 32.43470835648742 |
+| water | ordinary | 5 | 1.4037539014547147 | 38.19808960679681 |
+| water | 1 | 1 | 19.93839854524692 | 542.5514639411591 |
+| h2co | ordinary | 1 | 0.2539935792350487 | 6.911517388565868 |
+| h2co | ordinary | 2 | 0.4535310959631813 | 12.341209826820375 |
+| h2co | ordinary | 3 | 0.456538247722268 | 12.423038594837184 |
+| h2co | ordinary | 4 | 0.5666312688678534 | 15.418822316217435 |
+| h2co | ordinary | 5 | 0.7336646036345729 | 19.964030904510054 |
+| h2co | 1 | 1 | 19.900246240632615 | 541.5132868441248 |
+| h2co | 2 | 1 | 10.827162083283069 | 294.6220893961317 |
+| h2co | 2 | 2 | 11.764438322481945 | 320.1266751601593 |
+| h2co | 2 | 3 | 11.764438322481979 | 320.12667516016023 |
+| h2co | 2 | 4 | 11.857852635302354 | 322.66860810721903 |
+| h2co | 2 | 5 | 11.926198160558293 | 324.5283845931433 |
+| h2co | 2 | 6 | 11.956635521510847 | 325.35662737833184 |
+| h2co | 2 | 7 | 11.95663552151089 | 325.356627378333 |
+| h2co | 2 | 8 | 12.04577937634156 | 327.7823552435866 |
+| h2co | 2 | 9 | 12.045779376341631 | 327.78235524358854 |
+| h2co | 2 | 10 | 12.093945340327302 | 329.093017893513 |
+| h2co | 2 | 11 | 12.093945340327314 | 329.0930178935133 |
+| h2co | 2 | 12 | 12.187359661989792 | 331.634951081178 |
+| h2co | 2 | 13 | 12.187359661989857 | 331.63495108117974 |
+| h2co | 2 | 14 | 12.211335607229467 | 332.2873697877074 |
+| h2co | 2 | 15 | 12.21387344160666 | 332.3564277791736 |
+| h2co | 2 | 16 | 12.213873441606717 | 332.35642777917514 |
+| h2co | 2 | 17 | 12.217905523604426 | 332.46614631979025 |
+| h2co | 2 | 18 | 12.28614252621943 | 334.32296975421565 |
+| h2co | 2 | 19 | 12.289771029384493 | 334.42170635533495 |
+| h2co | 2 | 20 | 12.304749958217974 | 334.82930377337397 |
+| h2co | 2 | 21 | 12.304749958217979 | 334.82930377337414 |
+| h2co | 2 | 22 | 12.375286394186954 | 336.7486979769413 |
+| h2co | 2 | 23 | 12.375286394187002 | 336.7486979769426 |
+| h2co | 2 | 24 | 12.40044258790549 | 337.43323288069524 |
+| h2co | 2 | 25 | 12.40044258790549 | 337.43323288069524 |
+| h2co | 2 | 26 | 12.403532835584382 | 337.51732280388137 |
+| h2co | 2 | 27 | 12.403532835584409 | 337.5173228038821 |
+| h2co | 2 | 28 | 12.492676684012336 | 339.9430504949082 |
+| h2co | 2 | 29 | 12.493856909568006 | 339.975166068361 |
+| h2co | 2 | 30 | 12.493856909568057 | 339.97516606836234 |
+| h2co | 2 | 31 | 12.513308766989448 | 340.50447807385774 |
+| h2co | 2 | 32 | 12.543380458704661 | 341.32277049219067 |
+| h2co | 2 | 33 | 12.573490215733969 | 342.142098720488 |
+| h2co | 2 | 34 | 12.592639732612083 | 342.66318362068245 |
+| h2co | 2 | 35 | 12.660770755680243 | 344.51712320472444 |
+| h2co | 2 | 36 | 12.660770755680264 | 344.517123204725 |
+| h2co | 2 | 37 | 12.681783641765128 | 345.0889129641232 |
+| h2co | 2 | 38 | 12.681783641765161 | 345.0889129641241 |
+| h2co | 2 | 39 | 12.737896744867717 | 346.6158282861087 |
+| h2co | 2 | 40 | 12.753228866351034 | 347.0330365657616 |
+| h2co | 2 | 41 | 12.753228866351074 | 347.03303656576276 |
+| h2co | 2 | 42 | 12.84987770363826 | 349.66298540741 |
+| h2co | 2 | 43 | 12.850067068419841 | 349.668138285623 |
+| h2co | 2 | 44 | 13.082735883313173 | 355.99937927508176 |
+| h2co | 2 | 45 | 13.08865577874537 | 356.1604678362231 |
+| h2co | 2 | 46 | 13.200126180424599 | 359.193731991312 |
+| h2co | 2 | 47 | 13.200126180424613 | 359.1937319913124 |
+| h2co | 2 | 48 | 13.389233127834155 | 364.3395941790732 |
+| h2co | 2 | 49 | 13.400494512679757 | 364.6460320717716 |
+| h2co | 2 | 50 | 19.900246357746198 | 541.5132900309477 |
+| h2co | 2 | 51 | 20.95070587590314 | 570.0977497152907 |
+| h2co | 2 | 52 | 20.950705875903157 | 570.0977497152911 |
+| h2co | 2 | 53 | 21.044120207705376 | 572.6396831788721 |
+| h2co | 2 | 54 | 21.14290307493208 | 575.3277019334641 |
+| h2co | 2 | 55 | 21.142903074932153 | 575.3277019334662 |
+| h2co | 2 | 56 | 21.201238535577684 | 576.9150906849293 |
+| h2co | 2 | 57 | 21.232046929762834 | 577.7534297987202 |
+| h2co | 2 | 58 | 21.232046929762877 | 577.7534297987213 |
+| h2co | 2 | 59 | 21.280212893748434 | 579.0640924486427 |
+| h2co | 2 | 60 | 21.28021289374857 | 579.0640924486463 |
+| h2co | 2 | 61 | 21.37362721541098 | 581.6060256363091 |
+| h2co | 2 | 62 | 21.37362721541103 | 581.6060256363105 |
+| h2co | 2 | 63 | 21.397603190120304 | 582.2584451447485 |
+| h2co | 2 | 64 | 21.40014099502786 | 582.3275023343051 |
+| h2co | 2 | 65 | 21.40014099502789 | 582.3275023343059 |
+| h2co | 2 | 66 | 21.446470645804418 | 583.5881963562277 |
+| h2co | 2 | 67 | 21.472410094171664 | 584.2940447047567 |
+| h2co | 2 | 68 | 21.49101751163923 | 584.800378328507 |
+| h2co | 2 | 69 | 21.49101751163924 | 584.8003783285072 |
+| h2co | 2 | 70 | 21.507961074303775 | 585.261436156555 |
+| h2co | 2 | 71 | 21.561553947608218 | 586.7197725320744 |
+| h2co | 2 | 72 | 21.561553947608264 | 586.7197725320758 |
+| h2co | 2 | 73 | 21.586710141326698 | 587.4043074358269 |
+| h2co | 2 | 74 | 21.586710141326716 | 587.4043074358275 |
+| h2co | 2 | 75 | 21.58980038900559 | 587.488397359013 |
+| h2co | 2 | 76 | 21.5898003890056 | 587.4883973590133 |
+| h2co | 2 | 77 | 21.678944245616815 | 589.9141252727181 |
+| h2co | 2 | 78 | 21.679444823621793 | 589.9277466941578 |
+| h2co | 2 | 79 | 21.680124462989145 | 589.9462406234908 |
+| h2co | 2 | 80 | 21.68012446298919 | 589.946240623492 |
+| h2co | 2 | 81 | 21.729648013490785 | 591.2938450844636 |
+| h2co | 2 | 82 | 21.730302423677582 | 591.3116524928198 |
+| h2co | 2 | 83 | 21.77890735276091 | 592.6342599915652 |
+| h2co | 2 | 84 | 21.847038309101467 | 594.4881977598566 |
+| h2co | 2 | 85 | 21.847038309101556 | 594.488197759859 |
+| h2co | 2 | 86 | 21.868051195186375 | 595.059987519256 |
+| h2co | 2 | 87 | 21.86805119518647 | 595.0599875192586 |
+| h2co | 2 | 88 | 21.869279259734355 | 595.093404858006 |
+| h2co | 2 | 89 | 21.939496419772183 | 597.0041111208917 |
+| h2co | 2 | 90 | 21.939496419772222 | 597.0041111208928 |
+| h2co | 2 | 91 | 22.036145270594886 | 599.6340603308591 |
+| h2co | 2 | 92 | 22.037216228028484 | 599.6632025672378 |
+| h2co | 2 | 93 | 22.26900343804591 | 605.970453865902 |
+| h2co | 2 | 94 | 22.27296249872055 | 606.0781853950908 |
+| h2co | 2 | 95 | 22.38639373384587 | 609.1648065464454 |
+| h2co | 2 | 96 | 22.38639373384589 | 609.1648065464459 |
+| h2co | 2 | 97 | 22.537824907611302 | 613.28545870546 |
+| h2co | 2 | 98 | 22.57550068872541 | 614.3106689374752 |
+| h2co | 2 | 99 | 22.64750201448934 | 616.2699248230607 |
+| h2co | 2 | 100 | 22.8732794908038 | 622.4136429366979 |
+| h2co | 2 | 101 | 22.984722221684812 | 625.4461541310088 |
+| h2co | 2 | 102 | 23.175281422337683 | 630.6315341427008 |
+| h2co | 2 | 103 | 31.7240924610323 | 863.2565332605859 |
+| h2co | 2 | 104 | 31.72409246103236 | 863.2565332605875 |
+| h2co | 2 | 105 | 32.05359985545829 | 872.2228862412205 |
+| h2co | 2 | 106 | 32.05360803670395 | 872.2231088642562 |
+| h2co | 2 | 107 | 32.1709897751059 | 875.4172286861373 |
+| h2co | 2 | 108 | 32.170989775106015 | 875.4172286861403 |
+| h2co | 2 | 109 | 32.36010269791125 | 880.5632534727014 |
+| h2co | 2 | 110 | 32.36012737161574 | 880.5639248784044 |
+| h2co | 2 | 111 | 40.910360014453815 | 1113.2276078157258 |
+| h2co | 2 | 112 | 41.239955326059864 | 1122.196353144705 |
+| h2co | 2 | 113 | 41.35725732852715 | 1125.38830324127 |
+| h2co | 2 | 114 | 41.548468202942395 | 1130.5914161994165 |
