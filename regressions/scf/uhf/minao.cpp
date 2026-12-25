@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/methods.h"
 #include "cuda-uhf.h"
 #ifdef __CUDACC__
+#include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 #endif
 
@@ -151,7 +152,15 @@ int main() {
             cpu::Frame frame(test.atoms.size());
             frame.box = cpu::Box::cubic(20);
             for (std::size_t i = 0; i < test.atoms.size(); ++i) {
-                const auto& [atomic_number, x, y, z] = test.atoms[i];
+                auto [atomic_number, x, y, z] = test.atoms[i];
+#ifdef __CUDACC__
+                // Match upload_position before either solver sees the Frame.
+                if (test.guess == InitGuess::MINAO) {
+                    x = static_cast<ATV::cuda::mixed_t>(x);
+                    y = static_cast<ATV::cuda::mixed_t>(y);
+                    z = static_cast<ATV::cuda::mixed_t>(z);
+                }
+#endif
                 frame.span(kAtom_atomic_number)[i] = atomic_number;
                 frame.span(kAtom_x)[i] = x;
                 frame.span(kAtom_y)[i] = y;

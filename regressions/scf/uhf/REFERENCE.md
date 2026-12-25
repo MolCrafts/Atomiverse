@@ -72,7 +72,10 @@ Compile the same `minao.cpp` as CUDA C++20 (CMake source property
 `LANGUAGE CUDA`) and link against the CUDA and HF enabled `atomiverse`
 target with separable compilation. This selects the tighter thresholds
 above for rows 1–12 and checks both device execution flags on the force
-path. Row 13 remains the explicit CPU Hcore control. Fluorine has auxiliary
+path. Before either solver runs, represent the paired coordinates in
+`cuda::mixed_t`, matching Frame upload (FP32 for single, FP64 otherwise).
+This avoids comparing gradients at two different geometries. Keep the
+original PySCF pins and limits in every mode. Row 13 remains the explicit CPU Hcore control. Fluorine has auxiliary
 data but no STO-3G target in this pack.
 
 The device projection normalizes each packed radial contraction once.
