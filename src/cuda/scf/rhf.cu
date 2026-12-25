@@ -51,6 +51,9 @@
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/selected_ci.cuh"
+#endif
 
 namespace ATV {
 namespace cuda {
@@ -403,7 +406,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, SelectedCI* selected) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -455,6 +458,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         assemble_forces_(ctx, frame);
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
+#ifndef ATV_GPU_HIP
+    if (selected)
+        selected->solve_(loop_->slot.cycle->workspace(),
+                         static_cast<cudaStream_t>(ctx.stream));
+#endif
     if (correlation) {
         correlation->evaluate_device_(loop_->slot.cycle->workspace(), ctx,
                                       frame, retrieve);

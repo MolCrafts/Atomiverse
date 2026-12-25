@@ -31,7 +31,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | FCI (determinant-driven) | ✓ | ○ | Dense matrix; cap `n_mo > 14` or `N_det > 2000` — oracle tool, not production |
-| Variational selected CI | ◐ | ○ | C++ `SelectedCI{rhf}.run(frame)`, one real closed-shell ground state, up to 56 orbitals. [PySCF 2.15.1 pins](../../regressions/scf/selected-ci/REFERENCE.md) for H₂, H₆ and H₈. No perturbative correction or Python binding. |
+| Variational selected CI | ◐ | ◐ | CUDA 12.4+ conditional graphs, up to 32 Davidson columns. C++ `SelectedCI{rhf}.run(frame)`, one real closed-shell ground state, up to 56 orbitals. [PySCF 2.15.1 pins](../../regressions/scf/selected-ci/REFERENCE.md) for H₂, H₆ and H₈. No perturbative correction or Python binding. |
 | Heat-bath CI | ○ | ○ | |
 
 CIS excitation energies live under

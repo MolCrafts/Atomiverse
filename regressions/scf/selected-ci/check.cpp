@@ -5,6 +5,12 @@
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/selected_ci.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/selected_ci.cuh"
+#include <chrono>
+#endif
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -27,7 +33,31 @@ int main() {
         SelectedCI ci{hf};
         ci.select_cutoff = select;
         ci.ci_coeff_cutoff = prune;
+#ifdef __CUDACC__
+        ATV::cuda::scf::RHF device_hf{BasisSet::STO3G, 0, 1e-12};
+        ATV::cuda::scf::SelectedCI device_ci{device_hf};
+        device_ci.select_cutoff = select;
+        device_ci.ci_coeff_cutoff = prune;
+        using Clock = std::chrono::steady_clock;
+        auto start = Clock::now();
+        const auto cpu_result = ci.run(frame);
+        auto middle = Clock::now();
+        const auto r = device_ci.run(frame);
+        auto end = Clock::now();
+        std::cerr << std::setprecision(17) << "TIMING " << n << " " << select
+                  << " "
+                  << std::chrono::duration<double>(middle - start).count()
+                  << " " << std::chrono::duration<double>(end - middle).count()
+                  << " " << cpu_result.e_tot << " " << r.e_tot << std::endl;
+        if (std::abs(cpu_result.e_tot - r.e_tot)
+                > 1e-9 * std::abs(cpu_result.e_tot)
+            || !std::ranges::equal(r.alpha(), cpu_result.alpha())
+            || !std::ranges::equal(r.beta(), cpu_result.beta())
+            || std::abs(r.e_corr + device_hf.energy() - r.e_tot) > 1e-12)
+            return 3;
+#else
         const auto r = ci.run(frame);
+#endif
         if (std::abs(frame.meta.get(kEnergy) - r.e_tot * units::kHartreeInEv)
                 > 1e-11
             || frame.meta.get(kEnergyElectronic) != frame.meta.get(kEnergy)
@@ -35,8 +65,13 @@ int main() {
             || std::abs(r.e_corr + hf.energy() - r.e_tot) > 1e-12)
             return 1;
         // Independent diagnostics after the public call, never passed to CI.
-        const xt::xtensor<double, 2> c =
+        xt::xtensor<double, 2> c =
             hf.determinant().coefficients(SlaterDeterminant::Spin::alpha);
+#ifdef __CUDACC__
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                c(i, j) = device_ci.orbitals()[j * n + i];
+#endif
         const cpu::scf::internal::IntegralWorkspace integrals(
             frame, BasisSet::STO3G, 0, true);
         const auto h = mo_hcore(integrals.Hcore, c, n);

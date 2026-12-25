@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::SelectedCIResult
 
+::: ATV::cuda::scf::SelectedCI
+
 ::: ATV::cpu::scf::UHF
 
 ::: ATV::cpu::scf::RKS

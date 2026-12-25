@@ -5,6 +5,10 @@
 #include <span>
 #include <vector>
 
+namespace ATV::cuda::scf {
+class SelectedCI;
+}
+
 namespace ATV::cpu::scf {
 class RHF;
 
@@ -29,6 +33,7 @@ struct SelectedCIResult {
 
   private:
     friend class SelectedCI;
+    friend class ATV::cuda::scf::SelectedCI;
     std::vector<std::uint64_t> alpha_, beta_;
     std::vector<double> coefficients_;
 };

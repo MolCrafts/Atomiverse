@@ -114,3 +114,39 @@ amplitudes use 1e-6 absolute tolerance and vector normalization uses
 1e-12. The comparison prints system, selection threshold, dimensions,
 macrocycles, Hamiltonian applications, energy error, residual norm and
 maximum coefficient error.
+
+## Device replay
+
+Compile the same client as CUDA C++20 and link it to the HF-enabled
+`atomiverse` target. For example, set the source's CMake `LANGUAGE` property
+to `CUDA`. Use the input and comparator above. In this mode the client runs
+the CPU and CUDA public methods on each geometry, checks the sorted spin
+masks and requires relative energy agreement within 1e-9. The comparator
+uses the CUDA orbitals for the phase alignment. The client prints elapsed
+seconds for each pair of calls to standard error, including setup and retrieval.
+
+The device method reads the converged RHF coefficients directly. Regard the
+fastest remaining AO index of the tensor as a matrix row. Each GEMM
+\(B=A^T C\) contracts that index and places the transformed index last.
+Two rotations of the core and four of the ERIs restore chemist ordering,
+using \(O(n^5)\) work and \(O(n^4)\) storage for n spatial orbitals.
+Only the selection bounds absorb the one-body term.
+
+For spin capacity S and \(L=k(n-k)\), each retained string emits at most
+\(1+L+\binom{k}{2}\binom{n-k}{2}\) keys. An exclusive scan assigns disjoint
+segments. Sorting and selecting unique 64-bit masks takes linear work in
+the reserved key count for fixed key width. The all-ones sentinel lies
+above every physical mask. Remapping uses binary search and copies only
+retained intersections. A warp compacts each signed link row by excitation
+rank, then a warp per determinant gathers the same four Slater–Condon
+contributions as the CPU method. The projected operator is never stored
+as a determinant-by-determinant matrix.
+
+Two nested conditional graph loops control the adaptive space and Davidson
+iterations. For a projection of order m, pad the unused diagonal above
+the maximum absolute row sum of the active block, an upper bound on every
+active eigenvalue. The lowest eigenpair therefore belongs to the active
+block. Two passes of block Gram–Schmidt use zero inactive basis columns.
+The projection costs \(O(S^2 m + m^3)\) per iteration including the Jacobi
+solve, with \(O(S^2 m)\) vector storage. At restart the normalized Ritz
+state seeds the next subspace. Only the final retrieval adds nuclear energy.
