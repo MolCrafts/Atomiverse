@@ -436,6 +436,22 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         }
     }
 
+    // Keep the same mutation lock across host votes and device policy launches.
+    struct DispatchGuard {
+        Driver& driver;
+        bool previous;
+        const bool* lock;
+        explicit DispatchGuard(Driver& d)
+            : driver(d), previous(d.launching_), lock(d.mutation_lock_) {
+            d.launching_ = true;
+            d.mutation_lock_ = &d.launching_;
+        }
+        ~DispatchGuard() {
+            driver.launching_ = previous;
+            driver.mutation_lock_ = lock;
+        }
+    };
+
     /// @brief Dispatch one child iteration without loading over the parent Plan.
     /// The method owns loop-status binding and convergence; this guard owns the
     /// mutation lock, and Backend owns requests, frequencies and stream dispatch.
@@ -445,19 +461,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             || borrowed_frame_ != &frame)
             throw std::logic_error(
                 "CUDA nested driver has no matching live parent");
-        struct Guard {
-            bool& flag;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~Guard() {
-                flag = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{*this};
         borrowed_backend_->execute_phases(
             this->plan_, step, 0, static_cast<int>(this->plan_.slots.size()));
     }
@@ -491,19 +495,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Single iteration through the compiled Plan.
     /// @param iter_index Zero-based iteration index passed to components.
     void step_once(BigInt iter_index) {
-        struct Guard {
-            bool& flag;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~Guard() {
-                flag = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{*this};
         this->backend_->step(iter_index);
     }
 
@@ -544,19 +536,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        instead of `this->backend_`.
     Verdict poll_criteria_(BigInt iteration, const cuda::Frame& frame,
                            const cuda::Context& ctx) {
-        struct DispatchGuard {
-            bool& launching;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~DispatchGuard() {
-                launching = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{*this};
         const cuda::LoopState st{iteration, frame, ctx, metrics_};
         driver::internal::DeviceVerdict decision;
         decision.stopped = status_.stop_requested;

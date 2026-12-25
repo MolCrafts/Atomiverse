@@ -423,8 +423,12 @@ void CaptureBuffer::launch(AsyncConsumer& consumer, const LaunchContext& ctx,
         throw std::logic_error("cuda::CaptureBuffer: " + consumer.capture_name()
                                + " is not subscribed");
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    acquire_k<<<1, 1, 0, stream>>>(s.control, step, offset, force ? 1 : 0,
-                                   s.capacity);
+    // Tickets still advance after a terminal vote freezes the device step.
+    // Each speculative label needs its own invalid slot, shared by observers.
+    const bool speculative = step && ctx.runtime.opt.batch;
+    acquire_k<<<1, 1, 0, stream>>>(s.control, speculative ? nullptr : step,
+                                   speculative ? ctx.step + offset : offset,
+                                   force ? 1 : 0, s.capacity);
     pack_k<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(
         s.control, s.buffer_dev, s.layout, ctx.frame.atoms, ctx.frame.box,
         ctx.frame.scalars, s.n, step ? ctx.runtime.opt.enabled : nullptr);

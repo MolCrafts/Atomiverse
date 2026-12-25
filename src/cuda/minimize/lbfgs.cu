@@ -354,7 +354,8 @@ rollback(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     mixed_t pos[3];
 #pragma unroll
     for (int c = 0; c < 3; ++c)
-        pos[c] = x_prev[c * n + i] + alpha * dir[c * n + i];
+        pos[c] = alpha == 0 ? x_prev[c * n + i]
+                            : x_prev[c * n + i] + alpha * dir[c * n + i];
     ImageInt* row = nullptr;
     if (image != nullptr) {
         row = image + 3 * i;
@@ -518,7 +519,8 @@ line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     mixed_t pos[3];
 #pragma unroll
     for (int c = 0; c < 3; ++c)
-        pos[c] = x_prev[c * n + i] + alpha * dir[c * n + i];
+        pos[c] = alpha == 0 ? x_prev[c * n + i]
+                            : x_prev[c * n + i] + alpha * dir[c * n + i];
     ImageInt* row = nullptr;
     if (image != nullptr) {
         row = image + 3 * i;

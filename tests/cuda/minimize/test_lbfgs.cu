@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/optimizer.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "cuda/minimize/image_flag_helpers.h"
@@ -257,4 +258,94 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginImage) {
     EXPECT_EQ(host.span(kAtom_image)(0, 0), 127);
     EXPECT_EQ(host.span(kAtom_image)(0, 1), -3);
     EXPECT_NEAR(host.span(kAtom_x)[0], 9.95, kImageTol);
+}
+
+namespace {
+enum class TrialCase { Exhaust, BadOrigin, BadTrial, Fault, AcceptSecond };
+
+__global__ void simulate_trial(const int* enabled, cuda::SystemScalars* scalars,
+                               cuda::fixed_t* force, cuda::ForceFault* fault,
+                               TrialCase kind, int index) {
+    if (!*enabled)
+        return;
+    *force = 17 + index;
+    scalars->stress[0] = 12 + index;
+    scalars->energy =
+        kind == TrialCase::BadTrial
+            ? NAN
+            : (kind == TrialCase::AcceptSecond && index == 1 ? -1.0 : 100.0);
+    if (kind == TrialCase::Fault) {
+        fault->kinds = cuda::ForceFault::kConversion;
+        fault->row = 0;
+    }
+}
+} // namespace
+
+TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin) {
+    namespace control = ATV::cuda::minimizer::internal;
+    for (auto kind :
+         {TrialCase::Exhaust, TrialCase::BadOrigin, TrialCase::BadTrial,
+          TrialCase::Fault, TrialCase::AcceptSecond}) {
+        SCOPED_TRACE(static_cast<int>(kind));
+        auto host = edge_atom(9.95);
+        EdgeDevice dev(host);
+        dev.set_energy(kind == TrialCase::BadOrigin ? NAN : 0.0);
+        auto& f = dev.frame;
+        control::State state{};
+        control::Batch batch;
+        ATV_CUDA_CHECK(cudaMalloc(&batch.device, sizeof(state)));
+        ATV_CUDA_CHECK(cudaMemcpy(batch.device, &state, sizeof(state),
+                                  cudaMemcpyHostToDevice));
+        dev.context.opt.batch = &batch;
+        dev.context.opt.enabled = &batch.device->enabled;
+        cuda::minimizer::LBFGS opt(5, 1, 3);
+        opt.line_search();
+        opt.build({dev.context, f});
+        opt.launch(dev.at(minimizer::Phase::search_direction));
+        int index = 0;
+        dev.context.opt.reeval_forces = [&](bool) {
+            simulate_trial<<<1, 1>>>(dev.context.opt.enabled, f.scalars,
+                                     f.atoms.fx, f.force_fault, kind, index++);
+        };
+        opt.launch(dev.at(minimizer::Phase::line_search));
+        EXPECT_FALSE(dev.context.exec.trial_evaluation);
+        cuda::SystemScalars scalars{};
+        cuda::fixed_t word{};
+        cuda::pos_t x{};
+        ImageInt image{};
+        ATV_CUDA_CHECK(cudaMemcpy(&state, batch.device, sizeof(state),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(&scalars, f.scalars, sizeof(scalars),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(&word, f.atoms.fx, sizeof(word),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(
+            cudaMemcpy(&x, f.atoms.x, sizeof(x), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(&image, f.atoms.image, sizeof(image),
+                                  cudaMemcpyDeviceToHost));
+        if (kind == TrialCase::AcceptSecond) {
+            EXPECT_EQ(state.failure, 0);
+            EXPECT_EQ(state.enabled, 1);
+            EXPECT_EQ(word, 18);
+            EXPECT_EQ(scalars.energy, -1);
+            EXPECT_EQ(scalars.stress[0], 13);
+            EXPECT_NEAR(x + 10. * image, 1280., kImageTol);
+        } else {
+            EXPECT_NE(state.failure, 0);
+            EXPECT_EQ(state.enabled, 0);
+            EXPECT_THROW(control::throw_line_failure(state.failure, f),
+                         std::runtime_error);
+            cuda::fixed_t unit{};
+            ASSERT_TRUE(cuda::encode_force(1., unit));
+            EXPECT_EQ(word, unit);
+            EXPECT_EQ(scalars.stress[0], 0);
+            if (kind == TrialCase::BadOrigin)
+                EXPECT_TRUE(std::isnan(scalars.energy));
+            else
+                EXPECT_EQ(scalars.energy, 0);
+            EXPECT_EQ(image, 127);
+            EXPECT_NEAR(x, 9.95, kImageTol);
+        }
+        opt.destroy({dev.context, f});
+    }
 }

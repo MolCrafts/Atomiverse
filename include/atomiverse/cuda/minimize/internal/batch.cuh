@@ -12,6 +12,9 @@ class ConvCheck;
 namespace internal {
 void throw_line_failure(int failure, const Frame& frame);
 
+// Internal opt-in for evaluators whose entire force phase honors opt.enabled.
+struct PredicatedForce {};
+
 struct State {
     static constexpr int capacity = 32;
     int enabled = 1;

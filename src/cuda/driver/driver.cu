@@ -200,7 +200,10 @@ __global__ void set_step_k(long long* step, long long value) { *step = value; }
 // launch. Preserve any earlier refusal and stamp a late fault before the
 // device counter advances, including on graph replay.
 __global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag,
-                              long long* step, long long setup_step) {
+                              long long* step, long long setup_step,
+                              const int* enabled = nullptr) {
+    if (enabled && !*enabled)
+        return;
     forces_consumable(fault, tag, step, setup_step);
     if (step)
         ++*step;
@@ -493,6 +496,10 @@ void Backend::final_output(BigInt step_idx) {
     // Corporation. GPL-2.0-only. A minimization that stops before MAXITER
     // sets next_dump / next_thermo to the current timestep and calls
     // output->write: the final state is written once (never twice).
+    if (context_.opt.batch) {
+        // Speculative slots after a terminal vote did not advance the device.
+        loop_steps_ = device_step_next_ = step_idx;
+    }
     output_pass_(step_idx, /*final=*/true);
 }
 
@@ -1057,7 +1064,8 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
         return;
     case Builtin::advance_step:
         finish_step_k<<<1, 1, 0, stream>>>(frame_.force_fault, frame_.atoms.tag,
-                                           device_step_, 0);
+                                           device_step_, 0,
+                                           context_.opt.enabled);
         break;
     case Builtin::respa_load:
         ATV_CUDA_CHECK(cudaMemcpyAsync(f, respa_f_ + level * respa_rows_, bytes,

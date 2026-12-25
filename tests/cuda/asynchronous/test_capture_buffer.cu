@@ -11,6 +11,10 @@
 /// zero-sync fast path and the host-side admission together.
 
 #include <gtest/gtest.h>
+#ifdef ATV_HAS_MINIMIZER
+#include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -452,3 +456,19 @@ TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure) {
     EXPECT_EQ(failing.steps, (std::vector<BigInt>{0, 1, 2}));
     EXPECT_LT(fast.steps.size(), 100u) << "stopped within a few steps";
 }
+
+#ifdef ATV_HAS_MINIMIZER
+TEST(CaptureBuffer, JoinRetiresInactiveTicketsAfterConvergence) {
+    Probe probe("speculative", 1);
+    auto frame = make_frame();
+    cuda::minimizer::Minimize min;
+    min.set_optimizer(cuda::minimizer::CG{0.001});
+    min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
+    min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
+    min.add_criterion(cuda::ForceConverged{1e10, 1e10, 1e10, 1e10, 1e10});
+    min.on(minimizer::Phase::end_of_step).add_ref(probe);
+    min.build();
+    ASSERT_EQ(min.run(frame, 12), 2);
+    EXPECT_EQ(probe.steps, (std::vector<BigInt>{0, 1, 2}));
+}
+#endif

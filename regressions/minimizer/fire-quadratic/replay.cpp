@@ -128,6 +128,10 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
         void launch(const backend::LaunchContext&) override {}
         std::string name() const override { return "sample"; }
         Verdict verdict(const backend::LoopState& state) override {
+#ifdef FIRE_CUDA
+            if (!synchronous)
+                throw std::runtime_error("device sampler dispatched on host");
+#endif
             if (state.iteration != polls)
                 throw std::runtime_error("nonconsecutive criterion index");
             ++polls;
