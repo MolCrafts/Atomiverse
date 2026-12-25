@@ -392,3 +392,37 @@ on each atom to subtract its population from neutral valence. Only forces
 need the signed weights in \(W\). With a bounded orbital count per atom,
 pair assembly and force contraction cost \(O(N^2)\). The dense solve and
 occupied products cost \(O(N^3)\) time with \(O(N^2)\) storage.
+
+### CUDA replay of the non-SCC pins
+
+Compile `dftb0-analytic-forces.cpp` as CUDA C++20 against a CUDA-enabled
+`atomiverse` with semiempirical methods and Evaluate enabled. Its backend
+selection applies to `run`, `forces` and the two-source Evaluate check.
+The DFTB+ inputs, printed numbers, units and absolute tolerances above are
+unchanged. The separate FP64 CPU comparison uses relative error ≤ 1e-9
+on energy, charges and individual force components, with absolute error
+≤ 1e-9 for numerical zeros (CPU magnitude below 1e-10).
+
+The device assembly follows `MioSkTable::grid_value` and
+`MioSketchPair::add_block` with the same ordered mio grids. A warp owns
+one upper-triangle atom pair. Ten lanes interpolate two sets of five
+channels (ss, sp, ppσ, ppπ and reverse sp). Up to sixteen lanes write
+AO products and their transposes. In the force pass these lanes contract
+the radial derivatives and the derivatives of the direction cosines
+directly with P and W. The radial difference step remains 1e-5 Å.
+The warp stores one three-vector per bond. Each atom sums its incident
+vectors in fixed order with opposite signs at opposite endpoints.
+
+A copy of the overlap is factored as S = LLᵀ. Triangular solves form
+A = L⁻¹H⁰L⁻ᵀ. For AU = Uε the coefficients C = L⁻ᵀU satisfy
+H⁰C = SCε and CᵀSC = I. Up to 32 orbitals the solver uses batched
+cuSOLVER Jacobi. Larger matrices use disjoint Jacobi rotations in
+round-robin order with a block barrier between column and row updates,
+a device convergence vote and stable eigenvalue ranks. Failure after
+64 sweeps, a failed factorization, a residual above
+1e-9 (1 + |(H⁰C)ᵢⱼ|) in eV or a metric error above 1e-10 per entry
+prevents publication. The occupied columns yield P = 2CCᵀ and
+W = 2CεCᵀ, including the sign of each eigenvalue. The result is the
+same non-SCC band sum, repulsion, Mulliken population and nuclear
+gradient as in the CPU derivation above. Storage and pair work are
+quadratic in basis size. Dense products and each Jacobi sweep are cubic.

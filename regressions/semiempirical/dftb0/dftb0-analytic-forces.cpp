@@ -16,10 +16,19 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/semiempirical/dftb0.cuh"
+#endif
 
 namespace atv_reg_semiempirical_dftb0_analytic_forces {
 
 using namespace ATV;
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
 
 namespace {
 
@@ -58,7 +67,7 @@ Result run(cpu::Frame f, bool forces) {
     const int n = f.nlocal();
     for (int i = 0; i < n; ++i)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
-    cpu::semiempirical::DFTB0 dftb0;
+    backend::semiempirical::DFTB0 dftb0;
     const auto t0 = std::chrono::steady_clock::now();
     if (forces)
         dftb0.forces(f);
@@ -156,12 +165,12 @@ int check_pin(const char* tag, const Result& r, const std::vector<Atom>& atoms,
         frame.span(kAtom_fy)[a] = 8;
         frame.span(kAtom_fz)[a] = 9;
     }
-    cpu::semiempirical::DFTB0 method;
+    backend::semiempirical::DFTB0 method;
     method.run(frame);
     if (!(std::abs(frame.meta.get(kEnergy) - e_pin) <= e_tol))
         return fail("energy-only pin");
     auto staged = make_frame(atoms, 30.0);
-    cpu::Evaluate eval;
+    backend::Evaluate eval;
     eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(method);
     eval.build();
@@ -283,7 +292,7 @@ int run() {
     // The same DFTB+ transcript prints these gross charges to eight decimals.
     // Its 5e-9 e rounding floor is below the independent 1e-7 e charge gate.
     auto frame = make_frame(h2o, 30.0);
-    cpu::semiempirical::DFTB0 method;
+    backend::semiempirical::DFTB0 method;
     for (int a = 0; a < 3; ++a) {
         frame.span(kAtom_fx)[a] = 7.0;
         frame.span(kAtom_fy)[a] = 8.0;
@@ -320,8 +329,8 @@ int run() {
             return fail("forces must overwrite previous forces");
 
     // Two independently mounted sources prove accumulation in the parent.
-    cpu::semiempirical::DFTB0 second;
-    cpu::Evaluate combined;
+    backend::semiempirical::DFTB0 second;
+    backend::Evaluate combined;
     combined.set_units("metal");
     combined.on(evaluate::Phase::evaluate).add_ref(method);
     combined.on(evaluate::Phase::evaluate).add_ref(second);
