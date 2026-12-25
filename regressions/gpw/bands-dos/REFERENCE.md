@@ -236,6 +236,43 @@ not compared (histogram vs Gaussian).
 2. **DOS character:** multi-k payload (`n_kpts ≥ 2`), open gap ≥ 0.1 eV,
    \(D(E) \ge 0\) with a positive peak, occupied integral ≈ \(n_e\).
 
+### Unequal Si mesh weights and the VBM cutoff
+
+For four-atom Si at Γ and (¼,¼,¼), CP2K 2026.2 (9e9476c,
+Quickstep PBE, DZVP-MOLOPT-GTH, GTH-PBE-q4, 150 Ry, one grid)
+prints 16 electrons for all three meshes. In
+`qs_dos.F:calculate_dos_kp`, occupations accumulate in nearest bins.
+That sum includes every occupied state, even at the valence edge.
+
+To measure how much of the broadened spectrum lies below that edge, use
+the 16 frozen-density levels at each point printed by
+`qs_band_structure.F:do_calculate_band_structure`. Normalize the SCF
+weights in the order above. For \(V=\max_k\epsilon_{k,8}\) (one-based)
+and \(\sigma=0.025\) Ha, integrating each spin-paired Gaussian gives
+
+\[
+ I(x)=\sum_{kn} w_k\,\operatorname{erfc}
+ \left(\frac{\epsilon_{kn}-x}{\sqrt{2}\sigma}\right).
+\]
+
+The sum takes linear time in the number of levels. Keep repeated levels.
+Each level at \(V\) contributes \(w_k\), half its total weight.
+For the sampled window subtract \(I(E_{\min})\) at the first grid point.
+To isolate quadrature error, evaluate this difference with the same
+levels as the 400-bin trapezoid and subtract it from the raw integral.
+
+| Γ weight ratio | Occupied tails above V | Empty tails below V | CP2K levels, I(V) |
+| --- | ---: | ---: | ---: |
+| 3:1 | 2.197056 | 0.512971 | 14.315915 |
+| 1:3 | 0.718747 | 0.136154 | 15.417406 |
+| 2:3 | 1.145893 | 0.236998 | 15.091104 |
+
+All values are in electrons. At 3:1 the archived Atomiverse levels give
+14.313724 before subtracting 0.000048 below the grid. The trapezoid adds
+0.008974, giving **14.322650**. Refining the grid cannot restore the
+missing weight above the cutoff. The raw integral still fails the
+unchanged interval [14.5, 17.5].
+
 ### Perf gate
 
 | Side | Wall [s] | Notes |
