@@ -38,6 +38,7 @@ example with `cmake --build build --target 01_rhf` and run
 |--------|---------|
 | [`md_lj_argon.py`](python/md_lj_argon.py) | Classical MD from Python (same system as `cli/in.lj`) |
 | [`minimize_lj_dimer.py`](python/minimize_lj_dimer.py) | Geometry minimization from Python |
+| [`cantilever.py`](python/cantilever.py) | Static finite elements: a cantilever against beam theory |
 | [`am1_ch4.py`](python/am1_ch4.py) | AM1 single point and Mulliken charges |
 | [`gaff_parameterize.py`](python/gaff_parameterize.py) | GAFF2 typing with molpy + AM1-BCC charges from Atomiverse |
 
@@ -47,8 +48,6 @@ example with `cmake --build build --target 01_rhf` and run
   functional plugged into RKS/UKS.
 - [`nc/`](extensions/nc/README.md): a user-defined norm-conserving
   pseudopotential plugged into plane-wave DFT.
-- [`fem/`](extensions/fem/README.md): static finite elements on a mesh held by a
-  Frame, with exchangeable elements, weak forms and linear solvers.
 
 Copy one outside the checkout and build it against an installed Atomiverse.
 

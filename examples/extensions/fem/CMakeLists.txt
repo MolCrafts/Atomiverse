@@ -1,6 +1,0 @@
-cmake_minimum_required(VERSION 3.18)
-project(ExternalFemExample LANGUAGES CXX)
-find_package(Atomiverse CONFIG REQUIRED)
-add_executable(fem-extension main.cpp)
-target_compile_features(fem-extension PRIVATE cxx_std_20)
-target_link_libraries(fem-extension PRIVATE Atomiverse::atomiverse)

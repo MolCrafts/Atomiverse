@@ -489,6 +489,20 @@ if(ATV_BUILD_VIB)
     )
 endif()
 
+if(ATV_BUILD_FEM)
+    list(APPEND ATOMIVERSE_SRCS
+        src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/weak_form.cpp
+        src/cpu/finite_element/sparse_matrix.cpp
+        src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/static_problem.cpp
+    )
+    if(ATV_BUILD_MOLPY)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cpu/finite_element/molpy_exchange.cpp)
+    endif()
+endif()
+
 if(ATV_BUILD_MINIMIZER)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/lbfgs.cpp
@@ -1407,6 +1421,9 @@ if(ATV_BUILD_PYTHON)
     if(ATV_BUILD_VIB)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp)
     endif()
+    if(ATV_BUILD_FEM)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
+    endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
     endif()
@@ -1500,7 +1517,7 @@ if(ATV_BUILD_PYTHON)
     set(_atv_build_info "")
     foreach(_atv_key IN ITEMS
             ATV_BUILD_MD ATV_BUILD_MINIMIZER ATV_BUILD_MC
-            ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_PATH ATV_BUILD_HF
+            ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_FEM ATV_BUILD_PATH ATV_BUILD_HF
             ATV_BUILD_PW ATV_BUILD_GPW ATV_BUILD_SEMIEMPIRICAL
             ATV_BUILD_CUDA ATV_BUILD_HIP ATV_BUILD_KSPACE ATV_BUILD_CLASS2 ATV_BUILD_POTENTIALS
             ATV_BUILD_NEIGHBOR ATV_USE_MPI ATV_REAL_STORAGE ATV_REAL_WORK

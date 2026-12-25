@@ -8,7 +8,8 @@ are archived evidence, not runnable checks.
 
 - Engine for multiscale, multiphysics atomistic simulation: classical MD, MC,
   geometry optimization, vibration, electronic structure (Gaussian SCF,
-  plane-wave DFT, GPW, NDDO/AM1, DFTB). C++20, namespace `ATV::`.
+  plane-wave DFT, GPW, NDDO/AM1, DFTB), and static finite elements on a mesh.
+  C++20, namespace `ATV::`.
 - Two backends (CPU, CUDA) behind one Driver/Component/Frame API; where they
   still diverge is listed under **Known debt**.
 - Develop on **`dev`**; worktrees branch off `dev` explicitly. `master` is the
@@ -272,7 +273,7 @@ feature lives in the same directory on every backend.
   dynamics/ minimize/ scf/ planewave/ gpw/  method domains on both backends
   longrange/ potentials/ observe/ record/   (CUDA gpw = method over internal stages)
   io/ linalg/ electronic/ montecarlo/ replica/ path/ semiempirical/ xc/
-  vibration/ bias/ multiscale/ electrodes/ task/                 CPU only
+  vibration/ finite_element/ bias/ multiscale/ electrodes/ task/  CPU only
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.

@@ -10,7 +10,8 @@ v2.1.277 and later can load it directly according to its
 Atomiverse is an engine for multiscale, multiphysics atomistic simulation:
 classical MD, Monte Carlo, geometry optimization, vibrational analysis and
 electronic structure (Gaussian SCF, plane-wave DFT, GPW, NDDO, DFTB/xTB) as
-one staged loop over one system object. C++20, namespace `ATV::`, with a
+one staged loop over one system object. Static finite elements
+(`cpu/finite_element/`) solve `K u = f` on a mesh and have no loop. C++20, namespace `ATV::`, with a
 nanobind Python package on top and a Rust toolchain for the molpy CXX bridge.
 Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API; the
 CPU side is far ahead, and the CUDA electronic-structure surface is narrow.

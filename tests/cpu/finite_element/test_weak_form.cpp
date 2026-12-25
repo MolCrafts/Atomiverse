@@ -1,0 +1,87 @@
+/// @file tests/cpu/finite_element/test_weak_form.cpp
+/// @brief Unit tests of the weak forms (cpu/finite_element/weak_form.h): the
+///        element matrix does the work of the closed-form energy density.
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <stdexcept>
+#include <vector>
+
+#include "atomiverse/cpu/finite_element/element.h"
+#include "atomiverse/cpu/finite_element/weak_form.h"
+
+using ATV::Vec3;
+using namespace ATV::cpu::fem;
+
+namespace {
+
+constexpr double kVolume = 0.7;
+using Tensor = std::array<std::array<double, 3>, 3>;
+
+/// Gradients of the linear tetrahedron at its reference position.
+std::array<Vec3, 4> gradients() {
+    std::array<Vec3, 4> out;
+    LinearTetrahedron{}.gradients({}, out);
+    return out;
+}
+
+} // namespace
+
+TEST(Elasticity, ConstructorRejectsUnphysicalModuli) {
+    EXPECT_THROW(Elasticity(0, 0.3), std::invalid_argument);
+    EXPECT_THROW(Elasticity(1, 0.5), std::invalid_argument);
+    EXPECT_THROW(Elasticity(1, -1), std::invalid_argument);
+    EXPECT_NO_THROW(Elasticity(1, 0));
+}
+
+TEST(Elasticity, AddMatchesWorkOfUniformStrain) {
+    // u = A x and v = B x: vᵀ K u = V (λ tr A tr B + 2 μ sym A : sym B).
+    const Tensor a{{{1, 2, -1}, {0, 3, 4}, {5, -2, 2}}};
+    const Tensor b{{{-2, 1, 0}, {3, 1, -1}, {2, 2, 4}}};
+    const double e = 10, nu = 0.25;
+    const double lambda = 4, mu = 4; // E ν / ((1+ν)(1−2ν)) and E / (2 (1+ν))
+    double trace_a = 0, trace_b = 0, contraction = 0;
+    for (int i = 0; i < 3; ++i) {
+        trace_a += a[i][i];
+        trace_b += b[i][i];
+        for (int j = 0; j < 3; ++j)
+            contraction += (a[i][j] + a[j][i]) * (b[i][j] + b[j][i]) / 4;
+    }
+
+    std::vector<double> matrix(12 * 12);
+    Elasticity(e, nu).add(gradients(), kVolume, matrix);
+    const auto nodes = LinearTetrahedron{}.nodes();
+    const auto displacement = [&](const Tensor& t, int row) {
+        double sum = 0;
+        for (int d = 0; d < 3; ++d)
+            sum += t[row % 3][d] * nodes[row / 3][d];
+        return sum;
+    };
+    double work = 0;
+    for (int r = 0; r < 12; ++r)
+        for (int c = 0; c < 12; ++c)
+            work +=
+                displacement(b, r) * matrix[r * 12 + c] * displacement(a, c);
+    EXPECT_NEAR(work,
+                kVolume * (lambda * trace_a * trace_b + 2 * mu * contraction),
+                1e-12);
+}
+
+TEST(Conduction, ConstructorRejectsNonPositiveConductivity) {
+    EXPECT_THROW(Conduction(0), std::invalid_argument);
+    EXPECT_THROW(Conduction(-1), std::invalid_argument);
+}
+
+TEST(Conduction, AddMatchesUniformGradients) {
+    // T = g · x and S = h · x: Sᵀ K T = V k g · h.
+    const Vec3 g(1, -2, 3), h(4, 1, 5);
+    std::vector<double> matrix(4 * 4);
+    Conduction(2.5).add(gradients(), kVolume, matrix);
+    const auto nodes = LinearTetrahedron{}.nodes();
+    double sum = 0;
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c)
+            sum += h.dot(nodes[r]) * matrix[r * 4 + c] * g.dot(nodes[c]);
+    EXPECT_NEAR(sum, kVolume * 2.5 * g.dot(h), 1e-13);
+}
