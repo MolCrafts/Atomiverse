@@ -5,6 +5,8 @@
 ///        own term exactly as the same-settings CPU style; and the shared
 ///        `PeriodicTorsionSet::compute` gives one MD step of bonded chains
 ///        that matches the CPU styles in every units style.
+#include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -12,6 +14,7 @@
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/potentials/energy_term_helpers.h"
@@ -84,22 +87,25 @@ TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
     style.destroy({input.context, input.frame});
     const double energy = frame.meta.get(kEnergyImproper);
     ASSERT_GT(energy, 0);
-    EXPECT_NEAR(result.meta.get(kEnergyImproper), energy,
-                atv_test::tolerance<cuda::pos_t>(1e-9 * energy, 1.0));
+    // Geometry and tallies stay FP64. Without the residual word, each
+    // of the at most two impropers per atom truncates under one force tick.
+    EXPECT_NEAR(result.meta.get(kEnergyImproper), energy, 1e-9 * energy);
+    constexpr double force_floor =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double
+            ? 0.0
+            : 2 * cuda::kForceFixedResolution;
     for (auto axis : {kAtom_fx, kAtom_fy, kAtom_fz}) {
         const auto cpu_force = frame.span(axis);
         const auto gpu_force = result.span(axis);
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_NEAR(gpu_force[i], cpu_force[i],
-                        atv_test::tolerance<cuda::pos_t>(
-                            1e-9 * std::abs(cpu_force[i]), 1.0))
+                        std::max(1e-9 * std::abs(cpu_force[i]), force_floor))
                 << "atom " << i;
     }
     for (int i = 0; i < 6; ++i) {
         const double expected = frame.meta.get(kStress)[i];
-        EXPECT_NEAR(
-            result.meta.get(kStress)[i], expected,
-            atv_test::tolerance<cuda::pos_t>(1e-9 * std::abs(expected), 1.0))
+        EXPECT_NEAR(result.meta.get(kStress)[i], expected,
+                    1e-9 * std::abs(expected))
             << i;
     }
 }
