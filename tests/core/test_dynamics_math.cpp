@@ -11,6 +11,13 @@
 
 using namespace ATV;
 
+TEST(DynamicsMath, ShakePredictRetainsSubUlpDisplacements) {
+    // Both terms are below half a spacing at x, but together round up.
+    constexpr double x = 16.0;
+    EXPECT_EQ(md::internal::shake_predict(x, 0x1p-50, 0x1p-50, 1.0, 1.5),
+              std::nextafter(x, 17.0));
+}
+
 TEST(DynamicsMath,
      IsotropicPressureIncludesKineticAndVolumeWithCompressiveSign) {
     const double virial[6]{6, 12, 18};

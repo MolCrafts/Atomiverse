@@ -20,13 +20,22 @@ ATV_MD_HD inline BigInt degrees_of_freedom(BigInt atoms,
 }
 
 namespace internal {
+// Round the displacement before adding it to the coordinate. A second
+// rounding at box scale would be amplified by 1/dt² in the reaction force.
+template <typename T>
+ATV_MD_HD inline T shake_predict(T x, T v, T force, T dt, T dtfsq_over_mass) {
+    return x + std::fma(dtfsq_over_mass, force, dt * v);
+}
+
 // One SHAKE bond update. Return the pre-update relative residual so
 // singular or infeasible bonds still reach the cluster convergence check.
 template <typename T>
 ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
                                 T imi, T imj, T tolerance, bool isolated,
                                 T& lambda) {
-    const T sigma = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - d2;
+    // Fix the contraction order on host and device before cancellation.
+    const T sigma =
+        std::fma(r[2], r[2], std::fma(r[1], r[1], r[0] * r[0])) - d2;
     const T error = std::abs(sigma) / d2;
     if (error <= tolerance)
         return error;

@@ -546,9 +546,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     if (f.box.is_orthorhombic() || (ax == ay && ay == az)) {
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = (sp_x[i] * ax + sp_vx[i] * dt) * ax;
-            sp_y[i] = (sp_y[i] * ay + sp_vy[i] * dt) * ay;
-            sp_z[i] = (sp_z[i] * az + sp_vz[i] * dt) * az;
+            sp_x[i] = std::fma(sp_vx[i], dt, sp_x[i] * ax) * ax;
+            sp_y[i] = std::fma(sp_vy[i], dt, sp_y[i] * ay) * ay;
+            sp_z[i] = std::fma(sp_vz[i], dt, sp_z[i] * az) * az;
         }
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)

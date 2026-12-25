@@ -378,9 +378,9 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
     const mixed_t ax = mixed_t(h.half_dilation[0]);
     const mixed_t ay = mixed_t(h.half_dilation[1]);
     const mixed_t az = mixed_t(h.half_dilation[2]);
-    mixed_t value[3] = {(load_position(x, xc, i) * ax + vx[i] * dt) * ax,
-                        (load_position(y, yc, i) * ay + vy[i] * dt) * ay,
-                        (load_position(z, zc, i) * az + vz[i] * dt) * az};
+    mixed_t value[3] = {std::fma(vx[i], dt, load_position(x, xc, i) * ax) * ax,
+                        std::fma(vy[i], dt, load_position(y, yc, i) * ay) * ay,
+                        std::fma(vz[i], dt, load_position(z, zc, i) * az) * az};
     for (int a = 0; a < 3; ++a) {
         const mixed_t shift = floor(value[a] * mixed_t(h.next_box.inv_l[a]));
         value[a] -= mixed_t(h.next_box.cell[4 * a]) * shift;

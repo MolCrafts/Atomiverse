@@ -212,15 +212,18 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         const mixed_t im[2] = {imi[k], imj[k]};
         for (int a = 0; a < 2; ++a) {
             const int i = atoms[a];
-            predicted[3 * i] =
-                load_position(p.x, p.xc, i) + mixed_t(dt) * vx[i]
-                + mixed_t(dtfsq) * im[a] * decode_force<mixed_t>(fx[i]);
-            predicted[3 * i + 1] =
-                load_position(p.y, p.yc, i) + mixed_t(dt) * vy[i]
-                + mixed_t(dtfsq) * im[a] * decode_force<mixed_t>(fy[i]);
-            predicted[3 * i + 2] =
-                load_position(p.z, p.zc, i) + mixed_t(dt) * vz[i]
-                + mixed_t(dtfsq) * im[a] * decode_force<mixed_t>(fz[i]);
+            predicted[3 * i] = ATV::md::internal::shake_predict(
+                load_position(p.x, p.xc, i), vx[i],
+                decode_force<mixed_t>(fx[i]), mixed_t(dt),
+                mixed_t(dtfsq) * im[a]);
+            predicted[3 * i + 1] = ATV::md::internal::shake_predict(
+                load_position(p.y, p.yc, i), vy[i],
+                decode_force<mixed_t>(fy[i]), mixed_t(dt),
+                mixed_t(dtfsq) * im[a]);
+            predicted[3 * i + 2] = ATV::md::internal::shake_predict(
+                load_position(p.z, p.zc, i), vz[i],
+                decode_force<mixed_t>(fz[i]), mixed_t(dt),
+                mixed_t(dtfsq) * im[a]);
         }
     }
     int iteration = 0;
