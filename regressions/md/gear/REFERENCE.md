@@ -92,5 +92,6 @@ within 1e−12 absolute on this fixture. Local integration identities and diagno
 errors have a 1e−10 absolute bound since diagnostics can approach zero. Require finite complete records,
 including fresh uninterrupted 40-step runs for all 16 cases. These start
 with the opposite row order from the repeated one-step runs. Compare by
-tag after step 40, including the field-only periodic crossing. The client
+tag after step 40, including the final pre-correction positions and
+velocities at `post_force` and the field-only periodic crossing. The client
 also requires rejection of zero peculiar kinetic energy.

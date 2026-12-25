@@ -246,6 +246,12 @@ def verify(path, twin=None):
                 if key[2] == "single":
                     check("continuation", val, observables(md), 1e-9, True)
                     check("continuation diagnostics", diag, diagnostics(md))
+                    predictor = np.asarray(row["predictor"])
+                    if predictor.shape != np.shape(md["predictor"]):
+                        raise ValueError(f"{key}: invalid predictor dimensions")
+                    check(
+                        "continuation predictor", predictor, md["predictor"], 1e-9, True
+                    )
             if twin:
                 check("CPU observables", val, observables(cpu[key]), 1e-9, True)
                 check(
@@ -255,7 +261,7 @@ def verify(path, twin=None):
                     1e-9,
                     True,
                 )
-                if key[2] == "predicted":
+                if key[2] in ("predicted", "single"):
                     check(
                         "CPU predictor",
                         row["predictor"],

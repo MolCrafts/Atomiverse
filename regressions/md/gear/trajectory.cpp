@@ -187,7 +187,7 @@ void trajectory(const std::string& name, GearPC gear, bool single) {
     md.build();
     if (single) {
         md.run(f, 40);
-        emit(f, gear, name, 40, "single");
+        emit(f, gear, name, 40, "single", &observer);
         return;
     }
     install(eval);
