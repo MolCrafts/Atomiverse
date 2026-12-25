@@ -128,6 +128,8 @@ int main(int argc, char** argv) {
         }
         frame.box = cpu::Box::cubic(30.);
         RHF hf{BasisSet::STO3G, 0, 1e-12, 200};
+        // Resolve orbital energies as well as the total RHF energy.
+        hf.conv_tol_grad = 1e-12;
         hf.run(std::as_const(frame));
         ADC adc{hf};
         const auto& all = formal ? h2co : water;
@@ -161,8 +163,11 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("CUDA reference or MP2 mismatch");
             for (int j = 0; j < count; ++j)
                 if (std::abs(got.energy_ev[j] - ref.energy_ev[j])
-                    > 1e-9 * std::abs(ref.energy_ev[j]))
+                    > 1e-9 * std::abs(ref.energy_ev[j])) {
+                    std::fprintf(stderr, "root %d CPU %.16g CUDA %.16g eV\n",
+                                 j + 1, ref.energy_ev[j], got.energy_ev[j]);
                     throw std::runtime_error("CUDA ionization mismatch");
+                }
         };
         paired(0, 5, all);
         paired(1, 1, core);

@@ -416,6 +416,8 @@ Both inputs are neutral singlets in Cartesian STO-3G. Positions in Å are
 O(0,0,0.1173), H(0,±0.7572,−0.4692) for water and C(0,0,0),
 O(0,0,1.21), H(0,±0.943,−0.587) for formaldehyde. RHF tolerance,
 PySCF ADC energy tolerance and ADC residual tolerance are 1e-12.
+Also set CPU RHF `conv_tol_grad` to 1e-12 to resolve individual orbital
+energies for the relative CPU comparison.
 Require finite values, converged calculations, the exact root count,
 absolute error <1e-4 eV per sorted root and ≤1e-6 Ha each for RHF and
 all-electron MP2. Conversion uses 27.211386245988 eV/Ha.
