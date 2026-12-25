@@ -81,8 +81,12 @@ strain probes. GPWEvaluator rejects D2 at build.
 
 Compile the same [client](cpu.cpp) as CUDA C++20 with the CUDA language
 enabled and link to `atomiverse`. The CUDA translation selects
-`ATV::cuda::gpw::GpwDft`. Run `check.py` with this executable and the same
-pins and limits. The internal FP64 comparison uses a wrapped, asymmetric
+`ATV::cuda::gpw::GpwDft`. Run `check.py CPU_CLIENT CUDA_CLIENT` to check both against the same
+pins and limits. The paired replay also requires CUDA to match CPU within
+1e-9 relative for each dispersion energy and every energy, force and diagonal
+stress difference, including after minus before. A zero CPU component requires
+exact agreement. Grid totals include the electronic baseline and use the absolute
+limits above. The internal FP64 comparison uses a wrapped, asymmetric
 H/O/H cell with a 38 Bohr cutoff and a relative limit of 1e-9 for energy,
 each Cartesian force and each of the six virial entries.
 

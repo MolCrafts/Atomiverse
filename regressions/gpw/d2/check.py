@@ -16,7 +16,7 @@ PINS = {
 }
 
 
-def run(name):
+def run(client, name):
     deck = (DECKS / f"{name}.inp").read_text()
     atoms = re.findall(r"^   ([HO]) (.*)$", deck, re.MULTILINE)
     scale = cutoff = 0.0
@@ -25,12 +25,12 @@ def run(name):
         cutoff = 2 * float(re.search(r"R_CUTOFF \[bohr\] (.*)", deck)[1])
     data = [f"{len(atoms)} {scale} {cutoff}"]
     data.extend(f"{1 if z == 'H' else 8} {xyz}" for z, xyz in atoms)
-    out = subprocess.check_output([sys.argv[1]], input="\n".join(data), text=True)
+    out = subprocess.check_output([client], input="\n".join(data), text=True)
     dispersion, *values = map(float, out.split("GPW_D2 ")[1].splitlines()[0].split())
     expected = float(PINS[name]["dispersion_ha"] or 0)
     if not abs(dispersion - expected) <= 1e-9:
         raise ValueError(f"{name} dispersion {dispersion} vs {expected}")
-    return name, values
+    return name, (dispersion, values)
 
 
 def compare(label, actual, pin, limits):
@@ -48,19 +48,40 @@ def compare(label, actual, pin, limits):
         raise ValueError(f"{label} exceeds {limits}")
 
 
-if __name__ == "__main__":
+def replay(client):
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = dict(
-            pool.map(run, [n for n in PINS if not n.startswith("analytic_")])
+            pool.map(
+                lambda name: run(client, name),
+                [n for n in PINS if not n.startswith("analytic_")],
+            )
         )
+    contributions = {}
     for name, pin in PINS.items():
         case = name.removeprefix("analytic_")
+        dispersion, values = results[case]
         if case == name:
-            compare(name, results[name], pin["values"], (5e-6, 5e-5, 5e-5))
+            compare(name, values, pin["values"], (5e-6, 5e-5, 5e-5))
+            contributions[f"{name} dispersion"] = [dispersion]
         for key, delta in pin.items():
             if key.startswith("minus_"):
                 control = key.removeprefix("minus_").removeprefix("analytic_")
                 difference = [
-                    a - b for a, b in zip(results[case], results[control], strict=True)
+                    a - b for a, b in zip(values, results[control][1], strict=True)
                 ]
-                compare(f"{name} {key}", difference, delta, (1e-9, 5e-6, 2e-9))
+                label = f"{name} {key}"
+                compare(label, difference, delta, (1e-9, 5e-6, 2e-9))
+                contributions[label] = difference
+    return contributions
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: check.py CLIENT [CUDA_CLIENT]")
+    cpu = replay(sys.argv[1])
+    if len(sys.argv) == 3:
+        cuda = replay(sys.argv[2])
+        for label, reference in cpu.items():
+            for i, (a, b) in enumerate(zip(reference, cuda[label], strict=True)):
+                if not abs(a - b) <= 1e-9 * abs(a):
+                    raise ValueError(f"{label}[{i}] CPU {a} vs CUDA {b}")
