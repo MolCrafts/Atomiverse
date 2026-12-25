@@ -162,11 +162,10 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
                               cuda::PairMorse>(cls, install);
     python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(
-        cls, [](Handle& self, auto& pair) {
+        cls, [](Handle& self, auto& pair, bool coulomb) {
             self.require_configurable();
             self.driver.set_evaluator_ref(pair);
-            if constexpr (std::is_same_v<decltype(pair), cuda::PairCoulSoft&>)
-                self.requires_charge = true;
+            self.requires_charge |= coulomb;
         });
     cls.def(
         "set_evaluator",

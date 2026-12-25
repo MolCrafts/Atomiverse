@@ -186,6 +186,23 @@ def _soft_driver(driver, device, *terms):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("driver", [Evaluate, MD])
+def test_soft_first_attachment_rejected_during_run(device, driver):
+    sim = _soft_driver(driver, device, WCA(1, 1))
+    pair = LJSoft(1, 1, 3)
+    steps = (0,) if driver is MD else ()
+
+    class ReentrantFrame:
+        def _ffi_frameref_capsule(self):
+            sim.set_evaluator(pair)
+            pytest.fail("attached a soft pair during a run")
+
+    with pytest.raises(RuntimeError, match="cannot attach a soft pair during a run"):
+        sim.run(ReentrantFrame(), *steps)
+    sim.set_evaluator(pair)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [Evaluate, MD])
 @pytest.mark.parametrize("power", [1, 2])
 def test_soft_derivatives_follow_each_mounted_coupling(device, driver, power):
     lj = LJSoft(1, 1, 3, p=power)

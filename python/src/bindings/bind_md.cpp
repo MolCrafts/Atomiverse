@@ -1323,9 +1323,7 @@ void bind_md(nb::module_& m) {
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
     python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
-        md, [](MdHandle& self, auto& pair) {
-            constexpr bool coulomb =
-                std::is_same_v<decltype(pair), cpu::PairCoulSoft&>;
+        md, [](MdHandle& self, auto& pair, bool coulomb) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
                                      coulomb);
         });

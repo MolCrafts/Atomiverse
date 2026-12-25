@@ -283,11 +283,9 @@ NB_MODULE(_atomiverse, m) {
                                    ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
         evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
-        evaluate, [](EvaluateHandle& self, auto& pair) {
+        evaluate, [](EvaluateHandle& self, auto& pair, bool coulomb) {
             self.driver.set_evaluator_ref(pair);
-            if constexpr (std::is_same_v<decltype(pair),
-                                         ATV::cpu::PairCoulSoft&>)
-                self.requires_charge = true;
+            self.requires_charge |= coulomb;
         });
     evaluate.def(
         "set_evaluator",

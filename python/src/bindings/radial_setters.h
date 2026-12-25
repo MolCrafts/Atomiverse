@@ -29,21 +29,25 @@ struct MountedSoft final : SoftAttachment {
     double derivative() const override { return pair.dU_dlambda(); }
 };
 
-using SoftTerms = std::vector<std::shared_ptr<SoftAttachment>>;
+struct SoftTerms {
+    std::vector<std::shared_ptr<SoftAttachment>> attachments;
+    bool running = false;
+};
 
 // All transitions occur under the GIL, including unwind after native failure.
 struct SoftRun {
     SoftTerms& terms;
     bool success = false;
     explicit SoftRun(SoftTerms& terms) : terms(terms) {
-        if (!terms.empty()
-            && terms.front()->state == SoftAttachment::State::busy)
+        if (terms.running)
             throw std::runtime_error("soft pair is already running");
-        for (auto& term : terms)
+        terms.running = true;
+        for (auto& term : terms.attachments)
             term->state = SoftAttachment::State::busy;
     }
     ~SoftRun() {
-        for (auto& term : terms)
+        terms.running = false;
+        for (auto& term : terms.attachments)
             term->state = success ? SoftAttachment::State::ready
                                   : SoftAttachment::State::stale;
     }
@@ -99,25 +103,25 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install) {
         cls.def(
             "set_evaluator",
             [install](Handle& self, Params& p) {
-                if (!self.soft_terms.empty()
-                    && self.soft_terms.front()->state
-                           == SoftAttachment::State::busy)
+                if (self.soft_terms.running)
                     throw std::runtime_error(
                         "cannot attach a soft pair during a run");
                 if (!p.mounted.expired())
                     throw std::runtime_error(
                         "soft pair already attached to a driver");
                 std::shared_ptr<MountedSoft<Pair>> term;
-                if constexpr (std::is_same_v<Pair, LJ>)
+                constexpr bool coulomb = std::is_same_v<Params, CoulSoftParams>;
+                if constexpr (!coulomb)
                     term = std::make_shared<MountedSoft<Pair>>(
                         p.epsilon, p.sigma, p.cutoff, p.alpha, p.power);
                 else
                     term = std::make_shared<MountedSoft<Pair>>(
                         p.cutoff, p.sigma_c, p.alpha, p.power);
                 term->pair.lambda = p.coupling;
-                self.soft_terms.reserve(self.soft_terms.size() + 1);
-                install(self, term->pair);
-                self.soft_terms.push_back(term);
+                auto& attachments = self.soft_terms.attachments;
+                attachments.reserve(attachments.size() + 1);
+                install(self, term->pair, coulomb);
+                attachments.push_back(term);
                 p.mounted = term;
             },
             nanobind::arg("evaluator"));
