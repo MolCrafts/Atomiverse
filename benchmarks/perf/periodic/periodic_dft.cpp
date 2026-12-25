@@ -168,8 +168,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
                 alpha += pa(i, j) * s(j, i);
                 beta += pb(i, j) * s(j, i);
             }
-        require_close(alpha, 2, 1e-8, "Incorrect alpha count");
-        require_close(beta, 1, 1e-8, "Incorrect beta count");
+        const double electrons = frame.nlocal();
+        require_close(alpha, (electrons + spin) / 2, 1e-8,
+                      "Incorrect alpha count");
+        require_close(beta, (electrons - spin) / 2, 1e-8,
+                      "Incorrect beta count");
         require_close(force_result.e_entropy, 0, 0,
                       "Unexpected fractional occupations");
         if (!force_result.mulliken_spin.empty()) {
@@ -427,8 +430,13 @@ int main() {
                                     : Method{kinds, std::stod(cutoff_token),
                                              xc_type, subgrid_cutoffs};
                 if (spin) {
-                    method.n_alpha = 2;
-                    method.n_beta = 1;
+                    // The UKS decks use neutral hydrogen with one electron per atom.
+                    if (element != molrs::Element::H || spin < 0 || spin > n
+                        || (n - spin) % 2 != 0)
+                        throw std::invalid_argument(
+                            "Invalid neutral hydrogen spin");
+                    method.n_beta = (n - spin) / 2;
+                    method.n_alpha = n - method.n_beta;
                 }
                 method.max_iter = max_iter;
                 method.tol = tol;
