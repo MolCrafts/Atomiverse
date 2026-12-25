@@ -52,6 +52,7 @@
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
+#include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #ifndef ATV_GPU_HIP
@@ -199,6 +200,7 @@ class RhfConverged : public cuda::Criterion {
 
 struct RhfLoopState {
     EngineSlot slot;
+    std::optional<internal::PointCharges> embedding;
     internal::NuclearIdentity identity;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
@@ -247,12 +249,13 @@ RHF::RHF(RHF&& other) noexcept
     : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis(other.basis),
       charge(other.charge), tol(other.tol), max_iter(other.max_iter),
       level_shift(other.level_shift), compute_force(other.compute_force),
-      loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_),
-      energy_available_(other.energy_available_),
+      point_charges(std::move(other.point_charges)),
+      embed_self_energy(other.embed_self_energy), loop_(std::move(other.loop_)),
+      energy_ha_(other.energy_ha_), energy_available_(other.energy_available_),
       iterations_(other.iterations_),
       last_force_device_(other.last_force_device_),
-      last_device_sp_(other.last_device_sp_),
-      host_Z_(std::move(other.host_Z_)) {
+      last_device_sp_(other.last_device_sp_), host_Z_(std::move(other.host_Z_)),
+      site_forces_(std::move(other.site_forces_)) {
     other.energy_ha_ = 0.0;
     other.energy_available_ = false;
     other.iterations_ = 0;
@@ -296,6 +299,7 @@ void RHF::release_engine_() {
     cuda::Frame* frame = loop_->slot.frame;
     if (ctx && frame)
         loop_->slot.cycle->destroy(ctx->stream, *frame);
+    loop_->embedding.reset();
     loop_->slot.cycle.reset();
     loop_->slot.ctx = nullptr;
     loop_->slot.frame = nullptr;
@@ -393,6 +397,8 @@ void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
                          ws.d_shell_center, ws.d_shell_atom, ws.d_shell_L,
                          ws.d_ao_shell, ws.d_ao_cart, ws.d_atom_Z,
                          ws.d_atom_pos, ws.n, ws.n_prim, ws.natm, stream);
+    if (loop_->embedding)
+        loop_->embedding->add_forces(ws, stream);
     cuda::store_forces(frame, d_grad, d_grad + ws.natm, d_grad + 2 * ws.natm,
                        ws.natm, stream);
     last_force_device_ = true;
@@ -451,10 +457,22 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
     loop_->populations.reset();
+    site_forces_.clear();
     const bool post_hf = correlation || selected || ip;
     if (loop_->analyze && (!retrieve || post_hf || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
+    if (!point_charges.empty() && (!host_current || post_hf))
+        throw std::invalid_argument(
+            "Point charges require standalone CUDA RHF");
     assemble_(ctx, frame, nuclear_forces, host_current);
+    if (!point_charges.empty()) {
+        const auto& ws = loop_->slot.cycle->workspace();
+        if (!ws.device_sp_shells)
+            throw std::invalid_argument(
+                "Point charges require CUDA STO-3G s/p shells");
+        loop_->embedding.emplace().prepare(ws, point_charges, embed_self_energy,
+                                           ctx.stream);
+    }
     const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
     // first HF iteration. The live device orbitals/integrals never leave this
@@ -507,6 +525,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     } else if (retrieve) {
         if (loop_->analyze)
             analysis.enqueue();
+        if (nuclear_forces && loop_->embedding)
+            loop_->embedding->retrieve(site_forces_, ctx.stream);
         pull_energy_(ctx, frame);
         if (loop_->analyze)
             loop_->populations = analysis.result();
@@ -608,6 +628,11 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip) {
 }
 
 cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
+    if (ATV::units::needs_conversion(frame, "electronic"))
+        return ATV::units::evaluate_in(
+            frame, "electronic",
+            [&](cpu::Frame& native) { return forces(native); });
+
     const bool prev = compute_force;
     compute_force = true;
     try {
@@ -630,7 +655,15 @@ cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
         f(A, 2) = static_cast<double>(fz[A]);
     }
     const double e_ev = static_cast<double>(frame.meta.get(kEnergy));
-    return cpu::scf::GradientResult{std::move(f), e_ev};
+    cpu::scf::GradientResult result{std::move(f), e_ev};
+    result.embedding_forces.resize({site_forces_.size(), std::size_t{3}});
+    for (std::size_t i = 0; i < site_forces_.size(); ++i) {
+        const auto& site = site_forces_[i];
+        result.embedding_forces(i, 0) = site.fx;
+        result.embedding_forces(i, 1) = site.fy;
+        result.embedding_forces(i, 2) = site.fz;
+    }
+    return result;
 }
 
 } // namespace scf
