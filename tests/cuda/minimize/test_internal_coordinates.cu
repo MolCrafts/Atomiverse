@@ -1,8 +1,10 @@
 #include "../../../src/cuda/minimize/internal_coordinates.cuh"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <cstring>
 #include <gtest/gtest.h>
 
 namespace {
@@ -408,6 +410,11 @@ TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection) {
     using namespace ATV;
     TrialFrame data;
     WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    // Check the exact device representation, including the fixed reaction.
+    // Host transfer multiplies by a rounded reciprocal when decoding.
+    ATV::cuda::fixed_t before[9], after[9];
+    ATV_CUDA_CHECK(cudaMemcpy(before, data.frame.atoms.fx, sizeof(before),
+                              cudaMemcpyDeviceToHost));
     trials.direction(data.box, 9, 18, nullptr);
     trials.propose(data.box, 18, nullptr);
     ATV::cuda::to_cpu(data.frame, data.host);
@@ -424,8 +431,13 @@ TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection) {
     ATV::cuda::to_cpu(data.frame, data.host);
     EXPECT_EQ(data.host.span(kAtom_image)(2, 0), 4);
     EXPECT_EQ(data.host.span(kAtom_x)[2], 2);
-    EXPECT_NEAR(data.host.span(kAtom_fx)[0], 16384, 1e-12);
-    EXPECT_NEAR(data.host.span(kAtom_fx)[1], -4096, 1e-12);
+    ATV_CUDA_CHECK(cudaMemcpy(after, data.frame.atoms.fx, sizeof(after),
+                              cudaMemcpyDeviceToHost));
+    EXPECT_EQ(std::memcmp(before, after, sizeof(before)), 0);
+    EXPECT_NEAR((ATV::cuda::decode_force<double, true>(after[0])), 16384,
+                1e-12);
+    EXPECT_NEAR((ATV::cuda::decode_force<double, true>(after[1])), -4096,
+                1e-12);
     EXPECT_EQ(data.host.meta.get(kEnergy), 5);
     EXPECT_EQ(data.host.meta.get(kEnergyBond), 5);
     EXPECT_EQ(data.host.meta.get(kStress)[3], 6);
