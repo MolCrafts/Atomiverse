@@ -820,6 +820,7 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/mbd_dispersion.cpp
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
+        src/cpu/scf/d3_zero.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
@@ -837,6 +838,7 @@ if(ATV_BUILD_HF)
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
+            src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
