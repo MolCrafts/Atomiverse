@@ -9,7 +9,6 @@ import molpy
 import numpy as np
 from atomiverse import forcefield
 from atomiverse.driver import Evaluate
-from atomiverse.md import MD
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.angle import Cosine
 from atomiverse.potentials.bond import Fene
@@ -44,13 +43,7 @@ def evaluate(case, device):
             block.insert("type_id", np.zeros_like(rows))
         frame[name] = block
 
-    # CUDA MD gates virial accumulation on demand. Evaluate requests all
-    # six components. CPU MD accepts the complete set of bonded mirrors.
-    driver = (
-        Evaluate(device=device, units=units)
-        if device == "cuda"
-        else MD(device=device, units=units, dt=0.001)
-    )
+    driver = Evaluate(device=device, units=units)
     style, params = case["style"], case["params"]
     if style in ("opls", "charmm"):
         topology("dihedrals", 4)
@@ -100,10 +93,7 @@ def evaluate(case, device):
     else:
         raise ValueError(f"Unknown style {style}")
 
-    if device == "cuda":
-        driver.run(frame)
-    else:
-        driver.run(frame, 0)
+    driver.run(frame)
     atoms = frame["atoms"]
     tags = np.asarray(atoms["tag"])
     order = np.argsort(tags)

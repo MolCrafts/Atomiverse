@@ -69,9 +69,9 @@ nine more calls to `Evaluate::run` in milliseconds.
 
 [proof.py](proof.py) reads the adjacent archive directly. Run
 `python proof.py cpu` and `python proof.py cuda` with the matching extension.
-Python uses zero-step CPU MD and CUDA `Evaluate` to request the full virial.
-Both drivers install the evaluators returned by `forcefield.compile` for
-the two torsions.
+Python calls `Evaluate(device=device, units=units).run(frame)` on CPU and CUDA.
+For both torsions it installs the evaluators returned by `forcefield.compile`
+before the run.
 
 Compare the full set of unique IDs and tags, rejecting nonfinite or
 missing components. Require relative error at most 1e-8 against LAMMPS and

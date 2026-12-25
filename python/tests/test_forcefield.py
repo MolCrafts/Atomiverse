@@ -230,14 +230,14 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
     if style == "periodic":
         # Both CHARMM terms accumulate on the same four atoms.
         assert system.frame["dihedrals"].n_rows == 2
-    cpu = MD(units=system.units, dt=0.001)
+    cpu = Evaluate(device="cpu", units=system.units)
     cuda = Evaluate(device="cuda", units=system.units)
     for term in system.evaluators:
         cpu.set_evaluator(term)
         cuda.set_evaluator(term)
     reference = system.frame.copy()
     actual = system.frame.copy()
-    cpu.run(reference, 0)
+    cpu.run(reference)
     cuda.run(actual)
 
     for key in ("energy", "stress"):
