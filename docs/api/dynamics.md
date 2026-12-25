@@ -33,6 +33,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::CG
 
+::: ATV::cuda::minimizer::FIRE
+
 ## Harmonic RMSD restraint
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.

@@ -855,6 +855,7 @@ atv_unit_test(cuda/longrange/test_pme.cu REQUIRES KSPACE)
 
 # ── cuda/minimize ─────────────────────────────────────────────────────
 atv_unit_test(cuda/minimize/test_cg.cu REQUIRES MINIMIZER)
+atv_unit_test(cuda/minimize/test_fire.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)
