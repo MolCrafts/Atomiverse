@@ -15,8 +15,13 @@
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #endif
 
+#include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <climits>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -169,7 +174,214 @@ GpwGridDesc to_poisson_grid(const CollocateGridDesc& c) {
     return g;
 }
 
+// One CSR traversal at each active point, in the order used by
+// collocate_density_spin. The coalesced Gamma rows are sorted by AO.
+__global__ void spin_density(DeviceCbgView grid, int nb, const double* pa,
+                             const double* pb, double* ra, double* rb) {
+    const int a = blockIdx.x * blockDim.x + threadIdx.x;
+    if (a >= grid.n_active)
+        return;
+    double alpha = 0, beta = 0;
+    const auto end = grid.off[a + 1];
+    for (auto i = grid.off[a]; i < end; ++i) {
+        const int u = grid.fu[i];
+        const auto row = static_cast<std::size_t>(u) * nb;
+        const double chi = grid.fv[i];
+        alpha += chi * chi * pa[row + u];
+        beta += chi * chi * pb[row + u];
+        double upper_a = 0, upper_b = 0;
+        for (auto j = i + 1; j < end; ++j) {
+            const auto uv = row + grid.fu[j];
+            upper_a += pa[uv] * grid.fv[j];
+            upper_b += pb[uv] * grid.fv[j];
+        }
+        alpha += 2 * chi * upper_a;
+        beta += 2 * chi * upper_b;
+    }
+    ra[grid.gidx[a]] = alpha;
+    rb[grid.gidx[a]] = beta;
+}
+
+constexpr int tile_width = 4, tile_size = tile_width * tile_width,
+              points_per_chunk = 512;
+struct SpinTile {
+    int row, col;
+    std::size_t begin, end;
+};
+struct SpinChunk {
+    int tile, first;
+};
+
+// Each warp owns one upper triangle element over a fixed interval. Store
+// partials by chunk index so scheduling cannot change the reduction order.
+__global__ void spin_partials(DeviceCbgView grid, int nb, double weight,
+                              const SpinTile* tiles, const SpinChunk* chunks,
+                              const double* va, const double* vb,
+                              double2* partial) {
+    using Reduce = cub::WarpReduce<double, 32>;
+    __shared__ typename Reduce::TempStorage scratch[2][tile_size];
+    const auto chunk = chunks[blockIdx.x];
+    const auto tile = tiles[chunk.tile];
+    const int pair = threadIdx.y;
+    const int u = tile.row + pair / tile_width,
+              v = tile.col + pair % tile_width;
+    if (u > v || v >= nb)
+        return;
+    double alpha = 0, beta = 0;
+    for (int k = threadIdx.x;
+         k < points_per_chunk && k < grid.n_active - chunk.first; k += 32) {
+        const int a = chunk.first + k;
+        const auto end = grid.off[a + 1];
+        auto i = grid.off[a];
+        while (i < end && grid.fu[i] < u)
+            ++i;
+        if (i == end || grid.fu[i] != u)
+            continue;
+        auto j = i;
+        while (j < end && grid.fu[j] < v)
+            ++j;
+        if (j == end || grid.fu[j] != v)
+            continue;
+        const auto g = grid.gidx[a];
+        const double product = grid.fv[i] * grid.fv[j];
+        alpha += weight * va[g] * product;
+        beta += weight * vb[g] * product;
+    }
+    alpha = Reduce(scratch[0][pair]).Sum(alpha);
+    beta = Reduce(scratch[1][pair]).Sum(beta);
+    if (threadIdx.x == 0)
+        partial[static_cast<std::size_t>(blockIdx.x) * tile_size + pair] =
+            make_double2(alpha, beta);
+}
+
+__global__ void spin_writeback(int nb, const SpinTile* tiles,
+                               const double2* partial, double* va, double* vb) {
+    const auto tile = tiles[blockIdx.x];
+    const int pair = threadIdx.x;
+    const int u = tile.row + pair / tile_width,
+              v = tile.col + pair % tile_width;
+    if (u > v || v >= nb)
+        return;
+    double alpha = 0, beta = 0;
+    for (auto c = tile.begin; c < tile.end; ++c) {
+        const auto p = partial[c * tile_size + pair];
+        alpha += p.x;
+        beta += p.y;
+    }
+    va[u * nb + v] = va[v * nb + u] = alpha;
+    vb[u * nb + v] = vb[v * nb + u] = beta;
+}
+
 } // namespace
+
+struct KsChainDevice::CompactSpin {
+    int nb;
+    cpu::xc::XCType xc;
+    thrust::device_vector<long> gidx;
+    thrust::device_vector<std::size_t> off;
+    thrust::device_vector<int> fu;
+    thrust::device_vector<double> fv;
+    thrust::device_vector<SpinTile> tiles;
+    thrust::device_vector<SpinChunk> chunks;
+    thrust::device_vector<double2> partial;
+};
+
+void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid,
+                                        int nb, cpu::xc::XCType xc) {
+    if (nb <= 0 || grid.npts != ntot_ || grid.gidx.size() > INT_MAX
+        || grid.off.size() != grid.gidx.size() + 1
+        || grid.fu.size() != grid.fv.size()
+        || grid.off.back() != grid.fu.size())
+        throw std::invalid_argument("invalid compact UKS grid");
+    ensure_uks_buffers_();
+    if (cpu::xc::is_pbe_family(xc))
+        ensure_uks_gga_buffers_();
+    // Record a chunk only once per populated tile, independent of the number
+    // of points in it. No dense chunk x basis x basis workspace.
+    std::map<std::pair<int, int>, std::vector<int>> support;
+    std::vector<int> rows;
+    for (std::size_t a = 0; a < grid.gidx.size(); ++a) {
+        const int first =
+            static_cast<int>(a) / points_per_chunk * points_per_chunk;
+        rows.clear();
+        for (auto i = grid.off[a]; i < grid.off[a + 1]; ++i) {
+            int row = grid.fu[i] / tile_width * tile_width;
+            if (rows.empty() || rows.back() != row)
+                rows.push_back(row);
+        }
+        for (auto u = rows.begin(); u != rows.end(); ++u)
+            for (auto v = u; v != rows.end(); ++v) {
+                auto& list = support[{*u, *v}];
+                if (list.empty() || list.back() != first)
+                    list.push_back(first);
+            }
+    }
+    std::vector<SpinTile> tiles;
+    std::vector<SpinChunk> chunks;
+    for (const auto& [key, list] : support) {
+        if (list.size() > INT_MAX - chunks.size())
+            throw std::overflow_error(
+                "compact UKS chunk count exceeds launch limit");
+        for (int first : list)
+            chunks.push_back({static_cast<int>(tiles.size()), first});
+        tiles.push_back({key.first, key.second, chunks.size() - list.size(),
+                         chunks.size()});
+    }
+    auto state = std::make_unique<CompactSpin>();
+    state->nb = nb;
+    state->xc = xc;
+    state->gidx = grid.gidx;
+    state->off = grid.off;
+    state->fu = grid.fu;
+    state->fv = grid.fv;
+    state->tiles = tiles;
+    state->chunks = chunks;
+    state->partial.resize(chunks.size() * tile_size);
+    compact_ = std::move(state);
+}
+
+KsChainEnergies KsChainDevice::run_compact_uks(const double* pa,
+                                               const double* pb,
+                                               const double* ions,
+                                               const double* local, double* va,
+                                               double* vb) {
+    if (!compact_)
+        throw std::logic_error("compact UKS grid was not prepared");
+    auto& s = *compact_;
+    DeviceCbgView grid{s.gidx.data().get(),
+                       s.off.data().get(),
+                       s.fu.data().get(),
+                       s.fv.data().get(),
+                       nullptr,
+                       static_cast<int>(s.gidx.size()),
+                       ntot_};
+    const auto bytes = ntot_ * sizeof(double);
+    check_cuda(cudaMemsetAsync(d_rho_a_, 0, bytes, stream_),
+               "zero alpha density");
+    check_cuda(cudaMemsetAsync(d_rho_b_, 0, bytes, stream_),
+               "zero beta density");
+    if (grid.n_active) {
+        spin_density<<<(grid.n_active - 1) / kBlock + 1, kBlock, 0, stream_>>>(
+            grid, s.nb, pa, pb, d_rho_a_, d_rho_b_);
+        check_cuda(cudaGetLastError(), "compact spin density");
+    }
+    build_uks_fields_(ions, local, s.xc);
+    const auto matrix_bytes = sizeof(double) * s.nb * s.nb;
+    check_cuda(cudaMemsetAsync(va, 0, matrix_bytes, stream_),
+               "zero alpha potential");
+    check_cuda(cudaMemsetAsync(vb, 0, matrix_bytes, stream_),
+               "zero beta potential");
+    if (!s.tiles.empty()) {
+        spin_partials<<<s.chunks.size(), dim3(32, tile_size), 0, stream_>>>(
+            grid, s.nb, weight_, s.tiles.data().get(), s.chunks.data().get(),
+            d_veff_, d_veff_b_, s.partial.data().get());
+        check_cuda(cudaGetLastError(), "compact spin partials");
+        spin_writeback<<<s.tiles.size(), tile_size, 0, stream_>>>(
+            s.nb, s.tiles.data().get(), s.partial.data().get(), va, vb);
+        check_cuda(cudaGetLastError(), "compact spin writeback");
+    }
+    return read_uks_energies_(local != nullptr);
+}
 
 KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
     : coll_grid_(coll), poisson_grid_(to_poisson_grid(coll)),

@@ -104,6 +104,25 @@ stress and trace limits. With `--cuda` and `ATV_BENCH_PERIODIC_CUDA`
 set, it additionally requires 1e−9 relative FP64 agreement with the CPU
 for every signed component and each selected orbital.
 
+### Compact Γ spin integration
+
+The reference contraction is `collocate_density_spin` and
+`integrate_potential_spin` in `src/cpu/gpw/internal/collocate.cpp`.
+For each active point the device evaluates both
+ρσ = Σᵤ χᵤ² Pσᵤᵤ + 2 Σᵤ χᵤ Σᵥ Pσᵤᵥ χᵥ, with the inner sum over v > u.
+Using the same coalesced basis values in
+Vσᵤᵥ = Σg w Vσ(g) χᵤ(g) χᵥ(g) preserves the energy derivative even when
+several periodic images contribute to one orbital. No product weight
+threshold depends on the trial density.
+
+Setup indexes populated upper 4 × 4 AO tiles in chunks of 512 active
+points. One warp per tile element reduces both spins over the chunk.
+A second kernel sums chunks in grid order and mirrors the result.
+For k nonzeros per point and T populated tile–chunk pairs, density
+work is O(Σg k(g)²). Integration scans at most k(g) entries per point
+per tile element, with 16 pairs of FP64 partials per populated tile–chunk
+pair. Neither operation requires floating-point atomics.
+
 ## Status
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within

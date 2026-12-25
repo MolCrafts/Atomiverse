@@ -16,7 +16,7 @@
 ///     pack→`KsMultiGridChainDevice`→scatter with collint group max\|w\| +
 ///     group Ltot window (cuda-gpw-multigrid-device-ks; host collint opt-in
 ///     `ATV_GPW_CUDA_HOST_MG=1`); collinear UKS
-///     `KsChainDevice::run_uks`;
+///     `KsChainDevice::run_compact_uks`;
 ///     multi-k **device phased STVnl** via `KpointStvnlDevice`
 ///     (cuda-gpw-kpoint-device-stvnl; S/T device; Vnl zero or host-KB H2D);
 ///     multi-k single-grid: dense χ^k contractions, resident density and KS
@@ -390,10 +390,8 @@ cpu::xc::XCType to_ks_xc(cpu::xc::XCType xc) {
 struct DeviceKsBuffers {
     double* d_n_ion = nullptr;
     double* d_v_loc = nullptr;
-    DeviceProduct* d_prods = nullptr;   ///< RKS products / UKS α
-    DeviceProduct* d_prods_b = nullptr; ///< UKS β products
-    double* d_acc = nullptr;            ///< RKS acc / UKS α
-    double* d_acc_b = nullptr;          ///< UKS β acc
+    DeviceProduct* d_prods = nullptr;
+    double* d_acc = nullptr;
     int nprod_cap = 0;
     long npts = 0;
 
@@ -404,8 +402,8 @@ struct DeviceKsBuffers {
         check_cuda(ATV::cuda::device_malloc(&d_n_ion, bytes), "malloc d_n_ion");
         check_cuda(ATV::cuda::device_malloc(&d_v_loc, bytes), "malloc d_v_loc");
     }
-    void ensure_prods(int nprod, bool uks = false) {
-        if (nprod <= nprod_cap && (!uks || d_prods_b != nullptr))
+    void ensure_prods(int nprod) {
+        if (nprod <= nprod_cap)
             return;
         free_prods();
         nprod_cap = nprod;
@@ -418,16 +416,6 @@ struct DeviceKsBuffers {
         check_cuda(ATV::cuda::device_malloc(&d_acc, static_cast<size_t>(nprod)
                                                         * sizeof(double)),
                    "malloc d_acc");
-        if (uks) {
-            check_cuda(ATV::cuda::device_malloc(&d_prods_b,
-                                                static_cast<size_t>(nprod)
-                                                    * sizeof(DeviceProduct)),
-                       "malloc d_prods_b");
-            check_cuda(
-                ATV::cuda::device_malloc(&d_acc_b, static_cast<size_t>(nprod)
-                                                       * sizeof(double)),
-                "malloc d_acc_b");
-        }
     }
     void free_grids() {
         if (d_n_ion)
@@ -440,14 +428,10 @@ struct DeviceKsBuffers {
     void free_prods() {
         if (d_prods)
             cudaFree(d_prods);
-        if (d_prods_b)
-            cudaFree(d_prods_b);
         if (d_acc)
             cudaFree(d_acc);
-        if (d_acc_b)
-            cudaFree(d_acc_b);
-        d_prods = d_prods_b = nullptr;
-        d_acc = d_acc_b = nullptr;
+        d_prods = nullptr;
+        d_acc = nullptr;
         nprod_cap = 0;
     }
     void free() {
@@ -1894,7 +1878,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     } else {
         ks_sg = std::make_unique<KsChainDevice>(to_coll(grid, eps_win_fine),
                                                 stream);
-        dev.ensure_prods(nprod_geom, uks);
+        if (uks)
+            ks_sg->prepare_compact_uks(geometry.cbg, nb, kxc);
+        else
+            dev.ensure_prods(nprod_geom);
     }
     ProductWeightPackDevice wpack;
     wpack.build(stream, nb, product_tables.prims.as<DevicePrimRef>(),
@@ -1927,7 +1914,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     double* d_H_work = h_work_buf.as<double>();
     launch_add_mats(d_T, d_Vpp, d_H0, nb * nb, stream);
 
-    // UKS: host Pa/Pb uploaded each KS build (device DIIS may D2H P).
+    // Frozen-density UKS inputs (max_iter == 0).
     DeviceBuf pa_buf;
     DeviceBuf pb_buf;
     double* d_Pa = nullptr;
@@ -2004,29 +1991,15 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         double* d_Ha = ha_buf.as<double>();
         double* d_Hb = hb_buf.as<double>();
 
-        /// Mid-SCF: pack from device P, KS, scatter, H=H0+V on device.
+        // Reuse the single-grid work matrices for the two AO potentials.
         auto build_uks_energy_device = [&](const double* d_Pa_use,
                                            const double* d_Pb_use,
                                            bool store_grids) -> double {
-            wpack.pack_weights(d_Pa_use, d_geom0, dev.d_prods, nprod_geom,
-                               eps_drop);
-            wpack.pack_weights(d_Pb_use, d_geom0, dev.d_prods_b, nprod_geom,
-                               eps_drop);
-            if (ntask > 0) {
-                wpack.apply_group_max_mag(dev.d_prods, d_task_beg, d_task_end,
-                                          ntask);
-                wpack.apply_group_max_mag(dev.d_prods_b, d_task_beg, d_task_end,
-                                          ntask);
-            }
-
-            const KsChainEnergies e = ks_sg->run_uks(
-                dev.d_prods, nprod_geom, dev.d_prods_b, nprod_geom, dev.d_n_ion,
-                d_vloc_arg, dev.d_acc, dev.d_acc_b, kxc);
-
-            wpack.scatter_acc(d_geom0, dev.d_acc, nprod_geom, w_grid);
+            const KsChainEnergies e =
+                ks_sg->run_compact_uks(d_Pa_use, d_Pb_use, dev.d_n_ion,
+                                       d_vloc_arg, wpack.d_V(), d_H_work);
             launch_add_mats(d_H0, wpack.d_V(), d_Ha, nb * nb, stream);
-            wpack.scatter_acc(d_geom0, dev.d_acc_b, nprod_geom, w_grid);
-            launch_add_mats(d_H0, wpack.d_V(), d_Hb, nb * nb, stream);
+            launch_add_mats(d_H0, d_H_work, d_Hb, nb * nb, stream);
 
             if (store_grids) {
                 std::vector<double> veff_a(static_cast<std::size_t>(npts));
