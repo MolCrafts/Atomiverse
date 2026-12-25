@@ -868,9 +868,7 @@ struct FrozenFunctionalWorkspace::Impl {
                  {}},
                 d_spectrum + std::size_t(channel) * bands,
                 device_packet->bands + channel, band_tolerance,
-                !polarized && filling == electronic::Smearing::fermi_dirac
-                    ? solver.cached_ritz(0, 0)
-                    : nullptr);
+                resident && !polarized ? solver.cached_ritz(0, 0) : nullptr);
         }
         if (filling == electronic::Smearing::fermi_dirac)
             DeviceBandSolver::fill_fermi(
