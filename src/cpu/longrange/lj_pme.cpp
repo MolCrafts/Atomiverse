@@ -10,7 +10,7 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 #include <complex>
-#include <limits>
+#include <string>
 
 namespace ATV::cpu {
 namespace {
@@ -128,6 +128,10 @@ struct PairLJPME::State {
             auto& site = stencil[i];
             for (int d = 0; d < 3; ++d) {
                 const double s = r[d] / lengths[d];
+                if (!std::isfinite(s))
+                    throw std::invalid_argument(
+                        "PairLJPME: supply a finite coordinate for atom "
+                        + std::to_string(i) + " on axis " + "xyz"[d]);
                 double frac, derivative[7];
                 const int base = longrange::pppm_particle_map(
                                      (s - std::floor(s)) * mesh[d], order, frac)
@@ -237,8 +241,8 @@ PairLJPME::~PairLJPME() = default;
 PairLJPME::PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha,
                      std::array<int, 3> mesh, int order, longrange::LJMix mix,
                      longrange::LJPart part, std::array<double, 3> special)
-    : table_(rows, cutoff), alpha_(alpha), mesh_(mesh), order_(order),
-      mix_(mix), part_(part), special_(special) {
+    : PairPotential(cutoff), table_(rows, cutoff), alpha_(alpha), mesh_(mesh),
+      order_(order), mix_(mix), part_(part), special_(special) {
     cross_ = longrange::internal::resolve_lj_table(table_, rows, cutoff, alpha,
                                                    mesh, order, mix, special);
 }
@@ -249,23 +253,9 @@ void PairLJPME::build(const BuildContext& ctx) {
     state_ = std::make_unique<State>();
     auto& s = *state_;
     const auto& f = ctx.frame;
-    const int nt = table_.n_types();
-    s.counts.resize(nt);
-    s.current.resize(nt);
-    const auto type = f.span(kAtom_type);
-    for (int i = 0; i < f.nlocal(); ++i) {
-        int t = type[i];
-        if (t < 0 || t >= nt || !table_(t, t).cut_lj)
-            throw std::invalid_argument(
-                "PairLJPME: supply a diagonal LJ row for each Frame type");
-        ++s.counts[t];
-    }
-    std::vector<int> types;
-    for (int t = 0; t < nt; ++t)
-        if (s.counts[t])
-            types.push_back(t);
-    if (types.empty())
-        throw std::invalid_argument("PairLJPME: empty Frame");
+    s.counts = longrange::internal::lj_type_counts(
+        table_, {f.span(kAtom_type).data(), std::size_t(f.nlocal())});
+    s.current.resize(s.counts.size());
     if (part_ != longrange::LJPart::reciprocal) {
         if (auto* arena = ctx.runtime.md.chunk_forces)
             arena->reserve(device::max_team(), f.capacity());
@@ -276,17 +266,17 @@ void PairLJPME::build(const BuildContext& ctx) {
         if (s.special.active()
             && s.special.tag_to_owner.size() != std::size_t(f.nlocal()))
             throw std::invalid_argument(
-                "PairLJPME: special mixing.weights require unique atom tags");
+                "PairLJPME: special weights require unique atom tags");
     }
     if (part_ != longrange::LJPart::real) {
-        s.mixing.resolve(table_, types, s.counts, mix_, cross_, alpha_);
+        s.mixing.resolve(table_, s.counts, mix_, cross_, alpha_);
         s.stencil.resize(f.nlocal());
         s.plan(mesh_);
     }
     s.refresh(f.box, *this);
 }
 
-void PairLJPME::launch(const LaunchContext& ctx) {
+void PairLJPME::compute(const LaunchContext& ctx) {
     auto& s = *state_;
     auto& f = ctx.frame;
     s.refresh(f.box, *this);

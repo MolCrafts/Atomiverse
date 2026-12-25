@@ -25,6 +25,9 @@ class PairLJPME final : public Pair {
               std::array<double, 3> special = {1, 1, 1});
     PairLJPME(PairLJPME&&) noexcept;
     ~PairLJPME() override;
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return longrange::internal::lj_respa_term(part_);
+    }
     std::string name() const override { return "lj/pme"; }
     bool graph_capturable() const override { return true; }
     void build(const BuildContext&) override;

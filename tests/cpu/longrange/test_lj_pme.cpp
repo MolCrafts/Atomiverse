@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/lj_pme.h"
 #include <gtest/gtest.h>
+#include <limits>
 
 using namespace ATV;
 using namespace ATV::longrange;
@@ -54,4 +55,31 @@ TEST(PairLJPME, LaunchPreservesUnrequestedFieldsForIndefiniteCrossMatrix) {
     EXPECT_EQ(f.meta.get(kEnergyPair), f.meta.get(kEnergy));
     EXPECT_EQ(f.span(kAtom_fx)[0], 42);
     EXPECT_EQ(f.meta.get(kStress)[0], 13);
+}
+
+TEST(PairLJPME, RespaTermSchedulesStandaloneMeshAtKspaceLevel) {
+    for (auto part : {LJPart::real, LJPart::full, LJPart::reciprocal}) {
+        cpu::PairLJPME pair({{0, 0, 1., 1.}}, 3., .5, {8, 8, 8}, 5,
+                            LJMix::geometric, part);
+        EXPECT_EQ(pair.respa_term(), part == LJPart::reciprocal
+                                         ? md::RespaTerm::kspace
+                                         : md::RespaTerm::pair);
+    }
+}
+
+TEST(PairLJPME, LaunchRejectsNonfiniteMeshCoordinates) {
+    cpu::Context ctx;
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_x)[0] = f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 0;
+    cpu::PairLJPME pair({{0, 0, 1., 1.}}, 3., .5, {8, 8, 8}, 5,
+                        LJMix::geometric, LJPart::reciprocal);
+    pair.build({ctx, f});
+    for (double value : {std::numeric_limits<double>::quiet_NaN(),
+                         std::numeric_limits<double>::infinity()}) {
+        f.span(kAtom_y)[0] = value;
+        EXPECT_THROW(pair.launch({ctx, f, 0, 0, false, false}),
+                     std::invalid_argument);
+    }
 }

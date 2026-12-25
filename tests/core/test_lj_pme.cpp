@@ -57,7 +57,7 @@ TEST(LJChannels, ResolveRetainsNegativeEigenmodeOfExplicitTable) {
     LJTypeTable table({{0, 0, 1, 1}, {2, 2, 1, 1}, {0, 2, 2, 1}}, 3);
     table.build(3, false);
     LJChannels fields;
-    fields.resolve(table, {0, 2}, {1, 0, 2}, LJMix::arithmetic, true, .5);
+    fields.resolve(table, {1, 0, 2}, LJMix::arithmetic, true, .5);
     ASSERT_EQ(fields.channels, 2);
     ASSERT_EQ(fields.coupling.size(), 4u);
     // The contrast vector (1,-1) has eigenvalue -4.

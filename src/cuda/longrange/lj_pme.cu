@@ -290,24 +290,13 @@ void PairLJPME::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             who + ": require orthorhombic lengths > twice the cutoff");
     auto types = internal::host_types(ctx.frame, who);
-    if (types.empty())
-        throw std::invalid_argument(who + ": empty Frame");
+    const auto counts = longrange::internal::lj_type_counts(table_, types);
     const int nt = table_.n_types();
-    std::vector<int> counts(nt), occupied;
-    for (int t : types) {
-        if (t >= nt || !table_(t, t).cut_lj)
-            throw std::invalid_argument(
-                who + ": supply a diagonal row for each type");
-        ++counts[t];
-    }
-    for (int t = 0; t < nt; ++t)
-        if (counts[t])
-            occupied.push_back(t);
     state_ = std::make_unique<State>();
     auto& s = *state_;
     if (part_ != longrange::LJPart::real) {
         longrange::internal::LJChannels mix;
-        mix.resolve(table_, occupied, counts, mix_, cross_, alpha_);
+        mix.resolve(table_, counts, mix_, cross_, alpha_);
         internal::upload_rows(s.weights, mix.weights);
         internal::upload_rows(s.coupling, mix.coupling);
         auto& m = s.mesh;

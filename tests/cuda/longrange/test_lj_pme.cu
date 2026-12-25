@@ -8,6 +8,16 @@
 #include <gtest/gtest.h>
 
 namespace ATV {
+TEST(PairLJPME, RespaTermMatchesCpuForEachSplit) {
+    using namespace longrange;
+    for (auto part : {LJPart::real, LJPart::full, LJPart::reciprocal}) {
+        const std::vector<LJTypeCoeff> rows = {{0, 0, 1., 1.}};
+        cpu::PairLJPME host(rows, 3., .5, {8, 8, 8}, 5, LJMix::geometric, part);
+        cuda::PairLJPME gpu(rows, 3., .5, {8, 8, 8}, 5, LJMix::geometric, part);
+        EXPECT_EQ(gpu.respa_term(), host.respa_term());
+    }
+}
+
 TEST(PairLJPME, LaunchMatchesCpuWithExcludedAndScaledPairs) {
     using namespace longrange;
     const std::vector<LJTypeCoeff> rows = {

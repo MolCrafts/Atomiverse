@@ -1,14 +1,13 @@
 #pragma once
 #include "atomiverse/core/lj_pme.h"
-#include "atomiverse/cpu/component/neighbor_protocol.h"
-#include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/component/pair_evaluator.h"
 #include <array>
 #include <memory>
 
 namespace ATV::cpu {
 /// @brief Periodic 12-6 LJ with PPPM dispersion on one orthorhombic cell.
 /// Fixed particle types and topology. The cell may change between force calls.
-class PairLJPME final : public Potential, public NeighborConsumer {
+class PairLJPME final : public PairPotential {
   public:
     /// @brief Resolve typed LJ interactions and select the contribution to publish.
     /// @param rows Diagonal and optional explicit cross rows in run units.
@@ -26,21 +25,20 @@ class PairLJPME final : public Potential, public NeighborConsumer {
               std::array<double, 3> special = {1, 1, 1});
     PairLJPME(PairLJPME&&) noexcept;
     ~PairLJPME() override;
-    std::string name() const override { return "lj/pme"; }
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return longrange::internal::lj_respa_term(part_);
     }
-    AccReal neighbor_cutoff() const override { return table_.cutoff(); }
+    std::string name() const override { return "lj/pme"; }
     std::span<const GhostField> declare_ghosts() const override {
         static constexpr std::array fields = {
             GhostField::read_stable(kAtom_type, "PairLJPME")};
         return fields;
     }
     void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
     void destroy(const DestroyContext&) override;
 
   private:
+    void compute(const LaunchContext&) override;
     struct State;
     LJTypeTable table_;
     double alpha_;

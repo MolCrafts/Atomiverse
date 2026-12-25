@@ -6,8 +6,10 @@
 #pragma once
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/pppm_ik.h"
+#include "atomiverse/core/respa.h"
 
 #include <array>
+#include <span>
 
 namespace ATV::longrange {
 /// @brief Mixing for diagonal LJ rows. Explicit cross rows take precedence.
@@ -16,6 +18,25 @@ enum class LJMix { geometric, arithmetic };
 enum class LJPart { full, real, reciprocal };
 
 namespace internal {
+inline md::RespaTerm lj_respa_term(LJPart part) {
+    return part == LJPart::reciprocal ? md::RespaTerm::kspace
+                                      : md::RespaTerm::pair;
+}
+
+inline std::vector<int> lj_type_counts(const LJTypeTable& table,
+                                       std::span<const int> types) {
+    if (types.empty())
+        throw std::invalid_argument("PairLJPME: empty Frame");
+    std::vector<int> counts(table.n_types());
+    for (int t : types) {
+        if (t < 0 || t >= table.n_types() || !table(t, t).cut_lj)
+            throw std::invalid_argument(
+                "PairLJPME: supply a diagonal LJ row for each Frame type");
+        ++counts[t];
+    }
+    return counts;
+}
+
 // Validate both backends against the same split and resolve the real and
 // reciprocal coefficients together. Return whether any cross row was supplied.
 inline bool resolve_lj_table(LJTypeTable& table,
@@ -103,10 +124,13 @@ struct LJChannels {
     std::vector<double> weights, coupling;
     int channels = 0;
     double self = 0, zero = 0;
-    void resolve(const LJTypeTable& table, const std::vector<int>& types,
-                 const std::vector<int>& counts, LJMix mix, bool cross,
-                 double alpha) {
+    void resolve(const LJTypeTable& table, const std::vector<int>& counts,
+                 LJMix mix, bool cross, double alpha) {
         const int nt = table.n_types();
+        std::vector<int> types;
+        for (int t = 0; t < nt; ++t)
+            if (counts[t])
+                types.push_back(t);
         coupling.clear();
         const bool geometric = !cross && mix == longrange::LJMix::geometric;
         const bool binomial = !cross && !geometric && types.size() >= 7;
