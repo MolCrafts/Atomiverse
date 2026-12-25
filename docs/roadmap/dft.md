@@ -488,6 +488,11 @@ Complete-method solves stay outside unit tests: archived cases go to
   work and inactive tangent. The physical point comparison with LibXC
   7.2.2 fails on 38 of 50 inputs, including minority potentials at zero
   occupation and gradient derivatives near density cutoffs.
+  CUDA reproduces both local potentials and all six flux components for
+  the signed point deck under both policies. On the separate periodic H2
+  triplet in the same archive, CPU and CUDA match the CP2K 2026.2 energy
+  and each other’s eight canonical levels with tight screening and residual
+  convergence. The historical empty-beta spectrum remains unverified.
   [Contract and compatibility study](../developer/xc-spin-domain.md).
 - [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
   assembly without re-upload, implement device AO Pulay and cold start, then

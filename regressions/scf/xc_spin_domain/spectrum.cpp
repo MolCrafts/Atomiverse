@@ -18,6 +18,8 @@ std::array<double, 9> measure(const char* backend, int trial) {
     frame.set_nlocal(2);
     Method method{fixture::kinds(), fixture::cutoff_ry, cpu::xc::XCType::PBE};
     fixture::configure(method, 0);
+    method.residual_tol = 1e-10;
+    method.eps_default = 1e-14;
     method.build(frame);
     const auto start = std::chrono::steady_clock::now();
     const auto& r = method.run(frame);
@@ -41,7 +43,7 @@ std::array<double, 9> measure(const char* backend, int trial) {
 
 int main() {
     // CP2K 2026.2 total energy. Virtual levels are CPU compatibility checks.
-    constexpr double energy = -0.857086624153417;
+    constexpr double energy = -0.857086624204301;
     bool passed = true;
     for (int trial = 0; trial <= 2; ++trial) {
         const auto host = measure<cpu::gpw::GpwDft>("cpu", trial);
