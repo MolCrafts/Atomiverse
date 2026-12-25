@@ -93,7 +93,7 @@ __global__ void discover(Tiles t, Work w) {
                 if constexpr (fill) {
                     const auto q = w.offset[s] + count;
                     const auto& legs = w.legs;
-                    if (q >= legs.capacity) {
+                    if (count >= w.count[s] || q >= legs.capacity) {
                         atomicOr(w.error, 1);
                         return;
                     }
@@ -149,6 +149,8 @@ __global__ void discover(Tiles t, Work w) {
     }
     if constexpr (!fill)
         w.count[s] = count;
+    else if (count != w.count[s])
+        atomicOr(w.error, 1);
 }
 
 __device__ void deposit(Frame::Atoms atoms, ForceFault* fault, int row,

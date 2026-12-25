@@ -33,6 +33,9 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows) {
             h(0, 1) = .41;
             h(0, 2) = .22;
             h(1, 2) = .31;
+            // Compare forces at identical stored positions. In the dense GaN
+            // cell, coordinate rounding changes nearly cancelling leg forces.
+            using Position = ATV::cuda::pos_t;
             for (auto* f : {&left, &right}) {
                 f->box = cpu::Box(h);
                 for (int i = 0; i < n; ++i) {
@@ -41,12 +44,12 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows) {
                     f->span(kAtom_tag)[i] = n - i;
                     f->span(kAtom_atomic_number)[i] =
                         gan ? (i % 3 ? 31 : 7) : 14;
-                    f->span(kAtom_x)[i] =
-                        gan ? .8 + 1.1 * (i % 4) + .003 * i : .7 + 1.5 * i;
-                    f->span(kAtom_y)[i] =
-                        gan ? .6 + 1.1 * (i / 4 % 4) + .005 * i : .6 + 1.3 * i;
-                    f->span(kAtom_z)[i] =
-                        gan ? .4 + 1.4 * (i / 16) + .007 * i : .5 + 1.6 * i;
+                    f->span(kAtom_x)[i] = Position(
+                        gan ? .8 + 1.1 * (i % 4) + .003 * i : .7 + 1.5 * i);
+                    f->span(kAtom_y)[i] = Position(
+                        gan ? .6 + 1.1 * (i / 4 % 4) + .005 * i : .6 + 1.3 * i);
+                    f->span(kAtom_z)[i] = Position(
+                        gan ? .4 + 1.4 * (i / 16) + .007 * i : .5 + 1.6 * i);
                 }
             }
             a.run(left);
