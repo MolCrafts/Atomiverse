@@ -201,10 +201,14 @@ __device__ void clear_kinetic(double* ke) {
 // ── Fused launches: one single-thread kernel between grid passes ──────────
 
 /// initial_integrate P1-P2: barostat and atom chains at the ramped target.
-__global__ void initial_chains(NptHistory* history, NptParameters p,
+__global__ void initial_chains(NptHistory* history, NptParameters p, double* ke,
                                const long long* step_ptr, long long step) {
     if (state_frozen(p.fault))
         return;
+    if (p.thermostat) {
+        history->kinetic = 0.5 * p.mvv2e * ke[0];
+        clear_kinetic(ke);
+    }
     atom_chain(*history, p, current_step(step_ptr, step), true);
 }
 
@@ -541,8 +545,7 @@ void NoseHooverNH::before_launch(const LaunchContext& ctx) {
             nfirst_, nlast_);
 }
 
-// Five launches per stage (two single-thread scalar kernels between three
-// grid passes), every one reading the step from the device: capturable.
+// The ramp reads the device step during graph replay.
 void NoseHooverNH::launch(const LaunchContext& ctx) {
     auto& s = *state_;
     auto& f = ctx.frame;
@@ -568,11 +571,16 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
     const double level_dt = respa ? respa->step(level, dt_) : dt_;
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
         if (outermost) {
-            initial_chains<<<1, 1, 0, stream>>>(history, p, step_ptr,
+            // SHAKE may have changed velocities since the final chain half.
+            // Measure before P2, then reuse the buffer for the P3 tensor.
+            if (thermostat_)
+                scale_reduce<false, true><<<blocks, kDefaultBlock, 0, stream>>>(
+                    a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
+            initial_chains<<<1, 1, 0, stream>>>(history, p, ke, step_ptr,
                                                 step); // P1-2
             if (!barostat_) {
                 // fix nvt: P2 scales the velocities; no pressure, so no
-                // kinetic reduction and no P3-4.
+                // pressure tensor reduction and no P3-4.
                 scale_reduce<true, false><<<blocks, kDefaultBlock, 0, stream>>>(
                     a.vx, a.vy, a.vz, a.mass, history, ke, n, f.force_fault);
                 scale_kick<false><<<blocks, kDefaultBlock, 0, stream>>>(

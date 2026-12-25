@@ -66,3 +66,11 @@ can apply an extra momentum impulse without an extra virial tally.
 Nosé–Hoover scaling still follows that check. Once the impulse changes
 the physical state, subsequent trajectory differences from LAMMPS are
 diagnostics. The acceptance criterion is the peak constrained-length error.
+
+The CPU atom chain reads kinetic energy from the velocities after the
+pre-drift impulse. On CUDA, the outer thermostat step reduces the same
+sum of mass times squared speed with the existing CUB block reduction.
+The initial chain kernel multiplies by half the kinetic unit conversion
+and clears the four reduction slots before NPT accumulates the scaled
+pressure tensor. This costs one linear pass over the atoms and keeps the
+chain state and scratch on device. NPH has no atom chain.

@@ -8,12 +8,16 @@
 #include <stdexcept>
 
 #include "atomiverse/core/dynamics_math.h"
+#include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/dynamics/fix_shake.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/dynamics/noise_helpers.h"
 #include "cuda/precision_helpers.h"
 
 TEST(NoseHooverNH, ConstructorStoresNameAndTargetTemperature) {
@@ -206,4 +210,54 @@ TEST(NoseHooverNH,
     ATV::cuda::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
     EXPECT_TRUE(npt.barostat());
     EXPECT_TRUE(npt.requires_system_stress());
+}
+
+TEST(NoseHooverNH, LaunchUsesKineticEnergyAfterShakeImpulse) {
+    using namespace ATV;
+    constexpr double dt = 0.1;
+    auto host = moving_pair(1);
+    // SHAKE removes the relative y motion, leaving a unit COM speed.
+    host.span(kAtom_vx)[0] = host.span(kAtom_vx)[1] = 1;
+    host.meta.get(kKinetic) = 2;
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, 2);
+    host.add_bond(0, 1, 0);
+    atv_test::dynamics::StreamDeviceInput input(host);
+    cpu::Context ctx;
+    ctx.units = input.context.units = units::from_style("lj");
+    ctx.md.n_dof_global = input.context.md.n_dof_global =
+        md::degrees_of_freedom(2, 1);
+    const ATV::cuda::geom_t cell[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    input.context.host_box.assign_cell(cell);
+    const auto phase = slot_of(md::Phase::initial_integrate);
+    cpu::md::NoseHooverNH reference{1, 1, 0, 0, dt};
+    cpu::md::FixShake repair(dt);
+    repair.constrain_bond(0, 1);
+    repair.build({ctx, host});
+    reference.build({ctx, host});
+    repair.launch({ctx, host, phase, 1});
+    reference.launch({ctx, host, phase, 1});
+
+    auto& device = input.frame;
+    auto& runtime = input.context;
+    ATV::cuda::md::NoseHooverNH nh{1, 1, 0, 0, dt};
+    ATV::cuda::md::FixShake shake(dt);
+    shake.constrain_bond(0, 1);
+    shake.build({runtime, device});
+    nh.build({runtime, device});
+    nh.initialize_forces(
+        {runtime, device, slot_of(md::Phase::end_of_step), 0, true});
+    shake.launch({runtime, device, phase, 1});
+    nh.launch({runtime, device, phase, 1});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    cpu::Frame actual(2);
+    ATV::cuda::to_cpu(device, actual);
+    nh.destroy({runtime, device});
+    shake.destroy({runtime, device});
+    const double tol = atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 32);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(host.span(kAtom_vx)[i], 1, 1e-12);
+        for (auto key : {kAtom_vx, kAtom_vy, kAtom_x, kAtom_y})
+            EXPECT_NEAR(actual.span(key)[i], host.span(key)[i], tol);
+    }
 }
