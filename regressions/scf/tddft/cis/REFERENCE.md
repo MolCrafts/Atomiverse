@@ -72,9 +72,9 @@ must still pass and both triplet spectra must fail despite zero moments.
 
 Enable CUDA and HF with the same CMake include above. Build both
 `verify_cis` and `verify_cis_cuda`. The CPU client tightens the RHF orbital
-residual to 1e-11 because the default square root of the energy threshold
-leaves errors in the virtual orbital gaps. Both clients retain the 1e-12 Ha
-energy threshold. The CUDA client disables nuclear gradients. In the
+residual to 1e-13. At 1e-11 the DIIS orbital gaps still affect the weak
+methane transitions. The CPU energy threshold and CUDA density residual
+threshold are both 1e-12. The CUDA client disables nuclear gradients. In the
 single precision build both clients round the input coordinates to the
 device Frame's FP32 storage before RHF. Electronic arithmetic remains FP64
 and the comparisons use the original PySCF pins and limits.
@@ -85,9 +85,16 @@ and the comparisons use the original PySCF pins and limits.
 ```
 
 This checks each client against PySCF and compares the two at 1e-9 relative
-for RHF and excitation energies, with the same group and dipole limits above.
-The clients time each public TDA call separately from RHF and print seconds
-on stderr. For a negative control, include the direct slab for triplets
+for RHF and excitation energies. For groups with PySCF dipole matrix
+Frobenius norm ≥ 1e-10 a.u., the same relative limit applies to the
+Frobenius errors of aligned moments and MᵀM (each divided by the CPU
+matrix norm) and the summed strength. Below that floor only the absolute
+limits apply to singlet properties. Triplets remain exactly dark.
+Run `python regressions/scf/tddft/cis/controls.py` to check rotation
+invariance and rejection of a weak strength perturbation.
+
+Both clients reject −1, 0 and m+1 roots with `std::invalid_argument`, then
+reuse the same solver for one root, all m roots and the comparison prefix. For a negative control, include the direct slab for triplets
 in both the transform and scatter. Only the triplet spectra should fail.
 
 The CUDA method retains the converged device C, orbital energies, AO ERIs

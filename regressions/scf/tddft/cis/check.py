@@ -52,6 +52,7 @@ def check(geom, channel, rows, cpu=None):
             raise ValueError("Incorrect formaldehyde transition assignment")
 
     moments = np.array(pin["transition_dipole_au"])
+    oracle_moments = moments
     osc = np.array(pin["oscillator_strength"])
     if cpu is not None:
         np.testing.assert_allclose(rows[:, :2], cpu[:, :2], rtol=1e-9, atol=0)
@@ -59,6 +60,7 @@ def check(geom, channel, rows, cpu=None):
         osc = cpu[:, 2]
     boundaries = np.flatnonzero(np.diff(ref[:k]) > 1e-6) + 1
     errors = []
+    relative = [(0.0, 0.0, 0.0)]  # No bright groups in a triplet spectrum.
     for group in np.split(np.arange(k), boundaries):
         got, want = mu[group], moments[group]
         # The orthogonal Procrustes transform is a single sign for one root.
@@ -70,9 +72,28 @@ def check(geom, channel, rows, cpu=None):
         np.testing.assert_allclose(
             strength[group].sum(), osc[group].sum(), atol=1e-3, rtol=0
         )
+        if np.linalg.norm(oracle_moments[group]) >= 1e-10:
+            gram = want.T @ want
+            if np.linalg.norm(gram) == 0 or osc[group].sum() == 0:
+                raise ValueError("Missing bright reference transition")
+            relative.append(
+                (
+                    np.linalg.norm(aligned - want) / np.linalg.norm(want),
+                    np.linalg.norm(got.T @ got - gram) / np.linalg.norm(gram),
+                    abs(strength[group].sum() / osc[group].sum() - 1),
+                )
+            )
         errors.append(
             (np.max(abs(aligned - want)), abs(strength[group].sum() - osc[group].sum()))
         )
+    baseline = (
+        cpu[:, :2]
+        if cpu is not None
+        else np.column_stack((np.full(k, pin["e_tot_ha"]), ref[:k]))
+    )
+    maxima = np.r_[
+        np.max(abs(rows[:, :2] / baseline - 1), axis=0), np.max(relative, axis=0)
+    ]
     print(
         geom,
         channel,
@@ -83,12 +104,16 @@ def check(geom, channel, rows, cpu=None):
         *map(
             float,
             [
-                max(abs(hf - (cpu[:, 0] if cpu is not None else pin["e_tot_ha"]))),
-                max(abs(energy - (cpu[:, 1] if cpu is not None else ref[:k]))),
+                max(abs(hf - baseline[:, 0])),
+                max(abs(energy - baseline[:, 1])),
                 *np.max(errors, axis=0),
             ],
         ),
+        "max relative (Ha, eV, aligned, Gram, group f)",
+        *map(float, maxima),
     )
+    if cpu is not None:
+        np.testing.assert_allclose(maxima, 0, atol=1e-9, rtol=0)
 
 
 def read_cases(stream):

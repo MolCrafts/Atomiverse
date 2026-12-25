@@ -1,4 +1,4 @@
-#include <chrono>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
@@ -48,7 +48,7 @@ int main() {
         rhf.with_gradient(false);
 #else
         // The default sqrt(tol) residual leaves virtual gaps underconverged.
-        rhf.conv_tol_grad = 1e-11;
+        rhf.conv_tol_grad = 1e-13;
 #endif
         rhf.run(frame);
         if (!rhf.converged())
@@ -56,17 +56,28 @@ int main() {
         const int k = methane ? 20 : 5;
         for (auto ch :
              {ExcitationChannel::singlet, ExcitationChannel::triplet}) {
-            const auto start = std::chrono::steady_clock::now();
-            const auto result = backend::TDA<backend::RHF>{rhf}.run(k, ch);
-            const std::chrono::duration<double> time =
-                std::chrono::steady_clock::now() - start;
-            std::cerr << "TDA " << (methane ? "ch4" : "ch2o-tda") << ' '
-                      << (ch == ExcitationChannel::singlet ? "singlet"
-                                                           : "triplet")
-                      << ' ' << time.count() << '\n';
+            const backend::TDA<backend::RHF> solver{rhf};
+            const int m = methane ? 20 : 208;
+            for (int invalid : {-1, 0, m + 1}) {
+                try {
+                    solver.run(invalid, ch);
+                } catch (const std::invalid_argument&) {
+                    continue;
+                }
+                throw std::runtime_error("Invalid root count accepted");
+            }
+            const auto first = solver.run(1, ch);
+            const auto full = solver.run(m, ch);
+            const auto result = solver.run(k, ch);
+            if (first.energy_ev.size() != 1 || full.energy_ev.size() != m
+                || result.energy_ev.size() != k
+                || std::abs(first.energy_ev[0] - result.energy_ev[0]) > 1e-9)
+                throw std::runtime_error("Inconsistent boundary request");
+            for (int i = 0; i < k; ++i)
+                if (std::abs(full.energy_ev[i] - result.energy_ev[i]) > 1e-9)
+                    throw std::runtime_error("Inconsistent prefix");
             const auto& mu = result.transition_dipole_au;
             if (!result.tda || result.alda || result.channel != ch
-                || result.energy_ev.size() != k
                 || result.oscillator_strength.size() != k || mu.shape()[0] != k
                 || mu.shape()[1] != 3)
                 throw std::runtime_error("Invalid CIS result");
