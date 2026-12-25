@@ -251,3 +251,21 @@ tails and costs O(N³) for each of P and W. For symmetric P and S,
 one reduction per shell over corresponding columns computes
 Σᵢ∈shell Σⱼ Pⱼᵢ Sⱼᵢ − n₀ in O(N²) total work. These fixed-input
 units do not establish a device SCC energy or force result.
+
+### Device SCC contractions at fixed density
+
+The shell potential for input excess q is Vᵢ = (γq)ᵢ + Γₐ Qₐ²,
+where Qₐ sums the two shell excesses of atom a in the H/C/N/O tables.
+For AO indices μ and ν on shells i and j the Hamiltonian is
+Hμν = H₀μν + Sμν (Vᵢ + Vⱼ)/2. Retain that potential for derivatives.
+Evaluate the electronic energy with the **output** excess and density,
+using Tr(PH₀) + qᵀγq/2 + Σₐ Γₐ Qₐ³/3. Report charges −Qₐ and subtract
+kBT times the dimensionless entropy for the electronic free energy.
+Repulsion and dispersion are separate geometry terms.
+
+One block reduces each γ row. For energy, the same reduction includes
+one AO column of P and H₀, with additional blocks for the remaining
+columns. Only the first shell contributes the atomic cubic energy.
+A final reduction sums the partial energies. For N orbitals and M shells
+this takes O(N² + M²) work and O(N) scratch. Fixed-density comparisons
+exercise these contractions independently of device convergence or forces.

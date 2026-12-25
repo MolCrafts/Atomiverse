@@ -664,6 +664,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/nddo_forces.cu
             src/cuda/semiempirical/nddo_two_electron.cu
             src/cuda/semiempirical/gfn1_filling.cu
+            src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/am1_solver.cu
             src/cuda/semiempirical/rm1_solver.cu
