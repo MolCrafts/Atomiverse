@@ -65,7 +65,9 @@ struct ShellList {
     ///        when non-empty, else `atoms[a].Z` (manual AtomList builders).
     /// @param atoms Atom list (Bohr positions + Z / basis_z).
     /// @param basis Orbital basis identifier.
-    ShellList(const AtomList& atoms, BasisSet basis);
+    /// @param normalize_sto3g Use unit-norm STO-3G contractions.
+    ShellList(const AtomList& atoms, BasisSet basis,
+              bool normalize_sto3g = false);
 
     /// @brief Auxiliary (density-fitting) shell list — same table→shell
     ///        conversion as the orbital path, but allows l up to kMaxL

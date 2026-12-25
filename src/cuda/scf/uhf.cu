@@ -23,6 +23,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -89,7 +90,8 @@ make_device_solver(const int* h_Z, int natm, int n_alpha, int n_beta,
     std::vector<int> atom_of(static_cast<std::size_t>(n_shells));
     int s = 0;
     for (int a = 0; a < natm; ++a) {
-        const auto& shells = cpu::scf::basis_data::sp_sto3g_shells(h_Z[a]);
+        const auto& shells =
+            cpu::scf::internal::normalized_sto3g().at(h_Z[a]).shells;
         for (const auto& sh : shells) {
             L_mol[static_cast<std::size_t>(s)] = sh.l;
             atom_of[static_cast<std::size_t>(s)] = a;

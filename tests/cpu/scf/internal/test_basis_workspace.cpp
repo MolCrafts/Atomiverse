@@ -84,6 +84,14 @@ TEST(AtomList, ConstructorRejectsOutOfRangeGhostIndex) {
 
 // ── ShellList ─────────────────────────────────────────────────────────
 
+TEST(ShellList, ConstructorNormalizesSto3gContractions) {
+    for (int z = 1; z <= 8; ++z) {
+        const ShellList basis{AtomList{one_atom(z), 0}, BasisSet::STO3G, true};
+        for (const auto& shell : basis.shells)
+            EXPECT_NEAR(cpu::scf::native::overlap(shell, shell), 1., 1e-14);
+    }
+}
+
 TEST(ShellList, ConstructorCountsCartesianAosOfOrbitalBasis) {
     // Cl: 6-31+G* → 23 Cartesian AOs; aug-cc-pVDZ → 29 Cartesian shells
     // (spherical collapse to 27 happens downstream in internal::IntegralWorkspace).
