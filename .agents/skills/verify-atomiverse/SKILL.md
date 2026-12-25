@@ -19,7 +19,8 @@ Build only the client and its dependencies. CMake includes the extra target for
 this build alone. A successful launch leaves an executable and prints the evidence
 directory. Inspect its build.log on failure. Each shell gets private build
 and evidence directories, so simultaneous runs can share the source tree.
-Keep the same Bash shell through Cleanup.
+Keep the same Bash shell through Cleanup. Only testbox sees the private
+build under /tmp. Use the slot array for every command that accesses it.
 
 ```bash
 set -euo pipefail
@@ -29,16 +30,16 @@ test -x "$S/check.py"
 mkdir -p ../.tack-autodev-evidence/atomiverse-capability/verifier
 E=$(mktemp -d ../.tack-autodev-evidence/atomiverse-capability/verifier/run.XXXXXXXX)
 E=$(realpath "$E")
-B=$R/autodev-capability/build/verify-${E##*.}-cpu
+slot=(tack autodev slot --cluster testbox --cpus 32 --memory-gib 64 --)
+B=/tmp/autodev-atv/verify-${E##*.}-cpu
 git rev-parse HEAD > "$E/commit"
-export JOBS=16 ATV_TEST_TIMEOUT=10 CARGO_HOME_OVERRIDE="$B/cargo"
-mkdir -p "${B%/*}"
-mkdir "$B"
+export ATV_TEST_TIMEOUT=10 CARGO_HOME_OVERRIDE="$B/cargo-home"
+"${slot[@]}" bash -ec 'mkdir -p "${1%/*}" && mkdir "$1"' _ "$B"
 echo "$E"
-tack autodev slot --slots 4 -- "$R/atv-deps/build.sh" "$PWD" "$B" verify_pairs "" -DATV_BUILD_CUDA=OFF \
+"${slot[@]}" "$R/atv-deps/build.sh" "$PWD" "$B" verify_pairs "" -DATV_BUILD_CUDA=OFF \
   -DATV_BUILD_{MD,MC,PATH,VIB,MINIMIZER,SEMIEMPIRICAL,ANALYSIS,IO}=OFF \
   -DCMAKE_PROJECT_Atomiverse_INCLUDE="$S/pairs.cmake" > "$E/build.log" 2>&1
-test -x "$B/verify_pairs"
+"${slot[@]}" test -x "$B/verify_pairs"
 ```
 
 ## Doctor
@@ -46,10 +47,10 @@ test -x "$B/verify_pairs"
 Check dynamic dependencies and FP64 storage and arithmetic before running.
 
 ```bash
-ldd "$B/verify_pairs" | tee "$E/doctor.log"
+"${slot[@]}" ldd "$B/verify_pairs" | tee "$E/doctor.log"
 ! grep -q 'not found' "$E/doctor.log" || exit 1
-grep -Fx 'ATV_REAL_STORAGE:STRING=double' "$B/CMakeCache.txt"
-grep -Fx 'ATV_REAL_WORK:STRING=double' "$B/CMakeCache.txt"
+"${slot[@]}" grep -Fx 'ATV_REAL_STORAGE:STRING=double' "$B/CMakeCache.txt"
+"${slot[@]}" grep -Fx 'ATV_REAL_WORK:STRING=double' "$B/CMakeCache.txt"
 ```
 
 ## Drive
@@ -58,7 +59,7 @@ Generate the external reference once. The script checks LAMMPS 20250722
 and reads both `in.dimer` and `in.fene` under `tools/lammps_oracle/inputs/radial/`.
 
 ```bash
-tack autodev slot --slots 4 -- env LD_LIBRARY_PATH="$R/oracles/lammps"/lib \
+"${slot[@]}" env LD_LIBRARY_PATH="$R/oracles/lammps"/lib \
   "$R/oracles/lammps"/bin/python tools/lammps_oracle/pin_radial.py > "$E/lammps.jsonl"
 ```
 
@@ -68,7 +69,7 @@ commands in the same shell if needed.
 
 ```bash
 style=wca
-tack autodev slot --slots 4 -- env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" "$style" > "$E/$style.json"
+"${slot[@]}" env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" "$style" > "$E/$style.json"
 "$S/check.py" "$style" "$E/lammps.jsonl" "$E/$style.json" | tee "$E/$style-errors.json"
 ```
 
@@ -166,7 +167,7 @@ Check that a mismatched dimer fails. This exercises the checker without
 editing the engine. It does not replace a mutation test for a product change.
 
 ```bash
-tack autodev slot --slots 4 -- env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" morse > "$E/control.json"
+"${slot[@]}" env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" morse > "$E/control.json"
 if "$S/check.py" wca "$E/lammps.jsonl" "$E/control.json" > "$E/control.log" 2>&1
 then
   exit 1
@@ -185,9 +186,8 @@ Remove only the private build created by the successful mkdir in Launch.
 The client exits on its own.
 
 ```bash
-test "$B" = "$R/autodev-capability/build/verify-${E##*.}-cpu"
-find "$B" -depth -delete
-test ! -e "$B"
+test "$B" = "/tmp/autodev-atv/verify-${E##*.}-cpu"
+"${slot[@]}" bash -ec 'find "$1" -depth -delete && test ! -e "$1"' _ "$B"
 test -s "$E/wca-errors.json"
 test -s "$E/lammps.jsonl"
 ```
