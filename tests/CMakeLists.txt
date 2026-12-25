@@ -878,6 +878,7 @@ atv_unit_test(cuda/neighbor/test_sort_and_cluster.cu REQUIRES HIP NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_nlist_impl.cu REQUIRES NEIGHBOR)
 
 # ── cuda/observe ──────────────────────────────────────────────────────
+atv_unit_test(cuda/observe/test_hirshfeld.cu REQUIRES HF)
 atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────

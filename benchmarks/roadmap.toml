@@ -596,8 +596,8 @@ label = "Hirshfeld charges with Gaussian proatoms"
 scope = "Public C++ molecular density grid partition with user-supplied Gaussian exponents by atomic number."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu benchmark."
+cuda = "implemented"
+reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda benchmarks."
 
 [[capabilities]]
 id = "multiscale.gb-obc2"

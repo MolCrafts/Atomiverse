@@ -852,6 +852,7 @@ if(ATV_BUILD_HF)
     )
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
+            src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu

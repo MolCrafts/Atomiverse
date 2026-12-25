@@ -9,6 +9,7 @@ namespace ATV::cpu::internal {
 struct HirshfeldGrid {
     struct Atom {
         double x, y, z, beta, log_norm;
+        int nuclear_charge;
     };
     std::vector<Atom> atoms;
     std::array<double, 3> origin, step;

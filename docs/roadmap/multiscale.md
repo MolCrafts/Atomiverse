@@ -14,7 +14,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Löwdin | ✓ | ○ | |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
-| Hirshfeld (Gaussian proatoms) | ✓ | ○ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. |
+| Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. |
 | NPA / RESP / Gasteiger | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 

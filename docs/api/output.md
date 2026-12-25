@@ -25,4 +25,6 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::hirshfeld_charge
 
+::: ATV::cuda::hirshfeld_charge
+
 ::: ATV::cpu::DensityGrid

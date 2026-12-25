@@ -3,6 +3,9 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/hirshfeld.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/observe/hirshfeld.cuh"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -30,6 +33,24 @@ int main() {
     constexpr double beta[] = {0, 1, 2};
     constexpr double b = units::kBohrInAngstrom;
     bool ok = true;
+    auto partition = [&](const cpu::Frame& frame,
+                         const cpu::DensityGrid& grid) {
+        const auto ref = cpu::hirshfeld_charge(frame, grid, beta);
+#ifdef ATV_HAS_CUDA
+        const auto q = ATV::cuda::hirshfeld_charge(frame, grid, beta);
+        for (int i = 0; i < frame.nlocal(); ++i) {
+            const double pop = frame.span(kAtom_atomic_number)[i] - ref[i];
+            if (!(std::abs(q.at(i) - ref[i])
+                  <= (pop == 0 ? 1e-12 : 1e-9 * std::abs(pop)))) {
+                std::cerr << "CUDA population mismatch\n";
+                ok = false;
+            }
+        }
+        return q;
+#else
+        return ref;
+#endif
+    };
     std::cout << std::setprecision(16);
     for (const auto& c : cases) {
         const double finest = c.external ? .0625 : .125;
@@ -80,7 +101,7 @@ int main() {
             const double electrons =
                 std::accumulate(grid.rho.begin(), grid.rho.end(), 0.L) * h * h
                 * h;
-            const auto q = cpu::hirshfeld_charge(frame, grid, beta);
+            const auto q = partition(frame, grid);
             const double total = std::accumulate(q.begin(), q.end(), 0.);
             const double nuclei = c.first + c.second;
             double change = 0;
@@ -115,7 +136,7 @@ int main() {
                 auto x = reversed.span(kAtom_x);
                 std::swap(numbers[0], numbers[1]);
                 std::swap(x[0], x[1]);
-                const auto rev = cpu::hirshfeld_charge(reversed, grid, beta);
+                const auto rev = partition(reversed, grid);
                 for (int i = 0; i < 2; ++i) {
                     const double pop =
                         frame.span(kAtom_atomic_number)[i] - q[i];

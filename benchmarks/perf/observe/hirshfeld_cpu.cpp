@@ -3,6 +3,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/hirshfeld.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/observe/hirshfeld.cuh"
+#endif
+
 #include <cmath>
 #include <numbers>
 #include <numeric>
@@ -13,11 +17,7 @@ using namespace atv_perf;
 
 // Independent eight-water clusters at 30 A^3 per water. Reuse the sampled
 // input, measuring the complete public partition including preparation.
-ATV_PERF_CASE(s, {"observe.hirshfeld-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Gaussian stockholder charges on independent water clusters",
-                  {"cluster", "ensemble"}}) {
+void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& partition) {
     const int count = s.size(s.variant() == "ensemble" ? 2083 : 1);
     if (count < 1)
         throw UsageError("--size must be positive (number of clusters)");
@@ -59,7 +59,7 @@ ATV_PERF_CASE(s, {"observe.hirshfeld-cpu",
     std::vector<double> q;
     auto run = [&] {
         for (int i = 0; i < count; ++i)
-            q = cpu::hirshfeld_charge(frame, grid, beta);
+            q = partition(frame, grid, beta);
     };
     s.warmup(run);
     s.measure(count, "cluster", run);
@@ -73,4 +73,20 @@ ATV_PERF_CASE(s, {"observe.hirshfeld-cpu",
         std::abs(std::accumulate(q.begin(), q.end(), 0.) + electrons - 80),
         1e-9, "e", "Eight waters minus the sampled electron count");
 }
+ATV_PERF_CASE(s, {"observe.hirshfeld-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Gaussian stockholder charges on independent water clusters",
+                  {"cluster", "ensemble"}}) {
+    ensemble(s, cpu::hirshfeld_charge);
+}
+#ifdef ATV_HAS_CUDA
+ATV_PERF_CASE(s, {"observe.hirshfeld-cuda",
+                  Backend::cuda,
+                  Scope::warm_e2e,
+                  "Gaussian stockholder charges on independent water clusters",
+                  {"cluster", "ensemble"}}) {
+    ensemble(s, ATV::cuda::hirshfeld_charge);
+}
+#endif
 } // namespace

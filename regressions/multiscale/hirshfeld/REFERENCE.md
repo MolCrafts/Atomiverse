@@ -105,3 +105,19 @@ For a negative control, compile a separate copy of the implementation with
 only from the denominator. Link this copy into the unchanged client.
 The mutant exited 1 with both `PySCF charge mismatch` and
 `PySCF conservation failure`. The unmodified implementation exited 0.
+
+## Device replay
+
+With CUDA and HF enabled, the same client compares every grid and permutation
+against the CPU populations and applies the checks above to the charges from
+`ATV::cuda::hirshfeld_charge`. All three storage modes use FP64 here.
+
+For each point, scan shared tiles of atomic log densities. Maintain the
+peak $m$ and sum $s=\sum_A \exp(\log f_A-m)$. When a new peak $m'$ arrives,
+rescale the old sum by $\exp(m-m')$ before adding one. Store the peak and
+$\rho\Delta V/s$ for a bounded batch. A second pass multiplies this factor
+by each shifted exponential and reduces consecutive point tiles per atom.
+A fixed tree sums the partials in stream order across batches, then subtracts
+the population from the nuclear charge. The shift cancels in the ratio.
+For $P$ points and $A$ atoms the work is $O(PA)$, with $O(B+A\lceil B/128\rceil)$
+scratch for at most $B=65536$ points in addition to the input and output.

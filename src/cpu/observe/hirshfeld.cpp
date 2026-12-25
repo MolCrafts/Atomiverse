@@ -75,7 +75,8 @@ internal::HirshfeldGrid::HirshfeldGrid(const Frame& frame, const DensityGrid& g,
         atoms.push_back(
             {pos[0], pos[1], pos[2], beta[Z],
              std::log(Z)
-                 + 1.5 * (std::log(beta[Z]) - std::log(std::numbers::pi))});
+                 + 1.5 * (std::log(beta[Z]) - std::log(std::numbers::pi)),
+             Z});
     }
 }
 
@@ -132,12 +133,11 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g,
         throw std::invalid_argument(
             "hirshfeld: supply finite nonnegative electron density");
     std::vector<double> q(n);
-    const auto species = frame.span(kAtom_atomic_number);
     for (std::size_t a = 0; a < n; ++a) {
         double population = 0;
         for (const auto& local : sums)
             population += local[a];
-        q[a] = grid.charge(species[static_cast<int>(a)] - population);
+        q[a] = grid.charge(atoms[a].nuclear_charge - population);
         if (!std::isfinite(q[a]))
             throw std::overflow_error("hirshfeld: nonfinite charge");
     }
