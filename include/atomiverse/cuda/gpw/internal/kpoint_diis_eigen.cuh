@@ -4,9 +4,9 @@
 /// CUDA twin of host `cpu::gpw::internal::KDiis` + `diagonalize_k` +
 /// closed-shell density used inside `cuda::gpw::GpwDft` multi-k RKS mid-SCF
 /// (`run_cuda_kpoints_rks`). One shared Pulay system
-/// \(B_{ij}=\sum_k w_k \mathrm{Re}\,\mathrm{Tr}((e_i^k)^\dagger e_j^k)\) with
+/// \(B_{ij}=\sum_k |w_k| \mathrm{Re}\,\mathrm{Tr}((e_i^k)^\dagger e_j^k)\) with
 /// residual \(e^k=X^\dagger(HPS-SPH)X\); per-k advance does \(F'=X^\dagger H X\),
-/// `cusolverDnZheevd`, \(C=X C'\), \(P=2\,C_{\mathrm{occ}} C_{\mathrm{occ}}^\dagger\).
+/// `cusolverDnXsyevBatched`, \(C=X C'\), \(P=2\,C_{\mathrm{occ}} C_{\mathrm{occ}}^\dagger\).
 ///
 /// Host matrices are **row-major** `std::complex<double>` matching
 /// `cpu::linalg::CplxMatrix`; device work is **column-major** cuBLAS layout.
@@ -86,7 +86,7 @@ class KpointDiisEigenDevice {
     /// Call after `ingest_H_k_device_rm` for every k (or after host
     /// `residual` which also fills `d_H_`). No host H traffic.
     ///
-    /// @return max |e_ij^k| over all k and elements [Hartree].
+    /// @return Device maximum over active ranks [Ha], valid until advance().
     const double* residual_from_device();
 
     /// @brief DIIS extrapolate + eigen + rebuild density for every k.

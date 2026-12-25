@@ -7,8 +7,9 @@
 ///
 /// Work stays on device: commutator residual
 /// `e = Xᵀ (H P S − S P H) X`, history of (H, e), extrapolated H, F′ = Xᵀ H X
-/// (optional Saunders–Hillier level shift), `dsyevd`, C = X C′, and
-/// P = factor · C_occ C_occᵀ. The bordered Pulay system is solved on device. Matrices are column-major doubles matching
+/// (optional Saunders–Hillier level shift), `cusolverDnXsyevBatched`, C = X C′, and
+/// P = factor · C_occ C_occᵀ. The bordered Pulay system is solved on device.
+/// Matrices are column-major doubles matching
 /// `cpu::linalg::RealMatrix`.
 ///
 /// One instance is one spin channel: RKS uses a single device with
@@ -146,7 +147,7 @@ class AoDiisEigenDevice {
     ///
     /// CUDA-only payload path: final Γ RKS (`cuda-gpw-device-payload`) and
     /// dual-spin Γ UKS (`cuda-gpw-uks-payload-device`) C/ε from device
-    /// `dsyevd` without host `diagonalize_fock` re-diag. D2D into `d_H_`,
+    /// `cusolverDnXsyevBatched` without host `diagonalize_fock` re-diag. D2D into `d_H_`,
     /// then boundary D2H of eig + C (and densified `d_P_`).
     ///
     /// @param d_H     Device column-major H [Hartree], length n*n.

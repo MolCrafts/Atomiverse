@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 /// @file cuda/gpw/gpw_solver.cu
 /// @brief `cuda::gpw::GpwDft` — Γ and multi-k RKS/UKS DIIS.
 ///
@@ -24,7 +25,7 @@
 ///     reuse the Γ product chain, then phase the cell potentials into H_k;
 ///     **device H residency into DIIS residual** (cuda-gpw-kpoint-h-residency;
 ///     mid-SCF no full \(H_k\) D2H→re-H2D for residual; D2D RM→CM ingest) +
-///     **multi-k mid-SCF Pulay DIIS + cuSOLVER zheevd + density** via
+///     **multi-k mid-SCF Pulay DIIS + batched cuSOLVER + density** via
 ///     `internal::KpointDiisEigenDevice` (cuda-gpw-kpoint-device-diis);
 ///     **Γ RKS mid-SCF H=H0+V on device** (cuda-gpw-device-h-assemble; no
 ///     mid-iter V_AO D2H) + Pulay DIIS + cuSOLVER eigen + density via
@@ -510,8 +511,6 @@ struct DeviceBuf {
     }
 };
 
-// One workspace per solve. Complex contractions accumulate in stream order
-// with the signed quadrature weights, independently of the DIIS Gram metric.
 struct ScfTrace {
     double energy, change, alpha, beta;
 };
@@ -535,7 +534,8 @@ __global__ void assess(ScfControl* state, const Energy* energy, const double* a,
     metrics.energy = ev;
     state->previous = current;
     if (trace)
-        *trace = {current, isnan(previous) ? 0. : delta, *a, b ? *b : 0.};
+        trace[state->trace_count++] = {current, isnan(previous) ? 0. : delta,
+                                       *a, b ? *b : 0.};
 }
 
 __global__ void vote_gate(const ScfControl* state, Verdict* vote) {
@@ -543,6 +543,8 @@ __global__ void vote_gate(const ScfControl* state, Verdict* vote) {
         *vote = state->retain ? Verdict::Converged : Verdict::Continue;
 }
 
+// One workspace per solve. Complex contractions accumulate in stream order
+// with the signed quadrature weights, independently of the DIIS Gram metric.
 class EnergyWorkspace {
     DeviceBuf storage_;
     cudaStream_t stream_;
@@ -764,8 +766,69 @@ CplxMatrix density_from_fixed_k(const CplxMatrix& C, int n_occ,
 
 } // namespace
 
-using GpwStep = std::function<void(int)>;
+using GpwStep = std::function<void()>;
 namespace {
+#ifndef ATV_GPU_HIP
+__global__ void phase_enabled(const ScfControl* state, bool advance,
+                              cudaGraphConditionalHandle handle) {
+    cudaGraphSetConditional(handle, advance ? state->updating()
+                                            : state->status.verdict
+                                                  == Verdict::Continue);
+}
+
+// Capture only the numerical body. The driver retains ownership of phase
+// order, criterion dispatch and the parent stream for nested execution.
+void capture_phase(GraphRing& ring, GpwStep& phase, ScfControl* state,
+                   bool advance, cudaStream_t stream) {
+    ring.build([&](int) {
+        cudaGraph_t graph = nullptr;
+        check_cuda(cudaGraphCreate(&graph, 0), "create GPW graph");
+        bool capturing = false;
+        cudaGraph_t captured = nullptr;
+        try {
+            cudaGraphConditionalHandle handle;
+            check_cuda(cudaGraphConditionalHandleCreate(
+                           &handle, graph, 0, cudaGraphCondAssignDefault),
+                       "create GPW predicate");
+            cudaKernelNodeParams gate{};
+            gate.func = reinterpret_cast<void*>(phase_enabled);
+            gate.gridDim = gate.blockDim = dim3(1);
+            void* args[] = {&state, &advance, &handle};
+            gate.kernelParams = args;
+            cudaGraphNode_t root, branch;
+            check_cuda(cudaGraphAddKernelNode(&root, graph, nullptr, 0, &gate),
+                       "GPW phase gate");
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.handle = handle;
+            params.conditional.type = cudaGraphCondTypeIf;
+            params.conditional.size = 1;
+            check_cuda(
+                cudaGraphAddNode(&branch, graph, &root, nullptr, 1, &params),
+                "GPW conditional phase");
+            check_cuda(cudaStreamBeginCaptureToGraph(
+                           stream, params.conditional.phGraph_out[0], nullptr,
+                           nullptr, 0, cudaStreamCaptureModeThreadLocal),
+                       "capture GPW phase");
+            capturing = true;
+            phase();
+            capturing = false;
+            check_cuda(cudaStreamEndCapture(stream, &captured),
+                       "end GPW capture");
+        } catch (...) {
+            if (capturing)
+                cudaStreamEndCapture(stream, &captured);
+            cudaGraphDestroy(graph);
+            throw;
+        }
+        return graph;
+    });
+    phase = [&ring, stream] {
+        check_cuda(ring.launch(stream), "launch GPW phase");
+    };
+}
+#endif
+
 class GpwStage final : public cuda::Component {
     GpwStep* step_;
     ATV::gpw::Phase phase_;
@@ -777,7 +840,7 @@ class GpwStage final : public cuda::Component {
     std::string name() const override { return name_; }
     void launch(const cuda::LaunchContext& context) override {
         if (context.at(phase_) && *step_)
-            (*step_)(static_cast<int>(context.step));
+            (*step_)();
     }
 };
 class GpwConverged final : public cuda::Criterion {
@@ -1083,6 +1146,13 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
                    "allocate SCF trace");
         loop_->trace = records.as<ScfTrace>();
     }
+#ifndef ATV_GPU_HIP
+    GraphRing ks_graph, advance_graph;
+    if (resident && cap > 0) {
+        capture_phase(ks_graph, loop_->ks_build, device, false, stream);
+        capture_phase(advance_graph, loop_->advance, device, true, stream);
+    }
+#endif
     auto retrieve = [&] {
         check_cuda(cudaMemcpyAsync(&host, device, sizeof(host),
                                    cudaMemcpyDeviceToHost, stream),
@@ -1520,14 +1590,14 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         }
     };
 
-    loop_->ks_build = [&](int iter) {
+    loop_->ks_build = [&]() {
         build_k_energy(false);
         const double* a = kdiis.residual_from_device();
         const double* b = uks ? kdiis_beta.residual_from_device() : nullptr;
         energies.check(loop_->criterion.device, a, b, tol, residual_tol, false,
-                       loop_->trace ? loop_->trace + iter : nullptr);
+                       loop_->trace);
     };
-    loop_->advance = [&](int) {
+    loop_->advance = [&]() {
         kdiis.advance(loop_->criterion.device);
         if (uks)
             kdiis_beta.advance(loop_->criterion.device);
@@ -2078,7 +2148,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     double* d_H_work = h_work_buf.as<double>();
     launch_add_mats(d_T, d_Vpp, d_H0, nb * nb, stream);
 
-    // UKS: host Pa/Pb uploaded each KS build (device DIIS may D2H P).
+    // Fixed-density UKS uses caller-supplied Pa/Pb at the geometry boundary.
     DeviceBuf pa_buf;
     DeviceBuf pb_buf;
     double* d_Pa = nullptr;
@@ -2238,14 +2308,14 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                 "cuda::gpw::GpwDft UKS: diis_depth>0 required for CUDA-only "
                 "mid-path");
 
-        loop_->ks_build = [&](int iter) {
+        loop_->ks_build = [&]() {
             build_uks_energy_device(ao_a.d_P(), ao_b.d_P(), false);
             const double* a = ao_a.residual_device(d_Ha);
             const double* b = ao_b.residual_device(d_Hb);
             energies.check(loop_->criterion.device, a, b, tol, residual_tol,
-                           false, loop_->trace ? loop_->trace + iter : nullptr);
+                           false, loop_->trace);
         };
-        loop_->advance = [&](int) {
+        loop_->advance = [&]() {
             ao_a.advance_paired(ao_b, loop_->criterion.device);
         };
         drive_stages_(ctx, frame, budget);
@@ -2496,14 +2566,13 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             "host P blend (DH). Set diis_depth>0 for CUDA-only mid-path "
             "(default), or use cpu::gpw::GpwDft.");
 
-    loop_->ks_build = [&](int iter) {
+    loop_->ks_build = [&]() {
         build_energy_device(ao_scf.d_P(), false);
         const double* residual = ao_scf.residual_device(d_H_work);
         energies.check(loop_->criterion.device, residual, nullptr, tol,
-                       residual_tol, true,
-                       loop_->trace ? loop_->trace + iter : nullptr);
+                       residual_tol, true, loop_->trace);
     };
-    loop_->advance = [&](int) { ao_scf.advance(loop_->criterion.device); };
+    loop_->advance = [&]() { ao_scf.advance(loop_->criterion.device); };
     drive_stages_(ctx, frame, budget);
     // Final physical KS at accepted P. A force request consumes that device
     // state before any scientific payload is retrieved or any workspace dies.

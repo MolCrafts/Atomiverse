@@ -637,7 +637,10 @@ void Backend::step(BigInt step_idx) {
         sync();
         throw_if_force_fault(frame_);
     }
-    observe_fault_(step_idx);
+    // The SCF loop has no force-fault consumer. Its device verdict owns
+    // termination. Keep the outer driver's asynchronous polling independent.
+    if (plan_->kind != PhaseKind::SCF)
+        observe_fault_(step_idx);
     ++loop_steps_;
     evaluation.accept();
 }

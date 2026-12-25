@@ -125,3 +125,30 @@ its own history with Gram entries Σₖ |wₖ| Re Tr(Rᵢₖ†Rⱼₖ). Only th
 uses absolute weights. Densities and energies retain signed weights.
 A singular system keeps the most recent physical Hamiltonian. Synthetic
 unit checks cover these control decisions independently of SCF step counts.
+
+### CUDA control and replay
+
+Build the periodic participant with GPW and CUDA. Set both
+`ATV_BENCH_PERIODIC` and `ATV_BENCH_PERIODIC_CUDA` to the resulting
+`atv_periodic_dft`. Use the same adapter and system for `atv.cpu` and
+`atv.cuda` wherever the row declares both. Check each against CP2K at
+the gates above. Check FP64 CUDA against CPU separately at relative
+error 1e−9 per component, including the diagonal virial. Zero reference
+components require exact zeros.
+
+The device stores Hamiltonians with stride n² per k-point and residuals
+with stride max(mₖ)², where mₖ is the retained overlap rank. Only the
+first mₖ² residual entries participate. An interleaved real dot product
+computes the real part of the complex inner product. The newest row of
+the circular Gram matrix costs O(d Σₖ mₖ²) for history depth d. Partial
+pivoting solves the unscaled bordered equations Bc − λ1 = 0, 1ᵀc = 1
+in O(d³). Mixing costs O(d Σₖ n²). The eigenproblem uses X†HX and
+reconstructs the occupied projector in the AO basis. Solver information
+is latched before committing the trial.
+
+A conditional graph guards each of the KS and orbital phases. Retaining
+the density suppresses the orbital phase even if a second criterion
+requires another KS build. A terminal verdict suppresses both. The
+criterion reduction takes O(number of registered policies) per submission.
+Trace the interval from the first phase launch through the final
+composition, excluding setup, result retrieval and derivatives.

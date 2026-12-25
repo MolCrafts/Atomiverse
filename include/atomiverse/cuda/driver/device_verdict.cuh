@@ -2,6 +2,7 @@
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/verdict.h"
+#include <limits>
 
 namespace ATV::cuda {
 
@@ -9,12 +10,14 @@ namespace ATV::cuda {
 /// A component can request a stop before criteria are polled. The owner
 /// retains the component reason when reason_index is -1.
 struct DeviceVerdict {
+    /// @brief One registered criterion and its current vote.
     struct Contribution {
         Verdict vote;
         bool required;
     };
 
-    static constexpr int undeclared_convergence = -2147483647;
+    static constexpr int undeclared_convergence =
+        std::numeric_limits<int>::min();
     BigInt completed = 0;
     Verdict verdict = Verdict::Continue;
     int reason_index = -1;

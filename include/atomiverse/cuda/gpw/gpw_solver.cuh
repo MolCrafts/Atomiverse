@@ -13,7 +13,7 @@
 ///     coefficients once per geometry; UKS/MG/multi-k forces and fixed-P stress
 ///   * device mid-SCF — SG: product pack→PBC collocate→KS→integrate→scatter;
 ///     MG: monom multi-level pack→`KsMultiGridChainDevice`→scatter (host collint
-///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`); UKS: dual pack + `run_uks`;
+///     only for final Γ retrieval with `ATV_GPW_CUDA_HOST_MG=1`); UKS: dual pack + `run_uks`;
 ///     multi-k: device STVnl S/T, Bloch AO contractions on a single grid or
 ///     phase contractions around the shared product multigrid chain, then
 ///     `KpointDiisEigenDevice`. Γ RKS/UKS: device H=H0+V,
@@ -23,6 +23,11 @@
 /// Gamma RKS single-grid force contractions consume accepted device P,
 /// physical final-H W and resident KS grids; scientific payload retrieval
 /// follows the force body. Other force paths retain their host assembly.
+///
+/// With device criteria the KS and orbital phases run under conditional
+/// CUDA graphs. The driver retrieves the first verdict after submission.
+/// A host-only criterion or additional phase component requires synchronous
+/// dispatch on each iteration. Energy and residual tolerances are in Ha.
 ///
 /// Unsupported members throw with a how-to (no silent CPU-SCF fallback).
 ///

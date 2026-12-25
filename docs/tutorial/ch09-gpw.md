@@ -206,6 +206,70 @@ density. The final energy uses the physical KS matrix at that density.
 Check `r.converged` before using derivatives. The count `r.iters` includes
 the last KS build. Reaching `max_iter` alone does not establish convergence.
 
+### Periodic GPW on CUDA
+
+Compile this example as CUDA C++ with the GPW, HF, PW and CUDA modules
+enabled. It runs periodic H₂ with one occupied orbital and prints the
+number of completed KS builds and the energy in Hartree.
+
+```cpp
+#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12.0 * units::kBohrInAngstrom);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = (5.5 + i) * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = 6.0 * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = 6.0 * units::kBohrInAngstrom;
+    }
+    const auto h = molrs::Element::H;
+    cuda::gpw::GpwDft method{
+        {{h, cpu::gpw::GaussianBasis(h, "DZV-GTH-PADE"),
+          cpu::gpw::GthPotential(h, "GTH-PADE-q1")}},
+        80.0, cpu::xc::XCType::PADE};
+    method.nonperiodic = false;
+    method.build(frame);
+    const auto& result = method.run(frame);
+    if (!result.converged)
+        return 1;
+    std::cout << result.iters << " builds, " << result.e_total << " Ha
+";
+}
+```
+
+For fixed occupations, the CUDA driver submits the iteration budget on
+the solver stream. Conditional CUDA graphs skip the KS and
+orbital updates after the first terminal verdict. The driver still
+submits the phase predicates through the budget. Raising `max_iter`
+can therefore add overhead even when `iters` stays the same. For diagnostics, set
+`ATV_GPW_CUDA_TRACE=1` to print the accepted iteration records after the
+loop. Driver energy and energy change use eV. The SCF thresholds and
+commutator residual use Hartree.
+
+Use a periodic orthorhombic cell. The restricted calculation supports
+one grid or multiple grids. Collinear unrestricted calculations use one
+grid and take `n_alpha` and `n_beta`. At Γ the two spin channels share
+one Pulay solve. With multiple k-points each channel has its own mixing
+history. Setup requires a batched FP64 eigensolver with zero host
+workspace for each retained rank.
+
+The SCF interval excludes geometry setup, final result retrieval and
+derivatives. A nested invocation borrows the parent stream and retrieves
+geometry for setup. Single-grid Γ RKS forces use the accepted density on
+that stream. Other force paths, multi-k orbital output and stress still
+involve host work.
+
+A criterion that implements only `verdict()` requires the current metrics
+on the host. Registering one, or an extra stage with host side effects,
+selects synchronous per-iteration dispatch. A device policy can instead
+enqueue a vote on the driver stream through
+[`device_policy()`](../api/workflow.md). The driver checks every
+convergence requirement and reports the first stop in registration order.
+
 ## Using GPW in workflows
 
 The three electronic-structure families share the outer Driver interface:
