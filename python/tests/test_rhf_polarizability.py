@@ -52,10 +52,14 @@ def test_cuda_polarizability_matches_cpu_on_rotated_water():
     positions = [(0, 0, 0), (0.72, 0.56, 0.31), (-0.65, 0.46, -0.51)]
     frame = _make_frame([8, 1, 1], [16, 1, 1], positions)
     cpu = RHF("STO-3G", tol=1e-13, max_iter=200)
+    # Energy convergence alone leaves the CPU orbitals too loose for CPHF.
+    cpu.conv_tol_grad = 1e-11
     gpu = scf.CudaRHF("STO-3G", tol=1e-13, max_iter=200)
     expected = cpu.polarizability(frame)
     actual = gpu.polarizability(frame)
     assert gpu.last_scf_on_device()
+    for axis, column in zip("xyz", zip(*positions)):
+        np.testing.assert_array_equal(frame["atoms"][axis], column)
     np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
     assert frame.meta["energy"] == pytest.approx(
         gpu.energy() * 27.211386245988, abs=1e-9

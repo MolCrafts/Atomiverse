@@ -26,7 +26,9 @@ for case in _deck["cases"]:
     )
     entry.capability = "hf.polarizability"
     entry.systems = [system]
-    entry.model.update(directions=_deck["directions"], step=_deck["step"])
+    entry.model.update(
+        conv_tol_grad=1e-11, directions=_deck["directions"], step=_deck["step"]
+    )
     entry.participants = [p for p in entry.participants if p.id != "gpu4pyscf.cuda"]
     entry.checks.append(
         Check(

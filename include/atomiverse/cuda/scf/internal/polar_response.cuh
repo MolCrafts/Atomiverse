@@ -5,6 +5,8 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 
+#include <vector>
+
 namespace ATV::cuda::scf::internal {
 class PolarResponse {
   public:
@@ -16,6 +18,7 @@ class PolarResponse {
     void build(int n, int no, int ncart, cudaStream_t stream);
     double retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
                     cudaStream_t stream);
+    std::vector<double> positions_bohr;
     double* dipoles = nullptr;
     double* tensor() const;
 

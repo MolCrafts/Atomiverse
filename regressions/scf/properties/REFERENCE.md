@@ -201,7 +201,10 @@ Python call `RHF(...).polarizability(frame)` and the live benchmark in
 `benchmarks/scf/bench_polarizability.py` use one zero-field RHF reference.
 Native settings are $10^{-12}$ Ha and 200 iterations, with the default
 $\sqrt{\mathrm{tol}}$ DIIS threshold in the standalone client and
-$10^{-8}$ in the HF benchmark. The dense equivalent of PySCF
+$10^{-11}$ in the response benchmark. The CPU–CUDA comparison uses
+$10^{-13}$ Ha and the same tight CPU orbital threshold, checking every
+tensor entry at relative tolerance $10^{-9}$ with a $10^{-12}$ a.u.
+absolute floor for zeros. The dense equivalent of PySCF
 `scf/cphf.py:solve_nos1` uses $B_b=C_v^T r_b C_o$, the singlet orbital
 Hessian $H$, and one factorization for $HU=-B$ with three columns.
 This costs $O((n_o n_v)^3)$ for the solve and $O((n_o n_v)^2)$ Hessian

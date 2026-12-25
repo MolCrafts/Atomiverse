@@ -744,7 +744,11 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     cudaMemcpyDeviceToDevice, stream);
 
     const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
-    {
+    if (response && !response->positions_bohr.empty()) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(
+            scf.d_atom_pos, response->positions_bohr.data(),
+            3 * natm * sizeof(double), cudaMemcpyHostToDevice, stream));
+    } else {
         const int block = cuda::kDefaultBlock;
         const int grid = cuda::grid_size(natm, block);
         pack_atom_pos_bohr_kernel<<<grid, block, 0, stream>>>(

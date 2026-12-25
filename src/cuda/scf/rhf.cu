@@ -520,6 +520,19 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
     energy_available_ = false;
     cache_host_types(frame);
     internal::PolarResponse response;
+    if constexpr (kPrecisionMode == PrecisionMode::Single) {
+        // Preserve the FP64 electronic geometry before the classical Frame
+        // upload, which has no coordinate correction in single mode.
+        response.positions_bohr.resize(3 * frame.nlocal());
+        int axis = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            const auto column = frame.span(key);
+            for (std::size_t i = 0; i < frame.nlocal(); ++i)
+                response.positions_bohr[3 * i + axis] =
+                    column[i] * units::kAngstromInBohr;
+            ++axis;
+        }
+    }
     xt::xtensor<double, 2> result = xt::empty<double>({3, 3});
     try {
         setup_pass(frame);
@@ -529,7 +542,11 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
         drive_loop_(ctx, backend_->frame(), max_iter, false, true, nullptr,
                     false, &response);
         std::copy_n(response.tensor(), 9, result.data());
-        teardown_pass(frame, false);
+        // The validated packet already contains the energy. Retrieving the
+        // classical Frame would round the caller's coordinates in single mode.
+        release_backend_();
+        frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+            energy_ha_ * units::kHartreeInEv;
     } catch (...) {
         energy_available_ = false;
         try {
