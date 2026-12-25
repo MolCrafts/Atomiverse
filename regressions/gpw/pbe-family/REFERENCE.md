@@ -146,7 +146,12 @@ pair. Neither operation requires floating-point atomics.
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within
 1.1e−9 Ha, forces within 8.3e−8 Ha/Bohr, diagonal stress within 4.1e−9 Ha/Bohr³.
-The CUDA backend has not been rechecked against this archive.
+For the four single-grid Γ UKS H₃ cases, both public calls passed the
+signed-level check against CP2K 2026.2 within 6.4e−8 Ha. Maximum CPU–CUDA
+FP64 relative differences were below 1.1e−14 for energies, 9.6e−15 for
+force components, 4.7e−12 for diagonal stress and 2.9e−14 for levels.
+The H₂ empty-β spectrum at default screening agreed within 2.8e−13
+relative. These checks do not cover the other archived cases on CUDA.
 
 ## References
 
