@@ -27,6 +27,24 @@ TEST(FixAddForce, BuildRejectsTiltedBoxAndMissingTypes) {
     EXPECT_THROW(pull.build({ctx, device}), std::runtime_error);
 }
 
+TEST(FixAddForce, InvalidateInputsRechecksChangedCell) {
+    ATV::cuda::Context ctx;
+    ATV::cuda::Frame device;
+    ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
+    ATV::cuda::geom_t cell[] = {16, 0, 0, 0, 18, 0, 0, 0, 20};
+    ctx.host_box.assign_cell(cell);
+    pull.build({ctx, device});
+
+    cell[0] = 24;
+    ctx.host_box.assign_cell(cell);
+    EXPECT_NO_THROW(pull.invalidate_inputs(InputChange::Cell, {ctx, device}));
+    cell[3] = 2;
+    ctx.host_box.assign_cell(cell);
+    EXPECT_THROW(pull.invalidate_inputs(
+                     InputChange::Geometry | InputChange::Cell, {ctx, device}),
+                 std::runtime_error);
+}
+
 TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
     constexpr int n = ATV::cuda::kDefaultBlock + 1;
     cpu::Frame host(n);

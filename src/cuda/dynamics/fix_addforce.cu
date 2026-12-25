@@ -65,6 +65,12 @@ void FixAddForce::build(const BuildContext& ctx) {
             + atom_field_how_to("type"));
 }
 
+void FixAddForce::invalidate_inputs(InputChange changes,
+                                    const BuildContext& ctx) {
+    if (has_input_change(changes, InputChange::Cell))
+        build(ctx);
+}
+
 void FixAddForce::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = f.n_local();

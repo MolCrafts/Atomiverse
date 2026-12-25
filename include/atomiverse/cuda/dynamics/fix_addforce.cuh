@@ -35,6 +35,8 @@ class FixAddForce : public cuda::Potential {
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override;
     void build(const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes,
+                           const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 };

@@ -61,8 +61,14 @@ void write_state(const cpu::Frame& f, std::string_view driver, bool lj,
     std::cout << "]}\n";
 }
 
-template <class Evaluate, class MD, class Neighbor, class Pair, class Verlet,
-          class Pull>
+#ifdef ADDFORCE_CUDA
+namespace backend = ATV::cuda;
+using Neighbor = backend::NeighborList;
+#else
+namespace backend = ATV::cpu;
+using Neighbor = backend::md::NeighborList<>;
+#endif
+
 void replay(bool lj, std::string_view name, bool dynamics) {
     cpu::Frame f(4);
     f.box = cpu::Box::orthorhombic(16, 18, 20);
@@ -85,11 +91,11 @@ void replay(bool lj, std::string_view name, bool dynamics) {
         sim.set_units("metal");
         // Each crossing moves farther than half the skin, forcing a rebuild.
         sim.set_neighbor(Neighbor{3., .01});
-        sim.set_evaluator(Pair{lj ? .2 : 0., 1., 3.});
+        sim.set_evaluator(backend::PairLJCut{lj ? .2 : 0., 1., 3.});
     };
-    Pull pull{.5, -.25, .125, name == "empty" ? 3 : 1};
+    backend::md::FixAddForce pull{.5, -.25, .125, name == "empty" ? 3 : 1};
     if (!dynamics) {
-        Evaluate sim;
+        backend::Evaluate sim;
         configure(sim);
         if (name != "control")
             sim.on(evaluate::Phase::evaluate).add(std::move(pull), 100);
@@ -98,9 +104,9 @@ void replay(bool lj, std::string_view name, bool dynamics) {
         write_state(f, "evaluate", lj, name, 0);
         return;
     }
-    MD sim;
+    backend::md::MD sim;
     configure(sim);
-    sim.set_integrator(Verlet{.001});
+    sim.set_integrator(backend::md::VelocityVerlet{.001});
     if (name != "control")
         sim.on(md::Phase::post_force).add(std::move(pull), 100);
     sim.set_thermo(1, {"pe", "press"});
@@ -122,14 +128,5 @@ int main() {
     for (bool lj : {false, true})
         for (auto name : {"control", "empty", "pull"})
             for (bool dynamics : {false, true})
-#ifdef ADDFORCE_CUDA
-                replay<ATV::cuda::Evaluate, ATV::cuda::md::MD,
-                       ATV::cuda::NeighborList, ATV::cuda::PairLJCut,
-                       ATV::cuda::md::VelocityVerlet,
-                       ATV::cuda::md::FixAddForce>(lj, name, dynamics);
-#else
-                replay<cpu::Evaluate, cpu::md::MD, cpu::md::NeighborList<>,
-                       cpu::PairLJCut, cpu::md::VelocityVerlet,
-                       cpu::md::FixAddForce>(lj, name, dynamics);
-#endif
+                replay(lj, name, dynamics);
 }
