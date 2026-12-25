@@ -450,3 +450,36 @@ of OᵀH⁰O. The virtual correction cancels the projected eigenpair
 residual. Two dense products form CX and CY. The final compensated
 contractions omit second-order terms. Cost remains cubic with quadratic
 storage. Energy-only calls still use the ordinary occupied product.
+
+### CHNO128 non-SCC cluster
+
+Run the public client from the repository root. The
+[GEN and HSD](../../../tools/tb_oracle/inputs/dftbplus/dftb0-analytic-forces/chno128)
+preserve the 16-urea geometry and C H N O ordering of the independent
+comparison (128 atoms, 320 orbitals). Run the same
+`tools/tb_oracle/run_dftbplus_pin.sh` with this directory and `mio`.
+[DFTB+ 26.1 excerpts](chno128.txt) contain the solver and full gross charge
+and force tables from detailed.out. Use the Hartree energy, elementary
+charges and Hartree/Bohr forces with the conversions and tolerances above.
+The 80 Å cell keeps the cluster away from periodic images. This case
+checks the transcript and net force. The small molecules check central
+differences. Ordered mio-1-1 SHA-256 values follow.
+
+```text
+a1af8e00eac30f9bda0b883c3db053a611f1de77ce2045ebc32fa6f65391c26a  H-H.skf
+02b7936366a337cf3511a4f4d16c4b7670bf4495a074506f8aada3fc56b4e529  H-C.skf
+7dcebfc475df1037d474b4a1173654bbad4c8131bbdec838d0486fc3d15b4787  H-N.skf
+b6d5e6fcfc5388599b53560880f15e10aebe3c1e518f63d39593b6e0f94ea6e3  H-O.skf
+87eefb7b80ee99344a7985e039c9be42622548d3a2ab557b6d1c224c27a513f7  C-H.skf
+f0aebd8b7d2d4bd3710e9ecdbbe9174c515aab9cc3a739b15205861d222d2fc6  C-C.skf
+8f48a007d0aced4de63d46122a124a7303b2dde7cbffeabe4be46ad5caf79c68  C-N.skf
+1b990957516c534f41aaf5a3e75cb834dcf1f86d63a0f4d414bb4abd782b02be  C-O.skf
+a1cb4bd99b5c6e53f6321ff4334546be05f4bb8464ff1f97569b8d58ff65de4a  N-H.skf
+a156f7fc7b5ab7658be3f6a5c3fba6d1154f23e58811ddb7b4d24aedd8841c36  N-C.skf
+dc362deb2a9c18fc97e4d6820e828ac836a9ed4f1e432ed0c31eb1b436760d35  N-N.skf
+1ac7d9625780fb93de3b5ea860a0717c17b0e2f2f92dd3f313db63c118a94c6d  N-O.skf
+e1a11aece87fdddafbfe0f9f5c52fa48b083e630ab78d314840c38088f8097aa  O-H.skf
+e7d9c56fd32963f44c9a3af5ad1620995f946280cfe8e55c728868e906bb727f  O-C.skf
+813d9a3ca47c8fb5022687a4cf251457ad1f308b7d9baef681735f1af847fc74  O-N.skf
+eace60d806b8c77325e595495a2a472feacf7157482bfb9a6ef8785f888938cf  O-O.skf
+```

@@ -7,7 +7,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -152,14 +154,14 @@ int check_net(const char* tag, const Result& r, double tol) {
 int check_pin(const char* tag, const Result& r, const std::vector<Atom>& atoms,
               const std::vector<double>& charges, double e_pin,
               const std::vector<std::array<double, 3>>& f_pin, double e_tol,
-              double f_tol) {
+              double f_tol, double box = 30.0) {
     std::printf("%s E_ATV=%.10f E_pin=%.10f |dE|=%.3e eV  (%.4f s)\n", tag,
                 r.energy, e_pin, std::fabs(r.energy - e_pin), r.seconds);
     if (!std::isfinite(r.energy) || std::fabs(r.energy - e_pin) > e_tol) {
         std::printf("FAIL %s energy\n", tag);
         return 1;
     }
-    auto frame = make_frame(atoms, 30.0);
+    auto frame = make_frame(atoms, box);
     for (int a = 0; a < frame.nlocal(); ++a) {
         frame.span(kAtom_fx)[a] = 7;
         frame.span(kAtom_fy)[a] = 8;
@@ -169,7 +171,7 @@ int check_pin(const char* tag, const Result& r, const std::vector<Atom>& atoms,
     method.run(frame);
     if (!(std::abs(frame.meta.get(kEnergy) - e_pin) <= e_tol))
         return fail("energy-only pin");
-    auto staged = make_frame(atoms, 30.0);
+    auto staged = make_frame(atoms, box);
     backend::Evaluate eval;
     eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(method);
@@ -450,6 +452,51 @@ int run() {
     if (check_fd("wrapped-H2", wrapped, 8.0, rwrap, kFd_tol))
         return 1;
     if (check_net("wrapped-H2", rwrap, kNet_tol))
+        return 1;
+
+    // Read the archived GEN and detailed.out excerpts from the repository root.
+    std::ifstream gen("tools/tb_oracle/inputs/dftbplus/dftb0-analytic-forces/"
+                      "chno128/geo.gen");
+    std::ifstream pin("regressions/semiempirical/dftb0/chno128.txt");
+    std::string line;
+    if (!std::getline(gen, line) || line != "128 C" || !std::getline(gen, line)
+        || line != "C H N O")
+        return fail("CHNO128 GEN header");
+    constexpr int elements[] = {6, 1, 7, 8};
+    std::vector<Atom> atoms;
+    std::vector<double> charges(128);
+    std::vector<std::array<double, 3>> forces(128);
+    for (int i = 0; i < 3; ++i)
+        std::getline(pin, line);
+    double energy;
+    if (!(pin >> line) || line != "Total" || !(pin >> line >> energy)
+        || line != "energy:")
+        return fail("CHNO128 total energy");
+    for (int i = 0; i < 3; ++i)
+        std::getline(pin, line);
+    int index, type;
+    double x, y, z;
+    for (int i = 0; i < 128; ++i) {
+        if (!(gen >> index >> type >> x >> y >> z) || index != i + 1 || type < 1
+            || type > 4)
+            return fail("CHNO128 coordinates");
+        atoms.push_back({elements[type - 1], x * kOracleLength,
+                         y * kOracleLength, z * kOracleLength, 1});
+        if (!(pin >> index >> charges[i]) || index != i + 1)
+            return fail("CHNO128 charge");
+    }
+    std::getline(pin, line);
+    if (!std::getline(pin, line) || line != "Total Forces")
+        return fail("CHNO128 force header");
+    for (int i = 0; i < 128; ++i) {
+        if (!(pin >> index >> x >> y >> z) || index != i + 1)
+            return fail("CHNO128 force");
+        forces[i] = au_to_evA(x, y, z);
+    }
+    const auto cluster = run(make_frame(atoms, 80), true);
+    if (check_pin("CHNO128", cluster, atoms, charges, energy * kHa, forces,
+                  kE_tol, kF_tol, 80)
+        || check_net("CHNO128", cluster, kNet_tol))
         return 1;
 
     std::printf("PASS\n");

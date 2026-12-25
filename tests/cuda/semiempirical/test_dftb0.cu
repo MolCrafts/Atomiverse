@@ -24,16 +24,22 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
                     tol * std::abs(ref.meta.get(kEnergy)));
         EXPECT_EQ(f.meta.get(kEnergyElectronic), method.last_energy());
         for (int i = 0; i < f.nlocal(); i++) {
-            auto check = [&](auto key) {
+            auto check = [&](auto key, const char* component) {
                 double want = ref.span(key)[i];
-                EXPECT_NEAR(f.span(key)[i], want,
-                            tol * (std::abs(want) < 1e-10 ? 1 : std::abs(want)))
-                    << i;
+                const double got = f.span(key)[i];
+                const double bound =
+                    tol * (std::abs(want) < 1e-10 ? 1 : std::abs(want));
+                EXPECT_TRUE(std::isfinite(want) && std::isfinite(got)
+                            && std::abs(got - want) <= bound)
+                    << "atoms=" << f.nlocal() << " atom=" << i
+                    << " component=" << component << " reference=" << want
+                    << " actual=" << got << " error=" << std::abs(got - want)
+                    << " bound=" << bound;
             };
-            check(kAtom_charge);
-            check(kAtom_fx);
-            check(kAtom_fy);
-            check(kAtom_fz);
+            check(kAtom_charge, "charge");
+            check(kAtom_fx, "fx");
+            check(kAtom_fy, "fy");
+            check(kAtom_fz, "fz");
         }
     };
     for (int count : {1, 6}) {
@@ -123,4 +129,8 @@ TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing) {
     EXPECT_EQ(f.span(kAtom_fx)[1], 7);
     EXPECT_TRUE(method.last_charges().empty());
     EXPECT_TRUE(std::isnan(method.last_energy()));
+    f.span(kAtom_x)[1] = 1;
+    method.forces(f);
+    EXPECT_TRUE(std::isfinite(method.last_energy()));
+    EXPECT_EQ(method.last_charges().size(), 34);
 }
