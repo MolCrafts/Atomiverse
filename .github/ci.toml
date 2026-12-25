@@ -1,0 +1,35 @@
+# When each check of tools/check.py runs: MolCrafts/molcrafts-ci/docs/ci.md.
+[env]
+# The molpy that the checks and CI build against. Commit, not branch.
+MOLPY_COMMIT = "2624b775c52f513ddbc4c0ca1a7eba9f7f0a0e93"
+
+[tools]
+python = "3.12"
+rust = true
+
+[check.versions]
+run = "python3 tools/check.py versions"
+
+[check.test]
+paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "python/*", "rust-toolchain.toml"]
+os = ["linux", "macos"]
+setup = "tools/ci-setup.sh"
+cache = ["build/ccache", "build/check-cache"]
+timeout = 120
+run = "python3 tools/check.py cpp python"
+
+[check.package]
+stage = "master"
+os = ["linux", "windows"]
+timeout = 60
+run = "python3 tools/check.py package"
+
+[check.docs]
+stage = "master"
+setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen"
+timeout = 60
+run = "python3 tools/check.py docs"
+
+[check.lint]
+stage = "master"
+run = "uvx pre-commit run --all-files --show-diff-on-failure"

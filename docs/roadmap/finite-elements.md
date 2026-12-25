@@ -1,0 +1,40 @@
+# Finite Elements
+
+Guide: [Finite elements](../user-guide/finite-elements.md).
+
+`cpu::fem::StaticProblem` solves `K u = f` on a mesh held by a Frame. An
+element, a weak form and a linear solver are set separately. The domain is
+CPU-only and serial. Legend: [Roadmap index](index.md).
+
+## 1. Problems
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Linear elasticity (small strain, isotropic) | ✓ | ○ | Cantilever within 0.1 % of beam theory, `examples/python/cantilever.py` |
+| Steady heat conduction | ◐ | ○ | Exact for uniform heat flow in unit tests; no end-to-end pin |
+| Several materials in one mesh | ○ | ○ | |
+| Body forces, thermal strain | ○ | ○ | Node loads only |
+| Plasticity, large strain, contact | ○ | ○ | |
+| Dynamics, vibration modes | ○ | ○ | |
+| Stress and flux output | ○ | ○ | Only the unknowns are written back |
+
+## 2. Elements
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Quadratic tetrahedron (10 nodes) | ✓ | ○ | |
+| Linear tetrahedron (4 nodes) | ◐ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh |
+| Hexahedra, shells, beams | ○ | ○ | |
+
+## 3. Linear solvers
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Band Cholesky (LAPACK `dpbsv`) | ✓ | ○ | Memory grows with the bandwidth |
+| Jacobi-preconditioned conjugate gradient | ◐ | ○ | Unit tests only |
+| Sparse direct, multigrid | ○ | ○ | |
+
+## Gaps
+
+- Assembly runs on one thread and is repeated on every `run`.
+- Meshes come from the caller; there is no mesh generator or mesh file reader.

@@ -23,6 +23,8 @@ skip_module_unless("ATV_BUILD_MD")
 import molpy  # noqa: E402
 
 from atomiverse import forcefield as avff  # noqa: E402
+from atomiverse._binding import _cpp  # noqa: E402
+from atomiverse.driver import Evaluate  # noqa: E402
 from atomiverse.forcefield import ForceFieldError  # noqa: E402
 from atomiverse.md import MD  # noqa: E402
 from atomiverse.md.integrator import VelocityVerlet  # noqa: E402
@@ -105,7 +107,8 @@ def _frame(xyz, types, charges, *, bonds=(), angles=(), dihedrals=(), impropers=
 def _energy(system: avff.Compiled) -> float:
     sim = MD(units=system.units)
     sim.set_integrator(VelocityVerlet(0.5))
-    sim.set_neighbor(NeighborList(system.cutoff, 1.0))
+    if system.cutoff is not None:
+        sim.set_neighbor(NeighborList(system.cutoff, 1.0))
     for term in system.evaluators:
         sim.set_evaluator(term)
     frame = system.frame.copy()
@@ -183,6 +186,83 @@ def test_opls_preserves_negative_coefficients_and_constant_energy():
     assert difference == pytest.approx(-3.0)
 
 
+def _torsion_forcefield(style, **coefficients):
+    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
+    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
+    ff.def_style("dihedral", style).def_type("a-a-a-a", a, a, a, a, **coefficients)
+    return ff
+
+
+def test_compile_opls_fourth_harmonic_at_45_degrees():
+    # The right-angle case above is blind to k4. At 45 degrees its full
+    # amplitude survives because cos(4 * phi) = -1.
+    xyz = _chain(4)
+    xyz[3] = (0.5, 1.5, 1.0)
+    frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    ff = _torsion_forcefield("opls", k1=0.0, k2=0.0, k3=0.0, k4=2.5)
+    assert _energy(avff.compile(ff, frame, units="real")) == pytest.approx(2.5)
+
+
+@pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA")
+@pytest.mark.parametrize(
+    "style, coefficients",
+    [
+        ("charmm", {"k": 1.5, "periodicity": 3, "phase": 37.0, "w": 0.0}),
+        (
+            "periodic",
+            {
+                "k1": 1.5,
+                "periodicity1": 3,
+                "phase1": 37.0,
+                "k2": 0.5,
+                "periodicity2": 2,
+                "phase2": 81.0,
+            },
+        ),
+        ("opls", {"k1": 1.0, "k2": -2.0, "k3": -3.0, "k4": 4.0}),
+    ],
+)
+@pytest.mark.parametrize("reflect", [False, True], ids=["oblique", "reflected"])
+def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
+    # An oblique chain exercises the signed phase and all six virial entries.
+    xyz = [(4, 4, 4), (4.75, 4.5, 4.25), (5.3, 4.2, 5.4), (6.4, 5.5, 5.8)]
+    # Reflection reverses the signed angle while preserving every bond length.
+    if reflect:
+        xyz = [(x, y, 8 - z) for x, y, z in xyz]
+    frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    tags = np.array([4, 1, 3, 2], dtype=np.int32)
+    frame["atoms"].insert("tag", tags)
+    ff = _torsion_forcefield(style, **coefficients)
+    system = avff.compile(ff, frame, units="real")
+    if style == "periodic":
+        # Both CHARMM terms accumulate on the same four atoms.
+        assert system.frame["dihedrals"].n_rows == 2
+    reference, actual = system.frame.copy(), system.frame.copy()
+    forces = []
+    for device, result in (("cpu", reference), ("cuda", actual)):
+        driver = Evaluate(device=device, units=system.units)
+        for term in system.evaluators:
+            driver.set_evaluator(term)
+        driver.run(result)
+        atoms = result["atoms"]
+        order = np.argsort(atoms["tag"])
+        np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.sort(tags))
+        forces.append(np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order])
+
+    for key in ("energy", "stress"):
+        np.testing.assert_allclose(
+            actual.meta[key], reference.meta[key], rtol=1e-9, equal_nan=False
+        )
+    np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, equal_nan=False)
+
+
+def test_compile_rejects_charmm_pair_weight():
+    frame = _frame(_chain(4), ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    ff = _torsion_forcefield("charmm", k=1.5, periodicity=3, phase=37.0, w=0.5)
+    with pytest.raises(ForceFieldError, match="nonzero 1-4 weight"):
+        avff.compile(ff, frame, units="real")
+
+
 def test_multi_term_dihedral_becomes_one_charmm_row_per_term():
     terms = [(1.0, 1, 0.0), (0.5, 3, 180.0), (0.0, 2, 0.0)]
     frame = _frame(
@@ -258,7 +338,7 @@ def test_gaff2_typed_molecule_translates_completely():
     mol = molpy.io.smiles.read_smiles("C[N+](C)(C)CCBr").to_atomistic()
     mol, _ = molpy.conformer.Conformer(seed=1).generate(mol)
     typed = molpy.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
-    typifier = molpy.ff.typifier.GaffTypifier(parameter_set="gaff2")
+    typifier = molpy.ff.typifier.Gaff2Typifier(missing=molpy.ff.typifier.Parmchk())
     typed = typifier.typify(typed)
     frame = typed.to_frame()
     frame.meta["units_style"] = "real"

@@ -1,0 +1,27 @@
+units lj
+atom_style full
+atom_modify map array
+boundary p p p
+region box block 0 {x} 0 {y} 0 {z} units box
+create_box {ntypes} box bond/types 1 extra/bond/per/atom 2 extra/special/per/atom 4
+mass * 1
+{sites}
+bond_style zero
+bond_coeff 1
+special_bonds lj 0 0 0.5
+create_bonds single/bond 1 1 2
+create_bonds single/bond 1 2 3
+create_bonds single/bond 1 3 4
+pair_style lj/long/coul/long long off {cutoff}
+pair_modify table 0 table/disp 0 mix {mixing} shift no tail no
+pair_coeff 1 1 0.7 1.1
+pair_coeff 2 2 1.3 0.95
+{cross}
+kspace_style pppm/disp 1e-5
+kspace_modify diff ik gewald/disp {alpha} mesh/disp {grid} order/disp {order} mix/disp {rule}
+compute total all pressure NULL pair kspace
+compute real all pressure NULL pair
+compute reciprocal all pressure NULL kspace
+thermo_style custom step vol pe evdwl elong {pressures}
+thermo_modify norm no format float %.17g
+run 0

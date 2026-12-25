@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
+#include "atomiverse/semiempirical/internal/dftb0_density.h"
 
 // Column-major GEMM, same binding as the DFTB2 density build: a rank-n_occ
 // update on raw buffers, not an expression-template temporary.
@@ -58,31 +59,6 @@ const DftbPairSkRow& pair_sk(int za, int zb) {
                              + std::to_string(za) + "-" + std::to_string(zb));
 }
 
-/// Occupied density \f$P = 2 C C^{\mathsf T}\f$ and energy-weighted
-/// \f$W = 2 C\,\mathrm{diag}(\varepsilon)\,C^{\mathsf T}\f$ [e], [eV].
-void build_density_weighted(const linalg::RealMatrix& C,
-                            const linalg::RealVector& eps, int n_ao, int n_occ,
-                            linalg::RealMatrix& P, linalg::RealMatrix& W,
-                            std::vector<double>& scaled) {
-    constexpr double fill = 2.0;
-    constexpr double beta = 0.0;
-    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, C.data(), &n_ao, C.data(),
-           &n_ao, &beta, P.data(), &n_ao);
-    for (int o = 0; o < n_occ; ++o) {
-        const double e = eps(o);
-        const double* col =
-            C.data()
-            + static_cast<std::size_t>(o) * static_cast<std::size_t>(n_ao);
-        double* dst =
-            scaled.data()
-            + static_cast<std::size_t>(o) * static_cast<std::size_t>(n_ao);
-        for (int mu = 0; mu < n_ao; ++mu)
-            dst[mu] = e * col[mu];
-    }
-    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, scaled.data(), &n_ao,
-           C.data(), &n_ao, &beta, W.data(), &n_ao);
-}
-
 } // namespace
 
 struct DFTB0::Workspace {
@@ -98,7 +74,7 @@ struct DFTB0::Workspace {
     linalg::RealMatrix H0, S, P, W;
     linalg::RealMatrix dH0[3], dS[3];
     std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
-    std::vector<double> scaled, charges, fx, fy, fz;
+    std::vector<double> scratch, charges, fx, fy, fz;
     double energy = 0;
 };
 
@@ -131,7 +107,7 @@ DFTB0::Workspace::Workspace(const Frame& f) {
         dH0[k].resize({4, 4});
         dS[k].resize({4, 4});
     }
-    scaled.resize(n * static_cast<std::size_t>(n_occ));
+    scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
     charges.resize(n_at);
     fx.resize(n_at);
     fy.resize(n_at);
@@ -153,12 +129,14 @@ void DFTB0::Workspace::assemble(const Frame& f) {
     const auto type = f.span(kAtom_atomic_number);
     H0.fill(0.0);
     S.fill(0.0);
+    // Match the CUDA bond norm in both walks. A one-ulp radius change
+    // is amplified by the 1e-5 Å radial difference in MioSkTable.
     auto dist_vec = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = static_cast<double>(x[j] - x[i]);
         dy = static_cast<double>(y[j] - y[i]);
         dz = static_cast<double>(z[j] - z[i]);
         f.box.min_image(dx, dy, dz);
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
+        return std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
     };
 
     for (int a = 0; a < n_at; ++a) {
@@ -221,8 +199,27 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         }
     }
     assemble(f);
-    build_density_weighted(eigen->eigenvectors(), eigen->eigenvalues(), n_ao,
-                           n_occ, P, W, scaled);
+    const auto* c = eigen->eigenvectors().data();
+    constexpr double two = 2, one = 1, zero = 0;
+    if (!want_forces) {
+        dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &two, c, &n_ao, c, &n_ao, &zero,
+               P.data(), &n_ao);
+    } else {
+        ATV::semiempirical::internal::Dftb0Density density{
+            n_ao, n_occ, c, eigen->eigenvalues().data()};
+        const auto size = density.n * density.occ;
+        double *sc = scratch.data(), *low = sc + size, *r = low + size;
+        for (std::ptrdiff_t i = 0; i < size; ++i)
+            density.residual(i, H0.data(), S.data(), sc, low, r);
+        for (std::ptrdiff_t i = 0; i < size; ++i)
+            density.correction(i, sc, low, r, P.data(), W.data());
+        dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, P.data(), &n_ao,
+               &zero, sc, &n_ao);
+        dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, W.data(), &n_ao,
+               &zero, low, &n_ao);
+        for (std::ptrdiff_t i = 0; i < density.n * density.n; ++i)
+            density.contract(i, sc, low, P.data(), W.data());
+    }
     for (int a = 0; a < n_at; ++a) {
         double population = 0;
         for (int mu = ao0[a]; mu < ao0[a + 1]; ++mu)
@@ -272,7 +269,8 @@ void DFTB0::Workspace::analytic_forces(const Frame& f) {
             double dy = static_cast<double>(y[b] - y[a]);
             double dz = static_cast<double>(z[b] - z[a]);
             f.box.min_image(dx, dy, dz);
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double r =
+                std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
             if (r < 1e-12)
                 continue;
             const double dir[3] = {dx / r, dy / r, dz / r};

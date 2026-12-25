@@ -2,6 +2,7 @@
 #pragma once
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
@@ -33,12 +34,17 @@ class FixAddForce : public cuda::Potential {
         return ProfileCategory::modify;
     }
     bool graph_capturable() const override { return true; }
+    /// @brief Track edits to the captured arguments and cached initial force.
+    /// @return Stable generation until the next observed edit.
     std::uint64_t graph_epoch() const override;
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes,
                            const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
+
+  private:
+    mutable ATV::internal::ForceArgumentRevision revision_;
 };
 
 } // namespace ATV::cuda::md

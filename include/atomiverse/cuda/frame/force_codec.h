@@ -35,6 +35,11 @@ inline constexpr double kFixedLimit = 9223372036854775808.0;
 inline constexpr long long kResidualScale = 1LL << 38;
 
 namespace force_codec {
+/// @brief Storage representations supported by the force columns.
+template <typename Word>
+concept Storage =
+    std::is_same_v<Word, ForceWords> || std::is_same_v<Word, long long>;
+
 /// @brief Add modulo 2^64 without signed overflow, reporting signed wrap.
 ATV_FORCE_HD bool sum_word(long long a, long long b, long long& result) {
     using U = unsigned long long;
@@ -48,7 +53,7 @@ ATV_FORCE_HD bool sum_word(long long a, long long b, long long& result) {
 /// @param value Force contribution.
 /// @param encoded Receives the fixed-point representation on success.
 /// @return Whether the contribution fits the original coarse range.
-template <typename T, typename Word>
+template <typename T, force_codec::Storage Word>
 ATV_FORCE_HD bool encode_force(T value, Word& encoded) {
     // Use double scaling even for an explicitly float input in a double build.
     // Otherwise a large FP32 product can miss by billions of coarse ticks.
@@ -93,7 +98,7 @@ ATV_FORCE_HD double ticks(ForceWords encoded) {
 /// multiplies by the rounded reciprocal.
 /// @param encoded Accumulated force words.
 /// @return Force in run units.
-template <typename T, bool DivideByScale = false, typename Word>
+template <typename T, bool DivideByScale = false, force_codec::Storage Word>
 ATV_FORCE_HD T decode_force(Word encoded) {
     if constexpr (std::is_same_v<Word, ForceWords>) {
         if constexpr (DivideByScale)

@@ -14,10 +14,11 @@
 /// from `casscf.cpp`. Reference: Szabo & Ostlund, *Modern Quantum Chemistry*
 /// §2.3.
 ///
-/// Not a public API — only `cpu/scf` internals and kernel unit tests consume it.
+/// Not a public API — only CPU/CUDA SCF internals and kernel unit tests consume it.
 /// TINY caps (n_mo ≤ 14, N_det ≤ 2000) throw with no fallback.
 #pragma once
 
+#include "atomiverse/cpu/scf/fci.h"
 #include <cstdint>
 #include <vector>
 
@@ -128,6 +129,26 @@ struct CiSolution {
         betas; ///< Enumerated α (resp. β) occupation bitstrings; block index I = ia*n_b + ib.
 };
 
+/// Number of determinants after checking both populations and dense solver caps.
+long long ci_dimension(int n_mo, int n_alpha, int n_beta);
+
+/// Assemble the symmetric Slater–Condon matrix [Ha], beta strings contiguous.
+xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
+                                 const std::vector<std::uint64_t>& betas,
+                                 const xt::xtensor<double, 2>& h,
+                                 const xt::xtensor<double, 4>& g,
+                                 double v_shift);
+
+struct CiDiagnostics {
+    double residual;    // ||Hc - Ec|| / ||c|| [Ha]
+    double alpha, beta; // spin populations [electrons]
+
+    /// Validate the closed-shell ground state before reporting energies [Ha].
+    FCIResult checked_fci_result(const char* label, int orbitals,
+                                 long long dimension, int occupied,
+                                 double energy, double reference) const;
+};
+
 /// @brief Build the dense CI matrix from active-space h, g and a constant shift
 ///        (V_nuc + frozen-core energy) and diagonalize for the ground state.
 /// @param h       Active one-electron MO integrals (chemist), n_mo × n_mo [Hartree].
@@ -135,12 +156,14 @@ struct CiSolution {
 /// @param v_shift Constant energy shift [Hartree] (V_nuc + frozen-core).
 /// @param n_alpha Active alpha electrons (dimensionless).
 /// @param n_beta  Active beta electrons (dimensionless).
+/// @param diagnostics Optional residual and spin populations of the ground state.
 /// @return Ground-state CiSolution (energy [Hartree], normalized CI vector,
 ///         enumerated α/β strings).
 /// @throws std::invalid_argument above the TINY cap (no fallback).
 CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
                           const xt::xtensor<double, 4>& g, double v_shift,
-                          int n_alpha, int n_beta);
+                          int n_alpha, int n_beta,
+                          CiDiagnostics* diagnostics = nullptr);
 
 /// @brief Spin-summed active-space 1- and 2-RDMs from a CI solution.
 ///        γ_pq = Σ_σ⟨a†_pσ a_qσ⟩, Γ_pqrs = Σ_στ⟨a†_pσ a†_rτ a_sτ a_qσ⟩ (matches

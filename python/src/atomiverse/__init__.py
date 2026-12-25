@@ -95,6 +95,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
 ``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
+``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
@@ -108,6 +109,13 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``semiempirical.kDftbSpinConstantsPbeHa`` ``kDftbSpinConstantsPbeHa`` ``cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa``
 ``vibration.Hessian``                 ``Hessian``                 ``cpu::vib::Hessian``
 ``vibration.HessianResult``           ``HessianResult``           ``cpu::vib::HessianResult``
+``finite_element.StaticProblem``      ``StaticProblem``           ``cpu::fem::StaticProblem``
+``finite_element.LinearTetrahedron``  ``LinearTetrahedron``       ``cpu::fem::LinearTetrahedron``
+``finite_element.QuadraticTetrahedron``   ``QuadraticTetrahedron`` ``cpu::fem::QuadraticTetrahedron``
+``finite_element.Elasticity``         ``Elasticity``              ``cpu::fem::Elasticity``
+``finite_element.Conduction``         ``Conduction``              ``cpu::fem::Conduction``
+``finite_element.ConjugateGradient``  ``ConjugateGradient``       ``cpu::fem::ConjugateGradient``
+``finite_element.BandCholesky``       ``BandCholesky``            ``cpu::fem::BandCholesky``
 ``driver.single_point``               ``single_point``            ``cpu::single_point``
 =====================================  ==========================  =========================
 
@@ -140,6 +148,11 @@ Hartree relative to an electronic energy of zero.
 the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
 no ``device=``.
+
+``StaticProblem`` solves a static finite-element problem on a mesh of
+tetrahedra held by a ``molpy.Frame``. It is assembled from an element, a weak
+form and a linear solver; ``help(atomiverse.finite_element)`` gives the parts
+and the mesh columns.
 
 ``LBFGS`` / ``CG`` / ``FIRE`` are the three fixed-cell geometry optimizers
 and ``IsotropicCellRelax`` / ``AnisotropicCellRelax`` /
@@ -178,10 +191,10 @@ build flag of its own — and ``help(atomiverse.potentials)`` gives the deep
 spellings and the units.
 
 Every compute name belongs to one product module (``md``, ``minimize``,
-``mc``, ``vib``, ``am1``, ``hf``, ``pw``, ``kspace``, ``potentials``). On an
-extension built without that module, importing the deep module raises
-``MissingDomainError`` (an ``ImportError``) and the top-level name raises
-``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
+``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``pw``, ``kspace``,
+``potentials``). On an extension built without that module, importing the
+deep module raises ``MissingDomainError`` (an ``ImportError``) and the
+top-level name raises ``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
 
 ``__all__`` is the subset of the public names that the installed extension
 actually carries: a native wheel holds only the modules it was configured
@@ -343,6 +356,13 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),
+    "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
+    "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
+    "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
+    "Elasticity": ("atomiverse.finite_element", "Elasticity"),
+    "Conduction": ("atomiverse.finite_element", "Conduction"),
+    "ConjugateGradient": ("atomiverse.finite_element", "ConjugateGradient"),
+    "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
     "single_point": ("atomiverse.driver", "single_point"),
     "Evaluate": ("atomiverse.driver", "Evaluate"),
     "PW": ("atomiverse.pw", "PW"),
@@ -360,6 +380,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP3Result": ("atomiverse.scf", "MP3Result"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
+    "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
     "UKS": ("atomiverse.scf", "UKS"),
@@ -490,6 +511,13 @@ _PUBLIC: tuple[str, ...] = (
     "kDftbSpinConstantsLdaHa",
     "Hessian",
     "HessianResult",
+    "StaticProblem",
+    "LinearTetrahedron",
+    "QuadraticTetrahedron",
+    "Elasticity",
+    "Conduction",
+    "ConjugateGradient",
+    "BandCholesky",
     "single_point",
     "Evaluate",
     "RHF",
@@ -504,6 +532,7 @@ _PUBLIC: tuple[str, ...] = (
     "UKS",
     "CudaMP2",
     "CudaRHF",
+    "CudaRKS",
     "CudaUHF",
 )
 

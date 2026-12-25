@@ -114,6 +114,13 @@ TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors) {
         cudaFree(ptr);
 }
 
+TEST_F(DIISMixer, StepPreservesPulayWeightsForSmallResiduals) {
+    // The Gram entries are below 1e-14 but the bordered system still
+    // determines the unique weights (2, -1).
+    step({1, 1e-9, 1e-9, 2}, 0);
+    expect_matrix(step({3, 2e-9, 2e-9, 4}, 1), {-1, 0, 0, 0});
+}
+
 TEST_F(DIISMixer, StepRetainsLatestFockOnSingularHistory) {
     step({1, 1, 1, 2}, 0);
     // Equal commutators yield dependent Pulay rows, even though F differs.

@@ -110,7 +110,7 @@ __device__ __forceinline__ void check_fixed_sum(long long old, long long added,
 /// The returned values of independent atomics are not a coherent pair. Near
 /// either limit, acquire the release sequence of coarse RMWs before reading
 /// the residual. The last coarse writer thus sees every residual deposit.
-template <class Word>
+template <force_codec::Storage Word>
 __device__ __forceinline__ long long
 deposit_fixed(Word* force, int i, Word encoded, ForceFault* fault,
               long long& added) {

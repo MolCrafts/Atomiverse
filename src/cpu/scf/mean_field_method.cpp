@@ -1204,11 +1204,16 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             guess && guess->has_beta && guess->P_beta.dimension() == 2
             && static_cast<int>(guess->P_beta.shape()[0]) == n
             && static_cast<int>(guess->P_beta.shape()[1]) == n;
-        const bool want_minao = (init_guess == InitGuess::MINAO)
-                                && !valid_guess_alpha && minao_supported(ints);
+        const bool request_minao =
+            init_guess == InitGuess::MINAO && !valid_guess_alpha;
+        int missing_z = 0;
+        const bool want_minao =
+            request_minao && minao_supported(ints, &missing_z);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
+        else if (missing_z)
+            ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
 
         // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
         // through the same orbital-based density branches below (open shell
@@ -1246,9 +1251,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_alpha = P_minao;
             P_beta = P_alpha;
         } else if (want_minao) {
-            // pyscf.scf.uhf.UHF.init_guess_by_minao: dma = dmb = ½ P_MINAO.
-            // _break_dm_spin_symm acts only when mol.spin == 0, so an open
-            // shell keeps the spin-averaged projection.
+            // PySCF UHF.init_guess_by_minao(breaksym=0) for either spin.
             P_alpha = 0.5 * P_minao;
             P_beta = 0.5 * P_minao;
         } else if (restricted) {
@@ -1259,9 +1262,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             const bool is_ks = (method_ == MeanFieldType::KS);
             // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
             // Different spin occupations already give a polarized Hcore
-            // density, so preserve its Aufbau orbitals.
+            // density. Preserve Aufbau orbitals also for a MINAO request
+            // that reached this branch because the pack was unsupported.
             const bool polarized_hcore =
-                is_hf && n_alpha != n_beta && init_guess == InitGuess::Hcore;
+                is_hf && n_alpha != n_beta
+                && (init_guess == InitGuess::Hcore || request_minao);
             const bool skip_mixing =
                 (is_ks && (n_alpha == n_beta)) || rohf || polarized_hcore;
             if (n_alpha > 0 && n_beta > 0 && !skip_mixing)
@@ -1374,7 +1379,23 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     const bool did_converge = this->converged();
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
-    // KS retains the unmodified physical Fock from this loop. HF level shifts
+    // DensityStage advances P after the last physical build. Reuse the
+    // prepared grid and J engine so the standalone LSDA total, moments and
+    // semicanonical orbitals all refer to that accepted density.
+    if constexpr (std::is_same_v<D, RKS>) {
+        if (did_converge && !opts.nested && !opts.forces && !pcm_
+            && xc_type_ == xc::XCType::LSDA) {
+            fock_stage_->build_physical_fock_();
+            const auto e = internal::mean_field_energy_at_density(
+                restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
+                P_beta_, P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
+                v_nuc_, e_solvent_, e_pcm_fock_half_);
+            e_total_ = e.total;
+            e_one_ = e.one_electron;
+            e_coulomb_ = e.coulomb;
+        }
+    }
+    // KS retains the unmodified physical Fock. HF level shifts
     // and the SOSCF finish use the existing unshifted canonicalization below.
     if (did_converge && !is_hf && !rohf && mom == MomStyle::Off) {
         // KS energy convergence does not constrain the eigenvalues of a DIIS

@@ -68,6 +68,19 @@ TEST(RHF, WithGradientTogglesComputeForce) {
     EXPECT_TRUE(rhf.compute_force);
 }
 
+TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
+    auto frame = make_h2o();
+    cuda::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
+    rhf.with_gradient(false).with_lowdin();
+    try {
+        rhf.run(frame);
+        FAIL() << "expected rejection of spherical AO map";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("lowdin"), std::string::npos);
+    }
+    EXPECT_THROW(rhf.result_handle(), std::logic_error);
+}
+
 TEST(RHF, ForcesRejectsUnsupportedEcp) {
     auto frame = make_h2o();
     frame.span(kAtom_atomic_number)[0] = 53;

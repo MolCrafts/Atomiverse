@@ -156,3 +156,24 @@ TEST_F(FIRE, LaunchSkipsMixAtThresholdForce) {
 TEST_F(FIRE, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
     opt_test::expect_projected_step<cpu::minimizer::FIRE>();
 }
+
+TEST_F(FIRE, LaunchExcludesAnchorReactionFromSecondMix) {
+    frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                          kColNone, kDynamicFieldId});
+    frame.span(minimizer::kAtomFixed)[0] = 1;
+    frame.span(minimizer::kAtomFixed)[1] = 0;
+    fire.dt0 = 0.5;
+    fire.build({context, frame});
+    frame.span(kAtom_x)[1] = 2;
+    frame.span(kAtom_fx)[0] = 2;
+    frame.span(kAtom_fx)[1] = -2;
+    move();
+    ASSERT_EQ(frame.span(kAtom_x)[1], 1.5);
+    frame.span(kAtom_fx)[0] = 1.5;
+    frame.span(kAtom_fx)[1] = -1.5;
+    move();
+    // Aligned mobile inertia stays at -1 during mixing, then receives -0.75.
+    EXPECT_EQ(frame.span(kAtom_x)[1], 0.625);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+    EXPECT_EQ(frame.span(kAtom_fx)[0], 1.5);
+}

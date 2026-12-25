@@ -24,6 +24,7 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 namespace internal {
+void free_workspace_device(SCFWorkspace& workspace);
 
 /// @brief Private CUDA RHF workspace (not a Driver; owned by RHF only).
 ///
@@ -32,6 +33,9 @@ namespace internal {
 /// `scf::Phase`. The Driver owns iteration and convergence.
 class RhfScfCycle {
   public:
+    /// Transfer device ownership of the standalone response inputs.
+    void detach_reference(SCFWorkspace& reference);
+
     /// @brief RHF from discrete host matrices (no integral pack/bag).
     /// @param S Overlap [n×n].
     /// @param Hcore Core Hamiltonian [n×n, Hartree].
