@@ -958,9 +958,11 @@ __global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in,
         return;
     fixed_t total = in[i];
     for (int k = 1; k < levels; ++k)
-        if (!force_codec::sum_fixed(total, in[k * rows + i], total))
+        if (!force_codec::sum_fixed(total, in[k * rows + i], total)) {
             raise_force_fault(fault, ForceFault::kAccumulation,
                               static_cast<int>(i % (rows / 3)));
+            return; // Never publish a wrapped sum over the last level.
+        }
     f[i] = total;
 }
 

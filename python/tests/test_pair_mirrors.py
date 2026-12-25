@@ -14,7 +14,9 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 import molpy
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
+from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.md import MD
+from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Fene
@@ -59,8 +61,8 @@ def _frame(xyz, types, charges, bonds=()) -> molpy.Frame:
     return frame
 
 
-def _energy(frame, *terms) -> float:
-    sim = MD()
+def _energy(frame, *terms, device="cpu") -> float:
+    sim = MD(device=device)
     sim.set_integrator(VelocityVerlet(0.5))
     sim.set_neighbor(NeighborList(CUTOFF, 1.0))
     for term in terms:
@@ -99,17 +101,76 @@ def test_table_energy_shift_switch(shift: bool) -> None:
     assert energy == pytest.approx(expected, rel=1e-12)
 
 
-def test_coulomb_constant_and_special_weights() -> None:
-    # Chain 0-1-2-3 on x: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
+@pytest.mark.parametrize("pair, args", [(CoulCut, (CUTOFF,)), (CoulLong, (0.32, CUTOFF))])
+@pytest.mark.parametrize("shell", ["s12", "s13", "s14"])
+@pytest.mark.parametrize("weight", [math.nan, math.inf, -math.inf])
+def test_coulomb_constant_and_special_weights_reject_nonfinite_shell(pair, args, shell, weight):
+    with pytest.raises(ValueError, match="Coulomb shell weights must be finite"):
+        pair(*args, **{shell: weight})
+
+
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize("device", DEVICES)
+def test_coulomb_constant_and_special_weights(driver, device) -> None:
+    # Chain 0-1-2-3 with spacing 1.5: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
     # weight 0.25, with an explicit constant k.
     k = 14.39914
     q = [0.3, -0.1, 0.2, -0.4]
     frame = _frame(
-        [(1.5 * i, 0, 0) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
+        [(i, i, -0.5 * i) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
     )
-    energy = _energy(frame, CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k))
-    assert energy == pytest.approx(0.25 * k * q[0] * q[3] / 4.5, rel=1e-12)
+    pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(CUTOFF, 1.0))
+    sim.set_evaluator(pair)
+    if driver is MD:
+        # Request the step-zero virial without advancing the cell.
+        sim.set_integrator(VelocityVerlet(1e-5))
+        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
+        sim.run(frame, 0)
+    else:
+        sim.run(frame)
+    energy = float(frame.meta["energy"])
+    expected = 0.25 * k * q[0] * q[3] / 4.5
+    assert energy == pytest.approx(expected, rel=1e-12)
+    # W = U n ⊗ n with unit direction (2, 2, -1) / 3.
+    virial = expected * np.array([4, 4, 1, 4, -2, -2]) / 9
+    np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-12, atol=0)
     assert math.isfinite(energy)
+
+
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize("device", DEVICES)
+def test_coul_long_weights_correct_bare_interaction(driver, device):
+    # A neutral chain keeps the reciprocal energy identical for both runs.
+    # At unit spacing the bare sums by shell are -3, +1 and -1/3.
+    energies = []
+    virials = []
+    for pair in (CoulLong(0.32, CUTOFF), CoulLong(0.32, CUTOFF, s12=0, s13=0.5, s14=0.25)):
+        sim = driver(device=device, units="lj")
+        sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+        sim.set_evaluator(pair)
+        sim.set_evaluator(KSpaceEwald(0.32))
+        if driver is MD:
+            sim.set_integrator(VelocityVerlet(1e-5))
+            sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
+        for charge in (1.0, 0.5):
+            frame = _frame(
+                [(i, 0, 0) for i in range(4)], [0] * 4,
+                [charge, -charge, charge, -charge], [(0, 1), (1, 2), (2, 3)],
+            )
+            if driver is MD:
+                sim.run(frame, 0)
+            else:
+                sim.run(frame)
+            energies.append(float(frame.meta["energy"]))
+            virials.append(np.asarray(frame.meta["stress"], dtype=np.float64))
+    # Only the bare x-directed correction changes between the two runs.
+    for i, delta in enumerate((2.75, 2.75 / 4)):
+        assert energies[i + 2] - energies[i] == pytest.approx(delta, rel=1e-12)
+        np.testing.assert_allclose(
+            virials[i + 2] - virials[i], [delta, 0, 0, 0, 0, 0], rtol=1e-12, atol=1e-12
+        )
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -160,11 +221,14 @@ def _radial_energy(device, driver, frame, *terms, request_stress=False):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_coul_soft_requires_charge(device, driver):
+@pytest.mark.parametrize("pair", [CoulSoft(3, 1), CoulCut(3), CoulLong(0.32, 3)])
+def test_coulomb_requires_charge(device, driver, pair):
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3, 0.3))
-    sim.set_evaluator(CoulSoft(3, 1))
+    sim.set_evaluator(pair)
+    if isinstance(pair, CoulLong):
+        sim.set_evaluator(KSpaceEwald(0.32))
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
     with pytest.raises(RuntimeError, match="charge"):

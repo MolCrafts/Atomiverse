@@ -6,7 +6,7 @@ Canonical deep path: ``atomiverse.driver.single_point``; top-level
 runs one pass of the ``Evaluate`` driver preset.
 """
 
-from atomiverse._binding import _cpp, has_domain, require_cpp, backend_type
+from atomiverse._binding import _cpp, backend_type, has_domain, require_cpp
 from atomiverse._units import resolve as _resolve_units
 
 
@@ -125,7 +125,7 @@ class Evaluate:
             if has_domain("potentials") and isinstance(method, _cpp.PairCoulSoft):
                 self._charge_source = "CoulSoft"
             elif (
-                (has_domain("potentials") and isinstance(method, _cpp.PairLJCutCoulLong))
+                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):
@@ -153,4 +153,4 @@ class Evaluate:
         self._cpp.run(frame)
 
 
-__all__ = ["single_point", "Evaluate"]
+__all__ = ["Evaluate", "single_point"]

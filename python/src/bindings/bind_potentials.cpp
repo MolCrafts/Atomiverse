@@ -41,6 +41,11 @@
 namespace nb = nanobind;
 using namespace ATV;
 
+static void validate_coulomb_weights(double s12, double s13, double s14) {
+    if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
+        throw nb::value_error("Coulomb shell weights must be finite");
+}
+
 void bind_potentials(nb::module_& m) {
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
@@ -673,6 +678,7 @@ void bind_potentials(nb::module_& m) {
                 if (coulomb && !(*coulomb > 0.0))
                     throw nb::value_error(
                         "PairCoulCut: coulomb must be finite and > 0");
+                validate_coulomb_weights(s12, s13, s14);
                 new (p) cpu::task::PairCoulCutParams{cutoff, s12, s13, s14,
                                                      coulomb.value_or(0.0)};
             },
@@ -712,10 +718,15 @@ void bind_potentials(nb::module_& m) {
         "build() refuses a run that installs only one of the two halves.")
         .def(
             "__init__",
-            [](cpu::task::CoulLongParams* p, double alpha, double cutoff) {
-                new (p) cpu::task::CoulLongParams{alpha, cutoff};
+            [](cpu::task::CoulLongParams* p, double alpha, double cutoff,
+               double s12, double s13, double s14) {
+                validate_coulomb_weights(s12, s13, s14);
+                new (p) cpu::task::CoulLongParams{alpha, cutoff, s12, s13, s14};
             },
-            nb::arg("alpha"), nb::arg("cutoff"),
+            nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.0,
+            nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
+            "s12, s13 and s14 weight the full Coulomb interaction for pairs "
+            "one, two and three bonds apart inside the cutoff. "
             "Construct with the Ewald splitting parameter alpha [1/length] — "
             "which must equal the KSpacePME alpha — and the real-space "
             "cutoff [length]. The neighbor list must be built with a cutoff >= "

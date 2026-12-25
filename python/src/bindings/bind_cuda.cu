@@ -71,6 +71,7 @@
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
+#include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
@@ -115,8 +116,8 @@ struct CudaEvaluateHandle {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error(
-                "CoulSoft requires a charge column in frame['atoms']");
+            throw std::runtime_error("Coulomb evaluation requires a charge "
+                                     "column in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
         {
             nb::gil_scoped_release release;
@@ -195,12 +196,20 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         nb::arg("evaluator"));
     cls.def(
         "set_evaluator",
+        [](Handle& self, const cpu::task::PairCoulCutParams& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(
+                cpu::task::internal::make_pair_coul_cut<cuda::PairCoulCut>(p));
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
         [](Handle& self, const cpu::task::CoulLongParams& p) {
             self.require_configurable();
-            // Real-space half. No special-bond weights: charged beads are
-            // not 1-2 or 1-3 of each other, and 1-4 Coulomb stays on.
-            // LAMMPS matches with `special_bonds coul 1 1 1`.
-            self.driver.set_evaluator(cuda::CoulLong{p.alpha, p.cutoff});
+            self.driver.set_evaluator(
+                cpu::task::internal::make_coul_long<cuda::CoulLong>(p));
+            self.requires_charge = true;
         },
         nb::arg("evaluator"));
     cls.def(
@@ -369,8 +378,8 @@ struct CudaMdHandle {
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error(
-                "CoulSoft requires a charge column in frame['atoms']");
+            throw std::runtime_error("Coulomb evaluation requires a charge "
+                                     "column in frame['atoms']");
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());
         // The same molpy.Frame continues its trajectory; another one is an
         // independent simulation (cuda::md::MD::run on another host frame

@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/longrange/pme.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
+#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
@@ -290,6 +291,26 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](ATV::cpu::Evaluate& self, const ATV::cpu::task::PairLJCutParams& p) {
             self.set_evaluator(ATV::cpu::task::internal::make_pair_lj_cut(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::PairCoulCutParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_pair_coul_cut(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::CoulLongParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_coul_long(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::KSpaceEwaldParams& p) {
+            self.set_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
         },
         nb::arg("evaluator"));
     evaluate.def(
