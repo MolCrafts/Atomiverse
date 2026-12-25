@@ -933,6 +933,7 @@ atv_unit_test(cuda/scf/internal/test_uhf_fock.cu REQUIRES HF)
 atv_unit_test(cuda/scf/internal/test_uhf_guess.cu REQUIRES HF)
 
 # ── cuda/semiempirical ────────────────────────────────────────────────
+atv_unit_test(cuda/semiempirical/internal/test_gfn1_filling.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_fock.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_forces.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_hcore.cu REQUIRES SEMIEMPIRICAL)

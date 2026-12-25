@@ -237,3 +237,17 @@ per force component, 1e-5 e per occupation and charge, 1e-9 e for each
 electron total, and 1e-11 e for the shell residual. Enforcing integer filling
 or omitting entropy fails methane free energy at 10000 K. Using integer W
 alone fails the first hydrogen x force there.
+
+### Device filling and density units
+
+For a fixed sorted spectrum, one block solves for the dimensionless
+chemical potential relative to the HOMO. Each Newton step reduces
+Σᵢ(fᵢ − 𝟙ᵢ≤N/2) and Σᵢ fᵢ(1 − fᵢ) together, bisecting if the step
+leaves the bracket. The residual is half the spin-summed count error.
+With x = |ε − μ|/(kT), each orbital contributes
+2[ln(1 + exp(−x)) + x/(1 + exp(x))] to S/kB. Filling costs O(N)
+per iteration. Scaling every column before dense GEMM keeps all occupied
+tails and costs O(N³) for each of P and W. For symmetric P and S,
+one reduction per shell over corresponding columns computes
+Σᵢ∈shell Σⱼ Pⱼᵢ Sⱼᵢ − n₀ in O(N²) total work. These fixed-input
+units do not establish a device SCC energy or force result.
