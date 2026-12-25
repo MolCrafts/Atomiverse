@@ -25,8 +25,10 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/ityh_attenuation.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 
-#include <array>
+#include <algorithm>
 #include <cmath>
 
 namespace ATV {
@@ -35,7 +37,8 @@ namespace xc {
 
 // ── Constants ────────────────────────────────────────────────────────────
 
-static constexpr double kRhoMin = 1e-12; // total density cutoff
+static constexpr double kRhoMin = electronic::internal::kSpinDensityFloor;
+using electronic::internal::kSpinSigmaFloor;
 
 // Dirac exchange constant in libxc's convention:
 //   X_FACTOR_C = (3/8) (3/pi)^{1/3} 4^{2/3}
@@ -74,7 +77,7 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
                        double gamma) {
     // Empty spin channel: exact zero on every channel, matching libxc's
     // dens_threshold early-return for B88 exchange.
-    if (rho_s < kRhoMin * 0.5) {
+    if (rho_s <= kRhoMin) {
         ex_s = 0.0;
         vrho_s = 0.0;
         vsigma_ss = 0.0;
@@ -85,9 +88,9 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
     const double k = beta / C; // = beta / X_FACTOR_C
 
     // Reduced gradient x = |grad rho_s| / rho_s^{4/3}.
-    const double r43 = std::pow(rho_s, 4.0 / 3.0);
     const double r13 = std::cbrt(rho_s);
-    const double g = std::sqrt(sigma_ss > 0.0 ? sigma_ss : 0.0);
+    const double r43 = rho_s * r13;
+    const double g = std::sqrt(std::max(sigma_ss, kSpinSigmaFloor));
     const double x = g / r43;
 
     // Becke enhancement factor F(x) = 1 + k x^2 / D,
@@ -121,29 +124,17 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
 namespace {
 
 // Short-range attenuation from Iikura/Tawada, as in libxc 7.0.0
-// maple/{gga_exc/gga_x_ityh,attenuation}.mpl. Evaluate the large-a series
-// through a^-16 (the upstream cutoff/order) to avoid subtracting O(a^4)
-// terms. g = A + a*A'/2 is evaluated separately: its leading a^-2 term
-// cancels exactly, so reconstructing it from A and a*A' loses precision.
+// maple/{gga_exc/gga_x_ityh,attenuation}.mpl.
 void short_range_attenuation(double a, double& attenuation,
                              double& a_derivative, double& g) {
     if (a == 0.0) {
         attenuation = g = 1.0;
         a_derivative = 0.0;
-    } else if (a >= 1.35) {
-        constexpr std::array<double, 8> c = {
-            1.0 / 36.0,          -1.0 / 960.0,          1.0 / 26880.0,
-            -1.0 / 829440.0,     1.0 / 28385280.0,      -1.0 / 1073479680.0,
-            1.0 / 44590694400.0, -1.0 / 2021444812800.0};
-        const double q = 1.0 / (a * a);
-        double p = c.back(), dp = 0.0;
-        for (int i = static_cast<int>(c.size()) - 2; i >= 0; --i) {
-            dp = p + q * dp;
-            p = c[static_cast<std::size_t>(i)] + q * p;
-        }
-        attenuation = q * p;
-        a_derivative = -2.0 * q * (p + q * dp);
-        g = -q * q * dp;
+    } else if (a >= electronic::internal::kItyhSeriesStart) {
+        const auto series = electronic::internal::ityh_series(a);
+        attenuation = series.value;
+        a_derivative = series.scaled_derivative;
+        g = series.g;
     } else {
         const long double x = a;
         const long double x2 = x * x;
@@ -170,15 +161,25 @@ void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu,
                                    double& vsigma_ss) {
     double ex, vrho, vsigma;
     b88_exchange_spin(rho_s, sigma_ss, ex, vrho, vsigma);
+    attenuate_b88_spin(rho_s, mu, ex, vrho, vsigma, ex_s, vrho_s, vsigma_ss);
+}
+
+double b88_energy_density(double a, double b, double exchange) {
+    // LibXC reports exc per electron of the internally floored density.
+    // Only energy is converted back to the physical density, never vxc.
+    if (a >= kRhoMin && b >= kRhoMin)
+        return exchange;
+    return exchange * ((a + b) / (std::max(a, kRhoMin) + std::max(b, kRhoMin)));
+}
+
+void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho,
+                        double vsigma, double& ex_s, double& vrho_s,
+                        double& vsigma_ss) {
     if (ex == 0.0) {
         ex_s = vrho_s = vsigma_ss = 0.0;
         return;
     }
-    const double r13 = std::cbrt(rho_s);
-    const double enhancement = -ex / (kXFactorC * rho_s * r13);
-    const double a =
-        mu * std::sqrt(2.0 * kXFactorC * enhancement / (9.0 * units::pi))
-        / (2.0 * r13);
+    const double a = mu * std::sqrt(-ex / (18.0 * units::pi)) / rho_s;
     double attenuation, a_derivative, g;
     short_range_attenuation(a, attenuation, a_derivative, g);
     ex_s = ex * attenuation;
@@ -250,22 +251,14 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa,
         vsigma_bb = 0.0;
         return;
     }
-    // Empty spin channel: the maple2c intermediates contain 1/rho_s^{8/3}
-    // factors (t70/t77). With rho_s = 0 and sigma_ss = 0 that is 0·∞ → NaN
-    // and poisons UKS (n_β=0). Floor the empty channel dens_threshold-style
-    // and zero its sigma (libxc dens_threshold guard). Occupied-channel
-    // numbers at finite density are unchanged (floor ≪ dens_threshold).
-    constexpr double kSpinFloor = 1e-14;
-    if (rho0 < kSpinFloor) {
-        rho0 = kSpinFloor;
-        sigma0 = 0.0;
-        sigma1 = 0.0;
-    }
-    if (rho1 < kSpinFloor) {
-        rho1 = kSpinFloor;
-        sigma2 = 0.0;
-        sigma1 = 0.0;
-    }
+    // Only the internal densities are floored. The caller's total density
+    // normalizes exc, and the gradient invariants remain independent inputs.
+    rho0 = std::max(rho0, kRhoMin);
+    rho1 = std::max(rho1, kRhoMin);
+    sigma0 = std::max(sigma0, kSpinSigmaFloor);
+    sigma2 = std::max(sigma2, kSpinSigmaFloor);
+    const double limit = 0.5 * (sigma0 + sigma2);
+    sigma1 = std::clamp(sigma1, -limit, limit);
 
     auto POW_1_3 = [](double v) { return std::cbrt(v); };
     const double M_CBRT3 = 1.442249570307408382321638310780109588392;

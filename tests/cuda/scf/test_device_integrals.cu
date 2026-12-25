@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 using namespace ATV;
 
@@ -298,6 +299,38 @@ struct PrimitiveQuartet {
 };
 
 } // namespace
+
+TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
+    // Four displaced xxx primitives. The diagonal is the center times the
+    // Gaussian sixth moment, including the original contraction weight.
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n = q.n;
+    ws.d_shell_alpha = q.d_alpha;
+    ws.d_shell_coeff = q.d_coefficient;
+    ws.d_shell_center = q.d_center;
+    ws.d_ao_shell = q.d_ao_shell;
+    ws.d_ao_cart = q.d_ao_cart;
+    const std::array<int, 4> angular{3, 3, 3, 3};
+    const std::array<int, 5> offsets{0, 1, 2, 3, 4};
+    ws.d_shell_L = q.copy(angular);
+    double* out;
+    q.allocate(out, 48);
+    cuda::scf::launch_position_integrals(out, ws, q.copy(offsets), q.stream);
+    std::array<double, 48> moments;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    for (int i = 0; i < 4; ++i) {
+        const double g = 2 * q.alpha[i];
+        const double norm = q.coefficient[i] * q.coefficient[i]
+                            * std::pow(units::pi / g, 1.5) * 15
+                            / (8 * g * g * g);
+        for (int d = 0; d < 3; ++d)
+            EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
+                        1e-12);
+    }
+}
 
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {

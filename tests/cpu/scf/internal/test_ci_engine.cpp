@@ -178,3 +178,58 @@ TEST(CiEngine, JwSingleSignCountsOccupiedOrbitalsCrossed) {
     // 0 -> 3 with orbital 1 occupied, orbital 2 empty -> one crossing -> -1.
     EXPECT_EQ(scf::jw_single_sign(0b1011ull, 0, 3), -1);
 }
+
+TEST(CiEngine, CiDimensionChecksCompleteSectorBeforeEnumeration) {
+    EXPECT_EQ(scf::ci_dimension(7, 4, 4), 1225);
+    EXPECT_EQ(scf::ci_dimension(14, 0, 0), 1);
+    EXPECT_THROW(scf::ci_dimension(0, 0, 0), std::invalid_argument);
+    EXPECT_THROW(scf::ci_dimension(2, -1, 1), std::invalid_argument);
+    EXPECT_THROW(scf::ci_dimension(2, 1, 3), std::invalid_argument);
+    EXPECT_THROW(scf::ci_dimension(15, 1, 1), std::invalid_argument);
+    EXPECT_THROW(scf::ci_dimension(10, 2, 2), std::invalid_argument);
+}
+
+TEST(CiEngine, DenseCiSolveMeasuresNormalizedGroundState) {
+    scf::CiDiagnostics state;
+    const auto sol =
+        scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
+    EXPECT_EQ(sol.c.size(), 4u);
+    EXPECT_LE(state.residual, 1e-10);
+    EXPECT_NEAR(state.alpha, 1., 1e-10);
+    EXPECT_NEAR(state.beta, 1., 1e-10);
+    scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 2, 2, &state);
+    EXPECT_EQ(state.residual, 0.);
+    EXPECT_EQ(state.alpha, 2.);
+    EXPECT_EQ(state.beta, 2.);
+}
+
+TEST(CiEngine, CiElementAppliesDoubleParityAndRejectsTriples) {
+    xt::xtensor<double, 2> h = xt::zeros<double>({5, 5});
+    xt::xtensor<double, 4> g = xt::zeros<double>({5, 5, 5, 5});
+    // Symmetric pair products (pq|rs) = L_pq L_rs.
+    h(0, 3) = h(3, 0) = 2;
+    h(2, 4) = h(4, 2) = 3;
+    h(0, 4) = h(4, 0) = 1;
+    h(2, 3) = h(3, 2) = 4;
+    for (int p = 0; p < 5; ++p)
+        for (int q = 0; q < 5; ++q)
+            for (int r = 0; r < 5; ++r)
+                for (int s = 0; s < 5; ++s)
+                    g(p, q, r, s) = h(p, q) * h(r, s);
+    // 0 -> 3 crosses two electrons, then 2 -> 4 crosses one.
+    EXPECT_EQ(scf::ci_element(7, 4, 26, 4, h, g, 0), -(6 - 4));
+    // Alpha 0 -> 3 crosses one, beta 2 -> 4 crosses none.
+    EXPECT_EQ(scf::ci_element(3, 4, 10, 16, h, g, 0), -6);
+    EXPECT_EQ(scf::ci_element(7, 4, 26, 16, h, g, 0), 0);
+}
+
+TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries) {
+    const auto matrix =
+        scf::ci_matrix({1, 2}, {1, 2}, make_h2(), make_g2(), kVnuc);
+    EXPECT_NEAR(matrix(0, 0), -1.4 + kVnuc, 1e-14);
+    EXPECT_NEAR(matrix(0, 1), 0.25, 1e-14);
+    EXPECT_NEAR(matrix(3, 0), 0.1, 1e-14);
+    EXPECT_EQ(matrix(0, 3), matrix(3, 0));
+    const auto one = scf::ci_matrix({0}, {1, 2}, make_h2(), make_g2(), 0);
+    EXPECT_EQ(one(1, 1), -0.5);
+}

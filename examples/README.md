@@ -38,6 +38,7 @@ example with `cmake --build build --target 01_rhf` and run
 |--------|---------|
 | [`md_lj_argon.py`](python/md_lj_argon.py) | Classical MD from Python (same system as `cli/in.lj`) |
 | [`minimize_lj_dimer.py`](python/minimize_lj_dimer.py) | Geometry minimization from Python |
+| [`cantilever.py`](python/cantilever.py) | Static finite elements: a cantilever against beam theory |
 | [`am1_ch4.py`](python/am1_ch4.py) | AM1 single point and Mulliken charges |
 | [`gaff_parameterize.py`](python/gaff_parameterize.py) | GAFF2 typing with molpy + AM1-BCC charges from Atomiverse |
 

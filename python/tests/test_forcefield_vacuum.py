@@ -49,7 +49,7 @@ def typed():
     mol = molpy.io.smiles.read_smiles("OCc1ccccc1").to_atomistic()
     mol, _ = molpy.conformer.Conformer(seed=1).generate(mol)
     labelled = molpy.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
-    typifier = molpy.ff.typifier.GaffTypifier(parameter_set="gaff2")
+    typifier = molpy.ff.typifier.Gaff2Typifier(missing=molpy.ff.typifier.Parmchk())
     typed = typifier.typify(labelled)
     frame = typed.to_frame()
     frame.meta["units_style"] = "real"

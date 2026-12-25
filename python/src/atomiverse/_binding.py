@@ -137,6 +137,7 @@ DOMAINS: dict[str, tuple[str, str]] = {
     "minimize": ("ATV_BUILD_MINIMIZER", "Minimize"),
     "mc": ("ATV_BUILD_MC", "MC"),
     "vib": ("ATV_BUILD_VIB", "Hessian"),
+    "fem": ("ATV_BUILD_FEM", "StaticProblem"),
     "am1": ("ATV_BUILD_SEMIEMPIRICAL", "AM1"),
     "hf": ("ATV_BUILD_HF", "RHF"),
     "pw": ("ATV_BUILD_PW", "PW"),

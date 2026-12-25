@@ -10,7 +10,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | ΔSCF / MOM / IMOM | ✓ | ✓ | `UHF::delta_scf` with frozen (IMOM) or updated (MOM) occupied orbitals. Both backends match PySCF 2.15.1 for N₂ and water in STO-3G. |
-| CIS / TDA (RHF) | ✓ | ○ | `TDA<RHF>::run` after `RHF::run` |
+| CIS / TDA (RHF) | ✓ | ◐ | CUDA supports dense Cartesian spaces up to 512 orbital pairs. `TDA<RHF>::run` after `RHF::run`. Singlet and triplet energies, transition dipoles and strengths verified for Cartesian CH₂O/6-31G* and CH₄/STO-3G against PySCF 2.15.1 in double, mixed and single modes with FP64 electronic arithmetic. The `regressions/scf/tddft/cis` replay checks complete methane multiplets and exact triplet darkness |
 | TDHF / RPA (RHF) | ✓ | ○ | `TDHF<RHF>::run` after `RHF::run` (`pyscf.tdscf.rhf.TDHF`) |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |
 | TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw |
@@ -28,8 +28,10 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | ADC(2) | ✓ | ○ | `ADC<RHF>::adc2` after `RHF::run` |
 | ADC(2)-x | ✓ | ○ | `ADC<RHF>::adc2x` |
-| IP-ADC(2) / EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ip_adc2` / `ea_adc2` |
-| ADC(3) / CVS-ADC / ADC gradient | ○ | ○ | |
+| IP-ADC(2) | ✓ | ✓ | Closed-shell RHF, Cartesian STO-3G. The five lowest ionizations of water and formaldehyde match PySCF 2.15.1. Use `ADC<RHF>::ip_adc2(count)` or `cuda::scf::ADC::ip_adc2(frame, count)`. |
+| CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. PySCF pins in `regressions/scf/adc/REFERENCE.md` cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. |
+| EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` |
+| ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
 
 ## 3. EOM coupled cluster
 

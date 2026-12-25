@@ -6,7 +6,9 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/internal/virtual_sites.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 
 namespace ATV {
 namespace cpu {
@@ -40,6 +42,7 @@ void VirtualSites::add_weighted3(TagInt site_tag, TagInt p0, TagInt p1,
     s.p2 = p2;
     s.param[0] = alpha;
     sites_.push_back(s);
+    validated_ = false;
 }
 
 void VirtualSites::add_out_of_plane3(TagInt site_tag, TagInt p0, TagInt p1,
@@ -57,6 +60,7 @@ void VirtualSites::add_out_of_plane3(TagInt site_tag, TagInt p0, TagInt p1,
     s.param[1] = b;
     s.param[2] = c;
     sites_.push_back(s);
+    validated_ = false;
 }
 
 double VirtualSites::tip4p_alpha(double qdist, double r_oh, double theta_hoh) {
@@ -155,7 +159,33 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol,
         / det;
 }
 
+void VirtualSites::Place::count_constraints_by_type(
+    const Context&, const Frame& frame, std::vector<BigInt>& by_type) const {
+    cpu::md::internal::tally_site_constraints(table_->sites_, frame, by_type);
+}
+
+void VirtualSites::Place::build(const BuildContext& ctx) {
+    table_->resolve_(ctx.frame);
+    const auto mass = ctx.frame.span(kAtom_mass);
+    for (const auto& s : table_->sites_)
+        internal::validate_site_masses(mass[s.is], mass[s.i0], mass[s.i1],
+                                       mass[s.i2]);
+    // Setup constructs the first neighbor list before pre_force.
+    table_->place_resolved_(ctx.frame, false);
+}
+
 void VirtualSites::resolve_(Frame& f) {
+    if (sites_.empty())
+        return;
+    if (!validated_) {
+        const auto targets = internal::site_tags(sites_);
+        for (const auto& s : sites_)
+            if (targets.contains(s.p0) || targets.contains(s.p1)
+                || targets.contains(s.p2))
+                throw std::invalid_argument(
+                    "VirtualSites: parents must not be virtual sites");
+        validated_ = true;
+    }
     // Resolve on every call: `atom_modify sort` renumbers owned rows at a
     // reneighbor without changing the row count, so no cheap key detects it.
     // The engine republishes the tag index after every reorder
@@ -180,13 +210,18 @@ void VirtualSites::resolve_(Frame& f) {
 }
 
 void VirtualSites::place(Frame& f) {
+    resolve_(f);
+    place_resolved_(f, false);
+}
+
+void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
     if (sites_.empty())
         return;
-    resolve_(f);
 
     StorageReal* __restrict x = f.span(kAtom_x);
     StorageReal* __restrict y = f.span(kAtom_y);
     StorageReal* __restrict z = f.span(kAtom_z);
+    auto image = f.span(kAtom_image);
     const auto& box = f.box;
 
     for (const auto& s : sites_) {
@@ -216,13 +251,28 @@ void VirtualSites::place(Frame& f) {
             sy = static_cast<double>(y[i0]) + a * d1y + b * d2y + c * cy;
             sz = static_cast<double>(z[i0]) + a * d1z + b * d2z + c * cz;
         }
+        // Setup starts in p0's image. Once the neighbor list has binned
+        // the wrapped site, keep that image until the next domain wrap.
+        for (int d = 0; d < 3; ++d) {
+            if (!preserve_image) {
+                image(is, d) = image(i0, d);
+            } else if (image(is, d) != image(i0, d)) {
+                const double shift = double(image(i0, d)) - image(is, d);
+                sx += box.cell()(0, d) * shift;
+                sy += box.cell()(1, d) * shift;
+                sz += box.cell()(2, d) * shift;
+            }
+        }
         x[is] = static_cast<StorageReal>(sx);
         y[is] = static_cast<StorageReal>(sy);
         z[is] = static_cast<StorageReal>(sz);
     }
 }
 
-void VirtualSites::redistribute(Frame& f) {
+void VirtualSites::redistribute(Frame& f) { redistribute_(f, false); }
+
+void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
+    Voigt6 correction;
     if (sites_.empty())
         return;
     resolve_(f);
@@ -294,6 +344,15 @@ void VirtualSites::redistribute(Frame& f) {
             t2x *= cc;
             t2y *= cc;
             t2z *= cc;
+            if (stress_requested) {
+                // The affine parts cancel in the parent minus site moment.
+                double nx, ny, nz;
+                cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);
+                correction.add_pair(d1x, d1y, d1z, t1x, t1y, t1z);
+                correction.add_pair(d2x, d2y, d2z, t2x, t2y, t2z);
+                correction.add_pair(-cc * nx, -cc * ny, -cc * nz, Fsx, Fsy,
+                                    Fsz);
+            }
             fx[i0] += static_cast<AccReal>(-t1x - t2x);
             fy[i0] += static_cast<AccReal>(-t1y - t2y);
             fz[i0] += static_cast<AccReal>(-t1z - t2z);
@@ -310,6 +369,8 @@ void VirtualSites::redistribute(Frame& f) {
         fy[is] = static_cast<AccReal>(0);
         fz[is] = static_cast<AccReal>(0);
     }
+    if (stress_requested)
+        correction.flush_to(f.meta.get(kStress));
 }
 
 } // namespace md

@@ -290,3 +290,22 @@ def test_cuda_nonconvergence_does_not_publish_failed_frame():
     np.testing.assert_array_equal(np.asarray(frame["atoms"]["fx"]), [0.125, 0.125])
     with pytest.raises(RuntimeError, match="standalone"):
         method.energy()
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_rks_restricted_grid_contract():
+    import atomiverse as av
+
+    assert av.CudaRKS is scf.CudaRKS
+    with pytest.raises(ValueError, match="LSDA"):
+        scf.CudaRKS("STO-3G", "PBE")
+    method = scf.CudaRKS("STO-3G", "LSDA")
+    assert method.grid == "MatchPySCF" and method.xc == "LSDA"
+    with pytest.raises(RuntimeError, match="convergence"):
+        method.grid_electrons()
+    frame = h2_frame()
+    limited = scf.CudaRKS("STO-3G", "LSDA", max_iter=1)
+    with pytest.raises(RuntimeError, match="converge"):
+        limited.run(frame)
+    assert not limited.converged() and limited.iterations() == 0
+    assert frame.meta["energy"] == -314.15

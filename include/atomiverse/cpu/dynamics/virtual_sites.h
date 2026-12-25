@@ -18,6 +18,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/constraint_protocol.h"
 
 namespace ATV {
 namespace cpu {
@@ -84,20 +85,35 @@ class VirtualSites {
                                           int sign, double& a, double& b,
                                           double& c);
 
-    /// @brief Reconstruct all registered site positions from parents [Å].
+    /// @brief Reconstruct independent sites from physical parents [Å].
+    /// @param f Frame whose site rows inherit parent zero's periodic image.
+    /// Coordinates stay unwrapped relative to that parent until a rebuild.
     void place(Frame& f);
 
-    /// @brief Redistribute forces from each site onto its parents; zero site F.
+    /// @brief Transfer site forces to parents and clear site forces.
+    /// @param f Frame with accumulated forces. Direct calls leave stress
+    /// unchanged. The MD component also corrects requested virials.
     void redistribute(Frame& f);
 
     /// @brief Number of registered sites.
     int size() const { return static_cast<int>(sites_.size()); }
 
     /// @brief Component: place sites (MD: post_integrate + pre_force).
-    class Place final : public Component {
+    class Place final : public Component, public ConstraintProvider {
       public:
         /// @param table Owning site table (must outlive this component).
         explicit Place(VirtualSites& table) : table_(&table) {}
+
+        // Only placement removes degrees of freedom, once per site.
+        const ConstraintProvider* as_constraint() const override {
+            return this;
+        }
+        int n_constraints(const Context&, const Frame&) const override {
+            return 3 * table_->size();
+        }
+        void
+        count_constraints_by_type(const Context&, const Frame& frame,
+                                  std::vector<BigInt>& by_type) const override;
 
         std::string name() const override { return "virtual_sites_place"; }
 
@@ -109,11 +125,21 @@ class VirtualSites {
                     ATV::make_binding(ATV::md::Phase::pre_force, +50)};
         }
 
+        bool supports_input_changes(InputChange) const override { return true; }
+
+        /// @brief Place sites before the initial neighbor build.
+        /// @param ctx Frame with massless sites and positive-mass parents.
+        void build(const BuildContext& ctx) override;
+        void invalidate_inputs(InputChange, const BuildContext& ctx) override {
+            build(ctx);
+        }
+
         void initialize_forces(const LaunchContext& ctx) override {
             launch(ctx);
         }
         void launch(const LaunchContext& ctx) override {
-            table_->place(ctx.frame);
+            table_->resolve_(ctx.frame);
+            table_->place_resolved_(ctx.frame, true);
         }
 
       private:
@@ -137,11 +163,21 @@ class VirtualSites {
             return {ATV::make_binding(ATV::md::Phase::post_force, +50)};
         }
 
+        bool supports_input_changes(InputChange) const override { return true; }
+
+        /// @brief Validate tags before the first force pass, even when
+        /// placement was performed directly.
+        /// @param ctx Runtime and frame whose tag index maps the parents.
+        void build(const BuildContext& ctx) override {
+            table_->resolve_(ctx.frame);
+        }
+
         void initialize_forces(const LaunchContext& ctx) override {
             launch(ctx);
         }
         void launch(const LaunchContext& ctx) override {
-            table_->redistribute(ctx.frame);
+            if (ctx.forces_requested)
+                table_->redistribute_(ctx.frame, ctx.stress_requested);
         }
 
       private:
@@ -160,8 +196,11 @@ class VirtualSites {
         int is = -1, i0 = -1, i1 = -1, i2 = -1;
     };
 
+    void place_resolved_(Frame& f, bool preserve_image);
+    void redistribute_(Frame& f, bool stress_requested);
     void resolve_(Frame& f);
 
+    bool validated_ = false;
     std::vector<Site> sites_;
 };
 

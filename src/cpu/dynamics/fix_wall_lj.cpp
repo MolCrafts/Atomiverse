@@ -1,0 +1,57 @@
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+
+#include <algorithm>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/owned_range.h"
+
+namespace ATV::cpu::md {
+template <int P>
+void FixWallLJ<P>::launch(const LaunchContext& ctx) {
+    const auto& wall = wall_;
+    auto& frame = ctx.frame;
+    const int n = owned_count(ctx);
+    if (!n) {
+        reaction_ = 0;
+        return;
+    }
+    const ColKey<StorageReal> positions[] = {kAtom_x, kAtom_y, kAtom_z};
+    const ColKey<AccReal> forces[] = {kAtom_fx, kAtom_fy, kAtom_fz};
+    const auto* x = frame.span(positions[wall.axis]).data();
+
+    // Reject the entire face before writing even the first atom's force.
+    int bad = n;
+#pragma omp parallel for schedule(static) reduction(min : bad)
+    for (int i = 0; i < n; ++i)
+        if (!(wall.side * (wall.plane - x[i]) > 0))
+            bad = std::min(bad, i);
+    if (bad < n)
+        wall.throw_contact(bad, x[bad]);
+
+    auto* force =
+        ctx.forces_requested ? frame.span(forces[wall.axis]).data() : nullptr;
+    double energy = 0, virial = 0, reaction = 0;
+#pragma omp parallel for schedule(static)                                      \
+    reduction(+ : energy, virial, reaction)
+    for (int i = 0; i < n; ++i) {
+        const double d = wall.side * (wall.plane - x[i]);
+        if (d >= wall.cutoff)
+            continue;
+        const auto point = wall.evaluate(d);
+        const double fwall = wall.side * point.normal_force;
+        if (force)
+            force[i] -= fwall;
+        energy += point.energy;
+        reaction += fwall;
+        if (ctx.stress_requested)
+            virial += d * point.normal_force;
+    }
+    frame.meta.get(kEnergy) += energy;
+    if (ctx.stress_requested)
+        frame.meta.get(kStress)[wall.axis] += virial;
+    reaction_ = reaction;
+}
+
+template class FixWallLJ<9>;
+template class FixWallLJ<12>;
+} // namespace ATV::cpu::md

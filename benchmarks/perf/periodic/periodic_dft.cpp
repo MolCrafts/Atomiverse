@@ -149,10 +149,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
                 throw std::runtime_error("Missing UKS Bloch occupations");
             for (std::size_t k = 0; k < count; ++k) {
                 const auto nb = force_result.C_k[k].shape(0);
-                if (force_result.C_occ_k[k].size() != 2 * nb
-                    || force_result.C_occ_k_beta[k].size() != nb)
-                    throw std::runtime_error("Expected two alpha and one beta "
-                                             "occupied Bloch orbitals");
+                if (force_result.C_occ_k[k].size() != method.n_alpha * nb
+                    || force_result.C_occ_k_beta[k].size()
+                           != method.n_beta * nb)
+                    throw std::runtime_error(
+                        "Incorrect occupied Bloch orbital counts");
             }
         }
     } else if (spin) {
@@ -168,8 +169,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
                 alpha += pa(i, j) * s(j, i);
                 beta += pb(i, j) * s(j, i);
             }
-        require_close(alpha, 2, 1e-8, "Incorrect alpha count");
-        require_close(beta, 1, 1e-8, "Incorrect beta count");
+        const double electrons = frame.nlocal();
+        require_close(alpha, (electrons + spin) / 2, 1e-8,
+                      "Incorrect alpha count");
+        require_close(beta, (electrons - spin) / 2, 1e-8,
+                      "Incorrect beta count");
         require_close(force_result.e_entropy, 0, 0,
                       "Unexpected fractional occupations");
         if (!force_result.mulliken_spin.empty()) {
@@ -186,8 +190,23 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     for (std::size_t i = 0; i < forces.size(); ++i)
         forces[i] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
                      frame.span(kAtom_fz)[i]};
-    if constexpr (!is_pw)
+    if constexpr (!is_pw) {
+        if (stress_size == 0) {
+            std::cout << std::setprecision(17) << record << ' ' << e << ' '
+                      << force_result.e_dftu;
+            for (const auto& atom : forces)
+                for (double f : atom)
+                    std::cout << ' '
+                              << f / units::kHartreePerBohrInEvPerAngstrom;
+            for (const auto& q : force_result.plus_u_occupations)
+                for (const auto* block : {&q.alpha, &q.beta})
+                    for (double v : *block)
+                        std::cout << ' ' << v;
+            std::cout << '\n';
+            return;
+        }
         sigma = method.stress(frame);
+    }
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
     if constexpr (requires { method.last_result().k_frac; }) {
@@ -342,6 +361,8 @@ int main() {
             std::cin >> seed_shift_bohr;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
+            std::string projector;
+            double u_ev = 0;
             bool gamma_centered = false, inversion = false;
             std::vector<std::array<double, 4>> reference_quadrature;
             while (!std::cin.eof()) {
@@ -350,7 +371,12 @@ int main() {
                     break;
                 std::string option;
                 std::cin >> option;
-                if (option == "gamma_centered") {
+                if (option == "plus_u") {
+                    std::cin >> projector >> u_ev;
+                    if (projector != "net" && projector != "gross"
+                        && projector != "none")
+                        throw std::invalid_argument("Unknown H s projector");
+                } else if (option == "gamma_centered") {
                     gamma_centered = true;
                 } else if (option == "general") {
                     int count;
@@ -381,8 +407,21 @@ int main() {
                                                 + option);
                 }
             }
+            const bool szv =
+                element == molrs::Element::H && basis == "SZV-GTH-PADE";
+            cpu::gpw::GaussianBasis orbital(element,
+                                            szv ? "DZV-GTH-PADE" : basis);
+            if (szv) {
+                // The first DZV column is the complete H SZV contraction.
+                auto set = orbital.sets.at(0);
+                for (int i = 0; i < set.nexp(); ++i)
+                    set.coef[i] = set.coef_at(i, 0);
+                set.coef.resize(set.nexp());
+                set.nshell[0] = set.ncoef = 1;
+                orbital = cpu::gpw::GaussianBasis(element, basis, {set});
+            }
             const std::vector<cpu::gpw::Kind> kinds{
-                {element, cpu::gpw::GaussianBasis(element, basis),
+                {element, std::move(orbital),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
             auto run_gpw = [&]<class Method>() {
@@ -392,8 +431,13 @@ int main() {
                                     : Method{kinds, std::stod(cutoff_token),
                                              xc_type, subgrid_cutoffs};
                 if (spin) {
-                    method.n_alpha = 2;
-                    method.n_beta = 1;
+                    // The UKS decks use neutral hydrogen with one electron per atom.
+                    if (element != molrs::Element::H || spin < 0 || spin > n
+                        || (n - spin) % 2 != 0)
+                        throw std::invalid_argument(
+                            "Invalid neutral hydrogen spin");
+                    method.n_beta = (n - spin) / 2;
+                    method.n_alpha = n - method.n_beta;
                 }
                 method.max_iter = max_iter;
                 method.tol = tol;
@@ -416,6 +460,32 @@ int main() {
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;
                 method.stress_axes = {true, true, true};
+                if (!projector.empty()) {
+                    if constexpr (requires { method.plus_u; }) {
+                        using enum cpu::gpw::PlusUProjector;
+                        if (projector != "none")
+                            method.plus_u.emplace_back(
+                                molrs::Element::H, 0, u_ev,
+                                projector == "net" ? NetMulliken
+                                                   : GrossMulliken);
+                        method.residual_tol = tol;
+                        method.build(frame);
+                        method.run(frame);
+                        const double initial = method.last_result().e_total;
+                        if (!method.last_result().converged)
+                            throw std::runtime_error(
+                                "Net/gross SCF did not converge");
+                        require_close(frame.meta.get(kEnergy),
+                                      initial * units::kHartreeInEv, 1e-10,
+                                      "Run energy publication");
+                        measure(method, frame, energy, units::kHartreeInEv, 0,
+                                spin, expected_electrons);
+                        require_close(method.last_result().e_total, initial,
+                                      1e-8, "Run and forces disagree");
+                        return;
+                    } else
+                        throw std::invalid_argument("GPW +U unavailable");
+                }
                 auto& first_x = frame.span(kAtom_x)[0];
                 const auto target_x = first_x;
                 first_x += seed_shift_bohr * units::kBohrInAngstrom;

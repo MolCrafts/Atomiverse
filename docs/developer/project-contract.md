@@ -8,7 +8,8 @@ are archived evidence, not runnable checks.
 
 - Engine for multiscale, multiphysics atomistic simulation: classical MD, MC,
   geometry optimization, vibration, electronic structure (Gaussian SCF,
-  plane-wave DFT, GPW, NDDO/AM1, DFTB). C++20, namespace `ATV::`.
+  plane-wave DFT, GPW, NDDO/AM1, DFTB), and static finite elements on a mesh.
+  C++20, namespace `ATV::`.
 - Two backends (CPU, CUDA) behind one Driver/Component/Frame API; where they
   still diverge is listed under **Known debt**.
 - Develop on **`dev`**; worktrees branch off `dev` explicitly. `master` is the
@@ -50,11 +51,9 @@ so parallel machinery is **ported from LAMMPS, not independently derived**.
 
 ## Build & test
 
-Git hooks are molcrafts-ci's `molci-commit` / `molci-push`, pinned at `CI_REF`
-in `.pre-commit-config.yaml`; install them once per clone with
-`molci doctor --install-hooks` (a bare `prek install` drops the pre-push ref
-capture molci needs). CI
-(`.github/workflows/test.yml`) checks CPU units and Python distributions.
+Install the git hooks once per clone with `uvx pre-commit install`. A commit checks
+its own files; a push runs the checks of `.github/ci.toml` that it affects, through
+`tools/check.py`; `master` runs all of them on every platform.
 Beyond that, build and test with the recipes below against a local MolPy
 checkout; CUDA and MPI run on the GH200 node.
 
@@ -88,8 +87,8 @@ bash -lc '
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`
-  wheel together. CI checks molpy out at `MOLPY_REF` from
-  `.github/partners.env`.
+  wheel together. CI checks molpy out at `MOLPY_COMMIT` from
+  `.github/ci.toml`.
 - Source transport into a reused build tree must invalidate changed files;
   do not preserve older timestamps over newer compiled objects. After class
   layout changes, rebuild every consuming translation unit, including tests
@@ -277,7 +276,7 @@ feature lives in the same directory on every backend.
   dynamics/ minimize/ scf/ planewave/ gpw/  method domains on both backends
   longrange/ potentials/ observe/ record/   (CUDA gpw = method over internal stages)
   io/ linalg/ electronic/ montecarlo/ replica/ path/ semiempirical/ xc/
-  vibration/ bias/ multiscale/ electrodes/ task/                 CPU only
+  vibration/ finite_element/ bias/ multiscale/ electrodes/ task/  CPU only
 ```
 
 - Shared code goes in the matching pillar dir, never inside a domain subdir.
