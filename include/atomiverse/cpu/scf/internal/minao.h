@@ -17,8 +17,11 @@ namespace scf {
 
 /// @brief Check for a Cartesian, all-electron pack with data for each real atom.
 /// @param integrals Target basis and atomic centers.
+/// @param missing_z Optional output for the first missing atomic number,
+///        or zero if no element caused the fallback.
 /// @return Whether the MINAO projector supports this pack.
-bool minao_supported(const internal::IntegralView& integrals);
+bool minao_supported(const internal::IntegralView& integrals,
+                     int* missing_z = nullptr);
 
 /// @brief Build the RHF-style MINAO initial density matrix.
 ///

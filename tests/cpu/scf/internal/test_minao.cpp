@@ -328,15 +328,20 @@ TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
     frame.span(kAtom_atomic_number)[0] = 11;
     const cpu::scf::internal::IntegralWorkspace sodium{frame,
                                                        BasisSet::Pople631G};
-    EXPECT_FALSE(minao_supported(sodium));
+    int missing_z = 0;
+    EXPECT_FALSE(minao_supported(sodium, &missing_z));
+    EXPECT_EQ(missing_z, 11);
     EXPECT_THROW(build_minao_density(sodium), std::runtime_error);
     const auto water = make_water();
     const cpu::scf::internal::IntegralWorkspace spherical{water,
                                                           BasisSet::Def2SVP};
-    EXPECT_FALSE(minao_supported(spherical));
+    EXPECT_FALSE(minao_supported(spherical, &missing_z));
+    EXPECT_EQ(missing_z, 0);
     cpu::scf::internal::IntegralWorkspace ecp{water, BasisSet::STO3G};
     ecp.has_ecp = true;
-    EXPECT_FALSE(minao_supported(ecp));
+    missing_z = 11;
+    EXPECT_FALSE(minao_supported(ecp, &missing_z));
+    EXPECT_EQ(missing_z, 0);
 }
 
 TEST(Minao, BuildMinaoDensityRejectsSingularOverlap) {

@@ -104,7 +104,9 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
 
 } // namespace
 
-bool minao_supported(const internal::IntegralView& integrals) {
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z) {
+    if (missing_z)
+        *missing_z = 0;
     // Spherical-convention packs: the MINAO cross-overlap machinery is
     // Cartesian. A different guess can select a different SCF solution.
     if (integrals.spherical())
@@ -114,8 +116,11 @@ bool minao_supported(const internal::IntegralView& integrals) {
     if (integrals.has_ecp)
         return false;
     for (const auto& atom : integrals.atoms) {
-        if (atom.Z != 0 && !minao::has_minao(atom.Z))
+        if (atom.Z != 0 && !minao::has_minao(atom.Z)) {
+            if (missing_z)
+                *missing_z = atom.Z;
             return false;
+        }
     }
     return true;
 }
