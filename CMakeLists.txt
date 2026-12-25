@@ -819,6 +819,7 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/mbd_dispersion.cpp
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
+        src/cpu/scf/d3_zero.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).

@@ -469,6 +469,18 @@ cuda = "not_implemented"
 reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
 
 [[capabilities]]
+id = "dft.d3zero.forces"
+chapter = "dft.md"
+label = "Isolated molecular PBE-D3(0)"
+scope = "Two-body correction energy and analytic forces for water and eight waters against live simple-dftd3 1.7.0. No ATM or stress."
+rows = ["d3zero.pbe.forces"]
+cpu_rows = ["d3zero.pbe.forces"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The public Evaluate client and s-dftd3 must be on PATH."
+
+[[capabilities]]
 id = "dft.pw.periodic"
 chapter = "dft.md"
 label = "PW periodic energy, full forces and six-component stress"
