@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from extract_mopac_pin import EV_TO_KCAL_MOL
+from extract_mopac_pin import EV_TO_KCAL_MOL, extract
 
 
 def main() -> None:
@@ -36,8 +36,10 @@ def main() -> None:
                     xyz[axis // 3][axis % 3] += sign * h
                     stem = f"{name}-h{h}-a{axis}-s{sign}"
                     deck = args.workdir / f"{stem}.mop"
-                    # Same SCF/model controls as pins; no gradient calculation needed.
-                    lines = [f'{pin["method"]} 1SCF XYZ AUX(PRECISION=9) PRECISE SCFCRT=1.D-12',
+                    # Retain all UHF controls so the same extractor checks each spin state.
+                    controls = pin["keywords"] if "alpha" in pin else (
+                        f'{pin["method"]} 1SCF XYZ AUX(PRECISION=9) PRECISE SCFCRT=1.D-12')
+                    lines = [controls,
                              "Independent gradient qualification", "Displaced re-SCF energy"]
                     lines += [el + " " + " ".join(f"{v:.12f} 1" for v in p)
                               for el, p in zip(pin["elements"], xyz)]
@@ -46,6 +48,12 @@ def main() -> None:
                         subprocess.run([str(binary), str(deck.resolve())], check=True,
                                        env={**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"},
                                        stdout=stdout, stderr=subprocess.STDOUT)
+                    if "alpha" in pin:
+                        displaced = extract(deck.with_suffix(".aux"), deck.with_suffix(".out"))
+                        if any(displaced[k] != pin[k] for k in ("alpha", "beta", "oracle_version")):
+                            raise ValueError(f"Changed spin or version: {deck}")
+                        energies.append(displaced["heat_of_formation_kcal_mol"])
+                        continue
                     aux = deck.with_suffix(".aux").read_text()
                     out = deck.with_suffix(".out").read_text()
                     if "END OF MOPAC PROGRAM" not in aux or "SCF FIELD WAS ACHIEVED" not in out:

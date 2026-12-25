@@ -29,6 +29,7 @@ def frame_for(pin):
     atoms.insert("atomic_number", np.array([Z[e] for e in pin["elements"]], dtype=np.uint32))
     atoms.insert("mass", np.array([MASS[e] for e in pin["elements"]], dtype=np.float64))
     frame["atoms"] = atoms
+    frame.meta["units_style"] = "electronic"
     return frame
 
 

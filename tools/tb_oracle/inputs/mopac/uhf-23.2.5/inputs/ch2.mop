@@ -1,0 +1,6 @@
+AM1 UHF TRIPLET 1SCF GRADIENTS XYZ AUX(PRECISION=9) PRECISE SCFCRT=1.D-12 DISP
+ch2 radical
+Fixed Cartesian geometry
+C .03 1 .01 1 -.06 1
+H 1.09 1 .21 1 -.19 1
+H -.72 1 .74 1 .27 1

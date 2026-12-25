@@ -476,3 +476,34 @@ potential energy. These supplement each backend's conservation test and the
 existing external full-force fixtures. Exactly constant sampled energy is
 rejected for this excited fixture, rather than presented as a zero refinement
 ratio. Drivers are destroyed before moving or destroying their bound Frames.
+
+## Unrestricted AM1 radicals (external)
+
+OpenMOPAC 23.2.5, source 052691223d19935a89f0fe18cd12301bd83e4201.
+See [decks and raw output](../../../tools/tb_oracle/inputs/mopac/uhf-23.2.5/).
+DISP TOTAL ENERGY in kcal/mol gives CH₂ triplet (4α,2β) −3505.37106,
+CH₃ doublet (4α,3β) −3871.38750 and NH₂ doublet (4α,3β) −5371.79070.
+AUX supplies HEAT_OF_FORMATION, ATOM_CHARGES, GRADIENTS and both density
+matrices. Divide the energy and negated gradients by 23.060547830619029.
+
+Fixed absolute limits including zeros are 1e-6 eV total, 1e-6 kcal/mol heat,
+1e-7 e per population and charge and 1e-5 eV/Å per Cartesian force.
+Require the integer occupations above and projector traces within 1e-10 e.
+Use 1e-10 density and 1e-12 eV energy convergence. FP64 backend comparisons
+require 1e-8 eV, 1e-8 e and 1e-7 eV/Å absolute caps and additionally 1e-9
+relative to each nonzero CPU energy and force component.
+
+In the orthogonal AO basis, OpenMOPAC SCF/iter.F90 uses fock2 and helect
+per spin with common P = Pα + Pβ, Fσ = H + J[P] − K[Pσ] and electronic
+energy ½ Σσ Tr[Pσ(H+Fσ)]. Stationarity eliminates orbital response. Summing
+the two orderings within each unique AO pair ab and cd gives the ERI
+derivative weight m_ab m_cd (P_ab P_cd − ½ Σσ (Pσ_ac Pσ_bd + Pσ_ad Pσ_bc)),
+with m = 1 on diagonal and 2 otherwise. Equal spin densities P/2 give
+the restricted exchange coefficient ¼. Add Tr[P dH] and the nuclear derivative
+once, then negate. This analytic contraction costs constant work per atom
+pair for the fixed s/p basis. OpenMOPAC forces/dcart.F90 instead differences
+fixed-density pair energies at ±5e-5 Å with PRECISE.
+
+Replay with `python regressions/semiempirical/am1/python_uhf.py --device cpu`.
+The two commutators are concatenated for a single Pulay Gram matrix, so the
+same coefficients mix both Focks. Only physical Focks enter the energy.

@@ -1,0 +1,231 @@
+ *******************************************************************************
+ **                                                                           **
+ **                              MOPAC v23.2.5                                **
+ **                                                                           **
+ *******************************************************************************
+ ** MOPAC's Digital Object Identifier: https://doi.org/10.5281/zenodo.6511958 **
+ **                                                                           **
+ ** Please cite the open-source release paper for use of this MOPAC version:  **
+ ** J. E. Moussa and J. J. P. Stewart (2026)                                  **
+ ** MOPAC: An open-source semiempirical molecular orbital program             **
+ ** J. Open Source Softw., 11(119), 8025, https://doi.org/10.21105/joss.08025 **
+ *******************************************************************************
+
+                              AM1 CALCULATION RESULTS
+
+ *******************************************************************************
+ *  CALCULATION DONE: (MAX THREADS = 1)              Fri Dec 25 18:37:43 2026  *
+ *  AM1        - The AM1 Hamiltonian to be used
+ *  DOUBLET    - SPIN STATE DEFINED AS A DOUBLET
+ *  UHF        - UNRESTRICTED HARTREE-FOCK CALCULATION
+ *  PRECISE    - TIGHTER CRITERIA TO BE USED
+ *  XYZ        - CARTESIAN COORDINATE SYSTEM TO BE USED
+ *  1SCF       - DO 1 SCF AND THEN STOP 
+ *  T=         - A TIME OF 172800.0 SECONDS REQUESTED
+ *  DUMP=N     - RESTART FILE WRITTEN EVERY 7200.0 SECONDS REQUESTED
+ *  SCFCRT     - DEFAULT SCF CRITERION REPLACED BY   0.100E-11
+ *  AUX        - OUTPUT AUXILIARY INFORMATION
+ *  GRADIENTS  - ALL GRADIENTS TO BE PRINTED
+ *  DISP       - PRINT DISPERSION AND HYDROGEN BOND ENERGIES
+ *******************************************************************************
+AM1 UHF DOUBLET 1SCF GRADIENTS XYZ AUX(PRECISION=9) PRECISE SCFCRT=1.D-12 DISP
+ ch3 radical
+ Fixed Cartesian geometry
+   ATOM   CHEMICAL          X               Y               Z
+  NUMBER   SYMBOL      (ANGSTROMS)     (ANGSTROMS)     (ANGSTROMS)
+
+     1       C          0.01000000  *  -0.02000000  *   0.03000000  *
+     2       H          1.07000000  *   0.14000000  *  -0.09000000  *
+     3       H         -0.67000000  *   0.84000000  *   0.19000000  *
+     4       H         -0.42000000  *  -1.02000000  *  -0.12000000  *
+
+
+
+          CARTESIAN COORDINATES 
+
+    NO.       ATOM           X           Y           Z
+
+     1         C          0.0100     -0.0200      0.0300
+     2         H          1.0700      0.1400     -0.0900
+     3         H         -0.6700      0.8400      0.1900
+     4         H         -0.4200     -1.0200     -0.1200
+
+  H: (AM1): M.J.S. DEWAR ET AL, J. AM. CHEM. SOC. 107 3902-3909 (1985)
+  C: (AM1): M.J.S. DEWAR ET AL, J. AM. CHEM. SOC. 107 3902-3909 (1985)
+
+           Empirical Formula: C H3  =     4 atoms
+
+
+
+      MOLECULAR POINT GROUP   :   Cs  
+
+
+ DOUBLET STATE CALCULATION
+
+
+          UHF CALCULATION, NO. OF ALPHA ELECTRONS =    4
+                           NO. OF BETA  ELECTRONS =    3
+  SCF CRITERION =    0.1000E-11
+
+ -------------------------------------------------------------------------------
+ AM1 UHF DOUBLET 1SCF GRADIENTS XYZ AUX(PRECISION=9) PRECISE SCFCRT=1.D-12 DISP
+ ch3 radical
+ Fixed Cartesian geometry
+
+
+     1SCF WAS SPECIFIED, SO BFGS WAS NOT USED                 
+     SCF FIELD WAS ACHIEVED                                   
+
+
+                              AM1 CALCULATION
+                                                       MOPAC v23.2.5 Linux
+                                                       Fri Dec 25 18:37:43 2026
+
+
+
+
+          FINAL HEAT OF FORMATION =         30.31044 KCAL/MOL =     126.81889 KJ/MOL
+
+          TOTAL ENERGY            =      -3871.38750 KCAL/MOL = ELECTRONIC ENERGY + CORE-CORE REPULSION
+          ENERGY OF ATOMS         =       3901.69795 KCAL/MOL
+                              SUM =         30.31044 KCAL/MOL
+          DISPERSION ENERGY       =          0.00000 KCAL/MOL
+                              SUM =         30.31044 KCAL/MOL = FINAL HEAT OF FORMATION
+
+
+
+          TOTAL ENERGY            =       -167.87925 EV
+          ELECTRONIC ENERGY       =       -308.45781 EV 
+          CORE-CORE REPULSION     =        140.57856 EV
+          COSMO AREA              =         53.69 SQUARE ANGSTROMS
+          COSMO VOLUME            =         36.21 CUBIC ANGSTROMS
+
+          GRADIENT NORM           =         29.63995          =       14.81997 PER ATOM
+          IONIZATION POTENTIAL    =          9.883233 EV
+          ALPHA SOMO LUMO (EV)    =         -9.883  4.166
+          BETA  SOMO LUMO (EV)    =        -13.532  1.431
+          NO. OF ALPHA ELECTRONS  =          4
+          NO. OF BETA  ELECTRONS  =          3
+          MOLECULAR WEIGHT        =         15.0347         POINT GROUP:  Cs  
+
+          MOLECULAR DIMENSIONS (Angstroms)
+
+            Atom       Atom       Distance
+            H     4    H     3     1.90216
+            H     3    H     2     1.63606
+            C     1    H     2     0.03870
+
+
+          SCF CALCULATIONS        =          1
+
+          WALL-CLOCK TIME         =      0.008 SECONDS
+          COMPUTATION TIME        =      0.006 SECONDS
+
+          LARGEST ATOMIC GRADIENTS
+
+          Atom     Label                     Cartesian Gradients           Cartesian Coordinates       |Gradient|
+                                           X          Y          Z        X          Y          Z
+
+             1       C                  20.612     -3.416      2.885    0.01000   -0.02000    0.03000     21.091
+             3       H                 -11.018     13.193      0.978   -0.67000    0.84000    0.19000     17.217
+             4       H                  -4.390     -9.005     -2.872   -0.42000   -1.02000   -0.12000     10.422
+             2       H                  -5.204     -0.773     -0.991    1.07000    0.14000   -0.09000      5.354
+
+
+
+       FINAL  POINT  AND  DERIVATIVES
+
+   PARAMETER     ATOM    TYPE            VALUE        GRADIENT
+      1          1  C    CARTESIAN X     0.010000     20.611962  KCAL/ANGSTROM
+      2          1  C    CARTESIAN Y    -0.020000     -3.415530  KCAL/ANGSTROM
+      3          1  C    CARTESIAN Z     0.030000      2.885206  KCAL/ANGSTROM
+      4          2  H    CARTESIAN X     1.070000     -5.204203  KCAL/ANGSTROM
+      5          2  H    CARTESIAN Y     0.140000     -0.772654  KCAL/ANGSTROM
+      6          2  H    CARTESIAN Z    -0.090000     -0.990685  KCAL/ANGSTROM
+      7          3  H    CARTESIAN X    -0.670000    -11.017914  KCAL/ANGSTROM
+      8          3  H    CARTESIAN Y     0.840000     13.193203  KCAL/ANGSTROM
+      9          3  H    CARTESIAN Z     0.190000      0.977620  KCAL/ANGSTROM
+     10          4  H    CARTESIAN X    -0.420000     -4.389845  KCAL/ANGSTROM
+     11          4  H    CARTESIAN Y    -1.020000     -9.005019  KCAL/ANGSTROM
+     12          4  H    CARTESIAN Z    -0.120000     -2.872141  KCAL/ANGSTROM
+
+
+
+
+   ATOM   CHEMICAL          X               Y               Z
+  NUMBER   SYMBOL      (ANGSTROMS)     (ANGSTROMS)     (ANGSTROMS)
+
+     1       C          0.01000000  *  -0.02000000  *   0.03000000  *
+     2       H          1.07000000  *   0.14000000  *  -0.09000000  *
+     3       H         -0.67000000  *   0.84000000  *   0.19000000  *
+     4       H         -0.42000000  *  -1.02000000  *  -0.12000000  *
+
+                             CARTESIAN COORDINATES
+
+   1    C        0.010000000    -0.020000000     0.030000000
+   2    H        1.070000000     0.140000000    -0.090000000
+   3    H       -0.670000000     0.840000000     0.190000000
+   4    H       -0.420000000    -1.020000000    -0.120000000
+
+
+           Empirical Formula: C H3  =     4 atoms
+
+
+
+      MOLECULAR POINT GROUP   :   Cs  
+
+
+          ALPHA EIGENVALUES  
+ -27.87813 -13.98228 -13.85208  -9.88323   4.16569   4.80440   4.92569
+
+
+           BETA EIGENVALUES 
+ -26.04671 -13.66229 -13.53237   1.43133   5.00603   5.18832   5.31704
+
+
+              NET ATOMIC CHARGES AND DIPOLE CONTRIBUTIONS
+
+  ATOM NO.   TYPE          CHARGE      No. of ELECS.   s-Pop       p-Pop       
+    1          C          -0.308055        4.3081     1.30865     2.99941
+    2          H           0.103583        0.8964     0.89642
+    3          H           0.102344        0.8977     0.89766
+    4          H           0.102128        0.8979     0.89787
+ DIPOLE           X         Y         Z       TOTAL
+ POINT-CHG.    -0.018     0.012    -0.055     0.059
+ HYBRID        -0.000     0.006    -0.053     0.053
+ SUM           -0.018     0.018    -0.108     0.111
+
+
+          ATOMIC ORBITAL ELECTRON POPULATIONS
+
+     Atom    s        px        py        pz   
+    1  C   1.30865   1.00022   1.00073   0.99846
+    2  H   0.89642
+    3  H   0.89766
+    4  H   0.89787
+
+
+                    (SZ)    =    0.500000
+                    (S**2)  =    0.761491
+
+
+          ATOMIC ORBITAL SPIN POPULATIONS
+
+    Atom   Total    s     px     py     pz   
+         Atomic
+    1  C  1.1815  0.064  0.068  0.082  0.968
+    2  H -0.0590 -0.059
+    3  H -0.0617 -0.062
+    4  H -0.0608 -0.061
+
+ **********************
+ *                    *
+ * JOB ENDED NORMALLY *
+ *                    *
+ **********************
+
+
+
+ TOTAL JOB TIME:             0.02 SECONDS
+
+ == MOPAC DONE ==

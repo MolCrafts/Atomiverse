@@ -254,3 +254,69 @@ TEST(NDDOSolver, ScfPrepareRefusesOverlapBeforeScfAndCanRetry) {
         EXPECT_NO_THROW(solver.scf_prepare(frame));
     }
 }
+
+TEST(NDDOSolver, BuildRejectsInvalidSpinOccupations) {
+    auto frame = make_h2_frame();
+    for (int multiplicity : {0, 2, 5, std::numeric_limits<int>::max()}) {
+        NDDOSolver solver{NDDOConfig{.multiplicity = multiplicity}};
+        EXPECT_THROW(solver.build(frame), std::runtime_error);
+        EXPECT_FALSE(solver.built());
+    }
+    NDDOSolver rm1{
+        NDDOConfig{.method = ATV::semiempirical::SemiEmpiricalMethod::RM1,
+                   .multiplicity = 3}};
+    EXPECT_THROW(rm1.build(frame), std::runtime_error);
+}
+
+TEST(NDDOSolver, BuildSeedsSeparateSpinTraces) {
+    auto frame = make_h2_frame();
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.span(kAtom_x)[1] = 1.1;
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.build(frame);
+    const auto& state = solver.state();
+    double alpha = 0, beta = 0;
+    for (int i = 0; i < solver.system().n_orbitals; ++i) {
+        const auto k = packed_index(i, i);
+        alpha += state.initial_spin_density[k];
+        beta += state.initial_packed_density[k] - state.initial_spin_density[k];
+    }
+    EXPECT_NEAR(alpha, 3, 1e-12);
+    EXPECT_NEAR(beta, 2, 1e-12);
+}
+
+TEST(NDDOSolver, CommitStagedDensityHonorsDiscardAndFailedRebuild) {
+    auto frame = make_h2_frame();
+    NDDOSolver solver{NDDOConfig{.multiplicity = 3}};
+    solver.build(frame);
+    solver.scf_prepare(frame);
+    ASSERT_EQ(solver.system().n_beta, 0);
+    solver.result().converged = true;
+    solver.stage_density();
+    solver.discard_staged_density();
+    solver.commit_staged_density();
+    EXPECT_FALSE(solver.has_density());
+    solver.commit_density();
+    EXPECT_TRUE(solver.has_density());
+    solver.stage_density();
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    EXPECT_THROW(solver.build(frame), std::runtime_error);
+    solver.commit_staged_density();
+    EXPECT_FALSE(solver.has_density());
+    EXPECT_FALSE(solver.built());
+}
+
+TEST(NDDOSolver, ScfCheckCancelsOneElectronSelfInteraction) {
+    cpu::Frame atom(1);
+    atom.span(kAtom_atomic_number)[0] = 1;
+    atom.span(kAtom_x)[0] = atom.span(kAtom_y)[0] = atom.span(kAtom_z)[0] = 0;
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.build(atom);
+    solver.scf_prepare(atom);
+    // The initial projector is exact for a single 1s AO. No SCF loop.
+    solver.scf_check();
+    EXPECT_NEAR(solver.result().total_energy_ev, solver.state().packed_hcore[0],
+                1e-12);
+    EXPECT_DOUBLE_EQ(solver.result().mulliken_charges[0], 0);
+}

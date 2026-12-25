@@ -546,3 +546,13 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "semiempirical.am1.uhf"
+chapter = "semiempirical.md"
+label = "Unrestricted molecular AM1"
+scope = "CH3 and NH2 doublets and bent CH2 triplet. Total energy, heat of formation, atomic charges, populations and analytic forces against OpenMOPAC 23.2.5."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "The CPU public Python comparison is archived in regressions/semiempirical/am1/python_uhf.py. A live benchmark row remains open."

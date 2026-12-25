@@ -55,3 +55,23 @@ TEST(NDDOFockBuilder, BuildCachedMatchesDirectBuild) {
     cached.release_two_center();
     EXPECT_FALSE(cached.has_two_center_cache(system));
 }
+
+TEST(NDDOFockBuilder, BuildSpinExchangeAveragesToRestrictedFock) {
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = i * 0.9;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    const NDDOSystem system{frame, 1, 2};
+    const std::vector<double> total{0.5, 0.5, 0.5}, zero(3);
+    NDDOFockBuilder builder;
+    const auto alpha = builder.build(system, frame, zero, total, total);
+    const auto beta = builder.build(system, frame, zero, total, zero);
+    const auto restricted =
+        builder.build(system, frame, zero, total, {0.25, 0.25, 0.25});
+    EXPECT_NE(alpha[0], beta[0]);
+    EXPECT_NE(alpha[1], beta[1]);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(0.5 * (alpha[i] + beta[i]), restricted[i], 1e-13);
+}

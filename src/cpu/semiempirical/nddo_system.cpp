@@ -75,6 +75,9 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     }
 
     const int unpaired = multiplicity - 1;
+    if (unpaired > n_electrons)
+        throw std::runtime_error(
+            "NDDO spin electron count is outside AO capacity");
     if ((n_electrons + unpaired) % 2 != 0) {
         throw std::runtime_error(
             "NDDO multiplicity is inconsistent with the electron count");
