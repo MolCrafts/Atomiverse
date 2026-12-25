@@ -137,7 +137,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     ///        the energy is the matching integral, zero at the cutoff
     ///        (`set_energy_shift` is then moot). Bonded pairs (any
     ///        special tier) keep the unswitched LJ, as GROMACS listed pairs
-    ///        do. CPU only; incompatible with `set_tail_correction`.
+    ///        do. Incompatible with `set_tail_correction`.
     /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
     ///        `build()` throws unless r₁ is below every active LJ cutoff.
     /// @return `*this` (lvalue) or the moved evaluator (rvalue).

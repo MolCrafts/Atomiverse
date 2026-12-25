@@ -80,7 +80,7 @@ double cos_phi(const cpu::Frame& f) {
 
 TEST(ImproperCvff, LaunchEnergyMatchesLammpsForm) {
     for (int d : {1, -1})
-        for (int n : {0, 1, 2, 3}) {
+        for (int n : {0, 1, 2, 3, 4, 5, 6}) {
             auto frame = make_improper();
             const double phi = std::acos(cos_phi(frame));
             const double K = 0.0477;
@@ -124,4 +124,28 @@ TEST(ImproperCvff, ConstructorRejectsBadParams) {
     EXPECT_THROW(cpu::ImproperCvff({1.0}, {1}, {7}), std::invalid_argument);
     EXPECT_THROW(cpu::ImproperCvff({1.0, 2.0}, {1}, {2}),
                  std::invalid_argument);
+}
+
+TEST(ImproperCvff, LaunchNearPlanarVirialMatchesStrainDerivative) {
+    auto frame = make_improper();
+    constexpr double z = 1.0 / 4096;
+    // u = (0,1,0), v = (1,0,0), w = (0,-1,z).
+    frame.span(kAtom_x)[0] = frame.span(kAtom_x)[1] = 4;
+    frame.span(kAtom_x)[2] = frame.span(kAtom_x)[3] = 5;
+    frame.span(kAtom_y)[0] = 5;
+    frame.span(kAtom_y)[1] = frame.span(kAtom_y)[2] = 4;
+    frame.span(kAtom_y)[3] = 3;
+    for (int i = 0; i < 4; ++i)
+        frame.span(kAtom_z)[i] = 4;
+    frame.span(kAtom_z)[3] += z;
+    constexpr double K = 10.5;
+    cpu::ImproperCvff pot({K}, {-1}, {2});
+    const double r2 = 1 + z * z;
+    EXPECT_NEAR(eval_torsion(frame, pot), 2 * K * z * z / r2, 1e-14);
+    // E = 2K sin²(phi). Under z <- z + epsilon*y both legs tilt,
+    // giving W_yz = -z W_yy and W_zz = -W_yy.
+    const double yy = 4 * K * z * z / (r2 * r2);
+    const double expected[] = {0, yy, -yy, 0, 0, -z * yy};
+    for (int i = 0; i < 6; ++i)
+        EXPECT_NEAR(frame.meta.get(kStress)[i], expected[i], 1e-14) << i;
 }
