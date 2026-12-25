@@ -170,6 +170,37 @@ def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_mp2_frozen_water_matches_cpu():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+    atoms.insert("x", np.zeros(3))
+    atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+    atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+
+    cpu = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    cpu.init_guess = "hcore"
+    cpu.conv_tol_grad = 1e-8
+    cuda = scf.CudaRHF("STO-3G", tol=1e-12, max_iter=200)
+    expected = scf.MP2(cpu, frozen=1).run(frame)
+    frame_energy = frame.meta["energy"]
+    frame.meta["energy"] = 0.0
+    actual = scf.CudaMP2(cuda, frozen=1).run(frame)
+
+    assert cuda.last_scf_on_device()
+    assert actual.frozen == expected.frozen == 1
+    assert expected.e_corr_os < 0 and expected.e_corr_ss < 0
+    assert cuda.energy() == pytest.approx(cpu.energy(), rel=1e-9, abs=0)
+    for field in ("e_tot", "e_corr", "e_corr_os", "e_corr_ss"):
+        assert getattr(actual, field) == pytest.approx(getattr(expected, field), rel=1e-9, abs=0)
+    assert frame.meta["energy"] == pytest.approx(frame_energy, rel=1e-9, abs=0)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
 def test_cuda_mp2_reference_lifetime_and_frozen_space():
     with pytest.raises(TypeError):
         scf.CudaMP2(scf.RHF("STO-3G"))
