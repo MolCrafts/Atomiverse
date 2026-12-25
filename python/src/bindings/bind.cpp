@@ -19,6 +19,10 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
 #include "atomiverse/cpu/potentials/bond_fene.h"
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/dihedral_fourier.h"
+#include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
@@ -26,6 +30,7 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "radial_setters.h"
+#include "torsion_setters.h"
 #endif
 #include "atv_source_stamp.h"
 #include "molpy_frame_bridge.h"
@@ -258,9 +263,12 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
-    auto install = [](ATV::cpu::Evaluate& self, auto pair) {
-        self.set_evaluator(std::move(pair));
+    auto install = [](ATV::cpu::Evaluate& self, auto potential) {
+        self.set_evaluator(std::move(potential));
     };
+    ATV::python::bind_torsions<
+        ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
+        ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);
     ATV::python::bind_radial_pairs<ATV::cpu::PairWCA, ATV::cpu::PairYukawa,
                                    ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
         evaluate, install);
