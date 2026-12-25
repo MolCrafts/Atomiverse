@@ -111,3 +111,30 @@ def test_set_deform_after_run(device, argon_frame):
     sim.run(argon_frame, 1)
     with pytest.raises(RuntimeError, match="already run"):
         sim.set_deform("erate", 0, 0.01)
+
+
+def test_set_deform_returns_requested_virial_after_compression(device, tmp_path):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(12)
+    atoms = molpy.Block()
+    for key, separation in zip("xyz", (2.6, 0, 0)):
+        atoms.insert(key, np.array([1.0, 1.0 + separation]))
+        atoms.insert("v" + key, np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+    frame["atoms"] = atoms
+
+    sim = MD(device=device, dt=0.1, units="lj")
+    sim.set_neighbor(NeighborList(2.5)).set_evaluator(LJCut(1, 1, 2.5))
+    sim.set_deform("erate", -1, 0.03)
+    if device == "cuda":
+        sim.set_pressure_series(tmp_path / "pressure.csv", 1, 1.0, 0)
+    sim.run(frame, 1)
+
+    # Initially outside the cutoff, the pair contributes only after remap.
+    inv6 = (2.6 * 0.9) ** -6
+    xx = 24 * inv6 * (2 * inv6 - 1)
+    np.testing.assert_allclose(
+        frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12
+    )

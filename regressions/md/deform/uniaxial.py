@@ -2,14 +2,16 @@
 
 import argparse
 import json
+from itertools import product
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import molpy
 import numpy as np
 from atomiverse import MD, Evaluate, NeighborList, PairLJCut
 
 
-def sample(case, device):
+def sample(case, device, chunks):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.from_lengths_tilts([12, 14, 16], [1.4, 0.8, 1.6])
@@ -29,7 +31,14 @@ def sample(case, device):
     sim.set_neighbor(NeighborList(2.5))
     stretch = case["rate"] > 0
     sim.set_evaluator(PairLJCut(0 if stretch else 1, 1, 2.5, energy_shift=True))
-    sim.run(frame, 4)
+    request_stress = device == "cuda" and not stretch and chunks == (4,)
+    if request_stress:
+        with TemporaryDirectory() as tmp:
+            sim.set_pressure_series(Path(tmp) / "pressure.csv", 1, 1.0, 0)
+            sim.run(frame, 4)
+    else:
+        for steps in chunks:
+            sim.run(frame, steps)
     if stretch:
         static = MD(dt=0.01, device=device, units="lj")
         static.enable_profiling("off")
@@ -37,10 +46,9 @@ def sample(case, device):
         static.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
         static.run(frame, 0)
 
-    # CUDA MD gates virial accumulation on demand. Sample the final
-    # geometry separately so the MD energy and forces remain under test.
+    # Probe only the virial when CUDA MD had no pressure consumer.
     stress_frame = frame
-    if device == "cuda":
+    if device == "cuda" and not request_stress:
         stress_frame = frame.copy()
         probe = Evaluate(device=device, units="lj")
         probe.set_neighbor(NeighborList(2.5))
@@ -84,19 +92,26 @@ if __name__ == "__main__":
         "--cuda", action="store_true", help="also check CUDA against CPU and LAMMPS"
     )
     args = parser.parse_args()
-    pins = Path(__file__).with_name("lammps.jsonl").read_text().splitlines()
-    assert len(pins) == 12
-    for line in pins:
-        case = json.loads(line)
-        result = sample(case, "cpu")
+    pins = [
+        json.loads(line)
+        for line in Path(__file__).with_name("lammps.jsonl").read_text().splitlines()
+    ]
+    expected = set(product(("erate", "trate"), "xyz", (-1, 1)))
+    assert len(pins) == len(expected)
+    assert {(p["mode"], p["axis"], p["rate"]) for p in pins} == expected
+    assert all(p["version"] == 20250722 for p in pins)
+    for case in pins:
         case["positions"] = np.reshape(case["positions"], (2, 3)) - case["lo"]
         case["forces"] = np.reshape(case["forces"], (2, 3))
-        record = {k: case[k] for k in ("mode", "axis", "rate")}
-        record["errors"] = compare(result, case, 1e-8)
-        record["cpu"] = {k: v.tolist() for k, v in result.items()}
-        if args.cuda:
-            gpu = sample(case, "cuda")
-            record["cuda_errors"] = compare(gpu, case, 1e-8)
-            record["parity"] = compare(gpu, result, 1e-9)
-            record["cuda"] = {k: v.tolist() for k, v in gpu.items()}
-        print(json.dumps(record, allow_nan=False))
+        for chunks in ((4,), (1, 3)):
+            record = {k: case[k] for k in ("mode", "axis", "rate")}
+            record["chunks"] = chunks
+            result = sample(case, "cpu", chunks)
+            record["errors"] = compare(result, case, 1e-8)
+            record["cpu"] = {k: v.tolist() for k, v in result.items()}
+            if args.cuda:
+                gpu = sample(case, "cuda", chunks)
+                record["cuda_errors"] = compare(gpu, case, 1e-8)
+                record["parity"] = compare(gpu, result, 1e-9)
+                record["cuda"] = {k: v.tolist() for k, v in gpu.items()}
+            print(json.dumps(record, allow_nan=False))

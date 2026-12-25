@@ -23,7 +23,7 @@ shifted pair potential with thermo normalization off.
 ## Geometry
 
 In LAMMPS stable_22Jul2025, `src/fix_deform.cpp` methods
-`FixDeform::init` and `apply_strain` give L/L₀ = 1 + Rt for erate and
+`FixDeform::init` `end_of_step` and `apply_strain` give L/L₀ = 1 + Rt for erate and
 L/L₀ = exp(Rt) for trate, with t = n dt. The bounds move about their
 midpoint. `update_domain` uses `Domain::x2lamda` and `lamda2x` in
 `src/domain.cpp` to preserve fractional coordinates. Compare positions
@@ -52,13 +52,22 @@ drift and before forces. For compression the stationary pair crosses the
 2.51140 and 2.48619 (erate) or 2.51252 and 2.48818 (trate). Only the
 final half-kick changes velocities. For stretch the client uses zero
 epsilon during remap and evaluates the final frame with unit epsilon.
-Both cases use unit sigma, dt = 0.01 and |R| = 1. The MD run has no
-pressure consumer to request a CUDA virial. The replay uses CUDA
-`Evaluate.run` on a copy of the final frame for that quantity alone.
-Energy and forces come from MD on both backends.
+Both cases use unit sigma, dt = 0.01 and |R| = 1.
+
+The replay checks each of the twelve pins twice. It runs four steps
+continuously, then starts fresh and runs one step followed by three on
+the same driver and Frame. Both schedules use the same final reference.
+
+Continuous CUDA compression requests a virial every step through
+`MD.set_pressure_series`. Compare the configurational stress returned on
+the Frame. The temporary pressure series includes kinetic terms and is
+discarded. For CUDA continuation and stretch, use `Evaluate.run` on a
+copy of the final Frame for the virial alone. CPU stress and both
+backends’ energies and forces come from MD. Stretch uses a zero-step
+MD run for the final unit-epsilon evaluation.
 
 Require matching IDs, shapes and finite entries. Compare every cell,
 position, energy, force and virial component to LAMMPS at relative tolerance
 1e-8, with absolute tolerance 1e-12 only for exact zeros. The FP64 backend
 comparison uses 1e-9 relative and the same zero criterion. Swapping erate
-and trate in the client must fail the cell check.
+and trate in the shared binding must fail the cell check.
