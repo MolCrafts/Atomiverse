@@ -540,25 +540,24 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     if (f.box.is_orthorhombic()
         || (eps_dot_[0] == eps_dot_[1] && eps_dot_[1] == eps_dot_[2])) {
         using ATV::md::internal::nh_drift;
-        const double sx = std::expm1(dt * eps_dot_[0]);
-        const double sy = std::expm1(dt * eps_dot_[1]);
-        const double sz = std::expm1(dt * eps_dot_[2]);
-        const double strain[] = {sx, sy, sz};
-        for (int j = 0; j < 3; ++j)
+        double strain[3];
+        for (int j = 0; j < 3; ++j) {
+            strain[j] = std::expm1(dt * eps_dot_[j]);
             for (int i = 0; i < 3; ++i)
                 cell(i, j) = std::fma(cell(i, j), strain[j], cell(i, j));
+        }
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], sx, dt * ax);
-            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], sy, dt * ay);
-            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], sz, dt * az);
+            sp_x[i] = nh_drift<double>(sp_x[i], sp_vx[i], strain[0], dt * ax);
+            sp_y[i] = nh_drift<double>(sp_y[i], sp_vy[i], strain[1], dt * ay);
+            sp_z[i] = nh_drift<double>(sp_z[i], sp_vz[i], strain[2], dt * az);
         }
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)
         for (int i = n; i < total; ++i) {
-            sp_x[i] = std::fma(sp_x[i], sx, sp_x[i]);
-            sp_y[i] = std::fma(sp_y[i], sy, sp_y[i]);
-            sp_z[i] = std::fma(sp_z[i], sz, sp_z[i]);
+            sp_x[i] = std::fma(sp_x[i], strain[0], sp_x[i]);
+            sp_y[i] = std::fma(sp_y[i], strain[1], sp_y[i]);
+            sp_z[i] = std::fma(sp_z[i], strain[2], sp_z[i]);
         }
     } else {
         // FixNH::remap scales xy with y, and xz/yz with z. Frame stores

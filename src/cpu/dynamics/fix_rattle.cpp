@@ -792,9 +792,9 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
                              std::pair{local_j_[k], local_imj_[k]}})
             if (i < n_own)
                 for (int d = 0; d < 3; ++d)
-                    predicted[i][d] = ATV::md::internal::shake_predict(
-                        double(col_[d][i]), double(col_[3 + d][i]),
-                        double(force_col_[d][i]), dt_, dtfsq * im);
+                    predicted[i][d] = ATV::md::internal::shake_predict<double>(
+                        col_[d][i], col_[3 + d][i], force_col_[d][i], dt_,
+                        dtfsq * im);
     if (cpu::Comm* comm = halo_comm_(ctx)) {
         ATV_PROFILE_SCOPE(ctx, "constraint/halo");
         comm_mode_ = CommMode::PREDICTED;
