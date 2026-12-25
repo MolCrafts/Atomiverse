@@ -12,6 +12,8 @@ namespace ATV::md::internal {
 template <int P>
 struct WallLJ {
     static_assert(P == 9 || P == 12);
+    static constexpr const char* name =
+        P == 9 ? "fix_wall_lj93" : "fix_wall_lj126";
     int axis, side;
     double plane, cutoff;
     double a, b, pa, qb, offset = 0;

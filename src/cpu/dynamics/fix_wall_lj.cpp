@@ -6,14 +6,15 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 namespace ATV::cpu::md {
-namespace {
 template <int P>
-double apply_wall(const LaunchContext& ctx,
-                  const ATV::md::internal::WallLJ<P>& wall) {
+void FixWallLJ<P>::launch(const LaunchContext& ctx) {
+    const auto& wall = wall_;
     auto& frame = ctx.frame;
     const int n = owned_count(ctx);
-    if (!n)
-        return 0;
+    if (!n) {
+        reaction_ = 0;
+        return;
+    }
     const ColKey<StorageReal> positions[] = {kAtom_x, kAtom_y, kAtom_z};
     const ColKey<AccReal> forces[] = {kAtom_fx, kAtom_fy, kAtom_fz};
     const auto* x = frame.span(positions[wall.axis]).data();
@@ -48,13 +49,9 @@ double apply_wall(const LaunchContext& ctx,
     frame.meta.get(kEnergy) += energy;
     if (ctx.stress_requested)
         frame.meta.get(kStress)[wall.axis] += virial;
-    return reaction;
+    reaction_ = reaction;
 }
-} // namespace
-void FixWallLJ93::launch(const LaunchContext& ctx) {
-    reaction_ = apply_wall(ctx, wall_);
-}
-void FixWallLJ126::launch(const LaunchContext& ctx) {
-    reaction_ = apply_wall(ctx, wall_);
-}
+
+template class FixWallLJ<9>;
+template class FixWallLJ<12>;
 } // namespace ATV::cpu::md

@@ -30,8 +30,11 @@ class FixWallLJ final : public cuda::Potential {
 
     /// @brief Identify the wall.
     /// @return Component name.
-    std::string name() const override {
-        return P == 9 ? "fix_wall_lj93" : "fix_wall_lj126";
+    std::string name() const override { return wall_.name; }
+    /// @brief Attribute wall work to the same category as CPU biases.
+    /// @return ProfileCategory::modify.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
     }
     /// @brief Report graph support.
     /// @return True for these immutable parameters.

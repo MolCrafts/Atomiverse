@@ -50,6 +50,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::Ewald2D
 
+::: ATV::cpu::md::FixWallLJ
+
 ::: ATV::cpu::md::FixWallLJ93
 
 ::: ATV::cpu::md::FixWallLJ126
