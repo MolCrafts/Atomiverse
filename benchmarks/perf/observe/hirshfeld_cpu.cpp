@@ -59,7 +59,7 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges) {
     std::vector<double> q;
     auto run = [&] {
         for (int i = 0; i < count; ++i)
-            q = charges(frame, grid, beta);
+            q = charges(frame, grid, std::span<const double>{beta});
     };
     s.warmup(run);
     s.measure(count, "cluster", run);
