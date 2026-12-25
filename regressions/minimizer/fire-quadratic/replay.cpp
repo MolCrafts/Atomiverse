@@ -34,6 +34,10 @@ void check(const char* field, double actual, double expected) {
     }
 }
 
+double right_force(const Offsets& q, int bond) {
+    return -(bond ? 16 : 4) * q[bond];
+}
+
 double energy(const Offsets& q) {
     return 4 * q[0] * q[0] + (q.size() == 2 ? 16 * q[1] * q[1] : 0);
 }
@@ -105,7 +109,7 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
         check("x", frame.span(kAtom_x)[i], 16 + sign * (2 + final[j]));
         check("y", frame.span(kAtom_y)[i], 16 + 16 * j);
         check("z", frame.span(kAtom_z)[i], 16);
-        check("fx", frame.span(kAtom_fx)[i], -sign * (j ? 16 : 4) * final[j]);
+        check("fx", frame.span(kAtom_fx)[i], sign * right_force(final, j));
         check("fy", frame.span(kAtom_fy)[i], 0);
         check("fz", frame.span(kAtom_fz)[i], 0);
         if (frame.span(kAtom_vx)[i] != 0.125 || frame.span(kAtom_vy)[i] != -0.25
@@ -114,7 +118,7 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
     }
     double xx = 0;
     for (int j = 0; j < n / 2; ++j)
-        xx -= (4 + 2 * final[j]) * (j ? 16 : 4) * final[j];
+        xx += (4 + 2 * final[j]) * right_force(final, j);
     for (int c = 0; c < 6; ++c)
         check("virial", frame.meta.get(kStress)[c], c == 0 ? xx : 0);
 #ifdef FIRE_CUDA
@@ -132,7 +136,7 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
 #endif
         double f2 = 0, d2 = 0, fmax = 0, dmax = 0;
         for (int j = 0; j < n / 2; ++j) {
-            double f = (j ? 16 : 4) * std::abs(path[t][j]);
+            double f = std::abs(right_force(path[t], j));
             double d = std::abs(path[t][j] - path[t - 1][j]);
             f2 += 2 * f * f;
             d2 += 2 * d * d;

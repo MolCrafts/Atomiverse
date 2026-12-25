@@ -10,9 +10,9 @@ namespace ATV::cuda::minimizer {
 namespace internal {
 struct FireState {
     mixed_t dt, alpha;
-    BigInt positive;
-    mixed_t retain, scale;
-    acc_t dots[3];
+    BigInt positive = 0;
+    mixed_t retain = 0, scale = 0;
+    acc_t dots[3]{};
 };
 } // namespace internal
 
@@ -48,13 +48,16 @@ __global__ void fire_dots(Frame::Atoms a, const mixed_t* velocity,
 __global__ void adapt(FireState* state, int n_min, mixed_t dt_max, mixed_t inc,
                       mixed_t dec, mixed_t alpha0, mixed_t decay) {
     auto& s = *state;
-    const acc_t speed = sqrt(s.dots[1]);
+    const auto [power, speed2, force2] = s.dots;
+    // This single thread owns the sums between successive reductions.
+    s.dots[0] = s.dots[1] = s.dots[2] = 0;
+    const acc_t speed = sqrt(speed2);
     constexpr acc_t eps = 1e-30;
     s.retain = 1;
     s.scale = 0;
-    if (s.dots[0] > 0 && speed > eps) {
+    if (power > 0 && speed > eps) {
         // Mix with this move's alpha, then kick with the updated timestep.
-        const acc_t force = sqrt(s.dots[2]);
+        const acc_t force = sqrt(force2);
         if (force > eps) {
             s.retain = 1 - s.alpha;
             s.scale = s.alpha * speed / force;
@@ -113,13 +116,13 @@ void FIRE::build(const BuildContext& ctx) {
     const int n = ctx.frame.n_atoms();
     const auto bytes = 3ULL * n * sizeof(mixed_t);
     step_ = 0;
-    recent_.clear();
-    recent_.reserve(2);
+    history_.clear();
+    history_.reserve(2);
     ATV_CUDA_CHECK(device_malloc(&velocity_, bytes));
     ATV_CUDA_CHECK(device_malloc(&previous_, bytes));
     ATV_CUDA_CHECK(device_malloc(&state_, sizeof(FireState)));
     ATV_CUDA_CHECK(cudaMemset(velocity_, 0, bytes));
-    const FireState initial{mixed_t(dt0), mixed_t(alpha0), 0, 0, 0, {}};
+    const FireState initial{.dt = mixed_t(dt0), .alpha = mixed_t(alpha0)};
     ATV_CUDA_CHECK(
         cudaMemcpy(state_, &initial, sizeof(initial), cudaMemcpyHostToDevice));
     conv_.build(n);
@@ -127,9 +130,9 @@ void FIRE::build(const BuildContext& ctx) {
 
 void FIRE::launch(const LaunchContext& ctx) {
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
-        conv_.measure(ctx, previous_, step_, recent_);
+        conv_.measure(ctx, previous_, step_, history_);
         // ConvCheck uses an empty history to identify the first sample.
-        recent_.erase(recent_.begin(), recent_.end() - 1);
+        history_.resize(1);
         return;
     }
     if (!ctx.at(ATV::minimizer::Phase::search_direction))
@@ -138,8 +141,6 @@ void FIRE::launch(const LaunchContext& ctx) {
     const auto& frame = ctx.frame;
     const int n = frame.n_atoms();
     const int grid = grid_size(n);
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(state_->dots, 0, sizeof(state_->dots), stream));
     fire_dots<<<grid, kDefaultBlock, 0, stream>>>(frame.atoms, velocity_,
                                                   state_, n);
     adapt<<<1, 1, 0, stream>>>(state_, n_min, dt_max, f_inc, f_dec, alpha0,

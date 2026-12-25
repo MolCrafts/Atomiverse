@@ -55,6 +55,6 @@ class FIRE : public Optimizer {
     internal::FireState* state_ = nullptr;
     BigInt step_ = 0;
     ConvCheck conv_;
-    std::vector<ATV::minimizer::OptRecord> recent_;
+    std::vector<ATV::minimizer::OptRecord> history_;
 };
 } // namespace ATV::cuda::minimizer
