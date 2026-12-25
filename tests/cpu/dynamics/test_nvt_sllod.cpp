@@ -215,3 +215,37 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
     EXPECT_NEAR(f.box.cell()(0, 1), 4.8 + 0.09 * 4 - 10.0, 1e-12);
     EXPECT_FALSE(ctx.md.reneighbor_requested);
 }
+
+TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing) {
+    auto f = small_input(Mat3::diagonal(10., 9., 8.));
+    cpu::Context ctx;
+    ctx.md.n_dof_global = md::degrees_of_freedom(kN);
+    cpu::md::NvtSllod bath(1., 10., 1., .25, md::kFlowXY);
+    bath.build({ctx, f});
+    launch(bath, ctx, f, md::Phase::initial_integrate, 0);
+    // Zero forces. Read the scale from the transverse component.
+    const double scale = f.span(kAtom_vy)[0] / .12;
+    const double vx = .25 * 8.95 + scale * .01 - .5 * .25 * .12;
+    EXPECT_NEAR(f.span(kAtom_vx)[0], vx, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_x)[0], .5 + vx, 1e-12);
+    launch(bath, ctx, f, md::Phase::pre_exchange, 0);
+    EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+    EXPECT_NEAR(f.span(kAtom_vx)[0], vx - .25 * 9., 1e-12);
+}
+
+TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump) {
+    Mat3 cell = Mat3::diagonal(10., 9., 8.);
+    cell(0, 1) = 4.95;
+    auto f = small_input(cell);
+    cpu::Context ctx;
+    cpu::md::NvtSllod bath(1., 10., 1., .01, md::kFlowXY);
+    bath.build({ctx, f});
+    launch(bath, ctx, f, md::Phase::end_of_step, 0);
+    ASSERT_TRUE(ctx.md.reneighbor_requested);
+    f.span(kAtom_y)[0] = 9.1;
+    const double vx = f.span(kAtom_vx)[0];
+    launch(bath, ctx, f, md::Phase::pre_exchange, 1);
+    EXPECT_NEAR(f.span(kAtom_y)[0], .1, 1e-12);
+    EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], vx);
+}

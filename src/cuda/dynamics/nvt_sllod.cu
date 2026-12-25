@@ -5,6 +5,8 @@
 /// initial/final_integrate, nhc_temp_integrate, nh_v_temp),
 /// `src/fix_nvt_sllod.cpp` and `src/fix_deform.cpp` (end_of_step,
 /// pre_exchange flip), SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
+/// Shear: stable_22Jul2025 FixNVTSllod::nh_v_temp, FixNH::nve_x and
+/// Domain::remap_all, SHA c7ae612a9497437412cb787b78769570f48653dd.
 /// Copyright (2003) Sandia Corporation. Under the terms of Contract
 /// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
 /// certain rights in this software. GPL-2.0-only.
@@ -220,19 +222,9 @@ scale_peculiar(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     if (i >= n || state_frozen(fault))
         return;
     const SllodFlow& flow = d->flow;
-    double bx, by, bz;
-    const double px = load_position(x, xc, i);
-    const double py = load_position(y, yc, i);
-    const double pz = load_position(z, zc, i);
-    ATV::md::sllod_deform_bias(px, py, pz, flow.h_inv, flow.h_rate,
-                               flow.h_ratelo, bx, by, bz);
-    const double scale = d->scale;
-    vx[i] =
-        static_cast<mixed_t>(bx + scale * (static_cast<double>(vx[i]) - bx));
-    vy[i] =
-        static_cast<mixed_t>(by + scale * (static_cast<double>(vy[i]) - by));
-    vz[i] =
-        static_cast<mixed_t>(bz + scale * (static_cast<double>(vz[i]) - bz));
+    ATV::md::sllod_velocity_half(flow, d->scale, load_position(x, xc, i),
+                                 load_position(y, yc, i),
+                                 load_position(z, zc, i), vx[i], vy[i], vz[i]);
 }
 
 __global__ void
@@ -258,20 +250,14 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     double px = load_position(x, xc, i);
     double py = load_position(y, yc, i);
     double pz = load_position(z, zc, i);
-    double bx, by, bz;
-    ATV::md::sllod_deform_bias(px, py, pz, flow.h_inv, flow.h_rate,
-                               flow.h_ratelo, bx, by, bz);
-    ux -= bx;
-    uy -= by;
-    uz -= bz;
-    ATV::md::sllod_nve_x(px, py, pz, ux, uy, uz, flow.h, flow.grad_u, dt);
-    ATV::md::sllod_apply_bias(ux, uy, uz, px, py, pz, flow.h, flow.grad_u, dt);
-    // CUDA integrators keep rows in the primary cell every step (the
-    // neighbor gate and pair kernels take minimum images).
-    int shift[3];
-    ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow.h, flow.h_inv, flow.h_rate,
-                       shift);
-    add_image_shift(image, i, shift);
+    ATV::md::sllod_drift(flow, px, py, pz, ux, uy, uz);
+    // A pending flip wraps in the new basis in pre_exchange.
+    if (!ATV::md::sllod_flip_pending(flow)) {
+        int shift[3];
+        ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow.h, flow.h_inv,
+                           flow.h_rate, shift);
+        add_image_shift(image, i, shift);
+    }
     store_position(x, xc, i, static_cast<mixed_t>(px));
     store_position(y, yc, i, static_cast<mixed_t>(py));
     store_position(z, zc, i, static_cast<mixed_t>(pz));
@@ -282,7 +268,7 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
 
 // FixDeform::pre_exchange on the device: when end_of_step decided a flip,
 // every owned row gets Domain::image_flip and the remap into the flipped
-// cell (lambda wrap with deform_vremap); the last block then installs the
+// cell (position only); the last block then installs the
 // flipped tilts in the flow and the cell and clears the decision. Without
 // a pending flip every block returns before the ticket.
 __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
@@ -311,7 +297,7 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
         double ux = vx[i], uy = vy[i], uz = vz[i];
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flipped.h, flipped.h_inv,
-                           flipped.h_rate, shift);
+                           nullptr, shift);
         add_image_shift(image, i, shift);
         store_position(x, xc, i, static_cast<mixed_t>(px));
         store_position(y, yc, i, static_cast<mixed_t>(py));

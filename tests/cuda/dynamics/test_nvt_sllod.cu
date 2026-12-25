@@ -244,3 +244,17 @@ TEST(NvtSllod, TiltsBoxKeepsGeneralCellDispatchForShear) {
 TEST(NvtSllod, LaunchMatchesCpuAfterOneMdStep) {
     atv_test::dynamics::expect_one_step_matches_cpu("NvtSllod");
 }
+
+TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
+    Mat3 cell = Mat3::diagonal(10., 9., 8.);
+    cell(0, 1) = 4.95;
+    auto reference = sheared_input(cell);
+    auto device = sheared_input(cell);
+    // Atom 0 crosses y on the second step, during the pending flip.
+    reference.span(kAtom_y)[0] = device.span(kAtom_y)[0] = 8.82;
+    cpu_run(reference, md::kFlowXY, .01, 2, 1);
+    cuda_run(device, md::kFlowXY, .01, 2, 1);
+    EXPECT_EQ(device.span(kAtom_image)(0, 1), 1);
+    EXPECT_GT(device.span(kAtom_vx)[0], .08);
+    expect_same_state(device, reference, kTol);
+}
