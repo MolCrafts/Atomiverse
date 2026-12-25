@@ -517,6 +517,9 @@ if(ATV_BUILD_MINIMIZER AND ATV_BUILD_IO)
 endif()
 
 if(ATV_BUILD_PATH)
+    if(ATV_BUILD_CUDA)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu)
+    endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/replica/replica_expansion.cpp
         src/cpu/path/neb.cpp

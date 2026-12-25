@@ -6,10 +6,7 @@
 /// Holds stream handles as void* to keep this header CUDA-free.
 /// Components cast to cudaStream_t in their .cu implementations.
 ///
-/// Homomorphic with `cpu::Context`: same-named slices carry the same
-/// semantics. CUDA has no Sampling / Path driver, so only the `loop`, `md`
-/// and `capture` slices exist on this backend — homomorphism means "same
-/// slice, same meaning", not "same field set".
+/// The Path driver publishes a borrowed device band during graph capture.
 ///
 /// @see cuda::Frame for the device-side data
 #pragma once
@@ -32,6 +29,7 @@ namespace md {
 class DistanceConstraints;
 }
 struct PairList;
+struct ReplicaBand;
 class Backend;
 class CaptureBuffer;
 class EventRing;
@@ -173,6 +171,7 @@ struct Context {
 
     ExecServices exec; ///< Parent evaluation intent for nested dispatch.
     OptimizationServices opt;
+    ReplicaBand* replicas = nullptr; ///< Borrowed for path launches only.
 
     /// @brief Cell kernel argument with a backend-owned device cache view.
     /// Host values select invariant geometry specializations and initialize

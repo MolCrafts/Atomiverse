@@ -602,6 +602,16 @@ cuda = "not_implemented"
 reason = "Public CPU run and forces. No net stress or multi-k qualification."
 
 [[capabilities]]
+id = "optimization.path.replica_storage"
+chapter = "optimization.md"
+label = "Replica storage and expansion"
+scope = "Independent linear and identity images, harmonic force replay, collective stopping and collapse through PathDriver."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
+
+[[capabilities]]
 id = "fd-hessian"
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"
