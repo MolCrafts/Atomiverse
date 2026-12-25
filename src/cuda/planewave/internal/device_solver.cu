@@ -19,6 +19,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
+#include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -294,10 +295,13 @@ __global__ void check_projection(const DavidsonState* panel,
 
 __global__ void finish_iteration(FermiState* state, const double* terms,
                                  double ewald, double tolerance, int budget,
+                                 const double* ts,
                                  cudaGraphConditionalHandle handle) {
     state->previous = state->energy;
     state->energy = state->band - 2 * terms[1] - terms[2] + terms[1] + terms[0]
                     + ewald + state->entropy_energy;
+    if (ts)
+        state->energy += *ts;
     state->residual = terms[4];
     ++state->iterations;
     if (!isfinite(state->energy) || !isfinite(state->residual))
@@ -1374,6 +1378,8 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
             density.exchange_correlation_spin();
         else {
             density.exchange_correlation();
+            if (density.ts)
+                density.update_ts();
             density.assemble_veff();
         }
         for (int spin = 0; spin < channels; ++spin) {
@@ -1431,8 +1437,9 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
             density.mix(0, &state->iterations);
         const double* terms = channels == 2 ? density.reduce_spin_device(volume)
                                             : density.reduce_device(volume);
-        finish_iteration<<<1, 1, 0, stream_>>>(state, terms, ewald, tolerance,
-                                               budget, outer);
+        finish_iteration<<<1, 1, 0, stream_>>>(
+            state, terms, ewald, tolerance, budget,
+            density.ts ? density.ts->correction() : nullptr, outer);
         end();
     } catch (...) {
         if (capturing) {

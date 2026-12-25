@@ -1,0 +1,5 @@
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#include "case.h"
+int main(int argc, char** argv) {
+    return replay<ATV::cuda::pw::PW>(argc, argv);
+}

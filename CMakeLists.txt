@@ -1090,6 +1090,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/pw_forces.cu
             src/cuda/planewave/internal/pw_stress.cu
             src/cuda/planewave/internal/periodic_dispersion.cu
+            src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
         if(ATV_BUILD_CUDA)

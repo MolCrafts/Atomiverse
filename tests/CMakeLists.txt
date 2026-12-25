@@ -897,6 +897,7 @@ atv_unit_test(cuda/planewave/internal/test_frozen_operator_virial.cu
     LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_grid_map.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_periodic_dispersion.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
+atv_unit_test(cuda/planewave/internal/test_ts_dispersion.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_poisson.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_pw_forces.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/planewave/internal/test_veff.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)

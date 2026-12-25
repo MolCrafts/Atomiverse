@@ -17,7 +17,8 @@ struct TsRadial {
     std::vector<Sample> table;
 };
 
-class TsDispersion {
+struct TsGeometry {
+    TsGeometry(const Frame& frame, const PWSetup& setup, double tolerance);
     struct Point {
         int grid;
         bool reduced;
@@ -29,6 +30,15 @@ class TsDispersion {
         Vec3 offset;
         double c6;
     };
+    double min_height_;
+    Mat3 cell_;
+    double dv_, reduced_dv_, tolerance_;
+    std::vector<Pair> pairs_;
+    std::vector<std::vector<Point>> points_;
+    std::vector<double> free_, radius0_;
+};
+
+class TsDispersion : private TsGeometry {
     // Unit-C6 moments of fully saturated image shells. Filled only once.
     struct Moment {
         double energy = 0;
@@ -36,12 +46,7 @@ class TsDispersion {
         std::array<double, 6> virial{};
     };
     std::vector<Moment> moments_;
-    double min_height_;
-    Mat3 cell_;
-    double dv_, reduced_dv_, tolerance_;
-    std::vector<Pair> pairs_;
-    std::vector<std::vector<Point>> points_;
-    std::vector<double> free_, radius0_, radius_, adjoint_;
+    std::vector<double> radius_, adjoint_;
     FFTWBuffer<fftw_complex> spectrum_;
     FFTWBuffer<AccReal> density_, potential_;
     void sum_images(const PWResult& result);

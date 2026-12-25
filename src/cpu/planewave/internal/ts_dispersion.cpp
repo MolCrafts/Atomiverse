@@ -128,8 +128,8 @@ void visit_shell(int shell, Image image) {
 }
 } // namespace
 
-TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup,
-                           double tolerance)
+TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup,
+                       double tolerance)
     : cell_(frame.box.cell() * qe_units::angstrom_to_bohr),
       tolerance_(tolerance) {
     const auto& ions = setup.ions;
@@ -145,13 +145,7 @@ TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup,
     dv_ = ions.vol_bohr / grid;
     reduced_dv_ =
         ions.vol_bohr / (((nx + 1) / 2) * ((ny + 1) / 2) * ((nz + 1) / 2));
-    density_.resize(grid);
-    potential_.resize(grid);
-    spectrum_.resize((nx / 2 + 1) * ny * nz);
     points_.resize(count);
-    radius_.resize(count);
-    adjoint_.resize(count);
-    term.forces_ha_bohr.resize(count);
     std::vector<TsRadial> radial;
     std::vector<ts::Element> elements;
     for (const auto& nc : ions.species) {
@@ -206,6 +200,30 @@ TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup,
                                           d});
                 }
     }
+    for (auto& row : points_)
+        for (auto& point : row) {
+            const double s = sum[point.grid];
+            if (!(s > 0))
+                throw std::invalid_argument(
+                    "PW TS: nonpositive promolecule density");
+            point.q /= s;
+            point.direct /= s;
+            point.response /= s;
+        }
+}
+
+TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup,
+                           double tolerance)
+    : TsGeometry(frame, setup, tolerance) {
+    const auto count = points_.size();
+    const int nx = setup.gv0.nx, ny = setup.gv0.ny, nz = setup.gv0.nz;
+    const int grid = nx * ny * nz;
+    density_.resize(grid);
+    potential_.resize(grid);
+    spectrum_.resize((nx / 2 + 1) * ny * nz);
+    radius_.resize(count);
+    adjoint_.resize(count);
+    term.forces_ha_bohr.resize(count);
     // A shell has 24s²+2 images, all at least (s-1/2) h away. Estimate
     // storage using free C6. This sizes a cache, never truncates the sum.
     min_height_ = std::min({frame.box.face_height(0), frame.box.face_height(1),
@@ -222,16 +240,6 @@ TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup,
         || estimate > moments_.max_size() / pairs_.size())
         throw std::length_error("PW TS: image shell count overflow");
     moments_.resize(static_cast<std::size_t>(estimate) * pairs_.size());
-    for (auto& row : points_)
-        for (auto& point : row) {
-            const double s = sum[point.grid];
-            if (!(s > 0))
-                throw std::invalid_argument(
-                    "PW TS: nonpositive promolecule density");
-            point.q /= s;
-            point.direct /= s;
-            point.response /= s;
-        }
 }
 
 void TsDispersion::sum_images(const PWResult& result) {

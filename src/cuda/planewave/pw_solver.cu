@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 /// @file cuda/planewave/pw_solver.cu
 /// @brief cuda::pw::PW — GPU plane-wave SCF method object.
 ///
@@ -219,10 +220,8 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(cutoff), k_mesh(mesh), xc(functional),
       dispersion(dispersion_in), loop_(std::make_unique<PwLoopState>()) {
     cpu::pw::internal::validate_dispersion(dispersion, xc);
-    if (std::holds_alternative<ATV::pw::TS>(dispersion))
-        throw std::invalid_argument(
-            "CUDA PW: TS requires a device SCF potential");
-    if (!std::holds_alternative<std::monostate>(dispersion))
+    if (!std::holds_alternative<std::monostate>(dispersion)
+        && !std::holds_alternative<ATV::pw::TS>(dispersion))
         dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
     if (potentials.empty()
         || std::any_of(potentials.begin(), potentials.end(), [](const auto& p) {
@@ -564,14 +563,34 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     // graph: Davidson, filling, density, mixing and the convergence test all
     // stay on the stream; the host reads one FermiState at the end.
     const int limit = budget < 0 ? max_iter : budget;
-    const bool resident =
-        smearing == electronic::Smearing::fermi_dirac && n_kpts == 1
-        && prob.mesh.gv_k[0].kvec.norm_squared() == 0 && limit > 0
-        && this->criteria_.size() == 1
-        && this->criteria_[0] == &loop_->criterion
-        && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+    const auto components = this->plan_.components();
+    const bool plain =
+        std::all_of(components.begin(), components.end(), [&](auto* component) {
+            return component == &loop_->veff_stage
+                   || component == &loop_->diag_stage
+                   || component == &loop_->density_stage
+                   || component == &loop_->mix_stage
+                   || component == &loop_->criterion;
+        });
+    const bool resident = smearing == electronic::Smearing::fermi_dirac
+                          && n_kpts == 1
+                          && prob.mesh.gv_k[0].kvec.norm_squared() == 0
+                          && limit > 0 && this->criteria_.size() == 1
+                          && this->criteria_[0] == &loop_->criterion && plain
+                          && CUDART_VERSION >= 12040;
+    std::unique_ptr<internal::TsDispersion> ts;
+    if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion)) {
+        if (!resident || spin_polarized || !frozen_slice)
+            throw std::invalid_argument(
+                "CUDA PW TS requires resident restricted Gamma Fermi-Dirac");
+        ts = std::make_unique<internal::TsDispersion>(
+            frame, prob, model->shell_tolerance_ha, den.stream());
+        den.ts = ts.get();
+    }
     auto publish_scf = [&](const internal::FermiState& final) {
         constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
+        if (ts)
+            ts->publish(result_);
         result_.iterations = final.iterations;
         result_.energy_ha = final.energy;
         result_.energy = final.energy / ry;
@@ -595,6 +614,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         solver.enqueue_fermi(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
                              vol_bohr, prob.ions.ew_total, tol, limit,
                              frozen ? frozen->scf_destination() : nullptr);
+        if (ts)
+            ts->stage();
         if (!frozen)
             publish_scf(solver.retrieve_fermi());
     } else if (spin_polarized && use_smear) {
@@ -894,6 +915,9 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                        ? DerivativePublication::device_committed
                        : DerivativePublication::ordinary;
         }
+        if (ts)
+            throw std::runtime_error(
+                "CUDA PW TS requires certified derivatives");
         // A stress only kept for a later stress() call is not worth the
         // fallback's strain solves; that later call computes it on demand.
         if (stress_kept)
