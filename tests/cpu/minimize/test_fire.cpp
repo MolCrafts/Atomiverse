@@ -152,3 +152,7 @@ TEST_F(FIRE, LaunchSkipsMixAtThresholdForce) {
     EXPECT_EQ(frame.span(kAtom_x)[0], 6);
     EXPECT_EQ(frame.span(kAtom_y)[0], 8);
 }
+
+TEST_F(FIRE, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
+    opt_test::expect_projected_step<cpu::minimizer::FIRE>();
+}
