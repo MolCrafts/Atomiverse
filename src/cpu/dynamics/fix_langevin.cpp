@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/dynamics/internal/gauss_stream.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -31,6 +32,14 @@ FixLangevin::FixLangevin(double T_start, double T_stop, double damp, double dt,
 }
 
 void FixLangevin::launch(const cpu::LaunchContext& ctx) {
+    // Explicit on(phase) registration can bypass the thermostat binding.
+    const auto& md = ctx.runtime.md;
+    if (md.respa
+        && (!ctx.at(ATV::md::Phase::post_force)
+            || md.respa_level != md.respa->outermost()))
+        throw std::invalid_argument(
+            "fix_langevin requires outermost post_force under run_style respa");
+
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 

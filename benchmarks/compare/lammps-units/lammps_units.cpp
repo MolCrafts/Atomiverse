@@ -672,6 +672,30 @@ TEST(LammpsUnitsRespaRules, LangevinRunsWithAnOuterField) {
     });
 }
 
+#ifdef ATV_HAS_KSPACE
+TEST(LammpsUnitsRespaRules, LangevinIsRefusedOnEverySubstep) {
+    // An explicit phase override bypasses the thermostat's outer-level binding.
+    try {
+        run_respa_deck(
+            [](cpu::md::MD& md) {
+                md.set_respa(ATV::md::Respa({4}).set_level(
+                    ATV::md::RespaTerm::dihedral, 2));
+            },
+            [](cpu::md::MD& md) {
+                md.on(ATV::md::Phase::pre_force)
+                    .add(cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+            });
+        FAIL() << "fix langevin ran on inner rRESPA substeps";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("fix_langevin"), std::string::npos)
+            << e.what();
+        EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+#endif
+
 TEST(LammpsUnitsRespaRules, NVELimitIsRefused) {
     EXPECT_THROW(
         run_respa_field(cpu::md::NVELimit(2.0, 0.1), [](cpu::md::MD&) {}),

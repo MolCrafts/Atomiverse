@@ -2,6 +2,7 @@
 /// @file cuda/dynamics/fix_langevin.cu
 /// @brief CUDA Langevin thermostat kernel.
 
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -81,6 +82,14 @@ void FixLangevin::before_launch(const LaunchContext& ctx) {
 }
 
 void FixLangevin::launch(const LaunchContext& ctx) {
+    // Explicit on(phase) registration can bypass the thermostat binding.
+    const auto& md = ctx.runtime.md;
+    if (md.respa
+        && (!ctx.at(ATV::md::Phase::post_force)
+            || md.respa_level != md.respa->outermost()))
+        throw std::invalid_argument(
+            "fix_langevin requires outermost post_force under run_style respa");
+
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     int n = frame.n_atoms();

@@ -41,7 +41,8 @@ TEST(FixLangevin, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
         }
         context.exec.initializing_forces = initializing;
         ATV::cpu::md::FixLangevin thermostat{300.0, 300.0, 100.0, 1.0, 42u};
-        thermostat.launch({context, frame, 0, step});
+        thermostat.launch(
+            {context, frame, ATV::slot_of(ATV::md::Phase::post_force), step});
         return std::array<double, 3>{frame.span(ATV::kAtom_fx)[0],
                                      frame.span(ATV::kAtom_fy)[0],
                                      frame.span(ATV::kAtom_fz)[0]};
@@ -72,7 +73,24 @@ TEST(FixLangevin, SupportsRespaOnOutermostPostForceOnly) {
     EXPECT_EQ(levels.at(0).at(0), schedule.outermost());
 }
 
+TEST(FixLangevin, LaunchRejectsMisplacedRespaKicks) {
+    ATV::cpu::Frame frame(1);
+    ATV::cpu::Context context;
+    const ATV::md::Respa schedule({2, 3});
+    context.md.respa = &schedule;
+    ATV::cpu::md::FixLangevin thermostat{100, 300, 20, 1, 42};
+    context.md.respa_level = 0;
+    const int post = ATV::slot_of(ATV::md::Phase::post_force);
+    EXPECT_THROW(thermostat.launch({context, frame, post, 0}),
+                 std::invalid_argument);
+    context.md.respa_level = schedule.outermost();
+    const int pre = ATV::slot_of(ATV::md::Phase::pre_force);
+    EXPECT_THROW(thermostat.launch({context, frame, pre, 0}),
+                 std::invalid_argument);
+}
+
 TEST(FixLangevin, LaunchUsesCompletedOuterStepForRespaRamp) {
+    const int phase = ATV::slot_of(ATV::md::Phase::post_force);
     ATV::cpu::Frame frame(1);
     frame.span(ATV::kAtom_tag)[0] = 1;
     frame.span(ATV::kAtom_mass)[0] = 1;
@@ -84,18 +102,18 @@ TEST(FixLangevin, LaunchUsesCompletedOuterStepForRespaRamp) {
     constexpr auto last = std::numeric_limits<ATV::BigInt>::max();
     thermostat.set_run_span(last - 4, last);
     context.exec.initializing_forces = true;
-    thermostat.initialize_forces({context, frame, 0, last - 4});
+    thermostat.initialize_forces({context, frame, phase, last - 4});
     EXPECT_EQ(thermostat.T_target(), 100);
     context.exec.initializing_forces = false;
-    thermostat.launch({context, frame, 0, last - 4});
+    thermostat.launch({context, frame, phase, last - 4});
     EXPECT_EQ(thermostat.T_target(), 150);
-    thermostat.launch({context, frame, 0, last - 1});
+    thermostat.launch({context, frame, phase, last - 1});
     EXPECT_EQ(thermostat.T_target(), 300);
-    thermostat.launch({context, frame, 0, last});
+    thermostat.launch({context, frame, phase, last});
     EXPECT_EQ(thermostat.T_target(), 300);
     context.md.respa = nullptr;
     context.md.respa_level = -1;
-    thermostat.launch({context, frame, 0, last - 1});
+    thermostat.launch({context, frame, phase, last - 1});
     EXPECT_EQ(thermostat.T_target(), 250);
 }
 

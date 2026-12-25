@@ -135,6 +135,7 @@ TEST(FixLangevin, BeforeLaunchUsesCompletedOuterStepForRespaRamp) {
     StreamDeviceInput input(host);
     const md::Respa schedule({2, 3});
     input.context.md.respa = &schedule;
+    input.context.md.respa_level = schedule.outermost();
     ATV::cuda::md::FixLangevin thermostat(100, 300, 20, 1, 42);
     EXPECT_TRUE(thermostat.supports_respa());
     thermostat.set_run_span(7, 11);
@@ -149,6 +150,24 @@ TEST(FixLangevin, BeforeLaunchUsesCompletedOuterStepForRespaRamp) {
     EXPECT_EQ(thermostat.T_target(), 250);
 }
 
+TEST(FixLangevin, LaunchRejectsMisplacedRespaKicks) {
+    cpu::Frame host(1);
+    StreamDeviceInput input(host);
+    auto& context = input.context;
+    auto& frame = input.frame;
+    const ATV::md::Respa schedule({2, 3});
+    context.md.respa = &schedule;
+    ATV::cuda::md::FixLangevin thermostat{100, 300, 20, 1, 42};
+    context.md.respa_level = 0;
+    const int post = ATV::slot_of(ATV::md::Phase::post_force);
+    EXPECT_THROW(thermostat.launch({context, frame, post, 0}),
+                 std::invalid_argument);
+    context.md.respa_level = schedule.outermost();
+    const int pre = ATV::slot_of(ATV::md::Phase::pre_force);
+    EXPECT_THROW(thermostat.launch({context, frame, pre, 0}),
+                 std::invalid_argument);
+}
+
 TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
     cpu::Frame host(1);
     host.span(kAtom_tag)[0] = 1;
@@ -161,6 +180,7 @@ TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
     thrust::device_vector<long long> step(1, 10);
     StreamDeviceInput input(host);
     input.context.md.respa = &schedule;
+    input.context.md.respa_level = schedule.outermost();
     input.context.device_step = step.data().get();
     cpu::Context context;
     context.md.respa = &schedule;
@@ -194,6 +214,7 @@ TEST(FixLangevin, InitializeForcesReplaysPreviousRespaDrawOnRepreparation) {
     StreamDeviceInput input(host);
     const md::Respa schedule({4});
     input.context.md.respa = &schedule;
+    input.context.md.respa_level = schedule.outermost();
     const int phase = slot_of(md::Phase::post_force);
     ATV::cuda::md::FixLangevin thermostat(100, 300, 20, 1, 42);
     thermostat.set_run_span(0, 12);
@@ -218,6 +239,7 @@ TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep) {
     StreamDeviceInput input(host);
     const md::Respa schedule({2, 3});
     input.context.md.respa = &schedule;
+    input.context.md.respa_level = schedule.outermost();
     thrust::device_vector<long long> step(1);
     input.context.device_step = step.data().get();
     const int phase = slot_of(md::Phase::post_force);
