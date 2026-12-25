@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -258,7 +259,9 @@ void require_z(int z) {
 
 int nref_of(int z) { return kD4NRef[static_cast<std::size_t>(z)]; }
 
-void get_ngw(int z, std::vector<int>& ngw) {
+using Multiplicity = std::array<int, kD4MaxRef + 1>;
+
+void get_ngw(int z, Multiplicity& ngw) {
     const int nref = nref_of(z);
     constexpr int max_cn = 19;
     int cnc[max_cn + 1] = {1};
@@ -269,7 +272,6 @@ void get_ngw(int z, std::vector<int>& ngw) {
                      max_cn);
         cnc[icn] += 1;
     }
-    ngw.assign(static_cast<std::size_t>(nref + 1), 1);
     for (int ir = 1; ir <= nref; ++ir) {
         const int icn = cnc[std::min(
             static_cast<int>(std::lround(
@@ -280,9 +282,8 @@ void get_ngw(int z, std::vector<int>& ngw) {
 }
 
 void set_refalpha_eeq(int z, double ga, double gc,
-                      std::vector<std::array<double, kD4NFreq>>& alpha) {
+                      std::span<std::array<double, kD4NFreq>> alpha) {
     const int nref = nref_of(z);
-    alpha.assign(static_cast<std::size_t>(nref + 1), {});
     for (int ir = 1; ir <= nref; ++ir) {
         const int isys = kD4RefSys[static_cast<std::size_t>(d4_idx2(ir, z))];
         if (isys == 0)
@@ -301,8 +302,9 @@ void set_refalpha_eeq(int z, double ga, double gc,
             const double aiw = ss * sec * zf;
             const double raw =
                 kD4Alphaiw[static_cast<std::size_t>(d4_idx_aiw(k, ir, z))];
-            alpha[static_cast<std::size_t>(ir)][static_cast<std::size_t>(k)] =
-                std::max(asc * (raw - scale_h * aiw), 0.0);
+            alpha[static_cast<std::size_t>(ir - 1)]
+                 [static_cast<std::size_t>(k)] =
+                     std::max(asc * (raw - scale_h * aiw), 0.0);
         }
     }
 }
@@ -677,8 +679,51 @@ void eeq_charges(const std::vector<int>& Z,
         q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
 }
 
-void weight_refs(const std::vector<int>& Z, const std::vector<double>& cn,
-                 const std::vector<double>& q, double ga, double gc, double wf,
+// One evaluation fixes ga and gc. Pack the one-based reference states of
+// each distinct species once, then reuse their symmetric Casimir–Polder
+// matrix for charged and neutral interpolation and both weight derivatives.
+struct ReferenceStates {
+    std::array<int, kD4MaxElem + 1> offset{};
+    std::array<Multiplicity, kD4MaxElem + 1> multiplicity{};
+    std::vector<double> coefficients;
+    int stride = 0;
+
+    ReferenceStates(const std::vector<int>& Z, double ga, double gc) {
+        offset.fill(-1);
+        for (int z : Z) {
+            if (offset[z] >= 0)
+                continue;
+            get_ngw(z, multiplicity[z]);
+            offset[z] = stride;
+            stride += nref_of(z);
+        }
+        std::vector<std::array<double, kD4NFreq>> states(stride);
+        for (int z = 1; z <= kD4MaxElem; ++z)
+            if (offset[z] >= 0)
+                set_refalpha_eeq(
+                    z, ga, gc,
+                    std::span(states).subspan(offset[z], nref_of(z)));
+        coefficients.resize(stride * stride);
+        for (int i = 0; i < stride; ++i) {
+            for (int j = 0; j <= i; ++j) {
+                std::array<double, kD4NFreq> pol{};
+                for (int k = 0; k < kD4NFreq; ++k)
+                    pol[k] = states[i][k] * states[j][k];
+                coefficients[i * stride + j] = coefficients[j * stride + i] =
+                    kThoPi * trapzd(pol);
+            }
+        }
+    }
+
+    double c6(int zi, int zj, int ir, int jr) const {
+        return coefficients[(offset[zi] + ir - 1) * stride + offset[zj] + jr
+                            - 1];
+    }
+};
+
+void weight_refs(const ReferenceStates& refs, const std::vector<int>& Z,
+                 const std::vector<double>& cn, const std::vector<double>& q,
+                 double ga, double gc, double wf,
                  std::vector<std::vector<double>>& gw) {
     const int n = static_cast<int>(Z.size());
     int mref = 0;
@@ -691,8 +736,7 @@ void weight_refs(const std::vector<int>& Z, const std::vector<double>& cn,
     for (int iat = 0; iat < n; ++iat) {
         const int zi = Z[static_cast<std::size_t>(iat)];
         const int nref = nref_of(zi);
-        std::vector<int> ngw;
-        get_ngw(zi, ngw);
+        const auto& ngw = refs.multiplicity[zi];
         const double zi_eff = kD4Zeff[static_cast<std::size_t>(zi)];
         const double gi = kD4Hardness[static_cast<std::size_t>(zi)] * gc;
         const double cni = cn[static_cast<std::size_t>(iat)];
@@ -733,50 +777,26 @@ void weight_refs(const std::vector<int>& Z, const std::vector<double>& cn,
     }
 }
 
-void atomic_c6(const std::vector<int>& Z,
-               const std::vector<std::vector<double>>& gw, double ga, double gc,
+void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z,
+               const std::vector<std::vector<double>>& gw,
                std::vector<std::vector<double>>& c6) {
     const int n = static_cast<int>(Z.size());
-    std::vector<int> uniq = Z;
-    std::sort(uniq.begin(), uniq.end());
-    uniq.erase(std::unique(uniq.begin(), uniq.end()), uniq.end());
-
-    std::vector<std::vector<std::array<double, kD4NFreq>>> ref_alpha(
-        uniq.size());
-    for (std::size_t u = 0; u < uniq.size(); ++u)
-        set_refalpha_eeq(uniq[u], ga, gc, ref_alpha[u]);
-
-    auto slot = [&](int z) -> std::size_t {
-        return static_cast<std::size_t>(std::find(uniq.begin(), uniq.end(), z)
-                                        - uniq.begin());
-    };
-
     c6.assign(static_cast<std::size_t>(n),
               std::vector<double>(static_cast<std::size_t>(n), 0.0));
     for (int i = 0; i < n; ++i) {
         const int zi = Z[static_cast<std::size_t>(i)];
         const int nrefi = nref_of(zi);
-        const auto& ai = ref_alpha[slot(zi)];
         for (int j = 0; j < n; ++j) {
             const int zj = Z[static_cast<std::size_t>(j)];
             const int nrefj = nref_of(zj);
-            const auto& aj = ref_alpha[slot(zj)];
             double s = 0.0;
             for (int ir = 1; ir <= nrefi; ++ir) {
                 for (int jr = 1; jr <= nrefj; ++jr) {
-                    std::array<double, kD4NFreq> pol{};
-                    for (int k = 0; k < kD4NFreq; ++k)
-                        pol[static_cast<std::size_t>(k)] =
-                            ai[static_cast<std::size_t>(ir)]
-                              [static_cast<std::size_t>(k)]
-                            * aj[static_cast<std::size_t>(jr)]
-                                [static_cast<std::size_t>(k)];
-                    const double rc6 = kThoPi * trapzd(pol);
                     s += gw[static_cast<std::size_t>(i)]
                            [static_cast<std::size_t>(ir)]
                          * gw[static_cast<std::size_t>(j)]
                              [static_cast<std::size_t>(jr)]
-                         * rc6;
+                         * refs.c6(zi, zj, ir, jr);
                 }
             }
             c6[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = s;
@@ -1060,11 +1080,12 @@ double dftd4_energy(const std::vector<int>& Z,
     cn_d4(Z, pos_bohr, cell, periodic, cn_cut, cn_d);
     eeq_charges(Z, pos_bohr, cell, periodic, charge, q);
 
+    const ReferenceStates refs(Z, ga, gc);
     // Two-body: EEQ-charged C6 (dftd4 default).
     std::vector<std::vector<double>> gw;
-    weight_refs(Z, cn_d, q, ga, gc, wf, gw);
+    weight_refs(refs, Z, cn_d, q, ga, gc, wf, gw);
     std::vector<std::vector<double>> c6;
-    atomic_c6(Z, gw, ga, gc, c6);
+    atomic_c6(refs, Z, gw, c6);
     double e =
         disp2(Z, pos_bohr, cell, periodic, c6, s6, s8, a1, a2, disp2_cut);
 
@@ -1072,9 +1093,9 @@ double dftd4_energy(const std::vector<int>& Z,
     if (std::abs(s9) > 1.0e-30) {
         std::vector<double> q0(static_cast<std::size_t>(n), 0.0);
         std::vector<std::vector<double>> gw0;
-        weight_refs(Z, cn_d, q0, ga, gc, wf, gw0);
+        weight_refs(refs, Z, cn_d, q0, ga, gc, wf, gw0);
         std::vector<std::vector<double>> c6_atm;
-        atomic_c6(Z, gw0, ga, gc, c6_atm);
+        atomic_c6(refs, Z, gw0, c6_atm);
         constexpr double kAlpAtm = 16.0;
         e += disp3_atm(Z, pos_bohr, cell, periodic, c6_atm, s9, a1, a2, kAlpAtm,
                        disp3_cut);
@@ -1083,18 +1104,6 @@ double dftd4_energy(const std::vector<int>& Z,
 }
 
 namespace {
-
-/// @brief Casimir–Polder C6 kernel between reference states (ir of Zi, jr of Zj).
-double ref_c6(const std::vector<std::array<double, kD4NFreq>>& ai,
-              const std::vector<std::array<double, kD4NFreq>>& aj, int ir,
-              int jr) {
-    std::array<double, kD4NFreq> pol{};
-    for (int k = 0; k < kD4NFreq; ++k)
-        pol[static_cast<std::size_t>(k)] =
-            ai[static_cast<std::size_t>(ir)][static_cast<std::size_t>(k)]
-            * aj[static_cast<std::size_t>(jr)][static_cast<std::size_t>(k)];
-    return kThoPi * trapzd(pol);
-}
 
 /// @brief Analytic D4 energy + forces: two-body (BJ + CN_d4 chain + EEQ
 ///        charge adjoint) plus optional ATM (`s9 ≠ 0`: explicit triple
@@ -1139,18 +1148,7 @@ void dftd4_grad(const std::vector<int>& Z,
             q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
     }
 
-    // ---- Reference polarizabilities (unique Z) ----
-    std::vector<int> uniq = Z;
-    std::sort(uniq.begin(), uniq.end());
-    uniq.erase(std::unique(uniq.begin(), uniq.end()), uniq.end());
-    std::vector<std::vector<std::array<double, kD4NFreq>>> ref_alpha(
-        uniq.size());
-    for (std::size_t u = 0; u < uniq.size(); ++u)
-        set_refalpha_eeq(uniq[u], ga, gc, ref_alpha[u]);
-    auto slot = [&](int z) -> std::size_t {
-        return static_cast<std::size_t>(std::find(uniq.begin(), uniq.end(), z)
-                                        - uniq.begin());
-    };
+    const ReferenceStates refs(Z, ga, gc);
 
     // ---- CN / charge weights and intermediates for ∂gw/∂CN, ∂gw/∂q ----
     int mref = 0;
@@ -1177,8 +1175,7 @@ void dftd4_grad(const std::vector<int>& Z,
     for (int iat = 0; iat < n; ++iat) {
         const int zi = Z[static_cast<std::size_t>(iat)];
         const int nref = nref_of(zi);
-        std::vector<int> ngw;
-        get_ngw(zi, ngw);
+        const auto& ngw = refs.multiplicity[zi];
         const double zi_eff = kD4Zeff[static_cast<std::size_t>(zi)];
         const double gi = kD4Hardness[static_cast<std::size_t>(zi)] * gc;
         const double cni = cn_d[static_cast<std::size_t>(iat)];
@@ -1247,29 +1244,8 @@ void dftd4_grad(const std::vector<int>& Z,
         }
     }
 
-    // ---- C6 matrix ----
-    std::vector<std::vector<double>> c6(
-        static_cast<std::size_t>(n),
-        std::vector<double>(static_cast<std::size_t>(n), 0.0));
-    for (int i = 0; i < n; ++i) {
-        const int zi = Z[static_cast<std::size_t>(i)];
-        const int nrefi = nref_of(zi);
-        const auto& ai = ref_alpha[slot(zi)];
-        for (int j = 0; j < n; ++j) {
-            const int zj = Z[static_cast<std::size_t>(j)];
-            const int nrefj = nref_of(zj);
-            const auto& aj = ref_alpha[slot(zj)];
-            double s = 0.0;
-            for (int ir = 1; ir <= nrefi; ++ir)
-                for (int jr = 1; jr <= nrefj; ++jr)
-                    s += gw[static_cast<std::size_t>(i)]
-                           [static_cast<std::size_t>(ir)]
-                         * gw[static_cast<std::size_t>(j)]
-                             [static_cast<std::size_t>(jr)]
-                         * ref_c6(ai, aj, ir, jr);
-            c6[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = s;
-        }
-    }
+    std::vector<std::vector<double>> c6;
+    atomic_c6(refs, Z, gw, c6);
 
     // ---- Two-body BJ energy + explicit R forces + dE/dgw ----
     std::vector<std::vector<double>> dEdgw(
@@ -1294,8 +1270,6 @@ void dftd4_grad(const std::vector<int>& Z,
             const double fac = (i == j) ? 0.5 : 1.0;
             const int nrefi = nref_of(zi);
             const int nrefj = nref_of(zj);
-            const auto& ai = ref_alpha[slot(zi)];
-            const auto& aj = ref_alpha[slot(zj)];
 
             // ∂c6_ij / ∂gw_i[ir] at fixed gw_j
             std::vector<double> dc6_dgwi(static_cast<std::size_t>(nrefi + 1),
@@ -1307,7 +1281,7 @@ void dftd4_grad(const std::vector<int>& Z,
                 for (int jr = 1; jr <= nrefj; ++jr)
                     s += gw[static_cast<std::size_t>(j)]
                            [static_cast<std::size_t>(jr)]
-                         * ref_c6(ai, aj, ir, jr);
+                         * refs.c6(zi, zj, ir, jr);
                 dc6_dgwi[static_cast<std::size_t>(ir)] = s;
             }
             for (int jr = 1; jr <= nrefj; ++jr) {
@@ -1315,7 +1289,7 @@ void dftd4_grad(const std::vector<int>& Z,
                 for (int ir = 1; ir <= nrefi; ++ir)
                     s += gw[static_cast<std::size_t>(i)]
                            [static_cast<std::size_t>(ir)]
-                         * ref_c6(ai, aj, ir, jr);
+                         * refs.c6(zi, zj, ir, jr);
                 dc6_dgwj[static_cast<std::size_t>(jr)] = s;
             }
 
@@ -1427,30 +1401,8 @@ void dftd4_grad(const std::vector<int>& Z,
             }
         }
 
-        // Neutral C6 matrix.
-        std::vector<std::vector<double>> c6a(
-            static_cast<std::size_t>(n),
-            std::vector<double>(static_cast<std::size_t>(n), 0.0));
-        for (int i = 0; i < n; ++i) {
-            const int zi = Z[static_cast<std::size_t>(i)];
-            const int nrefi = nref_of(zi);
-            const auto& ai = ref_alpha[slot(zi)];
-            for (int j = 0; j < n; ++j) {
-                const int zj = Z[static_cast<std::size_t>(j)];
-                const int nrefj = nref_of(zj);
-                const auto& aj = ref_alpha[slot(zj)];
-                double s = 0.0;
-                for (int ir = 1; ir <= nrefi; ++ir)
-                    for (int jr = 1; jr <= nrefj; ++jr)
-                        s += gw0[static_cast<std::size_t>(i)]
-                                [static_cast<std::size_t>(ir)]
-                             * gw0[static_cast<std::size_t>(j)]
-                                  [static_cast<std::size_t>(jr)]
-                             * ref_c6(ai, aj, ir, jr);
-                c6a[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
-                    s;
-            }
-        }
+        std::vector<std::vector<double>> c6a;
+        atomic_c6(refs, Z, gw0, c6a);
 
         // Triple kernel: energy, explicit −∇E at fixed C6, and ∂E/∂C6.
         std::vector<std::vector<double>> dEdc6a(
@@ -1467,7 +1419,6 @@ void dftd4_grad(const std::vector<int>& Z,
         for (int i = 0; i < n; ++i) {
             const int zi = Z[static_cast<std::size_t>(i)];
             const int nrefi = nref_of(zi);
-            const auto& ai = ref_alpha[slot(zi)];
             for (int j = 0; j <= i; ++j) {
                 const double w = dEdc6a[static_cast<std::size_t>(i)]
                                        [static_cast<std::size_t>(j)];
@@ -1475,13 +1426,12 @@ void dftd4_grad(const std::vector<int>& Z,
                     continue;
                 const int zj = Z[static_cast<std::size_t>(j)];
                 const int nrefj = nref_of(zj);
-                const auto& aj = ref_alpha[slot(zj)];
                 for (int ir = 1; ir <= nrefi; ++ir) {
                     double s = 0.0;
                     for (int jr = 1; jr <= nrefj; ++jr)
                         s += gw0[static_cast<std::size_t>(j)]
                                 [static_cast<std::size_t>(jr)]
-                             * ref_c6(ai, aj, ir, jr);
+                             * refs.c6(zi, zj, ir, jr);
                     dEdgw0[static_cast<std::size_t>(i)]
                           [static_cast<std::size_t>(ir)] += w * s;
                 }
@@ -1492,7 +1442,7 @@ void dftd4_grad(const std::vector<int>& Z,
                     for (int ir = 1; ir <= nrefi; ++ir)
                         s += gw0[static_cast<std::size_t>(i)]
                                 [static_cast<std::size_t>(ir)]
-                             * ref_c6(ai, aj, ir, jr);
+                             * refs.c6(zi, zj, ir, jr);
                     dEdgw0[static_cast<std::size_t>(j)]
                           [static_cast<std::size_t>(jr)] += w * s;
                 }
@@ -1737,7 +1687,6 @@ D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces) {
     constexpr double kDisp2Cut = 60.0; // Bohr (dftd4 default)
     const int n = static_cast<int>(frame.nlocal());
     D4Result res;
-    res.forces.assign(static_cast<std::size_t>(n < 0 ? 0 : n), {0.0, 0.0, 0.0});
     if (n <= 0)
         return res;
 

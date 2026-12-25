@@ -138,7 +138,7 @@ C6 coefficients are charge- and CN-dependent (EEQ2019 partial charges +
 EN-weighted erf coordination numbers + reference polarizability
 interpolation). PBE-D4 BJ parameters (SAW190103, BJ+ATM fit set):
 \(s_6=1\), \(s_8=0.95948085\), \(a_1=0.38574991\), \(a_2=4.80688534\) Bohr.
-Three-body ATM is **not** included in Atomiverse; for this H₂O geometry the
+The historical two-body water replay uses the default `s9 = 0`. For this geometry the
 ATM contribution is ~3×10⁻¹¹ Ha and is absorbed by the 10⁻⁶ Ha gate.
 
 ### Reference value
@@ -209,6 +209,54 @@ PySCF to well below micro-Hartree (ATM on H₂O is ~3×10⁻¹¹ Ha).
 `cpu::scf::D4{}.energy(frame)` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
 of the pinned −0.000195303719 Ha. Non-finite or out-of-tolerance exits
 non-zero with `got / want / tol`.
+
+### Isolated PBE-D4 energies and Cartesian forces
+
+The external pin [d4-molecular.jsonl](d4-molecular.jsonl) records the
+`energy` and positive, atom-major `gradient` fields printed by standalone
+dftd4 4.3.1 (multicharge 0.6.0). The XYZ decks give positions in Å and
+the molecular charge in electrons. The isolated calculation ignores the
+Frame box. Water uses the geometry above. The noncoplanar Br/Cl/C/O
+cluster resolves the ATM term (+2.7008370443453 × 10⁻⁵ Ha), and distorted
+ammonium exercises the +1 EEQ constraint.
+
+From the repository root, with dftd4 4.3.1 on PATH, regenerate the six
+records using
+
+```sh
+OMP_NUM_THREADS=1 python tools/dftd4_oracle/pin_molecular.py \
+  --inputs tools/dftd4_oracle/inputs/molecular \
+  --output regressions/scf/dispersion/d4-molecular.jsonl
+```
+
+Each geometry runs twice in fresh directories. Explicit BJ coefficients
+keep the two-body fit fixed when switching ATM.
+
+```sh
+dftd4 --model d4 --qmodel eeq --charge "$Q" --zeta 3 2 --wfactor 6 \
+  --param 1.0 0.95948085 0.38574991 4.80688534 --mbdscale "$S9" \
+  --grad gradient.txt --json result.json "$XYZ"
+```
+
+Link [d4-molecular.cpp](d4-molecular.cpp) against `atomiverse` with HF
+enabled. Feed each XYZ on standard input. Each line reports `s9` (0 or 1),
+`D4::energy(frame)` in Ha and `D4::forces(frame)` in Ha/Bohr in XYZ order.
+Require finite values, |E − E_ref| ≤ 10⁻⁶ Ha and |F + gradient_ref| ≤
+10⁻⁷ Ha/Bohr for every component. Apply the same bounds to the on-minus-off
+differences. These retain the molecular energy gate above and the
+[analytic force gate](../../gpw/d4/REFERENCE.md) with isolated inputs.
+
+The reference follows dftd4 `disp.f90:get_dispersion`,
+`model/d4.f90:get_atomic_c6`, `damping/rational.f90:get_dispersion_derivs`
+and `damping/atm.f90:get_atm_dispersion_derivs`. For R distinct element
+reference states, Atomiverse evaluates the symmetric 23-point
+Casimir–Polder quadrature once per state pair per call, using O(R²)
+storage. Charged BJ and neutral ATM contractions share these coefficients
+because only their weights change. For the multicharge
+`model/eeq.f90:get_amat_0d` system M y = b, the adjoint solve
+Mᵀ λ = (∂E/∂q, 0) gives the response λᵀ(db − dM y) by differentiation.
+This uses one additional dense solve and avoids a 3N × N charge Jacobian.
+ATM weights use zero charges and retain the coordination derivative.
 
 ### Perf (fair wall twin)
 
