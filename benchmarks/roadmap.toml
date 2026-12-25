@@ -576,8 +576,8 @@ label = "Closed-shell IP-ADC(2)"
 scope = "Five lowest ordinary ionizations of water and formaldehyde in Cartesian STO-3G."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Native scf.ip-adc2-cpu variant ordinary checks the first water root. The scientific campaign has no live ADC adapter."
+cuda = "pending_migration"
+reason = "Public CPU and CUDA roots match PySCF 2.15.1 in regressions/scf/adc. The scientific campaign has no live ADC adapter."
 
 [[capabilities]]
 id = "excited-states.cvs-ip-adc2"
@@ -586,8 +586,8 @@ label = "Closed-shell CVS-IP-ADC(2)"
 scope = "Water and formaldehyde in Cartesian STO-3G, one core orbital or both formaldehyde core orbitals."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Native scf.ip-adc2-cpu variant cvs checks the first water core root. The scientific campaign has no live ADC adapter."
+cuda = "pending_migration"
+reason = "Public CPU and CUDA checks include the complete 114-root PySCF 2.15.1 spectrum in regressions/scf/adc. The scientific campaign has no live ADC adapter."
 
 [[capabilities]]
 id = "fd-hessian"
