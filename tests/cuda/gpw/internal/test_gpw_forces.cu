@@ -262,6 +262,29 @@ CollocateGridDesc resident_test_grid() {
 }
 } // namespace
 
+TEST(GpwForceWorkspace, CollocateMatchesCpuOnScreenedBasis) {
+    const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
+                                                .off = {0, 1, 4},
+                                                .fu = {2, 0, 1, 2},
+                                                .fv = {.75, .5, -.25, .125},
+                                                .npts = 6,
+                                                .weight = .125};
+    const std::vector<double> density = {2, .3, -.4, .3, 1, .2, -.4, .2, .5};
+    const auto expected = ATV::cpu::gpw::collocate_density(basis, 3, density);
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, 3, boundary.stream);
+    workspace.collocate(buffers.upload(density, boundary.stream));
+    std::vector<double> rho(expected.size());
+    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(),
+                               rho.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    for (std::size_t i = 0; i < rho.size(); ++i)
+        EXPECT_NEAR(rho[i], expected[i], 1e-14 * std::abs(expected[i])) << i;
+}
+
 TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
     ATV::cpu::gpw::CompactBasisGrid basis;
     basis.npts = 8;
