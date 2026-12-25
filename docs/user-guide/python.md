@@ -1303,8 +1303,9 @@ arithmetically. To inherit ordinary LJ values, pass those rows explicitly.
 
 Positive weights require a complete frame with unique atom identities,
 charges, atom types and bonds. The torsion must follow a shortest three-bond
-path. Reversed records and separate evaluators count toward the same
-endpoint limit of one. Split the weight across equivalent paths or give
+path. Each registration counts toward the same limit of one per endpoint
+pair, even if you register the same evaluator twice or reverse the atom
+order. Split the weight across equivalent paths or give
 extra Fourier terms zero weight. For ordinary nonbonded interactions use
 `PairLJCut` and/or `PairCoulCut` with `s14=0`, the run Coulomb constant
 and the same rRESPA level as the torsion. Setup rejects other pair styles

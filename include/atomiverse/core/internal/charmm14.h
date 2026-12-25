@@ -62,7 +62,8 @@ struct Charmm14 {
 // edge or a common neighbor rules out a shortest distance of three.
 struct CharmmGraph {
     std::vector<std::vector<int>> edges;
-    std::map<std::pair<int, int>, double> totals;
+    // Keep guard bits for split weights (e.g. nine ninths) without a tolerance.
+    std::map<std::pair<int, int>, long double> totals;
     explicit CharmmGraph(int n) : edges(n) {}
     void bond(int i, int j) {
         edges.at(i).push_back(j);

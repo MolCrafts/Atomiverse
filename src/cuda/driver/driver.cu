@@ -337,10 +337,12 @@ void Backend::build_components() {
 void Backend::build_plan(const Plan<Component>& plan) {
 #ifdef ATV_HAS_POTENTIALS
     std::vector<const ATV::internal::Charmm14*> weighted;
-    for (auto* component : plan.components())
-        if (auto* term = dynamic_cast<DihedralCharmm*>(component);
-            term && !term->set_.endpoint_.weight.empty())
-            weighted.push_back(&term->set_.endpoint_);
+    // Each scheduled binding contributes, even when it borrows the same object.
+    for (const auto& slot : plan.slots)
+        for (const auto& op : slot.ops)
+            if (auto* term = dynamic_cast<DihedralCharmm*>(op.component);
+                term && !term->set_.endpoint_.weight.empty())
+                weighted.push_back(&term->set_.endpoint_);
     if (!weighted.empty()) {
         for (auto* component : plan.components()) {
             if (auto* lj = dynamic_cast<PairLJCut*>(component)) {
