@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Pin derivation for regressions/md/constant-d-polarization-feedback.
+"""Pin derivation for regressions/md/electric-fields.
 
 Literature oracle (no MetalWalls binary installed; mainline LAMMPS has no
 constant-D ensemble):
@@ -17,8 +16,9 @@ U_D = V * E_z^2 / (8*pi*k_e) is in eV.
 
 Run: python3 constant_d_pins.py
 """
+
 import platform
-from math import pi, cos, sqrt, acos, sin, floor
+from math import acos, cos, floor, pi, sin, sqrt
 
 K_E = 14.399645
 FOUR_PI_K = 4.0 * pi * K_E
@@ -43,12 +43,12 @@ mu = 0.5  # reduced mass of two 1-amu particles [amu]
 dk = FOUR_PI_K * 1.0 / V  # harmonic constant on relative coord d [eV/A^2]
 omega = sqrt(dk / mu * F2A)
 U0 = 2.0 * pi * K_E * D_SEP * D_SEP / V
-print(f"omega    = {omega:.16e} 1/fs   (period {2*pi/omega:.6f} fs)")
+print(f"omega    = {omega:.16e} 1/fs   (period {2 * pi / omega:.6f} fs)")
 print(f"U0       = {U0:.16e} eV")
 dt = 0.1
 for nstep in (266, 532):
     t = nstep * dt
-    print(f"d({t:5.1f} fs) = {D_SEP*cos(omega*t):.16e} A  (continuous)")
+    print(f"d({t:5.1f} fs) = {D_SEP * cos(omega * t):.16e} A  (continuous)")
 # velocity-Verlet discrete twin (frequency acos(1 - w^2 dt^2/2)/dt) to
 # justify the 5e-5 A regression tolerance:
 wtil = acos(1.0 - omega * omega * dt * dt / 2.0) / dt
@@ -56,7 +56,7 @@ for nstep in (266, 532):
     t = nstep * dt
     d_vv = D_SEP * cos(wtil * t)
     d_ct = D_SEP * cos(omega * t)
-    print(f"VV-discrete d(step {nstep}) = {d_vv:.16e}  (diff {d_vv-d_ct:+.3e})")
+    print(f"VV-discrete d(step {nstep}) = {d_vv:.16e}  (diff {d_vv - d_ct:+.3e})")
 
 # Orthorhombic crossing pins. Use SI definitions independently of the
 # historical rounded eV/fs constants above. One record per final state.
@@ -98,7 +98,7 @@ for style, dt, joule, second in (
                     s = equilibrium + (a - b - equilibrium) * cos(n * theta)
                     s += 0.38 * sin(n * theta) / sin(theta)
                 else:
-                    s = a - b + sign * 0.38 * n + field * impulse * (n * dt)**2
+                    s = a - b + sign * 0.38 * n + field * impulse * (n * dt) ** 2
                 separation.append(s)
             mx, my, mz = separation
             polarization = [m / volume for m in separation]
@@ -109,9 +109,24 @@ for style, dt, joule, second in (
             else:
                 ez -= 4 * pi * k * polarization[2]
                 energy += volume * ez**2 / (8 * pi * k)
-            images = [floor((c + sign * s / 2) / length)
-                      for sign in (1, -1)
-                      for c, s, length in zip(centre, separation, lengths)]
-            print(source, style, mode, n, energy - extra * mx, energy,
-                  ez / qe2f, polarization[2], *polarization, *separation,
-                  dx + extra, dy, ez, *images)
+            images = [
+                floor((c + sign * s / 2) / length)
+                for sign in (1, -1)
+                for c, s, length in zip(centre, separation, lengths)
+            ]
+            print(
+                source,
+                style,
+                mode,
+                n,
+                energy - extra * mx,
+                energy,
+                ez / qe2f,
+                polarization[2],
+                *polarization,
+                *separation,
+                dx + extra,
+                dy,
+                ez,
+                *images,
+            )
