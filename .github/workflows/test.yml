@@ -21,7 +21,7 @@ defaults:
 jobs:
   context:
     name: test
-    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    uses: MolCrafts/molcrafts-ci/.github/workflows/context.yml@528483937eb9eda74781a4c1f21e60d562603786
     with:
       profile: cpp-python
   native:
@@ -33,11 +33,11 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         persist-credentials: false
-    - uses: MolCrafts/molcrafts-ci/actions/setup-molci@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-molci@528483937eb9eda74781a4c1f21e60d562603786
     # molpy from MOLPY_REF in .github/partners.env, into ../molpy (ATV_MOLPY_PATH).
-    - uses: MolCrafts/molcrafts-ci/actions/setup-partners@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
-    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
-    - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-partners@528483937eb9eda74781a4c1f21e60d562603786
+    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@528483937eb9eda74781a4c1f21e60d562603786
+    - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@528483937eb9eda74781a4c1f21e60d562603786
       with:
         native: ${{ runner.os != 'Windows' }}
     - run: molci platform native
@@ -52,23 +52,24 @@ jobs:
         include-hidden-files: true
         if-no-files-found: warn
     timeout-minutes: 90
+  # The Linux lanes the native job does not cover.
   platform:
     name: test / platform (${{ matrix.lane }})
     needs: context
-    if: needs.context.outputs.validate == 'true'
+    if: needs.context.outputs.validate == 'true' && needs.context.outputs.matrix != ''
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.context.outputs.matrix) }}
-    steps:
+    steps: &platform-steps
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         persist-credentials: false
-    - uses: MolCrafts/molcrafts-ci/actions/setup-molci@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-molci@528483937eb9eda74781a4c1f21e60d562603786
     # molpy from MOLPY_REF in .github/partners.env, into ../molpy (ATV_MOLPY_PATH).
-    - uses: MolCrafts/molcrafts-ci/actions/setup-partners@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
-    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
-    - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/setup-partners@528483937eb9eda74781a4c1f21e60d562603786
+    - uses: MolCrafts/molcrafts-ci/actions/setup-rust@528483937eb9eda74781a4c1f21e60d562603786
+    - uses: MolCrafts/molcrafts-ci/actions/setup-cpp-python@528483937eb9eda74781a4c1f21e60d562603786
       with:
         native: ${{ runner.os != 'Windows' }}
     - run: molci platform ${{ matrix.lane }}
@@ -83,15 +84,27 @@ jobs:
         include-hidden-files: true
         if-no-files-found: warn
     timeout-minutes: 90
+  # macOS and Windows start once every Linux job passed.
+  ports:
+    name: test / platform (${{ matrix.lane }})
+    needs: [context, native, platform]
+    if: ${{ !failure() && !cancelled() && needs.context.outputs.validate == 'true' && needs.context.outputs.ports != '' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.context.outputs.ports) }}
+    steps: *platform-steps
+    timeout-minutes: 90
   result:
     name: test / result
     needs:
     - context
     - native
     - platform
+    - ports
     if: always() && (needs.context.result != 'success' || needs.context.outputs.validate != 'false')
     runs-on: ubuntu-latest
     steps:
-    - uses: MolCrafts/molcrafts-ci/actions/validation-result@31fc6834dd4cc471c4ec91dc8f8bebf3b1fe2366
+    - uses: MolCrafts/molcrafts-ci/actions/validation-result@528483937eb9eda74781a4c1f21e60d562603786
       with:
         needs: ${{ toJSON(needs) }}
