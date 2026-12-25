@@ -7,10 +7,12 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/scf/d3_zero.cuh"
+#include "atomiverse/cuda/scf/dftd3.cuh"
 #endif
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <string_view>
@@ -44,17 +46,16 @@ int main(int argc, char** argv) {
     double cutoff = 32.0; // Round the default 60 Bohr up in Angstrom.
     constexpr double skin = 0.5, translation = 1.25;
 #ifdef __CUDACC__
-    if (bj)
-        return 2;
+    namespace method = ATV::cuda::scf;
     cuda::Evaluate eval(true, false);
-    eval.set_neighbor(cuda::NeighborList{cutoff, skin});
-    eval.set_evaluator(cuda::scf::D3Zero{});
 #else
+    namespace method = ATV::cpu::scf;
     cpu::Evaluate eval;
+#endif
     if (!bj)
-        eval.set_evaluator(cpu::scf::D3Zero{});
+        eval.set_evaluator(method::D3Zero{});
     else if (argc == 2)
-        eval.set_evaluator(cpu::scf::D3BJ{});
+        eval.set_evaluator(method::D3BJ{});
     else {
         std::array<double, 6> p;
         for (int i = 0; i < 6; ++i) {
@@ -64,14 +65,16 @@ int main(int argc, char** argv) {
             if (ec != std::errc{} || ptr != end)
                 return 2;
         }
-        eval.set_evaluator(cpu::scf::D3BJ{p[0], p[1], p[2], p[3], p[4], p[5]});
-        cutoff = std::max(p[4], p[5]) * units::kBohrInAngstrom;
+        eval.set_evaluator(method::D3BJ{p[0], p[1], p[2], p[3], p[4], p[5]});
+        cutoff = std::ceil(std::max(p[4], p[5]) * units::kBohrInAngstrom);
     }
+#ifdef __CUDACC__
+    eval.set_neighbor(cuda::NeighborList{cutoff, skin});
 #endif
     auto extent = [&](auto key) {
         auto values = f.span(key);
         auto [lo, hi] = std::minmax_element(values.data(), values.data() + n);
-        return *hi - *lo + 2 * (cutoff + skin + translation);
+        return 2 * (*hi - *lo) + 2 * (cutoff + skin + translation);
     };
     f.box = cpu::Box::orthorhombic(extent(kAtom_x), extent(kAtom_y),
                                    extent(kAtom_z));

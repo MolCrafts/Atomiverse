@@ -19,6 +19,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::D3Zero
 
+::: ATV::cuda::scf::D3BJ
+
 ::: ATV::cuda::scf::SCF
 
 ::: ATV::cuda::Evaluate

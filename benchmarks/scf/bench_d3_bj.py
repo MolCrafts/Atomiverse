@@ -14,7 +14,7 @@ SPEC = Method(
             task="forces",
             model={**reference.model, "damping": "bj"},
             systems=reference.systems,
-            participants=[p for p in reference.participants if p.backend == "cpu"],
+            participants=reference.participants,
             reference=reference.reference,
             checks=[
                 check.model_copy(update={"atol": 1e-7})

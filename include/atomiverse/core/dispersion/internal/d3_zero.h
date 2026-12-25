@@ -18,6 +18,17 @@ inline void validate_d3_zero(double s6, double s8, double rs6, double rs8,
                                         "must be finite and positive");
 }
 
+inline void validate_d3_bj(double s6, double s8, double a1, double a2,
+                           double cn_cutoff, double pair_cutoff) {
+    for (double v : {s6, s8, a1, a2, cn_cutoff, pair_cutoff})
+        if (!std::isfinite(v) || v < 0)
+            throw std::invalid_argument(
+                "D3BJ: parameters must be finite and nonnegative");
+    if (cn_cutoff <= 0 || pair_cutoff <= 0 || (a1 == 0 && a2 == 0))
+        throw std::invalid_argument(
+            "D3BJ: positive cutoffs and damping radius required");
+}
+
 struct D3Units {
     double to_bohr, from_hartree, from_atomic_force;
 

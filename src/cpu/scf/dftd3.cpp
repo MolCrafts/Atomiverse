@@ -18,13 +18,8 @@ D3BJ::D3BJ(double s6, double s8, double a1, double a2, double cn_cutoff,
            double pair_cutoff)
     : impl_(std::make_unique<Impl>()), s6_(s6), s8_(s8), a1_(a1), a2_(a2),
       cn_cutoff_(cn_cutoff), pair_cutoff_(pair_cutoff) {
-    for (double v : {s6, s8, a1, a2, cn_cutoff, pair_cutoff})
-        if (!std::isfinite(v) || v < 0)
-            throw std::invalid_argument(
-                "D3BJ: parameters must be finite and nonnegative");
-    if (cn_cutoff <= 0 || pair_cutoff <= 0 || (a1 == 0 && a2 == 0))
-        throw std::invalid_argument(
-            "D3BJ: positive cutoffs and damping radius required");
+    dispersion::internal::validate_d3_bj(s6, s8, a1, a2, cn_cutoff,
+                                         pair_cutoff);
     (void)gpw::
         d3_molecular_reference(); // immutable tables initialized outside launch
 }

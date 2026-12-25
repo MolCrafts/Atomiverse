@@ -72,3 +72,12 @@ endpoint energy derivatives with the coordination derivative, including
 neighbors beyond the pair cutoff when the coordination cutoff is larger.
 The CPU traversal takes quadratic time and linear workspace for fixed
 element tables.
+
+For CUDA, use the same arguments with `d3_evaluate_cuda`. The full cluster
+list supplies directed candidates without classical exclusions. One warp
+handles each cluster. Each lane owns an atom, sums half the pair energy
+and its full endpoint derivative, then applies both endpoint sensitivities
+in the coordination pass. The reverse row supplies the opposite force
+without scatter. With bounded reference counts this costs O(N + P) time
+for P candidate atom pairs and O(N) extra space beyond tables and list.
+Each evaluator stores its own ordered table of q, R⁶ and R⁸.
