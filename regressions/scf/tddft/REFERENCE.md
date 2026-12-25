@@ -1307,14 +1307,14 @@ of C_refᵀ S C_run. Compare principal angles between orthonormalized
 subspaces, projector differences and spin-block traces, each below 1e-4.
 This preserves arbitrary phases and rotations inside a multiplet.
 
-| Maximum absolute error against PySCF 2.15.1 across both backends | O₂ (21 groups) | H₂O⁺ (22 groups) |
+| Maximum absolute FP64 error against PySCF 2.15.1 across both backends | O₂ (21 groups) | H₂O⁺ (22 groups) |
 | --- | ---: | ---: |
-| UHF energy (Ha) | 6.26e-13 | 5.69e-14 |
+| UHF energy (Ha) | 5.69e-13 | 7.11e-14 |
 | Excitation (eV) | 1.24e-10 | 5.42e-11 |
 | Summed f | 1.40e-11 | 1.43e-12 |
 | Dipole Gram (Frobenius, a.u.²) | 1.68e-11 | 3.31e-12 |
-| Principal angle (rad) | 1.18e-10 | 2.63e-11 |
-| Projector (Frobenius) | 1.99e-10 | 3.72e-11 |
+| Principal angle (rad) | 1.65e-10 | 2.62e-11 |
+| Projector (Frobenius) | 2.46e-10 | 3.71e-11 |
 | Spin trace | 4.83e-12 | 2.26e-11 |
 
 ### CUDA replay
@@ -1335,8 +1335,11 @@ bright groups above 1e-3). For these zeros require both strengths and
 their difference below 1e-9 in absolute value. The dipole Gram difference
 in Frobenius norm and each spin trace difference must also be below 1e-9.
 
-The public client checks rotation-invariant observables. A separate
-diagnostic replay retrieved converged CUDA orbitals after the solve,
+The public client checks rotation-invariant observables. For each backend
+it also requires every entry of Xα Xαᵀ + Xβ Xβᵀ to agree with the identity
+within 1e-9. This catches a repeated eigenvector even when a degenerate
+group retains its total spin weights.
+A separate diagnostic replay retrieved converged CUDA orbitals after the solve,
 verified identical printed response data and applied the orbital alignment
 above with CPU as reference. Both the principal angle in radians and
 projector difference must be below 1e-9. Maxima below are rounded up.
@@ -1345,7 +1348,7 @@ projector difference must be below 1e-9. Maxima below are rounded up.
 | --- | ---: | ---: |
 | Excitation (relative) | 8.44e-13 | 7.13e-13 |
 | Bright summed f (relative) | 2.10e-11 | 8.70e-11 |
-| Forbidden summed f (absolute) | 3.82e-22 | 3.41e-30 |
+| Forbidden summed f (absolute) | 4.01e-22 | 3.51e-30 |
 | Principal angle (rad) | 7.68e-11 | 9.28e-12 |
 | Projector (Frobenius) | 1.25e-10 | 1.32e-11 |
 

@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/tdhf.cuh"
 #include <cmath>
+#include <numeric>
 #include <span>
 #endif
 #include <iomanip>
@@ -66,6 +67,31 @@ int main(int argc, char** argv) {
         || !(std::abs(mf.energy() - gpu.energy())
              < 1e-9 * std::abs(mf.energy())))
         return 1;
+    // Group traces alone cannot detect duplicated roots in a degenerate
+    // subspace. Check X X^T in each backend's own orbital basis.
+    for (int spin = 0; spin < 2; ++spin) {
+        const auto& x = td.amplitudes()[spin];
+        if (x.shape() != response.amplitudes()[spin].shape()
+            || x.shape()[0] != static_cast<std::size_t>(roots))
+            return 1;
+    }
+    for (const auto* blocks : {&td.amplitudes(), &response.amplitudes()}) {
+        for (int i = 0; i < roots; ++i)
+            for (int j = 0; j <= i; ++j) {
+                double overlap = 0.;
+                for (const auto& block : *blocks) {
+                    const auto stride = block.size() / roots;
+                    const auto* row = block.data() + i * stride;
+                    overlap += std::inner_product(
+                        row, row + stride, block.data() + j * stride, 0.);
+                }
+                if (!(std::abs(overlap - (i == j)) < 1e-9)) {
+                    std::cerr << argv[1] << " roots " << i << " and " << j
+                              << " amplitude overlap " << overlap << '\n';
+                    return 1;
+                }
+            }
+    }
     // PySCF multiplet sizes in energy order. A negative size marks a
     // dipole-forbidden group. Neither backend chooses its own zero gate.
     constexpr int o2[] = {-2, -1, -2, 1, 2,  -2, 1, 2,  -2, -1, 1,
@@ -96,8 +122,6 @@ int main(int argc, char** argv) {
             for (int spin = 0; spin < 2; ++spin) {
                 const auto& x = td.amplitudes()[spin];
                 const auto& y = response.amplitudes()[spin];
-                if (x.shape() != y.shape())
-                    return 1;
                 for (std::size_t k = j * x.size() / roots;
                      k < (j + 1) * x.size() / roots; ++k)
                     trace[spin] +=
