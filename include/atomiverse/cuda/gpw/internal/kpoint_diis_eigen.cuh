@@ -87,7 +87,7 @@ class KpointDiisEigenDevice {
     /// `residual` which also fills `d_H_`). No host H traffic.
     ///
     /// @return max |e_ij^k| over all k and elements [Hartree].
-    double residual_from_device();
+    const double* residual_from_device();
 
     /// @brief DIIS extrapolate + eigen + rebuild density for every k.
     ///
@@ -125,7 +125,6 @@ class KpointDiisEigenDevice {
     void form_error_k_(int ik);
     void diis_extrapolate_(ScfControl* control);
     void diagonalize_and_density_k_(int ik, ScfControl* control = nullptr);
-    double err_norm_from_device_() const;
 
     void host_rm_to_dev_cm_(const std::complex<double>* rm, void* d_cm,
                             int rows, int cols) const;

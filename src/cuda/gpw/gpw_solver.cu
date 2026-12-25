@@ -45,6 +45,7 @@
 /// Standalone calls own a Backend; nested calls use their parent Backend.
 
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "internal/scf_control.cuh"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -144,6 +145,7 @@ using internal::KsEnergyView;
 using internal::KsMultiGridChainDevice;
 using internal::MultigridDesc;
 using internal::ProductWeightPackDevice;
+using internal::ScfControl;
 
 constexpr double kBuildScreen = 1.0e-14;
 /// DIIS subspace reset when energy rises by more than this [Ha]. Device KS
@@ -510,6 +512,37 @@ struct DeviceBuf {
 
 // One workspace per solve. Complex contractions accumulate in stream order
 // with the signed quadrature weights, independently of the DIIS Gram metric.
+struct ScfTrace {
+    double energy, change, alpha, beta;
+};
+
+__global__ void assess(ScfControl* state, const Energy* energy, const double* a,
+                       const double* b, double tol, double residual_tol,
+                       bool reset_on_ascent, ScfTrace* trace) {
+    if (state->status.verdict != Verdict::Continue)
+        return;
+    auto& metrics = state->status.metrics;
+    const double previous = state->previous;
+    const double current = energy->total;
+    const double delta = current - previous;
+    metrics.residual = b ? fmax(*a, *b) : *a;
+    state->retain = ATV::gpw::internal::diis_gate(
+        previous, current, metrics.residual, tol, residual_tol);
+    state->reset = reset_on_ascent && delta > kDiisAscentResetHa;
+    const double ev = current * units::kHartreeInEv;
+    metrics.energy_change =
+        isnan(previous) ? INFINITY : fabs(ev - metrics.energy);
+    metrics.energy = ev;
+    state->previous = current;
+    if (trace)
+        *trace = {current, isnan(previous) ? 0. : delta, *a, b ? *b : 0.};
+}
+
+__global__ void vote_gate(const ScfControl* state, Verdict* vote) {
+    if (state->status.verdict == Verdict::Continue)
+        *vote = state->retain ? Verdict::Converged : Verdict::Continue;
+}
+
 class EnergyWorkspace {
     DeviceBuf storage_;
     cudaStream_t stream_;
@@ -529,6 +562,13 @@ class EnergyWorkspace {
         finish_energy<<<1, 1, 0, stream_>>>(storage_.as<Energy>(), grid,
                                             diagnostic, self, overlap);
         check_cuda(cudaGetLastError(), "finish GPW energy");
+    }
+    void check(ScfControl* state, const double* a, const double* b, double tol,
+               double residual_tol, bool reset_on_ascent,
+               ScfTrace* trace) const {
+        assess<<<1, 1, 0, stream_>>>(state, storage_.as<Energy>(), a, b, tol,
+                                     residual_tol, reset_on_ascent, trace);
+        check_cuda(cudaGetLastError(), "GPW density gate");
     }
     double download(GpwResult& result) const {
         Energy host;
@@ -741,14 +781,22 @@ class GpwStage final : public cuda::Component {
     }
 };
 class GpwConverged final : public cuda::Criterion {
-    const bool* gate_;
-
   public:
-    explicit GpwConverged(const bool& gate) : gate_(&gate) {}
+    ScfControl* device = nullptr;
+    bool gate = false;
     std::string name() const override { return "gpw_converged"; }
     bool contributes_to_convergence() const override { return true; }
     Verdict verdict(const cuda::LoopState&) override {
-        return *gate_ ? Verdict::Converged : Verdict::Continue;
+        return gate ? Verdict::Converged : Verdict::Continue;
+    }
+    DevicePolicy device_policy() const override {
+        return
+            [](Criterion& policy, BigInt, const cuda::Frame&,
+               const cuda::Context& ctx, const DeviceVerdict*, Verdict* vote) {
+                vote_gate<<<1, 1, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
+                    static_cast<GpwConverged&>(policy).device, vote);
+                check_cuda(cudaGetLastError(), "GPW criterion");
+            };
     }
 };
 
@@ -904,14 +952,16 @@ void accumulate_host_forces(const std::vector<std::array<double, 3>>& force,
 
 struct GpwLoopState {
     GpwStep ks_build, advance;
-    bool gate = false;
+    ScfTrace* trace = nullptr;
     GpwStage ks_stage{ks_build, ATV::gpw::Phase::ks_build,
                       "gpw_ks_build_stage"};
     // The existing device operation fuses DIIS, eigen and density update.
     GpwStage eigen_stage{advance, ATV::gpw::Phase::diagonalize,
                          "gpw_diis_eigen_density_stage"};
-    GpwConverged criterion{gate};
+    GpwConverged criterion;
     void clear() {
+        criterion.device = nullptr;
+        trace = nullptr;
         ks_build = {};
         advance = {};
     }
@@ -997,25 +1047,101 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     } restore{ctx, ctx.loop, *loop_};
     status_.reset();
     metrics_ = ConvergenceMetrics{};
-    loop_->gate = false;
+    loop_->criterion.gate = false;
     ctx.loop.status = &status_;
     ctx.loop.metrics = &metrics_;
     const int cap = budget < 0 ? max_iter : std::min(budget, max_iter);
-    double previous = 0;
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    DeviceBuf state, slots, records;
+    ScfControl host{};
+    host.previous = std::numeric_limits<double>::quiet_NaN();
+    check_cuda(ATV::cuda::device_malloc(&state.p, sizeof(host)),
+               "allocate SCF control");
+    auto* device = state.as<ScfControl>();
+    loop_->criterion.device = device;
+    check_cuda(cudaMemcpyAsync(device, &host, sizeof(host),
+                               cudaMemcpyHostToDevice, stream),
+               "initialize SCF control");
+    bool resident = true;
+    // Extra phase components can request a host stop or publish side effects.
+    // They must run exactly once per completed iteration.
+    for (const auto& slot : this->plan_.slots)
+        for (const auto& entry : slot.ops)
+            if (entry.component != &loop_->ks_stage
+                && entry.component != &loop_->eigen_stage)
+                resident = false;
+    std::vector<DeviceVerdict::Contribution> votes;
+    for (auto* policy : criteria_) {
+        resident &= policy->device_policy() != nullptr;
+        votes.push_back(
+            {Verdict::Continue, policy->contributes_to_convergence()});
+    }
+    if (resident)
+        slots.upload(votes, stream, "initialize criterion votes");
+    if (cap > 0 && std::getenv("ATV_GPW_CUDA_TRACE")) {
+        check_cuda(ATV::cuda::device_malloc(&records.p, sizeof(ScfTrace) * cap),
+                   "allocate SCF trace");
+        loop_->trace = records.as<ScfTrace>();
+    }
+    auto retrieve = [&] {
+        check_cuda(cudaMemcpyAsync(&host, device, sizeof(host),
+                                   cudaMemcpyDeviceToHost, stream),
+                   "retrieve SCF control");
+        check_cuda(cudaStreamSynchronize(stream), "sync SCF control");
+        if (host.status.error == DeviceVerdict::undeclared_convergence)
+            throw std::logic_error("Criterion returned Converged without "
+                                   "declaring contributes_to_convergence()");
+        if (host.status.error)
+            throw std::runtime_error("GPW eigensolver info="
+                                     + std::to_string(host.status.error));
+        metrics_ = host.status.metrics;
+    };
+    const bool owned = this->backend_ && &this->backend_->context() == &ctx
+                       && &this->backend_->frame() == &frame;
+    result_.iters = 0;
     for (int iter = 0; iter < cap; ++iter) {
         mutable_outer_status().reset();
-        result_.iters = iter + 1;
-        if (this->backend_ && &this->backend_->context() == &ctx
-            && &this->backend_->frame() == &frame)
+        if (owned)
             this->step_once(iter);
         else
             this->step_borrowed_(ctx, frame, iter);
-        metrics_.energy = result_.e_total * units::kHartreeInEv;
-        metrics_.energy_change = iter ? std::abs(metrics_.energy - previous)
-                                      : std::numeric_limits<double>::infinity();
-        previous = metrics_.energy;
-        if (this->poll_criteria_(iter, frame, ctx) != Verdict::Continue)
-            break;
+        if (resident) {
+            this->poll_device_criteria_(
+                iter, frame, ctx, &device->status,
+                slots.as<DeviceVerdict::Contribution>());
+        } else {
+            // Preserve the existing synchronous contract for host-only policies.
+            retrieve();
+            result_.iters = iter + 1;
+            result_.e_total = host.previous;
+            loop_->criterion.gate = host.retain;
+            if (this->poll_criteria_(iter, frame, ctx) != Verdict::Continue)
+                break;
+        }
+    }
+    if (resident) {
+        retrieve();
+        const auto& decision = host.status;
+        result_.iters = static_cast<int>(decision.completed);
+        status_.stop_requested = decision.stop_requested;
+        status_.converged = decision.verdict == Verdict::Converged;
+        if (decision.reason_index >= 0)
+            status_.reason = criteria_[decision.reason_index]->name();
+    }
+    if (loop_->trace) {
+        std::vector<ScfTrace> rows(result_.iters);
+        check_cuda(cudaMemcpyAsync(rows.data(), loop_->trace,
+                                   rows.size() * sizeof(ScfTrace),
+                                   cudaMemcpyDeviceToHost, stream),
+                   "retrieve SCF trace");
+        check_cuda(cudaStreamSynchronize(stream), "sync SCF trace");
+        for (int i = 0; i < result_.iters; ++i) {
+            const auto& r = rows[i];
+            std::fprintf(
+                stderr,
+                "[cuda gpw scf %3d] E=%.10f  dE=%.3e  err_a=%.3e err_b=%.3e\n",
+                i, r.energy, r.change, r.alpha, r.beta);
+        }
     }
     result_.converged = this->converged();
 }
@@ -1284,7 +1410,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             kcoll.collocate_k_device_cm(ik, spin.d_P(ik), weights[ik], rho);
     };
 
-    auto build_k_energy = [&](bool store_grids) -> double {
+    auto build_k_energy = [&](bool store_grids) {
         KsEnergyView e;
         if (use_mg) {
             constexpr int block = 256;
@@ -1355,7 +1481,6 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         if (uks)
             build_spin_h(kdiis_beta, fine.d_veff_b());
         energies.finish(e, e_self, e_overlap);
-        return energies.download(res);
     };
 
     auto store_spin = [&](const KpointDiisEigenDevice& spin, int n_occ,
@@ -1395,30 +1520,24 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         }
     };
 
-    double prev_energy = std::numeric_limits<double>::quiet_NaN();
-    loop_->ks_build = [&](int) {
-        const double e_total = build_k_energy(/*store_grids=*/false);
-        res.e_total = e_total;
-        double err_norm = kdiis.residual_from_device();
-        if (uks)
-            err_norm = std::max(err_norm, kdiis_beta.residual_from_device());
-        loop_->gate = ATV::gpw::internal::diis_gate(
-            prev_energy, e_total, err_norm, cfg.tol, cfg.residual_tol);
-        prev_energy = e_total;
-        metrics_.residual = err_norm;
+    loop_->ks_build = [&](int iter) {
+        build_k_energy(false);
+        const double* a = kdiis.residual_from_device();
+        const double* b = uks ? kdiis_beta.residual_from_device() : nullptr;
+        energies.check(loop_->criterion.device, a, b, tol, residual_tol, false,
+                       loop_->trace ? loop_->trace + iter : nullptr);
     };
     loop_->advance = [&](int) {
-        if (loop_->gate)
-            return;
-        kdiis.advance();
+        kdiis.advance(loop_->criterion.device);
         if (uks)
-            kdiis_beta.advance();
+            kdiis_beta.advance(loop_->criterion.device);
     };
     drive_stages_(ctx, frame, budget);
 
     // Final KS at the accepted density. Derivatives borrow these fields and
     // densities from the workspace, while the result carries the band payload.
-    res.e_total = build_k_energy(/*store_grids=*/true);
+    build_k_energy(true);
+    res.e_total = energies.download(res);
     const auto& fine = use_mg ? ks_mg->fine_chain() : *ks_sg;
     res.k_frac.clear();
     for (const auto& kp : kpts)
@@ -2039,7 +2158,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         /// Mid-SCF: pack from device P, KS, scatter, H=H0+V on device.
         auto build_uks_energy_device = [&](const double* d_Pa_use,
                                            const double* d_Pb_use,
-                                           bool store_grids) -> double {
+                                           bool store_grids) {
             wpack.pack_weights(d_Pa_use, d_geom0, dev.d_prods, nprod_geom,
                                eps_drop);
             wpack.pack_weights(d_Pb_use, d_geom0, dev.d_prods_b, nprod_geom,
@@ -2088,7 +2207,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             wpack.frobenius(d_Pa_use, d_Vpp, &energy->potential);
             wpack.frobenius(d_Pb_use, d_Vpp, &energy->beta_potential);
             energies.finish(e, e_self, e_overlap);
-            return energies.download(result_);
         };
 
         if (max_iter == 0) {
@@ -2098,9 +2216,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                     "guess_P_beta");
             wpack.upload_matrix(Pa.data(), d_Pa);
             wpack.upload_matrix(Pb.data(), d_Pb);
-            const double e_total =
-                build_uks_energy_device(d_Pa, d_Pb, /*store_grids=*/true);
-            result_.e_total = e_total;
+            build_uks_energy_device(d_Pa, d_Pb, /*store_grids=*/true);
+            result_.e_total = energies.download(result_);
             result_.P = Pa;
             result_.P_beta = Pb;
             // Boundary host H.
@@ -2121,35 +2238,15 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                 "cuda::gpw::GpwDft UKS: diis_depth>0 required for CUDA-only "
                 "mid-path");
 
-        double prev_energy = std::numeric_limits<double>::quiet_NaN();
-        const bool scf_trace_uks = std::getenv("ATV_GPW_CUDA_TRACE") != nullptr;
-        loop_->ks_build = [&](int it) {
-            const double e_total = build_uks_energy_device(
-                ao_a.d_P(), ao_b.d_P(), /*store_grids=*/false);
-            result_.e_total = e_total;
-            const double err_a = ao_a.residual_device(d_Ha);
-            const double err_b = ao_b.residual_device(d_Hb);
-            const double err_norm = std::max(err_a, err_b);
-            const bool has_prev = !std::isnan(prev_energy);
-            const double dE = has_prev
-                                  ? (e_total - prev_energy)
-                                  : std::numeric_limits<double>::infinity();
-            if (scf_trace_uks)
-                std::fprintf(stderr,
-                             "[cuda gpw uks %3d] E=%.10f  dE=%.3e  "
-                             "err_a=%.3e err_b=%.3e\n",
-                             it, e_total, has_prev ? dE : 0.0, err_a, err_b);
-            loop_->gate = ATV::gpw::internal::diis_gate(
-                prev_energy, e_total, err_norm, tol, residual_tol);
-            prev_energy = e_total;
-            metrics_.residual = err_norm;
+        loop_->ks_build = [&](int iter) {
+            build_uks_energy_device(ao_a.d_P(), ao_b.d_P(), false);
+            const double* a = ao_a.residual_device(d_Ha);
+            const double* b = ao_b.residual_device(d_Hb);
+            energies.check(loop_->criterion.device, a, b, tol, residual_tol,
+                           false, loop_->trace ? loop_->trace + iter : nullptr);
         };
         loop_->advance = [&](int) {
-            if (!loop_->gate) {
-                // Both spin equations form one coupled fixed point, matching
-                // the CPU dual-spin DIISMixer's shared Pulay coefficients.
-                ao_a.advance_paired(ao_b);
-            }
+            ao_a.advance_paired(ao_b, loop_->criterion.device);
         };
         drive_stages_(ctx, frame, budget);
         // Final KS at last density: energy + veff boundary + dual device eigen
@@ -2158,9 +2255,9 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         {
             ao_a.download_P(Pa.data());
             ao_b.download_P(Pb.data());
-            const double e_final = build_uks_energy_device(
-                ao_a.d_P(), ao_b.d_P(), /*store_grids=*/true);
-            result_.e_total = e_final;
+            build_uks_energy_device(ao_a.d_P(), ao_b.d_P(),
+                                    /*store_grids=*/true);
+            result_.e_total = energies.download(result_);
             // Device eigen of assembled H = H0+V (already on d_Ha/d_Hb).
             // Boundary D2H of dual C/ε; densified d_P is not SCF energy density.
             result_.C = xt::zeros<double>({nb, n_mo_uks});
@@ -2224,8 +2321,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     /// Device-P mid-SCF KS: pack → KS chain → scatter V → H=H0+V on device.
     /// Mid-path does **not** D2H V_AO (cuda-only iron law). Boundary-only
     /// downloads when `store_grids` (final payload / max_iter==0).
-    auto build_energy_device = [&](const double* d_P_use,
-                                   bool store_grids) -> double {
+    auto build_energy_device = [&](const double* d_P_use, bool store_grids) {
         KsChainEnergies e{};
         KsEnergyView grid_energy{};
 
@@ -2241,7 +2337,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                           ntask);
             grid_energy = ks_sg->run(dev.d_prods, nprod_geom, dev.d_n_ion,
                                      d_vloc_arg, dev.d_acc, kxc);
-            if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
+            if (store_grids && std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
                 e = grid_energy.download();
                 // Diagnostic: ∫ρ after device product collocate (PBC check).
                 DeviceBuf chg;
@@ -2278,10 +2374,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             // Multigrid product KS: default device monom multi-level
             // pack→KsMultiGridChain→scatter with collint group max|w| + group
             // Ltot window sizing (cuda-gpw-multigrid-device-ks). Host collint
-            // mid-path (P D2H + V H2D) is opt-in debug: ATV_GPW_CUDA_HOST_MG=1.
+            // at final payload retrieval is opt-in debug: ATV_GPW_CUDA_HOST_MG=1.
             const bool force_host_mg =
                 std::getenv("ATV_GPW_CUDA_HOST_MG") != nullptr;
-            if (force_host_mg) {
+            if (store_grids && force_host_mg) {
                 RealMatrix P_host = xt::zeros<double>({nb, nb});
                 // d_P is column-major (xtensor RealMatrix / AoDiis).
                 check_cuda(cudaMemcpyAsync(P_host.data(), d_P_use, mat_bytes,
@@ -2315,7 +2411,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                     workspace.veff = ks.veff;
                     workspace.v_es = ks.v_es;
                 }
-                if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
+                if (store_grids
+                    && std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
                     double q_el = 0.0;
                     for (double v : rho)
                         q_el += v;
@@ -2328,7 +2425,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             } else {
                 grid_energy = ks_mg->run(wpack, d_P_use, dev.d_n_ion,
                                          d_vloc_arg, eps_drop, kxc);
-                if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
+                if (store_grids
+                    && std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
                     e = grid_energy.download();
                     DeviceBuf chg;
                     check_cuda(ATV::cuda::device_malloc(&chg.p, sizeof(double)),
@@ -2372,7 +2470,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         wpack.frobenius(d_P_use, d_T, &energy->kinetic);
         wpack.frobenius(d_P_use, d_Vpp, &energy->potential);
         energies.finish(grid_energy, e_self, e_overlap, e);
-        return energies.download(result_);
     };
 
     // Fixed-density path (Car–Parrinello-class single KS eval).
@@ -2381,9 +2478,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             throw std::invalid_argument(
                 "cuda::gpw::GpwDft: max_iter==0 requires guess_P");
         ao_scf.upload_P(P.data());
-        const double e_total =
-            build_energy_device(ao_scf.d_P(), /*store_grids=*/true);
-        result_.e_total = e_total;
+        build_energy_device(ao_scf.d_P(), /*store_grids=*/true);
+        result_.e_total = energies.download(result_);
         result_.P = P;
         // Boundary: host H for last_result.
         const RealMatrix Vgrid = download_V_host();
@@ -2400,39 +2496,21 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             "host P blend (DH). Set diis_depth>0 for CUDA-only mid-path "
             "(default), or use cpu::gpw::GpwDft.");
 
-    double prev_energy = std::numeric_limits<double>::quiet_NaN();
-    const bool scf_trace = std::getenv("ATV_GPW_CUDA_TRACE") != nullptr;
-    loop_->ks_build = [&](int it) {
-        const double e_total =
-            build_energy_device(ao_scf.d_P(), /*store_grids=*/false);
-        result_.e_total = e_total;
-        const double err_norm = ao_scf.residual_device(d_H_work);
-        const bool has_prev = !std::isnan(prev_energy);
-        const double dE = has_prev ? (e_total - prev_energy)
-                                   : std::numeric_limits<double>::infinity();
-        if (use_diis && has_prev && dE > kDiisAscentResetHa)
-            ao_scf.reset();
-        if (scf_trace)
-            std::fprintf(stderr,
-                         "[cuda gpw scf %3d] E=%.10f  dE=%.3e  err=%.3e\n", it,
-                         e_total, has_prev ? dE : 0.0, err_norm);
-        loop_->gate = ATV::gpw::internal::diis_gate(
-            prev_energy, e_total, err_norm, tol, residual_tol);
-        prev_energy = e_total;
-        metrics_.residual = err_norm;
+    loop_->ks_build = [&](int iter) {
+        build_energy_device(ao_scf.d_P(), false);
+        const double* residual = ao_scf.residual_device(d_H_work);
+        energies.check(loop_->criterion.device, residual, nullptr, tol,
+                       residual_tol, true,
+                       loop_->trace ? loop_->trace + iter : nullptr);
     };
-    loop_->advance = [&](int) {
-        if (!loop_->gate)
-            ao_scf.advance();
-    };
+    loop_->advance = [&](int) { ao_scf.advance(loop_->criterion.device); };
     drive_stages_(ctx, frame, budget);
     // Final physical KS at accepted P. A force request consumes that device
     // state before any scientific payload is retrieved or any workspace dies.
     {
         const bool live_force = want_resident_force && result_.converged;
-        const double e_final =
-            build_energy_device(ao_scf.d_P(), /*store_grids=*/!live_force);
-        result_.e_total = e_final;
+        build_energy_device(ao_scf.d_P(), /*store_grids=*/!live_force);
+
         if (live_force) {
             {
                 ForceProfileRange profile(stream);
@@ -2450,6 +2528,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                        bytes, cudaMemcpyDeviceToHost, stream),
                        "final v_es payload");
         }
+        result_.e_total = energies.download(result_);
         // Accepted P is retained independently of the final raw-H eigenspace.
         ao_scf.download_P(P.data());
         result_.C = xt::zeros<double>({nb, n_mo});

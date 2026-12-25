@@ -84,8 +84,8 @@ class AoDiisEigenDevice {
     /// CUDA-only iron law path: mid-SCF never H2Ds the KS matrix.
     ///
     /// @param d_H Device column-major H [Hartree], length n*n (may alias `d_H_`).
-    /// @return max |e_ij| of the commutator residual [Hartree] (device max-reduce).
-    double residual_device(const double* d_H);
+    /// @return Device max |e_ij| [Ha], valid until advance().
+    const double* residual_device(const double* d_H);
 
     /// @brief DIIS extrapolate current `d_H_` + eigen + rebuild density.
     ///
@@ -163,7 +163,6 @@ class AoDiisEigenDevice {
         AoDiisEigenDevice* beta); ///< d_H_ ← extrapolated H (or unchanged)
     void diagonalize_and_density_(
         ScfControl* control = nullptr); ///< d_H_ → d_C_, d_eig_, d_P_
-    double err_norm_from_device_() const;
 
     cudaStream_t stream_ = nullptr;
     void* cublas_ = nullptr;

@@ -304,7 +304,11 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
         dev_path.ingest_H_k_device_rm(ik, d_Hrm[ik]);
     }
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-    const double err_dev = dev_path.residual_from_device();
+    double err_dev;
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpyAsync(&err_dev, dev_path.residual_from_device(),
+                              sizeof(double), cudaMemcpyDeviceToHost, stream));
+    ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
 
     EXPECT_NEAR(err_dev, err_host, 1e-12)
         << "residual_from_device vs residual(host) |derr|="
@@ -436,7 +440,11 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout) {
     }
     check_cuda(cudaStreamSynchronize(stream), "sync assemble/ingest");
 
-    const double err_dev = kdiis_dev.residual_from_device();
+    double err_dev;
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpyAsync(&err_dev, kdiis_dev.residual_from_device(),
+                              sizeof(double), cudaMemcpyDeviceToHost, stream));
+    ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
     const double err_host = kdiis_host.residual(H_ptrs);
     EXPECT_NEAR(err_dev, err_host, 1e-10)
         << "device residual vs host residual after download_H |d|="

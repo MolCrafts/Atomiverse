@@ -88,6 +88,7 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
+#include "atomiverse/cuda/driver/device_verdict.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -518,6 +519,38 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         built_plugins_.clear();
     }
 
+    struct CriterionDispatch {
+        Driver& driver;
+        bool saved;
+        const bool* saved_lock;
+        explicit CriterionDispatch(Driver& d)
+            : driver(d), saved(d.launching_), saved_lock(d.mutation_lock_) {
+            d.launching_ = true;
+            d.mutation_lock_ = &d.launching_;
+        }
+        ~CriterionDispatch() {
+            driver.launching_ = saved;
+            driver.mutation_lock_ = saved_lock;
+        }
+    };
+
+    /// @brief Enqueue votes on an owned or borrowed stream, then compose them.
+    /// The caller binds one initialized slot per policy at setup.
+    void poll_device_criteria_(BigInt iteration, const cuda::Frame& frame,
+                               const cuda::Context& ctx, DeviceVerdict* state,
+                               DeviceVerdict::Contribution* votes) {
+        CriterionDispatch guard(*this);
+        int i = 0;
+        for (auto* policy : criteria_) {
+            const auto submit = policy->device_policy();
+            if (!submit)
+                throw std::logic_error(
+                    "host-only criterion in CUDA device dispatch");
+            submit(*policy, iteration, frame, ctx, state, &votes[i++].vote);
+        }
+        DeviceVerdict::compose(state, votes, i, iteration, ctx.stream);
+    }
+
     /// @brief Ask every handler about the iteration just completed, and reduce.
     ///
     /// Composition: every declared convergence requirement must pass; Stop wins, so a
@@ -543,19 +576,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        instead of `this->backend_`.
     Verdict poll_criteria_(BigInt iteration, const cuda::Frame& frame,
                            const cuda::Context& ctx) {
-        struct DispatchGuard {
-            bool& launching;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~DispatchGuard() {
-                launching = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        CriterionDispatch guard(*this);
         const cuda::LoopState st{iteration, frame, ctx, metrics_};
         bool stop = status_.stop_requested;
         bool satisfied = has_convergence_criterion();

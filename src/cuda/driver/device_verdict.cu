@@ -39,8 +39,9 @@ __global__ void compose_kernel(DeviceVerdict* state,
 } // namespace
 
 void DeviceVerdict::compose(DeviceVerdict* state, const Contribution* votes,
-                            int count, BigInt iteration, cudaStream_t stream) {
-    compose_kernel<<<1, 1, 0, stream>>>(state, votes, count, iteration);
+                            int count, BigInt iteration, void* stream) {
+    compose_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+        state, votes, count, iteration);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

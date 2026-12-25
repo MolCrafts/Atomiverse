@@ -2,7 +2,6 @@
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/verdict.h"
-#include "atomiverse/cuda/device/compat/cuda_runtime.h"
 
 namespace ATV::cuda {
 
@@ -15,7 +14,7 @@ struct DeviceVerdict {
         bool required;
     };
 
-    static constexpr int undeclared_convergence = -1;
+    static constexpr int undeclared_convergence = -2147483647;
     BigInt completed = 0;
     Verdict verdict = Verdict::Continue;
     int reason_index = -1;
@@ -30,7 +29,7 @@ struct DeviceVerdict {
     /// @param iteration Zero-based index of the completed iteration.
     /// @param stream Stream used by all producers.
     static void compose(DeviceVerdict* state, const Contribution* votes,
-                        int count, BigInt iteration, cudaStream_t stream);
+                        int count, BigInt iteration, void* stream);
 };
 
 } // namespace ATV::cuda

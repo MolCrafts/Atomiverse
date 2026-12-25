@@ -4,6 +4,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/component/component.cuh"
 namespace ATV::cuda {
+struct DeviceVerdict;
 /// @brief Everything a handler is allowed to look at.
 struct LoopState {
     BigInt iteration; ///< 0-based index of the iteration just completed.
@@ -24,7 +25,17 @@ class Criterion : public Component {
     /// @return False for stop-only guards; convergence criteria override this.
     virtual bool contributes_to_convergence() const { return false; }
 
-    /// @brief Identifier, used in the stop reason the driver reports.
+    /// @brief Stream submission for a device criterion.
+    /// The final two arguments are device pointers. Read the current metrics
+    /// only while the verdict is Continue and write one vote on runtime.stream.
+    using DevicePolicy = void (*)(Criterion&, BigInt, const cuda::Frame&,
+                                  const cuda::Context&, const DeviceVerdict*,
+                                  Verdict*);
+
+    /// @brief Identify an optional device implementation of verdict().
+    /// @return A stable enqueue function, or null for host-only criteria.
+    virtual DevicePolicy device_policy() const { return nullptr; }
+
     /// @brief Verdict-only policies have no scheduled measurement.
     void launch(const LaunchContext&) override {}
 

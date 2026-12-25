@@ -487,12 +487,13 @@ __global__ void max_abs_kernel(const double* __restrict__ x, int n,
 
 } // namespace
 
-double AoDiisEigenDevice::err_norm_from_device_() const {
-    // Device max-|e| (no full-matrix D2H). Single scalar D2H for host stop.
-    const int mm = m_ * m_;
-    double* d_nrm = d_t1_; // reuse scratch (first double only)
-    max_abs_kernel<<<1, 256, 0, stream_>>>(d_err_, mm, d_nrm);
-    check_cuda(cudaGetLastError(), "max_abs_kernel");
+double AoDiisEigenDevice::residual(const double* H_host) {
+    ensure_built_();
+    check_cuda(cudaMemcpyAsync(d_H_, H_host,
+                               static_cast<size_t>(n_) * n_ * sizeof(double),
+                               cudaMemcpyHostToDevice, stream_),
+               "H2D H");
+    const double* d_nrm = residual_device(d_H_);
     double nrm = 0.0;
     check_cuda(cudaMemcpyAsync(&nrm, d_nrm, sizeof(double),
                                cudaMemcpyDeviceToHost, stream_),
@@ -501,17 +502,7 @@ double AoDiisEigenDevice::err_norm_from_device_() const {
     return nrm;
 }
 
-double AoDiisEigenDevice::residual(const double* H_host) {
-    ensure_built_();
-    check_cuda(cudaMemcpyAsync(d_H_, H_host,
-                               static_cast<size_t>(n_) * n_ * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D H");
-    form_error_();
-    return err_norm_from_device_();
-}
-
-double AoDiisEigenDevice::residual_device(const double* d_H) {
+const double* AoDiisEigenDevice::residual_device(const double* d_H) {
     ensure_built_();
     if (d_H == nullptr)
         throw std::invalid_argument(
@@ -524,7 +515,9 @@ double AoDiisEigenDevice::residual_device(const double* d_H) {
                    "D2D H");
     }
     form_error_();
-    return err_norm_from_device_();
+    max_abs_kernel<<<1, 256, 0, stream_>>>(d_err_, m_ * m_, d_t1_);
+    check_cuda(cudaGetLastError(), "max_abs_kernel");
+    return d_t1_;
 }
 
 void AoDiisEigenDevice::advance(ScfControl* control) {

@@ -392,23 +392,19 @@ void KpointDiisEigenDevice::form_error_k_(int ik) {
                  "zgemm X†CX");
 }
 
-double KpointDiisEigenDevice::err_norm_from_device_() const {
-    double nrm = 0.0;
-    for (int ik = 0; ik < nk_; ++ik) {
-        const int m = m_k_[static_cast<size_t>(ik)];
-        const int mm = m * m;
-        stage_.resize(static_cast<size_t>(mm));
-        check_cuda(cudaMemcpyAsync(stage_.data(),
-                                   d_err_[static_cast<size_t>(ik)],
-                                   static_cast<size_t>(mm) * sizeof(Cplx),
-                                   cudaMemcpyDeviceToHost, stream_),
-                   "D2H err");
-        check_cuda(cudaStreamSynchronize(stream_), "sync err");
-        for (const Cplx& v : stage_)
-            nrm = std::max(nrm, std::abs(v));
-    }
-    return nrm;
+namespace {
+__global__ void max_complex(const cuDoubleComplex* err, int n, double* out,
+                            bool first) {
+    double v = 0;
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+        v = fmax(v, hypot(err[i].x, err[i].y));
+    using Max = cub::BlockReduce<double, 256>;
+    __shared__ typename Max::TempStorage tmp;
+    v = Max(tmp).Reduce(v, [](double a, double b) { return fmax(a, b); });
+    if (!threadIdx.x)
+        *out = first ? v : fmax(*out, v);
 }
+} // namespace
 
 double
 KpointDiisEigenDevice::residual(const std::vector<const Cplx*>& H_hosts) {
@@ -422,9 +418,14 @@ KpointDiisEigenDevice::residual(const std::vector<const Cplx*>& H_hosts) {
                 "KpointDiisEigenDevice::residual: null H_hosts[ik]");
         host_rm_to_dev_cm_(H_hosts[static_cast<size_t>(ik)],
                            d_H_[static_cast<size_t>(ik)], n_, n_);
-        form_error_k_(ik);
     }
-    return err_norm_from_device_();
+    const double* residual = residual_from_device();
+    double host;
+    check_cuda(cudaMemcpyAsync(&host, residual, sizeof(double),
+                               cudaMemcpyDeviceToHost, stream_),
+               "retrieve residual");
+    check_cuda(cudaStreamSynchronize(stream_), "sync residual");
+    return host;
 }
 
 void KpointDiisEigenDevice::ingest_H_k_device_rm(int ik, const void* d_H_rm) {
@@ -440,11 +441,16 @@ void KpointDiisEigenDevice::ingest_H_k_device_rm(int ik, const void* d_H_rm) {
     check_cuda(cudaGetLastError(), "cplx_rm_to_cm_kernel");
 }
 
-double KpointDiisEigenDevice::residual_from_device() {
+const double* KpointDiisEigenDevice::residual_from_device() {
     ensure_built_();
     for (int ik = 0; ik < nk_; ++ik)
         form_error_k_(ik);
-    return err_norm_from_device_();
+    auto* result = static_cast<double*>(d_t1_);
+    for (int k = 0; k < nk_; ++k)
+        max_complex<<<1, 256, 0, stream_>>>(as_z(d_err_[k]), m_k_[k] * m_k_[k],
+                                            result, k == 0);
+    check_cuda(cudaGetLastError(), "max complex residual");
+    return result;
 }
 
 void KpointDiisEigenDevice::diis_extrapolate_(ScfControl* control) {

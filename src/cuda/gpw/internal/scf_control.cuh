@@ -8,7 +8,6 @@ namespace ATV::cuda::gpw::internal {
 struct ScfControl {
     DeviceVerdict status;
     double previous;
-    double residual[2];
     bool retain, reset;
     __device__ bool updating() const {
         return status.verdict == Verdict::Continue && !status.error && !retain;
