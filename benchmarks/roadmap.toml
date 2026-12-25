@@ -554,5 +554,5 @@ label = "Replica storage and expansion"
 scope = "Independent linear and identity images, harmonic force replay, collective stopping and collapse through PathDriver."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "The CPU analytic case in regressions/path/replica-storage has no benchmark row yet."
+cuda = "pending_migration"
+reason = "The CPU and CUDA analytic case in regressions/path/replica-storage has no benchmark row yet."

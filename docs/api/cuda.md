@@ -15,4 +15,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::Evaluate
 
+::: ATV::cuda::PathDriver
+
+::: ATV::cuda::BandOperation
+
 ::: ATV::cuda::single_point

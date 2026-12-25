@@ -36,3 +36,24 @@ For FP64 require relative error ≤ 1e−9 for every nonzero coordinate, force,
 energy and virial entry against the pin and between backends. Zeros, flags,
 parameters, counts, indices and sentinels must match exactly. Unperturbed
 images must repeat their coordinates and forces exactly across the mutation.
+
+Build `band.cu` as a separate CUDA C++20 client linked to the same library.
+Both clients use the cases in `band.h`. Compare the CUDA records to both the
+pin and the CPU records with the FP64 rules above. The case optimizer records
+raw forces in the evaluator’s force precision before moving any image.
+The trace stays on the device until retrieval. In mixed and single modes
+the fixed-point encoder uses a float scale. Decoding with the same precision
+keeps the dyadic force at the stopping threshold equal to 1/8.
+
+The CUDA driver uses the Cartesian rule from
+`src/cpu/replica/replica_expansion.cpp` (`LinearInterpolation::expand`).
+A grid indexed by image and atom tile writes (1 − t) x₀ + t x₁ directly
+to independent slabs, copying endpoints and identity replicas. The graph
+visits each image's harmonic force stage and then the band stages once.
+A sum of the current flags equals the number of images exactly when
+`cpu::AllReplicasConverged` would accept. The graph repeats while this
+condition is false and the budget remains. First-maximum energy selection
+matches the strict comparison in `LinearInterpolation::collapse`. Identity
+always selects image zero. For M images of N atoms and B bonds, storage
+takes O(MN + B) and a force evaluation plus this case's band step takes
+O(M(N + B)) work. Only the case recorder retains a trace across evaluations.

@@ -34,7 +34,7 @@ triclinic cell updates require an evaluator with triclinic support.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Replica storage and expansion | ✓ | ○ | Linear and identity bands, collective stopping and collapse. Analytic harmonic case in `regressions/path/replica-storage/` |
+| Replica storage and expansion | ✓ | ◐ | Linear and identity bands, collective stopping and collapse. CUDA supports harmonic bonds and graph-capturable band operations. Analytic case in `regressions/path/replica-storage/` |
 | CI-NEB | ✓ | ○ | |
 | Dimer | ✓ | ○ | |
 | Growing string | ✓ | ○ | |

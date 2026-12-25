@@ -1,41 +1,7 @@
-// Standalone harmonic band observation through PathDriver::run.
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstdio>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-
+#include "band.h"
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
-
 namespace {
-using namespace ATV;
-using path::Phase;
-
-constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
-constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
-constexpr std::array velocities{kAtom_vx, kAtom_vy, kAtom_vz};
-constexpr std::array direction{1., 2., 2.};
-
-void place(cpu::Frame& f, double q) {
-    for (int a = 0; a < 3; ++a)
-        f.span(positions[a])[1] = q * direction[a];
-}
-
-void print_state(const char* label, int image, const cpu::Frame& f) {
-    std::printf("{\"case\":\"%s\",\"image\":%d,\"energy\":%.17g,\"virial\":[",
-                label, image, f.meta.get(kEnergy));
-    for (int a = 0; a < 6; ++a)
-        std::printf("%s%.17g", a ? "," : "", f.meta.get(kStress)[a]);
-    std::printf("],\"xyz\":[");
-    for (int i = 0; i < 2; ++i)
-        for (int a = 0; a < 3; ++a)
-            std::printf("%s%.17g", i || a ? "," : "", f.span(positions[a])[i]);
-    std::printf("]");
-}
-
 // Record the evaluated geometry before any move. Only the driver decides
 // whether the whole band has converged.
 class HarmonicStep final : public cpu::Optimizer {
@@ -98,6 +64,7 @@ class HarmonicStep final : public cpu::Optimizer {
 void observe(const char* label, int budget, cpu::Frame initial,
              const cpu::ReplicaExpansion& expansion) {
     cpu::PathDriver driver;
+    driver.set_units("metal");
     driver.set_threads(1);
     driver.enable_profiling(ProfileLevel::off);
     driver.on(Phase::force)
@@ -106,52 +73,7 @@ void observe(const char* label, int budget, cpu::Frame initial,
     driver.on(Phase::search_direction).add(HarmonicStep{label, budget}, 0);
     driver.build();
     const int iterations = driver.run(initial, expansion, budget);
-    print_state(label, static_cast<int>(initial.meta.get(kStep)), initial);
-    std::printf(",\"iterations\":%d}\n", iterations);
-    for (int i = 0; i < 2; ++i)
-        for (int a = 0; a < 3; ++a)
-            if (initial.span(forces[a])[i] != 7
-                || initial.span(velocities[a])[i] != 9)
-                throw std::runtime_error(
-                    "collapse overwrote force or velocity");
-    if (initial.box.volume() != 32768 || initial.span(kAtom_num_bond)[0] != 1
-        || initial.span(kAtom_bond_atom)(0, 0) != 1
-        || initial.span(kAtom_bond_type)(0, 0) != 0)
-        throw std::runtime_error("collapse changed cell or bond");
+    report(label, iterations, initial);
 }
 } // namespace
-
-int main() {
-    cpu::Frame initial(2);
-    initial.box = cpu::Box::cubic(32);
-    initial.meta.get(kStep) = -1;
-    for (int i = 0; i < 2; ++i) {
-        initial.span(kAtom_tag)[i] = i;
-        initial.span(kAtom_type)[i] = 0;
-        initial.span(kAtom_mass)[i] = 1;
-        for (int a = 0; a < 3; ++a) {
-            initial.span(positions[a])[i] = 0;
-            initial.span(forces[a])[i] = 7;
-            initial.span(velocities[a])[i] = 9;
-        }
-    }
-    initial.clear_tag_index();
-    initial.rebuild_tag_index(0, initial.nlocal());
-    initial.add_bond(0, 1, 0);
-    place(initial, 0.5);
-    cpu::Frame product(2);
-    product.box = cpu::Box::cubic(64);
-    for (auto key : positions)
-        product.span(key)[0] = 0;
-    place(product, 1.5);
-    cpu::LinearInterpolation linear{product, 5};
-    observe("tie", 1, initial, linear);
-    observe("interior", 2, initial, linear);
-    auto identical = initial;
-    place(identical, 1.25);
-    observe("identity", 2, identical,
-            cpu::IdentityReplication{{300, 350, 425, 550, 700}});
-    observe("relax", 6, initial, linear);
-    observe("budget", 2, initial, linear);
-    observe("backslide", 8, initial, linear);
-}
+int main() { cases(observe); }
