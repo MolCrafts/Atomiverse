@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -286,6 +287,33 @@ TEST(Hessian, RunRejectsEmptyFrame) {
     driver.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
     driver.build();
     EXPECT_THROW(driver.run(frame), std::invalid_argument);
+}
+
+TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch) {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(50);
+    for (int i = 0; i < 3; ++i)
+        frame.span(kAtom_atomic_number)[i] = 6;
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_y)[2] = 1;
+    // The rank-one bond along x leaves two internal modes with curvature k.
+    constexpr double k = 0x1p-32;
+    xt::xtensor<double, 2> h = xt::zeros<double>({9, 9});
+    for (int i = 0; i < 9; ++i)
+        h(i, i) = k;
+    h(0, 0) += 1;
+    h(3, 3) += 1;
+    h(0, 3) = h(3, 0) = -1;
+    cpu::vib::Hessian driver;
+    const auto result = driver.run_from_cartesian(frame, std::move(h));
+    ASSERT_EQ(result.frequencies.size(), 3u);
+    namespace nist = cpu::vib::nist;
+    const double soft =
+        nist::au2wavenumber()
+        * std::sqrt(k * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 / 12.011);
+    for (int i = 0; i < 2; ++i)
+        EXPECT_NEAR(result.frequencies(i), soft, soft * 1e-9);
 }
 
 TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch) {

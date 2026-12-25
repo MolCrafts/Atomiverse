@@ -223,9 +223,35 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     const int n_modes = static_cast<int>(force_const_au.size());
     const double au2cm = nist::au2wavenumber();
     ws_->frequencies = xt::zeros<double>({n_modes});
+    // Projection and eigensolve introduce absolute errors on the scale of
+    // the stiffest mode. When this can cost half the significant digits,
+    // recompute the Rayleigh quotient in the original Cartesian basis.
+    const double scale = std::max(std::abs(force_const_au(0)),
+                                  std::abs(force_const_au(n_modes - 1)));
+    const double soft =
+        dim * std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
+    std::vector<long double> displacement(dim);
     int n_imag = 0;
     for (int i = 0; i < n_modes; ++i) {
-        const double lambda = force_const_au(i);
+        double lambda = force_const_au(i);
+        if (std::abs(lambda) < soft) {
+            long double norm = 0;
+            for (int j = 0; j < dim; ++j) {
+                const long double q = mode(j, i);
+                displacement[j] =
+                    q / std::sqrt(static_cast<long double>(mass[j / 3]));
+                norm += q * q;
+            }
+            long double curvature = 0;
+            for (int j = 0; j < dim; ++j) {
+                long double row = 0;
+                for (int k = 0; k < dim; ++k)
+                    row += ws_->hessian(j, k) * displacement[k];
+                curvature += displacement[j] * row;
+            }
+            lambda = static_cast<double>(
+                curvature / norm * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
+        }
         if (lambda < 0.0) {
             ws_->frequencies(i) = -std::sqrt(-lambda) * au2cm;
             ++n_imag;

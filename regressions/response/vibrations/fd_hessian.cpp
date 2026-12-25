@@ -105,7 +105,8 @@ int main(int argc, char** argv) {
     const bool general = argc == 2 && std::string_view(argv[1]) == "general";
     if (argc != 1 && !general)
         throw std::invalid_argument("usage: fd_hessian [general]");
-    log_init({.level = spdlog::level::warn});
+    // Keep the five numeric records separate from CUDA runtime diagnostics.
+    log_init({.console = false});
     std::cin.exceptions(std::ios::failbit | std::ios::badbit);
     int n, b;
     double k, rest;
