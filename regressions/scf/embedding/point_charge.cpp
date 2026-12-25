@@ -8,6 +8,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/units/frame.h"
 #ifdef __CUDACC__
 #include "atomiverse/cuda/scf/rhf.cuh"
 #endif
@@ -67,7 +68,7 @@ void check(const char* observable, double got, double want, double tolerance) {
     }
 }
 
-auto compare(auto& rhf, Case pin, bool self = false) {
+auto compare(auto& rhf, Case pin, bool self) {
     std::printf("%s self=%d\n", pin.name, self);
     cpu::Frame frame(3);
     frame.box = cpu::Box::cubic(20);
@@ -133,6 +134,28 @@ auto compare(auto& rhf, Case pin, bool self = false) {
     check("net force", std::hypot(net[0], net[1], net[2]), 0, 1e-9);
     check("net difference", std::hypot(delta[0], delta[1], delta[2]), 0, 1e-9);
     std::printf("E %.17g Ha\n", rhf.energy());
+    if (self) {
+        // The Frame follows the caller's units, while GradientResult stays in eV and Å.
+        units::annotate(frame, "electronic");
+        auto real = units::convert(frame, "real");
+        const auto fixed = rhf.forces(real);
+        units::require_frame_units(real, units::Style::real);
+        const auto restored = units::convert(real, "electronic");
+        check("real gradient energy", fixed.energy, result.energy, 1e-9);
+        check("real Frame energy", restored.meta.get(kEnergy), result.energy,
+              1e-9);
+        for (int d = 0; d < 3; ++d) {
+            for (int i = 0; i < 3; ++i) {
+                check("real nuclear force", fixed.forces(i, d),
+                      result.forces(i, d), 1e-9);
+                check("real Frame force", restored.span(columns[d])[i],
+                      result.forces(i, d), 1e-9);
+            }
+            for (std::size_t i = 0; i < pin.sites.size(); ++i)
+                check("real site force", fixed.embedding_forces(i, d),
+                      result.embedding_forces(i, d), 1e-9);
+        }
+    }
     return result;
 }
 } // namespace

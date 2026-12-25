@@ -27,6 +27,7 @@
 
 #include <array>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -194,7 +195,7 @@ class RhfConverged : public cuda::Criterion {
 
 struct RhfLoopState {
     EngineSlot slot;
-    std::unique_ptr<internal::PointCharges> embedding;
+    std::optional<internal::PointCharges> embedding;
     internal::NuclearIdentity identity;
     RhfStage fock;
     RhfStage mix;
@@ -439,9 +440,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         if (!ws.device_sp_shells)
             throw std::invalid_argument(
                 "Point charges require CUDA STO-3G s/p shells");
-        loop_->embedding = std::make_unique<internal::PointCharges>();
-        loop_->embedding->prepare(ws, point_charges, embed_self_energy,
-                                  ctx.stream);
+        loop_->embedding.emplace().prepare(ws, point_charges, embed_self_energy,
+                                           ctx.stream);
     }
     const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
@@ -578,6 +578,11 @@ void RHF::run(const cpu::Frame& frame) {
 }
 
 cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
+    if (ATV::units::needs_conversion(frame, "electronic"))
+        return ATV::units::evaluate_in(
+            frame, "electronic",
+            [&](cpu::Frame& native) { return forces(native); });
+
     const bool prev = compute_force;
     compute_force = true;
     try {
