@@ -262,6 +262,42 @@ CollocateGridDesc resident_test_grid() {
 }
 } // namespace
 
+TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation) {
+    using ATV::cuda::gpw::internal::AoForceEntry;
+    using ATV::cuda::gpw::internal::GpwForceWorkspace;
+    ResidentTestStream execution;
+    ResidentTestBuffers scientific;
+    ATV::cpu::gpw::CompactBasisGrid empty;
+    empty.npts = 8;
+    empty.off = {0};
+    const std::vector<double> unit{1}, zero(8, 0);
+    auto* matrix = scientific.upload(unit, execution.stream);
+    auto* potential = scientific.upload(zero, execution.stream);
+    // Include both signs of half a coarse tick and many fractional carries.
+    std::vector<AoForceEntry> entries;
+    for (int sign : {-1, 1}) {
+        const int lane = sign < 0 ? 0 : 1;
+        entries.push_back({lane, 0, 1, 0});
+        entries.push_back({lane, 0, sign * 0x1p-60, 0});
+        entries.push_back({lane, 0, -1, 0});
+        for (int i = 0; i < 257; ++i)
+            entries.push_back({lane, 0, sign * 0x1p-13, 0});
+        entries.push_back({lane, 0, -sign * 257 * 0x1p-13, 0});
+    }
+    GpwForceWorkspace workspace;
+    workspace.build(resident_test_grid(), empty, empty, {0},
+                    std::vector<DeviceForceAtom>(1), entries, {},
+                    execution.stream);
+    workspace.evaluate(matrix, matrix, potential, potential, false);
+    double force[3];
+    check_cuda(cudaMemcpyAsync(force, workspace.d_forces(), sizeof(force),
+                               cudaMemcpyDeviceToHost, execution.stream));
+    check_cuda(cudaStreamSynchronize(execution.stream));
+    EXPECT_EQ(force[0], -0x1p-60);
+    EXPECT_EQ(force[1], 0x1p-60);
+    EXPECT_EQ(force[2], 0);
+}
+
 TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     using ATV::cuda::gpw::internal::AoForceEntry;
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
