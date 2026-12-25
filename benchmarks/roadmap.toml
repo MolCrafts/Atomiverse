@@ -546,3 +546,15 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "sampling.bar.work"
+chapter = "sampling.md"
+label = "Bidirectional endpoint work records"
+scope = "Fixed-topology harmonic dimer at 300 K. Endpoint energies and signed reduced work in both directions."
+rows = ["sampling.bar.harmonic"]
+cpu_rows = ["sampling.bar.harmonic"]
+cuda_rows = ["sampling.bar.harmonic"]
+cpu = "implemented"
+cuda = "pending_migration"
+reason = "The benchmark checks endpoint measurements. BAR estimation belongs to external analysis."

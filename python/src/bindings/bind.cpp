@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
 #include "atomiverse/cpu/potentials/bond_fene.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
@@ -278,6 +279,13 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](ATV::cpu::Evaluate& self, const ATV::cpu::task::BondFeneParams& p) {
             self.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::BondHarmonicParams& p) {
+            self.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
         },
         nb::arg("evaluator"));
 #ifdef ATV_HAS_NEIGHBOR

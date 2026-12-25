@@ -44,4 +44,5 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | FEP (same soft-core path) | ✓ | ○ | |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
 | Widom insertion | ✓ | ○ | Observer / snapshot estimator |
+| Bidirectional endpoint work records | ◐ | ◐ | Fixed topology, two Evaluate instances, signed reduced work for external BAR analysis |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

@@ -1,0 +1,132 @@
+"""Equilibrium endpoint measurements for external free-energy analysis."""
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from math import isfinite
+
+from molpy import Frame
+
+from .driver import Evaluate
+from .units import from_style
+
+
+@dataclass(frozen=True, slots=True)
+class WorkRecord:
+    """One signed reduced work measurement with energies in run units."""
+
+    endpoint_a: str
+    endpoint_b: str
+    source: str
+    direction: str
+    snapshot_id: str | int
+    step: int | None
+    trajectory_id: str | int | None
+    temperature: float
+    units_style: str
+    thermal_energy: float
+    energy_a: float
+    energy_b: float
+    work: float
+
+
+def _topology(frame: Frame):
+    """Compare fixed atom order and all bonded tables, including their types."""
+    atoms = frame["atoms"]
+    identity = (
+        "tag",
+        "id",
+        "type_id",
+        "type",
+        "atomic_number",
+        "element",
+        "mass",
+        "charge",
+    )
+    columns = {
+        key: (atoms[key].dtype, atoms[key].tobytes())
+        for key in identity
+        if key in atoms
+    }
+    tables = {
+        name: {
+            key: (frame[name][key].dtype, frame[name][key].tobytes())
+            for key in frame[name]
+        }
+        for name in ("bonds", "angles", "dihedrals", "impropers")
+        if name in frame
+    }
+    return atoms.n_rows, columns, tables
+
+
+def bidirectional_work(
+    a: Evaluate,
+    b: Evaluate,
+    samples_a: Iterable[tuple[str | int, Frame]],
+    samples_b: Iterable[tuple[str | int, Frame]],
+    *,
+    temperature: float,
+    endpoint_a: str = "A",
+    endpoint_b: str = "B",
+) -> Iterator[WorkRecord]:
+    """Stream A→B then B→A work for fixed-topology (snapshot ID, Frame) pairs.
+
+    Supply equilibrium snapshots at one temperature in the evaluators' unit
+    style. IDs must be unique per source. Frame metadata step and trajectory_id
+    are copied before evaluation. Both potentials see independent copies.
+    """
+    if (
+        not all(isinstance(s, str) and s.strip() for s in (endpoint_a, endpoint_b))
+        or endpoint_a == endpoint_b
+    ):
+        raise ValueError("provide distinct nonempty endpoint labels")
+    style = a.units_style
+    if a.device != b.device or style != b.units_style:
+        raise ValueError("use the same device and unit style for both endpoints")
+    kt = from_style(style).thermal_energy(temperature)
+    if not isfinite(kt) or kt <= 0:
+        raise ValueError("temperature must give a finite positive thermal energy")
+
+    topology = None
+    for source, direction, samples in (
+        (endpoint_a, "forward", samples_a),
+        (endpoint_b, "reverse", samples_b),
+    ):
+        seen = set()
+        for key, frame in samples:
+            if type(key) not in (str, int) or isinstance(key, str) and not key.strip():
+                raise ValueError("provide a nonempty string or integer snapshot ID")
+            if key in seen:
+                raise ValueError(f"duplicate snapshot ID {key!r} for {source}")
+            seen.add(key)
+            if frame.meta.get("units_style", style) != style:
+                raise ValueError("snapshot unit style must match the endpoints")
+            current = _topology(frame)
+            if topology is None:
+                topology = current
+            elif current != topology:
+                raise ValueError("snapshot atom identity or topology changed")
+
+            energies = []
+            for endpoint in (a, b):
+                snapshot = frame.copy()
+                endpoint.run(snapshot)
+                energies.append(float(snapshot.meta["energy"]))
+            ua, ub = energies
+            work = (ub - ua if direction == "forward" else ua - ub) / kt
+            if not all(map(isfinite, (ua, ub, work))):
+                raise ValueError("nonfinite endpoint energy or reduced work")
+            yield WorkRecord(
+                endpoint_a,
+                endpoint_b,
+                source,
+                direction,
+                key,
+                frame.meta.get("step"),
+                frame.meta.get("trajectory_id"),
+                temperature,
+                style,
+                kt,
+                ua,
+                ub,
+                work,
+            )

@@ -1,0 +1,105 @@
+"""Public fixed-topology work measurements."""
+
+from dataclasses import FrozenInstanceError
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_POTENTIALS")
+
+import atomiverse as av
+from atomiverse._binding import _cpp
+from atomiverse.sampling import bidirectional_work
+from atomiverse.units import from_style
+
+
+@pytest.fixture
+def frame():
+    f = molpy.Frame()
+    f.meta["units_style"] = "real"
+    f.meta["step"] = 17
+    f.meta["trajectory_id"] = "replica"
+    f.meta["energy"] = -99.0
+    f.box = molpy.Box.cube(32.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([2.0, 4.0]))
+    for key in ("y", "z", "mass"):
+        atoms.insert(key, np.ones(2))
+    atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+    f["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    f["bonds"] = bonds
+    return f
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
+)
+def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
+    a, b = (
+        av.Evaluate(device, units="real").set_evaluator(
+            av.BondHarmonic([0.0, k], [0.0, 0.0])
+        )
+        for k in (1.0, 0.5)
+    )
+    samples = [(0, frame)]
+    first, second = bidirectional_work(
+        a, b, samples, samples, temperature=300, endpoint_a="hard", endpoint_b="soft"
+    )
+    assert (first.source, first.direction) == ("hard", "forward")
+    assert (second.source, second.direction) == ("soft", "reverse")
+    for record in (first, second):
+        assert (record.snapshot_id, record.step, record.trajectory_id) == (
+            0,
+            17,
+            "replica",
+        )
+        assert (record.energy_a, record.energy_b) == pytest.approx((4.0, 2.0), rel=1e-9)
+        assert record.thermal_energy == from_style("real").thermal_energy(300)
+    assert first.work == pytest.approx(-2 / first.thermal_energy, rel=1e-9)
+    assert second.work == -first.work
+    with pytest.raises(FrozenInstanceError):
+        first.work = 1
+    assert next(bidirectional_work(a, a, samples, [], temperature=300)).work == 0
+    assert frame.meta["energy"] == -99 and frame.meta["step"] == 17
+    assert "fx" not in frame["atoms"]
+    np.testing.assert_array_equal(frame["atoms"]["x"], [2, 4])
+
+
+@pytest.mark.parametrize("temperature", [0, -1, float("inf"), float("nan")])
+def test_bidirectional_work_invalid_temperature(temperature):
+    a = av.Evaluate()
+    with pytest.raises(ValueError, match="thermal energy"):
+        list(bidirectional_work(a, a, [], [], temperature=temperature))
+
+
+def test_bidirectional_work_invalid_input(frame):
+    a = av.Evaluate(units="real").set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+    samples = [("one", frame)]
+    with pytest.raises(ValueError, match="distinct"):
+        list(bidirectional_work(a, a, [], [], temperature=300, endpoint_b="A"))
+    with pytest.raises(ValueError, match="unit style"):
+        list(bidirectional_work(a, av.Evaluate(units="lj"), [], [], temperature=300))
+    with pytest.raises(ValueError, match="duplicate"):
+        list(bidirectional_work(a, a, samples * 2, [], temperature=300))
+    with pytest.raises(ValueError, match="snapshot ID"):
+        list(bidirectional_work(a, a, [("", frame)], [], temperature=300))
+    for block, key in (("atoms", "type_id"), ("bonds", "atomj")):
+        changed = frame.copy()
+        changed[block][key][0] = 0
+        with pytest.raises(ValueError, match="topology"):
+            list(bidirectional_work(a, a, samples, [(2, changed)], temperature=300))
+    frame.meta["units_style"] = "metal"
+    with pytest.raises(ValueError, match="snapshot unit"):
+        list(bidirectional_work(a, a, samples, [], temperature=300))
+
+
+def test_bidirectional_work_rejects_nonfinite_energy(frame):
+    a = av.Evaluate(units="real").set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+    frame["atoms"]["x"][1] = np.nan
+    with pytest.raises(ValueError, match="nonfinite"):
+        list(bidirectional_work(a, a, [(1, frame)], [], temperature=300))

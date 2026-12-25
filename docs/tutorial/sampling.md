@@ -95,3 +95,31 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+## Measure bidirectional work
+
+Prepare two fixed Hamiltonians and supply equilibrium samples drawn separately
+at the same temperature. Each sample is a pair of a snapshot ID and a molpy
+Frame. For example, for dimers with bond type 1 and real units, use
+
+```python
+from atomiverse import BondHarmonic, Evaluate
+from atomiverse.sampling import bidirectional_work
+
+a = Evaluate(units="real").set_evaluator(BondHarmonic([0., 0.5], [0., 0.]))
+b = Evaluate(units="real").set_evaluator(BondHarmonic([0., 1.0], [0., 0.]))
+
+for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
+    print(record.source, record.snapshot_id, record.energy_a, record.energy_b, record.work)
+```
+
+Use the same device, unit style, atom order, identities and bonded tables
+throughout. An unannotated Frame is interpreted in the run style. Supply tags
+to distinguish otherwise identical atoms. Use a unique integer or nonempty
+string ID per source. The optional `endpoint_a` and `endpoint_b` labels
+default to `"A"` and `"B"`. The record retains `step` and `trajectory_id`
+from Frame metadata. Each evaluation writes to a separate copy.
+
+Forward records from A carry $(U_B-U_A)/(k_B T)$, followed by reverse records
+from B with $(U_A-U_B)/(k_B T)$. Both keep the energies in A, B order.
+Pass the two work series and their actual counts to an external BAR estimator.
