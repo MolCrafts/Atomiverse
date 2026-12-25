@@ -1,6 +1,5 @@
 /// @file cuda/scf/fci.cu
 /// @brief Full-space Slater–Condon matrix and device-resident RHF full CI.
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -16,8 +15,7 @@
 
 namespace ATV::cuda::scf::internal {
 struct FciPacket {
-    double one, energy, minus_energy, reference, correlation, residual, norm2,
-        alpha, beta;
+    double one, energy, minus_energy, reference, residual, norm2, alpha, beta;
     int changed, converged, failed;
 };
 
@@ -225,7 +223,6 @@ __global__ void diagnostics(const double* vector, const std::uint64_t* masks,
         packet->alpha = sum.alpha / sum.norm2;
         packet->beta = sum.beta / sum.norm2;
         packet->reference = scalars->energy / units::kHartreeInEv;
-        packet->correlation = packet->energy - packet->reference;
         // beta for symv: Hc - Ec.
         packet->minus_energy = -packet->energy;
     }
@@ -352,24 +349,15 @@ double FCIDevice::retrieve_result_(cuda::Context&) {
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& p = *host_;
-    const double residual = p.residual / std::sqrt(p.norm2);
-    ATV_INFO_CAT("scf",
-                 "CUDA FCI M={} D={} sector=({},{}) traces=({:.16g},{:.16g}) "
-                 "residual={:.16g} Ha",
-                 orbitals_, ci_.n, occupied_, occupied_, p.alpha, p.beta,
-                 residual);
     if (!p.converged || p.failed)
         throw std::runtime_error(
             "CUDA FCI: eigensolver failed or exhausted sweeps");
-    if (!(std::isfinite(p.correlation) && std::abs(p.norm2 - 1) <= 1e-10
-          && residual <= 1e-10 && std::abs(p.alpha - occupied_) <= 1e-10
-          && std::abs(p.beta - occupied_) <= 1e-10))
-        throw std::runtime_error("CUDA FCI: invalid ground state");
-    if (ci_.n == 1 && std::abs(p.correlation) > 1e-10)
-        throw std::runtime_error(
-            "CUDA FCI: single determinant differs from RHF");
-    result = ci_.n == 1 ? cpu::scf::FCIResult{p.reference, 0}
-                        : cpu::scf::FCIResult{p.energy, p.correlation};
+    if (!(std::abs(p.norm2 - 1) <= 1e-10))
+        throw std::runtime_error("CUDA FCI: ground state is not normalized");
+    const cpu::scf::CiDiagnostics state{p.residual / std::sqrt(p.norm2),
+                                        p.alpha, p.beta};
+    result = state.checked_fci_result("CUDA FCI", orbitals_, ci_.n, occupied_,
+                                      p.energy, p.reference);
     return p.reference;
 }
 } // namespace ATV::cuda::scf::internal

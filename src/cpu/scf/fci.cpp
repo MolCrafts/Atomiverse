@@ -80,19 +80,32 @@ FCIResult fci_energy(const internal::IntegralView& ints,
     CiDiagnostics state;
     const CiSolution sol =
         dense_ci_solve(h, g, ints.V_nuc, n_alpha, n_alpha, &state);
+    return state.checked_fci_result("FCI", n_mo, n_det, n_alpha, sol.energy,
+                                    e_scf_ha);
+}
+
+FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals,
+                                            long long dimension, int occupied,
+                                            double energy,
+                                            double reference) const {
     ATV_INFO_CAT("scf",
-                 "FCI M={} D={} sector=({},{}) traces=({:.16g},{:.16g}) "
+                 "{} M={} D={} sector=({},{}) traces=({:.16g},{:.16g}) "
                  "residual={:.16g} Ha",
-                 n_mo, n_det, n_alpha, n_alpha, state.alpha, state.beta,
-                 state.residual);
-    if (!(state.residual <= 1e-10 && std::abs(state.alpha - n_alpha) <= 1e-10
-          && std::abs(state.beta - n_alpha) <= 1e-10))
-        throw std::runtime_error(
-            "FCI: invalid ground-state residual or spin populations");
-    // With no virtual excitations the RHF determinant is the exact state.
-    if (n_det == 1)
-        return {e_scf_ha, 0.0};
-    return {sol.energy, sol.energy - e_scf_ha};
+                 label, orbitals, dimension, occupied, occupied, alpha, beta,
+                 residual);
+    const double correlation = energy - reference;
+    if (!(std::isfinite(correlation) && residual <= 1e-10
+          && std::abs(alpha - occupied) <= 1e-10
+          && std::abs(beta - occupied) <= 1e-10))
+        throw std::runtime_error(std::string(label) + ": invalid ground state");
+    // A scalar Hamiltonian has zero residual even for a wrong reference.
+    if (dimension == 1) {
+        if (std::abs(correlation) > 1e-10)
+            throw std::runtime_error(std::string(label)
+                                     + ": single determinant differs from RHF");
+        return {reference, 0.0};
+    }
+    return {energy, correlation};
 }
 
 CASCIResult casci_energy(const internal::IntegralView& ints,

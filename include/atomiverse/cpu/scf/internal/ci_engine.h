@@ -14,10 +14,11 @@
 /// from `casscf.cpp`. Reference: Szabo & Ostlund, *Modern Quantum Chemistry*
 /// §2.3.
 ///
-/// Not a public API — only `cpu/scf` internals and kernel unit tests consume it.
+/// Not a public API — only CPU/CUDA SCF internals and kernel unit tests consume it.
 /// TINY caps (n_mo ≤ 14, N_det ≤ 2000) throw with no fallback.
 #pragma once
 
+#include "atomiverse/cpu/scf/fci.h"
 #include <cstdint>
 #include <vector>
 
@@ -141,6 +142,11 @@ xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
 struct CiDiagnostics {
     double residual;    // ||Hc - Ec|| / ||c|| [Ha]
     double alpha, beta; // spin populations [electrons]
+
+    /// Validate the closed-shell ground state before reporting energies [Ha].
+    FCIResult checked_fci_result(const char* label, int orbitals,
+                                 long long dimension, int occupied,
+                                 double energy, double reference) const;
 };
 
 /// @brief Build the dense CI matrix from active-space h, g and a constant shift

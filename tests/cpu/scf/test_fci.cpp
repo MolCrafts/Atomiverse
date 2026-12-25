@@ -14,6 +14,7 @@ TEST(Fci, FciEnergyReturnsExactReferenceForFilledShell) {
     const auto result = fci_energy(ints, det, -3.);
     EXPECT_EQ(result.e_fci, -3.);
     EXPECT_EQ(result.e_corr, 0.);
+    EXPECT_THROW(fci_energy(ints, det, -2.99), std::runtime_error);
 }
 
 TEST(Fci, FciHamiltonianRejectsMissingEriAndUnsupportedReferences) {
