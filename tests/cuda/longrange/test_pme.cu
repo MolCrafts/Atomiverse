@@ -18,7 +18,7 @@
 ///          `KSpacePPPM` tests in tests/cpu/longrange/test_pppm.cpp. The
 ///          odd 9×9×15 mesh has no Nyquist planes; the even 8×8×12 one has
 ///          all three. FP64 also checks each component against the CPU
-///          solver on the original Frame;
+///          solver on the original Frame for neutral and charged cells;
 ///        - KSpacePPPM construction from an accuracy request and from an
 ///          explicit mesh;
 ///        - KSpacePME at profile level `scopes`: one scope site per stage,
@@ -385,6 +385,14 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
         frac[3 * i + 1] = std::fmod(0.291 + 0.414214 * i, 1.0);
         frac[3 * i + 2] = std::fmod(0.533 + 0.732051 * i, 1.0);
         q[i] = i % 2 ? -0.8 : 0.8;
+    }
+    // The literal spectral sum below omits the neutralizing background.
+    // Exercise it separately against FFTW, including the diagonal virial.
+    if constexpr (std::is_same_v<cuda::force_t, double>) {
+        SCOPED_TRACE("net charge +0.375");
+        auto charged = q;
+        charged.front() += 0.375;
+        run_cuda(cell, frac, charged, order, spacing);
     }
     const Run gpu = run_cuda(cell, frac, q, order, spacing);
     ASSERT_EQ(gpu.mesh, mesh);
