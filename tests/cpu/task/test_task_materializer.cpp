@@ -563,24 +563,37 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForCoulLongAndPme) {
         MDComponentEntry{InitVelocityParams{kTinit, kSeed}, std::nullopt});
     entries.push_back(
         MDComponentEntry{VelocityVerletParams{kDt}, std::nullopt});
-    entries.push_back(
-        MDComponentEntry{CoulLongParams{kAlpha, kCutoff}, std::nullopt});
+    const auto real_space = entries.size();
+    entries.push_back(MDComponentEntry{
+        CoulLongParams{kAlpha, kCutoff, 0.25, 0.5, 0.75}, std::nullopt});
     entries.push_back(MDComponentEntry{
         KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt});
-    const TaskSpec spec(MDTask{std::move(entries), kNSteps});
 
-    cpu::Frame materialized_frame = make_charged_lj_frame();
-    TaskMaterializer mat(spec);
-    mat.run(materialized_frame);
-
+    cpu::Frame categorical = make_charged_lj_frame();
+    cpu::Frame bound = make_charged_lj_frame();
     cpu::Frame direct_frame = make_charged_lj_frame();
+    for (auto* frame : {&categorical, &bound, &direct_frame}) {
+        frame->rebuild_tag_index(0, frame->nlocal());
+        // Fold the chain around a square so all shells lie inside kCutoff.
+        frame->add_bond(0, 1, 0);
+        frame->add_bond(1, 6, 0);
+        frame->add_bond(6, 5, 0);
+        frame->build_special_list();
+    }
+    const TaskSpec categorical_spec(MDTask{entries, kNSteps});
+    TaskMaterializer(categorical_spec).run(categorical);
+    entries[real_space].binding = MDBinding{ATV::md::Phase::force, 0};
+    const TaskSpec bound_spec(MDTask{std::move(entries), kNSteps});
+    TaskMaterializer(bound_spec).run(bound);
+
     cpu::md::MD sim;
     sim.on(ATV::md::Phase::force)
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-    sim.set_evaluator(cpu::CoulLong{kAlpha, kCutoff});
+    sim.set_evaluator(
+        cpu::CoulLong{kAlpha, kCutoff}.set_special_bonds(0.25, 0.5, 0.75));
     // KSpacePME is move-only (it owns FFTW plans), so the prvalue goes
     // straight into the owning setter — no named local to move from.
     sim.set_evaluator(cpu::KSpacePME{kAlpha, kPmeSpacing, kPmeOrder});
@@ -590,7 +603,8 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForCoulLongAndPme) {
     ASSERT_NE(direct_frame.meta.get(ATV::kEnergy), 0.0)
         << "fixture produced zero energy — the equivalence check would "
            "be vacuous";
-    expect_frames_bitwise_equal(materialized_frame, direct_frame);
+    expect_frames_bitwise_equal(categorical, direct_frame);
+    expect_frames_bitwise_equal(bound, direct_frame);
 }
 
 // ID 36: the fused typed LJ + Ewald real space, every knob off its default
