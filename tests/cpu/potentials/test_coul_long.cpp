@@ -20,6 +20,7 @@
 
 #include "cpu/potentials/ghost_charge_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
+#include "cpu/potentials/special_bonds_helpers.h"
 
 using namespace ATV;
 
@@ -50,18 +51,6 @@ cpu::Frame two_charge_14() {
     f.add_bond(2, 3, 0);
     f.build_special_list();
     return f;
-}
-
-cpu::md::PairList only_14() {
-    cpu::md::PairList pairs;
-    pairs.inum = 4;
-    pairs.ilist = {0, 1, 2, 3};
-    pairs.numneigh = {1, 0, 0, 0};
-    pairs.firstneigh = {0, 1, 1, 1};
-    pairs.neighbors = {3};
-    pairs.total_pairs = 1;
-    pairs.version = 1;
-    return pairs;
 }
 
 double run_coul(cpu::Frame& f, cpu::md::PairList& pairs, double s14,
@@ -137,7 +126,7 @@ TEST(CoulLong, LaunchMatchesAnalyticErfcWithScaledOneFourPair) {
     for (double alpha : {0.05, 0.1, 0.3, 0.6, 1.2})
         for (double s14 : {1.0, 0.5}) {
             auto f = two_charge_14();
-            auto pairs = only_14();
+            auto pairs = pot_test::only_14();
             const long double r =
                 f.span(kAtom_x)[3]
                 - static_cast<long double>(f.span(kAtom_x)[0]);
@@ -209,4 +198,34 @@ TEST(CoulLong, LongRangeContractIsRealSpaceWithConstructorAlphaAndCutoff) {
     EXPECT_EQ(contract.role, cpu::LongRangeRole::RealSpace);
     EXPECT_DOUBLE_EQ(contract.alpha, kAlpha);
     EXPECT_DOUBLE_EQ(contract.real_cutoff, kCoulCutoff);
+}
+
+TEST(CoulLong, AddCurvatureSubtractsBareHessianWithoutChangingLaplacian) {
+    auto f = two_charge_14();
+    auto pairs = pot_test::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    const double r = f.span(kAtom_x)[3];
+    double ux[4]{1}, zero[4]{};
+    double hx[4]{}, hy[4]{}, hz[4]{}, lap[4]{}, gx[4]{}, gy[4]{}, gz[4]{};
+    const cpu::CurvatureRows rows{4,  ux,  zero, zero, hx, hy,
+                                  hz, lap, gx,   gy,   gz};
+    for (double weight : {1.0, 0.25}) {
+        cpu::CoulLong pair(0.3, 20.0);
+        pair.set_special_bonds(1, 1, weight);
+        pair.build({ctx, f});
+        pair.launch({ctx, f, 0, 0});
+        pair.add_curvature({ctx, f, 0, 0}, rows);
+        pair.destroy({ctx, f});
+        if (weight == 1) {
+            // Curvature is additive. Subtract the ordinary result in place.
+            hx[0] *= -1;
+            lap[0] *= -1;
+            gx[0] *= -1;
+        }
+    }
+    // For opposite unit charges the correction is +0.75/r.
+    EXPECT_NEAR(hx[0], 1.5 / (r * r * r), 1e-12);
+    EXPECT_NEAR(lap[0], 0, 1e-12);
+    EXPECT_NEAR(gx[0], 0, 1e-12);
 }

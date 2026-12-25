@@ -278,6 +278,39 @@ TEST(PairLJCut, LaunchThrowsWhenRebuildIntroducesUnknownType) {
     pair.destroy({context, f});
 }
 
+TEST(PairLJCut, SetEnergyShiftSelectsUnshiftedEnergyOnTemporary) {
+    using namespace typed_lj_cases;
+    constexpr double r = 4.5;
+    auto got = pot_test::evaluate_typed(
+        pot_test::typed_dimer(0, 1, r),
+        typed_lj(diagonal_rows()).set_energy_shift(false));
+    pot_test::expect_pair(got, lj(kEps01, kSig01, r),
+                          lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
+TEST(PairLJCut, BuildRecomputesEnergyShiftAfterToggle) {
+    using namespace typed_lj_cases;
+    constexpr double r = 4.5;
+    auto check = [&](cpu::PairLJCut pair) {
+        for (bool shift : {true, false, true}) {
+            auto f = pot_test::typed_dimer(0, 1, r);
+            EXPECT_EQ(&pair.set_energy_shift(shift), &pair);
+            cpu::Evaluate eval;
+            eval.set_neighbor(cpu::md::NeighborList<>{kNeighbor, 0.5});
+            eval.set_evaluator_ref(pair);
+            eval.enable_profiling(ProfileLevel::off);
+            eval.build();
+            eval.run(f);
+            const double expected = shift
+                                        ? lj_shifted(kEps01, kSig01, kCut01, r)
+                                        : lj(kEps01, kSig01, r);
+            EXPECT_NEAR(f.meta.get(kEnergy), expected, kEnergyTolerance);
+        }
+    };
+    check(cpu::PairLJCut{kEps01, kSig01, kCut01});
+    check(typed_lj(diagonal_rows()));
+}
+
 /// set_type_coeff edits ONE cell of an existing table — a mutator, not a
 /// builder step.
 TEST(PairLJCut, SetTypeCoeffOverwritesEntry) {

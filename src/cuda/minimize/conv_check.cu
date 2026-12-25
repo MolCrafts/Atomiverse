@@ -40,13 +40,14 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
              const pos_t* __restrict__ y, const pos_t* __restrict__ z,
              const pos_t* __restrict__ xc, const pos_t* __restrict__ yc,
              const pos_t* __restrict__ zc, const mixed_t* __restrict__ x_prev,
-             cuda::Box box, acc_t* __restrict__ metrics, int n) {
+             cuda::Box box, acc_t* __restrict__ metrics,
+             const int* __restrict__ fixed, int n) {
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
     acc_t f2 = acc_t(0), fmag = acc_t(0);
     acc_t d2 = acc_t(0), dmax = acc_t(0);
-    if (i < n) {
+    if (i < n && (!fixed || !fixed[i])) {
         const acc_t fxi = decode_force<acc_t>(fx[i]);
         const acc_t fyi = decode_force<acc_t>(fy[i]);
         const acc_t fzi = decode_force<acc_t>(fz[i]);
@@ -123,7 +124,8 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
     const auto& a = frame.atoms;
     conv_metrics<<<grid, block, shmem, stream>>>(
         a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr,
-        has_disp ? x_prev : nullptr, ctx.runtime.host_box, d_metrics_, n);
+        has_disp ? x_prev : nullptr, ctx.runtime.host_box, d_metrics_,
+        ctx.runtime.opt.fixed, n);
     cudaMemcpyAsync(h_metrics_, d_metrics_, 4 * sizeof(acc_t),
                     cudaMemcpyDeviceToHost, stream);
     cudaMemcpyAsync(h_energy_, &frame.scalars->energy, sizeof(double),
@@ -135,12 +137,14 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
     cudaStreamSynchronize(stream);
 
     max_force_ = static_cast<double>(h_metrics_[0]);
+    // An empty mobile subspace contributes zero to every reduction.
+    const int mobile = ctx.runtime.opt.fixed ? ctx.runtime.opt.mobile : n;
+    const double dof = 3.0 * (mobile > 0 ? mobile : 1);
     const double rms_force =
-        std::sqrt(static_cast<double>(h_metrics_[1]) / (3.0 * n));
+        std::sqrt(static_cast<double>(h_metrics_[1]) / dof);
     const double max_disp = has_disp ? static_cast<double>(h_metrics_[2]) : 0.0;
     const double rms_disp =
-        has_disp ? std::sqrt(static_cast<double>(h_metrics_[3]) / (3.0 * n))
-                 : 0.0;
+        has_disp ? std::sqrt(static_cast<double>(h_metrics_[3]) / dof) : 0.0;
     const double energy = *h_energy_;
     // A step counter does not establish a previous energy sample. The first
     // measurement publishes a sentinel, even after an initial-force-driven move.
