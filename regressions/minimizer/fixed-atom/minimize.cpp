@@ -1,10 +1,21 @@
 // Public FP64 client for the two reduced quadratics in REFERENCE.md.
-#include "atomiverse/cpu/minimize/minimize.h"
-#include "atomiverse/core/fixed_atoms.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/lbfgs.cuh"
+#include "atomiverse/cuda/minimize/sd.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+namespace backend = ATV::cuda;
+#else
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/fire.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
+#include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+namespace backend = ATV::cpu;
+#endif
+#include "atomiverse/core/fixed_atoms.h"
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -12,11 +23,10 @@
 using namespace ATV;
 
 template <class Optimizer>
-bool check(bool coupled, bool periodic = false) {
+bool check(Optimizer&& optimizer, bool coupled, bool periodic = false) {
     const int n = coupled ? 4 : 3;
     cpu::Frame f(n);
-    if (periodic)
-        f.box = cpu::Box::cubic(16);
+    f.box = cpu::Box::cubic(16);
     const double shift = periodic ? 16 : 0;
     const TagInt tags[] = {17, 3, 9, 42};
     const double xyz[][3] = {
@@ -45,14 +55,18 @@ bool check(bool coupled, bool periodic = false) {
         f.add_bond(f.span(kAtom_tag)[i], f.span(kAtom_tag)[i + 1],
                    coupled ? 0 : i);
     f.build_special_list();
-    cpu::minimizer::Minimize opt;
-    Optimizer optimizer;
+    backend::minimizer::Minimize opt;
     opt.set_optimizer_ref(optimizer);
     opt.set_evaluator(
-        cpu::BondHarmonic{{coupled ? 0.25 : 0.125, 0.375}, {0, 0}});
-    opt.add_criterion(cpu::ForceConverged{1e-10, 1e-10, 1e-10, 1e-10, 1e-12});
+        backend::BondHarmonic{{coupled ? 0.25 : 0.125, 0.375}, {0, 0}});
+    opt.add_criterion(
+        backend::ForceConverged{1e-10, 1e-10, 1e-10, 1e-10, 1e-12});
     opt.build();
+    const auto start = std::chrono::steady_clock::now();
     const auto steps = opt.run(f, 1000);
+    const std::chrono::duration<double> elapsed =
+        std::chrono::steady_clock::now() - start;
+    std::printf("t_s=%.9g\n", elapsed.count());
     const std::string reason = opt.stop_reason();
     const double energy = f.meta.get(kEnergy);
     std::printf(
@@ -103,10 +117,18 @@ bool check(bool coupled, bool periodic = false) {
 int main() {
     bool ok = true;
     for (bool coupled : {false, true}) {
-        ok &= check<cpu::minimizer::CG>(coupled);
-        ok &= check<cpu::minimizer::LBFGS>(coupled);
-        ok &= check<cpu::minimizer::FIRE>(coupled);
+#ifdef __CUDACC__
+        ok &= check(backend::minimizer::CG{0.75}, coupled);
+        ok &= check(backend::minimizer::LBFGS{5, 1.0}, coupled);
+        ok &= check(backend::minimizer::SteepestDescent{9.0}, coupled);
+#else
+        ok &= check(cpu::minimizer::CG{}, coupled);
+        ok &= check(cpu::minimizer::LBFGS{}, coupled);
+        ok &= check(cpu::minimizer::FIRE{}, coupled);
+#endif
     }
-    ok &= check<cpu::minimizer::CG>(false, true);
+#ifndef __CUDACC__
+    ok &= check(cpu::minimizer::CG{}, false, true);
+#endif
     return ok ? 0 : 1;
 }

@@ -48,3 +48,20 @@ slope sign to bracket the stationary point. On this positive-definite
 quadratic the directional derivative is strictly increasing. Its zero is
 the line minimum. This constant-cost comparison retains the strong curvature
 test and does not change the projected force thresholds or physical energy.
+
+## Device projection
+
+Compile `minimize.cpp` as C++ for the host replay or as CUDA for the device
+replay. The 16 Å box leaves all spring separations within half a cell.
+The CUDA replay uses α = 0.75 for CG, memory 5 and initial α = 1 for L-BFGS,
+and α = 9 with mass 12 for steepest descent (effective step 0.75 in
+reduced units). The reported time covers the public run including transfers.
+
+Let P repeat 1 − fixed[i] along the three planar coordinate arrays. CG uses
+Pg in both Polak–Ribière products. L-BFGS packs Px and Pg so consecutive
+differences have zeros at anchors, as does every linear combination in the
+two-loop recursion. All moves bypass anchor storage, including wrapping
+and line-search restoration. Fixed lanes contribute zero to block sums
+and maxima. RMS divides the squared sum by 3 max(1, number mobile).
+The mask costs one integer per row and one upload at setup. Projection is
+linear in atom count and fused into the existing kernels.
