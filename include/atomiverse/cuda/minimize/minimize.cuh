@@ -148,8 +148,13 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
                 this->backend_->set_report_step(-1);
                 teardown_pass(frame);
                 metrics_ = cell->metrics;
-                status_.converged = cell->converged;
-                if (cell->converged)
+                if (status_.stop_requested)
+                    return cell->steps;
+                status_.stop_requested = cell->verdict == Verdict::Stop;
+                status_.converged = cell->verdict == Verdict::Converged;
+                if (status_.stop_requested)
+                    status_.reason = cell->guard->name();
+                else if (status_.converged)
                     for (auto* criterion : criteria_)
                         if (criterion->contributes_to_convergence()) {
                             status_.reason = criterion->name();
@@ -267,6 +272,7 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
         const auto unit =
             units::for_frame(this->units_, frame).ev_per_cubic_angstrom();
         cell->rules.clear();
+        cell->guard = nullptr;
         for (auto* criterion : criteria_) {
             if (auto* p = dynamic_cast<PressureConverged*>(criterion))
                 cell->rules.push_back(
@@ -288,7 +294,9 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
                                        f->max_dtol_,
                                        f->rms_dtol_,
                                        f->etol_});
-            else if (!dynamic_cast<StopOnNaN*>(criterion))
+            else if (auto* guard = dynamic_cast<StopOnNaN*>(criterion))
+                cell->guard = guard;
+            else
                 throw std::invalid_argument(
                     "Cell relaxation requires device pressure, stress or force "
                     "criteria");

@@ -10,7 +10,12 @@ struct CellState {
     double scale[3], candidate[9], diagonal[3], pressure, residual;
     ConvergenceMetrics metrics;
     BigInt steps;
-    bool converged, invalid;
+    Verdict verdict;
+    bool invalid;
+
+    __device__ bool frozen(const ForceFault* fault) const {
+        return invalid || verdict != Verdict::Continue || state_frozen(fault);
+    }
 };
 } // namespace internal
 namespace {
@@ -19,7 +24,7 @@ using internal::CellRule;
 using internal::CellState;
 struct Parameters {
     double target, gain, limit, bulk, conversion, atom_step;
-    bool anisotropic, active[3];
+    bool stop_on_nan, anisotropic, active[3];
 };
 struct Norm {
     double maximum, sum;
@@ -41,7 +46,7 @@ enum class Pass { force, trial, commit };
 template <Pass pass>
 __global__ void atoms_k(Frame::Atoms a, int n, CellState* state, Norm* partial,
                         double atom_step, const ForceFault* fault) {
-    if (state->invalid || state->converged || state_frozen(fault))
+    if (state->frozen(fault))
         return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     Norm local{};
@@ -84,7 +89,7 @@ __global__ void atoms_k(Frame::Atoms a, int n, CellState* state, Norm* partial,
 template <bool displacement>
 __global__ void finish_norm(CellState* state, const Norm* partial, int count,
                             int n, const ForceFault* fault) {
-    if (state->invalid || state->converged || state_frozen(fault))
+    if (state->frozen(fault))
         return;
     Norm local{};
     for (int i = threadIdx.x; i < count; i += blockDim.x)
@@ -108,15 +113,40 @@ __global__ void finish_norm(CellState* state, const Norm* partial, int count,
     }
 }
 
+// Stop-only guards are checked before this AND of convergence rules.
+__device__ Verdict judge(const CellState* state, const CellRule* rules,
+                         int count) {
+    const auto& m = state->metrics;
+    for (int i = 0; i < count; ++i) {
+        const auto& r = rules[i];
+        if (r.kind == CellRule::force) {
+            if (!(m.max_force < r.max_force && m.rms_force < r.rms_force
+                  && m.max_displacement < r.max_disp
+                  && m.rms_displacement < r.rms_disp
+                  && m.energy_change < r.energy))
+                return Verdict::Continue;
+        } else if (r.kind == CellRule::pressure) {
+            if (!(fabs(state->pressure - r.target) < r.tolerance))
+                return Verdict::Continue;
+        } else {
+            for (int d = 0; d < 3; ++d)
+                if (r.axes[d]
+                    && !(fabs(state->diagonal[d] - r.target) < r.tolerance))
+                    return Verdict::Continue;
+        }
+    }
+    return Verdict::Converged;
+}
+
 __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
-                           Box box, Parameters p, bool trial,
-                           const ForceFault* fault) {
-    if (state->invalid || state->converged || state_frozen(fault))
+                           Box box, Parameters p, const CellRule* rules,
+                           int count, const ForceFault* fault) {
+    if (state->frozen(fault))
         return;
     box = box.current();
     double volume = box.volume();
     const auto* w = scalars->stress;
-    bool bad = !(volume > 0) || !isfinite(volume) || !isfinite(scalars->energy);
+    bool bad = !(volume > 0) || !isfinite(volume);
     for (int j = 0; j < 6; ++j)
         bad |= !isfinite(w[j]);
     double mean = (w[0] + w[1] + w[2]) / (3 * volume) * p.conversion;
@@ -136,7 +166,7 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
             ? (state->diagonal[0] + state->diagonal[1] + state->diagonal[2]) / 3
             : mean;
     bad |= !isfinite(reported) || !isfinite(mean);
-    if (trial) {
+    if (!rules) {
         for (int j = 0; j < 9; ++j) {
             box.cell[j] *= state->scale[j / 3];
             state->candidate[j] = box.cell[j];
@@ -144,7 +174,17 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
         }
         double v = box.volume();
         bad |= !(v > 0) || !isfinite(v) || !isfinite(1 / v);
-    } else if (!bad) {
+    }
+    // Geometry and force errors stay fatal even with an energy guard.
+    const bool nonfinite = !isfinite(scalars->energy);
+    state->invalid = bad || (nonfinite && !p.stop_on_nan);
+    if (state->invalid)
+        return;
+    if (nonfinite) {
+        state->verdict = Verdict::Stop;
+        state->metrics.energy = scalars->energy;
+    }
+    if (rules) {
         state->pressure = reported;
         state->residual = residual;
         auto& m = state->metrics;
@@ -152,44 +192,18 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
             state->steps ? fabs(m.energy - scalars->energy) : 1e30;
         m.energy = scalars->energy;
         ++state->steps;
+        if (!nonfinite)
+            state->verdict = judge(state, rules, count);
     }
-    state->invalid = bad;
 }
 __global__ void commit_cell(const CellState* state, geom_t* box,
                             const ForceFault* fault) {
-    if (state->invalid || state->converged || state_frozen(fault))
+    if (state->frozen(fault))
         return;
     for (int j = 0; j < 9; ++j)
         box[j] = state->candidate[j];
 }
 
-// The preset compiles the mounted criteria into an AND of device rules.
-// The first accepted state freezes optimizer history across graph replays.
-__global__ void judge(CellState* state, const CellRule* rules, int count,
-                      const ForceFault* fault) {
-    if (state->invalid || state->converged || state_frozen(fault))
-        return;
-    const auto& m = state->metrics;
-    for (int i = 0; i < count; ++i) {
-        const auto& r = rules[i];
-        if (r.kind == CellRule::force) {
-            if (!(m.max_force < r.max_force && m.rms_force < r.rms_force
-                  && m.max_displacement < r.max_disp
-                  && m.rms_displacement < r.rms_disp
-                  && m.energy_change < r.energy))
-                return;
-        } else if (r.kind == CellRule::pressure) {
-            if (!(fabs(state->pressure - r.target) < r.tolerance))
-                return;
-        } else {
-            for (int d = 0; d < 3; ++d)
-                if (r.axes[d]
-                    && !(fabs(state->diagonal[d] - r.target) < r.tolerance))
-                    return;
-        }
-    }
-    state->converged = true;
-}
 } // namespace
 template <CellMode mode>
 void CellRelax<mode>::build(const BuildContext& ctx) {
@@ -240,6 +254,7 @@ void CellRelax<mode>::launch(const LaunchContext& ctx) {
                      bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom()),
                  ctx.runtime.units.pressure.scale(),
                  0,
+                 run_.guard != nullptr,
                  mode == Mode::aniso,
                  {true, true, true}};
     if constexpr (mode == Mode::joint)
@@ -266,9 +281,8 @@ void CellRelax<mode>::launch(const LaunchContext& ctx) {
                                                                 grid, n, fault);
         }
         pressure_k<<<1, 1, 0, stream>>>(state, f.scalars, ctx.runtime.host_box,
-                                        p, search, fault);
-        if (!search)
-            judge<<<1, 1, 0, stream>>>(state, rules, run_.rules.size(), fault);
+                                        p, search ? nullptr : rules,
+                                        run_.rules.size(), fault);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -282,7 +296,7 @@ void CellRelax<mode>::on_retrieve(const BuildContext&) {
     run_.pressure = result.pressure;
     run_.residual = result.residual;
     run_.steps = result.steps;
-    run_.converged = result.converged;
+    run_.verdict = result.verdict;
     run_.metrics = result.metrics;
 }
 template <CellMode mode>

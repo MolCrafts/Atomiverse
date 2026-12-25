@@ -81,7 +81,8 @@ struct CellRun {
     double pressure = 0, residual = 0;
     ConvergenceMetrics metrics{};
     BigInt steps = 0;
-    bool converged = false;
+    const StopOnNaN* guard = nullptr;
+    Verdict verdict = Verdict::Continue;
 };
 template <CellMode>
 struct CellOptions {};

@@ -1,12 +1,33 @@
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include <gtest/gtest.h>
 
 namespace {
 using namespace ATV;
+
+class StopProbe final : public cuda::Component {
+  public:
+    explicit StopProbe(bool nan) : nan_(nan) {}
+    std::string name() const override { return "stop_probe"; }
+    void launch(const cuda::LaunchContext& ctx) override {
+        if (nan_) {
+            auto& energy = ctx.frame.scalars->energy;
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(&energy, 0xff, sizeof(energy),
+                                static_cast<cudaStream_t>(ctx.runtime.stream)));
+        } else {
+            ctx.runtime.loop.status->stop_requested = true;
+            ctx.runtime.loop.status->reason = name();
+        }
+    }
+
+  private:
+    bool nan_;
+};
 
 TEST(JointIsotropicRelax, LaunchMatchesCpuCombinedStep) {
     cpu::Frame host(2), device(2);
@@ -54,6 +75,21 @@ TEST(JointIsotropicRelax, LaunchMatchesCpuCombinedStep) {
     for (int i = 0; i < 2; ++i) {
         EXPECT_EQ(device.span(kAtom_x)[i], host.span(kAtom_x)[i]);
         EXPECT_EQ(device.span(kAtom_fx)[i], host.span(kAtom_fx)[i]);
+    }
+
+    // At rest the pressure criterion passes. Either stop must override it.
+    for (bool nan : {false, true}) {
+        cuda::minimizer::Minimize stopped;
+        stopped.set_units("lj");
+        stopped.set_optimizer(cuda::minimizer::JointIsotropicRelax{});
+        stopped.set_evaluator(cuda::BondHarmonic{{2}, {rest}});
+        stopped.add_criterion(cuda::PressureConverged{});
+        stopped.add_criterion(cuda::StopOnNaN{});
+        stopped.on(minimizer::Phase::convergence_check).add(StopProbe{nan}, -1);
+        stopped.build();
+        EXPECT_EQ(stopped.run(device, 1), 1);
+        EXPECT_FALSE(stopped.converged());
+        EXPECT_EQ(stopped.stop_reason(), nan ? "stop_on_nan" : "stop_probe");
     }
 }
 } // namespace
