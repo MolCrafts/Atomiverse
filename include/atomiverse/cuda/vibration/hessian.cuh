@@ -12,7 +12,7 @@ struct PhaseTraits<ATV::vib::Phase> {
 };
 
 namespace vib {
-/// @brief Central differences and projected molecular modes for BondHarmonic.
+/// @brief Central differences and projected molecular modes for fixed-cell classical forces.
 /// Uses metal units. Thermochemistry fields are not computed.
 class Hessian final : public Driver<ATV::vib::Phase> {
   public:
@@ -20,7 +20,7 @@ class Hessian final : public Driver<ATV::vib::Phase> {
     Hessian();
     ~Hessian() override;
     /// @brief Evaluate all displacements and the equilibrium geometry.
-    /// @param frame Molecular coordinates (Å in metal units), atomic numbers and bonds. Preserved.
+    /// @param frame Molecular coordinates (Å in metal units), atomic numbers and force fields. Preserved.
     /// @return Cartesian curvature (eV/Å²), signed frequencies (cm⁻¹) and mass-weighted modes.
     cpu::vib::HessianResult run(cpu::Frame& frame);
     /// @brief Access the most recent successful run.

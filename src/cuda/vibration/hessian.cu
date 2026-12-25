@@ -12,7 +12,12 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/longrange/ewald.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/potentials/coul_long.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
 #include <algorithm>
 #include <array>
@@ -264,8 +269,11 @@ Hessian::~Hessian() = default;
 
 void Hessian::validate_components() const {
     require_force();
-    // No sorting or neighbor rebuilds: bonded endpoints are resolved from
-    // tags at upload. Stateful trial evaluators would force Backend::step to sync.
+    throw_if_missing_neighbor_list_(
+        scan_pending_infra_(), "cuda::vib::Hessian",
+        "Add hessian.set_neighbor(cuda::NeighborList{cutoff}).");
+    // Only the tile slots may move. Frame rows index both the displacements
+    // and the tag-resolved bonded endpoints for the entire pass.
     bool forces = false, energy = false, stress = false;
     for (const auto& b : pending_) {
         const auto& c = *b.component;
@@ -286,14 +294,25 @@ void Hessian::validate_components() const {
                     continue;
                 }
             }
-            if (b.order > -998 && typeid(c) == typeid(BondHarmonic))
+#ifdef ATV_HAS_NEIGHBOR
+            if (b.order == -10 && typeid(c) == typeid(NeighborList))
+                continue;
+            if (b.order > -10
+                && (typeid(c) == typeid(PairLJCut)
+                    || typeid(c) == typeid(CoulLong)))
+                continue;
+#endif
+            if (b.order > -998
+                && (typeid(c) == typeid(BondHarmonic)
+                    || typeid(c) == typeid(AngleHarmonic)
+                    || typeid(c) == typeid(KSpaceEwald)))
                 continue;
             if (dynamic_cast<const Observer*>(&c) && c.graph_capturable()
                 && b.order > 0)
                 continue;
         }
         throw std::invalid_argument(
-            "Hessian requires BondHarmonic on the force phase");
+            "Hessian: unsupported component or phase order for " + c.name());
     }
     if (!forces || !energy || !stress || !is_mounted({pass_.get()}))
         throw std::invalid_argument(
@@ -315,6 +334,14 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame) {
     try {
         setup_pass(work);
         ws.prepare(work, static_cast<cudaStream_t>(backend_->context().stream));
+        // Instantiate the conditional rebuild graph once on the reference
+        // geometry, after all tile consumers have installed their hooks.
+        backend_->prepare_run();
+        for_each_pending_mut([&](Component& c) {
+            if (c.as_neighbor_provider())
+                c.initialize_forces({backend_->context(), backend_->frame(),
+                                     slot_of(Phase::force), 0});
+        });
         for (BigInt d = 0; d <= 2 * ws.n; ++d)
             step_once(d);
         ws.finish();

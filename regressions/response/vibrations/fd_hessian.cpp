@@ -13,19 +13,22 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/longrange/ewald.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/potentials/coul_long.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
 #else
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/zero.h"
+#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut.h"
-#ifdef ATV_HAS_KSPACE
-#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/coul_long.h"
-#endif
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 
 #endif
@@ -145,37 +148,37 @@ int main(int argc, char** argv) {
     const auto original = frame;
     Samples samples(n);
 #ifdef __CUDACC__
-    if (general)
-        throw std::invalid_argument("general CUDA force deck unsupported");
-    ATV::cuda::vib::Hessian driver;
-    driver.on(vib::Phase::force)
-        .add(ATV::cuda::BondHarmonic{{k / 2}, {rest}})
-        .add_ref(samples, 1);
+    namespace engine = ATV::cuda;
+    engine::vib::Hessian driver;
 #else
-    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    namespace engine = ATV::cpu;
+    engine::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+#endif
     auto forces = driver.on(vib::Phase::force);
+#ifndef __CUDACC__
     forces.add(cpu::ZeroStress{}, -998);
+#endif
     if (b || !general)
-        forces.add(cpu::BondHarmonic{{k / 2}, {rest}});
+        forces.add(engine::BondHarmonic{{k / 2}, {rest}});
     if (angle_k)
-        forces.add(cpu::AngleHarmonic{{angle_k / 2}, {theta}});
-    if (cutoff)
+        forces.add(engine::AngleHarmonic{{angle_k / 2}, {theta}});
+    if (cutoff) {
+#ifdef __CUDACC__
+        driver.set_neighbor(engine::NeighborList{cutoff, skin});
+#else
         driver.set_neighbor(
-            cpu::md::NeighborList<>{cutoff, skin}.set_atom_sort(1));
+            engine::md::NeighborList<>{cutoff, skin}.set_atom_sort(1));
+#endif
+    }
     if (epsilon)
-        forces.add(cpu::PairLJCut{epsilon, sigma, cutoff}
+        forces.add(engine::PairLJCut{epsilon, sigma, cutoff}
                        .set_energy_shift(false)
                        .set_special_bonds(0, 1, 1));
     if (alpha) {
-#ifdef ATV_HAS_KSPACE
-        forces.add(cpu::CoulLong{alpha, cutoff})
-            .add(cpu::KSpaceEwald{alpha, 1e-16});
-#else
-        throw std::invalid_argument("Ewald requires KSPACE");
-#endif
+        forces.add(engine::CoulLong{alpha, cutoff})
+            .add(engine::KSpaceEwald{alpha, 1e-16});
     }
     forces.add_ref(samples, 1);
-#endif
     driver.build();
     auto result = driver.run(frame);
     for (int i = 0; i < n; ++i) {
