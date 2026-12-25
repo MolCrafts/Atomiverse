@@ -95,13 +95,10 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
     double zpe = 0.0;         // R_Eh * 0.5 * sum theta_i
     double s_vib_acc = 0.0;   // R_Eh * sum (rt*e/(1-e) - ln(1-e))
     double e_vib_extra = 0.0; // R_Eh * T * sum rt*e/(1-e)
-    int n_imag = 0;
     for (int i = 0; i < n_modes; ++i) {
         const double freq_cm1 = ws_->frequencies(i);
-        if (freq_cm1 <= 0.0) {
-            ++n_imag;
-            continue;
-        } // drop imaginary.
+        if (freq_cm1 <= 0.0)
+            continue; // Only the diagonalizer counts imaginary modes.
         const double freq_au = freq_cm1 / au2cm;
         // theta = freq_au * au2hz * h / kB  (vibrational temperature).
         const double theta = freq_au * au2hz * h / kB;
@@ -133,7 +130,6 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
     ws_->s_vib = S_vib;
     ws_->g_tot = G_tot;
     ws_->g_thermal = G_tot - E0; // E0 carried as zero.
-    ws_->n_imaginary = n_imag;
     ws_->thermo_ready = true;
 }
 

@@ -381,14 +381,11 @@ frequency claim:
   diatomic — a bit-precise property no tolerance applies to), and the stretch
   is real. The absolute wavenumber is not pinned there.
 
-**Thermochemistry has no in-tree oracle pin.** The RRHO port is a faithful
-transcription of PySCF `thermo()`, but nothing in the repository currently
-compares `g_thermal` or `s_tot` against a PySCF run; the closest live check is
-the Python suite's closed-form zero-point energy on an LJ dimer
-([`python/tests/test_vib.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_vib.py),
-`0.5 h c ν̃` to 1e-9 Hartree), which validates the constant set rather than the
-statistical mechanics. Treat the thermochemistry as unpinned until that
-regression exists.
+**RRHO thermochemistry.** Five fixed-geometry models check the signed
+frequencies, each entropy contribution and the thermal corrections against
+PySCF 2.15.1. The unstable stretch contributes neither zero-point energy
+nor vibrational entropy. The isolated atom retains its translational
+contribution even with no internal modes.
 
 ## Reference provenance
 
@@ -400,10 +397,7 @@ regression exists.
 | CH₄ IPEA FD Hessian of analytic \(G\) vs xtb 6.7.1 IPEA `--hess` | `ipea-xtb-analytic-hessian` | ω pin; see REFERENCE |
 | Ar₂ stretch vs the closed-form LJ well curvature, and the ZPE closed form | [`python/tests/test_vib.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_vib.py) | 1e-3 relative; 1e-9 Hartree |
 | Force-accumulator zeroing across the 6N displacement passes (unit) | [`tests/cpu/vibration/test_hessian_zeroing.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/vibration/test_hessian_zeroing.cpp) | exact |
-
-Pin provenance for the PySCF wavenumbers is recorded in the regression's
-pin notes. The RRHO thermochemistry is not pinned against an external
-code anywhere in the tree — see the note at the end of "The Validation".
+| [RRHO corrections on quadratic springs](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#rrho-corrections-on-quadratic-springs) vs PySCF 2.15.1 | `check_rrho.py` | 1e-9 relative, exact zeros |
 
 ## Questions for reflection
 

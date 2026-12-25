@@ -1,7 +1,9 @@
 // Standalone public driver client for check_fd_hessian.py.
+#include <array>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -88,7 +90,10 @@ class Samples : public cpu::Observer {
 #endif
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool rrho = argc == 2 && std::string_view(argv[1]) == "--rrho";
+    if (argc != 1 && !rrho)
+        throw std::invalid_argument("usage: fd_hessian [--rrho]");
     log_init({.level = spdlog::level::warn});
     std::cin.exceptions(std::ios::failbit | std::ios::badbit);
     int n, b;
@@ -119,12 +124,19 @@ int main() {
     const auto original = frame;
     Samples samples(n);
 #ifdef __CUDACC__
+    if (rrho)
+        throw std::invalid_argument("CUDA Hessian lacks RRHO inputs");
     ATV::cuda::vib::Hessian driver;
     driver.on(vib::Phase::force)
         .add(ATV::cuda::BondHarmonic{{k / 2}, {rest}})
         .add_ref(samples, 1);
 #else
-    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    double temperature = 298.15, pressure = 1.01325;
+    int multiplicity = 1, sigma = 1;
+    if (rrho)
+        std::cin >> temperature >> pressure >> multiplicity >> sigma;
+    cpu::vib::Hessian driver(temperature, pressure, multiplicity, sigma, "",
+                             "");
     driver.on(vib::Phase::force)
         .add(cpu::ZeroStress{}, -998)
         .add(cpu::BondHarmonic{{k / 2}, {rest}})
@@ -154,6 +166,21 @@ int main() {
             std::cout << x << ' ';
         std::cout << '\n';
     };
+    if (rrho) {
+        const auto thermal = [](const cpu::vib::HessianResult& r) {
+            return std::array{r.zpe,   r.u_tot, r.h_tot, r.s_elec, r.s_trans,
+                              r.s_rot, r.s_vib, r.s_tot, r.g_tot,  r.g_thermal};
+        };
+        const auto& cached = driver.last_result();
+        if (thermal(result) != thermal(cached)
+            || result.frequencies != cached.frequencies
+            || result.is_linear != cached.is_linear
+            || result.n_imaginary != cached.n_imaginary)
+            throw std::runtime_error("last_result mismatch");
+        print(result.frequencies);
+        print(thermal(result));
+        return 0;
+    }
     print(samples.values);
     print(result.hessian);
     print(result.frequencies);
