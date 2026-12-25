@@ -637,6 +637,10 @@ class MD:
 
     def run(self, frame: object, n_steps: int) -> None:
         """Run *n_steps* of MD on *frame*.
+        A local soft pair belongs to one driver at a time. Change its
+        ``lambda_`` between runs without registering it again. Read
+        ``dU_dlambda()`` after a successful run, before changing the
+        coupling, starting another run or releasing the driver.
 
         *frame* is a ``molpy.Frame``. The C++ driver borrows it, materializes
         a transient execution frame, advances it, and writes

@@ -161,3 +161,106 @@ def test_coul_soft_requires_charge(device, driver):
             sim.run(frame, 0)
         else:
             sim.run(frame)
+
+
+@pytest.mark.parametrize("style,args", [(LJSoft, (1, 1, 3)), (CoulSoft, (3, 1))])
+def test_soft_lambda_validation(style, args):
+    pair = style(*args, p=0.5, lambda_=0.25)
+    for bad in (-0.01, 1.01, math.nan, math.inf, -math.inf, 1):
+        with pytest.raises(ValueError, match="lambda_"):
+            style(*args, p=0.5, lambda_=bad)
+        with pytest.raises(ValueError, match="lambda_"):
+            pair.lambda_ = bad
+        assert pair.lambda_ == 0.25
+
+
+def _soft_driver(driver, device, *terms):
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(3, 0.3))
+    if driver is MD:
+        sim.set_integrator(VelocityVerlet(0.01))
+    for term in terms:
+        sim.set_evaluator(term)
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+@pytest.mark.parametrize("power", [1, 2])
+def test_soft_derivatives_follow_each_mounted_coupling(device, driver, power):
+    lj = LJSoft(1, 1, 3, p=power)
+    coul = CoulSoft(3, 1, p=power)
+    sim = _soft_driver(driver, device, lj, coul)
+    frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1])
+    args = (frame, 0) if driver is MD else (frame,)
+    for coupling in (0, 0.25, 0.5, 0.75, 1, 0.25):
+        lj.lambda_ = coupling
+        coul.lambda_ = 1 - coupling
+        sim.run(*args)
+        s = 1 + 0.5 * (1 - coupling) ** power
+        t = 1 + 0.5 * coupling**power
+        v = 4 * (s**-2 - s**-1) - _lj(3, 1, 1)
+        w = 1 / 3 - t ** (-1 / 6)
+        dl = 2 * power * (1 - coupling) ** (power - 1) * (2 / s**3 - 1 / s**2)
+        dc = -power * coupling ** (power - 1) * t ** (-7 / 6) / 12
+        assert lj.dU_dlambda() == pytest.approx(v + coupling * dl, rel=1e-9)
+        assert coul.dU_dlambda() == pytest.approx(w + (1 - coupling) * dc, rel=1e-9)
+        assert float(frame.meta["energy"]) == pytest.approx(
+            coupling * v + (1 - coupling) * w, rel=1e-9
+        )
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+def test_soft_derivative_lifetime(device, driver):
+    pair = CoulSoft(3, 1)
+    sim = _soft_driver(driver, device, pair)
+    steps = (0,) if driver is MD else ()
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    with pytest.raises(RuntimeError, match="attached"):
+        sim.set_evaluator(pair)
+    with pytest.raises(RuntimeError, match="attached"):
+        _soft_driver(driver, device, pair)
+    xyz = [(0, 0, 0), (1, 0, 0)]
+    frame = _frame(xyz, [0, 0], [0, -1])
+    sim.run(frame, *steps)
+    with pytest.raises(ValueError):
+        pair.lambda_ = math.nan
+    assert pair.dU_dlambda() == 0
+    pair.lambda_ = 0
+    pair.lambda_ = 1
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    sim.run(frame, *steps)
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(_frame(xyz, [0, 0], None), *steps)
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    sim.run(frame, *steps)
+    assert pair.dU_dlambda() == 0
+    del sim
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    sim = _soft_driver(driver, device, pair, LJSoft(1, 1, 3))
+    sim.run(frame, *steps)
+    assert float(frame.meta["energy"]) == pytest.approx(-_lj(3, 1, 1), rel=1e-9)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_soft_lambda_refreshes_first_verlet_kick(device):
+    def step(change):
+        pair = LJSoft(1, 1, 3)
+        sim = _soft_driver(MD, device, pair)
+        sim.build()
+        frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
+        if change:
+            pair.lambda_ = 0
+            sim.run(frame, 0)
+            pair.lambda_ = 1
+        sim.run(frame, 0)
+        assert frame["atoms"]["fx"][0] == pytest.approx(-24, rel=1e-9)
+        sim.run(frame, 1)
+        return np.column_stack([frame["atoms"][key] for key in ("x", "vx")])
+
+    np.testing.assert_allclose(step(True), step(False), rtol=1e-9, atol=0)
