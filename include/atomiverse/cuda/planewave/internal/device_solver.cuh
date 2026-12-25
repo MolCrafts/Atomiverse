@@ -442,6 +442,10 @@ class DeviceBandSolver {
     double* d_inv_ = nullptr; ///< [2]: guarded 1/‖precond‖, 1/‖δ‖.
     unsigned char* d_state_ = nullptr;
     double* d_spectrum_ = nullptr;
+    // A conditional graph can block its launching thread on destruction.
+    // Keep both handles until release, after derivative publication.
+    cudaGraph_t run_ = nullptr;
+    cudaGraphExec_t scf_graph_ = nullptr;
     double* d_levels_ = nullptr;
     FermiState* d_fermi_ = nullptr;
     FermiState* h_fermi_ = nullptr;

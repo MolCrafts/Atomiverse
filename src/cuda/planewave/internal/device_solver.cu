@@ -812,6 +812,10 @@ DeviceBandSolver::~DeviceBandSolver() { release(); }
 void DeviceBandSolver::release() noexcept {
     if (stream_)
         cudaStreamSynchronize(stream_);
+    if (scf_graph_)
+        cudaGraphExecDestroy(scf_graph_);
+    if (run_)
+        cudaGraphDestroy(run_);
     device_free(d_grid_);
     free_tables();
     device_free(d_sub_);
@@ -1322,16 +1326,6 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
         || (channels == 2 && ritz_spins_ < 2))
         throw std::invalid_argument("invalid Gamma FD graph binding");
     bind_kpoint(0);
-    struct Run {
-        cudaGraph_t graph{};
-        cudaGraphExec_t executable{};
-        ~Run() {
-            if (executable)
-                cudaGraphExecDestroy(executable);
-            if (graph)
-                cudaGraphDestroy(graph);
-        }
-    } run;
     d_levels_ = device_alloc<double>(2 * channels * n_bands_);
     if (!destination) {
         d_fermi_ = device_alloc<FermiState>(1);
@@ -1340,18 +1334,17 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
     auto* state = destination ? destination : d_fermi_;
     double* occupations = d_levels_ + channels * n_bands_;
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(FermiState), stream_));
-    ATV_CUDA_CHECK(cudaGraphCreate(&run.graph, 0));
+    ATV_CUDA_CHECK(cudaGraphCreate(&run_, 0));
     cudaGraphConditionalHandle outer;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-        &outer, run.graph, 1, cudaGraphCondAssignDefault));
+        &outer, run_, 1, cudaGraphCondAssignDefault));
     cudaGraphNodeParams params{};
     params.type = cudaGraphNodeTypeConditional;
     params.conditional.type = cudaGraphCondTypeWhile;
     params.conditional.size = 1;
     params.conditional.handle = outer;
     cudaGraphNode_t loop;
-    ATV_CUDA_CHECK(
-        cudaGraphAddNode(&loop, run.graph, nullptr, nullptr, 0, &params));
+    ATV_CUDA_CHECK(cudaGraphAddNode(&loop, run_, nullptr, nullptr, 0, &params));
     const auto body = params.conditional.phGraph_out[0];
     bool capturing = false;
     auto begin = [&](cudaGraph_t graph, cudaGraphNode_t* dependency = nullptr) {
@@ -1441,8 +1434,8 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
         }
         throw;
     }
-    ATV_CUDA_CHECK(cudaGraphInstantiate(&run.executable, run.graph, 0));
-    ATV_CUDA_CHECK(cudaGraphLaunch(run.executable, stream_));
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&scf_graph_, run_, 0));
+    ATV_CUDA_CHECK(cudaGraphLaunch(scf_graph_, stream_));
 #else
     throw std::runtime_error("Gamma FD graph requires CUDA 12.4");
 #endif
