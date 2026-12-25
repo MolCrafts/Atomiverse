@@ -1,9 +1,12 @@
 #pragma once
 
 #include "../../core/bias/geometry.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
+#include "atomiverse/cuda/frame/frame.cuh"
 #include <algorithm>
+#include <cfloat>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -32,6 +35,39 @@ struct WilsonLayout {
     std::vector<int> atoms, offsets, incidence;
     std::vector<WilsonRow> rows;
     size_t workspace = 0;
+
+    // Setup only. The transfer layer has resolved noncontiguous tags and
+    // restored the ordered legs around the owner. Never sort a torsion.
+    static std::vector<WilsonRow> topology(const Frame& frame) {
+        std::vector<WilsonRow> result;
+        auto append = [&](int count,
+                          std::initializer_list<const int*> columns) {
+            if (!count)
+                return;
+            const auto first = result.size();
+            result.resize(first + count);
+            std::vector<int> indices(count);
+            int leg = 0;
+            for (const int* column : columns) {
+                ATV_CUDA_CHECK(cudaMemcpy(indices.data(), column,
+                                          count * sizeof(int),
+                                          cudaMemcpyDeviceToHost));
+                for (int i = 0; i < count; ++i) {
+                    auto& row = result[first + i];
+                    row.count = columns.size();
+                    row.atom[leg] = indices[i];
+                }
+                ++leg;
+            }
+        };
+        const auto& b = frame.bonds;
+        const auto& a = frame.angles;
+        const auto& d = frame.dihedrals;
+        append(frame.n_bonds(), {b.atomi, b.atomj});
+        append(frame.n_angles(), {a.atomi, a.atomj, a.atomk});
+        append(frame.n_dihedrals(), {d.atomi, d.atomj, d.atomk, d.atoml});
+        return result;
+    }
 
     WilsonLayout(int n, std::span<const WilsonRow> ordered,
                  std::span<const int> fixed) {
@@ -337,6 +373,53 @@ struct WilsonStep {
             return __syncthreads_and(valid);
         }
         return false;
+    }
+};
+
+// Local backtracking state for the whole system. The caller supplies
+// reductions across all fragments. No fragment accepts a step on its own.
+struct WilsonSearch {
+    double energy, step;
+    int attempt = 0;
+    bool accepted = false;
+
+    __device__ bool active() const {
+        return !accepted && attempt < 24 && step > 0;
+    }
+
+    __device__ void retry() {
+        if (active()) {
+            ++attempt;
+            step *= 0.5;
+        }
+    }
+
+    // Check the actual Cartesian motion before requesting physical forces.
+    __device__ bool needs_force(bool transformed, double slope,
+                                double displacement) {
+        if (!active())
+            return false;
+        if (transformed && slope == 0 && displacement == 0) {
+            step = 0;
+            return false;
+        }
+        if (transformed && isfinite(slope) && slope < 0)
+            return true;
+        retry();
+        return false;
+    }
+
+    __device__ void judge(double trial, double slope, double endpoint) {
+        if (!active())
+            return;
+        double noise = 8 * DBL_EPSILON * fmax(1., fabs(energy));
+        double change = trial - energy;
+        if (isfinite(trial)
+            && (change <= 1e-4 * slope
+                || (-slope <= noise && fabs(change) <= noise && endpoint <= 0)))
+            accepted = true;
+        else
+            retry();
     }
 };
 

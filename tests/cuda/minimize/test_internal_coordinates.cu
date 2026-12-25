@@ -1,4 +1,7 @@
 #include "../../../src/cuda/minimize/internal_coordinates.cuh"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <gtest/gtest.h>
 
@@ -161,6 +164,12 @@ __global__ void displace(WilsonStorage storage, const Fragment* fragments,
     box.inv_l[0] = 0.1;
     double peak = 0;
     bool valid = s.direction(box, peak);
+    // Save conjugate forces before the correction loop reuses rhs.
+    if (s.matrix.m == 2 && !threadIdx.x) {
+        s.correction[2] = s.rhs[0];
+        s.correction[3] = s.rhs[1];
+    }
+    __syncthreads();
     if (valid)
         valid = s.transform(box, 0.1, cap);
     if (!threadIdx.x) {
@@ -178,9 +187,9 @@ TEST(WilsonStep, DirectionSplitsDuplicateRowsAndRetainsIsolatedDescent) {
     EXPECT_EQ(double(data.cartesian[24]), 1);
     EXPECT_EQ(double(data.cartesian[25]), 2);
     EXPECT_EQ(double(data.cartesian[18]), 9.5);
-    EXPECT_NEAR(double(data.cartesian[21]), 0.3, 1e-13);
-    EXPECT_NEAR(double(data.primitive[6]), 1, 1e-13);
-    EXPECT_NEAR(double(data.primitive[7]), 1, 1e-13);
+    EXPECT_NEAR(double(data.cartesian[21]), 0.4, 1e-13);
+    EXPECT_NEAR(double(data.cartesian[26]), 1, 1e-13);
+    EXPECT_NEAR(double(data.cartesian[27]), 1, 1e-13);
     EXPECT_EQ(double(data.cartesian[42]), 1);
     EXPECT_NEAR(double(data.cartesian[39]), -0.1, 1e-13);
 }
@@ -193,5 +202,90 @@ TEST(WilsonStep, TransformRejectsOversizedDisplacement) {
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_EQ(double(data.cartesian[25]), 2);
     EXPECT_EQ(double(data.cartesian[24]), 0);
+}
+
+TEST(WilsonLayout, TopologyReadsOrderedLegsAfterTagResolution) {
+    using namespace ATV;
+    cpu::Frame host(4);
+    host.box = cpu::Box::cubic(10);
+    TagInt tags[] = {17, 3, 9, 42};
+    for (int i = 0; i < 4; ++i) {
+        host.span(kAtom_tag)[i] = tags[i];
+        host.span(kAtom_type)[i] = 0;
+        host.span(kAtom_mass)[i] = 12;
+    }
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, 4);
+    host.add_bond(17, 3, 0);
+    host.add_angle(17, 3, 9, 0);
+    host.add_dihedral(17, 3, 9, 42, 0);
+    host.build_special_list();
+    auto frame = cpu::to_cuda(host);
+    auto rows = WilsonLayout::topology(frame);
+    ATV::cuda::destroy(frame);
+    ASSERT_EQ(rows.size(), 3);
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(rows[i].count, i + 2);
+        for (int j = 0; j < i + 2; ++j)
+            EXPECT_EQ(rows[i].atom[j], j);
+    }
+}
+
+__global__ void tangent(WilsonStorage storage, Fragment f) {
+    auto s = storage.view(f);
+    if (!threadIdx.x) {
+        s.origin[3] = 1;
+        s.g[4] = 1;
+    }
+    __syncthreads();
+    double peak;
+    bool valid = s.direction(Box{}, peak) && s.transform(Box{}, 0.1, 0.2);
+    if (!threadIdx.x) {
+        s.g[0] = valid;
+        s.g[1] = s.matrix.iterations;
+    }
+}
+
+TEST(WilsonStep, TransformCorrectsTangentMotionBackToUnitSphere) {
+    Data data(2, {{2, {0, 1}}}, {1, 0});
+    tangent<<<1, WilsonBlock::threads>>>(data.storage(),
+                                         data.layout.fragments[0]);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(double(data.cartesian[6]), 1);
+    EXPECT_GT(double(data.cartesian[7]), 0);
+    EXPECT_NEAR(double(data.cartesian[21]), 1 / sqrt(1.01), 1e-13);
+    EXPECT_NEAR(double(data.cartesian[22]), -0.1 / sqrt(1.01), 1e-13);
+}
+
+__global__ void search_cases(int* results) {
+    WilsonSearch s{1, 1};
+    results[0] = !s.needs_force(false, -1, 1) && !s.needs_force(true, 1, 1)
+                 && s.step == 0.25;
+    results[1] = s.needs_force(true, -1, 1);
+    s.judge(0.99, -1, 1);
+    s.retry();
+    s.judge(2, -1, 1);
+    results[2] = s.accepted && !s.active() && s.step == 0.25 && s.attempt == 2;
+    WilsonSearch tiny{1, 1};
+    tiny.judge(1, -1e-16, 1e-16);
+    results[3] = !tiny.accepted && tiny.attempt == 1;
+    tiny.judge(1, -1e-16, -1e-16);
+    results[4] = tiny.accepted;
+    WilsonSearch exhausted{1, 1};
+    for (int i = 0; i < 25; ++i)
+        exhausted.judge(2, -1, 1);
+    results[5] =
+        exhausted.attempt == 24 && !exhausted.active() && !exhausted.accepted;
+    WilsonSearch stalled{1, 1};
+    results[6] = !stalled.needs_force(true, 0, 0) && !stalled.active()
+                 && stalled.attempt == 0;
+}
+
+TEST(WilsonSearch, JudgePreservesFirstAcceptanceAndEnforcesTrialLimit) {
+    thrust::device_vector<int> results(7);
+    search_cases<<<1, 1>>>(results.data().get());
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for (int i = 0; i < 7; ++i)
+        EXPECT_EQ(int(results[i]), 1) << i;
 }
 } // namespace

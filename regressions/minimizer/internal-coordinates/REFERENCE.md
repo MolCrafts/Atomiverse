@@ -93,3 +93,24 @@ Connected fragments have independent solves, with one global energy
 test. Each matrix product uses primitive blocks or reverse incidence.
 Storage and work per Krylov iteration are linear in atom and primitive
 counts, including for duplicate rows.
+
+## Fragment solver checks
+
+The device solver assigns a cooperative block to each connected component.
+Setup reads ordered local legs after tag resolution and stores the reverse
+incidence of each mobile site. A block gathers each component of Bᵀh in
+row order. It uses a maximum followed by a sum of scaled squares for each
+Krylov norm, and keeps the LSQR and nonlinear correction loops inside the
+block. Five vectors of length max(3N,M) suffice for the Krylov workspace
+on a fragment of N sites and M rows. Each product takes O(N + M) work.
+An isolated site has M = 0 and retains its Cartesian direction.
+
+For a fixed first site and two identical unit distance rows, a mobile
+radial gradient of 2 gives h = (1,1) and a radial direction of 1. Across
+a periodic boundary at length 10, take x = (9.5,0.5). A step of 0.1
+therefore gives (9.5,0.4). For a single unit bond from the origin to
+(1,0,0), a tangential gradient (0,1,0) leaves the target length unchanged.
+The minimum-norm radial correction takes the trial to
+(1,−0.1,0)/√1.01. These checks isolate the transform from the energy test.
+Only the global slope and energy enter the backtracking decision. Its
+first acceptance fixes the step for all subsequent scheduled trials.
