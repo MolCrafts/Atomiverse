@@ -263,12 +263,12 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginImage) {
 namespace {
 enum class TrialCase { Exhaust, BadOrigin, BadTrial, Fault, AcceptSecond };
 
-__global__ void simulate_trial(const int* enabled, cuda::SystemScalars* scalars,
+__global__ void simulate_trial(const int* enabled, SystemScalars* scalars,
                                cuda::fixed_t* force, cuda::ForceFault* fault,
                                TrialCase kind, int index) {
     if (!*enabled)
         return;
-    *force = 17 + index;
+    cuda::encode_force(17.0 + index, *force);
     scalars->stress[0] = 12 + index;
     scalars->energy =
         kind == TrialCase::BadTrial
@@ -309,7 +309,7 @@ TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin) {
         };
         opt.launch(dev.at(minimizer::Phase::line_search));
         EXPECT_FALSE(dev.context.exec.trial_evaluation);
-        cuda::SystemScalars scalars{};
+        SystemScalars scalars{};
         cuda::fixed_t word{};
         cuda::pos_t x{};
         ImageInt image{};
@@ -326,7 +326,9 @@ TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin) {
         if (kind == TrialCase::AcceptSecond) {
             EXPECT_EQ(state.failure, 0);
             EXPECT_EQ(state.enabled, 1);
-            EXPECT_EQ(word, 18);
+            cuda::fixed_t accepted{};
+            ASSERT_TRUE(cuda::encode_force(18., accepted));
+            EXPECT_EQ(word, accepted);
             EXPECT_EQ(scalars.energy, -1);
             EXPECT_EQ(scalars.stress[0], 13);
             EXPECT_NEAR(x + 10. * image, 1280., kImageTol);
