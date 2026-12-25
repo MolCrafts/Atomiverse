@@ -63,6 +63,7 @@ TEST(IsotropicCellRelax, LaunchRejectsNonfiniteForceBeforeUpdatingState) {
     metrics.max_force = 123;
     context.loop.metrics = &metrics;
     cpu::minimizer::IsotropicCellRelax cell;
+    atv_test::minimize::expect_nonfinite_force_rejected(cell);
     cell.build({context, frame});
     cell.launch(
         {context, frame, slot_of(minimizer::Phase::search_direction), 0});
@@ -112,5 +113,15 @@ TEST(IsotropicCellRelax,
 
 TEST(IsotropicCellRelax, BuildRejectsFixedCartesianAtoms) {
     atv_test::minimize::expect_cell_rejects_fixed<
+        cpu::minimizer::IsotropicCellRelax>();
+}
+
+TEST(IsotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
+    atv_test::minimize::expect_invalid_cell_state_rejected<
+        cpu::minimizer::IsotropicCellRelax>();
+}
+
+TEST(IsotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
+    atv_test::minimize::expect_cell_energy_change<
         cpu::minimizer::IsotropicCellRelax>();
 }

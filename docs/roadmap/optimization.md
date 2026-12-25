@@ -19,7 +19,7 @@ flag. Legend: [Roadmap index](index.md).
 | Cartesian coordinates | ✓ | ✓ | |
 | Fixed Cartesian atoms | ✓ | ◐ | Single-rank `atoms.fixed` with fixed-cell CG and L-BFGS, plus CPU FIRE and CUDA steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
 | Internal / redundant internals | ○ | ○ | |
-| Variable-cell (iso / aniso) | ✓ | ○ | + joint atom+cell; cell geometry must be supported by the evaluator |
+| Variable-cell (iso / aniso / joint atom+cell) | ✓ | ○ | Periodic harmonic and LJ checks against OpenMM Reference and analytic strain derivatives in `regressions/minimizer/cell-relax/`. The evaluator must support the cell geometry. |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |
 | Constrained opt | ○ | ○ | |
 

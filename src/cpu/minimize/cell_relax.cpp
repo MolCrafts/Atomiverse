@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/cell_relax.cpp
 #include "atomiverse/cpu/minimize/cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/cell_state.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
@@ -48,15 +49,15 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx) {
     // 1 eV/Å³ in the run's style unless the caller chose a modulus.
     const double bulk = units::resolve_style_default(
         bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
+    require_finite_forces(ctx);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     // Reject bad input collectively before changing the cell or any private
     // history. In particular, min/max must never hide a NaN pressure as a cap.
-    double invalid = !std::isfinite(P_target) || !(alpha0 > 0.0)
-                     || !std::isfinite(alpha0)
-                     || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0)
-                     || !std::isfinite(bulk) || !(f.box.volume() > 0.0)
-                     || !std::isfinite(f.box.volume());
+    double invalid =
+        !std::isfinite(P_target) || !(alpha0 > 0.0) || !std::isfinite(alpha0)
+        || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0)
+        || !std::isfinite(bulk) || internal::invalid_cell_state(ctx);
     for (double stress : f.meta.get(kStress))
         if (!std::isfinite(stress))
             invalid = 1;
@@ -74,7 +75,6 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx) {
             "IsotropicCellRelax: invalid parameters, volume, or pressure");
 
     if (ctx.at(ATV::minimizer::Phase::search_direction)) {
-        // Stress from the previous force phase (0 on first iter).
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
         // Positive pressure (compressed) → expand: s > 1 when P > P_target.
@@ -122,7 +122,6 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx) {
     }
 
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
-        require_finite_forces(ctx);
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
         const double energy = f.meta.get(kEnergy);

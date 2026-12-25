@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/joint_cell_relax.cpp
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/cell_state.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
@@ -57,8 +58,8 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx) {
                      || !std::isfinite(atom_step) || !(alpha0 >= 0.0)
                      || !std::isfinite(alpha0)
                      || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0)
-                     || !std::isfinite(bulk) || !(f.box.volume() > 0.0)
-                     || !std::isfinite(f.box.volume());
+                     || !std::isfinite(bulk)
+                     || internal::invalid_cell_state(ctx);
     for (double stress : f.meta.get(kStress))
         if (!std::isfinite(stress))
             invalid = 1;

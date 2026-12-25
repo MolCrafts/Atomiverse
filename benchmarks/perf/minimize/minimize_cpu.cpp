@@ -40,8 +40,11 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
+#include "atomiverse/cpu/minimize/cell_relax.h"
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/fire.h"
+#include "atomiverse/cpu/minimize/joint_cell_relax.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -407,6 +410,68 @@ ATV_PERF_CASE(s, {"minimize.cpu",
                        "(positive definite verified); |F| < 1e-8 bounds "
                        "f - f_min far below 1e-10");
     }
+}
+
+// Same perturbed FCC liquid density as minimize.cpu. Count every force
+// evaluation, including setup, and report time per complete run so early
+// termination cannot be mistaken for a faster iteration.
+ATV_PERF_CASE(s,
+              {"minimize.cell-cpu",
+               Backend::cpu,
+               Scope::warm_e2e,
+               "Variable-cell relaxation of periodic LJ at reduced density 0.8",
+               {"iso", "aniso", "joint"},
+               0.03,
+               1e-5}) {
+    log_init(LogConfig{.level = spdlog::level::warn});
+    const int side = s.size(23);
+    const BigInt budget = s.steps(10);
+    if (side * kFccA < 2 * (kLjCutoff + kLjSkin))
+        throw UsageError("cell below twice cutoff + skin");
+    Run run;
+    auto& opt = run.opt;
+    opt.set_units("lj");
+    if (s.threads() > 0)
+        opt.set_threads(s.threads());
+    constexpr double gain = 0.001;
+    if (s.variant() == "aniso") {
+        opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{0, gain});
+        opt.add_criterion(cpu::StressConverged{0, 1e-10});
+    } else {
+        if (s.variant() == "joint") {
+            cpu::minimizer::JointIsotropicRelax joint(0, 0.002);
+            joint.alpha0 = gain;
+            opt.set_optimizer(std::move(joint));
+            opt.add_criterion(cpu::ForceConverged{});
+        } else {
+            opt.set_optimizer(cpu::minimizer::IsotropicCellRelax{0, gain});
+        }
+        opt.add_criterion(cpu::PressureConverged{0, 1e-10});
+    }
+    opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff}.set_energy_shift(false));
+    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin});
+    opt.on(ATV::minimizer::Phase::force).add_ref(run.open, -2000);
+    opt.build();
+    s.warmup([&] {
+        run.frame = lj_frame(side);
+        opt.run(run.frame, budget);
+    });
+    std::vector<cpu::Frame> frames;
+    for (int k = 0; k < s.repeats(); ++k)
+        frames.push_back(lj_frame(side));
+    std::size_t next = 0;
+    BigInt done = 0;
+    s.measure(1, "run", [&] {
+        run.counts = {};
+        done = opt.run(frames[next++], budget);
+    });
+    const auto calls =
+        run.counts.initial + run.counts.trials + run.counts.committed;
+    s.metric("atoms", frames.back().nlocal(), "count");
+    s.metric("completed", done, "count");
+    s.metric("force_evaluations", calls, "count");
+    s.check_invariant("extra_evaluations", calls - done - 1, 0, "count",
+                      "one initial force evaluation plus one per cell update");
 }
 
 } // namespace

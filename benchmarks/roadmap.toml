@@ -570,6 +570,36 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "cell-iso"
+chapter = "optimization.md"
+label = "Isotropic cell relaxation"
+scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, including both cutoff crossings."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CPU Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+
+[[capabilities]]
+id = "cell-aniso"
+chapter = "optimization.md"
+label = "Anisotropic cell relaxation"
+scope = "Independent orthorhombic edge updates, masked stress convergence and nonzero targets in metal and reduced units."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CPU Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+
+[[capabilities]]
+id = "cell-joint"
+chapter = "optimization.md"
+label = "Joint atomic and isotropic cell relaxation"
+scope = "Force-normalized displacement followed by affine scaling, including zero force and atom-only steps."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CPU Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+
+[[capabilities]]
 id = "fd-hessian"
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"

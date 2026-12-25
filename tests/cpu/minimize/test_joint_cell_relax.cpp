@@ -133,3 +133,13 @@ TEST(JointIsotropicRelax, BuildRejectsFixedCartesianAtoms) {
     atv_test::minimize::expect_cell_rejects_fixed<
         cpu::minimizer::JointIsotropicRelax>();
 }
+
+TEST(JointIsotropicRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
+    atv_test::minimize::expect_invalid_cell_state_rejected<
+        cpu::minimizer::JointIsotropicRelax>();
+}
+
+TEST(JointIsotropicRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
+    atv_test::minimize::expect_cell_energy_change<
+        cpu::minimizer::JointIsotropicRelax>();
+}
