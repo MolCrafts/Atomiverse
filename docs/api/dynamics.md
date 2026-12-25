@@ -83,6 +83,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::PairWCA
 
+::: ATV::cuda::PairDpd
+
 ::: ATV::cuda::PairYukawa
 
 ::: ATV::cuda::PairBuck

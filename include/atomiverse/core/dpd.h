@@ -4,6 +4,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
+#include <vector>
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/unit_constants.h"
@@ -15,6 +17,30 @@
 #endif
 
 namespace ATV::potentials::internal {
+
+inline void validate_dpd(double a, double gamma, double temperature,
+                         double cutoff, double dt) {
+    if (!std::isfinite(a) || !std::isfinite(cutoff) || !std::isfinite(dt)
+        || !std::isfinite(temperature) || !std::isfinite(gamma)
+        || !(cutoff > 0.0) || !(dt > 0.0) || !(temperature > 0.0)
+        || !(gamma >= 0.0))
+        throw std::invalid_argument("PairDpd: invalid parameters");
+}
+
+inline void
+validate_dpd_matrix(const std::vector<std::vector<double>>& matrix) {
+    if (matrix.empty())
+        throw std::invalid_argument("PairDpd: empty a_matrix");
+    const std::size_t n = matrix.size();
+    for (const auto& row : matrix)
+        if (row.size() != n)
+            throw std::invalid_argument("PairDpd: a_matrix must be square");
+    for (std::size_t i = 0; i < n; ++i)
+        for (std::size_t j = 0; j < n; ++j)
+            if (!std::isfinite(matrix[i][j]) || matrix[i][j] != matrix[j][i])
+                throw std::invalid_argument(
+                    "PairDpd: a_matrix must be finite and symmetric");
+}
 
 /// Signed tag order is independent of the row order and the pair owner.
 /// Arithmetic wraps modulo 2^64, including the setup draw at step −1.

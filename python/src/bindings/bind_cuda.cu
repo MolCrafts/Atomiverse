@@ -69,6 +69,7 @@
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_dpd.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
@@ -155,6 +156,13 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
                               cuda::PairMorse>(cls, install);
     python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(cls, install);
+    cls.def(
+        "set_evaluator",
+        [install](Handle& self, const cpu::task::PairDpdParams& p) {
+            install(self, cuda::PairDpd{p.a, p.gamma, p.temperature, p.cutoff,
+                                        p.dt, p.seed});
+        },
+        nb::arg("comp"));
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {

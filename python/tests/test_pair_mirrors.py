@@ -22,6 +22,7 @@ from atomiverse.potentials.pair import (
     Buck,
     CoulCut,
     CoulSoft,
+    Dpd,
     LJCut,
     LJSoft,
     LJTypeCoeff,
@@ -117,6 +118,7 @@ def test_coulomb_constant_and_special_weights() -> None:
     ("terms", "expected"),
     [
         ((WCA(1, 1),), 1.0),
+        ((Dpd(25, 0, 1, 2.5, 0.005),), 11.25),
         ((Yukawa(2, 0.8, 3),), 2 * (math.exp(-0.8) - math.exp(-2.4) / 3)),
         ((Buck(100, 0.25, 1, 3),), 100 * (math.exp(-4) - math.exp(-12)) - 1 + 3**-6),
         (

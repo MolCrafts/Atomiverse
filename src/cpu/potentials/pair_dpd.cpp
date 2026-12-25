@@ -17,11 +17,7 @@ PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff,
                  double dt, std::uint64_t seed)
     : Pair(cutoff), a_default_(a), multi_(false), gamma_(gamma),
       temperature_(temperature), dt_(dt), seed_(seed) {
-    if (!std::isfinite(a) || !std::isfinite(cutoff) || !std::isfinite(dt)
-        || !std::isfinite(temperature) || !std::isfinite(gamma)
-        || !(cutoff > 0.0) || !(dt > 0.0) || !(temperature > 0.0)
-        || !(gamma >= 0.0))
-        throw std::invalid_argument("PairDpd: invalid parameters");
+    potentials::internal::validate_dpd(a, gamma, temperature, cutoff, dt);
     cutoff_sq_ = cutoff * cutoff;
 }
 
@@ -30,22 +26,8 @@ PairDpd::PairDpd(std::vector<std::vector<double>> a_matrix, double gamma,
                  std::uint64_t seed)
     : Pair(cutoff), a_mat_(std::move(a_matrix)), multi_(true), gamma_(gamma),
       temperature_(temperature), dt_(dt), seed_(seed) {
-    if (!std::isfinite(cutoff) || !std::isfinite(dt)
-        || !std::isfinite(temperature) || !std::isfinite(gamma)
-        || !(cutoff > 0.0) || !(dt > 0.0) || !(temperature > 0.0)
-        || !(gamma >= 0.0))
-        throw std::invalid_argument("PairDpd: invalid parameters");
-    if (a_mat_.empty())
-        throw std::invalid_argument("PairDpd: empty a_matrix");
-    const std::size_t n = a_mat_.size();
-    for (const auto& row : a_mat_)
-        if (row.size() != n)
-            throw std::invalid_argument("PairDpd: a_matrix must be square");
-    for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t j = 0; j < n; ++j)
-            if (!std::isfinite(a_mat_[i][j]) || a_mat_[i][j] != a_mat_[j][i])
-                throw std::invalid_argument(
-                    "PairDpd: a_matrix must be finite and symmetric");
+    potentials::internal::validate_dpd(0, gamma, temperature, cutoff, dt);
+    potentials::internal::validate_dpd_matrix(a_mat_);
     cutoff_sq_ = cutoff * cutoff;
 }
 

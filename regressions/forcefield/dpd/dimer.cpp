@@ -2,11 +2,23 @@
 #include <cstdio>
 #include <string_view>
 
+#ifdef DPD_CUDA
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_dpd.cuh"
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
+namespace backend = ATV::cpu;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
 
 using namespace ATV;
 
@@ -28,21 +40,22 @@ void sample(const char* key, double x, double end, double gamma,
         f.span(kAtom_vy)[i] = moving && !j ? -0.125 : 0;
         f.span(kAtom_vz)[i] = moving && !j ? 0.5 : 0;
     }
-    const auto install = [&](auto& driver, double dt) {
+    const std::vector<std::vector<double>> matrix{{25, 17}, {17, 25}};
+    const auto install = [&](auto& driver, auto& pair) {
         driver.set_units("lj");
         driver.enable_profiling(ProfileLevel::off);
-        driver.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
-        if (typed)
-            driver.set_evaluator(
-                cpu::PairDpd{{{25, 17}, {17, 25}}, gamma, 1, 2.5, dt, 37291});
-        else
-            driver.set_evaluator(cpu::PairDpd{25, gamma, 1, 2.5, dt, 37291});
+        driver.set_neighbor(List{2.5, 0.3});
+        driver.set_evaluator_ref(pair);
     };
-    cpu::Evaluate eval;
-    install(eval, 0.005);
+    backend::PairDpd pair =
+        typed ? backend::PairDpd(matrix, gamma, 1, 2.5, 0.005, 37291)
+              : backend::PairDpd(25, gamma, 1, 2.5, 0.005, 37291);
+    backend::Evaluate eval;
+    install(eval, pair);
     eval.build();
     for (int step = 0; step < draws; ++step) {
-        eval.run(f, step);
+        pair.set_step(step);
+        eval.run(f);
         std::printf("{\"%s\":[%.17g", key, f.meta.get(kEnergy));
         for (int tag : {1, 2}) {
             const int i = f.span(kAtom_tag)[0] == tag ? 0 : 1;
@@ -57,9 +70,12 @@ void sample(const char* key, double x, double end, double gamma,
         return;
     for (double dt : {0.005, 0.02}) {
         auto trajectory = f;
-        cpu::md::MD md;
-        install(md, dt);
-        md.set_integrator(cpu::md::VelocityVerlet{0.005});
+        backend::PairDpd thermostat =
+            typed ? backend::PairDpd(matrix, gamma, 1, 2.5, dt, 37291)
+                  : backend::PairDpd(25, gamma, 1, 2.5, dt, 37291);
+        backend::md::MD md;
+        install(md, thermostat);
+        md.set_integrator(backend::md::VelocityVerlet{0.005});
         md.build();
         md.run(trajectory, 8);
         std::printf("{\"%s-md-%g\":[%.17g", key, dt,

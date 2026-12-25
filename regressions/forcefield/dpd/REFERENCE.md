@@ -85,3 +85,15 @@ is the external reference for the temperature comparison.
 1.00450921067573 1.0018456322916491 0.999802712488661 0.9944223073584877
 1.010192247994179 1.0018544951990642 1.0062628252228312 0.9995451463099447
 ```
+
+For the single-GPU client compile the same source as CUDA C++20 with
+`DPD_CUDA` defined. The packed neighbor tiles exchange stable tags and
+types plus current velocities by warp shuffle. Both differences in the
+projection are reversed together, preserving their dot product. Each
+accepted pair updates both forces once. The six virial partials use only
+the conservative factor. Work scales with the packed neighbor tiles
+(32 × 32 candidates each), with one dense K² table for K types.
+The setup draw uses the supplied step minus one. Graph replay reads
+the device step for each subsequent draw. Compare MD rows by component
+as well as the single-point rows, including the identical-seed thermal
+force across Atomiverse backends.

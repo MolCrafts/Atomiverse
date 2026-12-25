@@ -199,6 +199,13 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
             bz = cz[sj];
             pb = params[sj];
         }
+        const auto site = [&](Param id, int row) {
+            if constexpr (requires { term.live(id, row); })
+                return term.live(id, row);
+            else
+                return id;
+        };
+        const auto a = site(pa, ai), b = site(pb, bj);
         const unsigned mask = masks[slot];
         force_t fi[3] = {}, fj[3] = {};
         if (warp::any(mask != 0)) {
@@ -218,7 +225,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 force_t dx = warp::shuffle_converged(bx, jlane) - ax;
                 force_t dy = warp::shuffle_converged(by, jlane) - ay;
                 force_t dz = warp::shuffle_converged(bz, jlane) - az;
-                const Param pj = Term::shfl(pb, jlane);
+                const auto pj = Term::shfl(b, jlane);
                 if constexpr (Ortho) {
                     if (!single_copy) {
                         dx -= box.cell[0] * nearbyint(dx * box.inv_l[0]);
@@ -233,7 +240,14 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 if (ai >= 0 && aj >= 0 && ai != aj
                     && (mask & (warp::lane_bit(jlane))) && r2 > 0
                     && r2 < cut2) {
-                    const auto c = term.pair(r2, pa, pj);
+                    const auto c = [&] {
+                        if constexpr (requires {
+                                          term.pair(r2, a, pj, dx, dy, dz);
+                                      })
+                            return term.pair(r2, a, pj, dx, dy, dz);
+                        else
+                            return term.pair(r2, a, pj);
+                    }();
                     const force_t fr = c.fpair;
                     contribution[0] = fr * dx;
                     contribution[1] = fr * dy;
@@ -249,12 +263,15 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                         if constexpr (soft_term<Term>)
                             derivative += w * acc_t(c.derivative);
                         if constexpr (Virial) {
-                            v[0] += w * acc_t(fr * dx * dx);
-                            v[1] += w * acc_t(fr * dy * dy);
-                            v[2] += w * acc_t(fr * dz * dz);
-                            v[3] += w * acc_t(fr * dx * dy);
-                            v[4] += w * acc_t(fr * dx * dz);
-                            v[5] += w * acc_t(fr * dy * dz);
+                            force_t fv = fr;
+                            if constexpr (requires { c.fvirial; })
+                                fv = c.fvirial;
+                            v[0] += w * acc_t(fv * dx * dx);
+                            v[1] += w * acc_t(fv * dy * dy);
+                            v[2] += w * acc_t(fv * dz * dz);
+                            v[3] += w * acc_t(fv * dx * dy);
+                            v[4] += w * acc_t(fv * dx * dz);
+                            v[5] += w * acc_t(fv * dy * dz);
                         }
                     }
                 }
@@ -504,7 +521,8 @@ class ClusterTileEngine {
     /// @param ctx Launch context (the list of build() is the published one).
     /// @param cut2 Outer squared cutoff of the term [Å²].
     template <bool Energy, bool Virial>
-    void tiles(const LaunchContext& ctx, force_t cut2) const {
+    void tiles(const LaunchContext& ctx, force_t cut2,
+               const Term* live = nullptr) const {
         const PairList* p = ctx.runtime.md.pair_list;
         if (p != list_ || p->hooks != hooks_)
             throw std::runtime_error("cuda pair tile engine: neighbor list "
@@ -521,10 +539,10 @@ class ClusterTileEngine {
             constexpr bool O = decltype(ortho)::value;
             cluster_tile<Term, O, Energy, Virial>
                 <<<tile_grid_, kTileBlock, 0, stream>>>(
-                    term_, p->cl_x, p->cl_y, p->cl_z, params_, p->cl_orig_index,
-                    packed_.ci, packed_.j, packed_.masks, tile_count_(),
-                    ctx.runtime.host_box, p->cl_image, cut2, n_owned,
-                    f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
+                    live ? *live : term_, p->cl_x, p->cl_y, p->cl_z, params_,
+                    p->cl_orig_index, packed_.ci, packed_.j, packed_.masks,
+                    tile_count_(), ctx.runtime.host_box, p->cl_image, cut2,
+                    n_owned, f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
                     f.force_fault, partial_, partial_capacity_);
         };
         if (ctx.runtime.host_box.ortho)
@@ -600,9 +618,10 @@ class ClusterTileEngine {
     }
 
     /// @brief Enqueue an uncorrected pair pass with the requested tallies.
-    void compute(const LaunchContext& ctx, force_t cut2) const {
+    void compute(const LaunchContext& ctx, force_t cut2,
+                 const Term* live = nullptr) const {
         auto run = [&]<bool E, bool V>() {
-            tiles<E, V>(ctx, cut2);
+            tiles<E, V>(ctx, cut2, live);
             auto* scalars = ctx.frame.scalars;
             reduce<E, V>(ctx, energy_term(scalars, EnergyKind::Pair, E),
                          V ? &scalars->stress[0] : nullptr);
