@@ -1,0 +1,197 @@
+#include "../../../src/cuda/minimize/internal_coordinates.cuh"
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <gtest/gtest.h>
+
+namespace {
+using namespace ATV::cuda::minimizer::internal;
+using ATV::cuda::Box;
+
+struct Data {
+    WilsonLayout layout;
+    thrust::device_vector<WilsonRow> rows;
+    thrust::device_vector<int> offsets, incidence;
+    thrust::device_vector<double> jacobian, scratch, cartesian, primitive;
+
+    Data(int atoms, std::vector<WilsonRow> input, std::vector<int> fixed = {})
+        : layout(atoms, input, fixed), rows(layout.rows),
+          offsets(layout.offsets), incidence(layout.incidence),
+          jacobian(12 * input.size()), scratch(layout.workspace),
+          cartesian(15 * atoms), primitive(4 * input.size()) {}
+    WilsonStorage storage() {
+        return {rows.data().get(),      offsets.data().get(),
+                incidence.data().get(), jacobian.data().get(),
+                scratch.data().get(),   cartesian.data().get(),
+                primitive.data().get()};
+    }
+};
+
+TEST(WilsonLayout, ConstructorPreservesOrderAndRejectsInvalidIndices) {
+    WilsonLayout layout(
+        5, std::vector<WilsonRow>{{2, {2, 0}}, {2, {1, 3}}, {2, {0, 2}}}, {});
+    EXPECT_EQ(layout.atoms, (std::vector<int>{0, 2, 1, 3, 4}));
+    EXPECT_EQ(layout.incidence, (std::vector<int>{1, 4, 0, 5, 0, 1}));
+    EXPECT_THROW(Data(2, {{2, {0, 2}}}), std::invalid_argument);
+    EXPECT_THROW(Data(2, {{1, {0}}}), std::invalid_argument);
+    EXPECT_THROW(Data(2, {}, {1}), std::invalid_argument);
+}
+
+__global__ void measure(WilsonStorage storage, Fragment f, bool singular) {
+    auto s = storage.view(f);
+    if (threadIdx.x == 0) {
+        double chain[] = {0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
+        for (int i = 0; i < 12; ++i)
+            s.origin[i] = singular ? (i % 3 == 0 ? i / 3 : 0) : chain[i];
+    }
+    __syncthreads();
+    bool ok = s.matrix.update(Box{}, s.origin, s.q);
+    if (threadIdx.x == 0) {
+        s.x[0] = ok;
+        s.x[1] = s.matrix.rows[5].residual(6.4);
+        s.x[2] = s.matrix.rows[3].residual(6.4);
+    }
+}
+
+Data chain() {
+    return Data(4, {{2, {0, 1}},
+                    {2, {1, 2}},
+                    {2, {2, 3}},
+                    {3, {0, 1, 2}},
+                    {3, {1, 2, 3}},
+                    {4, {0, 1, 2, 3}},
+                    {2, {0, 2}}});
+}
+
+TEST(WilsonBlock, UpdateRejectsCollinearLegs) {
+    auto data = chain();
+    measure<<<1, WilsonBlock::threads>>>(data.storage(),
+                                         data.layout.fragments[0], true);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(double(data.cartesian[36]), 0);
+}
+
+TEST(WilsonRow, ResidualWrapsOnlyTorsions) {
+    auto data = chain();
+    measure<<<1, WilsonBlock::threads>>>(data.storage(),
+                                         data.layout.fragments[0], false);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_NEAR(double(data.cartesian[37]), 6.4 - 2 * acos(-1.), 1e-14);
+    EXPECT_EQ(double(data.cartesian[38]), 6.4);
+}
+
+__global__ void project(WilsonStorage storage, Fragment f, bool solve) {
+    auto s = storage.view(f);
+    auto& b = s.matrix;
+    if (!b.update(Box{}, s.origin, s.q))
+        return;
+    if (solve) {
+        if (!b.solve(false, s.rhs, s.dx))
+            return;
+        b.apply(false, s.dx, s.dq);
+    } else {
+        b.apply(false, s.g, s.dq);
+        b.apply(true, s.rhs, s.dx);
+    }
+    if (!threadIdx.x)
+        s.x[0] = 1;
+}
+
+class WilsonBlockTest : public ::testing::Test {
+  protected:
+    Data data = chain();
+    std::vector<double> rhs = {2, 1, 4, 6, 3, 8, -4},
+                        v = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    void run(bool solve) {
+        measure<<<1, WilsonBlock::threads>>>(data.storage(),
+                                             data.layout.fragments[0], false);
+        thrust::copy(v.begin(), v.end(), data.cartesian.begin() + 12);
+        thrust::copy(rhs.begin(), rhs.end(), data.primitive.begin() + 21);
+        data.cartesian[36] = 0;
+        project<<<1, WilsonBlock::threads>>>(data.storage(),
+                                             data.layout.fragments[0], solve);
+        ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+        ASSERT_EQ(double(data.cartesian[36]), 1);
+    }
+};
+
+TEST_F(WilsonBlockTest, ApplySatisfiesAdjointAndCosineLaw) {
+    run(false);
+    double a = 0, b = 0;
+    for (int i = 0; i < 12; ++i)
+        a += v[i] * double(data.cartesian[24 + i]);
+    for (int i = 0; i < 7; ++i)
+        b += rhs[i] * double(data.primitive[7 + i]);
+    EXPECT_NEAR(a, b, 1e-12);
+    EXPECT_NEAR(double(data.primitive[13]),
+                (double(data.primitive[7]) + double(data.primitive[8])
+                 + double(data.primitive[10]))
+                    / sqrt(2.),
+                1e-13);
+}
+
+TEST_F(WilsonBlockTest, SolveProjectsOntoRankSixSubspace) {
+    run(true);
+    // Project off the sole left-null vector from the cosine law.
+    double normal[] = {1, 1, 0, 1, 0, 0, -sqrt(2.)};
+    double coefficient = (2 + 1 + 6 + 4 * sqrt(2.)) / 5;
+    for (int i = 0; i < 7; ++i)
+        EXPECT_NEAR(double(data.primitive[7 + i]),
+                    rhs[i] - coefficient * normal[i], 1e-11);
+    for (int d = 0; d < 3; ++d) {
+        double translation = 0;
+        for (int i = 0; i < 4; ++i)
+            translation += double(data.cartesian[24 + 3 * i + d]);
+        EXPECT_NEAR(translation, 0, 1e-11);
+    }
+}
+
+__global__ void displace(WilsonStorage storage, const Fragment* fragments,
+                         double cap) {
+    auto s = storage.view(fragments[blockIdx.x]);
+    if (!threadIdx.x) {
+        if (s.matrix.m) {
+            s.origin[0] = 9.5;
+            s.origin[3] = 0.5;
+            s.g[3] = 2;
+        } else
+            s.g[0] = 1;
+    }
+    __syncthreads();
+    Box box{};
+    box.cell[0] = 10;
+    box.inv_l[0] = 0.1;
+    double peak = 0;
+    bool valid = s.direction(box, peak);
+    if (valid)
+        valid = s.transform(box, 0.1, cap);
+    if (!threadIdx.x) {
+        s.correction[0] = valid;
+        s.correction[1] = peak;
+    }
+}
+
+TEST(WilsonStep, DirectionSplitsDuplicateRowsAndRetainsIsolatedDescent) {
+    Data data(3, {{2, {0, 2}}, {2, {0, 2}}}, {1, 0, 0});
+    thrust::device_vector<Fragment> fragments = data.layout.fragments;
+    displace<<<2, WilsonBlock::threads>>>(data.storage(),
+                                          fragments.data().get(), 0.3);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(double(data.cartesian[24]), 1);
+    EXPECT_EQ(double(data.cartesian[25]), 2);
+    EXPECT_EQ(double(data.cartesian[18]), 9.5);
+    EXPECT_NEAR(double(data.cartesian[21]), 0.3, 1e-13);
+    EXPECT_NEAR(double(data.primitive[6]), 1, 1e-13);
+    EXPECT_NEAR(double(data.primitive[7]), 1, 1e-13);
+    EXPECT_EQ(double(data.cartesian[42]), 1);
+    EXPECT_NEAR(double(data.cartesian[39]), -0.1, 1e-13);
+}
+
+TEST(WilsonStep, TransformRejectsOversizedDisplacement) {
+    Data data(2, {{2, {0, 1}}}, {1, 0});
+    thrust::device_vector<Fragment> fragments = data.layout.fragments;
+    displace<<<1, WilsonBlock::threads>>>(data.storage(),
+                                          fragments.data().get(), 0.05);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(double(data.cartesian[25]), 2);
+    EXPECT_EQ(double(data.cartesian[24]), 0);
+}
+} // namespace
