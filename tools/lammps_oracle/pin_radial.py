@@ -21,6 +21,10 @@ def run(sim, interaction, end=OBLIQUE, units="lj", origin=4):
     sim.commands_string(
         DIMER.format(units=units, origin=origin, end=end, interaction=interaction)
     )
+    return observables(sim)
+
+
+def observables(sim):
     forces = list(sim.gather_atoms("f", 1, 3))
     pressure = sim.extract_compute("pv", 0, 1)
     scale = sim.get_thermo("vol") / sim.extract_global("nktv2p")

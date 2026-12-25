@@ -18,9 +18,20 @@
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/dynamics/fix_efield.h"
+#endif
+#ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/pme.h"
+#include "atomiverse/cpu/longrange/pppm.h"
+#endif
+#include "atomiverse/cpu/potentials/angle_cosine.h"
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
+#include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
@@ -29,6 +40,7 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
 #endif
@@ -280,6 +292,64 @@ NB_MODULE(_atomiverse, m) {
             self.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
         },
         nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::PairBornParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_pair_born(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::PairLJCutCoulLongParams& p) {
+            self.set_evaluator(
+                ATV::cpu::task::internal::make_pair_lj_cut_coul_long(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::BondHarmonicParams& p) {
+            self.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::AngleHarmonicParams& p) {
+            self.set_evaluator(ATV::cpu::AngleHarmonic{p.K, p.theta0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::AngleCosineParams& p) {
+            self.set_evaluator(ATV::cpu::AngleCosine{p.K});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::DihedralMultiHarmonicParams& p) {
+            self.set_evaluator(ATV::cpu::DihedralMultiHarmonic{p.Cn});
+        },
+        nb::arg("evaluator"));
+#ifdef ATV_HAS_KSPACE
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::KSpacePmeParams& p) {
+            self.set_evaluator(
+                ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::KSpacePppmParams& p) {
+            self.set_evaluator(p.component<ATV::cpu::KSpacePPPM>());
+        },
+        nb::arg("evaluator"));
+#endif
 #ifdef ATV_HAS_NEIGHBOR
     evaluate.def(
         "set_neighbor",
@@ -292,6 +362,12 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::FixEfieldParams& p) {
+            self.set_evaluator(ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
+        },
+        nb::arg("evaluator"));
 #endif
 #ifdef ATV_HAS_MC
     bind_mc(m);
