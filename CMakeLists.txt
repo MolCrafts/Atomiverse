@@ -1322,7 +1322,10 @@ if(ATV_BUILD_CUDA)
     # directory and loads its tool with dlopen.
     target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver
         ${CMAKE_DL_LIBS})
-    set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+    # Resolve the library device code here so client kernels can load without
+    # JIT-compiling the entire engine on a newer GPU.
+    set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON
+        CUDA_RESOLVE_DEVICE_SYMBOLS ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
 elseif(ATV_BUILD_HIP)
     find_package(hip REQUIRED)

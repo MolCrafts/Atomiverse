@@ -31,8 +31,8 @@ label = "Variational selected CI"
 scope = "One closed-shell ground state from canonical RHF, STO-3G hydrogen clusters, no perturbative correction."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Native scf.selected-ci-cpu checks H8 against PySCF. The scientific benchmark requires a Python participant."
+cuda = "pending_migration"
+reason = "Public C++ CPU and CUDA runs cover H2, H6 and H8 against PySCF. The scientific benchmark requires a Python participant."
 
 [[capabilities]]
 id = "post-hf.rmp3.energy"
