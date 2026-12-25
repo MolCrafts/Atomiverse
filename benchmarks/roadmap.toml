@@ -556,5 +556,5 @@ rows = ["sampling.bar.harmonic"]
 cpu_rows = ["sampling.bar.harmonic"]
 cuda_rows = ["sampling.bar.harmonic"]
 cpu = "implemented"
-cuda = "pending_migration"
+cuda = "implemented"
 reason = "The benchmark checks endpoint measurements. BAR estimation belongs to external analysis."
