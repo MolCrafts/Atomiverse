@@ -7,6 +7,8 @@ reduced LJ units with Coulomb constant 1. From the repository root run
 
 ```sh
 python -B tools/lammps_oracle/pin_charmm_weighted_14.py > regressions/forcefield/charmm-weighted-14/lammps.jsonl
+python -B tools/lammps_oracle/pin_charmm_weighted_14.py --only lj > regressions/forcefield/charmm-weighted-14/lj.jsonl
+python -B tools/lammps_oracle/pin_charmm_weighted_14.py --only coul > regressions/forcefield/charmm-weighted-14/coul.jsonl
 ```
 
 The script fills `tools/lammps_oracle/inputs/charmm_weighted_14/in.charmm`
@@ -58,3 +60,63 @@ relative for FP64 backend parity, with 1e-12 absolute at exact zeros.
 For a negative control compare `unit` to `zero` (omission) or `duplicate`
 (double counting). Changing ordinary 1–4 scales to 0.5 in the control
 also breaks the zero-weight comparison for inside-cutoff shell pairs.
+
+## Weighted replay
+
+The CPU tuple loop and CUDA thread per torsion use the same endpoint
+expression. Both recover the bonded image by negating the sum of the
+three minimum-image bonds. A singular angle disables only the angular
+force. Setup resolves the LJ table once, checks reciprocal special shells
+and sums weights by unordered endpoints across evaluators. The CUDA
+topology copies happen during setup. The kernel reads resident tables,
+combines angular and endpoint forces before scattering, and reduces
+the pair energy separately. For T atom types and D torsions the table
+uses O(T²) storage and the additional work per evaluation is O(D).
+The ordinary neighbor and tile lists are unchanged.
+
+Build the standalone clients from the project root with CMake's project
+include hook. Save this as `clients.cmake` outside the source tree.
+
+```cmake
+function(charmm_clients)
+  set(cases "${CMAKE_SOURCE_DIR}/regressions/forcefield/charmm-weighted-14")
+  add_executable(control EXCLUDE_FROM_ALL "${cases}/control.cpp")
+  target_link_libraries(control PRIVATE atomiverse)
+  add_executable(replay EXCLUDE_FROM_ALL "${cases}/replay.cpp")
+  target_link_libraries(replay PRIVATE atomiverse)
+  if(ATV_BUILD_CUDA)
+    set_source_files_properties("${cases}/replay.cpp" PROPERTIES LANGUAGE CUDA)
+    target_compile_definitions(replay PRIVATE CHARMM_CUDA)
+    set_target_properties(replay PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+  endif()
+endfunction()
+cmake_language(DEFER CALL charmm_clients)
+```
+
+With the usual project dependencies available, run in Bash with `work`
+set to the absolute directory containing that file.
+
+```bash
+set -eo pipefail
+case_dir=regressions/forcefield/charmm-weighted-14
+cmake -S . -B "$work/cpu" -DCMAKE_PROJECT_Atomiverse_INCLUDE="$work/clients.cmake" -DATV_BUILD_CUDA=OFF
+cmake --build "$work/cpu" --target replay control
+cmake -S . -B "$work/cuda" -DCMAKE_PROJECT_Atomiverse_INCLUDE="$work/clients.cmake" -DATV_BUILD_CUDA=ON -DATV_CUDA_PREC_MODE=double
+cmake --build "$work/cuda" --target replay
+"$work/cpu/control" | grep '^{"case"'
+for device in cpu cuda; do
+    "$work/$device/replay" | grep '^{"case"' > "$work/$device.jsonl"
+    "$work/$device/replay" mutate | grep '^{"case"' > "$work/mutated.jsonl"
+    if python "$case_dir/compare.py" "$work/mutated.jsonl"; then exit 1; fi
+done
+python "$case_dir/compare.py" "$work/cpu.jsonl" "$work/cuda.jsonl"
+```
+
+For each of Evaluate and MD run zero, require eight numerical cases and
+one rejection in each of the combined, LJ-only and Coulomb-only sets.
+The duplicate must fail specifically because total endpoint weight exceeds
+one. Its LAMMPS output remains the double-counting control. The mutation
+changes the combined unit weight to 0.9 and must fail on total energy.
+The comparator checks total, pair and dihedral energy, 27 tag-ordered
+force components and six extensive virials, using the tolerances above.
+The split case must reproduce unit. Repeated adds angular energy alone.

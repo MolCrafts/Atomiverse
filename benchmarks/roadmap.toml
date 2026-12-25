@@ -31,6 +31,16 @@ cuda = "implemented"
 reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
 
 [[capabilities]]
+id = "forcefield.charmm-weighted-14"
+chapter = "force-fields.md"
+label = "Weighted CHARMM 1–4 interactions"
+scope = "Evaluate and MD with per-type endpoint weights, cutoff-free LJ14 and Coulomb on a complete frame."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/charmm-weighted-14. Native timing cases md.charmm-cpu and md.charmm-cuda."
+
+[[capabilities]]
 id = "forcefield.coulomb.special"
 chapter = "force-fields.md"
 label = "Standalone cut and screened Coulomb special pairs"
