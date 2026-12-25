@@ -44,7 +44,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CUDA C++ passes the molecular pins and the aligned six-water FP64 force comparison. |
+| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
 | DFTB3 | ◐ | ○ | Energy + analytic F + Γ-PBC F are implemented, but present gates are internal snapshots/FD consistency, not an external DFTB3 Hamiltonian match; no k / stress / spin / 3ob / D3 |
 | DFTB3 γ^h (DampXH) | ○ | ○ | ζ = 4 X–H damping; MioSketch DFTB3 runs undamped |
