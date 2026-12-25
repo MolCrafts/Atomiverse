@@ -224,7 +224,7 @@ Map both endpoints through the signed square root in cm⁻¹. For each
 cluster compare projectors in spectral norm within 2ε/(gap−ε).
 Require orthonormality, rigid orthogonality and projected residuals
 within 1e−12 in eV/Å²/amu or dimensionless as appropriate. Compare
-OpenMM energy and force samples and future FP64 backend results (H,
+OpenMM energy and force samples and FP64 backend results (H,
 mass-weighted H, frequencies, energy, forces and applicable virials)
 at 1e−9 relative with 1e−12 absolute floor. Backend projector differences
 must be ≤1e−9 in spectral norm.
@@ -260,3 +260,32 @@ eigen-equation using the analytic internal basis, including the unstable
 spring. The isolated atom has no internal directions. For timing use
 `atv_perf run --case vibration.hessian.cpu --threads 1 --timing components`
 with benchmarks enabled. This uses the same tetrahedron without sample capture.
+
+### Paired replay
+
+Compile the same client a second time as CUDA C++20 with separable
+compilation, using the same library build. Pass the two executables in order
+to `check_fd_hessian.py fd_cpu fd_gpu`. Each sample includes the six virial
+entries after the energy and forces. For these non-wrapping molecules the
+virial is the sum of the outer products of displaced positions and the
+pinned OpenMM forces, in xx, yy, zz, xy, xz, yz order. The checker compares
+each client with the pins and closed forms, then compares the full samples,
+Cartesian and mass-weighted curvature, signed frequencies and spectral
+projectors between clients. As a negative control, replace k/2 with k/4 in
+the CUDA client. The displaced energy and force comparison must fail.
+
+The CUDA driver accepts harmonic bonds with fixed rows. Frame upload
+resolves bond endpoints by tag. For n = 3N, column j first holds F(+h)
+and is then overwritten with (F(−h) − F(+h))/(2h). The last evaluation
+uses the undisplaced coordinates. One thread per triangular entry writes
+the symmetric curvature and its mass-weighted counterpart W. Masses and
+the rigid basis follow the CPU convention in `hessian_diagonalizer.cpp`,
+including the principal axes and the 1e8 and 1e−3 GHz rotor thresholds.
+
+For rigid rank r, factor the n × r rigid block with Householder QR.
+If Q = [Qᵣ U], the trailing block of QᵀWQ equals UᵀWU because U spans
+the orthogonal complement. Diagonalize that block and lift each eigenvector
+v by applying Q to [0; v]. This gives orthonormal mass-weighted modes
+without forming a dense projector. The two-sided transform and lift cost
+O(r n²), the eigensolve costs O((n−r)³) and storage is O(n²), in addition
+to the 2n+1 force calls. The isolated atom needs no eigensolve.

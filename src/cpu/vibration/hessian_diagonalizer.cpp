@@ -9,6 +9,7 @@
 
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
 
+#include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -181,6 +182,35 @@ std::array<std::vector<double>, 6> get_TR(const std::vector<double>& mass,
 
 } // namespace
 
+internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
+                                 const std::vector<double>& r0) {
+    const int n = static_cast<int>(mass.size());
+    const int dim = 3 * n;
+    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
+    // r0 is the equilibrium geometry in Angstrom (link 1).
+    double mass_sum = 0.0;
+    for (int i = 0; i < n; ++i)
+        mass_sum += mass[i];
+    double center[3] = {0.0, 0.0, 0.0};
+    for (int i = 0; i < n; ++i)
+        for (int d = 0; d < 3; ++d)
+            center[d] += mass[i] * r0[3 * i + d];
+    for (int d = 0; d < 3; ++d)
+        center[d] /= mass_sum;
+
+    std::vector<double> coords(dim); // mass-centered, Bohr.
+    for (int i = 0; i < n; ++i)
+        for (int d = 0; d < 3; ++d)
+            coords[3 * i + d] =
+                (r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
+
+    // ── TR subspace ────────────────────────────────────────────────────
+    columns = get_TR(mass, coords);
+    const auto rot_const = rotation_const(mass, coords);
+    const int rotor = get_rotor_type(rot_const);
+    rank = rotor == 0 ? 3 : (rotor == 1 ? 5 : 6);
+}
+
 void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
@@ -200,42 +230,9 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
 
     const std::vector<double>& mass = ws_->mass_amu;
 
-    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
-    // r0 is the equilibrium geometry in Angstrom (link 1).
-    double mass_sum = 0.0;
-    for (int i = 0; i < n; ++i)
-        mass_sum += mass[i];
-    double center[3] = {0.0, 0.0, 0.0};
-    for (int i = 0; i < n; ++i)
-        for (int d = 0; d < 3; ++d)
-            center[d] += mass[i] * ws_->r0[3 * i + d];
-    for (int d = 0; d < 3; ++d)
-        center[d] /= mass_sum;
-
-    std::vector<double> coords(dim); // mass-centered, Bohr.
-    for (int i = 0; i < n; ++i)
-        for (int d = 0; d < 3; ++d)
-            coords[3 * i + d] =
-                (ws_->r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
-
-    // ── TR subspace ────────────────────────────────────────────────────
-    auto TR = get_TR(mass, coords);
-    const auto rot_const = rotation_const(mass, coords);
-    const int rotor = get_rotor_type(rot_const);
-    ws_->is_linear = (rotor == 1);
-
-    // Assemble the TR-space rows: always 3 translations; rotations depend
-    // on rotor type (ATOM: none, LINEAR: 2, REGULAR: 3).
-    std::vector<int> tr_rows = {0, 1, 2};
-    if (rotor == 1) { // LINEAR -> TR[3:5]
-        tr_rows.push_back(3);
-        tr_rows.push_back(4);
-    } else if (rotor == 2) { // REGULAR -> TR[3:]
-        tr_rows.push_back(3);
-        tr_rows.push_back(4);
-        tr_rows.push_back(5);
-    }
-    const int n_tr = static_cast<int>(tr_rows.size());
+    const internal::RigidBasis rigid(mass, ws_->r0);
+    const int n_tr = rigid.rank;
+    ws_->is_linear = n_tr == 5;
 
     // ── Mass-weighted Hessian (produced by MassWeighting) ──────────────
     xt::xtensor<double, 2> h = xt::zeros<double>({dim, dim});
@@ -250,7 +247,7 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
         // TRspace.T has shape [3N, n_tr]; QR-orthonormalize it.
         xt::xtensor<double, 2> TRspaceT = xt::zeros<double>({dim, n_tr});
         for (int c = 0; c < n_tr; ++c) {
-            const std::vector<double>& v = TR[tr_rows[c]];
+            const std::vector<double>& v = rigid.columns[c];
             for (int r = 0; r < dim; ++r)
                 TRspaceT(r, c) = v[r];
         }

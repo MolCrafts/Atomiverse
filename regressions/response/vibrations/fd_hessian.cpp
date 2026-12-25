@@ -6,29 +6,86 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/component/observer.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/vibration/hessian.cuh"
+#else
 #include "atomiverse/cpu/component/observer.h"
+#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 
+#endif
 using namespace ATV;
 
 namespace {
+#ifdef __CUDACC__
+__global__ void sample(ATV::cuda::Frame::Atoms a, const SystemScalars* scalars,
+                       int n, double* out) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i == 0) {
+        out[0] = scalars->energy;
+        for (int j = 0; j < 6; ++j)
+            out[1 + 3 * n + j] = scalars->stress[j];
+    }
+    if (i < n) {
+        out[1 + 3 * i] = ATV::cuda::decode_force<double>(a.fx[i]);
+        out[2 + 3 * i] = ATV::cuda::decode_force<double>(a.fy[i]);
+        out[3 + 3 * i] = ATV::cuda::decode_force<double>(a.fz[i]);
+    }
+}
+
+class Samples : public ATV::cuda::Observer {
+  public:
+    explicit Samples(int n) : values((6 * n + 1) * (3 * n + 7)) {}
+    std::string name() const override { return "bond_samples"; }
+    bool graph_capturable() const override { return true; }
+    void build(const ATV::cuda::BuildContext&) override {
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&data, values.size() * sizeof(double)));
+    }
+    void launch(const ATV::cuda::LaunchContext& ctx) override {
+        int n = ctx.frame.n_atoms();
+        sample<<<ATV::cuda::grid_size(n), ATV::cuda::kDefaultBlock, 0,
+                 static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            ctx.frame.atoms, ctx.frame.scalars, n,
+            data + ctx.step * (3 * n + 7));
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+    void on_retrieve(const ATV::cuda::BuildContext&) override {
+        ATV_CUDA_CHECK(cudaMemcpy(values.data(), data,
+                                  values.size() * sizeof(double),
+                                  cudaMemcpyDeviceToHost));
+    }
+    void destroy(const ATV::cuda::DestroyContext&) override { cudaFree(data); }
+    double* data = nullptr;
+    std::vector<double> values;
+};
+#else
 class Samples : public cpu::Observer {
   public:
-    explicit Samples(int n) : values((6 * n + 1) * (3 * n + 1)) {}
+    explicit Samples(int n) : values((6 * n + 1) * (3 * n + 7)) {}
     std::string name() const override { return "bond_samples"; }
     void launch(const cpu::LaunchContext& ctx) override {
         auto& f = ctx.frame;
-        auto offset = ctx.step * (3 * f.nlocal() + 1);
+        auto offset = ctx.step * (3 * f.nlocal() + 7);
         values[offset++] = f.meta.get(kEnergy);
         for (int i = 0; i < f.nlocal(); ++i) {
             values[offset++] = f.span(kAtom_fx)[i];
             values[offset++] = f.span(kAtom_fy)[i];
             values[offset++] = f.span(kAtom_fz)[i];
         }
+        for (double value : f.meta.get(kStress))
+            values[offset++] = value;
     }
     std::vector<double> values;
 };
+#endif
 } // namespace
 
 int main() {
@@ -61,10 +118,18 @@ int main() {
     frame.build_special_list();
     const auto original = frame;
     Samples samples(n);
+#ifdef __CUDACC__
+    ATV::cuda::vib::Hessian driver;
+    driver.on(vib::Phase::force)
+        .add(ATV::cuda::BondHarmonic{{k / 2}, {rest}})
+        .add_ref(samples, 1);
+#else
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
     driver.on(vib::Phase::force)
+        .add(cpu::ZeroStress{}, -998)
         .add(cpu::BondHarmonic{{k / 2}, {rest}})
         .add_ref(samples, 1);
+#endif
     driver.build();
     auto result = driver.run(frame);
     for (int i = 0; i < n; ++i) {

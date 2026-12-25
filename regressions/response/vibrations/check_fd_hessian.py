@@ -61,6 +61,11 @@ def check(case, pins, client):
         key = (step // 2, (-1) ** step * 0.001) if step < 2 * dim else (-1, 0)
         record = records[key]
         expected.extend([record["energy_ev"], *np.ravel(record["force_ev_angstrom"])])
+        positions = xyz.copy()
+        if step < 2 * dim:
+            positions.flat[key[0]] += key[1]
+        virial = positions.T @ record["force_ev_angstrom"]
+        expected.extend(virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
     np.testing.assert_allclose(
         np.array(samples.split(), float), expected, rtol=1e-9, atol=1e-12
     )
@@ -112,11 +117,15 @@ def check(case, pins, client):
             np.testing.assert_allclose(abs(mode @ modes), 1, rtol=0, atol=1e-12)
             np.testing.assert_array_less(low, pin["frequency_cm"])
             np.testing.assert_array_less(pin["frequency_cm"], high)
+    return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
+
+
+def report(case, h, freq, modes, exact_error):
     print(
         json.dumps(
             {
                 "id": case["id"],
-                "max_error": float(abs(h - exact).max()),
+                "max_error": exact_error,
                 "frequencies": freq.tolist(),
                 "modes": modes.tolist(),
                 "hessian": h.tolist(),
@@ -131,4 +140,18 @@ if __name__ == "__main__":
         for line in (HERE / "fd_hessian_openmm.jsonl").read_text().splitlines()
     ]
     for fixture in json.loads((HERE / "fd_hessian.json").read_text()):
-        check(fixture, [r for r in records if r["id"] == fixture["id"]], sys.argv[1])
+        pins = [r for r in records if r["id"] == fixture["id"]]
+        samples, h, freq, modes, groups, error = check(fixture, pins, sys.argv[1])
+        if len(sys.argv) > 2:
+            other, matrix, values, vectors, _, _ = check(fixture, pins, sys.argv[2])
+            weights = np.repeat(np.sqrt(fixture["mass"]), 3)
+            mw = np.outer(weights, weights)
+            for a, b in [(other, samples), (matrix, h), (matrix / mw, h / mw), (values, freq)]:
+                np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-12)
+            start = 0
+            for _, basis in groups:
+                end = start + basis.shape[1]
+                a, b = vectors[:, start:end], modes[:, start:end]
+                np.testing.assert_array_less(np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9)
+                start = end
+        report(fixture, h, freq, modes, error)

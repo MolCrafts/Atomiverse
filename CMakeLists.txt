@@ -1316,6 +1316,9 @@ if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
+    if(ATV_BUILD_VIB AND ATV_BUILD_POTENTIALS)
+        target_sources(atomiverse PRIVATE src/cuda/vibration/hessian.cu)
+    endif()
     # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
     # directory and loads its tool with dlopen.
     target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver

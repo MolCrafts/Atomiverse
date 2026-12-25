@@ -139,8 +139,8 @@ cluster hardware.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| FD Hessian (`cpu::vib::Hessian`) | ✓ | ○ | 6N central displacements and a final equilibrium pass on a private Frame. Harmonic bond checks against OpenMM and closed-form curvature. |
-| Normal modes | ✓ | ○ | Mass-weighted, rigid motions projected out. H–O stretch and tetrahedral spring eigenspaces checked. |
+| FD Hessian (`cpu::vib::Hessian`, `cuda::vib::Hessian`) | ✓ | ◐ | CUDA supports harmonic bonds in metal units. Both drivers evaluate 6N central displacements and the reference geometry on a private Frame. OpenMM energy, force and virial checks plus closed-form curvature. |
+| Normal modes | ✓ | ◐ | Mass-weighted modes with rigid motions projected out. CUDA uses FP64 QR and a reduced symmetric eigensolve for harmonic bonds. H–O stretch, unstable mode, isolated atom and tetrahedral eigenspaces checked. |
 | RRHO thermochemistry | ✓ | ○ | |
 | Method analytic Hessian | — | — | See [HF](hartree-fock.md) / [DFT](dft.md); not this generic path |
 | FD phonons / DFPT | — | — | See [DFT §5](dft.md#5-periodic-response-and-analysis) |

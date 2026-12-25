@@ -554,8 +554,8 @@ label = "Cartesian finite-difference Hessian"
 scope = "Harmonic bonds in metal units, central displacements of 0.001 Å."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Public CPU driver checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."
+cuda = "pending_migration"
+reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."
 
 [[capabilities]]
 id = "normal-modes"
@@ -564,5 +564,5 @@ label = "Projected molecular normal modes"
 scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Archived public CPU checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+cuda = "pending_migration"
+reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
