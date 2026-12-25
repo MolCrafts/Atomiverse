@@ -595,3 +595,20 @@ after mixing before accepting convergence. The reported residuals describe
 that update. The ladder and ring products use contiguous pair indices and
 cost $O(o^4v^2+o^2v^4+o^3v^3)$ for $o$ occupied and $v$ virtual spin
 orbitals, with fourth-order storage and eight packed history entries.
+
+### Device replay
+
+Run `python -m pytest python/tests/test_scf.py -k TestCudaUCCSD` with the
+HF and CUDA extension. The four geometries above use the same occupations
+and MINAO start on both paths. Compare each energy at relative tolerance
+$10^{-9}$ to the CPU path, in addition to the PySCF bounds above.
+
+The accepted UHF coefficient snapshot supplies four successive contractions
+$B_{jklp}=\sum_i A_{ijkl} C_{ip}$, rotating the contracted axis to the end.
+This costs $O(n^5)$ for each of the three spin blocks in an $n$-function
+basis. The virtual ladder accumulates
+$\frac12\sum_{ef}\tau_{ij}^{ef} W_{abef}$ in tiles of both pair indices,
+so the dressed virtual interaction needs only one tile of scratch. The
+next scheduled Jacobi step supplies the unmixed residual of the previous
+iterate. Once both residuals and the energy change pass, later scheduled
+products write only scratch and cannot change the accepted amplitudes.
