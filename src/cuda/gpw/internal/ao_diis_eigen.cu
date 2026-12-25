@@ -177,8 +177,8 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
         "malloc syevd work");
 
 #else
-    reserve_eigen(sol, solver_params_, CUDA_R_64F, m, d_Cp_, d_eig_, d_sy_work_,
-                  sy_lwork_);
+    reserve_eigen<double>(sol, solver_params_, CUDA_R_64F, m, d_Cp_, d_eig_,
+                          d_sy_work_, sy_lwork_, jacobi_blocks_);
 #endif
     built_ = true;
 }
@@ -424,12 +424,16 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
                                     d_sy_work_, sy_lwork_, d_info_),
                    "syevd");
 #else
-    check_cusolver(cusolverDnXsyevBatched(
-                       sol, static_cast<cusolverDnParams_t>(solver_params_),
-                       CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                       CUDA_R_64F, d_Cp_, m, CUDA_R_64F, levels, CUDA_R_64F,
-                       d_sy_work_, sy_lwork_, nullptr, 0, d_info_, 1),
-                   "XsyevBatched");
+    if (m > batched_rank_limit)
+        solve_jacobi<double>(m, d_Cp_, d_sy_work_, levels, d_info_, control,
+                             jacobi_blocks_, stream_);
+    else
+        check_cusolver(cusolverDnXsyevBatched(
+                           sol, static_cast<cusolverDnParams_t>(solver_params_),
+                           CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
+                           CUDA_R_64F, d_Cp_, m, CUDA_R_64F, levels, CUDA_R_64F,
+                           d_sy_work_, sy_lwork_, nullptr, 0, d_info_, 1),
+                       "XsyevBatched");
 #endif
     if (control) {
         latch_info<<<1, 1, 0, stream_>>>(control, d_info_);

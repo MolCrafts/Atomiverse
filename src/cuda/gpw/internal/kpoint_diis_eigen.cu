@@ -327,9 +327,9 @@ void KpointDiisEigenDevice::upload_SX_k(int ik, const Cplx* S_host,
         throw std::invalid_argument(
             "KpointDiisEigenDevice::upload_SX_k: m_k out of range");
 #ifndef ATV_GPU_HIP
-    reserve_eigen(static_cast<cusolverDnHandle_t>(cusolver_), solver_params_,
-                  CUDA_C_64F, m_k, d_Cp_[ik], d_eig_[ik], d_sy_work_,
-                  sy_lwork_);
+    reserve_eigen<thrust::complex<double>>(
+        static_cast<cusolverDnHandle_t>(cusolver_), solver_params_, CUDA_C_64F,
+        m_k, d_Cp_[ik], d_eig_[ik], d_sy_work_, sy_lwork_, jacobi_blocks_);
 #endif
     m_k_[static_cast<size_t>(ik)] = m_k;
     host_rm_to_dev_cm_(S_host, d_S_[static_cast<size_t>(ik)], n_, n_);
@@ -514,12 +514,17 @@ void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik,
                                     as_z(d_sy_work_), sy_lwork_, d_info_),
                    "zheevd");
 #else
-    check_cusolver(cusolverDnXsyevBatched(
-                       sol, static_cast<cusolverDnParams_t>(solver_params_),
-                       CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                       CUDA_C_64F, d_Cp, m, CUDA_R_64F, levels, CUDA_C_64F,
-                       d_sy_work_, sy_lwork_, nullptr, 0, d_info_, 1),
-                   "XsyevBatched");
+    if (m > batched_rank_limit)
+        solve_jacobi<thrust::complex<double>>(m, d_Cp, d_sy_work_, levels,
+                                              d_info_, control, jacobi_blocks_,
+                                              stream_);
+    else
+        check_cusolver(cusolverDnXsyevBatched(
+                           sol, static_cast<cusolverDnParams_t>(solver_params_),
+                           CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
+                           CUDA_C_64F, d_Cp, m, CUDA_R_64F, levels, CUDA_C_64F,
+                           d_sy_work_, sy_lwork_, nullptr, 0, d_info_, 1),
+                       "XsyevBatched");
 #endif
     if (control) {
         latch_info<<<1, 1, 0, stream_>>>(control, d_info_);

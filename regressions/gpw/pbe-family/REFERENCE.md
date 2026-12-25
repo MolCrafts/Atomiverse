@@ -162,3 +162,19 @@ also suppresses further KS builds. The
 criterion reduction takes O(number of registered policies) per submission.
 Trace the interval from the first phase launch through the final
 composition, excluding setup, result retrieval and derivatives.
+
+### Dense Hermitian eigensolve
+
+A zero host workspace query alone does not guarantee residency. The
+large-matrix path of CUDA 13 XsyevBatched reads back a norm and waits.
+Above rank 256, use the round-robin pivot schedule of
+`src/cuda/scf/eigen_solver.cu` across a cooperative grid. For
+b = Aⱼᵢ, g = (Aⱼⱼ − Aᵢᵢ)/2, set
+t = |b|/(g + copysign(hypot(g, |b|), g)), c = 1/√(1+t²) and
+s = ct b/|b|. The columns (c, −s) and (conj(s), c) define a unitary
+rotation J. Each round transforms disjoint tiles by J†AJ and accumulates
+VJ, preserving the eigenvalues and the AO projector after back transformation.
+An odd rank uses an idle partner. A sweep without a pivot above
+2.22e−16 max(1, |Aᵢᵢ|, |Aⱼⱼ|) ends the solve. Failure to settle in
+48 sweeps latches an error. Each sweep costs O(m³) and the vectors
+occupy O(m²) scratch. Stable diagonal ranks order the eigenpairs.

@@ -203,6 +203,7 @@ class AoDiisEigenDevice {
     double* d_sy_work_ = nullptr;
     int* d_info_ = nullptr;
     size_t sy_lwork_ = 0;
+    int jacobi_blocks_ = 0;
     void* solver_params_ = nullptr;
 };
 

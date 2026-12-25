@@ -254,8 +254,9 @@ Use a periodic orthorhombic cell. The restricted calculation supports
 one grid or multiple grids. Collinear unrestricted calculations use one
 grid and take `n_alpha` and `n_beta`. At Γ the two spin channels share
 one Pulay solve. With multiple k-points each channel has its own mixing
-history. Setup requires a batched FP64 eigensolver with zero host
-workspace for each retained rank.
+history. For retained ranks up to 256, setup requires a batched
+FP64 eigensolver with zero host workspace. Larger ranks require CUDA
+cooperative launch for the device Jacobi solver.
 
 The SCF interval excludes geometry setup, final result retrieval and
 derivatives. A nested invocation borrows the parent stream and retrieves

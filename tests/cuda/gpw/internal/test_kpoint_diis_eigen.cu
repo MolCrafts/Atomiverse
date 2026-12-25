@@ -184,6 +184,33 @@ TEST(KpointDiisEigenDevice, EigenToHostMatchesHostDiagonalizeKAndDensity) {
     cudaStreamDestroy(stream);
 }
 
+TEST(KpointDiisEigenDevice, EigenToHostResolvesOddRankHermitianChain) {
+    constexpr int n = 257;
+    CplxMatrix identity = xt::zeros<Cplx>({n, n});
+    for (int i = 0; i < n; ++i)
+        identity(i, i) = 1.;
+    CplxMatrix h = xt::zeros<Cplx>({n, n});
+    for (int i = 1; i < n; ++i) {
+        h(i, i - 1) = {0.3, 0.4};
+        h(i - 1, i) = std::conj(h(i, i - 1));
+    }
+    KOrth orth(identity, 1e-10);
+    const auto [ref, coeff] = diagonalize_k(h, orth);
+    KpointDiisEigenDevice dev;
+    dev.build(nullptr, 1, n, n, 0, 1, 2., {1.});
+    dev.upload_SX_k(0, identity.data(), orth.X.data(), n);
+    std::vector<double> levels(n);
+    CplxMatrix c = xt::zeros<Cplx>({n, n});
+    dev.eigen_to_host(0, h.data(), levels.data(), c.data());
+    for (int j = 0; j < n; ++j) {
+        ASSERT_NEAR(levels[j], ref[j], 1e-12);
+        Cplx overlap{};
+        for (int i = 0; i < n; ++i)
+            overlap += std::conj(coeff(i, j)) * c(i, j);
+        ASSERT_NEAR(std::abs(overlap), 1., 1e-12);
+    }
+}
+
 TEST(KpointDiisEigenDevice, AdvanceGivesHostDensityOnWarmUpStepForTwoK) {
     // Smoke: two identical k weights, residual+advance does not throw and
     // updates P (history depth 4, two steps).
