@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
+#include "atomiverse/cpu/gpw/internal/gth_integrals.h"
 #include "atomiverse/cpu/linalg/density.h"
 
 using namespace ATV;
@@ -114,6 +115,29 @@ struct ShadowDensityCase {
 };
 
 } // namespace
+
+TEST(GpwForces, VppImagesSelectsNearestProjectorAcrossHalfCell) {
+    internal::GpwAtom center;
+    center.nonlocal.push_back({0, 0.5, 1, {2.5}});
+    const GridBasisFunction s{{0.25}};
+    const auto dz = internal::deriv_bf(s, 2);
+    const double cell[] = {12., 11., 10.};
+    const int images[] = {1, 1, 1};
+    // The odd bra makes an image switch visible as a sign change. At
+    // exactly half a cell, nearbyint rounds the image index to even.
+    center.pos[2] = 5.;
+    const double expected =
+        0.5
+        * gth_nonlocal(Prim{0.25, {}, {0, 0, 1}}, Prim{0.25}, center.pos,
+                       center.nonlocal.front());
+    ASSERT_GT(expected, 0.);
+    EXPECT_DOUBLE_EQ(
+        internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
+        expected);
+    center.pos[2] = std::nextafter(5., 6.);
+    EXPECT_NEAR(internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
+                -expected, expected * 1e-13);
+}
 
 TEST(GpwForces, EnergyWeightedGammaUsesOnlyCanonicalOccupiedOrbitals) {
     // One doubly occupied orbital, as in the tilted H2 PBEsol case.

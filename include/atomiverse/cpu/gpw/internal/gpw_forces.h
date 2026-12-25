@@ -49,6 +49,16 @@ namespace cpu {
 namespace gpw {
 namespace internal {
 
+/// @brief Center derivative of one contracted Gaussian along axis k.
+GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k);
+
+/// @brief Γ GTH force integral over ket images within reach [Bohr].
+/// Use the same compiled product-center arithmetic for CPU and CUDA setup.
+/// Rounding at a half-cell boundary can switch the nearest projector image.
+double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
+                  const std::vector<const GpwAtom*>& centers, const double L[3],
+                  const int m[3], double reach, bool with_local);
+
 /// @brief Pulay density for Γ forces and stress from the final raw KS solve.
 /// @param C Canonical AO coefficients, one orbital per column.
 /// @param eps Orbital energies [Ha].

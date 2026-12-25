@@ -116,7 +116,6 @@ using cpu::gpw::make_uniform_grid;
 using cpu::gpw::multigrid_collocate_rho;
 using cpu::gpw::multigrid_integrate_veff;
 using cpu::gpw::pair_image_counts;
-using cpu::gpw::Prim;
 using cpu::gpw::PrimContrib;
 using cpu::gpw::PrimRef;
 using cpu::gpw::UniformGrid;
@@ -2461,110 +2460,12 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     return result_;
 }
 
-namespace {
-
-// ── Cold Gamma RKS force geometry and legacy hybrid-state admission ──
-
-using cpu::gpw::GridPrimitive;
-using cpu::gpw::Prim;
-
-GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
-    GridBasisFunction d;
-    d.reserve(bf.size() * 2);
-    for (const auto& p : bf) {
-        GridPrimitive up = p;
-        up.l[k] += 1;
-        up.coeff = p.coeff * 2.0 * p.alpha;
-        d.push_back(up);
-        if (p.l[k] > 0) {
-            GridPrimitive dn = p;
-            dn.coeff = p.coeff * (-static_cast<double>(p.l[k]));
-            dn.l[k] -= 1;
-            d.push_back(dn);
-        }
-    }
-    return d;
-}
-
-Prim to_prim(const GridPrimitive& p) {
-    Prim q;
-    q.alpha = p.alpha;
-    q.center[0] = p.center[0];
-    q.center[1] = p.center[1];
-    q.center[2] = p.center[2];
-    q.l[0] = p.l[0];
-    q.l[1] = p.l[1];
-    q.l[2] = p.l[2];
-    return q;
-}
-
-// Nonlocal (and optional analytic local) V_pp image sum — twin of CPU
-// gpw_forces.cpp::vpp_images. First-slice always has local on grid, so
-// with_local=false and only nonlocal channels contribute (often empty for H).
-double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
-                  const std::vector<const GpwAtom*>& centers, const double L[3],
-                  const int m[3], double reach, bool with_local) {
-    if (a.empty() || b.empty())
-        return 0.0;
-    const double* ac = a[0].center;
-    const double* bc = b[0].center;
-    const double reach2 = reach * reach;
-    const bool per = m[0] || m[1] || m[2];
-    double v = 0.0;
-    for (const auto& p : a) {
-        const Prim pp = to_prim(p);
-        for (const auto& q0 : b) {
-            const double cc = p.coeff * q0.coeff;
-            if (cc == 0.0)
-                continue;
-            const double aa = p.alpha;
-            for (int tx = -m[0]; tx <= m[0]; ++tx)
-                for (int ty = -m[1]; ty <= m[1]; ++ty)
-                    for (int tz = -m[2]; tz <= m[2]; ++tz) {
-                        const double sx = ac[0] - bc[0] - tx * L[0];
-                        const double sy = ac[1] - bc[1] - ty * L[1];
-                        const double sz = ac[2] - bc[2] - tz * L[2];
-                        if (sx * sx + sy * sy + sz * sz > reach2)
-                            continue;
-                        GridPrimitive q = q0;
-                        q.center[0] += tx * L[0];
-                        q.center[1] += ty * L[1];
-                        q.center[2] += tz * L[2];
-                        const double bb = q.alpha, g = aa + bb;
-                        double P[3];
-                        for (int d = 0; d < 3; ++d)
-                            P[d] = (aa * p.center[d] + bb * q.center[d]) / g;
-                        const Prim qq = to_prim(q);
-                        for (const GpwAtom* Cp : centers) {
-                            const GpwAtom& C = *Cp;
-                            double apos[3];
-                            for (int d = 0; d < 3; ++d) {
-                                apos[d] = C.pos[d];
-                                if (per && L[d] > 0.0)
-                                    apos[d] -= L[d]
-                                               * std::nearbyint(
-                                                   (C.pos[d] - P[d]) / L[d]);
-                            }
-                            if (with_local && !C.cloc.empty())
-                                v += cc
-                                     * cpu::gpw::gth_local_sr(pp, qq, apos,
-                                                              C.rloc, C.cloc);
-                            for (const auto& ch : C.nonlocal)
-                                v += cc
-                                     * cpu::gpw::gth_nonlocal(pp, qq, apos, ch);
-                        }
-                    }
-        }
-    }
-    return v;
-}
-
-} // namespace
-
 std::unique_ptr<internal::GpwForceWorkspace>
 GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
                                  const gaussian_core::Model& core_overlap,
                                  cudaStream_t stream) {
+    using cpu::gpw::internal::deriv_bf;
+    using cpu::gpw::internal::vpp_images;
     // Geometry-only work, performed before iteration zero. The coefficients
     // below exactly match the old AO Pulay expression and image convention;
     // neither density P nor energy-weighted density W exists on the host here.

@@ -152,6 +152,8 @@ Prim to_prim(const GridPrimitive& p) {
     return q;
 }
 
+} // namespace
+
 // d φ / d(center_k) = 2α φ_{l_k+1} − l_k φ_{l_k−1}  (Gaussian center derivative).
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
     GridBasisFunction d;
@@ -236,8 +238,6 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
     }
     return v;
 }
-
-} // namespace
 
 namespace {
 
