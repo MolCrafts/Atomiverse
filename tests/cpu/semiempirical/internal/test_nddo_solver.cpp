@@ -320,3 +320,21 @@ TEST(NDDOSolver, ScfCheckCancelsOneElectronSelfInteraction) {
                 1e-12);
     EXPECT_DOUBLE_EQ(solver.result().mulliken_charges[0], 0);
 }
+
+TEST(NDDOSolver, ScfDensityIncludesReinforcingSpinChanges) {
+    cpu::Frame chain(3);
+    for (int i = 0; i < 3; ++i) {
+        chain.span(kAtom_atomic_number)[i] = 1;
+        chain.span(kAtom_x)[i] = 0.9 * i;
+        chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0;
+    }
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.build(chain);
+    solver.scf_prepare(chain);
+    solver.scf_diagonalize();
+    solver.scf_density();
+    // From the diagonal guess each spin projector has off-diagonals
+    // bounded by 1/2 and diagonal changes bounded by 2/3. Both spins
+    // contribute to the nearest-neighbour bond in the total density.
+    EXPECT_GT(solver.density_residual(), 2.0 / 3.0);
+}

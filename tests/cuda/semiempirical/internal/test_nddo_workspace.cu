@@ -1,7 +1,7 @@
 /// @file tests/cuda/semiempirical/internal/test_nddo_workspace.cu
-/// @brief cuda/semiempirical/internal/nddo_workspace.cuh: the density_residual
-///        reduction (single calls; no SCF loop) and the NddoWorkspace
-///        constructor.
+/// @brief Single-step NDDO density, spin mixing and workspace checks.
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <array>
 #include <cmath>
@@ -16,6 +16,23 @@ namespace sei = ATV::cuda::semiempirical::internal;
 // struct sei::NddoWorkspace); every test of the file uses it.
 class NddoWorkspace : public ::testing::Test {
   protected:
+    sei::NddoWorkspace work{ATV::semiempirical::SemiEmpiricalMethod::AM1};
+    void prepare_hydrogen() {
+        ATV::cpu::Frame atom(1);
+        atom.span(ATV::kAtom_atomic_number)[0] = 1;
+        atom.span(ATV::kAtom_mass)[0] = 1;
+        atom.span(ATV::kAtom_x)[0] = atom.span(ATV::kAtom_y)[0] =
+            atom.span(ATV::kAtom_z)[0] = 0;
+        auto frame = ATV::cpu::to_cuda(atom);
+        work.unpaired = 1;
+        work.ensure(frame, stream);
+        ATV::cuda::destroy(frame);
+        ASSERT_EQ(
+            cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
+            cudaSuccess);
+        ASSERT_EQ(cudaMemsetAsync(work.p, 0, 3 * sizeof(double), stream),
+                  cudaSuccess);
+    }
     cudaStream_t stream = nullptr;
     double* data = nullptr;
     void* scratch = nullptr;
@@ -93,4 +110,77 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod) {
     EXPECT_THROW(sei::NddoWorkspace(static_cast<SemiEmpiricalMethod>(-1)),
                  std::invalid_argument);
 }
+
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+TEST_F(NddoWorkspace, DensityClearsReusedEmptyBetaPlane) {
+    prepare_hydrogen();
+    const double orbitals[] = {1, 1};
+    ASSERT_EQ(cudaMemcpyAsync(work.c, orbitals, sizeof(orbitals),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(work.next, orbitals, sizeof(orbitals),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.density(stream);
+    double density[3];
+    ASSERT_EQ(cudaMemcpyAsync(density, work.p, sizeof(density),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_DOUBLE_EQ(density[0], 1);
+    EXPECT_DOUBLE_EQ(density[1], 1);
+    EXPECT_DOUBLE_EQ(density[2], 0);
+}
+
+TEST_F(NddoWorkspace, DensityRejectsIncorrectProjectorTrace) {
+    prepare_hydrogen();
+    ASSERT_EQ(cudaMemsetAsync(work.c, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.density(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                              sizeof(sei::NddoMetrics), cudaMemcpyDeviceToHost,
+                              stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(work.host_metrics->failed, 1);
+}
+
+TEST_F(NddoWorkspace, CheckRestartsSingularHistoryWithNewestFocks) {
+    prepare_hydrogen();
+    // Two distinct Focks with identical zero commutators. Keep the density
+    // residual nonzero so both checks reach the Pulay step.
+    sei::NddoMetrics initial{};
+    initial.trial_delta = 1;
+    ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.check(stream);
+    const double newest[] = {2, 3};
+    ASSERT_EQ(cudaMemcpyAsync(work.f, newest, sizeof(newest),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.check(stream);
+    double f[2];
+    ASSERT_EQ(
+        cudaMemcpyAsync(f, work.f, sizeof(f), cudaMemcpyDeviceToHost, stream),
+        cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(work.host_metrics->iterations, 2);
+    EXPECT_EQ(work.host_metrics->failed, 0);
+    EXPECT_DOUBLE_EQ(f[0], 2);
+    EXPECT_DOUBLE_EQ(f[1], 3);
+}
+#else
+TEST_F(NddoWorkspace, EnsureRejectsReducedPrecisionForOpenShell) {
+    work.unpaired = 1;
+    EXPECT_THROW(work.ensure(ATV::cuda::Frame{}, stream),
+                 std::invalid_argument);
+}
+#endif
 } // namespace

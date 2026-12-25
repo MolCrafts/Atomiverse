@@ -239,7 +239,9 @@ void NDDOSolver::scf_diagonalize() {
 void NDDOSolver::scf_density() {
     if (unrestricted_) {
         const int n = system_.n_orbitals;
-        // The old total is dead. Use it as scratch for each new projector.
+        // Diagonalization consumed the beta trial Fock. Keep the old total
+        // in its packed storage while building both spin projectors.
+        scf_density_.swap(beta_trial_);
         auto project = [&](const std::vector<double>& coeff, int occupied,
                            std::vector<double>& spin) {
             density_builder_.build_packed(
@@ -257,9 +259,10 @@ void NDDOSolver::scf_density() {
             project(scf_coeff_, system_.n_alpha, scf_spin_);
         const double beta_delta =
             project(beta_coeff_, system_.n_beta, beta_density_);
-        scf_delta_ = std::max(alpha_delta, beta_delta);
         for (std::size_t k = 0; k < scf_density_.size(); ++k)
             scf_density_[k] = scf_spin_[k] + beta_density_[k];
+        scf_delta_ = std::max({alpha_delta, beta_delta,
+                               max_abs_delta(beta_trial_, scf_density_)});
         return;
     }
     NDDODensityInput density_input;

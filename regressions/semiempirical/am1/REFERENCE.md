@@ -528,3 +528,11 @@ energy and iteration count. Inactive steps supply identity matrices to the
 library operations. A sticky failure or an exhausted budget prevents
 publication and history commit. One warp differentiates each unique pair
 with the spin-resolved exchange weight above.
+
+The unrestricted replay is independent of the closed-shell cases in
+`python_nddo.py`. It compares cold and warm energies, warm forces and
+forces after recovery from a one-iteration failure. For the H doublet and
+H₂ triplet (0.9 Å), α spans the whole basis and β is empty, so P = I and
+each H has population one within 1e-10 e. For isolated H, Coulomb and
+exchange cancel, leaving the AM1 hydrogen 1s parameter −11.396427 eV
+and zero force (absolute tolerances 1e-10 eV and 1e-10 eV/Å).
