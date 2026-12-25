@@ -51,9 +51,8 @@ TEST(GearPc, GearCorrectGlobalErrorFallsAsSixthPowerOfStep) {
     EXPECT_LT(fine, 5e-10);
 }
 
-TEST(GearPc, GearCorrectIsNordsieckFormOfAdamsMoultonFive) {
-    // Gear's first-order set is Adams–Moulton 5 in Nordsieck form, whose
-    // step matrix (I − c e₁ᵀ)P has eigenvalues 1, 0, 0, 0, 0, 0 with the
+TEST(GearPc, GearCorrectForgetsDerivativeHistoryAfterFiveSteps) {
+    // The step matrix (I − c e₁ᵀ)P has eigenvalues 1, 0, 0, 0, 0, 0 with the
     // zeros nilpotent: for ẏ = 0 any start-up history is gone after five
     // steps, exactly. Any wrong c1..c5 leaves a non-zero eigenvalue.
     double z[6] = {1.0, 0.3, -0.2, 0.5, 0.1, -0.4};
@@ -63,4 +62,12 @@ TEST(GearPc, GearCorrectIsNordsieckFormOfAdamsMoultonFive) {
     }
     for (int k = 1; k < 6; ++k)
         EXPECT_NEAR(z[k], 0.0, 1e-14) << "z" << k;
+}
+
+TEST(GearPc, GearCorrectIntegratesQuinticRateAtStartup) {
+    // f(t) = t(t+1)...(t+4) vanishes on the five history nodes.
+    // Over [0,1] integrate t^5 + 10t^4 + 35t^3 + 50t^2 + 24t.
+    double z[6]{};
+    md::gear_correct(z, 120.0);
+    EXPECT_NEAR(z[0], 1. / 6 + 2 + 35. / 4 + 50. / 3 + 12, 1e-14);
 }
