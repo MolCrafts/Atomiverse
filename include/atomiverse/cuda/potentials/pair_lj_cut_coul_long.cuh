@@ -19,12 +19,13 @@ namespace ATV::cuda {
 /// mix from the diagonals (geometric ε, arithmetic σ and cutoff), a row's
 /// own cutoff is that pair's LJ cutoff, a type with no diagonal has no LJ
 /// site. Coulomb uses the global cutoff. When the resolved table is pure
-/// Lorentz–Berthelot at one cutoff with no r⁻⁴ term, the tile kernel uses
+/// Lorentz–Berthelot at one cutoff without r⁻⁴ or switching, the tile kernel uses
 /// per-atom (σ/2, 2√ε) parameters (the OpenMM-benchmarked path); otherwise
 /// each pair reads its record from a device type table.
 ///
 /// Special bonds: bond-graph distances 1, 2 and 3 carry LJ / Coulomb
-/// weights. A pair whose nearest shell has weights ≠ (1, 1) is an
+/// weights. With switching every listed pair is an exception. Otherwise
+/// a pair whose nearest shell has weights ≠ (1, 1) is an
 /// exception: it is masked out of the tiles and evaluated by a sparse pass
 /// (minimum image) with the LAMMPS `PairLJCutCoulLong::compute` cutoffs, as
 /// factor_lj · (LJ − offset) inside the pair's LJ cutoff, factor_lj · r⁻⁴
@@ -84,6 +85,20 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     /// @return This evaluator (lvalue) or the moved evaluator (rvalue).
     PairLJCutCoulLong& set_energy_shift(bool on) &;
     PairLJCutCoulLong set_energy_shift(bool on) &&;
+    /// @brief GROMACS `vdw-modifier = force-switch`: from `inner` to each
+    ///        pair's LJ cutoff the r⁻¹² and r⁻⁶ forces gain a quadratic and
+    ///        cubic term so force and its derivative vanish at the cutoff;
+    ///        the energy is the matching integral, zero at the cutoff
+    ///        (`set_energy_shift` is then moot). Bonded pairs (any
+    ///        special tier) keep the unswitched LJ, as GROMACS listed pairs
+    ///        do. Incompatible with `set_tail_correction`.
+    /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
+    ///        `build()` throws unless r₁ is below every active LJ cutoff.
+    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
+    /// @throws std::invalid_argument for a negative or non-finite radius.
+    PairLJCutCoulLong& set_force_switch(double inner) &;
+    PairLJCutCoulLong set_force_switch(double inner) &&;
+
     /// @brief LAMMPS `pair_modify tail yes`, the CUDA twin of
     ///        `cpu::PairLJCutCoulLong::set_tail_correction`: per-type counts
     ///        at `build()`; each step whose energy or virial is requested
@@ -148,6 +163,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant {
     double cut_coul_;
     double lj_[4] = {1.0, 1.0, 1.0, 1.0};   ///< Index = graph distance.
     double coul_[4] = {1.0, 1.0, 1.0, 1.0}; ///< Index = graph distance.
+    double switch_inner_ = 0;
     bool shift_ = true;
     bool tail_ = false;
     LJTail tail_pref_{}; ///< Prefactors from the build-time type counts.

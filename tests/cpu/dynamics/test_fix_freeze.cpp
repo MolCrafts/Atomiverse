@@ -3,7 +3,7 @@
 ///        force / velocity and restores positions on a type set, and counts
 ///        its constraints.
 
-#include <cmath>
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -11,6 +11,8 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/fix_freeze.h"
+#include "atomiverse/cpu/dynamics/fix_langevin.h"
+#include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 using namespace ATV;
@@ -84,23 +86,87 @@ TEST(FixFreeze, LaunchPostForceZerosForceOnlyOnType) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 5.0);
 }
 
-TEST(FixFreeze, LaunchPostIntegrateRestoresPositionAndZerosVelocity) {
-    auto f = wall_fluid_pair();
+TEST(FixFreeze, LaunchPostIntegrateRestoresByTagAfterPermutation) {
+    cpu::Frame f(3);
+    constexpr TagInt tags[] = {41, 7, 93};
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = tags[i];
+        f.span(kAtom_type)[i] = i == 1 ? 1 : 2;
+        f.span(kAtom_x)[i] = 1 + i;
+        f.span(kAtom_y)[i] = 4 + i;
+        f.span(kAtom_z)[i] = 7 + i;
+    }
     cpu::md::FixFreeze freeze(2);
     cpu::Context ctx;
     freeze.build({ctx, f});
-    // Simulate integrator drift on the wall atom
-    f.span(kAtom_x)[0] = 1.5;
-    f.span(kAtom_y)[0] = 2.5;
-    f.span(kAtom_z)[0] = 0.2;
-    f.span(kAtom_vx)[0] = 1.0;
-    f.span(kAtom_x)[1] = 9.0; // fluid moved — must stay
-    freeze.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0});
-    EXPECT_NEAR(f.span(kAtom_x)[0], 1.0, 1e-15);
-    EXPECT_NEAR(f.span(kAtom_y)[0], 2.0, 1e-15);
-    EXPECT_NEAR(f.span(kAtom_z)[0], 0.0, 1e-15);
-    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[0], 0.0);
-    EXPECT_DOUBLE_EQ(f.span(kAtom_x)[1], 9.0);
+    constexpr TagInt reordered[] = {93, 41, 7};
+    ASSERT_TRUE(f.restore_import_order(reordered, 3));
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+        std::fill_n(f.span(key).data(), 3, 0.25);
+    freeze.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
+    for (int i = 0; i < 2; ++i) {
+        int original = i == 0 ? 2 : 0;
+        EXPECT_EQ(f.span(kAtom_x)[i], 1 + original);
+        EXPECT_EQ(f.span(kAtom_y)[i], 4 + original);
+        EXPECT_EQ(f.span(kAtom_z)[i], 7 + original);
+        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+            EXPECT_EQ(f.span(key)[i], 0);
+    }
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+        EXPECT_EQ(f.span(key)[2], 0.25);
+}
+
+TEST(FixFreeze, LaunchFinalIntegrateClearsOnlyFrozenVelocity) {
+    auto f = wall_fluid_pair();
+    cpu::Context ctx;
+    cpu::md::FixFreeze freeze(2);
+    freeze.build({ctx, f});
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        std::fill_n(f.span(key).data(), 2, 0.75);
+    freeze.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+        EXPECT_EQ(f.span(key)[0], 0);
+        EXPECT_EQ(f.span(key)[1], 0.75);
+    }
+}
+
+TEST(FixFreeze, InitializeForcesProjectsInitialWallForce) {
+    auto f = wall_fluid_pair();
+    cpu::Context ctx;
+    cpu::md::FixFreeze freeze(2);
+    freeze.build({ctx, f});
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        std::fill_n(f.span(key).data(), 2, 5);
+    freeze.initialize_forces({ctx, f, slot_of(md::Phase::post_force), 0});
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        EXPECT_EQ(f.span(key)[0], 0);
+        EXPECT_EQ(f.span(key)[1], 5);
+    }
+}
+
+TEST(FixFreeze, DefaultBindingsProjectAfterThermostats) {
+    const auto bindings = cpu::md::FixFreeze(2).default_bindings();
+    ASSERT_EQ(bindings.size(), 3u);
+    const auto langevin =
+        cpu::md::FixLangevin(1, 1, 1, .002, 42).default_bindings();
+    const auto nh = cpu::md::NoseHoover(1, 1, .002).default_bindings();
+    for (const auto expected :
+         {make_binding(md::Phase::post_force, 1000),
+          make_binding(md::Phase::post_integrate, 0),
+          make_binding(md::Phase::final_integrate, 200)}) {
+        const auto it =
+            std::find_if(bindings.begin(), bindings.end(), [&](auto b) {
+                return b.kind == expected.kind && b.phase == expected.phase;
+            });
+        ASSERT_NE(it, bindings.end());
+        EXPECT_EQ(it->order, expected.order);
+        for (auto b : langevin)
+            if (b.phase == it->phase)
+                EXPECT_LT(b.order, it->order);
+        for (auto b : nh)
+            if (b.phase == it->phase)
+                EXPECT_LT(b.order, it->order);
+    }
 }
 
 TEST(FixFreeze, NConstraintsIsThreePerFrozenAtom) {
@@ -108,6 +174,9 @@ TEST(FixFreeze, NConstraintsIsThreePerFrozenAtom) {
     cpu::md::FixFreeze freeze(2);
     cpu::Context ctx;
     EXPECT_EQ(freeze.n_constraints(ctx, f), 3);
+    f.span(kAtom_type)[1] = 2;
+    EXPECT_EQ(freeze.n_constraints(ctx, f), 6);
+    EXPECT_EQ(cpu::md::FixFreeze(9).n_constraints(ctx, f), 0);
 }
 
 TEST(FixFreeze, CountConstraintsByTypeAttributesToFrozenType) {
@@ -119,4 +188,6 @@ TEST(FixFreeze, CountConstraintsByTypeAttributesToFrozenType) {
     ASSERT_EQ(by_type.size(), 3u);
     EXPECT_EQ(by_type[2], 3);
     EXPECT_EQ(by_type[1], 0);
+    cpu::md::FixFreeze(9).count_constraints_by_type(ctx, f, by_type);
+    EXPECT_EQ(by_type, (std::vector<BigInt>{0, 0, 3}));
 }

@@ -131,6 +131,37 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndCpuForcesAndVirial) {
     EXPECT_GT(std::abs(cpu_frame.meta.get(kStress)[0]), 1e-3);
 }
 
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+TEST(AngleCosine, LaunchPreservesSmallCenterForceAfterCancellation) {
+    // Opposing end forces leave a center component small enough that a
+    // single coarse tick exceeds its relative error budget.
+    auto frame = angles_frame();
+    constexpr double xyz[][3] = {{4, 4, 4}, {4.75, 4.5, 4.25}, {5.9, 4.3, 5.3}};
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    DeviceInput input(frame);
+    const std::vector<double> K = {0.051703999572000003, 0.0};
+    cpu::Context ctx;
+    cpu::AngleCosine reference(K);
+    reference.build({ctx, frame});
+    reference.launch({ctx, frame, 0, 0, true, true});
+    reference.destroy({ctx, frame});
+    const double expected = frame.span(kAtom_fx)[1];
+    ASSERT_GT(std::abs(expected), 1e-5);
+    ASSERT_LT(std::abs(expected), 2e-5);
+
+    ATV::cuda::AngleCosine angle(K);
+    angle.build({input.context, input.frame});
+    angle.launch({input.context, input.frame, 0, 0});
+    ATV::cuda::to_cpu(input.frame, frame);
+    angle.destroy({input.context, input.frame});
+    EXPECT_NEAR(frame.span(kAtom_fx)[1], expected, 1e-9 * std::abs(expected));
+}
+#endif
+
 TEST(AngleCosine, LaunchWithoutEnergyOrStressRequestLeavesThemUntouched) {
     cpu::Frame host = angles_frame();
     DeviceInput input(host);

@@ -14,11 +14,11 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-#include <cmath>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
@@ -40,6 +40,30 @@
 
 namespace nb = nanobind;
 using namespace ATV;
+
+static void validate_coulomb_weights(double s12, double s13, double s14) {
+    if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
+        throw nb::value_error("Coulomb shell weights must be finite");
+}
+
+namespace ATV::python {
+
+SoftRun::SoftRun(SoftTerms& terms) : terms(terms) {
+    if (terms.running)
+        throw std::runtime_error("soft pair is already running");
+    terms.running = true;
+    for (auto& term : terms.attachments)
+        term->state = SoftAttachment::State::busy;
+}
+
+SoftRun::~SoftRun() {
+    terms.running = false;
+    for (auto& term : terms.attachments)
+        term->state = success ? SoftAttachment::State::ready
+                              : SoftAttachment::State::stale;
+}
+
+} // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
     nb::class_<LJTypeCoeff>(
@@ -310,18 +334,15 @@ void bind_potentials(nb::module_& m) {
         .def(
             "set_force_switch",
             [](nb::object self, double inner) {
-                if (!std::isfinite(inner) || inner < 0)
-                    throw std::invalid_argument(
-                        "PairLJCutCoulLong: force-switch radius must be "
-                        "finite and >= 0");
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self)
-                    .switch_inner = inner;
+                auto& p = nb::cast<cpu::task::PairLJCutCoulLongParams&>(self);
+                p.switch_inner =
+                    ATV::internal::LJForceSwitch::checked_inner(inner);
                 return self;
             },
             nb::arg("inner"),
             "GROMACS force switch of the LJ term from inner [length] to each "
             "pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
-            "CPU only, not with set_tail_correction; returns self.")
+            "Incompatible with set_tail_correction. Returns self.")
         .def(
             "set_energy_shift",
             [](nb::object self, bool on) {
@@ -362,19 +383,35 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's own LJ cutoff (default "
             "off); returns self.");
 
-    nb::class_<python::LJSoftParams>(
-        m, "PairLJSoft",
-        "Beutler soft-core LJ in run units. Coupling lambda_ is dimensionless.")
-        .def(nb::init<double, double, double, double, double, double>(),
-             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
-             nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
-             nb::arg("lambda_") = 1.);
-    nb::class_<python::CoulSoftParams>(
-        m, "PairCoulSoft",
-        "Beutler soft-core Coulomb in run units. Requires per-atom charges.")
-        .def(nb::init<double, double, double, double, double>(),
-             nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
-             nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto soft_properties = [](auto& cls) {
+        using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def_prop_rw(
+               "lambda_", [](const Params& p) { return p.coupling; },
+               [](Params& p, double value) { p.set_lambda(value); },
+               "Dimensionless coupling in [0, 1]. Change between runs.")
+            .def(
+                "dU_dlambda", [](const Params& p) { return p.derivative(); },
+                "Extensive derivative in run energy units after a successful "
+                "run at this coupling.");
+    };
+    auto lj_soft =
+        nb::class_<python::LJSoftParams>(m, "PairLJSoft",
+                                         "Beutler soft-core LJ in run units. "
+                                         "Coupling lambda_ is dimensionless.")
+            .def(nb::init<double, double, double, double, double, double>(),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+                 nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
+                 nb::arg("lambda_") = 1.);
+    soft_properties(lj_soft);
+    auto coul_soft =
+        nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
+                                           "Beutler soft-core Coulomb in run "
+                                           "units. Requires per-atom charges.")
+            .def(nb::init<double, double, double, double, double>(),
+                 nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
+                 nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+
+    soft_properties(coul_soft);
 
     nb::class_<cpu::task::PairMorseParams>(
         m, "PairMorse",
@@ -673,6 +710,7 @@ void bind_potentials(nb::module_& m) {
                 if (coulomb && !(*coulomb > 0.0))
                     throw nb::value_error(
                         "PairCoulCut: coulomb must be finite and > 0");
+                validate_coulomb_weights(s12, s13, s14);
                 new (p) cpu::task::PairCoulCutParams{cutoff, s12, s13, s14,
                                                      coulomb.value_or(0.0)};
             },
@@ -712,10 +750,15 @@ void bind_potentials(nb::module_& m) {
         "build() refuses a run that installs only one of the two halves.")
         .def(
             "__init__",
-            [](cpu::task::CoulLongParams* p, double alpha, double cutoff) {
-                new (p) cpu::task::CoulLongParams{alpha, cutoff};
+            [](cpu::task::CoulLongParams* p, double alpha, double cutoff,
+               double s12, double s13, double s14) {
+                validate_coulomb_weights(s12, s13, s14);
+                new (p) cpu::task::CoulLongParams{alpha, cutoff, s12, s13, s14};
             },
-            nb::arg("alpha"), nb::arg("cutoff"),
+            nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.0,
+            nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
+            "s12, s13 and s14 weight the full Coulomb interaction for pairs "
+            "one, two and three bonds apart inside the cutoff. "
             "Construct with the Ewald splitting parameter alpha [1/length] — "
             "which must equal the KSpacePME alpha — and the real-space "
             "cutoff [length]. The neighbor list must be built with a cutoff >= "

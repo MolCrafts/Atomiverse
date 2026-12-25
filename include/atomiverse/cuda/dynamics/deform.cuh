@@ -6,16 +6,19 @@
 /// coordinate along that axis scale by `L_target / L_current`, so
 /// fractional coordinates are preserved for tilted cells too. The reference
 /// length is snapshotted from the live device cell on the first launch and
-/// the scale is computed on the device from the current cell; the host only
-/// supplies the elapsed time. CUDA-free header.
+/// the scale is computed on the device from the current cell; the device step
+/// supplies elapsed time during graph replay. CUDA-free header.
 #pragma once
 
+#include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/component.cuh"
+#include "atomiverse/cuda/component/timestep_protocol.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -25,7 +28,7 @@ namespace md {
 ///        `cpu::md::Deform`).
 ///
 /// Bound at `initial_integrate @ +200`, after the integrator's drift.
-class Deform : public Component {
+class Deform : public Component, public TimestepConsumer {
   public:
     /// @brief A LAMMPS fix-like step reports under Modify.
     /// @return `ProfileCategory::modify`.
@@ -41,13 +44,28 @@ class Deform : public Component {
     };
 
     /// @param mode Strain mode.
-    /// @param rate Strain rate `R` [1/fs]; positive stretches.
-    /// @param dt   MD step [fs] (must match the integrator).
+    /// @param rate Strain rate `R` [inverse run time]; positive stretches.
+    /// @param dt   Step in run time units when no integrator publishes one.
     /// @param axis Deformed axis: 0 = x, 1 = y, 2 = z.
     Deform(Mode mode, double rate, double dt, int axis = 0);
     ~Deform() override;
     Deform(Deform&&) noexcept;
     Deform& operator=(Deform&&) noexcept;
+
+    /// @brief Participate in MD clock negotiation.
+    /// @return This component.
+    TimestepConsumer* as_timestep_consumer() override { return this; }
+    /// @brief Allow standalone use with the constructor timestep.
+    /// @return False.
+    bool timestep_required() const override { return false; }
+    /// @brief Adopt the integrator clock before build.
+    /// @param dt Step in run time units.
+    void set_timestep(double dt) override {
+        if (!std::isfinite(dt) || dt <= 0.0)
+            throw std::invalid_argument(
+                "Deform: timestep must be finite and positive");
+        dt_ = dt;
+    }
 
     bool changes_box(int) const override { return true; }
     std::string name() const override { return "deform"; }
@@ -61,7 +79,7 @@ class Deform : public Component {
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
-    /// @return Current strain rate `R` [1/fs].
+    /// @return Current strain rate `R` [inverse run time].
     double rate() const noexcept { return rate_; }
 
     /// @return Strain mode.

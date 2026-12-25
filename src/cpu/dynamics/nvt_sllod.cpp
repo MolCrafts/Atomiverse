@@ -207,9 +207,8 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) {
     }
 }
 
-// FixNH::nve_x for shear. No wrap here: LAMMPS integrates
-// continuous coordinates and wraps in Domain::pbc on reneighbor steps, which
-// the Verlet displacement check relies on.
+// FixNH::nve_x for shear. Keep coordinates continuous for the
+// Verlet displacement check until a flip guarantees a rebuild.
 void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
@@ -219,11 +218,26 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
     StorageReal* __restrict vx = f.span(kAtom_vx);
     StorageReal* __restrict vy = f.span(kAtom_vy);
     StorageReal* __restrict vz = f.span(kAtom_vz);
+    const bool shear_flip = dir_ >= 3 && ATV::md::sllod_flip_pending(flow_);
+    auto image = f.span(kAtom_image);
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
         double px = x[i], py = y[i], pz = z[i];
         double ux = vx[i], uy = vy[i], uz = vz[i];
-        ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
+        if (shear_flip) {
+            // Only crossings outstanding before this drift need a velocity
+            // jump. Translate in the old cell, preserving r + dt*v - H*n.
+            // pre_exchange remaps new crossings without a second jump.
+            double dx = ux, dy = uy, dz = uz;
+            int shift[3];
+            ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv,
+                               flow_.h_rate, shift);
+            for (int d = 0; d < 3; ++d)
+                image(i, d) += shift[d];
+            ATV::md::sllod_drift(flow_, px, py, pz, dx, dy, dz);
+        } else {
+            ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
+        }
         x[i] = px;
         y[i] = py;
         z[i] = pz;

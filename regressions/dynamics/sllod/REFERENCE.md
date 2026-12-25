@@ -8,12 +8,15 @@ Regenerate with the single-rank LAMMPS Python library from the project root.
 
 ```sh
 python -B tools/lammps_oracle/pin_sllod.py > regressions/dynamics/sllod/lammps.jsonl
+python -B tools/lammps_oracle/pin_sllod.py --adjacent > regressions/dynamics/sllod/adjacent.jsonl
+python -B tools/lammps_oracle/pin_sllod.py --deferred > regressions/dynamics/sllod/deferred.jsonl
 ```
 
 The [deck](../../../tools/lammps_oracle/inputs/sllod/in.flip) uses LJ units,
 periodic boundaries, unit masses, ε = σ = 1, cutoff 2.5, skin 0.3 and no tail.
-Atom 1 crosses y on step 2 except in the coincident case (step 4).
-The exact tie is at step 2. All four cases flip at step 4.
+Atom 1 crosses y on step 2 in forward, reverse and tie, on step 3 in
+[adjacent](adjacent.jsonl) (initial y = 8.997) and on step 4 in coincident.
+The exact tie is at step 2. All five cases flip at step 4.
 Each run prints steps 0 through 7 without restarting the fixes. The
 [extractor](../../../tools/lammps_oracle/pin_sllod.py) sets the initial lab
 velocities explicitly. The cases use positive and negative xy shear, one
@@ -25,8 +28,10 @@ Compile [client.cpp](client.cpp) as C++20 linked to `atomiverse` for CPU
 or as CUDA C++20 with separable compilation for both devices. Pass `cpu`
 or `cuda`. Each endpoint uses a fresh public MD run from step zero.
 Use the shifted records for paired comparisons. The CPU client also
-prints unshifted records and repeats the coincident case with the normal
-neighbor displacement check. Compare by case, shift, step and tag.
+prints unshifted records and repeats every shifted case with the normal
+neighbor displacement check. Key records by case, shift, check, step and
+tag. The borrowed CPU list reports one build through step 3 and two from
+step 4 through 7 with checking enabled.
 
 ## State and arithmetic
 
@@ -68,6 +73,40 @@ kernel transforms each image and wraps the position in the new basis
 without accessing velocities. The last block publishes the updated cell.
 Both reductions use device counters on the MD stream.
 
+## A crossing before the flip
+
+The ordinary pins use `neigh_modify every 1 delay 0 check no`. The
+[diagnostic pins](deferred.jsonl) use `check yes` and shifted LJ.
+In LAMMPS 2025.7.22.4.0, `src/fix_deform.cpp` schedules the rebuild in
+`FixDeform::update_domain`. On that rebuild `FixDeform::pre_exchange`
+calls the position-only `Domain::remap_all` before `Domain::pbc`
+(`src/domain.cpp`). A crossing left outstanding during list reuse
+therefore misses its velocity jump. For example, the forward step 4 dump
+gives atom 1 lab vx = 9.16747929490249 with checking and
+0.16806984446350157 with ordinary rebuilds. Use the ordinary pins for
+acceptance. The diagnostic velocity includes the subsequent thermostat
+response and is intentionally different.
+
+For a removed lattice translation n, substitute r′ = r − Hn,
+v′ = v − Hdot n and I′ = I + n into c = v − Hdot H⁻¹r and V = v + Hdot I.
+The two Hdot n terms cancel in each expression, preserving both velocities
+and hence Σ m|c|²/2. An upward y crossing requires Δvx = −9 rate,
+or −9 forward and +9 reverse. Existing images contribute no new jump.
+
+On a pending shear flip the CPU takes n = floor(H⁻¹r) **before** the
+drift in the old cell, corrects the velocity and image once and advances
+the wrapped position with the saved drift velocity. This gives
+r + dt v − Hn, since the linear shear has advanced H by dt Hdot since
+the preceding force evaluation. This costs constant work per owned row
+in the drift loop and needs no crossing history. The new basis remap
+still leaves a crossing first made during this drift position-only.
+
+Before the flip, confirm the crossing from floor(y/9) on the continuous
+CPU row. Compare c and V directly. To compare wrapped coordinates with
+the ordinary dump, subtract the crossed y column of the force cell
+(xy = printed xy − 9 rate dt), add one y image and apply the analytic
+jump. From the flip onward compare the stored states directly.
+
 ## Record comparison
 
 - Thermo columns are lo xyz, hi xyz, xy xz yz, PE, lab KE, total energy,
@@ -86,3 +125,6 @@ Both reductions use device counters on the MD stream.
 - Negative control: suppress the x velocity jump in `sllod_pbc` in a
   private build. The ordinary crossing must fail the lab and peculiar
   velocity checks. Restore the jump and require all prefixes to pass.
+- For the deferred negative control, disable only the pending shear
+  correction. The first mismatch must be at step 4 for the earlier
+  crossings. Ordinary rebuilds and the coincident control must still pass.

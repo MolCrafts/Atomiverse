@@ -1,5 +1,5 @@
 /// @file cuda/potentials/pair_lj_cut.cuh
-/// @brief LAMMPS-style PairLJCut — 12-6 with shifted potential (CUDA).
+/// @brief LAMMPS-style PairLJCut — 12-6 with optional energy shift (CUDA).
 ///
 /// Was `ATV::cuda::LJ` before the LAMMPS-naming refactor.
 #pragma once
@@ -36,7 +36,7 @@ class PairLJCut : public Pair {
     /// (`core/lj_type_table.h`): unlisted pairs mix from the diagonals
     /// (geometric ε, arithmetic σ and cutoff), a row's own `cutoff` is that
     /// pair's cutoff (unset = `cutoff`), a type with no diagonal has no LJ
-    /// site. Every pair is shifted at its own cutoff. Each pair reads its
+    /// site. By default each pair is shifted at its own cutoff. It reads its
     /// record from a read-only device table; the reported neighbor cutoff
     /// is the largest per-pair cutoff.
     ///
@@ -63,6 +63,12 @@ class PairLJCut : public Pair {
     ///         σ / cutoff <= 0.
     PairLJCut& set_type_coeff(const LJTypeCoeff& row) &;
     PairLJCut set_type_coeff(const LJTypeCoeff& row) &&;
+
+    /// @brief Select LAMMPS `pair_modify shift` at the next build.
+    /// @param on Subtract V(r_c) before special-bond weighting (default true).
+    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
+    PairLJCut& set_energy_shift(bool on) &;
+    PairLJCut set_energy_shift(bool on) &&;
 
     /// @brief LAMMPS `pair_modify tail yes`, the CUDA twin of
     ///        `cpu::PairLJCut::set_tail_correction`.
@@ -168,7 +174,7 @@ class PairLJCut : public Pair {
 
     double epsilon_; ///< Well depth [eV].
     double sigma_;   ///< Collision diameter [Å].
-    double v_shift_; ///< Potential shift at cutoff [eV].
+    bool energy_shift_ = true;
 
     // Special-bonds configuration (host-side).
     double s12_ = 1.0, s13_ = 1.0, s14_ = 1.0;
