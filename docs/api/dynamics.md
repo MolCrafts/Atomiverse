@@ -1,6 +1,6 @@
 # Molecular dynamics and minimization
 
-The CPU MD and minimization drivers and the components the tutorials mount on them.
+The MD and minimization drivers and the components the tutorials mount on them.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -10,6 +10,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::md::VelocityVerlet
 
 ::: ATV::cpu::md::FixFreeze
+
+::: ATV::cuda::md::FixFreeze
 
 ::: ATV::cpu::md::NeighborList
 

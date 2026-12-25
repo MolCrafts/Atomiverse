@@ -1,5 +1,6 @@
 /// @brief Frozen walls in reduced LJ units. See in.freeze for the atom IDs.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -16,6 +17,16 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#ifdef __CUDACC__
+#include "atomiverse/cuda/dynamics/fix_csvr.cuh"
+#include "atomiverse/cuda/dynamics/fix_freeze.cuh"
+#include "atomiverse/cuda/dynamics/fix_langevin.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#endif
 
 namespace {
 using namespace ATV;
@@ -127,8 +138,14 @@ void run() {
     sim.build();
     BigInt previous = 0;
     for (BigInt step : {0, 1, 10, 100}) {
+        const auto start = std::chrono::steady_clock::now();
         if (sim.run(f, step - previous) != step - previous)
             throw std::runtime_error("NVE stopped early");
+        if (step == 100) {
+            std::chrono::duration<double> elapsed =
+                std::chrono::steady_clock::now() - start;
+            std::cerr << "{\"steps\":90,\"t_s\":" << elapsed.count() << "}\n";
+        }
         previous = step;
         check_wall(f);
         write_state(f, step, all.n_dof());
@@ -171,11 +188,20 @@ int main(int argc, char** argv) try {
     ATV::log_init({.console = false});
     ATV::report_logger().set_level(spdlog::level::off);
     std::cout << std::setprecision(17);
-    if (argc != 2 || std::string_view(argv[1]) != "cpu")
-        throw std::invalid_argument("Specify cpu");
-    run<ATV::cpu::md::MD, ATV::cpu::md::NeighborList<>, ATV::cpu::PairLJCut,
-        ATV::cpu::md::VelocityVerlet, ATV::cpu::md::FixFreeze,
-        ATV::cpu::md::FixCSVR, ATV::cpu::md::FixLangevin>();
+    const std::string_view backend = argc == 2 ? argv[1] : "";
+    if (backend == "cpu")
+        run<ATV::cpu::md::MD, ATV::cpu::md::NeighborList<>, ATV::cpu::PairLJCut,
+            ATV::cpu::md::VelocityVerlet, ATV::cpu::md::FixFreeze,
+            ATV::cpu::md::FixCSVR, ATV::cpu::md::FixLangevin>();
+#ifdef __CUDACC__
+    else if (backend == "cuda")
+        run<ATV::cuda::md::MD, ATV::cuda::NeighborList, ATV::cuda::PairLJCut,
+            ATV::cuda::md::VelocityVerlet, ATV::cuda::md::FixFreeze,
+            ATV::cuda::md::FixCSVR, ATV::cuda::md::FixLangevin>();
+#endif
+    else
+        throw std::invalid_argument(
+            "Specify an available backend (cpu or cuda)");
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

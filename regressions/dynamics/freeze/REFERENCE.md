@@ -35,15 +35,26 @@ the extensive configurational virial.
 
 ## Public comparison
 
-Link `client.cpp` against `atomiverse` with C++20 and MD enabled. Run
-`freeze_client cpu`. The client attaches `FixFreeze{1}` via
-`MD::set_observer`, requests sorting on every neighbor rebuild and checks
-that the row order changes. It runs 0, 1, 9 and 90 steps on the same
+Link `client.cpp` against `atomiverse` with C++20 and MD enabled. Compile it as CUDA C++20 for both backends. Run
+`freeze_client cpu` and `freeze_client cuda`. Standard error reports wall
+time for the last 90 steps, including the return to the host. The client attaches `FixFreeze{1}` via
+`MD::set_observer`, requests sorting on every CPU neighbor rebuild and checks
+that the CPU row order changes. It runs 0, 1, 9 and 90 steps on the same
 Frame. A separate zero-step run reads the global and mobile group
 `FixCSVR::n_dof()` without thermostat rescaling. Both must equal six.
 The Langevin check compares unprojected setup forces with and without
 noise, then requires exact wall projection at setup and after a step.
 It does not enter the deterministic pin.
+
+On CUDA the device gathers the primary coordinates and any mixed-precision
+corrections into a compact snapshot indexed by sorted wall tags. After drift,
+each selected row finds its original slot by binary search and copies back
+the stored components exactly. Geometry and velocity edits between segments
+apply the same projection before force preparation. For N owned rows and W
+wall atoms this uses O(W) persistent storage and O(N + W log W) work per
+step. Force and final velocity projection need only the type, so each is a
+linear scan. As in the deck, projecting after accumulation leaves pair
+energy and virial intact.
 
 The unit test `FixFreeze.LaunchPostIntegrateRestoresByTagAfterPermutation`
 checks a stronger analytic condition. After arbitrary drift and a row
