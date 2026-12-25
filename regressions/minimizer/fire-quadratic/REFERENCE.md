@@ -59,7 +59,10 @@ Default criteria exhaust the budgets. A separate four-move run with
 thresholds (2,1,1,1,2) must stop at move two with force_converged.
 
 For CUDA, compile the same client as CUDA C++20 with `FIRE_CUDA` defined.
-The client samples the last published metrics with a neutral criterion.
+On both backends a neutral criterion checks consecutive zero-based indices
+and samples the last published metrics. Require exactly one poll per completed
+move, including the terminal move, and no poll for the initial evaluation.
+The CPU trace independently checks every checkpoint.
 Independent prefix runs cover each checkpoint without requiring a device
 optimizer to keep a trajectory. Both clients also check the extensive
 virial in eV. Each bond contributes (4 + 2q) times the right force to
