@@ -30,3 +30,36 @@ TEST(DistanceCV, EvaluateReturnsDistanceAndGradient) {
     EXPECT_NEAR(g[0], -1.0, 1e-12);
     EXPECT_NEAR(g[3], 1.0, 1e-12);
 }
+
+TEST(DistanceCV, EvaluateRefreshesStaleIndexAndClearsSpectatorGradient) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = 10 + i;
+        f.span(kAtom_x)[i] = i;
+    }
+    cpu::bias::DistanceCV cv(10, 12);
+    EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
+    f.rebuild_tag_index(0, 3);
+    cv.build(f);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, 3);
+    double grad[9];
+    std::fill_n(grad, 9, 42.);
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), 1);
+    for (int d = 0; d < 3; ++d)
+        EXPECT_EQ(grad[d], 0);
+    EXPECT_EQ(grad[3], -1);
+    EXPECT_EQ(grad[6], 1);
+}
+
+TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags) {
+    cpu::Frame f(3);
+    f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 7;
+    f.span(kAtom_tag)[2] = 9;
+    f.rebuild_tag_index(0, 3);
+    cpu::bias::DistanceCV cv(7, 9);
+    EXPECT_THROW(cv.build(f), std::runtime_error);
+    f.set_nlocal(1);
+    EXPECT_THROW(cv.build(f), std::runtime_error);
+}
