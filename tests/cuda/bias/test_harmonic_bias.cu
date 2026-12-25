@@ -1,3 +1,4 @@
+#include <cmath>
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/bias/dihedral_cv.h"
@@ -101,9 +102,17 @@ TEST_F(HarmonicBias, OnRetrieveReportsTransientMissingTag) {
     EXPECT_EQ(host.meta.get(kEnergy), 1);
 }
 
-TEST_F(HarmonicBias, OnRetrieveRejectsCollinearDihedral) {
+TEST_F(HarmonicBias, InvalidateInputsRecoversAfterCollinearDihedral) {
     bias.build({runtime, device});
     ATV_CUDA_CHECK(cudaMemset(device.atoms.y, 0, sizeof(*device.atoms.y)));
     bias.launch({runtime, device, 0, 0});
     EXPECT_THROW(bias.on_retrieve({runtime, device}), std::runtime_error);
+
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.y, device.atoms.y + 4,
+                              sizeof(*device.atoms.y),
+                              cudaMemcpyDeviceToDevice));
+    bias.invalidate_inputs(InputChange::Geometry, {runtime, device});
+    bias.launch({runtime, device, 0, 0});
+    bias.on_retrieve({runtime, device});
+    EXPECT_NEAR(bias.last_cv(), -0.5 * std::acos(-1.0), 1e-12);
 }

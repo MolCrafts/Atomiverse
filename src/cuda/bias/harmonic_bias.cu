@@ -2,12 +2,8 @@
 
 #include <algorithm>
 #include <stdexcept>
-#include <typeinfo>
 
-#include "../../core/bias/geometry.h"
-#include "atomiverse/cpu/bias/angle_cv.h"
-#include "atomiverse/cpu/bias/dihedral_cv.h"
-#include "atomiverse/cpu/bias/distance_cv.h"
+#include "../../cpu/bias/compact.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -123,19 +119,11 @@ HarmonicBias::HarmonicBias(std::unique_ptr<cpu::bias::CollectiveVariable> cv,
     if (!cv || !(k > 0))
         throw std::invalid_argument(
             "HarmonicBias: provide a CV and positive k");
-    auto capture = [&](const auto& tags) {
-        count_ = std::size(tags);
-        std::copy_n(tags, count_, tags_);
-    };
-    using namespace cpu::bias;
-    const auto& type = typeid(*cv);
-    if (type == typeid(DistanceCV))
-        capture(static_cast<const DistanceCV&>(*cv).tags_);
-    else if (type == typeid(AngleCV))
-        capture(static_cast<const AngleCV&>(*cv).tags_);
-    else if (type == typeid(DihedralCV))
-        capture(static_cast<const DihedralCV&>(*cv).tags_);
-    else
+    if (!cpu::bias::internal::BuiltinCV::visit(
+            *cv, [this](const auto& tags, auto) {
+                count_ = std::size(tags);
+                std::copy_n(tags, count_, tags_);
+            }))
         throw std::invalid_argument(
             "HarmonicBias: use DistanceCV, AngleCV or DihedralCV");
 }
@@ -153,6 +141,13 @@ void HarmonicBias::build(const BuildContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     on_retrieve(ctx);
+}
+
+void HarmonicBias::invalidate_inputs(InputChange, const BuildContext& ctx) {
+    // Keep failures sticky until the driver refreshes the input frame.
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(&record_->error, 0, sizeof(record_->error),
+                        static_cast<cudaStream_t>(ctx.runtime.stream)));
 }
 
 void HarmonicBias::launch(const LaunchContext& ctx) {

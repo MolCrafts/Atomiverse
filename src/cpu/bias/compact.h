@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <typeinfo>
 
 #include "../../core/bias/geometry.h"
+#include "atomiverse/cpu/bias/angle_cv.h"
+#include "atomiverse/cpu/bias/dihedral_cv.h"
+#include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 namespace ATV::cpu::bias::internal {
@@ -32,17 +36,9 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
     // hit needs a uniqueness check: rebuild_tag_index uses emplace.
     int found[N];
     std::fill_n(found, N, -1);
-    if (frame.meta.contains(kTagIndex.key)) {
-        const auto& index = frame.meta.get(kTagIndex);
-        for (int i = 0; i < N; ++i) {
-            const auto it = index.find(tags[i]);
-            const int row = it == index.end() ? -1 : it->second;
-            found[i] = row >= 0 && row < n && ids[row] == tags[i] ? row : -1;
-        }
-    }
     for (int row = 0; row < n; ++row)
         for (int i = 0; i < N; ++i)
-            if (ids[row] == tags[i] && row != found[i]) {
+            if (ids[row] == tags[i]) {
                 if (found[i] >= 0)
                     throw std::runtime_error("CV: ambiguous local atom tag");
                 found[i] = row;
@@ -85,4 +81,33 @@ Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
                      : "DihedralCV: colinear dihedral (undefined φ)");
     return result;
 }
+
+// Select once at setup. Subclasses may override evaluate() and must not
+// inherit their base type's compact evaluator.
+struct BuiltinCV {
+    template <class Visitor>
+    static bool visit(const CollectiveVariable& cv, Visitor visit_tuple) {
+        const auto& type = typeid(cv);
+        if (type == typeid(DistanceCV))
+            visit_tuple(static_cast<const DistanceCV&>(cv).tags_,
+                        evaluate<DistanceCV>);
+        else if (type == typeid(AngleCV))
+            visit_tuple(static_cast<const AngleCV&>(cv).tags_,
+                        evaluate<AngleCV>);
+        else if (type == typeid(DihedralCV))
+            visit_tuple(static_cast<const DihedralCV&>(cv).tags_,
+                        evaluate<DihedralCV>);
+        else
+            return false;
+        return true;
+    }
+
+  private:
+    template <class CV>
+    static Tuple evaluate(const CollectiveVariable& base, const Frame& frame,
+                          bool derivatives) {
+        const auto& cv = static_cast<const CV&>(base);
+        return compact(frame, cv.tags_, cv.rows_, cv.revision_, derivatives);
+    }
+};
 } // namespace ATV::cpu::bias::internal

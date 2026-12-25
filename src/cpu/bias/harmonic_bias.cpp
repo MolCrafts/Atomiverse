@@ -3,12 +3,8 @@
 
 #include <cmath>
 #include <stdexcept>
-#include <typeinfo>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/bias/angle_cv.h"
-#include "atomiverse/cpu/bias/dihedral_cv.h"
-#include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
 
@@ -25,26 +21,11 @@ HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k,
         throw std::invalid_argument("HarmonicBias: k must be > 0");
 }
 
-template <class CV>
-internal::Tuple HarmonicBias::evaluate_tuple(const CollectiveVariable& base,
-                                             const Frame& frame,
-                                             bool derivatives) {
-    const auto& cv = static_cast<const CV&>(base);
-    return internal::compact(frame, cv.tags_, cv.rows_, cv.revision_,
-                             derivatives);
-}
-
 void HarmonicBias::build(const BuildContext& ctx) {
     cv_->build(ctx.frame);
-    // Exact types only: subclasses may override evaluate().
-    const auto& type = typeid(*cv_);
-    if (type == typeid(DistanceCV))
-        compact_ = evaluate_tuple<DistanceCV>;
-    else if (type == typeid(AngleCV))
-        compact_ = evaluate_tuple<AngleCV>;
-    else if (type == typeid(DihedralCV))
-        compact_ = evaluate_tuple<DihedralCV>;
-    else
+    if (!internal::BuiltinCV::visit(
+            *cv_,
+            [this](const auto&, Compact evaluate) { compact_ = evaluate; }))
         grad_.resize(3ULL * ctx.frame.capacity());
 }
 

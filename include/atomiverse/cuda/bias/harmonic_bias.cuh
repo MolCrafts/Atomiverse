@@ -28,6 +28,7 @@ class HarmonicBias : public Potential {
     }
     bool graph_capturable() const override { return true; }
     void build(const BuildContext&) override;
+    void invalidate_inputs(InputChange, const BuildContext&) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext&) override;
     void on_retrieve(const BuildContext&) override;

@@ -7,8 +7,8 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV::cuda::bias {
-class HarmonicBias;
+namespace ATV::cpu::bias::internal {
+struct BuiltinCV;
 }
 
 namespace ATV {
@@ -27,8 +27,7 @@ class DistanceCV : public CollectiveVariable {
     const char* name() const override { return "distance_cv"; }
 
   private:
-    friend class HarmonicBias;
-    friend class ATV::cuda::bias::HarmonicBias;
+    friend struct internal::BuiltinCV;
     TagInt tags_[2];
     mutable int rows_[2]{};
     mutable std::uint64_t revision_ = 0;

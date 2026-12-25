@@ -45,9 +45,6 @@ class HarmonicBias : public cpu::Bias {
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
                                         bool);
     Compact compact_ = nullptr;
-    template <class CV>
-    static internal::Tuple evaluate_tuple(const CollectiveVariable&,
-                                          const Frame&, bool);
     void invalidate_inputs(InputChange, const BuildContext&) override;
     double last_cv_ = 0.0;
     double last_u_ = 0.0;
