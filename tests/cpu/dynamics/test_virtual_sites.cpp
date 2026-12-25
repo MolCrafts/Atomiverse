@@ -213,3 +213,121 @@ TEST(VirtualSites, RedistributeFollowsTagsAfterRowReorder) {
     EXPECT_NEAR(g.span(kAtom_fx)[2], 0.5 * alpha, 1e-12);         // H1
     EXPECT_NEAR(g.span(kAtom_fx)[1], 0.5 * alpha, 1e-12);         // H2
 }
+
+TEST(VirtualSites, PlaceRejectsInvalidDefinitionsBeforeWriting) {
+    auto f = water_parents(2);
+    for (int parent : {4, 5}) {
+        cpu::md::VirtualSites sites;
+        sites.add_weighted3(4, 1, 2, parent, .3);
+        sites.add_out_of_plane3(5, 1, 2, 3, 0, 0, 1);
+        EXPECT_THROW(sites.place(f), std::invalid_argument);
+    }
+    cpu::md::VirtualSites missing;
+    missing.add_weighted3(4, 1, 2, 3, .3);
+    missing.add_weighted3(5, 1, 2, 99, .3);
+    f.span(kAtom_z)[3] = 8;
+    EXPECT_THROW(missing.place(f), std::runtime_error);
+    EXPECT_EQ(f.span(kAtom_z)[3], 8);
+    cpu::md::VirtualSites duplicate;
+    duplicate.add_weighted3(4, 1, 2, 3, .3);
+    duplicate.add_out_of_plane3(4, 1, 2, 3, 0, 0, 1);
+    EXPECT_THROW(duplicate.place(f), std::invalid_argument);
+}
+
+TEST(Place, BuildUsesParentImageAndValidatesMassRoles) {
+    auto f = water_parents(1);
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .8);
+    cpu::md::VirtualSites::Place place(sites);
+    f.span(kAtom_x)[0] = 19.9;
+    f.span(kAtom_x)[1] = .9;
+    f.span(kAtom_x)[2] = 19.9;
+    f.span(kAtom_image)(0, 0) = 2;
+    place.build({context, f});
+    EXPECT_NEAR(f.span(kAtom_x)[3], 20.3, 1e-12);
+    EXPECT_EQ(f.span(kAtom_image)(3, 0), 2);
+    f.span(kAtom_mass)[0] = 0;
+    EXPECT_THROW(place.build({context, f}), std::invalid_argument);
+}
+
+TEST(Place, InvalidateInputsResolvesReplacementRowsBeforeNeighbors) {
+    auto f = water_parents(1);
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .4);
+    cpu::md::VirtualSites::Place place(sites);
+    place.build({context, f});
+    auto replacement = f;
+    for (int i = 0; i < 4; ++i)
+        replacement.copy_row_from(f, 3 - i, i);
+    replacement.span(kAtom_z)[0] = 9;
+    replacement.clear_tag_index();
+    replacement.rebuild_tag_index(0, 4);
+    place.invalidate_inputs(InputChange::Identity, {context, replacement});
+    EXPECT_DOUBLE_EQ(replacement.span(kAtom_z)[0], f.span(kAtom_z)[3]);
+}
+
+TEST(Place, LaunchKeepsNeighborImageAcrossTiltedFace) {
+    auto f = water_parents(1);
+    auto cell = Mat3::diagonal(20, 20, 20);
+    cell(0, 1) = 2;
+    f.box = cpu::Box(cell);
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .8);
+    cpu::md::VirtualSites::Place place(sites);
+    f.span(kAtom_x)[0] = f.span(kAtom_x)[2] = 5;
+    f.span(kAtom_x)[1] = 3;
+    f.span(kAtom_y)[0] = f.span(kAtom_y)[2] = 19.9;
+    f.span(kAtom_y)[1] = .9;
+    place.build({context, f});
+    f.span(kAtom_image)(3, 1) = 1;
+    place.launch({context, f, slot_of(md::Phase::pre_force), 0});
+    EXPECT_NEAR(f.span(kAtom_x)[3], 3, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_y)[3], .3, 1e-12);
+    EXPECT_EQ(f.span(kAtom_image)(3, 1), 1);
+}
+
+TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_out_of_plane3(4, 1, 2, 3, .2, .3, 1);
+    sites.add_weighted3(5, 1, 2, 3, .4);
+    cpu::md::VirtualSites::Redistribute distribute(sites);
+    for (bool stress : {false, true}) {
+        auto f = water_parents(2);
+        f.span(kAtom_x)[1] = 1;
+        f.span(kAtom_x)[2] = 0;
+        f.span(kAtom_y)[2] = 1;
+        f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+        sites.place(f);
+        f.span(kAtom_fx)[0] = 4;
+        f.span(kAtom_fx)[3] = 1;
+        f.span(kAtom_fy)[3] = 2;
+        f.span(kAtom_fz)[3] = 3;
+        f.span(kAtom_fx)[4] = 5;
+        auto& vir = f.meta.get(kStress);
+        for (int i = 0; i < 6; ++i)
+            vir[i] = 7;
+        distribute.launch(
+            {context, f, slot_of(md::Phase::post_force), 0, true, stress});
+        // u=e_x, v=e_y. The two nonlinear contributions are (3,0,-1)
+        // and (0,3,-2), replacing the site moment e_z x F (outer product).
+        const double delta[] = {3, 3, -3, 0, -1, -2};
+        for (int i = 0; i < 6; ++i)
+            EXPECT_NEAR(vir[i], 7 + (stress ? delta[i] : 0), 1e-14);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 4.5);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 4.2);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1.3);
+        // Parent torque about the origin equals the sum of the two site torques.
+        EXPECT_NEAR(f.span(kAtom_fz)[2], -1.1, 1e-14);
+        EXPECT_NEAR(-f.span(kAtom_fz)[1], .4, 1e-14);
+        EXPECT_NEAR(f.span(kAtom_fy)[1] - f.span(kAtom_fx)[2], -.9, 1e-14);
+        for (int i : {3, 4}) {
+            EXPECT_EQ(f.span(kAtom_fx)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fy)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fz)[i], 0);
+        }
+    }
+}
