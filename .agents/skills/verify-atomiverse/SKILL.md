@@ -1,6 +1,6 @@
 ---
 name: verify-atomiverse
-description: Verify radial and screened pairs through Evaluate and SHAKE through MD on CPU and CUDA with offline LAMMPS evidence.
+description: Verify classical pairs, SHAKE, SLLOD, FixAddForce and PPPM through public CPU and CUDA drivers with offline LAMMPS evidence.
 ---
 
 # Verify Atomiverse

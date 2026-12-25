@@ -1,5 +1,8 @@
 # Classical force fields and dynamics
 
+See [SLLOD, FixAddForce and PPPM](drivers.md) for public driver commands,
+backend evidence and saved comparisons.
+
 See [screened LJ and SHAKE](paired.md) for the CPU and CUDA entry points,
 archived comparisons and build requirements.
 
