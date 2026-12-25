@@ -11,7 +11,8 @@ minimum \(E(c)=0\). Use \(d_0=-g_0\) and then
 \(d_k=-g_k+\beta_k d_{k-1}\) with
 \(\beta_k=g_k^Tg_k/(g_{k-1}^Tg_{k-1})\). Use zero β without history or
 after a zero gradient. Restart along \(-g_k\) if \(g_k^Td_k\ge0\).
-Both squared norms fit in one linear pass and one paired global reduction.
+Both squared norms and the previous direction’s slope fit in one linear pass
+and one global reduction.
 
 The fixed step is \(u_{k+1}=u_k+\alpha d_k\), with α in Å²/eV.
 
@@ -56,18 +57,23 @@ iteration count, x/y/z (Å), energy (eV) and three force components (eV/Å)
 in order with the JSON lines. Require exact coordinates, exact zeros and
 FP64 relative error at most 1e-9 for every nonzero energy and force component.
 
-## CUDA direction and restart
+## Direction and restart
 
 Each thread decodes one atom's three forces and reads its planar history.
 A CUB block reduction sums \((g^Tg, g_{prev}^Tg_{prev}, g^Td_{prev})\).
-Each block adds three scalars atomically. A single device thread uses
-\(g^Td=-g^Tg+\beta g^Td_{prev}\) to reject non-descent before the position
-update. This is the CPU descent test by distributivity. It avoids a second
-pass over the direction and uses one additional scalar beyond PR+.
+Each block adds three scalars atomically. For positive squared norms,
+\(g^Td=\|g\|^2(g^Td_{prev}/\|g_{prev}\|^2-1)\). Both backends accept β
+only when \(g^Td_{prev}<\|g_{prev}\|^2\). For \(g_{prev}=(3,3,0)\),
+\(d_{prev}=-g_{prev}\) and \(g=(-11,5,0)\), both sides equal 18.
+Comparing before division avoids a spurious negative slope from the rounded
+ratio 146/18. CPU also checks the constructed direction. CUDA makes the
+decision in one device thread without a second pass over the direction.
 The reduction and position update each take linear work in the atom count.
 
-In FP64 the FR kernels divide the combined force ticks by the encoding
-scale. Multiplication by the rounded reciprocal decodes a unit force as
+The FR kernels divide force ticks by the encoding scale in FP64 before
+rounding to working precision. In single precision, multiplying rounded ticks
+by a float reciprocal can turn the scaled boundary input 3 × 4096 into
+12288.0009765625, changing the restart decision. In FP64, multiplication by the rounded reciprocal decodes a unit force as
 0.99999999999999989, enough to change the first restart coordinate by one
 ulp. The replay requires exact coordinates. Retrieved forces still use the
 standard Frame conversion and the relative bound above.

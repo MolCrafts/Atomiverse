@@ -338,17 +338,25 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         for (int k = 0; k < dim; ++k)
             d[k] = -g[k];
     } else {
-        // Reduce both products together so every rank uses the same β.
+        // Reduce the products together so every rank uses the same β.
         const double* __restrict gc = g.data();
         const double* __restrict gp = g_prev_.data();
+        const double* __restrict dp = d_prev_.data();
         double num = 0, den = 0;
+        double beta;
         if (formula_ == ATV::minimizer::CGFormula::FletcherReeves) {
+            double slope = 0;
 #pragma omp parallel for simd schedule(static)                                 \
-    reduction(+ : num, den) if (parallel : dim >= kParallelMinElements)
+    reduction(+ : num, den, slope) if (parallel : dim >= kParallelMinElements)
             for (int k = 0; k < dim; ++k) {
                 num += gc[k] * gc[k];
                 den += gp[k] * gp[k];
+                slope += gc[k] * dp[k];
             }
+            double products[] = {num, den, slope};
+            global_sum(ctx, products, 3);
+            beta = ATV::minimizer::internal::fletcher_reeves_beta(
+                products[0], products[1], products[2]);
         } else {
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : num, den) if (parallel : dim >= kParallelMinElements)
@@ -356,12 +364,11 @@ void CG::launch(const cpu::LaunchContext& ctx) {
                 num += gc[k] * (gc[k] - gp[k]);
                 den += gp[k] * gp[k];
             }
+            double nd[2] = {num, den};
+            global_sum(ctx, nd, 2);
+            beta = nd[1] > 0.0 ? std::max(0.0, nd[0] / nd[1]) : 0.0;
         }
-        double nd[2] = {num, den};
-        global_sum(ctx, nd, 2);
-        const double beta = (nd[1] > 0.0) ? std::max(0.0, nd[0] / nd[1]) : 0.0;
         double* __restrict dc = d.data();
-        const double* __restrict dp = d_prev_.data();
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements)      \
     schedule(static)
         for (int k = 0; k < dim; ++k)

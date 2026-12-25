@@ -15,16 +15,6 @@ namespace minimizer {
 
 namespace {
 
-// Divide by the original scale for FR. Multiplying by its rounded reciprocal
-// can shift an exactly representable force by an ulp before a large step.
-template <bool FR, class Word>
-__device__ mixed_t cg_force(Word value) {
-    if constexpr (FR && std::is_same_v<Word, ForceWords>)
-        return force_codec::ticks(value) / kForceFixedScale;
-    else
-        return decode_force<mixed_t>(value);
-}
-
 /// @brief PR+ reduces g·(g−g_prev) and ‖g_prev‖². FR reduces ‖g‖²,
 /// ‖g_prev‖² and g·d_prev in the same pass for its descent check.
 template <bool FR>
@@ -37,8 +27,9 @@ cg_dots(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
     constexpr int count = FR ? 3 : 2;
     ::cuda::std::array<acc_t, count> vals{};
     if (i < n) {
-        const mixed_t g[3] = {-cg_force<FR>(fx[i]), -cg_force<FR>(fy[i]),
-                              -cg_force<FR>(fz[i])};
+        const mixed_t g[3] = {-decode_force<mixed_t, FR>(fx[i]),
+                              -decode_force<mixed_t, FR>(fy[i]),
+                              -decode_force<mixed_t, FR>(fz[i])};
 #pragma unroll
         for (int c = 0; c < 3; ++c) {
             const acc_t gc = acc_t(g[c]);
@@ -73,10 +64,8 @@ __global__ void pr_beta(acc_t* __restrict__ pr) {
     pr[2] = (den > acc_t(0)) ? fmax(acc_t(0), num / den) : acc_t(0);
 }
 
-/// @brief Test g·d = −‖g‖² + β g·d_prev before committing the direction.
 __global__ void fr_beta(acc_t* pr) {
-    const acc_t beta = pr[1] > 0 ? pr[0] / pr[1] : acc_t(0);
-    pr[2] = beta * pr[3] - pr[0] < 0 ? beta : acc_t(0);
+    pr[2] = ATV::minimizer::internal::fletcher_reeves_beta(pr[0], pr[1], pr[3]);
 }
 
 /// @brief Fused CG step: d = −g + β·d_prev, save prev state, move, wrap.
@@ -106,8 +95,9 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         return;
 
     const mixed_t beta = mixed_t(pr[2]);
-    const mixed_t g[3] = {-cg_force<FR>(fx[i]), -cg_force<FR>(fy[i]),
-                          -cg_force<FR>(fz[i])};
+    const mixed_t g[3] = {-decode_force<mixed_t, FR>(fx[i]),
+                          -decode_force<mixed_t, FR>(fy[i]),
+                          -decode_force<mixed_t, FR>(fz[i])};
     mixed_t pos[3] = {load_position(x, xc, i), load_position(y, yc, i),
                       load_position(z, zc, i)};
 #pragma unroll

@@ -41,8 +41,13 @@ TEST(CG, LaunchMatchesCpuFletcherReevesAcrossBlocksAndRestart) {
     reference.build({context, host});
     ATV::cuda::minimizer::CG cg(alpha, formula);
     cg.build({dev.context, dev.frame});
-    for (double z : {2 * scale, 0.5 * scale, -scale}) {
-        const double x = z < 0 ? -2 * scale : scale;
+    // Clear history with zero force, then test zero slope with gradients
+    // (3,3) and (-11,5) distributed across the same two active rows.
+    constexpr double forces[][2] = {{1, 2}, {1, 0.5}, {-2, -1},
+                                    {0, 0}, {-3, -3}, {11, -5}};
+    for (const auto& force : forces) {
+        const double x = force[0] * scale;
+        const double z = force[1] * scale;
         host.span(kAtom_fx)[0] = x;
         host.span(kAtom_fz)[n - 1] = z;
         ATV::cuda::fixed_t fx{}, fz{};

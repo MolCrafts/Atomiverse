@@ -87,6 +87,21 @@ TEST(CG, LaunchRestartsFletcherReevesOnUphillDirection) {
     EXPECT_EQ(f.span(kAtom_x)[0], 3); // -3 + 3 * (+2)
 }
 
+TEST(CG, LaunchRestartsFletcherReevesAtZeroSlope) {
+    cpu::Context context;
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    cpu::minimizer::CG cg(0.25, minimizer::CGFormula::FletcherReeves);
+    cg.build({context, f});
+    f.span(kAtom_fx)[0] = f.span(kAtom_fy)[0] = -3;
+    fixed_step(cg, context, f);
+    f.span(kAtom_fx)[0] = 11;
+    f.span(kAtom_fy)[0] = -5;
+    fixed_step(cg, context, f);
+    EXPECT_EQ(f.span(kAtom_x)[0], 2);
+    EXPECT_EQ(f.span(kAtom_y)[0], -2);
+}
+
 TEST(CG, LaunchDropsFletcherReevesHistoryAtZeroGradientAndRebuild) {
     cpu::Context context;
     cpu::Frame f(1);
