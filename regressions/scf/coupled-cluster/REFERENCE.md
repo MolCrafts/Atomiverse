@@ -6,6 +6,26 @@
 `atomiverse` with HF enabled. Run it without arguments. Older sections below
 retain historical commands for the retired regression runner.
 
+### CUDA energy comparison
+
+With CUDA enabled compile the same client as CUDA C++20. The paired check
+requires relative agreement within 1e-9 in the reference, correlation and
+total energies, including exact agreement at zero. Each backend independently
+checks the printed PySCF values, the iteration boundary and Frame writes.
+
+The device routine uses the same spatial equations as the CPU. Four
+successive matrix products AᵀC rotate one fast AO axis into a slow MO axis
+per pass, restoring the original axis order in O(n⁵) work. In each contraction,
+the two tensors are packed with contracted axes last in matching order.
+The matrix product LRᵀ therefore sums precisely those indices. A permutation
+adds each product to the residual in (i,j,a,b) order. The two ladder products
+cost O(o⁴v² + o²v⁴) and the rings O(o³v³) for o occupied and v virtual
+orbitals. Storage is O(n⁴), including full MO integrals and reusable packing
+space. The eight-vector DIIS solve uses partial pivoting on the bordered
+error Gram matrix. Singular solves and nonfinite extrapolants remove one
+oldest vector per retry. A conditional graph tests the unmixed increment
+after computing the mixed energy, so convergence on the cap is successful.
+
 ### External pins
 
 Run each input from the repository root with PySCF 2.15.1. The JSON output

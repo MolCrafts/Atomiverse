@@ -938,6 +938,8 @@ atv_unit_test(cuda/record/test_thermo.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 # ── cuda/scf ──────────────────────────────────────────────────────────
 atv_unit_test(cuda/scf/test_device_integrals.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_rhf.cu REQUIRES HF)
+atv_unit_test(cuda/scf/test_ccsd.cu REQUIRES HF)
+atv_unit_test(cuda/scf/internal/test_cc_diis.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_d3_zero.cu REQUIRES HF NEIGHBOR EVALUATE)
 if(ATV_BUILD_CUDA)
     atv_unit_test(cuda/scf/test_kuhf.cu REQUIRES HF)

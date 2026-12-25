@@ -47,6 +47,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
@@ -403,7 +404,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, CCSD* coupled_cluster) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -460,6 +461,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
+    } else if (coupled_cluster) {
+        energy_ha_ =
+            coupled_cluster->evaluate_(loop_->slot.cycle->workspace(), frame,
+                                       static_cast<cudaStream_t>(ctx.stream));
     } else if (retrieve) {
         pull_energy_(ctx, frame);
     }

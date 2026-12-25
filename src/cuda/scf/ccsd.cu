@@ -1,0 +1,507 @@
+/// @file cuda/scf/ccsd.cu
+/// @brief Spatial RCCSD, following PySCF cc/rccsd.py and cc/rintermediates.py.
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/frame.cuh"
+#include "atomiverse/cuda/scf/ccsd.cuh"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+#include "atomiverse/cuda/scf/internal/cc_diis.cuh"
+#include <cub/device/device_reduce.cuh>
+#include <cublas_v2.h>
+#endif
+
+namespace ATV::cuda::scf {
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+namespace {
+
+void check(cublasStatus_t status) {
+    if (status != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("CCSD: cuBLAS failure "
+                                 + std::to_string(status));
+}
+
+struct Packet {
+    double reference, energy, residual;
+    int count, history, failure;
+    bool converged;
+};
+
+struct Storage {
+    cudaGraph_t graph{};
+    cudaGraphExec_t exec{};
+    cublasHandle_t blas{};
+    double* arena{};
+    Packet* state{};
+    void* scratch{};
+    ~Storage() {
+        if (exec)
+            cudaGraphExecDestroy(exec);
+        if (graph)
+            cudaGraphDestroy(graph);
+        if (blas)
+            cublasDestroy(blas);
+        cudaFree(scratch);
+        cudaFree(state);
+        cudaFree(arena);
+    }
+};
+
+constexpr int threads = 256;
+int blocks(int size) { return 1 + (size - 1) / threads; }
+
+// A rank <= 4 view in packed axis order. MO views point into the full
+// chemists' tensor, so occupied and virtual axes have the same parent pitch.
+struct Layout {
+    int rank{}, size = 1, extent[4]{}, stride[4]{}, offset{};
+    __device__ int index(int p) const {
+        int result = offset;
+        for (int i = rank - 1; i >= 0; --i) {
+            result += p % extent[i] * stride[i];
+            p /= extent[i];
+        }
+        return result;
+    }
+};
+__global__ void pack(Layout view, const double* src, double* dst) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p < view.size)
+        dst[p] = src[view.index(p)];
+}
+__global__ void scatter(Layout view, const double* src, double* dst,
+                        double scale, bool add) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p < view.size) {
+        int q = view.index(p);
+        dst[q] = (add ? dst[q] : 0.) + scale * src[p];
+    }
+}
+
+using Axes = std::string_view;
+struct Contractions {
+    int o, v;
+    double *mo, *left, *right, *product;
+    cublasHandle_t blas;
+    cudaStream_t stream;
+
+    int extent(char axis) const { return axis < 'i' ? v : o; }
+    Layout layout(Axes physical, Axes packed, bool integral = false) const {
+        Layout view;
+        if (physical.size() != packed.size() || packed.size() > 4)
+            throw std::logic_error("CCSD: inconsistent tensor rank");
+        view.rank = packed.size();
+        int pitch = 1;
+        for (int j = view.rank - 1; j >= 0; --j) {
+            char axis = physical[j];
+            auto k = packed.find(axis);
+            if (k == Axes::npos || view.extent[k])
+                throw std::logic_error("CCSD: inconsistent tensor axes");
+            view.extent[k] = extent(axis);
+            view.size *= extent(axis);
+            view.stride[k] = pitch;
+            if (integral && axis < 'i')
+                view.offset += o * pitch;
+            pitch *= integral ? o + v : extent(axis);
+        }
+        return view;
+    }
+
+    // Pack both operands as rows of length K. Row-major L R^T is
+    // column-major R L^T. Only the final scatter needs the output ordering.
+    void contract(double* out, Axes z, double alpha, const double* a, Axes x,
+                  const double* b, Axes y, bool add = true) const {
+        char l[4], r[4], result[4];
+        int nl = 0, nr = 0, nz = 0, k = 1;
+        for (char c : x)
+            if (y.find(c) == Axes::npos)
+                result[nz++] = l[nl++] = c;
+        for (char c : y)
+            if (x.find(c) == Axes::npos)
+                result[nz++] = r[nr++] = c;
+        for (char c : x)
+            if (y.find(c) != Axes::npos) {
+                l[nl++] = r[nr++] = c;
+                k *= extent(c);
+            }
+        auto lhs = layout(x, Axes(l, nl), a == mo);
+        auto rhs = layout(y, Axes(r, nr), b == mo);
+        auto dst = layout(z, Axes(result, nz));
+        pack<<<blocks(lhs.size), threads, 0, stream>>>(lhs, a, left);
+        pack<<<blocks(rhs.size), threads, 0, stream>>>(rhs, b, right);
+        int m = lhs.size / k, n = rhs.size / k;
+        constexpr double zero = 0;
+        check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, m, k, &alpha,
+                          right, k, left, k, &zero, product, n));
+        scatter<<<blocks(dst.size), threads, 0, stream>>>(dst, product, out, 1,
+                                                          add);
+    }
+    void permute(double* out, Axes z, double alpha, const double* in, Axes x,
+                 bool add = false) const {
+        auto src = layout(x, z, in == mo);
+        pack<<<blocks(src.size), threads, 0, stream>>>(src, in, left);
+        scatter<<<blocks(src.size), threads, 0, stream>>>(layout(z, z), left,
+                                                          out, alpha, add);
+    }
+};
+
+__global__ void initialize(int o, int v, const double* eps,
+                           const double* driving, double* denom, double* t,
+                           Packet* state) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    int s = o * v;
+    if (p < s) {
+        double d = eps[p / v] - eps[o + p % v];
+        if (!(d < 0) || !isfinite(d))
+            atomicExch(&state->failure, 1);
+        denom[p] = d;
+        t[p] = 0;
+    }
+    if (p < s * s) {
+        int b = p % v, a = p / v % v, j = p / v / v % o, i = p / v / v / o;
+        double d = (eps[i] - eps[o + a]) + (eps[j] - eps[o + b]);
+        denom[s + p] = d;
+        t[s + p] = driving[p] / d;
+    }
+}
+
+__global__ void increment(int size, const double* denom, double* trial,
+                          double* t, double* magnitudes, double* history,
+                          double* errors, Packet* state) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p >= size)
+        return;
+    double next = trial[p] / denom[p], delta = next - t[p];
+    magnitudes[p] = isfinite(delta) ? fabs(delta) : INFINITY;
+    if (history) {
+        auto slot = static_cast<size_t>(state->count % 8) * size + p;
+        history[slot] = next;
+        errors[slot] = delta;
+    } else
+        t[p] = next;
+}
+
+__global__ void energy_terms(int o, int v, const double* t, const double* g,
+                             double* terms) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p >= o * o * v * v)
+        return;
+    int b = p % v, a = p / v % v, j = p / v / v % o, i = p / v / v / o;
+    terms[p] = g[p] * (t[o * v + p] + t[i * v + a] * t[j * v + b]);
+}
+
+__global__ void criterion(Packet* state, SystemScalars* scalars, double tol,
+                          int cap, cudaGraphConditionalHandle handle) {
+    state->reference = scalars->energy / units::kHartreeInEv;
+    double total = state->reference + state->energy;
+    ++state->count;
+    if (!isfinite(state->residual) || !isfinite(total))
+        state->failure = 1;
+    state->converged = !state->failure && state->residual < tol;
+    if (state->converged)
+        scalars->energy = total * units::kHartreeInEv;
+    cudaGraphSetConditional(handle, !state->failure && !state->converged
+                                        && state->count < cap);
+}
+
+__global__ void mix(Packet* state, int size, const double* gram,
+                    const double* history, double* t) {
+    int retained = internal::mix_amplitudes(
+        state->count, min(8, state->history + 1), size, gram, history, t);
+    if (!threadIdx.x) {
+        state->history = retained;
+        if (!retained)
+            state->failure = 1;
+    }
+}
+
+// All index strings follow CcsdSpatialCycle::update. i..l are occupied,
+// a..d virtual. The permutation P(ia,jb) is applied once to the combined
+// singles-driven, one-body and ring contributions.
+struct Amplitudes {
+    double *t, *trial, *driving, *g, *tau, *foo, *fvv, *fov, *wo, *wv, *x, *y,
+        *u, *p;
+    void update(const Contractions& c) const {
+        int s = c.o * c.v;
+        auto t2 = t + s, r2 = trial + s, eri = c.mo;
+        c.contract(tau, "ijab", 1, t, "ia", t, "jb", false);
+        c.permute(tau, "ijab", 1, t2, "ijab", true);
+
+        c.contract(fvv, "ac", -1, g, "klcd", tau, "klad", false);
+        c.contract(foo, "ki", 1, g, "klcd", tau, "ilcd", false);
+        c.contract(fov, "kc", 1, g, "klcd", t, "ld", false);
+
+        // Singles. Fold the two three-index sums with tau.
+        c.contract(trial, "ia", 1, fvv, "ac", t, "ic", false);
+        c.contract(trial, "ia", -1, foo, "ki", t, "ka");
+        c.contract(trial, "ia", 2, fov, "kc", t2, "kica");
+        c.contract(trial, "ia", -1, fov, "kc", t2, "ikca");
+        c.contract(u, "ikca", 1, t, "ic", t, "ka", false);
+        c.contract(trial, "ia", 1, fov, "kc", u, "ikca");
+        c.contract(trial, "ia", 2, eri, "kcai", t, "kc");
+        c.contract(trial, "ia", -1, eri, "kiac", t, "kc");
+        c.contract(trial, "ia", 2, eri, "kdac", tau, "ikcd");
+        c.contract(trial, "ia", -1, eri, "kcad", tau, "ikcd");
+        c.contract(trial, "ia", -2, eri, "lcki", tau, "klac");
+        c.contract(trial, "ia", 1, eri, "kcli", tau, "klac");
+
+        // Lvv, Loo overwrite the now-dead Fock intermediates.
+        c.contract(fvv, "ac", 2, eri, "kdac", t, "kd");
+        c.contract(fvv, "ac", -1, eri, "kcad", t, "kd");
+        c.contract(foo, "ki", 2, eri, "lcki", t, "lc");
+        c.contract(foo, "ki", -1, eri, "kcli", t, "lc");
+
+        c.permute(wo, "klij", 1, eri, "kilj");
+        c.contract(wo, "klij", 1, eri, "lcki", t, "jc");
+        c.contract(wo, "klij", 1, eri, "kclj", t, "ic");
+        c.contract(wo, "klij", 1, driving, "klcd", tau, "ijcd");
+        c.permute(wv, "abcd", 1, eri, "acbd");
+        c.contract(wv, "abcd", -1, eri, "kdac", t, "kb");
+        c.contract(wv, "abcd", -1, eri, "kcbd", t, "ka");
+        c.permute(r2, "ijab", 1, driving, "ijab");
+        c.contract(r2, "ijab", 1, wo, "klij", tau, "klab");
+        c.contract(r2, "ijab", 1, wv, "abcd", tau, "ijcd");
+
+        // Factor A and B through a single occupied-virtual product.
+        c.contract(p, "ijab", 1, eri, "iacb", t, "jc", false);
+        c.contract(p, "ijab", -1, eri, "iajk", t, "kb");
+        c.contract(u, "jibk", 1, eri, "kibc", t, "jc", false);
+        c.contract(p, "ijab", -1, u, "jibk", t, "ka");
+        c.contract(u, "jiak", 1, eri, "kcai", t, "jc", false);
+        c.contract(p, "ijab", -1, u, "jiak", t, "kb");
+        c.contract(p, "ijab", 1, fvv, "ac", t2, "ijcb");
+        c.contract(p, "ijab", -1, foo, "ki", t2, "kjab");
+
+        // X = Wvoov, Y = Wvovo. The shared T1 product is u[ilda].
+        c.contract(u, "ilda", 1, t, "id", t, "la", false);
+        c.permute(x, "akic", 1, eri, "kcai");
+        c.contract(x, "akic", 1, eri, "kcad", t, "id");
+        c.contract(x, "akic", -1, eri, "kcli", t, "la");
+        c.contract(x, "akic", -.5, eri, "ldkc", t2, "ilda");
+        c.contract(x, "akic", -.5, eri, "lckd", t2, "ilad");
+        c.contract(x, "akic", -1, eri, "ldkc", u, "ilda");
+        c.contract(x, "akic", 1, eri, "ldkc", t2, "ilad");
+        c.permute(y, "akci", 1, eri, "kiac");
+        c.contract(y, "akci", 1, eri, "kdac", t, "id");
+        c.contract(y, "akci", -1, eri, "lcki", t, "la");
+        c.contract(y, "akci", -.5, eri, "lckd", t2, "ilda");
+        c.contract(y, "akci", -1, eri, "lckd", u, "ilda");
+        c.contract(p, "ijab", 2, x, "akic", t2, "kjcb");
+        c.contract(p, "ijab", -1, y, "akci", t2, "kjcb");
+        c.contract(p, "ijab", -1, x, "akic", t2, "kjbc");
+        c.contract(p, "ijab", -1, y, "bkci", t2, "kjac");
+        c.permute(r2, "ijab", 1, p, "ijab", true);
+        c.permute(r2, "ijab", 1, p, "jiba", true);
+    }
+};
+
+__global__ void trivial(Packet* state, const SystemScalars* scalars) {
+    state->reference = scalars->energy / units::kHartreeInEv;
+    state->converged = isfinite(state->reference);
+    state->failure = !state->converged;
+}
+
+void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
+           const CCSD& method, cudaStream_t stream) {
+    const int n = ws.n, o = ws.n_occ, v = n - o;
+    if (o <= 0 || v < 0 || !ws.C || !ws.ERI || !ws.eig || !scalars)
+        throw std::invalid_argument(
+            "CCSD: missing closed-shell reference data");
+    ATV_CUDA_CHECK(device_malloc(&store.state, sizeof(Packet)));
+    Packet* state = store.state;
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(Packet), stream));
+    if (!v) {
+        trivial<<<1, 1, 0, stream>>>(state, scalars);
+        return;
+    }
+    // Every flattened kernel index and cuBLAS dimension fits a signed int.
+    if (n > 215)
+        throw std::length_error(
+            "CCSD: fourth-power tensor exceeds int indexing");
+    const int n3 = n * n * n, n4 = n3 * n, s = o * v, d = s * s, len = s + d;
+    const size_t oo = o * o, vv = v * v;
+    constexpr size_t blas_bytes = 32u << 20;
+    const size_t words = 4ull * n4 + 3ull * len + 6ull * d
+                         + std::max<size_t>(d, oo * s) + oo + vv + s + oo * oo
+                         + vv * vv + (method.diis ? 16ull * len + 64 : 0);
+    size_t max_bytes = 0, sum_bytes = 0;
+    double* empty = nullptr;
+    ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty,
+                                          &state->residual, len, stream));
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, empty,
+                                          &state->energy, d, stream));
+    size_t scratch_bytes = std::max(max_bytes, sum_bytes);
+    size_t free_bytes, total;
+    ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total));
+    if (words * sizeof(double) + blas_bytes + scratch_bytes
+        > free_bytes - free_bytes / 5)
+        throw std::length_error(
+            "CCSD: insufficient device memory for amplitudes and integrals");
+    ATV_CUDA_CHECK(device_malloc(&store.scratch, scratch_bytes));
+    ATV_CUDA_CHECK(
+        device_malloc(&store.arena, words * sizeof(double) + blas_bytes));
+    check(cublasCreate(&store.blas));
+    auto blas = store.blas;
+    check(cublasSetStream(blas, stream));
+    check(cublasSetWorkspace(blas, store.arena, blas_bytes));
+    auto cursor = store.arena + blas_bytes / sizeof(double);
+    auto take = [&](size_t count) {
+        auto start = cursor;
+        cursor += count;
+        return start;
+    };
+    Contractions c{o, v, take(n4), take(n4), take(n4), take(n4), blas, stream};
+    Amplitudes a{take(len),
+                 take(len),
+                 take(d),
+                 take(d),
+                 take(d),
+                 take(oo),
+                 take(vv),
+                 take(s),
+                 take(oo * oo),
+                 take(vv * vv),
+                 take(d),
+                 take(d),
+                 take(std::max<size_t>(d, oo * s)),
+                 take(d)};
+    double* denom = take(len);
+    double *history = nullptr, *errors = nullptr, *gram = nullptr;
+    if (method.diis) {
+        history = take(8ull * len);
+        errors = take(8ull * len);
+        gram = take(64);
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(errors, 0, 8ull * len * sizeof(double), stream));
+    }
+    // Each A^T C moves the transformed fast index to the slow end. Four
+    // rotations restore the original ordering (ERI reversal is symmetric).
+    constexpr double one = 1, zero = 0;
+    const double* input = ws.ERI;
+    for (int j = 0; j < 4; ++j) {
+        double* output = j % 2 ? c.mo : c.left;
+        check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n3, n, n, &one, input,
+                          n, ws.C, n, &zero, output, n3));
+        input = output;
+    }
+    c.permute(a.driving, "ijab", 1, c.mo, "iajb");
+    c.permute(a.g, "ijab", 2, a.driving, "ijab");
+    c.permute(a.g, "ijab", -1, a.driving, "ijba", true);
+    initialize<<<blocks(d), threads, 0, stream>>>(o, v, ws.eig, a.driving,
+                                                  denom, a.t, state);
+    ATV_CUDA_CHECK(cudaGetLastError());
+
+    ATV_CUDA_CHECK(cudaGraphCreate(&store.graph, 0));
+    cudaGraphConditionalHandle handle;
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+        &handle, store.graph, 1, cudaGraphCondAssignDefault));
+    cudaGraphNodeParams params{};
+    params.type = cudaGraphNodeTypeConditional;
+    params.conditional.type = cudaGraphCondTypeWhile;
+    params.conditional.size = 1;
+    params.conditional.handle = handle;
+    cudaGraphNode_t loop;
+    ATV_CUDA_CHECK(
+        cudaGraphAddNode(&loop, store.graph, nullptr, nullptr, 0, &params));
+    cudaGraph_t body = params.conditional.phGraph_out[0];
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+        stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
+    try {
+        a.update(c);
+        increment<<<blocks(len), threads, 0, stream>>>(
+            len, denom, a.trial, a.t, c.left, history, errors, state);
+        ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, c.left,
+                                              &state->residual, len, stream));
+        if (method.diis) {
+            check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, 8, 8, len, &one,
+                              errors, len, errors, len, &zero, gram, 8));
+            mix<<<1, threads, 0, stream>>>(state, len, gram, history, a.t);
+        }
+        energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g, c.left);
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, c.left,
+                                              &state->energy, d, stream));
+        criterion<<<1, 1, 0, stream>>>(state, scalars, method.tol,
+                                       method.max_iter, handle);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    } catch (...) {
+        cudaStreamEndCapture(stream, &body);
+        throw;
+    }
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&store.exec, store.graph, 0));
+    ATV_CUDA_CHECK(cudaGraphLaunch(store.exec, stream));
+}
+} // namespace
+#endif
+
+double CCSD::evaluate_(const SCFWorkspace& ws, cuda::Frame& frame,
+                       cudaStream_t stream) {
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+    Storage store;
+    solve(store, ws, frame.scalars, *this, stream);
+    Packet final{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&final, store.state, sizeof(Packet),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (final.failure)
+        throw std::invalid_argument(
+            "CCSD: invalid denominator or nonfinite amplitudes or energy");
+    result_ = {final.energy, final.reference + final.energy, final.count,
+               final.converged};
+    return final.reference;
+#else
+    throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
+#endif
+}
+
+CCSD::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
+    : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf) {
+    if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1
+        || mf.level_shift != 0)
+        throw std::invalid_argument(
+            "CCSD requires an unshifted all-electron RHF, positive finite "
+            "tolerance and iteration cap");
+}
+
+cpu::scf::CCSDResult CCSD::run(cpu::Frame& frame) {
+    result_ = {};
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            return run(native);
+        });
+    mf_.energy_available_ = false;
+    mf_.cache_host_types(frame);
+    try {
+        mf_.setup_pass(frame);
+        auto& ctx = mf_.backend_->context();
+        ctx.exec.forces_requested = false;
+        ctx.exec.stress_requested = false;
+        mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter, false, true,
+                        nullptr, false, this);
+        if (!result_.converged)
+            throw std::invalid_argument(
+                "CCSD: amplitudes did not converge within the iteration cap");
+        mf_.teardown_pass(frame, false);
+    } catch (...) {
+        result_.converged = false;
+        try {
+            mf_.release_backend_();
+        } catch (...) {
+            // Preserve the original setup or numerical error.
+        }
+        throw;
+    }
+    return result_;
+}
+cpu::scf::CCSDResult CCSD::run(const cpu::Frame& frame) {
+    cpu::Frame scratch(frame);
+    return run(scratch);
+}
+} // namespace ATV::cuda::scf

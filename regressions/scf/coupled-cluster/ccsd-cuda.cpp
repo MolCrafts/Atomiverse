@@ -1,6 +1,10 @@
 /// @brief Public restricted CCSD energy and stopping checks for backend parity.
 /// Standalone archived client. See REFERENCE.md for the PySCF 2.15.1 inputs.
+#include <chrono>
 #include <cmath>
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/scf/ccsd.cuh"
+#endif
 #include <cstdio>
 #include <stdexcept>
 #include <utility>
@@ -23,7 +27,12 @@ bool compare(const char* name, cpu::Frame frame, const Pin* pin) {
     for (bool diis : {false, true}) {
         Rhf mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
         Ccsd method{mf, diis, 0, 1e-10, 100};
+        const auto start = std::chrono::steady_clock::now();
         const auto result = method.run(frame);
+        const double seconds = std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - start)
+                                   .count();
+        std::printf("%s diis=%d t_s=%.9g ", name, diis, seconds);
         const double reference = mf.energy();
         std::printf("%s diis=%d reference=%.17g correlation=%.17g total=%.17g "
                     "Ha iterations=%d\n",
@@ -87,6 +96,30 @@ int main() {
                                        {1, 1.008, 0, 0.7572, -0.4692},
                                        {1, 1.008, 0, -0.7572, -0.4692}}});
     auto helium = examples::molecule<1>({{{2, 4.003, 0, 0, 0}}});
+#ifdef ATV_HAS_CUDA
+    using GPU = ATV::cuda::scf::RHF;
+    using DeviceCC = ATV::cuda::scf::CCSD;
+    for (auto* input : {&hydrogen, &h2o, &helium}) {
+        for (bool diis : {false, true}) {
+            Rhf cpu_ref{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+            GPU gpu_ref{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+            auto cpu = Ccsd{cpu_ref, diis}.run(std::as_const(*input));
+            auto gpu = DeviceCC{gpu_ref, diis}.run(std::as_const(*input));
+            if (!(gpu_ref.last_scf_on_device()
+                  && std::abs(cpu.e_corr - gpu.e_corr)
+                         <= 1e-9 * std::abs(cpu.e_corr)
+                  && std::abs(cpu.e_tot - gpu.e_tot)
+                         <= 1e-9 * std::abs(cpu.e_tot)
+                  && std::abs(cpu_ref.energy() - gpu_ref.energy())
+                         <= 1e-9 * std::abs(cpu_ref.energy())))
+                return 1;
+        }
+    }
+    if (!compare<GPU, DeviceCC>("cuda-h2", hydrogen, &h2)
+        || !compare<GPU, DeviceCC>("cuda-water", h2o, &water)
+        || !compare<GPU, DeviceCC>("cuda-he", helium, nullptr))
+        return 1;
+#endif
     return compare<Rhf, Ccsd>("h2", hydrogen, &h2)
                    && compare<Rhf, Ccsd>("water", h2o, &water)
                    && compare<Rhf, Ccsd>("he", helium, nullptr)

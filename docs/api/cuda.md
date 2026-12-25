@@ -17,6 +17,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::MP2
 
+::: ATV::cuda::scf::CCSD
+
 ::: ATV::cuda::scf::D3Zero
 
 ::: ATV::cuda::scf::SCF
