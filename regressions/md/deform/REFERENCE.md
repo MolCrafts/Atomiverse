@@ -23,7 +23,8 @@ shifted pair potential with thermo normalization off.
 ## Geometry
 
 In LAMMPS stable_22Jul2025, `src/fix_deform.cpp` methods
-`FixDeform::init` `end_of_step` and `apply_strain` give L/L₀ = 1 + Rt for erate and
+`FixDeform::init`, `end_of_step` and `apply_strain` give
+L/L₀ = 1 + Rt for erate and
 L/L₀ = exp(Rt) for trate, with t = n dt. The bounds move about their
 midpoint. `update_domain` uses `Domain::x2lamda` and `lamda2x` in
 `src/domain.cpp` to preserve fractional coordinates. Compare positions
