@@ -27,6 +27,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::CG
 
+::: ATV::cuda::minimizer::FIRE
+
 ## Multiple timesteps
 
 ::: ATV::md::Respa

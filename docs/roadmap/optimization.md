@@ -13,7 +13,7 @@ flag. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear; Fletcher–Reeves not shipped |
-| FIRE | ✓ | ○ | CPU FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
+| FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
 | Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |
 | Cartesian coordinates | ✓ | ✓ | |
 | Internal / redundant internals | ○ | ○ | |

@@ -1,9 +1,17 @@
 // Standalone public Minimize replay. Offsets come from pin.py (REFERENCE.md).
+#ifdef FIRE_CUDA
+#include "atomiverse/cuda/minimize/fire.cuh"
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+namespace backend = ATV::cuda;
+#else
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/fire.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+namespace backend = ATV::cpu;
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +20,6 @@
 #include <stdexcept>
 #include <vector>
 
-namespace backend = ATV::cpu;
 using namespace ATV;
 
 namespace {
@@ -63,7 +70,20 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
     fire.alpha0 = 0.5;
     fire.f_alpha = 0.5;
     fire.max_step = cap;
+#ifdef FIRE_CUDA
+    struct Sample : backend::Criterion {
+        ConvergenceMetrics latest{};
+        std::string name() const override { return "sample"; }
+        Verdict verdict(const backend::LoopState& state) override {
+            latest = state.metrics;
+            return Verdict::Continue;
+        }
+    } sample;
+#endif
     backend::minimizer::Minimize opt;
+#ifdef FIRE_CUDA
+    opt.add_criterion_ref(sample);
+#endif
     opt.set_units("metal");
     opt.set_optimizer_ref(fire);
     opt.set_evaluator(backend::BondHarmonic{{1, 4}, {4, 4}});
@@ -75,8 +95,7 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
               << " moves=" << done << " E=" << frame.meta.get(kEnergy)
               << " reason=" << opt.stop_reason() << std::endl;
     if (done != steps || opt.converged() != early
-        || opt.stop_reason() != (early ? "force_converged" : "")
-        || fire.trace().size() != static_cast<size_t>(steps))
+        || opt.stop_reason() != (early ? "force_converged" : ""))
         throw std::runtime_error("unexpected termination or trace length");
     check("energy", frame.meta.get(kEnergy), energy(final));
     for (int i = 0; i < n; ++i) {
@@ -93,8 +112,24 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
             || frame.span(kAtom_vz)[i] != 0.5)
             throw std::runtime_error("physical velocity changed");
     }
+    double xx = 0;
+    for (int j = 0; j < n / 2; ++j)
+        xx -= (4 + 2 * final[j]) * (j ? 16 : 4) * final[j];
+    for (int c = 0; c < 6; ++c)
+        check("virial", frame.meta.get(kStress)[c], c == 0 ? xx : 0);
+#ifdef FIRE_CUDA
+    if (steps) {
+        const int t = steps;
+        const auto& rec = sample.latest;
+        if (!rec.has_displacement)
+            throw std::runtime_error("missing displacement");
+#else
+    if (fire.trace().size() != static_cast<size_t>(steps))
+        throw std::runtime_error("unexpected trace length");
     for (int t = 1; t <= steps; ++t) {
         const auto& rec = fire.trace()[t - 1];
+        check("step", rec.step, t);
+#endif
         double f2 = 0, d2 = 0, fmax = 0, dmax = 0;
         for (int j = 0; j < n / 2; ++j) {
             double f = (j ? 16 : 4) * std::abs(path[t][j]);
@@ -104,7 +139,6 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
             fmax = std::max(fmax, f);
             dmax = std::max(dmax, d);
         }
-        check("step", rec.step, t);
         check("trace energy", rec.energy, energy(path[t]));
         check("max force", rec.max_force, fmax);
         check("rms force", rec.rms_force, std::sqrt(f2 / (3 * n)));

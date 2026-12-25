@@ -57,3 +57,19 @@ absolute component. Both RMS values divide the squared sum by 3N.
 Energy change starts at 1e30 then uses consecutive absolute differences.
 Default criteria exhaust the budgets. A separate four-move run with
 thresholds (2,1,1,1,2) must stop at move two with force_converged.
+
+For CUDA, compile the same client as CUDA C++20 with `FIRE_CUDA` defined.
+The client samples the last published metrics with a neutral criterion.
+Independent prefix runs cover each checkpoint without requiring a device
+optimizer to keep a trajectory. Both clients also check the extensive
+virial in eV. Each bond contributes (4 + 2q) times the right force to
+xx and zero to the five other components.
+
+The CUDA move uses three kernels and O(N) work and storage. Each block
+sums (F·v, v·v, F·F) and adds its totals to the same three scalars. This
+gives one power decision and one norm ratio for all atoms. A single
+thread computes coefficients (1−α, α|v|/|F|) before updating α and h.
+On reversal the coefficients are (0,0) and h shrinks. A cold start keeps
+h. Each atom applies the coefficients to (v,F), adds hF, saves that
+velocity and clips only the drift h v. Periodic wrapping updates image
+counts. The shared convergence check still reads metrics on the host.
