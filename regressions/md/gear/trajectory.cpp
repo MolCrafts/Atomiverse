@@ -40,6 +40,21 @@ struct State {
     double x, y, z, vx, vy, vz;
 };
 
+void read_states(const cpu::Frame& f, State (&values)[8]) {
+    const auto tags = f.span(kAtom_tag);
+    const auto image = f.span(kAtom_image);
+    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto vx = f.span(kAtom_vx), vy = f.span(kAtom_vy),
+               vz = f.span(kAtom_vz);
+    for (int i = 0; i < f.nlocal(); ++i)
+        values[tags[i]] = {x[i] + 9. * image(i, 0),
+                           y[i] + 9. * image(i, 1),
+                           z[i] + 9. * image(i, 2),
+                           vx[i],
+                           vy[i],
+                           vz[i]};
+}
+
 #ifdef GEAR_CUDA
 __global__ void capture(backend::Frame::Atoms a, int n, State* out) {
     int i = threadIdx.x;
@@ -82,16 +97,7 @@ struct Predictor : backend::Observer {
     }
 #else
     void launch(const backend::LaunchContext& ctx) override {
-        const auto& f = ctx.frame;
-        auto image = f.span(kAtom_image);
-        for (int i = 0; i < f.nlocal(); ++i)
-            values[f.span(kAtom_tag)[i]] = {
-                f.span(kAtom_x)[i] + 9. * image(i, 0),
-                f.span(kAtom_y)[i] + 9. * image(i, 1),
-                f.span(kAtom_z)[i] + 9. * image(i, 2),
-                f.span(kAtom_vx)[i],
-                f.span(kAtom_vy)[i],
-                f.span(kAtom_vz)[i]};
+        read_states(ctx.frame, values);
     }
 #endif
 };
@@ -103,18 +109,19 @@ void emit(const cpu::Frame& f, const GearPC& gear, const std::string& name,
         rows.at(f.span(kAtom_tag)[i]) = i;
     std::cout << "{\"case\":\"" << name << "\",\"step\":" << step
               << ",\"phase\":\"" << phase << "\",\"atoms\":[";
-    const auto image = f.span(kAtom_image);
-    for (int i : rows) {
+    State states[8];
+    read_states(f, states);
+    for (int tag = 0; tag < f.nlocal(); ++tag) {
+        const int i = rows[tag];
         if (i < 0)
             throw std::runtime_error("missing tag");
-        if (i != rows.front())
+        if (tag)
             std::cout << ',';
-        std::cout << '[' << f.span(kAtom_x)[i] + 9.0 * image(i, 0) << ','
-                  << f.span(kAtom_y)[i] + 9.0 * image(i, 1) << ','
-                  << f.span(kAtom_z)[i] + 9.0 * image(i, 2) << ','
-                  << f.span(kAtom_vx)[i] << ',' << f.span(kAtom_vy)[i] << ','
-                  << f.span(kAtom_vz)[i] << ',' << f.span(kAtom_fx)[i] << ','
-                  << f.span(kAtom_fy)[i] << ',' << f.span(kAtom_fz)[i] << ']';
+        const auto& v = states[tag];
+        std::cout << '[' << v.x << ',' << v.y << ',' << v.z << ',' << v.vx
+                  << ',' << v.vy << ',' << v.vz << ',' << f.span(kAtom_fx)[i]
+                  << ',' << f.span(kAtom_fy)[i] << ',' << f.span(kAtom_fz)[i]
+                  << ']';
     }
     if (predicted) {
         std::cout << "],\"predictor\":[";
