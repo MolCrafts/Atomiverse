@@ -137,6 +137,11 @@ def test_radial_set_evaluator(device, driver, terms, expected):
     """A unit separation exposes coefficient order, cutoff shift and coupling."""
     bonds = [(0, 1)] if len(terms) == 2 else ()
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1], bonds)
+    energy = _radial_energy(device, driver, frame, *terms)
+    assert energy == pytest.approx(expected, rel=1e-9)
+
+
+def _radial_energy(device, driver, frame, *terms):
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3, 0.3))
     for term in terms:
@@ -146,7 +151,7 @@ def test_radial_set_evaluator(device, driver, terms, expected):
         sim.run(frame, 0)
     else:
         sim.run(frame)
-    assert float(frame.meta["energy"]) == pytest.approx(expected, rel=1e-9)
+    return float(frame.meta["energy"])
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -185,14 +190,7 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     pair = LJCut(*args, s12=0.5, **options)
     pair.set_tail_correction(True)
     frame = _frame([(0, 0, 0), (1.25, 0, 0)], [1, 0], [0, 0], bonds=[(0, 1)])
-    sim = driver(device=device, units="lj")
-    sim.set_neighbor(NeighborList(3, 0.3))
-    sim.set_evaluator(pair)
-    if driver is MD:
-        sim.set_integrator(VelocityVerlet(1e-5))
-        sim.run(frame, 0)
-    else:
-        sim.run(frame)
+    energy = _radial_energy(device, driver, frame, pair)
 
     # Atomiverse also permits a shifted pair with the analytic LJ tail.
     tail = sum(
@@ -202,4 +200,4 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     eps, sig, rc = cross
     offset = 0 if shift is False else _lj(rc, eps, sig)
     expected = 0.5 * (_lj(1.25, eps, sig) - offset) + tail
-    assert float(frame.meta["energy"]) == pytest.approx(expected, rel=1e-9)
+    assert energy == pytest.approx(expected, rel=1e-9)

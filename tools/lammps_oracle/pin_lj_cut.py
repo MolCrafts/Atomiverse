@@ -34,16 +34,15 @@ def pins(sim, shift):
         ("mixed", 1, 2, 2.5),
         ("override", 2, 1, 2.75),
     ):
-        interaction = style + DIAGONALS
+        interaction = style + ("pair_coeff * * 1 1" if name == "scalar" else DIAGONALS)
         if name == "override":
             interaction += "\npair_coeff 1 2 0.75 1.0625 2.75"
         if shift == "no" and name in ("scalar", "mixed"):
             atoms = f"create_atoms {i} single 4 4 4\ncreate_atoms {j} single 5 4.5 4.25\n"
-            coeff = "pair_coeff * * 1 1" if name == "scalar" else DIAGONALS
             for side in (12, 16):
                 deck = BOX.format(side=side, interaction="{interaction}")
                 for point, tail in (("bare", "no"), ("tail", "yes")):
-                    commands = atoms + style + coeff + f"\npair_modify tail {tail}"
+                    commands = atoms + interaction + f"\npair_modify tail {tail}"
                     yield f"{name}/{point}{side}/no", run(sim, commands, deck=deck)
         for point, end in (
             ("oblique", "5 4.5 4.25"),
@@ -52,7 +51,7 @@ def pins(sim, shift):
             ("outside", f"{4 + cutoff + 1 / 64} 4 4"),
         ):
             if name == "scalar":
-                values = run(sim, style + "pair_coeff * * 1 1", end)
+                values = run(sim, interaction, end)
             else:
                 atoms = (
                     f"create_atoms {i} single 4 4 4\ncreate_atoms {j} single {end}\n"

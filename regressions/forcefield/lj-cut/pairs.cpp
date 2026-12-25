@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef LJ_CUT_CUDA
@@ -94,29 +95,29 @@ int main() {
                             {"diag2", 1, 1, 3},
                             {"mixed", 0, 1, 2.5},
                             {"override", 1, 0, 2.75}}) {
-        auto dimer = [&](const char* point, double x, double y, double z) {
+        using Point = std::pair<std::string, Atom>;
+        for (const auto& [point, second] :
+             {Point{"oblique", {j, 5, 4.5, 4.25}},
+              Point{"inside", {j, 4 + rc - 1.0 / 64, 4, 4}},
+              Point{"cut", {j, 4 + rc, 4, 4}},
+              Point{"outside", {j, 4 + rc + 1.0 / 64, 4, 4}}}) {
             auto pair = name == "scalar" ? backend::PairLJCut{1, 1, 2.25}
                                          : backend::PairLJCut{rows, 2.25};
             if (name == "override")
                 pair.set_type_coeff({0, 1, 0.75, 1.0625, 2.75});
-            sample(name + "/" + point, {{i, 4, 4, 4}, {j, x, y, z}}, pair);
-        };
-        dimer("oblique", 5, 4.5, 4.25);
-        if (name == "scalar" || name == "mixed") {
-            auto pair = name == "scalar" ? backend::PairLJCut{1, 1, 2.25}
-                                         : backend::PairLJCut{rows, 2.25};
+            const std::vector<Atom> atoms{{i, 4, 4, 4}, second};
+            sample(name + "/" + point, atoms, pair);
+            if (point != "oblique" || (name != "scalar" && name != "mixed"))
+                continue;
             for (int side : {12, 16}) {
                 for (bool tail : {false, true}) {
                     pair.set_tail_correction(tail);
                     sample(name + (tail ? "/tail" : "/bare")
                                + std::to_string(side),
-                           {{i, 4, 4, 4}, {j, 5, 4.5, 4.25}}, pair, side, true);
+                           atoms, pair, side, true);
                 }
             }
         }
-        dimer("inside", 4 + rc - 1.0 / 64, 4, 4);
-        dimer("cut", 4 + rc, 4, 4);
-        dimer("outside", 4 + rc + 1.0 / 64, 4, 4);
     }
     for (std::string name : {"scalar", "typed"}) {
         for (std::string point : {"half", "chain", "scaled", "far"}) {
