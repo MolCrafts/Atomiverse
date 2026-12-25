@@ -55,8 +55,12 @@ For a deposit f in the run's force units, let S = 2³² × 964.8533212331002
 and B = 2³⁸. A half tick is about 4.39 × 10⁻²⁵, below the 1e-9 relative
 budget for a single 10⁻¹⁵ force. The signed residual holds up to 2²⁵
 coarse ticks in magnitude. The FP64 codec takes h = trunc(f S) and
-r = round-to-nearest-even(B fma(f, S, −h)). Separate signed 64-bit sums
-H and R preserve cancellation in any deposit order that avoids overflow.
+r = round-to-nearest-even(B fma(f, S, −h)). Before adding, split each
+deposit into (h + trunc(r/B), r mod B), checking the signed carry.
+The product f S can round by hundreds of coarse ticks near the limit.
+Carrying after rounding bounds the residual magnitude below B, including
+when rounding produces a whole tick. Separate signed 64-bit sums H and R
+preserve cancellation in any deposit order that avoids overflow.
 Decode as [(H + trunc(R/B)) + (R mod B)/B] / S with the signed remainder
 and the first addition in integers. Thus each deposit contributes at most
 1/(2 B S) quantization error apart from floating-point rounding. The
@@ -64,6 +68,13 @@ original |f S| < 2⁶³ limit applies to conversion and the normalized sum.
 Both limb additions check for wrap. The cost is two integer atomic adds
 per shared component, with a residual read near the range limit, and 48
 bytes of force storage per atom. No extra interaction traversal is needed.
+
+For example, +1200001 and −1200000 leave fractions 431/2048 and 15/16
+of a coarse tick. Without the split each pair also deposits 677 whole
+ticks into R, overflowing it before 50000 repetitions. The exact total is
+50000 in either pair order, or −50000 with both signs reversed. The
+`ForceCodec` and `Precision` tests exercise these cases on the host and
+through owned and atomic device updates.
 
 ### Publication and level addition
 
