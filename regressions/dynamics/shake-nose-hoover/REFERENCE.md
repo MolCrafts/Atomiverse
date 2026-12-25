@@ -91,3 +91,14 @@ The initial chain kernel multiplies by half the kinetic unit conversion
 and clears the four reduction slots before NPT accumulates the scaled
 pressure tensor. This costs one linear pass over the atoms and keeps the
 chain state and scratch on device. NPH has no atom chain.
+
+For a Cartesian axis under diagonal dilation, let h be the timestep,
+u = h·ω̇ the strain increment, A = exp(u/2) and v the kicked velocity.
+The two LAMMPS half-remaps around the translation give
+A(Ax + hv) = x + [x·expm1(u) + v·(hA)]. Evaluating the bracket before
+adding x avoids rounding at the coordinate scale after each half-remap.
+That rounding matters because the next SHAKE reaction divides a displacement
+by h². The same fractional change expm1(u) scales the cell and periodic
+ghosts. At zero strain a single fused multiply-add computes x + hv.
+The coefficients are computed once per axis. This uses the existing
+linear position pass and leaves the chain and impulse ordering unchanged.

@@ -11,6 +11,13 @@
 
 using namespace ATV;
 
+TEST(DynamicsMath, NhDriftPreservesTranslationOnFixedAxis) {
+    // The rounded product alone would cancel x exactly.
+    const double v = -std::nextafter(1., 0.);
+    const double dt = std::nextafter(1., 2.);
+    EXPECT_EQ(md::internal::nh_drift(1., v, 0., dt), -0x1p-53 + 0x1p-105);
+}
+
 TEST(DynamicsMath, NhDriftCombinesSubUlpRemapAndTranslation) {
     // The half-dilation rounds to one and the translation alone ties down.
     EXPECT_EQ(md::internal::nh_drift(1., 0x1p-53, std::expm1(0x1p-54), 1.),

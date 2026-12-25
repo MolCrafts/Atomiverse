@@ -24,6 +24,9 @@ namespace internal {
 // strain = expm1(dt * omega_dot), drift = dt * exp(dt * omega_dot / 2).
 template <typename T>
 ATV_MD_HD inline T nh_drift(T x, T v, T strain, T drift) {
+    // Fixed axes use the same single rounding as the fixed-cell drift.
+    if (strain == T(0))
+        return std::fma(v, drift, x);
     return x + std::fma(x, strain, v * drift);
 }
 
