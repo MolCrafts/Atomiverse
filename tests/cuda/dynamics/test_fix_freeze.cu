@@ -8,6 +8,88 @@ namespace {
 using namespace ATV;
 using ATV::cuda::md::FixFreeze;
 using atv_test::dynamics::StreamDeviceInput;
+TEST(FixFreeze, BuildRejectsDistributedRows) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    std::fill_n(f.span(kAtom_mass).data(), 2, 1);
+    StreamDeviceInput input(f);
+    FixFreeze wall(1);
+    auto partition = input.frame;
+    partition.n_ghost_ = 1;
+    EXPECT_THROW(wall.build({input.context, partition}), std::runtime_error);
+    partition.n_ghost_ = 0;
+    partition.n_local_ = 1;
+    EXPECT_THROW(wall.build({input.context, partition}), std::runtime_error);
+    partition.n_local_ = 2;
+    partition.row_counts = partition.atoms.type;
+    EXPECT_THROW(wall.build({input.context, partition}), std::runtime_error);
+}
+
+TEST(FixFreeze, CountConstraintsByTypeLeavesUnselectedTypesAlone) {
+    cpu::Frame f(3);
+    f.span(kAtom_type)[0] = f.span(kAtom_type)[2] = 1;
+    f.span(kAtom_type)[1] = 0;
+    std::vector<BigInt> counts{2};
+    FixFreeze(1).count_constraints_by_type(f, counts);
+    EXPECT_EQ(counts, (std::vector<BigInt>{2, 6}));
+    FixFreeze(3).count_constraints_by_type(f, counts);
+    EXPECT_EQ(counts, (std::vector<BigInt>{2, 6}));
+}
+
+TEST(FixFreeze, InitializeForcesProjectsOnlyWallRows) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_type)[i] = i;
+    }
+    StreamDeviceInput input(f);
+    FixFreeze wall(1);
+    wall.build({input.context, input.frame});
+    const ATV::cuda::fixed_t forces[] = {17, 23};
+    auto& a = input.frame.atoms;
+    for (auto axis : {a.fx, a.fy, a.fz})
+        ATV_CUDA_CHECK(cudaMemcpyAsync(axis, forces, sizeof(forces),
+                                       cudaMemcpyHostToDevice, input.stream));
+    wall.initialize_forces(
+        {input.context, input.frame, slot_of(md::Phase::post_force), 0});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    for (auto axis : {a.fx, a.fy, a.fz}) {
+        ATV::cuda::fixed_t result[2];
+        ATV_CUDA_CHECK(
+            cudaMemcpy(result, axis, sizeof(result), cudaMemcpyDeviceToHost));
+        EXPECT_EQ(result[0], 17);
+        EXPECT_EQ(result[1], 0);
+    }
+}
+
+TEST(FixFreeze, LaunchPreservesStateAfterForceFault) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_type)[0] = 1;
+    StreamDeviceInput input(f);
+    FixFreeze wall(1);
+    wall.build({input.context, input.frame});
+    ATV::cuda::ForceFault fault;
+    fault.kinds = ATV::cuda::ForceFault::kConversion;
+    fault.row = 0;
+    ATV::cuda::mixed_t v = 2;
+    auto& frame = input.frame;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(frame.force_fault, &fault, sizeof(fault),
+                                   cudaMemcpyHostToDevice, input.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(frame.atoms.vx, &v, sizeof(v),
+                                   cudaMemcpyHostToDevice, input.stream));
+    wall.launch({input.context, frame, slot_of(md::Phase::final_integrate), 7});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    ATV_CUDA_CHECK(
+        cudaMemcpy(&v, frame.atoms.vx, sizeof(v), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&fault, frame.force_fault, sizeof(fault),
+                              cudaMemcpyDeviceToHost));
+    EXPECT_EQ(v, 2);
+    EXPECT_EQ(fault.kinds, ATV::cuda::ForceFault::kConversion);
+    EXPECT_EQ(fault.step, 7);
+}
 
 TEST(FixFreeze, LaunchRestoresReorderedRowsLikeCpu) {
     cpu::Frame f(3);

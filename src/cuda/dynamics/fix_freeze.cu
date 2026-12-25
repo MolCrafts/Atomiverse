@@ -104,6 +104,10 @@ void FixFreeze::count_constraints_by_type(const cpu::Frame& frame,
 void FixFreeze::build(const BuildContext& ctx) {
     const auto& a = ctx.frame.atoms;
     const int n = ctx.frame.n_local();
+    if (ctx.frame.n_ghost() != 0 || n != ctx.frame.n_atoms()
+        || ctx.frame.row_counts)
+        throw std::runtime_error("cuda::md::FixFreeze requires a single-GPU "
+                                 "frame without halo or migrating rows");
     if (n && !a.type)
         throw std::invalid_argument(atom_field_how_to("type"));
     if (n && !a.tag)
