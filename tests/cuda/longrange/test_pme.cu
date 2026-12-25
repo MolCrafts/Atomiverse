@@ -503,6 +503,14 @@ TEST(KSpacePPPM, LaunchMatchesLammpsNyquistPlanesOnEvenTriclinicMesh) {
         check_stencil(cell, order, 0.8, {8, 8, 12});
 }
 
+// Only x has a Nyquist plane. The last stored z frequency still has a
+// distinct conjugate partner, unlike the endpoint of an even-length FFT.
+TEST(KSpacePPPM, LaunchFoldsOnlyTheEvenAxisOnMixedParityTriclinicMesh) {
+    const std::array<double, 9> cell = {6.2, 0.7, -0.6, 0,   6.9,
+                                        0.9, 0,   0,    11.5};
+    check_stencil(cell, 6, 0.8, {8, 9, 15});
+}
+
 // The mesh and α that `longrange::pppm_from_accuracy` picks for this request
 // are pinned against LAMMPS PPPM::init by
 // PppmAccuracy.MeshAndAlphaMatchLammpsInit
