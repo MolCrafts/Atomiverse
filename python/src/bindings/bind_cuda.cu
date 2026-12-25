@@ -154,15 +154,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             self.requires_charge = true;
     };
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
-                              cuda::PairMorse>(cls, install);
+                              cuda::PairMorse, cuda::PairDpd>(cls, install);
     python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(cls, install);
-    cls.def(
-        "set_evaluator",
-        [install](Handle& self, const cpu::task::PairDpdParams& p) {
-            install(self, cuda::PairDpd{p.a, p.gamma, p.temperature, p.cutoff,
-                                        p.dt, p.seed});
-        },
-        nb::arg("comp"));
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {

@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
@@ -262,8 +263,8 @@ NB_MODULE(_atomiverse, m) {
         self.set_evaluator(std::move(pair));
     };
     ATV::python::bind_radial_pairs<ATV::cpu::PairWCA, ATV::cpu::PairYukawa,
-                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
-        evaluate, install);
+                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse,
+                                   ATV::cpu::PairDpd>(evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
         evaluate, install);
     evaluate.def(

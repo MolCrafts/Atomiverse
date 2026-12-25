@@ -38,8 +38,8 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install) {
 
 // CPU MD has its own mirrored setters for launcher replay. Local drivers
 // instead accept these same mirrors through overloaded set_evaluator.
-template <class WCA, class Yukawa, class Buck, class Morse, class Handle,
-          class Install>
+template <class WCA, class Yukawa, class Buck, class Morse, class Dpd,
+          class Handle, class Install>
 void bind_radial_pairs(nanobind::class_<Handle>& cls, Install install) {
     cls.def(
         "set_evaluator",
@@ -63,6 +63,13 @@ void bind_radial_pairs(nanobind::class_<Handle>& cls, Install install) {
         "set_evaluator",
         [install](Handle& self, const cpu::task::PairMorseParams& p) {
             install(self, Morse{p.D, p.alpha, p.r0, p.cutoff});
+        },
+        nanobind::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
+        [install](Handle& self, const cpu::task::PairDpdParams& p) {
+            install(self,
+                    Dpd{p.a, p.gamma, p.temperature, p.cutoff, p.dt, p.seed});
         },
         nanobind::arg("evaluator"));
 }
