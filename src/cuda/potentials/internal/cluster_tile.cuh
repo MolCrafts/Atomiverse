@@ -116,10 +116,10 @@ __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
 // live tile chunks, then the extras, so each block sums the same partials in
 // the same order as a contiguous layout would.
 template <bool Energy, bool Virial, bool Derivative>
-__global__ void reduce_partials(const acc_t* partial, const int* tile_count,
-                                int tile_slots, int extra_slots, int stride,
-                                EnergyTerm energy, acc_t* stress,
-                                acc_t* derivative, const int* enabled) {
+__global__ void
+reduce_partials(const acc_t* partial, const int* tile_count, int tile_slots,
+                int extra_slots, int stride, EnergyTerm energy, acc_t* stress,
+                acc_t* derivative, const int* enabled = nullptr) {
     if (enabled && !*enabled)
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
