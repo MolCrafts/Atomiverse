@@ -24,6 +24,14 @@ TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
     }
 }
 
+TEST(ForceCodec, EncodeForceResolvesDiffuseForces) {
+    for (double x : {-1.e-15, 1.e-15}) {
+        ForceWords word{};
+        ASSERT_TRUE(encode_force(x, word));
+        EXPECT_NEAR(decode_force<double>(word), x, 1.e-9 * std::abs(x));
+    }
+}
+
 TEST(ForceCodec, EncodeForceRejectsNonfiniteAndBoundaryValues) {
     const double limit = kFixedLimit / kForceFixedScale;
     ForceWords word{};
@@ -84,7 +92,8 @@ TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
 }
 
 TEST(ForceCodec, DecodeForceCancelsIntegerCarryBeforeConversion) {
-    const long long ticks = 1LL << 38;
+    // Cancel at bit 62 of the residual word, retaining just its low bit.
+    constexpr long long ticks = (1LL << 62) / kResidualScale;
     const ForceWords word{ticks, 1 - ticks * kResidualScale};
     EXPECT_EQ(decode_force<double>(word),
               kForceFixedResolution / kResidualScale);

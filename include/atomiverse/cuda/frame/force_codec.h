@@ -30,7 +30,10 @@ inline constexpr double kForceFixedResolution = 1.0 / kForceFixedScale;
 inline constexpr double kFixedLimit = 9223372036854775808.0;
 
 /// @brief Residual ticks per coarse tick in FP64.
-inline constexpr long long kResidualScale = 1LL << 24;
+/// Half a tick is below 5e-25, resolving 1e-15 diffuse forces to 1e-9.
+/// Even at the coarse limit the product rounds by at most 512 coarse
+/// ticks, so a single encoded remainder has magnitude at most 2^47.
+inline constexpr long long kResidualScale = 1LL << 38;
 
 /// @brief Encode a force in run units, rejecting nonfinite and out-of-range values.
 /// @param value Force contribution.
