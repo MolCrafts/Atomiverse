@@ -47,11 +47,17 @@ __global__ void stop_after(BigInt completed, BigInt limit, const int* enabled,
 /// @brief Stop after `n` iterations (any LAMMPS stop condition but MAXITER).
 class StopAfter : public cuda::Criterion {
   public:
+    struct ProbeComplete {};
+    bool probe_wide_budget = false;
     explicit StopAfter(BigInt n) : n_(n) {}
     DevicePolicy device_policy() const override {
         return [this, limit = n_](const ConvergenceMetrics*, BigInt iteration,
                                   const int* enabled, Verdict* vote,
                                   void* stream) {
+            // Inject a submission error after three complete transfers.
+            // This bounds the wide probe without inspecting a device vote.
+            if (probe_wide_budget && iteration == 96)
+                throw ProbeComplete{};
             ++submissions;
             stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
                 iteration + 1, limit, enabled, vote);
@@ -67,9 +73,8 @@ class StopAfter : public cuda::Criterion {
     BigInt n_;
 };
 
-void check_trace(BigInt budget) {
+void check_trace(BigInt budget, bool probe = false) {
     for (BigInt limit : {31, 32, 33, 35}) {
-
         auto frame = make_frame();
         cuda::minimizer::Minimize min;
         cuda::minimizer::LBFGS optimizer{5, 0.01, 10};
@@ -78,12 +83,22 @@ void check_trace(BigInt budget) {
         min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
         min.add_criterion(cuda::ForceConverged{0, 0, 0, 0, 0});
         StopAfter stop{limit};
+        stop.probe_wide_budget = probe;
         min.add_criterion_ref(stop);
         min.build();
         for (int repeat = 0; repeat < 2; ++repeat) {
             frame = make_frame();
             stop.submissions = 0;
-            require(min.run(frame, budget) == limit, "move count");
+            try {
+                require(min.run(frame, budget) == limit, "move count");
+                require(!probe, "wide budget fell back to polling");
+            } catch (const StopAfter::ProbeComplete&) {
+                require(probe && stop.submissions == 96, "wide submissions");
+                require(optimizer.trace().size() == static_cast<size_t>(limit),
+                        "wide trace prefix");
+                require(optimizer.trace().back().step == limit, "wide stop");
+                break;
+            }
             // A host poll at the old 32-move boundary would truncate submission.
             require(stop.submissions == budget, "stop.submissions");
             require(min.stop_reason() == "stop_after", "min.stop_reason()");
@@ -159,6 +174,7 @@ void check_capture() {
 int main(int argc, char** argv) {
     check_trace(96);
     check_trace(99);
+    check_trace(BigInt{1} << 40, true);
     check_precedence();
     check_capture();
     if (argc == 2 && std::string(argv[1]) == "--wide")

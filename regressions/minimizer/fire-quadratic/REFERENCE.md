@@ -105,7 +105,9 @@ Launch work remains proportional to the requested budget even on early stop.
 Compile `control.cu` as a standalone CUDA C++20 client linked to `atomiverse`.
 Run it without arguments to check stops at 31, 32, 33 and 35 across repeated
 96- and 99-move submissions, stop precedence, host overrides and retirement
-of inactive capture tickets. The optional `--wide` replay also submits 2^40
+of inactive capture tickets. It also requests 2^40 moves and injects a
+submission error after 96 to check that the device policy stays active and
+the completed trace survives teardown. The optional `--wide` replay also submits 2^40
 moves per run and is impractical for routine verification. The isolated
 `Batch` unit exercises indices across 2^40 directly.
 
