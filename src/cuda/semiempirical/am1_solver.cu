@@ -14,6 +14,12 @@
 #include <utility>
 
 namespace ATV::cuda::semiempirical {
+namespace {
+constexpr bool kStandaloneFp64 =
+    cuda::kPrecisionMode == cuda::PrecisionMode::Double
+    && std::is_same_v<StorageReal, double>;
+}
+
 AM1::AM1(int q, int mult, int cap, double dtol, double etol)
     : charge(q), multiplicity(mult), max_iter(cap), density_tol(dtol),
       energy_tol(etol), workspace_(std::make_unique<internal::NddoWorkspace>(
@@ -21,6 +27,12 @@ AM1::AM1(int q, int mult, int cap, double dtol, double etol)
     if (q != 0 || mult < 1)
         throw std::invalid_argument(
             "CUDA AM1 requires zero charge and positive multiplicity");
+    // Each unpaired electron needs a distinct spatial orbital.
+    if (mult - 1 > internal::NddoWorkspace::kMaxUhfOrbitals)
+        throw std::invalid_argument(
+            "CUDA AM1 multiplicity exceeds the UHF orbital capacity");
+    if (mult > 1 && !kStandaloneFp64)
+        throw std::invalid_argument("CUDA AM1 UHF requires FP64 Frame storage");
     workspace_->unpaired = mult - 1;
     start_();
     for (int i = 0; i < 4; ++i)
@@ -124,8 +136,7 @@ void AM1::shutdown() {
 void AM1::standalone_(const cpu::Frame& frame) {
     if (attached_)
         throw std::logic_error("A mounted CUDA AM1 runs through its parent");
-    if (cuda::kPrecisionMode != cuda::PrecisionMode::Double
-        || !std::is_same_v<StorageReal, double>)
+    if (!kStandaloneFp64)
         throw std::invalid_argument(
             "CUDA AM1 requires FP64 host and device Frame storage");
     if (frame.nlocal() <= 0 || frame.nghost() != 0)

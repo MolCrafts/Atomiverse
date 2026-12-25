@@ -61,6 +61,9 @@ class NddoConverged final : public cuda::Criterion {
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
 struct NddoWorkspace {
+    // Larger batches can trigger host norm reads inside cuSOLVER.
+    static constexpr int kMaxUhfOrbitals = 32;
+
     explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method);
     ~NddoWorkspace();
     NddoWorkspace(const NddoWorkspace&) = delete;

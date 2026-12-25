@@ -462,8 +462,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             throw std::invalid_argument(
                 "CUDA NDDO multiplicity is incompatible with electron count or "
                 "AO capacity");
-        // Larger batches can trigger host norm reads inside cuSOLVER.
-        if (unpaired && nao > 32)
+        if (unpaired && nao > kMaxUhfOrbitals)
             throw std::invalid_argument(
                 "CUDA AM1 UHF supports at most 32 orbitals");
         release();

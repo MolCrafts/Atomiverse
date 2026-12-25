@@ -608,6 +608,9 @@ void grade(int m) {
     if (m)
         rejects([&] { Gpu spin{0, 3}; }, "RM1 open-shell constructor rejected");
     else {
+        rejects([&] { Gpu spin{0, 0}; }, "AM1 zero multiplicity rejected");
+        rejects([&] { Gpu spin{0, 34}; }, "AM1 open-shell constructor rejects "
+                                          "more than 32 unpaired electrons");
         Gpu incompatible{0, 2};
         rejects([&] { incompatible.run(frame); },
                 "AM1 doublet rejected for even electron count");
