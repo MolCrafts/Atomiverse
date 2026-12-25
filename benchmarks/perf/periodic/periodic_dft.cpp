@@ -90,15 +90,15 @@ void print_levels(const cpu::gpw::GpwResult& result, const char* source) {
     std::cout << '\n';
 }
 
-// The public result retains S but not the accepted raw Hamiltonians. Rebuild
-// H[P] once at the published densities to check the finite-SCF fixed point.
-void check_eigenpairs(const cpu::gpw::GpwDft& method, const cpu::Frame& frame) {
+// Rebuild H[P] at the published densities to check the finite-SCF fixed point.
+template <class Method>
+void check_eigenpairs(Method& method, cpu::gpw::GpwDft& probe,
+                      const cpu::Frame& frame) {
     using Access = cpu::gpw::internal::GpwDftAccess;
     const auto& r = method.last_result();
-    auto probe = Access::clone(method);
     probe.max_iter = 0;
     probe.build(frame);
-    const auto& h = Access::run(probe, Access::atoms_from_frame(method, frame),
+    const auto& h = Access::run(probe, Access::atoms_from_frame(probe, frame),
                                 nullptr, &r.P, &r.P_beta);
     auto check = [&](const auto& H, const auto& C, const auto& eps) {
         const auto n = r.S.shape(0);
@@ -118,6 +118,24 @@ void check_eigenpairs(const cpu::gpw::GpwDft& method, const cpu::Frame& frame) {
     };
     check(h.H_ks, r.C, r.eps);
     check(h.H_ks_beta, r.C_beta, r.eps_beta);
+    if constexpr (!std::is_same_v<Method, cpu::gpw::GpwDft>) {
+        // run replaces last_result(), so retain both unequal spin densities.
+        const auto pa = r.P, pb = r.P_beta;
+        method.max_iter = 0;
+        const auto& frozen = method.run(frame, nullptr, &pa, &pb);
+        if (!frozen.converged || frozen.iters != 0)
+            throw std::runtime_error("Expected frozen Gamma UKS result");
+        auto compare = [](const auto& actual, const auto& expected) {
+            if (actual.shape() != expected.shape())
+                throw std::runtime_error("Incomplete frozen UKS Hamiltonian");
+            for (std::size_t i = 0; i < expected.size(); ++i)
+                require_close(actual.data()[i], expected.data()[i],
+                              1e-9 * std::abs(expected.data()[i]),
+                              "Frozen UKS Hamiltonian differs from CPU");
+        };
+        compare(frozen.H_ks, h.H_ks);
+        compare(frozen.H_ks_beta, h.H_ks_beta);
+    }
 }
 #endif
 
@@ -440,12 +458,8 @@ int main() {
                 {element, cpu::gpw::GaussianBasis(element, basis),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
-            auto run_gpw = [&]<class Method>(bool run_only) {
-                const auto xc_type = functional(xc);
-                Method method = default_grid
-                                    ? Method{kinds, xc_type}
-                                    : Method{kinds, std::stod(cutoff_token),
-                                             xc_type, subgrid_cutoffs};
+            const auto xc_type = functional(xc);
+            auto configure = [&](auto& method) {
                 if (spin) {
                     method.n_alpha = 2;
                     method.n_beta = 1;
@@ -471,6 +485,13 @@ int main() {
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;
                 method.stress_axes = {true, true, true};
+            };
+            auto run_gpw = [&]<class Method>(bool run_only) {
+                Method method = default_grid
+                                    ? Method{kinds, xc_type}
+                                    : Method{kinds, std::stod(cutoff_token),
+                                             xc_type, subgrid_cutoffs};
+                configure(method);
                 auto& first_x = frame.span(kAtom_x)[0];
                 const auto target_x = first_x;
                 first_x += seed_shift_bohr * units::kBohrInAngstrom;
@@ -479,8 +500,11 @@ int main() {
                     require_close(method.residual_tol, 1e-5, 0,
                                   "Unexpected GPW residual threshold");
                     print_levels(method.run(frame), "RUN");
-                    if constexpr (std::is_same_v<Method, cpu::gpw::GpwDft>)
-                        check_eigenpairs(method, frame);
+                    cpu::gpw::GpwDft probe{kinds, method.cutoff_ry, xc_type,
+                                           subgrid_cutoffs};
+                    configure(probe);
+                    check_eigenpairs(method, probe, frame);
+                    first_x = target_x;
                     return;
                 }
                 if (seed_shift_bohr != 0) {
