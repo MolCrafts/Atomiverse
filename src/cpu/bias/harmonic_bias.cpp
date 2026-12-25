@@ -44,15 +44,16 @@ void HarmonicBias::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const bool force = ctx.forces_requested;
     const bool stress = (compact_ || rmsd_) && ctx.stress_requested;
+    const bool need_gradient = force || stress;
     internal::Tuple tuple{};
     if (compact_) {
-        tuple = compact_(*cv_, f, force || stress);
+        tuple = compact_(*cv_, f, need_gradient);
         last_cv_ = tuple.geometry.value;
     } else {
-        if ((force || stress) && grad_.size() < 3ULL * f.nlocal())
+        if (need_gradient && grad_.size() < 3ULL * f.nlocal())
             throw std::runtime_error(
                 "HarmonicBias: rebuild after Frame capacity growth");
-        last_cv_ = cv_->evaluate(f, force || stress ? grad_.data() : nullptr);
+        last_cv_ = cv_->evaluate(f, need_gradient ? grad_.data() : nullptr);
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;

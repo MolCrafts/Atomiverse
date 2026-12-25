@@ -38,26 +38,23 @@ inline void write(const std::string& name, double rmsd,
               << ",\"energy\":" << current.meta.get(kEnergy) << ",\"tags\":[";
     for (int i : rows)
         std::cout << (i == rows.front() ? "" : ",") << tags[i];
-    std::cout << "],\"forces\":[";
-    for (int i : rows)
-        std::cout << (i == rows.front() ? "" : ",") << "["
-                  << current.span(kAtom_fx)[i] << ","
-                  << current.span(kAtom_fy)[i] << ","
-                  << current.span(kAtom_fz)[i] << "]";
-    std::cout << "],\"virial\":[";
+    std::cout << "]";
+    auto vectors = [&](const char* field, auto x, auto y, auto z) {
+        std::cout << ",\"" << field << "\":[";
+        for (int i : rows)
+            std::cout << (i == rows.front() ? "" : ",") << "["
+                      << current.span(x)[i] << "," << current.span(y)[i] << ","
+                      << current.span(z)[i] << "]";
+        std::cout << "]";
+    };
+    vectors("forces", kAtom_fx, kAtom_fy, kAtom_fz);
+    std::cout << ",\"virial\":[";
     const auto& v = current.meta.get(kStress);
     for (int j = 0; j < 6; ++j)
         std::cout << (j ? "," : "") << v[j];
     std::cout << "]";
-    for (bool velocity : {false, true}) {
-        std::cout << (velocity ? ",\"velocities\":[" : ",\"positions\":[");
-        for (int i : rows)
-            std::cout << (i == rows.front() ? "" : ",") << "["
-                      << current.span(velocity ? kAtom_vx : kAtom_x)[i] << ","
-                      << current.span(velocity ? kAtom_vy : kAtom_y)[i] << ","
-                      << current.span(velocity ? kAtom_vz : kAtom_z)[i] << "]";
-        std::cout << "]";
-    }
+    vectors("positions", kAtom_x, kAtom_y, kAtom_z);
+    vectors("velocities", kAtom_vx, kAtom_vy, kAtom_vz);
     std::cout << "}\n";
 }
 } // namespace replay

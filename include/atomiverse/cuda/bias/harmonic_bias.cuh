@@ -52,7 +52,6 @@ class HarmonicBias final : public Potential {
   private:
     std::unique_ptr<cpu::bias::RmsdCV> cv_;
     double* data_ = nullptr;
-    std::int64_t* selected_ = nullptr;
     internal::SelectedTag* sorted_ = nullptr;
     int* rows_ = nullptr;
     void resolve_rows(const BuildContext&);

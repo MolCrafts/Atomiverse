@@ -35,12 +35,13 @@ __device__ Point position(const Frame::Atoms& a, int i) {
 // The two words following the row cache hold miss and duplicate flags.
 // A single block can invalidate the entire cache before lookup starts.
 __global__ void validate_rows(const std::int64_t* tags, int owned,
-                              const std::int64_t* selected, int n, int* rows,
-                              const double* result) {
+                              const internal::SelectedTag* sorted, int n,
+                              int* rows, const double* result) {
     bool miss = false;
     for (int i = threadIdx.x; i < n; i += blockDim.x) {
-        const int row = rows[i];
-        miss |= row < 0 || row >= owned || tags[row] != selected[i];
+        const auto [tag, index] = sorted[i];
+        const int row = rows[index];
+        miss |= row < 0 || row >= owned || tags[row] != tag;
     }
     const bool refresh = __syncthreads_or(miss) && !result[2];
     if (!threadIdx.x) {
@@ -329,13 +330,10 @@ void HarmonicBias::build(const BuildContext& ctx) {
             throw std::invalid_argument("RmsdCV: use single-GPU ownership");
         const auto n = cv_->reference_.size();
         count_ = static_cast<int>(n);
-        std::vector<std::int64_t> selected(n);
         std::vector<internal::SelectedTag> sorted;
         sorted.reserve(n);
-        for (const auto& [tag, index] : cv_->selection_) {
-            selected[index] = tag;
+        for (const auto& [tag, index] : cv_->selection_)
             sorted.push_back({tag, index});
-        }
         std::sort(sorted.begin(), sorted.end());
         // Last RMSD, last energy, sticky failure flag, then reference and scratch.
         std::vector<double> upload(3 + 3 * n);
@@ -345,13 +343,9 @@ void HarmonicBias::build(const BuildContext& ctx) {
         ATV_CUDA_CHECK(device_malloc(&data_, (3 + 6 * n) * sizeof(double)));
         try {
             ATV_CUDA_CHECK(device_malloc(&rows_, (n + 2) * sizeof(int)));
-            ATV_CUDA_CHECK(device_malloc(&selected_, n * sizeof(*selected_)));
             ATV_CUDA_CHECK(device_malloc(&sorted_, n * sizeof(*sorted_)));
             ATV_CUDA_CHECK(cudaMemcpy(data_, upload.data(),
                                       upload.size() * sizeof(double),
-                                      cudaMemcpyHostToDevice));
-            ATV_CUDA_CHECK(cudaMemcpy(selected_, selected.data(),
-                                      n * sizeof(*selected_),
                                       cudaMemcpyHostToDevice));
             ATV_CUDA_CHECK(cudaMemcpy(sorted_, sorted.data(),
                                       n * sizeof(*sorted_),
@@ -385,7 +379,7 @@ void HarmonicBias::resolve_rows(const BuildContext& ctx) {
     const auto& frame = ctx.frame;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     validate_rows<<<1, kDefaultBlock, 0, stream>>>(
-        frame.atoms.tag, frame.n_local(), selected_, count_, rows_, data_);
+        frame.atoms.tag, frame.n_local(), sorted_, count_, rows_, data_);
     lookup_rows<<<grid_size(frame.n_local()), kDefaultBlock, 0, stream>>>(
         frame.atoms.tag, frame.n_local(), sorted_, count_, rows_);
     check_rows<<<1, kDefaultBlock, 0, stream>>>(rows_, count_, data_);
@@ -469,7 +463,6 @@ void HarmonicBias::on_retrieve(const BuildContext&) {
 
 void HarmonicBias::destroy(const DestroyContext&) {
     if (cv_) {
-        ATV_CUDA_CHECK(cudaFree(std::exchange(selected_, nullptr)));
         ATV_CUDA_CHECK(cudaFree(std::exchange(sorted_, nullptr)));
         ATV_CUDA_CHECK(cudaFree(std::exchange(rows_, nullptr)));
         ATV_CUDA_CHECK(cudaFree(std::exchange(data_, nullptr)));

@@ -130,7 +130,7 @@ after 0 + 1 + 3 steps with a fresh uninterrupted four-step run.
 
 ## Device evaluation
 
-Setup uploads reference tags in selection order and a sorted copy with
+Setup uploads one sorted table of reference tags and their original
 reference indices. Before each fit a block checks cached row bounds and
 exact tags. A miss or input refresh clears the cache. Each owned row
 then searches the sorted tags and claims a matching slot with atomic
