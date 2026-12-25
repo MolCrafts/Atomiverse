@@ -378,7 +378,7 @@ from atomiverse import forcefield as avff
 mol = mp.io.smiles.read_smiles("C[N+](C)(C)CCBr").to_atomistic()
 mol, _ = mp.conformer.Conformer(seed=1).generate(mol)
 typed = mp.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
-gaff = mp.ff.typifier.GaffTypifier(parameter_set="gaff2")
+gaff = mp.ff.typifier.Gaff2Typifier(missing=mp.ff.typifier.Parmchk())
 typed = gaff.typify(typed)
 ff = gaff.forcefield()                       # pair lj/cut + pair coul/cut, ...
 
