@@ -28,6 +28,9 @@
 namespace ATV {
 namespace cuda {
 
+namespace md {
+class DistanceConstraints;
+}
 struct PairList;
 class Backend;
 class CaptureBuffer;
@@ -53,6 +56,8 @@ struct DynamicsServices {
     const BigInt* n_constraints_by_type = nullptr;
     int n_constraint_types = 0;
     bool constraints_by_type_known = false;
+    /// SHAKE solvers borrowing the integrator's final drift, linked at build.
+    md::DistanceConstraints* shake = nullptr;
     /// @brief Non-owning handle to the active neighbor pair list.
     ///
     /// Published by `NeighborList::build()` (and re-published on each

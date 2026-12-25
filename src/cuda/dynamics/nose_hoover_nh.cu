@@ -9,6 +9,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/dynamics/distance_constraints.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include <algorithm>
@@ -619,6 +620,10 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
             drift_cell<<<1, 1, 0, stream>>>(history, p, f.box,
                                             ctx.runtime.host_box,
                                             level_dt); // P6 cell
+            for (auto* shake = ctx.runtime.md.shake; shake;
+                 shake = shake->next_shake_)
+                shake->solve_shake_(ctx, true, &history->next_box,
+                                    history->strain, history->drift);
             propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
                 a.image, history, f.box, n,

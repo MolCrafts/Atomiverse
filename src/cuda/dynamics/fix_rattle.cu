@@ -194,36 +194,46 @@ __global__ void constraint_virial(const mixed_t* lambda, const mixed_t* ref,
         atomicAdd(stress + d, l * w[d]);
 }
 
-__global__ void
-shake_predict_forces(Positions p, const int* offset, const int2* pair,
-                     const mixed_t* d2, const mixed_t* imi, const mixed_t* imj,
-                     const mixed_t* ref, mixed_t* lambda, mixed_t* predicted,
-                     const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
-                     mixed_t* vx, mixed_t* vy, mixed_t* vz, bool drift,
-                     int clusters, double dt, double dtfsq, mixed_t tolerance,
-                     int max_iter, cuda::Box box, ForceFault* fault) {
+__global__ void shake_predict_forces(
+    Positions p, const int* offset, const int2* pair, const mixed_t* d2,
+    const mixed_t* imi, const mixed_t* imj, const mixed_t* ref, mixed_t* lambda,
+    mixed_t* predicted, const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
+    mixed_t* vx, mixed_t* vy, mixed_t* vz, bool drift, int clusters, double dt,
+    double dtfsq, mixed_t tolerance, int max_iter, cuda::Box box,
+    ForceFault* fault, const Box* next_box, const double* strain,
+    const double* nh_step) {
     const int cluster = blockIdx.x * blockDim.x + threadIdx.x;
     if (cluster >= clusters || state_frozen(fault))
         return;
-    box = box.current();
+    box = next_box ? *next_box : box.current();
     const int begin = offset[cluster], end = offset[cluster + 1];
+    mixed_t increment[3]{};
     for (int k = begin; k < end; ++k) {
         const int atoms[2] = {pair[k].x, pair[k].y};
         const mixed_t im[2] = {imi[k], imj[k]};
         for (int a = 0; a < 2; ++a) {
             const int i = atoms[a];
-            predicted[3 * i] = ATV::md::internal::shake_predict(
-                load_position(p.x, p.xc, i), vx[i],
-                decode_force<mixed_t>(fx[i]), mixed_t(dt),
-                mixed_t(dtfsq) * im[a]);
-            predicted[3 * i + 1] = ATV::md::internal::shake_predict(
-                load_position(p.y, p.yc, i), vy[i],
-                decode_force<mixed_t>(fy[i]), mixed_t(dt),
-                mixed_t(dtfsq) * im[a]);
-            predicted[3 * i + 2] = ATV::md::internal::shake_predict(
-                load_position(p.z, p.zc, i), vz[i],
-                decode_force<mixed_t>(fz[i]), mixed_t(dt),
-                mixed_t(dtfsq) * im[a]);
+            if (next_box) {
+                // Only iterative corrections, the drift is relative below.
+                predicted[3 * i] = predicted[3 * i + 1] = predicted[3 * i + 2] =
+                    0;
+                continue;
+            }
+            const mixed_t x[] = {load_position(p.x, p.xc, i),
+                                 load_position(p.y, p.yc, i),
+                                 load_position(p.z, p.zc, i)};
+            const mixed_t v[] = {vx[i], vy[i], vz[i]};
+            const mixed_t f[] = {decode_force<mixed_t>(fx[i]),
+                                 decode_force<mixed_t>(fy[i]),
+                                 decode_force<mixed_t>(fz[i])};
+            for (int d = 0; d < 3; ++d) {
+                const mixed_t u = ATV::md::internal::shake_predict(
+                    mixed_t(0), v[d], f[d], mixed_t(dt),
+                    mixed_t(dtfsq) * im[a]);
+                predicted[3 * i + d] = x[d] + u;
+                if (end == begin + 1)
+                    increment[d] += a == 0 ? u : -u;
+            }
         }
     }
     int iteration = 0;
@@ -234,10 +244,23 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
             mixed_t* xi = predicted + 3 * i;
             mixed_t* xj = predicted + 3 * j;
             mixed_t r[3] = {xi[0] - xj[0], xi[1] - xj[1], xi[2] - xj[2]};
+            if (next_box) {
+                const mixed_t dv[] = {vx[i] - vx[j], vy[i] - vy[j],
+                                      vz[i] - vz[j]};
+                for (int d = 0; d < 3; ++d) {
+                    increment[d] = std::fma(ref[3 * k + d], mixed_t(strain[d]),
+                                            dv[d] * mixed_t(nh_step[d]));
+                    r[d] += ATV::md::internal::nh_drift(ref[3 * k + d], dv[d],
+                                                        mixed_t(strain[d]),
+                                                        mixed_t(nh_step[d]));
+                }
+            }
             box.min_image(r[0], r[1], r[2]);
             const mixed_t error = ATV::md::internal::shake_update(
                 xi, xj, r, ref + 3 * k, d2[k], imi[k], imj[k], tolerance,
-                end == begin + 1, lambda[k]);
+                end == begin + 1, lambda[k],
+                iteration == 0 ? increment : nullptr,
+                mixed_t(box.length(0) + box.length(1) + box.length(2)));
             worst = fmax(worst, error);
         }
         if (worst <= tolerance)
@@ -259,7 +282,8 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
             delta[3 * pair[k].x + d] = delta[3 * pair[k].y + d] = 0;
     for (int k = begin; k < end; ++k) {
         for (int d = 0; d < 3; ++d) {
-            const mixed_t impulse = lambda[k] * ref[3 * k + d] / mixed_t(dt);
+            const mixed_t impulse =
+                lambda[k] * ref[3 * k + d] / mixed_t(nh_step ? nh_step[d] : dt);
             delta[3 * pair[k].x + d] += impulse * imi[k];
             delta[3 * pair[k].y + d] -= impulse * imj[k];
         }
@@ -592,6 +616,12 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     state_->lambda = upload(std::vector<mixed_t>(table.size(), mixed_t(0)));
     state_->acceleration =
         upload(std::vector<mixed_t>(3 * f.n_atoms(), mixed_t(0)));
+    if (!velocity_projection_) {
+        auto** link = &ctx.runtime.md.shake;
+        while (*link && *link != this)
+            link = &(*link)->next_shake_;
+        *link = this;
+    }
 }
 
 void DistanceConstraints::launch(const LaunchContext& ctx) {
@@ -637,7 +667,10 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
 }
 
 void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
-                                       bool full_step_velocity) {
+                                       bool full_step_velocity,
+                                       const Box* next_box,
+                                       const double* strain,
+                                       const double* nh_step) {
     const auto& s = *state_;
     if (!s.n_constraints)
         return;
@@ -656,7 +689,8 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
                            stream>>>(
         pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda,
         s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters,
-        dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
+        dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault,
+        next_box, strain, nh_step);
     if (drift) {
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
@@ -704,7 +738,13 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DistanceConstraints::destroy(const DestroyContext&) {
+void DistanceConstraints::destroy(const DestroyContext& ctx) {
+    auto** link = &ctx.runtime.md.shake;
+    while (*link && *link != this)
+        link = &(*link)->next_shake_;
+    if (*link)
+        *link = next_shake_;
+    next_shake_ = nullptr;
     cudaFree(state_->offset);
     cudaFree(state_->pair);
     cudaFree(state_->d2);

@@ -110,7 +110,12 @@ class DistanceConstraints : public cuda::Constraint,
     int n_clusters() const;
 
   private:
-    void solve_shake_(const LaunchContext& ctx, bool full_step_velocity);
+    friend class NoseHooverNH;
+    DistanceConstraints* next_shake_ = nullptr;
+    void solve_shake_(const LaunchContext& ctx, bool full_step_velocity,
+                      const Box* next_box = nullptr,
+                      const double* strain = nullptr,
+                      const double* drift = nullptr);
     struct Rule {
         int type = 0;
         double distance = 0.0;

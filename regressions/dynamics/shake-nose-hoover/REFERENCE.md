@@ -78,11 +78,14 @@ position from the half-step velocity and force. In `src/fix_nh.cpp`,
 after that prediction. NPT also calls `remap` around `nve_x`. The SHAKE
 solver tolerance therefore does not bound this completed-step observable.
 
-Atomiverse rechecks the prediction before the next integrator call and
-can apply an extra momentum impulse without an extra virial tally.
-Nosé–Hoover scaling still follows that check. Once the impulse changes
-the physical state, subsequent trajectory differences from LAMMPS are
-diagnostics. The acceptance criterion is the peak constrained-length error.
+Atomiverse first repairs the ordinary Verlet prediction before the
+thermostat measures kinetic energy. A second solve after chain scaling,
+barostat scaling and the force kick uses the actual drift below. Both
+repairs change momentum without tallying the force-level virial again.
+Once the impulse changes the physical state, subsequent trajectory
+differences from LAMMPS are diagnostics. In addition to the external
+peak comparison, check that the completed step satisfies the SHAKE
+criterion |r² − d²| / d² ≤ 1e-8 up to coordinate roundoff.
 
 The CPU atom chain reads kinetic energy from the velocities after the
 pre-drift impulse. On CUDA, the outer thermostat step reduces the same
@@ -101,4 +104,29 @@ That rounding matters because the next SHAKE reaction divides a displacement
 by h². The same fractional change expm1(u) scales the cell and periodic
 ghosts. At zero strain a single fused multiply-add computes x + hv.
 The coefficients are computed once per axis. This uses the existing
-linear position pass and leaves the chain and impulse ordering unchanged.
+linear position pass.
+
+Before committing positions, apply that same linear map to the old
+minimum-image bond and the relative kicked velocity. This avoids
+subtracting two coordinates rounded at the scale of the periodic box.
+Take minimum images in the **next** cell while retaining the
+old minimum-image direction for each constraint. For a converged SHAKE
+displacement δx, add δx/(hA) to the kicked velocity on that axis.
+This changes the upcoming position by exactly δx in real arithmetic.
+For a tilted cell with half-remap M, the corresponding map is
+M(Mx + hv) and the velocity increment is M⁻¹δx/h. In NVT, A = 1.
+There is no further force kick in the prediction. The extra solve
+reuses the cluster scratch and costs one pass over constrained endpoints
+plus one pass over bonds per iteration. CUDA reads the coefficients and
+next cell directly from the integrator's device history.
+
+For an isolated bond with reference vector r and predicted increment u,
+the first quadratic trial can use u·(2r + u) for the change in squared
+length. This equals |r + u|² − d² when |r| = d. It retains the small
+radial displacement before rounding at coordinate scale. Use the
+expansion only when it agrees with the direct residual to roundoff,
+4εd(d + Lx + Ly + Lz), allowing for both endpoints and the derivative
+of the squared length. A different image or an initially stretched bond
+can invalidate the expansion. The trial never decides convergence.
+Every iteration checks the full minimum-image squared length against
+the specified tolerance. Later trials use its residual directly.

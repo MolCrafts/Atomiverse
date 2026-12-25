@@ -31,6 +31,20 @@ TEST(DynamicsMath, ShakePredictRetainsSubUlpDisplacements) {
               std::nextafter(x, 17.0));
 }
 
+TEST(DynamicsMath, ShakeUpdateRetainsRadialIncrementAtLargeOrigin) {
+    // Two equal masses share the excess length equally. Forming the
+    // separation at the box origin loses part of the radial increment.
+    const double ref[] = {1, 0, 0}, u[] = {1.e-5, 0, 0};
+    double xi[] = {24 + u[0], 0, 0}, xj[] = {23, 0, 0};
+    const double r[] = {xi[0] - xj[0], 0, 0};
+    double lambda = 0;
+    const double error = md::internal::shake_update(
+        xi, xj, r, ref, 1., 1., 1., 1.e-10, true, lambda, u, 72.);
+    EXPECT_GT(error, 1.e-10);
+    EXPECT_NEAR(lambda, -u[0] / 2, 2.e-20);
+    EXPECT_NEAR(xi[0] - xj[0], 1, 4.e-15);
+}
+
 TEST(DynamicsMath,
      IsotropicPressureIncludesKineticAndVolumeWithCompressiveSign) {
     const double virial[6]{6, 12, 18};

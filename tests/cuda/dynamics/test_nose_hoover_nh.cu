@@ -258,6 +258,7 @@ TEST(NoseHooverNH, LaunchUsesKineticEnergyAfterShakeImpulse) {
         nh.destroy({runtime, device});
         shake.destroy({runtime, device});
         const double tol = atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 32);
+        EXPECT_NEAR(actual.span(kAtom_y)[1] - actual.span(kAtom_y)[0], 1, tol);
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_NEAR(actual.box.length(axis), host.box.length(axis),
                         10 * tol);

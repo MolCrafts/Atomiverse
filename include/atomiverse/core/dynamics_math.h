@@ -4,6 +4,7 @@
 
 #include "atomiverse/core/precision.h"
 #include <cmath>
+#include <limits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_MD_HD __host__ __device__
@@ -42,10 +43,10 @@ ATV_MD_HD inline T shake_predict(T x, T v, T force, T dt, T dtfsq_over_mass) {
 template <typename T>
 ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
                                 T imi, T imj, T tolerance, bool isolated,
-                                T& lambda) {
+                                T& lambda, const T* increment = nullptr,
+                                T cell_scale = 0) {
     // Fix the contraction order on host and device before cancellation.
-    const T sigma =
-        std::fma(r[2], r[2], std::fma(r[1], r[1], r[0] * r[0])) - d2;
+    T sigma = std::fma(r[2], r[2], std::fma(r[1], r[1], r[0] * r[0])) - d2;
     const T error = std::abs(sigma) / d2;
     if (error <= tolerance)
         return error;
@@ -62,6 +63,21 @@ ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
     if (isolated) {
         const T rr =
             std::fma(ref[2], ref[2], std::fma(ref[1], ref[1], ref[0] * ref[0]));
+        // On a constrained bond, expand |ref + u|² - |ref|² before
+        // adding u to ref. A box-scale rounding error would otherwise be
+        // amplified by 1/dt² in the force. Only use this first trial when
+        // it agrees to coordinate roundoff. Every convergence check uses
+        // the actual minimum-image length, including the next iteration.
+        if (increment) {
+            T change = 0;
+            for (int d = 0; d < 3; ++d)
+                change = std::fma(increment[d], T(2) * ref[d] + increment[d],
+                                  change);
+            const T spacing = std::numeric_limits<T>::epsilon()
+                              * (cell_scale + std::sqrt(d2));
+            if (std::abs(change - sigma) <= T(4) * std::sqrt(d2) * spacing)
+                sigma = change;
+        }
         const T disc = b * b - T(4) * inv_mass * inv_mass * rr * sigma;
         if (disc < 0)
             return error;

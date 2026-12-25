@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/dynamics/distance_constraints.h"
 
 #include <algorithm>
 #include <array>
@@ -530,9 +531,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     StorageReal* __restrict sp_x = f.span(kAtom_x);
     StorageReal* __restrict sp_y = f.span(kAtom_y);
     StorageReal* __restrict sp_z = f.span(kAtom_z);
-    const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
-    const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
-    const StorageReal* __restrict sp_vz = f.span(kAtom_vz);
+    const StorageReal* sp_vx = f.span(kAtom_vx);
+    const StorageReal* sp_vy = f.span(kAtom_vy);
+    const StorageReal* sp_vz = f.span(kAtom_vz);
 
     const int total = force_count(ctx);
     const double half[] = {ax, ay, az};
@@ -544,15 +545,22 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
         const double sy = std::expm1(dt * eps_dot_[1]);
         const double sz = std::expm1(dt * eps_dot_[2]);
         const double strain[] = {sx, sy, sz};
+        const double drift[] = {dt * ax, dt * ay, dt * az};
         for (int j = 0; j < 3; ++j)
             for (int i = 0; i < 3; ++i)
                 cell(i, j) = std::fma(cell(i, j), strain[j], cell(i, j));
+        for (auto* shake = ctx.runtime.md.shake; shake;
+             shake = shake->next_shake_)
+            shake->solve_shake_(ctx, true, barostat_ ? &cell : nullptr, strain,
+                                drift);
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], sx, dt * ax);
-            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], sy, dt * ay);
-            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], sz, dt * az);
+            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], sx, drift[0]);
+            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], sy, drift[1]);
+            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], sz, drift[2]);
         }
+        if (!barostat_)
+            return; // Fixed cell, including its revision.
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)
         for (int i = n; i < total; ++i) {
@@ -569,6 +577,13 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
         // Both half-remaps preserve fractional coordinates. Since H changes
         // to H D, their Cartesian transform is the same H D H^-1.
         const Mat3 remap = cell * f.box.inv_cell();
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) *= half[j];
+        const double drift[] = {dt, dt, dt};
+        for (auto* shake = ctx.runtime.md.shake; shake;
+             shake = shake->next_shake_)
+            shake->solve_shake_(ctx, true, &cell, nullptr, drift, &remap);
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < total; ++i) {
             Vec3 r = remap * Vec3{sp_x[i], sp_y[i], sp_z[i]};
@@ -579,9 +594,6 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
             sp_y[i] = r[1];
             sp_z[i] = r[2];
         }
-        for (int j = 0; j < 3; ++j)
-            for (int i = 0; i < 3; ++i)
-                cell(i, j) *= half[j];
     }
     f.box.set_cell(cell);
 
@@ -675,12 +687,14 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     // and no remap, so one sweep does both and the box revision stays put
     // (nothing keyed to the cell, such as the PPPM influence function, is
     // rebuilt every step).
-    const bool remap = innermost && barostat_;
-    const double drift = innermost && !barostat_ ? step : 0.0;
+    // SHAKE needs the kicked velocities before committing any positions.
+    const bool separate_drift =
+        innermost && (barostat_ || ctx.runtime.md.shake);
+    const double drift = innermost && !separate_drift ? step : 0.0;
 
     if (ctx.at(ATV::md::Phase::initial_integrate) && !outermost) {
         kick_v_by_force(ctx, 0.5 * step, drift);
-        if (remap)
+        if (separate_drift)
             propagate_x_and_box(ctx, step);
     } else if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // Read actual velocities, including changes between run segments.
@@ -719,7 +733,7 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
             scale_v_by_baro(ctx, half_dt);
         }
         kick_v_by_force(ctx, 0.5 * step, drift);
-        if (remap)
+        if (separate_drift)
             propagate_x_and_box(ctx, step);
 
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
