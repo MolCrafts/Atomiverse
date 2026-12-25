@@ -552,8 +552,7 @@ extern "C" void dgeev_(const char* jobvl, const char* jobvr, const int* n,
 
 /// Dense non-symmetric eigenproblem via the shared `linalg::eig_nonsymmetric`.
 /// Returns real eigenvalues sorted ascending (complex discarded if |Im|>tol).
-std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow,
-                                       double imag_tol = 1e-8) {
+std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow) {
     const int n = static_cast<int>(Hrow.shape(0));
     // RealMatrix is column-major, so A(i,j) = Hrow(i,j) reproduces the old
     // hand-rolled column-major buffer bit-for-bit under dgeev.
@@ -568,7 +567,8 @@ std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow,
     std::vector<double> real_eigs;
     real_eigs.reserve(static_cast<std::size_t>(n));
     for (std::size_t i = 0; i < wr.size(); ++i) {
-        if (std::abs(wi(i)) <= imag_tol && wr(i) > -1e-6)
+        if (std::abs(wi(i)) <= 1e-8
+            && ATV::scf::internal::IpAdcSpace::eligible_root(wr(i)))
             real_eigs.push_back(wr(i));
     }
     std::sort(real_eigs.begin(), real_eigs.end());

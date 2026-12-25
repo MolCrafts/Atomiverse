@@ -490,7 +490,8 @@ above that to avoid per-sweep host norm transfers. Use the identity panel
 through d = 215. Larger operators use a 64-column
 restarted Davidson space, up to 16 requested roots and 48 steps.
 Start from low diagonal coordinates including two-hole configurations.
-Precondition by the diagonal and reorthogonalize twice. Retain the lowest
+Precondition by the diagonal and reorthogonalize twice. Select the lowest
+real roots strictly above −1e-6 Ha, excluding padding. Retain their
 Ritz vectors at restart. Stop expanding a root at residual norm below
 1e-10 Ha. All requested roots must meet this bound.
 

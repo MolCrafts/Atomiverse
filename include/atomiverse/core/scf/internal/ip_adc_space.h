@@ -32,6 +32,11 @@ class IpAdcSpace {
         dimension_ = core + virtuals * pairs_;
     }
 
+    // Allow numerical noise near zero in real ADC eigenvalues [Ha].
+    ATV_IP_HD static constexpr bool eligible_root(double energy) {
+        return energy > -1e-6;
+    }
+
     ATV_IP_HD int core() const { return core_; }
     ATV_IP_HD int occupied() const { return occupied_; }
     ATV_IP_HD int dimension() const { return dimension_; }

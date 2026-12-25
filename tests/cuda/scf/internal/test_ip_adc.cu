@@ -43,6 +43,23 @@ TEST_F(IpAdcDevice, EvaluateSolvesTwoOrbitalSecularEquation) {
                 0.5 * (a + b + gap) * ATV::units::kHartreeInEv, 1e-11);
 }
 
+TEST_F(IpAdcDevice, EvaluateSkipsNegativeRootsAndRejectsShortSpectrum) {
+    input[4] = 0.25; // Zero coupling gives eigenvalues -0.25 and 0.5 Ha.
+    ATV_CUDA_CHECK(
+        cudaMemcpy(device, input, sizeof(input), cudaMemcpyHostToDevice));
+    for (int core : {0, 1}) {
+        internal::IpRequest request{core, 1, {}};
+        internal::IpAdcDevice adc(ws, request, {nullptr, frame, 0});
+        adc.evaluate(ws);
+        ASSERT_EQ(request.result.energy_ev.size(), 1u);
+        EXPECT_NEAR(request.result.energy_ev.front(),
+                    0.5 * ATV::units::kHartreeInEv, 1e-11);
+    }
+    internal::IpRequest both{1, 2, {}};
+    internal::IpAdcDevice adc(ws, both, {nullptr, frame, 0});
+    EXPECT_THROW(adc.evaluate(ws), std::runtime_error);
+}
+
 TEST_F(IpAdcDevice, EvaluateRejectsZeroDenominator) {
     input[5] = input[4];
     ATV_CUDA_CHECK(

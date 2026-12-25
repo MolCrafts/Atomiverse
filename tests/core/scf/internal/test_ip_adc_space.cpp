@@ -30,3 +30,10 @@ TEST(IpAdcSpace, IndexRoundTripsBothHoleOrdersAndFullSpace) {
         EXPECT_EQ(row, space.dimension());
     }
 }
+
+TEST(IpAdcSpace, EligibleRootExcludesNegativeSpectrumThroughCutoff) {
+    for (double energy : {-0.25, -1e-6})
+        EXPECT_FALSE(IpAdcSpace::eligible_root(energy));
+    for (double energy : {-1e-7, 0., 0.5})
+        EXPECT_TRUE(IpAdcSpace::eligible_root(energy));
+}

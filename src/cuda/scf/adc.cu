@@ -145,6 +145,38 @@ __global__ void pad(int m, const int* active, double* projected) {
         projected[i * (m + 1)] = bound;
 }
 
+// Jacobi sorts the real spectrum. Padded columns sort last and must
+// never stand in for missing physical roots. Shift each row in place.
+__global__ void select_roots(int m, int roots, const int* active, double* eig,
+                             double* vectors, int* state, double* packet) {
+    __shared__ int first;
+    if (!threadIdx.x) {
+        first = 0;
+        if (!state[0] && !Space::eligible_root(eig[0])) {
+            int count = 0;
+            for (int i = 0; i < m; ++i)
+                count += active[i];
+            while (first < count && !Space::eligible_root(eig[first]))
+                ++first;
+            if (count - first < roots) {
+                state[0] = -1;
+                packet[roots + 1] = -1;
+                first = 0;
+            }
+        }
+    }
+    __syncthreads();
+    if (!first)
+        return;
+    for (int row = threadIdx.x; row < m; row += blockDim.x) {
+        for (int j = 0; j < roots; ++j) {
+            vectors[row + j * m] = vectors[row + (j + first) * m];
+            if (!row)
+                eig[j] = eig[j + first];
+        }
+    }
+}
+
 __global__ void residuals(int n, const double* diag, const double* eig,
                           const double* y, double* r, int* state,
                           double* packet) {
@@ -365,6 +397,8 @@ void IpAdcDevice::evaluate(const SCFWorkspace& ws) {
         if (!dense)
             pad<<<1, threads, 0, stream>>>(m, active, projected_.H);
         solver_.launch(ctx_, projected_, status_ + 2);
+        select_roots<<<1, threads, 0, stream>>>(
+            m, roots, active, projected_.eig, projected_.C, status_, packet_);
         check_blas(cublasDgemm(blas_, N, N, dim, roots, m, &one, basis_, dim,
                                projected_.C, m, &zero, ritz_, dim));
         check_blas(cublasDgemm(blas_, N, N, dim, roots, m, &one, action_, dim,
@@ -390,6 +424,9 @@ void IpAdcDevice::evaluate(const SCFWorkspace& ws) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, packet_, sizeof(double) * (roots + 2),
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (host_[roots + 1] == -1)
+        throw std::runtime_error(
+            "IP-ADC returned fewer real roots than requested");
     if (host_[roots + 1] != 1 || !std::isfinite(host_[0]))
         throw std::runtime_error(
             "IP-ADC invalid denominator or unconverged eigensolve");
