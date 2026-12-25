@@ -44,7 +44,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| DFTB0 | ✓ | ◐ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CUDA C++ passes the molecular pins. Nearly cancelling forces in an aligned water stack miss the FP64 relative gate |
+| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CUDA C++ passes the molecular pins and the aligned six-water FP64 force comparison. |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
 | DFTB3 | ◐ | ○ | Energy + analytic F + Γ-PBC F are implemented, but present gates are internal snapshots/FD consistency, not an external DFTB3 Hamiltonian match; no k / stress / spin / 3ob / D3 |
 | DFTB3 γ^h (DampXH) | ○ | ○ | ζ = 4 X–H damping; MioSketch DFTB3 runs undamped |
@@ -100,7 +100,7 @@ reference program is implemented.
 | MNDO | `semiempirical/mndo`: three external E/q/ΔHf/full-force pins, Frame/Evaluate, history/line-search, MD inputs and Python composition pass | Broader elements/variants and resource/performance qualification beyond the measured clusters |
 | PM3 | `semiempirical/pm3`: three external E/q/ΔHf/full-force pins, Frame/Evaluate, history/line-search, MD inputs and Python composition pass | Broader elements/variants and resource/performance qualification beyond the measured clusters |
 | AM1-BCC / ABCG2 | `semiempirical/am1-bcc` and Python acetate checks passed | A charge-correction workflow, not a separate SQM Hamiltonian or CUDA implementation |
-| DFTB0 | CPU and CUDA C++ `run`, `forces` and `Evaluate` vs [DFTB+ 26.1](../../regressions/semiempirical/dftb0/REFERENCE.md) | Resolve componentwise CPU/CUDA force parity for the six-water stack |
+| DFTB0 | CPU and CUDA C++ `run`, `forces` and `Evaluate` vs [DFTB+ 26.1](../../regressions/semiempirical/dftb0/REFERENCE.md) | CUDA Python binding |
 | DFTB2 | `semiempirical/dftb2` passed; concrete SCC Driver and Frame entry points are present | Native CUDA implementation; multi-k external pins and the variant limits above |
 | DFTB3 | `semiempirical/dftb3` passed | Standard parameter/Hamiltonian closure and external E/F pins; current mixed-set snapshots are not DFTB+ values |
 | GFN0 | `semiempirical/gfn0-xtb` passed | CUDA and further element/variant coverage |

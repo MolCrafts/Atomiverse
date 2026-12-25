@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
+#include "atomiverse/semiempirical/internal/dftb0_density.h"
 #include <algorithm>
 #include <cmath>
 #include <cub/cub.cuh>
@@ -126,7 +127,8 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
             atomicExch(error, 1);
         return;
     }
-    double u[] = {dx / r, dy / r, dz / r};
+    double inv = 1.0 / r;
+    double u[] = {dx * inv, dy * inv, dz * inv};
     Table t = tables[9 * A.z + B.z];
     double rep = lane == 0 ? repulsion(t, data, r, Gradient) : 0;
     if (!Gradient && !lane)
@@ -160,8 +162,10 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         double w = i ? (j ? u[p] * u[q] : -u[p]) : (j ? u[q] : 1);
         double pi = k == 2 ? double(i == j) - w : 0;
         if (!Gradient) {
-            h[ij] = h[ji] = w * v[k] + pi * v[3];
-            s[ij] = s[ji] = w * v[k + 5] + pi * v[8];
+            h[ij] = h[ji] = w * (v[k] - (k == 2 ? v[3] : 0))
+                            + (k == 2 && i == j ? v[3] : 0);
+            s[ij] = s[ji] = w * (v[k + 5] - (k == 2 ? v[8] : 0))
+                            + (k == 2 && i == j ? v[8] : 0);
         } else {
             double P = h[ij], W = s[ij];
             double radialPart = P * (w * v[k + 10] + pi * v[13])
@@ -283,8 +287,8 @@ __global__ void cyclic(double* a, double* vectors, double* sorted, double* eps,
 
 __global__ void check_solution(int n, int occ, const double* eps,
                                const double* hc, const double* sc,
-                               const double* metric, const double* c,
-                               double* scaled, double* terms, int* status) {
+                               const double* metric, double* terms,
+                               int* status) {
     int id = blockIdx.x * blockDim.x + threadIdx.x;
     if (id >= n * n)
         return;
@@ -296,8 +300,29 @@ __global__ void check_solution(int n, int occ, const double* eps,
         atomicCAS(status, 0, 2);
     if (id < occ)
         terms[id] = 2 * eps[id];
-    if (scaled && j < occ)
-        scaled[id] = eps[j] * c[id];
+}
+
+using ATV::semiempirical::internal::Dftb0Density;
+
+__global__ void residual(Dftb0Density d, const double* h, const double* s,
+                         double* sc, double* low, double* r) {
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    if (id < d.n * d.occ)
+        d.residual(id, h, s, sc, low, r);
+}
+
+__global__ void correction(Dftb0Density d, const double* sc, const double* low,
+                           const double* r, double* x, double* y) {
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    if (id < d.n * d.occ)
+        d.correction(id, sc, low, r, x, y);
+}
+
+__global__ void contract(Dftb0Density d, const double* cx, const double* cy,
+                         double* p, double* w) {
+    int id = blockIdx.x * blockDim.x + threadIdx.x;
+    if (id < d.n * d.n)
+        d.contract(id, cx, cy, p, w);
 }
 
 __global__ void observables(int count, const Site* sites, int n,
@@ -548,14 +573,27 @@ void DFTB0::launch(const LaunchContext& ctx) {
     product(CUBLAS_OP_N, CUBLAS_OP_N, n, &one, d.s, c, d.w);
     product(CUBLAS_OP_T, CUBLAS_OP_N, n, &one, c, d.w, d.l);
     check_solution<<<(n * n + 127) / 128, 128, 0, stream>>>(
-        n, d.occ, d.eps, d.p, d.w, d.l, c,
-        ctx.forces_requested ? d.scaled : nullptr, d.terms + m * m, status);
+        n, d.occ, d.eps, d.p, d.w, d.l, d.terms + m * m, status);
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(d.scratch.data().get(), d.bytes,
                                           d.terms, d.energy, m * m + d.occ,
                                           stream));
-    product(CUBLAS_OP_N, CUBLAS_OP_T, d.occ, &two, c, c, d.p);
-    if (ctx.forces_requested) {
-        product(CUBLAS_OP_N, CUBLAS_OP_T, d.occ, &two, d.scaled, c, d.w);
+    if (!ctx.forces_requested) {
+        product(CUBLAS_OP_N, CUBLAS_OP_T, d.occ, &two, c, c, d.p);
+    } else {
+        // Reuse the metric and the unused eigenvector buffer after validation.
+        Dftb0Density density{n, d.occ, c, d.eps};
+        double* r = n <= 32 ? d.c : d.a;
+        int blocks = (n * d.occ + 127) / 128;
+        residual<<<blocks, 128, 0, stream>>>(density, d.h, d.s, d.l, d.scaled,
+                                             r);
+        correction<<<blocks, 128, 0, stream>>>(density, d.l, d.scaled, r, d.p,
+                                               d.w);
+        for (int i = 0; i < 2; ++i)
+            DFTB_CHECK(cublasDgemm(d.blas, CUBLAS_OP_N, CUBLAS_OP_N, n, d.occ,
+                                   n, &one, c, n, i ? d.w : d.p, n, &zero,
+                                   i ? d.scaled : d.l, n));
+        contract<<<(n * n + 127) / 128, 128, 0, stream>>>(density, d.l,
+                                                          d.scaled, d.p, d.w);
         pairs<true><<<tiles, 128, 0, stream>>>(f.atoms, ctx.runtime.host_box, m,
                                                sites, tables, data, n, d.p, d.w,
                                                nullptr, bonds, status);

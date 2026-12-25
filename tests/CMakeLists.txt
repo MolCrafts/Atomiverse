@@ -266,6 +266,7 @@ atv_unit_test(electronic/test_xc_functional.cpp REQUIRES HF)
 
 # ── semiempirical ─────────────────────────────────────────────────────
 atv_unit_test(semiempirical/test_am1_parameters.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(semiempirical/internal/test_dftb0_density.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(semiempirical/test_nddo_geometry.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(semiempirical/test_nddo_parameters.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(semiempirical/test_rm1_parameters.cpp REQUIRES SEMIEMPIRICAL)

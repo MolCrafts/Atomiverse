@@ -426,3 +426,27 @@ W = 2CεCᵀ, including the sign of each eigenvalue. The result is the
 same non-SCC band sum, repulsion, Mulliken population and nuclear
 gradient as in the CPU derivation above. Storage and pair work are
 quadratic in basis size. Dense products and each Jacobi sweep are cubic.
+
+### Refinement for weak forces
+
+In six aligned waters separated by 3.1 Å the inner layers have opposing
+intermolecular forces. Some net components are only about 3.4e-8 eV/Å.
+Independent eigensolvers leave enough roundoff in the occupied projector
+to obscure the 1e-9 relative comparison. Both force paths therefore
+correct the projector once, keeping the eigensolver and occupations.
+
+Let C contain all eigenvectors, O its occupied columns and E the diagonal
+occupied energies. Compute R = Cᵀ(H⁰O − SOE) and T = OᵀSO − I using
+compensated dot products for the cancelling terms. For occupied rows i
+set Xᵢⱼ = −Tᵢⱼ/2 and Yᵢⱼ = Rᵢⱼ + εᵢXᵢⱼ. For virtual rows a set
+Xₐⱼ = Rₐⱼ/(εⱼ − εₐ) and Yₐⱼ = εⱼXₐⱼ. Gaps at or below 1e-10 eV
+in magnitude retain the solver's subspace with zero mixing correction.
+
+The first-order expansion of 2(O + CX)(O + CX)ᵀ gives P. For W the
+left factor becomes OE + CY. The occupied correction cancels the
+metric defect because X + Xᵀ = −T in that block. The weighted block
+changes by R − ET, from expanding the inverse metric on both sides
+of OᵀH⁰O. The virtual correction cancels the projected eigenpair
+residual. Two dense products form CX and CY. The final compensated
+contractions omit second-order terms. Cost remains cubic with quadratic
+storage. Energy-only calls still use the ordinary occupied product.
