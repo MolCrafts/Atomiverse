@@ -193,16 +193,19 @@ void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
 
 void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    if (delta)
-        delta->mix(*diis_alpha_, ctx, workspace_);
-    else if (polishing_)
+    if (delta) {
+        auto other = workspace_;
+        auto beta_view = beta_;
+        swap_beta(other, beta_view);
+        delta->mix(*diis_alpha_, *diis_beta_, ctx, workspace_, other);
+        return;
+    }
+    if (polishing_)
         diis_alpha_->canonicalize(ctx, workspace_);
     else
         diis_alpha_->step(ctx, workspace_);
     BetaGuard guard(workspace_, beta_);
-    if (delta)
-        delta->mix(*diis_beta_, ctx, workspace_);
-    else if (polishing_)
+    if (polishing_)
         diis_beta_->canonicalize(ctx, workspace_);
     else
         diis_beta_->step(ctx, workspace_);

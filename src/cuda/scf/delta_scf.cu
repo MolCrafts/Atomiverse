@@ -167,17 +167,21 @@ const double* DeltaScf::select(int s, cublasHandle_t handle, const double* C,
     return occupied;
 }
 
-void DeltaScf::mix(DIISMixer& mixer, const SolverContext& ctx,
-                   SCFWorkspace& ws) {
+void DeltaScf::mix(DIISMixer& alpha, DIISMixer& beta, const SolverContext& ctx,
+                   SCFWorkspace& ws, SCFWorkspace& other) {
     // P_old and C are dead until density formation and diagonalization.
     size_t bytes = n_ * n_ * sizeof(double);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.P_old, ws.work, bytes,
-                                   cudaMemcpyDeviceToDevice, stream_));
-    ATV_CUDA_CHECK(
-        cudaMemcpyAsync(ws.C, ws.H, bytes, cudaMemcpyDeviceToDevice, stream_));
-    mixer.step(ctx, ws);
-    polish<<<(n_ * n_ + threads - 1) / threads, threads, 0, stream_>>>(
-        status_.data().get() + state_, n_ * n_, ws.P_old, ws.C, ws.work, ws.H);
+    for (auto* spin : {&ws, &other}) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(spin->P_old, spin->work, bytes,
+                                       cudaMemcpyDeviceToDevice, stream_));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(spin->C, spin->H, bytes,
+                                       cudaMemcpyDeviceToDevice, stream_));
+    }
+    alpha.step(ctx, ws, &beta, &other);
+    for (auto* spin : {&ws, &other})
+        polish<<<(n_ * n_ + threads - 1) / threads, threads, 0, stream_>>>(
+            status_.data().get() + state_, n_ * n_, spin->P_old, spin->C,
+            spin->work, spin->H);
 }
 
 void DeltaScf::diagonalize(EigenSolver& solver, const SolverContext& ctx,

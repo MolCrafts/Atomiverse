@@ -28,7 +28,8 @@ class DeltaScf {
                  int from, int to);
     const double* select(int spin, cublasHandle_t handle, const double* C,
                          double* prime, const double* S);
-    void mix(DIISMixer& mixer, const SolverContext& ctx, SCFWorkspace& ws);
+    void mix(DIISMixer& alpha, DIISMixer& beta, const SolverContext& ctx,
+             SCFWorkspace& ws, SCFWorkspace& other);
     void diagonalize(EigenSolver& solver, const SolverContext& ctx,
                      SCFWorkspace& ws);
     void check(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);

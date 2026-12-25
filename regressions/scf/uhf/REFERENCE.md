@@ -398,3 +398,13 @@ columns gives the density and the next level-shift projector without
 permuting the published spectrum. MOM updates B from the gathered columns
 and IMOM keeps the original B. Per spin the projections and density cost
 O(n²k), with O(nk) reduction and gather work and O(n) fixed-width sorting.
+
+As in PySCF `scf/diis.py:CDIIS.update`, one coefficient vector extrapolates
+both spin Focks. Two Gram contractions give
+Gᵢⱼ = ⟨eαᵢ,eαⱼ⟩ + ⟨eβᵢ,eβⱼ⟩ in O(n²m²) for m history slots.
+For positive d = max diag(G), the bordered LU minimizes
+cᵀ(G/d + 10⁻¹² I)c subject to Σcᵢ = 1. Scaling avoids rejection of
+small commutators by an absolute LU pivot test. The relative diagonal
+penalty limits amplification of nearly dependent histories. This changes
+only the trial Focks. Acceptance still checks the physical commutators,
+energy change and density change and requires an unshifted canonical step.
