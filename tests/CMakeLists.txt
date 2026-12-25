@@ -818,6 +818,7 @@ atv_unit_test(cuda/device/test_event_ring.cu)
 # ── cuda/driver ───────────────────────────────────────────────────────
 atv_unit_test(cuda/driver/test_backend.cu)
 atv_unit_test(cuda/driver/test_backend_traits.cu)
+atv_unit_test(cuda/driver/test_device_verdict.cu)
 atv_unit_test(cuda/driver/test_driver.cu REQUIRES MD MINIMIZER)
 
 # ── cuda/dynamics ─────────────────────────────────────────────────────

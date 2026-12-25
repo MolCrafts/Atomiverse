@@ -119,7 +119,10 @@ class ProductWeightPackDevice {
     /// @brief Frobenius ⟨P, M⟩ = Σ_ij P_ij M_ij (column-major device buffers).
     ///
     /// Used for mid-SCF e_kinetic / e_loc_sr without downloading P.
-    double frobenius(const double* d_P, const double* d_M) const;
+    /// @param d_P Density matrix on device.
+    /// @param d_M Operator on device.
+    /// @param d_out Caller-owned device scalar, overwritten on the pack stream.
+    void frobenius(const double* d_P, const double* d_M, double* d_out) const;
 
     /// @brief Upload a host nb×nb matrix to a caller-owned device buffer.
     void upload_matrix(const double* M_host, double* d_M) const;
@@ -144,8 +147,7 @@ class ProductWeightPackDevice {
 
     const DevicePrimRef* d_prims_ = nullptr;
     const DevicePrimContrib* d_contribs_ = nullptr;
-    double* d_V_ = nullptr;      ///< One column-major matrix per cell.
-    double* d_reduce_ = nullptr; ///< single double for frobenius reduction.
+    double* d_V_ = nullptr; ///< One column-major matrix per cell.
 };
 
 /// @brief Host→device geometry conversion (one product).

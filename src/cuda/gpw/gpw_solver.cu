@@ -50,6 +50,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/frame/precision.cuh"
 
+#include "atomiverse/core/gpw/internal/diis_gate.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
@@ -139,6 +140,7 @@ using internal::KpointIntegrateDevice;
 using internal::KpointStvnlDevice;
 using internal::KsChainDevice;
 using internal::KsChainEnergies;
+using internal::KsEnergyView;
 using internal::KsMultiGridChainDevice;
 using internal::MultigridDesc;
 using internal::ProductWeightPackDevice;
@@ -186,10 +188,10 @@ void launch_add_mats(const double* a, const double* b, double* c, int n,
     check_cuda(cudaGetLastError(), "add_mats_kernel");
 }
 
-/// @brief Device Re ⟨P,M⟩ for complex CM: sum_i (Pr Mr + Pi Mi); scalar D2H.
+/// @brief Device Re ⟨P,M⟩ for complex CM: sum_i (Pr Mr + Pi Mi); signed physical weight.
 __global__ void re_dot_cm_kernel(const double* __restrict__ P,
                                  const double* __restrict__ M, int n2,
-                                 double* __restrict__ out) {
+                                 double weight, double* __restrict__ out) {
     // P,M as interleaved re/im pairs: length 2*n_complex = 2*(nb*nb).
     // n2 = nb*nb complex elements; storage is 2*n2 doubles.
     __shared__ double s[256];
@@ -211,18 +213,25 @@ __global__ void re_dot_cm_kernel(const double* __restrict__ P,
         __syncthreads();
     }
     if (threadIdx.x == 0)
-        *out = s[0];
+        *out += weight * s[0];
 }
 
-void launch_re_dot_cm(const double* d_P, const double* d_M, int n_complex,
-                      double* d_out, cudaStream_t stream) {
-    if (n_complex <= 0) {
-        check_cuda(cudaMemsetAsync(d_out, 0, sizeof(double), stream),
-                   "zero re_dot");
-        return;
-    }
-    re_dot_cm_kernel<<<1, 256, 0, stream>>>(d_P, d_M, n_complex, d_out);
-    check_cuda(cudaGetLastError(), "re_dot_cm_kernel");
+struct Energy {
+    double kinetic, potential, beta_kinetic, beta_potential;
+    double electrostatic, xc, total;
+};
+
+__global__ void finish_energy(Energy* energy, KsEnergyView grid,
+                              KsChainEnergies diagnostic, double self,
+                              double overlap) {
+    energy->kinetic += energy->beta_kinetic;
+    energy->potential += energy->beta_potential;
+    energy->potential += grid.local ? *grid.local : diagnostic.e_locgrid;
+    energy->electrostatic =
+        (grid.hartree ? *grid.hartree : diagnostic.e_hartree) - self + overlap;
+    energy->xc = grid.xc ? *grid.xc : diagnostic.e_xc;
+    energy->total = energy->kinetic + energy->potential + energy->electrostatic
+                    + energy->xc;
 }
 
 // Analytic core self-energy of one normalized Gaussian core: z²/(2 rloc √π).
@@ -499,6 +508,43 @@ struct DeviceBuf {
     }
 };
 
+// One workspace per solve. Complex contractions accumulate in stream order
+// with the signed quadrature weights, independently of the DIIS Gram metric.
+class EnergyWorkspace {
+    DeviceBuf storage_;
+    cudaStream_t stream_;
+
+  public:
+    explicit EnergyWorkspace(cudaStream_t stream) : stream_(stream) {
+        check_cuda(ATV::cuda::device_malloc(&storage_.p, sizeof(Energy)),
+                   "allocate GPW energy");
+    }
+    Energy* begin() {
+        check_cuda(cudaMemsetAsync(storage_.p, 0, sizeof(Energy), stream_),
+                   "clear GPW energy");
+        return storage_.as<Energy>();
+    }
+    void finish(KsEnergyView grid, double self, double overlap,
+                KsChainEnergies diagnostic = {}) {
+        finish_energy<<<1, 1, 0, stream_>>>(storage_.as<Energy>(), grid,
+                                            diagnostic, self, overlap);
+        check_cuda(cudaGetLastError(), "finish GPW energy");
+    }
+    double download(GpwResult& result) const {
+        Energy host;
+        check_cuda(cudaMemcpyAsync(&host, storage_.p, sizeof(host),
+                                   cudaMemcpyDeviceToHost, stream_),
+                   "retrieve GPW energy");
+        check_cuda(cudaStreamSynchronize(stream_), "sync GPW energy");
+        result.e_kinetic = host.kinetic;
+        result.e_nonlocal = 0.0;
+        result.e_loc_sr = host.potential;
+        result.e_es = host.electrostatic;
+        result.e_xc = host.xc;
+        return host.total;
+    }
+};
+
 /// Read-only device copy of the shared AO product assembly.
 struct DeviceProductTables {
     struct Level {
@@ -590,9 +636,9 @@ class ProductMultigridWorkspace {
 
     const KsChainDevice& fine_chain() const { return chain_->fine_chain(); }
 
-    KsChainEnergies run(ProductWeightPackDevice& pack, const double* d_density,
-                        const double* d_ion, const double* d_local,
-                        double eps_drop, cpu::xc::XCType xc) {
+    KsEnergyView run(ProductWeightPackDevice& pack, const double* d_density,
+                     const double* d_ion, const double* d_local,
+                     double eps_drop, cpu::xc::XCType xc) {
         for (std::size_t l = 0; l < tables_.levels.size(); ++l) {
             const auto& level = tables_.levels[l];
             pack.pack_weights(d_density, level.geom.as<DeviceProductGeom>(),
@@ -1199,10 +1245,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     std::vector<DeviceBuf> vnl_k_bufs(static_cast<std::size_t>(nk));
     std::vector<double*> d_T_k(static_cast<std::size_t>(nk), nullptr);
     std::vector<double*> d_Vnl_k(static_cast<std::size_t>(nk), nullptr);
-    DeviceBuf re_dot_buf;
-    check_cuda(ATV::cuda::device_malloc(&re_dot_buf.p, sizeof(double)),
-               "malloc re_dot");
-    double* d_re_dot = re_dot_buf.as<double>();
+    EnergyWorkspace energies(stream);
     auto upload_rm_to_cm = [&](const CplxMatrix& M, double* d_cm) {
         std::vector<Cplx> cm(static_cast<std::size_t>(nb)
                              * static_cast<std::size_t>(nb));
@@ -1235,19 +1278,6 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     }
     check_cuda(cudaStreamSynchronize(stream), "sync T/Vnl k setup H2D");
 
-    auto re_frobenius_cm = [&](const void* d_P_cm,
-                               const double* d_M_cm) -> double {
-        // Device Re sum_i (P_i conj? ) — Hermitian: sum (Pr*Mr + Pi*Mi).
-        launch_re_dot_cm(static_cast<const double*>(d_P_cm), d_M_cm, nb * nb,
-                         d_re_dot, stream);
-        double h = 0.0;
-        check_cuda(cudaMemcpyAsync(&h, d_re_dot, sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "D2H re_dot scalar");
-        check_cuda(cudaStreamSynchronize(stream), "sync re_dot");
-        return h;
-    };
-
     auto collocate_spin = [&](const KpointDiisEigenDevice& spin, double* rho) {
         kcoll.zero_rho(rho);
         for (int ik = 0; ik < nk; ++ik)
@@ -1255,7 +1285,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     };
 
     auto build_k_energy = [&](bool store_grids) -> double {
-        KsChainEnergies e;
+        KsEnergyView e;
         if (use_mg) {
             constexpr int block = 256;
             check_cuda(cudaMemsetAsync(d_stack.p, 0,
@@ -1307,25 +1337,25 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                        "sync multi-k final grids");
         }
 
-        double e_kin = 0.0, e_nl = 0.0;
+        auto* energy = energies.begin();
         auto build_spin_h = [&](KpointDiisEigenDevice& spin,
                                 const double* veff) {
             for (int ik = 0; ik < nk; ++ik) {
                 spin.ingest_H_k_device_rm(ik, assemble_Hk(ik, veff));
-                e_kin += weights[ik] * re_frobenius_cm(spin.d_P(ik), d_T_k[ik]);
-                e_nl +=
-                    weights[ik] * re_frobenius_cm(spin.d_P(ik), d_Vnl_k[ik]);
+                const auto* density = static_cast<const double*>(spin.d_P(ik));
+                re_dot_cm_kernel<<<1, 256, 0, stream>>>(
+                    density, d_T_k[ik], nb * nb, weights[ik], &energy->kinetic);
+                re_dot_cm_kernel<<<1, 256, 0, stream>>>(density, d_Vnl_k[ik],
+                                                        nb * nb, weights[ik],
+                                                        &energy->potential);
+                check_cuda(cudaGetLastError(), "weighted Bloch contractions");
             }
         };
         build_spin_h(kdiis, fine.d_veff());
         if (uks)
             build_spin_h(kdiis_beta, fine.d_veff_b());
-        res.e_kinetic = e_kin;
-        res.e_nonlocal = 0.0;
-        res.e_loc_sr = e_nl + e.e_locgrid;
-        res.e_es = e.e_hartree - e_self + e_overlap;
-        res.e_xc = e.e_xc;
-        return res.e_kinetic + res.e_loc_sr + res.e_es + res.e_xc;
+        energies.finish(e, e_self, e_overlap);
+        return energies.download(res);
     };
 
     auto store_spin = [&](const KpointDiisEigenDevice& spin, int n_occ,
@@ -1372,13 +1402,10 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         double err_norm = kdiis.residual_from_device();
         if (uks)
             err_norm = std::max(err_norm, kdiis_beta.residual_from_device());
-        const bool has_prev = !std::isnan(prev_energy);
-        const double dE = has_prev ? (e_total - prev_energy)
-                                   : std::numeric_limits<double>::infinity();
+        loop_->gate = ATV::gpw::internal::diis_gate(
+            prev_energy, e_total, err_norm, cfg.tol, cfg.residual_tol);
         prev_energy = e_total;
         metrics_.residual = err_norm;
-        loop_->gate =
-            has_prev && std::abs(dE) < cfg.tol && err_norm < cfg.residual_tol;
     };
     loop_->advance = [&](int) {
         if (loop_->gate)
@@ -1905,6 +1932,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                 product_tables.contribs.as<DevicePrimContrib>());
 
     // T / Vpp on device for mid-SCF energy pieces without downloading P.
+    EnergyWorkspace energies(stream);
     DeviceBuf t_buf;
     DeviceBuf vpp_buf;
     check_cuda(ATV::cuda::device_malloc(&t_buf.p, static_cast<size_t>(nb) * nb
@@ -2023,7 +2051,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                           ntask);
             }
 
-            const KsChainEnergies e = ks_sg->run_uks(
+            const auto e = ks_sg->run_uks(
                 dev.d_prods, nprod_geom, dev.d_prods_b, nprod_geom, dev.d_n_ion,
                 d_vloc_arg, dev.d_acc, dev.d_acc_b, kxc);
 
@@ -2054,15 +2082,13 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                 workspace.veff.clear();
             }
 
-            result_.e_kinetic =
-                wpack.frobenius(d_Pa_use, d_T) + wpack.frobenius(d_Pb_use, d_T);
-            result_.e_nonlocal = 0.0;
-            result_.e_loc_sr = wpack.frobenius(d_Pa_use, d_Vpp)
-                               + wpack.frobenius(d_Pb_use, d_Vpp) + e.e_locgrid;
-            result_.e_es = e.e_hartree - e_self + e_overlap;
-            result_.e_xc = e.e_xc;
-            return result_.e_kinetic + result_.e_loc_sr + result_.e_es
-                   + result_.e_xc;
+            auto* energy = energies.begin();
+            wpack.frobenius(d_Pa_use, d_T, &energy->kinetic);
+            wpack.frobenius(d_Pb_use, d_T, &energy->beta_kinetic);
+            wpack.frobenius(d_Pa_use, d_Vpp, &energy->potential);
+            wpack.frobenius(d_Pb_use, d_Vpp, &energy->beta_potential);
+            energies.finish(e, e_self, e_overlap);
+            return energies.download(result_);
         };
 
         if (max_iter == 0) {
@@ -2113,10 +2139,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                              "[cuda gpw uks %3d] E=%.10f  dE=%.3e  "
                              "err_a=%.3e err_b=%.3e\n",
                              it, e_total, has_prev ? dE : 0.0, err_a, err_b);
+            loop_->gate = ATV::gpw::internal::diis_gate(
+                prev_energy, e_total, err_norm, tol, residual_tol);
             prev_energy = e_total;
             metrics_.residual = err_norm;
-            loop_->gate =
-                has_prev && std::abs(dE) < tol && err_norm < residual_tol;
         };
         loop_->advance = [&](int) {
             if (!loop_->gate) {
@@ -2201,6 +2227,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     auto build_energy_device = [&](const double* d_P_use,
                                    bool store_grids) -> double {
         KsChainEnergies e{};
+        KsEnergyView grid_energy{};
 
         if (!use_mg) {
             // Single-grid device product KS (cuda-gpw-product-collocate-pbc):
@@ -2212,9 +2239,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             if (ntask > 0)
                 wpack.apply_group_max_mag(dev.d_prods, d_task_beg, d_task_end,
                                           ntask);
-            e = ks_sg->run(dev.d_prods, nprod_geom, dev.d_n_ion, d_vloc_arg,
-                           dev.d_acc, kxc);
+            grid_energy = ks_sg->run(dev.d_prods, nprod_geom, dev.d_n_ion,
+                                     d_vloc_arg, dev.d_acc, kxc);
             if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
+                e = grid_energy.download();
                 // Diagnostic: ∫ρ after device product collocate (PBC check).
                 DeviceBuf chg;
                 check_cuda(ATV::cuda::device_malloc(&chg.p, sizeof(double)),
@@ -2298,9 +2326,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                  nlevels, nprod_tot, q_el, e.e_hartree, e.e_xc);
                 }
             } else {
-                e = ks_mg->run(wpack, d_P_use, dev.d_n_ion, d_vloc_arg,
-                               eps_drop, kxc);
+                grid_energy = ks_mg->run(wpack, d_P_use, dev.d_n_ion,
+                                         d_vloc_arg, eps_drop, kxc);
                 if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
+                    e = grid_energy.download();
                     DeviceBuf chg;
                     check_cuda(ATV::cuda::device_malloc(&chg.p, sizeof(double)),
                                "malloc mg chg");
@@ -2339,13 +2368,11 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         // H = H0 + V on device (no V_AO D2H).
         launch_add_mats(d_H0, wpack.d_V(), d_H_work, nb * nb, stream);
 
-        result_.e_kinetic = wpack.frobenius(d_P_use, d_T);
-        result_.e_nonlocal = 0.0;
-        result_.e_loc_sr = wpack.frobenius(d_P_use, d_Vpp) + e.e_locgrid;
-        result_.e_es = e.e_hartree - e_self + e_overlap;
-        result_.e_xc = e.e_xc;
-        return result_.e_kinetic + result_.e_loc_sr + result_.e_es
-               + result_.e_xc;
+        auto* energy = energies.begin();
+        wpack.frobenius(d_P_use, d_T, &energy->kinetic);
+        wpack.frobenius(d_P_use, d_Vpp, &energy->potential);
+        energies.finish(grid_energy, e_self, e_overlap, e);
+        return energies.download(result_);
     };
 
     // Fixed-density path (Car–Parrinello-class single KS eval).
@@ -2389,9 +2416,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             std::fprintf(stderr,
                          "[cuda gpw scf %3d] E=%.10f  dE=%.3e  err=%.3e\n", it,
                          e_total, has_prev ? dE : 0.0, err_norm);
+        loop_->gate = ATV::gpw::internal::diis_gate(
+            prev_energy, e_total, err_norm, tol, residual_tol);
         prev_energy = e_total;
         metrics_.residual = err_norm;
-        loop_->gate = has_prev && std::abs(dE) < tol && err_norm < residual_tol;
     };
     loop_->advance = [&](int) {
         if (!loop_->gate)

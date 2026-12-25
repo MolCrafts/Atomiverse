@@ -186,8 +186,6 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
     d_contribs_ = d_contribs;
     v_bytes_ = static_cast<size_t>(ncells) * nb * nb * sizeof(double);
     check_cuda(ATV::cuda::device_malloc(&d_V_, v_bytes_), "malloc d_V");
-    check_cuda(ATV::cuda::device_malloc(&d_reduce_, sizeof(double)),
-               "malloc d_reduce");
     built_ = true;
 }
 
@@ -252,23 +250,17 @@ void ProductWeightPackDevice::download_V(double* V_host) const {
     check_cuda(cudaStreamSynchronize(stream_), "sync D2H V");
 }
 
-double ProductWeightPackDevice::frobenius(const double* d_P,
-                                          const double* d_M) const {
+void ProductWeightPackDevice::frobenius(const double* d_P, const double* d_M,
+                                        double* d_out) const {
     ensure_built_();
-    if (d_P == nullptr || d_M == nullptr)
-        return 0.0;
-    const long n = static_cast<long>(nb_) * static_cast<long>(nb_);
-    check_cuda(cudaMemsetAsync(d_reduce_, 0, sizeof(double), stream_),
-               "zero d_reduce");
+    check_cuda(cudaMemsetAsync(d_out, 0, sizeof(double), stream_),
+               "zero contraction");
+    if (!d_P || !d_M)
+        return;
+    const long n = static_cast<long>(nb_) * nb_;
     const int blocks = static_cast<int>((n + kBlock - 1) / kBlock);
-    frobenius_kernel<<<blocks, kBlock, 0, stream_>>>(d_P, d_M, n, d_reduce_);
+    frobenius_kernel<<<blocks, kBlock, 0, stream_>>>(d_P, d_M, n, d_out);
     check_cuda(cudaGetLastError(), "frobenius_kernel");
-    double h = 0.0;
-    check_cuda(cudaMemcpyAsync(&h, d_reduce_, sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H frobenius");
-    check_cuda(cudaStreamSynchronize(stream_), "sync frobenius");
-    return h;
 }
 
 void ProductWeightPackDevice::upload_matrix(const double* M_host,
@@ -286,10 +278,6 @@ void ProductWeightPackDevice::destroy() {
     if (d_V_) {
         cudaFree(d_V_);
         d_V_ = nullptr;
-    }
-    if (d_reduce_) {
-        cudaFree(d_reduce_);
-        d_reduce_ = nullptr;
     }
     stream_ = nullptr;
     nb_ = 0;

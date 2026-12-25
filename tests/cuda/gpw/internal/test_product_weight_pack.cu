@@ -237,7 +237,15 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
         cudaMemcpy(d_M, M.data(), 4 * sizeof(double), cudaMemcpyHostToDevice),
         "H2D M");
 
-    const double dev = pack.frobenius(d_P, d_M);
+    double* d_out = nullptr;
+    check_cuda(cudaMalloc(&d_out, sizeof(double)), "energy");
+    pack.frobenius(d_P, d_M, d_out);
+    double dev;
+    check_cuda(cudaMemcpyAsync(&dev, d_out, sizeof(double),
+                               cudaMemcpyDeviceToHost, stream),
+               "D2H energy");
+    check_cuda(cudaStreamSynchronize(stream), "sync energy");
+    cudaFree(d_out);
     EXPECT_NEAR(dev, host, 1e-12);
 
     cudaFree(d_P);
