@@ -5,7 +5,7 @@
 # classical observers that do not call molpy CXX (virial, profiles, …).
 #
 # Product gates (default ON for monorepo/CI parity):
-#   ATV_BUILD_MD, MC, MINIMIZER, VIB, PATH, SEMIEMPIRICAL, POTENTIALS, NEIGHBOR,
+#   ATV_BUILD_MD, MC, MINIMIZER, VIB, FEM, PATH, SEMIEMPIRICAL, POTENTIALS, NEIGHBOR,
 #   EVALUATE, ANALYSIS, IO
 #
 # molpy CXX (molcxx, Rust) is **derived**, not a peer product switch:
@@ -25,6 +25,7 @@ option(ATV_BUILD_MD "Build classical MD domain (cpu/dynamics, cuda/dynamics)" ON
 option(ATV_BUILD_MC "Build Monte Carlo domain (cpu/montecarlo)" ON)
 option(ATV_BUILD_MINIMIZER "Build geometry optimization (cpu/minimizer, cuda/minimizer)" ON)
 option(ATV_BUILD_VIB "Build vibrational analysis (cpu/vibration)" ON)
+option(ATV_BUILD_FEM "Build static finite elements (cpu/finite_element)" ON)
 option(ATV_BUILD_PATH "Build path methods + replica + bias (cpu/path, replica, bias)" ON)
 option(ATV_BUILD_SEMIEMPIRICAL "Build NDDO/AM1/RM1/DFTB semiempirical domain" ON)
 option(ATV_BUILD_CLASS2 "Build class2 force-field components" OFF)
@@ -135,6 +136,9 @@ function(atv_apply_product_module_defs _target)
     if(ATV_BUILD_VIB)
         target_compile_definitions(${_target} PUBLIC ATV_HAS_VIB)
     endif()
+    if(ATV_BUILD_FEM)
+        target_compile_definitions(${_target} PUBLIC ATV_HAS_FEM)
+    endif()
     if(ATV_BUILD_PATH)
         target_compile_definitions(${_target} PUBLIC ATV_HAS_PATH)
     endif()
@@ -163,7 +167,7 @@ endfunction()
 
 message(STATUS "ATV product modules: "
     "MD=${ATV_BUILD_MD} MC=${ATV_BUILD_MC} MINIMIZER=${ATV_BUILD_MINIMIZER} "
-    "VIB=${ATV_BUILD_VIB} PATH=${ATV_BUILD_PATH} SE=${ATV_BUILD_SEMIEMPIRICAL} "
+    "VIB=${ATV_BUILD_VIB} FEM=${ATV_BUILD_FEM} PATH=${ATV_BUILD_PATH} SE=${ATV_BUILD_SEMIEMPIRICAL} "
     "POTENTIALS=${ATV_BUILD_POTENTIALS} CLASS2=${ATV_BUILD_CLASS2} NEIGHBOR=${ATV_BUILD_NEIGHBOR} "
     "EVALUATE=${ATV_BUILD_EVALUATE} ANALYSIS=${ATV_BUILD_ANALYSIS} "
     "IO=${ATV_BUILD_IO} MOLPY=${ATV_BUILD_MOLPY}")

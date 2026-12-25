@@ -3,6 +3,7 @@
 ///        the unsupported-element refusal, the water energy and the analytic
 ///        forces of `launch()`. Table pins: basis_data/test_gfn0_tables.cpp.
 
+#include <algorithm>
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -32,6 +33,8 @@ TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy) {
     gfn0.launch({ctx, f, 0, 0});
     EXPECT_TRUE(std::isfinite(gfn0.last_energy()));
     EXPECT_LT(gfn0.last_energy(), 0.0);
+    // xTB 6.8.0, h2o_gfn0_offeq_grad, xtbout.json partial charges.
+    EXPECT_NEAR(f.span(kAtom_charge)[0], -0.70179664, 1e-7);
 }
 
 TEST(GFN0, LaunchForceMatchesCentralFiniteDifference) {
@@ -40,4 +43,30 @@ TEST(GFN0, LaunchForceMatchesCentralFiniteDifference) {
 
 TEST(GFN0, LaunchForceSumsToZero) {
     qm::expect_net_force_zero<GFN0>(qm::make_water);
+}
+
+TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ) {
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    GFN0 gfn0{2};
+    gfn0.build({ctx, f});
+    for (bool forces : {false, true}) {
+        gfn0.with_forces = forces;
+        auto q = f.span(kAtom_charge);
+        std::fill_n(q.data(), 3, 99);
+        gfn0.launch({ctx, f, 0, 0});
+        EXPECT_NEAR(q[0] + q[1] + q[2], 2.0, 1e-6);
+    }
+}
+
+TEST(GFN0, LaunchRejectsInvalidOccupation) {
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    for (int charge : {1, 8, -10}) {
+        GFN0 gfn0{charge};
+        gfn0.build({ctx, f});
+        qm::expect_throw_has<std::runtime_error>(
+            [&] { gfn0.launch({ctx, f, 0, 0}); },
+            {charge == -10 ? "basis" : "electron count"});
+    }
 }

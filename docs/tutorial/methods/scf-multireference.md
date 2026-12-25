@@ -119,7 +119,9 @@ reliable large-CAS / large-virtual-space predictor.
 - **Energy only** on closed-shell RHF; no state averaging (SA-CASSCF), no
   public 1-/2-RDM export, no analytic gradients/Hessians.
 - **Dense FCI** active-space kernel only — exponential in active size; no
-  RAS/GAS, DMRG or selected-CI solvers.
+  RAS/GAS or DMRG. For an adaptive product of spin strings in the full
+  canonical orbital basis, use `SelectedCI{rhf}.run(frame)`. Its variational
+  energy excludes perturbative corrections.
 - Canonical MO integrals; no DF/CD/local CAS.
 - **CUDA / Kokkos:** ○ (CPU only).
 - Open roadmap axes (`docs/roadmap/post-hf.md` §4,

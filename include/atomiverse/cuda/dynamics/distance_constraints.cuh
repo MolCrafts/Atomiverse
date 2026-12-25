@@ -10,15 +10,26 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/shake_chain.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV {
 namespace cuda {
 namespace md {
+
+namespace internal {
+// Device-resident P6 state shared by SHAKE and position propagation.
+struct NhDrift {
+    double strain[3], step[3];
+    Box next_box;
+};
+} // namespace internal
 
 /// @brief Clustered force-level SHAKE and position/velocity RATTLE.
 ///
@@ -110,7 +121,13 @@ class DistanceConstraints : public cuda::Constraint,
     int n_clusters() const;
 
   private:
-    void solve_shake_(const LaunchContext& ctx, bool full_step_velocity);
+    friend class NoseHooverNH;
+    using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
+    friend ShakeChain;
+    DistanceConstraints* next_shake_ = nullptr;
+    using Velocity = ATV::md::internal::ShakeVelocity;
+    using Prediction = std::variant<Velocity, const internal::NhDrift*>;
+    void solve_shake_(const LaunchContext& ctx, const Prediction& prediction);
     struct Rule {
         int type = 0;
         double distance = 0.0;

@@ -9,6 +9,22 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::QEq
+
+::: ATV::cuda::md::QEq
+
+::: ATV::cpu::md::VirtualSites
+
+::: ATV::cpu::md::VirtualSites::Place
+
+::: ATV::cpu::md::VirtualSites::Redistribute
+
+::: ATV::cuda::md::VirtualSites
+
+::: ATV::cuda::md::VirtualSites::Place
+
+::: ATV::cuda::md::VirtualSites::Redistribute
+
 ::: ATV::cpu::md::FixFreeze
 
 ::: ATV::cuda::md::FixFreeze
@@ -33,6 +49,35 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::PairLJCut
 
+::: ATV::cpu::PairLJPME
+
+::: ATV::cuda::PairLJPME
+
+::: ATV::longrange::LJMix
+
+::: ATV::longrange::LJPart
+
+For dispersion PPPM, attach one `PairLJPME` to `Evaluate` or `MD` and
+supply a neighbor list covering the cutoff. For example, with types 0 and 1
+and lengths in the run's units, use
+
+```cpp
+driver.set_neighbor(ATV::cpu::md::NeighborList<>{5., .3});
+driver.set_evaluator(ATV::cpu::PairLJPME{
+    {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 5., .67, {24, 20, 30}, 6,
+    ATV::longrange::LJMix::arithmetic, ATV::longrange::LJPart::full,
+    {0., 0., .5}});
+```
+
+Here α is 0.67 in inverse length units. The last argument scales the bare LJ
+interaction for the three special-bond shells in the Frame. Build the special
+list from the bonds first. Each occupied type needs a diagonal row. Cross
+rows override mixing. The default `full` sums `real` (unshifted repulsion
+and screened attraction with special corrections) and `reciprocal` (mesh,
+zero mode and self energy). Each selection contributes to the energy, pair
+energy, forces and virial. Keep the mesh, topology and atom set fixed and
+all three periodic orthorhombic lengths above twice the cutoff.
+
 ::: ATV::cuda::PairLJCut
 
 ::: ATV::cuda::PairLJCutCoulLong
@@ -50,9 +95,21 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::Ewald2D
 
+::: ATV::cpu::md::FixWallLJ
+
+::: ATV::cpu::md::FixWallLJ93
+
+::: ATV::cpu::md::FixWallLJ126
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
+
+::: ATV::cuda::md::FixWallLJ
+
+::: ATV::cuda::md::FixWallLJ93
+
+::: ATV::cuda::md::FixWallLJ126
 
 ::: ATV::cpu::minimizer::Minimize
 
@@ -76,6 +133,8 @@ Both formulas restart along the force if the direction fails to descend.
 ::: ATV::minimizer::CGFormula
 
 ::: ATV::cpu::minimizer::CG
+
+::: ATV::cpu::minimizer::SteepestDescent
 
 `ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
 uses a fixed step and restarts along the force on a non-descent direction.
@@ -164,6 +223,14 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cuda::PairLJClass2CoulLong
 
+## Stillinger–Weber
+
+::: ATV::cpu::SWPotential
+
+::: ATV::cpu::StillingerWeber
+
+::: ATV::cuda::StillingerWeber
+
 ## Single-type radial pairs
 
 ::: ATV::cuda::PairWCA
@@ -181,6 +248,8 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::PairLJSoft
 
 ::: ATV::cuda::PairCoulCut
+
+::: ATV::cuda::PairLJCutTip4pCut
 
 ::: ATV::cuda::CoulLong
 
