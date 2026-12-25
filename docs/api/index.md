@@ -125,8 +125,10 @@ headers:
 - [`cuda::single_point`](cuda.md)
 
 `cuda::scf::MP2{cuda_rhf}.run(frame)` performs canonical closed-shell
-correlation on the live device RHF workspace. Frozen core and OS/SS scaling
-are supported; MP2 forces are unavailable. Mutable calls publish the
+correlation on the live device RHF workspace with optional frozen core.
+Use `cuda::scf::MP2{cuda_uhf}.run(frame, &guess)` for standalone all-electron
+UMP2 with initial alpha and beta AO densities, or omit the guess to use
+the UHF default. Both methods accept OS/SS scaling and compute energy only. Mutable calls publish the
 correlated total in the Frame [eV] and return spin channels and energies
 [Hartree]. The extra correlation scratch budget defaults to 512 MiB,
 excluding HF and library contexts. See the [CUDA MP2 example](../tutorial/methods/scf-mp2.md#cuda-closed-shell-mp2)

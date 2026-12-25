@@ -49,11 +49,15 @@
 #include "atomiverse/cuda/driver/driver_node.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
+namespace ATV::cpu::scf {
+struct SCFInitialGuess;
+}
 namespace ATV {
 namespace cuda {
 namespace scf {
 
 struct UhfLoopState;
+class MP2;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
 class UHF : public cuda::Driver<ATV::scf::Phase>,
@@ -149,10 +153,14 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    friend class MP2;
+    void solve_(cpu::Frame& frame, MP2* mp2,
+                const cpu::scf::SCFInitialGuess* guess);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool host_current = false);
+                    bool host_current = false, MP2* mp2 = nullptr,
+                    const cpu::scf::SCFInitialGuess* guess = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
     void release_engine_();

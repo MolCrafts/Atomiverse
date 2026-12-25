@@ -13,6 +13,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <array>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -23,12 +24,15 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
+#include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/mp2_device.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
+#include "atomiverse/cuda/scf/mp2.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -354,7 +358,8 @@ void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 }
 
 int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                     bool host_current) {
+                     bool host_current, MP2* mp2,
+                     const cpu::scf::SCFInitialGuess* guess) {
     struct Guard {
         UHF* self;
         cuda::Context& context;
@@ -375,7 +380,31 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     energy_available_ = false;
     this->status_.reset();
     assemble_(ctx, frame, host_current);
+    const auto& ws = loop_->slot.cycle->workspace();
+    const auto& beta = loop_->slot.cycle->beta();
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    std::optional<internal::MP2Device> correlation;
+    if (mp2)
+        correlation.emplace().build(ws, mp2->frozen, mp2->os_scale,
+                                    mp2->ss_scale, mp2->workspace_budget_bytes,
+                                    frame, false, stream, &beta);
     loop_->slot.cycle->begin(ctx.stream);
+    if (guess && (guess->has_alpha || guess->has_beta)) {
+        const std::size_t n = ws.n;
+        const std::array<std::size_t, 2> shape{n, n};
+        if (!guess->has_alpha || !guess->has_beta
+            || guess->P_alpha.shape() != shape
+            || guess->P_beta.shape() != shape)
+            throw std::invalid_argument("cuda::scf::MP2: provide both UHF "
+                                        "densities with shape [n_AO,n_AO]");
+        // AO densities are symmetric, so row and column major layouts coincide.
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.P, guess->P_alpha.data(),
+                                       n * n * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(beta.P, guess->P_beta.data(),
+                                       n * n * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    }
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
     this->status_.reset();
@@ -398,7 +427,10 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         assemble_forces_(ctx, frame);
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
-    if (retrieve)
+    if (mp2) {
+        correlation->evaluate(ws, frame, stream);
+        mp2->result_ = correlation->result(stream, energy_ha_);
+    } else if (retrieve)
         pull_energy_(ctx, frame);
     this->iterations_ = iters;
     energy_available_ = retrieve;
@@ -426,13 +458,20 @@ void UHF::run(cpu::Frame& frame) {
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
+    solve_(frame, nullptr, nullptr);
+}
+
+void UHF::solve_(cpu::Frame& frame, MP2* mp2,
+                 const cpu::scf::SCFInitialGuess* guess) {
     energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
+        if (mp2)
+            this->backend_->context().exec.forces_requested = false;
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*host_current=*/true);
-        this->teardown_pass(frame, compute_force);
+                    max_iter, /*host_current=*/true, mp2, guess);
+        this->teardown_pass(frame, !mp2 && compute_force);
     } catch (...) {
         energy_available_ = false;
         // Failed device candidates must never overwrite the host Frame.

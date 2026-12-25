@@ -1,5 +1,5 @@
 /// @file cuda/scf/mp2.cuh
-/// @brief Device-resident canonical closed-shell MP2 on a borrowed CUDA RHF.
+/// @brief Device-resident canonical MP2 on a borrowed CUDA RHF or UHF.
 #pragma once
 
 #include <cstddef>
@@ -8,6 +8,10 @@
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cuda/driver/driver_node.h"
 
+namespace ATV::cpu::scf {
+struct SCFInitialGuess;
+}
+
 namespace ATV::cpu {
 class Frame;
 }
@@ -15,14 +19,15 @@ class Frame;
 namespace ATV::cuda::scf {
 
 class RHF;
+class UHF;
 struct SCFWorkspace;
 namespace internal {
 class MP2Device;
 }
 
-/// @brief Canonical RMP2 with occupied tiling and device-only HF handoff.
+/// @brief Canonical MP2 with occupied tiling and device-only HF handoff.
 ///
-/// Construct with a CUDA RHF that outlives this object, then `run(frame)`.
+/// Construct with a CUDA RHF or UHF that outlives this object, then `run(frame)`.
 /// Setup allocates a bounded O(n_AO^3) correlation workspace. The HF orbitals,
 /// energies and AO integrals remain on device through correlation. Only the
 /// final scalar result and requested Frame output are retrieved. Nuclear
@@ -34,6 +39,11 @@ class MP2 : public cuda::DriverNode {
     /// @param mf Borrowed CUDA RHF; must outlive this object.
     /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
     explicit MP2(RHF& mf,
+                 std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
+    /// @brief Bind a UHF reference for standalone all-electron UMP2.
+    /// @param mf Borrowed CUDA UHF that must outlive this object.
+    /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
+    explicit MP2(UHF& mf,
                  std::size_t workspace_budget_bytes = 512u * 1024u * 1024u);
     /// @brief Release private device correlation storage.
     ~MP2() override;
@@ -52,11 +62,17 @@ class MP2 : public cuda::DriverNode {
     /// @brief Maximum additional device correlation workspace [bytes].
     const std::size_t workspace_budget_bytes;
 
-    /// @brief Solve RHF then MP2, overwriting Frame energy [eV].
+    /// @brief Solve HF then MP2, overwriting Frame energy [eV].
     /// @param frame Geometry [Å], with nuclear atomic numbers in `kAtom_atomic_number`.
     /// @return Unscaled spin channels, correlation and total energy [Hartree].
     cpu::scf::MP2Result run(cpu::Frame& frame);
-    /// @brief Solve RHF then MP2 without writing the input Frame.
+    /// @brief Solve UHF then UMP2 with optional initial spin densities.
+    /// @param frame Geometry [Å], receives total energy [eV].
+    /// @param guess Initial alpha and beta AO density matrices [dimensionless].
+    /// @return Spin channels, correlation and total energy [Hartree].
+    cpu::scf::MP2Result run(cpu::Frame& frame,
+                            const cpu::scf::SCFInitialGuess* guess);
+    /// @brief Solve HF then MP2 without writing the input Frame.
     /// @param frame Geometry [Å], read only.
     /// @return Spin channels, correlation and total energy [Hartree].
     cpu::scf::MP2Result run(const cpu::Frame& frame);
@@ -68,7 +84,7 @@ class MP2 : public cuda::DriverNode {
     /// @return False.
     bool provides_force() const { return false; }
     /// @brief Reference SCF iteration budget [dimensionless].
-    /// @return Bound RHF iteration cap.
+    /// @return Bound reference iteration cap.
     int default_budget() const override;
     /// @brief Prepare the borrowed RHF plan on the parent's execution owner.
     /// @param ctx Parent CUDA context.
@@ -88,13 +104,17 @@ class MP2 : public cuda::DriverNode {
 
   private:
     friend class RHF;
+    friend class UHF;
     void prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
                          cuda::Frame& frame, bool accumulate);
     void evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
                           cuda::Frame& frame, bool retrieve);
     double retrieve_result_(cuda::Context& ctx);
-    cpu::scf::MP2Result solve_(cpu::Frame& frame, bool write);
+    cpu::scf::MP2Result
+    solve_(cpu::Frame& frame, bool write,
+           const cpu::scf::SCFInitialGuess* guess = nullptr);
 
+    UHF* uhf_ = nullptr;
     RHF* mf_ = nullptr;
     std::unique_ptr<internal::MP2Device> device_;
     cpu::scf::MP2Result result_{};

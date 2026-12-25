@@ -7,10 +7,13 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <vector>
+#include <xtensor/containers/xadapt.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/internal/mp2_pack.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/mp2_device.cuh"
+#include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 
 namespace {
 
@@ -129,6 +132,44 @@ TEST(MP2Device, EvaluateMatchesDirectFourIndexSum) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     EXPECT_NEAR(scalars.energy, 2.0 + got.e_tot * ATV::units::kHartreeInEv,
                 1e-11);
+}
+
+TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks) {
+    using namespace ATV::cpu::scf;
+    constexpr int n = 5;
+    Input a(n, 3), b(n, 2);
+    internal::IntegralWorkspace ints;
+    ints.ERI.resize({n, n, n, n});
+    RealMatrix ca = RealMatrix::from_shape({n, n}), cb = ca;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) {
+            ca(i, j) = a.coefficients[i + n * j];
+            cb(i, j) = b.coefficients[i + n * j] =
+                a.coefficients[n - 1 - i + n * j];
+            for (int k = 0; k < n; ++k)
+                for (int l = 0; l < n; ++l)
+                    ints.ERI(i, j, k, l) = a.eri[i + n * (j + n * (k + n * l))];
+        }
+    ATV_CUDA_CHECK(cudaMemcpyAsync(b.ws.C, b.coefficients.data(),
+                                   n * n * sizeof(double),
+                                   cudaMemcpyHostToDevice, a.stream));
+    SlaterDeterminant det(ca, xt::adapt(a.energies), {1, 1, 1, 0, 0}, 3, cb,
+                          xt::adapt(b.energies), {1, 1, 0, 0, 0}, 2);
+    const auto cpu = ump2_energy(ints.view(), det, -10, 1.2, 0.5);
+    ATV::cuda::scf::internal::UhfBeta beta;
+    beta.C = b.ws.C;
+    beta.eig = b.ws.eig;
+    beta.n_occ = b.ws.n_occ;
+    ATV::cuda::scf::internal::MP2Device mp2;
+    mp2.build(a.ws, 0, 1.2, 0.5, 1u << 20, a.frame, false, a.stream, &beta);
+    a.set_energy(-10 * ATV::units::kHartreeInEv);
+    mp2.evaluate(a.ws, a.frame, a.stream);
+    double reference = 0;
+    const auto gpu = mp2.result(a.stream, reference);
+    EXPECT_NEAR(gpu.e_corr_os, cpu.e_corr_os, 1e-9 * std::abs(cpu.e_corr_os));
+    EXPECT_NEAR(gpu.e_corr_ss, cpu.e_corr_ss, 1e-9 * std::abs(cpu.e_corr_ss));
+    EXPECT_NEAR(gpu.e_corr, cpu.e_corr, 1e-9 * std::abs(cpu.e_corr));
+    EXPECT_NEAR(gpu.e_tot, cpu.e_tot, 1e-9 * std::abs(cpu.e_tot));
 }
 
 TEST(MP2Device, EvaluateReturnsZeroForEmptyCorrelationSpace) {

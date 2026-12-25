@@ -375,6 +375,26 @@ at 1e-6 Ha each. Channel and total additivity and the Frame total converted
 from eV must agree within 1e-12 Ha. OH has two β virtuals, so the ββ space
 is nonempty even though its same-spin pin vanishes by symmetry.
 
+With HF and CUDA enabled, compile the same client as CUDA C++20 and link
+against `atomiverse`. It passes identical geometries, occupations and initial
+guesses to `MP2<UHF>{uhf}.run(frame, guess)` and
+`cuda::scf::MP2{cuda_uhf}.run(frame, guess)`. Both use an SCF tolerance of
+1e-12 and a 200-iteration cap. Both must match the PySCF pins above. The
+five energies must also agree between backends to 1e-9 relative in FP64.
+For the symmetry zero in OH, use 1e-12 Ha absolute.
+
+The device transform keeps the UHF AO integrals and spin orbitals resident.
+For each nonempty spin pair \(st\) and fixed occupied \(i_s\), cuBLAS
+contracts the four AO indices in order with \(C^s_i,C^s_v,C^t_o,C^t_v\).
+The third contraction batches over the last AO index. This leaves one
+tile \(G_{ajb}\) at offset \(a+v_s(j+o_t b)\), where \(o_t\) and \(v_s\)
+are occupied and virtual counts. CUB reduces the same expressions as the
+CPU, reading \(G_{bja}\) only for equal spins. Thus the rectangular αβ
+block needs no exchange tile. Transform work is \(O(N^5)\), with
+\(O(N^3)\) additional storage beyond the shared dense AO tensor. The
+device combines the two reduced channels with the requested scale factors
+and writes the correlated total to the Frame in eV.
+
 ## Reference — O₂ UMP2/STO-3G analytic nuclear gradient
 
 Oracle protocol: offline PySCF pin (`tools/pyscf_oracle/pin_scf.py`); numbers

@@ -12,6 +12,8 @@
 
 namespace ATV::cuda::scf::internal {
 
+struct UhfBeta;
+
 /// @brief Owned correlation scratch, allocated before the reference iteration.
 class MP2Device {
   public:
@@ -23,7 +25,8 @@ class MP2Device {
     /// Allocate all scratch and initialize scalar state during setup.
     void build(const SCFWorkspace& ws, int frozen, double os_scale,
                double ss_scale, std::size_t budget, cuda::Frame& frame,
-               bool accumulate, cudaStream_t stream);
+               bool accumulate, cudaStream_t stream,
+               const UhfBeta* beta = nullptr);
     /// Four cuBLAS contractions per occupied tile; fused CUB term reduction.
     void evaluate(const SCFWorkspace& ws, cuda::Frame& frame,
                   cudaStream_t stream);
@@ -33,6 +36,14 @@ class MP2Device {
     cpu::scf::MP2Result result(cudaStream_t stream, double& reference_energy);
 
   private:
+    struct SpinBlock {
+        const double *ci, *cj, *ei, *ej;
+        int oi, oj;
+        bool same_spin;
+    };
+    SpinBlock blocks_[3]{};
+    int count_ = 0;
+    bool restricted_ = true;
     void clear_() noexcept;
     cublasHandle_t blas_ = nullptr;
     double* first_ = nullptr;

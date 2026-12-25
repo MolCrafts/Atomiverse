@@ -4,6 +4,12 @@
 #include "atomiverse/cpu/scf/rohf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/scf/mp2.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include <chrono>
+#endif
+
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -43,9 +49,26 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
         guess = {rohf.determinant().density(Spin::alpha),
                  rohf.determinant().density(Spin::beta), true, true};
     }
+#ifdef ATV_HAS_CUDA
+    cpu::Frame device_input(frame);
+    const auto start = std::chrono::steady_clock::now();
+#endif
     UHF uhf(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
     const auto result =
         MP2<UHF>{uhf}.run(frame, guess.has_alpha ? &guess : nullptr);
+#ifdef ATV_HAS_CUDA
+    const auto middle = std::chrono::steady_clock::now();
+    ATV::cuda::scf::UHF device(BasisSet::STO3G, alpha, beta, charge, 1e-12,
+                               200);
+    const auto gpu = ATV::cuda::scf::MP2{device}.run(
+        device_input, guess.has_alpha ? &guess : nullptr);
+    const auto end = std::chrono::steady_clock::now();
+    std::printf("{\"case\":\"%s\",\"cpu_s\":%.9g,\"cuda_s\":%.9g}\n", name,
+                std::chrono::duration<double>(middle - start).count(),
+                std::chrono::duration<double>(end - middle).count());
+    const double cuda_values[] = {device.energy(), gpu.e_corr_ss, gpu.e_corr_os,
+                                  gpu.e_corr, gpu.e_tot};
+#endif
     const double got[] = {uhf.energy(), result.e_corr_ss, result.e_corr_os,
                           result.e_corr, result.e_tot};
     constexpr const char* labels[] = {"UHF", "SS", "OS", "correlation",
@@ -53,7 +76,22 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     std::printf("%s converged=%d iterations=%d\n", name, uhf.converged(),
                 uhf.iterations());
     bool ok = uhf.converged() && !result.ri && result.frozen == 0;
+#ifdef ATV_HAS_CUDA
+    ok &= device.last_scf_on_device() && !gpu.ri && gpu.frozen == 0
+          && std::abs(gpu.e_corr - gpu.e_corr_ss - gpu.e_corr_os) < 1e-12
+          && std::abs(gpu.e_tot - (device.energy() + gpu.e_corr)) < 1e-12
+          && std::abs(device_input.meta.get(kEnergy) / units::kHartreeInEv
+                      - gpu.e_tot)
+                 < 1e-12;
+#endif
     for (int i = 0; i < 5; ++i) {
+#ifdef ATV_HAS_CUDA
+        const double delta = std::abs(cuda_values[i] - got[i]);
+        std::printf("%s CUDA %s %.17g Ha PySCF 2.15.1 %.17g CPU delta=%.4e\n",
+                    name, labels[i], cuda_values[i], pin[i], delta);
+        ok &= std::abs(cuda_values[i] - pin[i]) < (i == 0 ? 1e-8 : 1e-6);
+        ok &= delta <= (pin[i] == 0 ? 1e-12 : 1e-9 * std::abs(got[i]));
+#endif
         const double error = std::abs(got[i] - pin[i]);
         std::printf("%s %s %.17g Ha PySCF 2.15.1 %.17g abs_error=%.4e\n", name,
                     labels[i], got[i], pin[i], error);
