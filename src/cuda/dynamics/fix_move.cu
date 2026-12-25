@@ -3,11 +3,15 @@
 /// and FixSetForce::post_force (zero force).
 #include "atomiverse/cuda/dynamics/fix_move.cuh"
 
+#include <atomiverse/cuda/device/compat/thrust/binary_search.h>
+#include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/dynamics/internal/move_origins.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -32,17 +36,14 @@ __global__ void drift(Frame::Atoms a, int n, int type, Box cell,
     // needs a search through the selected tags.
     int j = index[i];
     if (j < 0 || origins[j].tag != a.tag[i]) {
-        int end = count;
-        j = 0;
-        while (j < end) {
-            const int mid = j + (end - j) / 2;
-            if (origins[mid].tag < a.tag[i])
-                j = mid + 1;
-            else
-                end = mid;
-        }
-        if (j == count || origins[j].tag != a.tag[i])
+        const auto found = thrust::lower_bound(
+            thrust::seq, origins, origins + count, a.tag[i],
+            [](const internal::MoveOrigin& origin, std::int64_t tag) {
+                return origin.tag < tag;
+            });
+        if (found == origins + count || found->tag != a.tag[i])
             return; // Structural edits are rejected at the run boundary.
+        j = found - origins;
     }
     const auto& r = origins[j];
     const double t = double(current_step(device_step, step) - start + 1) * dt;
@@ -94,19 +95,11 @@ void FixMove::build(const BuildContext& ctx) {
     const auto types = host.span(kAtom_type);
     ATV_CUDA_CHECK(cudaMemcpy(types.data(), a.type, n * sizeof(int),
                               cudaMemcpyDeviceToHost));
-    const auto tags = host.span(kAtom_tag);
-    const auto image = host.span(kAtom_image);
-    const auto x = host.span(kAtom_x), y = host.span(kAtom_y),
-               z = host.span(kAtom_z);
     std::vector<internal::MoveOrigin> selected;
-    for (int i = 0; i < n; ++i) {
-        if (types[i] != type_)
-            continue;
-        const auto shift = host.box.to_cartesian(
-            {double(image(i, 0)), double(image(i, 1)), double(image(i, 2))});
-        selected.push_back(
-            {tags[i], x[i] + shift[0], y[i] + shift[1], z[i] + shift[2], i});
-    }
+    cpu::md::internal::for_each_move_origin(
+        host, n, type_, [&](int row, TagInt tag, const auto& r) {
+            selected.push_back({tag, r[0], r[1], r[2], row});
+        });
     if (selected.empty())
         throw std::runtime_error("FixMove: no atoms of requested type");
     std::sort(selected.begin(), selected.end(),
