@@ -23,6 +23,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::PairLJCut
 
+::: ATV::cuda::PairLJCutCoulLong
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043

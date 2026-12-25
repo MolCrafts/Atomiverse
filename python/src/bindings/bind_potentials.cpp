@@ -14,11 +14,11 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-#include <cmath>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
@@ -315,18 +315,15 @@ void bind_potentials(nb::module_& m) {
         .def(
             "set_force_switch",
             [](nb::object self, double inner) {
-                if (!std::isfinite(inner) || inner < 0)
-                    throw std::invalid_argument(
-                        "PairLJCutCoulLong: force-switch radius must be "
-                        "finite and >= 0");
-                nb::cast<cpu::task::PairLJCutCoulLongParams&>(self)
-                    .switch_inner = inner;
+                auto& p = nb::cast<cpu::task::PairLJCutCoulLongParams&>(self);
+                p.switch_inner =
+                    ATV::internal::LJForceSwitch::checked_inner(inner);
                 return self;
             },
             nb::arg("inner"),
             "GROMACS force switch of the LJ term from inner [length] to each "
             "pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
-            "CPU only, not with set_tail_correction; returns self.")
+            "Incompatible with set_tail_correction. Returns self.")
         .def(
             "set_energy_shift",
             [](nb::object self, bool on) {
