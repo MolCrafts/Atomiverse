@@ -80,7 +80,21 @@ void resolved(const MC& mc, const cpu::Frame& f, const Pin& first,
     if (device)
         require(device->nlocal() == f.nlocal() && device->nghost() == 0,
                 "device ownership");
+    cpu::Frame expected(f.nlocal());
+    initialize(expected);
+    if (first == B) {
+        expected.span(kAtom_x)[1] = f.nlocal() == 2 ? 11.75 : 23.75;
+        expected.span(kAtom_image)(1, 0) = -1;
+    } else if (first == outside) {
+        expected.span(kAtom_x)[1] = 5;
+    }
     for (int i = 0; i < f.nlocal(); ++i) {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            require(f.span(key)[i] == expected.span(key)[i], "CPU position");
+        for (int k = 0; k < 3; ++k)
+            require(f.span(kAtom_image)(i, k)
+                        == expected.span(kAtom_image)(i, k),
+                    "CPU image");
         require(f.span(kAtom_tag)[i] == i + 1, "CPU tag order");
         if (device)
             require(device->span(kAtom_tag)[i] == i + 1, "CUDA tag order");
@@ -113,10 +127,9 @@ void resolved(const MC& mc, const cpu::Frame& f, const Pin& first,
                         "backend image");
             // Evaluate sorts its copy spatially. Both MC frames keep
             // the original dense tag order throughout the transaction.
-            const auto row = copy.span(kAtom_tag)[i] - 1;
-            require(row >= 0 && row < device->nlocal()
-                        && device->span(kAtom_tag)[row] == row + 1,
-                    "backend tag");
+            const auto tag = copy.span(kAtom_tag)[i];
+            require(tag > 0 && tag <= device->nlocal(), "Evaluate tag");
+            const auto row = static_cast<std::size_t>(tag - 1);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 same(device->span(key)[row], copy.span(key)[i]);
         }
