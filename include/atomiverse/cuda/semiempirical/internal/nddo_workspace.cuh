@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "atomiverse/core/plan.h"
 #include "atomiverse/cuda/component/criterion.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
@@ -22,6 +23,12 @@ struct NddoMetrics {
     int iterations = 0;
     Verdict verdict = Verdict::Continue;
     bool valid = false;
+
+    void publish(ConvergenceMetrics& values) const {
+        values.energy = energy;
+        values.energy_change = energy_delta;
+        values.residual = density_delta;
+    }
 };
 
 void check_solver(cusolverStatus_t status);
@@ -76,10 +83,16 @@ struct NddoWorkspace {
     void fock(const cuda::Frame& frame, cudaStream_t stream);
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
+    void retrieve_metrics(const cuda::Context& ctx);
     void record_energy(double energy);
     void stage(cudaStream_t stream);
 #ifndef ATV_GPU_HIP
     void setup_solver();
+    void setup_observers(const Plan<cuda::Component>& plan, int cap);
+    // Mapped check records outlive molecular identity changes. Only the
+    // terminal retrieval makes them visible to the phase observers.
+    NddoMetrics *checks = nullptr, *device_checks = nullptr;
+    int check_capacity = 0;
     void capture(const cuda::Frame& frame, cudaStream_t stream, int cap);
     void invalidate_graph() noexcept;
     cudaGraphExec_t graph = nullptr;
@@ -93,7 +106,7 @@ struct NddoWorkspace {
     void discard() noexcept { pending = false; }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate);
     void download(cudaStream_t stream);
-    void release() noexcept;
+    void release(bool keep_observers = false) noexcept;
 
     ATV::semiempirical::NDDOResult result;
     std::array<NddoStep, 4> stages;

@@ -99,6 +99,34 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
     EXPECT_EQ(accepted, density);
 }
 
+#ifndef ATV_GPU_HIP
+TEST(NddoStep, LaunchPublishesOnlyTheRequestedCheckFromTheGraph) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    ATV::Plan<ATV::cuda::Component> plan;
+    const int check = ATV::slot_of(ATV::nddo::Phase::check);
+    plan.slots.resize(work.stages.size());
+    plan.slots[check].ops.push_back({&work.stages[check]});
+    work.setup_observers(plan, 2);
+    EXPECT_EQ(work.checks, nullptr);
+    plan.slots[check].ops.push_back({&work.criterion});
+    work.setup_observers(plan, 2);
+    ASSERT_NE(work.checks, nullptr);
+    work.checks[0] = {};
+    work.checks[1] = {};
+    work.checks[1].energy = -4.5;
+    work.checks[1].energy_delta = .125;
+    work.checks[1].density_delta = .25;
+    ATV::cuda::Context ctx{};
+    ATV::cuda::Frame frame{};
+    ATV::ConvergenceMetrics metrics{};
+    ctx.loop.metrics = &metrics;
+    work.stages[check].launch({ctx, frame, check, 1});
+    EXPECT_DOUBLE_EQ(metrics.energy, -4.5);
+    EXPECT_DOUBLE_EQ(metrics.energy_change, .125);
+    EXPECT_DOUBLE_EQ(metrics.residual, .25);
+}
+#endif
+
 TEST_F(NddoWorkspace, ConstructorRecordsExplicitMethod) {
     using ATV::semiempirical::SemiEmpiricalMethod;
     for (const auto method :

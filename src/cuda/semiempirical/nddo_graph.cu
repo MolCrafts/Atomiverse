@@ -3,12 +3,14 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace ATV::cuda::semiempirical::internal {
 namespace {
-__global__ void decide(NddoMetrics* m, int cap, double dtol, double etol,
+__global__ void decide(NddoMetrics* m, NddoMetrics* checks, int cap,
+                       double dtol, double etol,
                        cudaGraphConditionalHandle loop) {
     ++m->iterations;
     m->valid = !m->pair_error && !m->eigen_info && isfinite(m->energy)
@@ -21,6 +23,8 @@ __global__ void decide(NddoMetrics* m, int cap, double dtol, double etol,
         m->verdict = Verdict::Converged;
     else
         m->verdict = m->iterations < cap ? Verdict::Continue : Verdict::Stop;
+    if (checks)
+        checks[m->iterations - 1] = *m;
     cudaGraphSetConditional(loop, m->verdict == Verdict::Continue);
 }
 
@@ -53,6 +57,27 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         eigen_bytes, nullptr, 0, &metrics->eigen_info, 1));
 }
 
+void NddoWorkspace::setup_observers(const Plan<cuda::Component>& plan,
+                                    int cap) {
+    // Each slot already has one physical stage, run by the graph.
+    const bool observed =
+        std::any_of(plan.slots.begin(), plan.slots.end(),
+                    [](const auto& slot) { return slot.ops.size() > 1; });
+    if (observed ? check_capacity >= cap : !checks)
+        return;
+    invalidate_graph();
+    if (checks)
+        ATV_CUDA_CHECK(cudaFreeHost(checks));
+    checks = device_checks = nullptr;
+    check_capacity = 0;
+    if (observed) {
+        ATV_CUDA_CHECK(cudaHostAlloc(&checks, sizeof(NddoMetrics) * cap,
+                                     cudaHostAllocMapped));
+        ATV_CUDA_CHECK(cudaHostGetDevicePointer(&device_checks, checks, 0));
+        check_capacity = cap;
+    }
+}
+
 void NddoWorkspace::invalidate_graph() noexcept {
     if (graph)
         cudaGraphExecDestroy(graph);
@@ -61,6 +86,9 @@ void NddoWorkspace::invalidate_graph() noexcept {
 
 void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
                             int cap) {
+    if (checks && cap > check_capacity)
+        throw std::logic_error(
+            "Rebuild NDDO observers after increasing max_iter");
     if (graph && x == frame.atoms.x && y == frame.atoms.y && z == frame.atoms.z
         && captured_cap == cap && captured_density_tol == criterion.density_tol
         && captured_energy_tol == criterion.energy_tol)
@@ -89,7 +117,8 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
             density(stream);
             fock(frame, stream);
             check(stream);
-            decide<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol,
+            decide<<<1, 1, 0, stream>>>(metrics, device_checks, cap,
+                                        criterion.density_tol,
                                         criterion.energy_tol, loop);
             ATV_CUDA_CHECK(cudaGetLastError());
         } catch (...) {

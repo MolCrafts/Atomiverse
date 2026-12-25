@@ -184,6 +184,9 @@ void PM3::standalone_(const cpu::Frame& frame) {
     workspace_->ensure(this->backend_->frame(),
                        static_cast<cudaStream_t>(ctx.stream));
     this->build_borrowed_(ctx, this->backend_->frame());
+#ifndef ATV_GPU_HIP
+    workspace_->setup_observers(this->plan(), max_iter);
+#endif
     last_stream_ = ctx.stream;
 }
 void PM3::build(const cpu::Frame& frame) {
@@ -232,7 +235,12 @@ int PM3::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 #ifndef ATV_GPU_HIP
     workspace_->capture(frame, stream, cap);
     ATV_CUDA_CHECK(cudaGraphLaunch(workspace_->graph, stream));
-    this->poll_criteria_(0, frame, ctx);
+    workspace_->retrieve_metrics(ctx);
+    const int completed = workspace_->host_metrics->iterations;
+    if (workspace_->checks)
+        for (int i = 0; i < completed; ++i)
+            this->step_borrowed_(ctx, frame, i);
+    this->poll_criteria_(completed - 1, frame, ctx);
 #else
     for (int i = 0; i < cap; ++i) {
         this->step_borrowed_(ctx, frame, i);
@@ -359,6 +367,9 @@ void PM3::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     workspace_->ensure(frame, static_cast<cudaStream_t>(ctx.stream),
                        ctx.exec.trial_evaluation);
     this->build_borrowed_(ctx, frame);
+#ifndef ATV_GPU_HIP
+    workspace_->setup_observers(this->plan(), max_iter);
+#endif
     attached_ = &ctx;
 }
 void PM3::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {

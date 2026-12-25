@@ -166,9 +166,14 @@ NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity,
                        + " NDDO, shared published parameters";
 }
 NddoWorkspace::~NddoWorkspace() { release(); }
-void NddoWorkspace::release() noexcept {
+void NddoWorkspace::release(bool keep_observers) noexcept {
 #ifndef ATV_GPU_HIP
     invalidate_graph();
+    if (!keep_observers && checks) {
+        cudaFreeHost(checks);
+        checks = device_checks = nullptr;
+        check_capacity = 0;
+    }
     if (solver_params)
         cusolverDnDestroyParams(solver_params);
     solver_params = nullptr;
@@ -291,7 +296,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
         }
         if (electrons % 2 != 0 || electrons <= 0 || electrons > 2 * nao)
             throw std::invalid_argument("CUDA NDDO requires a closed shell");
-        release();
+        release(true);
         try {
             n = nao;
             n_atoms = count;
@@ -345,7 +350,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             result.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms));
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         } catch (...) {
-            release();
+            release(true);
             throw;
         }
     }
@@ -513,6 +518,15 @@ std::string NddoStep::name() const {
     return names[static_cast<int>(phase_)];
 }
 void NddoStep::launch(const cuda::LaunchContext& ctx) {
+#ifndef ATV_GPU_HIP
+    // The graph already ran the physical stages. Expose the corresponding
+    // check to later components in this slot without recomputing the SCF.
+    if (work_.checks) {
+        if (phase_ == ATV::nddo::Phase::check && ctx.runtime.loop.metrics)
+            work_.checks[ctx.step].publish(*ctx.runtime.loop.metrics);
+        return;
+    }
+#endif
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     switch (phase_) {
     case ATV::nddo::Phase::diagonalize:
@@ -531,25 +545,26 @@ void NddoStep::launch(const cuda::LaunchContext& ctx) {
         throw std::logic_error("Invalid NDDO physical stage");
     }
 }
-Verdict NddoConverged::verdict(const cuda::LoopState& state) {
-    const auto stream = static_cast<cudaStream_t>(state.runtime.stream);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(work_.host_metrics, work_.metrics,
-                                   sizeof(NddoMetrics), cudaMemcpyDeviceToHost,
-                                   stream));
-    if (cuda::EventRing* ring = state.runtime.profile)
+void NddoWorkspace::retrieve_metrics(const cuda::Context& ctx) {
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics),
+                                   cudaMemcpyDeviceToHost, stream));
+    if (cuda::EventRing* ring = ctx.profile)
         ring->count(Metric::bytes_d2h, sizeof(NddoMetrics));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+}
+Verdict NddoConverged::verdict(const cuda::LoopState& state) {
+#ifdef ATV_GPU_HIP
+    work_.retrieve_metrics(state.runtime);
+#endif
     const auto& m = *work_.host_metrics;
 #ifdef ATV_GPU_HIP
     work_.result.iterations = static_cast<int>(state.iteration) + 1;
 #else
     work_.result.iterations = m.iterations;
 #endif
-    if (state.runtime.loop.metrics) {
-        state.runtime.loop.metrics->energy = m.energy;
-        state.runtime.loop.metrics->energy_change = m.energy_delta;
-        state.runtime.loop.metrics->residual = m.density_delta;
-    }
+    if (state.runtime.loop.metrics)
+        m.publish(*state.runtime.loop.metrics);
 #ifndef ATV_GPU_HIP
     // Budget exhaustion also returns Stop, with a valid final iterate.
     if (m.valid)
