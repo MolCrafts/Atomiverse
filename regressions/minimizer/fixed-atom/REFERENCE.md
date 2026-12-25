@@ -70,3 +70,43 @@ and line-search restoration. Fixed lanes contribute zero to block sums
 and maxima. RMS divides the squared sum by 3 max(1, number mobile).
 The mask costs one integer per row and one upload at setup. Projection is
 linear in atom count and fused into the existing kernels.
+
+## Projected FIRE checkpoints
+
+Run `python regressions/minimizer/fixed-atom/pin_fire.py` for the signed
+separations used by `minimize.cpp`. The closed form uses a zero-rest-length
+spring along x with endpoints initially at 8 and 10 Å, K = 1/2, h = 1/2,
+α = 1/2, no displacement cap and no timestep growth. With the left endpoint
+fixed, q = x_right − x_left and v the mobile pseudo-velocity, the aligned
+positive-power mix leaves v unchanged. The kick and drift give
+
+    (q′, v′) = ((1 − 2Kh²)q + hv, v − 2Khq).
+
+Starting at (2, 0), the first two q values are 3/2 and 5/8. Including
+the anchor reaction in the force norm would divide the aligned part of
+the second mix by √2. With both endpoints mobile, replace 2K by 4K
+for relative motion about the stationary midpoint. With both fixed,
+q stays 2, E = 2 and the two axial forces remain +2 and −2 even though
+the projected force vanishes. The all-fixed run must reach force_converged.
+
+For a second parallel spring at y = 12 Å with K = 1 and its own fixed left
+endpoint, the first kick gives v = (−1, −2) and the new mobile force is
+g = (−3/2, −2). The shared squared norm ratio is 4/5. The second drift
+adds h(v/2 + √(4/5)g/2 + hg) to (3/2, 1). Each independent spring
+contributes Kq² to E, ±2Kq to the endpoint forces and −2Kq² to Wxx.
+All other components vanish. These expressions cost constant work per
+spring. The replay checks the FP64 limits above, 1e−9 absolute for zero
+virial components, and exact physical velocities and images.
+
+Printed by Python 3.12.16 using rational arithmetic until the square root:
+
+```text
+Python 3.12.16 projected FIRE v1
+anchor 3/2 5/8 fixed 2 free 1 -1/2
+unequal K 4/5 0.5395898033750315 -0.44721359549995787
+```
+
+For the steepest-descent comparison, start fresh fixed-step CG at each
+checkpoint so β = 0. With mass 12, reduced-unit ftm2v = 1 and α = 9,
+the equivalent CG coefficient is 9/12. Thus q′ = (1 − 9/12)q for the
+anchored K = 1/2 spring, giving 2 → 1/2 → 1/8.

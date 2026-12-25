@@ -462,3 +462,83 @@ total is about 5.1e-6 Ha below CASCI on the RHF orbitals).
 - `ncore == 4`, `ncas == 2`, `nelecas == 2`, `converged == true`
 - `iterations >= 2` (the identity first rotation is not the whole solve)
 - `kEnergy` [eV] matches \(E_{\mathrm{tot}}\) converted with `kHartreeInEv` to \(10^{-8}\) eV
+
+## Closed-shell full CI
+
+External reference from PySCF 2.15.1, Cartesian STO-3G, spin zero, no frozen
+orbitals. The standalone public replay is [fci-sto3g.cpp](fci-sto3g.cpp).
+He is at the origin. H₂ lies along z from 0 to 0.74 Å. Both water cases use
+O (0, 0, 0.1173) and H (0, ±0.7572, −0.4692) in Å.
+
+Run each row with its geometry and charge, adding `--davidson` only for
+the second H₂ calculation.
+
+```sh
+python tools/pyscf_oracle/pin_scf.py fci --geom "$geom" --charge "$charge" --spin 0 --basis sto-3g --cart --conv-tol 1e-12
+```
+
+PySCF's `fci/direct_spin1.py` uses `FCISolver.kernel` with the full
+determinant space as the initial space, or Davidson with no initial
+subspace for the iterative check. FCI tolerances are 1e-12 Ha for energy
+and 1e-11 Ha for the residual. All five calls reported `converged=true`
+and `fci_converged=true`. Energies and residuals below are in Hartree.
+
+| geom | charge | M | sector | shape | D | e_tot_ha (RHF) | e_fci_ha | e_corr_ha |
+|---|---:|---:|---|---|---:|---:|---:|---:|
+| he | 0 | 1 | (1,1) | 1×1 | 1 | -2.807783957539974 | -2.8077839575399737 | 4.440892098500626e-16 |
+| h2 | 0 | 2 | (1,1) | 2×2 | 4 | -1.1167593073964255 | -1.1372838344885028 | -0.020524527092077305 |
+| h2 (Davidson) | 0 | 2 | (1,1) | 2×2 | 4 | -1.1167593073964255 | -1.1372838344885026 | -0.020524527092077083 |
+| water | 0 | 7 | (5,5) | 21×21 | 441 | -74.96302313846292 | -75.01257824109202 | -0.04955510262909968 |
+| water | 2 | 7 | (4,4) | 35×35 | 1225 | -73.61405608488657 | -73.73147386626802 | -0.1174177813814481 |
+
+| geom | charge | norm | spin_traces (electrons) | residual_ha |
+|---|---:|---:|---|---:|
+| he | 0 | 1.0 | 1.0, 1.0 | 0.0 |
+| h2 | 0 | 1.0 | 1.0, 1.0 | 6.764374123312553e-16 |
+| h2 (Davidson) | 0 | 1.0 | 1.0, 1.0 | 4.517076813122653e-16 |
+| water | 0 | 0.9999999999999998 | 4.999999999999997, 4.999999999999997 | 4.406916153811227e-14 |
+| water | 2 | 1.0000000000000007 | 4.000000000000005, 4.000000000000007 | 6.389056166613093e-14 |
+
+The reference contracts the electronic Hamiltonian with `absorb_h1e` and
+`contract_2e`, subtracting nuclear repulsion from the total eigenvalue.
+Spin traces come from `make_rdm1s`. Atomiverse transforms all four ERI
+indices and assembles the symmetric Slater–Condon matrix in the complete
+fixed-`M_S` sector, with nuclear repulsion on the diagonal. A two-body
+operator connects at most two substitutions, so omitting higher ranks
+leaves the same Hamiltonian. With D = C(M,a) C(M,b), dense diagonalization
+costs O(D³) time and O(D²) storage. The retained matrix gives
+‖Hc − Ec‖₂ / ‖c‖₂. Weighting each spin mask's occupied count by
+|cᵢ|² / ‖c‖₂² gives the corresponding population.
+
+Require the exact sector and dimension in the FCI log, residual ≤ 1e-10 Ha,
+spin traces within 1e-10 electrons, and total and correlation energies
+within 1e-6 Ha. He has exactly zero correlation by the one-determinant
+identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
+the opposite-spin double substitution sign must fail the water energy
+comparison even if the eigenvector passes the residual check.
+
+### CUDA full-space replay
+
+With CUDA enabled the same client runs both public methods. Compare each
+energy with its CPU counterpart at 1e-9 relative error, including exact
+zero for He. For single-precision coordinate storage, also solve the CPU
+reference at the stored FP32 coordinates. Keep the original PySCF bounds
+for both backends. The Frame retains the reference RHF energy in eV.
+
+For column-major ERIs each contraction computes the transpose of the
+M × M³ unfolding times C. Four contractions rotate the transformed axes
+back into chemists' order in O(M⁵) work with two M⁴ buffers. Each thread
+assembles one determinant pair using joined spin masks. The parity of
+occupied bits crossed by each successive substitution gives its sign.
+The lower triangle is mirrored for Jacobi and retained for the residual.
+
+Through D = 215 the RHF eigensolver runs on private CI matrices. For larger
+orders each round pairs disjoint columns using a rotating ring with one
+fixed index and an idle partner for odd D. For pivot b and half diagonal
+difference δ, use t = b / (δ + copysign(hypot(δ,b),δ)), c = 1/√(1+t²)
+and s = tc. Separate kernels apply A ← AJ and A ← JᵀA, accumulating
+V ← VJ. This orthogonal similarity preserves the spectrum. One sweep
+visits every pair once in O(D³) work. A sweep without a pivot exceeding
+1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
+The minimum diagonal selects the column of V for the independent residual
+and population checks above. No determinant is discarded.

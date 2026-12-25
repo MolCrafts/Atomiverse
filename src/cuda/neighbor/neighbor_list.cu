@@ -293,6 +293,7 @@ void NeighborList::build(const BuildContext& ctx) {
     // Publish the pair list to the execution context for downstream pair
     // mirroring cpu::md::NeighborList.
     ctx.runtime.md.pair_list = &pairs_;
+    ctx.runtime.md.neighbor_cutoff = cutoff_;
     ctx.runtime.md.exclusions_baked = false;
 }
 
@@ -707,6 +708,7 @@ void NeighborList::rebuild_issue(const LaunchContext& ctx) {
 void NeighborList::destroy(const DestroyContext& ctx) {
     pairs_ = {};
     ctx.runtime.md.pair_list = nullptr;
+    ctx.runtime.md.neighbor_cutoff = 0;
     ctx.runtime.md.exclusions_baked = false;
     // Graph, capture stream, pinned scratch and DeviceVectors are released by
     // the State destructor.

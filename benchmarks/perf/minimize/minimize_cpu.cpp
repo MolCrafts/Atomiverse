@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/minimize/minimize_cpu.cpp
-/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE)
+/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
 ///        and force-phase launch counts.
 ///
 /// Variant MODEL-STYLE. Models:
@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/minimize/fire.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
@@ -293,6 +294,8 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style,
         opt.set_optimizer(cpu::minimizer::CG{});
     else if (style == "fire")
         opt.set_optimizer(cpu::minimizer::FIRE{});
+    else if (lj && style == "sd")
+        opt.set_optimizer(cpu::minimizer::SteepestDescent{0.001});
     else
         throw UsageError("unknown minimizer style " + std::string(style));
     if (lj) {
@@ -376,8 +379,8 @@ ATV_PERF_CASE(s, {"minimize.cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
-                  {"lj-lbfgs", "lj-cg", "lj-fire", "rosen-lbfgs", "rosen-cg",
-                   "rosen-fire"},
+                  {"lj-lbfgs", "lj-cg", "lj-fire", "lj-sd", "rosen-lbfgs",
+                   "rosen-cg", "rosen-fire"},
                   0.03,
                   1e-5}) {
     // The per-step [info] lines would time the console, not the optimizer.

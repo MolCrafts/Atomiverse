@@ -73,7 +73,7 @@ source tree and compatible ABI. `install` replaces the installed molpy wheel
 with the one built from that checkout. No molpy release is pinned yet.
 
 **Modules** are positional on `config` only: `md`, `minimize`, `mc`, `evaluate`,
-`vib`, `path`, `hf`, `pw`, `gpw`, `am1`, `cuda`, `kspace`, `potentials`,
+`vib`, `fem`, `path`, `hf`, `pw`, `gpw`, `am1`, `cuda`, `kspace`, `potentials`,
 `neighbor`. The wheel contains **exactly** the modules listed (plus their
 closure) — every other product module is set OFF. Enabling `md` / `mc` /
 `minimize` auto-enables `potentials` + `neighbor`; `path` pulls in
@@ -178,6 +178,10 @@ Current surface:
   registered force source) and `HessianResult` (wavenumbers, normal modes,
   RRHO thermochemistry). Present when the `vib` module is built
   (`python -m atomiverse config md vib …`).
+- **Static finite elements** — `StaticProblem` over tetrahedral meshes, with
+  `Elasticity` or `Conduction` as the weak form. Present when the `fem` module
+  is built (`python -m atomiverse config fem …`); see
+  [Finite elements](finite-elements.md).
 - **Monte Carlo** — the `MC` driver for NVT, NPT and μVT sampling,
   with `TranslateMove`, `VolumeMove`,
   `InsertDeleteMove` and `MoveSelector`. Present when the `mc` module is
@@ -379,7 +383,7 @@ from atomiverse import forcefield as avff
 mol = mp.io.smiles.read_smiles("C[N+](C)(C)CCBr").to_atomistic()
 mol, _ = mp.conformer.Conformer(seed=1).generate(mol)
 typed = mp.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
-gaff = mp.ff.typifier.GaffTypifier(parameter_set="gaff2")
+gaff = mp.ff.typifier.Gaff2Typifier(missing=mp.ff.typifier.Parmchk())
 typed = gaff.typify(typed)
 ff = gaff.forcefield()                       # pair lj/cut + pair coul/cut, ...
 

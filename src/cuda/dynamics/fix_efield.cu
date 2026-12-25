@@ -146,11 +146,7 @@ void launch_field(const LaunchContext& ctx, double ex, double ey, double ez,
 } // namespace
 
 std::uint64_t FixEfield::graph_epoch() const {
-    // Any field change re-captures: the components are kernel arguments.
-    std::uint64_t h = bits_of(Ex);
-    h = h * 0x9E3779B97F4A7C15ull ^ bits_of(Ey);
-    h = h * 0x9E3779B97F4A7C15ull ^ bits_of(Ez);
-    return h;
+    return revision_.observe(Ex, Ey, Ez);
 }
 
 void FixEfield::launch(const LaunchContext& ctx) {

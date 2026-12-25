@@ -26,6 +26,7 @@
 #include <cmath>
 #include <complex>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #ifdef ATV_HAS_MPI
@@ -55,6 +56,40 @@ ao_indices_for_shell(const std::vector<AoShellTag>& tags, int iat, int L) {
             idx.push_back(i);
     return idx;
 }
+
+/// CP2K dft_plus_u.F::mulliken, Γ UKS (spin factor one).
+/// Cache only selected same-atom overlap blocks for this geometry.
+struct NetMullikenBlock {
+    std::vector<int> idx;
+    double u;
+    linalg::RealMatrix overlap;
+
+    NetMullikenBlock(std::vector<int> indices, double u_ha,
+                     const linalg::RealMatrix& S)
+        : idx(std::move(indices)), u(u_ha),
+          overlap(xt::empty<double>({idx.size(), idx.size()})) {
+        for (size_t a = 0; a < idx.size(); ++a)
+            for (size_t b = 0; b < idx.size(); ++b)
+                overlap(a, b) = S(idx[a], idx[b]);
+    }
+
+    // dE/dP_ij = U (δ_ij/2 - Q_ji) S_ij. Both centers translate
+    // together, so dE/dS_ij has no explicit Cartesian force term.
+    double apply(linalg::RealMatrix& H, const linalg::RealMatrix& P,
+                 linalg::RealMatrix& Q) const {
+        double energy = 0;
+        for (size_t a = 0; a < idx.size(); ++a)
+            for (size_t b = 0; b < idx.size(); ++b) {
+                const int i = idx[a], j = idx[b];
+                const double q = P(i, j) * overlap(a, b);
+                const double qt = P(j, i) * overlap(b, a);
+                Q(a, b) = q;
+                energy += q * ((a == b ? 1.0 : 0.0) - qt);
+                H(i, j) += u * ((a == b ? 0.5 : 0.0) - qt) * overlap(a, b);
+            }
+        return 0.5 * u * energy;
+    }
+};
 
 /// @brief Symmetrized Mulliken occupation block on AO subspace `idx`.
 /// @param P Spin density matrix [electrons] (nb × nb).

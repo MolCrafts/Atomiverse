@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
@@ -65,6 +66,8 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive {
     ///        added on the outermost rRESPA level only.
     bool supports_respa() const override { return true; }
     bool graph_capturable() const override { return true; }
+    /// @brief Track edits to the captured arguments and cached initial force.
+    /// @return Stable generation until the next observed edit.
     std::uint64_t graph_epoch() const override;
 
     std::vector<DefaultBinding> default_bindings() const override {
@@ -87,6 +90,7 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive {
     std::uint64_t drive_epoch() const override { return graph_epoch(); }
 
   private:
+    mutable ATV::internal::ForceArgumentRevision revision_;
     units::Conversion field_units_;
 };
 

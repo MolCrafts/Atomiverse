@@ -152,6 +152,7 @@ void expect_nonfinite_force_rejected(Optimizer& optimizer) {
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(1);
+    frame.span(kAtom_mass)[0] = 1;
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_x)[0] = 2;
     frame.span(kAtom_fx)[0] = std::numeric_limits<double>::quiet_NaN();
@@ -177,6 +178,7 @@ void expect_first_measurement_has_no_energy_difference(Optimizer& optimizer) {
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(1);
+    frame.span(kAtom_mass)[0] = 1;
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_fx)[0] = 1;
     cpu::Context context;

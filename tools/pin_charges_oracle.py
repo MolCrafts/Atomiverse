@@ -4,10 +4,10 @@
 Runs ONLY in the external PySCF venv (~/work/.x86_64/bin/python) — never from
 CMake/ctest. Prints the numbers that are transcribed by hand into
 
-  regressions/scf/properties/h2o_charges_pyscf.cpp + REFERENCE.md
+  regressions/scf/properties/{h2o_charges_pyscf,lowdin}.cpp + REFERENCE.md
   regressions/scf/uhf/n2_ionization.cpp + REFERENCE.md
 
-Computed here with PySCF 2.14.0 (cart=True, 6-31G*):
+Original pins with PySCF 2.14.0 (cart=True, 6-31G*):
   (a) H2O RHF Loewdin charges  q_A = Z_A - sum_{mu in A} (S^1/2 P S^1/2)_mumu
   (b) H2O RHF ESP charges on the documented Atomiverse grid conventions
       (MK golden-angle Fibonacci shells / CHELPG cubic grid), fitted from the
@@ -31,7 +31,9 @@ Grid conventions replicated IDENTICALLY in C++ (esp_charges.cpp):
 import math
 
 import numpy as np
+import pyscf
 from pyscf import gto, scf
+from pyscf.lo import orth
 
 BOHR = 1.8897261245650618  # Angstrom -> Bohr (matches core/units.h)
 HARTREE_EV = 27.211386245988
@@ -139,30 +141,42 @@ def fit_esp(pts_ang, v, coords_ang, q_tot):
     return sol[:natm]
 
 
-def lowdin_charges(mol, mf):
-    """Löwdin charges in the unit-normalized AO basis (S_ii = 1).
-
-    Löwdin populations are not invariant under per-AO rescaling, and the
-    Cartesian d normalization of PySCF's raw libcint AOs differs from
-    Atomiverse's engine convention by exactly such diagonal factors.
-    Normalizing each AO first (S̄ = D S D, P̄ = D⁻¹ P D⁻¹) makes the pinned
-    numbers convention-independent — the same step is documented and
-    performed in src/cpu/observer/lowdin.cpp.
-    """
-    S = mf.get_ovlp()
-    P = mf.make_rdm1()
-    if P.ndim == 3:
-        P = P[0] + P[1]
-    d = np.sqrt(np.diag(S))
-    S = S / np.outer(d, d)
-    P = P * np.outer(d, d)
-    w, U = np.linalg.eigh(S)
-    S12 = U @ np.diag(np.sqrt(w)) @ U.T
-    pop = np.diag(S12 @ P @ S12)
-    q = np.array(mol.atom_charges(), dtype=float)
-    for mu, (a, *_rest) in enumerate(mol.ao_labels(fmt=None)):
-        q[a] -= pop[mu]
-    return q
+def pin_lowdin(mf):
+    """Print ordinary Löwdin populations in the unit-normalized AO basis."""
+    mol = mf.mol
+    print(f"PySCF {pyscf.__version__} {type(mf).__name__} {mol.basis} "
+          f"cart={mol.cart} nelec={mol.nelec} guess={mf.init_guess} "
+          f"tol={mf.conv_tol} converged={mf.converged} E={float(mf.e_tot)!r} Ha")
+    print("Geometry [Angstrom]", mol.atom)
+    if not mf.converged:
+        raise RuntimeError("SCF did not converge")
+    s = mf.get_ovlp()
+    if not np.all(s.diagonal() > 0):
+        raise ValueError("Nonpositive AO self-overlap")
+    d = np.diag(1 / np.sqrt(s.diagonal()))
+    c = orth.orth_ao(mol, method="lowdin", pre_orth_ao=d, s=s, adjust_phase=False)
+    identity = np.eye(mol.nao)
+    # PySCF drops metric eigenvalues <= 1e-15. Reject rank loss.
+    np.testing.assert_allclose(c.T @ s @ c, identity, atol=1e-12, rtol=0)
+    t = c.T @ s
+    dm = t @ mf.make_rdm1() @ t.T
+    if dm.ndim == 2:
+        pop, q = scf.hf.mulliken_pop(mol, dm, identity, verbose=0)
+        spin = np.zeros_like(q)
+        ao_spin = np.zeros_like(pop)
+    else:
+        (alpha, beta), q = scf.uhf.mulliken_pop(mol, dm, identity, verbose=0)
+        pop = alpha + beta
+        ao_spin, spin = scf.uhf.mulliken_spin_pop(mol, dm, identity, verbose=0)
+        print("AO alpha, beta", alpha.tolist(), beta.tolist())
+        # OH has a degenerate pi pair. Keep its coherence for axis alignment.
+        px, py = mol.search_ao_label(r"2p[xy]")
+        print("OH pi alpha, beta off-diagonal", dm[:, px, py].tolist())
+    print("AO labels", mol.ao_labels())
+    print("AO population", pop.tolist())
+    print("AO spin", ao_spin.tolist())
+    print("Loewdin q [e]", q.tolist(), "sum", float(q.sum()))
+    print("Loewdin spin", spin.tolist(), "sum", float(spin.sum()))
 
 
 def main():
@@ -175,11 +189,17 @@ def main():
                 basis='6-31g*', cart=True, unit='Angstrom')
     mf = scf.RHF(mol)
     mf.conv_tol = 1e-12
-    e_h2o = mf.kernel()
-    print(f"H2O RHF/6-31G* (cart) E = {e_h2o:.12f} Ha")
+    mf.kernel()
+    pin_lowdin(mf)
 
-    q_low = lowdin_charges(mol, mf)
-    print("Loewdin q [e]:", " ".join(f"{x:.10f}" for x in q_low))
+    water = [scf.RHF(gto.M(atom=mol.atom, basis=basis, cart=True, unit="Angstrom"))
+             for basis in ("sto-3g", "6-31g", "6-31+g*")]
+    oh = scf.UHF(gto.M(atom="O 0 0 0; H 0 0 0.96966", basis="sto-3g",
+                       cart=True, unit="Angstrom", spin=1))
+    for method in (*water, oh):
+        method.conv_tol = mf.conv_tol
+        method.kernel()
+        pin_lowdin(method)
 
     dm = mf.make_rdm1()
     for name, grid in (("MK", mk_grid(coords, zs)),
