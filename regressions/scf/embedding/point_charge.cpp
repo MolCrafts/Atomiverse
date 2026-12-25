@@ -8,6 +8,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/scf/rhf.cuh"
+#endif
 
 namespace {
 using namespace ATV;
@@ -64,7 +67,7 @@ void check(const char* observable, double got, double want, double tolerance) {
     }
 }
 
-void compare(auto& rhf, Case pin, bool self = false) {
+auto compare(auto& rhf, Case pin, bool self = false) {
     std::printf("%s self=%d\n", pin.name, self);
     cpu::Frame frame(3);
     frame.box = cpu::Box::cubic(20);
@@ -130,13 +133,39 @@ void compare(auto& rhf, Case pin, bool self = false) {
     check("net force", std::hypot(net[0], net[1], net[2]), 0, 1e-9);
     check("net difference", std::hypot(delta[0], delta[1], delta[2]), 0, 1e-9);
     std::printf("E %.17g Ha\n", rhf.energy());
+    return result;
 }
 } // namespace
 
 int main() {
     using namespace ATV::cpu::scf;
     RHF rhf{BasisSet::STO3G, 0, 1e-12, 200};
+    rhf.conv_tol_grad = 1e-13;
+#ifdef __CUDACC__
+    ATV::cuda::scf::RHF gpu{BasisSet::STO3G, 0, 1e-13, 200};
+#endif
+    auto replay = [&](const Case& pin, bool self) {
+        const auto cpu = compare(rhf, pin, self);
+#ifdef __CUDACC__
+        const auto device = compare(gpu, pin, self);
+        check("CUDA energy", device.energy, cpu.energy,
+              1e-9 * std::abs(cpu.energy));
+        for (std::size_t i = 0; i < pin.forces.size(); ++i) {
+            for (int d = 0; d < 3; ++d) {
+                const bool symmetry = pin.sites.empty() || pin.sites[0].x == 0;
+                if (symmetry && (d == 0 || (d == 1 && (i == 0 || i >= 3))))
+                    continue;
+                const auto component = [&](const auto& result) {
+                    return i < 3 ? result.forces(i, d)
+                                 : result.embedding_forces(i - 3, d);
+                };
+                check("CUDA force", component(device), component(cpu),
+                      1e-9 * std::abs(component(cpu)));
+            }
+        }
+#endif
+    };
     for (const auto& pin : cases)
-        compare(rhf, pin);
-    compare(rhf, cases[0], true);
+        replay(pin, false);
+    replay(cases[0], true);
 }

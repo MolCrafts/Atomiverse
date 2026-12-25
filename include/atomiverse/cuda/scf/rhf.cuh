@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
@@ -87,6 +88,16 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     ///        nuclear forces after SCF (standalone `forces()` always
     ///        computes them). Mutable for `with_gradient` chaining only.
     bool compute_force = true;
+
+    /// @brief External sites [Å, e] for standalone STO-3G s/p calculations.
+    std::vector<cpu::EmbeddingSite> point_charges;
+    /// @brief Include the Coulomb energy and forces between distinct sites.
+    bool embed_self_energy = true;
+    /// @brief Reaction forces from the last standalone force evaluation.
+    /// @return Forces in input order [eV/Å], empty after energy-only runs.
+    const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const {
+        return site_forces_;
+    }
 
     /// @brief Construct RHF parameters (primary public form).
     /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
@@ -241,6 +252,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     bool last_device_sp_ = false;
     /// Nuclear Z [e] for shell packing; refreshed only at an identity change.
     std::vector<int> host_Z_;
+    std::vector<cpu::EmbeddingForce> site_forces_;
 };
 
 } // namespace scf
