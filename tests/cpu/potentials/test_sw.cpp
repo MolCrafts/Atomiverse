@@ -420,3 +420,81 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages) {
     }
     sw.destroy({context, frame});
 }
+
+TEST(StillingerWeber, ConstructorSelectsBinaryCutoffAndSpeciesContract) {
+    cpu::StillingerWeber sw{"GaN"};
+    EXPECT_DOUBLE_EQ(sw.neighbor_cutoff(), 3.36);
+    EXPECT_EQ(sw.declare_ghosts().size(), 2u);
+    EXPECT_THROW(cpu::StillingerWeber{"GaAs"}, std::out_of_range);
+}
+
+TEST(StillingerWeber, LaunchUsesDistinctGaAndNLegsAtBoundary) {
+    // The two neighbors are outside each other's cutoff. Only Ga at
+    // (0.5,4,4) contributes an angle, with one leg crossing the x face.
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(12);
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_tag)[i] = i;
+        frame.span(kAtom_atomic_number)[i] = i == 2 ? 7 : 31;
+        frame.span(kAtom_x)[i] = i == 1 ? 9.9 : i == 2 ? 1.7 : .5;
+        frame.span(kAtom_y)[i] = i == 2 ? 5.6 : 4;
+        frame.span(kAtom_z)[i] = 4;
+    }
+    double angular = 0;
+    for (bool full : {true, false}) {
+        cpu::Evaluate eval;
+        cpu::StillingerWeber sw{"GaN", full};
+        eval.set_neighbor(cpu::md::NeighborList<>{sw.neighbor_cutoff(), .3});
+        eval.set_evaluator_ref(sw);
+        eval.build();
+        eval.run(frame);
+        angular += (full ? 1 : -1) * frame.meta.get(kEnergy);
+    }
+    const double delta = -.6 + .333333333333;
+    const double expected =
+        32.5 * 1.6136914 * delta * delta
+        * std::exp(1.2 * (2.1 / (2.6 - 3.36) + 1.695 / (2 - 3.051)));
+    EXPECT_NEAR(angular, expected, 1e-13);
+}
+
+TEST(StillingerWeber, LaunchRejectsUnknownSpecies) {
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(12);
+    frame.span(kAtom_atomic_number)[0] = 14;
+    cpu::md::PairList empty;
+    ATV::test::PeriodicNeighborFixture fixture(frame, 3.66);
+    auto& ctx = fixture.context;
+    ctx.md.full_pair_list = &empty;
+    cpu::StillingerWeber sw{"GaN"};
+    EXPECT_THROW(sw.launch({ctx, frame, 0, 0}), std::invalid_argument);
+}
+
+TEST(StillingerWeber, LaunchCountsAnglesAcrossLongRowBatches) {
+    // Synthetic single-center CSR. Odd tags give every pair to its other
+    // endpoint. Parallel legs all have the same known angular energy.
+    constexpr int n = 131;
+    cpu::Frame frame(n + 1);
+    frame.box = cpu::Box::cubic(20);
+    cpu::md::PairList pairs;
+    pairs.inum = 1;
+    pairs.ilist = {0};
+    pairs.firstneigh = {0};
+    pairs.numneigh = {n};
+    for (int i = 0; i <= n; ++i) {
+        frame.span(kAtom_tag)[i] = i ? 2 * i - 1 : 0;
+        frame.span(kAtom_x)[i] = i ? 12 : 10;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 10;
+        if (i)
+            pairs.neighbors.push_back(i);
+    }
+    cpu::SWPotential p{molrs::Element::Si, "stillinger-weber"};
+    cpu::StillingerWeber sw{p};
+    ATV::test::PeriodicNeighborFixture fixture(frame, 4, sw.declare_ghosts());
+    auto& ctx = fixture.context;
+    ctx.md.full_pair_list = &pairs;
+    sw.build({ctx, frame});
+    sw.launch({ctx, frame, 0, 0, false, false});
+    const double leg = p.g(2) * (1 - p.cos_theta0());
+    const double expected = n * (n - 1) / 2 * p.lambda_eps() * leg * leg;
+    EXPECT_NEAR(frame.meta.get(kEnergy), expected, 1e-12 * expected);
+}
