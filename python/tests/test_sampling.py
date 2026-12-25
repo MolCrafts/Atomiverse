@@ -103,3 +103,36 @@ def test_bidirectional_work_rejects_nonfinite_energy(frame):
     frame["atoms"]["x"][1] = np.nan
     with pytest.raises(ValueError, match="nonfinite"):
         list(bidirectional_work(a, a, [(1, frame)], [], temperature=300))
+
+
+@pytest.mark.skipif(not hasattr(_cpp, "_CudaEvaluate"), reason="needs ATV_BUILD_CUDA")
+def test_bidirectional_work_cuda_matches_cpu_on_distinct_snapshots(frame):
+    reverse = frame.copy()
+    reverse["atoms"]["x"][1] = 31.5  # Minimum-image distance 2.5 across the box.
+    reverse.meta["step"] = 18
+    forward_samples = [(0, frame)]
+    reverse_samples = [(0, reverse)]
+
+    results = {}
+    for device in ("cpu", "cuda"):
+        a, b = (
+            av.Evaluate(device, units="real").set_evaluator(
+                av.BondHarmonic([0.0, k], [0.0, r0])
+            )
+            for k, r0 in ((0.5, 1.0), (1.0, 0.75))
+        )
+        results[device] = list(
+            bidirectional_work(a, b, forward_samples, reverse_samples, temperature=300)
+        )
+
+    assert [r.step for r in results["cpu"]] == [17, 18]
+    assert [r.energy_a for r in results["cpu"]] == pytest.approx([0.5, 1.125], rel=1e-9)
+    for cpu, cuda in zip(results["cpu"], results["cuda"], strict=True):
+        assert (cuda.source, cuda.direction, cuda.step) == (
+            cpu.source,
+            cpu.direction,
+            cpu.step,
+        )
+        assert (cuda.energy_a, cuda.energy_b, cuda.work) == pytest.approx(
+            (cpu.energy_a, cpu.energy_b, cpu.work), rel=1e-9, abs=0
+        )
