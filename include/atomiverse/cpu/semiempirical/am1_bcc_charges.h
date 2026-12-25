@@ -21,6 +21,8 @@ class AM1BCCCharges {
   public:
     /// @brief Select a closed-shell charge model at fixed geometry.
     /// @param method Singlet AM1 method with net molecular charge [e].
+    /// Assignment uses the stricter of the requested density tolerance
+    /// and 1e-13 for charge accuracy.
     /// @param correction "bcc" (AM1-BCC) or "abcg2" (ABCG2).
     explicit AM1BCCCharges(AM1 method = AM1{},
                            std::string_view correction = "bcc");

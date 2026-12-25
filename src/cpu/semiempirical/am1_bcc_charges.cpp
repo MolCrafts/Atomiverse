@@ -13,6 +13,8 @@ AM1BCCCharges::AM1BCCCharges(AM1 method, std::string_view correction)
     : am1_(std::move(method)), correction_(correction) {
     ATV::semiempirical::internal::validate_am1_bcc(am1_.multiplicity,
                                                    correction_);
+    am1_.density_tol =
+        ATV::semiempirical::internal::am1_bcc_density_tol(am1_.density_tol);
 }
 
 std::vector<double> AM1BCCCharges::assign(molrs::FrameRef& molecule) {

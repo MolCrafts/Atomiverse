@@ -2,6 +2,8 @@
 /// @brief Run one concrete AM1 method and correct its populations in graph order.
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -16,6 +18,13 @@
 #include "rust/cxx.h"
 
 namespace ATV::semiempirical::internal {
+
+// Subtracting the diagonal population from the core charge can amplify
+// small density errors in near-neutral atoms. Keep invalid inputs visible
+// to the solver's control validation.
+inline double am1_bcc_density_tol(double requested) {
+    return std::isfinite(requested) ? std::min(requested, 1.e-13) : requested;
+}
 
 inline void validate_am1_bcc(int multiplicity, const std::string& correction) {
     if (multiplicity != 1)

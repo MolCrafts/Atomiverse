@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import gc
+import json
+from pathlib import Path
 
 import atomiverse as atv
 import molpy as mp
@@ -229,6 +231,25 @@ def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, cor
         raw.mulliken_charges, cpu.last_am1_result().mulliken_charges, atol=0, rtol=1e-9
     )
     assert _snapshot(mol) == before
+
+
+@needs_cuda_bcc
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+@pytest.mark.parametrize("name", ["acetate", "pyridine"])
+def test_cuda_assignment_resolves_small_catalogue_charges(tmp_path, name, correction):
+    import molpy.io
+
+    catalogue = Path(__file__).resolve().parents[2] / "benchmarks/systems/gaff.json"
+    case = json.loads(catalogue.read_text(encoding="utf-8"))["systems"][name]
+    path = tmp_path / f"{name}.mol2"
+    path.write_text(case["input_mol2"], encoding="utf-8")
+    frame = molpy.io.read_mol2(path)
+    mp.Element.fill_atomic_numbers(frame)
+    mol = mp.Atomistic.from_frame(frame)
+    method = atv.AM1(charge=case["charge"], density_tol=1e-10, energy_tol=1e-10)
+    cpu = atv.AM1BCCCharges(method, correction, device="cpu")
+    gpu = atv.AM1BCCCharges(method, correction, device="cuda")
+    np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
 
 
 @needs_cuda_bcc

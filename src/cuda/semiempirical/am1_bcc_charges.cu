@@ -8,7 +8,6 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
-#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -31,8 +30,6 @@ __global__ void decide(internal::NddoMetrics* m, int cap, double dtol,
 // when two successive graphs happen to have the same atomic numbers.
 struct PopulationSolve {
     const cpu::semiempirical::AM1& method;
-    // With direct iteration, diagonal population errors can exceed the
-    // last density change. Resolve the small net charges after subtraction.
     const double dtol;
     internal::NddoWorkspace w;
     cuda::Frame frame{};
@@ -42,7 +39,8 @@ struct PopulationSolve {
     cusolverDnParams_t solver_params = nullptr;
 
     explicit PopulationSolve(const cpu::semiempirical::AM1& am1)
-        : method(am1), dtol(std::min(am1.density_tol, 1.e-13)),
+        : method(am1), dtol(ATV::semiempirical::internal::am1_bcc_density_tol(
+                           am1.density_tol)),
           w(ATV::semiempirical::SemiEmpiricalMethod::AM1, am1.charge) {}
 
     ~PopulationSolve() {

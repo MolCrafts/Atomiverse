@@ -65,8 +65,8 @@ diagonalizes the symmetric Fock matrix with cuSOLVER `XsyevBatched`
 reduces the energy and maximum absolute density change. This batched solver
 allows capture without a host norm readback. Density feedback uses fixed
 device addresses on every replay. Convergence requires both residuals,
-with infinite energy change on the first iteration. Direct iteration
-uses a maximum density tolerance of 1e-13 because small net charges
+with infinite energy change on the first iteration. Both CPU and CUDA charge assignment
+use a maximum density tolerance of 1e-13 because small net charges
 subtract nearly equal populations and can amplify the residual. Failure or exhaustion
 of the iteration budget stops the graph and prevents publication.
 
