@@ -24,7 +24,6 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
-#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -254,7 +253,7 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     cell(0, 1) = 4.95;
     // Exercise last-block publication with a partial block. Its last row
     // repeats row zero and crosses y on the flip step too.
-    constexpr int last = (ATV::cuda::kDefaultBlock / kN + 1) * kN;
+    constexpr int last = 1026; // Multiple of kN beyond 1024 threads.
     auto reference = sheared_input(cell, last + 1);
     auto device = sheared_input(cell, last + 1);
     for (int i : {0, last})
