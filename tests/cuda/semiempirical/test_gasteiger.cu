@@ -1,6 +1,8 @@
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
+#include <cmath>
 #include <gtest/gtest.h>
 
 using namespace ATV;
@@ -21,4 +23,47 @@ TEST(GasteigerCharges, LaunchTransfersChargeToFluorine) {
     const auto q = frame.span(kAtom_charge);
     EXPECT_GT(q[0], 0);
     EXPECT_EQ(q[0], -q[1]);
+}
+
+TEST(GasteigerCharges, LaunchMatchesCpuAcrossSharedMemoryLimit) {
+    using cpu::semiempirical::GasteigerCharges;
+    // A terminal fluorine breaks the chain symmetry. C682H1365F fits
+    // exactly in shared scratch, one more CH2 requires global scratch.
+    for (int carbons : {682, 683}) {
+        const int n = 3 * carbons + 2;
+        SCOPED_TRACE(n);
+        cpu::Frame frame(n);
+        frame.rebuild_tag_index(0, n);
+        auto types = frame.span(kAtom_type);
+        const auto tags = frame.span(kAtom_tag);
+        for (int i = 0; i < n; ++i)
+            types[i] = GasteigerCharges::type_id(i < carbons  ? "c3"
+                                                 : i == n - 1 ? "f"
+                                                              : "h");
+        int hydrogen = carbons;
+        for (int i = 0; i < carbons; ++i) {
+            if (i)
+                frame.add_bond(tags[i - 1], tags[i], 0);
+            frame.add_bond(tags[i], tags[hydrogen++], 0);
+            frame.add_bond(tags[i], tags[hydrogen++], 0);
+        }
+        frame.add_bond(tags[0], tags[n - 2], 0);
+        frame.add_bond(tags[carbons - 1], tags[n - 1], 0);
+
+        cpu::Frame reference(frame);
+        cpu::Evaluate host;
+        host.set_evaluator(GasteigerCharges{});
+        host.build();
+        host.run(reference);
+        ATV::cuda::Evaluate device;
+        device.set_evaluator(ATV::cuda::semiempirical::GasteigerCharges{});
+        device.build();
+        device.run(frame);
+        const auto expected = reference.span(kAtom_charge);
+        const auto actual = frame.span(kAtom_charge);
+        ASSERT_LT(expected[n - 1], 0);
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(actual[i], expected[i], 1e-9 * std::abs(expected[i]))
+                << i;
+    }
 }
