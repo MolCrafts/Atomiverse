@@ -21,6 +21,8 @@
 
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "oracle/cam_b3lyp_pins.h"
+#include "oracle/cam_extremes.h"
+#include "oracle/libxc_parity_helpers.h"
 
 using namespace ATV::cpu::xc;
 
@@ -534,34 +536,27 @@ TEST(XcFunctional, EvaluateXcPadeEnergyMatchesPadeFormula) {
 }
 
 // ═════════════════════════════════════════════════════════════════════════
-// evaluate_xc: CAM-B3LYP (pins: PySCF / libxc 4.3.3, oracle/cam_b3lyp_pins.h)
+// evaluate_xc: CAM-B3LYP (pins: PySCF / libxc ID 433, oracle/cam_b3lyp_pins.h)
 // ═════════════════════════════════════════════════════════════════════════
 
 TEST(XcFunctional, EvaluateXcCamB3lypMatchesLibxcPins) {
-    // Both spin densities are positive and min/max >= 1e-6. Vacant-spin
-    // and more extreme polarization comparisons remain in the diagnostic
-    // JSON, where inherited LYP/VWN floors and libxc's zeta cancellation
-    // are recorded separately from normal-domain qualification.
-    for (std::size_t i = 0; i < cam_b3lyp_pin::points.size(); ++i) {
-        const auto& p = cam_b3lyp_pin::points[i];
+    // Preserve the historical normal-domain reference independently.
+    for (const auto& [x, pin] : cam_b3lyp_pin::points)
+        atv_test::xc::compare_pin(
+            evaluate_xc(XCType::CAMB3LYP, x[0], x[1], x[2], x[3], x[4]), pin,
+            "historical CAM", x[0] + x[1]);
+    for (const auto& p : cam_extremes::points) {
         const auto& x = p.input;
-        const auto value =
-            evaluate_xc(XCType::CAMB3LYP, x[0], x[1], x[2], x[3], x[4]);
-        const std::array<double, 6> got = {
-            value.energy_density, value.vrho_alpha, value.vrho_beta,
-            value.vsigma_aa,      value.vsigma_ab,  value.vsigma_bb};
-        for (std::size_t k = 0; k < got.size(); ++k) {
-            EXPECT_TRUE(std::isfinite(got[k]));
-            EXPECT_NEAR(got[k], p.output[k],
-                        1e-11 * std::max(1.0, std::abs(p.output[k])))
-                << "point=" << i << " channel=" << k;
-        }
+        SCOPED_TRACE(::testing::PrintToString(x));
+        atv_test::xc::compare_pin(
+            evaluate_xc(XCType::CAMB3LYP, x[0], x[1], x[2], x[3], x[4]), p.cam,
+            "CAM", x[0] + x[1]);
     }
 }
 
 TEST(XcFunctional, EvaluateXcCamB3lypIsSpinSwapSymmetric) {
     // Including points with one empty spin channel.
-    for (const auto& p : cam_b3lyp_pin::all_points) {
+    for (const auto& p : cam_extremes::points) {
         const auto& x = p.input;
         const auto a =
             evaluate_xc(XCType::CAMB3LYP, x[0], x[1], x[2], x[3], x[4]);

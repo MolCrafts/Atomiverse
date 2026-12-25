@@ -894,6 +894,7 @@ endif()
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE src/cuda/xc/xc_lsda.cu)
+        target_sources(atomiverse PRIVATE src/cuda/xc/xc_cam.cu)
     endif()
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp

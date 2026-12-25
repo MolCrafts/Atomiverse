@@ -9,6 +9,10 @@
 
 #include <gtest/gtest.h>
 
+#ifdef ATV_HAS_HF
+#include "../cpu/xc/oracle/cam_extremes.h"
+#include "../cpu/xc/oracle/libxc_parity_helpers.h"
+#endif
 #include "atomiverse/electronic/vwn5_endpoint.h"
 
 using namespace ATV::electronic::internal;
@@ -168,3 +172,17 @@ TEST(Vwn5Endpoint, SignedLsdaPointContinuesBoundaryLinearlyInEitherChannel) {
     EXPECT_EQ(swapped.vrho_alpha, point.vrho_beta);
     EXPECT_EQ(swapped.vrho_beta, point.vrho_alpha);
 }
+
+#ifdef ATV_HAS_HF
+TEST(VwnSpin, CorrelationMatchesPolarizedPins) {
+    for (const auto& p : cam_extremes::points) {
+        const auto& [a, b, aa, ab, bb] = p.input;
+        SCOPED_TRACE(::testing::PrintToString(p.input));
+        ATV::cpu::xc::XCOutput v{};
+        v.energy_density =
+            (a + b)
+            * VwnSpin::correlation<false>(a, b, v.vrho_alpha, v.vrho_beta);
+        atv_test::xc::compare_pin(v, p.vwn, "vwn", a + b);
+    }
+}
+#endif
