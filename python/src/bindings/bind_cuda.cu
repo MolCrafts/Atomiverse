@@ -161,7 +161,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             self.require_configurable();
             auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
                                 : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-            if (p.typed() && !p.r4.empty())
+            if (!p.r4.empty())
                 lj.set_r4_attraction(p.r4);
             lj.set_special_bonds(p.s12, p.s13, p.s14)
                 .set_energy_shift(p.energy_shift)

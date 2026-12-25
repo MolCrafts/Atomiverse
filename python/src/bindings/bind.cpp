@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "radial_setters.h"
 #endif
 #include "atv_source_stamp.h"
@@ -266,6 +267,12 @@ NB_MODULE(_atomiverse, m) {
         evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
         evaluate, install);
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::PairLJCutParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_pair_lj_cut(p));
+        },
+        nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
         [](ATV::cpu::Evaluate& self, const ATV::cpu::task::BondFeneParams& p) {
