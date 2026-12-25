@@ -94,19 +94,21 @@ __device__ __forceinline__ void add_position(pos_t* primary, pos_t* correction,
 
 // One thread owns a disjoint CSR slice and its endpoints. Fuse projection,
 // sparse series and refinement so each cluster can stop independently.
-template <bool Position, class Table>
+template <bool Position>
 __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
-                              mixed_t* vz, Table t, int order, mixed_t inv_dt,
-                              mixed_t tol, int max_iter, cuda::Box box,
-                              ForceFault* fault) {
+                              mixed_t* vz, const int* offset, const int2* pair,
+                              const mixed_t* d2_table, const mixed_t* imi,
+                              const mixed_t* imj, const mixed_t* ref,
+                              mixed_t* lambda, int n_clusters, Lincs l,
+                              int order, mixed_t inv_dt, mixed_t tol,
+                              int max_iter, cuda::Box box, ForceFault* fault) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
-    if (c >= t.n_clusters || state_frozen(fault))
+    if (c >= n_clusters || state_frozen(fault))
         return;
     box = box.current();
-    const int first = t.offset[c], end = t.offset[c + 1];
-    const auto& l = t.lincs;
+    const int first = offset[c], end = offset[c + 1];
     auto bond = [&](int k) {
-        const auto [i, j] = t.pair[k];
+        const auto [i, j] = pair[k];
         Direction r{load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j),
                     load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j),
                     load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j)};
@@ -116,19 +118,19 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
     for (int k = first; k < end; ++k) {
         Direction r;
         if constexpr (Position)
-            r = {t.ref[3 * k], t.ref[3 * k + 1], t.ref[3 * k + 2]};
+            r = {ref[3 * k], ref[3 * k + 1], ref[3 * k + 2]};
         else
             r = bond(k);
         const mixed_t len = sqrt(r.dot(r));
         if (!(len > 0) || !isfinite(len)) {
-            raise_force_fault(fault, ForceFault::kConstraint, t.pair[k].x);
+            raise_force_fault(fault, ForceFault::kConstraint, pair[k].x);
             return;
         }
         l.direction[k] = {r.x / len, r.y / len, r.z / len};
         // The snapshot zeroed lambda for accumulated position impulses.
         // After post_force the velocity solve can reuse it for lengths.
         if constexpr (!Position)
-            t.lambda[k] = len;
+            lambda[k] = len;
     }
     for (int k = first; k < end; ++k)
         for (int e = l.row[k]; e < l.row[k + 1]; ++e)
@@ -140,7 +142,7 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
         mixed_t worst = 0;
         for (int k = first; k < end; ++k) {
             const auto b = l.direction[k];
-            const mixed_t d2 = t.d2[k];
+            const mixed_t d2 = d2_table[k];
             mixed_t error, residual;
             if constexpr (Position) {
                 const auto r = bond(k);
@@ -150,12 +152,12 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
                 error = sweep < 0 ? b.dot(r) - sqrt(d2)
                                   : sqrt(d2) - (p2 > 0 ? sqrt(p2) : mixed_t(0));
             } else {
-                const auto [i, j] = t.pair[k];
+                const auto [i, j] = pair[k];
                 error = b.dot({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]});
-                residual = fabs(error) * t.lambda[k] / d2;
+                residual = fabs(error) * lambda[k] / d2;
             }
             if (!isfinite(residual)) {
-                raise_force_fault(fault, ForceFault::kConstraint, t.pair[k].x);
+                raise_force_fault(fault, ForceFault::kConstraint, pair[k].x);
                 return;
             }
             worst = fmax(worst, residual);
@@ -164,7 +166,7 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
         if (sweep >= 0 && worst <= tol)
             break;
         if (sweep >= max_iter) {
-            raise_force_fault(fault, ForceFault::kConstraint, t.pair[first].x);
+            raise_force_fault(fault, ForceFault::kConstraint, pair[first].x);
             return;
         }
 
@@ -187,7 +189,7 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
             const auto b = l.direction[k];
             const mixed_t mu = l.s[k] * l.solution[k];
             if constexpr (Position)
-                t.lambda[k] += mu;
+                lambda[k] += mu;
             auto apply = [&](int i, mixed_t g) {
                 const mixed_t dx = g * b.x, dy = g * b.y, dz = g * b.z;
                 if constexpr (Position) {
@@ -199,14 +201,14 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
                 vy[i] += dy * inv_dt;
                 vz[i] += dz * inv_dt;
             };
-            apply(t.pair[k].x, -mu * t.imi[k]);
-            apply(t.pair[k].y, mu * t.imj[k]);
+            apply(pair[k].x, -mu * imi[k]);
+            apply(pair[k].y, mu * imj[k]);
         }
     }
     if constexpr (Position)
         for (int k = first; k < end; ++k) {
-            const Direction r{t.ref[3 * k], t.ref[3 * k + 1], t.ref[3 * k + 2]};
-            t.lambda[k] = -t.lambda[k] / sqrt(r.dot(r));
+            const Direction r{ref[3 * k], ref[3 * k + 1], ref[3 * k + 2]};
+            lambda[k] = -lambda[k] / sqrt(r.dot(r));
         }
 }
 
@@ -800,13 +802,17 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
     else if (expansion_order_ && ctx.at(ATV::md::Phase::post_integrate))
         lincs_project<true>
             <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-                pos, a.vx, a.vy, a.vz, s, expansion_order_, mixed_t(1.0 / dt_),
-                mixed_t(tol_), max_iter_, ctx.runtime.host_box, f.force_fault);
+                pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj,
+                s.ref, s.lambda, s.n_clusters, s.lincs, expansion_order_,
+                mixed_t(1.0 / dt_), mixed_t(tol_), max_iter_,
+                ctx.runtime.host_box, f.force_fault);
     else if (expansion_order_ && ctx.at(ATV::md::Phase::final_integrate))
         lincs_project<false>
             <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-                pos, a.vx, a.vy, a.vz, s, expansion_order_, mixed_t(1),
-                mixed_t(tol_), max_iter_, ctx.runtime.host_box, f.force_fault);
+                pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj,
+                s.ref, s.lambda, s.n_clusters, s.lincs, expansion_order_,
+                mixed_t(1), mixed_t(tol_), max_iter_, ctx.runtime.host_box,
+                f.force_fault);
     else if (ctx.at(ATV::md::Phase::post_integrate))
         rattle_positions<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(

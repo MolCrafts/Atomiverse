@@ -20,7 +20,7 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief Clustered force-level SHAKE and position/velocity RATTLE.
+/// @brief Clustered force-level SHAKE and position/velocity RATTLE or LINCS.
 ///
 /// The constraint table comes from the frame's bonded topology, exactly as
 /// `cpu::md::DistanceConstraints` builds it: every bond whose type was passed to
@@ -29,8 +29,7 @@ namespace md {
 /// atom: its bonds, then the angles it centres). Constraints that share an
 /// atom form one cluster (an X–H₃ group is three bonds, plus three 1–3
 /// distances when its H–X–H angles are rigid); one thread solves one cluster
-/// by LINCS expansion or Gauss–Seidel sweeps in table order, so every cluster takes the CPU's
-/// iterations and arrives at the CPU's answer.
+/// by LINCS expansion or Gauss–Seidel sweeps in the CPU table order.
 ///
 /// SHAKE predicts constraint forces at post_force, as in LAMMPS
 /// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).

@@ -27,7 +27,21 @@ Hess et al., J. Comput. Chem. **18**, 1463–1472 (1997).
 
 ## Public driver replay
 
-Compile `client.cpp` as C++20 linked to `atomiverse`. With LJ units choose
+Compile `client.cpp` as C++20 linked to `atomiverse` for CPU. Compile the
+same file as CUDA C++20 for the single-GPU driver. Compare the two outputs
+component by component at the tolerances below.
+
+Each GPU thread owns one connected cluster. For unit bond directions B,
+endpoint signs c and S = (1/mᵢ + 1/mⱼ)⁻¹ᐟ², the off-diagonal entry
+Aₖₘ sums −Sₖ Sₘ cₖ cₘ (Bₖ · Bₘ)/m over shared endpoints of mass m.
+With the diagonal normalized to one, the truncated inverse of I − A
+is the sum of Aⁿ from zero through the requested order. Each sweep costs
+O(order × (constraints + CSR entries)). Endpoint updates follow the CPU
+order. Position impulses accumulate along the old unit directions, so
+the multiplier for the unnormalized reference vector is −Σμ/|r| before
+the Verlet virial scale. Velocity projection uses the new directions.
+
+With LJ units choose
 one length unit = 1 nm, one time unit = 1 ps and one mass unit = 1 Da.
 Thus the numerical energy unit is 1 kJ/mol and the force unit is
 1 kJ/mol/nm. Use zero LJ well depth. Compare potential energy and physical
