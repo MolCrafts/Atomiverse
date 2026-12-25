@@ -135,6 +135,8 @@ void trajectory(std::vector<int> loops, bool drag, bool field, int seed,
         steps = {12};
     if (mode == 2)
         steps = {3, 7, 12};
+    if (mode == 3)
+        steps = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     int previous = 0;
     for (int step : steps) {
         if (driver.run(f, step - previous) != step - previous)
@@ -160,4 +162,6 @@ int main(int argc, char** argv) {
         for (int seed = 23456; seed < 23464; ++seed)
             for (int mode : {0, 1, 2})
                 trajectory(loops, true, false, seed, mode, false);
+    for (auto loops : {std::vector<int>{4}, std::vector<int>{2, 3}})
+        trajectory(loops, true, false, 23456, 3, false);
 }

@@ -71,3 +71,21 @@ In a private build, overriding only the resolved force level of
 checks intact. For schedule [4] with drag alone the first production step
 failed on the first atom's x coordinate (6.00054472 Å versus the LAMMPS
 pin 6.000544961607421 Å). The normal client uses the schedule unchanged.
+
+## Per-kick replay
+
+A separate run for seed 23456 samples every completed outer step from
+0 through 12. For unit masses and damping 1 the final half-kick adds
+0.002 F to velocity. Subtract it before adding velocity back to F to remove
+drag, except at setup where there is no kick. The checker requires exact
+equality of these tag-ordered noise vectors across [4] and [2, 3] within
+each backend, distinct vectors at all 13 steps, and exact force and
+velocity agreement with the four overlapping checkpoints above.
+
+The FixLangevin component tests isolate counter selection from integration.
+At completed step N, re-preparation and the preceding production launch
+must reproduce the same tagged single launch at N − 1, including the
+distinct setup draw at −1. CUDA production uses the device step even
+when the captured host step is stale. At the zero-temperature endpoint
+the CPU drag is checked analytically and the device result must equal
+that drag encoded and decoded in the active force representation.

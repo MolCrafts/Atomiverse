@@ -22,6 +22,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
 #include "atomiverse/cuda/dynamics/init.cuh"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
@@ -166,8 +167,7 @@ TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
     context.md.respa_level = schedule.outermost();
     cpu::md::FixLangevin reference(100, 0, 4, 1, 42);
     ATV::cuda::md::FixLangevin thermostat(100, 0, 4, 1, 42);
-    // At the end of cooling both streams give pure, exactly representable
-    // drag. The captured host step is deliberately stale.
+    // Cooling ends with pure drag. The captured host step is deliberately stale.
     reference.set_run_span(7, 11).launch({context, host, phase, 10});
     thermostat.set_run_span(7, 11).launch(
         {input.context, input.frame, phase, 7});
@@ -175,8 +175,16 @@ TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) {
     cpu::Frame actual(1);
     ATV::cuda::to_cpu(input.frame, actual);
     ASSERT_EQ(reference.T_target(), 0);
-    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-        EXPECT_EQ(actual.span(key)[0], host.span(key)[0]);
+    const std::array<double, 3> drag{-0.5, 1., -1.5};
+    int axis = 0;
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        const double expected = drag[axis++];
+        EXPECT_EQ(host.span(key)[0], expected);
+        ATV::cuda::fixed_t stored;
+        ASSERT_TRUE(
+            ATV::cuda::encode_force(ATV::cuda::mixed_t(expected), stored));
+        EXPECT_EQ(actual.span(key)[0], ATV::cuda::decode_force<double>(stored));
+    }
 }
 
 TEST(FixLangevin, InitializeForcesReplaysPreviousRespaDrawOnRepreparation) {
@@ -200,4 +208,40 @@ TEST(FixLangevin, InitializeForcesReplaysPreviousRespaDrawOnRepreparation) {
     ATV::cuda::to_cpu(input.frame, actual);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         EXPECT_EQ(actual.span(key)[0], host.span(key)[0]);
+}
+
+TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep) {
+    cpu::Frame host(1);
+    // Match the first tag and unit noise amplitude in sample_noise.
+    host.span(kAtom_tag)[0] = std::int64_t(1) << 40;
+    host.span(kAtom_mass)[0] = 1;
+    StreamDeviceInput input(host);
+    const md::Respa schedule({2, 3});
+    input.context.md.respa = &schedule;
+    thrust::device_vector<long long> step(1);
+    input.context.device_step = step.data().get();
+    const int phase = slot_of(md::Phase::post_force);
+    ATV::cuda::md::FixLangevin thermostat(.5, .5, 1, 1, 42);
+    ATV::cuda::ZeroForces zero;
+    for (int completed = 0; completed <= 12; ++completed) {
+        SCOPED_TRACE(completed);
+        const auto expected =
+            atv_test::dynamics::sample_noise(true, completed - 1, false);
+        for (bool setup : {true, false}) {
+            if (!setup && !completed)
+                continue;
+            step[0] = setup ? 99 : completed - 1;
+            zero.launch({input.context, input.frame, phase, completed});
+            if (setup)
+                thermostat.initialize_forces(
+                    {input.context, input.frame, phase, completed, true});
+            else
+                thermostat.launch({input.context, input.frame, phase, 0});
+            ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+            ATV::cuda::to_cpu(input.frame, host);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                EXPECT_EQ(host.span(key)[0], expected[axis++][0]);
+        }
+    }
 }

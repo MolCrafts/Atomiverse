@@ -23,7 +23,7 @@ TEST(FixLangevin, ProvidesForceIsTrue) {
 // The force-initialisation (setup) noise is repeatable, differs from the step
 // noise of the same step, and equals the noise of the previous completed step.
 TEST(FixLangevin, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
-    auto force = [](int step, bool initializing) {
+    auto force = [](int step, bool initializing, bool respa = false) {
         ATV::cpu::Frame frame(1);
         frame.span(ATV::kAtom_mass)[0] = 1.0;
         frame.span(ATV::kAtom_tag)[0] = 7;
@@ -34,6 +34,11 @@ TEST(FixLangevin, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
         frame.span(ATV::kAtom_fy)[0] = 0.0;
         frame.span(ATV::kAtom_fz)[0] = 0.0;
         ATV::cpu::Context context;
+        const ATV::md::Respa schedule({2, 3});
+        if (respa) {
+            context.md.respa = &schedule;
+            context.md.respa_level = schedule.outermost();
+        }
         context.exec.initializing_forces = initializing;
         ATV::cpu::md::FixLangevin thermostat{300.0, 300.0, 100.0, 1.0, 42u};
         thermostat.launch({context, frame, 0, step});
@@ -45,6 +50,12 @@ TEST(FixLangevin, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {
     EXPECT_EQ(setup, force(0, true));
     EXPECT_NE(setup, force(0, false));
     EXPECT_EQ(setup, force(-1, false));
+    for (int completed = 0; completed <= 12; ++completed) {
+        const auto expected = force(completed - 1, false);
+        EXPECT_EQ(force(completed, true, true), expected);
+        if (completed)
+            EXPECT_EQ(force(completed - 1, false, true), expected);
+    }
     EXPECT_EQ(force(7, true), force(6, false));
 }
 

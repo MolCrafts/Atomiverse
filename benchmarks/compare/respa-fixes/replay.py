@@ -112,6 +112,23 @@ def check(path, pins, oracle, cpu=None):
             for step in (3, 7, 12):
                 chunk = ramp_sample(records, step)
             compare(chunk, record, (i, seed), 1e-9)
+        # The same free particles must receive the same kick regardless of
+        # inner subdivisions. Remove drag at the pre-final-kick velocity.
+        kicks = np.empty((2, 13, 12288))
+        for i, schedule in enumerate(kicks):
+            for step in range(len(schedule)):
+                record = ramp_sample(records, step)
+                force = np.asarray(record["f"])
+                velocity = np.asarray(record["v"])
+                if step in RAMP:
+                    np.testing.assert_array_equal(
+                        [force, velocity], raw[i, 0, RAMP.index(step)]
+                    )
+                schedule[step] = force + (velocity - 0.002 * force if step else velocity)
+            if len(np.unique(schedule, axis=0)) != len(schedule):
+                raise ValueError((path.name, i, "repeated kick"))
+        np.testing.assert_array_equal(kicks[0], kicks[1])
+        print(json.dumps({"engine": path.name, "matching_kicks": len(kicks[0])}))
         if next(records, None) is not None:
             raise ValueError("extra samples")
     difference = moments(raw, path.name) - oracle
