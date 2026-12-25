@@ -1,6 +1,6 @@
 # scf/periodic-hf
 
-One case; every section below is run by `atv_regressions --case scf/periodic-hf` and keeps its own oracle record.
+Archived cases with independent oracle records. The standalone `kuhf.cpp` client links against `atomiverse` without the former registry.
 
 
 ## `periodic-rhf-gamma`
@@ -101,3 +101,42 @@ The same call prints `enuc = -0.6281049380287604` Ha
 
 Analytic nuclear forces (`krhf_nuclear_forces`, `kuhf_nuclear_forces`).
 Shells with l > 0 (`krhf_ao_lgt0`). Device KUHF.
+
+### KUHF spin populations and electronic energy
+
+PySCF 2.15.1, all-electron H₂/STO-3G, H at (0,0,0) and (0,0,1.4)
+Bohr, cubic lattice of side 4 Bohr, charge 0. FFTDF reported a 31×31×31
+grid, precision 1e−8, lattice cutoff 16.514394305151 Bohr and
+`exxdiv=ewald`. Each mesh starts at Γ and ends at 0.7853981633974483
+Bohr⁻¹ along a or c. Both solvers use a 1e−12 Ha energy threshold.
+PySCF reported `converged True` and `enuc = -0.6281049380287604 Ha`
+for every row.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 2,1,1 --spin 2
+python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 1,1,2 --spin 2
+python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 2,1,1 --spin 0
+```
+
+| PySCF 2.15.1 mesh | spin | E_tot [Ha] | E_elec [Ha] | mo_occ α (Γ, edge) | mo_occ β (Γ, edge) |
+| --- | --- | --- | --- | --- | --- |
+| 2×1×1 | 2 | -0.7658470471886611 | -0.1377421091599006 | 11, 10 | 10, 00 |
+| 1×1×2 | 2 | -1.1939239018247187 | -0.5658189637959582 | 10, 11 | 10, 00 |
+| 2×1×1 | 0 | -1.4471748215213553 | -0.8190698834925949 | 10, 10 | 10, 10 |
+
+Each digit is one orbital occupation in band order. Require convergence,
+exact masks and ≤1e−6 Ha absolute error per energy. The standalone client
+checks the public total, both Frame totals against its conversion to eV
+(≤1e−8 eV) and unchanged values on const input. The electronic trace and
+masks belong to the internal Fock step.
+
+Following PySCF `pbc/scf/kuhf.py` (`get_occ`, `get_veff`, `energy_elec`)
+and `pbc/df/fft_jk.py` (`get_j_kpts`, `get_k_kpts`), form
+J from Dα + Dβ and Vσ = J − Kσ. The electronic energy is
+Re Σσ,k Tr[Dσ(k)(H(k) + Vσ(k)/2)] / nk. Retain the occupations used for
+these densities before diagonalizing the next Fock matrices.
+For each ordered k pair, the phase-corrected AO products and shifted
+Coulomb kernel are independent of spin. Contract each transformed block
+with both spin densities before discarding it. This takes nk² × nao²
+forward/inverse transform pairs per Fock build, with O(nao² × ng)
+pair workspace for ng grid points.
