@@ -218,7 +218,10 @@ With CUDA and HF enabled the same client also runs each geometry with
 limit. CPU uses a 1e-12 Ha energy tolerance and a 1e-12 DIIS residual.
 CUDA uses a 1e-12 density residual. In addition to the PySCF and sum checks
 above, each FP64 CUDA result must agree with the CPU within 1e-9 relative
-error, including exact zero restricted spin.
+error, including exact zero restricted spin. In single mode the Frame
+stores coordinates in FP32. Round the input coordinates once for both
+solvers in that mode so they evaluate the same geometry. Retain the
+original PySCF pins and all tolerances in every mode.
 
 For diagonal Rᵢᵢ = √Sᵢᵢ and R⁻¹ S R⁻¹ = U Λ Uᵀ, transform the occupied
 columns as Y = U √Λ Uᵀ R C_occ. Squared row norms give the diagonal of

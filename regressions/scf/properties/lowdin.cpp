@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/scf/methods.h"
 
 #ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 #endif
@@ -98,6 +99,15 @@ int main() {
     water.span(kAtom_y)[2] = -0.7572;
     water.span(kAtom_z)[1] = water.span(kAtom_z)[2] = -0.4692;
     oh.span(kAtom_z)[1] = 0.96966;
+
+#ifdef ATV_HAS_CUDA
+    // Compare both solvers at the geometry the device Frame can represent.
+    // Only single mode rounds the reconstructed coordinates to FP32.
+    for (auto* frame : {&water, &oh})
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            for (auto& x : frame->span(key))
+                x = static_cast<ATV::cuda::mixed_t>(x);
+#endif
 
     RHF pople{BasisSet::Pople631Gs, 0, 1e-12, 200};
     RHF minimal{BasisSet::STO3G, 0, 1e-12, 200};
