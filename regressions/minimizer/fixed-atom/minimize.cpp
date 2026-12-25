@@ -2,6 +2,7 @@
 #ifdef __CUDACC__
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -216,8 +217,8 @@ int main() {
 #else
         ok &= check(cpu::minimizer::CG{}, coupled);
         ok &= check(cpu::minimizer::LBFGS{}, coupled);
-        ok &= check(cpu::minimizer::FIRE{}, coupled);
 #endif
+        ok &= check(backend::minimizer::FIRE{}, coupled);
     }
 #ifndef __CUDACC__
     ok &= check(cpu::minimizer::CG{}, false, true);
@@ -229,6 +230,7 @@ int main() {
         cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
         ok &= checkpoint(cg, 1, 1, {initial / 4}, initial);
     }
+#endif
     backend::minimizer::FIRE fire;
     fire.dt0 = fire.dt_max = 0.5;
     fire.alpha0 = 0.5;
@@ -237,14 +239,17 @@ int main() {
     ok &= checkpoint(fire, 1, 2, {0.625});
     ok &= checkpoint(fire, 5, 2, {0.5395898033750315, -0.44721359549995787});
     ok &= checkpoint(fire, 3, 10, {2});
+#ifdef __CUDACC__
+    ok &= fire.max_force() == 0;
+#else
     ok &= !fire.trace().empty();
     for (const auto& rec : fire.trace())
         ok &= rec.max_force == 0 && rec.rms_force == 0
               && rec.max_displacement == 0 && rec.rms_displacement == 0;
+#endif
     for (int mask : {-1, 0}) {
         ok &= checkpoint(fire, mask, 1, {1});
         ok &= checkpoint(fire, mask, 2, {-0.5});
     }
-#endif
     return ok ? 0 : 1;
 }
