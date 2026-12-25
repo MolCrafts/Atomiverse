@@ -62,6 +62,18 @@ upper triangle element, then mirror it. This costs $O(Gn^2)$ for $G$
 points and $n$ orbitals. Dense Coulomb contraction costs $O(n^4)$ and
 uses the existing column-major ERIs directly as an $n^2$ square matrix.
 
+The restricted grid uses libxc's total-density threshold for VWN5
+($\rho \ge 10^{-15}$) and half-density threshold for Slater exchange
+($\rho/2 > 10^{-15}$), in electrons per Bohr³. The plane-wave grid
+retains its separate vacuum convention.
+
+For CDIIS, divide the residual Gram matrix by its largest diagonal
+entry when positive. This scales the quadratic objective by a constant
+without changing the minimizing coefficients under $\sum_i c_i=1$.
+The LU pivot check then measures dependence relative to the history
+instead of rejecting small residuals near convergence. Each of the
+$m^2$ assembly threads reads $m$ diagonal entries for history size $m$.
+
 As in PySCF `scf/hf.py::kernel`, check the energy change and orbital
 gradient, then diagonalize the physical Fock matrix once more. Require
 both tests again at the updated density. The device retains the first
