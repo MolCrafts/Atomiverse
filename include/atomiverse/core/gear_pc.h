@@ -18,7 +18,8 @@
 /// six-value set for FIRST-order equations (C. W. Gear, *Numerical Initial
 /// Value Problems in Ordinary Differential Equations*, Prentice-Hall 1971;
 /// Allen & Tildesley, *Computer Simulation of Liquids*, App. E): the
-/// Nordsieck form of the fifth-order Adams–Moulton method, so the step
+/// value correction integrates the six-sample Adams–Moulton interpolant,
+/// while the derivative history retains five samples. The step
 /// matrix \((I - c\,e_1^{T})P\) has the eigenvalues 1, 0, 0, 0, 0, 0.
 /// It is not the second-order set (3/16, 251/360, 1, 11/18, 1/6, 1/60): the
 /// equations of motion are integrated as the first-order system (r, v),

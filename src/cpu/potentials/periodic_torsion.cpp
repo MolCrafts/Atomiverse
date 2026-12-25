@@ -2,7 +2,7 @@
 /// @brief Shared periodic torsion loop (charmm / fourier / cvff).
 
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
-#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/internal/cvff_force.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <cmath>
@@ -94,11 +94,9 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
     const bool do_virial = compute_stress_ && ctx.stress_requested;
     const bool do_forces = ctx.forces_requested;
 
-    const int* __restrict off = table_.offset.data();
-    const double* __restrict Kt = table_.K.data();
-    const int* __restrict nt = table_.n.data();
-    const double* __restrict cd = table_.cos_delta.data();
-    const double* __restrict sd = table_.sin_delta.data();
+    const ATV::internal::PeriodicView table{
+        table_.offset.data(),    table_.K.data(),         table_.n.data(),
+        table_.cos_delta.data(), table_.sin_delta.data(), table_.active.data()};
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
@@ -121,16 +119,16 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
                                      min_image, g))
                 continue;
 
-            // V = Σ K (1 + cos(nφ − δ)); dV/dφ = −Σ K n sin(nφ − δ).
-            double energy, dE_dphi, d2E_dphi2;
-            torsion_sum(off[t], off[t + 1], Kt, nt, cd, sd, g.cos_phi,
-                        g.sin_phi, energy, dE_dphi, d2E_dphi2);
-            energy_total += energy;
-
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dE_dphi(g, dE_dphi, f1x, f1y, f1z, f2x,
-                                               f2y, f2z, f3x, f3y, f3z, f4x,
-                                               f4y, f4z);
+            if (topology_ == Topology::Improper) {
+                energy_total += ATV::internal::torsion_force(
+                    ATV::internal::CvffView{table}, t, g, f1x, f1y, f1z, f2x,
+                    f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
+            } else {
+                energy_total += ATV::internal::torsion_force(
+                    table, t, g, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z,
+                    f4x, f4y, f4z);
+            }
             if (do_forces) {
                 tf.fx[i1] += f1x;
                 tf.fy[i1] += f1y;

@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
+#include "deform_setter.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
@@ -35,6 +36,7 @@
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
+#include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
@@ -69,6 +71,7 @@
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
+#include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
@@ -101,6 +104,9 @@ void require_local_cuda() {
             "CUDA Python drivers do not support MPI launcher tasks");
 }
 struct CudaEvaluateHandle {
+#ifdef ATV_HAS_MD
+    python::SoftTerms soft_terms;
+#endif
     cuda::Evaluate driver;
     bool requires_charge = false;
     bool ran = false;
@@ -110,17 +116,23 @@ struct CudaEvaluateHandle {
                                      "new driver to change its plan");
     }
     void run(nb::object obj) {
+#ifdef ATV_HAS_MD
+        python::SoftRun soft_run(soft_terms);
+#endif
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error(
-                "CoulSoft requires a charge column in frame['atoms']");
+            throw std::runtime_error("Coulomb evaluation requires a charge "
+                                     "column in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
         {
             nb::gil_scoped_release release;
             driver.run(work);
         }
         cpu::to_molpy(work, *frame);
+#ifdef ATV_HAS_MD
+        soft_run.success = true;
+#endif
         ran = true;
     }
 };
@@ -151,15 +163,18 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
     auto install = [](Handle& self, auto potential) {
         self.require_configurable();
         self.driver.set_evaluator(std::move(potential));
-        if constexpr (std::is_same_v<decltype(potential), cuda::PairCoulSoft>)
-            self.requires_charge = true;
     };
     python::bind_torsions<cuda::DihedralCharmm, cuda::DihedralFourier,
                           cuda::ImproperCvff, cuda::ImproperHarmonic>(cls,
                                                                       install);
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
                               cuda::PairMorse>(cls, install);
-    python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(cls, install);
+    python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(
+        cls, [](Handle& self, auto& pair, bool coulomb) {
+            self.require_configurable();
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge |= coulomb;
+        });
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
@@ -178,13 +193,11 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
             self.require_configurable();
-            if (p.switch_inner != 0)
-                throw std::invalid_argument(
-                    "PairLJCutCoulLong: the LJ force switch is CPU-only");
             // Fused typed LJ + Ewald real space; pairs with KSpacePME.
             auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
             pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14)
                 .set_energy_shift(p.energy_shift)
+                .set_force_switch(p.switch_inner)
                 .set_tail_correction(p.tail);
             if (!p.r4.empty())
                 pair.set_r4_attraction(p.r4);
@@ -193,12 +206,20 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         nb::arg("evaluator"));
     cls.def(
         "set_evaluator",
+        [](Handle& self, const cpu::task::PairCoulCutParams& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(
+                cpu::task::internal::make_pair_coul_cut<cuda::PairCoulCut>(p));
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"));
+    cls.def(
+        "set_evaluator",
         [](Handle& self, const cpu::task::CoulLongParams& p) {
             self.require_configurable();
-            // Real-space half. No special-bond weights: charged beads are
-            // not 1-2 or 1-3 of each other, and 1-4 Coulomb stays on.
-            // LAMMPS matches with `special_bonds coul 1 1 1`.
-            self.driver.set_evaluator(cuda::CoulLong{p.alpha, p.cutoff});
+            self.driver.set_evaluator(
+                cpu::task::internal::make_coul_long<cuda::CoulLong>(p));
+            self.requires_charge = true;
         },
         nb::arg("evaluator"));
     cls.def(
@@ -353,6 +374,7 @@ struct CudaMdHandle {
     std::vector<std::unique_ptr<cuda::MrecRecorder>> mrec;
 #endif
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
+    python::SoftTerms soft_terms;
     cuda::md::MD driver;
     bool requires_charge = false;
     bool ran = false;
@@ -362,13 +384,14 @@ struct CudaMdHandle {
                                      "driver to change its plan");
     }
     void run(nb::object obj, BigInt steps) {
+        python::SoftRun soft_run(soft_terms);
         require_local_cuda();
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error(
-                "CoulSoft requires a charge column in frame['atoms']");
+            throw std::runtime_error("Coulomb evaluation requires a charge "
+                                     "column in frame['atoms']");
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());
         // The same molpy.Frame continues its trajectory; another one is an
         // independent simulation (cuda::md::MD::run on another host frame
@@ -440,6 +463,7 @@ struct CudaMdHandle {
             written_back.capture(
                 cpu::from_molpy_for_run(*frame, driver.units().name()),
                 cpu::FrameInputSnapshot::state_input);
+        soft_run.success = true;
         ran = true;
     }
 };
@@ -455,8 +479,8 @@ void bind_cuda_nemd(nb::module_& m) {
         m, "_CudaGearPC",
         "CUDA twin of GearPC: fifth-order Gear predictor-corrector with the "
         "Gauss or configurational thermostat inside the step. The history "
-        "and the thermostat sums stay on the device; a thermostat failure "
-        "(zero constrained kinetic energy, non-positive Laplacian sum) "
+        "and the thermostat sums stay on the device; zero constrained kinetic "
+        "energy in a Gaussian thermostat "
         "freezes the state at the failing step and is raised when run() "
         "returns.")
         .def(nb::init<double>(), nb::arg("dt"),
@@ -714,6 +738,16 @@ void bind_cuda(nb::module_& m) {
             },
             nb::arg("observer"), nb::keep_alive<1, 2>(),
             "Borrow a live CUDA ConfigurationalTemperature observer.")
+        .def(
+            "set_deform",
+            [](CudaMdHandle& self, const std::string& mode, double rate,
+               double dt, int axis) {
+                self.require_configurable();
+                ATV::python::register_deform<cuda::md::Deform>(
+                    self.driver, mode, rate, dt, axis);
+            },
+            nb::arg("mode"), nb::arg("rate"), nb::arg("dt"),
+            nb::arg("axis") = 0)
         .def(
             "set_pressure_series",
             [](CudaMdHandle& self, const std::string& path, int every,
