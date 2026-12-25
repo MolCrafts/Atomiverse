@@ -72,6 +72,21 @@ __global__ void invert_modes(double* projected, const double* eigen, int n) {
     projected[i] = fabs(eigen[i]) > cutoff ? projected[i] / eigen[i] : 0;
 }
 
+// Complete b - Kx from Dᵀ(V - Dq), the multiplier and the charge defect.
+__global__ void correction_rhs(double* correction, const double* solution,
+                               int atoms, double total) {
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ Reduce::TempStorage storage;
+    double sum = 0;
+    for (int i = threadIdx.x; i < atoms; i += blockDim.x) {
+        correction[i] -= solution[atoms];
+        sum += solution[i];
+    }
+    const double charge = Reduce(storage).Sum(sum);
+    if (threadIdx.x == 0)
+        correction[atoms] = total - charge;
+}
+
 // Append the RHF energy, solver code and finite check to the solution
 // so the entire result crosses the device boundary once.
 __global__ void finish(double* rhs, int n, const int* info,
@@ -156,7 +171,7 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws) {
     checked(cusolverDnDsyevd_bufferSize(solver_, CUSOLVER_EIG_MODE_VECTOR,
                                         CUBLAS_FILL_MODE_LOWER, n, matrix_, n,
                                         eigen_, &lwork_));
-    alloc(work_, lwork_);
+    alloc(work_, std::max(lwork_, n));
     if (ws && ws->d_c2s) {
         alloc(temp_, size_t(ws->n_cart) * ws->n);
         alloc(cart_, size_t(ws->n_cart) * ws->n_cart);
@@ -241,13 +256,29 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy) {
     checked(cusolverDnDsyevd(solver_, CUSOLVER_EIG_MODE_VECTOR,
                              CUBLAS_FILL_MODE_LOWER, n, matrix_, n, eigen_,
                              work_, lwork_, info_));
-    checked(cublasDgemv(blas_, CUBLAS_OP_T, n, n, &one, matrix_, n, rhs_, 1,
-                        &zero, projection_, 1));
-    invert_modes<<<grid_size(n), kDefaultBlock, 0, stream_>>>(projection_,
-                                                              eigen_, n);
+    auto apply_inverse = [&](const double* input, const double* beta) {
+        checked(cublasDgemv(blas_, CUBLAS_OP_T, n, n, &one, matrix_, n, input,
+                            1, &zero, projection_, 1));
+        invert_modes<<<grid_size(n), kDefaultBlock, 0, stream_>>>(projection_,
+                                                                  eigen_, n);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        checked(cublasDgemv(blas_, CUBLAS_OP_N, n, n, &one, matrix_, n,
+                            projection_, 1, beta, rhs_, 1));
+    };
+    apply_inverse(rhs_, &zero);
+
+    // One refinement using the original design instead of the rounded Gram
+    // matrix. Probe coordinates and SYEVD scratch are dead at this point.
+    const double minus_one = -1;
+    checked(cublasDcopy(blas_, points_, potential_, 1, grid_d_, 1));
+    checked(cublasDgemv(blas_, CUBLAS_OP_N, points_, atoms_, &minus_one,
+                        design_, points_, rhs_, 1, &one, grid_d_, 1));
+    checked(cublasDgemv(blas_, CUBLAS_OP_T, points_, atoms_, &one, design_,
+                        points_, grid_d_, 1, &zero, work_, 1));
+    correction_rhs<<<1, kDefaultBlock, 0, stream_>>>(work_, rhs_, atoms_,
+                                                     total_);
     ATV_CUDA_CHECK(cudaGetLastError());
-    checked(cublasDgemv(blas_, CUBLAS_OP_N, n, n, &one, matrix_, n, projection_,
-                        1, &zero, rhs_, 1));
+    apply_inverse(work_, &one);
     finish<<<1, kDefaultBlock, 0, stream_>>>(rhs_, n, info_, energy, eigen_);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, rhs_, (n + 3) * sizeof(double),

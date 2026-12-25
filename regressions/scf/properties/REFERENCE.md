@@ -264,3 +264,10 @@ exceeds 1e-9 times the sum of the magnitudes. Both checks remain active.
 The tight CPU molecular comparison also exceeds the pointwise bound.
 The CPU fit accumulates one triangle of DᵀD and DᵀV in extended precision
 before the existing double-precision solve to reduce cancellation in Dq − V.
+
+CUDA performs one step of iterative refinement after the eigensolve.
+For x = (q, λ), form b − Kx = (Dᵀ(V − Dq) − λ1, Q − sum(q)) directly
+from D and V and add K⁺(b − Kx) to x. This avoids subtracting large
+rounded Gram products. The correction uses the same retained modes, so
+it cannot add a discarded null-space component. It costs O(G A + A²)
+and reuses probe-coordinate and eigensolver storage.
