@@ -30,15 +30,33 @@ int main() {
             throw std::runtime_error("PySCF FCI mismatch");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
         using DeviceRHF = ATV::cuda::scf::RHF;
+        auto reference = result;
+        // Match the actual device input for the strict parity comparison.
+        // Single stores positions without a low-order correction.
+        if constexpr (ATV::cuda::kPrecisionMode
+                      == ATV::cuda::PrecisionMode::Single) {
+            for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+                for (int i = 0; i < frame.nlocal(); ++i)
+                    frame.span(key)[i] = static_cast<float>(frame.span(key)[i]);
+            reference = FCI<RHF>{mf}.run(frame);
+            std::printf(
+                "Stored geometry CPU total=%.17g correlation=%.17g Ha\n",
+                reference.e_fci, reference.e_corr);
+        }
+        const double reference_ev = frame.meta.get(ATV::kEnergy);
         DeviceRHF gpu{basis, charge, 1e-12};
         const auto actual = ATV::cuda::scf::FCI<DeviceRHF>{gpu}.run(frame);
         std::printf("CUDA FCI total=%.17g correlation=%.17g Ha\n", actual.e_fci,
                     actual.e_corr);
         if (!(gpu.converged()
-              && std::abs(actual.e_fci - result.e_fci)
-                     <= 1e-9 * std::abs(result.e_fci)
-              && std::abs(actual.e_corr - result.e_corr)
-                     <= 1e-9 * std::abs(result.e_corr)
+              && std::abs(frame.meta.get(ATV::kEnergy) - reference_ev)
+                     <= 1e-9 * std::abs(reference_ev)
+              && std::abs(frame.meta.get(ATV::kEnergyElectronic) - reference_ev)
+                     <= 1e-9 * std::abs(reference_ev)
+              && std::abs(actual.e_fci - reference.e_fci)
+                     <= 1e-9 * std::abs(reference.e_fci)
+              && std::abs(actual.e_corr - reference.e_corr)
+                     <= 1e-9 * std::abs(reference.e_corr)
               && std::abs(actual.e_fci - total) <= 1e-6
               && std::abs(actual.e_corr - corr) <= 1e-6))
             throw std::runtime_error("CUDA FCI mismatch");
@@ -88,6 +106,28 @@ int main() {
         }
         return false;
     };
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    using DeviceRHF = ATV::cuda::scf::RHF;
+    DeviceRHF short_run{basis, 0, 1e-12, 1};
+    DeviceRHF large{BasisSet::Pople631G, 0, 1e-12};
+    auto frame = examples::molecule(water);
+    try {
+        ATV::cuda::scf::FCI<DeviceRHF>{short_run}.run(frame);
+        return 1;
+    } catch (const std::runtime_error& error) {
+        if (std::string_view(error.what()).find("did not converge")
+            == std::string_view::npos)
+            throw;
+    }
+    try {
+        ATV::cuda::scf::FCI<DeviceRHF>{large}.run(frame);
+        return 1;
+    } catch (const std::invalid_argument& error) {
+        if (std::string_view(error.what()).find("N_det")
+            == std::string_view::npos)
+            throw;
+    }
+#endif
     RHF unconverged{basis, 0, 1e-12, 1};
     RHF oversized{BasisSet::Pople631G, 0, 1e-12};
     return reject(unconverged, "did not converge") && reject(oversized, "N_det")

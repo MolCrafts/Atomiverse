@@ -53,8 +53,8 @@ label = "Closed-shell full CI energy"
 scope = "All-electron, full spatial RHF basis with up to 14 orbitals and 2000 determinants. Total and correlation energies for He, H2, water and its dication in Cartesian STO-3G."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "The public CPU FCI replay in regressions/scf/multireference matches PySCF 2.15.1 within 1e-6 Ha. No live benchmark row exists."
+cuda = "implemented"
+reason = "The public CPU and CUDA FCI replay in regressions/scf/multireference matches PySCF 2.15.1 within 1e-6 Ha. No live benchmark row exists."
 
 [[capabilities]]
 id = "hf.rhf.energy"

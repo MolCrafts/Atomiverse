@@ -516,3 +516,29 @@ within 1e-6 Ha. He has exactly zero correlation by the one-determinant
 identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
 the opposite-spin double substitution sign must fail the water energy
 comparison even if the eigenvector passes the residual check.
+
+### CUDA full-space replay
+
+With CUDA enabled the same client runs both public methods. Compare each
+energy with its CPU counterpart at 1e-9 relative error, including exact
+zero for He. For single-precision coordinate storage, also solve the CPU
+reference at the stored FP32 coordinates. Keep the original PySCF bounds
+for both backends. The Frame retains the reference RHF energy in eV.
+
+For column-major ERIs each contraction computes the transpose of the
+M × M³ unfolding times C. Four contractions rotate the transformed axes
+back into chemists' order in O(M⁵) work with two M⁴ buffers. Each thread
+assembles one determinant pair using joined spin masks. The parity of
+occupied bits crossed by each successive substitution gives its sign.
+The lower triangle is mirrored for Jacobi and retained for the residual.
+
+Through D = 215 the RHF eigensolver runs on private CI matrices. For larger
+orders each round pairs disjoint columns using a rotating ring with one
+fixed index and an idle partner for odd D. For pivot b and half diagonal
+difference δ, use t = b / (δ + copysign(hypot(δ,b),δ)), c = 1/√(1+t²)
+and s = tc. Separate kernels apply A ← AJ and A ← JᵀA, accumulating
+V ← VJ. This orthogonal similarity preserves the spectrum. One sweep
+visits every pair once in O(D³) work. A sweep without a pivot exceeding
+1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
+The minimum diagonal selects the column of V for the independent residual
+and population checks above. No determinant is discarded.

@@ -16,7 +16,8 @@
 
 namespace ATV::cuda::scf::internal {
 struct FciPacket {
-    double one, energy, reference, correlation, residual, norm2, alpha, beta;
+    double one, energy, minus_energy, reference, correlation, residual, norm2,
+        alpha, beta;
     int changed, converged, failed;
 };
 
@@ -226,7 +227,7 @@ __global__ void diagnostics(const double* vector, const std::uint64_t* masks,
         packet->reference = scalars->energy / units::kHartreeInEv;
         packet->correlation = packet->energy - packet->reference;
         // beta for symv: Hc - Ec.
-        packet->energy = -packet->energy;
+        packet->minus_energy = -packet->energy;
     }
 }
 } // namespace
@@ -340,8 +341,8 @@ void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context&,
     ATV_CUDA_CHECK(cudaGetLastError());
     check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE));
     check_blas(cublasDsymv(blas_, CUBLAS_FILL_MODE_LOWER, d, &packet_->one,
-                           ci_.H, d, vector_, 1, &packet_->energy, residual_,
-                           1));
+                           ci_.H, d, vector_, 1, &packet_->minus_energy,
+                           residual_, 1));
     check_blas(cublasDnrm2(blas_, d, residual_, 1, &packet_->residual));
 }
 
@@ -368,7 +369,7 @@ double FCIDevice::retrieve_result_(cuda::Context&) {
         throw std::runtime_error(
             "CUDA FCI: single determinant differs from RHF");
     result = ci_.n == 1 ? cpu::scf::FCIResult{p.reference, 0}
-                        : cpu::scf::FCIResult{-p.energy, p.correlation};
+                        : cpu::scf::FCIResult{p.energy, p.correlation};
     return p.reference;
 }
 } // namespace ATV::cuda::scf::internal
@@ -394,7 +395,11 @@ cpu::scf::FCIResult FCI<RHF>::run(cpu::Frame& frame) {
                             &device);
             result = device.result;
         }
-        mf_.teardown_pass(frame, false);
+        // Match CPU FCI: the Frame retains the RHF reference energy.
+        // The final packet already contains it. Avoid downloading coordinates.
+        mf_.release_backend_();
+        frame.meta.get(kEnergy) = mf_.energy() * units::kHartreeInEv;
+        frame.meta.get(kEnergyElectronic) = frame.meta.get(kEnergy);
         return result;
     } catch (...) {
         auto failure = std::current_exception();
