@@ -30,6 +30,8 @@ def sample(case, device, chunks):
     frame["atoms"] = atoms
 
     sim = MD(dt=0.01, device=device, units="lj")
+    # Keep CPU timing summaries out of the JSON stream.
+    sim.enable_profiling("off")
     # A distinct fallback makes the comparison sensitive to clock negotiation.
     sim.set_deform(case["mode"], case["rate"], 0.03, "xyz".index(case["axis"]))
     sim.set_neighbor(NeighborList(2.5))
@@ -45,6 +47,7 @@ def sample(case, device, chunks):
             sim.run(frame, steps)
     if stretch:
         static = MD(dt=0.01, device=device, units="lj")
+        static.enable_profiling("off")
         static.set_neighbor(NeighborList(2.5))
         static.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
         static.run(frame, 0)
