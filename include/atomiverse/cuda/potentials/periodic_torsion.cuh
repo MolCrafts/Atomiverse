@@ -46,8 +46,8 @@ class PeriodicTorsionSet {
     void destroy();
 
   private:
-    friend class ATV::cuda::DihedralCharmm;
-    friend class ATV::cuda::Backend;
+    friend DihedralCharmm;
+    friend Backend;
     ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
     Topology topology_;
