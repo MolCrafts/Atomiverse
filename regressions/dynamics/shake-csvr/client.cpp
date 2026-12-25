@@ -12,6 +12,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -19,6 +20,7 @@
 #ifdef __CUDACC__
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -27,15 +29,16 @@
 namespace {
 using namespace ATV;
 
-void write_state(const cpu::Frame& f, bool image, BigInt step) {
+void write_state(const cpu::Frame& f, bool image, BigInt step,
+                 std::string_view path) {
     // LAMMPS dump sorted by id. The engine can reorder rows during a run.
     auto number = [](double value) {
         if (!std::isfinite(value))
             throw std::runtime_error("nonfinite SHAKE result");
         std::cout << value;
     };
-    std::cout << "{\"" << (image ? "shake-image" : "shake") << "/" << step
-              << "\":[";
+    std::cout << "{\"" << (image ? "shake-image" : "shake") << path << "/"
+              << step << "\":[";
     number(f.meta.get(kEnergy));
     const auto* tags = f.span(kAtom_tag).data();
     auto triples = [&](auto x, auto y, auto z) {
@@ -55,11 +58,19 @@ void write_state(const cpu::Frame& f, bool image, BigInt step) {
         std::cout << ',';
         number(w);
     }
+    if (!path.empty()) {
+        triples(kAtom_vx, kAtom_vy, kAtom_vz);
+        for (int d = 0; d < 3; ++d) {
+            std::cout << ',';
+            number(f.box.length(d));
+        }
+    }
     std::cout << "]}\n";
 }
 
-template <class Driver, class Neighbor, class Pair, class Verlet, class Shake>
-void run(bool image) {
+template <class Driver, class Neighbor, class Pair, class Verlet, class Shake,
+          class NH>
+void run(bool image, std::string_view ensemble, bool continuous) {
     cpu::Frame f(3);
     f.box = cpu::Box::cubic(24);
     const double x[] = {image ? 23.5 : 6., image ? .372 : 6.872,
@@ -84,22 +95,29 @@ void run(bool image) {
     f.add_bond(1, 2, 0);
     f.build_special_list();
 
-    constexpr double dt = 0.1, cutoff = 8.5;
+    constexpr double dt = .1, cutoff = 8.5;
     Driver sim;
     sim.set_units("lj");
     sim.set_neighbor(Neighbor{cutoff, .3});
     sim.set_evaluator(Pair{.0104, 3.4, cutoff}.set_special_bonds(0, 1, 1));
-    sim.set_integrator(Verlet{dt});
+    if (ensemble.empty())
+        sim.set_integrator(Verlet{dt});
+    else
+        sim.set_integrator(NH{.01, 10, 0, ensemble == "/npt" ? 100. : 0., dt});
     Shake shake{dt, 1e-8, 500};
     shake.constrain_bond(0, 1.09);
     sim.set_observer(std::move(shake));
     // Demand the potential energy and configurational virial on CUDA.
     sim.set_thermo(1, {"pe", "press"});
     sim.build();
-    for (BigInt steps : {0, 10}) {
+    // Reuse the Frame so setup runs once and the chains continue.
+    const BigInt end = ensemble.empty() ? 10 : 100;
+    const BigInt stride = continuous || ensemble.empty() ? end : 1;
+    for (BigInt step = continuous ? end : 0; step <= end; step += stride) {
+        const BigInt steps = step == 0 ? 0 : stride;
         if (sim.run(f, steps) != steps)
             throw std::runtime_error("SHAKE run stopped early");
-        write_state(f, image, steps);
+        write_state(f, image, step, ensemble);
     }
 }
 } // namespace
@@ -108,21 +126,36 @@ int main(int argc, char** argv) try {
     ATV::log_init({.console = false});
     ATV::report_logger().set_level(spdlog::level::off);
     std::cout << std::setprecision(17);
-    const std::string_view backend = argc == 2 ? argv[1] : "";
+    const std::string_view backend = argc >= 2 ? argv[1] : "";
+    const std::string_view mode = argc == 3 ? argv[2] : "";
+    const bool chains = mode == "nh" || mode == "nh-continuous";
+    if (argc != 2 && !chains)
+        throw std::invalid_argument(
+            "usage: shake_client cpu|cuda [nh|nh-continuous]");
     for (bool image : {false, true}) {
-        if (backend == "cpu")
-            run<ATV::cpu::md::MD, ATV::cpu::md::NeighborList<>,
-                ATV::cpu::PairLJCut, ATV::cpu::md::VelocityVerlet,
-                ATV::cpu::md::FixShake>(image);
+        auto sample = [&](std::string_view ensemble) {
+            if (backend == "cpu")
+                run<ATV::cpu::md::MD, ATV::cpu::md::NeighborList<>,
+                    ATV::cpu::PairLJCut, ATV::cpu::md::VelocityVerlet,
+                    ATV::cpu::md::FixShake, ATV::cpu::md::NoseHooverNH>(
+                    image, ensemble, mode == "nh-continuous");
 #ifdef __CUDACC__
-        else if (backend == "cuda")
-            run<ATV::cuda::md::MD, ATV::cuda::NeighborList,
-                ATV::cuda::PairLJCut, ATV::cuda::md::VelocityVerlet,
-                ATV::cuda::md::FixShake>(image);
+            else if (backend == "cuda")
+                run<ATV::cuda::md::MD, ATV::cuda::NeighborList,
+                    ATV::cuda::PairLJCut, ATV::cuda::md::VelocityVerlet,
+                    ATV::cuda::md::FixShake, ATV::cuda::md::NoseHooverNH>(
+                    image, ensemble, mode == "nh-continuous");
 #endif
-        else
-            throw std::invalid_argument(
-                "Specify an available backend (cpu or cuda)");
+            else
+                throw std::invalid_argument(
+                    "Specify an available backend (cpu or cuda)");
+        };
+        if (chains) {
+            sample("/nvt");
+            sample("/npt");
+        } else {
+            sample("");
+        }
     }
     return 0;
 } catch (const std::exception& error) {
