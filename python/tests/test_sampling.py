@@ -1,6 +1,7 @@
 """Public fixed-topology work measurements."""
 
 from dataclasses import FrozenInstanceError
+from unittest.mock import patch
 
 import molpy
 import numpy as np
@@ -36,9 +37,10 @@ def frame():
     return f
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
-)
+DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
     a, b = (
         av.Evaluate(device, units="real").set_evaluator(
@@ -88,25 +90,49 @@ def test_bidirectional_work_invalid_input(frame):
         list(bidirectional_work(a, a, samples * 2, [], temperature=300))
     with pytest.raises(ValueError, match="snapshot ID"):
         list(bidirectional_work(a, a, [("", frame)], [], temperature=300))
-    for block, key in (("atoms", "type_id"), ("bonds", "atomj")):
-        changed = frame.copy()
-        changed[block][key][0] = 0
-        with pytest.raises(ValueError, match="topology"):
-            list(bidirectional_work(a, a, samples, [(2, changed)], temperature=300))
     frame.meta["units_style"] = "metal"
     with pytest.raises(ValueError, match="snapshot unit"):
         list(bidirectional_work(a, a, samples, [], temperature=300))
 
 
-def test_bidirectional_work_rejects_changed_lj_reference(frame):
-    a = av.Evaluate(units="lj").set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
-    annotate(frame, "lj", reference=ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21))
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize(
+    "change", ["atom", "bond", "energy", "missing", "added", "incomplete"]
+)
+def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
+    frame, device, change
+):
+    a = av.Evaluate(device, units="lj").set_evaluator(
+        av.BondHarmonic([0.0, 1.0], [0.0, 0.0])
+    )
+    reference = ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21)
+    annotate(frame, "lj", reference=None if change == "added" else reference)
     reverse = frame.copy()
-    reverse.meta["units_lj_energy_j"] *= 2
+    error = "LJ reference"
+    if change == "atom":
+        reverse["atoms"]["type_id"][0] = 0
+        error = "topology"
+    elif change == "bond":
+        reverse["bonds"]["atomj"][0] = 0
+        error = "topology"
+    elif change == "energy":
+        reverse.meta["units_lj_energy_j"] *= 2
+    elif change == "incomplete":
+        del reverse.meta["units_lj_energy_j"]
+        error = "incomplete LJ reference"
+    else:
+        annotate(reverse, "lj", reference=reference if change == "added" else None)
+
     records = bidirectional_work(a, a, [(0, frame)], [(0, reverse)], temperature=1)
     assert next(records).work == 0
-    with pytest.raises(ValueError, match="LJ reference"):
-        next(records)
+    with patch.object(av.Evaluate, "run") as run:
+        with pytest.raises(ValueError, match=error):
+            next(records)
+        run.assert_not_called()
+    for source in (frame, reverse):
+        assert source.meta["energy"] == -99 and source.meta["step"] == 17
+        assert "fx" not in source["atoms"]
+        np.testing.assert_array_equal(source["atoms"]["x"], [2, 4])
 
 
 def test_bidirectional_work_rejects_nonfinite_energy(frame):
