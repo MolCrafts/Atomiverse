@@ -684,6 +684,7 @@ if(ATV_BUILD_GPU)
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/projected_gradient.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu

@@ -52,6 +52,7 @@
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/minimize/projected_gradient.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -121,6 +122,29 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
             }
             opt.fixed = mask.get();
             opt.mobile = mobile.value_or(frame.nlocal());
+            ProjectedGradient* projected = nullptr;
+            for (auto* component : this->plan_.components())
+                if (auto* p = dynamic_cast<ProjectedGradient*>(component))
+                    projected = p;
+            auto* distance =
+                criteria_.size() == 1
+                    ? dynamic_cast<DistanceConverged*>(criteria_.front())
+                    : nullptr;
+            if (projected) {
+                if (!distance)
+                    throw std::invalid_argument("Use DistanceConverged alone "
+                                                "with CUDA ProjectedGradient");
+                for (const auto& slot : this->plan_.slots)
+                    for (const auto& op : slot.ops)
+                        if (op.component->changes_box(slot.phase))
+                            throw std::invalid_argument(
+                                "ProjectedGradient requires a fixed cell");
+                projected->prepare(
+                    frame, {this->backend_->context(), this->backend_->frame()},
+                    *distance);
+            } else if (distance)
+                throw std::invalid_argument(
+                    "Use DistanceConverged with CUDA ProjectedGradient");
             this->backend_->prepare_run();
             // Enqueue only: the caller (the L-BFGS line search) judges the
             // trial on the device, the force fault included.
@@ -142,10 +166,20 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
                 this->mutable_outer_status().reset();
                 step_once(s);
                 ++iters;
-                if (this->poll_criteria_(s) != Verdict::Continue) {
+                if (!projected
+                    && this->poll_criteria_(s) != Verdict::Continue) {
                     stopped = true;
                     break;
                 }
+            }
+            // Device search freezes the first terminal state. Only retrieve its
+            // metrics and effective iteration count once the budget is enqueued.
+            if (projected) {
+                iters = projected->finish(frame, {this->backend_->context(),
+                                                  this->backend_->frame()});
+                stopped =
+                    iters
+                    && this->poll_criteria_(iters - 1) != Verdict::Continue;
             }
             this->backend_->set_report_step(-1);
             // LAMMPS Min::run: a stop before MAXITER forces output of the

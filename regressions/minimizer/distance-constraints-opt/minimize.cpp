@@ -1,8 +1,15 @@
 // Public fixed-cell KKT replay. Pass any argument to perturb the targets.
+#ifdef __CUDACC__
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+namespace backend = ATV::cuda;
+#else
 #include "atomiverse/cpu/minimize/minimize.h"
-#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+namespace backend = ATV::cpu;
+#endif
+#include "atomiverse/core/fixed_atoms.h"
 #include <cmath>
 #include <cstdio>
 
@@ -43,13 +50,13 @@ bool check(int n, double d, bool control, bool tilted = false) {
             f.add_bond(7 * (i - 1) + 3, 7 * i + 3, 1);
     }
     f.build_special_list();
-    cpu::minimizer::ProjectedGradient method({{1, d + (control ? 0.01 : 0)}},
-                                             0.5);
-    cpu::minimizer::Minimize driver;
+    backend::minimizer::ProjectedGradient method(
+        {{1, d + (control ? 0.01 : 0)}}, 0.5);
+    backend::minimizer::Minimize driver;
     driver.set_units("metal");
     driver.set_optimizer_ref(method);
-    driver.set_evaluator(cpu::BondHarmonic{{0.5, 0}, {0, 0}});
-    driver.add_criterion(cpu::minimizer::DistanceConverged{1e-11});
+    driver.set_evaluator(backend::BondHarmonic{{0.5, 0}, {0, 0}});
+    driver.add_criterion(backend::minimizer::DistanceConverged{1e-11});
     driver.build();
     bool projection_ok = true;
     if (n == 2 && !tilted) {
