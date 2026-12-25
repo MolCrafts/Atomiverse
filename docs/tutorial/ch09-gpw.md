@@ -236,8 +236,7 @@ int main() {
     const auto& result = method.run(frame);
     if (!result.converged)
         return 1;
-    std::cout << result.iters << " builds, " << result.e_total << " Ha
-";
+    std::cout << result.iters << " builds, " << result.e_total << " Ha\n";
 }
 ```
 
@@ -263,10 +262,11 @@ geometry for setup. Single-grid Γ RKS forces use the accepted density on
 that stream. Other force paths, multi-k orbital output and stress still
 involve host work.
 
-A criterion that implements only `verdict()` requires the current metrics
-on the host. Registering one, or an extra stage with host side effects,
-selects synchronous per-iteration dispatch. A device policy can instead
-enqueue a vote on the driver stream through
+**Host callbacks use the slow path.** Registering a criterion that implements
+only `verdict()` or an extra phase component selects synchronous dispatch.
+The driver retrieves current metrics on every iteration so host callbacks
+can decide when to stop. Built-in criteria stay on the device by default.
+A custom criterion can enqueue a vote on the driver stream through
 [`device_policy()`](../api/workflow.md). The driver checks every
 convergence requirement and reports the first stop in registration order.
 
