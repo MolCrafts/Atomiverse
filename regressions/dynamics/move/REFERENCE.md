@@ -17,9 +17,7 @@ the pressure tensor from `compute pressure NULL virial` times the volume
 divided by the LAMMPS pressure conversion factor.
 
 Compare `linear` at step 10 and `split` at setup and steps 1, 3, 6 and
-10. Compare `reordered` and `permuted` against the same split records.
-The former starts in reverse tag order and the latter forces neighbor
-rebuilds and spatial sorting across the first periodic crossing. The client
+10. Compare `reordered` against the same split records. The client
 also checks that replacing a moving tag between segments is rejected.
 
 ## Algorithm
@@ -38,6 +36,48 @@ H image from the target before ordinary boundary handling. Each crossing
 is counted once. Full-frame storage costs O(selected atoms) and expected
 work per phase is O(local atoms). The ordinary LJ neighbor traversal
 and its energy and virial are unchanged.
+
+## Wrapping and continuation
+
+The [versioned records](lammps-20250722.jsonl) include the original
+`linear` and `split` output below and two additional runs. Compile
+`client.cpp` as C++ for the CPU replay or as CUDA for both replays.
+Pass `cpu` or `cuda` to select the MD driver. The same borrowed FixMove
+instance handles both phases throughout each run.
+
+* Compare `linear`, `split` and reversed input (`reordered`) by unwrapped
+  position. CPU Verlet leaves wrapping to neighbor rebuilds. CUDA Verlet
+  wraps every drift. For example, at step 3 the pairs (10.005, 0) and
+  (0.005, 1) both mean x = 10.005 in the length-10 box.
+* Compare `permuted` against `rebuild` from `in.linear` with
+  `neigh_modify every 1 delay 0 check no` after setup. Compare `cross`
+  against `in.cross`. At steps 0, 1, 3, 6 and 10 check the wrapped
+  coordinates too and require all twelve integer images to match exactly.
+  CPU sorts each rebuild. The CUDA skin is shorter than one prescribed
+  drift, so tile slots rebuild while physical Frame rows remain stable.
+* In `cross`, tag 1 initially has vy = −800. Its tentative Verlet drift
+  crosses the lower y face, but the prescribed trajectory crosses only
+  the upper x face. Tag 2 crosses the lower y face and retains its
+  initial z image of −1. The setup projection must preserve velocities.
+
+The CUDA implementation starts from the same unwrapped origins. It
+discards the tentative Verlet images and wraps the absolute target with
+the current cell, which gives x + H image = r₀ + v (s − b + 1) dt.
+A device step counter advances the trajectory during graph replay.
+For N rows and M moving atoms, sorting origins once costs O(M log M)
+after an O(N) scan. A row index and sorted origins use O(N + M) space.
+An unchanged row takes one lookup. A changed tag takes O(log M) comparisons.
+Force projection clears the entire fixed-point value independently of
+the interaction energy and virial.
+
+## FP64 replay
+
+All 21 tag-ordered states per driver met the component tolerances above.
+Maximum relative errors against LAMMPS 20250722 were 2.24e-14 or less
+for CPU and 3.38e-14 or less for CUDA. The maximum between drivers was
+below 8.39e-15. Both matched all images at the common wrapping cadence.
+The checks rejected a one-step offset, exchanged moving coordinates,
+missing force projection and an incorrect image counter.
 
 ## Printed oracle
 
