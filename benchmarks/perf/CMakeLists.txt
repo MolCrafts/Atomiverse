@@ -24,6 +24,12 @@ if(ATV_BUILD_PW)
     endif()
 endif()
 
+if(ATV_BUILD_GPW)
+    add_executable(atv_isolated_gpw periodic/isolated_gpw.cpp)
+    target_link_libraries(atv_isolated_gpw PRIVATE atomiverse)
+    set_target_properties(atv_isolated_gpw PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
+endif()
+
 # MPI GAFF (PPPM) timing and finite-difference force check; driven by
 # compare/gaff-liquid and compare/gaff-peo-lammps. Multi-rank by nature.
 if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR

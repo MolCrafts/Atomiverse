@@ -480,6 +480,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the same inputs and original periodic tolerances."
 
 [[capabilities]]
+id = "dft.gpw.isolated"
+chapter = "dft.md"
+label = "GPW Martyna–Tuckerman energy and forces"
+scope = "Isolated Gamma RKS water and H2 with four grids, PBE, DZVP-MOLOPT-GTH and GTH-PBE against CP2K 2026.2."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The standalone benchmarks.periodic.isolated comparison drives GpwDft on CPU. CUDA rejects MT boundaries."
+
+[[capabilities]]
 id = "dft.gpw.periodic"
 chapter = "dft.md"
 label = "GPW periodic energy, full forces and diagonal stress"

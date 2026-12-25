@@ -294,3 +294,15 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths) {
     EXPECT_LT(max_abs_diff_rc(eg.H_ks_beta, ek.H_ks_k_beta[0]), 1e-12);
     EXPECT_LT(max_im(ek.H_ks_k_beta[0]), 1e-14);
 }
+
+TEST(GpwDft, BuildRejectsIsolatedKPointMesh) {
+    const auto h = molrs::Element::H;
+    GpwDft method{{{h, GaussianBasis(h, "DZVP-MOLOPT-GTH"),
+                    GthPotential(h, "GTH-PBE-q1")}},
+                  ATV::cpu::xc::XCType::PBE};
+    auto frame = stress_guard_frame();
+    method.nonperiodic = true;
+    EXPECT_NO_THROW(method.build(frame));
+    method.k_mesh[0] = 2;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+}

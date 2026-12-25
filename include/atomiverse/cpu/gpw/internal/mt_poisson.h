@@ -16,6 +16,7 @@
 /// the implementation; this is not a spherical Coulomb truncation.
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"   // UniformGrid
@@ -24,6 +25,14 @@
 namespace ATV {
 namespace cpu {
 namespace gpw {
+
+namespace internal {
+/// @brief Cached MT influence function for FFT setup, including G = 0.
+/// @param grid Physical grid with orthorhombic lengths in Bohr.
+/// @return Last-axis-fastest R2C half-spectrum [Bohr²], valid on this thread
+/// until another shape or cell is requested, or the thread exits.
+std::span<const double> mt_multiplier(const UniformGrid& grid);
+} // namespace internal
 
 /// @brief Solve the isolated (non-periodic) Poisson equation for the Hartree
 ///        potential via the Martyna–Tuckerman kernel.

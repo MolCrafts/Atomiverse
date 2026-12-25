@@ -101,12 +101,16 @@ struct MtKernelCache {
     }
 };
 
-MtKernelCache& mt_kernel_cache() {
-    thread_local MtKernelCache cache;
-    return cache;
-}
-
 } // namespace
+
+std::span<const double> internal::mt_multiplier(const UniformGrid& grid) {
+    thread_local MtKernelCache cache;
+    const auto& [a, b, c] = grid.n;
+    const auto& [x, y, z] = grid.L;
+    if (!cache.matches(a, b, c, x, y, z))
+        cache.rebuild(a, b, c, x, y, z);
+    return cache.f;
+}
 
 PoissonResult solve_poisson_mt(const UniformGrid& grid,
                                const std::vector<double>& rho_r) {
@@ -114,13 +118,8 @@ PoissonResult solve_poisson_mt(const UniformGrid& grid,
     const int n1 = grid.n[1];
     const int n2 = grid.n[2];
     const long ntot = static_cast<long>(n0) * n1 * n2;
-    const int n2c = n2 / 2 + 1;
-    const long nc = static_cast<long>(n0) * n1 * n2c;
-
-    MtKernelCache& ker = mt_kernel_cache();
-    if (!ker.matches(n0, n1, n2, grid.L[0], grid.L[1], grid.L[2]))
-        ker.rebuild(n0, n1, n2, grid.L[0], grid.L[1], grid.L[2]);
-    const double* fker = ker.f.data();
+    const auto fker = internal::mt_multiplier(grid);
+    const auto nc = static_cast<long>(fker.size());
 
     R2cFft& fft = R2cFft::for_shape(n0, n1, n2);
     double* rbuf = fft.r();
@@ -145,10 +144,6 @@ PoissonResult solve_poisson_mt(const UniformGrid& grid,
     PoissonResult out;
     out.v_r.resize(static_cast<std::size_t>(ntot));
     const double inv_n = 1.0 / static_cast<double>(ntot);
-#pragma omp parallel for schedule(static) if (ntot > 4096)
-    for (long i = 0; i < ntot; ++i)
-        out.v_r[static_cast<std::size_t>(i)] = rbuf[i] * inv_n;
-
     // Hartree energy 0.5 Σ w ρ V — fixed chunk fold (thread-reproducible).
     const double w = grid.weight();
     constexpr long kEChunks = 256;
@@ -157,9 +152,11 @@ PoissonResult solve_poisson_mt(const UniformGrid& grid,
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < range.chunks(); ++c) {
         double s = 0.0;
-        for (long i = range.begin(c); i < range.end(c); ++i)
-            s += rho_r[static_cast<std::size_t>(i)]
-                 * out.v_r[static_cast<std::size_t>(i)];
+        for (long i = range.begin(c); i < range.end(c); ++i) {
+            const auto idx = static_cast<std::size_t>(i);
+            out.v_r[idx] = rbuf[i] * inv_n;
+            s += rho_r[idx] * out.v_r[idx];
+        }
         part[static_cast<std::size_t>(c)] = s;
     }
     double e = 0.0;

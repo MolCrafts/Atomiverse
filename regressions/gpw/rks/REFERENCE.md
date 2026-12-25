@@ -1,7 +1,81 @@
 # gpw/rks
 
-One case; every section below is run by `atv_regressions --case gpw/rks` and keeps its own oracle record.
+## Four-grid isolated GPW through GpwDft
 
+These CP2K 2026.2 records are separate from the historical water pins below.
+Use the installed BASIS_MOLOPT and GTH_POTENTIALS with the inputs under
+`tools/cp2k_oracle/inputs/`. Build `atv_isolated_gpw` with benchmarks, HF,
+PW and GPW enabled. From the repository root run
+
+```bash
+OMP_NUM_THREADS=4 python3 tools/cp2k_oracle/pin_gpw_mt.py \
+  tools/cp2k_oracle/inputs/{gpw-water-pbe-mt,h2o_forces_mt,h2o_forces_mt_diag,h2_forces_mt,h2_forces_mt_shift}.inp > pins.jsonl
+python3 -m benchmarks.periodic.isolated "$BUILD/bin/atv_isolated_gpw" pins.jsonl mt
+```
+
+The participant calls `build(frame)`, then `run(frame)` for ENERGY or
+`forces(frame)` for ENERGY_FORCE. It converts Frame eV and eV/Å to Ha and
+Ha/Bohr using the engine constants. All twins use neutral closed-shell Γ
+PBE, DZVP-MOLOPT-GTH, GTH-PBE-q1/q6 and a 10 Å cube. H₂ starts at 0.90 Å.
+The displaced deck moves the second H by (0, 0.11, −0.07) Å. The physical
+grids have 125, 72, 45 and 24 points per axis at 400 Ry with ratio 3.
+The participant uses diagonalization throughout. The OT twins compare the
+converged observables across minimizers.
+
+| Input stem | REL_CUTOFF (Ry) | EPS_DEFAULT | EPS_SCF | CP2K SCF |
+|---|---:|---:|---:|---|
+| gpw-water-pbe-mt | 40 | 1e-10 | 1e-7 | direct mixing |
+| h2o_forces_mt_diag | 40 | 1e-10 | 1e-8 | Broyden |
+| h2o_forces_mt, h2o_forces_periodic, h2_forces_mt, h2_forces_mt_shift | 60 | 1e-12 | 1e-7 | OT |
+
+CP2K v2026.2 `src/pw/pw_poisson_types.F::pw_green_create` and
+`src/pw/mt_util.F::MTin_create_screen_fn` / `mt0din` sample
+\(s(r)=\mathrm{erf}(\alpha r)/r\) with \(\alpha=7/\min L\),
+\(s(0)=2\alpha/\sqrt{\pi}\) and nearest half-cell displacements.
+On physical modes the cached multiplier is
+\(K_G=\Delta V_{aux}\,\widehat s_G+4\pi(1-e^{-G^2/(4\alpha^2)})/G^2\).
+The complement at zero is \(\pi/\alpha^2\). CP2K samples on 180³ points,
+Atomiverse on 250³ in the same volume. Padding must keep relevant pair
+separations within each half-cell. Setup costs one auxiliary FFT per new
+shape or cell. Each application costs two physical FFTs and a linear walk
+over the Hermitian spectrum. For the combined electronic and core charge,
+\(V=\mathrm{IFFT}(K\widehat\rho)\) and \(E_H=\tfrac12\sum_g w\rho_g V_g\).
+Normalization and this integral share a fixed-order chunk reduction.
+Compare CP2K `src/pw/pw_poisson_methods.F::pw_poisson_solve_v_nodv_*`
+and `src/qs_force.F::qs_forces` for the corresponding potential and forces.
+
+Absolute ceilings are 1e-3 Ha for energy and 1e-3 Ha/Bohr for every force
+component, including zeros. The water net-force norm must be ≤5e-4 Ha/Bohr.
+The 10 Å water image effect fits inside these limits. To distinguish
+boundaries, the pin script also runs `h2o_forces_periodic.inp` alongside
+`h2o_forces_mt.inp`. Both the energy and the full force vector must be closer
+in Euclidean distance to the isolated reference. Running the comparison with
+`periodic` in place of `mt` must fail this check.
+
+CP2K 2026.2 printed `ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]`
+and ordered `FORCES| Atomic forces [hartree/bohr]` rows (xyz in deck order).
+
+```text
+gpw-water-pbe-mt.inp  -17.212337205348042
+h2o_forces_mt.inp  -17.212337150586624
+  1  -6.62272842E-08  -1.03414451E-06  -8.96660013E-02
+  2   5.16349669E-02  -2.88080143E-09   4.49073908E-02
+  3  -5.16349704E-02  -2.33867602E-10   4.49073720E-02
+h2o_forces_periodic.inp  -17.21243865478131
+  1  -1.78447545E-08   1.38022481E-09  -8.98617752E-02
+  2   5.15766048E-02  -4.14528801E-11   4.50050591E-02
+  3  -5.15766091E-02  -1.28781311E-09   4.50050551E-02
+h2o_forces_mt_diag.inp  -17.21233720534804
+  1  -2.56098512E-09   8.58269912E-10  -8.96707884E-02
+  2   5.16350277E-02  -1.09382500E-10   4.49073772E-02
+  3  -5.16350282E-02   1.61372947E-11   4.49073769E-02
+h2_forces_mt.inp  -1.155470692032903
+  1   6.47795128E-02   3.61804867E-14   3.69793750E-14
+  2  -6.47795128E-02  -4.28751612E-14  -3.87896602E-14
+h2_forces_mt_shift.inp  -1.154299823472591
+  1   6.63943954E-02   8.11522065E-03  -5.16422113E-03
+  2  -6.63943716E-02  -8.11438816E-03   5.16451244E-03
+```
 
 ## Reference — GPW analytic forces on isolated water
 

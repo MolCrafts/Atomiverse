@@ -135,3 +135,41 @@ TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere) {
                             + std::erf(distance / (2 * sigma)) / distance;
     EXPECT_NEAR(solve_poisson_mt(g, rho).e_hartree, expected, 1e-5);
 }
+
+TEST(MtPoisson, MtMultiplierCachesPhysicalModesAndTracksCell) {
+    using ATV::cpu::gpw::internal::mt_multiplier;
+    UniformGrid grid{{9, 12, 11}, {10, 14, 12}};
+    const auto modes = mt_multiplier(grid);
+    ASSERT_EQ(modes.size(), 9 * 12 * 6);
+    EXPECT_EQ(modes.data(), mt_multiplier(grid).data());
+    const double dc = modes.front();
+    ASSERT_GT(dc, 0);
+    // Uniform dilation scales the Coulomb integral as length squared.
+    for (auto& length : grid.L)
+        length *= 2;
+    EXPECT_NEAR(mt_multiplier(grid).front(), 4 * dc, 1e-12 * dc);
+    grid.n[2] = 12;
+    EXPECT_EQ(mt_multiplier(grid).size(), 9 * 12 * 7);
+}
+
+TEST(MtPoisson, SolvePoissonMtKeepsConstantDensityAcrossRepeatedSolves) {
+    const UniformGrid grid{{9, 12, 11}, {10, 14, 12}};
+    const double dc = ATV::cpu::gpw::internal::mt_multiplier(grid).front();
+    ASSERT_GT(dc, 0);
+    for (double density : {0.25, -0.5}) {
+        const auto result =
+            solve_poisson_mt(grid, std::vector<double>(grid.npts(), density));
+        for (double value : result.v_r)
+            EXPECT_NEAR(value, density * dc, 1e-12);
+        EXPECT_NEAR(result.e_hartree,
+                    0.5 * grid.weight() * grid.npts() * density * density * dc,
+                    1e-9);
+    }
+}
+
+TEST(MtPoisson, SolvePoissonMtMatchesOffCenterAnisotropicGaussian) {
+    const UniformGrid grid{{65, 72, 80}, {16, 18, 20}, {-1, 2, 3}};
+    const auto rho = gaussian_density(grid, 0.8, {0.75, -1.0, 1.25});
+    EXPECT_NEAR(solve_poisson_mt(grid, rho).e_hartree,
+                analytic_self_energy(0.8), 1e-7);
+}
