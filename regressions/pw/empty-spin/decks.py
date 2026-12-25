@@ -1,8 +1,8 @@
 """Expand the owned triplet deck into isolated QE inputs."""
 
+import sys
 from itertools import product
 from pathlib import Path
-import sys
 
 base = Path(__file__).with_name('empty-spin.in').read_text()
 mesh = 'K_POINTS crystal\n8\n' + '\n'.join(
@@ -24,15 +24,28 @@ for model in ('lsda', 'pbe', 'pbesol', 'revpbe', 'rpbe'):
             ' '.join(fields[:-3] + fields[-1:] + fields[-3:-1]) if len(fields) in (3, 4) else line
             for line in geometry.splitlines() for fields in [line.split()]
         ) + '\n'
-        for kind, width in [('gaussian', .002), ('gaussian', .08), ('fermi-dirac', .02)]:
-            cases[f'{kind}-{width}'] = deck.replace(
-                "occupations='fixed', tot_magnetization=2, nbnd=2,",
-                f"occupations='smearing', smearing='{kind}', degauss={width}, "
-                "starting_magnetization(1)=1.0, nbnd=4,",
-            )
-            cases[f'atom-{kind}-{width}'] = (cases[f'{kind}-{width}'].replace('nat=2', 'nat=1')
-                                             .replace('H 2.8 1.9 1.6\n', ''))
+    widths = (.002, .025, .03, .04) if model == 'lsda' else (.002, .04)
+    fillings = [('mp', width) for width in widths]
+    if model in ('lsda', 'pbe'):
+        fillings.extend([('gaussian', .002), ('gaussian', .08), ('fermi-dirac', .02)])
+    for kind, width in fillings:
+        smeared = deck.replace(
+            "occupations='fixed', tot_magnetization=2, nbnd=2,",
+            f"occupations='smearing', smearing='{kind}', degauss={width}, "
+            "starting_magnetization(1)=1.0, nbnd=4,",
+        )
+        atom = smeared.replace('nat=2', 'nat=1').replace('H 2.8 1.9 1.6\n', '')
+        for geometry, source in [('pair', smeared), ('atom', atom)]:
+            if kind == 'mp':
+                gamma, full = (f'mp-{geometry}-{k}-{width}' for k in ('gamma', 'mesh'))
+            else:
+                gamma = ('atom-' if geometry == 'atom' else '') + f'{kind}-{width}'
+                full = gamma + '-mesh'
+            cases[gamma] = source
+            cases[full] = source.replace('K_POINTS gamma', mesh)
     for label, text in cases.items():
+        if "--stable" in sys.argv[2:]:
+            text = text.replace("4.2 0.0 0.0", "4.21 0.0 0.0")
         if '--explicit' in sys.argv[2:]:
             if label not in ('gamma', 'short', 'rotated'):
                 continue

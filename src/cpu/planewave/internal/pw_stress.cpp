@@ -451,10 +451,11 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method,
 
 } // namespace
 
-bool qualifies_mp_tensor(cpu::xc::XCType functional, int order) {
+bool qualifies_mp_tensor(cpu::xc::XCType functional, int order,
+                         bool empty_seed) {
     return order == 1
            && (functional == cpu::xc::XCType::LSDA
-               || cpu::xc::is_pbe_family(functional));
+               || (!empty_seed && cpu::xc::is_pbe_family(functional)));
 }
 
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,

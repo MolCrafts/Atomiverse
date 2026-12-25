@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -135,7 +135,13 @@ def capture_deck(args, deck):
             and result['stress_tensor_ry_bohr3'] and result['magnetization_e'] is not None):
         raise ValueError(f'{deck}: incomplete QE 7.6 SCF')
     xml, = folder.glob('scratch/*.save/data-file-schema.xml')
-    structure = ET.parse(xml).find('./output/band_structure')
+    output = ET.parse(xml).find('./output')
+    structure = output.find('band_structure')
+    grid = output.find('basis_set/fft_grid')
+    fft = [int(grid.get(f'nr{i}')) for i in (1, 2, 3)]
+    lattice = output.find('atomic_structure')
+    alat = float(lattice.get('alat'))
+    cell = [list(map(float, v.text.split())) for v in lattice.find('cell')]
     populations = [0., 0.]
     states = []
     for state in structure.findall('ks_energies'):
@@ -145,7 +151,11 @@ def capture_deck(args, deck):
             raise ValueError(f'{deck}: incomplete collinear spectrum')
         for spin in range(2):
             populations[spin] += weight * math.fsum(occupations[spin*bands:(spin+1)*bands])
-        states.append(dict(weight=weight, occupations=occupations))
+        # QE XML k vectors are in 2 pi / alat, cell vectors in Bohr.
+        k = list(map(float, state.findtext('k_point').split()))
+        crystal = [math.fsum(x*y for x, y in zip(k, v, strict=True)) / alat for v in cell]
+        states.append({"weight": weight, "occupations": occupations,
+                       "crystal": crystal, "npw": int(state.findtext('npw'))})
     fixed = re.search(r'\btot_magnetization\s*=\s*([-+.\d]+)', text)
     explicit = "occupations='from_input'" in text
     if explicit:
@@ -159,11 +169,11 @@ def capture_deck(args, deck):
             or (not fixed and not explicit and (structure.find('two_fermi_energies') is not None
                                or result['entropy_energy_ry'] is None))):
         raise ValueError(f'{deck}: inconsistent spin constraint {populations}')
-    result.update(case=deck.stem, populations=populations, states=states,
+    result.update(case=deck.stem, populations=populations, states=states, fft=fft,
                   energy_ha=result['energy_ry'] / 2,
                   forces_ha_bohr=[[value / 2 for value in row] for row in result['forces_ry_bohr']],
                   input_sha256=sha(deck), output_sha256=sha(log), xml_sha256=sha(xml),
-                  binary=str(binary), binary_sha256=sha(binary), potentials=potentials)
+                  binary=binary.name, binary_sha256=sha(binary), potentials=potentials)
     record = json.dumps(result, allow_nan=False)
     (folder / 'pin.json').write_text(record + '\n')
     print(record, flush=True)
@@ -205,7 +215,7 @@ def main():
         report = json.loads(original.read_text())
         report["original_capture_reference_sha256"] = sha(original)
         report["parser_sha256"] = sha(__file__)
-        report["reparsed_utc"] = datetime.now(timezone.utc).isoformat()
+        report["reparsed_utc"] = datetime.now(UTC).isoformat()
         for item in report["cases"]:
             log = args.out / item["output"]
             if sha(log) != item["output_sha256"]:
@@ -237,7 +247,7 @@ def main():
     )
     report = {
         "scope": "Actual QE spin-smearing energy/full-stress oracle capture; no native qualification implied",
-        "utc": datetime.now(timezone.utc).isoformat(),
+        "utc": datetime.now(UTC).isoformat(),
         "command": sys.argv,
         "binary": str(binary),
         "binary_sha256": sha(binary),
