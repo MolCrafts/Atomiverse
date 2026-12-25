@@ -22,12 +22,14 @@ static_assert(Encodable<long long> && Decodable<long long>);
 static_assert(!Encodable<int> && !Decodable<int>);
 
 TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
-    for (double x :
-         {0., 0.25 * kForceFixedResolution, -0.25 * kForceFixedResolution,
-          -1.3262031161120555e-5, 1.3262031161120555e-5}) {
+    for (double x : {0., -1e-15, 1e-15, 0.25 * kForceFixedResolution,
+                     -0.25 * kForceFixedResolution, -1.3262031161120555e-5,
+                     1.3262031161120555e-5}) {
         ForceWords word{};
         ASSERT_TRUE(encode_force(x, word));
         EXPECT_EQ(word.coarse, static_cast<long long>(x * kForceFixedScale));
+        if (x != 0.)
+            EXPECT_NEAR(decode_force<double>(word), x, 1e-9 * std::abs(x));
         EXPECT_NEAR(decode_force<double>(word), x,
                     kForceFixedResolution / kResidualScale
                         + std::abs(x) * std::numeric_limits<double>::epsilon());
@@ -94,7 +96,7 @@ TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
 }
 
 TEST(ForceCodec, DecodeForceCancelsIntegerCarryBeforeConversion) {
-    const long long ticks = 1LL << 38;
+    constexpr long long ticks = LLONG_MAX / kResidualScale;
     const ForceWords word{ticks, 1 - ticks * kResidualScale};
     EXPECT_EQ(decode_force<double>(word),
               kForceFixedResolution / kResidualScale);

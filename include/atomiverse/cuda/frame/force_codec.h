@@ -30,7 +30,7 @@ inline constexpr double kForceFixedResolution = 1.0 / kForceFixedScale;
 inline constexpr double kFixedLimit = 9223372036854775808.0;
 
 /// @brief Residual ticks per coarse tick in FP64.
-inline constexpr long long kResidualScale = 1LL << 24;
+inline constexpr long long kResidualScale = 1LL << 38;
 
 namespace force_codec {
 /// @brief Storage representations supported by the force columns.
