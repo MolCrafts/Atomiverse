@@ -29,7 +29,7 @@ label = "Real-time TDHF"
 scope = "Fixed-nuclei closed-shell molecular RHF, length-gauge impulse, frozen or self-consistent Fock, complex AO density and dipole trajectory."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
+cuda = "pending_migration"
 reason = "Public C++ client and PySCF STO-3G pins in regressions/scf/rt-td. Independent benchmark qualification pending."
 
 [[capabilities]]
