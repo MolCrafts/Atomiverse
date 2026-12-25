@@ -40,6 +40,11 @@
 namespace nb = nanobind;
 using namespace ATV;
 
+static void validate_coulomb_weights(double s12, double s13, double s14) {
+    if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
+        throw nb::value_error("Coulomb shell weights must be finite");
+}
+
 void bind_potentials(nb::module_& m) {
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
@@ -657,6 +662,7 @@ void bind_potentials(nb::module_& m) {
                 if (coulomb && !(*coulomb > 0.0))
                     throw nb::value_error(
                         "PairCoulCut: coulomb must be finite and > 0");
+                validate_coulomb_weights(s12, s13, s14);
                 new (p) cpu::task::PairCoulCutParams{cutoff, s12, s13, s14,
                                                      coulomb.value_or(0.0)};
             },
@@ -698,6 +704,7 @@ void bind_potentials(nb::module_& m) {
             "__init__",
             [](cpu::task::CoulLongParams* p, double alpha, double cutoff,
                double s12, double s13, double s14) {
+                validate_coulomb_weights(s12, s13, s14);
                 new (p) cpu::task::CoulLongParams{alpha, cutoff, s12, s13, s14};
             },
             nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.0,

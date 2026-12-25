@@ -100,6 +100,14 @@ def test_table_energy_shift_switch(shift: bool) -> None:
     assert energy == pytest.approx(expected, rel=1e-12)
 
 
+@pytest.mark.parametrize("pair, args", [(CoulCut, (CUTOFF,)), (CoulLong, (0.32, CUTOFF))])
+@pytest.mark.parametrize("shell", ["s12", "s13", "s14"])
+@pytest.mark.parametrize("weight", [math.nan, math.inf, -math.inf])
+def test_coulomb_constant_and_special_weights_reject_nonfinite_shell(pair, args, shell, weight):
+    with pytest.raises(ValueError, match="Coulomb shell weights must be finite"):
+        pair(*args, **{shell: weight})
+
+
 @pytest.mark.parametrize("driver", [MD, Evaluate])
 @pytest.mark.parametrize("device", DEVICES)
 def test_coulomb_constant_and_special_weights(driver, device) -> None:

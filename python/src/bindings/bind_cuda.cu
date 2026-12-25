@@ -202,11 +202,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairCoulCutParams& p) {
             self.require_configurable();
-            cuda::PairCoulCut pair{p.cutoff};
-            pair.set_special_bonds(p.s12, p.s13, p.s14);
-            if (p.coulomb != 0)
-                pair.set_coulomb_constant(p.coulomb);
-            self.driver.set_evaluator(std::move(pair));
+            self.driver.set_evaluator(
+                cpu::task::internal::make_pair_coul_cut<cuda::PairCoulCut>(p));
             self.requires_charge = true;
         },
         nb::arg("evaluator"));
@@ -215,8 +212,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         [](Handle& self, const cpu::task::CoulLongParams& p) {
             self.require_configurable();
             self.driver.set_evaluator(
-                cuda::CoulLong{p.alpha, p.cutoff}.set_special_bonds(
-                    p.s12, p.s13, p.s14));
+                cpu::task::internal::make_coul_long<cuda::CoulLong>(p));
             self.requires_charge = true;
         },
         nb::arg("evaluator"));
