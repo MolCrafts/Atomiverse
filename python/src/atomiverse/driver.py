@@ -122,9 +122,7 @@ class Evaluate:
             raise ValueError("Evaluator and driver must use the same device")
         self._cpp.set_evaluator(method)
         if self.device == "cpu" and self._charge_source is None:
-            if has_domain("potentials") and isinstance(method, _cpp.PairCoulSoft):
-                self._charge_source = "CoulSoft"
-            elif (
+            if (
                 (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
@@ -144,6 +142,13 @@ class Evaluate:
         self._built = True
 
     def run(self, frame: object) -> None:
+        """Evaluate the mounted methods on *frame*.
+
+        A local soft pair belongs to one driver at a time. Change its
+        ``lambda_`` between runs without registering it again. Read
+        ``dU_dlambda()`` after a successful run, before changing the
+        coupling, starting another run or releasing the driver.
+        """
         if not self._built:
             self.build()
         if self._charge_source and "charge" not in frame["atoms"]:

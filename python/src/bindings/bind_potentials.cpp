@@ -46,6 +46,25 @@ static void validate_coulomb_weights(double s12, double s13, double s14) {
         throw nb::value_error("Coulomb shell weights must be finite");
 }
 
+namespace ATV::python {
+
+SoftRun::SoftRun(SoftTerms& terms) : terms(terms) {
+    if (terms.running)
+        throw std::runtime_error("soft pair is already running");
+    terms.running = true;
+    for (auto& term : terms.attachments)
+        term->state = SoftAttachment::State::busy;
+}
+
+SoftRun::~SoftRun() {
+    terms.running = false;
+    for (auto& term : terms.attachments)
+        term->state = success ? SoftAttachment::State::ready
+                              : SoftAttachment::State::stale;
+}
+
+} // namespace ATV::python
+
 void bind_potentials(nb::module_& m) {
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
@@ -364,19 +383,35 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's own LJ cutoff (default "
             "off); returns self.");
 
-    nb::class_<python::LJSoftParams>(
-        m, "PairLJSoft",
-        "Beutler soft-core LJ in run units. Coupling lambda_ is dimensionless.")
-        .def(nb::init<double, double, double, double, double, double>(),
-             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
-             nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
-             nb::arg("lambda_") = 1.);
-    nb::class_<python::CoulSoftParams>(
-        m, "PairCoulSoft",
-        "Beutler soft-core Coulomb in run units. Requires per-atom charges.")
-        .def(nb::init<double, double, double, double, double>(),
-             nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
-             nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto soft_properties = [](auto& cls) {
+        using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def_prop_rw(
+               "lambda_", [](const Params& p) { return p.coupling; },
+               [](Params& p, double value) { p.set_lambda(value); },
+               "Dimensionless coupling in [0, 1]. Change between runs.")
+            .def(
+                "dU_dlambda", [](const Params& p) { return p.derivative(); },
+                "Extensive derivative in run energy units after a successful "
+                "run at this coupling.");
+    };
+    auto lj_soft =
+        nb::class_<python::LJSoftParams>(m, "PairLJSoft",
+                                         "Beutler soft-core LJ in run units. "
+                                         "Coupling lambda_ is dimensionless.")
+            .def(nb::init<double, double, double, double, double, double>(),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+                 nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
+                 nb::arg("lambda_") = 1.);
+    soft_properties(lj_soft);
+    auto coul_soft =
+        nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
+                                           "Beutler soft-core Coulomb in run "
+                                           "units. Requires per-atom charges.")
+            .def(nb::init<double, double, double, double, double>(),
+                 nb::arg("cutoff"), nb::arg("sigma_c"), nb::arg("alpha") = 0.5,
+                 nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+
+    soft_properties(coul_soft);
 
     nb::class_<cpu::task::PairMorseParams>(
         m, "PairMorse",

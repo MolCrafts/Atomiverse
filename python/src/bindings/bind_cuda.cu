@@ -104,6 +104,9 @@ void require_local_cuda() {
             "CUDA Python drivers do not support MPI launcher tasks");
 }
 struct CudaEvaluateHandle {
+#ifdef ATV_HAS_MD
+    python::SoftTerms soft_terms;
+#endif
     cuda::Evaluate driver;
     bool requires_charge = false;
     bool ran = false;
@@ -113,6 +116,9 @@ struct CudaEvaluateHandle {
                                      "new driver to change its plan");
     }
     void run(nb::object obj) {
+#ifdef ATV_HAS_MD
+        python::SoftRun soft_run(soft_terms);
+#endif
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
@@ -124,6 +130,9 @@ struct CudaEvaluateHandle {
             driver.run(work);
         }
         cpu::to_molpy(work, *frame);
+#ifdef ATV_HAS_MD
+        soft_run.success = true;
+#endif
         ran = true;
     }
 };
@@ -154,15 +163,18 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
     auto install = [](Handle& self, auto potential) {
         self.require_configurable();
         self.driver.set_evaluator(std::move(potential));
-        if constexpr (std::is_same_v<decltype(potential), cuda::PairCoulSoft>)
-            self.requires_charge = true;
     };
     python::bind_torsions<cuda::DihedralCharmm, cuda::DihedralFourier,
                           cuda::ImproperCvff, cuda::ImproperHarmonic>(cls,
                                                                       install);
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
                               cuda::PairMorse>(cls, install);
-    python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(cls, install);
+    python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(
+        cls, [](Handle& self, auto& pair, bool coulomb) {
+            self.require_configurable();
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge |= coulomb;
+        });
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
@@ -362,6 +374,7 @@ struct CudaMdHandle {
     std::vector<std::unique_ptr<cuda::MrecRecorder>> mrec;
 #endif
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
+    python::SoftTerms soft_terms;
     cuda::md::MD driver;
     bool requires_charge = false;
     bool ran = false;
@@ -371,6 +384,7 @@ struct CudaMdHandle {
                                      "driver to change its plan");
     }
     void run(nb::object obj, BigInt steps) {
+        python::SoftRun soft_run(soft_terms);
         require_local_cuda();
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
@@ -449,6 +463,7 @@ struct CudaMdHandle {
             written_back.capture(
                 cpu::from_molpy_for_run(*frame, driver.units().name()),
                 cpu::FrameInputSnapshot::state_input);
+        soft_run.success = true;
         ran = true;
     }
 };
