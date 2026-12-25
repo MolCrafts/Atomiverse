@@ -3,6 +3,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/scf/adc.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -72,7 +76,7 @@ const Pin both{-112.35399036952246,
                 880.5632534727014,  880.5639248784044,  1113.2276078157258,
                 1122.196353144705,  1125.38830324127,   1130.5914161994165}};
 
-bool compare(const RHF& hf, const IPADC2Result& result, const Pin& pin) {
+bool compare(const auto& hf, const IPADC2Result& result, const Pin& pin) {
     if (!hf.converged() || !std::isfinite(hf.energy())
         || !std::isfinite(result.e_corr_mp2_ha)
         || std::abs(hf.energy() - pin.rhf) > 1e-6
@@ -142,6 +146,33 @@ int main(int argc, char** argv) {
                     hf, adc.cvs_ip_adc2(2, 2),
                     Pin{both.rhf, both.mp2, {both.roots[0], both.roots[1]}})))
             return 1;
+#ifdef ATV_HAS_CUDA
+        ATV::cuda::scf::RHF gpu{BasisSet::STO3G, 0, 1e-12, 200};
+        ATV::cuda::scf::ADC device{gpu};
+        auto paired = [&](int c, int count, const Pin& pin) {
+            auto ref = c ? adc.cvs_ip_adc2(c, count) : adc.ip_adc2(count);
+            auto got = c ? device.cvs_ip_adc2(frame, c, count)
+                         : device.ip_adc2(frame, count);
+            if (!compare(gpu, got, pin) || !gpu.last_scf_on_device()
+                || std::abs(gpu.energy() - hf.energy())
+                       > 1e-9 * std::abs(hf.energy())
+                || std::abs(got.e_corr_mp2_ha - ref.e_corr_mp2_ha)
+                       > 1e-9 * std::abs(ref.e_corr_mp2_ha))
+                throw std::runtime_error("CUDA reference or MP2 mismatch");
+            for (int j = 0; j < count; ++j)
+                if (std::abs(got.energy_ev[j] - ref.energy_ev[j])
+                    > 1e-9 * std::abs(ref.energy_ev[j]))
+                    throw std::runtime_error("CUDA ionization mismatch");
+        };
+        paired(0, 5, all);
+        paired(1, 1, core);
+        paired(occ, 5, all);
+        if (formal) {
+            paired(2, 114, both);
+            paired(2, 2,
+                   Pin{both.rhf, both.mp2, {both.roots[0], both.roots[1]}});
+        }
+#endif
         invalid([&] { adc.ip_adc2(occ + 1); });
         invalid([&] { adc.cvs_ip_adc2(occ + 1); });
         invalid([&] { adc.cvs_ip_adc2(1, 0); });

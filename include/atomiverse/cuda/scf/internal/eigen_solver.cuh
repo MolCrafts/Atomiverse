@@ -48,6 +48,10 @@ class EigenSolver {
     /// @param ws SCF electronic-structure workspace.
     void step(const SolverContext& ctx, SCFWorkspace& ws);
 
+    /// Enqueue on the build stream. The caller owns two device status words.
+    void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status);
+    static constexpr int jacobi_limit = 215;
+
     /// @brief Free cuSOLVER handle and workspace.
     /// @param ctx Destroy context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.

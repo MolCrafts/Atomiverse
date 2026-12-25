@@ -26,7 +26,7 @@ namespace internal {
 namespace {
 constexpr int kThreads = 256;
 constexpr int kLibraryLimit = 64;
-constexpr int kDenseLimit = 215;
+constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 constexpr int kMaxSweeps = 100;
 // Stored off-diagonal entries can be annihilated below this relative norm;
@@ -344,6 +344,17 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
 void EigenSolver::step(const SolverContext& ctx, SCFWorkspace& ws) {
     if (ws.converged)
         return;
+    launch(ctx, ws, d_info_);
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (h_info_[0] != 0 || h_info_[1] != 0)
+        throw std::runtime_error(
+            "CUDA SCF eigensolver failed, info=" + std::to_string(h_info_[0])
+            + ", input_status=" + std::to_string(h_info_[1]));
+}
+
+void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
+                         int* status) {
     if (!d_info_ || ws.n != n_ || !ws.H || !ws.C || !ws.eig)
         throw std::logic_error(
             "CUDA SCF eigensolver: missing or changed workspace");
@@ -352,7 +363,7 @@ void EigenSolver::step(const SolverContext& ctx, SCFWorkspace& ws) {
         auto handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
         check_solver(cusolverDnSetStream(handle, stream),
                      "cusolverDnSetStream");
-        pack_lower_kernel<<<1, kThreads, 0, stream>>>(ws.H, ws.C, n_, d_info_);
+        pack_lower_kernel<<<1, kThreads, 0, stream>>>(ws.H, ws.C, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (n_ <= kLibraryLimit) {
             auto params = static_cast<syevjInfo_t>(jacobi_params_);
@@ -360,30 +371,25 @@ void EigenSolver::step(const SolverContext& ctx, SCFWorkspace& ws) {
                              handle, CUSOLVER_EIG_MODE_VECTOR,
                              CUBLAS_FILL_MODE_LOWER, n_, ws.C, n_, ws.eig,
                              static_cast<double*>(d_work_),
-                             library_work_elements_, d_info_, params, 1),
+                             library_work_elements_, status, params, 1),
                          "cusolverDnDsyevjBatched");
         } else {
             check_solver(cusolverDnDsyevd(handle, CUSOLVER_EIG_MODE_VECTOR,
                                           CUBLAS_FILL_MODE_LOWER, n_, ws.C, n_,
                                           ws.eig, static_cast<double*>(d_work_),
-                                          library_work_elements_, d_info_),
+                                          library_work_elements_, status),
                          "cusolverDnDsyevd");
         }
     } else if (shared_matrix_bytes_ != 0) {
         cyclic_jacobi_kernel<true>
-            <<<1, kThreads, shared_matrix_bytes_, stream>>>(
-                ws.H, nullptr, ws.C, ws.eig, n_, d_info_);
+            <<<1, kThreads, shared_matrix_bytes_, stream>>>(ws.H, nullptr, ws.C,
+                                                            ws.eig, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
     } else {
         cyclic_jacobi_kernel<false><<<1, kThreads, 0, stream>>>(
-            ws.H, static_cast<double*>(d_work_), ws.C, ws.eig, n_, d_info_);
+            ws.H, static_cast<double*>(d_work_), ws.C, ws.eig, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (h_info_[0] != 0 || h_info_[1] != 0)
-        throw std::runtime_error(
-            "CUDA SCF eigensolver failed, info=" + std::to_string(h_info_[0])
-            + ", input_status=" + std::to_string(h_info_[1]));
 }
 
 void EigenSolver::destroy(const SolverContext&, SCFWorkspace&) {

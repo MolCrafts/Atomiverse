@@ -462,6 +462,34 @@ These are the columns of the projected PySCF action. After zeroing d²
 entries, filling the blocks costs O(cd). The nonsymmetric dense solve
 costs O(d³) time and O(d²) storage.
 
+### Device algorithm and comparison
+
+Compile the same client as CUDA C++20 and link to `atomiverse` to exercise
+`cuda::scf::ADC{gpu}.ip_adc2(frame, count)` and
+`cvs_ip_adc2(frame, core, count)`. Each call solves the borrowed RHF on
+the read-only Frame. Compare RHF and MP2 energies and each sorted root
+to CPU at 1e-9 relative in FP64, in addition to the absolute gates above.
+
+Write S = (I+P)/2 + √3 (I−P)/2. Since P² = I, S² = 2I−P.
+D commutes with S because exchanging the holes preserves their energy
+sum. Similarity by diag(I,S) therefore gives the symmetric blocks
+−M, −(SB)ᵀ, −SB and −D with the same eigenvalues, including multiplicities.
+For gᵢ = (ia|jb) stored by (a,j,b), form Xᵢ = [2gᵢ − (ib|ja)] /
+(εᵢ + εⱼ − εₐ − εᵦ). The MP2 energy is the sum of Xᵢ·gᵢ over all i.
+The correction to M is the symmetric part of Xᵀg on the selected columns,
+by interchanging a and b in the exchange terms of `get_imds`.
+
+The occupied-slice transformation costs O(o n⁴) for n AO functions.
+The stored MO blocks cost O(o²v(v+c)). A panel of width m uses
+O(dm + m²) scratch in addition to O(dc) operator storage. Applying the
+operator costs O(dcm), projection O(dm²) and each Jacobi sweep O(m³).
+Use the identity panel through d = 215. Larger operators use a 64-column
+restarted Davidson space, up to 16 requested roots and 48 steps.
+Start from low diagonal coordinates including two-hole configurations.
+Precondition by the diagonal and reorthogonalize twice. Retain the lowest
+Ritz vectors at restart. Stop expanding a root at residual norm below
+1e-10 Ha. All requested roots must meet this bound.
+
 ### PySCF 2.15.1 output
 
 All six records returned `converged=true` and `adc_converged=true`.

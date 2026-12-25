@@ -9,6 +9,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::ADC
 
+::: ATV::cuda::scf::ADC
+
 ::: ATV::cpu::scf::IPADC2Result
 
 ::: ATV::cpu::scf::UHF
