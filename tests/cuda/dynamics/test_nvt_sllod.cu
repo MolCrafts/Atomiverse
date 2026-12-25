@@ -256,6 +256,10 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     constexpr int last = 1026; // Multiple of kN beyond 1024 threads.
     auto reference = sheared_input(cell, last + 1);
     auto device = sheared_input(cell, last + 1);
+    // The partial block carries two prior y crossings. For B → B − A,
+    // those images add two x periods before the common remap.
+    reference.span(kAtom_image)(last, 1) = 2;
+    device.span(kAtom_image)(last, 1) = 2;
     for (int i : {0, last})
         reference.span(kAtom_y)[i] = device.span(kAtom_y)[i] = 8.82;
     const auto want = cpu_run(reference, md::kFlowXY, .01, 2, 1);
@@ -269,8 +273,11 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     EXPECT_NEAR(got.eta[0], want.eta[0], rel * std::abs(want.eta[0]));
     EXPECT_NEAR(got.eta_dot[0], want.eta_dot[0],
                 rel * std::abs(want.eta_dot[0]));
+    EXPECT_EQ(device.span(kAtom_image)(0, 1), 1);
+    EXPECT_EQ(device.span(kAtom_image)(last, 1), 3);
+    EXPECT_EQ(device.span(kAtom_image)(last, 0),
+              device.span(kAtom_image)(0, 0) + 2);
     for (int i : {0, last}) {
-        EXPECT_EQ(device.span(kAtom_image)(i, 1), 1);
         EXPECT_GT(device.span(kAtom_vx)[i], .08);
     }
     expect_same_state(device, reference, kTol);
