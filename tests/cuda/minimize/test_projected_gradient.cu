@@ -15,6 +15,9 @@ constexpr double tolerance = fp64 ? 1e-12 : 5e-6;
 TEST(ProjectedGradient, ConstructorRejectsInvalidTargets) {
     EXPECT_THROW((gpu::minimizer::ProjectedGradient({{1, -2}}, 1)),
                  std::invalid_argument);
+}
+
+TEST(DistanceConverged, ConstructorRejectsZeroThreshold) {
     EXPECT_THROW((gpu::minimizer::DistanceConverged(0)), std::invalid_argument);
 }
 
@@ -76,6 +79,49 @@ TEST(ProjectedGradient, LaunchMatchesCpuTangentOnDimerChainAndSparseTree) {
                 for (int d = 0; d < 3; ++d)
                     compare(f.span(key)(i, d), device.span(key)(i, d));
         }
+    }
+}
+
+TEST(ProjectedGradient, LaunchRestoresPhysicalStateAfterRejectedTrial) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(32);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_x)[i] = 4 + 2 * i;
+        f.span(kAtom_image)(i, 0) = i + 1;
+        f.span(minimizer::kAtomFixed)[i] = i == 2;
+    }
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 3);
+    f.add_bond(1, 2, 1);
+    f.add_bond(2, 3, 0);
+    f.build_special_list();
+    gpu::minimizer::Minimize driver;
+    driver.set_units("metal");
+    // A scale of 6 translates both mobile atoms by 6. The tether
+    // stretches from 2 to 4, so the sole trial must be rejected.
+    driver.set_optimizer(
+        gpu::minimizer::ProjectedGradient({{1, 2}}, 6, 8, tolerance, 32, 1));
+    driver.set_evaluator(gpu::BondHarmonic{{0.5, 0}, {0, 0}});
+    driver.add_criterion(gpu::minimizer::DistanceConverged(1e-6, tolerance));
+    driver.build();
+    EXPECT_EQ(driver.run(f, 3), 1);
+    EXPECT_FALSE(driver.converged());
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 2);
+    EXPECT_NEAR(f.meta.get(kStress)[0], -6, 1e-6);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ(f.span(kAtom_x)[i], 4 + 2 * i);
+        EXPECT_EQ(f.span(kAtom_image)(i, 0), i + 1);
+        EXPECT_NEAR(f.span(kAtom_fx)[i], i == 0 ? 0 : i == 1 ? 2 : -2, 1e-6);
+        EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0),
+                    i == 0   ? 1
+                    : i == 1 ? -1
+                             : 0,
+                    1e-6);
     }
 }
 } // namespace

@@ -84,3 +84,25 @@ at most one fixed vertex have independent rows by leaf elimination.
 Each diagonally preconditioned CG iteration applies $J^T$, $W$ and $J$
 in linear time and space. The stopping threshold on the preconditioned
 residual norm is 1e-14 relative, with a budget of $4m$ iterations.
+
+## CUDA replay
+
+Compile the same client as CUDA C++20 to select the CUDA driver. The FP64
+bounds above apply unchanged. The separate mixed and single unit comparisons
+use a fractional length tolerance of 5e-6 and absolute differences up to
+2e-4 for the 32-atom chain and shorter graphs in the same units.
+
+The component graph uses the same host tag resolution as the CPU method.
+A thread handles each independent dimer. A block follows one coupled
+component through Newton corrections. For small graphs the lanes factor
+one row each in shared memory. For larger trees they alternate edge and
+vertex passes over signed incidence lists. Each vertex gathers its incident
+terms of $WJ^T p$ before each edge computes its row of $JWJ^T p$. The work
+bounds above are unchanged and workspace is linear outside the bounded
+local factors. Block reductions combine the slope, maxima and virial.
+
+The search schedules a bounded number of force calls. A failed projection
+exposes the last feasible origin to the evaluator and cannot be accepted.
+After acceptance remaining calls see the accepted geometry. The terminal
+mask preserves the physical force words and corrected stress through
+the remaining budget. Only setup and terminal retrieval read device state.

@@ -62,6 +62,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::DistanceConverged
 
+::: ATV::cuda::minimizer::ProjectedGradient
+
+::: ATV::cuda::minimizer::DistanceConverged
+
 ::: ATV::minimizer::kDistanceReaction
 
 ::: ATV::minimizer::kProjectedGradient
@@ -87,6 +91,12 @@ between two fixed atoms must already have its target length.
 Even a zero-step run projects the starting geometry and evaluates forces.
 The criterion checks maximum relative length error and maximum projected
 atomic force together.
+
+For CUDA use the same constructors in `ATV::cuda::minimizer` with
+`DistanceConverged` as the sole criterion. Choose a distance tolerance
+attainable at the coordinate precision. The device freezes the first
+terminal state while the driver enqueues the remaining budget. The returned
+count includes only iterations through that state.
 
 Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
 `kProjectedGradient` as three-component columns in force units. The

@@ -291,13 +291,13 @@ __global__ void place(Workspace w, Frame::Atoms a, bool rollback) {
     store_position(a.y, a.y_corr, i, x[1]);
     store_position(a.z, a.z_corr, i, x[2]);
 }
+constexpr double noise = 32 * std::numeric_limits<force_t>::epsilon();
 __global__ void judge(Workspace w, SystemScalars* scalars, ForceFault* fault,
                       bool last) {
     auto& s = *w.search;
     if (s.done || s.accepted)
         return;
     double base = s.saved.energy;
-    constexpr double noise = 32 * std::numeric_limits<force_t>::epsilon();
     s.accepted = !s.invalid && !state_frozen(fault) && isfinite(scalars->energy)
                  && scalars->energy
                         <= base + noise * fabs(base) - 1e-4 * s.alpha * s.slope;
