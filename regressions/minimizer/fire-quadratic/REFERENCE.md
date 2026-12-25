@@ -89,6 +89,9 @@ every requirement satisfied and no stop. The first stop overrides a success.
 A terminal vote disables subsequent moves in the batch of up to 32, including
 force initialization, neighbor updates and trial evaluation. Invalid capture
 tickets retire without recording. Only the completed prefix enters the trace.
+A stream callback publishes the completed prefix from a single pinned slot.
+The producer waits for that slot before admitting more work. The callback
+extends retained traces off the launch path and propagates delivery errors.
 The driver checks the count between batches, so the device storage for votes
 and records is O(number of criteria + batch size) even for a wide budget.
 
