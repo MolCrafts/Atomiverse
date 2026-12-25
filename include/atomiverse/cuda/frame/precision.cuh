@@ -100,15 +100,16 @@ __device__ __forceinline__ bool state_frozen(const ForceFault* fault) {
 __device__ __forceinline__ void check_fixed_sum(long long old, long long added,
                                                 ForceFault* fault, int i) {
     long long sum;
-    if (!force_codec::sum_word(old, added, sum))
+    if (!force_codec::sum_word(old, added, sum)
+        || (std::is_same_v<fixed_t, long long> && sum == LLONG_MIN))
         raise_force_fault(fault, ForceFault::kAccumulation, i);
 }
 
 /// @brief Deposit the residual first and defer only the coarse overflow check.
 /// This keeps the twelve pending torsion adds at two registers per saved limb.
 /// The returned values of independent atomics are not a coherent pair. Near
-/// either limit, re-read the residual after the coarse add. The last coarse
-/// writer then includes every published residual in the range check.
+/// either limit, acquire the release sequence of coarse RMWs before reading
+/// the residual. The last coarse writer thus sees every residual deposit.
 template <class Word>
 __device__ __forceinline__ long long
 deposit_fixed(Word* force, int i, Word encoded, ForceFault* fault,
@@ -120,12 +121,14 @@ deposit_fixed(Word* force, int i, Word encoded, ForceFault* fault,
         check_fixed_sum(static_cast<long long>(previous), encoded.residual,
                         fault, i);
         added = encoded.coarse;
+        __threadfence(); // Publish the residual before the coarse RMW.
         const U old =
             atomicAdd(reinterpret_cast<U*>(&force[i].coarse), U(added));
         const auto coarse = static_cast<long long>(old + U(added));
         constexpr long long max_carry = (LLONG_MAX / kResidualScale + 1);
         if (coarse <= LLONG_MIN + max_carry
             || coarse >= LLONG_MAX - max_carry) {
+            __threadfence(); // Acquire only on the near-limit path.
             const auto current =
                 static_cast<long long>(atomicAdd(residual, 0ULL));
             if (!force_codec::in_force_range({coarse, current}))

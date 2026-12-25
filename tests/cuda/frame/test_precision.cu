@@ -253,3 +253,38 @@ TEST(Precision, ForcesConsumableRefusesResidualOverflow) {
     cuda::destroy(d);
 }
 #endif
+
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+namespace {
+__global__ void carry_k(cuda::fixed_t* force, cuda::ForceFault* fault, int sign,
+                        bool owned) {
+    const double tick = sign * cuda::kForceFixedResolution / 1024;
+    if (owned) {
+        for (int i = 0; i < 1024; ++i)
+            cuda::add_force_owned(force, 0, tick, fault);
+    } else {
+        cuda::DeferredForceAdds<1> adds;
+        adds.add(0, force, 0, tick, fault);
+        adds.check(fault);
+    }
+}
+} // namespace
+
+TEST(Precision, AddForceDetectsResidualOnlyCarryAtBothLimits) {
+    for (int sign : {-1, 1}) {
+        for (bool owned : {false, true}) {
+            auto host = make_frame(1, 10.);
+            cuda::Frame d = cpu::to_cuda(host);
+            const cuda::fixed_t initial{sign * LLONG_MAX, 0};
+            ASSERT_EQ(cudaMemcpy(d.atoms.fx, &initial, sizeof(initial),
+                                 cudaMemcpyHostToDevice),
+                      cudaSuccess);
+            carry_k<<<owned ? 1 : 8, owned ? 1 : 128>>>(
+                d.atoms.fx, d.force_fault, sign, owned);
+            ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+            EXPECT_EQ(read_fault(d).kinds, cuda::ForceFault::kAccumulation);
+            cuda::destroy(d);
+        }
+    }
+}
+#endif

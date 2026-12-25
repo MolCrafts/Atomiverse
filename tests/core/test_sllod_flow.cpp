@@ -481,3 +481,27 @@ TEST(SllodFlow, SllodImageFlipKeepsUnwrappedPositions) {
     }
     EXPECT_GT(moved, 0);
 }
+
+TEST(SllodFlow, SllodVelocityHalfUsesUnscaledPeculiarVelocity) {
+    // A nonzero yz tilt makes Gxz nonzero even for pure xy deformation.
+    const double h[6] = {10, 8, 6, 1.5, 0, 0};
+    const auto flow = make_flow(h, .25, .5, kFlowXY);
+    double vx = 1., vy = 2., vz = -4.;
+    ATV::md::sllod_velocity_half(flow, .75, 2., 3., 4., vx, vy, vz);
+    // b_x = (3 - 4/4)/4, (Gc)_x = (2 + 4/4)/4.
+    EXPECT_DOUBLE_EQ(vx, .5 + .75 * .5 - .25 * .75);
+    EXPECT_DOUBLE_EQ(vy, 1.5);
+    EXPECT_DOUBLE_EQ(vz, -3.);
+}
+
+TEST(SllodFlow, SllodAdvanceBoxDefersFlipAtExactHalfLength) {
+    for (double sign : {-1., 1.}) {
+        const double h[6] = {10, 8, 6, 0, 0, sign * 4.875};
+        auto flow = make_flow(h, sign, 1. / 64, kFlowXY);
+        sllod_advance_box(flow, 1);
+        EXPECT_DOUBLE_EQ(flow.h[kFlowXY], sign * 5);
+        EXPECT_FALSE(sllod_flip_pending(flow));
+        sllod_advance_box(flow, 2);
+        EXPECT_EQ(flow.flip[0], -sign);
+    }
+}

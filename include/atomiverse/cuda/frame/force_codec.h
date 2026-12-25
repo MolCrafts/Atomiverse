@@ -98,7 +98,7 @@ ATV_FORCE_HD bool sum_fixed(ForceWords a, ForceWords b, ForceWords& result) {
 }
 
 ATV_FORCE_HD bool sum_fixed(long long a, long long b, long long& result) {
-    return sum_word(a, b, result);
+    return sum_word(a, b, result) && result != LLONG_MIN;
 }
 } // namespace force_codec
 } // namespace ATV::cuda
