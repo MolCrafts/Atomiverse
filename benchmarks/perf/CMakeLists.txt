@@ -69,7 +69,7 @@ function(atv_perf_cases)
 endfunction()
 
 # md
-atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp
+atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/nacl_ewald.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)

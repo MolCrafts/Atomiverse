@@ -105,10 +105,11 @@ class QEq : public cpu::Component {
     };
     std::vector<TypeParam> params_;
 
-    std::vector<double> chi_i_; ///< Per-atom χ [energy/charge].
-    std::vector<double> eta_i_; ///< Per-atom η [energy/charge²].
-    std::vector<double> H_;     ///< Row-major (η δ + k/r) [energy/charge²].
-    std::vector<double> q_;     ///< Solved charges [charge].
+    std::vector<double> chi_i_;  ///< Per-atom χ [energy/charge].
+    std::vector<double> eta_i_;  ///< Per-atom η [energy/charge²].
+    std::vector<double> factor_; ///< Lower triangle of H, overwritten by L.
+    std::vector<double> s_, t_;  ///< Two right-hand sides, then solutions.
+    std::vector<double> q_;      ///< Solved charges [charge].
     double energy_ = 0.0;
     double coulomb_ = 1.0;
 
