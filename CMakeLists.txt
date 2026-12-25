@@ -443,6 +443,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
+        src/cpu/dynamics/fix_wall_lj.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/fix_rattle.cpp
@@ -643,6 +644,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_addforce.cu
             src/cuda/dynamics/fix_move.cu
             src/cuda/dynamics/fix_wall_lj1043.cu
+            src/cuda/dynamics/fix_wall_lj.cu
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu

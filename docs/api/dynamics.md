@@ -83,9 +83,21 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cuda::Ewald2D
 
+::: ATV::cpu::md::FixWallLJ
+
+::: ATV::cpu::md::FixWallLJ93
+
+::: ATV::cpu::md::FixWallLJ126
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
+
+::: ATV::cuda::md::FixWallLJ
+
+::: ATV::cuda::md::FixWallLJ93
+
+::: ATV::cuda::md::FixWallLJ126
 
 ::: ATV::cpu::minimizer::Minimize
 
