@@ -938,6 +938,9 @@ atv_unit_test(cuda/semiempirical/internal/test_nddo_forces.cu REQUIRES SEMIEMPIR
 atv_unit_test(cuda/semiempirical/internal/test_nddo_hcore.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_two_electron.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_workspace.cu REQUIRES SEMIEMPIRICAL)
+if(ATV_BUILD_CUDA)
+    atv_unit_test(cuda/semiempirical/test_am1_bcc_charges.cu REQUIRES SEMIEMPIRICAL)
+endif()
 
 # ── cuda/units ────────────────────────────────────────────────────────
 atv_unit_test(cuda/units/test_electronic_frame.cu)

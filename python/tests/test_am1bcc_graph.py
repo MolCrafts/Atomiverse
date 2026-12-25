@@ -9,6 +9,7 @@ import molpy as mp
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -205,3 +206,37 @@ def test_invalid_electronic_input_preserves_graph(correction, species, charge, m
     with pytest.raises(RuntimeError, match=message):
         model.assign(molecule)
     assert _snapshot(molecule) == before
+
+
+needs_cuda_bcc = pytest.mark.skipif(
+    not hasattr(_cpp, "_CudaAM1BCCCharges"), reason="requires the CUDA semiempirical binding"
+)
+
+
+@needs_cuda_bcc
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+@pytest.mark.parametrize(("species", "charge"), [(6, 0), (7, 1)])
+def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, correction):
+    mol = _tetrahedron(species, charge)
+    before = _snapshot(mol)
+    method = atv.AM1(charge=charge, density_tol=1e-10)
+    cpu = atv.AM1BCCCharges(method, correction)
+    gpu = atv.AM1BCCCharges(method, correction, device="cuda")
+    np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
+    raw = gpu.last_am1_result()
+    assert raw.converged and "CUDA" in raw.reference
+    np.testing.assert_allclose(
+        raw.mulliken_charges, cpu.last_am1_result().mulliken_charges, atol=0, rtol=1e-9
+    )
+    assert _snapshot(mol) == before
+
+
+@needs_cuda_bcc
+def test_cuda_budget_exhaustion_does_not_publish_charges():
+    mol = _tetrahedron(6)
+    before = _snapshot(mol)
+    model = atv.AM1BCCCharges(atv.AM1(max_iter=1, device="cuda"))
+    with pytest.raises(RuntimeError, match="did not converge"):
+        model.assign(mol)
+    assert not model.last_am1_result().converged
+    assert _snapshot(mol) == before

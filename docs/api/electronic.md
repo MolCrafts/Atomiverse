@@ -53,6 +53,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::semiempirical::AM1
 
+::: ATV::cpu::semiempirical::AM1BCCCharges
+
+::: ATV::cuda::semiempirical::AM1BCCCharges
+
 ::: ATV::cpu::semiempirical::RM1
 
 ::: ATV::cpu::semiempirical::DFTB2

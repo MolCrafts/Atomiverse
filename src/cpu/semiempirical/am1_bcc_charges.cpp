@@ -11,12 +11,8 @@ namespace ATV::cpu::semiempirical {
 
 AM1BCCCharges::AM1BCCCharges(AM1 method, std::string_view correction)
     : am1_(std::move(method)), correction_(correction) {
-    if (am1_.multiplicity != 1)
-        throw std::invalid_argument(
-            "AM1BCCCharges requires singlet multiplicity");
-    if (correction_ != "bcc" && correction_ != "abcg2")
-        throw std::invalid_argument("unknown BCC correction '" + correction_
-                                    + "'; expected bcc or abcg2");
+    ATV::semiempirical::internal::validate_am1_bcc(am1_.multiplicity,
+                                                   correction_);
 }
 
 std::vector<double> AM1BCCCharges::assign(molrs::FrameRef& molecule) {
