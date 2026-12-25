@@ -16,8 +16,7 @@ Tutorial: [MD](../tutorial/ch10-classical-md.md) · [ensembles](../tutorial/ch11
 
 `ATV_CUDA_PREC_MODE` selects the mode; `mixed` follows OpenMM's mixed
 precision. A force outside the fixed-point range (|F| ≥ 2.2·10⁶ eV/Å, or
-NaN) stops integration. The error identifies the atom tag and includes
-the step when an integrator encounters the fault.
+NaN) stops integration and is reported with atom tag and step.
 
 The full single-GPU CUDA unit gate passes in `double`, `mixed` and
 `single` on NVIDIA GH200 and A100; tests that need multiple GPUs or a peer
