@@ -54,6 +54,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
         if (cold || !host) {
             cpu_mp2.emplace(
                 host.emplace(basis, alpha, beta, 1, 1e-12, wc::kMaxIterations));
+            // Energy convergence alone leaves DIIS orbital errors in the MP2 gaps.
+            host->conv_tol_grad = 1e-10;
             gpu_mp2.emplace(device.emplace(basis, alpha, beta, 1, 1e-12,
                                            wc::kMaxIterations));
         }
@@ -79,7 +81,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
     s.metric("nao", 7 * waters, "count");
     s.metric("alpha", alpha, "count");
     s.metric("beta", beta, "count");
-    constexpr auto why = "CPU UMP2 on the same UHF seed, SCF tolerance 1e-12";
+    constexpr auto why = "CPU UMP2 on the same UHF seed, SCF tolerance 1e-12, "
+                         "CPU gradient 1e-10";
     s.check_cpu_twin("e_tot", result.e_tot, ref.e_tot, 0, 1e-9, "Ha", why);
     s.check_cpu_twin("e_corr", result.e_corr, ref.e_corr, 0, 1e-9, "Ha", why);
     s.check_cpu_twin("e_os", result.e_corr_os, ref.e_corr_os, 0, 1e-9, "Ha",
