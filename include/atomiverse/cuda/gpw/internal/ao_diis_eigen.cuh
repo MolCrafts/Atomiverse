@@ -8,8 +8,7 @@
 /// Work stays on device: commutator residual
 /// `e = Xᵀ (H P S − S P H) X`, history of (H, e), extrapolated H, F′ = Xᵀ H X
 /// (optional Saunders–Hillier level shift), `dsyevd`, C = X C′, and
-/// P = factor · C_occ C_occᵀ. Only the tiny (depth+1) Pulay Lagrange system
-/// is solved on host (depth ≤ 8). Matrices are column-major doubles matching
+/// P = factor · C_occ C_occᵀ. The bordered Pulay system is solved on device. Matrices are column-major doubles matching
 /// `cpu::linalg::RealMatrix`.
 ///
 /// One instance is one spin channel: RKS uses a single device with
@@ -26,6 +25,7 @@ namespace ATV {
 namespace cuda {
 namespace gpw {
 namespace internal {
+struct ScfControl;
 
 /// @brief Device AO DIIS + eigen + density for one spin channel (RKS or UKS).
 class AoDiisEigenDevice {
@@ -91,14 +91,15 @@ class AoDiisEigenDevice {
     ///
     /// Call after `residual` when the SCF iteration is not yet converged.
     /// Pushes (H, e) into history when DIIS is enabled.
-    void advance();
+    void advance(ScfControl* control = nullptr);
 
     /// Coupled UKS Pulay step: sum both error Grams and use one coefficient
     /// vector for both H histories, then the original two eigen/density steps.
     /// Matching dimensions/stream/history are checked before either mutates.
     /// Empty-spin channels are allowed. Scientific matrices stay on device;
-    /// only the existing tiny host Pulay control system is solved on the host.
-    void advance_paired(AoDiisEigenDevice& other);
+    /// the two channels share a device Pulay solve.
+    void advance_paired(AoDiisEigenDevice& other,
+                        ScfControl* control = nullptr);
 
     /// @brief residual() then advance() — convenience for tests.
     double step(const double* H_host);
@@ -156,9 +157,12 @@ class AoDiisEigenDevice {
   private:
     friend struct PairedDiisProbe; // internal component-unit access only
     void ensure_built_() const;
-    void form_error_();              ///< d_err_ = Xᵀ(HPS−SPH)X using d_H_
-    void diis_extrapolate_();        ///< d_H_ ← extrapolated H (or unchanged)
-    void diagonalize_and_density_(); ///< d_H_ → d_C_, d_eig_, d_P_
+    void form_error_(); ///< d_err_ = Xᵀ(HPS−SPH)X using d_H_
+    void diis_extrapolate_(
+        ScfControl* control,
+        AoDiisEigenDevice* beta); ///< d_H_ ← extrapolated H (or unchanged)
+    void diagonalize_and_density_(
+        ScfControl* control = nullptr); ///< d_H_ → d_C_, d_eig_, d_P_
     double err_norm_from_device_() const;
 
     cudaStream_t stream_ = nullptr;
@@ -194,10 +198,11 @@ class AoDiisEigenDevice {
     double* d_t3_ = nullptr;  ///< scratch n×n (PH copy / commutator aux)
     double* d_H_hist_ = nullptr; ///< max_vectors × n×n
     double* d_e_hist_ = nullptr; ///< max_vectors × m×m
-    double* d_c_ = nullptr;      ///< max_vectors coefficients
+    double* d_c_ = nullptr;      ///< Pulay workspace
     double* d_sy_work_ = nullptr;
     int* d_info_ = nullptr;
-    int sy_lwork_ = 0;
+    size_t sy_lwork_ = 0;
+    void* solver_params_ = nullptr;
 };
 
 } // namespace internal

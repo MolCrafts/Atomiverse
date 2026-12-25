@@ -10,8 +10,7 @@
 ///
 /// Host matrices are **row-major** `std::complex<double>` matching
 /// `cpu::linalg::CplxMatrix`; device work is **column-major** cuBLAS layout.
-/// Only the tiny (depth+1) Pulay Lagrange system is solved on host
-/// (depth ≤ 8). Domain-local to `cuda::gpw::internal`.
+/// The bordered Pulay solve runs on device. Domain-local to `cuda::gpw::internal`.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -22,6 +21,7 @@ namespace ATV {
 namespace cuda {
 namespace gpw {
 namespace internal {
+struct ScfControl;
 
 /// @brief Multi-k device Pulay DIIS + complex eigen + density (closed-shell).
 class KpointDiisEigenDevice {
@@ -93,7 +93,7 @@ class KpointDiisEigenDevice {
     ///
     /// Call after `residual` / `residual_from_device` when the SCF iteration
     /// is not yet converged.
-    void advance();
+    void advance(ScfControl* control = nullptr);
 
     /// @brief residual() then advance() — convenience for tests.
     double step(const std::vector<const std::complex<double>*>& H_hosts);
@@ -123,8 +123,8 @@ class KpointDiisEigenDevice {
     void ensure_built_() const;
     void ensure_ik_(int ik) const;
     void form_error_k_(int ik);
-    void diis_extrapolate_();
-    void diagonalize_and_density_k_(int ik);
+    void diis_extrapolate_(ScfControl* control);
+    void diagonalize_and_density_k_(int ik, ScfControl* control = nullptr);
     double err_norm_from_device_() const;
 
     void host_rm_to_dev_cm_(const std::complex<double>* rm, void* d_cm,
@@ -144,9 +144,6 @@ class KpointDiisEigenDevice {
     double occ_factor_ = 2.0;
     bool use_diis_ = false;
     bool built_ = false;
-
-    int hist_count_ = 0;
-    int hist_start_ = 0;
 
     std::vector<double> weights_;
     std::vector<int> m_k_;
@@ -169,7 +166,8 @@ class KpointDiisEigenDevice {
     double* d_c_ = nullptr;
     void* d_sy_work_ = nullptr;
     int* d_info_ = nullptr;
-    int sy_lwork_ = 0;
+    size_t sy_lwork_ = 0;
+    void* solver_params_ = nullptr;
 
     // Host staging for layout convert (reused).
     mutable std::vector<std::complex<double>> stage_;
