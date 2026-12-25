@@ -1,0 +1,9 @@
+clear
+units lj
+atom_style charge
+atom_modify map array
+boundary p p p
+region cell block 0 9 0 9 0 9
+create_box 2 cell
+mass 1 1
+mass 2 2

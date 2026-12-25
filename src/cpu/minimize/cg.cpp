@@ -1,5 +1,5 @@
 /// @file cpu/minimize/cg.cpp
-/// @brief Polak-Ribière+ CG step; publishes ConvergenceMetrics (mirrors LBFGS).
+/// @brief Nonlinear CG step; publishes ConvergenceMetrics (mirrors LBFGS).
 ///        MPI-aware: owned-row loops + cross-rank reductions.
 
 #include "atomiverse/cpu/minimize/cg.h"
@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
@@ -20,7 +21,8 @@ namespace ATV {
 namespace cpu {
 namespace minimizer {
 
-CG::CG(double alpha0) : alpha0_(alpha0) {}
+CG::CG(double alpha0, ATV::minimizer::CGFormula formula)
+    : alpha0_(alpha0), formula_(formula) {}
 
 double CG::steepest_descent_(const std::vector<double>& g,
                              std::vector<double>& d, int dim) {
@@ -47,6 +49,7 @@ CG& CG::line_search(LineSearchMode mode, double c1, double c2, double max_step,
 }
 
 void CG::build(const cpu::BuildContext& ctx) {
+    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
     // Capacity-sized buffers (atoms.size() ≥ n_local under multi-rank) —
     // all per-step work happens here, no allocation in launch().
     const int dim = ctx.frame.nlocal() * 3;
@@ -54,6 +57,7 @@ void CG::build(const cpu::BuildContext& ctx) {
     g_prev_.assign(dim, 0.0);
     d_prev_.assign(dim, 0.0);
     x_ws_.assign(dim, 0.0);
+    reactions_.force.resize(mobile_ ? dim : 0);
     g_ws_.assign(dim, 0.0);
     d_ws_.assign(dim, 0.0);
     has_prev_ = false;
@@ -66,6 +70,7 @@ void CG::build(const cpu::BuildContext& ctx) {
 void CG::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
+    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const int dim = n * 3;
 
     // Hoisted once for all three phases below (convergence_check, line_search,
@@ -76,6 +81,8 @@ void CG::launch(const cpu::LaunchContext& ctx) {
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
     AccReal* __restrict sp_fy = f.span(kAtom_fy);
     AccReal* __restrict sp_fz = f.span(kAtom_fz);
+    const internal::TrialRows rows{n,    fixed, sp_x,  sp_y,
+                                   sp_z, sp_fx, sp_fy, sp_fz};
     require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
 
     // Capacity growth is the one legal re-allocation point.
@@ -110,17 +117,18 @@ void CG::launch(const cpu::LaunchContext& ctx) {
     // ── Convergence check ──────────────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         double sum_f2 = 0, max_f2 = 0;
-        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2);
+        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
         const bool disp_valid = step_ > 0 && x_prev_valid_;
         double local_max_disp = 0, sum_d2 = 0;
         if (disp_valid)
             displacement_norms_local(sp_x, sp_y, sp_z, x_prev_.data(), n,
-                                     sum_d2, local_max_disp);
+                                     sum_d2, local_max_disp, fixed);
 
         // Batched collectives, entered unconditionally by every rank.
-        double sums[3] = {sum_f2, sum_d2, static_cast<double>(n)};
+        double sums[3] = {sum_f2, sum_d2,
+                          static_cast<double>(mobile_.value_or(n))};
         global_sum(ctx, sums, 3);
         double maxs[2] = {local_max_force, local_max_disp};
         global_max(ctx, maxs, 2);
@@ -170,7 +178,7 @@ void CG::launch(const cpu::LaunchContext& ctx) {
 
     // ── Line-search phase ───────────────────────────────────────────────
     //
-    // search_direction (this step) stored the PR+ direction in d_prev_, the
+    // search_direction (this step) stored the CG direction in d_prev_, the
     // origin geometry in x_prev_, and the descent slope/origin energy. Here we
     // pick the step length and write x_prev_ + alpha*d_prev_; the driver's
     // force phase (next) recomputes forces/energy at that geometry.
@@ -178,12 +186,7 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         // Fixed mode (or no re-eval handle): legacy single step x + alpha0*d.
         if (ls_mode_ == LineSearchMode::Fixed
             || !ctx.runtime.opt.reeval_forces) {
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                sp_x[i] = x_prev_[i * 3 + 0] + alpha0_ * d_prev_[i * 3 + 0];
-                sp_y[i] = x_prev_[i * 3 + 1] + alpha0_ * d_prev_[i * 3 + 1];
-                sp_z[i] = x_prev_[i * 3 + 2] + alpha0_ * d_prev_[i * 3 + 2];
-            }
+            rows.move(x_prev_.data(), d_prev_.data(), alpha0_);
             return;
         }
         if (!(ls_gd0_ < 0))
@@ -194,12 +197,7 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         bool last_valid = false;
         auto phi = [&](double alpha, bool need_slope) -> LsSample {
             last_valid = false;
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                sp_x[i] = x_prev_[i * 3 + 0] + alpha * d_prev_[i * 3 + 0];
-                sp_y[i] = x_prev_[i * 3 + 1] + alpha * d_prev_[i * 3 + 1];
-                sp_z[i] = x_prev_[i * 3 + 2] + alpha * d_prev_[i * 3 + 2];
-            }
+            rows.move(x_prev_.data(), d_prev_.data(), alpha);
             ctx.runtime.opt.reeval_forces(need_slope);
             if (need_slope)
                 require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
@@ -226,23 +224,17 @@ void CG::launch(const cpu::LaunchContext& ctx) {
             const double alpha_max = std::max(cap_now, ls_min_alpha_);
             const double alpha_init = std::min(1.0, alpha_max);
             if (ls_mode_ == LineSearchMode::StrongWolfe)
-                return strong_wolfe(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
-                                    ls_c2_, /*max_evals=*/20, alpha_max);
+                return detail::optimizer_wolfe(phi, mobile_.value_or(n) < n,
+                                               ls_phi0_, ls_gd0_, alpha_init,
+                                               ls_c1_, ls_c2_,
+                                               /*max_evals=*/20, alpha_max);
             return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
                                     ls_contract_, /*max_evals=*/20,
                                     ls_min_alpha_);
         };
         // Trials never own the accepted geometry.
         auto restore_origin = [&] {
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-            for (int i = 0; i < n; ++i) {
-                sp_x[i] = x_prev_[i * 3 + 0];
-                sp_y[i] = x_prev_[i * 3 + 1];
-                sp_z[i] = x_prev_[i * 3 + 2];
-                sp_fx[i] = -g_prev_[i * 3 + 0];
-                sp_fy[i] = -g_prev_[i * 3 + 1];
-                sp_fz[i] = -g_prev_[i * 3 + 2];
-            }
+            rows.restore(x_prev_.data(), g_prev_.data(), reactions_, f);
             f.meta.get(kEnergy) = ls_phi0_;
             last_valid = false;
         };
@@ -308,27 +300,14 @@ void CG::launch(const cpu::LaunchContext& ctx) {
             ctx.runtime.opt.forces_current = true;
             return;
         }
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-        for (int i = 0; i < n; ++i) {
-            sp_x[i] = x_prev_[i * 3 + 0] + alpha * d_prev_[i * 3 + 0];
-            sp_y[i] = x_prev_[i * 3 + 1] + alpha * d_prev_[i * 3 + 1];
-            sp_z[i] = x_prev_[i * 3 + 2] + alpha * d_prev_[i * 3 + 2];
-        }
+        rows.move(x_prev_.data(), d_prev_.data(), alpha);
         return;
     }
 
-    // ── Search direction (Polak-Ribière+) ──────────────────────────────
+    // ── Search direction ──────────────────────────────
     auto& g = g_ws_;
     auto& x = x_ws_;
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
-    for (int i = 0; i < n; ++i) {
-        x[i * 3 + 0] = sp_x[i];
-        x[i * 3 + 1] = sp_y[i];
-        x[i * 3 + 2] = sp_z[i];
-        g[i * 3 + 0] = -sp_fx[i];
-        g[i * 3 + 1] = -sp_fy[i];
-        g[i * 3 + 2] = -sp_fz[i];
-    }
+    rows.capture(x.data(), g.data(), reactions_, f);
 
     auto& d = d_ws_;
     if (!has_prev_) {
@@ -337,29 +316,44 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         for (int k = 0; k < dim; ++k)
             d[k] = -g[k];
     } else {
-        // β = max(0, (g · (g - g_prev)) / (g_prev · g_prev)) — both inner
-        // products are global sums so every rank applies the identical β.
+        // Reduce the products together so every rank uses the same β.
         const double* __restrict gc = g.data();
         const double* __restrict gp = g_prev_.data();
+        const double* __restrict dp = d_prev_.data();
         double num = 0, den = 0;
+        double beta;
+        if (formula_ == ATV::minimizer::CGFormula::FletcherReeves) {
+            double slope = 0;
+#pragma omp parallel for simd schedule(static)                                 \
+    reduction(+ : num, den, slope) if (parallel : dim >= kParallelMinElements)
+            for (int k = 0; k < dim; ++k) {
+                num += gc[k] * gc[k];
+                den += gp[k] * gp[k];
+                slope += gc[k] * dp[k];
+            }
+            double products[] = {num, den, slope};
+            global_sum(ctx, products, 3);
+            beta = ATV::minimizer::internal::fletcher_reeves_beta(
+                products[0], products[1], products[2]);
+        } else {
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : num, den) if (parallel : dim >= kParallelMinElements)
-        for (int k = 0; k < dim; ++k) {
-            num += gc[k] * (gc[k] - gp[k]);
-            den += gp[k] * gp[k];
+            for (int k = 0; k < dim; ++k) {
+                num += gc[k] * (gc[k] - gp[k]);
+                den += gp[k] * gp[k];
+            }
+            double nd[2] = {num, den};
+            global_sum(ctx, nd, 2);
+            beta = nd[1] > 0.0 ? std::max(0.0, nd[0] / nd[1]) : 0.0;
         }
-        double nd[2] = {num, den};
-        global_sum(ctx, nd, 2);
-        const double beta = (nd[1] > 0.0) ? std::max(0.0, nd[0] / nd[1]) : 0.0;
         double* __restrict dc = d.data();
-        const double* __restrict dp = d_prev_.data();
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements)      \
     schedule(static)
         for (int k = 0; k < dim; ++k)
             dc[k] = -gc[k] + beta * dp[k];
     }
 
-    // Descent precheck: PR+ does not always yield a descent direction (N&W
+    // Descent precheck: CG does not always yield a descent direction (N&W
     // §5.2). Reset to steepest descent if g·d ≥ 0. Globally reduced.
     double gd0 = global_sum(ctx, dot_local(g.data(), d.data(), dim));
     if (!(gd0 < 0))

@@ -182,7 +182,8 @@ struct Coulomb {
     /// @brief Derivatives of q_i q_j k_e erfc(αr)/r (`cpu::CoulLong::
     ///        add_curvature`): with c = 2α/√π and e = exp(−α²r²),
     ///        ∇²U = 2α²c·e and its radial derivative −4α⁴c·r·e.
-    __device__ RadialCurvature curvature(force_t r2, Param a, Param b) const {
+    __device__ RadialCurvature curvature(force_t r2, Param a, Param b,
+                                         force_t excluded = 0) const {
         if (masked && !(r2 < force_t(kernel.cutoff_sq)))
             return {0, 0, 0, 0};
         const force_t alpha = force_t(kernel.alpha);
@@ -190,7 +191,7 @@ struct Coulomb {
         const force_t qq = force_t(kernel.qqr2e) * a.q * b.q;
         const force_t r = sqrt(r2), inv_r = force_t(1) / r;
         const force_t e = exp(-alpha * alpha * r2);
-        const force_t erfc_r = erfc(alpha * r);
+        const force_t erfc_r = erfc(alpha * r) - excluded;
         const force_t ce = c * e;
         const force_t g1 = -erfc_r * inv_r * inv_r - ce * inv_r;
         const force_t g2 = force_t(2) * erfc_r * inv_r * inv_r * inv_r
