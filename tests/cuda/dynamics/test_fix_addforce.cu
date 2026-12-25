@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
@@ -10,6 +12,20 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 
 using namespace ATV;
+
+TEST(FixAddForce, BuildRejectsTiltedBoxAndMissingTypes) {
+    ATV::cuda::Context ctx;
+    ATV::cuda::Frame device;
+    device.n_local_ = 1;
+    ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
+    ATV::cuda::geom_t cell[] = {16, 0, 0, 0, 18, 0, 0, 0, 20};
+    ctx.host_box.assign_cell(cell);
+    EXPECT_THROW(pull.build({ctx, device}), std::invalid_argument);
+    device.n_local_ = 0;
+    cell[3] = 2;
+    ctx.host_box.assign_cell(cell);
+    EXPECT_THROW(pull.build({ctx, device}), std::runtime_error);
+}
 
 TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
     constexpr int n = ATV::cuda::kDefaultBlock + 1;
@@ -29,6 +45,7 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
             host.span(kAtom_fz)[i] = 0;
     }
     host.meta.get(kEnergy) = 7;
+    host.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
     cpu::Context cpu_ctx;
     cpu::md::FixAddForce ref(.5, -.25, .125, 1);
     ATV::cuda::Context ctx;
@@ -38,7 +55,9 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
     auto device = cpu::to_cuda(host);
     pull.build({ctx, device});
     cpu::Frame result(n);
-    for (int mask : {1, 2, 3}) {
+    for (auto [mask, type] :
+         {std::pair{1, 1}, {2, 1}, {3, 1}, {0, 1}, {3, 99}}) {
+        pull.type_id = ref.type_id = type;
         ATV::cuda::LaunchContext launch{ctx, device, 0, 0};
         launch.forces_requested = mask & 1;
         launch.energy_requested = mask & 2;
@@ -51,6 +70,7 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
         if (!launch.energy_requested)
             host.meta.get(kEnergy) = before;
         EXPECT_EQ(result.meta.get(kEnergy), host.meta.get(kEnergy));
+        EXPECT_EQ(result.meta.get(kStress), host.meta.get(kStress));
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(result.span(key)[i], host.span(key)[i], 1e-12);

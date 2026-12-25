@@ -27,6 +27,11 @@ class FixAddForce : public cuda::Potential {
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
+    /// @brief Account for the post-force bias with other modifiers.
+    /// @return ProfileCategory::modify.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::modify;
+    }
     bool graph_capturable() const override { return true; }
     std::uint64_t graph_epoch() const override;
     void build(const BuildContext& ctx) override;
