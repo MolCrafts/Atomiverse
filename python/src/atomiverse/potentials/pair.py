@@ -53,7 +53,7 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: ``s12``, ``s13``, ``s14`` are the 1-2 / 1-3 / 1-4 weights (fractional
 #: weights such as Amber 0/0/½ on both backends; on CUDA a fractional weight
 #: needs a single GPU). ``energy_shift`` is LAMMPS ``pair_modify shift``
-#: (``False`` is CPU-only). Chainable setters (each returns the object):
+#: (default on). Chainable setters (each returns the object):
 #: ``.set_r4_attraction([R4TypeCoeff, ...])`` (per-type form only) adds the
 #: r⁻⁴ term in the same pair walk, scaled by the same weight;
 #: ``.set_type_coeff(LJTypeCoeff)`` (per-type form only) adds or overrides
@@ -137,11 +137,14 @@ Yukawa = _cpp.PairYukawa
 WCA = _cpp.PairWCA
 
 #: One-leg Beutler LJ. Supply epsilon [energy], sigma and cutoff [length],
-#: then dimensionless alpha=0.5, p=1 and lambda_=1. Local MD and Evaluate.
+#: then dimensionless alpha=0.5, p=1 and lambda_=1. Change lambda_ between
+#: local MD or Evaluate runs. dU_dlambda() returns the last successful run's
+#: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
+#: The live lambda_ and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
 #: Groot-Warren dissipative particle dynamics (DPD) —
