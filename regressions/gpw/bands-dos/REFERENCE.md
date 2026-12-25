@@ -617,9 +617,23 @@ toolkits. Each row keeps its original path position. For N AOs, G grid
 points and rank M the cost per point is O(G N² + N² M + M³).
 The basis, H0 and X persist across spins. No path density is formed.
 
+Use the default CPU backend to save reference rows. For example,
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path > si.jsonl
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path --cpu-records si.jsonl
+```
+
+The second command checks the CPU replay for repeatability. For a device
+comparison add `--backend cuda` to that command. It sends `gpw.cuda` to
+the client and fails if the client cannot run the requested calculation.
+The replay requires one complete, finite set of spectral records per case,
+including the edge pair even for a metallic mesh.
+
 For FP64 comparisons, pass the CPU JSON lines to `--cpu-records`.
 The checker compares every level, edge energy, count and grid sample
-with absolute tolerance 1e-12 and relative tolerance 1e-9. Spin labels
+using |device − CPU| ≤ 1e-12 + 1e-9 |CPU|. A zero CPU reference
+therefore admits an absolute difference up to 1e-12. Spin labels
 and path edge indices must match exactly. The internal solve checks a
 supplied potential independently of multi-k SCF convergence.
 

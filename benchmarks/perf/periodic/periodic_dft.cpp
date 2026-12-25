@@ -379,7 +379,11 @@ int main() {
                 std::cin >> option;
                 if (option == "spectra") {
                     std::cin >> samples >> levels >> alpha >> beta >> degauss;
-                    if (representation != "gpw" || samples < 0 || samples == 1
+                    if (representation == "gpw.cuda")
+                        throw std::invalid_argument(
+                            "CUDA GPW spectra require resident SCF and "
+                            "occupations");
+                    if (!std::cin || spectra || samples < 0 || samples == 1
                         || levels < 0 || degauss < 0
                         || alpha + beta != expected_electrons
                         || (!spin && alpha != beta) || seed_shift_bohr != 0)
@@ -422,6 +426,8 @@ int main() {
                                                 + option);
                 }
             }
+            if (spectra && !projector.empty())
+                throw std::invalid_argument("GPW spectra with +U unavailable");
             const bool szv =
                 element == molrs::Element::H && basis == "SZV-GTH-PADE";
             cpu::gpw::GaussianBasis orbital(element,

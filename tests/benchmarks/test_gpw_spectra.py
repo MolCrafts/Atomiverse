@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from benchmarks.periodic.gpw_spectra import check, parity
+from benchmarks.periodic.gpw_spectra import check, deck, parity
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
 
@@ -94,6 +94,7 @@ def test_check_requires_every_crossing_and_normalized_scf_weights():
     mesh = [[0.25, 0, 0, 0], [0.75, 0.25, 0.25, 0.25]]
     pin = {"energy_ha": -95, "fermi_ha": 0, "weight_kfrac": mesh, "bands": []}
     records = {"ATV_BANDS": [[-95, 0, 0, 0, 0]], "ATV_PATH": [], "ATV_QUADRATURE": mesh}
+    records["ATV_EDGES"] = [[0] * 6]
     for k, sign in enumerate((-1, 1)):
         levels = [-1] * 8 + [sign * 0.0002, sign * 0.0002] + [1] * 6
         point = [k / 2, 0, 0]
@@ -111,3 +112,25 @@ def test_check_requires_every_crossing_and_normalized_scf_weights():
     mesh[0][0] = 0.5
     records["ATV_QUADRATURE"] = mesh
     assert check("na-tight-path", records, pin)["failures"] == ["quadrature"]
+
+
+def test_deck_selects_cuda_without_changing_the_spectral_request():
+    pin = {"weight_kfrac": [[1, 0, 0, 0]]}
+    cpu = deck("uks-path", pin)
+    assert cpu.startswith("gpw ")
+    assert deck("uks-path", pin, "cuda") == "gpw.cuda " + cpu.split(" ", 1)[1]
+
+
+@pytest.mark.parametrize("edges", [None, [], [[0]], [[0, float("nan")]], [[0, 1]] * 2])
+def test_check_requires_one_finite_mesh_edge_pair(edges):
+    pin = {"bands": [{"energy_ev": [0]}], "weight_kfrac": [[1, 0, 0, 0]]}
+    records = {
+        "ATV_DOS": [[-10, 0, 1, 16]],
+        "ATV_BIN": [[i, 1] for i in range(400)],
+        "ATV_MESH": [[1, 0, 0, 0] + [0] * 52],
+        "ATV_QUADRATURE": pin["weight_kfrac"],
+    }
+    if edges is not None:
+        records["ATV_EDGES"] = edges
+    with pytest.raises(ValueError, match="ATV_EDGES"):
+        check("si-mesh", records, pin)

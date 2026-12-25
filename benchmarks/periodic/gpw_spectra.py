@@ -17,7 +17,8 @@ from benchmarks.scf.hf import HARTREE_IN_EV
 PINS = Path(__file__).resolve().parents[2] / "regressions/gpw/bands-dos/cp2k.json"
 
 
-def deck(case, pin):
+def deck(case, pin, backend="cpu"):
+    method = {"cpu": "gpw", "cuda": "gpw.cuda"}[backend]
     na = case.startswith("na")
     spin = int(case.startswith("uks"))
     if na:
@@ -56,7 +57,7 @@ def deck(case, pin):
     return (
         " ".join(
             [
-                f"gpw {model} {spin} {len(atoms)}",
+                f"{method} {model} {spin} {len(atoms)}",
                 f"{x} 0 0 0 {x} 0 0 0 {z}",
                 *atoms,
                 f"{kind} {eps} 6 1e-4 1 default default 0 0 2 2 2 {2 * occ} 0 0 0 0",
@@ -68,10 +69,14 @@ def deck(case, pin):
     )
 
 
-def run(binary, case, pin):
+def run(binary, case, pin, backend):
     start = time.perf_counter()
     proc = subprocess.run(
-        [binary], input=deck(case, pin), text=True, stdout=subprocess.PIPE, check=True
+        [binary],
+        input=deck(case, pin, backend),
+        text=True,
+        stdout=subprocess.PIPE,
+        check=True,
     )
     seconds = time.perf_counter() - start
     records = defaultdict(list)
@@ -79,7 +84,7 @@ def run(binary, case, pin):
         if line.startswith("ATV_"):
             label, *values = line.split()
             records[label].append(list(map(float, values)))
-    return {"case": case, "seconds": seconds, "records": records}
+    return {"case": case, "backend": backend, "seconds": seconds, "records": records}
 
 
 def parity(case, records, cpu):
@@ -111,19 +116,36 @@ def check(case, records, pin):
     path = "path" in case
     na = case.startswith("na")
     uks = case.startswith("uks")
+    ref = pin["bands"]
+    shapes = {
+        "ATV_QUADRATURE": (len(pin["weight_kfrac"]), 4),
+        "ATV_EDGES": (1, 6 if path else 2),
+    }
+    if path:
+        shapes["ATV_BANDS"] = (1, 5)
+        shapes["ATV_PATH"] = (len(ref), 4 + (16 if na else 12))
+    else:
+        shapes["ATV_DOS"] = (1, 6 if uks else 4)
+        shapes["ATV_MESH"] = (len(ref), 4 + (18 if na else 52))
+        shapes["ATV_BIN"] = (400, 4 if uks else 2)
+    for label, shape in shapes.items():
+        data = np.asarray(records.get(label))
+        if (
+            data.shape != shape
+            or data.dtype.kind not in "fiu"
+            or not np.isfinite(data).all()
+        ):
+            raise ValueError(f"{case}: expected finite {label} with shape {shape}")
+    if extra := records.keys() - shapes.keys():
+        raise ValueError(f"{case}: unexpected records {sorted(extra)}")
     (summary,) = records["ATV_BANDS" if path else "ATV_DOS"]
     energy, mu, gap, *details = summary
     rows = np.asarray(records["ATV_PATH" if path else "ATV_MESH"])
-    ref = pin["bands"]
     levels = np.asarray([r["energy_ev"] for r in ref]) / HARTREE_IN_EV
     # CP2K prints occupied + SCF ADDED_MOS + path ADDED_MOS. The archived
     # path requests only the lowest 12 Si or 16 Na bands. DOS uses all AOs.
-    count = (16 if na else 12) if path else levels.shape[1]
+    count = rows.shape[1] - 4 if path else levels.shape[1]
     values = rows[:, 4:]
-    if values.shape != (len(ref), count if path else (18 if na else 52)):
-        raise ValueError(f"{case}: unexpected spectrum dimensions {values.shape}")
-    if not np.isfinite(rows).all() or not np.isfinite(summary).all():
-        raise ValueError(f"{case}: nonfinite spectral output")
     delta = compare_values(values[:, :count], levels[:, :count], 1e-3, 0)
     mesh = np.asarray(records["ATV_QUADRATURE"])
     checks = {
@@ -182,11 +204,7 @@ def check(case, records, pin):
             )
     else:
         bins = np.asarray(records["ATV_BIN"])
-        checks["grid"] = (
-            np.isfinite(bins).all()
-            and bins.shape == (400, 4 if uks else 2)
-            and np.all(np.diff(bins[:, 0]) > 0)
-        )
+        checks["grid"] = np.all(np.diff(bins[:, 0]) > 0)
         curves = bins[:, 1:]
         checks["density"] = np.all(curves >= 0) and np.all(curves.max(axis=0) > 0)
         occupations = np.asarray(pin["dos_ha_density_occupation"])[:, 2::2].sum(axis=0)
@@ -228,6 +246,7 @@ if __name__ == "__main__":
                 cases[f"{name}-archive-{kind}"] = cases[f"{name}-{kind}"]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
+    parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("cases", nargs="*", help=", ".join(cases))
     parser.add_argument(
         "--cpu-records", type=Path, help="CPU JSON lines for FP64 parity"
@@ -237,13 +256,18 @@ if __name__ == "__main__":
     if args.cpu_records:
         for line in args.cpu_records.read_text().splitlines():
             entry = json.loads(line)
+            if entry.get("backend", "cpu") != "cpu" or entry["case"] in cpu:
+                parser.error(f"Expected one CPU record for {entry['case']}")
             cpu[entry["case"]] = entry["records"]
+        if missing := set(args.cases or cases) - cpu.keys():
+            parser.error(f"Missing CPU cases: {sorted(missing)}")
     if unknown := set(args.cases) - cases.keys():
         parser.error(f"Unknown spectral cases: {sorted(unknown)}")
     failed = False
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=1 if args.backend == "cuda" else 8) as pool:
         jobs = {
-            c: pool.submit(run, args.binary, c, cases[c]) for c in args.cases or cases
+            c: pool.submit(run, args.binary, c, cases[c], args.backend)
+            for c in args.cases or cases
         }
         for case, job in jobs.items():
             result = job.result()
