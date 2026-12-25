@@ -495,7 +495,7 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
     const int n_elec_est =
         internal::assign_nc_species(frame, method.potentials).n_elec;
 
-    if (method.spin_polarized && n_bands <= n_elec_est / 2)
+    if (n_bands <= n_elec_est / 2)
         throw std::invalid_argument(
             "Dos::compute: need at least one empty state");
     if (method.spin_polarized && use_smear

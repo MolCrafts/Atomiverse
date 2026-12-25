@@ -43,6 +43,24 @@ TEST(BandsDos, GapFromSpectrumSelectsIndirectExtrema) {
     EXPECT_EQ(ck, 1);
 }
 
+TEST(Dos, ComputeRejectsFullyOccupiedRestrictedSpectrum) {
+    Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 14;
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::Si,
+                                                    "GTH-PBE-q4")},
+              15,
+              2};
+    Dos dos;
+    dos.n_bands = 2;
+    try {
+        dos.compute(method, frame);
+        FAIL() << "A four-electron restricted DOS needs an empty band";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "Dos::compute: need at least one empty state");
+    }
+}
+
 TEST(Dos, ComputeRejectsInsufficientSpinSmearingBands) {
     Frame frame(2);
     frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
