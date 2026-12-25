@@ -589,6 +589,7 @@ if(ATV_BUILD_KSPACE)
         src/cpu/longrange/pme.cpp
         src/cpu/longrange/grid_remap.cpp # LAMMPS remap_3d port (MPI)
         src/cpu/longrange/pencil_fft.cpp # LAMMPS fft_3d port (MPI)
+        src/cpu/longrange/lj_pme.cpp
         src/cpu/longrange/pppm.cpp) # true Hockney–Eastwood PPPM (r2c + HE green)
 
 endif()
@@ -711,6 +712,9 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_KSPACE)
         list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/pme.cu)
+        if(ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/lj_pme.cu)
+        endif()
     endif()
 endif()
 

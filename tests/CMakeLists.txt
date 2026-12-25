@@ -245,6 +245,7 @@ atv_unit_test(core/planewave/internal/test_d3.cpp REQUIRES PW)
 atv_unit_test(core/test_plan.cpp)
 atv_unit_test(core/test_plan.cu)
 atv_unit_test(core/test_pppm_accuracy.cpp)
+atv_unit_test(core/test_lj_pme.cpp REQUIRES KSPACE)
 atv_unit_test(core/test_pppm_ik.cpp)
 atv_unit_test(core/test_quantity.cpp)
 atv_unit_test(core/test_profile.cpp)
@@ -461,6 +462,7 @@ atv_unit_test(cpu/longrange/test_multipole_expansion.cpp)
 atv_unit_test(cpu/longrange/test_pme.cpp REQUIRES KSPACE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/longrange/test_pme_influence.cpp)
 atv_unit_test(cpu/longrange/test_pme_spline.cpp)
+atv_unit_test(cpu/longrange/test_lj_pme.cpp REQUIRES KSPACE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/longrange/test_pppm.cpp REQUIRES KSPACE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/longrange/test_slab_corr.cpp)
 
@@ -858,6 +860,7 @@ atv_unit_test(cuda/gpw/internal/test_spectral_fft.cu REQUIRES GPW PW OWN_EXE LIN
 
 # ── cuda/longrange ────────────────────────────────────────────────────
 atv_unit_test(cuda/longrange/test_ewald.cu)
+atv_unit_test(cuda/longrange/test_lj_pme.cu REQUIRES KSPACE EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/longrange/test_pme.cu REQUIRES KSPACE)
 
 # ── cuda/minimize ─────────────────────────────────────────────────────
