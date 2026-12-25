@@ -54,7 +54,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | ---------- | :-: | :--: | ----- |
 | Harmonic bond / angle | ✓ | ✓ | |
 | FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. See also the FENE+WCA composition below. See `regressions/forcefield/charmm-public-proof/REFERENCE.md`. |
-| Cosine angle (Kremer–Grest bending) | ✓ | ◐ | `AngleCosine` evaluates K(1+cos θ). The LAMMPS pins cover acute and obtuse oblique arms. The fixed-point force on atom 2 along x in `cosine-obtuse` misses the CUDA relative tolerance (1.17e-8 against CPU). CUDA MD accepts one angle style per run. See `regressions/forcefield/charmm-public-proof/REFERENCE.md`. |
+| Cosine angle (Kremer–Grest bending) | ✓ | ◐ | `AngleCosine` evaluates K(1+cos θ). The LAMMPS pins cover acute and obtuse oblique arms. For atom 2 in `cosine-obtuse`, the CUDA fixed-point force along x differs by 1.17e-8 relative from both CPU and LAMMPS, above the 1e-9 and 1e-8 limits respectively. CUDA MD accepts one angle style per run. See `regressions/forcefield/charmm-public-proof/REFERENCE.md`. |
 | Multi/harmonic torsion (RB) | ✓ | ✓ | `DihedralMultiHarmonic` |
 | CHARMM torsion | ✓ | ✓ | `DihedralCharmm` matches LAMMPS on reflected geometries with a 37° phase. Only zero 1–4 pair weight is supported. See `regressions/forcefield/charmm-public-proof/REFERENCE.md`. |
 | Fourier torsion (Amber/GAFF multi-term) | ✓ | ○ | `DihedralFourier`; LAMMPS `dihedral_style fourier` pin |

@@ -18,6 +18,25 @@ increasing atom ID (eV/Å), and the extensive configurational virial
 `compute pressure NULL virial` by volume divided by the running LAMMPS
 `nktv2p` constant. This retains the Born pressure tail.
 
+## Replay coverage
+
+Require 47 distinct records in each client output. Compare each backend
+directly with LAMMPS, then compare CUDA with CPU within each language.
+
+| Style | Records | Independent variations |
+| --- | ---: | --- |
+| CHARMM | 2 | Oblique chain and its reflection, n=3 and δ=37° |
+| OPLS | 10 | Four basis amplitudes and one signed mixture at two angles |
+| FENE | 1 | Oblique spring inside the WCA range |
+| Cosine | 2 | Acute and obtuse angles |
+| r⁻⁴ | 14 | Five dimers and three weights for each of three bonded shells |
+| Born | 18 | Three geometries, two volumes and raw, shifted or tail-corrected energy |
+
+The generator also requires LAMMPS to reject simultaneous shift and tail
+corrections in `pair.cpp`, `Pair::init`. This input has no numerical
+record. Atomiverse allows these flags independently, so the comparison
+covers only settings that LAMMPS accepts.
+
 ## Public clients
 
 Compile [proof.cpp](proof.cpp) as C++20 linked to `atomiverse`. For CUDA
@@ -56,6 +75,12 @@ In particular, the right-angle OPLS second and fourth harmonics have
 zero derivative (sin π and sin 2π). LAMMPS prints residuals up to
 4.90e-16 in these forces and virials.
 
+Keep the relative test for atom 2 in `cosine-obtuse`. LAMMPS gives
+Fx = −1.326203116111882e−5 eV/Å. At that magnitude even the nearest
+multiple of the fixed-point force increment (2.4131195750697917e−13 eV/Å)
+differs by more than 1e−9 relative. An absolute tolerance for this
+component would hide the loss of precision.
+
 ## Parameters and source correspondence
 
 Source paths refer to [LAMMPS stable_22Jul2025](https://github.com/lammps/lammps/tree/stable_22Jul2025/src).
@@ -71,7 +96,8 @@ Bonded cases use zero pair energy and one consecutive tuple in tag order.
   The four basis vectors and signed mixture test the translated polynomial
   including its constant. Python exercises molpy's conversion independently.
 - `MOLECULE/bond_fene.cpp`, `BondFENE::compute`. K, R0, ε, σ use ε=0
-  inside the WCA range and 1−r²/R0² above 0.1.
+  inside the WCA range. With q = 1−r²/R0² above 0.1, the spring contributes
+  −KR0² log(q)/2 and the force on atom i is −K(rᵢ−rⱼ)/q.
   `MOLECULE/angle_cosine.cpp`, `AngleCosine::compute`, uses K(1+cos θ)
   on acute and obtuse arms. Parameters follow the CG electrolyte input.
 - `LEPTON/pair_lepton.cpp`, `PairLepton::eval` and `compute`. Parameters
@@ -83,9 +109,11 @@ Bonded cases use zero pair energy and one consecutive tuple in tag order.
 - `pair_born.cpp`, `PairBorn::init_one` and `compute`. Parameters are cutoff,
   shift and tail flags, then A, ρ, σ, C, D for 11 and, when present, 12
   and 22. The dimer follows `metalwalls_oracle/inputs/lammps/in.born_dimer`.
-  Shifting subtracts the cutoff energy per interacting pair. The tail
-  increments in energy and each diagonal virial scale as inverse volume
-  at fixed populations, counting both orders of unlike types. Neither
-  operation changes forces. See `compute_pressure.cpp`,
-  `ComputePressure::compute_vector` and `virial_compute`. The final deck
-  must fail the shift and tail exclusion in `pair.cpp`, `Pair::init`.
+  For U(r) = A exp[(σ−r)/ρ] − C/r⁶ + D/r⁸, shifting subtracts U(rc)
+  per interacting pair and leaves the virial unchanged. For each ordered
+  type pair i,j, integrate from rc to infinity with b = 2πNᵢNⱼ/V. The tail
+  adds b∫r²U(r)dr to energy and −(b/3)∫r³U′(r)dr to each diagonal virial.
+  Check that multiplying each increment by volume gives the same result
+  in both boxes. Shear and all forces must agree across all three modes.
+  See `compute_pressure.cpp`,
+  `ComputePressure::compute_vector` and `virial_compute`.
