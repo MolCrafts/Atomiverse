@@ -69,7 +69,10 @@ TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset) {
         }
     }
     host.meta.get(kEnergy) = 1;
+    host.meta.get(kStress) = {1, 2, 3, 4, 5, 6};
+    std::swap(host.span(kAtom_tag)[0], host.span(kAtom_tag)[n]);
     auto device = cpu::to_cuda(host);
+    std::swap(host.span(kAtom_tag)[0], host.span(kAtom_tag)[n]);
     cpu::Context cpu_ctx;
     ATV::cuda::Context gpu_ctx;
     cpu::bias::HarmonicBias cpu_bias(std::make_unique<cpu::bias::RmsdCV>(ref),
@@ -79,7 +82,13 @@ TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset) {
     cpu_bias.build({cpu_ctx, host});
     cpu_bias.launch({cpu_ctx, host, 0, 0});
     gpu_bias.build({gpu_ctx, device});
-    gpu_bias.launch({gpu_ctx, device, 0, 0});
+    std::vector<std::int64_t> reordered(n + 1);
+    for (int i = 0; i <= n; ++i)
+        reordered[i] = host.span(kAtom_tag)[i];
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag, reordered.data(),
+                              reordered.size() * sizeof(std::int64_t),
+                              cudaMemcpyHostToDevice));
+    gpu_bias.initialize_forces({gpu_ctx, device, 0, 0});
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     gpu_bias.on_retrieve({gpu_ctx, device});
     ATV::cuda::to_cpu(device, result);
@@ -91,6 +100,12 @@ TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset) {
                 1e-9 * cpu_bias.last_bias_energy());
     EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy),
                 1e-9 * host.meta.get(kEnergy));
+    for (int j = 0; j < 6; ++j) {
+        const double expected = host.meta.get(kStress)[j];
+        EXPECT_NEAR(result.meta.get(kStress)[j], expected,
+                    1e-9 * std::abs(expected))
+            << j;
+    }
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (int i = 0; i <= n; ++i) {
             const double expected = host.span(key)[i];
@@ -121,6 +136,7 @@ TEST_F(HarmonicBias, LaunchLeavesForcesUntouchedForEnergyOnly) {
     bias.build({ctx, device});
     ATV::cuda::LaunchContext launch{ctx, device, 0, 0};
     launch.forces_requested = false;
+    launch.stress_requested = false;
     bias.launch(launch);
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     bias.on_retrieve({ctx, device});
@@ -204,4 +220,32 @@ TEST_F(HarmonicBias, InvalidateInputsRecoversAfterCollinearDihedral) {
     bias.launch({runtime, device, 0, 0});
     bias.on_retrieve({runtime, device});
     EXPECT_NEAR(bias.last_cv(), -0.5 * std::acos(-1.0), 1e-12);
+}
+
+TEST_F(HarmonicBias, InvalidateInputsDetectsDuplicateOutsideCachedRmsdRows) {
+    cpu::Frame ref(2);
+    for (int i = 0; i < 2; ++i) {
+        ref.span(kAtom_tag)[i] = host.span(kAtom_tag)[i];
+        ref.span(kAtom_x)[i] = 3 * i;
+        ref.span(kAtom_y)[i] = ref.span(kAtom_z)[i] = 0;
+    }
+    ATV::cuda::bias::HarmonicBias rmsd(std::make_unique<cpu::bias::RmsdCV>(ref),
+                                       2, 0);
+    rmsd.build({runtime, device});
+    ATV::cuda::LaunchContext step{runtime, device, 0, 0};
+    step.forces_requested = step.energy_requested = false;
+    step.stress_requested = true;
+    rmsd.launch(step);
+    const std::int64_t duplicate = 4;
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag + 4, &duplicate,
+                              sizeof(duplicate), cudaMemcpyHostToDevice));
+    rmsd.invalidate_inputs(InputChange::Identity, {runtime, device});
+    rmsd.launch(step);
+    rmsd.launch(step);
+    EXPECT_THROW(rmsd.on_retrieve({runtime, device}), std::runtime_error);
+    ATV::cuda::to_cpu(device, host);
+    EXPECT_EQ(host.meta.get(kEnergy), 1);
+    EXPECT_EQ(host.meta.get(kStress)[1], 3);
+    EXPECT_EQ(host.span(kAtom_fy)[0], 0);
+    rmsd.destroy({runtime, device});
 }
