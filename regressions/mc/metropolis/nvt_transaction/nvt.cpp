@@ -16,7 +16,7 @@
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
-#include <vector>
+#include "replay_trace.cuh"
 #endif
 
 namespace {
@@ -77,6 +77,14 @@ void configure(auto& driver) {
 // Only the first dimer changes. Other copies are outside its interaction range.
 void resolved(const MC& mc, const cpu::Frame& f, const Pin& first,
               const cpu::Frame* device = nullptr) {
+    if (device)
+        require(device->nlocal() == f.nlocal() && device->nghost() == 0,
+                "device ownership");
+    for (int i = 0; i < f.nlocal(); ++i) {
+        require(f.span(kAtom_tag)[i] == i + 1, "CPU tag order");
+        if (device)
+            require(device->span(kAtom_tag)[i] == i + 1, "CUDA tag order");
+    }
     const int extra = f.nlocal() / 2 - 1;
     const double energy = first[0] + extra * A[0];
     check(mc.current_energy(), energy);
@@ -169,7 +177,9 @@ struct Decisions final : cpu::Component {
     bool empty = false;
 #ifdef NVT_CUDA
     Replay proposals;
+    std::vector<ReplayTrace::State> expected;
 #endif
+    double previous = 0;
     int uphill = 0, hits = 0, attempts = 0, accepts = 0;
     std::string name() const override { return "decisions"; }
     void launch(const cpu::LaunchContext& ctx) override {
@@ -181,6 +191,7 @@ struct Decisions final : cpu::Component {
         proposals.steps.push_back(
             {empty ? -1 : 1, {at_b ? 0.5 : -0.5, 0, 0}, u});
 #endif
+        const bool before = at_b;
         if (!empty) {
             const bool commit = at_b || u < probability;
             if (!at_b && ++uphill <= samples)
@@ -200,6 +211,14 @@ struct Decisions final : cpu::Component {
                         == (at_b && axis == 0 ? -1 : 0),
                     "unresolved image");
         const double energy = (at_b ? B : A)[0] + (f.nlocal() / 2 - 1) * A[0];
+        const double delta = (at_b ? B : A)[0] - (before ? B : A)[0];
+        check(f.meta.get(kEnergy) - previous, delta);
+        previous = f.meta.get(kEnergy);
+#ifdef NVT_CUDA
+        expected.push_back({f.span(kAtom_x)[1], previous,
+                            f.meta.get(kEnergyPair),
+                            f.span(kAtom_image)(1, 0)});
+#endif
         check(f.meta.get(kEnergy), energy);
         check(f.meta.get(kEnergyPair), energy);
     }
@@ -219,6 +238,19 @@ void crossings(int pairs) {
         f.span(kAtom_x)[1] = 23.75;
         f.span(kAtom_image)(1, 0) = -1;
     }
+    // Score the two distinct candidates independently, before MC adds ghosts.
+    std::array<double, 2> scores;
+    for (int b = 0; b < 2; ++b) {
+        cpu::Frame candidate(f);
+        candidate.span(kAtom_x)[1] = b ? (pairs == 1 ? 11.75 : 23.75) : 0.25;
+        candidate.span(kAtom_image)(1, 0) = -b;
+        cpu::Evaluate eval;
+        configure(eval);
+        eval.run(candidate);
+        scores[b] = candidate.meta.get(kEnergy);
+    }
+    check(scores[1] - scores[0], B[0] - A[0]);
+    check(scores[0] - scores[1], A[0] - B[0]);
     std::mt19937_64 draws{99};
     MC mc;
     mc.set_outcome(cpu::Metropolis{temperature, draws});
@@ -228,8 +260,12 @@ void crossings(int pairs) {
 #ifdef NVT_CUDA
     // Copy both inputs before CPU scoring appends periodic ghosts.
     cpu::Frame g(f), distant(far);
+    ReplayTrace reader;
+    trace.expected.reserve(2 * Decisions::samples);
+    trace.proposals.steps.reserve(2 * Decisions::samples);
     ATV::cuda::mc::MC gpu(temperature, 99);
     gpu.set_mover_ref(trace.proposals);
+    gpu.on(sampling::Phase::end_of_step).add_ref(reader);
     configure(gpu);
 #endif
     auto advance = [&](int count) {
@@ -239,15 +275,38 @@ void crossings(int pairs) {
                 "decision counts or stream");
         const cpu::Frame* device = nullptr;
 #ifdef NVT_CUDA
+        double prior = gpu.current_energy();
+        double prior_x = g.span(kAtom_x)[1];
+        reader.offset = gpu.attempts();
+        reader.states.resize(count);
         require(gpu.run(g, count) == count && gpu.attempts() == mc.attempts()
                     && gpu.accepts() == mc.accepts(),
                 "CUDA decisions");
+        for (int i = 0; i < count; ++i) {
+            const auto& actual = reader.states[i];
+            const auto& ref = trace.expected[i];
+            require(actual.x == ref.x && actual.image == ref.image,
+                    "CUDA replay decision");
+            require(std::abs(actual.energy - ref.energy)
+                            <= 1e-9 * std::abs(ref.energy)
+                        && std::abs(actual.pair - ref.pair)
+                               <= 1e-9 * std::abs(ref.pair),
+                    "CUDA replay energy");
+            const double delta =
+                ref.x == prior_x ? 0
+                                 : (ref.x == 0.25 ? A[0] - B[0] : B[0] - A[0]);
+            check(actual.energy - prior, delta);
+            prior = actual.energy;
+            prior_x = ref.x;
+        }
+        trace.expected.clear();
         trace.proposals.steps.clear();
         device = &g;
 #endif
         resolved(mc, f, trace.at_b ? B : A, device);
     };
     advance(0);
+    trace.previous = mc.current_energy();
     for (int i = 0; i < 32; ++i) {
         trace.empty = mover.empty = i == 3;
         advance(1);
@@ -270,6 +329,7 @@ void crossings(int pairs) {
     }
     require(mc.run(far, 0) == 0, "zero budget");
 #ifdef NVT_CUDA
+    reader.states.clear();
     gpu.run(distant, 0);
     resolved(mc, far, outside, &distant);
     std::printf("CUDA matched %lld attempts, %lld commits, %d dimers\n",

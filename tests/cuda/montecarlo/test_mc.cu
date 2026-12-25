@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -14,24 +15,57 @@ using Trial = ATV::cuda::mc::internal::Trial;
 
 struct Replay final : ATV::cuda::mc::TranslateMove {
     Replay() : TranslateMove(0.5) {}
-    std::span<const Trial> trials() const override {
-        // Empty trial, downhill across x, then reject the reverse crossing.
-        static constexpr Trial sequence[] = {
-            {-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
-        return sequence;
-    }
+
+    // Empty trial, downhill across x, then reject the reverse crossing.
+    Trial sequence[3] = {
+        {-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
+    std::span<const Trial> trials() const override { return sequence; }
 };
 
 // Check the slots published to the final reader, where the trial itself
 // has just triggered a rebuild on the opposite side of the boundary.
 struct SlotReader final : ATV::cuda::Component {
+    thrust::device_vector<ATV::cuda::fixed_t> words;
+    thrust::device_vector<SystemScalars> results;
+    void build(const ATV::cuda::BuildContext&) override {
+        words.resize(12);
+        results.resize(2);
+    }
     const ATV::cuda::PairList* list = nullptr;
     std::string name() const override { return "slots"; }
     Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
     void launch(const ATV::cuda::LaunchContext& ctx) override {
         list = ctx.runtime.md.pair_list;
+        if (ctx.step == 0)
+            return;
+        // Compare device words immediately after commit and after rollback.
+        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        const auto& a = ctx.frame.atoms;
+        auto* dst = thrust::raw_pointer_cast(words.data()) + 6 * (ctx.step - 1);
+        for (auto* src : {a.fx, a.fy, a.fz}) {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(dst, src, 2 * sizeof(*src),
+                                           cudaMemcpyDeviceToDevice, stream));
+            dst += 2;
+        }
+        ATV_CUDA_CHECK(cudaMemcpyAsync(thrust::raw_pointer_cast(results.data())
+                                           + ctx.step - 1,
+                                       ctx.frame.scalars, sizeof(SystemScalars),
+                                       cudaMemcpyDeviceToDevice, stream));
     }
     void on_retrieve(const ATV::cuda::BuildContext&) override {
+        ATV::cuda::fixed_t force[12];
+        SystemScalars state[2];
+        ATV_CUDA_CHECK(cudaMemcpy(force, thrust::raw_pointer_cast(words.data()),
+                                  sizeof(force), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(state,
+                                  thrust::raw_pointer_cast(results.data()),
+                                  sizeof(state), cudaMemcpyDeviceToHost));
+        for (int i = 0; i < 6; ++i) {
+            EXPECT_EQ(force[i], force[6 + i]);
+            EXPECT_EQ(state[0].stress[i], state[1].stress[i]);
+        }
+        EXPECT_EQ(state[0].energy, state[1].energy);
+        EXPECT_EQ(state[0].energy_pair, state[1].energy_pair);
         ASSERT_NE(list, nullptr);
         ASSERT_EQ(list->num_clusters, 1);
         int rows[ATV::cuda::kOpenmmClusterSize];
@@ -82,9 +116,13 @@ TEST(MC, RunRestoresLastCommitAfterRejectedRebuild) {
     auto compare = [](double got, double ref) {
         EXPECT_NEAR(got, ref, ref == 0 ? 1e-12 : tol * std::abs(ref));
     };
+    EXPECT_EQ(f.nlocal(), 2);
+    EXPECT_EQ(f.nghost(), 0);
+    compare(f.meta.get(kEnergy), accepted.meta.get(kEnergy));
     compare(chain.current_energy(), accepted.meta.get(kEnergy));
     compare(f.meta.get(kEnergyPair), accepted.meta.get(kEnergyPair));
     for (int i = 0; i < 2; ++i) {
+        EXPECT_EQ(f.span(kAtom_tag)[i], i + 1);
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             EXPECT_EQ(f.span(key)[i], accepted.span(key)[i]);
         for (int k = 0; k < 3; ++k)
@@ -95,6 +133,22 @@ TEST(MC, RunRestoresLastCommitAfterRejectedRebuild) {
     }
     for (int k = 0; k < 6; ++k)
         compare(f.meta.get(kStress)[k], accepted.meta.get(kStress)[k]);
+}
+
+TEST(MC, RunRejectsInvalidReplayBeforeDispatch) {
+    cpu::Frame f(2);
+    Replay replay;
+    ATV::cuda::mc::MC chain(0.5, 17);
+    chain.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
+    chain.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
+    chain.set_mover_ref(replay);
+    chain.build();
+    EXPECT_THROW(chain.run(f, 2), std::invalid_argument);
+    replay.sequence[0].row = 2;
+    EXPECT_THROW(chain.run(f, 3), std::invalid_argument);
+    replay.sequence[0] = {-1, {}, 1};
+    EXPECT_THROW(chain.run(f, 3), std::invalid_argument);
+    EXPECT_EQ(chain.attempts(), 0);
 }
 
 TEST(MC, BuildRequiresTranslation) {

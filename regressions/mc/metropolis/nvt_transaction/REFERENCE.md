@@ -88,3 +88,22 @@ results. This takes O(N) work and storage beyond the neighbor and pair
 kernels. Only the displaced row needs a geometry patch. Rejection restores
 both coordinate words and the image without touching the force fault.
 Synchronous end-of-step readers trigger another skin check before dispatch.
+
+## Checking every decision
+
+Compile `replay_trace.cu` alongside the double-precision client. Before
+sampling, evaluate separate copies of A and B with all spectator dimers
+present. Subtract the totals in both directions and compare with the
+pinned increments +0.7630822687052559 and −0.7630822687052559. At each
+step the resolved increment must equal the signed increment on commit
+and zero on rejection, including the empty proposal.
+
+The end-of-step reader reserves one device record per attempt before the
+loop and retrieves the batch once at teardown. A and B have distinct x
+coordinates and image counters, so a change of state uniquely identifies
+a commit. Compare each record with the independently replayed decision
+and the CPU total and pair energies. This detects compensating errors
+that would leave the final counts unchanged. At run boundaries check
+owned tags in order and match mechanical results by tag because Evaluate
+can reorder its private copy. As a negative control, forcing all device
+decisions to reject must fail the first required commit.
