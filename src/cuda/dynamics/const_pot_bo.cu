@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/electrode_sites.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -264,6 +265,7 @@ struct ConstPotBO::State {
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
     std::vector<void*> buffers;
+    std::vector<int> prescribed;
     int work_size = 0;
     double* work = nullptr;
     ~State() {
@@ -334,21 +336,18 @@ ConstPotBO::ConstPotBO(double width) : eta(width) {
 ConstPotBO::~ConstPotBO() = default;
 ConstPotBO::ConstPotBO(ConstPotBO&&) noexcept = default;
 ConstPotBO& ConstPotBO::add_electrode(int type, double psi) & {
-    groups_.push_back({type, 0, -1, 0});
-    psi_.push_back(psi);
+    groups_.push_back({type, psi});
     return *this;
 }
 ConstPotBO& ConstPotBO::add_electrode(int type, double psi, double width) & {
     if (!std::isfinite(width) || width <= 0)
         throw std::invalid_argument(
             "ConstPotBO: supply finite positive electrode eta");
-    add_electrode(type, psi);
-    groups_.back().width = width;
+    groups_.push_back({type, psi, width});
     return *this;
 }
 ConstPotBO& ConstPotBO::add_electrode_charge(int type, double q) & {
-    groups_.push_back({type, 0, 0, q});
-    psi_.push_back(0);
+    groups_.push_back({type, 0, 0, true, q});
     return *this;
 }
 ConstPotBO ConstPotBO::add_electrode(int type, double psi) && {
@@ -400,18 +399,6 @@ void ConstPotBO::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "ConstPotBO: supply nonnegative screening length and either "
             "density or per-row volume for screening");
-    std::vector<double> targets;
-    for (auto& g : groups_)
-        if (g.column >= 0) {
-            g.column = targets.size();
-            targets.push_back(g.target);
-        }
-    s.conq = !targets.empty();
-    if (!s.conq && electroneutrality) {
-        targets.push_back(0);
-        s.global = global_electroneutrality;
-    }
-    s.c = targets.size();
     std::vector<int> types(s.n), order(s.n);
     std::vector<std::int64_t> tags(s.n), selected;
     ATV_CUDA_CHECK(cudaStreamSynchronize(st.stream));
@@ -423,13 +410,10 @@ void ConstPotBO::build(const BuildContext& ctx) {
     std::sort(order.begin(), order.end(),
               [&](int i, int j) { return tags[i] < tags[j]; });
     std::vector<Site> sites;
-    std::vector<int> counts(groups_.size());
-    for (int i : order) {
-        for (int g = 0; g < int(groups_.size()); ++g) {
+    ATV::internal::electrode_sites(
+        groups_, types, order, electroneutrality, st.prescribed,
+        [&](int i, int g, int column) {
             const auto& group = groups_[g];
-            if (types[i] != group.type)
-                continue;
-            ++counts[g];
             selected.push_back(tags[i]);
             double hardness = 0;
             if (l_tf > 0) {
@@ -442,18 +426,21 @@ void ConstPotBO::build(const BuildContext& ctx) {
                     4 * 3.14159265358979323846 * s.k * l_tf * l_tf * density;
             }
             sites.push_back(
-                {g, s.conq ? group.column : (s.c ? 0 : -1),
-                 group.width ? group.width : eta,
-                 group.column >= 0
+                {g, column, group.eta ? group.eta : eta,
+                 group.const_charge
                      ? 0
-                     : ctx.runtime.units.electric_potential(psi_[g]),
+                     : ctx.runtime.units.electric_potential(group.psi),
                  hardness});
-            break;
-        }
+        });
+    std::vector<double> targets;
+    for (int g : st.prescribed)
+        targets.push_back(groups_[g].q_target);
+    s.conq = !targets.empty();
+    if (!s.conq && electroneutrality) {
+        targets.push_back(0);
+        s.global = global_electroneutrality;
     }
-    if (std::find(counts.begin(), counts.end(), 0) != counts.end())
-        throw std::invalid_argument(
-            "ConstPotBO: empty or duplicate electrode type");
+    s.c = targets.size();
     for (int i = 1; i < s.n; ++i)
         if (tags[order[i]] == tags[order[i - 1]])
             throw std::invalid_argument(
@@ -547,13 +534,13 @@ void ConstPotBO::on_retrieve(const BuildContext& ctx) {
         cudaMemcpy(&target_, s.target, sizeof(double), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(&residual_, s.residual, sizeof(double),
                               cudaMemcpyDeviceToHost));
-    for (size_t g = 0; g < groups_.size(); ++g)
-        if (groups_[g].column >= 0) {
-            double v;
-            ATV_CUDA_CHECK(cudaMemcpy(&v, s.lambda + groups_[g].column,
-                                      sizeof(double), cudaMemcpyDeviceToHost));
-            psi_[g] = ctx.runtime.units.electric_potential.inverse(v);
-        }
+    for (size_t e = 0; e < state_->prescribed.size(); ++e) {
+        double v;
+        ATV_CUDA_CHECK(cudaMemcpy(&v, s.lambda + e, sizeof(double),
+                                  cudaMemcpyDeviceToHost));
+        groups_[state_->prescribed[e]].psi =
+            ctx.runtime.units.electric_potential.inverse(v);
+    }
 }
 void ConstPotBO::destroy(const DestroyContext&) { state_.reset(); }
 } // namespace ATV::cuda::md

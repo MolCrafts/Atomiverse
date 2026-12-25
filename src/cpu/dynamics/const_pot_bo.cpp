@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/electrode_sites.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/comm.h"
 #include "atomiverse/cpu/dynamics/charge_packer.h"
@@ -121,7 +122,7 @@ ConstPotBO& ConstPotBO::add_electrode(int type, double psi) & {
 }
 
 ConstPotBO ConstPotBO::add_electrode(int type, double psi) && {
-    groups_.push_back(ElectrodeGroup{type, psi});
+    add_electrode(type, psi);
     return std::move(*this);
 }
 
@@ -145,8 +146,7 @@ ConstPotBO& ConstPotBO::add_electrode_charge(int type, double q_total) & {
 }
 
 ConstPotBO ConstPotBO::add_electrode_charge(int type, double q_total) && {
-    groups_.push_back(ElectrodeGroup{type, /*psi=*/0.0, /*eta=*/0.0,
-                                     /*const_charge=*/true, q_total});
+    add_electrode_charge(type, q_total);
     return std::move(*this);
 }
 
@@ -165,14 +165,6 @@ void ConstPotBO::ensure_aspc_() {
     }
     if (!aspc_ || aspc_->order() != predictor_order)
         aspc_ = std::make_unique<electrodes::ChargeASPC>(predictor_order);
-}
-
-void ConstPotBO::record_aspc_() {
-    if (!aspc_ || aspc_record_.empty())
-        return;
-    // Record the unconstrained CG/dense solution of A Q = (Ψ − b), which is
-    // what the next warm-start targets — not the neutrality-projected Q.
-    aspc_->record(aspc_record_);
 }
 
 void ConstPotBO::build(const BuildContext& ctx) {
@@ -212,15 +204,15 @@ void ConstPotBO::launch(const LaunchContext& ctx) {
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
     ensure_aspc_();
     build_rhs_(ctx.frame);
-    solve_(!(ctx.runtime.exec.initializing_forces
-             || ctx.runtime.exec.trial_evaluation));
+    const bool use_history = !ctx.runtime.exec.initializing_forces
+                             && !ctx.runtime.exec.trial_evaluation;
+    solve_(use_history);
     write_charges_(ctx.frame);
     ChargePacker::forward(ctx);
     if (write_electrode_forces)
         write_electrode_forces_(ctx.frame);
-    if (!(ctx.runtime.exec.initializing_forces
-          || ctx.runtime.exec.trial_evaluation))
-        record_aspc_();
+    if (use_history && aspc_)
+        aspc_->record(aspc_record_);
 }
 
 void ConstPotBO::destroy(const DestroyContext&) {
@@ -265,31 +257,18 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame) {
     elec_group_.clear();
     psi_vec_.clear();
     eta_vec_.clear();
-    auto type = frame.span(kAtom_type);
-    // Tag order: the site order must survive atom sorting (ElectrodeRows).
-    for (int i : ElectrodeRows::owned_by_tag(frame)) {
-        for (std::size_t g = 0; g < groups_.size(); ++g) {
-            if (static_cast<int>(type[i]) == groups_[g].type) {
-                elec_atoms_.push_back(i);
-                elec_group_.push_back(static_cast<int>(g));
-                psi_vec_.push_back(groups_[g].const_charge
-                                       ? 0.0
-                                       : potential_units_(groups_[g].psi));
-                // Per-group η_e when registered; shared member otherwise.
-                eta_vec_.push_back(groups_[g].eta > 0.0 ? groups_[g].eta : eta);
-                break;
-            }
-        }
-    }
-    // The first matching type owns each site. An empty group therefore
-    // also catches duplicate registrations, including mixed conq/conp.
-    for (std::size_t g = 0; g < groups_.size(); ++g)
-        if (std::find(elec_group_.begin(), elec_group_.end(),
-                      static_cast<int>(g))
-            == elec_group_.end())
-            throw std::invalid_argument(
-                "ConstPotBO: duplicate or unmatched electrode type "
-                + std::to_string(groups_[g].type));
+    column_.clear();
+    ATV::internal::electrode_sites(
+        groups_, frame.span(kAtom_type), ElectrodeRows::owned_by_tag(frame),
+        electroneutrality, constrained_, [&](int row, int g, int column) {
+            const auto& group = groups_[g];
+            elec_atoms_.push_back(row);
+            elec_group_.push_back(g);
+            column_.push_back(column);
+            psi_vec_.push_back(
+                group.const_charge ? 0.0 : potential_units_(group.psi));
+            eta_vec_.push_back(group.eta > 0.0 ? group.eta : eta);
+        });
     sites_.bind(frame, elec_atoms_);
     const int m = static_cast<int>(elec_atoms_.size());
     Q_.assign(static_cast<std::size_t>(m), 0.0);
@@ -398,21 +377,11 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame) {
         cholesky_factor(m, A_work_);
     }
     // Cache U = A^-1 D and the factor of S = D^T U for this geometry.
-    // A conq column per prescribed group supersedes either neutrality mode.
-    constrained_.clear();
-    for (std::size_t g = 0; g < groups_.size(); ++g)
-        if (groups_[g].const_charge)
-            constrained_.push_back(static_cast<int>(g));
     const int n = constrained_.empty() ? int(electroneutrality)
                                        : static_cast<int>(constrained_.size());
     responses_.resize(n);
     schur_.assign(static_cast<std::size_t>(n) * n, 0.0);
     multipliers_.resize(n);
-    column_.assign(m, -1);
-    for (int e = 0; e < n; ++e)
-        for (int i = 0; i < m; ++i)
-            if (constrained_.empty() || elec_group_[i] == constrained_[e])
-                column_[i] = e;
     for (int e = 0; e < n; ++e) {
         auto& u = responses_[e];
         u.resize(m);
@@ -557,42 +526,6 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n,
         "ConstPotBO: CG failed to converge within max_cg_iters");
 }
 
-void ConstPotBO::solve_dense_() {
-    for (std::size_t i = 0; i < Q_.size(); ++i)
-        Q_[i] = psi_vec_[i] - b_[i];
-    cholesky_solve(static_cast<int>(Q_.size()), A_work_, Q_);
-    if (aspc_)
-        aspc_record_ = Q_;
-    last_iters_ = 0;
-    last_used_predictor_ = false;
-}
-
-void ConstPotBO::solve_cg_(bool use_history) {
-    const int m = static_cast<int>(elec_atoms_.size());
-    std::vector<double> rhs(static_cast<std::size_t>(m));
-    for (int i = 0; i < m; ++i)
-        rhs[static_cast<std::size_t>(i)] = psi_vec_[static_cast<std::size_t>(i)]
-                                           - b_[static_cast<std::size_t>(i)];
-
-    // Warm-start unconstrained CG from ASPC (or zero).
-    std::vector<double> Q0(static_cast<std::size_t>(m), 0.0);
-    last_used_predictor_ = false;
-    if (use_history && aspc_) {
-        std::vector<double> Qpred;
-        if (aspc_->predict(Qpred) && static_cast<int>(Qpred.size()) == m) {
-            Q0 = Qpred;
-            last_used_predictor_ = true;
-        }
-    }
-
-    const int iters_main = cg_solve_(A_, m, rhs, Q0);
-    if (aspc_)
-        aspc_record_ = Q0; // unconstrained solution for next ASPC record
-
-    Q_ = Q0;
-    last_iters_ = iters_main;
-}
-
 void ConstPotBO::solve_(bool use_history) {
     const int m = static_cast<int>(elec_atoms_.size());
     if (m == 0)
@@ -605,12 +538,26 @@ void ConstPotBO::solve_(bool use_history) {
         solved_psi_[g] =
             groups_[g].const_charge ? 0.0 : potential_units_(groups_[g].psi);
 
-    // neutrality_target_ set in build_rhs_ (0 or −Q_elyt).
+    for (int i = 0; i < m; ++i)
+        Q_[i] = psi_vec_[i] - b_[i];
+    last_used_predictor_ = false;
+    last_iters_ = 0;
+    if (use_cg) {
+        std::vector<double> guess;
+        if (use_history && aspc_ && aspc_->predict(guess)
+            && static_cast<int>(guess.size()) == m)
+            last_used_predictor_ = true;
+        else
+            guess.assign(m, 0.0);
+        last_iters_ = cg_solve_(A_, m, Q_, guess);
+        Q_.swap(guess);
+    } else {
+        cholesky_solve(m, A_work_, Q_);
+    }
 
-    if (use_cg)
-        solve_cg_(use_history);
-    else
-        solve_dense_();
+    // ASPC predicts the unconstrained solution, before projection.
+    if (use_history && aspc_)
+        aspc_record_ = Q_;
 
     // S lambda = t - D^T Q0. Only conq multipliers are group potentials.
     const int n = static_cast<int>(multipliers_.size());

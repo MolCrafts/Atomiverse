@@ -55,10 +55,11 @@ class ConstPotBO : public Component {
     /// @brief Last applied or solved group potential.
     /// @param g Registration index.
     /// @return Potential [run potential].
-    double electrode_potential(size_t g) const { return psi_.at(g); }
+    double electrode_potential(size_t g) const { return groups_.at(g).psi; }
     /// @return Last minus first group potential [run potential].
     double delta_psi() const {
-        return psi_.size() < 2 ? 0 : psi_.back() - psi_.front();
+        return groups_.size() < 2 ? 0
+                                  : groups_.back().psi - groups_.front().psi;
     }
     /// @return Absolute last group charge per potential difference.
     double capacitance() const;
@@ -91,12 +92,13 @@ class ConstPotBO : public Component {
   private:
     struct Group {
         int type;
-        double width;
-        int column;
-        double target;
+        double psi;
+        double eta = 0;
+        bool const_charge = false;
+        double q_target = 0;
     };
     std::vector<Group> groups_;
-    std::vector<double> psi_, totals_, q_;
+    std::vector<double> totals_, q_;
     double residual_ = 0, target_ = 0;
     struct State;
     std::unique_ptr<State> state_;

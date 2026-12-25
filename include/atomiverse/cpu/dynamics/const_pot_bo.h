@@ -307,9 +307,7 @@ class ConstPotBO : public cpu::Component {
     void collect_electrodes_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
     void build_rhs_(const cpu::Frame& frame);
-    void solve_(bool use_history = true);
-    void solve_dense_();
-    void solve_cg_(bool use_history);
+    void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
     /// @return Iteration count.
     int cg_solve_(const std::vector<double>& A, int n,
@@ -317,7 +315,6 @@ class ConstPotBO : public cpu::Component {
     void write_charges_(cpu::Frame& frame) const;
     void write_electrode_forces_(cpu::Frame& frame) const;
     void ensure_aspc_();
-    void record_aspc_();
 
     double neutrality_target_ = 0.0;
 };
