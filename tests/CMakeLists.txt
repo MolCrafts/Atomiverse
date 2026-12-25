@@ -1005,6 +1005,7 @@ if(ATV_BUILD_CUDA)
 endif()
 atv_unit_test(cuda/scf/internal/test_uhf_fock.cu REQUIRES HF)
 atv_unit_test(cuda/scf/internal/test_uhf_guess.cu REQUIRES HF)
+atv_unit_test(cuda/scf/internal/test_uhf_scf_cycle.cu REQUIRES HF)
 
 # ── cuda/semiempirical ────────────────────────────────────────────────
 if(ATV_BUILD_CUDA)

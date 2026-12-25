@@ -98,8 +98,11 @@ correlation channels from `result.e_corr_ss` and `result.e_corr_os` in Hartree.
 
 Use standalone, all-electron UHF for this energy calculation. Leave
 `frozen` at zero. RI and gradients are unavailable. The dense AO limit
-above applies here too. UHF polls convergence on the host. The subsequent
-spin contractions use the orbitals on the device.
+above applies here too. UHF mixes the two spin Fock matrices with the same
+DIIS weights because both depend on the total density. It checks convergence
+again with the unmixed Fock matrices before passing the orbitals to MP2.
+UHF polls convergence on the host. The subsequent spin contractions use
+the orbitals on the device.
 
 For competing UHF solutions, pass both alpha and beta AO density matrices
 in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See
