@@ -2,7 +2,7 @@
 /// @brief Device grid force product for CUDA GPW (Γ RKS first slice).
 ///
 /// Gamma RKS single-grid cold geometry provides compact AO Pulay coefficients;
-/// accepted device P and physical final-H W supply their device contraction.
+/// Canonical final-H P and W supply their device contraction.
 /// Device Hellmann–Feynman / grid-Pulay terms consume resident V_eff / V_es:
 ///   * grid V_eff term −2 Σ_μ∈A Σ_g w V_eff χ_{dμ} (Pχ)_μ
 ///   * ionic HF +∫ V_es ∂n_c^A/∂R
@@ -113,7 +113,7 @@ struct AoForceEntry {
     int force_lane = 0;
     int matrix_index = 0;
     double overlap = 0;  ///< coefficient multiplying physical W
-    double one_body = 0; ///< coefficient multiplying accepted P
+    double one_body = 0; ///< coefficient multiplying canonical P
 };
 
 /// Cold geometry owns immutable sparse AO/grid tables and bounded force scratch.

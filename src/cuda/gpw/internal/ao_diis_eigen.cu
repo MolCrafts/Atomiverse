@@ -214,7 +214,7 @@ void AoDiisEigenDevice::destroy() {
     free_p(d_X_);
     free_p(d_P_);
     free_p(d_W_);
-    free_p(d_P_saved_);
+    free_p(d_force_P_);
     free_p(d_H_);
     free_p(d_C_);
     free_p(d_Cp_);
@@ -399,7 +399,23 @@ void AoDiisEigenDevice::diis_extrapolate_() {
     check_cuda(cudaGetLastError(), "weighted_sum_hist");
 }
 
-void AoDiisEigenDevice::diagonalize_and_density_() {
+void AoDiisEigenDevice::check_eigen_info() const {
+    ensure_built_();
+    int info = 0;
+    check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(int),
+                               cudaMemcpyDeviceToHost, stream_),
+               "D2H syevd info");
+    check_cuda(cudaStreamSynchronize(stream_), "sync syevd info");
+    if (info != 0)
+        throw std::runtime_error("AoDiisEigenDevice: syevd info="
+                                 + std::to_string(info));
+}
+
+void AoDiisEigenDevice::diagonalize_and_density_(const double* force_H) {
+    // A physical force solve bypasses the DIIS work matrix and level shift.
+    const double* H = force_H ? force_H : d_H_;
+    double* density = force_H ? d_force_P_ : d_P_;
+    const bool shift = !force_H && level_shift_ > 0 && have_C_ && n_occ_ > 0;
     auto handle = static_cast<cublasHandle_t>(cublas_);
     auto sol = static_cast<cusolverDnHandle_t>(cusolver_);
     const int n = n_;
@@ -409,8 +425,8 @@ void AoDiisEigenDevice::diagonalize_and_density_() {
 
     // F′ = Xᵀ H X → d_Cp_
     // t1 = H X  (n×m)
-    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one,
-                             d_H_, n, d_X_, n, &zero, d_t1_, n),
+    check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one, H,
+                             n, d_X_, n, &zero, d_t1_, n),
                  "gemm HX");
     // Cp = Xᵀ t1  (m×m)
     check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one,
@@ -419,7 +435,7 @@ void AoDiisEigenDevice::diagonalize_and_density_() {
 
     // Level shift on F′: F′ += λ(I − P′_occ), P′_occ = C′_occ C′_occᵀ
     // with C′_occ = Xᵀ S C_occ from previous C.
-    if (level_shift_ > 0.0 && have_C_ && n_occ_ > 0) {
+    if (shift) {
         // t1 = S C  (n×m) then use first n_occ columns as C_occ via lda n
         check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n,
                                  &one, d_S_, n, d_C_, n, &zero, d_t1_, n),
@@ -444,16 +460,10 @@ void AoDiisEigenDevice::diagonalize_and_density_() {
                                     CUBLAS_FILL_MODE_LOWER, m, d_Cp_, m, d_eig_,
                                     d_sy_work_, sy_lwork_, d_info_),
                    "syevd");
-    int info = 0;
-    check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(int),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H syevd info");
-    check_cuda(cudaStreamSynchronize(stream_), "sync syevd info");
-    if (info != 0)
-        throw std::runtime_error("AoDiisEigenDevice: syevd info="
-                                 + std::to_string(info));
+    if (!force_H)
+        check_eigen_info();
 
-    if (level_shift_ > 0.0 && have_C_ && n_occ_ > 0) {
+    if (shift) {
         const int eblocks = grid_size(m, kDefaultBlock);
         unshift_virtual_eig_kernel<<<eblocks, kDefaultBlock, 0, stream_>>>(
             d_eig_, level_shift_, n_occ_, m);
@@ -463,11 +473,12 @@ void AoDiisEigenDevice::diagonalize_and_density_() {
     check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, m, &one,
                              d_X_, n, d_Cp_, m, &zero, d_C_, n),
                  "gemm X Cp");
-    have_C_ = true;
+    if (!force_H)
+        have_C_ = true;
 
     // P = factor * C_occ * C_occᵀ
     if (n_occ_ <= 0) {
-        check_cuda(cudaMemsetAsync(d_P_, 0,
+        check_cuda(cudaMemsetAsync(density, 0,
                                    static_cast<size_t>(n) * n * sizeof(double),
                                    stream_),
                    "zero P");
@@ -475,7 +486,7 @@ void AoDiisEigenDevice::diagonalize_and_density_() {
     }
     // gemm: P = factor * C(:,0:n_occ) * C(:,0:n_occ)^T
     check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_,
-                             &occ_factor_, d_C_, n, d_C_, n, &zero, d_P_, n),
+                             &occ_factor_, d_C_, n, d_C_, n, &zero, density, n),
                  "gemm P=Cocc Coccᵀ");
 }
 
@@ -694,47 +705,42 @@ void AoDiisEigenDevice::eigen_to_host(const double* H_host, double* eig_host,
 
 void AoDiisEigenDevice::reserve_force_state() {
     ensure_built_();
-    if (d_W_ && d_P_saved_)
+    if (d_W_ && d_force_P_)
         return;
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
     double* physical_W = nullptr;
-    double* accepted_P = nullptr;
+    double* physical_P = nullptr;
     try {
         check_cuda(ATV::cuda::device_malloc(&physical_W, bytes),
                    "malloc physical W");
-        check_cuda(ATV::cuda::device_malloc(&accepted_P, bytes),
-                   "malloc accepted P backup");
+        check_cuda(ATV::cuda::device_malloc(&physical_P, bytes),
+                   "malloc physical P");
     } catch (...) {
         if (physical_W)
             cudaFree(physical_W);
-        if (accepted_P)
-            cudaFree(accepted_P);
+        if (physical_P)
+            cudaFree(physical_P);
         throw;
     }
     d_W_ = physical_W;
-    d_P_saved_ = accepted_P;
+    d_force_P_ = physical_P;
 }
 
 void AoDiisEigenDevice::finalize_physical_force_state(const double* d_H) {
     ensure_built_();
-    if (!d_W_ || !d_P_saved_)
+    if (!d_W_ || !d_force_P_)
         throw std::logic_error(
             "AoDiisEigenDevice: reserve force state before SCF");
+    if (!d_H)
+        throw std::invalid_argument("AoDiisEigenDevice: null physical H");
+    diagonalize_and_density_(d_H);
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
-    check_cuda(cudaMemcpyAsync(d_P_saved_, d_P_, bytes,
-                               cudaMemcpyDeviceToDevice, stream_),
-               "protect accepted density");
-    eigen_from_device(d_H, nullptr, nullptr);
-    check_cuda(cudaMemcpyAsync(d_P_, d_P_saved_, bytes,
-                               cudaMemcpyDeviceToDevice, stream_),
-               "restore accepted density");
     if (n_occ_ == 0) {
         check_cuda(cudaMemsetAsync(d_W_, 0, bytes, stream_), "zero physical W");
         return;
     }
     const auto handle = static_cast<cublasHandle_t>(cublas_);
-    // The final raw-H eigenspace supplies W, while P remains the accepted
-    // variational density. d_t1_ is available after the canonical eigen.
+    // Reuse the HX scratch for the energy-weighted occupied columns.
     check_cublas(cublasDdgmm(handle, CUBLAS_SIDE_RIGHT, n_, n_occ_, d_C_, n_,
                              d_eig_, 1, d_t1_, n_),
                  "weight physical occupied orbitals");

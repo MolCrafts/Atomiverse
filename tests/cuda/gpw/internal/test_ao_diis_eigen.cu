@@ -228,14 +228,20 @@ TEST(AoDiisEigenDevice,
     device.reserve_force_state();
     for (int repeat = 0; repeat < 2; ++repeat) {
         device.finalize_physical_force_state(boundary.H);
-        std::array<double, 9> got_P{}, got_W{};
+        device.check_eigen_info();
+        std::array<double, 9> got_P{}, got_W{}, force_P{};
         std::array<double, 3> got_eig{};
         device.download_P(got_P.data());
+        ASSERT_EQ(cudaMemcpyAsync(force_P.data(), device.d_force_P(),
+                                  sizeof(force_P), cudaMemcpyDeviceToHost,
+                                  boundary.stream),
+                  cudaSuccess);
         device.download_eig(got_eig.data());
         ASSERT_EQ(cudaMemcpyAsync(got_W.data(), device.d_W(), sizeof(got_W),
                                   cudaMemcpyDeviceToHost, boundary.stream),
                   cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(boundary.stream), cudaSuccess);
+        EXPECT_LE(max_abs_diff(force_P.data(), canonical.data(), 9), 1e-10);
         EXPECT_EQ(max_abs_diff(got_P.data(), accepted.data(), 9), 0);
         EXPECT_LE(max_abs_diff(got_W.data(), expected_W.data(), 9), 1e-10);
         EXPECT_LE(max_abs_diff(got_eig.data(), physical_eig.data(), 3), 1e-10);
@@ -270,13 +276,19 @@ TEST(AoDiisEigenDevice,
                  std::logic_error);
     device.reserve_force_state();
     device.finalize_physical_force_state(boundary.H);
-    std::array<double, 9> got_W{}, got_P{};
+    device.check_eigen_info();
+    std::array<double, 9> got_W{}, got_P{}, force_P{};
     device.download_P(got_P.data());
+    ASSERT_EQ(cudaMemcpyAsync(force_P.data(), device.d_force_P(),
+                              sizeof(force_P), cudaMemcpyDeviceToHost,
+                              boundary.stream),
+              cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(got_W.data(), device.d_W(), sizeof(got_W),
                               cudaMemcpyDeviceToHost, boundary.stream),
               cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(boundary.stream), cudaSuccess);
     for (int i = 0; i < 9; ++i) {
+        EXPECT_EQ(force_P[i], 0);
         EXPECT_EQ(got_P[i], 0);
         EXPECT_EQ(got_W[i], 0);
     }

@@ -37,7 +37,7 @@
 ///     DIIS (cuda-gpw-uks-device-diis);
 ///     **device P→weight + acc→V_AO scatter** via
 ///     `internal::ProductWeightPackDevice` (cuda-gpw-device-weight-pack);
-///     Gamma RKS single-grid forces consume accepted P, raw physical-H W,
+///     Gamma RKS single-grid forces consume raw physical-H P and W,
 ///     resident V_eff/V_es and cold sparse AO/grid tables on the same stream.
 /// Gamma single-grid final scientific payload is retrieved only after its
 /// force contractions complete. Other paths retain their stated host boundary.
@@ -2405,10 +2405,11 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             {
                 ForceProfileRange profile(stream);
                 ao_scf.finalize_physical_force_state(d_H_work);
-                force_workspace->evaluate(ao_scf.d_P(), ao_scf.d_W(),
+                force_workspace->evaluate(ao_scf.d_force_P(), ao_scf.d_W(),
                                           ks_sg->d_veff(), ks_sg->d_v_es(),
                                           local_pp_on_grid);
             } // End capture before all final Frame / last_result retrieval.
+            ao_scf.check_eigen_info();
             workspace.veff.resize(static_cast<std::size_t>(npts));
             workspace.v_es.resize(static_cast<std::size_t>(npts));
             check_cuda(cudaMemcpyAsync(workspace.veff.data(), ks_sg->d_veff(),
