@@ -5,6 +5,8 @@
 /// initial/final_integrate, nhc_temp_integrate, nh_v_temp),
 /// `src/fix_nvt_sllod.cpp` and `src/fix_deform.cpp` (end_of_step,
 /// pre_exchange flip), SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
+/// Shear: stable_22Jul2025 FixNVTSllod::nh_v_temp, FixNH::nve_x and
+/// Domain::remap_all, SHA c7ae612a9497437412cb787b78769570f48653dd.
 /// Copyright (2003) Sandia Corporation. Under the terms of Contract
 /// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
 /// certain rights in this software. GPL-2.0-only.
@@ -152,22 +154,23 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
     return ke;
 }
 
-// LAMMPS FixNH::nhc_temp_integrate + FixNH::nh_v_temp (temperature bias
+// LAMMPS FixNH::nhc_temp_integrate + FixNVTSllod::nh_v_temp (temperature bias
 // removed and restored around the scaling). `measure` is final_integrate's
 // `t_current = temperature->compute_scalar()`; initial_integrate reuses the
 // value the previous half-step left scaled (FixNH::setup measures once).
 void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure) {
-    if (n_dof_ <= 0 || !(eta_mass_[0] > 0.0))
-        return;
-    if (measure || !ke_valid_)
-        ke_current_ = peculiar_ke_(ctx);
-    ke_valid_ = true;
+    // Shear still accelerates a single atom without a thermostat.
+    double scale = 1.0;
+    if (n_dof_ > 0 && eta_mass_[0] > 0.0) {
+        if (measure || !ke_valid_)
+            ke_current_ = peculiar_ke_(ctx);
+        ke_valid_ = true;
 
-    const double kT = ctx.runtime.units.boltzmann_constant() * T_;
-    const double target = static_cast<double>(n_dof_) * kT;
-    const double scale =
-        ATV::md::sllod_nhc_half(eta_.data(), eta_dot_.data(), eta_mass_.data(),
-                                tchain_, ke_current_, target, kT, dt_);
+        const double kT = ctx.runtime.units.boltzmann_constant() * T_;
+        scale = ATV::md::sllod_nhc_half(eta_.data(), eta_dot_.data(),
+                                        eta_mass_.data(), tchain_, ke_current_,
+                                        n_dof_ * kT, kT, dt_);
+    }
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
@@ -179,12 +182,8 @@ void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure) {
     const StorageReal* __restrict z = f.span(kAtom_z);
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
-        double bx, by, bz;
-        ATV::md::sllod_deform_bias(x[i], y[i], z[i], flow_.h_inv, flow_.h_rate,
-                                   flow_.h_ratelo, bx, by, bz);
-        vx[i] = bx + scale * (vx[i] - bx);
-        vy[i] = by + scale * (vy[i] - by);
-        vz[i] = bz + scale * (vz[i] - bz);
+        ATV::md::sllod_velocity_half(flow_, scale, x[i], y[i], z[i], vx[i],
+                                     vy[i], vz[i]);
     }
 }
 
@@ -208,7 +207,7 @@ void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) {
     }
 }
 
-// FixNVTSllod::nve_x (REVERSIBLE). No wrap here: LAMMPS integrates
+// FixNH::nve_x for shear. No wrap here: LAMMPS integrates
 // continuous coordinates and wraps in Domain::pbc on reneighbor steps, which
 // the Verlet displacement check relies on.
 void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
@@ -224,16 +223,7 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
     for (int i = 0; i < n; ++i) {
         double px = x[i], py = y[i], pz = z[i];
         double ux = vx[i], uy = vy[i], uz = vz[i];
-        double bx, by, bz;
-        ATV::md::sllod_deform_bias(px, py, pz, flow_.h_inv, flow_.h_rate,
-                                   flow_.h_ratelo, bx, by, bz);
-        ux -= bx;
-        uy -= by;
-        uz -= bz;
-        ATV::md::sllod_nve_x(px, py, pz, ux, uy, uz, flow_.h, flow_.grad_u,
-                             dt_);
-        ATV::md::sllod_apply_bias(ux, uy, uz, px, py, pz, flow_.h, flow_.grad_u,
-                                  dt_);
+        ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
         x[i] = px;
         y[i] = py;
         z[i] = pz;
@@ -244,9 +234,8 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx) {
 }
 
 // FixDeform::pre_exchange (flip: new tilts, Domain::image_flip, then
-// remap_all) followed by Verlet's Domain::pbc with deform_vremap; both wrap
-// with the same lambda / velocity-jump law, so one sllod_pbc pass covers
-// them. Runs on reneighbor steps only; a decided flip requested this one.
+// remap_all) wraps without a velocity jump. Domain::pbc sees an
+// already wrapped atom on that step.
 void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx) {
     const bool flip = ATV::md::sllod_flip_pending(flow_);
     if (flip) {
@@ -276,7 +265,7 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx) {
         double ux = vx[i], uy = vy[i], uz = vz[i];
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv,
-                           flow_.h_rate, shift);
+                           flip ? nullptr : flow_.h_rate, shift);
         for (int d = 0; d < 3; ++d)
             image(i, d) = static_cast<ImageInt>(box[d] + shift[d]);
         x[i] = px;
