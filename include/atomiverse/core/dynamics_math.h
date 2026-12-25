@@ -40,7 +40,7 @@ ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
     if (error <= tolerance)
         return error;
 
-    const T dot = r[0] * ref[0] + r[1] * ref[1] + r[2] * ref[2];
+    const T dot = std::fma(r[2], ref[2], std::fma(r[1], ref[1], r[0] * ref[0]));
     const T inv_mass = imi + imj;
     const T b = T(2) * inv_mass * dot;
     if (std::abs(b) < T(1e-12))
@@ -50,7 +50,8 @@ ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
     // rationalize the smaller quadratic root to avoid cancellation.
     T g;
     if (isolated) {
-        const T rr = ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2];
+        const T rr =
+            std::fma(ref[2], ref[2], std::fma(ref[1], ref[1], ref[0] * ref[0]));
         const T disc = b * b - T(4) * inv_mass * inv_mass * rr * sigma;
         if (disc < 0)
             return error;

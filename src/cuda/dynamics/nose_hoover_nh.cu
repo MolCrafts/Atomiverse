@@ -345,9 +345,9 @@ scale_kick(mixed_t* vx, mixed_t* vy, mixed_t* vz, const fixed_t* fx,
             uz *= mixed_t(history->scale[2]);
         }
         const mixed_t factor = half_dt * ftm2v / mass[i];
-        vx[i] = ux + factor * decode_force<mixed_t>(fx[i]);
-        vy[i] = uy + factor * decode_force<mixed_t>(fy[i]);
-        vz[i] = uz + factor * decode_force<mixed_t>(fz[i]);
+        vx[i] = std::fma(factor, decode_force<mixed_t>(fx[i]), ux);
+        vy[i] = std::fma(factor, decode_force<mixed_t>(fy[i]), uy);
+        vz[i] = std::fma(factor, decode_force<mixed_t>(fz[i]), uz);
     }
 }
 

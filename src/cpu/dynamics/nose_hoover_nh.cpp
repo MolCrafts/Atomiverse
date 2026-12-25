@@ -495,21 +495,21 @@ void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
             const double dtfm = dtf / sp_mass[i];
-            sp_vx[i] += dtfm * sp_fx[i];
-            sp_vy[i] += dtfm * sp_fy[i];
-            sp_vz[i] += dtfm * sp_fz[i];
-            sp_x[i] += drift * sp_vx[i];
-            sp_y[i] += drift * sp_vy[i];
-            sp_z[i] += drift * sp_vz[i];
+            sp_vx[i] = std::fma(dtfm, sp_fx[i], sp_vx[i]);
+            sp_vy[i] = std::fma(dtfm, sp_fy[i], sp_vy[i]);
+            sp_vz[i] = std::fma(dtfm, sp_fz[i], sp_vz[i]);
+            sp_x[i] = std::fma(drift, sp_vx[i], sp_x[i]);
+            sp_y[i] = std::fma(drift, sp_vy[i], sp_y[i]);
+            sp_z[i] = std::fma(drift, sp_vz[i], sp_z[i]);
         }
         return;
     }
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
         const double dtfm = dtf / sp_mass[i];
-        sp_vx[i] += dtfm * sp_fx[i];
-        sp_vy[i] += dtfm * sp_fy[i];
-        sp_vz[i] += dtfm * sp_fz[i];
+        sp_vx[i] = std::fma(dtfm, sp_fx[i], sp_vx[i]);
+        sp_vy[i] = std::fma(dtfm, sp_fy[i], sp_vy[i]);
+        sp_vz[i] = std::fma(dtfm, sp_fz[i], sp_vz[i]);
     }
     // KE invalidated; will be recomputed at end_of_step.
 }

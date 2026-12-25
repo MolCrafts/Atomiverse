@@ -385,14 +385,11 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
     // A cluster living only in ghost rows is solved by its owners; its ghost
     // copies here are refreshed by the next halo pass.
     std::vector<int> clusters;
-    shake_rows_.clear();
     const int n_own = cpu::owned_count(ctx);
     for (int i = 0; i < n_own; ++i) {
         const auto it = cluster_of_tag_.find(tag[i]);
         if (it == cluster_of_tag_.end())
             continue;
-        if (algorithm_ == Algorithm::Shake)
-            shake_rows_.push_back(i);
         char& seen = cluster_seen_[static_cast<std::size_t>(it->second)];
         if (!seen) {
             seen = 1;
@@ -789,9 +786,6 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
     // LAMMPS FixShake::unconstrained_update + forward_comm: each owner
     // predicts its own atoms and one pass carries the result to the ghosts.
     // A ghost's v and f are never read, so they are not communicated.
-    // Keep absolute predictions for the translated halo exchange. Locally
-    // use displacements so the box origin never enters the bond update.
-    cpu::Comm* comm = halo_comm_(ctx);
     const int n_own = f.nlocal();
     for (std::size_t k = 0; k < local_i_.size(); ++k)
         for (auto [i, im] : {std::pair{local_i_[k], local_imi_[k]},
@@ -799,9 +793,9 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
             if (i < n_own)
                 for (int d = 0; d < 3; ++d)
                     predicted[i][d] = ATV::md::internal::shake_predict(
-                        comm ? double(col_[d][i]) : 0.0, double(col_[3 + d][i]),
+                        double(col_[d][i]), double(col_[3 + d][i]),
                         double(force_col_[d][i]), dt_, dtfsq * im);
-    if (comm) {
+    if (cpu::Comm* comm = halo_comm_(ctx)) {
         ATV_PROFILE_SCOPE(ctx, "constraint/halo");
         comm_mode_ = CommMode::PREDICTED;
         comm->forward_comm(*this);
@@ -817,11 +811,8 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
                 double r[3] = {predicted[i][0] - predicted[j][0],
                                predicted[i][1] - predicted[j][1],
                                predicted[i][2] - predicted[j][2]};
-                const double ref[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
-                if (!comm)
-                    for (int d = 0; d < 3; ++d)
-                        r[d] += ref[d];
                 f.box.min_image(r[0], r[1], r[2]);
+                const double ref[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
                 const double error = ATV::md::internal::shake_update(
                     predicted[i].data(), predicted[j].data(), r, ref,
                     local_d2_[k], local_imi_[k], local_imj_[k], tol_,
@@ -835,12 +826,6 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
             throw std::runtime_error(
                 "SHAKE: next-position force solve did not converge");
     }
-    // PREDICTED packing exposes solved coordinates even without a halo.
-    // A shared endpoint must receive its origin exactly once.
-    if (!comm)
-        for (int i : shake_rows_)
-            for (int d = 0; d < 3; ++d)
-                predicted[i][d] += col_[d][i];
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // The force already includes the reaction. Apply only the remaining
         // displacement as an impulse, without tallying that reaction again.

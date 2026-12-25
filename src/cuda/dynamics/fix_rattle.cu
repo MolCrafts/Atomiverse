@@ -194,12 +194,14 @@ __global__ void constraint_virial(const mixed_t* lambda, const mixed_t* ref,
         atomicAdd(stress + d, l * w[d]);
 }
 
-__global__ void shake_predict_forces(
-    const int* offset, const int2* pair, const mixed_t* d2, const mixed_t* imi,
-    const mixed_t* imj, const mixed_t* ref, mixed_t* lambda, mixed_t* predicted,
-    const fixed_t* fx, const fixed_t* fy, const fixed_t* fz, mixed_t* vx,
-    mixed_t* vy, mixed_t* vz, bool drift, int clusters, double dt, double dtfsq,
-    mixed_t tolerance, int max_iter, cuda::Box box, ForceFault* fault) {
+__global__ void
+shake_predict_forces(Positions p, const int* offset, const int2* pair,
+                     const mixed_t* d2, const mixed_t* imi, const mixed_t* imj,
+                     const mixed_t* ref, mixed_t* lambda, mixed_t* predicted,
+                     const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
+                     mixed_t* vx, mixed_t* vy, mixed_t* vz, bool drift,
+                     int clusters, double dt, double dtfsq, mixed_t tolerance,
+                     int max_iter, cuda::Box box, ForceFault* fault) {
     const int cluster = blockIdx.x * blockDim.x + threadIdx.x;
     if (cluster >= clusters || state_frozen(fault))
         return;
@@ -211,13 +213,16 @@ __global__ void shake_predict_forces(
         for (int a = 0; a < 2; ++a) {
             const int i = atoms[a];
             predicted[3 * i] = ATV::md::internal::shake_predict(
-                mixed_t(0), vx[i], decode_force<mixed_t>(fx[i]), mixed_t(dt),
+                load_position(p.x, p.xc, i), vx[i],
+                decode_force<mixed_t>(fx[i]), mixed_t(dt),
                 mixed_t(dtfsq) * im[a]);
             predicted[3 * i + 1] = ATV::md::internal::shake_predict(
-                mixed_t(0), vy[i], decode_force<mixed_t>(fy[i]), mixed_t(dt),
+                load_position(p.y, p.yc, i), vy[i],
+                decode_force<mixed_t>(fy[i]), mixed_t(dt),
                 mixed_t(dtfsq) * im[a]);
             predicted[3 * i + 2] = ATV::md::internal::shake_predict(
-                mixed_t(0), vz[i], decode_force<mixed_t>(fz[i]), mixed_t(dt),
+                load_position(p.z, p.zc, i), vz[i],
+                decode_force<mixed_t>(fz[i]), mixed_t(dt),
                 mixed_t(dtfsq) * im[a]);
         }
     }
@@ -228,11 +233,7 @@ __global__ void shake_predict_forces(
             const int i = pair[k].x, j = pair[k].y;
             mixed_t* xi = predicted + 3 * i;
             mixed_t* xj = predicted + 3 * j;
-            // Predict in bond coordinates, including corrections from earlier
-            // bonds in this sweep. Wrap again if the nearest image changed.
-            mixed_t r[3];
-            for (int d = 0; d < 3; ++d)
-                r[d] = ref[3 * k + d] + (xi[d] - xj[d]);
+            mixed_t r[3] = {xi[0] - xj[0], xi[1] - xj[1], xi[2] - xj[2]};
             box.min_image(r[0], r[1], r[2]);
             const mixed_t error = ATV::md::internal::shake_update(
                 xi, xj, r, ref + 3 * k, d2[k], imi[k], imj[k], tolerance,
@@ -249,7 +250,7 @@ __global__ void shake_predict_forces(
     if (!drift || iteration == 0)
         return;
 
-    // The converged displacements are dead. Reuse their slots for the net
+    // The converged positions are dead. Reuse their slots for the net
     // velocity change so small impulses sum before rounding against v.
     // Each thread owns all endpoints of its cluster.
     mixed_t* delta = predicted;
@@ -257,9 +258,8 @@ __global__ void shake_predict_forces(
         for (int d = 0; d < 3; ++d)
             delta[3 * pair[k].x + d] = delta[3 * pair[k].y + d] = 0;
     for (int k = begin; k < end; ++k) {
-        const mixed_t scale = lambda[k] / mixed_t(dt);
         for (int d = 0; d < 3; ++d) {
-            const mixed_t impulse = scale * ref[3 * k + d];
+            const mixed_t impulse = lambda[k] * ref[3 * k + d] / mixed_t(dt);
             delta[3 * pair[k].x + d] += impulse * imi[k];
             delta[3 * pair[k].y + d] -= impulse * imj[k];
         }
@@ -280,14 +280,14 @@ __global__ void shake_predict_forces(
 }
 
 __global__ void add_shake_forces(const int2* pair, const mixed_t* ref,
-                                 const mixed_t* lambda, int n, double scale,
+                                 const mixed_t* lambda, int n, double dtfsq,
                                  fixed_t* fx, fixed_t* fy, fixed_t* fz,
                                  ForceFault* fault) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n || state_frozen(fault))
         return;
     const int i = pair[k].x, j = pair[k].y;
-    const double l = double(lambda[k]) * scale;
+    const double l = double(lambda[k]) / dtfsq;
     fixed_t* f[3] = {fx, fy, fz};
     for (int d = 0; d < 3; ++d) {
         const double force = l * double(ref[3 * k + d]);
@@ -654,16 +654,16 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
     const bool drift = ctx.at(ATV::md::Phase::initial_integrate);
     shake_predict_forces<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(
-        s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda, s.acceleration,
-        a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters, dt_, dtfsq,
-        tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
+        pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda,
+        s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters,
+        dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
     if (drift) {
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
     add_shake_forces<<<cuda::grid_size(s.n_constraints, block), block, 0,
                        stream>>>(s.pair, s.ref, s.lambda, s.n_constraints,
-                                 1.0 / dtfsq, a.fx, a.fy, a.fz, f.force_fault);
+                                 dtfsq, a.fx, a.fy, a.fz, f.force_fault);
     if (ctx.stress_requested)
         constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0,
                             stream>>>(s.lambda, s.ref, s.n_constraints,
