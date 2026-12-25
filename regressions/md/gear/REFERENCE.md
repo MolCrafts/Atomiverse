@@ -90,5 +90,7 @@ these reduced units. Require constrained temperature within 1e−12
 relative, orthogonality, excluded modes, drift and ballistic errors
 within 1e−12 absolute on this fixture. Local integration identities and diagnostic
 errors have a 1e−10 absolute bound since diagnostics can approach zero. Require finite complete records,
-including the fresh 40-step runs from reversed row order. The client
+including fresh uninterrupted 40-step runs for all 16 cases. These start
+with the opposite row order from the repeated one-step runs. Compare by
+tag after step 40, including the field-only periodic crossing. The client
 also requires rejection of zero peculiar kinetic energy.

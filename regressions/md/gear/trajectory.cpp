@@ -135,7 +135,7 @@ void emit(const cpu::Frame& f, const GearPC& gear, const std::string& name,
               << "}\n";
 }
 
-void trajectory(const std::string& name, GearPC gear, bool single = false) {
+void trajectory(const std::string& name, GearPC gear, bool single) {
     const bool eight = name == "eight";
     const bool field = name == "field";
     const int n = eight ? 8 : 4;
@@ -208,20 +208,22 @@ void trajectory(const std::string& name, GearPC gear, bool single = false) {
 
 int main() {
     std::cout << std::setprecision(17);
-    trajectory("field", GearPC{h});
-    trajectory("born", GearPC{h});
-    for (int axis = 0; axis < 3; ++axis) {
-        for (auto [name, kind] : {std::pair{"kinetic", GaussKind::Kinetic},
-                                  {"flow", GaussKind::Flow},
-                                  {"transverse", GaussKind::Transverse}})
-            trajectory(name + std::to_string(axis),
-                       GearPC{h, GaussThermostat{kind, .04, axis}});
-    }
-    trajectory("eight", GearPC{h, GaussThermostat{GaussKind::Flow, .04, 1}});
-    for (std::string name : {"config", "free", "negative", "hot"}) {
-        ConfigurationalThermostat t{name == "hot" ? 4. : .04, 20};
-        trajectory(name, GearPC{h, t});
-        trajectory(name, GearPC{h, t}, true);
+    for (bool single : {false, true}) {
+        trajectory("field", GearPC{h}, single);
+        trajectory("born", GearPC{h}, single);
+        for (int axis = 0; axis < 3; ++axis) {
+            for (auto [name, kind] : {std::pair{"kinetic", GaussKind::Kinetic},
+                                      {"flow", GaussKind::Flow},
+                                      {"transverse", GaussKind::Transverse}})
+                trajectory(name + std::to_string(axis),
+                           GearPC{h, GaussThermostat{kind, .04, axis}}, single);
+        }
+        trajectory("eight", GearPC{h, GaussThermostat{GaussKind::Flow, .04, 1}},
+                   single);
+        for (std::string name : {"config", "free", "negative", "hot"}) {
+            ConfigurationalThermostat t{name == "hot" ? 4. : .04, 20};
+            trajectory(name, GearPC{h, t}, single);
+        }
     }
     try {
         trajectory("zero",

@@ -183,7 +183,7 @@ def verify(path, twin=None):
     snapshots = records(INPUT / "snapshots.jsonl")
     expected = {(c, i, "predicted") for c in CASES for i in range(1, 41)}
     expected.update((c, i, "corrected") for c in CASES for i in CHECKPOINTS)
-    expected.update((c, 40, "single") for c in CONFIG)
+    expected.update((c, 40, "single") for c in CASES)
     pinned = {k for k in expected if k[1] in CHECKPOINTS and k[2] != "single"}
     if rows.keys() != expected or snapshots.keys() != pinned or pins.keys() != pinned:
         raise ValueError("unexpected case, step or phase coverage")
