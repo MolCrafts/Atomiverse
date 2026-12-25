@@ -34,6 +34,7 @@ namespace md {
 ///
 /// SHAKE predicts constraint forces at post_force, as in LAMMPS
 /// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).
+/// Before Verlet it corrects residual drift from velocity changes.
 /// RATTLE also snapshots the reference bonds before the drift, projects
 /// positions after it and removes bond-direction velocities after the kick.
 /// A cluster that does not converge within `max_iter` sweeps raises
@@ -78,7 +79,8 @@ class DistanceConstraints : public cuda::Constraint,
 
     std::vector<DefaultBinding> default_bindings() const override {
         if (!velocity_projection_)
-            return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
+            return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
+                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::post_force, 100),
@@ -108,7 +110,7 @@ class DistanceConstraints : public cuda::Constraint,
     int n_clusters() const;
 
   private:
-    void solve_shake_forces_(const LaunchContext& ctx, bool initial);
+    void solve_shake_(const LaunchContext& ctx, bool full_step_velocity);
     struct Rule {
         int type = 0;
         double distance = 0.0;

@@ -19,6 +19,28 @@ ATV_MD_HD inline BigInt degrees_of_freedom(BigInt atoms,
     return count > 0 ? count : 0;
 }
 
+namespace internal {
+// SHAKE displacement multiplier along the reference bond. Coupled bonds
+// take one Gauss-Seidel update. For an isolated bond solve the quadratic
+// exactly, rationalizing the smaller root to avoid subtractive cancellation.
+// A singular or infeasible update leaves the residual for the cluster's
+// normal nonconvergence check.
+template <typename T>
+ATV_MD_HD inline T shake_increment(T sigma, T dot, T inv_mass, const T* ref,
+                                   bool isolated) {
+    const T b = T(2) * inv_mass * dot;
+    if (std::abs(b) < T(1e-12))
+        return 0;
+    if (!isolated)
+        return -sigma / b;
+    const T rr = ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2];
+    const T disc = b * b - T(4) * inv_mass * inv_mass * rr * sigma;
+    if (disc < 0)
+        return 0;
+    return -T(2) * sigma / (b + std::copysign(std::sqrt(disc), b));
+}
+} // namespace internal
+
 /// Frame stress stores extensive virial and kinetic contributions [eV].
 template <typename T>
 ATV_MD_HD inline T isotropic_pressure(const T* virial, const T* kinetic,
