@@ -6,7 +6,8 @@ from pathlib import Path
 from lammps import lammps
 from pin_radial import run
 
-TYPED = (Path(__file__).parent / "inputs/lj_cut/in.typed").read_text()
+BOX = (Path(__file__).parent / "inputs/lj_cut/in.typed").read_text()
+TYPED = BOX.format(side=12, interaction="{interaction}")
 DIAGONALS = "pair_coeff 1 1 1 1 2\npair_coeff 2 2 0.25 1.25 3"
 CHAIN = """create_atoms 1 single 4 4 4
 create_atoms 2 single 5 4.25 4.125
@@ -36,6 +37,14 @@ def pins(sim, shift):
         interaction = style + DIAGONALS
         if name == "override":
             interaction += "\npair_coeff 1 2 0.75 1.0625 2.75"
+        if shift == "no" and name in ("scalar", "mixed"):
+            atoms = f"create_atoms {i} single 4 4 4\ncreate_atoms {j} single 5 4.5 4.25\n"
+            coeff = "pair_coeff * * 1 1" if name == "scalar" else DIAGONALS
+            for side in (12, 16):
+                deck = BOX.format(side=side, interaction="{interaction}")
+                for point, tail in (("bare", "no"), ("tail", "yes")):
+                    commands = atoms + style + coeff + f"\npair_modify tail {tail}"
+                    yield f"{name}/{point}{side}/no", run(sim, commands, deck=deck)
         for point, end in (
             ("oblique", "5 4.5 4.25"),
             ("inside", f"{4 + cutoff - 1 / 64} 4 4"),
@@ -53,6 +62,7 @@ def pins(sim, shift):
 
     for name, coeff in (("scalar", "pair_coeff * * 1 1"), ("typed", DIAGONALS)):
         for point, last, weights in (
+            ("half", "5 5.75 4.5", "0.5 1 1"),
             ("chain", "5 5.75 4.5", "0 0.5 1"),
             ("scaled", "5 5.75 4.5", "1 0 0.25"),
             ("far", "6.75 5.25 4.5", "1 0 0.25"),

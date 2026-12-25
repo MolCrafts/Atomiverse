@@ -163,3 +163,43 @@ def test_coul_soft_requires_charge(device, driver):
             sim.run(frame, 0)
         else:
             sim.run(frame)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize("shift", [None, False, True])
+@pytest.mark.parametrize("form", ["scalar", "mixed", "override"])
+def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
+    rows = [LJTypeCoeff(0, 0, 1, 1, 2), LJTypeCoeff(1, 1, 0.25, 1.25, 3)]
+    diagonal = [(1, 1, 2), (0.25, 1.25, 3)]
+    cross = (0.5, 1.125, 2.5)
+    if form == "override":
+        cross = (0.75, 1.0625, 2.75)
+        rows.append(LJTypeCoeff(0, 1, *cross))
+    elif form == "scalar":
+        cross = (1, 1, 2.25)
+        diagonal = [cross, cross]
+
+    args = cross if form == "scalar" else (rows, 2.25)
+    options = {} if shift is None else {"energy_shift": shift}
+    pair = LJCut(*args, s12=0.5, **options)
+    pair.set_tail_correction(True)
+    frame = _frame([(0, 0, 0), (1.25, 0, 0)], [1, 0], [0, 0], bonds=[(0, 1)])
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(3, 0.3))
+    sim.set_evaluator(pair)
+    if driver is MD:
+        sim.set_integrator(VelocityVerlet(1e-5))
+        sim.run(frame, 0)
+    else:
+        sim.run(frame)
+
+    # Atomiverse also permits a shifted pair with the analytic LJ tail.
+    tail = sum(
+        8 * math.pi * eps * sig**6 * (sig**6 - 3 * rc**6) / (9 * rc**9)
+        for eps, sig, rc in [*diagonal, cross, cross]
+    ) / 40**3
+    eps, sig, rc = cross
+    offset = 0 if shift is False else _lj(rc, eps, sig)
+    expected = 0.5 * (_lj(1.25, eps, sig) - offset) + tail
+    assert float(frame.meta["energy"]) == pytest.approx(expected, rel=1e-9)
