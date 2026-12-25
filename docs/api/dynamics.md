@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::QEq
 
+::: ATV::cuda::md::QEq
+
 ::: ATV::cpu::md::FixAddForce
 
 ::: ATV::cuda::md::FixAddForce

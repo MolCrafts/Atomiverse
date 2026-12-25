@@ -515,6 +515,9 @@ class ClusterTileEngine {
         if (!tile_slots_ || p->num_clusters == 0)
             return;
         const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        // Rebuild hooks run before pre_force, even on a rebuild step.
+        if (ctx.runtime.md.dynamic_charges)
+            gather(stream);
         auto& f = ctx.frame;
         const int n_owned = f.n_local();
         auto run = [&](auto ortho) {

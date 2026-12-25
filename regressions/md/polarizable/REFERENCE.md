@@ -653,6 +653,23 @@ with Σq = Q. Since Hq = −χ + u1, the objective is (χᵀq + uQ)/2.
 Divide this diagnostic by K for comparison to the neutral LAMMPS
 half-χq reduction. Keep it separate from the pair energy.
 
+Compile the same replay as CUDA C++20 with `QEQ_CUDA` defined. The
+device solves the same two equations simultaneously by Jacobi-preconditioned
+CG. One warp owns a cluster of rows. Each directed CSR entry contributes
+K/r once per row, irrespective of the pair exclusions applied later to
+interaction masks. The Krylov vectors use Frame indices, so a reordered
+cluster reads the current row mapping. For M directed cluster tiles,
+each iteration takes O(N + 32²M) work with O(N) extra solver storage
+for a fixed set of types. The two independent residual norms weighted by
+the inverse hardness diagonal target 1e−13 relative. Reapplying H must
+give a relative residual at most 1e−12 within min(2N + 8, 500) iterations.
+
+The CUDA driver uses `PairCoulSoft` at λ = 1. Its potential for these six
+in-range pairs is K qᵢqⱼ (1/r − 1/r_c), so the replay adds K qᵢqⱼ/r_c
+per pair to compare unshifted energies. Forces and virials are unchanged.
+A 0.1 Å skin gives the same second-step rebuild. Compare FP64 to the CPU
+at 1e−9 relative per nonzero component and 1e−12 absolute on symmetry zeros.
+
 Multiply raw `PairCoulCut::compute` energy, force and virial by
 K / 14.399645 (metal constant from `src/update.cpp`). FP64 limits are
 1e−6 e absolute per charge, 1e−12 e total, 1e−8 relative on nonzero

@@ -10,8 +10,17 @@
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#ifdef QEQ_CUDA
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/qeq.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
+namespace backend = ATV::cuda;
+#else
 namespace backend = ATV::cpu;
 using List = ATV::cpu::md::NeighborList<>;
+#endif
 
 int main() {
     using namespace ATV;
@@ -37,13 +46,22 @@ int main() {
     qeq.set_type(1, k * 5.343, k * 10.126)
         .set_type(2, k * 8.741, k * 13.364)
         .set_type(3, k * 4.528, k * 13.8904);
+#ifdef QEQ_CUDA
+    // Displacement is 0.0374 Å per step. Rebuild on the second drift.
+    backend::NeighborList list{10, 0.1};
+#else
     List list{10, 2, 2, 0, false};
+#endif
     backend::md::MD sim;
     sim.enable_profiling(ProfileLevel::off);
     sim.set_units("metal");
     sim.set_neighbor_ref(list);
     sim.set_integrator(backend::md::VelocityVerlet{1e-7});
+#ifdef QEQ_CUDA
+    sim.set_evaluator(backend::PairCoulSoft{10, 1});
+#else
     sim.set_evaluator(backend::PairCoulCut{10});
+#endif
     sim.on(md::Phase::pre_force).add_ref(qeq, -50);
     sim.set_thermo(1, {"pe", "press"});
     sim.build();
@@ -52,10 +70,21 @@ int main() {
         std::array<int, 4> rows{-1, -1, -1, -1};
         for (int i = 0; i < f.nlocal(); ++i)
             rows.at(f.span(kAtom_tag)[i] - 1) = i;
+        double pair = f.meta.get(kEnergy);
+#ifdef QEQ_CUDA
+        const int builds = list.rebuild_count();
+        // At lambda=1 the only difference is the constant energy shift
+        // per pair. All six pairs are inside the cutoff throughout.
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < i; ++j)
+                pair +=
+                    k * f.span(kAtom_charge)[i] * f.span(kAtom_charge)[j] / 10;
+#else
+        const int builds = list.n_rebuilds();
+#endif
         std::printf("{\"step\":%d,\"builds\":%d,\"K\":%.17g,\"objective\":%."
                     "17g,\"epair\":%.17g,\"q\":[",
-                    step, list.n_rebuilds(), k, qeq.qeq_energy(),
-                    f.meta.get(kEnergy));
+                    step, builds, k, qeq.qeq_energy(), pair);
         for (int i : rows) {
             if (i < 0)
                 throw std::runtime_error("Missing tag");
