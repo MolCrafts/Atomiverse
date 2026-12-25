@@ -1,0 +1,247 @@
+#include "atomiverse/core/ewald_2d.h"
+#include "atomiverse/core/longrange_math.h"
+#include "atomiverse/cuda/potentials/ewald_2d.cuh"
+#include "internal/cluster_tile.cuh"
+
+namespace ATV::cuda {
+namespace {
+struct Mode {
+    double x, y, t, weight, strain;
+};
+struct Factor {
+    double real, imag;
+};
+struct Force {
+    double x, y, z;
+};
+
+// One block per (G,t). Neutrality lets the G=0 block subtract q before
+// summing, retaining the small real part even when cos(u) rounds to 1.
+template <bool Zero>
+__global__ void structure(Frame::Atoms a, int n, const Mode* modes,
+                          Factor* sums) {
+    constexpr int block = 128;
+    const Mode k = modes[blockIdx.x];
+    using Values = ::cuda::std::array<double, 2>;
+    Values v{};
+    for (int i = threadIdx.x; i < n; i += block) {
+        const double u = k.t * (double(a.z[i]) - a.z[0]);
+        double s, c;
+        sincos(Zero ? u : k.x * a.x[i] + k.y * a.y[i] + u, &s, &c);
+        if constexpr (Zero) {
+            const double h = sin(.5 * u);
+            c = -2 * h * h;
+        }
+        v[0] += a.charge[i] * c;
+        v[1] += a.charge[i] * s;
+    }
+    using Reduce = cub::BlockReduce<Values, block>;
+    __shared__ typename Reduce::TempStorage tmp;
+    auto sum = Reduce(tmp).Reduce(v, SumComponents<double, 2>{});
+    if (threadIdx.x == 0)
+        sums[blockIdx.x] = {sum[0], sum[1]};
+}
+
+template <bool Virial>
+__global__ void planar(const Mode* modes, const Factor* sums, int count,
+                       acc_t* partial, int stride, int offset) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double e = 0, w[6] = {};
+    if (i < count) {
+        const auto k = modes[i];
+        const auto f = sums[i];
+        e = k.weight * (f.real * f.real + f.imag * f.imag);
+        if constexpr (Virial) {
+            w[0] = e * (1 - k.x * k.x * k.strain);
+            w[1] = e * (1 - k.y * k.y * k.strain);
+            w[3] = -e * k.x * k.y * k.strain;
+        }
+    }
+    internal::tally<Virial, kDefaultBlock>(e, w, partial, stride,
+                                           offset + blockIdx.x);
+}
+
+// Split long mode sums across blocks even for a slab of only a few ions.
+// Every atom in the block reuses a shared tile of weighted factors.
+constexpr int width = 64;
+__global__ void gather(Frame::Atoms a, int n, const Mode* modes,
+                       const Factor* sums, int count, Force* forces) {
+    struct Wave {
+        double x, y, t, re, im;
+    };
+    __shared__ Wave tile[width];
+    const int lane = threadIdx.x, i = blockIdx.x * width + lane;
+    const double x = i < n ? a.x[i] : 0, y = i < n ? a.y[i] : 0,
+                 z = i < n ? double(a.z[i]) - a.z[0] : 0;
+    Force f{};
+    for (int base = blockIdx.y * width; base < count;
+         base += gridDim.y * width) {
+        if (base + lane < count) {
+            const auto k = modes[base + lane];
+            const auto s = sums[base + lane];
+            tile[lane] = {k.x, k.y, k.t, k.weight * s.real, k.weight * s.imag};
+        }
+        __syncthreads();
+        if (i < n)
+            for (int j = 0; j < width && base + j < count; ++j) {
+                const auto k = tile[j];
+                double s, c;
+                sincos(k.x * x + k.y * y + k.t * z, &s, &c);
+                const double d = s * k.re - c * k.im;
+                f.x += d * k.x;
+                f.y += d * k.y;
+                f.z += d * k.t;
+            }
+        __syncthreads();
+    }
+    if (i < n)
+        forces[std::size_t(blockIdx.y) * n + i] = f;
+}
+
+template <bool Virial>
+__global__ void finish(Frame::Atoms a, int n, ForceFault* fault,
+                       const Force* forces, int parts, double self,
+                       acc_t* partial, int stride, int offset) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double e = 0, w[6] = {};
+    if (i < n) {
+        Force f{};
+        for (int j = 0; j < parts; ++j) {
+            const auto p = forces[std::size_t(j) * n + i];
+            f.x += p.x;
+            f.y += p.y;
+            f.z += p.z;
+        }
+        const double q = a.charge[i];
+        e = self * q * q;
+        add_force_owned(a.fx, i, 2 * q * f.x, fault);
+        add_force_owned(a.fy, i, 2 * q * f.y, fault);
+        add_force_owned(a.fz, i, 2 * q * f.z, fault);
+        if constexpr (Virial) {
+            const double moment = 2 * q * (double(a.z[i]) - a.z[0]);
+            w[2] = moment * f.z;
+            w[4] = moment * f.x;
+            w[5] = moment * f.y;
+        }
+    }
+    internal::tally<Virial, kDefaultBlock>(e, w, partial, stride,
+                                           offset + blockIdx.x);
+}
+} // namespace
+
+struct Ewald2D::State {
+    internal::ClusterTileEngine<tile::Coulomb, true> tiles;
+    Mode* modes = nullptr;
+    Factor* sums = nullptr;
+    Force* forces = nullptr;
+    int count, zero, parts, n;
+    ~State() {
+        cudaFree(modes);
+        cudaFree(sums);
+        cudaFree(forces);
+    }
+};
+
+Ewald2D::Ewald2D(double alpha, double cutoff, double accuracy)
+    : Pair(cutoff), alpha_(alpha), accuracy_(accuracy) {
+    ATV::longrange::internal::validate_split(alpha, cutoff, accuracy);
+}
+Ewald2D::~Ewald2D() = default;
+Ewald2D::Ewald2D(Ewald2D&&) noexcept = default;
+void Ewald2D::destroy(const DestroyContext&) { state_.reset(); }
+
+void Ewald2D::build(const BuildContext& ctx) {
+    const auto& box = ctx.runtime.host_box;
+    const double lx = box.cell[0], ly = box.cell[4], lz = box.cell[8];
+    const int n = ctx.frame.n_local();
+    if (!box.ortho || n <= 0 || ctx.frame.row_counts
+        || !(lx > 2 * cutoff_ && ly > 2 * cutoff_ && lz > 0
+             && std::isfinite(lx + ly + lz)))
+        throw std::invalid_argument(
+            "Ewald2D: require one GPU, occupied orthorhombic cell and planar "
+            "periods > 2*cutoff");
+    const auto& a = ctx.frame.atoms;
+    std::vector<force_t> x(n), y(n), z(n), q(n);
+    const auto bytes = n * sizeof(force_t);
+    ATV_CUDA_CHECK(cudaMemcpy(x.data(), a.x, bytes, cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(y.data(), a.y, bytes, cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(z.data(), a.z, bytes, cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(
+        cudaMemcpy(q.data(), a.charge, bytes, cudaMemcpyDeviceToHost));
+    const double span = ATV::longrange::internal::occupied_span(
+        n, lz, x.data(), y.data(), z.data(), q.data());
+    const ATV::longrange::SlabQuadrature grid(lx, ly, span, alpha_, accuracy_);
+    const double ke = ctx.runtime.units.coulomb_constant();
+    const auto limit = std::numeric_limits<int>::max() - kDefaultBlock;
+    if (grid.modes.size() > limit / grid.nodes.size())
+        throw std::length_error("Ewald2D: too many reciprocal nodes");
+    state_ = std::make_unique<State>();
+    auto& s = *state_;
+    s.n = n;
+    s.count = grid.modes.size() * grid.nodes.size();
+    s.zero = grid.nodes.size();
+    s.parts = std::min(256, grid_size(s.count, width));
+    std::vector<Mode> modes(s.count);
+    int next = s.zero;
+    for (const auto& g : grid.modes) {
+        int index = g.square == 0 ? 0 : next;
+        for (const auto& node : grid.nodes) {
+            const double inv = 1 / (g.square + node.t * node.t);
+            modes[index++] = {g.x, g.y, node.t,
+                              ke * node.weight * g.gaussian * inv,
+                              g.strain_factor(inv, grid.beta)};
+        }
+        if (g.square != 0)
+            next = index;
+    }
+    ATV_CUDA_CHECK(device_malloc(&s.modes, modes.size() * sizeof(Mode)));
+    ATV_CUDA_CHECK(cudaMemcpy(s.modes, modes.data(),
+                              modes.size() * sizeof(Mode),
+                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(device_malloc(&s.sums, modes.size() * sizeof(Factor)));
+    ATV_CUDA_CHECK(
+        device_malloc(&s.forces, std::size_t(n) * s.parts * sizeof(Force)));
+    const potentials::CoulKernel kernel{ke, alpha_, cutoff_ * cutoff_};
+    s.tiles.build(ctx, tile::Coulomb{kernel, a.charge},
+                  grid_size(s.count) + grid_size(n));
+}
+
+void Ewald2D::compute(const LaunchContext& ctx) {
+    const auto& s = *state_;
+    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto& frame = ctx.frame;
+    if (frame.n_local() != s.n)
+        throw std::runtime_error("Ewald2D: rebuild after changing atom count");
+    const auto& a = frame.atoms;
+    const auto& tiles = s.tiles;
+    const double self = ATV::longrange::self_energy_prefactor(
+        alpha_, ctx.runtime.units.coulomb_constant());
+    auto run = [&]<bool E, bool V>() {
+        tiles.tiles<E, V>(ctx, force_t(cutoff_ * cutoff_));
+        structure<true><<<s.zero, 128, 0, stream>>>(a, s.n, s.modes, s.sums);
+        if (s.count > s.zero)
+            structure<false><<<s.count - s.zero, 128, 0, stream>>>(
+                a, s.n, s.modes + s.zero, s.sums + s.zero);
+        planar<V><<<grid_size(s.count), kDefaultBlock, 0, stream>>>(
+            s.modes, s.sums, s.count, tiles.partial(), tiles.partial_stride(),
+            tiles.extra_offset());
+        gather<<<dim3(grid_size(s.n, width), s.parts), width, 0, stream>>>(
+            a, s.n, s.modes, s.sums, s.count, s.forces);
+        finish<V><<<grid_size(s.n), kDefaultBlock, 0, stream>>>(
+            a, s.n, frame.force_fault, s.forces, s.parts, self, tiles.partial(),
+            tiles.partial_stride(), tiles.extra_offset() + grid_size(s.count));
+        tiles.reduce<E, V>(ctx, energy_term(frame.scalars, EnergyKind::Pair, E),
+                           V ? frame.scalars->stress : nullptr);
+    };
+    if (ctx.energy_requested) {
+        if (ctx.stress_requested)
+            run.template operator()<true, true>();
+        else
+            run.template operator()<true, false>();
+    } else if (ctx.stress_requested)
+        run.template operator()<false, true>();
+    else
+        run.template operator()<false, false>();
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+} // namespace ATV::cuda

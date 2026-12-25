@@ -1,0 +1,38 @@
+#pragma once
+
+#include "atomiverse/cuda/potentials/pair.cuh"
+#include <memory>
+
+namespace ATV::cuda {
+/// @brief Complete neutral xy-periodic point-charge interaction for Evaluate.
+/// Use a single GPU, fixed orthorhombic cell, charges and occupied z span.
+/// Keep z inside [0,Lz). Install once without other Coulomb or k-space terms.
+class Ewald2D final : public Pair {
+  public:
+    /// @brief Select real and reciprocal truncations.
+    /// @param alpha Screening coefficient [inverse run length].
+    /// @param cutoff Real cutoff below half either planar period [run length].
+    /// @param accuracy Dimensionless reciprocal Gaussian tail threshold.
+    Ewald2D(double alpha, double cutoff, double accuracy = 1e-16);
+    ~Ewald2D() override;
+    Ewald2D(Ewald2D&&) noexcept;
+    /// @brief Identify the interaction.
+    /// @return Component name.
+    std::string name() const override { return "ewald/2d"; }
+    /// @brief Report CUDA graph support.
+    /// @return True for the fixed slab.
+    bool graph_capturable() const override { return true; }
+    /// @brief Validate the slab and prepare device tables.
+    /// @param ctx Driver setup context.
+    void build(const BuildContext& ctx) override;
+    /// @brief Release tile and mode storage.
+    /// @param ctx Driver teardown context.
+    void destroy(const DestroyContext& ctx) override;
+
+  private:
+    void compute(const LaunchContext& ctx) override;
+    struct State;
+    std::unique_ptr<State> state_;
+    double alpha_, accuracy_;
+};
+} // namespace ATV::cuda

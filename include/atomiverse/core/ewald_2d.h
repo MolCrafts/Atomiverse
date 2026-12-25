@@ -10,6 +10,38 @@
 
 namespace ATV::longrange {
 
+namespace internal {
+inline void validate_split(double alpha, double cutoff, double accuracy) {
+    if (!(alpha > 0 && std::isfinite(alpha) && cutoff > 0
+          && std::isfinite(cutoff * cutoff) && accuracy > 0 && accuracy < 1))
+        throw std::invalid_argument("Ewald2D: require positive finite alpha "
+                                    "and cutoff, 0 < accuracy < 1");
+}
+
+template <class Position, class Charge>
+double occupied_span(int n, double height, Position x, Position y, Position z,
+                     Charge q) {
+    double low = std::numeric_limits<double>::infinity(), high = -low;
+    long double net = 0, magnitude = 0;
+    for (int i = 0; i < n; ++i) {
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i])
+            || !std::isfinite(q[i]))
+            throw std::invalid_argument(
+                "Ewald2D: positions and charges must be finite");
+        if (z[i] < 0 || z[i] >= height)
+            throw std::invalid_argument(
+                "Ewald2D: keep the occupied slab inside [0,Lz)");
+        low = std::min(low, double(z[i]));
+        high = std::max(high, double(z[i]));
+        net += q[i];
+        magnitude += std::abs(q[i]);
+    }
+    if (std::abs(net) > 16 * std::numeric_limits<double>::epsilon() * magnitude)
+        throw std::invalid_argument("Ewald2D: neutral charges required");
+    return high - low;
+}
+} // namespace internal
+
 /// @brief A planar reciprocal vector and its Gaussian factor.
 struct PlanarMode {
     double x, y, square, gaussian;

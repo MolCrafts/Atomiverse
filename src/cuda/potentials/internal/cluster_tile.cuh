@@ -158,7 +158,7 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
 // virial of a pair with an owned partner: the ghost's owner counts the other
 // half. One block per reserved chunk of `warps` tiles; a block past the live
 // (device) tile count exits before any barrier (a striding loop cost 17%).
-template <class Term, bool Ortho, bool Energy, bool Virial>
+template <class Term, bool Ortho, bool Energy, bool Virial, bool OpenZ>
 __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     Term term, const pos_t* __restrict__ cx, const pos_t* __restrict__ cy,
     const pos_t* __restrict__ cz,
@@ -205,7 +205,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
             bool single_copy = false;
             if constexpr (Ortho) {
                 const ClusterImage image = images[ci];
-                single_copy = image.single;
+                // The slab needs the original z even in a compact cluster.
+                single_copy = !OpenZ && image.single;
                 if (single_copy) {
                     wrap_to(ax, ay, az, image, box);
                     if (bj >= 0)
@@ -223,7 +224,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                     if (!single_copy) {
                         dx -= box.cell[0] * nearbyint(dx * box.inv_l[0]);
                         dy -= box.cell[4] * nearbyint(dy * box.inv_l[1]);
-                        dz -= box.cell[8] * nearbyint(dz * box.inv_l[2]);
+                        if constexpr (!OpenZ)
+                            dz -= box.cell[8] * nearbyint(dz * box.inv_l[2]);
                     }
                 } else {
                     box.min_image(dx, dy, dz);
@@ -405,7 +407,7 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
 /// @brief Host side of the engine for one term: the packed tiles, the
 ///        slot-ordered parameters and the energy/virial partials of one
 ///        pair style, kept current by a hook in the neighbor rebuild.
-template <class Term>
+template <class Term, bool OpenZ = false>
 class ClusterTileEngine {
   public:
     ClusterTileEngine() = default;
@@ -519,7 +521,7 @@ class ClusterTileEngine {
         const int n_owned = f.n_local();
         auto run = [&](auto ortho) {
             constexpr bool O = decltype(ortho)::value;
-            cluster_tile<Term, O, Energy, Virial>
+            cluster_tile<Term, O, Energy, Virial, OpenZ>
                 <<<tile_grid_, kTileBlock, 0, stream>>>(
                     term_, p->cl_x, p->cl_y, p->cl_z, params_, p->cl_orig_index,
                     packed_.ci, packed_.j, packed_.masks, tile_count_(),

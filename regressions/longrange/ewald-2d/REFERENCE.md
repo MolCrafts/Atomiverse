@@ -103,3 +103,24 @@ Install the evaluator once without another Coulomb pair or reciprocal term.
 For N ions, M planar modes, T normal nodes and P workers, reciprocal work
 is O(NMT), with O(N(T+P)+M+T) storage. The normal phases are cached,
 and each worker reuses one planar phase vector across all nodes.
+
+## Device replay and decomposition
+
+In a CUDA build run the same client with argument `cuda` on the same deck.
+Compare both outputs with the pins and with each other at the limits above.
+The two native timing cases are `md.ewald-2d-cpu` and `md.ewald-2d-cuda`
+with variant `planes`.
+
+The three-dimensional neighbor search provides a superset because wrapping
+z can only decrease the minimum distance. The screened tile walk retains
+the original z difference and applies the cutoff again. For the reciprocal
+sum, flatten the quadrature into (G,t) records at setup. Each block reduces
+one complex structure factor, with the zero-plane records using the stable
+subtraction above. A second pass reduces weighted norms and planar strains.
+Atom blocks share tiles of weighted complex factors. Each of P partitions
+sums disjoint tiles of k Im[exp(i k·rᵢ) conj(S)] times the mode weight,
+where k = (G,t) and the weight includes kₑ. One thread per ion combines
+partitions, multiplies by 2qᵢ and adds the normal moments and self energy.
+The same reduction combines these partials with the real-space tallies.
+Reciprocal work is O(NMT) and storage is O(MT + NP) with P ≤ 256.
+The cell, charge set and occupied span are fixed for one evaluation.

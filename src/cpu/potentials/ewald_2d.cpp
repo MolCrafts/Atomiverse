@@ -30,35 +30,15 @@ struct SlabReal {
 };
 
 double occupied_span(const Frame& f) {
-    double low = std::numeric_limits<double>::infinity(), high = -low;
-    long double net = 0, magnitude = 0;
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z),
-               q = f.span(kAtom_charge);
-    for (int i = 0; i < f.nlocal(); ++i) {
-        if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i])
-            || !std::isfinite(q[i]))
-            throw std::invalid_argument(
-                "Ewald2D: positions and charges must be finite");
-        if (z[i] < 0 || z[i] >= f.box.cell()(2, 2))
-            throw std::invalid_argument(
-                "Ewald2D: keep the occupied slab inside [0,Lz)");
-        low = std::min(low, double(z[i]));
-        high = std::max(high, double(z[i]));
-        net += q[i];
-        magnitude += std::abs(q[i]);
-    }
-    if (std::abs(net) > 16 * std::numeric_limits<double>::epsilon() * magnitude)
-        throw std::invalid_argument("Ewald2D: neutral charges required");
-    return high - low;
+    return ATV::longrange::internal::occupied_span(
+        f.nlocal(), f.box.cell()(2, 2), f.span(kAtom_x), f.span(kAtom_y),
+        f.span(kAtom_z), f.span(kAtom_charge));
 }
 } // namespace
 
 Ewald2D::Ewald2D(double alpha, double cutoff, double accuracy)
     : alpha_(alpha), cutoff_(cutoff), accuracy_(accuracy) {
-    if (!(alpha > 0 && std::isfinite(alpha) && cutoff > 0
-          && std::isfinite(cutoff * cutoff) && accuracy > 0 && accuracy < 1))
-        throw std::invalid_argument("Ewald2D: require positive finite alpha "
-                                    "and cutoff, 0 < accuracy < 1");
+    ATV::longrange::internal::validate_split(alpha, cutoff, accuracy);
 }
 
 void Ewald2D::build(const BuildContext& ctx) {
