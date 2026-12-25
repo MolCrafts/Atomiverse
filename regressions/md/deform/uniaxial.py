@@ -1,0 +1,84 @@
+"""Replay the archived fix deform dimers through the public Python drivers."""
+
+import json
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse import MD, NeighborList, PairLJCut
+
+
+def sample(case, device):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.from_lengths_tilts([12, 14, 16], [1.4, 0.8, 1.6])
+    atoms = molpy.Block()
+    for key, a, b in zip("xyz", (3, 4, 5), case["second"]):
+        atoms.insert(key, np.array([a, b], dtype=float))
+        atoms.insert("v" + key, np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    frame["atoms"] = atoms
+
+    sim = MD(dt=0.01, device=device, units="lj")
+    sim.enable_profiling("off")
+    sim.set_deform(case["mode"], case["rate"], 0.01, "xyz".index(case["axis"]))
+    sim.set_neighbor(NeighborList(2.5))
+    stretch = case["rate"] > 0
+    sim.set_evaluator(PairLJCut(0 if stretch else 1, 1, 2.5, energy_shift=True))
+    sim.run(frame, 4)
+    if stretch:
+        static = MD(dt=0.01, device=device, units="lj")
+        static.enable_profiling("off")
+        static.set_neighbor(NeighborList(2.5))
+        static.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
+        static.run(frame, 0)
+
+    atoms = frame["atoms"]
+    tags = np.asarray(atoms["tag"])
+    order = np.argsort(tags)
+    np.testing.assert_array_equal(tags[order], case["ids"])
+    return {
+        "cell": np.asarray(frame.box.matrix),
+        "positions": np.column_stack([atoms[k] for k in "xyz"])[order],
+        "energy": np.asarray(frame.meta["energy"]),
+        "forces": np.column_stack([atoms["f" + k] for k in "xyz"])[order],
+        "virial": np.asarray(frame.meta["stress"]),
+    }
+
+
+if __name__ == "__main__":
+    pins = Path(__file__).with_name("lammps.jsonl").read_text().splitlines()
+    assert len(pins) == 12
+    for line in pins:
+        case = json.loads(line)
+        result = sample(case, "cpu")
+        case["positions"] = np.reshape(case["positions"], (2, 3)) - case["lo"]
+        case["forces"] = np.reshape(case["forces"], (2, 3))
+        errors = {}
+        for key, actual in result.items():
+            expected = np.asarray(case[key])
+            assert actual.shape == expected.shape, key
+            assert np.isfinite(actual).all() and np.isfinite(expected).all(), key
+            delta = abs(actual - expected)
+            nonzero = expected != 0
+            relative = np.max(delta[nonzero] / abs(expected[nonzero]), initial=0)
+            absolute = np.max(delta[~nonzero], initial=0)
+            errors[key] = {
+                "relative": float(relative),
+                "zero_absolute": float(absolute),
+            }
+            assert relative <= 1e-8 and absolute <= 1e-12, (key, actual, expected)
+        print(
+            json.dumps(
+                {
+                    "mode": case["mode"],
+                    "axis": case["axis"],
+                    "rate": case["rate"],
+                    "errors": errors,
+                    "cpu": {k: v.tolist() for k, v in result.items()},
+                },
+                allow_nan=False,
+            )
+        )

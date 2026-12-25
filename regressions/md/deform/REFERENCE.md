@@ -1,0 +1,51 @@
+# Uniaxial affine remap
+
+The external reference is single-rank LAMMPS 22 Jul 2025 (20250722).
+Run these commands from the repository root in the respective LAMMPS and
+Atomiverse Python environments.
+
+~~~sh
+python -B tools/lammps_oracle/pin_deform.py > regressions/md/deform/lammps.jsonl
+python -B regressions/md/deform/uniaxial.py
+~~~
+
+The deck is `tools/lammps_oracle/inputs/deform/in.uniaxial`. Each JSON line
+records one final sample in reduced LJ units. Lines 1–6 use engineering
+strain and 7–12 true strain. Each group contains x, y, z in order, with
+compression then tension. Positions and forces are xyz triples in ID order.
+The configurational virial is `compute pressure NULL virial` times volume
+divided by nktv2p, ordered xx, yy, zz, xy, xz, yz. Energy is the total
+shifted pair potential with thermo normalization off.
+
+## Geometry
+
+In LAMMPS stable_22Jul2025, `src/fix_deform.cpp` methods
+`FixDeform::init` and `apply_strain` give L/L₀ = 1 + Rt for erate and
+L/L₀ = exp(Rt) for trate, with t = n dt. The bounds move about their
+midpoint. `update_domain` uses `Domain::x2lamda` and `lamda2x` in
+`src/domain.cpp` to preserve fractional coordinates. Compare positions
+after subtracting the final lower bound from each LAMMPS position.
+
+Atomiverse multiplies the selected row of H (lattice vectors in columns)
+and the corresponding Cartesian coordinate by Ltarget/Lcurrent. For this
+diagonal transformation D, (DH)⁻¹Dr = H⁻¹r. This costs one scalar update
+and one multiply per atom, linear in atom count. To match it, control xy
+and xz for x strain and yz for y strain. A tilt h_ab takes engineering
+rate R h_ab(0)/L_b(0) or true rate R. Unspecified LAMMPS tilts stay fixed.
+
+## Sampling and comparison
+
+LAMMPS deforms at end of step without an integration fix. After removing
+the fix, run 0 samples the remapped geometry. Atomiverse deforms after
+drift and before forces. For compression the stationary pair crosses the
+2.5 cutoff only on step four. Its step-three and step-four distances are
+2.51140 and 2.48619 (erate) or 2.51252 and 2.48818 (trate). Only the
+final half-kick changes velocities. For stretch the client uses zero
+epsilon during remap and evaluates the final frame with unit epsilon.
+Both cases use unit sigma, dt = 0.01 and |R| = 1.
+
+Require matching IDs, shapes and finite entries. Compare every cell,
+position, energy, force and virial component to LAMMPS at relative tolerance
+1e-8, with absolute tolerance 1e-12 only for exact zeros. The FP64 backend
+comparison uses 1e-9 relative and the same zero criterion. Swapping erate
+and trate in the client must fail the cell check.

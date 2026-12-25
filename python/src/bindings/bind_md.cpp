@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -49,6 +50,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
+#include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
@@ -181,6 +183,26 @@ struct MdHandle {
         require_configurable_("set_respa");
         driver.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
         unmirrored_.push_back("respa");
+    }
+
+    void set_deform(const std::string& mode, double rate, double dt, int axis) {
+        require_configurable_("set_deform");
+        using Deform = cpu::md::Deform;
+        if (mode != "erate" && mode != "trate")
+            throw std::invalid_argument(
+                "set_deform: mode must be erate or trate");
+        if (!std::isfinite(rate))
+            throw std::invalid_argument("set_deform: rate must be finite");
+        if (!std::isfinite(dt) || dt <= 0.0)
+            throw std::invalid_argument(
+                "set_deform: dt must be finite and positive");
+        if (axis < 0 || axis > 2)
+            throw std::invalid_argument("set_deform: axis must be 0, 1 or 2");
+        const auto law =
+            mode == "erate" ? Deform::Mode::erate : Deform::Mode::trate;
+        driver.on(ATV::md::Phase::initial_integrate)
+            .add(Deform{law, rate, dt, axis}, 200);
+        unmirrored_.push_back("deform");
     }
 
     void set_nvt_sllod_(cpu::md::NvtSllod integrator) {
@@ -1218,6 +1240,8 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("comp"),
             "NVT SLLOD. Not mirrored into the MPI task payload.")
+        .def("set_deform", &MdHandle::set_deform, nb::arg("mode"),
+             nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
         .def(
             "set_barostat",
             [](MdHandle& self, const cpu::task::BerendsenBarostatParams& p) {
