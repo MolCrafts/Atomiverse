@@ -11,8 +11,8 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| NVT Metropolis | ✓ | ◐ | Single rank. CUDA supports single-atom translations with shifted PairLJCut. |
-| Translation rollback | ✓ | ◐ | Periodic images, pair energy, forces and virial for shifted LJ, see `regressions/mc/metropolis/nvt_transaction/` |
+| NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
+| Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
 | NPT-MC | ✓ | ○ | |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
 | Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
