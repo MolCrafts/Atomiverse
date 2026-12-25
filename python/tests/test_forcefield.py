@@ -212,6 +212,8 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients):
     # An oblique chain exercises the signed phase and all six virial entries.
     xyz = [(4, 4, 4), (4.75, 4.5, 4.25), (5.3, 4.2, 5.4), (6.4, 5.5, 5.8)]
     frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    tags = np.array([4, 1, 3, 2], dtype=np.int32)
+    frame["atoms"].insert("tag", tags)
     ff = molpy.ff.forcefield.ForceField("torsion", units="real")
     a = ff.def_style("atom", "full").def_type("a", mass=12.0)
     ff.def_style("dihedral", style).def_type("a-a-a-a", a, a, a, a, **coefficients)
@@ -230,10 +232,13 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients):
         np.testing.assert_allclose(
             actual.meta[key], reference.meta[key], rtol=1e-9, equal_nan=False
         )
-    for key in ("fx", "fy", "fz"):
-        np.testing.assert_allclose(
-            actual["atoms"][key], reference["atoms"][key], rtol=1e-9, equal_nan=False
-        )
+    forces = []
+    for result in (reference, actual):
+        atoms = result["atoms"]
+        order = np.argsort(atoms["tag"])
+        np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.sort(tags))
+        forces.append(np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order])
+    np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, equal_nan=False)
 
 
 def test_compile_rejects_charmm_pair_weight():

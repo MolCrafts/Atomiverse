@@ -103,12 +103,14 @@ def evaluate(case, device):
     else:
         driver.run(frame, 0)
     atoms = frame["atoms"]
+    tags = np.asarray(atoms["tag"])
+    order = np.argsort(tags)
     return {
         "id": case["id"],
-        "tags": np.asarray(atoms["tag"]).tolist(),
+        "tags": tags[order].tolist(),
         "energy": float(frame.meta["energy"]),
         "forces": np.column_stack(
-            [np.asarray(atoms[k]) for k in ("fx", "fy", "fz")]
+            [np.asarray(atoms[k])[order] for k in ("fx", "fy", "fz")]
         ).tolist(),
         "virial": np.asarray(frame.meta["stress"]).tolist(),
     }
