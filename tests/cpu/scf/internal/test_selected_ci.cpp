@@ -27,6 +27,11 @@ TEST_F(SelectedSpace, EnlargeUsesStrictHalfScaledOrderedDoubles) {
     internal::SelectedSpace space(method, h, g, 2);
     space.enlarge();
     EXPECT_EQ(space.alphas(), (std::vector<std::uint64_t>{3, 9}));
+    // Pass the single screen independently while the ordered double ties.
+    g(2, 1, 2, 0) = 2;
+    internal::SelectedSpace tied(method, h, g, 2);
+    tied.enlarge();
+    EXPECT_EQ(tied.alphas(), (std::vector<std::uint64_t>{3, 5, 9}));
     g(2, 1, 3, 0) = 2;
     internal::SelectedSpace more(method, h, g, 2);
     more.enlarge();
