@@ -48,10 +48,10 @@ cpu::Frame tilted_input() {
 
 } // namespace
 
-// erate and trate, on the x and the y edge.
+// Engineering and true strain on each cell axis.
 TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
     for (const bool trate : {false, true})
-        for (const int axis : {0, 1}) {
+        for (const int axis : {0, 1, 2}) {
             SCOPED_TRACE(std::string(trate ? "trate" : "erate") + " axis "
                          + std::to_string(axis));
             const double rate = 2e-3, dt = 1.0;

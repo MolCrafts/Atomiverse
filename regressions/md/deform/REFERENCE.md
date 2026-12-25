@@ -40,7 +40,8 @@ On CUDA, one thread reads the device step and live diagonal, stores the
 activation step and length on first use, and updates the row and scale.
 The next kernel on that stream applies the scale to one position column
 in parallel, including position corrections. Graph replay uses the same
-device clock. Both backends use the integrator timestep when published.
+device clock. The replay passes 0.03 to `set_deform` so that matching the
+LAMMPS timestep of 0.01 requires both backends to adopt the integrator clock.
 
 ## Sampling and comparison
 

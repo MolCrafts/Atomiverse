@@ -24,7 +24,8 @@ def sample(case, device):
 
     sim = MD(dt=0.01, device=device, units="lj")
     sim.enable_profiling("off")
-    sim.set_deform(case["mode"], case["rate"], 0.01, "xyz".index(case["axis"]))
+    # A distinct fallback makes the comparison sensitive to clock negotiation.
+    sim.set_deform(case["mode"], case["rate"], 0.03, "xyz".index(case["axis"]))
     sim.set_neighbor(NeighborList(2.5))
     stretch = case["rate"] > 0
     sim.set_evaluator(PairLJCut(0 if stretch else 1, 1, 2.5, energy_shift=True))
