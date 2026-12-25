@@ -1323,6 +1323,9 @@ Compile the same client as CUDA C++20 with HF and CUDA enabled. It runs
 both public methods on copies of one Frame and prints six lines before the
 CPU record. These contain UHF energy, excitation energies, strengths,
 dipoles, Xα and Xβ in the same units and order.
+The replay uses the coordinate precision of the CUDA Frame for both
+methods. Single mode rounds coordinates to float before either solve.
+The Gaussian kernels still use FP64 and the external pins are unchanged.
 
 The FP64 replay requires relative errors below 1e-9 for the UHF energy,
 each excitation and each bright group's summed strength. The signed

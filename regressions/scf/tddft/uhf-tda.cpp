@@ -1,5 +1,6 @@
 /// Standalone public UHF-TDA replay. Pass o2 or water. See REFERENCE.md.
 #ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/tdhf.cuh"
 #include <cmath>
 #include <span>
@@ -32,6 +33,11 @@ int main(int argc, char** argv) {
     }
     f.box = cpu::Box::cubic(20.);
 #ifdef ATV_HAS_CUDA
+    // Match upload_position's coordinate precision on the CPU twin.
+    // Only single mode rounds these inputs. SCF still runs in FP64.
+    for (auto axis : {kAtom_x, kAtom_y, kAtom_z})
+        for (auto& value : f.span(axis))
+            value = static_cast<ATV::cuda::mixed_t>(value);
     auto device_frame = f;
 #endif
     UHF mf(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
