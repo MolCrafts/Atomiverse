@@ -18,6 +18,7 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::PairLJCut
 
 ::: ATV::cpu::PairGaussianCoul
+::: ATV::cuda::PairGaussianCoul
 
 ::: ATV::cpu::md::FixWallLJ1043
 

@@ -5,13 +5,22 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef GAUSSIAN_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 
-using namespace ATV;
 namespace backend = ATV::cpu;
-using List = cpu::md::NeighborList<>;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
+
+using namespace ATV;
 
 namespace {
 struct Pin {

@@ -954,12 +954,17 @@ For the dimer let \(d=r_0-r_1\) be the minimum-image displacement,
 \(r=|d|\), \(x=\eta_{01}r\). Differentiation gives
 \(F_0=K q_0 q_1 [\mathrm{erf}(x)-2x e^{-x^2}/\sqrt\pi]d/r^3\)
 and \(F_1=-F_0\). The pin script checks the derivative with `mp.diff`.
-For two points the bracket is one. For small \(x<0.05\) the CPU derivative
-uses the Taylor expansion of the bracket,
+For two points the bracket is one. For small \(x<0.05\) both backends
+use the Taylor expansion of the bracket,
 \(4x^3(1/3-x^2/5+x^4/14-x^6/54)/\sqrt\pi\), to avoid cancellation.
 The evaluation costs constant work per listed pair plus one linear pass
 over owned atoms for the optional diagonal. The latter adds no force or
 virial. Neither a charge solve nor a reciprocal sum enters this energy.
+
+Define `GAUSSIAN_CUDA` when compiling the client as CUDA. Each tile slot
+carries charge and inverse width. Lanes exchange these together and reuse
+one error function evaluation for energy and force. A separate block
+reduction adds the diagonal to total and pair energy even for isolated sites.
 
 `gaussian-coul-tiles.cpp` uses public Evaluate with a 12 Å cube, cutoff
 3 Å, skin 0.3 Å, charges (0.75, −0.5) e and widths (−1, 0.8, 1.4, 0.00001)
