@@ -546,3 +546,13 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "multiscale.gb-obc2"
+chapter = "multiscale.md"
+label = "Classical OBC-II and ACE implicit solvent"
+scope = "Single-rank C++ Evaluate. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."

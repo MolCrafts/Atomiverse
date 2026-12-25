@@ -1,0 +1,89 @@
+# OBC-II and ACE in a single-point evaluation
+
+## External observations
+
+OpenMM 8.6.1.dev-b399af4, revision
+`b399af4725573963b46d6c1083fdcf7a37615857`, double precision Reference
+platform, `GBSAOBCForce`. From the repository root run
+
+```sh
+python tools/openmm_oracle/pin_gb_obc2.py tools/openmm_oracle/inputs/gb_obc2.json --platform Reference > regressions/multiscale/gb_obc2/openmm.jsonl
+```
+
+The deck gives type rows [intrinsic radius, screening factor] and particle
+rows [type, charge, x, y, z] in nm and elementary charges. Dielectrics are
+1 and 78.3, and surface tension is 2.25936 kJ/mol/nm². Each JSON line
+contains the source version, case name and round-trip binary64 values.
+Lines 1–2 are isolated charged and neutral particles, 3–5 cover containment,
+partial overlap with a bond, and separation, 6 includes a neutral screening
+site, 7–8 straddle the 0.6 nm cutoff, and 9 crosses a periodic face. Lines
+10–12 test 31, 32 and 33 atoms. The zero-stiffness bond adds no energy.
+The GB pair still participates.
+
+Each record gives total, polar (zero surface tension) and ACE (zero charges)
+energies in kJ/mol and Cartesian forces in kJ/mol/nm. With each atom in turn
+carrying the sole unit charge and ACE disabled, the printed probe energy
+is K/(2B). All atoms still screen. The isolated ion has B = 0.111 nm and
+energy −617.842605588964 kJ/mol, giving K = −137.16105844075003 kJ nm/mol.
+Each reported radius is K divided by twice the corresponding probe energy.
+The extensive compression-positive virial is Σ (xᵢ − x₀) ⊗ Fᵢ in
+xx, yy, zz, xy, xz, yz order, in kJ/mol. All cases admit one consistent
+unwrapping around particle zero, so this is the negative derivative of the
+energy under homogeneous strain without a cutoff crossing.
+
+## Public comparison
+
+Add this target to an external CMake project include during configuration
+with POTENTIALS, NEIGHBOR and EVALUATE enabled and double storage and work.
+
+```cmake
+add_executable(gb_client "${CMAKE_SOURCE_DIR}/regressions/multiscale/gb_obc2/evaluate.cpp")
+target_link_libraries(gb_client PRIVATE atomiverse)
+target_compile_features(gb_client PRIVATE cxx_std_20)
+```
+
+```sh
+cmake --build "$BUILD" --target gb_client
+ATV_LOG_LEVEL=error python3 regressions/multiscale/gb_obc2/compare.py "$BUILD/gb_client"
+```
+
+The client uses `real` units (Å, kcal/mol, e) and scales both relative
+permittivities by K_run/K_Reference after converting K_run to kJ nm/mol.
+This preserves the dielectric ratio and matches the prefactor exactly.
+It reverses tag order and, for the three larger cases, primes the list with
+a displaced atom and changed charge before restoring the deck.
+Output order is total, polar and ACE energies, radii, forces and virial.
+Compare every component at 1e−8 relative against OpenMM, 1e−9 relative
+for a double-precision backend against CPU, and 1e−10 absolute for
+analytical zeros in the stated OpenMM units.
+
+## Algorithm
+
+See OpenMM at the revision above, `openmmapi/src/GBSAOBCForce.cpp` for
+defaults and `platforms/reference/src/ReferenceKernels.cpp`,
+`ReferenceCalcGBSAOBCForceKernel::initialize` for the OBC-II choice.
+Under `platforms/reference/src/SimTKReference/`, `ObcParameters.cpp`
+sets the coefficients and `ReferenceObc.cpp` implements
+`computeBornRadii`, `computeAceNonPolarForce` and `computeBornEnergyForces`.
+
+1. With a = R − 0.009 and b = sa, each directed pair contributes zero
+   for aᵢ ≥ r + bⱼ. Otherwise L = 1/max(aᵢ, |r − bⱼ|), U = 1/(r + bⱼ).
+   Sum (L − U)/2 + [(bⱼ² − r²)(L² − U²) + 2 log(U/L)]/(8r), adding
+   1/aᵢ − L for aᵢ < bⱼ − r. Multiply by aᵢ to get ψ.
+   With t = tanh(ψ − 0.8ψ² + 4.85ψ³), B = 1/(1/a − t/R).
+2. Sum Kq²/(2B) and 4πγ(R + 0.14)²(R/B)⁶ per atom. Each unordered pair
+   adds Kqᵢqⱼ(1/f − 1/rc), with 1/rc zero without a cutoff,
+   A = BᵢBⱼ and f² = r² + A exp(−r²/(4A)). Accumulate direct forces
+   and derivatives in B, including −6 times the ACE energy divided by B.
+3. Multiply each energy derivative by B²a(1−t²)(1−1.6ψ+14.55ψ²)/R.
+   Each directed term contributes this product times
+   [(1+bⱼ²/r²)(L²−U²)/8 + log(U/L)/(4r²)] along the outward unit vector.
+   Moving integration limits cancel. Add both directions and scatter opposite
+   forces. The virial uses the same pair displacement and forces.
+
+The three passes visit half-list pairs or stream the upper triangle.
+Periodic displacements use the supplied image coordinates once. The existing
+tag index maps image endpoints to owned accumulators on the single rank.
+Thread slots reduce in index order. For P candidate pairs, N atoms and T
+threads the work is O(P + NT) and auxiliary storage is O(NT), excluding
+the neighbor list. Geometry is recomputed without storing a pair tape.

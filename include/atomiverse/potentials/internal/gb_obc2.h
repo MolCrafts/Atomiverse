@@ -1,0 +1,57 @@
+#pragma once
+#include <cmath>
+
+#if defined(__CUDACC__) || defined(__HIPCC__)
+#define ATV_OBC_HD __host__ __device__
+#else
+#define ATV_OBC_HD
+#endif
+
+namespace ATV::potentials::internal {
+
+// OpenMM ReferenceObc::computeBornRadii / computeBornEnergyForces, b399af4.
+// All lengths are in the same units. The derivative pass needs only
+// -d(T/2)/dr: moving-limit terms cancel, including under full containment.
+template <bool derivative>
+ATV_OBC_HD inline double obc_screen(double a, double b, double r) {
+    if (a >= r + b)
+        return 0;
+    const double l = 1 / fmax(a, fabs(r - b)), u = 1 / (r + b);
+    const double diff = l * l - u * u, log_ratio = log(u / l);
+    if constexpr (derivative)
+        return (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r);
+    const double containment = a < b - r ? 1 / a - l : 0;
+    return containment + (l - u) / 2
+           + ((b * b - r * r) * diff + 2 * log_ratio) / (8 * r);
+}
+
+struct ObcRadius {
+    double radius, chain;
+};
+
+ATV_OBC_HD inline ObcRadius obc_radius(double radius, double a, double sum) {
+    const double psi = a * sum;
+    const double t = tanh(psi * (1 + psi * (-0.8 + 4.85 * psi)));
+    const double born = 1 / (1 / a - t / radius);
+    return {born, born * born * a * (1 - t * t)
+                      * (1 + psi * (-1.6 + 14.55 * psi)) / radius};
+}
+
+struct ObcPair {
+    double energy, force, d_product;
+};
+
+ATV_OBC_HD inline ObcPair obc_pair(double r2, double product, double kqq,
+                                   double inv_cutoff) {
+    const double d = r2 / (4 * product), h = exp(-d);
+    const double f2 = r2 + product * h, g = kqq / sqrt(f2);
+    return {g - kqq * inv_cutoff, g * (1 - h / 4) / f2,
+            -g * h * (1 + d) / (2 * f2)};
+}
+
+ATV_OBC_HD inline double obc_ace(double area_energy, double ratio) {
+    const double cube = ratio * ratio * ratio;
+    return area_energy * cube * cube;
+}
+} // namespace ATV::potentials::internal
+#undef ATV_OBC_HD
