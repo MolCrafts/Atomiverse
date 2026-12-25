@@ -30,7 +30,6 @@
 #include "atomiverse/cpu/potentials/coul_long.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/vibration/hessian.h"
-
 #endif
 using namespace ATV;
 
@@ -51,10 +50,18 @@ __global__ void sample(ATV::cuda::Frame::Atoms a, const SystemScalars* scalars,
     }
 }
 
-class Samples : public ATV::cuda::Observer {
+namespace engine = ATV::cuda;
+#else
+namespace engine = ATV::cpu;
+#endif
+
+class Samples : public engine::Observer {
   public:
     explicit Samples(int n) : values((6 * n + 1) * (3 * n + 7)) {}
     std::string name() const override { return "force_samples"; }
+    std::vector<double> values;
+
+#ifdef __CUDACC__
     bool graph_capturable() const override { return true; }
     void build(const ATV::cuda::BuildContext&) override {
         ATV_CUDA_CHECK(
@@ -75,13 +82,7 @@ class Samples : public ATV::cuda::Observer {
     }
     void destroy(const ATV::cuda::DestroyContext&) override { cudaFree(data); }
     double* data = nullptr;
-    std::vector<double> values;
-};
 #else
-class Samples : public cpu::Observer {
-  public:
-    explicit Samples(int n) : values((6 * n + 1) * (3 * n + 7)) {}
-    std::string name() const override { return "force_samples"; }
     void launch(const cpu::LaunchContext& ctx) override {
         auto& f = ctx.frame;
         auto offset = ctx.step * (3 * f.nlocal() + 7);
@@ -96,9 +97,8 @@ class Samples : public cpu::Observer {
         for (double value : f.meta.get(kStress))
             values[offset++] = value;
     }
-    std::vector<double> values;
-};
 #endif
+};
 } // namespace
 
 int main(int argc, char** argv) {
@@ -149,10 +149,8 @@ int main(int argc, char** argv) {
     const auto original = frame;
     Samples samples(n);
 #ifdef __CUDACC__
-    namespace engine = ATV::cuda;
     engine::vib::Hessian driver;
 #else
-    namespace engine = ATV::cpu;
     engine::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
 #endif
     auto forces = driver.on(vib::Phase::force);

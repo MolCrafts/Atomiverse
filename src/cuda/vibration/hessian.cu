@@ -275,6 +275,9 @@ void Hessian::validate_components() const {
     // Only the tile slots may move. Frame rows index both the displacements
     // and the tag-resolved bonded endpoints for the entire pass.
     bool forces = false, energy = false, stress = false;
+#ifdef ATV_HAS_NEIGHBOR
+    double list_cutoff = 0, required_cutoff = 0;
+#endif
     for (const auto& b : pending_) {
         const auto& c = *b.component;
         if (&c == pass_.get())
@@ -295,12 +298,18 @@ void Hessian::validate_components() const {
                 }
             }
 #ifdef ATV_HAS_NEIGHBOR
-            if (b.order == -10 && typeid(c) == typeid(NeighborList))
+            if (b.order == -10 && typeid(c) == typeid(NeighborList)) {
+                list_cutoff = static_cast<const NeighborList&>(c).cutoff();
                 continue;
+            }
             if (b.order > -10
                 && (typeid(c) == typeid(PairLJCut)
-                    || typeid(c) == typeid(CoulLong)))
+                    || typeid(c) == typeid(CoulLong))) {
+                required_cutoff =
+                    std::max(required_cutoff,
+                             c.as_neighbor_consumer()->neighbor_cutoff());
                 continue;
+            }
 #endif
             if (b.order > -998
                 && (typeid(c) == typeid(BondHarmonic)
@@ -314,6 +323,11 @@ void Hessian::validate_components() const {
         throw std::invalid_argument(
             "Hessian: unsupported component or phase order for " + c.name());
     }
+#ifdef ATV_HAS_NEIGHBOR
+    if (list_cutoff < required_cutoff)
+        throw std::invalid_argument("Hessian: increase the neighbor list "
+                                    "cutoff to cover all pair evaluators");
+#endif
     if (!forces || !energy || !stress || !is_mounted({pass_.get()}))
         throw std::invalid_argument(
             "Hessian requires its displacement and clearing components");

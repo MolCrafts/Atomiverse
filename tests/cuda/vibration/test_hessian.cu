@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #endif
 #include <gtest/gtest.h>
@@ -81,6 +82,13 @@ TEST(Hessian, RunPreservesRowsAcrossTileRebuilds) {
     ATV::cuda::vib::Hessian device;
     device.set_evaluator(ATV::cuda::PairLJCut{0.03, sigma, 6});
     EXPECT_THROW(device.build(), std::runtime_error);
+    {
+        ATV::cuda::vib::Hessian short_list;
+        short_list.set_evaluator(ATV::cuda::CoulLong{0.3, 7});
+        short_list.set_neighbor(ATV::cuda::NeighborList{6, skin});
+        short_list.set_evaluator(ATV::cuda::PairLJCut{0.03, sigma, 6});
+        EXPECT_THROW(short_list.build(), std::invalid_argument);
+    }
     device.set_neighbor(ATV::cuda::NeighborList{6, skin});
     auto actual = device.run(frame);
     // FP32 force arithmetic loses precision in both LJ and the difference.
