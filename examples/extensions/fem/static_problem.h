@@ -1,7 +1,8 @@
 /// @file static_problem.h
-/// @brief Joins a mesh, a `WeakForm` and a `LinearSolver`: K u = f.
+/// @brief Joins a mesh, an `Element`, a `WeakForm` and a `LinearSolver`: K u = f.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "element.h"
 #include "linear_solver.h"
 #include "weak_form.h"
 
@@ -24,6 +26,11 @@ class StaticProblem {
     explicit StaticProblem(double max_residual = 1e-6)
         : max_residual_(max_residual) {}
 
+    void set_element(std::shared_ptr<const Element> element) {
+        if (!element)
+            throw std::invalid_argument("StaticProblem needs an element");
+        element_ = std::move(element);
+    }
     void set_weak_form(std::shared_ptr<const WeakForm> weak_form) {
         if (!weak_form)
             throw std::invalid_argument("StaticProblem needs a weak form");
@@ -40,9 +47,9 @@ class StaticProblem {
     /// @return ‖f − K u‖ / ‖f‖ of the reduced system, computed here and not
     ///         by the solver.
     double run(ATV::cpu::Frame& frame) const {
-        if (!weak_form_ || !solver_)
-            throw std::logic_error("StaticProblem: call set_weak_form and "
-                                   "set_solver before run");
+        if (!element_ || !weak_form_ || !solver_)
+            throw std::logic_error("StaticProblem: call set_element, "
+                                   "set_weak_form and set_solver before run");
         const auto unknowns = weak_form_->unknowns();
         const std::vector<int> equation = number_equations(frame, unknowns);
         const auto [k, f] = assemble(frame, unknowns, equation);
@@ -109,17 +116,26 @@ class StaticProblem {
                     f(row) = frame.span(unknowns[i].load)[n];
             }
 
-        const int size = 4 * width;
+        const auto element_node = frame.span(kElementNodes);
+        if (element_node.cols() != element_->nodes())
+            throw std::invalid_argument(
+                "the mesh has " + std::to_string(element_node.cols())
+                + " nodes per element, but the element has "
+                + std::to_string(element_->nodes()));
+        const int size = element_->nodes() * width;
         std::vector<double> matrix(size * size);
         std::vector<bool> used(nodes, false);
         for (int e = 0; e < frame.block("elements").rows(); ++e) {
-            const Tetrahedron tet(frame, e);
-            weak_form_->stiffness(tet, matrix);
+            std::fill(matrix.begin(), matrix.end(), 0.0);
+            integrate(frame, *element_, e,
+                      [&](std::span<const Vec> gradient, double volume) {
+                          weak_form_->add(gradient, volume, matrix);
+                      });
             const auto global = [&](int local) {
-                return tet.node[local / width] * width + local % width;
+                return element_node(e, local / width) * width + local % width;
             };
             for (int r = 0; r < size; ++r) {
-                used[tet.node[r / width]] = true;
+                used[element_node(e, r / width)] = true;
                 const int row = equation[global(r)];
                 if (row < 0)
                     continue;
@@ -151,6 +167,7 @@ class StaticProblem {
     }
 
     double max_residual_;
+    std::shared_ptr<const Element> element_;
     std::shared_ptr<const WeakForm> weak_form_;
     std::shared_ptr<const LinearSolver> solver_;
 };

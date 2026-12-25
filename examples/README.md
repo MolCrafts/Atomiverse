@@ -48,7 +48,7 @@ example with `cmake --build build --target 01_rhf` and run
 - [`nc/`](extensions/nc/README.md): a user-defined norm-conserving
   pseudopotential plugged into plane-wave DFT.
 - [`fem/`](extensions/fem/README.md): static finite elements on a mesh held by a
-  Frame, with exchangeable weak forms and linear solvers.
+  Frame, with exchangeable elements, weak forms and linear solvers.
 
 Copy one outside the checkout and build it against an installed Atomiverse.
 

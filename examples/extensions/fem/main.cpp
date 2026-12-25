@@ -1,6 +1,6 @@
 /// @file main.cpp
-/// @brief One mesh, two weak forms, two solvers. A bar is pulled, u = F L / (E A),
-///        and a bar is heated, ΔT = q L / k.
+/// @brief A cantilever: clamped at one end, loaded sideways at the other. Beam
+///        theory gives the deflection F L³ / (3 E I) + F L / (κ G A).
 
 #include <cstdio>
 #include <memory>
@@ -12,37 +12,46 @@
 using namespace fem_example;
 
 int main() {
-    const Bar bar{.length = 1, .width = 0.1, .along = 20, .across = 2};
-    const std::pair<const char*, std::shared_ptr<const LinearSolver>>
-        solvers[] = {
-            {"conjugate gradient",
-             std::make_shared<ConjugateGradient>(1e-12, 1000)},
-            {"band Cholesky", std::make_shared<BandCholesky>()},
-        };
+    // Beam theory ignores the sideways contraction that a clamp prevents, so
+    // Poisson's ratio is zero here.
+    constexpr double youngs = 70e9, poisson = 0; // [Pa]
+    constexpr double length = 1, width = 0.1;    // [m]
+    constexpr double force = 1000;               // [N]
 
+    const double area = width * width, inertia = area * area / 12;
+    const double shear = youngs / (2 * (1 + poisson));
+    const double kappa = 10 * (1 + poisson) / (12 + 11 * poisson);
+    const double beam =
+        force * length * length * length / (3 * youngs * inertia)
+        + force * length / (kappa * shear * area);
+    std::printf("beam theory: %.4f mm\n\n", 1e3 * beam);
+
+    const std::pair<const char*, std::shared_ptr<const Element>> elements[] = {
+        {"linear", std::make_shared<LinearTetrahedron>()},
+        {"quadratic", std::make_shared<QuadraticTetrahedron>()},
+    };
     StaticProblem problem;
-    for (const auto& [name, solver] : solvers) {
-        problem.set_solver(solver);
+    problem.set_weak_form(std::make_shared<LinearElasticity>(youngs, poisson));
+    problem.set_solver(std::make_shared<BandCholesky>());
 
-        const auto& u = LinearElasticity::kUnknowns;
-        ATV::cpu::Frame pulled = bar.mesh(u);
-        for (int axis = 0; axis < 3; ++axis)
-            bar.hold(pulled, u[axis], axis, 0);
-        bar.load_end(pulled, u[0], 70e6); // [Pa]
-        problem.set_weak_form(std::make_shared<LinearElasticity>(70e9, 0.33));
-        problem.run(pulled);
+    std::printf("%-10s %8s %8s %12s %8s\n", "element", "elements", "nodes",
+                "deflection", "error");
+    for (const auto& [name, element] : elements) {
+        problem.set_element(element);
+        for (const int across : {1, 2, 4}) {
+            const Bar bar{length, width, 10 * across, across};
+            const auto& u = LinearElasticity::kUnknowns;
+            ATV::cpu::Frame frame = bar.mesh(*element, u);
+            for (const Unknown& unknown : u)
+                bar.hold(frame, unknown, 0, 0);
+            bar.load_end(frame, *element, u[2], force / area);
+            problem.run(frame);
 
-        const auto& t = HeatConduction::kUnknowns[0];
-        ATV::cpu::Frame heated = bar.mesh(HeatConduction::kUnknowns);
-        bar.hold(heated, t, 0, 300);    // [K]
-        bar.load_end(heated, t, 23700); // [W/m²]
-        problem.set_weak_form(std::make_shared<HeatConduction>(237));
-        problem.run(heated);
-
-        const int end = pulled.block("nodes").rows() - 1;
-        std::printf("%-20s elongation %.9f mm (exact 1), "
-                    "end temperature %.7f K (exact 400)\n",
-                    name, 1e3 * pulled.span(u[0].value)[end],
-                    heated.span(t.value)[end]);
+            const int nodes = frame.block("nodes").rows();
+            const double tip = frame.span(u[2].value)[nodes - 1];
+            std::printf("%-10s %8d %8d %9.4f mm %+7.2f%%\n", name,
+                        frame.block("elements").rows(), nodes, 1e3 * tip,
+                        100 * (tip / beam - 1));
+        }
     }
 }

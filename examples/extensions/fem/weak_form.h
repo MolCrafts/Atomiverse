@@ -1,8 +1,10 @@
 /// @file weak_form.h
-/// @brief What is solved for: the unknowns at a node and the element matrix.
+/// @brief What is solved for: the unknowns at a node and the integrand of
+///        the element matrix.
 #pragma once
 
 #include <span>
+#include <stdexcept>
 
 #include "mesh.h"
 
@@ -15,20 +17,27 @@ struct Unknown {
     ATV::ColKey<int> held;   ///< 1 = keep `value`, 0 = solve for it
 };
 
-/// @brief A linear elliptic problem. It knows nothing of assembly or solvers.
+/// @brief A linear elliptic problem at one point of an element. It knows
+///        nothing of element shapes, assembly or solvers.
 class WeakForm {
   public:
     virtual ~WeakForm() = default;
 
     virtual std::span<const Unknown> unknowns() const = 0;
 
-    /// @brief Write the element matrix K_e.
-    /// @param tet    Element.
-    /// @param matrix Row-major square matrix of size 4 × unknowns; unknown i
-    ///               of element node a is row `a * unknowns + i`.
-    virtual void stiffness(const Tetrahedron& tet,
-                           std::span<double> matrix) const = 0;
+    /// @brief Add the contribution of one quadrature point to the element
+    ///        matrix.
+    /// @param gradient Shape-function gradient of each element node [1/m].
+    /// @param volume   Volume the point stands for [m³].
+    /// @param matrix   Row-major square matrix of size nodes × unknowns;
+    ///                 unknown i of node a is row `a * unknowns + i`.
+    virtual void add(std::span<const Vec> gradient, double volume,
+                     std::span<double> matrix) const = 0;
 };
+
+inline double dot(const Vec& a, const Vec& b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
 
 /// @brief Small-strain isotropic elasticity; the unknowns are displacements.
 class LinearElasticity final : public WeakForm {
@@ -50,21 +59,21 @@ class LinearElasticity final : public WeakForm {
 
     std::span<const Unknown> unknowns() const override { return kUnknowns; }
 
-    /// K_(a i)(b j) = V (λ ∂iNa ∂jNb + μ ∂jNa ∂iNb + μ δij ∇Na·∇Nb)
-    void stiffness(const Tetrahedron& tet,
-                   std::span<double> matrix) const override {
-        for (int a = 0; a < 4; ++a)
-            for (int b = 0; b < 4; ++b) {
-                const Vec& ga = tet.gradient[a];
-                const Vec& gb = tet.gradient[b];
-                const double dot =
-                    ga[0] * gb[0] + ga[1] * gb[1] + ga[2] * gb[2];
+    /// K_(a i)(b j) = ∫ λ ∂iNa ∂jNb + μ ∂jNa ∂iNb + μ δij ∇Na·∇Nb
+    void add(std::span<const Vec> gradient, double volume,
+             std::span<double> matrix) const override {
+        const std::size_t size = 3 * gradient.size();
+        for (std::size_t a = 0; a < gradient.size(); ++a)
+            for (std::size_t b = 0; b < gradient.size(); ++b) {
+                const Vec& ga = gradient[a];
+                const Vec& gb = gradient[b];
+                const double diagonal = mu_ * dot(ga, gb);
                 for (int i = 0; i < 3; ++i)
                     for (int j = 0; j < 3; ++j)
-                        matrix[(3 * a + i) * 12 + 3 * b + j] =
-                            tet.volume
+                        matrix[(3 * a + i) * size + 3 * b + j] +=
+                            volume
                             * (lambda_ * ga[i] * gb[j] + mu_ * ga[j] * gb[i]
-                               + (i == j ? mu_ * dot : 0));
+                               + (i == j ? diagonal : 0));
             }
     }
 
@@ -88,17 +97,13 @@ class HeatConduction final : public WeakForm {
 
     std::span<const Unknown> unknowns() const override { return kUnknowns; }
 
-    /// K_ab = V k ∇Na·∇Nb
-    void stiffness(const Tetrahedron& tet,
-                   std::span<double> matrix) const override {
-        for (int a = 0; a < 4; ++a)
-            for (int b = 0; b < 4; ++b) {
-                const Vec& ga = tet.gradient[a];
-                const Vec& gb = tet.gradient[b];
-                matrix[a * 4 + b] =
-                    tet.volume * k_
-                    * (ga[0] * gb[0] + ga[1] * gb[1] + ga[2] * gb[2]);
-            }
+    /// K_ab = ∫ k ∇Na·∇Nb
+    void add(std::span<const Vec> gradient, double volume,
+             std::span<double> matrix) const override {
+        for (std::size_t a = 0; a < gradient.size(); ++a)
+            for (std::size_t b = 0; b < gradient.size(); ++b)
+                matrix[a * gradient.size() + b] +=
+                    volume * k_ * dot(gradient[a], gradient[b]);
     }
 
   private:
