@@ -4,11 +4,12 @@
 
 #include "atomiverse/core/dihedral_geom.h"
 #include "atomiverse/core/lj_type_table.h"
+#include "atomiverse/core/respa.h"
 #include <algorithm>
 #include <map>
 #include <set>
 #include <stdexcept>
-#include <unordered_map>
+#include <utility>
 
 namespace ATV::internal {
 
@@ -55,6 +56,39 @@ struct Charmm14 {
         }
         if (active)
             weight = std::move(weights);
+    }
+
+    template <class DihedralCharmm, class Pair, class PairLJCut,
+              class PairCoulCut>
+    static void check_plan(const auto& plan, const auto& frame,
+                           const auto& units, auto coulomb) {
+        std::vector<const Charmm14*> weighted;
+        // Each scheduled binding contributes, even when it borrows the same object.
+        for (const auto& slot : plan.slots)
+            for (const auto& op : slot.ops)
+                if (auto* term = dynamic_cast<DihedralCharmm*>(op.component);
+                    term && !term->set_.endpoint_.weight.empty())
+                    weighted.push_back(&term->set_.endpoint_);
+        if (weighted.empty())
+            return;
+        for (auto* component : plan.components()) {
+            if (auto* lj = dynamic_cast<PairLJCut*>(component)) {
+                if (lj->s14_ != 0)
+                    throw std::invalid_argument(
+                        "DihedralCharmm: set ordinary LJ 1-4 scale to zero");
+            } else if (auto* coul = dynamic_cast<PairCoulCut*>(component)) {
+                const auto [excluded, k] = coulomb(*coul);
+                if (!excluded || (k > 0 && k != units.coulomb_constant()))
+                    throw std::invalid_argument(
+                        "DihedralCharmm: exclude ordinary Coulomb 1-4 and use "
+                        "the run Coulomb constant");
+            } else if (dynamic_cast<Pair*>(component)
+                       || component->respa_term() == ATV::md::RespaTerm::pair)
+                throw std::invalid_argument(
+                    "DihedralCharmm: cannot establish 1-4 exclusions for "
+                    + component->name());
+        }
+        DihedralCharmm::check_endpoints(frame, weighted);
     }
 };
 

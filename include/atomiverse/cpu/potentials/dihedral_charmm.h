@@ -68,7 +68,7 @@ class DihedralCharmm : public Dihedral {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    friend class Runtime;
+    friend struct ATV::internal::Charmm14;
     static void
     check_endpoints(const Frame& frame,
                     const std::vector<const ATV::internal::Charmm14*>& terms);

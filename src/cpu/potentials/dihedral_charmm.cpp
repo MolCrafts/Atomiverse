@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 namespace ATV {
 namespace cpu {
@@ -51,15 +52,17 @@ void DihedralCharmm::check_endpoints(
     const auto nd = f.span(kAtom_num_dihedral);
     const auto atoms = f.span(kAtom_dihedral_atom);
     const auto types = f.span(kAtom_dihedral_type);
+    const auto atom_types = f.span(kAtom_type);
+    const auto counts = f.span(kAtom_nspecial);
+    const auto partners = f.span(kAtom_special);
+    const int width = f.meta.get(kMaxSpecial);
     for (int j = 0; j < n; ++j)
         for (int m = 0; m < nd[j]; ++m)
             for (auto* p : terms)
                 graph.check(*p, types(j, m), row(atoms(j, 3 * m)), j,
                             row(atoms(j, 3 * m + 1)), row(atoms(j, 3 * m + 2)),
-                            f.span(kAtom_type).data(), tags.data(),
-                            f.span(kAtom_nspecial).data(),
-                            f.span(kAtom_special).data(),
-                            f.meta.get(kMaxSpecial));
+                            atom_types.data(), tags.data(), counts.data(),
+                            partners.data(), width);
 }
 
 void DihedralCharmm::build(const BuildContext& ctx) {

@@ -28,7 +28,6 @@
 namespace ATV {
 namespace cpu {
 class DihedralCharmm;
-class Runtime;
 
 using ATV::TorsionTerm;
 
@@ -69,7 +68,7 @@ class PeriodicTorsionSet {
     void rebuild_tuples_(const LaunchContext& ctx);
 
     friend DihedralCharmm;
-    friend Runtime;
+    friend struct ATV::internal::Charmm14;
     ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
 

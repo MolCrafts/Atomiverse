@@ -24,7 +24,6 @@
 namespace ATV {
 namespace cuda {
 class DihedralCharmm;
-class Backend;
 
 /// @brief Device term table + the launch over one 4-body topology list.
 class PeriodicTorsionSet {
@@ -47,7 +46,7 @@ class PeriodicTorsionSet {
 
   private:
     friend DihedralCharmm;
-    friend Backend;
+    friend struct ATV::internal::Charmm14;
     ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
     Topology topology_;
@@ -90,7 +89,7 @@ class DihedralCharmm : public Potential {
     void destroy(const DestroyContext&) override { set_.destroy(); }
 
   private:
-    friend class Backend;
+    friend struct ATV::internal::Charmm14;
     static void
     check_endpoints(const Frame& frame,
                     const std::vector<const ATV::internal::Charmm14*>& terms);
