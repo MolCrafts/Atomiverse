@@ -149,10 +149,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
                 throw std::runtime_error("Missing UKS Bloch occupations");
             for (std::size_t k = 0; k < count; ++k) {
                 const auto nb = force_result.C_k[k].shape(0);
-                if (force_result.C_occ_k[k].size() != 2 * nb
-                    || force_result.C_occ_k_beta[k].size() != nb)
-                    throw std::runtime_error("Expected two alpha and one beta "
-                                             "occupied Bloch orbitals");
+                if (force_result.C_occ_k[k].size() != method.n_alpha * nb
+                    || force_result.C_occ_k_beta[k].size()
+                           != method.n_beta * nb)
+                    throw std::runtime_error(
+                        "Incorrect occupied Bloch orbital counts");
             }
         }
     } else if (spin) {
