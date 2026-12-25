@@ -50,6 +50,38 @@ parameter a2 from 4.6 to 2.3 in a disposable build must break the methanol
 energy or force comparison.
 
 
+### CUDA comparison and algorithm
+
+Compile the same client as CUDA C++20 and link it with the CUDA build of
+`atomiverse`. This enables a second public driver, `cuda::Evaluate`, for
+the same arguments. The comparison uses FP64 and checks both drivers
+against each pin. At the displaced and original coordinates it also checks
+energy, charges and every signed force against CPU with
+\(|x_\text{CUDA}-x_\text{CPU}| \le 10^{-12} + 10^{-9}|x_\text{CPU}|\)
+in eV, e and eV/Å respectively. The absolute term covers numerical zeros.
+The two timings per driver cover the displaced and original geometries
+after a warmup pair, alternating CPU and CUDA.
+
+The device uses directed atom pairs. Each row owns the derivative on its
+atom and contributes half the symmetric pair energy. Hamiltonian and D4
+charges solve separate bordered systems \(Jq=x\), each with its own
+charge constraint, pivoted LU factors and response. For a scalar contribution
+\(E(q)\), solving \(J^T\lambda=\partial E/\partial q\) yields the response
+\(\lambda^T(dx-dJ\,q)\) by differentiating the constraint. Symmetry permits
+reusing the same factors. The stationary electrostatic term adds
+\(q^T dJ\,q/2-q^T dx\). This avoids forming the full charge Jacobian.
+
+A warp contracts each AO pair using the CPU Gaussian primitives. Cholesky
+\(S=LL^T\) gives the symmetric problem \(L^{-1}HL^{-T}U=U\varepsilon\)
+and \(C=L^{-T}U\). Up to 32 AOs the solver uses sorted batched Jacobi.
+For larger orders a block applies disjoint Jacobi rotations in round-robin
+order and sorts the diagonal with CUB. Each sweep visits every pair once.
+A second contraction evaluates \(\mathrm{tr}(P\,dH-W\,dS)\) from the
+occupied density and energy-weighted density. The charge and coordination
+derivatives feed the radial contractions. With fixed basis size per atom,
+pair work and storage are quadratic and the dense solves and each Jacobi
+sweep are cubic in atom count.
+
 ## Reference — methanol GFN0-xTB energy vs xtb
 
 ```text
