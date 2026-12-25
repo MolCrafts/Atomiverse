@@ -357,6 +357,12 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
     backend.build_components();
     backend.prepare_run(0);
     backend.sync();
+    cuda::fixed_t retained{}, last_level{};
+    ASSERT_TRUE(cuda::encode_force(1.5e6, last_level));
+    ASSERT_EQ(cudaMemcpy(&retained, backend.frame().atoms.fz, sizeof(retained),
+                         cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_EQ(retained, last_level);
     try {
         cuda::throw_if_force_fault(backend.frame());
         FAIL() << "Two representable levels overflow their sum";
@@ -364,6 +370,7 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
         const std::string message = e.what();
         EXPECT_NE(message.find("fixed-point force sum"), std::string::npos);
         EXPECT_NE(message.find("atom tag 41,"), std::string::npos);
+        EXPECT_NE(message.find("step 0."), std::string::npos) << message;
     }
 }
 

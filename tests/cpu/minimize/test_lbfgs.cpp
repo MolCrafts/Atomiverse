@@ -81,3 +81,11 @@ TEST(LBFGS, LaunchWithFixedStepEvaluatesNoTrial) {
     EXPECT_EQ(run.trials, 0);
     EXPECT_EQ(run.committed, opt_test::kReuseIterations);
 }
+
+TEST(LBFGS, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
+    opt_test::expect_projected_step<cpu::minimizer::LBFGS>();
+}
+
+TEST(LBFGS, LaunchRestoresFixedReactionsAfterRejectedTrials) {
+    opt_test::expect_fixed_rollback<cpu::minimizer::LBFGS>();
+}

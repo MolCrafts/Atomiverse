@@ -28,6 +28,7 @@
 ///   the GNU General Public License.
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/component/context.cuh"
@@ -51,9 +52,41 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 namespace ATV::cuda {
 namespace {
+// Preserve the unshifted table for the sparse listed-pair pass.
+struct SwitchRow {
+    force_t a, b, offset;
+
+    explicit SwitchRow(const ATV::internal::LJForceSwitch& sw)
+        : a(force_t(sw.quadratic_force)), b(force_t(sw.cubic_force)),
+          offset(force_t(sw.energy_offset)) {}
+};
+
+struct SwitchedLJ : tile::TypedLJ {
+    const SwitchRow* rows;
+    force_t inner;
+
+    __device__ tile::Contribution pair(force_t r2, Param i, Param j) const {
+        const auto k = static_cast<std::size_t>(i.type) * n_types + j.type;
+        auto out = tile::typed_lj(table + k, r2, force_t(1));
+        if (r2 < __ldg(&table[k].cut_ljsq)) {
+            const auto sw = rows[k];
+            out.energy += sw.offset;
+            if (r2 > inner * inner) {
+                const force_t inv = rsqrt(r2);
+                const force_t x = r2 * inv - inner;
+                out.fpair += x * x * (sw.a + x * sw.b) * inv;
+                out.energy -= x * x * x * (sw.a / 3 + x * sw.b / 4);
+            }
+        }
+        return out;
+    }
+};
+
+using SwitchedTerm = tile::Sum<SwitchedLJ, tile::Coulomb>;
 using TypedTerm = tile::Sum<tile::TypedLJ, tile::Coulomb>;
 using FusedTerm = tile::Sum<tile::LorentzBerthelotLJ, tile::Coulomb>;
 } // namespace
@@ -62,12 +95,14 @@ struct PairLJCutCoulLong::State {
     // Per-atom (σ/2, 2√ε) of the Lorentz–Berthelot tile; table otherwise.
     force_t* sigma = nullptr;
     force_t* epsilon = nullptr;
-    bool typed = false;
-    internal::ScreenedTiles<TypedTerm, tile::Repulsion126> typed_tiles;
-    internal::ScreenedTiles<FusedTerm, tile::Repulsion126> fused_tiles;
+    SwitchRow* switches = nullptr;
+    template <class Term>
+    using Tiles = internal::ScreenedTiles<Term, tile::Repulsion126>;
+    std::variant<Tiles<FusedTerm>, Tiles<TypedTerm>, Tiles<SwitchedTerm>> tiles;
     ~State() {
         cudaFree(sigma);
         cudaFree(epsilon);
+        cudaFree(switches);
     }
 };
 PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs,
@@ -159,6 +194,15 @@ PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) && {
     return std::move(*this);
 }
 
+PairLJCutCoulLong& PairLJCutCoulLong::set_force_switch(double inner) & {
+    switch_inner_ = ATV::internal::LJForceSwitch::checked_inner(inner);
+    return *this;
+}
+PairLJCutCoulLong PairLJCutCoulLong::set_force_switch(double inner) && {
+    set_force_switch(inner);
+    return std::move(*this);
+}
+
 void PairLJCutCoulLong::build(const BuildContext& ctx) {
     static const std::string who = "cuda::PairLJCutCoulLong";
     const auto& f = ctx.frame;
@@ -168,7 +212,11 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     const int n = f.n_atoms();
     // LAMMPS init_one over every type the Frame carries; a type no row
     // names has no LJ site.
-    table_.build(internal::type_span(types), shift_);
+    const bool switched = switch_inner_ > 0;
+    if (switched && tail_)
+        throw std::invalid_argument("cuda::PairLJCutCoulLong: LJ tail "
+                                    "correction requires a hard cutoff");
+    table_.build(internal::type_span(types), shift_ && !switched);
     const int nt = table_.n_types();
     // LAMMPS init_one tail over this build's global type counts.
     tail_pref_ =
@@ -176,21 +224,35 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     // The per-atom (sigma/2, 2 sqrt(eps)) tile form reproduces the table
     // only for pure Lorentz-Berthelot diagonals at one cutoff (which is the
     // Coulomb cutoff, so the shift offset is per-atom computable too).
-    s.typed = !table_.lorentz_berthelot_uniform();
-    typed_ = s.typed;
+    typed_ = switched || !table_.lorentz_berthelot_uniform();
     // Ordinary tile force excludes every exception. The sparse pass restores
     // the scaled LJ / r^-4 and the real-space Ewald exclusion correction
     // into the partial slots after the tiles.
     const potentials::CoulKernel coul{ctx.runtime.units.coulomb_constant(),
                                       alpha_, cut_coul_ * cut_coul_};
     const tile::Coulomb coulomb{coul, f.atoms.charge,
-                                /*masked=*/s.typed && cut_coul_ < cutoff_};
-    if (s.typed) {
-        s.typed_tiles.build(ctx, table_, types, lj_, coul_, who,
-                            [&](const tile::TypedPairCoeff* table) {
-                                return TypedTerm{{table, nt, f.atoms.type},
-                                                 coulomb};
-                            });
+                                /*masked=*/typed_ && cut_coul_ < cutoff_};
+    if (switched) {
+        std::vector<SwitchRow> rows;
+        ATV::internal::LJForceSwitch::build(table_, switch_inner_, rows);
+        internal::upload_rows(s.switches, rows);
+        s.tiles.emplace<State::Tiles<SwitchedTerm>>().build(
+            ctx, table_, types, lj_, coul_, who,
+            [&](const tile::TypedPairCoeff* table) {
+                return SwitchedTerm{{{table, nt, f.atoms.type},
+                                     s.switches,
+                                     force_t(switch_inner_)},
+                                    coulomb};
+            },
+            /*list_all=*/true);
+        return;
+    }
+    if (typed_) {
+        s.tiles.emplace<State::Tiles<TypedTerm>>().build(
+            ctx, table_, types, lj_, coul_, who,
+            [&](const tile::TypedPairCoeff* table) {
+                return TypedTerm{{table, nt, f.atoms.type}, coulomb};
+            });
         return;
     }
     std::vector<force_t> sig(n), eps(n);
@@ -201,7 +263,7 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     }
     internal::upload_rows(s.sigma, sig);
     internal::upload_rows(s.epsilon, eps);
-    s.fused_tiles.build(
+    std::get<State::Tiles<FusedTerm>>(s.tiles).build(
         ctx, table_, types, lj_, coul_, who, [&](const tile::TypedPairCoeff*) {
             return FusedTerm{{s.sigma, s.epsilon,
                               force_t(1.0 / (cut_coul_ * cut_coul_)), shift_},
@@ -215,10 +277,7 @@ void PairLJCutCoulLong::invalidate_inputs(InputChange changes,
     if (!state_ || !has_input_change(changes, InputChange::Charge))
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    if (state_->typed)
-        state_->typed_tiles.gather(stream);
-    else
-        state_->fused_tiles.gather(stream);
+    std::visit([&](auto& tiles) { tiles.gather(stream); }, state_->tiles);
 }
 
 void PairLJCutCoulLong::compute(const LaunchContext& ctx) {
@@ -232,13 +291,12 @@ void PairLJCutCoulLong::compute(const LaunchContext& ctx) {
     // sits at the global cutoff, which is the Coulomb cutoff, so that is its
     // pair cutoff. The reported cutoff can only be larger through epsilon = 0
     // rows, which must not extend Coulomb (or any LJ pair) beyond cut_coul.
-    const double pair_cut = s.typed ? cutoff_ : cut_coul_;
+    const double pair_cut = typed_ ? cutoff_ : cut_coul_;
     const force_t cut2 = force_t(pair_cut * pair_cut);
     const force_t coul_cut2 = force_t(cut_coul_ * cut_coul_);
-    if (s.typed)
-        s.typed_tiles.compute(ctx, cut2, alpha_, coul_cut2);
-    else
-        s.fused_tiles.compute(ctx, cut2, alpha_, coul_cut2);
+    std::visit(
+        [&](auto& tiles) { tiles.compute(ctx, cut2, alpha_, coul_cut2); },
+        s.tiles);
     if (tail_)
         internal::launch_lj_tail(
             ctx.runtime.host_box, tail_pref_,
@@ -251,27 +309,23 @@ void PairLJCutCoulLong::compute(const LaunchContext& ctx) {
 int PairLJCutCoulLong::packed_tiles() const {
     if (!state_)
         return 0;
-    return state_->typed ? state_->typed_tiles.packed_tiles()
-                         : state_->fused_tiles.packed_tiles();
+    return std::visit([](const auto& tiles) { return tiles.packed_tiles(); },
+                      state_->tiles);
 }
 
 int PairLJCutCoulLong::valid_tiles() const {
     if (!state_)
         return 0;
-    return state_->typed ? state_->typed_tiles.valid_tiles()
-                         : state_->fused_tiles.valid_tiles();
+    return std::visit([](const auto& tiles) { return tiles.valid_tiles(); },
+                      state_->tiles);
 }
 
 bool PairLJCutCoulLong::typed_kernel() const { return typed_; }
 
 void PairLJCutCoulLong::destroy(const DestroyContext& ctx) {
     // Detach the rebuild hook while the neighbor list is certainly alive.
-    if (state_) {
-        if (state_->typed)
-            state_->typed_tiles.retract(ctx);
-        else
-            state_->fused_tiles.retract(ctx);
-    }
+    if (state_)
+        std::visit([&](auto& tiles) { tiles.retract(ctx); }, state_->tiles);
     state_.reset();
 }
 } // namespace ATV::cuda
