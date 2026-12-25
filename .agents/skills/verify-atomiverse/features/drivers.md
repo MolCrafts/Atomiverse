@@ -7,8 +7,8 @@ LAMMPS 20250722 at the indicated revisions.
 
 ## Replay saved comparisons
 
-Run from the integration worktree root. The PPPM verifier saved its evidence
-under the worker parent. The other two used the integration parent. This
+Run from the integration worktree root. SLLOD and PPPM used the worker parent.
+AddForce used the integration parent. This
 rechecks the SLLOD and AddForce arrays and eight PPPM live snapshots. It
 checks the archived verdict for the full PPPM matrix. A fresh matrix needs
 both executables and LAMMPS.
@@ -17,11 +17,11 @@ both executables and LAMMPS.
 tack autodev slot --cluster testbox --cpus 8 --memory-gib 32 -- bash -s <<'REPLAY'
 set -euo pipefail
 E=../.tack-autodev-evidence/atomiverse-capability
-D=$E/sllod-proof/verify-84d68b141
+D=../.tack-worktrees/.tack-autodev-evidence/atomiverse-capability/sllod-deferred-crossing-flip/verify-92b37d52
 A=$E/cuda-addforce/verify718573e2
 P=../.tack-worktrees/.tack-autodev-evidence/atomiverse-capability/pppm-proof/verify-0459a3660
-G=$D/review-84d68b141-double/gpu
-python3 -B "$D/check.py" regressions/dynamics/sllod/lammps.jsonl "$G/cpu.jsonl" "$G/cuda.jsonl" &
+G=$D/gpu
+python3 -B "$D/check.py" "$D/pins.jsonl" "$G/cpu.jsonl" "$G/cuda.jsonl" &
 s=$!
 python3 -B "$A/check.py" regressions/md/addforce/lammps.jsonl "$A/gpu/cpu.jsonl" &
 c=$!
@@ -48,18 +48,19 @@ and extract lines starting with `{` for the SLLOD and FixAddForce checkers.
 
 ## SLLOD xy shear
 
-At `84d68b141`, `regressions/dynamics/sllod/client.cpp` attaches
-`NvtSllod` to `md::MD` in LJ units. Use `$D/device.cmake` and
-`$D/review-84d68b141-double/run.sh`. Compile the client as CUDA to enable
-both arguments.
+At `92b37d52`, `regressions/dynamics/sllod/client.cpp` attaches
+`NvtSllod` to `md::MD` in LJ units. Follow `$D/device.cmake` and
+`$D/run.sh` to compile the client as CUDA and enable both arguments.
 
-- `sllod_client cpu` produced 72 matching states in `$G/cpu.jsonl`.
-- `sllod_client cuda` produced 32 matching shifted states in
-  `$G/cuda.jsonl`. All 32 matched CPU, including exact image counters.
+- `sllod_client cpu` matched 80 ordinary and 40 neighbor-reuse states.
+- `sllod_client cuda` matched 40 shifted states against CPU and LAMMPS,
+  including exact image counters. See `$G/comparison`.
 
-The cases cover both signs, half-tilt ties and coincident crossings and
-flips. The paired CPU runs rebuild every step. A crossing during neighbor
-list reuse followed by a flip on the next step remains outside this proof.
+Combine `lammps.jsonl` and `adjacent.jsonl` for the acceptance pins.
+Keep `deferred.jsonl` diagnostic only. LAMMPS with neighbor checks misses
+the velocity jump when a crossing precedes a flip during list reuse.
+Compare reuse against ordinary rebuilds as explained in
+`regressions/dynamics/sllod/REFERENCE.md`. The mutation fails at step 4.
 
 ## FixAddForce
 

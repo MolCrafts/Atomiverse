@@ -1,6 +1,6 @@
 ---
 name: verify-atomiverse
-description: Verify classical pairs, torsions, SHAKE, SLLOD, FixAddForce and PPPM through public CPU and CUDA drivers with offline LAMMPS evidence.
+description: Verify public CPU and CUDA pairs, torsions, SHAKE, SLLOD, FixAddForce, PPPM, freeze, deformation, restraints, minimization and molecular D3(0) against archived references.
 ---
 
 # Verify Atomiverse

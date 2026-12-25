@@ -1,4 +1,7 @@
-# Classical force fields and dynamics
+# CPU and CUDA feature map
+
+See [freeze, deformation, restraints, minimization and D3(0)](public-replays.md)
+for public drivers and paired evidence.
 
 See [Python Evaluate mirrors and LJ cutoff shifts](evaluate.md) for both backends.
 
