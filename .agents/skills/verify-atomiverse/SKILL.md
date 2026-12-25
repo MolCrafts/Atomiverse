@@ -97,44 +97,69 @@ CUDA with CPU. A replay verifies saved arrays only.
 
 ### Fresh FP64 comparison
 
-Complete Launch, Doctor and Drive on the host first. Keep the shell variables
-and use the same product revision. The verifier evidence directory below
-supplies the job recipe, client definitions and checker. Inspect the recipe
-before submitting. It checks the staged sources and starts LAMMPS with the
-image Python and the mounted site-packages. The host interpreter symlink
-under `/oracle/bin` does not resolve in the image.
+Complete Launch, Doctor and Drive first. Keep the product checkout clean and
+unchanged until the job finishes. Reuse the archived CMake targets and checker
+with the new LAMMPS pins. Compile both clients on testbox in one slot.
+The GPU job only unpacks and runs them.
 
 ```bash
-T=$(dirname "$E")/run.sPAoyt3I
+D=../.tack-autodev-evidence/atomiverse-capability/cuda-radial-tile/merge2-0cb095462
 J=$R/autodev-capability/verify-wca-cuda-${E##*.}
-mkdir "$J"
-cp "$T"/{run.sh,clients.cmake,check_matrix.py} "$E"/{commit,lammps.jsonl} "$J/"
-sed -i 's/JOBS=16/CTEST_J=64/
-  /^LD_LIBRARY_PATH=/s/ PYTHONPATH=/\nPYTHONPATH=/
-  s/^LD_LIBRARY_PATH=/export LD_LIBRARY_PATH=/' "$J/run.sh"
+G=/tmp/autodev-atv/verify-${E##*.}-cuda
 test "$(git rev-parse HEAD)" = "$(cat "$E/commit")"
 git diff --quiet HEAD
+mkdir "$J"
+cp "$D"/{clients.cmake,check_matrix.py} "$E"/{commit,lammps.jsonl} "$J/"
 git ls-files -z | xargs -0 sha256sum > "$J/checksums"
-cat "$J/run.sh"
+printf '%s\n' "$G" > "$J/build-path"
+"${slot[@]}" bash -ec '
+  mkdir "$1"
+  trap '\''find "$1" -depth -delete'\'' EXIT
+  "$2/atv-deps-next/cuda_build.sh" "$PWD" "$1" "$3/clients.tar" "cpu_pairs gpu_pairs" \
+    -DATV_CUDA_PREC_MODE=double -DCMAKE_PROJECT_Atomiverse_INCLUDE="$3/clients.cmake" \
+    -DATV_BUILD_{MD,MC,PATH,VIB,MINIMIZER,SEMIEMPIRICAL,ANALYSIS,IO}=OFF
+' _ "$G" "$R" "$J" > "$E/cuda-build.log" 2>&1
+cat > "$J/run.sh" <<'JOB_SCRIPT'
+JOB=$PWD
+set -euo pipefail
+cd /src
+export CUDA_CACHE_PATH=/tmp/jit CUDA_CACHE_MAXSIZE=4294967296
+sha256sum --quiet -c /job/checksums
+nvidia-smi --query-gpu=name --format=csv
+G=$(cat /job/build-path)
+[[ "$G" =~ ^/tmp/autodev-atv/verify-[a-zA-Z0-9]{8}-cuda$ ]]
+test ! -e "$G"
+trap 'find "$G" -depth -delete' EXIT
+tar -xf /job/clients.tar -C /
+export LD_LIBRARY_PATH=/deps/rust/lib:${LD_LIBRARY_PATH:-}
+export OMP_NUM_THREADS=1 ATV_LOG_LEVEL=off
+grep -Fx 'ATV_REAL_STORAGE:STRING=double' "$G/CMakeCache.txt"
+grep -Fx 'ATV_REAL_WORK:STRING=double' "$G/CMakeCache.txt"
+for t in cpu gpu; do
+  ldd "$G/${t}_pairs" > "$JOB/$t.ldd"
+  ! grep -q 'not found' "$JOB/$t.ldd" || exit 1
+  "$G/${t}_pairs" | tee "$JOB/$t.raw" | grep '^{' > "$JOB/$t.jsonl"
+  /opt/atv-venv/bin/python /job/check_matrix.py "$JOB/$t.jsonl" > "$JOB/$t-errors.jsonl"
+done
+/opt/atv-venv/bin/python /job/check_matrix.py "$JOB/gpu.jsonl" "$JOB/cpu.jsonl" \
+  | tee "$JOB/parity.jsonl" "$JOB/results.json"
+JOB_SCRIPT
 label=autodev-verify-wca-cuda-${J##*-}
 tack compute submit --label "$label" --request-key "$label" --project-root "$J" \
   --image harbor.will/personal-lijichen/molq-atomiverse-devbox@sha256:f5721c246b0c523743dc286041dc283ce7bce9a675284d01c26a1edf69e96eae \
-  --gpus 1 --cpus 32 --memory-gib 96 --time-limit 7200 \
+  --gpus 1 --cpus 8 --memory-gib 32 --time-limit 7200 \
   --mount "$PWD:/src" --mount "$J:/job" --mount "$R/atv-deps-next:/deps" \
-  --mount "$R/oracles/lammps:/oracle" --json -- bash /job/run.sh > "$J/job.json"
+  --json -- bash /job/run.sh > "$J/job.json"
 ```
 
-Resume a queued job from its saved receipt. The job uses all available build workers,
-checks FP64 and dynamic libraries, runs the PairWCA CUDA unit and drives
-`cpu_pairs` and `gpu_pairs` without arguments. Both use the public Evaluate
-driver. Require 110 records per comparison. The WCA benchmark times both
-devices in the same job. Keep raw output because CUDA warnings can share
-stdout with JSON.
+Resume a queued job from its saved receipt. Require 110 records per
+comparison. Keep raw output because CUDA warnings can share stdout with JSON.
+This checks accuracy only. Use the benchmark harness separately for timing.
 
 ```bash
 read -r id run < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["id"],d["ref"]["run_id"])' "$J/job.json")
 tack compute wait "$id" --timeout 7200 | tee "$E/wait"
-cp "$J"/{job.json,run.sh,checksums,clients.cmake,check_matrix.py} "$E/"
+cp "$J"/{job.json,run.sh,build-path,checksums,clients.cmake,check_matrix.py} "$E/"
 cp -aT "$J/.molq/jobs/$run" "$E/gpu"
 for table in cpu-errors gpu-errors parity; do
   test "$(wc -l < "$E/gpu/$table.jsonl")" -eq 110
@@ -142,20 +167,9 @@ done
 test -s "$E/gpu/results.json"
 ```
 
-The job removes its private build on exit. Preserve the run directory.
-For an optional Python comparison, use `python_accuracy.py` from the archived
-matrix directory `$D` in a separate job.
-Build `_atomiverse` with `/opt/atv-venv/bin` first on PATH.
-From `/src-copy` in the job, run
-
-```bash
-cp /tmp/b/_atomiverse*.so python/src/atomiverse/
-export PYTHONPATH=/src-copy/python/src:/deps/python
-/opt/atv-venv/bin/python /job/python_accuracy.py
-```
-
-The script compares energy and forces for 28 combinations of style,
-driver and device. Use the C++ records for virials and soft derivatives.
+After the job ends, remove its build archive with `rm "$J/clients.tar"`.
+Preserve the receipt and results. For the separate Python comparison,
+see the [archived Python evidence](features/README.md#evidence).
 
 ## Evidence
 
@@ -181,7 +195,7 @@ fi
 grep 'exceeds 1e-8' "$E/control.log"
 ```
 
-Keep the GPU job ID, device, state, paired timings and raw outputs with the
+Keep the GPU job ID, device, state and raw outputs with the
 run. Archive only offline pins under regressions. Follow
 [atomiverse-test](../atomiverse-test/SKILL.md) for neighboring unit tests.
 Never register this comparison with CTest.
