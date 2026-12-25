@@ -185,16 +185,12 @@ __global__ void measure_thermostat(
               * (px * px + py * py + pz * pz);
     }
     const double sum = Reduce(reduction).Sum(val);
-    if (threadIdx.x == 0)
-        atomicAdd(&d->ke_sum, sum);
+    if (threadIdx.x != 0)
+        return;
+    atomicAdd(&d->ke_sum, sum);
+    // Only the block leader contributes and takes a completion ticket.
     __threadfence();
-    __shared__ bool is_last;
-    if (threadIdx.x == 0) {
-        const unsigned int old = atomicInc(&d->blocks, gridDim.x - 1);
-        is_last = (old == gridDim.x - 1);
-    }
-    __syncthreads();
-    if (is_last && threadIdx.x == 0) {
+    if (atomicInc(&d->blocks, gridDim.x - 1) == gridDim.x - 1) {
         __threadfence();
         d->ke = *reinterpret_cast<volatile double*>(&d->ke_sum);
         d->ke_sum = 0.0;
@@ -302,15 +298,12 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
         store_position(y, yc, i, static_cast<mixed_t>(py));
         store_position(z, zc, i, static_cast<mixed_t>(pz));
     }
+    // Finish every read of the old flow before the leader takes a ticket.
     __syncthreads();
-    __shared__ bool is_last;
-    if (threadIdx.x == 0) {
-        __threadfence();
-        const unsigned int old = atomicInc(&d->flip_blocks, gridDim.x - 1);
-        is_last = (old == gridDim.x - 1);
-    }
-    __syncthreads();
-    if (is_last && threadIdx.x == 0) {
+    if (threadIdx.x != 0)
+        return;
+    __threadfence();
+    if (atomicInc(&d->flip_blocks, gridDim.x - 1) == gridDim.x - 1) {
         SllodFlow& flow = d->flow;
         ATV::md::sllod_apply_flip(flow);
         ATV::md::sllod_refresh(flow);

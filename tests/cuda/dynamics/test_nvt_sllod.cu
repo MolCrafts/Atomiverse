@@ -258,8 +258,17 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     auto device = sheared_input(cell, last + 1);
     for (int i : {0, last})
         reference.span(kAtom_y)[i] = device.span(kAtom_y)[i] = 8.82;
-    cpu_run(reference, md::kFlowXY, .01, 2, 1);
-    cuda_run(device, md::kFlowXY, .01, 2, 1);
+    const auto want = cpu_run(reference, md::kFlowXY, .01, 2, 1);
+    const auto got = cuda_run(device, md::kFlowXY, .01, 2, 1);
+    ASSERT_EQ(want.eta.size(), 1u);
+    ASSERT_EQ(got.eta.size(), 1u);
+    ASSERT_EQ(want.eta_dot.size(), 1u);
+    ASSERT_EQ(got.eta_dot.size(), 1u);
+    // Compare the chain advanced by the last block, including the partial sum.
+    constexpr double rel = atv_test::tolerance<ATV::cuda::mixed_t>(1e-9, 64);
+    EXPECT_NEAR(got.eta[0], want.eta[0], rel * std::abs(want.eta[0]));
+    EXPECT_NEAR(got.eta_dot[0], want.eta_dot[0],
+                rel * std::abs(want.eta_dot[0]));
     for (int i : {0, last}) {
         EXPECT_EQ(device.span(kAtom_image)(i, 1), 1);
         EXPECT_GT(device.span(kAtom_vx)[i], .08);
