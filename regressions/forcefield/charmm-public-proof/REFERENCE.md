@@ -98,7 +98,7 @@ C++ and Python agreed exactly on each backend for all 47 FP64 records.
 The largest relative errors for energy, force components and virial
 components, respectively, were 9.03e−15, 1.12e−14 and 6.03e−14 or less
 for CUDA against CPU. Against LAMMPS, both backends stayed below
-5.84e−13, 1.32e−13 and 1.10e−13, respectively.
+3.37e−13, 1.32e−13 and 1.10e−13, respectively.
 
 The negative controls distinguish errors in the energy from errors in
 its derivatives. Removing the OPLS constant or Born shift changes only
@@ -129,7 +129,7 @@ number of sparse exceptions.
 
 ## Parameters and source correspondence
 
-Source paths refer to [LAMMPS stable_22Jul2025](https://github.com/lammps/lammps/tree/stable_22Jul2025/src).
+Source paths refer to [LAMMPS stable_22Jul2025_update4](https://github.com/lammps/lammps/tree/stable_22Jul2025_update4/src).
 Bonded cases use zero pair energy and one consecutive tuple in tag order.
 
 - `MOLECULE/dihedral_charmm.cpp`, `DihedralCharmm::compute` and `coeff`.
