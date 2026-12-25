@@ -15,9 +15,10 @@
 ///          odd and even orders: the centred charge-assignment stencil and,
 ///          on even meshes, the Nyquist planes of LAMMPS's full complex
 ///          transform. Same systems, meshes and reference as the CPU
-///          `PppmStencil` tests in tests/cpu/longrange/test_pppm_coul.cpp. The
+///          `KSpacePPPM` tests in tests/cpu/longrange/test_pppm.cpp. The
 ///          odd 9×9×15 mesh has no Nyquist planes; the even 8×8×12 one has
-///          all three;
+///          all three. FP64 also checks each component against the CPU
+///          solver on the original Frame;
 ///        - KSpacePPPM construction from an accuracy request and from an
 ///          explicit mesh;
 ///        - KSpacePME at profile level `scopes`: one scope site per stage,
@@ -42,6 +43,7 @@
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -51,6 +53,7 @@
 #include "cuda/precision_helpers.h"
 
 #include "core/pppm_lammps_reference.h"
+#include "cpu/longrange/periodic_rocksalt.h"
 #include "cuda/longrange/kspace_virial_helpers.h"
 
 using namespace ATV;
@@ -340,6 +343,34 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
     cudaFree(resident);
     cudaStreamDestroy(stream);
     cuda::destroy(device);
+    // Compare total energies before subtracting the self term. Check even
+    // small forces individually, independent of the largest component.
+    if constexpr (std::is_same_v<cuda::force_t, double>) {
+        cpu::Context runtime;
+        cpu::KSpacePPPM reference(kStencilAlpha, spacing, order);
+        reference.build({runtime, host});
+        ATV::test::zero_force_energy_stress(host);
+        reference.launch({runtime, host, 0, 0});
+        EXPECT_EQ(out.mesh, reference.mesh());
+        const auto tolerance = [](double value) {
+            return value == 0 ? 1e-12 : 1e-9 * std::abs(value);
+        };
+        const double energy = host.meta.get(kEnergy);
+        EXPECT_NEAR(scalars.energy, energy, tolerance(energy));
+        for (int c = 0; c < 6; ++c) {
+            const double stress = host.meta.get(kStress)[c];
+            EXPECT_NEAR(out.virial[c], stress, tolerance(stress)) << c;
+        }
+        const AccReal* forces[] = {host.span(kAtom_fx), host.span(kAtom_fy),
+                                   host.span(kAtom_fz)};
+        for (int i = 0; i < kStencilAtoms; ++i)
+            for (int a = 0; a < 3; ++a) {
+                const double force = forces[a][i];
+                EXPECT_NEAR(out.force[3 * i + a], force, tolerance(force))
+                    << "atom " << i << " axis " << a;
+            }
+        reference.destroy({runtime, host});
+    }
     return out;
 }
 
