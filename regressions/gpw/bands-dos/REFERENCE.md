@@ -113,6 +113,37 @@ binary pins as above.
 | \(E_F\) class | 0.054478 Ha (CP2K dos-metallic twin) | 0.05 Ha |
 | Metallic character | path spectrum straddles \(E_F\) | product |
 
+### Na path grid diagnostics
+
+CP2K 2026.2 (`cp2k.psmp`, revision `9e9476c`) ran the 16-point
+`tools/cp2k_oracle/inputs/gpw-bands-metallic/na_bcc_smear_bands.inp`
+deck above. For the second run change only `CUTOFF 150` to `CUTOFF 600`.
+Both use `NGRIDS 1`, `EPS_DEFAULT 1.0E-7` and Broyden mixing with
+`ALPHA 0.4`. The SCF converged in 8 and 7 steps respectively.
+
+| CP2K output field | 150 Ry | 600 Ry |
+| --- | ---: | ---: |
+| PW_GRID bounds on each axis | −16 to 15 | −32 to 31 |
+| Volume element (bohr³) | 0.1553E-01 | 0.1941E-02 |
+| Electronic density on regular grids (e) | −17.9739432300 | −17.9999956827 |
+| Core density on regular grids (e) | 18.0037296622 | 17.9999999209 |
+| Total charge density on r-space grids (e) | 0.0297864322 | 0.0000042381 |
+| Total charge density g-space grids (e) | 0.0297864322 | 0.0000042381 |
+| Overlap energy of the core charge distribution (Ha) | 0.00000000000000 | 0.00000000000000 |
+| Self energy of the core charge distribution (Ha) | −253.88531259649037 | −253.88531259649037 |
+| Core Hamiltonian energy (Ha) | 67.55104192220321 | 68.17404602632286 |
+| Hartree energy (Ha) | 107.37422539781038 | 104.33685630493265 |
+| Exchange-correlation energy (Ha) | −13.80576341590185 | −13.89720207184935 |
+| Electronic entropic energy (Ha) | −0.00025302219927 | −0.00032384956403 |
+| Fermi energy (Ha) | 0.05447818578681 | 0.05271806229585 |
+| Total energy (Ha) | −92.76606171457486 | −95.27193618780902 |
+
+The sampled charges retain CP2K's signs and quadrature errors. The 18-electron
+occupation constraint applies to the weighted mesh occupations. Compare the
+finite-temperature total energy at each cutoff directly, including the
+entropic term, within 0.001 Ha. Keep the historical Atomiverse freeze above
+as a separate baseline check.
+
 ### Fair wall
 
 | Side | Wall |
