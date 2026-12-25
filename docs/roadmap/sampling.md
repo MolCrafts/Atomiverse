@@ -30,6 +30,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | Umbrella (Distance / Angle) | ✓ | ○ | `HarmonicBias` |
 | Umbrella (Dihedral) | ◐ | ○ | `HarmonicBias`; no external pin, self-pinned case removed |
+| Umbrella (aligned RMSD) | ✓ | ○ | Single rank, fixed reference tags, Cartesian coordinates. `RmsdCV` with `HarmonicBias` through C++ `Evaluate`, OpenMM 8.6.1 pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | |

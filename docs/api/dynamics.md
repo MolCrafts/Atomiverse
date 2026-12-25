@@ -27,6 +27,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::CG
 
+## Harmonic RMSD restraint
+
+Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
+The reference tags select the atoms to fit. Supply whole molecules in Cartesian
+coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
+
+::: ATV::cpu::bias::RmsdCV
+
 ## Multiple timesteps
 
 ::: ATV::md::Respa

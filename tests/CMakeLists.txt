@@ -294,6 +294,8 @@ atv_unit_test(cpu/bias/test_angle_cv.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_dihedral_cv.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_distance_cv.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_harmonic_bias.cpp REQUIRES PATH)
+atv_unit_test(cpu/bias/test_rmsd_cv.cpp REQUIRES PATH)
+atv_unit_test(core/bias/internal/test_rmsd_fit.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_metadynamics.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_metadynamics_1d.cpp REQUIRES PATH)
 
