@@ -73,3 +73,55 @@ The CUDA backend has not been rechecked against this archive.
   Perdew et al., *Phys. Rev. Lett.* **100**, 136406 (2008) — PBEsol;
   Zhang & Yang, *Phys. Rev. Lett.* **80**, 890 (1998) — revPBE;
   Hammer, Hansen & Nørskov, *Phys. Rev. B* **59**, 7413 (1999) — RPBE.
+
+## Periodic SCF control reference, CP2K 2026.2
+
+[`cp2k-2026.2.jsonl`](cp2k-2026.2.jsonl) records the 28
+`dft.gpw.periodic` cases from `benchmarks/periodic/bench_gpw.py`. Each
+case identifies the archived input by SHA-256. The row's `oracle_input`
+locates its deck under `cp2k-inputs/` or `benchmarks/periodic/fixtures/`.
+Use the basis and potential tables shipped with CP2K. From the repository
+root, with the benchmark dependencies and CP2K 2026.2 on PATH, run
+
+```bash
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 python - <<'PY'
+import json
+from benchmarks.periodic.bench_gpw import SPEC
+from benchmarks.periodic.adapters import oracle_adapter
+
+for row in SPEC.rows:
+    if row.capability != "dft.gpw.periodic":
+        continue
+    participant = next(p for p in row.participants if p.id == "cp2k.cpu")
+    for system in row.systems:
+        run = oracle_adapter(row, system, participant, 4)()
+        meta = run["metadata"]
+        print(json.dumps(dict(case=row.id, version=meta["engine_version"],
+                              deck_sha256=meta["archived_input_sha256"],
+                              observables=run["observables"]), allow_nan=False))
+PY
+```
+
+Use the same rows with `atv_adapter` and participant `atv.cpu` to replay
+the public GPW calculation. The periodic participant checks the Frame
+virial against volume times stress, with the same sign. Compare energy in
+Ha, ordered Cartesian forces in Ha/Bohr and xx, yy, zz stress in Ha/Bohr³
+at the componentwise gates above. The independent observables come from
+CP2K Quickstep's `scf_env_do_scf` in `src/qs_scf.F` and `do_general_diag`
+or `do_general_diag_kp` in `src/qs_scf_diagonalization.F`.
+
+### What the iteration checks establish
+
+CP2K's mixing schedule can differ. Atomiverse checks the maximum entry
+magnitude of R = X†(HPS − SPH)X, X†SX = I, over all spins and k-points.
+After a previous energy exists, both |ΔE| < tol and max|R| < residual_tol
+must hold to skip the density update. Criteria then judge the completed
+iteration. Stop takes precedence over convergence. The energy at the
+accepted density comes from the physical Hamiltonian.
+
+At Γ the spin channels share Pulay coefficients minimizing the sum of the
+squared residual norms under Σc = 1. At multiple k-points each spin has
+its own history with Gram entries Σₖ |wₖ| Re Tr(Rᵢₖ†Rⱼₖ). Only the metric
+uses absolute weights. Densities and energies retain signed weights.
+A singular system keeps the most recent physical Hamiltonian. Synthetic
+unit checks cover these control decisions independently of SCF step counts.
