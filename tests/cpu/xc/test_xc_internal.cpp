@@ -27,8 +27,16 @@ using namespace ATV::cpu::xc;
 TEST(XcInternal, B88ShortRangeExchangeSpinMatchesLibxcItyhPins) {
     // Genuine spin-unpolarized ITYH calls recover the one-spin kernel
     // without the oracle's extreme-polarization 1-zeta cancellation.
-    //
-    // Band: libxc evaluates the attenuation's closed form in double just
+    for (const auto& spin : cam_extremes::spins) {
+        SCOPED_TRACE(::testing::PrintToString(spin.input));
+        double energy, vrho, vsigma;
+        b88_short_range_exchange_spin(spin.input[0], spin.input[1], 0.33,
+                                      energy, vrho, vsigma);
+        atv_test::xc::compare_ityh({energy, vrho, vsigma}, spin.output, "LibXC",
+                                   spin.input[0]);
+    }
+
+    // Historical band: libxc evaluates the attenuation's closed form in double just
     // below its a = 1.35 series switch, where the terms cancel. Against a
     // 60-digit evaluation of the same expression the pin at rho = 3.2e-5
     // (a = 1.333) is off by 7.1e-12 relative in vsigma, so an independently

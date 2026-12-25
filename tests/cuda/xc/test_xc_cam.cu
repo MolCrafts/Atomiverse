@@ -1,8 +1,12 @@
 /// @file cuda/xc/test_xc_cam.cu
 /// @brief Six-channel CAM parity on the PySCF grid and across the ITYH switch.
+#include "../../../src/cuda/xc/internal/cam_exchange.cuh"
 #include "../../cpu/xc/oracle/cam_extremes.h"
 #include "../../cpu/xc/oracle/libxc_parity_helpers.h"
+#include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/thrust/copy.h"
+#include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_cam.cuh"
 
@@ -74,3 +78,42 @@ TEST(XcCam, XcCamGridMatchesScalarAndLibxc) {
     ATV_CUDA_CHECK(cudaFreeHost(host));
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }
+
+namespace {
+using ATV::cuda::xc::internal::Exchange;
+
+__global__ void ityh_samples(const double2* inputs, Exchange* outputs) {
+    const auto i = threadIdx.x;
+    outputs[i] = ATV::cuda::xc::internal::exchange(
+        inputs[i].x, fmax(inputs[i].y, 1e-40), {0, 1, 0.33});
+}
+
+TEST(XcCam, ExchangeMatchesStandaloneItyh) {
+    constexpr auto n = cam_extremes::spins.size();
+    std::array<double2, n> inputs;
+    for (size_t i = 0; i < n; ++i) {
+        const auto& p = cam_extremes::spins[i];
+        inputs[i] = {p.input[0], p.input[1]};
+    }
+    thrust::device_vector<double2> device(inputs.begin(), inputs.end());
+    thrust::device_vector<Exchange> outputs(n);
+    ityh_samples<<<1, n>>>(thrust::raw_pointer_cast(device.data()),
+                           thrust::raw_pointer_cast(outputs.data()));
+    ATV_CUDA_CHECK(cudaGetLastError());
+    std::array<Exchange, n> host;
+    thrust::copy(outputs.begin(), outputs.end(), host.begin());
+    for (size_t i = 0; i < n; ++i) {
+        SCOPED_TRACE(i);
+        const auto [rho, sigma] = inputs[i];
+        const auto& value = host[i];
+        const std::array<double, 3> actual{value.energy, value.rho,
+                                           value.sigma};
+        std::array<double, 3> cpu;
+        ATV::cpu::xc::b88_short_range_exchange_spin(rho, sigma, 0.33, cpu[0],
+                                                    cpu[1], cpu[2]);
+        atv_test::xc::compare_ityh(actual, cam_extremes::spins[i].output,
+                                   "LibXC", rho);
+        atv_test::xc::compare_ityh(actual, cpu, "CPU", rho);
+    }
+}
+} // namespace

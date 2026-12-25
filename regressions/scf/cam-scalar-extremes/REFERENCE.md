@@ -102,3 +102,13 @@ Collect the resulting coefficients of σ before differentiation. With
 ε + ∂ε/∂ln n − x S. This avoids differentiating large reciprocal
 powers separately in the dilute channel. Only the energy uses the
 physical density in place of n as its final multiplier.
+
+## Standalone spin exchange
+
+The same frozen header records all 30 one-spin triples from PySCF 2.15.1
+and LibXC 7.2.2 in `cam_extremes::spins`. For each spin of the first 15
+rows, evaluate unpolarized GGA_X_ITYH at (2ρs, 2∇ρs). Spin scaling gives
+energy density ρs exc, vrho and twice vsigma. This avoids extracting a
+minority spin by subtraction. Use ρs for the energy scale in the 1e-12
+gate, including zero for a vacant spin. The device comparison isolates
+ITYH by setting (α, β, μ) = (0, 1, 0.33) in the fused exchange expression.

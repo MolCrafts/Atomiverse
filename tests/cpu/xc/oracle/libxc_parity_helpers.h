@@ -68,6 +68,15 @@ inline void expect_channel(double native, double oracle, const char* channel,
                            << ", bound=" << bound << ")";
 }
 
+inline void compare_ityh(const std::array<double, 3>& actual,
+                         const std::array<double, 3>& expected,
+                         const char* label, double rho) {
+    expect_channel(actual[0], expected[0], "energy_density", label,
+                   rho * kAbsTol);
+    expect_channel(actual[1], expected[1], "vrho", label);
+    expect_channel(actual[2], expected[2], "vsigma", label);
+}
+
 inline void compare_lsda(const ATV::cpu::xc::XCOutput& native,
                          const ATV::cpu::xc::XCOutput& oracle,
                          const char* label, double rho) {

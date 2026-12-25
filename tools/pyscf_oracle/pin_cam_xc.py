@@ -129,6 +129,18 @@ for record in records:
     for values in (record["input"], record["output"], *record["components"].values()):
         header.append("        {" + ", ".join(map(str, values)) + "},")
     header.append("    },")
+header += [
+    "}};",
+    "struct Spin {",
+    "    std::array<double, 2> input;",
+    "    std::array<double, 3> output;",
+    "};",
+    f"inline constexpr std::array<Spin, {len(short_range)}> spins = {{{{",
+]
+for spin in short_range:
+    inputs = ", ".join(map(str, spin["input"]))
+    outputs = ", ".join(map(str, spin["output"]))
+    header.append(f"    {{{{{inputs}}}, {{{outputs}}}}},")
 header += ["}};", "} // namespace cam_extremes", "// clang-format on", ""]
 args.header.write_text("\n".join(header))
 print(
