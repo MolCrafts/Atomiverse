@@ -3,8 +3,9 @@
 ## External reference
 
 LAMMPS stable_22Jul2025 (20250722), one rank, zero steps. From the repository
-root run `python tools/lammps_oracle/pin_small_force_resolution.py`. Its seven
+root run `python tools/lammps_oracle/pin_small_force_resolution.py`. Its first seven
 output lines are archived verbatim in [lammps-20250722.jsonl](lammps-20250722.jsonl).
+Lines 8–9 are archived in [cvff-controls-20250722.jsonl](cvff-controls-20250722.jsonl).
 Each includes potential, proper and improper energies, xyz forces in increasing
 atom ID order, and extensive virials in xx, yy, zz, xy, xz, yz order. The
 virial is LAMMPS `compute pressure NULL virial` times volume divided by
@@ -35,8 +36,8 @@ Both public Evaluate clients convert the zero-based Frame tags to output
 order by placing tag i at position i (LAMMPS ID i + 1). Compare every
 nonzero scalar using absolute difference divided by the absolute reference,
 at most 1e-8 relative to LAMMPS and 1e-9 for FP64 CUDA relative to CPU.
-Require exact zeros for absent interactions. For cancellation to an exact
-zero, the absolute tolerance is 1e-12 in the observable's units.
+Require exact agreement at zero, including cancellation. Reject nonfinite
+values, missing components and missing or unexpected atom or case IDs.
 
 ## Force calculation and representation
 
@@ -84,3 +85,26 @@ undoes the scaling in `src/compute_pressure.cpp`
 (`ComputePressure::compute_vector`). Each tuple takes constant work,
 with separate multiply and add rounding on both backends. CUDA assigns
 one thread per tuple and reduces energy and the six virials together.
+
+## Near-planar unit geometries
+
+Both clients read the same `.data` and `.ff` files as the LAMMPS decks
+under `tools/lammps_oracle/inputs/small_force_resolution/`. Only CVFF is
+active, in real units with d = −1 and n = 2.
+
+- `in.cvff-plane` uses four atoms in a periodic 30 Å cube and K = 10.5
+  kcal/mol. The fourth atom is displaced by z = 1/4096 Å from the plane.
+  The energy is 2Kz²/(1 + z²) for unit in-plane legs in Å.
+- `in.cvff-chains` uses three five-atom chains in a periodic 14 Å cube.
+  Each chain has two consecutive impropers with K = 0.5 and 0.25 kcal/mol.
+  The last chain crosses the x boundary. The CUDA unit rounds x and y
+  to multiples of 1/1024 Å and sets z = 5 + y/8 + (i mod 3)/4096 Å
+  for zero-based atom i. These binary fractions survive FP32 storage.
+
+To reproduce the archives from the repository root, run
+
+```sh
+python tools/lammps_oracle/pin_small_force_resolution.py > pins.jsonl
+head -n 7 pins.jsonl > lammps-20250722.jsonl
+tail -n 2 pins.jsonl > cvff-controls-20250722.jsonl
+```
