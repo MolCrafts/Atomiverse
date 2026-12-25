@@ -5,6 +5,7 @@
 ///        water-like multi-centre Gaussian density, against the closed form on
 ///        an odd grid, and for a constant density. Not a full GPW SCF product.
 #include "atomiverse/cpu/gpw/internal/collocate.h"
+#include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
 
@@ -74,8 +75,8 @@ struct DeviceSolve {
     double e_hartree = 0.0;
 };
 
-DeviceSolve run_device(const UniformGrid& grid,
-                       const std::vector<double>& rho) {
+DeviceSolve run_device(const UniformGrid& grid, const std::vector<double>& rho,
+                       bool nonperiodic = false) {
     const long ng = grid.npts();
     if (static_cast<long>(rho.size()) != ng)
         throw std::runtime_error("run_device: rho size mismatch");
@@ -89,7 +90,7 @@ DeviceSolve run_device(const UniformGrid& grid,
                           cudaMemcpyHostToDevice),
                "H2D rho");
 
-    PoissonFftDevice solver(to_desc(grid));
+    PoissonFftDevice solver(to_desc(grid), nullptr, nonperiodic);
     solver.solve(d_rho, d_v);
     check_cuda(cudaDeviceSynchronize(), "sync after solve");
 
@@ -237,4 +238,20 @@ TEST(PoissonFftDevice, SolveMatchesCpuForWaterLikeGaussianDensity) {
     EXPECT_NEAR(dev.e_hartree, cpu.e_hartree,
                 1e-10 * std::max(1.0, std::abs(cpu.e_hartree)));
     EXPECT_GT(std::abs(cpu.e_hartree), 1e-8); // non-trivial twin
+}
+
+TEST(PoissonFftDevice, SolveMatchesIsolatedChargedDensityOnOddFastAxis) {
+    const UniformGrid grid{{16, 20, 15}, {10., 11., 9.}};
+    std::vector<double> rho(grid.npts());
+    for (long i = 0; i < grid.npts(); ++i) {
+        double r[3];
+        grid.point(i, r);
+        const double x = r[0] - 4.3, y = r[1] - 5.6, z = r[2] - 4.1;
+        rho[i] = std::exp(-x * x - 2 * y * y - 3 * z * z);
+    }
+    const auto cpu = ATV::cpu::gpw::solve_poisson_mt(grid, rho);
+    const auto gpu = run_device(grid, rho, true);
+    EXPECT_NEAR(gpu.e_hartree, cpu.e_hartree, 1e-12 * std::abs(cpu.e_hartree));
+    for (std::size_t i = 0; i < rho.size(); ++i)
+        ASSERT_NEAR(gpu.v[i], cpu.v_r[i], 1e-12 * std::abs(cpu.v_r[i])) << i;
 }

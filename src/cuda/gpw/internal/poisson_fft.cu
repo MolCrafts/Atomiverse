@@ -1,11 +1,13 @@
 /// @file cuda/gpw/internal/poisson_fft.cu
-/// @brief Device Γ-point periodic Poisson (cuFFT r2c / Coulomb / c2r).
+/// @brief Device Γ-point Poisson (cuFFT r2c / periodic or isolated Coulomb / c2r).
 ///
 /// Mirrors `cpu::gpw::solve_poisson` (FFTW r2c last-axis Hermitian). All
 /// scientific loops are device kernels — no host loops over grid points.
 
+#include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 
 #include <cmath>
 #include <stdexcept>
@@ -68,13 +70,26 @@ __global__ void apply_coulomb_kernel(cufftDoubleComplex* __restrict__ cbuf,
     }
 }
 
+// MT retains the finite zero mode. The CPU cache already has cuFFT's
+// (i * ny + j) * (nz / 2 + 1) + k order, including signed x/y modes.
+__global__ void apply_mt_kernel(cufftDoubleComplex* spectrum,
+                                const double* multiplier, long count) {
+    for (long i = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
+         i < count; i += static_cast<long>(blockDim.x) * gridDim.x) {
+        spectrum[i].x *= multiplier[i];
+        spectrum[i].y *= multiplier[i];
+    }
+}
+
+using EnergySum = cub::BlockReduce<double, kBlock>;
+
 /// @brief Normalize c2r output by 1/N and accumulate e_H = 0.5 w Σ ρ V.
-/// Uses a per-block shared reduction then one atomicAdd into d_e.
+/// Fold block totals in fixed order to avoid scheduling-dependent roundoff.
 __global__ void normalize_and_energy_kernel(const double* __restrict__ rho,
                                             double* __restrict__ v, long ntot,
-                                            double inv_n, double half_w,
+                                            double inv_n,
                                             double* __restrict__ d_e) {
-    __shared__ double smem[kBlock];
+    __shared__ EnergySum::TempStorage storage;
     const int tid = threadIdx.x;
     double local = 0.0;
     for (long i = static_cast<long>(blockIdx.x) * blockDim.x + tid; i < ntot;
@@ -83,15 +98,20 @@ __global__ void normalize_and_energy_kernel(const double* __restrict__ rho,
         v[i] = vi;
         local += rho[i] * vi;
     }
-    smem[tid] = local;
-    __syncthreads();
-    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1) {
-        if (tid < stride)
-            smem[tid] += smem[tid + stride];
-        __syncthreads();
-    }
+    const double sum = EnergySum(storage).Sum(local);
     if (tid == 0)
-        atomicAdd(d_e, half_w * smem[0]);
+        d_e[blockIdx.x] = sum;
+}
+
+__global__ void finish_energy(const double* partials, int count, double half_w,
+                              double* energy) {
+    __shared__ EnergySum::TempStorage storage;
+    double local = 0;
+    for (int i = threadIdx.x; i < count; i += kBlock)
+        local += partials[i];
+    const double sum = EnergySum(storage).Sum(local);
+    if (threadIdx.x == 0)
+        *energy = half_w * sum;
 }
 
 /// @brief Cap grid-stride blocks so tiny grids still get a full launch.
@@ -106,7 +126,8 @@ int grid_blocks(long nwork) {
 
 } // namespace
 
-PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
+PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream,
+                                   bool nonperiodic)
     : n0_(grid.n[0]), n1_(grid.n[1]), n2_(grid.n[2]), n2c_(grid.n2c()),
       ntot_(grid.npts()), ncplx_(grid.ncplx()), stream_(stream) {
     if (n0_ <= 0 || n1_ <= 0 || n2_ <= 0)
@@ -138,10 +159,19 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
                                             static_cast<size_t>(ncplx_)
                                                 * sizeof(cufftDoubleComplex)),
                    "cudaMalloc cbuf");
-        check_cuda(ATV::cuda::device_malloc(&d_c_scratch_,
-                                            static_cast<size_t>(ncplx_)
-                                                * sizeof(cufftDoubleComplex)),
-                   "cudaMalloc c_scratch");
+        check_cuda(ATV::cuda::device_malloc(&d_partials_, grid_blocks(ntot_)
+                                                              * sizeof(double)),
+                   "cudaMalloc energy partials");
+        if (nonperiodic) {
+            const cpu::gpw::UniformGrid physical{{n0_, n1_, n2_},
+                                                 {L_[0], L_[1], L_[2]}};
+            const auto mt = cpu::gpw::internal::mt_multiplier(physical);
+            check_cuda(ATV::cuda::device_malloc(&d_mt_, mt.size_bytes()),
+                       "cudaMalloc MT");
+            check_cuda(cudaMemcpyAsync(d_mt_, mt.data(), mt.size_bytes(),
+                                       cudaMemcpyHostToDevice, stream_),
+                       "upload MT");
+        }
         check_cuda(ATV::cuda::device_malloc(&d_e_scratch_, sizeof(double)),
                    "cudaMalloc e_scratch");
     } catch (...) {
@@ -151,12 +181,13 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
             cufftDestroy(c2r_);
         if (d_cbuf_)
             cudaFree(d_cbuf_);
-        if (d_c_scratch_)
-            cudaFree(d_c_scratch_);
+        if (d_partials_)
+            cudaFree(d_partials_);
         if (d_e_scratch_)
             cudaFree(d_e_scratch_);
         r2c_ = c2r_ = 0;
-        d_cbuf_ = d_c_scratch_ = nullptr;
+        if (d_mt_)
+            cudaFree(d_mt_);
         d_e_scratch_ = nullptr;
         throw;
     }
@@ -169,8 +200,10 @@ PoissonFftDevice::~PoissonFftDevice() {
         cufftDestroy(c2r_);
     if (d_cbuf_)
         cudaFree(d_cbuf_);
-    if (d_c_scratch_)
-        cudaFree(d_c_scratch_);
+    if (d_partials_)
+        cudaFree(d_partials_);
+    if (d_mt_)
+        cudaFree(d_mt_);
     if (d_e_scratch_)
         cudaFree(d_e_scratch_);
 }
@@ -188,27 +221,27 @@ void PoissonFftDevice::solve(const double* d_rho, double* d_v,
                 "cufftExecD2Z");
 
     const int gblocks = grid_blocks(ncplx_);
-    apply_coulomb_kernel<<<gblocks, kBlock, 0, stream_>>>(
-        d_cbuf_, n0_, n1_, n2c_, gx_unit_, gy_unit_, gz_unit_);
-    check_cuda(cudaGetLastError(), "apply_coulomb_kernel launch");
+    if (d_mt_) {
+        apply_mt_kernel<<<gblocks, kBlock, 0, stream_>>>(d_cbuf_, d_mt_,
+                                                         ncplx_);
+    } else {
+        apply_coulomb_kernel<<<gblocks, kBlock, 0, stream_>>>(
+            d_cbuf_, n0_, n1_, n2c_, gx_unit_, gy_unit_, gz_unit_);
+    }
+    check_cuda(cudaGetLastError(), "apply Poisson multiplier");
 
-    // cuFFT Z2D destroys its input; copy so re-solves keep a clean path.
-    check_cuda(cudaMemcpyAsync(d_c_scratch_, d_cbuf_,
-                               static_cast<size_t>(ncplx_)
-                                   * sizeof(cufftDoubleComplex),
-                               cudaMemcpyDeviceToDevice, stream_),
-               "cudaMemcpyAsync c2r preserve");
-    check_cufft(cufftExecZ2D(c2r_, d_c_scratch_, d_v), "cufftExecZ2D");
+    // Z2D destroys the spectrum. The next solve overwrites it with D2Z.
+    check_cufft(cufftExecZ2D(c2r_, d_cbuf_, d_v), "cufftExecZ2D");
 
-    // Zero energy accumulator then normalize + reduce.
-    check_cuda(cudaMemsetAsync(d_e_scratch_, 0, sizeof(double), stream_),
-               "cudaMemsetAsync e");
     const int rblocks = grid_blocks(ntot_);
     const double half_w = 0.5 * weight_;
     normalize_and_energy_kernel<<<rblocks, kBlock, 0, stream_>>>(
-        d_rho, d_v, ntot_, inv_n_, half_w, d_e_scratch_);
+        d_rho, d_v, ntot_, inv_n_, d_partials_);
     check_cuda(cudaGetLastError(), "normalize_and_energy_kernel launch");
 
+    finish_energy<<<1, kBlock, 0, stream_>>>(d_partials_, rblocks, half_w,
+                                             d_e_scratch_);
+    check_cuda(cudaGetLastError(), "finish_energy launch");
     if (d_e_hartree && d_e_hartree != d_e_scratch_) {
         check_cuda(cudaMemcpyAsync(d_e_hartree, d_e_scratch_, sizeof(double),
                                    cudaMemcpyDeviceToDevice, stream_),

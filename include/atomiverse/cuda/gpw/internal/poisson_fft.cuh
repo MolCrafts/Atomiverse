@@ -1,5 +1,5 @@
 /// @file cuda/gpw/internal/poisson_fft.cuh
-/// @brief Γ-point periodic FFT Poisson on the GPW uniform grid — device path.
+/// @brief Γ-point periodic or isolated FFT Poisson on the GPW uniform grid — device path.
 ///
 /// Thin CUDA foothold mirroring `cpu::gpw::solve_poisson`: r2c → V(G)=4πρ(G)/|G|²
 /// (G=0 zeroed) → c2r / N, plus Hartree energy 0.5 w Σ ρ V. Layout matches the
@@ -33,7 +33,7 @@ struct GpwGridDesc {
     }
 };
 
-/// @brief Device-resident Γ-point periodic Poisson solver for one grid shape.
+/// @brief Device-resident Γ-point Poisson solver for one grid shape.
 ///
 /// Plans and scratch are owned here; density / potential buffers are caller-
 /// owned device pointers. Matches `cpu::gpw::solve_poisson` conventions:
@@ -51,16 +51,19 @@ class PoissonFftDevice {
     cufftHandle c2r_ = 0;
     cudaStream_t stream_ = nullptr;
     cufftDoubleComplex* d_cbuf_ =
-        nullptr; ///< half-complex work (r2c out / c2r in)
-    cufftDoubleComplex* d_c_scratch_ = nullptr; ///< preserves c2r input
-    double* d_e_scratch_ = nullptr;             ///< single-slot Hartree energy
+        nullptr;                    ///< half-complex work (r2c out / c2r in)
+    double* d_mt_ = nullptr;        ///< isolated multiplier, including G=0
+    double* d_partials_ = nullptr;  ///< fixed-order block energies
+    double* d_e_scratch_ = nullptr; ///< single-slot Hartree energy
 
   public:
     /// @brief Build cuFFT plans + scratch for grid shape / cell.
     /// @param grid Orthorhombic grid (n, L in Bohr).
     /// @param stream Stream for plans and kernels (default stream if null).
+    /// @param nonperiodic Use the cached Martyna–Tuckerman multiplier including G=0.
     explicit PoissonFftDevice(const GpwGridDesc& grid,
-                              cudaStream_t stream = nullptr);
+                              cudaStream_t stream = nullptr,
+                              bool nonperiodic = false);
     ~PoissonFftDevice();
 
     PoissonFftDevice(const PoissonFftDevice&) = delete;
