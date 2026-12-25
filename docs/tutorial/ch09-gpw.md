@@ -241,9 +241,10 @@ int main() {
 ```
 
 For fixed occupations, the CUDA driver submits the iteration budget on
-the solver stream. Conditional CUDA graphs skip the KS and
-orbital updates after the first terminal verdict. The driver still
-submits the phase predicates through the budget. Raising `max_iter`
+the solver stream. A conditional CUDA graph skips KS builds after
+the first terminal verdict. The eigensolver continues to run in scratch
+storage through the budget. Device predicates freeze the accepted
+orbitals, density and mixing history. Raising `max_iter`
 can therefore add overhead even when `iters` stays the same. For diagnostics, set
 `ATV_GPW_CUDA_TRACE=1` to print the accepted iteration records after the
 loop. Driver energy and energy change use eV. The SCF thresholds and

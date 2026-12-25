@@ -24,8 +24,9 @@
 /// physical final-H W and resident KS grids; scientific payload retrieval
 /// follows the force body. Other force paths retain their host assembly.
 ///
-/// With device criteria the KS and orbital phases run under conditional
-/// CUDA graphs. The driver retrieves the first verdict after submission.
+/// With device criteria a conditional graph gates KS builds. Device
+/// predicates guard orbital commits and history updates. The driver
+/// retrieves the first verdict after submission.
 /// A host-only criterion or additional phase component requires synchronous
 /// dispatch on each iteration. Energy and residual tolerances are in Ha.
 ///

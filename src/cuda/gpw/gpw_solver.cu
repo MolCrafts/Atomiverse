@@ -769,11 +769,9 @@ CplxMatrix density_from_fixed_k(const CplxMatrix& C, int n_occ,
 using GpwStep = std::function<void()>;
 namespace {
 #ifndef ATV_GPU_HIP
-__global__ void phase_enabled(const ScfControl* state, bool advance,
+__global__ void phase_enabled(const ScfControl* state,
                               cudaGraphConditionalHandle handle) {
-    cudaGraphSetConditional(handle, advance ? state->updating()
-                                            : state->status.verdict
-                                                  == Verdict::Continue);
+    cudaGraphSetConditional(handle, state->status.verdict == Verdict::Continue);
 }
 
 // Capture only the numerical body. The driver retains ownership of phase
@@ -786,30 +784,39 @@ void capture_phase(GraphRing& ring, GpwStep& phase, ScfControl* state,
         bool capturing = false;
         cudaGraph_t captured = nullptr;
         try {
-            cudaGraphConditionalHandle handle;
-            check_cuda(cudaGraphConditionalHandleCreate(
-                           &handle, graph, 0, cudaGraphCondAssignDefault),
-                       "create GPW predicate");
-            cudaKernelNodeParams gate{};
-            gate.func = reinterpret_cast<void*>(phase_enabled);
-            gate.gridDim = gate.blockDim = dim3(1);
-            void* args[] = {&state, &advance, &handle};
-            gate.kernelParams = args;
-            cudaGraphNode_t root, branch;
-            check_cuda(cudaGraphAddKernelNode(&root, graph, nullptr, 0, &gate),
-                       "GPW phase gate");
-            cudaGraphNodeParams params{};
-            params.type = cudaGraphNodeTypeConditional;
-            params.conditional.handle = handle;
-            params.conditional.type = cudaGraphCondTypeIf;
-            params.conditional.size = 1;
+            // Larger cuSOLVER decompositions use nodes that are invalid
+            // inside an IF body. Capture the orbital phase at the root.
+            // Pulay updates, solver status and trial commits check updating()
+            // on device. All unguarded library outputs are scratch.
+            cudaGraph_t body = graph;
+            if (!advance) {
+                cudaGraphConditionalHandle handle;
+                check_cuda(cudaGraphConditionalHandleCreate(
+                               &handle, graph, 0, cudaGraphCondAssignDefault),
+                           "create GPW predicate");
+                cudaKernelNodeParams gate{};
+                gate.func = reinterpret_cast<void*>(phase_enabled);
+                gate.gridDim = gate.blockDim = dim3(1);
+                void* args[] = {&state, &handle};
+                gate.kernelParams = args;
+                cudaGraphNode_t root, branch;
+                check_cuda(
+                    cudaGraphAddKernelNode(&root, graph, nullptr, 0, &gate),
+                    "GPW phase gate");
+                cudaGraphNodeParams params{};
+                params.type = cudaGraphNodeTypeConditional;
+                params.conditional.handle = handle;
+                params.conditional.type = cudaGraphCondTypeIf;
+                params.conditional.size = 1;
+                check_cuda(cudaGraphAddNode(&branch, graph, &root, nullptr, 1,
+                                            &params),
+                           "GPW conditional phase");
+                body = params.conditional.phGraph_out[0];
+            }
             check_cuda(
-                cudaGraphAddNode(&branch, graph, &root, nullptr, 1, &params),
-                "GPW conditional phase");
-            check_cuda(cudaStreamBeginCaptureToGraph(
-                           stream, params.conditional.phGraph_out[0], nullptr,
-                           nullptr, 0, cudaStreamCaptureModeThreadLocal),
-                       "capture GPW phase");
+                cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0,
+                                              cudaStreamCaptureModeThreadLocal),
+                "capture GPW phase");
             capturing = true;
             phase();
             capturing = false;

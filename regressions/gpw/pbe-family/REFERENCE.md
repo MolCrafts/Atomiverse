@@ -153,9 +153,12 @@ in O(d³). Mixing costs O(d Σₖ n²). The eigenproblem uses X†HX and
 reconstructs the occupied projector in the AO basis. Solver information
 is latched before committing the trial.
 
-A conditional graph guards each of the KS and orbital phases. Retaining
-the density suppresses the orbital phase even if a second criterion
-requires another KS build. A terminal verdict suppresses both. The
+A conditional graph guards the KS phase. The orbital graph runs outside
+the conditional node so cuSOLVER can use its full graph implementation
+at larger ranks. The eigensolver writes scratch on every submission.
+Retaining the density suppresses history updates and orbital commits
+even if a second criterion requires another KS build. A terminal verdict
+also suppresses further KS builds. The
 criterion reduction takes O(number of registered policies) per submission.
 Trace the interval from the first phase launch through the final
 composition, excluding setup, result retrieval and derivatives.
