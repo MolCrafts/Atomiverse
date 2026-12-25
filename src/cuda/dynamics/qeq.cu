@@ -58,13 +58,13 @@ __global__ void finish(Work w, int blocks, Stage stage, double total) {
         return;
     if (stage == Stage::constraint) {
         c.u = (sum[0] - total) / sum[1];
-        if (!(sum[1] < 0) || !isfinite(c.u))
+        if (!(sum[1] < 0) || !isfinite(sum[1]) || !isfinite(c.u))
             c.failed = 1;
         return;
     }
     if (stage == Stage::objective) {
         c.energy = 0.5 * (sum[0] + c.u * total);
-        if (!isfinite(c.energy))
+        if (sum[1] != 0 || !isfinite(c.energy))
             c.failed = 1;
         return;
     }
@@ -222,16 +222,24 @@ __global__ void sums(Work w) {
     partial(i < w.n ? w.x[i] : Vec{}, w.partial);
 }
 
-__global__ void publish(Work w, force_t* charge, double* solution) {
+__global__ void objective(Work w, double* solution) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     Vec value{};
     if (i < w.n && !w.c->failed) {
         double q = w.x[i][0] - w.c->u * w.x[i][1];
         solution[i] = q;
-        charge[i] = static_cast<force_t>(q);
+        if (!isfinite(static_cast<force_t>(q)))
+            value[1] = 1;
         value[0] = q * w.coeff[i][0];
     }
     partial(value, w.partial);
+}
+
+// No Frame row may change until the whole candidate passes both checks.
+__global__ void publish(Work w, force_t* charge, const double* solution) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < w.n && !w.c->failed)
+        charge[i] = static_cast<force_t>(solution[i]);
 }
 } // namespace
 
@@ -369,9 +377,10 @@ void QEq::launch(const LaunchContext& ctx) {
     reduce(Stage::check);
     sums<<<s.blocks, kDefaultBlock, 0, stream>>>(w);
     reduce(Stage::constraint);
+    objective<<<s.blocks, kDefaultBlock, 0, stream>>>(w, s.solution);
+    reduce(Stage::objective);
     publish<<<s.blocks, kDefaultBlock, 0, stream>>>(w, ctx.frame.atoms.charge,
                                                     s.solution);
-    reduce(Stage::objective);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

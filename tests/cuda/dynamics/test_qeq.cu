@@ -111,6 +111,19 @@ TEST_F(QEq, BuildRejectsShortListAndMissingParameters) {
     EXPECT_THROW(solver.build(build), std::runtime_error);
 }
 
+TEST_F(QEq, OnRetrieveRejectsOverflowBeforePublishing) {
+    // Both PCG solutions and the multiplier are finite, but u * qtot overflows.
+    solver.set_type(1, 0, 10).set_type(2, 0, 10);
+    solver.qtot = 1e160;
+    EXPECT_THROW(solve(), std::runtime_error);
+    std::vector<gpu::force_t> published(67);
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpy(published.data(), backend.frame().atoms.charge,
+                         67 * sizeof(gpu::force_t), cudaMemcpyDeviceToHost));
+    for (auto q : published)
+        EXPECT_EQ(q, 0);
+}
+
 TEST_F(QEq, OnRetrieveReportsNonpositiveCurvature) {
     solver.set_type(1, 1, 0.01).set_type(2, -1, 0.01);
     EXPECT_THROW(solve(), std::runtime_error);
