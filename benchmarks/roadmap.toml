@@ -546,3 +546,13 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "longrange.ewald-2d"
+chapter = "force-fields.md"
+label = "Open-z point-charge Ewald"
+scope = "Neutral orthorhombic slabs, periodic in xy, single-rank C++ Evaluate. Energy, forces and six extensive virials against Parry."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance case md.ewald-2d-cpu. No live scientific catalog row yet."

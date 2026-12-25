@@ -1,0 +1,105 @@
+# Point charges on a doubly periodic surface
+
+## Analytic reference
+
+D. E. Parry, *The electrostatic potential in the surface region of an ionic
+crystal*, Surface Science **49**, 433–440 (1975), corrected in **54**, 195
+(1976). The independently evaluated observable is the extensive Coulomb energy
+of a neutral cell of area A, with all planar lattice translations R and no
+normal translations. For a separation (ρ,z), r² = |ρ+R|² + z², and g = |G|,
+the ordered-pair kernel is
+
+```text
+Σ_R' erfc(αr)/r
++ Σ_{G≠0} π cos(G·ρ)/(Ag) Σ_{u=±z} exp(gu) erfc(g/(2α)+αu)
+− 2π/A [z erf(αz) + exp(−α²z²)/(α√π)].
+```
+
+The prime removes only the diagonal at R = 0. Multiply by kₑ qᵢ qⱼ/2,
+sum over i,j and subtract kₑ α Σ qᵢ²/√π. The G = 0 term retains the
+finite part after the divergent constant cancels by neutrality. The two
+terms at ±z both count when z = 0.
+
+The deck evaluates this expression directly. It takes negative symmetric
+derivatives in individual Cartesian coordinates and in six affine strains,
+with h = 10^(−floor(digits/3)) and fixed integer mode sets. Straining the
+planar periods and tilt changes the area and reciprocal vectors. For shear
+ab, coordinate a changes by ε times coordinate b. Output order is energy,
+then xyz forces in input order, then xx yy zz xy xz yz extensive virials.
+The sign is compression positive.
+
+From the repository root with mpmath 1.4.1, reproduce [the printed records](pins.jsonl)
+using the following command.
+
+```sh
+D=tools/metalwalls_oracle
+python -B "$D/inputs/literature/parry_2d.py" \
+  --cases "$D/inputs/literature/parry_2d_cases.json" \
+  --digits 70 --check-digits 100 --check-shells --check-alpha |
+  python -B "$D/pin_parry_2d.py"
+```
+
+Each record includes the program version, settings and the separate zero-mode
+energy at α = 0.24. Settings give decimal digits, real shell and α. Integer
+indices in each direction run through ±3 in real space and ±6 in reciprocal
+space, enlarged to ±4 and ±8 at 100 digits. Repeat at α = 0.28. Total
+observables must agree to 1e−12 relative, with 1e−18 absolute for symmetry
+zeros. Only compare the split-dependent zero term at equal α.
+
+## Public replay
+
+Link [ewald-2d.cpp](ewald-2d.cpp) against atomiverse with POTENTIALS,
+NEIGHBOR and EVALUATE enabled. Run
+`ATV_LOG_LEVEL=off ./ewald_2d_proof < regressions/longrange/ewald-2d/input.txt`.
+Each header gives case, units, Lz, α, cutoff, reciprocal threshold and atom
+count. The following rows are x y z q. Planar periods are 12 and 10.
+The lj cases have kₑ = 1. The metal dimer uses Å, e, eV and
+kₑ = 8.9875517923e9 × 1.602176634e−9 eV Å/e².
+
+Compare each output row after the label with the corresponding `values`
+array, matching the prefix before the hyphen. Forces are sorted by tag.
+Require FP64 relative error ≤ 1e−9 on **each** nonzero value and absolute
+error ≤ 1e−12 in the case units on analytic zeros. The tiny printed
+derivatives below 1e−18 on the symmetric planes and aligned dimers are
+zeros by reflection. Check zero total force and trace(W) = U independently.
+
+- `ions` crosses a planar boundary and includes two equal-height ions.
+  `planes` has opposite charges on two aligned rectangular planes.
+- `far` and `far80` place opposite ions two lengths apart if z is wrapped.
+  At separations 90 and 80 the nonzero modes decay exponentially. The
+  energy difference tends to 2π(90−80)/120 and the attractive force
+  tends to 2π/120. The separation-independent energy cancels.
+- `vacuum` changes only Lz. `translate` shifts all ions by (2,1,7).
+  `image` moves one ion by (12,−10,0). `tail` tightens the reciprocal
+  threshold from 1e−16 to 1e−20. Repeat with half-width quadrature panels.
+  Omitting G = 0 or halving reciprocal weights must fail. Accepting z
+  ghosts must fail the short-cell far cases.
+
+## Structure factors
+
+MetalWalls [c8ad175d](https://gitlab.com/ampere2/metalwalls/-/tree/c8ad175d/src)
+uses structure factors in `coulomb_lr.f90` (energy and melt_forces),
+`ewald.f90` (define_kpoints), a separate plane term in `coulomb_keq0.F90`,
+screened pairs in `coulomb_sr_PBC.inc` and self subtraction in
+`coulomb_self.f90`. The pins above use Parry directly.
+
+For s = g² + t² and β = 1/(4α²), the planar Fourier transform of the
+screened long-range kernel is (2/A) ∫ exp(−βs) cos(tz)/s dt over the
+real line. Summing charge pairs first gives (kₑ/A) Σ_G ∫ exp(−βs)
+|S|²/s dt with S = Σ qᵢ exp(i(G·ρᵢ + t(zᵢ−z₀))). At G = 0 subtract
+one from each exponential using −2 sin²(u/2) for the real part.
+Neutrality leaves S unchanged and S/t tends to the imaginary dipole.
+
+The grid retains the full planar disk and doubles positive t by conjugacy.
+Both cutoffs are 2α√(−log accuracy). Sixteen-point Gauss–Legendre panels
+start at the smallest planar wave number in width and grow subject to
+width ≤ 2α and width × occupied span ≤ 8. No vacuum height enters.
+For each weighted energy U, planar W_ab = U [δ_ab − 2G_aG_b(β + 1/s)].
+Differentiate the phase for forces and use Σ(zᵢ−z₀)Fᵢa for W_az.
+The single-rank half list contributes only unshifted-z images. No slab
+correction, background, bonded exclusions or electrode charge solve enters.
+Install the evaluator once without another Coulomb pair or reciprocal term.
+
+For N ions, M planar modes, T normal nodes and P workers, reciprocal work
+is O(NMT), with O(N(T+P)+M+T) storage. The normal phases are cached,
+and each worker reuses one planar phase vector across all nodes.
