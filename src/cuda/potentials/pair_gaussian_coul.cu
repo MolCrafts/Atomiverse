@@ -32,7 +32,8 @@ struct Gaussian {
         return {warp::shuffle_converged(p.q, lane),
                 warp::shuffle_converged(p.eta, lane)};
     }
-    __device__ tile::Contribution pair(force_t r2, Param a, Param b) const {
+    __device__ potentials::PairContribution<acc_t> pair(force_t r2, Param a,
+                                                        Param b) const {
         const force_t r = sqrt(r2);
         const force_t pref = k * a.q * b.q;
         const force_t scale = pref / r;
@@ -40,26 +41,35 @@ struct Gaussian {
         if (hi <= 0)
             return {scale / r2, scale};
         const force_t lo = fmin(a.eta, b.eta);
-        force_t eta = hi;
+        // A diffuse pair can nearly cancel its two self energies. Keep
+        // the effective width and the small-x energy in tally precision.
+        acc_t eta = hi;
         if (lo > 0) {
-            const force_t ratio = lo / hi;
+            const acc_t ratio = acc_t(lo) / hi;
             eta = lo / sqrt(1 + ratio * ratio);
         }
-        const force_t x = eta * r;
+        const force_t x = force_t(eta) * r;
         // Beyond x=27 the Gaussian correction is below double precision.
         if (x > 27)
             return {scale / r2, scale};
-        const force_t g = erf(x);
         const force_t t = x * x;
-        constexpr force_t c = force_t(1.12837916709551257390); // 2/sqrt(pi)
-        if (x < force_t(0.05)) {
+        constexpr acc_t c = 1.12837916709551257390; // 2/sqrt(pi)
+        constexpr force_t small =
+            sizeof(force_t) == sizeof(float) ? 0.25 : 0.05;
+        if (x < small) {
             // GaussianChargeKernel::dgreens_dr, cancelling r³ analytically.
             const force_t series =
                 force_t(1. / 3)
                 - t * (force_t(1. / 5) - t * (force_t(1. / 14) - t / 54));
-            return {2 * c * pref * eta * eta * eta * series, scale * g};
+            const acc_t u = eta * eta * r2;
+            // erf(x)/x through x^8. The next term is -2x^10/(1320 sqrt(pi)).
+            const acc_t polynomial =
+                1 - u * (1. / 3 - u * (1. / 10 - u * (1. / 42 - u / 216)));
+            const acc_t energy = c * k * a.q * b.q * eta * polynomial;
+            return {2 * c * pref * eta * eta * eta * series, energy};
         }
-        return {scale * (g - c * x * exp(-t)) / r2, scale * g};
+        const force_t g = erf(x);
+        return {scale * (g - force_t(c) * x * exp(-t)) / r2, scale * g};
     }
 };
 

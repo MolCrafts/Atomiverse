@@ -963,7 +963,10 @@ virial. Neither a charge solve nor a reciprocal sum enters this energy.
 
 Define `GAUSSIAN_CUDA` when compiling the client as CUDA. Each tile slot
 carries charge and inverse width. Lanes exchange these together and reuse
-one error function evaluation for energy and force. A separate block
+one error function evaluation for energy and force. For \(x<0.05\) in FP64
+or \(x<0.25\) in FP32 force arithmetic, the energy uses the series for
+\(\mathrm{erf}(x)/x\) through \(x^8\) in accumulator precision to preserve
+cancellation against the self energy. A separate block
 reduction adds the diagonal to total and pair energy even for isolated sites.
 
 `gaussian-coul-tiles.cpp` uses public Evaluate with a 12 Å cube, cutoff
