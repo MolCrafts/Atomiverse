@@ -16,7 +16,7 @@ flag. Legend: [Roadmap index](index.md).
 | Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` |
 | FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
 | Steepest descent | ✓ | ✓ | Mass-weighted, fixed-step C++ optimizer. CPU also accepts a per-atom displacement bound. Analytic steps and OpenMM forces in `regressions/minimizer/sd/`. |
-| Device convergence and Armijo decisions | — | ◐ | Bounded submission with BondHarmonic and PairLJCut. Host-only criteria and components without device predicates keep synchronous dispatch. See `regressions/minimizer/fire-quadratic/`. |
+| Device convergence and Armijo decisions | — | ✓ | Bounded submission with BondHarmonic and PairLJCut. Host-only criteria and components without device predicates keep synchronous dispatch. See `regressions/minimizer/fire-quadratic/`. |
 | Cartesian coordinates | ✓ | ✓ | |
 | Fixed Cartesian atoms | ✓ | ✓ | Single-rank `atoms.fixed` with fixed-cell CG, L-BFGS, FIRE and steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
 | Internal / redundant internals | ○ | ○ | |
