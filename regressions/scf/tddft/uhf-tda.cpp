@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     UHF mf(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
            1e-12, 200);
     mf.init_guess = InitGuess::MINAO;
-    mf.conv_tol_grad = 1e-10;
+    mf.conv_tol_grad = 1e-12;
     mf.run(f);
     TDA<UHF> td(mf);
     const auto result = td.run(oxygen ? 30 : 22);

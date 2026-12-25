@@ -1295,15 +1295,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     const double eff_tol = (opts.tol_override > 0) ? opts.tol_override : tol;
     const double eff_grad =
         (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
-    // UHF transition moments are first order in orbital error. For an
-    // explicitly tight orbital solve, resolve the commutator (also in Ha)
-    // to the energy tolerance. Keep the default and ASPC policies intact.
-    double orbital_tol = eff_grad;
-    if constexpr (std::is_same_v<D, UHF>) {
-        if (opts.tol_override <= 0 && eff_grad < std::sqrt(eff_tol))
-            orbital_tol = std::min(eff_grad, eff_tol);
-    }
-    converged_stage_->set_tolerances(eff_tol, orbital_tol);
+    converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
     const int budget = (opts.max_iter > 0) ? opts.max_iter : max_iter;
