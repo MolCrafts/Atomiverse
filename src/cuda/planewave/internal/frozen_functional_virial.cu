@@ -156,16 +156,18 @@ __global__ void spin_domain_kernel(FrozenSpinDomainInput input,
         // Floors/cutoff track the existing point law. Near-full polarization
         // lies outside the qualified interior for LSDA as well as GGA;
         // the latter explicitly regulates zeta at 1-1e-14.
-        if (a <= 1e-15 || b <= 1e-15)
+        // PZ81 uses the same signed continuation and vacuum cutoff in
+        // the SCF and the virial, including an exactly empty channel.
+        if (!input.pz81 && (a <= 1e-15 || b <= 1e-15))
             flags |= 1u;
         const double pa = fmax(a, 0.), pb = fmax(b, 0.), total = pa + pb;
         valid &= isfinite(total);
-        if (total <= 1e-12)
+        if (!input.pz81 && total <= 1e-12)
             flags |= 2u;
         if (total > 0 && isfinite(total)) {
             const double zeta = (pa - pb) / total;
             zmax = fmax(zmax, fabs(zeta));
-            if (zeta <= (-1. + 1e-14) || zeta >= (1. - 1e-14))
+            if (!input.pz81 && (zeta <= (-1. + 1e-14) || zeta >= (1. - 1e-14)))
                 flags |= 4u;
         }
         if (input.gga) {
@@ -757,7 +759,7 @@ struct FrozenFunctionalWorkspace::Impl {
             const bool filling_valid =
                 fixed_spin
                     ? (filling == electronic::Smearing::none
-                       && fixed_spin->alpha > 0 && fixed_spin->beta > 0
+                       && fixed_spin->alpha > 0 && fixed_spin->beta >= 0
                        && fixed_spin->alpha <= bands
                        && fixed_spin->beta <= bands
                        && static_cast<long long>(fixed_spin->alpha)
@@ -917,7 +919,8 @@ struct FrozenFunctionalWorkspace::Impl {
                 {spin_xc.rho[0], spin_xc.rho[1]},
                 {},
                 quad->nr(),
-                cpu::xc::has_pbe_correlation(functional)};
+                cpu::xc::has_pbe_correlation(functional),
+                functional == cpu::xc::XCType::PZ81};
             for (int channel = 0; channel < 2; ++channel)
                 for (int d = 0; d < 3; ++d)
                     domain.gradient[channel][d] =

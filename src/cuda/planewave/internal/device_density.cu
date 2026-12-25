@@ -907,10 +907,11 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-const double* DeviceDensity::reduce_device(double vol_bohr) {
+const double* DeviceDensity::reduce_device(double vol_bohr, bool input_energy) {
     pw_reduce_terms_kernel<<<kReduceBlocks, kBlock, 0, stream_>>>(
-        d_rho_G_, d_rho_G_old_, d_V_H_G_, d_V_xc_G_, d_V_loc_G_, ng0_,
-        d_partials_);
+        input_energy ? d_rho_G_old_ : d_rho_G_,
+        input_energy ? d_rho_G_ : d_rho_G_old_, d_V_H_G_, d_V_xc_G_, d_V_loc_G_,
+        ng0_, d_partials_);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     FinalizeSpec spec{};

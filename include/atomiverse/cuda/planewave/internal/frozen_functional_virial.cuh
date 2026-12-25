@@ -25,6 +25,7 @@ struct FrozenSpinDomainInput {
     const double* gradient[2][3]{};
     int count = 0;
     bool gga = false;
+    bool pz81 = false;
 };
 struct FrozenSpinDomainStatus {
     double minimum[2]{}, max_abs_zeta = 0;

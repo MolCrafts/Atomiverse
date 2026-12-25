@@ -405,7 +405,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only or (local_pw and not controls["fermi_dirac"])
+                            if cpu_only
                             else [
                                 Participant(
                                     id="atv.cuda",

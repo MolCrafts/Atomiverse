@@ -176,9 +176,10 @@ class DeviceBandSolver {
     static void fill_fermi(const double* spectrum, double* occupations,
                            FermiState* state, int bands, int channels,
                            int electrons, double width, cudaStream_t stream);
-    void enqueue_fermi(DeviceDensity& density, int channels, int electrons,
-                       double width, double volume, double ewald,
-                       double tolerance, int budget, FermiState* destination);
+    void enqueue_scf(DeviceDensity& density, int channels, int electrons,
+                     double width, double volume, double ewald,
+                     double tolerance, int budget, FermiState* destination,
+                     int fixed_alpha);
     FermiState retrieve_fermi();
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`

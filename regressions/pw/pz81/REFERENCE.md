@@ -75,4 +75,9 @@ densities and stores the potentials and energy divided by the projected
 total density (zero in vacuum). The two-stage quadrature multiplies by
 that same total. The potential contraction uses the signed densities.
 Both operations take linear work and reuse the local FFT and reduction
-buffers. The fixed H₂ row requires resident fixed occupations on CUDA.
+buffers. For fixed collinear occupations the resident graph assigns unit
+weights to the first Nσ bands of each spin and zero to the rest. The band
+sum costs O(bands), with zero entropy and no chemical potential search.
+The energy contracts the input density with its own Hartree and XC
+potentials before Pulay mixing. The convergence norm uses the unmixed
+output minus that input.

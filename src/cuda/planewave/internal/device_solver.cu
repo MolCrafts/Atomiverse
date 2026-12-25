@@ -206,6 +206,23 @@ __device__ double fermi_fraction(double argument) {
     return (argument > 0 ? tail : 1.) / (1. + tail);
 }
 
+// Fixed collinear occupations are unit prefixes in each spin panel.
+// The packet is cleared once before graph launch, so mu and -TS stay zero.
+__global__ void fill_fixed_spin(const double* spectrum, double* occupations,
+                                FermiState* state, int bands, int electrons,
+                                int alpha) {
+    state->band = 0;
+    state->charge = electrons;
+    state->magnetization = alpha - (electrons - alpha);
+    for (int i = 0; i < 2 * bands; ++i) {
+        const bool occupied =
+            i < bands ? i < alpha : i - bands < electrons - alpha;
+        occupations[i] = occupied;
+        if (occupied)
+            state->band += spectrum[i];
+    }
+}
+
 __global__ void fill_spectrum(const double* spectrum, double* occupations,
                               FermiState* state, int bands, int channels,
                               int electrons, double width) {
@@ -1316,15 +1333,19 @@ void DeviceBandSolver::fill_fermi(const double* spectrum, double* occupations,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
-                                     int electrons, double width, double volume,
-                                     double ewald, double tolerance, int budget,
-                                     FermiState* destination) {
+void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
+                                   int electrons, double width, double volume,
+                                   double ewald, double tolerance, int budget,
+                                   FermiState* destination, int fixed_alpha) {
 #if CUDART_VERSION >= 12040
     if (budget < 1 || n_kpts_ != 1 || density.stream() != stream_ || d_levels_
         || (channels != 1 && channels != 2)
-        || (channels == 2 && ritz_spins_ < 2))
-        throw std::invalid_argument("invalid Gamma FD graph binding");
+        || (channels == 2 && ritz_spins_ < 2)
+        || (fixed_alpha >= 0
+            && (channels != 2 || fixed_alpha > n_bands_
+                || electrons < fixed_alpha
+                || electrons - fixed_alpha > n_bands_)))
+        throw std::invalid_argument("invalid Gamma SCF graph binding");
     bind_kpoint(0);
     d_levels_ = device_alloc<double>(2 * channels * n_bands_);
     if (!destination) {
@@ -1405,8 +1426,13 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
             if (channels == 2)
                 stash_ritz(spin);
         }
-        fill_fermi(d_levels_, occupations, state, n_bands_, channels, electrons,
-                   width, stream_);
+        if (fixed_alpha >= 0)
+            fill_fixed_spin<<<1, 1, 0, stream_>>>(d_levels_, occupations, state,
+                                                  n_bands_, electrons,
+                                                  fixed_alpha);
+        else
+            fill_fermi(d_levels_, occupations, state, n_bands_, channels,
+                       electrons, width, stream_);
         for (int spin = 0; spin < channels; ++spin) {
             density.zero_accumulator();
             const auto* panel =
@@ -1418,12 +1444,16 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
             else
                 density.collect();
         }
+        // Contract potentials with the density that generated them. collect()
+        // saved the restricted input and exposed the unmixed output. Spin
+        // mixing itself writes the joint residual into the same scalar packet.
+        const double* terms = channels == 2
+                                  ? density.reduce_spin_device(volume)
+                                  : density.reduce_device(volume, true);
         if (channels == 2)
             density.mix_spin(0, &state->iterations);
         else
             density.mix(0, &state->iterations);
-        const double* terms = channels == 2 ? density.reduce_spin_device(volume)
-                                            : density.reduce_device(volume);
         finish_iteration<<<1, 1, 0, stream_>>>(state, terms, ewald, tolerance,
                                                budget, outer);
         end();
@@ -1437,7 +1467,7 @@ void DeviceBandSolver::enqueue_fermi(DeviceDensity& density, int channels,
     ATV_CUDA_CHECK(cudaGraphInstantiate(&scf_graph_, run_, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(scf_graph_, stream_));
 #else
-    throw std::runtime_error("Gamma FD graph requires CUDA 12.4");
+    throw std::runtime_error("Gamma SCF graph requires CUDA 12.4");
 #endif
 }
 

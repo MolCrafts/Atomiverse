@@ -11,7 +11,7 @@
 /// silently degrades to a different Hamiltonian. Supported today:
 /// restricted (nspin = 1) with fixed closed-shell occupations **or**
 /// metallic smearing (Fermi–Dirac / Gaussian / Methfessel–Paxton) and
-/// `XCType::LSDA` or PZ81 (resident Gamma Fermi-Dirac only) or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
+/// `XCType::LSDA` or PZ81 (resident Gamma Fermi-Dirac or fixed spin) or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
 /// collinear UKS (`spin_polarized`, integer multiplicity) with the same XC set,
 /// fixed occupation **or** metallic smear with shared μ. Methfessel–Paxton
 /// corrections admit signed quasi-occupations outside the probability range.
@@ -88,7 +88,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
     /// @brief Exchange–correlation functional. Device paths accept LSDA,
-    ///        PZ81 (resident Gamma Fermi-Dirac only) and
+    ///        PZ81 (resident Gamma Fermi-Dirac or fixed spin) and
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
