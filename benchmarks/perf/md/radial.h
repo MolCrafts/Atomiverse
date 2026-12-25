@@ -9,7 +9,8 @@ using namespace ATV;
 using namespace atv_perf;
 
 const std::vector<std::string> radial_styles{
-    "wca", "yukawa", "buck", "morse", "fene-wca", "lj-soft", "coul-soft"};
+    "wca",     "yukawa",    "buck",         "morse",     "fene-wca",
+    "lj-soft", "coul-soft", "lj-unshifted", "lj-shifted"};
 
 ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
                                                  : "md.radial-cuda",
@@ -54,6 +55,9 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
         install(backend::PairBuck{100, 0.25, 1, 3});
     else if (style == "morse")
         install(backend::PairMorse{1.5, 2, 1.1, 3});
+    else if (style == "lj-unshifted" || style == "lj-shifted")
+        install(backend::PairLJCut{1, 1, 2.5}.set_energy_shift(
+            style == "lj-shifted"));
     else if (style == "lj-soft")
         install(backend::PairLJSoft{1, 1, 3});
     else if (style == "coul-soft")

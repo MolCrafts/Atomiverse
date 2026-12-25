@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
+#include "deform_setter.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
@@ -35,6 +36,7 @@
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
+#include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
@@ -164,25 +166,14 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
             self.require_configurable();
-            if (!p.energy_shift)
-                throw std::invalid_argument(
-                    "CUDA PairLJCut is always shifted at each pair's cutoff: "
-                    "energy_shift=False is CPU-only");
-            // Same constructor rule as the CPU replay (`PairLJCutParams::
-            // typed`): a table selects the per-type twin.
-            if (p.typed()) {
-                auto lj = cuda::PairLJCut{p.coeffs, p.cutoff};
-                if (!p.r4.empty())
-                    lj.set_r4_attraction(p.r4);
-                lj.set_special_bonds(p.s12, p.s13, p.s14)
-                    .set_tail_correction(p.tail);
-                self.driver.set_evaluator(std::move(lj));
-            } else {
-                auto lj = cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-                lj.set_special_bonds(p.s12, p.s13, p.s14)
-                    .set_tail_correction(p.tail);
-                self.driver.set_evaluator(std::move(lj));
-            }
+            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
+                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
+            if (!p.r4.empty())
+                lj.set_r4_attraction(p.r4);
+            lj.set_special_bonds(p.s12, p.s13, p.s14)
+                .set_energy_shift(p.energy_shift)
+                .set_tail_correction(p.tail);
+            self.driver.set_evaluator(std::move(lj));
         },
         nb::arg("evaluator"));
     cls.def(
@@ -725,6 +716,16 @@ void bind_cuda(nb::module_& m) {
             },
             nb::arg("observer"), nb::keep_alive<1, 2>(),
             "Borrow a live CUDA ConfigurationalTemperature observer.")
+        .def(
+            "set_deform",
+            [](CudaMdHandle& self, const std::string& mode, double rate,
+               double dt, int axis) {
+                self.require_configurable();
+                ATV::python::register_deform<cuda::md::Deform>(
+                    self.driver, mode, rate, dt, axis);
+            },
+            nb::arg("mode"), nb::arg("rate"), nb::arg("dt"),
+            nb::arg("axis") = 0)
         .def(
             "set_pressure_series",
             [](CudaMdHandle& self, const std::string& path, int every,

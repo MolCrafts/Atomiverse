@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
 
 namespace ATV {
 namespace cpu {
@@ -214,6 +215,33 @@ LineSearchResult strong_wolfe(Phi&& phi, double phi0, double dphi0,
                             && f_prev <= phi0 + c1 * alpha_prev * dphi0;
     return r;
 }
+
+namespace detail {
+
+// Compare projected trials relative to the origin. Only when the energies
+// coincide and the expected step is below resolution, integrate the endpoint
+// slopes (exact for a quadratic). Never replace a measured increase.
+template <class Phi>
+LineSearchResult optimizer_wolfe(Phi& phi, bool projected, double origin,
+                                 double slope0, double initial, double c1,
+                                 double c2, int budget, double cap) {
+    if (!projected)
+        return strong_wolfe(phi, origin, slope0, initial, c1, c2, budget, cap);
+
+    const double noise =
+        4 * std::numeric_limits<double>::epsilon() * std::abs(origin);
+    auto relative = [&](double alpha, bool need_slope) {
+        auto sample = phi(alpha, need_slope);
+        sample.f -= origin;
+        if (sample.f == 0 && std::isfinite(sample.dphi)
+            && std::abs(alpha * slope0) <= noise)
+            sample.f = 0.5 * alpha * (slope0 + sample.dphi);
+        return sample;
+    };
+    return strong_wolfe(relative, 0, slope0, initial, c1, c2, budget, cap);
+}
+
+} // namespace detail
 
 } // namespace minimizer
 } // namespace cpu

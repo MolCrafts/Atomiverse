@@ -288,6 +288,12 @@ NB_MODULE(_atomiverse, m) {
         evaluate, install);
     evaluate.def(
         "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::PairLJCutParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_pair_lj_cut(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
         [](ATV::cpu::Evaluate& self, const ATV::cpu::task::BondFeneParams& p) {
             self.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
         },

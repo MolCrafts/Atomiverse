@@ -13,9 +13,10 @@ flag. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear; Fletcher–Reeves not shipped |
-| FIRE | ✓ | ○ | |
+| FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
 | Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |
 | Cartesian coordinates | ✓ | ✓ | |
+| Fixed Cartesian atoms | ✓ | ◐ | Single-rank `atoms.fixed` with fixed-cell CG and L-BFGS, plus CPU FIRE and CUDA steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
 | Internal / redundant internals | ○ | ○ | |
 | Variable-cell (iso / aniso) | ✓ | ○ | + joint atom+cell; cell geometry must be supported by the evaluator |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |

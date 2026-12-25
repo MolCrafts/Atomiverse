@@ -177,6 +177,7 @@ class MD:
         units: str | None = None,
     ) -> None:
         self.device = device
+        self._deforming = False
         self._cpp = backend_type(device, "MD", "_CudaMD")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
@@ -275,6 +276,9 @@ class MD:
         pr = type(component) is _cpp.ParrinelloRahmanNPT
         thermostats = pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
+        sllod = type(component) is _cpp.NvtSllod
+        if self._deforming and (barostats or sllod):
+            raise ValueError("set_deform already controls the box")
         clash = (
             "thermostat"
             if thermostats and getattr(self, "_thermostatted", False)
@@ -294,7 +298,7 @@ class MD:
         self._cpp.set_integrator(component)
         self._integrator_thermostats = thermostats
         self._integrator_barostats = barostats
-        self._nvt_sllod = type(component) is _cpp.NvtSllod
+        self._nvt_sllod = sllod
         self._gear_pc = gear_pc
         self._built = False
         return self
@@ -378,6 +382,28 @@ class MD:
         self._built = False
         return self
 
+    def set_deform(self, mode: str, rate: float, dt: float, axis: int = 0) -> MD:
+        """Apply uniaxial strain after drift, preserving fractional coordinates.
+
+        For elapsed time t, scale Cartesian row *axis* (0, 1, 2 for x, y, z)
+        of the initial cell by 1 + rate*t (erate) or exp(rate*t) (trate).
+        The remap leaves velocities unchanged. Use inverse run time units
+        for *rate* and run time units for *dt*. An integrator that publishes
+        its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
+        compression. Only one component may control the box.
+        """
+        if (
+            self._deforming
+            or getattr(self, "_barostatted", False)
+            or getattr(self, "_integrator_barostats", False)
+            or getattr(self, "_nvt_sllod", False)
+        ):
+            raise ValueError("another component already controls the box")
+        self._cpp.set_deform(mode, rate, dt, axis)
+        self._deforming = True
+        self._built = False
+        return self
+
     def set_barostat(self, component: object) -> MD:
         """Install a barostat (``cpu::md::MD::set_barostat``).
 
@@ -397,6 +423,8 @@ class MD:
                 f"set_barostat expects BerendsenBarostat, got "
                 f"{type(component).__name__}"
             )
+        if self._deforming:
+            raise ValueError("set_deform already controls the box")
         if getattr(self, "_integrator_barostats", False):
             raise ValueError(
                 "the integrator already barostats; do not also set a "
@@ -404,8 +432,8 @@ class MD:
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
                 "NoseHooverNH with tau_P = 0, LAMMPS fix nvt)"
             )
-        self._barostatted = True
         self._cpp.set_barostat(component)
+        self._barostatted = True
         self._built = False
         return self
 

@@ -53,7 +53,7 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: ``s12``, ``s13``, ``s14`` are the 1-2 / 1-3 / 1-4 weights (fractional
 #: weights such as Amber 0/0/½ on both backends; on CUDA a fractional weight
 #: needs a single GPU). ``energy_shift`` is LAMMPS ``pair_modify shift``
-#: (``False`` is CPU-only). Chainable setters (each returns the object):
+#: (default on). Chainable setters (each returns the object):
 #: ``.set_r4_attraction([R4TypeCoeff, ...])`` (per-type form only) adds the
 #: r⁻⁴ term in the same pair walk, scaled by the same weight;
 #: ``.set_type_coeff(LJTypeCoeff)`` (per-type form only) adds or overrides

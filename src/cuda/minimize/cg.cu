@@ -18,15 +18,14 @@ namespace {
 /// @brief Polak-Ribière dot products: pr[0] += g·(g−g_prev),
 ///        pr[1] += g_prev·g_prev, with g = −F decoded from fixed point.
 ///        Both reduce in acc_t.
-__global__ void pr_dots(const fixed_t* __restrict__ fx,
-                        const fixed_t* __restrict__ fy,
-                        const fixed_t* __restrict__ fz,
-                        const mixed_t* __restrict__ g_prev,
-                        acc_t* __restrict__ pr, int n) {
+__global__ void
+pr_dots(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
+        const fixed_t* __restrict__ fz, const mixed_t* __restrict__ g_prev,
+        acc_t* __restrict__ pr, const int* __restrict__ fixed, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
     acc_t num = acc_t(0), den = acc_t(0);
-    if (i < n) {
+    if (i < n && (!fixed || !fixed[i])) {
         const mixed_t g[3] = {-decode_force<mixed_t>(fx[i]),
                               -decode_force<mixed_t>(fy[i]),
                               -decode_force<mixed_t>(fz[i])};
@@ -75,7 +74,7 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         const acc_t* __restrict__ pr, mixed_t alpha0,
         ImageInt* __restrict__ image, ForceFault* fault,
         const std::int64_t* __restrict__ tag, long long step, cuda::Box box,
-        int n) {
+        const int* __restrict__ fixed, int n) {
     if (!forces_consumable(fault, tag, step))
         return;
     box = box.current();
@@ -83,6 +82,14 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     if (i >= n)
         return;
 
+    if (fixed && fixed[i]) {
+#pragma unroll
+        for (int c = 0; c < 3; ++c) {
+            g_prev[c * n + i] = 0;
+            d_prev[c * n + i] = 0;
+        }
+        return;
+    }
     const mixed_t beta = mixed_t(pr[2]);
     const mixed_t g[3] = {-decode_force<mixed_t>(fx[i]),
                           -decode_force<mixed_t>(fy[i]),
@@ -142,13 +149,15 @@ void CG::launch(const LaunchContext& ctx) {
 
     cudaMemsetAsync(d_pr_, 0, 2 * sizeof(acc_t), stream);
     pr_dots<<<grid, block, shmem, stream>>>(frame.atoms.fx, frame.atoms.fy,
-                                            frame.atoms.fz, d_gprev_, d_pr_, n);
+                                            frame.atoms.fz, d_gprev_, d_pr_,
+                                            ctx.runtime.opt.fixed, n);
     pr_beta<<<1, 1, 0, stream>>>(d_pr_);
     const auto& a = frame.atoms;
     cg_step<<<grid, block, 0, stream>>>(
         a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_xprev_,
         d_gprev_, d_dprev_, d_pr_, static_cast<mixed_t>(alpha0_), a.image,
-        frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box, n);
+        frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
+        ctx.runtime.opt.fixed, n);
 
     ++step_;
 }
