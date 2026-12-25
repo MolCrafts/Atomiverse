@@ -110,7 +110,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const int k_mesh;
     /// @brief Exchange–correlation functional. `XCType::PBE` uses spectral
     ///        density gradients (true GGA) for restricted and collinear spin
-    ///        paths; pure LDA is `XCType::LSDA`.
+    ///        paths; local choices include `XCType::LSDA` (VWN5) and `XCType::PZ81`.
     const cpu::xc::XCType xc;
     /// @brief Geometry-only dispersion correction (`std::monostate`: none).
     ///        It adds to the energy, forces and stress of every SCF, never to

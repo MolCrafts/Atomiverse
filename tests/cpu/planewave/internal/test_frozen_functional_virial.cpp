@@ -97,8 +97,8 @@ cpu::Frame deform(cpu::Frame f, const Mat3& F) {
 }
 using Energies = std::array<double, 7>;
 Energies primal(const cpu::Frame& f, const PWSetup& ref,
-                const FinalBandState& s, bool spin, double scale,
-                XCBuilder& xc) {
+                const FinalBandState& s, bool spin, double scale, XCBuilder& xc,
+                cpu::xc::XCType functional) {
     PWSetup p;
     PWWorkspace ws;
     setup_pw_problem_fixed_basis(f, ref.strain_reference(), kCutoffRy, 1, p,
@@ -121,9 +121,9 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref,
     }
     xc.prepare(w);
     if (spin)
-        xc.step_spin(w, cpu::xc::XCType::PBEsol);
+        xc.step_spin(w, functional);
     else
-        xc.step(w, cpu::xc::XCType::PBEsol);
+        xc.step(w, functional);
     double kinetic = 0, nonlocal = 0;
     for (const auto& b : s.local_blocks) {
         FrozenBandView v{{b.coefficients.data(), b.coefficients.size()},
@@ -145,11 +145,12 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref,
             p.ions.ew_total,
             kinetic + nonlocal + hartree + local + w.E_xc + p.ions.ew_total};
 }
-void run(bool spin, bool mp = false, bool empty = false) {
+void run(bool spin, bool mp = false, bool empty = false,
+         cpu::xc::XCType functional = cpu::xc::XCType::PBEsol) {
     auto f = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
         molrs::Element::Si, "GTH-PBE-q4");
-    cpu::pw::PW m{{potential}, kCutoffRy, 1, cpu::xc::XCType::PBEsol};
+    cpu::pw::PW m{{potential}, kCutoffRy, 1, functional};
     m.tol = 1e-10;
     m.spin_polarized = spin;
     // empty: all eight valence electrons in alpha, a canonical empty beta.
@@ -207,8 +208,8 @@ void run(bool spin, bool mp = false, bool empty = false) {
     require(result.max_antisymmetric_ha < 1e-9, "unprojected W9");
     require(std::abs(result.nonlocal.energy_ha) > 1e-3,
             "nontrivial Si nonlocal");
-    close(primal(f, p, bands, spin, 1, scratch).back(), result.total.energy_ha,
-          1e-11, "internal functional energy primal");
+    close(primal(f, p, bands, spin, 1, scratch, m.xc).back(),
+          result.total.energy_ha, 1e-11, "internal functional energy primal");
     auto metadata = bands;
     if (!empty) // a fixed declaration admits no entropy
         metadata.auxiliary_entropy += 2.75;
@@ -284,8 +285,8 @@ void run(bool spin, bool mp = false, bool empty = false) {
             for (int sign = 0; sign < 2; ++sign) {
                 auto F = identity();
                 F(entry / 3, entry % 3) += sign == 0 ? step : -step;
-                samples[sign] =
-                    primal(deform(f, F), p, bands, spin, 1 / F.det(), scratch);
+                samples[sign] = primal(deform(f, F), p, bands, spin,
+                                       1 / F.det(), scratch, m.xc);
                 ++energies;
             }
             for (std::size_t term = 0; term < coarse.size(); ++term) {
@@ -313,10 +314,11 @@ void run(bool spin, bool mp = false, bool empty = false) {
                 "E_internal_Ha=%.17g max_dW_Ha=%.17g metadata_invariance=1 "
                 "rejects=%d primal_energy_calls=%d SCF_calls=0 band_sweeps=1 "
                 "spin_band_solves=%d\n",
-                empty  ? "EmptyBeta_PBEsol"
-                : mp   ? "UKS_MP1_PBEsol"
-                : spin ? "UKS_FD_PBEsol"
-                       : "RKS_fixed_PBEsol",
+                functional == cpu::xc::XCType::PZ81 ? "RKS_fixed_PZ81"
+                : empty                             ? "EmptyBeta_PBEsol"
+                : mp                                ? "UKS_MP1_PBEsol"
+                : spin                              ? "UKS_FD_PBEsol"
+                                                    : "RKS_fixed_PBEsol",
                 bands.density_mismatch_l2, result.total.energy_ha, maxerr,
                 rejects, energies + 1, bands.local_band_solves);
 }
@@ -336,4 +338,9 @@ TEST(FrozenFunctionalVirial,
 TEST(FrozenFunctionalVirial,
      AssembleFrozenFunctionalVirialMatchesFrozenPrimalForUksMp1PbeSol) {
     EXPECT_NO_THROW(run(true, true));
+}
+
+TEST(FrozenFunctionalVirial,
+     AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFixedPz81) {
+    EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::PZ81));
 }

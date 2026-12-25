@@ -39,6 +39,10 @@ int cuda_unavailable(const std::string& representation) {
 #endif
 
 XCType functional(const std::string& name) {
+    if (name == "PZ81")
+        return XCType::PZ81;
+    if (name == "LSDA")
+        return XCType::LSDA;
     if (name == "PW86PBE")
         return XCType::PW86PBE;
     if (name == "PBE")
@@ -84,9 +88,14 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     constexpr bool is_pw =
         std::is_same_v<std::remove_cvref_t<decltype(method.last_result())>,
                        cpu::pw::PWResult>;
-    if constexpr (is_pw)
-        sigma = Derivatives::evaluate(method, frame, Derivatives::both);
-    else
+    const bool local_pw =
+        is_pw && (method.xc == XCType::PZ81 || method.xc == XCType::LSDA);
+    if constexpr (is_pw) {
+        if (local_pw)
+            method.forces(frame);
+        else
+            sigma = Derivatives::evaluate(method, frame, Derivatives::both);
+    } else
         method.forces(frame);
     const auto& force_result = method.last_result();
     if (!force_result.converged)
@@ -109,6 +118,11 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
                        && (!std::isfinite(force_result.magnetization)
                            || !(std::abs(force_result.magnetization) > 0.1))))
             throw std::runtime_error("Expected nontrivial entropy and spin");
+        if (local_pw)
+            std::cout << std::setprecision(17) << "ATV_PW_OCCUPATIONS "
+                      << force_result.n_elec_occ << ' '
+                      << force_result.e_entropy << ' '
+                      << force_result.magnetization << '\n';
     } else if (expected_kpoints) {
         if (force_result.n_kpts != expected_kpoints
             || force_result.k_weights.size()
@@ -186,7 +200,7 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     for (std::size_t i = 0; i < forces.size(); ++i)
         forces[i] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
                      frame.span(kAtom_fz)[i]};
-    if constexpr (!is_pw)
+    if (!is_pw || local_pw)
         sigma = method.stress(frame);
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");

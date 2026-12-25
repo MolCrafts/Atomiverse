@@ -33,6 +33,14 @@ TEST(XcFunctional, EvaluateXcLsdaMatchesLibxc) {
     }
 }
 
+TEST(XcFunctional, EvaluateXcPz81MatchesLibxc) {
+    for (const auto& pt : parity::kPoints) {
+        const auto native = evaluate_xc(XCType::PZ81, pt.rho_a, pt.rho_b);
+        const auto oracle = evaluate_lsda(pt.rho_a, pt.rho_b, true);
+        parity::compare_lsda(native, oracle, pt.label, pt.rho_a + pt.rho_b);
+    }
+}
+
 // ── PBE: PBE_X + PBE_C across full sigma sweep ──
 
 TEST(XcFunctional, EvaluateXcPbeMatchesLibxc) {

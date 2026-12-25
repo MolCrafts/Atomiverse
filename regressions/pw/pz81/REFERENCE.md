@@ -1,0 +1,70 @@
+# Slater exchange with original Perdew–Zunger correlation
+
+External reference: Quantum ESPRESSO PWSCF 7.6, tag `qe-7.6` (9f93dde).
+Each directory under `qe-inputs` holds the exact input and complete
+`qe.out`. The SHA-256 hashes of the executable, decks, outputs and in-tree
+pseudopotentials accompany each record in `qe_pins.jsonl`. Reproduce from
+the repository root with the benchmark Python dependencies installed.
+
+```sh
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 python -m tools.qe_oracle.pin_pz81 run \
+  --pw "$(command -v pw.x)" --inputs regressions/pw/pz81/qe-inputs \
+  --output regressions/pw/pz81/qe_pins.jsonl \
+  al2-rks-pz al2-rks-vwn h3-uks-pz h3-uks-vwn h2-empty-pz
+```
+
+All five calculations use a skew cell, Γ only, no symmetry, a 72 × 72 × 72
+dense and smooth grid and a QE convergence threshold of 10⁻¹² Ry. The
+Al₂ NC-UPF cases use 16/64 Ry wavefunction/density cutoffs and eight bands.
+The H GTH-PBE-q1 cases use 6/24 Ry with five bands for H₃ and two for H₂.
+These are matched finite-basis comparisons. The paired decks differ only in
+`input_dft`. Both pairs use Fermi–Dirac smearing at 0.02 Ry. Magnetic H₃
+starts at 1/3 per H and relaxes with a common chemical potential. H₂ has
+fixed occupations and an empty beta channel.
+
+| QE 7.6 case | Final ! total energy (Ha) | −TS (Ry) | Electrons | Moment (μB) |
+|---|---:|---:|---:|---:|
+| al2-rks-pz | −3.93508309 | −0.05347027 | 6 | restricted |
+| al2-rks-vwn | −3.93315952 | −0.05344870 | 6 | restricted |
+| h3-uks-pz | −1.428805885 | −0.01077614 | 3 | 0.91 |
+| h3-uks-vwn | −1.42925889 | −0.00950455 | 3 | 0.93 |
+| h2-empty-pz | −0.84882895 | fixed | 2 | 2.00 |
+
+The parser takes the final `! total energy` (including the printed smearing
+contribution), ordered total forces and the first three columns of the total
+stress block. Divide Ry by two for Ha. Stress uses QE's compression-positive
+sign, with components xx, yy, zz, xy, xz, yz converted from Ha/Bohr³ to
+eV/Å³ by the periodic adapter. The raw output preserves all nine entries.
+
+## Point law and comparison
+
+QE XClib's `xc_lda` and `xc_lsda` dispatch to `slater` or `slater_spin`
+and `pz`, `pz_polarized`, `pz_spin` in `qe_funct_corr_lda_lsda.f90`
+(original iflag 1, Perdew and Zunger, PRB 23, 5048, 1981). The PZ report
+has IDs (1,1,0,0,0,0) and SLA+VWN+NOGX+NOGC has (1,2,0,0,0,0), optionally
+followed by zero. The latter selects VWN5. See `PW/src/v_of_rho.f90`
+(`v_xc`), `electrons.f90`, `forces.f90` and `stress.f90` for assembly.
+
+At each grid point the projected spin densities give total n and polarization
+ζ. Set r = (3/(4πn))^(1/3) and D = r d/dr. Each correlation fit is
+A ln r + B + C r ln r + D₀ r below one and γ/(1 + β₁√r + β₂r) otherwise.
+With f = [(1+ζ)^(4/3) + (1−ζ)^(4/3) − 2]/[2^(4/3) − 2], use
+ε = ε₀ + f(ε₁−ε₀) and vσ = ε − Dε/3 + (σ−ζ)f′(ε₁−ε₀).
+Slater exchange adds the spin-scaled contribution separately.
+The local virial is the integral of Σρσvσ − nε on each diagonal.
+Work is linear in grid size with constant storage per point. Equal spins
+require one fit. Unequal spins share the logarithm or square root.
+
+PW retains its projected vacuum cutoff of 10⁻¹² Bohr⁻³ (QE uses 10⁻¹⁰).
+For majority a and signed minority b < 0, continue the energy density as
+e(a,0) + b v_b(a,0). The majority correction is −b Dv_b/(3a), evaluated
+analytically with the curvature of the polarized fit. This preserves the
+one-sided potential at b = 0 and avoids masking an empty channel.
+
+The five `dft.pw.pz81` rows drive public PW forces and stress at tolerance
+10⁻⁹ with explicit deck grids. Absolute limits are 10⁻⁵ Ha for energy,
+10⁻⁴ Ha/Bohr per force, 0.002 eV/Å³ per stress, 10⁻⁵ Ry for −TS,
+10⁻⁸ electrons for population and 0.005 μB for signed moment. Each pair
+separates by more than twice the energy limit. The restricted frozen
+virial unit independently checks the tensor against affine derivatives,
+since an XC swap can fit inside the external stress tolerance.

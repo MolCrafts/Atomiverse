@@ -223,7 +223,7 @@ class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only; the
     physics of these switches is pinned by regressions/pw/)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PBE"))
+    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE"))
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name

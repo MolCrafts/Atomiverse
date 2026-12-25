@@ -403,7 +403,40 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
     assert kb.model["cutoff_ry"] == 48.0
     assert kb.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
     for row_id, row in rows.items():
+        if row.capability == "dft.pw.pz81":
+            assert row.model["fft_grid"] == [72, 72, 72]
+            assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
+            continue
         cuda = next(p for p in row.participants if p.id == "atv.cuda")
         assert cuda.cpu_reference == "atv.cpu"
         if row_id != kb.id:
             assert row.model["fft_grid"] == [0, 0, 0]
+
+@pytest.mark.parametrize("suffix", ["", " 0"])
+def test_qe_local_functionals_require_matching_names_and_ids(suffix):
+    pz = f"Exchange-correlation= PZ (1 1 0 0 0 0{suffix})"
+    vwn = f"Exchange-correlation= SLA+VWN+NOGX+NOGC (1 2 0 0 0 0{suffix})"
+    for name, valid, swapped in [("PZ81", pz, vwn), ("LSDA", vwn, pz)]:
+        assert adapters.check_qe_xc(valid, name)
+        for invalid in (swapped, valid.split("(")[0], valid.replace("(1 ", "(2 "),
+                        valid.split("(")[0] + "(" + swapped.split("(")[1]):
+            with pytest.raises(ScientificFailure):
+                adapters.check_qe_xc(invalid, name)
+
+
+def test_pw_pz81_controls_match_geometry_and_occupations():
+    from benchmarks.periodic.bench_pw import SPEC as PW_SPEC
+
+    rows = {r.id: r for r in PW_SPEC.rows}
+    for system, z, electrons in [("al2-rks-local", 13, 6), ("h3-uks-local", 1, 3)]:
+        pz = rows[f"pw.{system}.pz81"]
+        vwn = rows[f"pw.{system}.lsda"]
+        assert pz.systems == vwn.systems
+        assert set(pz.systems[0].atomic_numbers) == {z}
+        assert pz.model["expected_electrons"] == electrons
+        for key in ("cell_vectors_angstrom", "oracle_assets", "cutoff_ry", "extra_bands",
+                    "fermi_dirac", "degauss_ry", "mix_beta"):
+            assert pz.model[key] == vwn.model[key]
+    empty = rows["pw.h2-empty.pz81"]
+    assert empty.systems[0].spin == 2
+    assert not empty.model["fermi_dirac"]

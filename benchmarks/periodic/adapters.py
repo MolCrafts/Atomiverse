@@ -62,16 +62,25 @@ def _observables(energy: float, forces: list, stress: list, n: int, lanes: int) 
 
 
 def check_qe_xc(output: str, xc: str) -> str:
-    """Validate the final XC report, require numeric IDs for PW86PBE."""
-    reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.I)
+    """Validate the final XC report, including numeric IDs for local XC and PW86PBE."""
+    xc = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC"}.get(xc.upper(), xc)
+    reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.IGNORECASE)
     if not reports or reports[-1].split()[0].upper() != xc.upper():
         raise ScientificFailure(f"Expected final QE functional {xc}, got {reports[-1:]}")
     report = reports[-1].strip()
     # QE 7.6 XClib/qe_dft_list.f90 (iexch, icorr, igcx, igcc, imeta, imetac).
-    ids = {"PW86PBE": [1, 4, 21, 4, 0, 0], "PBE": [1, 4, 3, 4, 0, 0]}
+    ids = {
+        "PW86PBE": [1, 4, 21, 4, 0, 0],
+        "PBE": [1, 4, 3, 4, 0, 0],
+        "PZ": [1, 1, 0, 0, 0, 0],
+        "SLA+VWN+NOGX+NOGC": [1, 2, 0, 0, 0, 0],
+    }
     xc = xc.upper()
-    if xc == "PW86PBE" or (xc in ids and "(" in report):
-        actual = [int(i) for i in re.findall(r"\d+", report.partition("(")[2])]
+    if xc in ids and (xc != "PBE" or "(" in report):
+        actual = report.partition("(")[2].removesuffix(")").split()
+        if not all(i.isdecimal() for i in actual):
+            raise ScientificFailure(f"Malformed QE functional IDs in {report}")
+        actual = list(map(int, actual))
         if actual not in (ids[xc], [*ids[xc], 0]):
             raise ScientificFailure(f"Unexpected QE functional IDs in {report}")
     return " ".join(report.split())
@@ -149,7 +158,9 @@ def qe_observables(
         for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
     ]
     observed = _observables(energy / 2, forces, stress, n, 6)
-    if mp1:
+    if system.spin:
+        observed["magnetization"] = moment
+    if mp1 or fermi_dirac:
         observed["entropy_energy_ry"] = entropy
     return version, observed
 
@@ -331,6 +342,15 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
         return _observables(values[0], forces, values[1 + 3 * n :], n, lanes)
 
     observables = parse("ATV_PERIODIC_RESULT")
+    if row.model.get("xc") in {"PZ81", "LSDA"}:
+        match = _required(rf"^ATV_PW_OCCUPATIONS {TRIPLE}$", output, "PW occupations")
+        count, entropy, moment = map(_number, match.groups())
+        if abs(count - row.model["expected_electrons"]) > 1e-8:
+            raise ScientificFailure("Incorrect PW electron count")
+        if row.model["fermi_dirac"]:
+            observables["entropy_energy_ry"] = entropy
+        if system.spin:
+            observables["magnetization"] = moment
     if any(row.model.get("first_atom_image", ())):
         translated = parse("ATV_PERIODIC_TRANSLATED")
         for check in row.checks:
@@ -517,7 +537,7 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 binary, cwd=scratch, args=("-in" if qe else "-i", source.name)
             )
         if qe:
-            if model["xc"] in {"PW86PBE", "PBE"}:
+            if model["xc"] in {"PW86PBE", "PBE", "PZ81", "LSDA"}:
                 check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
                 output, system, fermi_dirac=model["fermi_dirac"]
