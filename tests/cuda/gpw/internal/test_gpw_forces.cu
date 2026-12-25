@@ -262,6 +262,40 @@ CollocateGridDesc resident_test_grid() {
 }
 } // namespace
 
+TEST(GpwForceWorkspace, BuildGridRejectsMalformedSparseTables) {
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
+                                          .off = {0, 3, 2},
+                                          .fu = {0, 1},
+                                          .fv = {.75, .5},
+                                          .npts = 6};
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+    basis.off = {0, 1, 1};
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+    basis.off.back() = 2;
+    basis.fu.back() = 2;
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+    basis.fu.back() = 1;
+    basis.gidx.back() = basis.npts;
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+}
+
+TEST(GpwForceWorkspace, BuildRejectsOutOfRangeDerivativeFunction) {
+    using namespace ATV::cuda::gpw::internal;
+    GpwForceWorkspace workspace;
+    const ATV::cpu::gpw::CompactBasisGrid basis{.off = {0}, .npts = 8};
+    const ATV::cpu::gpw::CompactBasisGrid derivative{
+        .gidx = {1}, .off = {0, 1}, .fu = {3}, .fv = {.5}, .npts = 8};
+    EXPECT_THROW(workspace.build(resident_test_grid(), basis, derivative, {0},
+                                 std::vector<DeviceForceAtom>(1), {}, {},
+                                 nullptr),
+                 std::invalid_argument);
+}
+
 TEST(GpwForceWorkspace, CollocateMatchesCpuOnScreenedBasis) {
     const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
                                                 .off = {0, 1, 4},

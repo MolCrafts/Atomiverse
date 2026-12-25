@@ -270,6 +270,21 @@ void force_check(cudaError_t error, const char* operation) {
         throw std::runtime_error(std::string("GpwForceWorkspace: ") + operation
                                  + ": " + cudaGetErrorString(error));
 }
+void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc) {
+    if (grid.npts <= 0 || grid.gidx.size() > INT_MAX
+        || grid.off.size() != grid.gidx.size() + 1
+        || grid.fu.size() != grid.fv.size() || grid.off.front() != 0
+        || grid.off.back() != grid.fu.size()
+        || !std::is_sorted(grid.off.begin(), grid.off.end()))
+        throw std::invalid_argument("Inconsistent compact GPW grid");
+    for (long point : grid.gidx)
+        if (point < 0 || point >= grid.npts)
+            throw std::invalid_argument("GPW sparse point out of range");
+    for (int function : grid.fu)
+        if (function < 0 || function >= nfunc)
+            throw std::invalid_argument("GPW basis function out of range");
+}
+
 // One thread owns one sparse grid point. Reproduce the legacy compact-basis
 // triangular contraction, including its exact screened chi support and order.
 __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
@@ -430,13 +445,11 @@ void GpwForceWorkspace::build(
         throw std::invalid_argument(
             "GPW force geometry has invalid AO/atom dimensions");
     const long npts = static_cast<long>(grid.n[0]) * grid.n[1] * grid.n[2];
-    if (npts <= 0 || cbg.npts != npts || cbgd.npts != npts
-        || cbg.off.size() != cbg.gidx.size() + 1
-        || cbgd.off.size() != cbgd.gidx.size() + 1
-        || cbg.fu.size() != cbg.fv.size() || cbgd.fu.size() != cbgd.fv.size()
-        || cbg.gidx.size() > INT_MAX || cbgd.gidx.size() > INT_MAX)
-        throw std::invalid_argument(
-            "GPW force geometry has inconsistent sparse grids");
+    if (cbg.npts != npts || cbgd.npts != npts)
+        throw std::invalid_argument("GPW force grid size mismatch");
+    const int nb = static_cast<int>(owner.size());
+    validate_compact_grid(cbg, nb);
+    validate_compact_grid(cbgd, 3 * nb);
     for (int atom : owner)
         if (atom < 0 || atom >= static_cast<int>(atoms.size()))
             throw std::invalid_argument("GPW force AO owner out of range");
@@ -455,13 +468,10 @@ void GpwForceWorkspace::build(
                 "GPW force core pair atom out of range");
     // Complete validation/host allocations before the first asynchronous copy.
     std::vector<int> g2a(static_cast<std::size_t>(npts), -1);
-    for (std::size_t a = 0; a < cbg.gidx.size(); ++a) {
-        if (cbg.gidx[a] < 0 || cbg.gidx[a] >= npts)
-            throw std::invalid_argument("GPW force sparse point out of range");
+    for (std::size_t a = 0; a < cbg.gidx.size(); ++a)
         g2a[static_cast<std::size_t>(cbg.gidx[a])] = static_cast<int>(a);
-    }
     auto candidate = std::make_unique<Impl>();
-    candidate->prepare_density(cbg, static_cast<int>(owner.size()), stream);
+    candidate->prepare_density(cbg, nb, stream);
     candidate->grid = grid;
     candidate->na = static_cast<int>(atoms.size());
     candidate->upload_basis(cbgd, candidate->cbgd);
@@ -478,8 +488,9 @@ void GpwForceWorkspace::build(
 }
 void GpwForceWorkspace::build_grid(const cpu::gpw::CompactBasisGrid& cbg,
                                    int nb, cudaStream_t stream) {
-    if (nb < 1 || nb > 46340 || cbg.npts <= 0 || cbg.gidx.size() > INT_MAX)
+    if (nb < 1 || nb > 46340)
         throw std::invalid_argument("Invalid compact GPW grid dimensions");
+    validate_compact_grid(cbg, nb);
     auto candidate = std::make_unique<Impl>();
     candidate->prepare_density(cbg, nb, stream);
     impl_ = std::move(candidate);
