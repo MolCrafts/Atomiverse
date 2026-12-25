@@ -912,7 +912,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | ωB97M-V / ωB97M (no VV10) | ◐ | ○ | CPU Gaussian RKS/UKS `XCType::WB97M` (range-separated meta-GGA hybrid, erf ERIs, def2-TZVPPD + def2-ECP): energy and analytic forces against offline PySCF 2.15.1 pins (`tools/pyscf_oracle/wb97m_*_cpu.md`). VV10 nonlocal term not included; CUDA path not merged |
 | B3LYP | ✓ | ○ | Gaussian only; [scf/rks][scf-rks], `b3lyp-fused-jk-h2o`: energy |
 | PBE0 | ◐ | ○ | Current live matrix (campaign `2026-10-26-dft`): public RKS/UKS energies and full analytic forces, STO-3G/def2-SVP. Scoped numerical acceptance passes; formal source/build qualification remains open |
-| CAM-B3LYP | ◐ | ◐ | Current standard-model evidence: short-range ITYH-B88 and VWN5 replace the old B3LYP semi-local mixture; RKS/UKS energy/full-force pins include spherical def2-SVP. CPU scalar energy and five derivatives pass all 108 points including vacant spins. Device scalar CAM has a six-channel comparison against the same pins. Periodic and device molecular CAM remain open |
+| CAM-B3LYP | ◐ | ◐ | Current standard-model evidence: short-range ITYH-B88 and VWN5 replace the old B3LYP semi-local mixture; RKS/UKS energy/full-force pins include spherical def2-SVP. CPU and CUDA pass all 108 six-channel points and 30 standalone ITYH triples at 1e-12. Worst scaled CAM errors against LibXC are 9.49e-15 and 1.12e-14 respectively. CUDA also matches CPU on 302 switch and vacuum probes in all three precision modes. Periodic and device molecular CAM remain open |
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy |
 | Other double hybrids | ○ | ○ | |

@@ -114,3 +114,25 @@ energy density ρs exc, vrho and twice vsigma. This avoids extracting a
 minority spin by subtraction. Use ρs for the energy scale in the 1e-12
 gate, including zero for a vacant spin. The device comparison isolates
 ITYH by setting (α, β, μ) = (0, 1, 0.33) in the fused exchange expression.
+
+## Verification results
+
+All 648 CAM channels and 90 standalone ITYH channels passed the gate.
+The maxima below divide the absolute difference by the scale defined
+above and round up. They cover the frozen CAM matrix.
+
+| Comparison | Energy density | vrho α | vrho β | vsigma αα | vsigma αβ | vsigma ββ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU vs LibXC | 7.23e-16 | 9.49e-15 | 3.79e-15 | 3.61e-15 | 1.10e-15 | 3.80e-15 |
+| CUDA vs LibXC | 7.23e-16 | 1.12e-14 | 1.07e-14 | 1.17e-15 | 8.73e-16 | 1.17e-15 |
+| CUDA vs CPU | 2.78e-16 | 1.69e-15 | 6.82e-15 | 3.00e-15 | 6.46e-16 | 3.04e-15 |
+
+Both CUDA tests passed in double, mixed and single builds, using FP64
+scalar arithmetic throughout. The grid test also covers 302 points
+around the two switches, including vacuum. In separate CPU builds,
+changing the LYP energy coefficient to 0.80 failed the energy check and
+multiplying the ITYH σ derivative by 1.01 failed the standalone vsigma check.
+
+All 14 public CPU CAM workloads in the RKS and UKS benchmark matrices
+passed against PySCF 2.15.1. Maximum absolute differences were 1.52e-11 Ha
+and 3.59e-10 Ha/Bohr. The CUDA comparison covers local XC only.
