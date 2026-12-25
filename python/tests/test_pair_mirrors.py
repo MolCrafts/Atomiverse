@@ -264,3 +264,31 @@ def test_soft_lambda_refreshes_first_verlet_kick(device):
         return np.column_stack([frame["atoms"][key] for key in ("x", "vx")])
 
     np.testing.assert_allclose(step(True), step(False), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("style,args", [(LJSoft, (1, 1, 3)), (CoulSoft, (3, 1))])
+def test_soft_verlet_replays_changed_couplings(device, style, args):
+    xyz = [(0, 0, 0), (0.875, 0.625, 0.375)]
+    frame = _frame(xyz, [0, 0], [1, -1])
+    reference = _frame(xyz, [0, 0], [1, -1])
+    pair = style(*args, p=2)
+    sim = _soft_driver(MD, device, pair)
+    # A fresh CPU driver starts each segment without a cached half-kick.
+    # Revisit earlier couplings so CUDA also replays their captured graphs.
+    for coupling in (0.25, 1, 0, 0.75, 0.25, 1):
+        expected = style(*args, p=2, lambda_=coupling)
+        cpu = _soft_driver(MD, "cpu", expected)
+        cpu.run(reference, 4)
+        pair.lambda_ = coupling
+        sim.run(frame, 4)
+        for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
+            np.testing.assert_allclose(
+                frame["atoms"][key], reference["atoms"][key], rtol=1e-9, atol=0
+            )
+        assert frame.meta["energy"] == pytest.approx(
+            reference.meta["energy"], rel=1e-9, abs=0
+        )
+        assert pair.dU_dlambda() == pytest.approx(
+            expected.dU_dlambda(), rel=1e-9, abs=0
+        )
