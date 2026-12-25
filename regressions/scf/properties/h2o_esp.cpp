@@ -10,6 +10,12 @@
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/scf/rhf.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/observe/esp_charges.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include <type_traits>
+#endif
+
 using namespace ATV;
 
 namespace {
@@ -50,10 +56,35 @@ bool replay(const Model& model, const char* name, std::size_t count,
     const auto e = units::PhysicalUnits::from_style("electronic");
     const auto hartree = units::Unit{e.energy().dimension,
                                      units::kHartreeInEv * e.energy().scale, 0};
-    const bool external = check(
-        "fit_potential", model.fit_potential(potential, grid, frame, 0.0,
-                                             hartree / e.charge(), e.length()));
-    return check("fit", model.fit(outputs, frame)) && external;
+    const auto supplied = model.fit_potential(potential, grid, frame, 0.0,
+                                              hartree / e.charge(), e.length());
+    const bool external = check("fit_potential", supplied);
+    const auto reference = model.fit(outputs, frame);
+    bool valid = check("fit", reference) && external;
+#ifdef ATV_HAS_CUDA
+    using Device =
+        std::conditional_t<std::is_same_v<Model, cpu::MKCharges>,
+                           ATV::cuda::MKCharges, ATV::cuda::ChelpgCharges>;
+    const Device device;
+    if (device.grid(frame) != grid)
+        return false;
+    auto compare = [&](const char* path, const auto& q, const auto& cpu_q) {
+        if (!check(path, q) || q.size() != cpu_q.size())
+            return false;
+        for (std::size_t i = 0; i < q.size(); ++i)
+            if (!(std::abs(q[i] - cpu_q[i]) <= 1e-9 * std::abs(cpu_q[i])))
+                return false;
+        return true;
+    };
+    ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12, 200};
+    valid &= compare("cuda_fit_potential",
+                     device.fit_potential(potential, grid, frame, 0.,
+                                          hartree / e.charge(), e.length()),
+                     supplied);
+    valid &= compare("cuda_fit", device.fit(rhf, frame), reference);
+    valid &= rhf.converged() && std::isfinite(rhf.energy());
+#endif
+    return valid;
 }
 } // namespace
 
@@ -67,6 +98,8 @@ int main() {
     }
     frame.box = cpu::Box::cubic(20.0);
     cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12, 200};
+    // Resolve the density more tightly than the default sqrt(energy tolerance).
+    rhf.conv_tol_grad = 1e-11;
     rhf.run(frame);
     if (!rhf.converged() || !std::isfinite(rhf.energy()))
         return 1;

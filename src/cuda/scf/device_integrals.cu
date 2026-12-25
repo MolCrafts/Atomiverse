@@ -12,8 +12,11 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "internal/esp_fit.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -2603,6 +2606,71 @@ void launch_eri_lgt1(double* ERI, const double* prim_alpha,
     }
 }
 
+namespace internal {
+namespace {
+// A block owns one probe. Each lane contracts a strided sequence of
+// triangular pairs, so even large grids need no point-by-AO tensor.
+template <bool FShell>
+__global__ void probe_kernel(SCFWorkspace w, const double* density,
+                             const double* grid, double* electronic) {
+    const int n = w.n_cart;
+    const double* probe = grid + 3ull * blockIdx.x;
+    double sum = 0;
+    for (int pair = threadIdx.x; pair < n * (n + 1) / 2; pair += blockDim.x) {
+        const int i = int((sqrt(1.0 + 8.0 * pair) - 1) * 0.5);
+        const int j = pair - i * (i + 1) / 2;
+        const int a = w.d_ao_shell[i], b = w.d_ao_shell[j];
+        const double* A = w.d_shell_center + 3 * a;
+        const double* B = w.d_shell_center + 3 * b;
+        const double r2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+        int ai[3], bj[3];
+        cart_ang_device(w.d_shell_L[a], w.d_ao_cart[i], ai);
+        cart_ang_device(w.d_shell_L[b], w.d_ao_cart[j], bj);
+        const int first = w.d_prim_off ? w.d_prim_off[a] : a * w.n_prim;
+        const int second = w.d_prim_off ? w.d_prim_off[b] : b * w.n_prim;
+        const int na = w.d_nprim ? w.d_nprim[a] : w.n_prim;
+        const int nb = w.d_nprim ? w.d_nprim[b] : w.n_prim;
+        double integral = 0;
+        for (int p = first; p < first + na; ++p)
+            for (int q = second; q < second + nb; ++q) {
+                const double x = w.d_shell_alpha[p], y = w.d_shell_alpha[q];
+                const double gamma = x + y, K = exp(-x * y / gamma * r2);
+                double PA[3], PB[3], PC[3];
+                for (int d = 0; d < 3; ++d) {
+                    const double center = (x * A[d] + y * B[d]) / gamma;
+                    PA[d] = center - A[d];
+                    PB[d] = center - B[d];
+                    PC[d] = center - probe[d];
+                }
+                const double v =
+                    FShell
+                        ? nuclear_prim_l3_device(ai, bj, gamma, PA, PB, PC, K)
+                        : nuclear_prim_device(ai, bj, gamma, PA, PB, PC, K);
+                integral += w.d_shell_coeff[p] * w.d_shell_coeff[q] * v;
+            }
+        sum += (density[i + j * n] + (i == j ? 0.0 : density[j + i * n]))
+               * integral;
+    }
+    using Reduce = cub::BlockReduce<double, 128>;
+    __shared__ Reduce::TempStorage storage;
+    const double value = Reduce(storage).Sum(sum);
+    if (threadIdx.x == 0)
+        electronic[blockIdx.x] = value;
+}
+} // namespace
+
+void electronic_potential(const SCFWorkspace& ws, const double* density,
+                          const double* grid, int points, double* values,
+                          cudaStream_t stream) {
+    if (ws.max_l > 2)
+        probe_kernel<true>
+            <<<points, 128, 0, stream>>>(ws, density, grid, values);
+    else
+        probe_kernel<false>
+            <<<points, 128, 0, stream>>>(ws, density, grid, values);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+} // namespace internal
 } // namespace scf
 } // namespace cuda
 } // namespace ATV

@@ -7,6 +7,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::RHF
 
+::: ATV::cuda::MKCharges
+
+::: ATV::cuda::ChelpgCharges
+
 ::: ATV::cuda::scf::UHF
 
 ::: ATV::cuda::scf::MP2

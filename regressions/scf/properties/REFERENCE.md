@@ -192,3 +192,37 @@ and coordinate order to 1e-12 Å, then compares both `fit_potential` (explicit
 Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
 Each charge must be finite and within 1e-3 e, the absolute total within
 1e-10 e and the hydrogen difference at most 2e-3 e.
+
+### CUDA replay and density convergence
+
+With HF and CUDA enabled, compile the same client as CUDA C++20 and link
+against `atomiverse`. Run beside the two data files. The CUDA `fit` call
+takes a configured RHF method and runs it on the read-only geometry. It
+consumes the density before the workspace is released. The supplied
+potential path runs without RHF. Both paths check every charge against
+PySCF as above and against CPU to 1e-9 relative. Both RHF runs use the
+1e-12 energy threshold and 200-cycle limit. The CPU replay tightens
+`conv_tol_grad` to 1e-11 because the default √tol can leave the density
+underconverged for this comparison. CUDA RHF also requires a density
+change below 1e-12.
+
+For spherical AOs, the normalized Cartesian-to-spherical matrix C from
+RHF setup gives tr(P Cᵀ I C) = tr((C P Cᵀ) I). Two GEMMs transform the
+density once. Each CUDA block owns one probe and reduces triangular AO
+pairs in a fixed order, weighting diagonal integrals by Pᵢᵢ and the rest
+by Pᵢⱼ + Pⱼᵢ. The existing nuclear attraction recurrence gives the
+positive unit-probe integral before multiplication by −Z in the RHF
+Hamiltonian. Subtracting the contraction from DZ gives the molecular
+potential. Reversing this subtraction is the sign control.
+
+SYRK and GEMV form the lower triangle and right side of the symmetric
+KKT problem. For K = U diag(d) Uᵀ, apply U diag(d⁺) Uᵀ to the right side.
+Use d⁺ = 1/d for |d| > 1e-12 max|d| and zero otherwise. SYEVD sorts
+the spectrum, so only the two endpoints are needed for this maximum.
+The singular values of symmetric K are |d|, giving the CPU minimum-norm
+cutoff while retaining the sign of the constraint mode.
+
+For G probes, A sites and N Cartesian AOs at bounded shell size and
+contraction length, the fit costs O(G N² + G A² + A³), plus O(N³) for
+a spherical transform. Additional storage is O(G A + A² + N²). Supplied
+potentials omit both AO terms.

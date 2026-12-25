@@ -22,6 +22,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include "internal/esp_fit.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -403,7 +404,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, internal::EspFit* esp) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -431,6 +432,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (correlation)
         correlation->prepare_device_(loop_->slot.cycle->workspace(), ctx, frame,
                                      accumulate);
+    if (esp)
+        esp->prepare(static_cast<cudaStream_t>(ctx.stream),
+                     &loop_->slot.cycle->workspace());
     loop_->slot.cycle->begin(ctx.stream);
 
     ctx.loop.status = &this->status_;
@@ -460,6 +464,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
+    } else if (esp) {
+        energy_ha_ =
+            esp->solve(&loop_->slot.cycle->workspace(), &frame.scalars->energy);
     } else if (retrieve) {
         pull_energy_(ctx, frame);
     }
@@ -530,10 +537,12 @@ void RHF::run(cpu::Frame& frame) {
     }
 }
 
-void RHF::run(const cpu::Frame& frame) {
+void RHF::run(const cpu::Frame& frame) { run_read_only_(frame, nullptr); }
+
+void RHF::run_read_only_(const cpu::Frame& frame, internal::EspFit* esp) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto native = ATV::units::convert(frame, "electronic");
-        run(std::as_const(native));
+        run_read_only_(native, esp);
         return;
     }
     energy_available_ = false;
@@ -544,7 +553,8 @@ void RHF::run(const cpu::Frame& frame) {
     try {
         this->setup_pass(scratch);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*nuclear_forces=*/false, /*host_current=*/true);
+                    max_iter, /*nuclear_forces=*/false, /*host_current=*/true,
+                    nullptr, false, esp);
         release_backend_();
     } catch (...) {
         energy_available_ = false;
