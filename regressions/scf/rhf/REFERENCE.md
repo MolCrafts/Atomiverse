@@ -1138,6 +1138,14 @@ scratch per axis. CUDA checks the three axes concurrently on the device
 before publishing the forces. The FP64 comparison uses
 |F_cuda − F_cpu| ≤ 1e-9 |F_cpu|, including when F_cpu is exactly zero.
 
+For the same 14 records, CUDA RHF differed from PySCF 2.15.1 by at most
+1.07e-11 Ha and 1.58e-11 Ha/Bohr. Across both run overloads and the force
+calls, the largest relative CPU–CUDA differences were 2.81e-15 for the
+42 energies and 4.85e-11 for the 84 nonzero gradient components. All 36
+zero components matched exactly. This comparison covers all-electron
+molecules through g. The dense CUDA path requires the fourth power of
+the Cartesian AO count to fit a signed 32-bit index and excludes ECPs.
+
 Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
 libcint contraction coefficients, and the first, middle and last AO tuples of
 Mole.intor_by_shell blocks in Cartesian and spherical order. Shell IDs
