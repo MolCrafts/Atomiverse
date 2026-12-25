@@ -22,7 +22,7 @@ class ClassicalPolarization : public cuda::Observer {
     void invalidate_inputs(InputChange, const BuildContext& ctx) override {
         moments_.prepare(ctx, true);
     }
-    void launch(const LaunchContext& ctx) override { moments_.reduce(ctx); }
+    void launch(const LaunchContext& ctx) override;
     void on_retrieve(const BuildContext&) override { moments_.retrieve(); }
     void destroy(const DestroyContext&) override { moments_.release(); }
 
@@ -46,6 +46,10 @@ class ClassicalPolarization : public cuda::Observer {
     }
 
   private:
-    internal::Polarization moments_;
+    struct Observe;
+    struct Sample {
+        double mu[3], p[3];
+    };
+    internal::Polarization<Sample> moments_;
 };
 } // namespace ATV::cuda::md

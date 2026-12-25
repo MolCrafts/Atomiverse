@@ -43,14 +43,18 @@ class FixDfield : public cuda::Potential {
     double last_energy() const noexcept { return moments_.host.energy; }
     /// @brief Read the last retrieved z polarization.
     /// @return Charge per area in run units.
-    double last_Pz() const noexcept { return moments_.host.p[2]; }
+    double last_Pz() const noexcept { return moments_.host.pz; }
     /// @brief Read the last retrieved Maxwell field.
     /// @return z field in run units.
     double last_Ez() const noexcept { return moments_.host.reported_ez; }
 
   private:
     mutable ATV::internal::DfieldRevision revision_;
-    internal::Polarization moments_;
+    struct Sample {
+        double pz, ez, reported_ez, energy;
+    };
+    struct Displacement;
+    internal::Polarization<Sample> moments_;
     units::Conversion field_units_;
     double four_pi_k_ = 0;
 };

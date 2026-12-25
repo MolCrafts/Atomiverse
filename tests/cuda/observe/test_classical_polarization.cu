@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/observe/classical_polarization.cuh"
 #include <gtest/gtest.h>
+#include <utility>
 
 using namespace ATV;
 
@@ -39,6 +40,18 @@ TEST(ClassicalPolarization, LaunchMatchesCpuAfterEmptyFrameGrows) {
     cpu::md::ClassicalPolarization ref;
     ref.launch({ctx, host, 0, 0});
     EXPECT_EQ(observer.dipole(), ref.dipole());
+    EXPECT_EQ(observer.P(), ref.P());
+    auto copy = observer;
+    EXPECT_EQ(copy.P(), ref.P());
+    copy.build({runtime, empty});
+    copy.launch({runtime, empty, 0, 0});
+    auto moved = std::move(copy);
+    copy.destroy({runtime, empty});
+    moved.on_retrieve({runtime, empty});
+    for (double v : moved.P())
+        EXPECT_EQ(v, 0);
+    moved.destroy({runtime, empty});
+    observer.on_retrieve({runtime, device});
     EXPECT_EQ(observer.P(), ref.P());
     observer.destroy({runtime, device});
     ATV::cuda::destroy(device);

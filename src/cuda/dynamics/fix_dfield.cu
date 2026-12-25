@@ -6,17 +6,35 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 
 namespace ATV::cuda::md {
+struct FixDfield::Displacement {
+    double x, y, z, scale, four_pi_k;
+    bool feedback;
+    acc_t* energy;
+
+    __device__ void operator()(Sample& result, const internal::Moment& mu,
+                               double volume) const {
+        result.pz = volume > 0 ? mu[2] / volume : 0;
+        const double ez = feedback ? z - four_pi_k * result.pz : z;
+        result.ez = ez;
+        result.reported_ez = ez / scale;
+        const double axial =
+            feedback ? volume * ez * ez / (2 * four_pi_k) : -z * mu[2];
+        result.energy = axial - x * mu[0] - y * mu[1];
+        if (energy)
+            atomicAdd(energy, result.energy);
+    }
+};
+
 namespace {
 __global__ void apply_field(Frame::Atoms atoms, int n, ForceFault* fault,
-                            double dx, double dy,
-                            const internal::PolarizationResult* result) {
+                            double dx, double dy, const double* ez) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     const double q = atoms.charge[i];
     add_force_owned(atoms.fx, i, q * dx, fault);
     add_force_owned(atoms.fy, i, q * dy, fault);
-    add_force_owned(atoms.fz, i, q * result->ez, fault);
+    add_force_owned(atoms.fz, i, q * *ez, fault);
 }
 } // namespace
 
@@ -31,16 +49,23 @@ void FixDfield::build(const BuildContext& ctx) {
 }
 
 void FixDfield::launch(const LaunchContext& ctx) {
-    const internal::Displacement field{field_units_(Dx), field_units_(Dy),
-                                       field_units_(Dz), field_units_.scale(),
-                                       four_pi_k_,       polarization_feedback};
-    moments_.reduce(ctx, &field);
+    if (polarization_feedback)
+        moments_.require_positive_volume(ctx.runtime.host_box);
+    const Displacement field{field_units_(Dx),
+                             field_units_(Dy),
+                             field_units_(Dz),
+                             field_units_.scale(),
+                             four_pi_k_,
+                             polarization_feedback,
+                             ctx.energy_requested ? &ctx.frame.scalars->energy
+                                                  : nullptr};
+    moments_.reduce(ctx, field);
     if (ctx.forces_requested) {
         const int n = ctx.frame.n_local();
         apply_field<<<grid_size(n), kDefaultBlock, 0,
                       static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
             ctx.frame.atoms, n, ctx.frame.force_fault, field.x, field.y,
-            moments_.device);
+            &moments_.device->ez);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 }
