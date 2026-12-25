@@ -10,13 +10,14 @@ Tutorial: [MD](../tutorial/ch10-classical-md.md) · [ensembles](../tutorial/ch11
 
 | Mode | Force math / mesh / FFT | Coordinates | Integration, v, m | Energy, virial | Forces |
 | ---- | ----------------------- | ----------- | ----------------- | -------------- | ------ |
-| `double` (default) | FP64 | FP64 | FP64 | FP64 | 64-bit coarse + 64-bit residual (24 extra fractional bits, ◐ device verification pending) |
+| `double` (default) | FP64 | FP64 | FP64 | FP64 | 64-bit coarse + 64-bit residual (24 extra fractional bits, verified on RTX 5090 with the cosine and GAFF cases in `regressions/forcefield/small-force-resolution`) |
 | `mixed` | FP32 | FP32 + FP32 correction | FP64 | FP64 | 64-bit fixed point |
 | `single` | FP32 | FP32 | FP32 | FP64 | 64-bit fixed point |
 
 `ATV_CUDA_PREC_MODE` selects the mode; `mixed` follows OpenMM's mixed
 precision. A force outside the fixed-point range (|F| ≥ 2.2·10⁶ eV/Å, or
-NaN) stops integration and is reported with atom tag and step.
+NaN) stops integration. The error identifies the atom tag and includes
+the step when an integrator encounters the fault.
 
 The full single-GPU CUDA unit gate passes in `double`, `mixed` and
 `single` on NVIDIA GH200 and A100; tests that need multiple GPUs or a peer
@@ -28,7 +29,7 @@ failures in both reduced modes. Verification of the fixes on HIP remains open.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Velocity Verlet | ✓ | ✓ | |
-| rRESPA (LAMMPS `run_style respa`) | ◐ | ◐ | `MD::set_respa(ATV::md::Respa({n1, ...}).set_level(term, level))` (Python `MD.set_respa(loop, levels)`), same schedule, event order and placement rule on both backends (`core/respa.h`): LAMMPS `Respa` levels and defaults, per-level forces, energy and virial. Single rank / single GPU (CUDA: the level walk is captured into the step graphs; fixed-point level sums are exact). `VelocityVerlet` (`fix nve`) and `NoseHooverNH` (`fix npt`/`nph`) step on every level, `FixEfield` acts on the outermost level, end-of-step thermostats (`FixCSVR`) act once per step on the summed forces; any other integrate- or force-phase fix is refused at the first run. Matches LAMMPS `run_style respa 2 4 dihedral 2` NVE, NPH and NPH + `fix efield` in real units ([units parity](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/lammps-units/lammps_units.cpp)) |
+| rRESPA (LAMMPS `run_style respa`) | ◐ | ◐ | `MD::set_respa(ATV::md::Respa({n1, ...}).set_level(term, level))` (Python `MD.set_respa(loop, levels)`), same schedule, event order and placement rule on both backends (`core/respa.h`): LAMMPS `Respa` levels and defaults, per-level forces, energy and virial. Single rank / single GPU (CUDA: the level walk is captured into the step graphs; checked fixed-point sums reject overflow at setup and during stepping, including the two-level bond and angle cases in `regressions/forcefield/small-force-resolution`). `VelocityVerlet` (`fix nve`) and `NoseHooverNH` (`fix npt`/`nph`) step on every level, `FixEfield` acts on the outermost level, end-of-step thermostats (`FixCSVR`) act once per step on the summed forces; any other integrate- or force-phase fix is refused at the first run. Matches LAMMPS `run_style respa 2 4 dihedral 2` NVE, NPH and NPH + `fix efield` in real units ([units parity](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/lammps-units/lammps_units.cpp)) |
 | Langevin (Schneider–Stoll) | ✓ | ✓ | Not BAOAB/GJF |
 | Brownian dynamics | ✓ | ◐ | CUDA: device kernel; CPU-only build throws `brownian_integrate`. Einstein ⟨r²⟩=6Dt pin stays the CPU regression |
 | Nosé–Hoover (single chain) | ✓ | ✓ | Standalone NVT |

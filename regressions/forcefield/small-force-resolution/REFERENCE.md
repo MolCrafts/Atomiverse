@@ -61,3 +61,64 @@ original |f S| < 2⁶³ limit applies to conversion and the normalized sum.
 Both limb additions check for wrap. The cost is two integer atomic adds
 per shared component, with a residual read near the range limit, and 48
 bytes of force storage per atom. No extra interaction traversal is needed.
+
+### Publication and level addition
+
+Each shared FP64 deposit adds its residual, issues a device memory fence
+and then atomically adds its coarse word. Near either limit, a second
+fence orders the residual read after the coarse add. The coarse additions
+are read-modify-write operations on the same address. The last one
+therefore acquires the earlier publications before checking the normalized
+sum, even when all the coarse increments are zero. Farther than 2³⁹
+coarse ticks from either limit, even the largest signed residual cannot
+carry the sum out of range. A thread with exclusive ownership checks both
+words directly. The one-word representation also rejects exactly −2⁶³.
+
+### Two-level rRESPA
+
+Run `python -B tools/lammps_oracle/pin_respa_force_sum.py` with one rank
+of LAMMPS 20250722. The six output lines from
+`tools/lammps_oracle/inputs/small_force_resolution/in.respa` are in
+[respa-force-sum-20250722.jsonl](respa-force-sum-20250722.jsonl).
+Compile [respa_replay.cpp](respa_replay.cpp) like the Evaluate client
+with MD enabled. From this directory feed the public MD client as follows.
+
+```sh
+python -c '
+import json, sys
+for line in sys.stdin:
+    row = json.loads(line)
+    print(*(row[k] for k in "id k x r0 vx steps".split()))
+' < respa-force-sum-20250722.jsonl | ./respa_replay
+```
+
+In LAMMPS `respa.cpp`, `Respa::setup` and `Respa::run` use
+`sum_flevel_f` to add the stored Cartesian forces from each level.
+During stepping, `recurse` restores, clears, recomputes and saves each
+level. The device sum assigns one thread per Cartesian component, reading
+each level once and checking each integer addition before storing the
+total. This takes O(atoms × levels) work and constant local storage.
+
+The inner harmonic bond (`MOLECULE/bond_harmonic.cpp`,
+`BondHarmonic::compute`) contributes 2K(r − r₀) along the positive x
+axis at the center. The outer cosine angle contributes K in that direction
+for the unit perpendicular arm. Reflecting the bond reverses both x forces.
+With r = 1 Å and r₀ = 0.5 Å, the two terms have equal numerical values in
+metal units. The deck uses K in eV/Å² for the bond and eV for the angle.
+The mass of 10³⁰ amu keeps acceleration-induced displacements below
+coordinate precision. In the moving cases 50 Å/ps advances the endpoint
+by 0.05 Å per outer step of 0.001 ps.
+
+| Line | Case | Center Fx (eV/Å, rounded) | Expected fixed-point result |
+| --- | --- | ---: | --- |
+| 1 | control | 2000000 | finite |
+| 2 | positive | 3000000 | setup overflow |
+| 3 | negative | −3000000 | setup overflow |
+| 4 | cancel (r₀ = 1.5 Å) | 0 | exact cancellation |
+| 5 | before (2 steps) | 2200000 | finite |
+| 6 | cross (3 steps) | 2300000 | step overflow |
+
+Use the tolerances above on every finite result. LAMMPS and the CPU
+client return finite totals for all six cases. Each individual level
+fits. For lines 2, 3 and 6 require a force **sum** error on Frame tag 1
+(LAMMPS ID 2). A conversion error or a wrapped value fails the check.
