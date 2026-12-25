@@ -37,7 +37,8 @@ struct TableView {
 
     __device__ bool enabled(int t) const { return active[t]; }
     __device__ void evaluate(int t, const dihedral_geom::Geometry& g, double& e,
-                             double& first, double& second) const {
+                             double& first) const {
+        double second;
         torsion_sum(offset[t], offset[t + 1], K, n, cos_delta, sin_delta,
                     g.cos_phi, g.sin_phi, e, first, second);
     }
@@ -72,8 +73,8 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
         if (dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3],
                                 y[i3], z[i3], x[i4], y[i4], z[i4], min_image,
                                 g)) {
-            double e, dE_dphi, d2E_dphi2;
-            table.evaluate(t, g, e, dE_dphi, d2E_dphi2);
+            double e, dE_dphi;
+            table.evaluate(t, g, e, dE_dphi);
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
             dihedral_geom::forces_from_dE_dphi(g, dE_dphi, f1x, f1y, f1z, f2x,
                                                f2y, f2z, f3x, f3y, f3z, f4x,
@@ -126,20 +127,18 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
 }
 
 template <class T>
-T* upload(const std::vector<T>& host) {
+using DevicePtr = std::unique_ptr<T, decltype(&cudaFree)>;
+
+template <class T>
+DevicePtr<T> upload(const std::vector<T>& host) {
     T* device = nullptr;
     const std::size_t bytes = std::max<std::size_t>(1, host.size()) * sizeof(T);
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, bytes));
-    if (!host.empty()) {
-        const auto status =
-            cudaMemcpy(device, host.data(), host.size() * sizeof(T),
-                       cudaMemcpyHostToDevice);
-        if (status != cudaSuccess) {
-            cudaFree(device);
-            ATV_CUDA_CHECK(status);
-        }
-    }
-    return device;
+    DevicePtr<T> owner(device, cudaFree);
+    if (!host.empty())
+        ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
+                                  cudaMemcpyHostToDevice));
+    return owner;
 }
 
 template <class Law>
@@ -172,31 +171,22 @@ void launch_torsion(const LaunchContext& ctx, bool improper, Law table) {
 } // namespace
 
 struct PeriodicTorsionSet::State {
-    int* offset = nullptr;
-    double* K = nullptr;
-    int* n = nullptr;
-    double* cos_delta = nullptr;
-    double* sin_delta = nullptr;
-    char* active = nullptr;
-    void release() {
-        cudaFree(offset);
-        cudaFree(K);
-        cudaFree(n);
-        cudaFree(cos_delta);
-        cudaFree(sin_delta);
-        cudaFree(active);
-        offset = n = nullptr;
-        active = nullptr;
-        K = cos_delta = sin_delta = nullptr;
-    }
-    ~State() { release(); }
+    DevicePtr<int> offset;
+    DevicePtr<double> K;
+    DevicePtr<int> n;
+    DevicePtr<double> cos_delta, sin_delta;
+    DevicePtr<char> active;
+
+    explicit State(const TorsionTable& table)
+        : offset(upload(table.offset)), K(upload(table.K)), n(upload(table.n)),
+          cos_delta(upload(table.cos_delta)),
+          sin_delta(upload(table.sin_delta)), active(upload(table.active)) {}
 };
 
 PeriodicTorsionSet::PeriodicTorsionSet(
     std::vector<std::vector<TorsionTerm>> terms, Topology topology,
     const char* style)
-    : table_(terms, style), topology_(topology), style_(style),
-      state_(std::make_unique<State>()) {}
+    : table_(terms, style), topology_(topology), style_(style) {}
 
 PeriodicTorsionSet::~PeriodicTorsionSet() = default;
 PeriodicTorsionSet::PeriodicTorsionSet(PeriodicTorsionSet&&) noexcept = default;
@@ -209,24 +199,19 @@ void PeriodicTorsionSet::build(const BuildContext& ctx) {
     internal::require_topology_types(
         style_, improper ? f.impropers.type : f.dihedrals.type,
         improper ? f.n_impropers() : f.n_dihedrals(), table_.n_types());
-    state_->release();
-    state_->offset = upload(table_.offset);
-    state_->K = upload(table_.K);
-    state_->n = upload(table_.n);
-    state_->cos_delta = upload(table_.cos_delta);
-    state_->sin_delta = upload(table_.sin_delta);
-    state_->active = upload(table_.active);
+    state_ = std::make_unique<State>(table_);
 }
 
 void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
-    if (!state_->offset)
+    if (!state_)
         throw std::logic_error(std::string(style_) + ": launch before build");
-    const TableView table{state_->offset,    state_->K,         state_->n,
-                          state_->cos_delta, state_->sin_delta, state_->active};
+    const TableView table{state_->offset.get(),    state_->K.get(),
+                          state_->n.get(),         state_->cos_delta.get(),
+                          state_->sin_delta.get(), state_->active.get()};
     launch_torsion(ctx, topology_ == Topology::Improper, table);
 }
 
-void PeriodicTorsionSet::destroy() { state_->release(); }
+void PeriodicTorsionSet::destroy() { state_.reset(); }
 
 DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n,
                                std::vector<double> delta)
@@ -243,24 +228,16 @@ ImproperCvff::ImproperCvff(std::vector<double> K, std::vector<int> d,
            "ImproperCvff") {}
 
 struct ImproperHarmonic::State {
-    std::vector<double> K, chi0;
-    double* device_K = nullptr;
-    double* device_chi0 = nullptr;
+    DevicePtr<double> K, chi0;
 
-    void release() {
-        cudaFree(device_K);
-        cudaFree(device_chi0);
-        device_K = device_chi0 = nullptr;
-    }
-    ~State() { release(); }
+    State(const std::vector<double>& k, const std::vector<double>& angles)
+        : K(upload(k)), chi0(upload(angles)) {}
 };
 
 ImproperHarmonic::ImproperHarmonic(std::vector<double> K,
                                    std::vector<double> chi0)
-    : state_(std::make_unique<State>()) {
-    ATV::internal::validate_improper_harmonic(K, chi0);
-    state_->K = std::move(K);
-    state_->chi0 = std::move(chi0);
+    : K_(std::move(K)), chi0_(std::move(chi0)) {
+    ATV::internal::validate_improper_harmonic(K_, chi0_);
 }
 ImproperHarmonic::~ImproperHarmonic() = default;
 ImproperHarmonic::ImproperHarmonic(ImproperHarmonic&&) noexcept = default;
@@ -270,21 +247,19 @@ ImproperHarmonic::operator=(ImproperHarmonic&&) noexcept = default;
 void ImproperHarmonic::build(const BuildContext& ctx) {
     internal::require_topology_types(
         "ImproperHarmonic", ctx.frame.impropers.type, ctx.frame.n_impropers(),
-        static_cast<int>(state_->K.size()));
-    state_->release();
-    state_->device_K = upload(state_->K);
-    state_->device_chi0 = upload(state_->chi0);
+        static_cast<int>(K_.size()));
+    state_ = std::make_unique<State>(K_, chi0_);
 }
 
 void ImproperHarmonic::launch(const LaunchContext& ctx) {
-    if (!state_->device_chi0)
+    if (!state_)
         throw std::logic_error("ImproperHarmonic: launch before build");
     launch_torsion(ctx, true,
-                   ATV::internal::HarmonicImproperView{state_->device_K,
-                                                       state_->device_chi0});
+                   ATV::internal::HarmonicImproperView{state_->K.get(),
+                                                       state_->chi0.get()});
 }
 
-void ImproperHarmonic::destroy(const DestroyContext&) { state_->release(); }
+void ImproperHarmonic::destroy(const DestroyContext&) { state_.reset(); }
 
 } // namespace cuda
 } // namespace ATV

@@ -109,8 +109,8 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             if (!ok)
                 continue;
 
-            double energy, dE_dchi, d2E_dchi2;
-            table.evaluate(type, g, energy, dE_dchi, d2E_dchi2);
+            double energy, dE_dchi;
+            table.evaluate(type, g, energy, dE_dchi);
             energy_total += energy;
 
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;

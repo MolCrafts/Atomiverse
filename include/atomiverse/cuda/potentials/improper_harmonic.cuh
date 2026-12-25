@@ -36,9 +36,6 @@ class ImproperHarmonic final : public Potential {
     std::optional<ATV::md::RespaTerm> respa_term() const override {
         return ATV::md::RespaTerm::improper;
     }
-    /// @brief Report stage roles.
-    /// @return No extra roles.
-    Role role() const override { return 0; }
     /// @brief Report CUDA graph support.
     /// @return True for the allocation-free launch.
     bool graph_capturable() const override { return true; }
@@ -54,6 +51,7 @@ class ImproperHarmonic final : public Potential {
     void destroy(const DestroyContext& ctx) override;
 
   private:
+    std::vector<double> K_, chi0_;
     struct State;
     std::unique_ptr<State> state_;
 };

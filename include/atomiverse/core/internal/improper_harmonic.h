@@ -34,12 +34,10 @@ struct HarmonicImproperView {
 
     // Use the principal signed angle. The displacement itself is not wrapped.
     ATV_GEOM_HD void evaluate(int t, const dihedral_geom::Geometry& g,
-                              double& energy, double& first,
-                              double& second) const {
+                              double& energy, double& first) const {
         const double dchi = atan2(g.sin_phi, g.cos_phi) - chi0[t];
         energy = K[t] * dchi * dchi;
         first = 2.0 * K[t] * dchi;
-        second = 2.0 * K[t];
     }
 };
 
