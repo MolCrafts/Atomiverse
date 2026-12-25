@@ -24,3 +24,7 @@ TEST(FIRE, LaunchReportsNoEnergyDifferenceOnFirstMeasurement) {
     cpu::minimizer::FIRE fire;
     opt_test::expect_first_measurement_has_no_energy_difference(fire);
 }
+
+TEST(FIRE, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
+    opt_test::expect_projected_step<cpu::minimizer::FIRE>();
+}

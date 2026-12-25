@@ -16,6 +16,7 @@ flag. Legend: [Roadmap index](index.md).
 | FIRE | ✓ | ○ | |
 | Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |
 | Cartesian coordinates | ✓ | ✓ | |
+| Fixed Cartesian atoms | ✓ | ○ | `atoms.fixed` on a single rank with fixed-cell CG, L-BFGS and FIRE. See `regressions/minimizer/fixed-atom/` for analytic and OpenMM Reference checks. |
 | Internal / redundant internals | ○ | ○ | |
 | Variable-cell (iso / aniso) | ✓ | ○ | + joint atom+cell; cell geometry must be supported by the evaluator |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |

@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
@@ -47,6 +48,7 @@ CG& CG::line_search(LineSearchMode mode, double c1, double c2, double max_step,
 }
 
 void CG::build(const cpu::BuildContext& ctx) {
+    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
     // Capacity-sized buffers (atoms.size() ≥ n_local under multi-rank) —
     // all per-step work happens here, no allocation in launch().
     const int dim = ctx.frame.nlocal() * 3;
@@ -54,6 +56,7 @@ void CG::build(const cpu::BuildContext& ctx) {
     g_prev_.assign(dim, 0.0);
     d_prev_.assign(dim, 0.0);
     x_ws_.assign(dim, 0.0);
+    reactions_.resize(mobile_ ? dim : 0);
     g_ws_.assign(dim, 0.0);
     d_ws_.assign(dim, 0.0);
     has_prev_ = false;
@@ -66,6 +69,7 @@ void CG::build(const cpu::BuildContext& ctx) {
 void CG::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
+    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const int dim = n * 3;
 
     // Hoisted once for all three phases below (convergence_check, line_search,
@@ -110,17 +114,18 @@ void CG::launch(const cpu::LaunchContext& ctx) {
     // ── Convergence check ──────────────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         double sum_f2 = 0, max_f2 = 0;
-        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2);
+        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
         const bool disp_valid = step_ > 0 && x_prev_valid_;
         double local_max_disp = 0, sum_d2 = 0;
         if (disp_valid)
             displacement_norms_local(sp_x, sp_y, sp_z, x_prev_.data(), n,
-                                     sum_d2, local_max_disp);
+                                     sum_d2, local_max_disp, fixed);
 
         // Batched collectives, entered unconditionally by every rank.
-        double sums[3] = {sum_f2, sum_d2, static_cast<double>(n)};
+        double sums[3] = {sum_f2, sum_d2,
+                          static_cast<double>(mobile_.value_or(n))};
         global_sum(ctx, sums, 3);
         double maxs[2] = {local_max_force, local_max_disp};
         global_max(ctx, maxs, 2);
@@ -180,6 +185,8 @@ void CG::launch(const cpu::LaunchContext& ctx) {
             || !ctx.runtime.opt.reeval_forces) {
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i])
+                    continue;
                 sp_x[i] = x_prev_[i * 3 + 0] + alpha0_ * d_prev_[i * 3 + 0];
                 sp_y[i] = x_prev_[i * 3 + 1] + alpha0_ * d_prev_[i * 3 + 1];
                 sp_z[i] = x_prev_[i * 3 + 2] + alpha0_ * d_prev_[i * 3 + 2];
@@ -196,6 +203,8 @@ void CG::launch(const cpu::LaunchContext& ctx) {
             last_valid = false;
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i])
+                    continue;
                 sp_x[i] = x_prev_[i * 3 + 0] + alpha * d_prev_[i * 3 + 0];
                 sp_y[i] = x_prev_[i * 3 + 1] + alpha * d_prev_[i * 3 + 1];
                 sp_z[i] = x_prev_[i * 3 + 2] + alpha * d_prev_[i * 3 + 2];
@@ -234,8 +243,16 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         };
         // Trials never own the accepted geometry.
         auto restore_origin = [&] {
+            if (fixed)
+                f.meta.get(kStress) = origin_stress_;
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i]) {
+                    sp_fx[i] = reactions_[3 * i];
+                    sp_fy[i] = reactions_[3 * i + 1];
+                    sp_fz[i] = reactions_[3 * i + 2];
+                    continue;
+                }
                 sp_x[i] = x_prev_[i * 3 + 0];
                 sp_y[i] = x_prev_[i * 3 + 1];
                 sp_z[i] = x_prev_[i * 3 + 2];
@@ -310,6 +327,8 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         }
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
         for (int i = 0; i < n; ++i) {
+            if (fixed && fixed[i])
+                continue;
             sp_x[i] = x_prev_[i * 3 + 0] + alpha * d_prev_[i * 3 + 0];
             sp_y[i] = x_prev_[i * 3 + 1] + alpha * d_prev_[i * 3 + 1];
             sp_z[i] = x_prev_[i * 3 + 2] + alpha * d_prev_[i * 3 + 2];
@@ -325,6 +344,13 @@ void CG::launch(const cpu::LaunchContext& ctx) {
         x[i * 3 + 0] = sp_x[i];
         x[i * 3 + 1] = sp_y[i];
         x[i * 3 + 2] = sp_z[i];
+        if (fixed && fixed[i]) {
+            reactions_[3 * i] = sp_fx[i];
+            reactions_[3 * i + 1] = sp_fy[i];
+            reactions_[3 * i + 2] = sp_fz[i];
+            g[3 * i] = g[3 * i + 1] = g[3 * i + 2] = 0;
+            continue;
+        }
         g[i * 3 + 0] = -sp_fx[i];
         g[i * 3 + 1] = -sp_fy[i];
         g[i * 3 + 2] = -sp_fz[i];
@@ -367,6 +393,8 @@ void CG::launch(const cpu::LaunchContext& ctx) {
 
     // Global max|d| for the displacement cap.
     ls_dir_max_ = global_max(ctx, max_abs_local(d.data(), dim));
+    if (fixed)
+        origin_stress_ = f.meta.get(kStress);
     ls_gd0_ = gd0;
     ls_phi0_ = f.meta.get(kEnergy);
 

@@ -22,6 +22,7 @@
 #pragma once
 
 #include <cmath>
+#include <limits>
 
 namespace ATV {
 namespace cpu {
@@ -45,7 +46,7 @@ struct LsSample {
 struct LineSearchResult {
     double alpha = 0; ///< Accepted (or best) step length.
     bool ok = false;  ///< True when the target condition was satisfied.
-    /// Selected positive alpha was actually evaluated and passed Armijo.
+    /// Selected positive alpha was evaluated and passed the Armijo inequality.
     /// Strong-Wolfe may return this safe fallback without satisfying curvature.
     bool sufficient_decrease = false;
     int n_value_evals = 0; ///< phi evaluations (energy).
@@ -101,6 +102,18 @@ LineSearchResult armijo_backtrack(Phi&& phi, double phi0, double dphi0,
 
 namespace detail {
 
+// A nonzero baseline (e.g. strained fixed anchors) can hide the entire
+// predicted decrease in energy roundoff. Only in that regime bracket by
+// slope and still require strong curvature. Never relax a resolved rise.
+inline bool unresolved_decrease(double origin, double predicted,
+                                const LsSample& trial) {
+    const double noise =
+        4 * std::numeric_limits<double>::epsilon() * std::abs(origin);
+    return std::isfinite(noise) && std::isfinite(trial.dphi)
+           && std::abs(predicted) <= noise
+           && std::abs(trial.f - origin) <= noise;
+}
+
 /// @brief N&W Algorithm 3.6 — zoom between a bracket [lo, hi] that is known
 /// to contain a point satisfying the strong-Wolfe conditions. `f_lo` is
 /// phi(alpha_lo); `alpha_lo` is the best sufficient-decrease point so far.
@@ -115,15 +128,16 @@ LineSearchResult zoom(Phi&& phi, double phi0, double dphi0, double c1,
         const LsSample s = phi(alpha_j, true);
         ++r.n_value_evals;
         ++r.n_grad_evals;
-        if (!std::isfinite(s.f) || s.f > phi0 + c1 * alpha_j * dphi0
-            || s.f >= f_lo) {
+        if (!unresolved_decrease(phi0, alpha_j * dphi0, s)
+            && (!std::isfinite(s.f) || s.f > phi0 + c1 * alpha_j * dphi0
+                || s.f >= f_lo)) {
             alpha_hi =
                 alpha_j; // 3.6a violated or no improvement → shrink right
         } else {
             if (std::abs(s.dphi) <= -c2 * dphi0) { // strong-Wolfe curvature met
                 r.alpha = alpha_j;
                 r.ok = true;
-                r.sufficient_decrease = true;
+                r.sufficient_decrease = s.f <= phi0 + c1 * alpha_j * dphi0;
                 return r;
             }
             if (s.dphi * (alpha_hi - alpha_lo) >= 0)
@@ -161,6 +175,10 @@ LineSearchResult zoom(Phi&& phi, double phi0, double dphi0, double c1,
 /// @param c1,c2      Wolfe constants, 0 < c1 < c2 < 1.
 /// @param max_evals  Cap on total energy/gradient trials.
 /// @param alpha_max  Upper bound on the step length during bracketing.
+/// @note If both the predicted decrease and measured change are within
+/// four machine epsilons of the origin energy scale, the slope brackets
+/// the minimum. Strong curvature still applies. The sufficient_decrease
+/// flag records the strict Armijo comparison independently.
 /// @return Accepted alpha with `ok=true`, or best-so-far with `ok=false`.
 template <class Phi>
 LineSearchResult strong_wolfe(Phi&& phi, double phi0, double dphi0,
@@ -183,8 +201,9 @@ LineSearchResult strong_wolfe(Phi&& phi, double phi0, double dphi0,
 
         // 3.7a fails, or phi did not decrease vs the previous bracket end →
         // the minimizer is between alpha_prev and alpha.
-        if (!std::isfinite(s.f) || s.f > phi0 + c1 * alpha * dphi0
-            || (!first && s.f >= f_prev)) {
+        if (!detail::unresolved_decrease(phi0, alpha * dphi0, s)
+            && (!std::isfinite(s.f) || s.f > phi0 + c1 * alpha * dphi0
+                || (!first && s.f >= f_prev))) {
             return detail::zoom(phi, phi0, dphi0, c1, c2, alpha_prev, f_prev,
                                 alpha, max_evals - r.n_value_evals, r);
         }
@@ -192,7 +211,7 @@ LineSearchResult strong_wolfe(Phi&& phi, double phi0, double dphi0,
         if (std::abs(s.dphi) <= -c2 * dphi0) {
             r.alpha = alpha;
             r.ok = true;
-            r.sufficient_decrease = true;
+            r.sufficient_decrease = s.f <= phi0 + c1 * alpha * dphi0;
             return r;
         }
         // Slope turned non-negative → minimizer is between alpha and alpha_prev.

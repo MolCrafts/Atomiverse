@@ -23,6 +23,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::minimizer::kAtomFixed
+
 ::: ATV::cpu::minimizer::LBFGS
 
 ::: ATV::cpu::minimizer::CG

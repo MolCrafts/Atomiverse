@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
@@ -58,6 +59,7 @@ LBFGS& LBFGS::line_search(LineSearchMode mode, double c1, double c2,
 }
 
 void LBFGS::build(const cpu::BuildContext& ctx) {
+    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
     // Size every buffer to the frame's allocated capacity: under multi-rank
     // `atoms.size()` is the backing-store capacity (≥ n_local + n_ghost), so
     // the owned-row count can never outgrow it. All per-step work happens in
@@ -79,6 +81,7 @@ void LBFGS::build(const cpu::BuildContext& ctx) {
 
     direction_.assign(dim, 0);
     x_ws_.assign(dim, 0);
+    reactions_.resize(mobile_ ? dim : 0);
     g_ws_.assign(dim, 0);
 
     x_prev_valid_ = false;
@@ -107,6 +110,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
     // launch because the context is a per-call reference, never a stored one.
     ls_ctx_ = &ctx;
     const int n = owned_count(ctx);
+    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const int dim = n * 3;
 
     // Hoisted once for all three phases below (convergence_check, line_search,
@@ -151,7 +155,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
     // ── Convergence check phase ──────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         double sum_f2 = 0, max_f2 = 0;
-        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2);
+        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
         const bool disp_valid = step_ > 0 && x_prev_valid_;
@@ -160,9 +164,10 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         double sum_d2 = 0;
         if (disp_valid)
             displacement_norms_local(sp_x, sp_y, sp_z, xp.data(), n, sum_d2,
-                                     local_max_disp);
+                                     local_max_disp, fixed);
 
-        double sums[3] = {sum_f2, sum_d2, static_cast<double>(n)};
+        double sums[3] = {sum_f2, sum_d2,
+                          static_cast<double>(mobile_.value_or(n))};
         global_sum(ctx, sums, 3);
         double maxs[2] = {local_max_force, local_max_disp};
         global_max(ctx, maxs, 2);
@@ -232,6 +237,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
                     std::min(alpha0_, 0.1 / ls_dir_max_); // legacy 0.1 Å cap
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i])
+                    continue;
                 sp_x[i] = xp[i * 3 + 0] + alpha * direction_[i * 3 + 0];
                 sp_y[i] = xp[i * 3 + 1] + alpha * direction_[i * 3 + 1];
                 sp_z[i] = xp[i * 3 + 2] + alpha * direction_[i * 3 + 2];
@@ -255,6 +262,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
             last_valid = false;
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i])
+                    continue;
                 sp_x[i] = xp[i * 3 + 0] + alpha * direction_[i * 3 + 0];
                 sp_y[i] = xp[i * 3 + 1] + alpha * direction_[i * 3 + 1];
                 sp_z[i] = xp[i * 3 + 2] + alpha * direction_[i * 3 + 2];
@@ -297,8 +306,16 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         // Trials never own the accepted geometry: put back the origin,
         // its forces and its energy.
         auto restore_origin = [&] {
+            if (fixed)
+                f.meta.get(kStress) = origin_stress_;
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i]) {
+                    sp_fx[i] = reactions_[3 * i];
+                    sp_fy[i] = reactions_[3 * i + 1];
+                    sp_fz[i] = reactions_[3 * i + 2];
+                    continue;
+                }
                 sp_x[i] = xp[i * 3 + 0];
                 sp_y[i] = xp[i * 3 + 1];
                 sp_z[i] = xp[i * 3 + 2];
@@ -381,6 +398,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         } else {
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i])
+                    continue;
                 sp_x[i] = xp[i * 3 + 0] + alpha * direction_[i * 3 + 0];
                 sp_y[i] = xp[i * 3 + 1] + alpha * direction_[i * 3 + 1];
                 sp_z[i] = xp[i * 3 + 2] + alpha * direction_[i * 3 + 2];
@@ -403,6 +422,13 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         x[i * 3 + 0] = sp_x[i];
         x[i * 3 + 1] = sp_y[i];
         x[i * 3 + 2] = sp_z[i];
+        if (fixed && fixed[i]) {
+            reactions_[3 * i] = sp_fx[i];
+            reactions_[3 * i + 1] = sp_fy[i];
+            reactions_[3 * i + 2] = sp_fz[i];
+            g[3 * i] = g[3 * i + 1] = g[3 * i + 2] = 0;
+            continue;
+        }
         g[i * 3 + 0] = -sp_fx[i];
         g[i * 3 + 1] = -sp_fy[i];
         g[i * 3 + 2] = -sp_fz[i];
@@ -443,6 +469,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         dir_max = max_abs_local(direction_.data(), dim);
     }
     ls_dir_max_ = global_max(ctx, dir_max);
+    if (fixed)
+        origin_stress_ = f.meta.get(kStress);
     ls_gd0_ = gd0;
     ls_phi0_ =
         f.meta.get(kEnergy); // energy at x_prev_ (pre-step, this geometry)

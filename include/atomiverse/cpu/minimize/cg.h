@@ -33,9 +33,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/optimization_record.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
@@ -91,6 +93,10 @@ class CG : public cpu::Optimizer {
     }
 
   private:
+    std::optional<int> mobile_;
+    // Unprojected fixed forces for trial rollback.
+    std::vector<double> reactions_;
+    MetaF64x6 origin_stress_{};
     double alpha0_;
 
     /// @brief `d = -g` over `[0, dim)`; returns the local partial `gᵀg`.
