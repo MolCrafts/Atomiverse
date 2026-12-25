@@ -1,5 +1,5 @@
 /// @file cuda/minimize/cg.cu
-/// @brief Polak-Ribière+ CG kernels: device-resident β + fused step.
+/// @brief CG kernels: device-resident β + fused step.
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -15,39 +15,54 @@ namespace minimizer {
 
 namespace {
 
-/// @brief Polak-Ribière dot products: pr[0] += g·(g−g_prev),
-///        pr[1] += g_prev·g_prev, with g = −F decoded from fixed point.
-///        Both reduce in acc_t.
-__global__ void pr_dots(const fixed_t* __restrict__ fx,
-                        const fixed_t* __restrict__ fy,
-                        const fixed_t* __restrict__ fz,
-                        const mixed_t* __restrict__ g_prev,
-                        acc_t* __restrict__ pr, int n) {
+// Divide by the original scale for FR. Multiplying by its rounded reciprocal
+// can shift an exactly representable force by an ulp before a large step.
+template <bool FR, class Word>
+__device__ mixed_t cg_force(Word value) {
+    if constexpr (FR && std::is_same_v<Word, ForceWords>)
+        return force_codec::ticks(value) / kForceFixedScale;
+    else
+        return decode_force<mixed_t>(value);
+}
+
+/// @brief PR+ reduces g·(g−g_prev) and ‖g_prev‖². FR reduces ‖g‖²,
+/// ‖g_prev‖² and g·d_prev in the same pass for its descent check.
+template <bool FR>
+__global__ void
+cg_dots(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
+        const fixed_t* __restrict__ fz, const mixed_t* __restrict__ g_prev,
+        const mixed_t* __restrict__ d_prev, acc_t* __restrict__ pr, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    acc_t num = acc_t(0), den = acc_t(0);
+    constexpr int count = FR ? 3 : 2;
+    ::cuda::std::array<acc_t, count> vals{};
     if (i < n) {
-        const mixed_t g[3] = {-decode_force<mixed_t>(fx[i]),
-                              -decode_force<mixed_t>(fy[i]),
-                              -decode_force<mixed_t>(fz[i])};
+        const mixed_t g[3] = {-cg_force<FR>(fx[i]), -cg_force<FR>(fy[i]),
+                              -cg_force<FR>(fz[i])};
 #pragma unroll
         for (int c = 0; c < 3; ++c) {
             const acc_t gc = acc_t(g[c]);
             const acc_t gp = acc_t(g_prev[c * n + i]);
-            num += gc * (gc - gp);
-            den += gp * gp;
+            if constexpr (FR) {
+                vals[0] += gc * gc;
+                vals[2] += gc * acc_t(d_prev[c * n + i]);
+            } else {
+                vals[0] += gc * (gc - gp);
+            }
+            vals[1] += gp * gp;
         }
     }
 
-    ::cuda::std::array<acc_t, 2> vals = {num, den};
-
     using Reduce =
-        cub::BlockReduce<::cuda::std::array<acc_t, 2>, kDefaultBlock>;
+        cub::BlockReduce<::cuda::std::array<acc_t, count>, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
-    const auto out = Reduce(reduction).Reduce(vals, SumComponents<acc_t, 2>{});
+    const auto out =
+        Reduce(reduction).Reduce(vals, SumComponents<acc_t, count>{});
     if (threadIdx.x == 0) {
         atomicAdd(&pr[0], out[0]);
         atomicAdd(&pr[1], out[1]);
+        if constexpr (FR)
+            atomicAdd(&pr[3], out[2]);
     }
 }
 
@@ -58,6 +73,12 @@ __global__ void pr_beta(acc_t* __restrict__ pr) {
     pr[2] = (den > acc_t(0)) ? fmax(acc_t(0), num / den) : acc_t(0);
 }
 
+/// @brief Test g·d = −‖g‖² + β g·d_prev before committing the direction.
+__global__ void fr_beta(acc_t* pr) {
+    const acc_t beta = pr[1] > 0 ? pr[0] / pr[1] : acc_t(0);
+    pr[2] = beta * pr[3] - pr[0] < 0 ? beta : acc_t(0);
+}
+
 /// @brief Fused CG step: d = −g + β·d_prev, save prev state, move, wrap.
 ///
 /// Saves the PRE-step positions (reconstructed primary + correction, mixed_t)
@@ -66,6 +87,7 @@ __global__ void pr_beta(acc_t* __restrict__ pr) {
 /// wrap matches the MD integrators (whole lattice vectors, FP64 Box) and
 /// counts the crossing into the image flags. CG has no rollback: the step is
 /// always accepted. A faulted force is never consumed.
+template <bool FR>
 __global__ void
 cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
@@ -84,9 +106,8 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         return;
 
     const mixed_t beta = mixed_t(pr[2]);
-    const mixed_t g[3] = {-decode_force<mixed_t>(fx[i]),
-                          -decode_force<mixed_t>(fy[i]),
-                          -decode_force<mixed_t>(fz[i])};
+    const mixed_t g[3] = {-cg_force<FR>(fx[i]), -cg_force<FR>(fy[i]),
+                          -cg_force<FR>(fz[i])};
     mixed_t pos[3] = {load_position(x, xc, i), load_position(y, yc, i),
                       load_position(z, zc, i)};
 #pragma unroll
@@ -112,13 +133,16 @@ void CG::build(const BuildContext& ctx) {
     ATV::cuda::device_malloc(&d_xprev_, bytes3n);
     ATV::cuda::device_malloc(&d_gprev_, bytes3n);
     ATV::cuda::device_malloc(&d_dprev_, bytes3n);
-    ATV::cuda::device_malloc(&d_pr_, 3 * sizeof(acc_t));
+    const size_t bytes =
+        (formula_ == ATV::minimizer::CGFormula::FletcherReeves ? 4 : 3)
+        * sizeof(acc_t);
+    ATV::cuda::device_malloc(&d_pr_, bytes);
     // Zeroed g_prev/d_prev reproduce the CPU step-0 path: den = 0 → β = 0
     // → d = −g (steepest descent on the first moving step).
     cudaMemset(d_xprev_, 0, bytes3n);
     cudaMemset(d_gprev_, 0, bytes3n);
     cudaMemset(d_dprev_, 0, bytes3n);
-    cudaMemset(d_pr_, 0, 3 * sizeof(acc_t));
+    cudaMemset(d_pr_, 0, bytes);
 
     step_ = 0;
     trace_.clear();
@@ -132,7 +156,7 @@ void CG::launch(const LaunchContext& ctx) {
         return;
     }
 
-    // ── Search direction (Polak-Ribière+, GPU-pure) ──────────────────
+    // ── Search direction (GPU-pure) ──────────────────
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = n_;
@@ -140,15 +164,25 @@ void CG::launch(const LaunchContext& ctx) {
     int grid = cuda::grid_size(n);
     constexpr int shmem = 0;
 
-    cudaMemsetAsync(d_pr_, 0, 2 * sizeof(acc_t), stream);
-    pr_dots<<<grid, block, shmem, stream>>>(frame.atoms.fx, frame.atoms.fy,
-                                            frame.atoms.fz, d_gprev_, d_pr_, n);
-    pr_beta<<<1, 1, 0, stream>>>(d_pr_);
     const auto& a = frame.atoms;
-    cg_step<<<grid, block, 0, stream>>>(
-        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_xprev_,
-        d_gprev_, d_dprev_, d_pr_, static_cast<mixed_t>(alpha0_), a.image,
-        frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box, n);
+    auto update = [&]<bool FR>() {
+        cudaMemsetAsync(d_pr_, 0, (FR ? 4 : 2) * sizeof(acc_t), stream);
+        cg_dots<FR><<<grid, block, shmem, stream>>>(a.fx, a.fy, a.fz, d_gprev_,
+                                                    d_dprev_, d_pr_, n);
+        if constexpr (FR)
+            fr_beta<<<1, 1, 0, stream>>>(d_pr_);
+        else
+            pr_beta<<<1, 1, 0, stream>>>(d_pr_);
+        cg_step<FR><<<grid, block, 0, stream>>>(
+            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz,
+            d_xprev_, d_gprev_, d_dprev_, d_pr_, static_cast<mixed_t>(alpha0_),
+            a.image, frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
+            n);
+    };
+    if (formula_ == ATV::minimizer::CGFormula::FletcherReeves)
+        update.operator()<true>();
+    else
+        update.operator()<false>();
 
     ++step_;
 }

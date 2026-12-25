@@ -34,6 +34,13 @@ Both formulas restart along the force if the direction fails to descend.
 
 ::: ATV::cpu::minimizer::CG
 
+`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
+uses a fixed step and restarts along the force on a non-descent direction.
+Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
+`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+
+::: ATV::cuda::minimizer::CG
+
 ## Multiple timesteps
 
 ::: ATV::md::Respa

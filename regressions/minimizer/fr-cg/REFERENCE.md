@@ -48,9 +48,26 @@ and symbolic derivatives. Its `execute` calls
 OpenMM evaluates prescribed positions. Its own minimizer uses L-BFGS.
 One nm equals 10 Å and one eV per particle equals 96.48533212331002 kJ/mol.
 
-Link [cpu.cpp](cpu.cpp) as a standalone C++20 executable against
-`atomiverse`. Each budget starts from a fresh frame in metal units,
+Link [cpu.cpp](cpu.cpp) and [cuda.cu](cuda.cu) as separate C++20 and
+CUDA C++20 executables against `atomiverse`. Both use [replay.h](replay.h)
+to drive the public `Minimize::run` with the same fixed steps. Each budget starts from a fresh frame in metal units,
 including budget zero for the initial evaluation. Compare the printed case,
 iteration count, x/y/z (Å), energy (eV) and three force components (eV/Å)
 in order with the JSON lines. Require exact coordinates, exact zeros and
 FP64 relative error at most 1e-9 for every nonzero energy and force component.
+
+## CUDA direction and restart
+
+Each thread decodes one atom's three forces and reads its planar history.
+A CUB block reduction sums \((g^Tg, g_{prev}^Tg_{prev}, g^Td_{prev})\).
+Each block adds three scalars atomically. A single device thread uses
+\(g^Td=-g^Tg+\beta g^Td_{prev}\) to reject non-descent before the position
+update. This is the CPU descent test by distributivity. It avoids a second
+pass over the direction and uses one additional scalar beyond PR+.
+The reduction and position update each take linear work in the atom count.
+
+In FP64 the FR kernels divide the combined force ticks by the encoding
+scale. Multiplication by the rounded reciprocal decodes a unit force as
+0.99999999999999989, enough to change the first restart coordinate by one
+ulp. The replay requires exact coordinates. Retrieved forces still use the
+standard Frame conversion and the relative bound above.
