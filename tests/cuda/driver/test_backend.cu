@@ -49,13 +49,13 @@ namespace {
 /// @brief Fixed-point word of a 1 eV/Angstrom force (`precision.cuh`).
 /// @return Encoded word; AddOne adds it once per launch.
 cuda::fixed_t unit_force_word() {
-    cuda::fixed_t word = 0;
+    cuda::fixed_t word{};
     cuda::encode_force(1.0, word);
     return word;
 }
 
-/// @brief Host image of one AddOne launch [eV/Angstrom]: forces are 64-bit
-/// fixed point, so 1.0 decodes to the representable value it truncates to.
+/// @brief Host image of one AddOne launch [eV/Angstrom] computed
+/// with the same codec as the device.
 /// @return Decoded unit force.
 double unit_force() { return cuda::decode_force<double>(unit_force_word()); }
 
