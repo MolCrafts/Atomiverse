@@ -133,6 +133,13 @@ class GpwForceWorkspace {
                const std::vector<AoForceEntry>& ao_entries,
                const std::vector<gaussian_core::Pair>& core_pairs,
                cudaStream_t stream);
+    /// Upload only the compact basis for energy and stress requests.
+    void build_grid(const cpu::gpw::CompactBasisGrid& cbg, int nb,
+                    cudaStream_t stream);
+    /// Contract the symmetric AO density into the resident grid.
+    void collocate(const double* d_P);
+    /// Project the grid potential into a symmetric column-major AO matrix.
+    void integrate(const double* d_veff, double* d_V) const;
     void evaluate(const double* d_P, const double* d_W, const double* d_veff,
                   const double* d_v_es, bool local_pp_on_grid);
     const double* d_forces() const;

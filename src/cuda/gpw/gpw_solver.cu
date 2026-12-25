@@ -9,9 +9,8 @@
 ///     multi-k payload diag / cold-start; Gamma single-grid sparse AO force
 ///     coefficient setup once per geometry; host force assembly for UKS,
 ///     multigrid and multi-k, and fixed-P stress assembly
-///   * device — product collocate + KS + product integrate (mid-SCF):
-///     single-grid RKS device product KS (`KsChainDevice` + PBC min-image
-///     collocate/integrate — cuda-gpw-product-collocate-pbc) + device
+///   * device — single-grid Γ RKS compact basis collocation and projection
+///     around KsChainDevice::run_from_rho, followed by device
 ///     H=H0+V / DIIS; multigrid RKS mid-SCF defaults to **device monom**
 ///     pack→`KsMultiGridChainDevice`→scatter with collint group max\|w\| +
 ///     group Ltot window (cuda-gpw-multigrid-device-ks; host collint opt-in
@@ -1823,6 +1822,9 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                 "resident GPW force handoff requires Gamma RKS single grid");
         force_workspace =
             prepare_force_workspace_(geometry, core_overlap, stream);
+    } else if (!uks && !use_mg) {
+        force_workspace = std::make_unique<internal::GpwForceWorkspace>();
+        force_workspace->build_grid(geometry.cbg, nb, stream);
     }
 
     const auto& pset = geometry.products;
@@ -1894,7 +1896,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     } else {
         ks_sg = std::make_unique<KsChainDevice>(to_coll(grid, eps_win_fine),
                                                 stream);
-        dev.ensure_prods(nprod_geom, uks);
+        if (uks)
+            dev.ensure_prods(nprod_geom, uks);
     }
     ProductWeightPackDevice wpack;
     wpack.build(stream, nb, product_tables.prims.as<DevicePrimRef>(),
@@ -2191,7 +2194,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         ao_scf.upload_C(C0.data());
     }
 
-    /// Device-P mid-SCF KS: pack → KS chain → scatter V → H=H0+V on device.
+    /// Device-P mid-SCF KS: collocate → KS chain → project V → H=H0+V.
     /// Mid-path does **not** D2H V_AO (cuda-only iron law). Boundary-only
     /// downloads when `store_grids` (final payload / max_iter==0).
     auto build_energy_device = [&](const double* d_P_use,
@@ -2199,36 +2202,12 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         KsChainEnergies e{};
 
         if (!use_mg) {
-            // Single-grid device product KS (cuda-gpw-product-collocate-pbc):
-            // pack P→weights → sphere-window PBC collocate → Poisson/XC →
-            // integrate → scatter V_AO. No mid-SCF P/ρ/V_AO DH (iron law).
-            // Immutable compact-basis geometry is retained for resident forces / payload.
-            wpack.pack_weights(d_P_use, d_geom0, dev.d_prods, nprod_geom,
-                               eps_drop);
-            if (ntask > 0)
-                wpack.apply_group_max_mag(dev.d_prods, d_task_beg, d_task_end,
-                                          ntask);
-            e = ks_sg->run(dev.d_prods, nprod_geom, dev.d_n_ion, d_vloc_arg,
-                           dev.d_acc, kxc);
-            if (std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
-                // Diagnostic: ∫ρ after device product collocate (PBC check).
-                DeviceBuf chg;
-                check_cuda(ATV::cuda::device_malloc(&chg.p, sizeof(double)),
-                           "malloc chg");
-                collocate_integrate_rho(ks_sg->d_rho(), npts, w_grid,
-                                        chg.as<double>(), stream);
-                double q_el = 0.0;
-                check_cuda(cudaMemcpyAsync(&q_el, chg.as<double>(),
-                                           sizeof(double),
-                                           cudaMemcpyDeviceToHost, stream),
-                           "D2H charge diag");
-                check_cuda(cudaStreamSynchronize(stream), "sync chg");
-                std::fprintf(stderr,
-                             "[cuda gpw sg] nprod=%d  Q_el=%.6f  "
-                             "eH=%.6f eXC=%.6f\n",
-                             nprod_geom, q_el, e.e_hartree, e.e_xc);
-            }
-            wpack.scatter_acc(d_geom0, dev.d_acc, nprod_geom, w_grid);
+            // Use the same screened compact basis for rho, its adjoint
+            // potential projection and the single-grid Γ force terms.
+            force_workspace->collocate(d_P_use);
+            e = ks_sg->run_from_rho(force_workspace->d_rho(), dev.d_n_ion,
+                                    d_vloc_arg, nullptr, 0, nullptr, kxc);
+            force_workspace->integrate(ks_sg->d_veff(), wpack.d_V());
             if (store_grids) {
                 std::vector<double> veff(static_cast<std::size_t>(npts));
                 std::vector<double> v_es(static_cast<std::size_t>(npts));

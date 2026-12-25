@@ -291,6 +291,31 @@ __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
     }
     rho[cbg.gidx[a]] = total;
 }
+// Scatter one screened outer product per active grid point. Accumulate
+// one triangle so both projections see exactly the same symmetric matrix.
+__global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
+                                         double weight, const double* veff,
+                                         double* V) {
+    const int a = blockIdx.x * blockDim.x + threadIdx.x;
+    if (a >= cbg.n_active)
+        return;
+    const double vw = weight * veff[cbg.gidx[a]];
+    const auto end = cbg.off[a + 1];
+    for (auto i = cbg.off[a]; i < end; ++i) {
+        const double vi = vw * cbg.fv[i];
+        for (auto j = i; j < end; ++j) {
+            const int u = cbg.fu[i], v = cbg.fu[j];
+            atomicAdd(V + min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
+        }
+    }
+}
+
+__global__ void complete_symmetric_kernel(int nb, double* V) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < nb * nb && i % nb > i / nb)
+        V[i] = V[(i % nb) * nb + i / nb];
+}
+
 // Independent immutable entries stream through contiguous memory. Each thread
 // contracts one entry with device P/W; atom-lane sums use native FP64 atomics.
 // Grid stride covers long sparse lists with fixed launch dimensions and tails.
@@ -340,6 +365,7 @@ struct GpwForceWorkspace::Impl {
     std::size_t core_count = 0;
     double* force = nullptr;
     double* rho = nullptr;
+    double weight = 0;
     std::array<void*, 20> allocations{};
     std::size_t count = 0, fixed_bytes = 0, work_bytes = 0;
     ~Impl() {
@@ -372,6 +398,23 @@ struct GpwForceWorkspace::Impl {
                                         cudaMemcpyHostToDevice, stream),
                         "upload cold force table");
         return pointer;
+    }
+    void upload_basis(const cpu::gpw::CompactBasisGrid& input,
+                      DeviceCbgView& output) {
+        output.npts = input.npts;
+        output.n_active = static_cast<int>(input.gidx.size());
+        output.gidx = upload(input.gidx);
+        output.off = upload(input.off);
+        output.fu = upload(input.fu);
+        output.fv = upload(input.fv);
+    }
+    void prepare_density(const cpu::gpw::CompactBasisGrid& input,
+                         int basis_size, cudaStream_t execution_stream) {
+        stream = execution_stream;
+        nb = basis_size;
+        weight = input.weight;
+        upload_basis(input, cbg);
+        rho = allocate<double>(input.npts, true);
     }
 };
 GpwForceWorkspace::GpwForceWorkspace() = default;
@@ -418,21 +461,10 @@ void GpwForceWorkspace::build(
         g2a[static_cast<std::size_t>(cbg.gidx[a])] = static_cast<int>(a);
     }
     auto candidate = std::make_unique<Impl>();
-    candidate->stream = stream;
+    candidate->prepare_density(cbg, static_cast<int>(owner.size()), stream);
     candidate->grid = grid;
-    candidate->nb = static_cast<int>(owner.size());
     candidate->na = static_cast<int>(atoms.size());
-    auto upload_grid = [&](const cpu::gpw::CompactBasisGrid& input,
-                           DeviceCbgView& output) {
-        output.npts = npts;
-        output.n_active = static_cast<int>(input.gidx.size());
-        output.gidx = candidate->upload(input.gidx);
-        output.off = candidate->upload(input.off);
-        output.fu = candidate->upload(input.fu);
-        output.fv = candidate->upload(input.fv);
-    };
-    upload_grid(cbg, candidate->cbg);
-    upload_grid(cbgd, candidate->cbgd);
+    candidate->upload_basis(cbgd, candidate->cbgd);
     candidate->cbg.g2a = candidate->upload(g2a);
     candidate->owner = candidate->upload(owner);
     candidate->atoms = candidate->upload(atoms);
@@ -441,15 +473,58 @@ void GpwForceWorkspace::build(
     candidate->core_pairs = candidate->upload(core_pairs);
     candidate->core_count = core_pairs.size();
     candidate->force = candidate->allocate<double>(3 * atoms.size(), true);
-    candidate->rho =
-        candidate->allocate<double>(static_cast<std::size_t>(npts), true);
     force_check(cudaStreamSynchronize(stream), "cold force-table upload fence");
     impl_ = std::move(candidate);
 }
+void GpwForceWorkspace::build_grid(const cpu::gpw::CompactBasisGrid& cbg,
+                                   int nb, cudaStream_t stream) {
+    if (nb < 1 || nb > 46340 || cbg.npts <= 0 || cbg.gidx.size() > INT_MAX)
+        throw std::invalid_argument("Invalid compact GPW grid dimensions");
+    auto candidate = std::make_unique<Impl>();
+    candidate->prepare_density(cbg, nb, stream);
+    impl_ = std::move(candidate);
+}
+
+void GpwForceWorkspace::collocate(const double* P) {
+    if (!impl_ || !P)
+        throw std::invalid_argument(
+            "GPW collocation needs a basis and density");
+    auto& state = *impl_;
+    force_check(cudaMemsetAsync(state.rho, 0, state.cbg.npts * sizeof(double),
+                                state.stream),
+                "initialize compact density");
+    if (state.cbg.n_active) {
+        compact_density_kernel<<<(state.cbg.n_active + 255) / 256, 256, 0,
+                                 state.stream>>>(state.cbg, state.nb, P,
+                                                 state.rho);
+        force_check(cudaGetLastError(), "resident compact density contraction");
+    }
+}
+
+void GpwForceWorkspace::integrate(const double* veff, double* V) const {
+    if (!impl_ || !veff || !V)
+        throw std::invalid_argument(
+            "GPW integration needs a basis, potential and matrix");
+    const auto& state = *impl_;
+    const int nn = state.nb * state.nb;
+    force_check(cudaMemsetAsync(V, 0, nn * sizeof(double), state.stream),
+                "zero compact potential");
+    if (!state.cbg.n_active)
+        return;
+    compact_potential_kernel<<<(state.cbg.n_active + kBlock - 1) / kBlock,
+                               kBlock, 0, state.stream>>>(
+        state.cbg, state.nb, state.weight, veff, V);
+    force_check(cudaGetLastError(), "compact potential projection");
+    complete_symmetric_kernel<<<(nn + kBlock - 1) / kBlock, kBlock, 0,
+                                state.stream>>>(state.nb, V);
+    force_check(cudaGetLastError(), "complete compact potential");
+}
+
 void GpwForceWorkspace::evaluate(const double* P, const double* W,
                                  const double* veff, const double* v_es,
                                  bool local_pp_on_grid) {
-    if (!impl_ || !P || !veff || !v_es || (impl_->ao_count && !W))
+    if (!impl_ || !impl_->force || !P || !veff || !v_es
+        || (impl_->ao_count && !W))
         throw std::invalid_argument(
             "GPW force body needs complete resident physical state");
     auto& state = *impl_;
@@ -470,17 +545,7 @@ void GpwForceWorkspace::evaluate(const double* P, const double* W,
                                       state.grid.periodic, state.force,
                                       state.stream);
     if (local_pp_on_grid) {
-        force_check(cudaMemsetAsync(state.rho, 0,
-                                    state.cbg.npts * sizeof(double),
-                                    state.stream),
-                    "initialize compact density");
-        if (state.cbg.n_active) {
-            compact_density_kernel<<<(state.cbg.n_active + 255) / 256, 256, 0,
-                                     state.stream>>>(state.cbg, state.nb, P,
-                                                     state.rho);
-            force_check(cudaGetLastError(),
-                        "resident compact density contraction");
-        }
+        collocate(P);
         accumulate_local_pp_hf_forces_device(state.grid, state.atoms, state.na,
                                              state.rho, state.grid.periodic,
                                              state.force, state.stream);
