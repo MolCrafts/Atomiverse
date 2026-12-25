@@ -3,12 +3,12 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/lsda_grid.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
+#include <array>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <climits>
-#include <map>
 
 namespace ATV::cuda::scf::internal {
 namespace {
@@ -20,15 +20,10 @@ constexpr int B = XCGridBasis::kBlockSize;
 struct Parent {
     int atom, point;
 };
-struct Pair {
-    int a, b;
-    double inverse, adjustment;
-};
-
 __global__ void partition(GridPoint* raw, const GridPoint* templates,
-                          const Parent* parent, const Pair* pairs, int np,
-                          const double* xyz, int na, int count, double* dist,
-                          double* product, int* keep) {
+                          const Parent* parent, const BeckeGrid::Pair* pairs,
+                          int np, const double* xyz, int na, int count,
+                          double* dist, double* product, int* keep) {
     int i = blockIdx.x * B + threadIdx.x;
     if (i >= count)
         return;
@@ -45,7 +40,7 @@ __global__ void partition(GridPoint* raw, const GridPoint* templates,
         product[j * count + i] = 1.;
     }
     for (int k = 0; k < np; ++k) {
-        auto pair = pairs[k];
+        const auto& pair = pairs[k];
         int u = pair.a * count + i, v = pair.b * count + i;
         double m = (dist[u] - dist[v]) * pair.inverse;
         m += pair.adjustment * (1 - m * m);
@@ -159,36 +154,30 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
                      const SCFWorkspace& ws, cudaStream_t stream) {
     n_ = ws.n;
     BeckeGrid grid(atoms, ws.natm, GridLevel::MatchPySCF);
-    std::vector<Pair> pairs;
-    for (auto& p : grid.pairs())
-        pairs.push_back({p.a, p.b, p.inverse, p.adjustment});
-    std::map<int, std::pair<int, int>> ranges;
+    const auto atomic = grid.atomic_templates();
+    std::array<int, atomic.size()> offsets{};
     std::vector<GridPoint> templates;
+    for (size_t z = 0; z < atomic.size(); ++z) {
+        offsets[z] = templates.size();
+        templates.insert(templates.end(), atomic[z].begin(), atomic[z].end());
+    }
     std::vector<Parent> parents;
     for (int a = 0; a < ws.natm; ++a) {
         int z = atoms[a].Z;
-        if (!ranges.count(z)) {
-            cpu::scf::native::Atom origin{z, {}};
-            auto t = BeckeGrid(&origin, 1, GridLevel::MatchPySCF).raw_points();
-            ranges[z] = {templates.size(), t.size()};
-            templates.insert(templates.end(), t.begin(), t.end());
-        }
-        auto [start, size] = ranges.at(z);
-        for (int j = 0; j < size; ++j)
-            parents.push_back({a, start + j});
+        for (int j = 0; j < static_cast<int>(atomic[z].size()); ++j)
+            parents.push_back({a, offsets[z] + j});
     }
     if (parents.empty() || parents.size() + B > INT_MAX / n_)
         throw std::overflow_error("RKS grid index range");
     int count = parents.size();
-    thrust::device_vector<Pair> dp(pairs);
-    thrust::device_vector<GridPoint> dt(templates), points(count);
+    thrust::device_vector<BeckeGrid::Pair> dp(grid.pairs());
+    thrust::device_vector<GridPoint> dt(templates), raw(count), points(count);
     thrust::device_vector<Parent> da(parents);
     thrust::device_vector<double> dist(count * ws.natm), prod(dist.size());
-    raw_.resize(count);
     thrust::device_vector<int> flags(count + 1), prefix(count + 1);
     partition<<<(count + B - 1) / B, B, 0, stream>>>(
-        raw_.data().get(), dt.data().get(), da.data().get(), dp.data().get(),
-        pairs.size(), ws.d_atom_pos, ws.natm, count, dist.data().get(),
+        raw.data().get(), dt.data().get(), da.data().get(), dp.data().get(),
+        dp.size(), ws.d_atom_pos, ws.natm, count, dist.data().get(),
         prod.data().get(), flags.data().get());
     auto scan = [&](int length) {
         size_t bytes = 0;
@@ -202,7 +191,7 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
     };
     scan(count);
     filter_points<<<(count + B - 1) / B, B, 0, stream>>>(
-        raw_.data().get(), prefix.data().get(), count, points.data().get());
+        raw.data().get(), prefix.data().get(), count, points.data().get());
     int kept;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&kept, prefix.data().get() + count,
                                    sizeof(int), cudaMemcpyDeviceToHost,

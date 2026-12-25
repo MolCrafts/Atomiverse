@@ -16,7 +16,6 @@ class LsdaGrid {
 
   private:
     int n_ = 0, blocks_ = 0;
-    thrust::device_vector<cpu::scf::GridPoint> raw_;
     thrust::device_vector<int> index_, inverse_;
     thrust::device_vector<double> weight_, phi_, product_, matrices_, rho_,
         eps_, v_;
