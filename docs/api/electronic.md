@@ -79,6 +79,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::semiempirical::DFTB2
 
+::: ATV::cuda::semiempirical::GFN0
+
 ::: ATV::cpu::semiempirical::GFN1
 
 ::: ATV::electronic::XcFunctional
