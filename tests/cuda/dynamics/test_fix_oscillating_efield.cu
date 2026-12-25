@@ -4,12 +4,50 @@
 #include <gtest/gtest.h>
 #include <limits>
 
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/fix_oscillating_efield.cuh"
 #include "cuda/dynamics/noise_helpers.h"
 
 using namespace ATV;
 using ATV::cuda::md::FixOscillatingEfield;
 using atv_test::dynamics::StreamDeviceInput;
+
+TEST(FixOscillatingEfield, LaunchMatchesCpuAcrossPartialFinalBlock) {
+    constexpr int n = ATV::cuda::kDefaultBlock + 3;
+    cpu::Frame host(n);
+    host.box = cpu::Box::cubic(10.);
+    host.meta.get(kEnergy) = 0.;
+    for (int i = 0; i < n; ++i) {
+        host.span(kAtom_tag)[i] = i + 1;
+        host.span(kAtom_mass)[i] = 1.;
+        host.span(kAtom_charge)[i] = i % 2 ? -.5 : 1.;
+        host.span(kAtom_x)[i] = i % 10;
+        host.span(kAtom_y)[i] = 2.;
+        host.span(kAtom_z)[i] = .25;
+        host.span(kAtom_image)(i, 2) = i % 3 - 1;
+    }
+    StreamDeviceInput input(host);
+    ATV::cuda::geom_t cell[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    input.context.host_box.assign_cell(cell);
+    cpu::Context context;
+    cpu::md::FixOscillatingEfield reference(2., -1., 3., 8., 1., .21);
+    FixOscillatingEfield field(2., -1., 3., 8., 1., .21);
+    const auto stage = slot_of(md::Phase::post_force);
+    field.launch({input.context, input.frame, stage, 2});
+    reference.launch({context, host, stage, 2});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    cpu::Frame result(n);
+    ATV::cuda::to_cpu(input.frame, result);
+    EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy),
+                1e-9 * std::abs(host.meta.get(kEnergy)));
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(result.span(key)[i], host.span(key)[i],
+                        1e-9 * std::abs(host.span(key)[i]))
+                << i;
+}
 
 TEST(FixOscillatingEfield, LaunchSelectsSetupOrDeviceStepAndHonoursRequests) {
     cpu::Frame host(1);
