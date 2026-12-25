@@ -8,8 +8,13 @@ from _domains import needs, skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 from atomiverse import Evaluate
+from atomiverse._binding import _cpp
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials import angle, bond, dihedral, pair
+
+needs_neighbor = pytest.mark.skipif(
+    not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
+)
 
 
 def _frame(topology=None, *, typed=True, charges=None):
@@ -42,7 +47,11 @@ def _frame(topology=None, *, typed=True, charges=None):
         ("angles", angle.Harmonic([0, 2], [1, 1.5])),
         ("angles", angle.Cosine([0, 2])),
         ("dihedrals", dihedral.MultiHarmonic([[0] * 5, [1, -2, 3, 0.2, -0.1]])),
-        (None, pair.Born([0], [0], [10], [0.3], [0.5], [0.2], [0.1], 3)),
+        pytest.param(
+            None,
+            pair.Born([0], [0], [10], [0.3], [0.5], [0.2], [0.1], 3),
+            marks=needs_neighbor,
+        ),
     ],
 )
 def test_set_evaluator_uses_frame_types(topology, term):
@@ -64,6 +73,7 @@ def test_set_evaluator_rejects_mismatched_born_columns():
         Evaluate().set_evaluator(pair.Born([0], [0], [], [1], [1], [1], [1], 3))
 
 
+@needs_neighbor
 def test_run_requires_born_types():
     driver = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
     driver.set_evaluator(pair.Born([0], [0], [10], [0.3], [0.5], [0.2], [0.1], 3))
@@ -98,12 +108,14 @@ def real():
     return pair.LJCutCoulLong([pair.LJTypeCoeff(0, 0, 0.1, 1)], 0.35, 3)
 
 
+@needs_neighbor
 def test_build_requires_reciprocal_partner(real):
     driver = Evaluate().set_neighbor(NeighborList(3, 0.5)).set_evaluator(real)
     with pytest.raises(RuntimeError, match="reciprocal-space partner"):
         driver.build()
 
 
+@needs_neighbor
 @needs("ATV_BUILD_KSPACE")
 @pytest.mark.parametrize("mode", ["pme", "spacing", "mesh"])
 def test_set_evaluator_snapshots_special_weights(mode, real):
@@ -128,6 +140,7 @@ def test_set_evaluator_snapshots_special_weights(mode, real):
     assert not np.allclose(a["atoms"]["fx"], b["atoms"]["fx"])
 
 
+@needs_neighbor
 @needs("ATV_BUILD_KSPACE")
 def test_build_rejects_invalid_splits(real):
     from atomiverse.longrange import KSpacePME, KSpacePPPM
