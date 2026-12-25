@@ -7,7 +7,7 @@ from math import isfinite
 from molpy import Frame
 
 from .driver import Evaluate
-from .units import from_style
+from .units import _reference, from_style
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,8 +71,9 @@ def bidirectional_work(
     """Stream A→B then B→A work for fixed-topology (snapshot ID, Frame) pairs.
 
     Supply equilibrium snapshots at one temperature in the evaluators' unit
-    style. IDs must be unique per source. Frame metadata step and trajectory_id
-    are copied before evaluation. Both potentials see independent copies.
+    style and with the same LJ reference, if any. IDs must be unique per source.
+    Frame metadata step and trajectory_id are copied before evaluation.
+    Both potentials see independent copies.
     """
     if (
         not all(isinstance(s, str) and s.strip() for s in (endpoint_a, endpoint_b))
@@ -86,6 +87,7 @@ def bidirectional_work(
     if not isfinite(kt) or kt <= 0:
         raise ValueError("temperature must give a finite positive thermal energy")
 
+    reference = None
     topology = None
     for source, direction, samples in (
         (endpoint_a, "forward", samples_a),
@@ -100,9 +102,13 @@ def bidirectional_work(
             seen.add(key)
             if frame.meta.get("units_style", style) != style:
                 raise ValueError("snapshot unit style must match the endpoints")
+            current_reference = _reference(frame) if style == "lj" else None
             current = _topology(frame)
             if topology is None:
                 topology = current
+                reference = current_reference
+            elif current_reference != reference:
+                raise ValueError("snapshot LJ reference changed")
             elif current != topology:
                 raise ValueError("snapshot atom identity or topology changed")
 

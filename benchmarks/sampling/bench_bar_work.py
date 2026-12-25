@@ -38,15 +38,16 @@ def measure(row, system, participant, threads):
         )
         for k in row.model["K"]
     ]
-    frame = oscillator_frame(system.positions_angstrom)
+    forward = oscillator_frame(system.positions_angstrom)
+    reverse = oscillator_frame(row.model["reverse_positions_angstrom"])
     metadata = {"binary_sha256": file_hash(require_cpp().__file__)}
 
     def run():
         records = list(
             bidirectional_work(
                 *endpoints,
-                [("left", frame)],
-                [("right", frame)],
+                [("left", forward)],
+                [("right", reverse)],
                 temperature=row.model["temperature"],
             )
         )
@@ -65,15 +66,20 @@ def closed_form(row, system, participant, threads):
     from math import dist
 
     def run():
-        r = dist(*system.positions_angstrom)
-        a, b = (k * r**2 for k in row.model["K"])
+        distances = (
+            dist(*system.positions_angstrom),
+            dist(*row.model["reverse_positions_angstrom"]),
+        )
+        ka, kb = row.model["K"]
+        a = [ka * r**2 for r in distances]
+        b = [kb * r**2 for r in distances]
         # Exact SI molar gas constant in kcal/(mol K).
         kt = 1.380649e-23 * 6.02214076e23 / 4184 * row.model["temperature"]
         return {
             "observables": {
-                "energy_a": [a, a],
-                "energy_b": [b, b],
-                "work": [(b - a) / kt, (a - b) / kt],
+                "energy_a": a,
+                "energy_b": b,
+                "work": [(b[0] - a[0]) / kt, (a[1] - b[1]) / kt],
             },
             "metadata": {"reference": "harmonic oscillator"},
         }
@@ -91,6 +97,7 @@ SPEC = Method(
             label="Harmonic dimer endpoint work",
             task="work",
             model={
+                "reverse_positions_angstrom": [[1.0, 1.0, 1.0], [3.0, 1.0, 1.0]],
                 "K": [0.5, 1.0],
                 "temperature": 300.0,
                 "comparison_class": "numerical_only",

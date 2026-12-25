@@ -12,7 +12,7 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 import atomiverse as av
 from atomiverse._binding import _cpp
 from atomiverse.sampling import bidirectional_work
-from atomiverse.units import from_style
+from atomiverse.units import ReducedReference, annotate, from_style
 
 
 @pytest.fixture
@@ -96,6 +96,17 @@ def test_bidirectional_work_invalid_input(frame):
     frame.meta["units_style"] = "metal"
     with pytest.raises(ValueError, match="snapshot unit"):
         list(bidirectional_work(a, a, samples, [], temperature=300))
+
+
+def test_bidirectional_work_rejects_changed_lj_reference(frame):
+    a = av.Evaluate(units="lj").set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+    annotate(frame, "lj", reference=ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21))
+    reverse = frame.copy()
+    reverse.meta["units_lj_energy_j"] *= 2
+    records = bidirectional_work(a, a, [(0, frame)], [(0, reverse)], temperature=1)
+    assert next(records).work == 0
+    with pytest.raises(ValueError, match="LJ reference"):
+        next(records)
 
 
 def test_bidirectional_work_rejects_nonfinite_energy(frame):
