@@ -78,6 +78,7 @@ FixWallLJ1043::FixWallLJ1043(int axis_, int side_, double wall_pos_,
 }
 
 std::uint64_t FixWallLJ1043::graph_epoch() const {
+    ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
     std::uint64_t key = 2 * axis + (side > 0);
     for (double v : {wall_pos, epsilon, sigma, cutoff})
         key = key * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(v);
@@ -92,6 +93,7 @@ void FixWallLJ1043::build(const BuildContext&) {
 }
 
 void FixWallLJ1043::launch(const LaunchContext& ctx) {
+    ATV::md::internal::validate_steele(axis, side, epsilon, sigma, cutoff);
     auto& frame = ctx.frame;
     const auto& a = frame.atoms;
     const int n = frame.n_local();

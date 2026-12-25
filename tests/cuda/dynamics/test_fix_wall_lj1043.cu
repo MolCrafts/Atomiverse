@@ -89,6 +89,19 @@ TEST_F(FixWallLJ1043, OnRetrieveLatchesFirstContactUntilReported) {
     EXPECT_LT(wall.last_energy(), 0);
 }
 
+TEST_F(FixWallLJ1043, GraphEpochRejectsEditedSideWithSameSign) {
+    wall.side = 2;
+    EXPECT_THROW(wall.graph_epoch(), std::invalid_argument);
+}
+
+TEST_F(FixWallLJ1043, LaunchRejectsEditedParametersWithoutGraphCapture) {
+    wall.axis = -1;
+    EXPECT_THROW(wall.launch({runtime, device, 0, 0}), std::invalid_argument);
+    wall.axis = 1;
+    wall.side = 2;
+    EXPECT_THROW(wall.launch({runtime, device, 0, 0}), std::invalid_argument);
+}
+
 TEST_F(FixWallLJ1043, LaunchHonorsOutputRequests) {
     ATV::cuda::LaunchContext ctx{runtime, device, 0, 0};
     ctx.forces_requested = false;

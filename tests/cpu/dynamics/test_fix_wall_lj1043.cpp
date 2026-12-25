@@ -111,6 +111,10 @@ TEST(FixWallLJ1043, LaunchRejectsAtomBehindLoWallNamingAxisAndCoord) {
     f.span(kAtom_z)[2] = 0.0;
     f.meta.get(kEnergy) = 1.0;
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
+    // Reject an edited axis before indexing the contact diagnostic.
+    wall.axis = 3;
+    EXPECT_THROW(wall.launch({ctx, f, 0, 0}), std::invalid_argument);
+    wall.axis = 2;
     try {
         wall.launch({ctx, f, 0, 0});
         FAIL() << "expected std::runtime_error for an atom behind the wall";
