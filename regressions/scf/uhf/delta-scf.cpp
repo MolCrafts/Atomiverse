@@ -51,7 +51,13 @@ int main() {
                 return 1;
 #ifdef __CUDACC__
             const auto cpu_result = result;
+            const auto original = frame;
             result = measure(device, "cuda");
+            for (int i = 0; i < (n2 ? 2 : 3); ++i)
+                if (original.span(kAtom_x)[i] != frame.span(kAtom_x)[i]
+                    || original.span(kAtom_y)[i] != frame.span(kAtom_y)[i]
+                    || original.span(kAtom_z)[i] != frame.span(kAtom_z)[i])
+                    return 7;
             if (!device.last_scf_on_device() || !result.converged
                 || !device.converged()
                 || device.iterations() != result.iterations

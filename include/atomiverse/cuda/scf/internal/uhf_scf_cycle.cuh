@@ -66,7 +66,8 @@ class UhfScfCycle {
                 int natm);
     ~UhfScfCycle();
 
-    void build(void* stream, cuda::Frame& frame);
+    void build(void* stream, cuda::Frame& frame,
+               const double* positions_bohr = nullptr);
     void begin(void* stream);
     DeltaScf* delta = nullptr;
     void promote(void* stream, int from, int to);

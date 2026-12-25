@@ -137,9 +137,10 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
 
 UhfScfCycle::~UhfScfCycle() = default;
 
-void UhfScfCycle::build(void* stream, cuda::Frame& frame) {
+void UhfScfCycle::build(void* stream, cuda::Frame& frame,
+                        const double* positions_bohr) {
     SolverContext ctx{stream, frame, 0};
-    fock_->build(ctx, workspace_, beta_);
+    fock_->build(ctx, workspace_, beta_, positions_bohr);
     diis_alpha_->build(ctx, workspace_);
     {
         BetaGuard guard(workspace_, beta_);

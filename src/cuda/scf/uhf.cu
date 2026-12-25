@@ -167,6 +167,7 @@ struct UhfLoopState {
     cpu::scf::MomStyle promotion = cpu::scf::MomStyle::Off;
     int from = 0, to = 0;
     cpu::scf::DeltaScfResult result;
+    std::vector<double> positions_bohr;
     std::unique_ptr<cpu::scf::SlaterDeterminant> determinant;
     internal::NuclearIdentity identity;
     UhfStage fock;
@@ -289,7 +290,9 @@ void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle =
         make_device_solver(host_Z_.data(), natm, n_alpha, n_beta, charge, tol,
                            max_iter, level_shift);
-    loop_->slot.cycle->build(ctx.stream, frame);
+    loop_->slot.cycle->build(
+        ctx.stream, frame,
+        loop_->positions_bohr.empty() ? nullptr : loop_->positions_bohr.data());
 }
 
 void UHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -466,13 +469,21 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
         throw std::invalid_argument("CUDA delta-SCF requires MOM or IMOM and "
                                     "an occupied to virtual alpha promotion");
     struct Reset {
-        MomStyle& style;
-        ~Reset() { style = MomStyle::Off; }
-    } reset{loop_->promotion};
+        UhfLoopState& state;
+        ~Reset() {
+            state.promotion = MomStyle::Off;
+            state.positions_bohr.clear();
+        }
+    } reset{*loop_};
     loop_->promotion = style;
     loop_->from = from;
     loop_->to = to;
-    run(frame);
+    // Electronic evaluation publishes energies only. Device retrieval can
+    // round coordinates and velocities to the classical storage precision.
+    cpu::Frame work(frame);
+    run(work);
+    frame.meta.get(kEnergy) = work.meta.get(kEnergy);
+    frame.meta.get(kEnergyElectronic) = work.meta.get(kEnergyElectronic);
     return loop_->result;
 }
 
@@ -484,6 +495,21 @@ void UHF::run(cpu::Frame& frame) {
     }
     energy_available_ = false;
     cache_host_types(frame);
+    if constexpr (kPrecisionMode == PrecisionMode::Single) {
+        // Single-mode classical coordinates have no correction column.
+        // Pack the electronic geometry before that lossy upload.
+        if (loop_->promotion != cpu::scf::MomStyle::Off) {
+            auto& positions = loop_->positions_bohr;
+            positions.resize(3 * frame.nlocal());
+            auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+                 z = frame.span(kAtom_z);
+            for (size_t i = 0; i < frame.nlocal(); ++i) {
+                positions[3 * i] = x[i] * units::kAngstromInBohr;
+                positions[3 * i + 1] = y[i] * units::kAngstromInBohr;
+                positions[3 * i + 2] = z[i] * units::kAngstromInBohr;
+            }
+        }
+    }
     try {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
