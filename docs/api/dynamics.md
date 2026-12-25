@@ -44,6 +44,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul
 
+::: ATV::cpu::PairDpd
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
@@ -153,6 +155,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ## Single-type radial pairs
 
 ::: ATV::cuda::PairWCA
+
+::: ATV::cuda::PairDpd
+
+::: ATV::cuda::PairDpd::packed_tiles
 
 ::: ATV::cuda::PairYukawa
 

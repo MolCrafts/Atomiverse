@@ -92,7 +92,7 @@ stack, which reduces the total only.
 | Born (Fumi–Tosi) | ✓ | ✓ | `PairBorn`: `set_energy_shift` (LAMMPS `pair_modify shift`, default on) and `set_tail_correction` (`pair_modify tail yes`, analytic homogeneous tail energy and pressure per ordered type pair); unit test: tail equals the numerical integral of the potential. Python `Born(..., energy_shift=True).set_tail_correction(on)`, wire flags on `PairBornParams`. Supplies its curvature (configurational temperature). CUDA: `cuda::PairBorn` (shift, tail, curvature; cluster-tile engine), energy, forces, virial and curvature against the CPU to 1e-9 on a jittered NaCl melt (`test_cuda_nacl_terms`) |
 | WCA / Yukawa | ✓ | ✓ | C++ and Python MD and Evaluate on CPU and CUDA. Radial pins for LJ cut and shifted at its minimum and shifted Yukawa, including periodic images and cutoff checks. |
 | FENE+WCA | ✓ | ✓ | In C++ and Python MD and Evaluate, compose `BondFene` with `PairWCA` on all neighbors, including bonded pairs exactly once. The radial trimer pin uses LAMMPS `bond_style fene` and `special_bonds fene`. |
-| DPD | ◐ | ○ | No external pin |
+| DPD | ✓ | ✓ | Ordinary pairs in C++ and Python MD and Evaluate on CPU and one GPU. Tag permutations preserve the scalar forces. LAMMPS 20250722 dimer pins cover energy, forces, drag, the conservative virial and the near-contact threshold in `regressions/forcefield/dpd/REFERENCE.md`. |
 | Soft-core LJ / Coulomb | ✓ | ✓ | C++ and local Python MD and Evaluate use the one-leg Beutler map with the hard cutoff shift. Python `LJSoft` and `CoulSoft` expose writable `lambda_` between runs and `dU_dlambda()` after successful retrieval. Radial Lepton pins cover energies, forces, virials and analytic `dU_dlambda()` at five λ values for powers 1 and 2. |
 | Cut Coulomb | ✓ | ✓ | `PairCoulCut` and Python `CoulCut`. The [standalone LAMMPS cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/coulomb-special/REFERENCE.md) cover the default constant and an explicit constant for dielectric 2. The [Python replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/coulomb-special/REFERENCE.md#python-replay) checks energy, forces and all six virials. |
 | Cut Coulomb special weights | ✓ | ✓ | Independent 1–2, 1–3 and 1–4 weights, including exclusions and periodic images. Both evaluator orders match the composed pin. |
@@ -127,6 +127,6 @@ stack, which reduces the total only.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| DPD | ◐ | ○ | Multi-type \(a_{ij}\). No external pin; self-pinned Groot–Warren / mixing cases removed |
+| DPD | ✓ | ✓ | Single GPU. C++ accepts a symmetric amplitude matrix indexed by force-field type. The periodic two-type dimer in `regressions/forcefield/dpd` pins the cross term. Python accepts one amplitude. |
 | MARTINI / SDK / IBI / … | ○ | ○ | |
 | ML potentials (ANI, MACE, DeepMD, …) | ○ | ○ | Entire catalogue ○ |
