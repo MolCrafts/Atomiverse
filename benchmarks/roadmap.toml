@@ -298,7 +298,7 @@ scope = "Cartesian all-electron MINAO for H through F where orbital data exist. 
 rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
-reason = "Occupied ANO-RCC data cover H through F. Full-rank STO-3G seed pins and the O2 Hcore control are archived in regressions/scf/uhf. Official initial-density rows remain pending."
+reason = "Occupied ANO-RCC data cover H through F. The paired CPU/CUDA replay in regressions/scf/uhf covers twelve STO-3G MINAO cases through O. The explicit O2 Hcore control is CPU-only. Official initial-density rows remain pending."
 
 [[capabilities]]
 id = "hf.aspc"

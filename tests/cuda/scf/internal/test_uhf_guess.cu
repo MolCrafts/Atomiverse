@@ -189,6 +189,24 @@ TEST(UhfMinaoGuess,
     }
 }
 
+TEST(UhfMinaoGuess, SeedRetainsTargetOrbitalsOnAnInteriorGhost) {
+    const auto frame =
+        geometry({5, 1, 2}, {0, 0, 0, 1.3, -0.8, 0.5, 0.4, 2.1, 1.7});
+    const cpu::scf::internal::IntegralWorkspace cpu{
+        frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {1}};
+    DeviceInput input(cpu);
+    const int z[] = {5, 0, 2};
+    cuda::scf::internal::UhfMinaoGuess guess(z, 3);
+    guess.build(input.ws, input.stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(input.ws.P, 0,
+                                   cpu.n_basis * cpu.n_basis * sizeof(double),
+                                   input.stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(input.beta, 0,
+                                   cpu.n_basis * cpu.n_basis * sizeof(double),
+                                   input.stream));
+    expect_projection(input, guess, cpu);
+}
+
 TEST(UhfMinaoGuess, SeedRejectsSingularOverlapWithoutPublishingDensity) {
     const int z = 1;
     const auto frame = geometry({z}, {0, 0, 0});

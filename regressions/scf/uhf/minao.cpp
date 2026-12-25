@@ -1,7 +1,10 @@
 /// @file regressions/scf/uhf/minao.cpp
-/// @brief Standalone CPU replay of the PySCF 2.15.1 MINAO pins in this directory.
+/// @brief Standalone CPU and optional CUDA replay of the PySCF 2.15.1 MINAO pins in this directory.
 #include "atomiverse/cpu/scf/methods.h"
 #include "cuda-uhf.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/scf/uhf.cuh"
+#endif
 
 #include <vector>
 
@@ -162,8 +165,13 @@ int main() {
             method.damping_factor = 0;
             method.diis_start_iter = 1;
             method.diis_max_vectors = 8;
+#ifdef __CUDACC__
+            if (test.guess == InitGuess::MINAO)
+                method.conv_tol_grad = 1e-13;
+#endif
+            GradientResult result;
             if (forces) {
-                const auto result = method.forces(frame);
+                result = method.forces(frame);
                 for (double force : result.forces)
                     if (!std::isfinite(force))
                         ++failures;
@@ -178,6 +186,45 @@ int main() {
                     || !(std::abs(method.energy() - test.energy) < 1e-8))
                     ++failures;
             }
+#ifdef __CUDACC__
+            if (test.guess != InitGuess::MINAO)
+                continue;
+            ATV::cuda::scf::UHF device{BasisSet::STO3G, test.na, test.nb,
+                                       test.charge,     1e-13,   200};
+            if (forces) {
+                const auto gpu = device.forces(frame);
+                failures += !device.last_force_on_device();
+                failures += cuda_uhf_case::check_grad(
+                    test.name,
+                    {device.energy(), device.converged(), gpu.forces},
+                    test.energy, test.gradient.data(), test.atoms.size());
+                for (int a = 0; a < static_cast<int>(test.atoms.size()); ++a)
+                    for (int d = 0; d < 3; ++d) {
+                        const double host =
+                            cuda_uhf_case::grad_ha_bohr(result.forces, a, d);
+                        const double actual =
+                            cuda_uhf_case::grad_ha_bohr(gpu.forces, a, d);
+                        const double scale =
+                            std::abs(test.gradient[3 * a + d]) < 1e-12
+                                ? 1
+                                : std::abs(host);
+                        if (!(std::abs(actual - host) < 1e-9 * scale)) {
+                            std::printf("FAIL %s gradient[%d,%d] CPU %.17g "
+                                        "CUDA %.17g\n",
+                                        test.name, a, d, host, actual);
+                            ++failures;
+                        }
+                    }
+            } else {
+                device.run(frame);
+            }
+            std::printf("%s CUDA %.15f\n", test.name, device.energy());
+            if (!device.last_scf_on_device() || !device.converged()
+                || !(std::abs(device.energy() - test.energy) < 1e-8)
+                || !(std::abs(device.energy() - method.energy())
+                     < 1e-9 * std::abs(method.energy())))
+                ++failures;
+#endif
         }
     }
     return failures != 0;

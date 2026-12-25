@@ -66,6 +66,25 @@ For symmetry zeros (reference magnitude below 1e-12 Ha/Bohr), require
 absolute agreement within 1e-9 Ha/Bohr. The seed comparison uses the
 original criteria regardless of the final convergence thresholds.
 
+### Paired device replay
+
+Compile the same `minao.cpp` as CUDA C++20 (CMake source property
+`LANGUAGE CUDA`) and link against the CUDA and HF enabled `atomiverse`
+target with separable compilation. This selects the tighter thresholds
+above for rows 1–12 and checks both device execution flags on the force
+path. Row 13 remains the explicit CPU Hcore control. Fluorine has auxiliary
+data but no STO-3G target in this pack.
+
+The device projection normalizes each packed radial contraction once.
+Each thread computes one cross-overlap at column-major offset i + nj
+from current device centers. Cholesky factorization and a multi-column
+solve give C for positive definite S. Scale column j by its occupation
+and multiply by Cᵀ into the expired factor buffer. Each spin receives
+(P + Pᵀ)/4. This has the same asymptotic cost as the CPU projection.
+The matrix unit checks each spin against the CPU projection to 2e-12,
+including a basis-only center between occupied centers. That last case
+tests internal packing only. Public CUDA UHF has no ghost selector.
+
 ### ANO-RCC data provenance
 
 PySCF 2.15.1 (Copyright 2014-2024 The PySCF Developers, Apache-2.0)
