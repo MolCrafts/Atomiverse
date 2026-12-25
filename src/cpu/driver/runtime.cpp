@@ -34,6 +34,11 @@
 #include <mpi.h>
 #endif
 
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/pair_coul_cut.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
 namespace ATV {
 namespace cpu {
 
@@ -1159,6 +1164,13 @@ void Runtime::step_stage(int slot, BigInt step_idx) {
 // window stack to unwind — `ResolutionState` is three atomics).
 
 void Runtime::build_plan(const Plan<cpu::Component>& plan) {
+#ifdef ATV_HAS_POTENTIALS
+    ATV::internal::Charmm14::check_plan<DihedralCharmm, Pair, PairLJCut,
+                                        PairCoulCut>(
+        plan, *frame_, context_.units, [](const PairCoulCut& pair) {
+            return std::pair{pair.s14_ == 0, pair.coulomb_};
+        });
+#endif
     BuildContext ctx{context_, *frame_};
     std::vector<cpu::Component*> acquired;
     try {
