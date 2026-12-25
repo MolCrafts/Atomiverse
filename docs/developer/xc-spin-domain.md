@@ -41,6 +41,12 @@ virtual spectrum. GpwResult publishes beta virtual levels even with no
 occupied beta orbitals. Current Bands/DOS admission requires both spins
 occupied, and current unrestricted TDA/TDDFT is LSDA-only.
 
+The published levels above used the unshifted 80 Ry H2 case from
+`51f6c53ad` with raw grid densities. The GPW density preparation added
+in `70d568fd9` changes the empty-channel operator even at fixed geometry
+and occupations. The recovered input and the comparison with the earlier
+grid evaluator are in `regressions/scf/xc_spin_domain/REFERENCE.md`.
+
 ## Projected plane-wave and prepared GPW inputs
 
 For raw spin densities $r_s$, the projected point takes $p_s=\max(r_s,0)$

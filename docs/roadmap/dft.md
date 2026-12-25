@@ -492,7 +492,10 @@ Complete-method solves stay outside unit tests: archived cases go to
   the signed point deck under both policies. On the separate periodic H2
   triplet in the same archive, CPU and CUDA match the CP2K 2026.2 energy
   and each other’s eight canonical levels with tight screening and residual
-  convergence. The historical empty-beta spectrum remains unverified.
+  convergence. The historical empty-beta levels reproduce to published
+  precision with the earlier raw grid evaluator. Current GPW prepares
+  the densities before evaluation. With screening at 1e-14, the recovered
+  case passes the CP2K energy and CPU/CUDA level checks.
   [Contract and compatibility study](../developer/xc-spin-domain.md).
 - [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
   assembly without re-upload, implement device AO Pulay and cold start, then

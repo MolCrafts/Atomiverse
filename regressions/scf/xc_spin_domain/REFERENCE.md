@@ -119,7 +119,7 @@ Run `cp2k.psmp -i tools/cp2k_oracle/inputs/xc_spin_domain_h2.inp` with
 With the same CMake include as above, enable HF, PW and GPW, then run
 `cmake --build "$B" --target spin_spectrum && "$B/spin_spectrum"`.
 Enable CUDA at configure time to include the device comparison.
-The probe uses the first two H sites in the periodic PBE-family H3
+The `tight` case uses the first two H sites in the periodic PBE-family H3
 fixture and fixed occupations (2, 0). Both engines use DZV-GTH-PADE,
 GTH-PBE-q1, a periodic 12 × 11 × 10 bohr cell, a single 80 Ry grid
 (CP2K printed 36 × 32 × 30), grid local potentials and SCF threshold
@@ -137,11 +137,55 @@ relative. Trial zero warms the process. Each trial times only the public
 `run(frame)` call on a newly built method.
 
 The empty beta levels are a compatibility check for this input. CP2K
-pins only the total energy. The input of the older published spectrum
-has not been recovered, so its approximate levels are not targets here.
+pins only the total energy. The recovered input below uses a different
+geometry and potential.
 
 Both public methods matched the CP2K 2026.2 energy within 1.2e-11 Ha.
 CPU and CUDA agreed on all eight levels within 1e-12 relative. Separately,
 swapping the two device dispatch branches in `xc_pbe.cu` made both
 point comparisons fail for the empty minority. The prepared GPW spectrum
 alone cannot detect this swap because both prepared spins can be positive.
+
+## Recovered empty-beta spectrum
+
+The `recovered` case follows commit `51f6c53ad`, files
+`tools/diagnostics/gpw-driver/uks_pbe.cpp` (empty branch of `method`)
+and `fixtures.h` (unshifted `geometry`, `kinds`, first cutoff and UKS
+`configure`). Use the same cell, grid, basis and occupations as above,
+with H at (5.45, 5.15, 4.4) and (6.55, 5.65, 4.8) bohr, GTH-PADE-q1
+and PBE XC. Keep the original residual tolerance of 1e-9 Ha.
+Set Gaussian screening to 1e-14 for both inputs, as in the tight case.
+With the original screening of 1e-10, both energies matched CP2K but
+alpha[1] and beta[0] differed by 9.2e-9 and 1.4e-9 relative between
+backends. The archived probe runs both cases. The energy and
+inter-backend limits above apply unchanged.
+
+Run `cp2k.psmp -i tools/cp2k_oracle/inputs/xc_spin_domain_h2_recovered.inp`
+with the same data directory. CP2K 2026.2 printed
+`ENERGY| Total FORCE_EVAL ( QS ) energy [hartree] -0.743392808023015`
+when EPS_DEFAULT, EPS_PGF_ORB and EPS_PPNL were all 1e-10. With the
+archived 1e-14 settings CP2K 2026.2 printed
+
+```
+ Number of electrons:                                                          2
+ Number of electrons:                                                          0
+  *** SCF run converged in    18 steps ***
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -0.743392807980128
+```
+
+For provenance only, restore `method.eps_default = 1e-10` for the
+recovered case and link the CPU probe with the object compiled from
+`git show 51f6c53ad:src/cpu/gpw/internal/xc_grid_gga.cpp` before the
+current static library. That grid evaluator passes raw spins into PBE.
+It reproduces all four historical beta levels to the published rounding
+precision (0.0005 Ha). Neither the shifted geometry nor the 100 Ry grid
+reproduces the tuple. Commit `70d568fd9` added CP2K-style density
+preparation, including the minority floor. With that preparation the
+same geometry gives beta levels near [8.336, 9.962, 41.296, 45.005] Ha.
+The old tuple identifies the input and operator only. CP2K independently
+checks total energy, and the current CPU calculation defines the level
+comparison for CUDA.
+
+With screening at 1e-14, both energies agreed with CP2K 2026.2 within
+5.7e-11 Ha and all eight levels agreed between CPU and CUDA within
+4.1e-12 relative. Only the screening changed in this comparison.
