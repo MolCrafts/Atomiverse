@@ -21,6 +21,7 @@
 #endif
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/rhf_reflection.h"
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/core/xmath.hpp>
@@ -1461,6 +1462,20 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // the prologue view is stale for those; refs alone are not enough.
         last_grad_ =
             gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        if constexpr (std::is_same_v<D, RHF>) {
+            if (did_converge && !static_cast<const D*>(this)->periodic
+                && !field_active && point_charges.empty() && ghost_atoms.empty()
+                && solvent_eps_ == 0 && mom == MomStyle::Off) {
+                for (int d = 0; d < 3; ++d)
+                    ATV::scf::internal::project_rhf_reflection(
+                        static_cast<int>(ints_atoms_.size()), d,
+                        [&](int i) { return ints_atoms_[i].pos; },
+                        [&](int i) { return ints_atoms_[i].Z; },
+                        [&](int i) -> double& {
+                            return last_grad_.forces(i, d);
+                        });
+            }
+        }
         // Republish embedding-site forces for the public accessor.
         embed_site_forces_.clear();
         if (last_grad_.embedding_forces.size() > 0) {

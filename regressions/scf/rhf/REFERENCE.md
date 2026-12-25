@@ -1112,6 +1112,18 @@ and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
 are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.
 Each summed gradient component must be within 1e-8 Ha/Bohr of zero.
 
+For isolated RHF, a Cartesian reflection through p = (min x + max x)/2
+must map every nucleus to one with the same charge at (2p−x, y, z),
+and likewise for the other axes. At a fixed site x = p the reflected
+normal force is −Fₓ, so averaging with the reflection gives exactly zero.
+Both backends check the geometry in both directions without a distance
+tolerance. Only fixed-site normal components within 64 FP64 epsilons
+of zero in atomic units are projected, to retain resolved forces from
+symmetry-broken electronic states. This costs O(N²) worst case and O(1)
+scratch per axis. CUDA checks the three axes concurrently on the device
+before publishing the forces. The FP64 comparison uses
+|F_cuda − F_cpu| ≤ 1e-9 |F_cpu|, including when F_cpu is exactly zero.
+
 Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
 libcint contraction coefficients, and the first and last AO tuples of
 Mole.intor_by_shell blocks in Cartesian and spherical order. Shell IDs

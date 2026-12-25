@@ -20,6 +20,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/rhf_reflection.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -42,6 +43,14 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 namespace {
+
+__global__ void project_reflections(int n, const prec_t* pos, const int* z,
+                                    double* forces) {
+    const int d = threadIdx.x;
+    ATV::scf::internal::project_rhf_reflection(
+        n, d, [=](int i) { return pos + 3 * i; }, [=](int i) { return z[i]; },
+        [=](int i) -> double& { return forces[d * n + i]; });
+}
 
 /// @brief Closed-shell occupation, or throw. Shared by the STO-3G and l>1 paths.
 int require_closed_shell_occ(const int* h_Z, int natm, int charge) {
@@ -345,6 +354,9 @@ void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
                              ws.d_shell_center, ws.d_shell_atom, ws.d_shell_L,
                              ws.d_ao_shell, ws.d_ao_cart, ws.d_atom_Z,
                              ws.d_atom_pos, ws.n, ws.n_prim, ws.natm, stream);
+    project_reflections<<<1, 3, 0, stream>>>(ws.natm, ws.d_atom_pos,
+                                             ws.d_atom_Z, d_grad);
+    ATV_CUDA_CHECK(cudaGetLastError());
     cuda::store_forces(frame, d_grad, d_grad + ws.natm, d_grad + 2 * ws.natm,
                        ws.natm, stream);
     last_force_device_ = true;
