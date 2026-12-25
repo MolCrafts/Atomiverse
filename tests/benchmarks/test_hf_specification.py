@@ -88,12 +88,17 @@ def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
     assert all(not participant(r, "atv.cuda").available for r in UHF.rows if r.model["basis"] == "def2-SVP")
 
 
-def test_device_rhf_includes_spherical_g_energy_and_forces():
+def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
     assert all(participant(row, "atv.cuda").available for row in RHF.rows)
     zinc = [row for row in RHF.rows if row.model["basis"] == "def2-TZVPPD"]
-    assert {row.task for row in zinc} == {"energy", "forces"}
+    assert len(zinc) == 4
+    assert {(r.task, r.model["cartesian"]) for r in zinc} == {
+        (task, cart) for task in ("energy", "forces") for cart in (False, True)
+    }
     for row in zinc:
-        assert [(s.atomic_numbers, s.charge) for s in row.systems] == [([30, 1], 1), ([30, 1, 1], 0)]
+        expected = [([30, 1, 1], 0)] if row.model["cartesian"] else [([30, 1], 1), ([30, 1, 1], 0)]
+        assert [(s.atomic_numbers, s.charge) for s in row.systems] == expected
+        assert row.model["conv_tol_grad"] == 1e-10
     assert all(not participant(row, "atv.cuda").available for row in ROHF.rows)
 
 
@@ -114,7 +119,7 @@ def test_force_workloads_have_separate_rows_nonzero_inputs_and_physical_units():
 def test_basis_conventions_and_accuracy_gates_are_declared():
     for row in ROWS:
         basis = row.model["basis"]
-        assert row.model["cartesian"] is (basis in {"STO-3G", "6-31G*"})
+        assert row.model["cartesian"] is (basis in {"STO-3G", "6-31G*"} or ".cartesian." in row.id)
         energy = checks(row)["energy_hartree"]
         assert energy.unit == "Ha" and energy.rtol == 0
         assert energy.atol <= (1e-6 if any(s.id == "water_chain16" for s in row.systems) else 1e-8)

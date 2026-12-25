@@ -5,6 +5,8 @@ Mean-field methods, their results, the plane-wave and GPW solvers, the semiempir
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
+::: ATV::cpu::scf::BasisSet
+
 ::: ATV::cpu::scf::RHF
 
 ::: ATV::cpu::scf::UHF

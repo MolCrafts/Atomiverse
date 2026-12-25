@@ -88,7 +88,7 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 
 ### Gaps
 
-- CUDA RHF kernels handle all-electron Cartesian and spherical shells through g. Public g energy and gradient rows use spherical def2-TZVPPD on ZnH⁺ and ZnH₂. Cartesian g has shell tests only. The dense solver requires the Cartesian AO count raised to the fourth power to fit a signed 32-bit index. Def2-ECP rows are rejected. CUDA UHF requires uniform STO-3G s/p. KS, ROHF, GHF, and complex spinor HF remain outside this coverage.
+- CUDA RHF kernels handle all-electron Cartesian and spherical shells through g. Public g energy and gradient rows use spherical def2-TZVPPD on ZnH⁺ and ZnH₂. ZnH₂ also has Cartesian energy and gradient rows using `def2-TZVPPD-Cartesian` (119 AOs versus 101 spherical). The dense solver requires the Cartesian AO count raised to the fourth power to fit a signed 32-bit index. Def2-ECP rows are rejected. CUDA UHF requires uniform STO-3G s/p. KS, ROHF, GHF, and complex spinor HF remain outside this coverage.
 - ROHF: SOSCF / level shift still throw. GHF: `MP2` / `FCI` / soscf throw.
 - Post-HF, continuum solvent, and CPHF response are not `MeanFieldMethod` members. SCF entries are `run(Frame&)` / `run(const Frame&)` / `forces(Frame&)`. Beside that: `ADC<RHF>::adc2` / `adc2x` / `ip_adc2` / `ea_adc2`, `DirectRPA<RHF>::run`, `BSE<RHF>::run`, `GF2<RHF>::run`, `G0W0<RHF>::run`, `Stability<RHF>::run`, `TDA<RHF>::run`, `TDHF<RHF>::run`, `CISD<RHF>::run`, `CCSD<RHF>::eom_ee_ccsd` / `eom_ip_ccsd` / `eom_ea_ccsd`, `CC2<RHF>::eom_cc2`, `CCSD<UHF>::eom_sf_ccsd`, `SfTDA<UHF>::run`, `SfTDHF<UHF>::run`, `MP2<Method>::run`, `WithSolvent<Method>::run`, `Hessian<RHF|UHF|ROHF>::run`, `Polarizability<RHF>::run`.
 
@@ -124,5 +124,5 @@ PW/GPW product paths are semi-local DFT — see [DFT § Periodic](dft.md#4-perio
 | Diagonalization | LAPACK / cuSOLVER |
 
 **Bases:** STO-3G, 6-31G, 6-31G\*, 6-31+G\*, def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, cc-pVDZ.
-STO-3G and the Pople sets are Cartesian; def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, and
+STO-3G, the Pople sets and def2-TZVPPD-Cartesian are Cartesian. def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, and
 cc-pVDZ are spherical. cc-pVDZ is tabulated for hydrogen only.

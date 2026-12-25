@@ -1105,8 +1105,13 @@ with the Zn g exponent 3.617. The controls use the water and H₂ coordinates
 in pin_scf.py (Å). Records 11–13 use 6-31G* water reflected in z,
 rotated by π about (1,2,3), and displaced at one H to break both
 axis reflections. Record 14 repeats the asymmetric ZnH₂ calculation
-with cart=True (119 AOs versus 101 spherical). This pin awaits a public
-Cartesian g basis selection. The client exercises records 1–13.
+with cart=True (119 AOs versus 101 spherical). The client exercises records 1–14
+using `BasisSet::Def2TZVPPDCartesian` for the last record. Like PySCF
+`Mole._add_suffix` and `make_loc`, the selection applies to every shell.
+Both paths use the same contractions. The Cartesian path retains all
+15 g monomials and omits the spherical projection and density back-transform.
+The spherical path projects each operator index onto nine real harmonics.
+The two spaces give different variational energies.
 PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
 1e-12 and 1e-10 with up to 200 cycles. grad/rhf.py grad_elec and grad_nuc supply the gradient.
 
@@ -1115,7 +1120,7 @@ It requires convergence at 1e-12, checks both RHF run overloads and forces,
 and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
 are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.
 Each summed gradient component must be within 1e-8 Ha/Bohr of zero.
-At a CPU orbital residual tolerance of 1e-11 the 39 energies and 111
+For records 1–13 at a CPU orbital residual tolerance of 1e-11 the 39 energies and 111
 gradient components differed from PySCF by at most 1.37e-11 Ha and
 1.57e-11 Ha/Bohr. The displaced geometry has a resolved x response
 on all three centers.

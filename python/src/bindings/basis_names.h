@@ -22,6 +22,7 @@ inline ATV::cpu::scf::BasisSet basis_from_name(const std::string& name) {
         {"6-31+G*", BasisSet::Pople631pGs},
         {"def2-SVP", BasisSet::Def2SVP},
         {"def2-TZVPPD", BasisSet::Def2TZVPPD},
+        {"def2-TZVPPD-Cartesian", BasisSet::Def2TZVPPDCartesian},
         {"def2-TZVP", BasisSet::Def2TZVP},
         {"aug-cc-pVDZ", BasisSet::AugCcPVDZ},
         {"cc-pVDZ", BasisSet::CcPVDZ},

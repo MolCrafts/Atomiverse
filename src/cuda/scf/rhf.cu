@@ -117,7 +117,7 @@ make_device_sp_sto3g_solver(const int* h_Z, int natm, int charge, double tol,
         L_mol.data(), atom_of.data(), n_occ, tol, max_iter, level_shift);
 }
 
-/// @brief Cartesian l ≤ 3 (ragged n_prim) → device 1e + ERI. No host integrals.
+/// @brief Cartesian l ≤ 4 (ragged n_prim) → device 1e + ERI. No host integrals.
 std::unique_ptr<internal::RhfScfCycle>
 make_device_lgt1_solver(cpu::scf::BasisSet basis, const int* h_Z, int natm,
                         int charge, double tol, int max_iter,

@@ -133,11 +133,19 @@ int main() {
            -0.011597358491791665}},
          "displaced",
          {{0, 0, 0.1173}, {0.135, 0.71, -0.49}, {0, -0.7572, -0.4692}}},
+        {BasisSet::Def2TZVPPDCartesian,
+         0,
+         -1778.929818608181,
+         {{-0.00829263258765315, -0.005534713916604039, -0.000144658661474395},
+          {-0.010807660924111229, -0.003151522086450198, 0.007003491915823723},
+          {0.019100293511768562, 0.008686236003069503,
+           -0.0068588332543466635}}},
     };
     bool ok = true;
     auto evaluate = [&](const Pin& pin) {
         const auto& [basis, charge, energy, grad, control, positions] = pin;
-        const bool zn = basis == BasisSet::Def2TZVPPD;
+        const bool zn = basis == BasisSet::Def2TZVPPD
+                        || basis == BasisSet::Def2TZVPPDCartesian;
         const bool h2 = basis == BasisSet::CcPVDZ;
         const int n = h2 ? 2 : 3 - charge;
         const auto* pos = control ? positions

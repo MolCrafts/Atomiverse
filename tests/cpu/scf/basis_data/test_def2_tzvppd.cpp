@@ -34,6 +34,7 @@ namespace {
 using namespace ATV;
 using namespace ATV::cpu::scf;
 using namespace def2_tzvppd_pins;
+constexpr auto kCart = BasisSet::Def2TZVPPDCartesian;
 constexpr auto kBasis = BasisSet::Def2TZVPPD;
 
 template <std::size_t N>
@@ -58,6 +59,10 @@ TEST(Def2TZVPPD, RawTable) {
     EXPECT_EQ(angular_convention(kBasis),
               basis_data::AngularConvention::Spherical);
     const auto& table = internal::basis_table(kBasis);
+    EXPECT_STREQ(basis_set_name(kCart), "def2-TZVPPD-Cartesian");
+    EXPECT_EQ(angular_convention(kCart),
+              basis_data::AngularConvention::Cartesian);
+    EXPECT_EQ(&table, &internal::basis_table(kCart));
     ASSERT_EQ(table.size(), 87);
     int elements = 0;
     int g_shells = 0;
@@ -88,6 +93,28 @@ TEST(Def2TZVPPD, OrbitalAngularLimit) {
     ASSERT_FALSE(shells.shells.empty());
     EXPECT_EQ(shells.shells.back().l, 4);
     EXPECT_EQ(shells.shells.back().cart, 14);
+
+    constexpr Atom zinc[] = {{30, {0, 0, 0}, 0},
+                             {1, {2.50, 1.13, -0.91}, 0},
+                             {1, {-2.39, -0.86, 1.26}, 0}};
+    const auto frame = frame_at(zinc);
+    for (auto basis : {kBasis, kCart}) {
+        const internal::IntegralWorkspace ints{frame, basis};
+        EXPECT_EQ(ints.n_basis_cart, 119);
+        EXPECT_EQ(ints.n_basis, basis == kCart ? 119 : 101);
+        ASSERT_EQ(ints.spherical(), basis == kBasis);
+        int g = 0;
+        for (int j = 0; j < ints.n_basis; ++j) {
+            for (int i = 0; i < ints.n_basis_cart; ++i) {
+                if (ints.shells[i].l == 4
+                    && (ints.spherical() ? ints.c2s(i, j) != 0 : i == j)) {
+                    ++g;
+                    break;
+                }
+            }
+        }
+        EXPECT_EQ(g, basis == kCart ? 15 : 9);
+    }
 }
 
 TEST(Def2TZVPPD, CudaHostSetup) {
@@ -106,8 +133,9 @@ TEST(Def2TZVPPD, CudaHostSetup) {
     EXPECT_EQ(route.kind, Route::CartesianLgt1);
     EXPECT_EQ(route.missing_kernel, nullptr);
     const int iodine[] = {53};
-    EXPECT_THROW(internal::classify_cuda_rhf(kBasis, iodine, 1),
-                 std::invalid_argument);
+    for (auto basis : {kBasis, kCart})
+        EXPECT_THROW(internal::classify_cuda_rhf(basis, iodine, 1),
+                     std::invalid_argument);
 }
 
 TEST(Def2TZVPPD, ValenceAssignments) {
@@ -120,13 +148,16 @@ TEST(Def2TZVPPD, ValenceAssignments) {
 
     constexpr Atom i_atom[] = {kMethylIodideAtoms[4]};
     const auto frame = frame_at(i_atom);
-    const internal::IntegralWorkspace iodine{frame, kBasis};
-    EXPECT_EQ(iodine.atoms.back().Z, 25);
-    EXPECT_EQ(iodine.n_electrons, 25);
-    EXPECT_TRUE(iodine.has_ecp);
-    ASSERT_EQ(iodine.ecp_centers.size(), 1);
-    EXPECT_EQ(iodine.ecp_centers.front().ecp->n_core, i_atom[0].core);
-    EXPECT_THROW((ShellList{AtomList{frame}, kBasis}), std::invalid_argument);
+    for (auto basis : {kBasis, kCart}) {
+        const internal::IntegralWorkspace iodine{frame, basis};
+        EXPECT_EQ(iodine.atoms.back().Z, 25);
+        EXPECT_EQ(iodine.n_electrons, 25);
+        EXPECT_TRUE(iodine.has_ecp);
+        ASSERT_EQ(iodine.ecp_centers.size(), 1);
+        EXPECT_EQ(iodine.ecp_centers.front().ecp->n_core, i_atom[0].core);
+        EXPECT_THROW((ShellList{AtomList{frame}, basis}),
+                     std::invalid_argument);
+    }
 }
 
 TEST(Def2TZVPPD, RejectsX2cOnRequiredEcp) {
