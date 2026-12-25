@@ -362,6 +362,14 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     rows_cache_.clear();
+    if (!velocity_projection_) {
+        auto** link = ShakeChain::find(ctx.runtime.md.shake, this);
+        *link = this;
+    }
+}
+
+void DistanceConstraints::destroy(const cpu::DestroyContext& ctx) {
+    ShakeChain::unlink(ctx.runtime.md.shake, this);
 }
 
 void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
@@ -760,7 +768,8 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx) {
 }
 
 void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
-                                       bool full_step_velocity) {
+                                       const Prediction& prediction) {
+    const auto* velocity = std::get_if<Velocity>(&prediction);
     auto& f = ctx.frame;
     const ColKey<StorageReal> keys[6] = {kAtom_x,  kAtom_y,  kAtom_z,
                                          kAtom_vx, kAtom_vy, kAtom_vz};
@@ -775,7 +784,7 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
     snapshot_(ctx);
     // Only post_force uses a half-step velocity. Startup and the pre-drift
     // repair predict from a full-step velocity.
-    const double dtfsq = (full_step_velocity ? 0.5 : 1.0)
+    const double dtfsq = (velocity && *velocity == Velocity::Half ? 1.0 : 0.5)
                          * ctx.runtime.units.velocity_impulse(dt_ * dt_);
     // Members, so a step reuses the capacity instead of allocating. Only
     // the rows of constrained atoms are written and read.
@@ -783,20 +792,31 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
     auto& lambda = shake_lambda_;
     predicted.resize(static_cast<std::size_t>(f.n_total()));
     lambda.assign(local_i_.size(), 0.0);
-    // LAMMPS FixShake::unconstrained_update + forward_comm: each owner
-    // predicts its own atoms and one pass carries the result to the ghosts.
-    // A ghost's v and f are never read, so they are not communicated.
+    // At P6 the kick is complete. Work in bond coordinates so two
+    // translations at box scale cannot swamp the constraint residual.
+    // The per-atom scratch then holds just the iterative corrections.
+    cpu::Box predicted_box = f.box;
+    const auto* diagonal = std::get_if<DiagonalDrift>(&prediction);
+    const auto* triclinic = std::get_if<TriclinicDrift>(&prediction);
+    if (triclinic)
+        predicted_box.set_cell(triclinic->cell);
+    else if (diagonal && diagonal->cell)
+        predicted_box.set_cell(*diagonal->cell);
     const int n_own = f.nlocal();
     for (std::size_t k = 0; k < local_i_.size(); ++k)
         for (auto [i, im] : {std::pair{local_i_[k], local_imi_[k]},
-                             std::pair{local_j_[k], local_imj_[k]}})
-            if (i < n_own)
+                             std::pair{local_j_[k], local_imj_[k]}}) {
+            if (!velocity)
+                predicted[i] = {};
+            else if (i < n_own)
                 for (int d = 0; d < 3; ++d)
-                    predicted[i][d] = col_[d][i] + dt_ * col_[3 + d][i]
-                                      + dtfsq * im * force_col_[d][i];
+                    predicted[i][d] = ATV::md::internal::shake_predict(
+                        double(col_[d][i]), double(col_[3 + d][i]),
+                        double(force_col_[d][i]), dt_, dtfsq * im);
+        }
     if (cpu::Comm* comm = halo_comm_(ctx)) {
         ATV_PROFILE_SCOPE(ctx, "constraint/halo");
-        comm_mode_ = CommMode::PREDICTED;
+        comm_mode_ = velocity ? CommMode::PREDICTED : CommMode::V;
         comm->forward_comm(*this);
     }
     ATV_PROFILE_SCOPE(ctx, "constraint/solve");
@@ -810,12 +830,45 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
                 double r[3] = {predicted[i][0] - predicted[j][0],
                                predicted[i][1] - predicted[j][1],
                                predicted[i][2] - predicted[j][2]};
-                f.box.min_image(r[0], r[1], r[2]);
                 const double ref[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+                const bool trial = iteration == 0 && end == begin + 1
+                                   && !triclinic && i < n_own && j < n_own;
+                double increment[3]{};
+                if (!velocity) {
+                    Vec3 dv;
+                    for (int d = 0; d < 3; ++d)
+                        dv[d] = double(col_[3 + d][i]) - double(col_[3 + d][j]);
+                    if (triclinic) {
+                        const Vec3 x{ref[0], ref[1], ref[2]};
+                        const auto& remap = triclinic->remap;
+                        const Vec3 y = remap * (remap * x + dv * triclinic->dt);
+                        for (int d = 0; d < 3; ++d)
+                            r[d] += y[d];
+                    } else {
+                        for (int d = 0; d < 3; ++d) {
+                            r[d] += ATV::md::internal::nh_drift(
+                                ref[d], dv[d], diagonal->strain[d],
+                                diagonal->step[d], &increment[d]);
+                        }
+                    }
+                } else if (trial) {
+                    for (int d = 0; d < 3; ++d)
+                        increment[d] = ATV::md::internal::shake_predict(
+                                           0., double(col_[3 + d][i]),
+                                           double(force_col_[d][i]), dt_,
+                                           dtfsq * local_imi_[k])
+                                       - ATV::md::internal::shake_predict(
+                                           0., double(col_[3 + d][j]),
+                                           double(force_col_[d][j]), dt_,
+                                           dtfsq * local_imj_[k]);
+                }
+                predicted_box.min_image(r[0], r[1], r[2]);
                 const double error = ATV::md::internal::shake_update(
                     predicted[i].data(), predicted[j].data(), r, ref,
                     local_d2_[k], local_imi_[k], local_imj_[k], tol_,
-                    end == begin + 1, lambda[k]);
+                    end == begin + 1, lambda[k], trial ? increment : nullptr,
+                    predicted_box.length(0) + predicted_box.length(1)
+                        + predicted_box.length(2));
                 worst = std::max(worst, error);
             }
             if (worst <= tol_)
@@ -826,15 +879,21 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
                 "SHAKE: next-position force solve did not converge");
     }
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
+        const Mat3 inverse = triclinic ? triclinic->remap.inverse() : Mat3{};
         // The force already includes the reaction. Apply only the remaining
         // displacement as an impulse, without tallying that reaction again.
         for (std::size_t k = 0; k < local_i_.size(); ++k) {
             if (lambda[k] == 0)
                 continue;
-            const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+            Vec3 r{ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+            if (triclinic)
+                r = inverse * r;
             const int i = local_i_[k], j = local_j_[k];
             for (int d = 0; d < 3; ++d) {
-                const double impulse = lambda[k] * r[d] / dt_;
+                const double impulse = lambda[k] * r[d]
+                                       / (diagonal    ? diagonal->step[d]
+                                          : triclinic ? triclinic->dt
+                                                      : dt_);
                 if (i < n_own)
                     col_[3 + d][i] += impulse * local_imi_[k];
                 if (j < n_own)
@@ -867,7 +926,7 @@ void DistanceConstraints::initialize_forces(const cpu::LaunchContext& ctx) {
         return;
     if (!velocity_projection_) {
         frame_ = &ctx.frame;
-        solve_shake_(ctx, true);
+        solve_shake_(ctx, Velocity::Full);
         if (ctx.stress_requested) {
             auto& stress = ctx.frame.meta.get(kStress);
             for (int d = 0; d < 6; ++d)
@@ -901,12 +960,12 @@ void DistanceConstraints::initialize_forces(const cpu::LaunchContext& ctx) {
 void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
     frame_ = &ctx.frame;
     if (!velocity_projection_ && ctx.at(ATV::md::Phase::initial_integrate)) {
-        solve_shake_(ctx, true);
+        solve_shake_(ctx, Velocity::Full);
         return;
     }
     if (ctx.at(ATV::md::Phase::post_force)) {
         if (!velocity_projection_)
-            solve_shake_(ctx, false);
+            solve_shake_(ctx, Velocity::Half);
         if (ctx.stress_requested) {
             auto& stress = ctx.frame.meta.get(kStress);
             for (int a = 0; a < 6; ++a)

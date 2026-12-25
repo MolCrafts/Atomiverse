@@ -5,6 +5,7 @@
 ///        doi:10.1063/1.467468), and the live degree-of-freedom count.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/dof.h"
+#include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
 #include <cmath>
 #include <gtest/gtest.h>
@@ -205,4 +206,40 @@ TEST(NoseHooverNH,
     ATV::cpu::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
     EXPECT_TRUE(npt.barostat());
     EXPECT_TRUE(npt.requires_system_stress());
+}
+
+TEST(NoseHooverNH, LaunchConstrainsScaledDriftAcrossPeriodicFace) {
+    using namespace ATV;
+    constexpr double dt = 0.1;
+    for (double tau_p : {0.0, 1.0}) {
+        SCOPED_TRACE(tau_p);
+        cpu::Frame frame(2);
+        frame.box = cpu::Box::cubic(10);
+        frame.span(kAtom_mass)[0] = frame.span(kAtom_mass)[1] = 1;
+        frame.span(kAtom_y)[0] = 9.5;
+        frame.span(kAtom_y)[1] = 0.5;
+        // Tangential motion requires a radial impulse even in NVT.
+        frame.span(kAtom_vx)[0] = 0.5;
+        frame.span(kAtom_vx)[1] = -0.5;
+        frame.clear_tag_index();
+        frame.rebuild_tag_index(0, 2);
+        frame.add_bond(0, 1, 0);
+        cpu::Context ctx;
+        ctx.units = units::from_style("lj");
+        cpu::publish_global_dof(ctx, frame, 1);
+        cpu::md::FixShake shake(dt);
+        shake.constrain_bond(0, 1);
+        cpu::md::NoseHooverNH nh{1, 1, 0, tau_p, dt};
+        shake.build({ctx, frame});
+        nh.build({ctx, frame});
+        const auto phase = slot_of(md::Phase::initial_integrate);
+        shake.launch({ctx, frame, phase, 1});
+        nh.launch({ctx, frame, phase, 1});
+        const double dx = frame.span(kAtom_x)[1] - frame.span(kAtom_x)[0];
+        const double dy = frame.span(kAtom_y)[1] - frame.span(kAtom_y)[0]
+                          + frame.box.length(1);
+        EXPECT_NEAR(dx * dx + dy * dy, 1, shake.default_tolerance());
+        shake.destroy({ctx, frame});
+        EXPECT_EQ(ctx.md.shake, nullptr);
+    }
 }
