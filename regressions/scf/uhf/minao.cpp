@@ -5,6 +5,7 @@
 #ifdef __CUDACC__
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
+#include <string_view>
 #endif
 
 #include <vector>
@@ -147,6 +148,21 @@ int main() {
           1.8333542928054e-13, 2.4151214176109e-13, -0.36275321869654}},
     };
     int failures = 0;
+#ifdef __CUDACC__
+    // F has occupied auxiliary columns but no target STO-3G shells.
+    cpu::Frame fluorine(1);
+    fluorine.span(kAtom_atomic_number)[0] = 9;
+    fluorine.box = cpu::Box::cubic(20);
+    try {
+        ATV::cuda::scf::UHF device{BasisSet::STO3G, 5, 4};
+        device.run(fluorine);
+        ++failures;
+    } catch (const std::invalid_argument& error) {
+        std::printf("F rejection: %s\n", error.what());
+        failures += std::string_view(error.what()).find("STO-3G target for Z=9")
+                    == std::string_view::npos;
+    }
+#endif
     for (const auto& test : cases) {
         for (bool forces : {false, true}) {
             cpu::Frame frame(test.atoms.size());

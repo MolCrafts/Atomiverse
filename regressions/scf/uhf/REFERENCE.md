@@ -51,7 +51,11 @@ spin matrices before the first Fock build, each equal to P/2 here.
 PySCF normalizes STO-3G contractions. For the rounded contractions used
 by `ShellList`, set Dᵢᵢ = √Sᵢᵢ and compare DPD and D⁻¹SD⁻¹ to PySCF.
 This change of AO coordinates preserves Tr(PS) without adjusting charge.
-Absolute limits are 1e-12 per occupation, 1e-9 per density entry and
+The replay checks that CUDA UHF rejects fluorine by atomic number at setup
+because its target STO-3G basis is absent. A missing auxiliary entry on a
+supported target instead logs the atomic number and retains Hcore.
+
+Absolute limits are 1e-12 per occupation, 1e-9 per normalized overlap or density entry and
 1e-9 electrons per trace. A negative control perturbs one B p occupation
 by 0.1 with the pins fixed. Both occupation and seed checks must fail.
 The final oracle calls `UHF.kernel(dm0=seed)` and

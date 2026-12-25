@@ -51,6 +51,7 @@
 #include "atomiverse/cpu/scf/internal/scf_moments.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
+#include "atomiverse/cpu/scf/minao_data.h"
 #include "atomiverse/cpu/scf/scf_guess.h"     // apply_homo_lumo_mixing
 #include "atomiverse/cpu/scf/spin_analysis.h" // compute_spin_contamination
 
@@ -1209,6 +1210,14 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
+        else if (request_minao && !ints.spherical() && !ints.has_ecp) {
+            for (const auto& atom : ints.atoms) {
+                if (atom.Z != 0 && !minao::has_minao(atom.Z)) {
+                    ATV_WARN("MINAO unavailable for Z={}, using Hcore", atom.Z);
+                    break;
+                }
+            }
+        }
 
         // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
         // through the same orbital-based density branches below (open shell
