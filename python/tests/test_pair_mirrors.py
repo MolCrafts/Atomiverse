@@ -116,6 +116,8 @@ def test_coulomb_constant_and_special_weights() -> None:
 @pytest.mark.parametrize(
     ("terms", "expected"),
     [
+        ((LJCut(1, 0.75, 3, energy_shift=False),), _lj(1, 1, 0.75)),
+        ((LJCut([LJTypeCoeff(0, 0, 1, 0.75)], 3, energy_shift=False),), _lj(1, 1, 0.75)),
         ((WCA(1, 1),), 1.0),
         ((Yukawa(2, 0.8, 3),), 2 * (math.exp(-0.8) - math.exp(-2.4) / 3)),
         ((Buck(100, 0.25, 1, 3),), 100 * (math.exp(-4) - math.exp(-12)) - 1 + 3**-6),

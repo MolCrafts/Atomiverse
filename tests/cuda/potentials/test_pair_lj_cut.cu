@@ -223,6 +223,26 @@ TEST(PairLJCut, ConstructorCrossRowOverridesMixedPair) {
                 lj_shifted(0.3, 3.2, 7.5, r), lj_force(0.3, 3.2, 7.5, r), r);
 }
 
+TEST(PairLJCut, SetEnergyShiftOffMatchesCpuForTilesAndExceptions) {
+    for (bool typed : {false, true}) {
+        SCOPED_TRACE(typed);
+        auto c = typed ? cpu::PairLJCut{lj_rows(), kCut}
+                       : cpu::PairLJCut{0.012, 2.9, kCut};
+        auto g = typed ? cuda::PairLJCut{lj_rows(), kCut}
+                       : cuda::PairLJCut{0.012, 2.9, kCut};
+        auto frame = lattice_frame();
+        frame.add_bond(0, 1, 0);
+        frame.build_special_list();
+        const auto ref = run_cpu(
+            frame,
+            std::move(c).set_energy_shift(false).set_special_bonds(0.5, 1, 1));
+        const auto got = run_cuda(
+            frame,
+            std::move(g).set_energy_shift(false).set_special_bonds(0.5, 1, 1));
+        expect_only_term(got, ref, kEnergyPair, kParity);
+    }
+}
+
 TEST(PairLJCut, LaunchReportsEnergyInPairTermLikeCpu) {
     const cpu::Frame c =
         run_cpu(lattice_frame(), cpu::PairLJCut(0.012, 2.9, kCut));

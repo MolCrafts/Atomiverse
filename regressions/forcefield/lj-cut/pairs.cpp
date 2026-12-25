@@ -4,13 +4,23 @@
 #include <string>
 #include <vector>
 
+#ifdef LJ_CUT_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+namespace backend = ATV::cuda;
+using List = backend::NeighborList;
+#else
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-using namespace ATV;
 namespace backend = ATV::cpu;
 using List = backend::md::NeighborList<>;
+#endif
+
+using namespace ATV;
 
 namespace {
 struct Atom {

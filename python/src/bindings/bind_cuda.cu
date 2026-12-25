@@ -159,25 +159,14 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
             self.require_configurable();
-            if (!p.energy_shift)
-                throw std::invalid_argument(
-                    "CUDA PairLJCut is always shifted at each pair's cutoff: "
-                    "energy_shift=False is CPU-only");
-            // Same constructor rule as the CPU replay (`PairLJCutParams::
-            // typed`): a table selects the per-type twin.
-            if (p.typed()) {
-                auto lj = cuda::PairLJCut{p.coeffs, p.cutoff};
-                if (!p.r4.empty())
-                    lj.set_r4_attraction(p.r4);
-                lj.set_special_bonds(p.s12, p.s13, p.s14)
-                    .set_tail_correction(p.tail);
-                self.driver.set_evaluator(std::move(lj));
-            } else {
-                auto lj = cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-                lj.set_special_bonds(p.s12, p.s13, p.s14)
-                    .set_tail_correction(p.tail);
-                self.driver.set_evaluator(std::move(lj));
-            }
+            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
+                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
+            if (p.typed() && !p.r4.empty())
+                lj.set_r4_attraction(p.r4);
+            lj.set_special_bonds(p.s12, p.s13, p.s14)
+                .set_energy_shift(p.energy_shift)
+                .set_tail_correction(p.tail);
+            self.driver.set_evaluator(std::move(lj));
         },
         nb::arg("evaluator"));
     cls.def(

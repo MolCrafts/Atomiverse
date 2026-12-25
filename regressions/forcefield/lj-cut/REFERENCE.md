@@ -30,6 +30,11 @@ chain with zero bond energy. Atom 5 is unbonded. The 1–2, 1–3 and 1–4
 weights are (0, 0.5, 1) in `chain` and (1, 0, 0.25) in `scaled` and
 `far`. In `far` the fractional 1–4 interaction lies outside its cutoff.
 
+CUDA resolves the scalar offset once per build and the typed offsets once
+per type pair. The cluster tiles and sparse fractional exceptions both
+evaluate w [V(r) − offset]. Zero weights stay excluded. This uses the
+existing coefficient storage and adds no work to the neighbor walk.
+
 ## Public replay
 
 Use a temporary CMake include file outside the source tree, with the
@@ -39,12 +44,23 @@ following contents, to build the client against a configured FP64 product.
 add_executable(verify_pairs "${CMAKE_SOURCE_DIR}/regressions/forcefield/lj-cut/pairs.cpp")
 target_link_libraries(verify_pairs PRIVATE atomiverse)
 target_compile_features(verify_pairs PRIVATE cxx_std_20)
+if(ATV_BUILD_CUDA)
+  configure_file("${CMAKE_SOURCE_DIR}/regressions/forcefield/lj-cut/pairs.cpp"
+                 "${CMAKE_BINARY_DIR}/gpu.cu" COPYONLY)
+  add_executable(gpu_pairs "${CMAKE_BINARY_DIR}/gpu.cu")
+  target_link_libraries(gpu_pairs PRIVATE atomiverse)
+  target_compile_definitions(gpu_pairs PRIVATE LJ_CUT_CUDA)
+  set_target_properties(gpu_pairs PROPERTIES CUDA_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
+endif()
 ```
 
 ```sh
 cmake -S . -B "$B" -DCMAKE_PROJECT_Atomiverse_INCLUDE="$INCLUDE_FILE"
 cmake --build "$B" --target verify_pairs
 ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" > cpu.jsonl
+# In a CUDA build
+cmake --build "$B" --target gpu_pairs
+ATV_LOG_LEVEL=off "$B/gpu_pairs" > gpu.jsonl
 ```
 
 `pairs.cpp` uses public Evaluate with a neighbor cutoff covering the largest
