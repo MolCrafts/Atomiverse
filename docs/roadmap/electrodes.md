@@ -4,7 +4,7 @@ Tutorial: [Electrodes](../tutorial/electrodes.md).
 
 Constant-potential electrodes are **Components on `cpu::md::MD`**, not a
 driver category. Membership is atom type on the Frame
-(`add_electrode(type, psi)`); solved charges write `kAtom_charge`. Domain is
+(`add_electrode(type, psi)`); solved charges write `kAtom_charge`. Constant-potential MD is
 CPU-only. Legend: [Roadmap index](index.md).
 
 Anchors: MetalWalls (`c8ad175d`), LAMMPS ELECTRODE, or literature closed forms
@@ -25,7 +25,7 @@ under `md`.
 | Charge ASPC predictor | ✓ | ○ | |
 | Electrode atom forces / charging work | ✓ | ○ | |
 | Frozen electrode atoms | ✓ | ○ | |
-| QEq (bulk, ≠ electrode) | ✓ | ◐ | LAMMPS 22 Jul 2025 point charges, see [Force Fields](force-fields.md) |
+| QEq (bulk, ≠ electrode) | ✓ | ✓ | LAMMPS 22 Jul 2025 point charges, see [Force Fields](force-fields.md) |
 | MPI charge halo | ✓ | ○ | `const-pot-charge-halo-mpi` |
 
 ## 2. Fields and mechanics
