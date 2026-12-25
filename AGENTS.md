@@ -329,11 +329,23 @@ uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live p
   entry in `zensical.toml`; a page absent from `nav` is not published.
 - **No custom CSS or HTML** in product docs: no stylesheets,
   `extra_css`/`extra_javascript`, `custom_dir`, raw HTML or `molcrafts-*`
-  class names. Missing visual treatment is fixed in the theme. The one
-  exception is `[project.extra.molcrafts].accent` in `zensical.toml`.
+  class names. Missing visual treatment is fixed in the theme. The
+  exceptions are `[project.extra.molcrafts].accent` in `zensical.toml` and the
+  map of `docs/roadmap/index.md`.
 - **`docs/roadmap/`** is the only place that states what runs on which
   backend; a capability is claimed only with evidence. Read it before
-  planning work around a method.
+  planning work around a method. Change it with `molci roadmap`, never by hand
+  and never by drawing:
+  - Found a gap (census, research, review)?
+    `molci roadmap add "<name>" --chapter <file> --section <words>` writes an empty
+    dot. It stops when a similar row exists: use that row.
+  - Code, tests and docs of a capability are finished? In the same commit,
+    `molci roadmap mark <id> cpu=done cuda=partial --evidence <regression folder>`.
+  - `molci roadmap find <words>` prints ids and states.
+    `molci roadmap verify` runs in the commit hook.
+  - The map (`docs/assets/roadmap/` and the README part) is rendered on `dev` with
+    `molci roadmap render --out docs/assets/roadmap --readme README.md`, not on a
+    feature branch.
 - **API comments**: every public symbol has `@brief`, `@param` (with units) and
   `@return`.
 

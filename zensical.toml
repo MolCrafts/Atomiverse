@@ -18,6 +18,8 @@ edit_uri = "edit/master/docs/"
 extra_javascript = [
   { path = "assets/javascripts/molvis-elements.js", type = "module" },
   { path = "assets/javascripts/molplot-elements.js", type = "module" },
+  # The map of docs/roadmap/: `molci roadmap render --out docs/assets/roadmap`.
+  { path = "assets/roadmap/roadmap.js", type = "module" },
   "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js",
 ]
 

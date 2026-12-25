@@ -5,6 +5,8 @@ status. Rows are marked implemented only when the method is reachable from the
 public API **and** pinned by an end-to-end pinned case. Snapshot
 against **`dev`** (the development branch; `master` is the released snapshot).
 
+<molcrafts-roadmap src="../assets/roadmap/roadmap.json" full></molcrafts-roadmap>
+
 Each roadmap chapter has a **tutorial twin** (theory + practice). The tables
 below are the same spine as the Tutorial nav — status here, pedagogy there.
 
