@@ -1,6 +1,92 @@
 # longrange/pppm
 
-One case; every section below is run by `atv_regressions --case longrange/pppm` and keeps its own oracle record.
+These are archived cases. The former regression runner has been removed.
+Only the single-rank client below is a standalone program.
+
+## Single-rank ik PPPM
+
+The oracle is LAMMPS stable_22Jul2025 (20250722), double precision KISS FFT,
+one rank, periodic LJ units (both Coulomb and pressure conversion factors
+are one). From the repository root with that Python module installed, run
+
+```sh
+python tools/lammps_oracle/pin_pppm.py > regressions/longrange/pppm/lammps-20250722.jsonl
+```
+
+The script expands `tools/lammps_oracle/inputs/pppm/in.pppm`. Each record
+contains the requested parameters and Cartesian sites, printed setup and
+thermo lines, total and split energies, ID-sorted force dump and six
+k-space pressure components multiplied by volume (xx yy zz xy xz yz).
+Energies are extensive. The virials are diagnostic against LAMMPS.
+Atomiverse includes the charged-background diagonal contribution.
+Compare **all six** between Atomiverse backends.
+
+Names encode order, skew flag, charged flag and mesh selection. The 60
+base inputs cross orders 3–7, orthogonal and mixed-sign tilted cells,
+net charge 0 and 0.375, odd and even explicit grids and automatic selection.
+They include a periodic face and a half-grid tie. Additional order-5
+cases cover rounding (20,21,22), automatic counts with fixed alpha,
+an ordinary cutoff, and the stencil limit. For `boundary` LAMMPS accepts
+5³ and Atomiverse raises each dimension to order + 1. Compare that
+result with the independent `effective` 6³ pin. Require exact grid counts
+everywhere else. The short cutoff isolates reciprocal space with zero
+real-space energy and no tabulation.
+
+### Replay
+
+Compile `pppm-proof.cpp` as C++20 linked to `atomiverse` with KSPACE,
+MD, EVALUATE, POTENTIALS and NEIGHBOR enabled. For the GPU compile the
+same source as CUDA C++20 with separable compilation. The following
+produces whitespace-delimited input for either executable.
+
+```sh
+python - <<'PY' > cases.in
+import json
+for line in open("regressions/longrange/pppm/lammps-20250722.jsonl"):
+    c = json.loads(line)
+    for mode in ["eval", "live" if c["name"] == "p5-1-0-auto" else "md"]:
+        print(mode, c["name"], c["order"], c["accuracy"], c["cutoff"],
+              c["alpha"], *c["mesh"], *c["cell"], len(c["atoms"]), *sum(c["atoms"], []))
+PY
+OMP_NUM_THREADS=1 ATV_LOG_LEVEL=off ./cpu_pppm < cases.in
+```
+
+Cell entries are row-major with lattice vectors in columns. Atoms are
+x y z q, with tags starting at one in input order. Zero alpha or zero
+mesh selects `from_accuracy`. Evaluate releases its mesh, so the zero
+grid in its output means unavailable. Read the companion MD grid after
+run(0). The live case continues on the same Frame for 1, 1 and 0 steps
+with x deformation. Check that length and tilt change twice, the last
+cell repeats and mesh counts remain fixed. Replay each output cell and
+tag-ordered atoms on **both** backends in eval mode, replacing requested
+alpha and mesh with the original MD selection. Pass the same replacements
+to `pin_pppm.pin` for a fresh run 0. Compare live and fresh values at
+identical coordinates. The timing modes `fixed` and `changing` measure
+build plus run(0) separately, warm up three steps and time 20 more.
+
+Require finite complete records and compare each energy and force component
+to LAMMPS within 1e-8 relative, and energy, force components and virial
+components between FP64 backends within 1e-9 relative. For zero references
+use 1e-12 absolute. The LAMMPS influence prefactor is 12.5663706 and
+Atomiverse uses full precision 4π.
+
+### Method
+
+See LAMMPS `src/KSPACE/pppm.cpp` (`init`, `set_grid_global`,
+`adjust_gewald`, `compute_gf_ik_triclinic`, `particle_map`, `make_rho`,
+`poisson_ik`, `fieldforce_ik`, `compute`). With M grid sites, spread
+q M/V using centred tensor B-splines of order p. For unnormalised density
+transform ρ and optimized influence G, sum V G |ρ|²/(2 M²), subtract
+α Σq²/√π and π(Σq)²/(2α²V), and interpolate the inverse transform of
+ik G ρ/M with the same weights, multiplied by −q.
+
+For a stored mode and its signed conjugate partner, the real inverse
+retains (kG − k′G′)/2. Scalar sums use the pair average with multiplicity
+two inside the half spectrum and one on its boundary planes. This keeps
+the real part even when a Nyquist index does not reverse sign. Atomiverse
+reuses FFT plans and refreshes the influence tables on cell revisions.
+The per-step work for a fixed cell is O(N p³ + M log M).
+
 
 
 ## Reference — PPPM FFT subgroup: a smaller FFT communicator is the same sum
