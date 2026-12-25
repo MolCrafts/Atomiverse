@@ -33,6 +33,7 @@
 #include <functional>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -74,6 +75,16 @@ std::vector<KPoint>
 sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,
                std::span<const double> weights, bool gamma_centered = false);
+
+/// Solve one chemical potential for the retained spectra (Ha). Empty beta
+/// selects RKS. Return unweighted occupations, mu (Ha), weighted count and
+/// dimensionless entropy, in k-major, then spin-major reduction order.
+std::pair<std::vector<std::vector<double>>, std::vector<std::vector<double>>>
+fill_metallic(std::span<const std::vector<double>> alpha,
+              std::span<const std::vector<double>> beta,
+              std::span<const double> weights, double electrons, double sigma,
+              ATV::electronic::Smearing kind, int order, double& mu,
+              double& count, double& entropy);
 
 /// Energy-weighted density from flattened occupied Bloch orbitals.
 CplxMatrix

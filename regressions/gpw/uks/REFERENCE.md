@@ -553,3 +553,98 @@ Job **1127173** (2026-08-10, node n87 aarch64 GH200):
   - CUDA E=−31.422604681912 Ha  ⟨S²⟩=2.000448  iters=70
   - \|ΔE\|=**3.520e-06** Ha (tol 5e-5)
 - `GPU_JOB_OK`; `builds_wiped=true`
+
+## Matched metallic H₃
+
+Use [the H₂ capture and replay procedure](../rks/REFERENCE.md#matched-metallic-h₂-and-h₃-records)
+and the same 400 Ry grid, quadrature, SCF settings, units and gates.
+The third H is at (9.5, 6, 6) Bohr. The initial doublet has two alpha
+and one beta electrons. Both spins share μ with no fixed magnetization.
+Each spin retains six bands with σ = 0.04 Ha. CP2K prints the final
+per-spin populations on its total charge and spin line.
+
+The FD result meets the external gates and relaxes to equal populations.
+MP1 retains asymmetric populations. The beta density trace is 1 for
+a signed occupation sum of 0.974588066744 in the replay, so this case
+fails both the trace check and the external comparison.
+
+```text
+CP2K version 2026.2 h3_fd Electronic entropic energy:                                  -0.05721842456275
+CP2K version 2026.2 h3_fd Fermi energy:                                                -0.18514359317647
+CP2K version 2026.2 h3_fd ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.620630469660996
+CP2K version 2026.2 h3_fd FORCES|      1 -1.35068138E-01 -1.04981172E-02  1.04974325E-02   1.35881597E-01
+CP2K version 2026.2 h3_fd FORCES|      2  1.35674725E-01  1.01484284E-02 -1.01472878E-02   1.36431628E-01
+CP2K version 2026.2 h3_fd FORCES|      3 -6.06671537E-04  3.49604962E-04 -3.50055462E-04   7.82823614E-04
+CP2K version 2026.2 h3_fd MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h3_fd MO|      1        -0.418096879138       -11.376994667458         0.997052438651
+CP2K version 2026.2 h3_fd MO|      2        -0.185577308004        -5.049815363157         0.502710687878
+CP2K version 2026.2 h3_fd MO|      3         0.153779309970         4.184547832803         0.000208980112
+CP2K version 2026.2 h3_fd MO|      4         0.580494816985        15.796067291718         0.000000004866
+CP2K version 2026.2 h3_fd MO|      5         0.813188975585        22.127997362551         0.000000000014
+CP2K version 2026.2 h3_fd MO|      6         1.329915414803        36.188838848968         0.000000000000
+CP2K version 2026.2 h3_fd MO| Sum:                                                         1.499972111522
+CP2K version 2026.2 h3_fd MO| BETA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h3_fd MO|      1        -0.418096879163       -11.376994668120         0.997052438653
+CP2K version 2026.2 h3_fd MO|      2        -0.185577308168        -5.049815367615         0.502710688902
+CP2K version 2026.2 h3_fd MO|      3         0.153779309945         4.184547832120         0.000208980112
+CP2K version 2026.2 h3_fd MO|      4         0.580494816964        15.796067291141         0.000000004866
+CP2K version 2026.2 h3_fd MO|      5         0.813188975371        22.127997356727         0.000000000014
+CP2K version 2026.2 h3_fd MO|      6         1.329915414787        36.188838848511         0.000000000000
+CP2K version 2026.2 h3_fd MO| Sum:                                                         1.499972112547
+CP2K version 2026.2 h3_fd MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 2
+CP2K version 2026.2 h3_fd MO|      1        -0.418102607030       -11.377150531307         0.997052859459
+CP2K version 2026.2 h3_fd MO|      2        -0.185590610740        -5.050177349016         0.502793827360
+CP2K version 2026.2 h3_fd MO|      3         0.153759483025         4.184008314171         0.000209083702
+CP2K version 2026.2 h3_fd MO|      4         0.580397057174        15.793407111985         0.000000004878
+CP2K version 2026.2 h3_fd MO|      5         0.813115970796        22.126010801236         0.000000000015
+CP2K version 2026.2 h3_fd MO|      6         1.329880693684        36.187894039252         0.000000000000
+CP2K version 2026.2 h3_fd MO| Sum:                                                         1.500055775414
+CP2K version 2026.2 h3_fd MO| BETA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 2
+CP2K version 2026.2 h3_fd MO|      1        -0.418102607054       -11.377150531969         0.997052859461
+CP2K version 2026.2 h3_fd MO|      2        -0.185590610904        -5.050177353473         0.502793828384
+CP2K version 2026.2 h3_fd MO|      3         0.153759483000         4.184008313487         0.000209083702
+CP2K version 2026.2 h3_fd MO|      4         0.580397057153        15.793407111409         0.000000004878
+CP2K version 2026.2 h3_fd MO|      5         0.813115970582        22.126010795412         0.000000000015
+CP2K version 2026.2 h3_fd MO|      6         1.329880693667        36.187894038795         0.000000000000
+CP2K version 2026.2 h3_fd MO| Sum:                                                         1.500055776439
+CP2K version 2026.2 h3_fd # Total charge and spin        1.500000     1.500000     0.000000    -0.000000
+CP2K version 2026.2 h3_mp1 Smearing free energy correction:                              0.00301896038976
+CP2K version 2026.2 h3_mp1 Fermi energy:                                                -0.15984270087324
+CP2K version 2026.2 h3_mp1 ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.592510971615209
+CP2K version 2026.2 h3_mp1 FORCES|      1 -1.27989319E-01 -9.93300854E-03  9.93205393E-03   1.28757820E-01
+CP2K version 2026.2 h3_mp1 FORCES|      2  1.21182578E-01  9.86192899E-03 -9.86085408E-03   1.21982422E-01
+CP2K version 2026.2 h3_mp1 FORCES|      3  6.71925081E-03  7.37520755E-05 -7.38667723E-05   6.72006154E-03
+CP2K version 2026.2 h3_mp1 MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h3_mp1 MO|      1        -0.419625162580       -11.418581374821         1.000000000000
+CP2K version 2026.2 h3_mp1 MO|      2        -0.227694803558        -6.195890701750         1.018708853183
+CP2K version 2026.2 h3_mp1 MO|      3         0.149735267470         4.074503839982        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      4         0.579017330767        15.755862847106        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      5         0.760836352438        20.703410038202        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      6         1.332014590836        36.245960333770         0.000000000000
+CP2K version 2026.2 h3_mp1 MO| Sum:                                                         2.018708853183
+CP2K version 2026.2 h3_mp1 MO| BETA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h3_mp1 MO|      1        -0.399096497913       -10.859968000529         1.000000000000
+CP2K version 2026.2 h3_mp1 MO|      2        -0.091980942603        -2.502928736652        -0.018698296900
+CP2K version 2026.2 h3_mp1 MO|      3         0.175412196174         4.773208603222        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      4         0.597818416675        16.267466412656        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      5         0.940588226335        25.594707277755         0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      6         1.347788597213        36.675192876262         0.000000000000
+CP2K version 2026.2 h3_mp1 MO| Sum:                                                         0.981301703100
+CP2K version 2026.2 h3_mp1 MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 2
+CP2K version 2026.2 h3_mp1 MO|      1        -0.419631203350       -11.418745752556         1.000000000000
+CP2K version 2026.2 h3_mp1 MO|      2        -0.227706088845        -6.196197790047         1.018696515409
+CP2K version 2026.2 h3_mp1 MO|      3         0.149715551736         4.073967347574        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      4         0.578919500025        15.753200737217        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      5         0.760762323675        20.701395613133        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      6         1.331980386242        36.245029579432         0.000000000000
+CP2K version 2026.2 h3_mp1 MO| Sum:                                                         2.018696515409
+CP2K version 2026.2 h3_mp1 MO| BETA EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 2
+CP2K version 2026.2 h3_mp1 MO|      1        -0.399102267690       -10.860125004128         1.000000000000
+CP2K version 2026.2 h3_mp1 MO|      2        -0.091998622638        -2.503409834884        -0.018717627976
+CP2K version 2026.2 h3_mp1 MO|      3         0.175391736684         4.772651872184        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      4         0.597720861379        16.264811798046        -0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      5         0.940517591158        25.592785196848         0.000000000000
+CP2K version 2026.2 h3_mp1 MO|      6         1.347752786741        36.674218423766         0.000000000000
+CP2K version 2026.2 h3_mp1 MO| Sum:                                                         0.981282372024
+CP2K version 2026.2 h3_mp1 # Total charge and spin        2.018705     0.981295    -0.000000     1.037409
+```

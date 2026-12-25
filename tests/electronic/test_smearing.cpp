@@ -152,6 +152,13 @@ TEST(Smearing, FindFermiLevelMatchesQe76AndStaysInsideInsulatingGap) {
     }
 }
 
+TEST(Smearing, FindFermiLevelRejectsInvalidWidthAndOrder) {
+    constexpr auto mp = ATV::electronic::Smearing::methfessel_paxton;
+    EXPECT_THROW(find_fermi_level({0}, {1}, 1, 0, mp), std::invalid_argument);
+    EXPECT_THROW(find_fermi_level({0}, {1}, 1, .1, mp, 0),
+                 std::invalid_argument);
+}
+
 TEST(Smearing, FindFermiLevelRejectsUnreachableTargetAndNegativeWeight) {
     EXPECT_THROW(find_fermi_level({0, 1}, {1, 1}, 5, .1,
                                   ATV::electronic::Smearing::gaussian),

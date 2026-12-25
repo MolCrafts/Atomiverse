@@ -1499,3 +1499,105 @@ factories.
   serial bit-identical when nprocs=1 / MPI not initialized.
 - **Not shipped:** Γ-only MPI work sharing; grid/AO domain decomposition;
   k-UKS; k-point forces under MPI.
+
+## Matched metallic H₂ and H₃ records
+
+External reference from CP2K 2026.2, revision 9e9476c. From the repository
+root with the matching CP2K data directory configured, run
+
+```bash
+base=tools/cp2k_oracle/inputs/gpw-metallic-forces
+OMP_NUM_THREADS=4 python "$base/capture.py" --cp2k cp2k.psmp --inputs "$base/matched" --output "$out"
+```
+
+Set `out` to a scratch directory. Each deck gets a fresh directory with
+complete stdout. The lines below and in [UKS](../uks/REFERENCE.md#matched-metallic-h₃)
+carry the version and input stem. Link `metallic-replay.cpp` against
+`atomiverse` and pass one stem as its argument. The replay drives
+`GpwDft::forces(frame)`. Only the independent trace diagnostic uses the
+internal overlap assembly because SCF does not publish the overlap.
+
+All inputs use H DZV-GTH-PADE from BASIS_SET, GTH-PADE-q1, PADE, one
+grid, EPS_DEFAULT 1e−8, a periodic 12 Bohr cube and the exact H₂ coordinates
+above. CP2K EPS_SCF is 1e−10. The gap case retains the historical Atomiverse
+SCF settings and 100 Ry cutoff (40³, folded z = −1/4, weight 1).
+The fractional cases use 400 Ry (80³), energy tolerance 1e−10 Ha and
+residual tolerance 1e−9. Inversion folds 1×1×3 to z = −1/3 and 0 with
+weights 2/3 and 1/3. The four retained H₂ bands use σ = 0.01 Ha for
+`h2_gap` and 0.15 Ha for `h2_fd` and `h2_mp1`. FD uses kBT = σ.
+MP1 uses SIGMA directly. Atomiverse degauss is 2σ in Ry.
+
+Quickstep's `qs_scf_diagonalization.F` (do_general_diag_kp),
+`kpoint_methods.F` (kpoint_set_mo_occupation) and `smearing_utils.F`
+(Smearkp and Smearkp2) separate diagonalization, filling and density
+transformation. The CPU calculation keeps its existing root selection.
+For each retained band store unweighted q = g f((ε−μ)/σ), with g = 2
+for restricted and 1 per unrestricted spin. The shared solve enforces
+Σ w q = Ne. Filling costs linear work per root evaluation and linear
+storage in the total retained band count. Sum entropy per k and spin
+before computing −σΣ w g s. At fixed Ne the occupation derivative of
+the free energy cancels by s′ = x f′, leaving P = C diag(q) C† and
+W = C diag(qε) C† in the force contractions.
+
+Compare printed FORCE_EVAL energy, entropic term and Fermi level within
+1e−5 Ha, each force component within 1e−5 Ha/Bohr and each occupation
+and weighted population within 1e−5 electrons. For an insulating plateau
+require μ inside the gap and the correct count. The replay also requires
+|Σ w Tr(PS) − Σ w q| ≤ 1e−9 per spin. Its exit code checks internal
+consistency and the historical H₂ gates. Compare the output separately
+to the external lines below.
+
+The 400 Ry FD case meets these gates. The 100 Ry gap case misses the
+external energy and forces as well as the historical energy and x forces.
+The gradient check passes at h = 1e−3 Bohr (limit 5e−5 Ha/Bohr). For MP1,
+negative occupations contribute to W but the SCF density discards them.
+The trace is 2.04000214425 for a count of 2. The MP1 record remains an
+unmet target. Neither older timing deck supplies a numerical reference.
+
+```text
+CP2K version 2026.2 h2_fd Electronic entropic energy:                                  -0.26933395310308
+CP2K version 2026.2 h2_fd Fermi energy:                                                -0.17968565228447
+CP2K version 2026.2 h2_fd ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.221673331230701
+CP2K version 2026.2 h2_fd FORCES|      1 -1.90316823E-01 -1.58784791E-02  1.58917876E-02   1.91638118E-01
+CP2K version 2026.2 h2_fd FORCES|      2  1.90316655E-01  1.58783939E-02 -1.58916979E-02   1.91637937E-01
+CP2K version 2026.2 h2_fd MO| EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h2_fd MO|      1        -0.436135860659       -11.867860317989         1.693585919712
+CP2K version 2026.2 h2_fd MO|      2         0.089703537602         2.440957394986         0.284695479931
+CP2K version 2026.2 h2_fd MO|      3         0.498294755281        13.559289859664         0.021546358869
+CP2K version 2026.2 h2_fd MO|      4         1.242264063535        33.803724284053         0.000152769140
+CP2K version 2026.2 h2_fd MO| Sum:                                                         1.999980527652
+CP2K version 2026.2 h2_fd MO| EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 2
+CP2K version 2026.2 h2_fd MO|      1        -0.436140417395       -11.867984313083         1.693593801840
+CP2K version 2026.2 h2_fd MO|      2         0.089680601866         2.440333281874         0.284732816677
+CP2K version 2026.2 h2_fd MO|      3         0.498202111870        13.556768904251         0.021559526988
+CP2K version 2026.2 h2_fd MO|      4         1.242234560573        33.802921467645         0.000152799188
+CP2K version 2026.2 h2_fd MO| Sum:                                                         2.000038944693
+CP2K version 2026.2 h2_gap Electronic entropic energy:                                  -0.00000000001057
+CP2K version 2026.2 h2_gap Fermi energy:                                                -0.13543901033750
+CP2K version 2026.2 h2_gap ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.118257283234941
+CP2K version 2026.2 h2_gap FORCES|      1  1.50784616E-03 -9.35227596E-03  9.35124674E-03   1.33110661E-02
+CP2K version 2026.2 h2_gap FORCES|      2  2.32954341E-01  1.27869564E-01 -1.27868534E-01   2.94904581E-01
+CP2K version 2026.2 h2_gap MO| EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h2_gap MO|      1        -0.388738419606       -10.578110355690         1.999999999980
+CP2K version 2026.2 h2_gap MO|      2         0.117750062935         3.204142161659         0.000000000020
+CP2K version 2026.2 h2_gap MO|      3         0.535198550377        14.563493193790         0.000000000000
+CP2K version 2026.2 h2_gap MO|      4         1.294317563319        35.220172047758         0.000000000000
+CP2K version 2026.2 h2_gap MO| Sum:                                                         2.000000000000
+CP2K version 2026.2 h2_mp1 Smearing free energy correction:                              0.02321870825116
+CP2K version 2026.2 h2_mp1 Fermi energy:                                                -0.13004646787670
+CP2K version 2026.2 h2_mp1 ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.115606370673591
+CP2K version 2026.2 h2_mp1 FORCES|      1 -1.06813124E-01 -8.90151170E-03  8.89845078E-03   1.07552140E-01
+CP2K version 2026.2 h2_mp1 FORCES|      2  1.06812956E-01  8.90142636E-03 -8.89836268E-03   1.07551959E-01
+CP2K version 2026.2 h2_mp1 MO| EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 1
+CP2K version 2026.2 h2_mp1 MO|      1        -0.382565292715       -10.410131030262         2.038547704768
+CP2K version 2026.2 h2_mp1 MO|      2         0.122482089188         3.332907144454        -0.038541964585
+CP2K version 2026.2 h2_mp1 MO|      3         0.540609032295        14.710719894108        -0.000000004994
+CP2K version 2026.2 h2_mp1 MO|      4         1.301485923136        35.415233038350        -0.000000000000
+CP2K version 2026.2 h2_mp1 MO| Sum:                                                         2.000005735189
+CP2K version 2026.2 h2_mp1 MO| EIGENVALUES AND OCCUPATION NUMBERS FOR K POINT 2
+CP2K version 2026.2 h2_mp1 MO|      1        -0.382570808266       -10.410281116048         2.038544451592
+CP2K version 2026.2 h2_mp1 MO|      2         0.122458434498         3.332263467598        -0.038555916949
+CP2K version 2026.2 h2_mp1 MO|      3         0.540516116086        14.708191515460        -0.000000005021
+CP2K version 2026.2 h2_mp1 MO|      4         1.301456445903        35.414430922055        -0.000000000000
+CP2K version 2026.2 h2_mp1 MO| Sum:                                                         1.999988529622
+```

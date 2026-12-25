@@ -1121,7 +1121,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     k_setup_mark_early("orth_k");
 
     // Metallic smearing (FD / MP) — shared μ over all k, Mermin free energy.
-    // Occupation math is `cpu::pw::internal` (unit-tested); units: Ha inside.
     const bool use_smear = (cfg.smearing != ATV::electronic::Smearing::none);
     const double n_elec = 2.0 * static_cast<double>(cfg.n_occ);
     const double degauss_ha =
@@ -1177,48 +1176,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     auto density_from_fixed = [&](const CplxMatrix& C, int n_occ) {
         std::vector<double> occ(static_cast<std::size_t>(n_occ), 2.0);
         return density_from_occ(C, occ);
-    };
-
-    // Solve μ from the full (k,band) spectrum; return per-k band occupations.
-    auto fill_metallic = [&](const std::vector<std::vector<double>>& evals_k,
-                             double& mu_ha, double& n_occ_sum,
-                             double& entropy_sum) {
-        std::vector<AccReal> all_evals;
-        std::vector<AccReal> all_weights;
-        for (int ik = 0; ik < nk; ++ik) {
-            const double wk = weights[static_cast<std::size_t>(ik)];
-            const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-            for (double e : ev) {
-                all_evals.push_back(static_cast<AccReal>(e));
-                all_weights.push_back(static_cast<AccReal>(wk));
-            }
-        }
-        mu_ha = static_cast<double>(ATV::electronic::find_fermi_level(
-            all_evals, all_weights, static_cast<AccReal>(n_elec),
-            static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
-        n_occ_sum = 0.0;
-        entropy_sum = 0.0;
-        std::vector<std::vector<double>> occ_k(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
-            const double wk = weights[static_cast<std::size_t>(ik)];
-            const auto& ev = evals_k[static_cast<std::size_t>(ik)];
-            occ_k[static_cast<std::size_t>(ik)].resize(ev.size());
-            std::vector<AccReal> ev_a(ev.begin(), ev.end());
-            std::vector<AccReal> w_one(ev.size(), static_cast<AccReal>(wk));
-            auto fill = ATV::electronic::fill_occupations(
-                ev_a, w_one, static_cast<AccReal>(mu_ha),
-                static_cast<AccReal>(degauss_ha), smear_kind, mp_order);
-            n_occ_sum += static_cast<double>(fill.n_occ);
-            entropy_sum += static_cast<double>(fill.entropy);
-            for (std::size_t b = 0; b < ev.size(); ++b)
-                occ_k[static_cast<std::size_t>(ik)][b] =
-                    static_cast<double>(ATV::electronic::smear_f_band(
-                        static_cast<AccReal>(ev[b]),
-                        static_cast<AccReal>(mu_ha),
-                        static_cast<AccReal>(degauss_ha), smear_kind,
-                        mp_order));
-        }
-        return occ_k;
     };
 
     std::vector<CplxMatrix> P_k(static_cast<std::size_t>(nk));
@@ -1457,7 +1414,10 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         std::vector<std::vector<double>> occ_store;
         if (use_smear) {
             double mu_tmp = last_mu, ne_tmp = last_n_elec, s_tmp = last_entropy;
-            occ_store = fill_metallic(evals_store, mu_tmp, ne_tmp, s_tmp);
+            occ_store = internal::fill_metallic(evals_store, {}, weights,
+                                                n_elec, degauss_ha, smear_kind,
+                                                mp_order, mu_tmp, ne_tmp, s_tmp)
+                            .first;
             last_mu = mu_tmp;
             last_n_elec = ne_tmp;
             last_entropy = s_tmp;
@@ -1818,7 +1778,10 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
 #endif
             if (use_smear) {
                 auto filled =
-                    fill_metallic(evals_k, last_mu, last_n_elec, last_entropy);
+                    internal::fill_metallic(evals_k, {}, weights, n_elec,
+                                            degauss_ha, smear_kind, mp_order,
+                                            last_mu, last_n_elec, last_entropy)
+                        .first;
                 for (int ik = 0; ik < nk; ++ik) {
                     occ_k[static_cast<std::size_t>(ik)] =
                         std::move(filled[static_cast<std::size_t>(ik)]);
@@ -2250,8 +2213,11 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     }
                 };
                 if (use_smear) {
-                    auto occ_k = fill_metallic(*evals_k, last_mu, last_n_elec,
-                                               last_entropy);
+                    auto occ_k = internal::fill_metallic(
+                                     *evals_k, {}, weights, n_elec, degauss_ha,
+                                     smear_kind, mp_order, last_mu, last_n_elec,
+                                     last_entropy)
+                                     .first;
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
                         mix_density(
                             ik, density_from_occ(
@@ -2377,7 +2343,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     }
 
     // Metallic smearing (FD / MP) — shared μ over α+β spin-orbitals at all k.
-    // Occupation math is `cpu::pw::internal` with spin_degen=1; units: Ha.
     const bool use_smear = (cfg.smearing != ATV::electronic::Smearing::none);
     const double n_elec = static_cast<double>(n_a) + static_cast<double>(n_b);
     const double degauss_ha = use_smear ? cfg.degauss * 0.5 : 0.0; // Ry → Ha
@@ -2453,64 +2418,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
 #endif
         return rho;
     };
-
-    // Shared μ over α+β (spin_degen=1). Returns {occ_a_k, occ_b_k}.
-    auto fill_metallic_uks =
-        [&](const std::vector<std::vector<double>>& evals_a,
-            const std::vector<std::vector<double>>& evals_b, double& mu_ha,
-            double& n_occ_sum, double& entropy_sum) {
-            std::vector<AccReal> all_evals;
-            std::vector<AccReal> all_weights;
-            for (int ik = 0; ik < nk; ++ik) {
-                const double wk = weights[static_cast<std::size_t>(ik)];
-                for (double e : evals_a[static_cast<std::size_t>(ik)]) {
-                    all_evals.push_back(static_cast<AccReal>(e));
-                    all_weights.push_back(static_cast<AccReal>(wk));
-                }
-                for (double e : evals_b[static_cast<std::size_t>(ik)]) {
-                    all_evals.push_back(static_cast<AccReal>(e));
-                    all_weights.push_back(static_cast<AccReal>(wk));
-                }
-            }
-            mu_ha = static_cast<double>(ATV::electronic::find_fermi_level(
-                all_evals, all_weights, static_cast<AccReal>(n_elec),
-                static_cast<AccReal>(degauss_ha), smear_kind, mp_order,
-                AccReal(1)));
-            n_occ_sum = 0.0;
-            entropy_sum = 0.0;
-            std::vector<std::vector<double>> occ_a(
-                static_cast<std::size_t>(nk));
-            std::vector<std::vector<double>> occ_b(
-                static_cast<std::size_t>(nk));
-            for (int ik = 0; ik < nk; ++ik) {
-                const double wk = weights[static_cast<std::size_t>(ik)];
-                auto fill_spin = [&](const std::vector<double>& ev,
-                                     std::vector<double>& occ_out) {
-                    occ_out.resize(ev.size());
-                    std::vector<AccReal> ev_a(ev.begin(), ev.end());
-                    std::vector<AccReal> w_one(ev.size(),
-                                               static_cast<AccReal>(wk));
-                    auto fill = ATV::electronic::fill_occupations(
-                        ev_a, w_one, static_cast<AccReal>(mu_ha),
-                        static_cast<AccReal>(degauss_ha), smear_kind, mp_order,
-                        AccReal(1));
-                    n_occ_sum += static_cast<double>(fill.n_occ);
-                    entropy_sum += static_cast<double>(fill.entropy);
-                    for (std::size_t b = 0; b < ev.size(); ++b)
-                        occ_out[b] =
-                            static_cast<double>(ATV::electronic::smear_f_spinor(
-                                static_cast<AccReal>(ev[b]),
-                                static_cast<AccReal>(mu_ha),
-                                static_cast<AccReal>(degauss_ha), smear_kind,
-                                mp_order));
-                };
-                fill_spin(evals_a[static_cast<std::size_t>(ik)],
-                          occ_a[static_cast<std::size_t>(ik)]);
-                fill_spin(evals_b[static_cast<std::size_t>(ik)],
-                          occ_b[static_cast<std::size_t>(ik)]);
-            }
-            return std::make_pair(std::move(occ_a), std::move(occ_b));
-        };
 
     auto& Pa_k = ws.accepted_P_k;
     auto& Pb_k = ws.accepted_P_k_beta;
@@ -2660,8 +2567,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         std::vector<std::vector<double>> occ_a_store, occ_b_store;
         if (use_smear) {
             double mu_tmp = last_mu, ne_tmp = last_n_elec, s_tmp = last_entropy;
-            auto filled = fill_metallic_uks(evals_a_store, evals_b_store,
-                                            mu_tmp, ne_tmp, s_tmp);
+            auto filled = internal::fill_metallic(
+                evals_a_store, evals_b_store, weights, n_elec, degauss_ha,
+                smear_kind, mp_order, mu_tmp, ne_tmp, s_tmp);
             occ_a_store = std::move(filled.first);
             occ_b_store = std::move(filled.second);
             last_mu = mu_tmp;
@@ -3130,8 +3038,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 allgather_evals(evals_b, n_act_b);
             }
 #endif
-            auto filled = fill_metallic_uks(evals_a, evals_b, last_mu,
-                                            last_n_elec, last_entropy);
+            auto filled = internal::fill_metallic(
+                evals_a, evals_b, weights, n_elec, degauss_ha, smear_kind,
+                mp_order, last_mu, last_n_elec, last_entropy);
             for (int ik = 0; ik < nk; ++ik) {
                 occ_a_k[static_cast<std::size_t>(ik)] =
                     std::move(filled.first[static_cast<std::size_t>(ik)]);
@@ -3835,8 +3744,10 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     }
                 };
                 if (use_smear) {
-                    auto [occ_a, occ_b] = fill_metallic_uks(
-                        *evals_a, *evals_b, last_mu, last_n_elec, last_entropy);
+                    auto [occ_a, occ_b] = internal::fill_metallic(
+                        *evals_a, *evals_b, weights, n_elec, degauss_ha,
+                        smear_kind, mp_order, last_mu, last_n_elec,
+                        last_entropy);
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
                         mix_density(
                             ik,

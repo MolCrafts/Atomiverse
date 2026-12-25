@@ -154,6 +154,68 @@ KpointBasisGrid tiny_support_grid() {
 
 } // namespace
 
+TEST(Kpoints, FillMetallicUsesOneChemicalPotentialForBothSpins) {
+    const double d = std::log(3.);
+    const std::vector<std::vector<double>> a{{-d}, {d, 0}, {7}},
+        b{{d}, {-d, 0}, {-7}};
+    const std::array weights{.25, .75, 0.};
+    double mu, count, entropy;
+    const auto [fa, fb] = ATV::cpu::gpw::internal::fill_metallic(
+        a, b, weights, 1.75, 1, ATV::electronic::Smearing::fermi_dirac, 1, mu,
+        count, entropy);
+    EXPECT_NEAR(mu, 0, 2e-10);
+    EXPECT_NEAR(count, 1.75, 1.1e-10);
+    EXPECT_NEAR(.25 * fa.at(0).at(0) + .75 * (fa.at(1).at(0) + fa.at(1).at(1)),
+                .75, 1e-10);
+    EXPECT_NEAR(.25 * fb.at(0).at(0) + .75 * (fb.at(1).at(0) + fb.at(1).at(1)),
+                1, 1e-10);
+    EXPECT_NEAR(entropy, 2 * (std::log(4.) - .75 * d) + 1.5 * std::log(2.),
+                1e-10);
+}
+
+TEST(Kpoints, FillMetallicPreservesSignedRestrictedOccupations) {
+    const std::vector<std::vector<double>> levels{{-1, 1}};
+    const std::array weights{1.};
+    double mu, count, entropy;
+    const auto [f, beta] = ATV::cpu::gpw::internal::fill_metallic(
+        levels, {}, weights, 2, 1, ATV::electronic::Smearing::methfessel_paxton,
+        1, mu, count, entropy);
+    const double tail =
+        std::erfc(1.) - std::exp(-1.) / std::sqrt(std::acos(-1.));
+    EXPECT_TRUE(beta.empty());
+    EXPECT_NEAR(f.at(0).at(0), 2 - tail, 1e-12);
+    EXPECT_NEAR(f.at(0).at(1), tail, 1e-12);
+    EXPECT_NEAR(entropy, -std::exp(-1.) / std::sqrt(std::acos(-1.)), 1e-12);
+}
+
+TEST(Kpoints, FillMetallicRejectsMissingSpinSpectrum) {
+    const std::vector<std::vector<double>> levels{{-1, 1}, {0}};
+    const std::array weights{.25, .75};
+    double mu, count, entropy;
+    EXPECT_THROW(ATV::cpu::gpw::internal::fill_metallic(
+                     levels, std::span(levels).first(1), weights, 2, 1,
+                     ATV::electronic::Smearing::fermi_dirac, 1, mu, count,
+                     entropy),
+                 std::invalid_argument);
+}
+
+TEST(Kpoints, EnergyWeightedFromFracKeepsSignedBandsAtReducedRank) {
+    // Two complex columns in three AO rows. Their weights are 3/4 and
+    // -1/2. The off-diagonal imaginary part changes sign on conjugation.
+    const double h = std::sqrt(.5);
+    const CplxMatrix C{
+        {Cplx(h, 0), Cplx(0, h)}, {Cplx(0, h), Cplx(h, 0)}, {Cplx{}, Cplx{}}};
+    const auto W = ATV::cpu::gpw::internal::energy_weighted_from_frac(
+        C, {.6, 2}, {1.25, -.25});
+    const CplxMatrix expected{{Cplx(.125, 0), Cplx(0, -.625), Cplx{}},
+                              {Cplx(0, .625), Cplx(.125, 0), Cplx{}},
+                              {Cplx{}, Cplx{}, Cplx{}}};
+    ASSERT_EQ(W.shape(), expected.shape());
+    for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = 0; j < 3; ++j)
+            EXPECT_NEAR(std::abs(W(i, j) - expected(i, j)), 0, 1e-15);
+}
+
 // ── sample_kpoints ────────────────────────────────────────────────────────
 
 TEST(Kpoints, SampleKpointsPreservesExplicitOrderAndWeights) {

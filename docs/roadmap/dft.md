@@ -1071,7 +1071,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Martyna–Tuckerman Poisson | ✓ | ○ | [gpw/rks][gpw-rks], `gpw-water-pbe-mt` |
 | OT minimizer | ✓ | ○ | [gpw/orbital-transformation][gpw-ot]; CPU DIIS/OT now share typed Driver execution, with current scoped lifecycle/MPI checks above. CUDA OT remains unsupported |
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
-| Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open |
+| Metallic smearing | ◐ | ◐ | [pw/smearing][pw-smear]. CPU GPW 400 Ry FD free energies, occupations and forces match CP2K 2026.2 for [H₂][gpw-rks] and [H₃][gpw-uks]. Signed MP1 densities and the 100 Ry H₂ case miss their gates. CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. CUDA GPW metallic support remains open |
 | Bands / DOS post-process | ✓ | ○ | [pw/bands-dos][pw-bands], [gpw/bands-dos][gpw-bands] |
 
 ## 7. Validation gaps

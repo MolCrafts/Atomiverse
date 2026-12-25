@@ -157,6 +157,50 @@ CplxMatrix energy_weighted_from_occ(const std::vector<Cplx>& C_occ,
     return W;
 }
 
+std::pair<std::vector<std::vector<double>>, std::vector<std::vector<double>>>
+fill_metallic(std::span<const std::vector<double>> alpha,
+              std::span<const std::vector<double>> beta,
+              std::span<const double> weights, double electrons, double sigma,
+              ATV::electronic::Smearing kind, int order, double& mu,
+              double& count, double& entropy) {
+    if (alpha.size() != weights.size()
+        || (!beta.empty() && beta.size() != weights.size()))
+        throw std::invalid_argument(
+            "GPW: one spectrum per sampled k and spin required");
+    const double degeneracy = beta.empty() ? 2.0 : 1.0;
+    std::vector<AccReal> levels, band_weights;
+    for (std::size_t k = 0; k < weights.size(); ++k) {
+        auto append = [&](const auto& spectrum) {
+            levels.insert(levels.end(), spectrum.begin(), spectrum.end());
+            band_weights.insert(band_weights.end(), spectrum.size(),
+                                weights[k]);
+        };
+        append(alpha[k]);
+        if (!beta.empty())
+            append(beta[k]);
+    }
+    mu = ATV::electronic::find_fermi_level(levels, band_weights, electrons,
+                                           sigma, kind, order, degeneracy);
+    count = entropy = 0;
+    std::vector<std::vector<double>> a(alpha.size()), b(beta.size());
+    for (std::size_t k = 0; k < weights.size(); ++k) {
+        // Preserve per-block summation for the SCF energy and reuse the
+        // occupations already evaluated for the charge reduction.
+        auto fill = [&](const auto& spectrum) {
+            band_weights.assign(spectrum.size(), weights[k]);
+            auto block = ATV::electronic::fill_occupations(
+                spectrum, band_weights, mu, sigma, kind, order, degeneracy);
+            count += block.n_occ;
+            entropy += block.entropy;
+            return std::move(block.occ);
+        };
+        a[k] = fill(alpha[k]);
+        if (!beta.empty())
+            b[k] = fill(beta[k]);
+    }
+    return {std::move(a), std::move(b)};
+}
+
 /// Energy-weighted density from full Bloch MOs + fractional occupations
 /// \(W=\sum_b f_b\varepsilon_b c_b c_b^\dagger\).
 CplxMatrix energy_weighted_from_frac(const CplxMatrix& C,
