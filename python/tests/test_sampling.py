@@ -173,3 +173,26 @@ def test_bidirectional_work_cuda_matches_cpu_on_distinct_snapshots(frame):
         assert (cuda.energy_a, cuda.energy_b, cuda.work) == pytest.approx(
             (cpu.energy_a, cpu.energy_b, cpu.work), rel=1e-9, abs=0
         )
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_bidirectional_work_uses_endpoint_specific_bond_tables(bonded_frame, device):
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.array([0, 2], dtype=np.uint32))
+    bonds.insert("atomj", np.array([1, 3], dtype=np.uint32))
+    bonds.insert("type_id", np.array([0, 1], dtype=np.uint32))
+    bonded_frame["bonds"] = bonds
+    a = av.Evaluate(device, units="lj").set_evaluator(
+        av.BondHarmonic([2.0, 4.0], [0.5, 0.25])
+    )
+    b = av.Evaluate(device, units="lj").set_evaluator(
+        av.BondHarmonic([3.0, 1.0], [0.0, 0.5])
+    )
+    samples = [(0, bonded_frame)]
+    forward, reverse = bidirectional_work(a, b, samples, samples, temperature=2.0)
+    # Both bonds have unit length. Each endpoint has its own K and r0 per type.
+    for record in (forward, reverse):
+        assert (record.energy_a, record.energy_b) == pytest.approx(
+            (2.75, 3.25), rel=1e-9
+        )
+    assert (forward.work, reverse.work) == pytest.approx((0.25, -0.25), rel=1e-9)
