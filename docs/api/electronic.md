@@ -43,6 +43,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::pw::D3Damping
 
+::: ATV::pw::TS
+
 ::: ATV::pw::D2
 
 ::: ATV::pw::kD2PbeScale

@@ -34,6 +34,8 @@ struct PWWorkspace {
     AtomicOrbitalView atom_wfc;
     std::span<const Vec3> atom_pos_bohr;
     std::span<const std::complex<AccReal>> V_loc_G;
+    /// Local potential including the TS response, if active [Ha].
+    std::vector<std::complex<AccReal>> ts_local_G;
     /// NLCC core density ρ_c(G) on the density sphere [Bohr⁻³]; empty
     /// without a core correction. Seen by XC only.
     std::span<const std::complex<AccReal>> core_G;

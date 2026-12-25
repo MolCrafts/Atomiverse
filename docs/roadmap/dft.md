@@ -925,6 +925,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | PW D3 zero / BJ (+ATM) | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/periodic-dispersion][pw-d3], QE 7.6 pins for H and O; other elements are rejected |
 | PW D2 | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/d2-dispersion][pw-d2], QE 7.6 pins for skew H₂O and displaced SiC; Grimme 2006 table for Z = 1..86, any functional (s6 is explicit) |
 | D4 | ✓ | ✓ | ○ | Molecular E: [scf/dispersion][scf-disp]; GPW E/F/σ + ATM: [gpw/d4][gpw-d4], dftd4 pins |
+| PW TS | — | — | ○ | CPU restricted Γ PBE with Fermi–Dirac occupations and UPF atomic densities. [QE 7.6 Si₃ pins][pw-ts] cover self-consistent energy, site volumes, forces and stress. Other species lack public reference coverage. |
 | TS | ○ | ✓ | ○ | [gpw/tkatchenko-scheffler][gpw-ts], [gpw/hirshfeld][gpw-hirshfeld]; free-atom periodic E pinned to libMBD; force/stress public-consumer coverage incomplete |
 | MBD@rsSCS | ○ | ✓ | ○ | [gpw/mbd][gpw-mbd], [gpw/hirshfeld][gpw-hirshfeld]; libMBD E pins; force/stress public-consumer coverage incomplete |
 | XDM | ○ | ◐ | ○ | [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
@@ -1113,6 +1114,7 @@ current performance gap. No new performance qualification is implied here.
 [pw-rks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/rks/REFERENCE.md
 [pw-spin]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/collinear-spin/REFERENCE.md
 [pw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md
+[pw-ts]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/ts-dispersion/REFERENCE.md
 [pw-d2]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/d2-dispersion/REFERENCE.md
 [pw-nlcc]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nlcc/REFERENCE.md
 [pw-nc-f]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-f-projectors/REFERENCE.md

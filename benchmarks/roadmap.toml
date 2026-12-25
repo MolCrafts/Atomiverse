@@ -502,6 +502,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the same inputs and original periodic tolerances."
 
 [[capabilities]]
+id = "dft.pw.ts"
+chapter = "dft.md"
+label = "Self-consistent periodic Tkatchenko–Scheffler dispersion"
+scope = "Restricted Gamma PBE, Fermi–Dirac occupations, asymmetric Si3 with NLCC."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public PW energy, forces, stress and site volumes have paired QE 7.6 pins in regressions/pw/ts-dispersion. No live accuracy row exists."
+
+[[capabilities]]
 id = "dft.gpw.periodic"
 chapter = "dft.md"
 label = "GPW periodic energy, full forces and diagonal stress"

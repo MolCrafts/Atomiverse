@@ -15,7 +15,7 @@
 namespace ATV::cpu::pw::internal {
 
 /// @brief Energy, forces and virial of one dispersion evaluation, in atomic
-///        units. Geometry only: it never depends on the density.
+///        units at the accepted geometry and density.
 struct DispersionTerm {
     double energy_ha = 0; ///< Energy [Ha].
     /// @brief Forces −∂E/∂R_A [Ha/Bohr], one row per local atom.

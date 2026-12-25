@@ -22,6 +22,9 @@ class VeffBuilder;
 class DensityBuilder;
 class DavidsonSolver;
 
+/// Reject SCF recomputations without the TS potential and response.
+void require_secondary_scf(const PW& method);
+
 /// @brief Copy every `PW` **parameter** into a fresh, unbuilt solver.
 ///
 /// `PW` is move-only (it owns the step helpers), so the finite-difference

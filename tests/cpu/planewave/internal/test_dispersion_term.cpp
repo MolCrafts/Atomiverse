@@ -159,3 +159,10 @@ TEST(DispersionTerm, AddDispersionDerivativesConvertsToFrameUnits) {
     // Null outputs are skipped.
     add_dispersion_derivatives(8, nullptr, nullptr, nullptr, nullptr);
 }
+
+TEST(DispersionTerm, ValidateDispersionRejectsInvalidTsSettings) {
+    EXPECT_THROW(validate_dispersion(pw::TS{}, cpu::xc::XCType::LSDA),
+                 std::invalid_argument);
+    EXPECT_THROW(validate_dispersion(pw::TS{0}, cpu::xc::XCType::PBE),
+                 std::invalid_argument);
+}

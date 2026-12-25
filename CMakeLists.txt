@@ -1032,6 +1032,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
         src/cpu/planewave/internal/dispersion_term.cpp
+        src/cpu/planewave/internal/ts_dispersion.cpp
         src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp

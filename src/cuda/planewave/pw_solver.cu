@@ -219,6 +219,9 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(cutoff), k_mesh(mesh), xc(functional),
       dispersion(dispersion_in), loop_(std::make_unique<PwLoopState>()) {
     cpu::pw::internal::validate_dispersion(dispersion, xc);
+    if (std::holds_alternative<ATV::pw::TS>(dispersion))
+        throw std::invalid_argument(
+            "CUDA PW: TS requires a device SCF potential");
     if (!std::holds_alternative<std::monostate>(dispersion))
         dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
     if (potentials.empty()
