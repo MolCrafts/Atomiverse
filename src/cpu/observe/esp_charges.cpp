@@ -1,7 +1,7 @@
 #ifdef ATV_ESP_REPLAY
 #include "esp_samples.h"
 #endif
-#include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cpu/observe/internal/esp_units.h"
 /// @file cpu/observe/esp_charges.cpp
 /// @brief MK / CHELPG ESP-fitted charges implementation. @see esp_charges.h
 
@@ -64,20 +64,14 @@ double bondi_radius(int Z) {
     }
 }
 
-/// @brief Atom positions [Å] and atomic numbers from the Frame.
-units::PhysicalUnits data_units(const Frame& frame) {
-    return units::has_frame_units(frame)
-               ? units::PhysicalUnits::from_style(
-                     units::frame_profile(frame),
-                     units::reduced_reference(frame))
-               : units::PhysicalUnits::from_style("electronic");
-}
+using internal::esp_data_units;
+
 struct Sites {
     std::vector<std::array<double, 3>> pos_ang;
     std::vector<int> z;
 
     explicit Sites(const Frame& frame) {
-        const auto source = data_units(frame);
+        const auto source = esp_data_units(frame);
         const auto native = units::PhysicalUnits::from_style("electronic");
         const units::Conversion length(source.length(), native.length());
         const int natm = frame.nlocal();
@@ -258,6 +252,46 @@ double check_handle_q_tot(const MeanFieldOutputs& outputs, const Sites& sites) {
     return q_tot;
 }
 
+template <class Model>
+std::vector<double> fit_molecular(const Model& model,
+                                  const MeanFieldOutputs& outputs,
+                                  const Frame& frame) {
+    if (units::needs_conversion(frame, "electronic")) {
+        auto native = units::convert(frame, "electronic");
+        auto result = fit_molecular(model, outputs, native);
+        const units::Conversion charge(esp_data_units(native).charge(),
+                                       esp_data_units(frame).charge());
+        for (auto& value : result)
+            value = charge(value);
+        return result;
+    }
+    const Sites sites{frame};
+    const double q_tot = check_handle_q_tot(outputs, sites);
+    const auto g = model.grid(frame);
+    const auto V = qm_esp(outputs, sites, g);
+    return constrained_fit(V, g, sites, q_tot);
+}
+
+std::vector<double> fit_supplied(std::vector<double> values,
+                                 std::vector<std::array<double, 3>> points,
+                                 const Frame& frame, double q_tot,
+                                 std::optional<units::Unit> potential_unit,
+                                 std::optional<units::Unit> grid_unit) {
+    const auto source = esp_data_units(frame);
+    const auto native = units::PhysicalUnits::from_style("electronic");
+    internal::esp_to_atomic_potential(values, frame, source, potential_unit);
+    const units::Conversion length(grid_unit.value_or(source.length()),
+                                   native.length());
+    const units::Conversion charge(source.charge(), native.charge());
+    for (auto& point : points)
+        for (auto& value : point)
+            value = length(value);
+    auto result = constrained_fit(values, points, Sites{frame}, charge(q_tot));
+    for (auto& value : result)
+        value = charge.inverse(value);
+    return result;
+}
+
 } // namespace
 
 std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
@@ -295,7 +329,7 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
             }
         }
     }
-    const auto source = data_units(frame);
+    const auto source = esp_data_units(frame);
     const auto native = units::PhysicalUnits::from_style("electronic");
     const units::Conversion length(native.length(), source.length());
     for (auto& point : pts)
@@ -306,20 +340,7 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
 
 std::vector<double> MKCharges::fit(const scf::MeanFieldOutputs& outputs,
                                    const Frame& frame) const {
-    if (units::needs_conversion(frame, "electronic")) {
-        auto native = units::convert(frame, "electronic");
-        auto result = fit(outputs, native);
-        const units::Conversion charge(data_units(native).charge(),
-                                       data_units(frame).charge());
-        for (auto& value : result)
-            value = charge(value);
-        return result;
-    }
-    const Sites sites{frame};
-    const double q_tot = check_handle_q_tot(outputs, sites);
-    const auto g = grid(frame);
-    const auto V = qm_esp(outputs, sites, g);
-    return constrained_fit(V, g, sites, q_tot);
+    return fit_molecular(*this, outputs, frame);
 }
 
 std::vector<double>
@@ -328,32 +349,7 @@ MKCharges::fit_potential(const std::vector<double>& V,
                          const Frame& frame, double q_tot,
                          std::optional<units::Unit> potential_unit,
                          std::optional<units::Unit> grid_unit) const {
-    const auto source = data_units(frame);
-    const auto native = units::PhysicalUnits::from_style("electronic");
-    const auto atomic_potential =
-        units::Unit{native.energy().dimension,
-                    units::kHartreeInEv * native.energy().scale, 0}
-        / native.charge();
-    const units::Conversion potential(
-        potential_unit.value_or(units::has_frame_units(frame)
-                                    ? source.potential()
-                                    : atomic_potential),
-        atomic_potential);
-    const units::Conversion length(grid_unit.value_or(source.length()),
-                                   native.length());
-    const units::Conversion charge_to_native(source.charge(), native.charge());
-    auto values = V;
-    auto points = grid_ang;
-    for (auto& value : values)
-        value = potential(value);
-    for (auto& point : points)
-        for (auto& value : point)
-            value = length(value);
-    auto result =
-        constrained_fit(values, points, Sites{frame}, charge_to_native(q_tot));
-    for (auto& value : result)
-        value = charge_to_native.inverse(value);
-    return result;
+    return fit_supplied(V, grid_ang, frame, q_tot, potential_unit, grid_unit);
 }
 
 std::vector<std::array<double, 3>>
@@ -421,7 +417,7 @@ ChelpgCharges::grid(const Frame& frame) const {
                 if (outside_all && near_one)
                     pts.push_back(p);
             }
-    const auto source = data_units(frame);
+    const auto source = esp_data_units(frame);
     const auto native = units::PhysicalUnits::from_style("electronic");
     const units::Conversion length(native.length(), source.length());
     for (auto& point : pts)
@@ -432,20 +428,7 @@ ChelpgCharges::grid(const Frame& frame) const {
 
 std::vector<double> ChelpgCharges::fit(const scf::MeanFieldOutputs& outputs,
                                        const Frame& frame) const {
-    if (units::needs_conversion(frame, "electronic")) {
-        auto native = units::convert(frame, "electronic");
-        auto result = fit(outputs, native);
-        const units::Conversion charge(data_units(native).charge(),
-                                       data_units(frame).charge());
-        for (auto& value : result)
-            value = charge(value);
-        return result;
-    }
-    const Sites sites{frame};
-    const double q_tot = check_handle_q_tot(outputs, sites);
-    const auto g = grid(frame);
-    const auto V = qm_esp(outputs, sites, g);
-    return constrained_fit(V, g, sites, q_tot);
+    return fit_molecular(*this, outputs, frame);
 }
 
 std::vector<double>
@@ -454,32 +437,7 @@ ChelpgCharges::fit_potential(const std::vector<double>& V,
                              const Frame& frame, double q_tot,
                              std::optional<units::Unit> potential_unit,
                              std::optional<units::Unit> grid_unit) const {
-    const auto source = data_units(frame);
-    const auto native = units::PhysicalUnits::from_style("electronic");
-    const auto atomic_potential =
-        units::Unit{native.energy().dimension,
-                    units::kHartreeInEv * native.energy().scale, 0}
-        / native.charge();
-    const units::Conversion potential(
-        potential_unit.value_or(units::has_frame_units(frame)
-                                    ? source.potential()
-                                    : atomic_potential),
-        atomic_potential);
-    const units::Conversion length(grid_unit.value_or(source.length()),
-                                   native.length());
-    const units::Conversion charge_to_native(source.charge(), native.charge());
-    auto values = V;
-    auto points = grid_ang;
-    for (auto& value : values)
-        value = potential(value);
-    for (auto& point : points)
-        for (auto& value : point)
-            value = length(value);
-    auto result =
-        constrained_fit(values, points, Sites{frame}, charge_to_native(q_tot));
-    for (auto& value : result)
-        value = charge_to_native.inverse(value);
-    return result;
+    return fit_supplied(V, grid_ang, frame, q_tot, potential_unit, grid_unit);
 }
 
 } // namespace cpu

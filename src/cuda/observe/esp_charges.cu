@@ -3,7 +3,7 @@
 #endif
 #include "../scf/internal/esp_fit.cuh"
 #include "atomiverse/cpu/observe/esp_charges.h"
-#include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cpu/observe/internal/esp_units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -108,11 +108,7 @@ __global__ void finish(double* rhs, int n, const int* info,
 EspFit::EspFit(const cpu::Frame& frame, Points grid,
                std::optional<units::Unit> grid_unit)
     : frame_(frame), grid_(std::move(grid)),
-      source_(units::has_frame_units(frame)
-                  ? units::PhysicalUnits::from_style(
-                        units::frame_profile(frame),
-                        units::reduced_reference(frame))
-                  : units::PhysicalUnits::from_style("electronic")),
+      source_(cpu::internal::esp_data_units(frame)),
       charge_(source_.charge(),
               units::PhysicalUnits::from_style("electronic").charge()),
       atoms_(frame.nlocal()), points_(0) {
@@ -195,15 +191,8 @@ EspFit::supplied(std::vector<double> values, double total,
     if (values.size() != grid_.size())
         throw std::invalid_argument("ESP potential and grid sizes differ");
     const auto e = units::PhysicalUnits::from_style("electronic");
-    const auto au = units::Unit{e.energy().dimension,
-                                units::kHartreeInEv * e.energy().scale, 0}
-                    / e.charge();
-    const units::Conversion potential(
-        potential_unit.value_or(
-            units::has_frame_units(frame_) ? source_.potential() : au),
-        au);
-    for (auto& v : values)
-        v = potential(v);
+    cpu::internal::esp_to_atomic_potential(values, frame_, source_,
+                                           potential_unit);
     total_ = charge_(total);
     const units::Conversion length(source_.length(), e.length());
     Points positions(atoms_);
