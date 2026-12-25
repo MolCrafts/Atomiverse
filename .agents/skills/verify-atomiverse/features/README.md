@@ -1,4 +1,9 @@
-# Group A short-range pairs
+# Classical force fields and dynamics
+
+See [screened LJ and SHAKE](paired.md) for the CPU and CUDA entry points,
+archived comparisons and build requirements.
+
+## Group A short-range pairs
 
 [Backend states](../../../../benchmarks/roadmap.toml) belong to the product
 catalogue. At integration commit `93937b13b` it has no radial IDs. The GAFF

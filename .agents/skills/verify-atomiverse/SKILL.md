@@ -1,12 +1,13 @@
 ---
 name: verify-atomiverse
-description: Verify seven radial interactions through CPU and CUDA Evaluate against offline LAMMPS pins and check Python Evaluate and MD evidence.
+description: Verify radial and screened pairs through Evaluate and SHAKE through MD on CPU and CUDA with offline LAMMPS evidence.
 ---
 
 # Verify Atomiverse
 
-Use [the feature map](features/README.md) for the exact potential and parameters.
-For the three CPU dimer spot checks, use Launch through Drive. For the full
+Start with [the feature map](features/README.md). For screened LJ or SHAKE,
+follow [the paired replays](features/paired.md) from the product checkout.
+For the three CPU dimer spot checks, use Launch through Drive. For the full radial
 CPU and CUDA comparison, start at [Radial matrix](#radial-matrix).
 Run Bash from the product worktree under test. Set `S` to this skill's
 absolute directory in the verification worktree. The verification branch
