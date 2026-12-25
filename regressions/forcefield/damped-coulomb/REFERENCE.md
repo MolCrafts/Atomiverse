@@ -64,3 +64,10 @@ component to LAMMPS at 1e−8 relative, with the same check on each virial as
 a diagnostic. Use 1e−12 absolute only for exactly zero references.
 FP64 backend comparisons use 1e−9 relative for all components with the
 same zero convention.
+
+With CUDA enabled, also build and run `damped_replay_cuda` from the same
+source. Each tile lane evaluates the factors above in double precision
+after the image, mask and cutoff tests. The shell correction uses the
+packed rows and Frame tags. A separate block reduction sums owned q²
+when energy is requested. With bounded shell sizes, the work scales with
+the neighbor tiles plus the number of owned atoms.

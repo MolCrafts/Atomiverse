@@ -10,11 +10,8 @@ using namespace ATV;
 using namespace atv_perf;
 
 const std::vector<std::string> radial_styles{
-    "wca",     "yukawa",    "buck",         "morse",      "fene-wca",
-#if !defined(__CUDACC__) && !defined(__HIPCC__)
-    "dsf",     "wolf",
-#endif
-    "lj-soft", "coul-soft", "lj-unshifted", "lj-shifted", "dpd"};
+    "wca",  "yukawa",  "buck",      "morse",        "fene-wca",   "dsf",
+    "wolf", "lj-soft", "coul-soft", "lj-unshifted", "lj-shifted", "dpd"};
 
 ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
                                                  : "md.radial-cuda",
@@ -67,12 +64,10 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
         install(backend::PairLJSoft{1, 1, 3});
     else if (style == "coul-soft")
         install(backend::PairCoulSoft{3, 1});
-#if !defined(__CUDACC__) && !defined(__HIPCC__)
     else if (style == "dsf")
         install(backend::PairCoulDSF{0.32, 3});
     else if (style == "wolf")
         install(backend::PairCoulWolf{0.32, 3});
-#endif
     else if (style == "dpd") {
         dpd.emplace(25, 4.5, 1, 2.5, 1e-5, 37291);
         md.set_neighbor(RadialList{dpd->pair_cutoff(), 0.3});

@@ -1,15 +1,26 @@
 // Public Evaluate replay of pin_damped_coulomb.py.
+#ifdef __CUDACC__
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_damped_coulomb.cuh"
+#else
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
+#endif
 #include <cstdio>
 #include <string_view>
 #include <vector>
 
 using namespace ATV;
+#ifdef __CUDACC__
+namespace backend = ATV::cuda;
+using List = backend::NeighborList;
+#else
 namespace backend = ATV::cpu;
 using List = cpu::md::NeighborList<>;
+#endif
 
 template <class Pair>
 void replay(const char* style, double alpha) {

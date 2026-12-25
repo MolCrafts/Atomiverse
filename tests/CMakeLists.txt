@@ -921,6 +921,7 @@ atv_unit_test(cuda/potentials/test_pair_buck.cu REQUIRES EVALUATE NEIGHBOR POTEN
 atv_unit_test(cuda/potentials/test_pair_morse.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_lj_soft.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_coul_cut.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/potentials/test_pair_damped_coulomb.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_gb_obc2.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_coul_soft.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_gaussian_coul.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
