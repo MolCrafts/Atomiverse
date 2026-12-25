@@ -1,9 +1,7 @@
 // Public Evaluate replay. Compile with SMALL_FORCE_CUDA for the device client.
-#include <cstdio>
-#include <stdexcept>
+#include "observables.h"
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "atomiverse/cpu/io/lammps_coeffs.h"
 #include "atomiverse/cpu/io/lammps_data.h"
@@ -32,24 +30,7 @@ void measure(cpu::Frame& frame, const char* name, const char* units,
     eval.build();
     eval.run(frame);
 
-    std::vector<int> rows(frame.nlocal(), -1);
-    for (int i = 0; i < frame.nlocal(); ++i)
-        rows.at(frame.span(kAtom_tag)[i]) = i;
-    std::printf(
-        R"({"id":"%s","units":"%s","energy":%.17g,"edihed":%.17g,"eimp":%.17g,"forces":[)",
-        name, units, frame.meta.get(kEnergy), frame.meta.get(kEnergyDihedral),
-        frame.meta.get(kEnergyImproper));
-    for (int i : rows) {
-        if (i < 0)
-            throw std::runtime_error("Missing owned tag");
-        std::printf("%s[%.17g,%.17g,%.17g]", i == rows.front() ? "" : ",",
-                    frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
-                    frame.span(kAtom_fz)[i]);
-    }
-    std::printf("],\"virial\":[");
-    for (int i = 0; i < 6; ++i)
-        std::printf("%s%.17g", i ? "," : "", frame.meta.get(kStress)[i]);
-    std::puts("]}");
+    print_observables(frame, name, units);
 }
 } // namespace
 

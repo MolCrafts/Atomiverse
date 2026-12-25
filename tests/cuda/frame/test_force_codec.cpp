@@ -62,7 +62,13 @@ TEST(ForceCodec, SumFixedPreservesCancellationInEveryOrder) {
 }
 
 TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
+    long long single;
+    EXPECT_FALSE(force_codec::sum_fixed(LLONG_MIN + 1, -1, single));
+    EXPECT_TRUE(force_codec::sum_fixed(LLONG_MIN + 2, -1, single));
+    EXPECT_TRUE(force_codec::sum_fixed(LLONG_MAX - 1, 1, single));
     ForceWords sum{};
+    EXPECT_FALSE(force_codec::sum_fixed({LLONG_MAX, LLONG_MAX}, {1, 1}, sum));
+    EXPECT_FALSE(force_codec::sum_fixed({LLONG_MIN, LLONG_MIN}, {-1, -1}, sum));
     EXPECT_FALSE(force_codec::sum_fixed({LLONG_MAX, 0}, {1, 0}, sum));
     EXPECT_FALSE(force_codec::sum_fixed({LLONG_MIN, 0}, {-1, 0}, sum));
     EXPECT_FALSE(force_codec::sum_fixed({0, LLONG_MAX}, {0, 1}, sum));

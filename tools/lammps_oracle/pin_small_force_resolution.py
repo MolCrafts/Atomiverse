@@ -47,6 +47,34 @@ def decks():
         yield name, "real", deck
 
 
+def measure(sim, name, units, natoms, steps):
+    """Read extensive observables in increasing LAMMPS atom ID order."""
+    sim.command("compute pv all pressure NULL virial")
+    sim.command(
+        "thermo_style custom step pe edihed eimp vol "
+        + " ".join(f"c_pv[{i}]" for i in range(1, 7))
+    )
+    sim.command("thermo_modify norm no")
+    sim.command(f"run {steps} post no")
+    tags = list(sim.gather_atoms("id", 0, 1))
+    if tags != list(range(1, natoms + 1)):
+        raise RuntimeError("Expected consecutive atom IDs")
+    forces = sim.gather_atoms("f", 1, 3)
+    pressure = sim.extract_compute("pv", 0, 1)
+    scale = sim.get_thermo("vol") / sim.extract_global("nktv2p")
+    return {
+        "id": name,
+        "version": sim.version(),
+        "units": units,
+        "tags": tags,
+        "energy": sim.get_thermo("pe"),
+        "edihed": sim.get_thermo("edihed"),
+        "eimp": sim.get_thermo("eimp"),
+        "forces": [forces[i : i + 3] for i in range(0, len(forces), 3)],
+        "virial": [pressure[i] * scale for i in range(6)],
+    }
+
+
 if __name__ == "__main__":
     with (
         TemporaryDirectory() as tmp,
@@ -58,28 +86,5 @@ if __name__ == "__main__":
         for name, units, deck in decks():
             sim.command("clear")
             sim.commands_string(deck)
-            sim.command("compute pv all pressure NULL virial")
-            sim.command(
-                "thermo_style custom step pe edihed eimp vol "
-                + " ".join(f"c_pv[{i}]" for i in range(1, 7))
-            )
-            sim.command("thermo_modify norm no")
-            sim.command("run 0 post no")
-            tags = list(sim.gather_atoms("id", 0, 1))
-            if tags != list(range(1, (4 if units == "metal" else 38))):
-                raise RuntimeError("Expected consecutive atom IDs")
-            forces = sim.gather_atoms("f", 1, 3)
-            pressure = sim.extract_compute("pv", 0, 1)
-            scale = sim.get_thermo("vol") / sim.extract_global("nktv2p")
-            record = {
-                "id": name,
-                "version": sim.version(),
-                "units": units,
-                "tags": tags,
-                "energy": sim.get_thermo("pe"),
-                "edihed": sim.get_thermo("edihed"),
-                "eimp": sim.get_thermo("eimp"),
-                "forces": [forces[i : i + 3] for i in range(0, len(forces), 3)],
-                "virial": [pressure[i] * scale for i in range(6)],
-            }
+            record = measure(sim, name, units, 3 if units == "metal" else 37, 0)
             print(json.dumps(record, allow_nan=False))
