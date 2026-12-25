@@ -15,9 +15,10 @@
 ///          odd and even orders: the centred charge-assignment stencil and,
 ///          on even meshes, the Nyquist planes of LAMMPS's full complex
 ///          transform. Same systems, meshes and reference as the CPU
-///          `PppmStencil` tests in tests/cpu/longrange/test_pppm_coul.cpp. The
+///          `KSpacePPPM` tests in tests/cpu/longrange/test_pppm.cpp. The
 ///          odd 9×9×15 mesh has no Nyquist planes; the even 8×8×12 one has
-///          all three;
+///          all three. FP64 also checks each component against the CPU
+///          solver on the original Frame for neutral and charged cells;
 ///        - KSpacePPPM construction from an accuracy request and from an
 ///          explicit mesh;
 ///        - KSpacePME at profile level `scopes`: one scope site per stage,
@@ -40,8 +41,10 @@
 #include "atomiverse/core/longrange_math.h"
 #include "atomiverse/core/profile.h"
 #include "atomiverse/core/system_scalars.h"
+#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -340,6 +343,37 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
     cudaFree(resident);
     cudaStreamDestroy(stream);
     cuda::destroy(device);
+    // Compare total energies before subtracting the self term. Check even
+    // small forces individually, independent of the largest component.
+    if constexpr (std::is_same_v<cuda::force_t, double>) {
+        cpu::Context runtime;
+        cpu::KSpacePPPM reference(kStencilAlpha, spacing, order);
+        reference.build({runtime, host});
+        const cpu::LaunchContext ctx{runtime, host, 0, 0};
+        cpu::ZeroForces{}.launch(ctx);
+        cpu::ZeroEnergy{}.launch(ctx);
+        cpu::ZeroStress{}.launch(ctx);
+        reference.launch(ctx);
+        EXPECT_EQ(out.mesh, reference.mesh());
+        const auto tolerance = [](double value) {
+            return value == 0 ? 1e-12 : 1e-9 * std::abs(value);
+        };
+        const double energy = host.meta.get(kEnergy);
+        EXPECT_NEAR(scalars.energy, energy, tolerance(energy));
+        for (int c = 0; c < 6; ++c) {
+            const double stress = host.meta.get(kStress)[c];
+            EXPECT_NEAR(out.virial[c], stress, tolerance(stress)) << c;
+        }
+        const AccReal* forces[] = {host.span(kAtom_fx), host.span(kAtom_fy),
+                                   host.span(kAtom_fz)};
+        for (int i = 0; i < kStencilAtoms; ++i)
+            for (int a = 0; a < 3; ++a) {
+                const double force = forces[a][i];
+                EXPECT_NEAR(out.force[3 * i + a], force, tolerance(force))
+                    << "atom " << i << " axis " << a;
+            }
+        reference.destroy({runtime, host});
+    }
     return out;
 }
 
@@ -354,6 +388,14 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
         frac[3 * i + 1] = std::fmod(0.291 + 0.414214 * i, 1.0);
         frac[3 * i + 2] = std::fmod(0.533 + 0.732051 * i, 1.0);
         q[i] = i % 2 ? -0.8 : 0.8;
+    }
+    // The literal spectral sum below omits the neutralizing background.
+    // Exercise it separately against FFTW, including the diagonal virial.
+    if constexpr (std::is_same_v<cuda::force_t, double>) {
+        SCOPED_TRACE("net charge +0.375");
+        auto charged = q;
+        charged.front() += 0.375;
+        run_cuda(cell, frac, charged, order, spacing);
     }
     const Run gpu = run_cuda(cell, frac, q, order, spacing);
     ASSERT_EQ(gpu.mesh, mesh);
@@ -462,6 +504,14 @@ TEST(KSpacePPPM, LaunchMatchesLammpsNyquistPlanesOnEvenTriclinicMesh) {
                                         0.9, 0,   0,    9.5};
     for (int order : {4, 5, 6})
         check_stencil(cell, order, 0.8, {8, 8, 12});
+}
+
+// Only x has a Nyquist plane. The last stored z frequency still has a
+// distinct conjugate partner, unlike the endpoint of an even-length FFT.
+TEST(KSpacePPPM, LaunchFoldsOnlyTheEvenAxisOnMixedParityTriclinicMesh) {
+    const std::array<double, 9> cell = {6.2, 0.7, -0.6, 0,   6.9,
+                                        0.9, 0,   0,    11.5};
+    check_stencil(cell, 6, 0.8, {8, 9, 15});
 }
 
 // The mesh and α that `longrange::pppm_from_accuracy` picks for this request

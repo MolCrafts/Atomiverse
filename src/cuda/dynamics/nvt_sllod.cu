@@ -5,6 +5,8 @@
 /// initial/final_integrate, nhc_temp_integrate, nh_v_temp),
 /// `src/fix_nvt_sllod.cpp` and `src/fix_deform.cpp` (end_of_step,
 /// pre_exchange flip), SHA e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
+/// Shear: stable_22Jul2025 FixNVTSllod::nh_v_temp, FixNH::nve_x and
+/// Domain::remap_all, SHA c7ae612a9497437412cb787b78769570f48653dd.
 /// Copyright (2003) Sandia Corporation. Under the terms of Contract
 /// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
 /// certain rights in this software. GPL-2.0-only.
@@ -183,16 +185,12 @@ __global__ void measure_thermostat(
               * (px * px + py * py + pz * pz);
     }
     const double sum = Reduce(reduction).Sum(val);
-    if (threadIdx.x == 0)
-        atomicAdd(&d->ke_sum, sum);
+    if (threadIdx.x != 0)
+        return;
+    atomicAdd(&d->ke_sum, sum);
+    // Only the block leader contributes and takes a completion ticket.
     __threadfence();
-    __shared__ bool is_last;
-    if (threadIdx.x == 0) {
-        const unsigned int old = atomicInc(&d->blocks, gridDim.x - 1);
-        is_last = (old == gridDim.x - 1);
-    }
-    __syncthreads();
-    if (is_last && threadIdx.x == 0) {
+    if (atomicInc(&d->blocks, gridDim.x - 1) == gridDim.x - 1) {
         __threadfence();
         d->ke = *reinterpret_cast<volatile double*>(&d->ke_sum);
         d->ke_sum = 0.0;
@@ -220,19 +218,9 @@ scale_peculiar(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     if (i >= n || state_frozen(fault))
         return;
     const SllodFlow& flow = d->flow;
-    double bx, by, bz;
-    const double px = load_position(x, xc, i);
-    const double py = load_position(y, yc, i);
-    const double pz = load_position(z, zc, i);
-    ATV::md::sllod_deform_bias(px, py, pz, flow.h_inv, flow.h_rate,
-                               flow.h_ratelo, bx, by, bz);
-    const double scale = d->scale;
-    vx[i] =
-        static_cast<mixed_t>(bx + scale * (static_cast<double>(vx[i]) - bx));
-    vy[i] =
-        static_cast<mixed_t>(by + scale * (static_cast<double>(vy[i]) - by));
-    vz[i] =
-        static_cast<mixed_t>(bz + scale * (static_cast<double>(vz[i]) - bz));
+    ATV::md::sllod_velocity_half(flow, d->scale, load_position(x, xc, i),
+                                 load_position(y, yc, i),
+                                 load_position(z, zc, i), vx[i], vy[i], vz[i]);
 }
 
 __global__ void
@@ -244,34 +232,28 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
       const mixed_t* __restrict__ mass, ImageInt* __restrict__ image,
       ForceFault* fault, const std::int64_t* __restrict__ tag,
       const long long* step_ptr, long long step, const Device* __restrict__ d,
-      double dt, double ftm2v, int n) {
+      double ftm2v, int n) {
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     const SllodFlow& flow = d->flow;
-    const double kick = 0.5 * dt * ftm2v / static_cast<double>(mass[i]);
+    const double kick = 0.5 * flow.dt * ftm2v / static_cast<double>(mass[i]);
     double ux = static_cast<double>(vx[i]) + kick * decode_force<double>(fx[i]);
     double uy = static_cast<double>(vy[i]) + kick * decode_force<double>(fy[i]);
     double uz = static_cast<double>(vz[i]) + kick * decode_force<double>(fz[i]);
     double px = load_position(x, xc, i);
     double py = load_position(y, yc, i);
     double pz = load_position(z, zc, i);
-    double bx, by, bz;
-    ATV::md::sllod_deform_bias(px, py, pz, flow.h_inv, flow.h_rate,
-                               flow.h_ratelo, bx, by, bz);
-    ux -= bx;
-    uy -= by;
-    uz -= bz;
-    ATV::md::sllod_nve_x(px, py, pz, ux, uy, uz, flow.h, flow.grad_u, dt);
-    ATV::md::sllod_apply_bias(ux, uy, uz, px, py, pz, flow.h, flow.grad_u, dt);
-    // CUDA integrators keep rows in the primary cell every step (the
-    // neighbor gate and pair kernels take minimum images).
-    int shift[3];
-    ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow.h, flow.h_inv, flow.h_rate,
-                       shift);
-    add_image_shift(image, i, shift);
+    ATV::md::sllod_drift(flow, px, py, pz, ux, uy, uz);
+    // A pending flip wraps in the new basis in pre_exchange.
+    if (!ATV::md::sllod_flip_pending(flow)) {
+        int shift[3];
+        ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow.h, flow.h_inv,
+                           flow.h_rate, shift);
+        add_image_shift(image, i, shift);
+    }
     store_position(x, xc, i, static_cast<mixed_t>(px));
     store_position(y, yc, i, static_cast<mixed_t>(py));
     store_position(z, zc, i, static_cast<mixed_t>(pz));
@@ -282,16 +264,14 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
 
 // FixDeform::pre_exchange on the device: when end_of_step decided a flip,
 // every owned row gets Domain::image_flip and the remap into the flipped
-// cell (lambda wrap with deform_vremap); the last block then installs the
+// cell (position only); the last block then installs the
 // flipped tilts in the flow and the cell and clears the decision. Without
 // a pending flip every block returns before the ticket.
 __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
                          pos_t* __restrict__ z, pos_t* __restrict__ xc,
                          pos_t* __restrict__ yc, pos_t* __restrict__ zc,
-                         mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
-                         mixed_t* __restrict__ vz, ImageInt* __restrict__ image,
-                         geom_t* __restrict__ box, Device* d, int n,
-                         const ForceFault* fault) {
+                         ImageInt* __restrict__ image, geom_t* __restrict__ box,
+                         Device* d, int n, const ForceFault* fault) {
     if (state_frozen(fault) || !ATV::md::sllod_flip_pending(d->flow))
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -308,27 +288,22 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
         double px = load_position(x, xc, i);
         double py = load_position(y, yc, i);
         double pz = load_position(z, zc, i);
-        double ux = vx[i], uy = vy[i], uz = vz[i];
+        // Null h_rate suppresses the velocity jump for Domain::remap_all.
+        double ux = 0, uy = 0, uz = 0;
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flipped.h, flipped.h_inv,
-                           flipped.h_rate, shift);
+                           nullptr, shift);
         add_image_shift(image, i, shift);
         store_position(x, xc, i, static_cast<mixed_t>(px));
         store_position(y, yc, i, static_cast<mixed_t>(py));
         store_position(z, zc, i, static_cast<mixed_t>(pz));
-        vx[i] = static_cast<mixed_t>(ux);
-        vy[i] = static_cast<mixed_t>(uy);
-        vz[i] = static_cast<mixed_t>(uz);
     }
+    // Finish every read of the old flow before the leader takes a ticket.
     __syncthreads();
-    __shared__ bool is_last;
-    if (threadIdx.x == 0) {
-        __threadfence();
-        const unsigned int old = atomicInc(&d->flip_blocks, gridDim.x - 1);
-        is_last = (old == gridDim.x - 1);
-    }
-    __syncthreads();
-    if (is_last && threadIdx.x == 0) {
+    if (threadIdx.x != 0)
+        return;
+    __threadfence();
+    if (atomicInc(&d->flip_blocks, gridDim.x - 1) == gridDim.x - 1) {
         SllodFlow& flow = d->flow;
         ATV::md::sllod_apply_flip(flow);
         ATV::md::sllod_refresh(flow);
@@ -572,13 +547,13 @@ void NvtSllod::launch(const LaunchContext& ctx) {
         nve_x<<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx,
             a.fy, a.fz, a.mass, a.image, frame.force_fault, a.tag, step_ptr,
-            ctx.step, d, dt_, ctx.runtime.units.velocity_impulse.scale(), n);
+            ctx.step, d, ctx.runtime.units.velocity_impulse.scale(), n);
     } else if (ctx.at(ATV::md::Phase::pre_exchange)) {
         if (!can_flip_)
             return;
-        flip_box<<<grid, block, 0, stream>>>(
-            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
-            a.image, frame.box, d, n, frame.force_fault);
+        flip_box<<<grid, block, 0, stream>>>(a.x, a.y, a.z, a.x_corr, a.y_corr,
+                                             a.z_corr, a.image, frame.box, d, n,
+                                             frame.force_fault);
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
         measure_thermostat<true><<<grid, block, 0, stream>>>(
             a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr,
