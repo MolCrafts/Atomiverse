@@ -23,6 +23,8 @@ skip_module_unless("ATV_BUILD_MD")
 import molpy  # noqa: E402
 
 from atomiverse import forcefield as avff  # noqa: E402
+from atomiverse._binding import _cpp  # noqa: E402
+from atomiverse.driver import Evaluate  # noqa: E402
 from atomiverse.forcefield import ForceFieldError  # noqa: E402
 from atomiverse.md import MD  # noqa: E402
 from atomiverse.md.integrator import VelocityVerlet  # noqa: E402
@@ -196,6 +198,42 @@ def test_compile_opls_fourth_harmonic_at_45_degrees():
         "a-a-a-a", a, a, a, a, k1=0.0, k2=0.0, k3=0.0, k4=2.5
     )
     assert _energy(avff.compile(ff, frame, units="real")) == pytest.approx(2.5)
+
+
+@pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA")
+@pytest.mark.parametrize(
+    "style, coefficients",
+    [
+        ("charmm", dict(k=1.5, periodicity=3, phase=37.0, w=0.0)),
+        ("opls", dict(k1=1.0, k2=-2.0, k3=-3.0, k4=4.0)),
+    ],
+)
+def test_compile_torsion_cuda_matches_cpu(style, coefficients):
+    # An oblique chain exercises the signed phase and all six virial entries.
+    xyz = [(4, 4, 4), (4.75, 4.5, 4.25), (5.3, 4.2, 5.4), (6.4, 5.5, 5.8)]
+    frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
+    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
+    ff.def_style("dihedral", style).def_type("a-a-a-a", a, a, a, a, **coefficients)
+    system = avff.compile(ff, frame, units="real")
+    cpu = MD(units=system.units, dt=0.001)
+    cuda = Evaluate(device="cuda", units=system.units)
+    for term in system.evaluators:
+        cpu.set_evaluator(term)
+        cuda.set_evaluator(term)
+    reference = system.frame.copy()
+    actual = system.frame.copy()
+    cpu.run(reference, 0)
+    cuda.run(actual)
+
+    for key in ("energy", "stress"):
+        np.testing.assert_allclose(
+            actual.meta[key], reference.meta[key], rtol=1e-9, equal_nan=False
+        )
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_allclose(
+            actual["atoms"][key], reference["atoms"][key], rtol=1e-9, equal_nan=False
+        )
 
 
 def test_compile_rejects_charmm_pair_weight():

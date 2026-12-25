@@ -86,6 +86,26 @@ multiple of the fixed-point force increment (2.4131195750697917e−13 eV/Å)
 differs by more than 1e−9 relative. An absolute tolerance for this
 component would hide the loss of precision.
 
+## CUDA evaluation
+
+The torsion, bond and angle kernels in `src/cuda/potentials/` assign one
+thread to each topology tuple. Each thread looks up its coefficients,
+differentiates the energy below and accumulates the resulting forces on
+the tuple's atoms. The block reduces energy and the six independent
+components of ∑ᵢ (rᵢ−r₀) ⊗ Fᵢ. The choice of local origin r₀ cancels
+because the tuple's forces sum to zero. Work scales with the number of
+tuples for these fixed-size terms.
+
+For the two nonbonded cases, the cluster tiles visit candidate pairs
+from the neighbor list. The r⁻⁴ case masks excluded and fractionally
+weighted pairs out of the ordinary walk. A sparse pass contributes the
+fractional pairs once with their shell weights. Born looks up each pair
+in a dense type table. Setup sums the volume-independent tail factors
+over ordered type pairs in O(number of types²) work. The device divides
+those sums by the current volume, so the tail adds constant work per
+evaluation. The pair walk scales with the candidate tile count plus the
+number of sparse exceptions.
+
 ## Parameters and source correspondence
 
 Source paths refer to [LAMMPS stable_22Jul2025](https://github.com/lammps/lammps/tree/stable_22Jul2025/src).
