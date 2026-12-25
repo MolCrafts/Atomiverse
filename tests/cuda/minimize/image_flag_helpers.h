@@ -54,7 +54,7 @@ struct EdgeDevice {
                 cell[3 * i + j] = host.box.cell()(i, j);
         context.host_box.assign_cell(cell);
         // Upload resets forces; set the unit +x force directly.
-        ATV::cuda::fixed_t fx = 0;
+        ATV::cuda::fixed_t fx{};
         if (!ATV::cuda::encode_force(1.0, fx))
             throw std::logic_error("unit force not representable");
         ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.fx, &fx, sizeof(fx),
