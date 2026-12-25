@@ -75,6 +75,10 @@ void MNDO::start_() {
             "CUDA MNDO requires positive finite SCF controls");
 }
 void MNDO::release_backend_() {
+#ifndef ATV_GPU_HIP
+    if (workspace_)
+        workspace_->invalidate_graph();
+#endif
     std::exception_ptr failure;
     auto cleanup = [&](auto&& operation) {
         try {
@@ -225,12 +229,18 @@ int MNDO::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
+#ifndef ATV_GPU_HIP
+    workspace_->capture(frame, stream, cap);
+    ATV_CUDA_CHECK(cudaGraphLaunch(workspace_->graph, stream));
+    this->poll_criteria_(0, frame, ctx);
+#else
     for (int i = 0; i < cap; ++i) {
         this->step_borrowed_(ctx, frame, i);
         const auto verdict = this->poll_criteria_(i, frame, ctx);
         if (verdict != Verdict::Continue)
             break;
     }
+#endif
     if (!this->converged())
         throw std::runtime_error(
             "CUDA MNDO SCF failed or exhausted its iteration budget");
@@ -262,7 +272,7 @@ MNDOResult& MNDO::run_host_(const cpu::Frame& frame, bool force_request) {
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
-        workspace_->stage();
+        workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         evaluation.accept();
     } catch (...) {
         workspace_->result.converged = false;
@@ -365,6 +375,9 @@ void MNDO::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
             method.last_stream_ = nullptr;
         }
     } detach{*this};
+#ifndef ATV_GPU_HIP
+    workspace_->invalidate_graph();
+#endif
     std::exception_ptr failure;
     try {
         ATV_CUDA_CHECK(
@@ -393,7 +406,7 @@ int MNDO::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                 throw std::logic_error(
                     "CUDA NDDO requires its parent's evaluation transaction");
             ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage();
+            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         }
         return iterations;
     } catch (...) {

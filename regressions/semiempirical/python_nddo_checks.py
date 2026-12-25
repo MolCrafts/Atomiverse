@@ -93,6 +93,15 @@ def boundaries(pin, device):
         assert cold.last_result().iterations == k
         check_pin(cold, fresh, pin)
     print(f"PASS {device} {pin['method']} {pin['elements']} cold convergence k={k}")
+    if device == "cuda":
+        # Same absolute limits as the C++ NDDO CPU twin.
+        cpu = method_for(pin, "cpu")
+        cpu.forces(frame_for(pin))
+        twin, result = cpu.last_result(), method.last_result()
+        near(result.total_energy_ev, twin.total_energy_ev, 1e-8)
+        near(result.heat_of_formation_kcal_mol, twin.heat_of_formation_kcal_mol, 1e-6)
+        near(result.mulliken_charges, twin.mulliken_charges, 1e-8)
+        near(result.forces_ev_a, twin.forces_ev_a, 1e-7)
     preserved = np.array(force, copy=True)
     assert method.run(frame) is None
     check_pin(method, frame, pin, force=False)

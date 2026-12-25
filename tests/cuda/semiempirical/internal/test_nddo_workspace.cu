@@ -74,6 +74,31 @@ TEST_F(NddoWorkspace, DensityResidualReportsNonfiniteAsInfinite) {
     EXPECT_DOUBLE_EQ(reduce(a, a), 0);
 }
 
+TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    work.n = 2;
+    work.p = data;
+    work.pending_p = data + 4;
+    work.accepted_p = data + 8;
+    const std::array<double, 4> density{1, .25, .25, 1};
+    ASSERT_EQ(cudaMemcpyAsync(data, density.data(), sizeof(density),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.stage(stream);
+    work.commit();
+    ASSERT_EQ(work.p, data);
+    ASSERT_EQ(cudaMemsetAsync(data, 0, sizeof(density), stream), cudaSuccess);
+    work.stage(stream);
+    work.discard();
+    EXPECT_EQ(work.p, data);
+    std::array<double, 4> accepted{};
+    ASSERT_EQ(cudaMemcpyAsync(accepted.data(), work.accepted_p,
+                              sizeof(accepted), cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(accepted, density);
+}
+
 TEST_F(NddoWorkspace, ConstructorRecordsExplicitMethod) {
     using ATV::semiempirical::SemiEmpiricalMethod;
     for (const auto method :

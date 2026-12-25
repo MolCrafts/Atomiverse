@@ -167,6 +167,12 @@ NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity,
 }
 NddoWorkspace::~NddoWorkspace() { release(); }
 void NddoWorkspace::release() noexcept {
+#ifndef ATV_GPU_HIP
+    invalidate_graph();
+    if (solver_params)
+        cusolverDnDestroyParams(solver_params);
+    solver_params = nullptr;
+#endif
     if (solver)
         cusolverDnDestroy(solver);
     if (blas)
@@ -323,11 +329,15 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             check_blas(cublasSetStream(blas, stream));
             check_solver(cusolverDnCreate(&solver));
             check_solver(cusolverDnSetStream(solver, stream));
+#ifndef ATV_GPU_HIP
+            setup_solver();
+#else
             check_solver(cusolverDnDsyevd_bufferSize(
                 solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c,
                 n, eigenvalues, &eigen_work_size));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &eigen_work, std::max(1, eigen_work_size) * sizeof(double)));
+#endif
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n),
                                      density_residual_workspace_bytes(n));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, scratch_bytes));
@@ -382,6 +392,7 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream) {
     if (host_metrics->pair_error)
         throw std::runtime_error("CUDA NDDO initial Fock assembly failed");
 }
+#ifdef ATV_GPU_HIP
 void NddoWorkspace::diagonalize(cudaStream_t stream) {
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(c, f, static_cast<std::size_t>(n) * n * sizeof(double),
@@ -390,13 +401,20 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n,
         eigenvalues, eigen_work, eigen_work_size, &metrics->eigen_info));
 }
+#endif
 void NddoWorkspace::density(cudaStream_t stream) {
     const double two = 2, zero = 0;
     check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, occupied, &two,
                            c, n, c, n, &zero, next, n));
     density_residual(n, p, next, &metrics->density_delta, scratch,
                      scratch_bytes, stream);
+#ifdef ATV_GPU_HIP
     std::swap(p, next);
+#else
+    // Graph nodes bind both addresses once, including the next residual.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(p, next, sizeof(double) * n * n,
+                                   cudaMemcpyDeviceToDevice, stream));
+#endif
 }
 void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream) {
     one_center_fock(n_atoms, n, atoms, h, p, p, f, stream, 0.5);
@@ -419,8 +437,10 @@ void NddoWorkspace::record_energy(double energy) {
         (energy - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol
         + sum_atomic_heat;
 }
-void NddoWorkspace::stage() noexcept {
-    std::swap(p, pending_p);
+void NddoWorkspace::stage(cudaStream_t stream) {
+    // Only the two transaction buffers may rotate outside the graph.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(pending_p, p, sizeof(double) * n * n,
+                                   cudaMemcpyDeviceToDevice, stream));
     pending = true;
 }
 void NddoWorkspace::commit() noexcept {
@@ -520,12 +540,21 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
         ring->count(Metric::bytes_d2h, sizeof(NddoMetrics));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& m = *work_.host_metrics;
+#ifdef ATV_GPU_HIP
     work_.result.iterations = static_cast<int>(state.iteration) + 1;
+#else
+    work_.result.iterations = m.iterations;
+#endif
     if (state.runtime.loop.metrics) {
         state.runtime.loop.metrics->energy = m.energy;
         state.runtime.loop.metrics->energy_change = m.energy_delta;
         state.runtime.loop.metrics->residual = m.density_delta;
     }
+#ifndef ATV_GPU_HIP
+    if (m.verdict != Verdict::Stop)
+        work_.record_energy(m.energy);
+    return m.verdict;
+#else
     if (m.pair_error || m.eigen_info || !std::isfinite(m.energy)
         || !std::isfinite(m.density_delta) || std::isnan(m.energy_delta))
         return Verdict::Stop;
@@ -533,5 +562,6 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
     return m.density_delta <= density_tol && m.energy_delta <= energy_tol
                ? Verdict::Converged
                : Verdict::Continue;
+#endif
 }
 } // namespace ATV::cuda::semiempirical::internal

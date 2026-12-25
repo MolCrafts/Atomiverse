@@ -20,6 +20,7 @@ struct NddoMetrics {
     double density_delta = 0, nuclear_energy = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
+    Verdict verdict = Verdict::Continue;
 };
 
 void check_solver(cusolverStatus_t status);
@@ -75,7 +76,18 @@ struct NddoWorkspace {
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
     void record_energy(double energy);
-    void stage() noexcept;
+    void stage(cudaStream_t stream);
+#ifndef ATV_GPU_HIP
+    void setup_solver();
+    void capture(const cuda::Frame& frame, cudaStream_t stream, int cap);
+    void invalidate_graph() noexcept;
+    cudaGraphExec_t graph = nullptr;
+    cusolverDnParams_t solver_params = nullptr;
+    std::size_t eigen_bytes = 0;
+    const void *x = nullptr, *y = nullptr, *z = nullptr;
+    int captured_cap = 0;
+    double captured_density_tol = 0, captured_energy_tol = 0;
+#endif
     void commit() noexcept;
     void discard() noexcept { pending = false; }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate);
@@ -106,6 +118,8 @@ struct NddoWorkspace {
     cublasHandle_t blas = nullptr;
     cusolverDnHandle_t solver = nullptr;
     double* eigen_work = nullptr;
+#ifdef ATV_GPU_HIP
     int eigen_work_size = 0;
+#endif
 };
 } // namespace ATV::cuda::semiempirical::internal
