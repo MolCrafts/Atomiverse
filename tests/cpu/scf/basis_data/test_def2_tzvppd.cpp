@@ -100,12 +100,12 @@ TEST(Def2TZVPPD, OrbitalAngularLimit) {
     const auto frame = frame_at(zinc);
     for (auto basis : {kBasis, kCart}) {
         const internal::IntegralWorkspace ints{frame, basis};
-        EXPECT_EQ(ints.n_basis_cart, 119);
+        EXPECT_EQ(ints.n_ao_cart(), 119);
         EXPECT_EQ(ints.n_basis, basis == kCart ? 119 : 101);
         ASSERT_EQ(ints.spherical(), basis == kBasis);
         int g = 0;
         for (int j = 0; j < ints.n_basis; ++j) {
-            for (int i = 0; i < ints.n_basis_cart; ++i) {
+            for (int i = 0; i < ints.n_ao_cart(); ++i) {
                 if (ints.shells[i].l == 4
                     && (ints.spherical() ? ints.c2s(i, j) != 0 : i == j)) {
                     ++g;
