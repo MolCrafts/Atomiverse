@@ -20,7 +20,7 @@ struct NddoMetrics {
     double density_delta = 0, nuclear_energy = 0;
     // Independent primitive outputs. Only the check stage commits a solution.
     double spin_energy[2], trial_delta;
-    int spin_info[2], spin_error[2], iterations, failed, converged;
+    int spin_info[2], spin_error[2], failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
 };

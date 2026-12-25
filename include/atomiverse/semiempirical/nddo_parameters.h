@@ -5,6 +5,11 @@
 #include "atomiverse/semiempirical/nddo_result.h"
 
 namespace ATV::semiempirical {
+namespace internal {
+// Forces respond linearly to projector errors even when the energy is stationary.
+inline constexpr double kUhfDensityLimit = 1e-13;
+} // namespace internal
+
 /// Explicit method lookup; unknown methods and unsupported elements return null.
 const AM1Parameter* nddo_parameter(SemiEmpiricalMethod method, int z) noexcept;
 bool nddo_has_parameter(SemiEmpiricalMethod method, int z) noexcept;

@@ -536,3 +536,17 @@ H₂ triplet (0.9 Å), α spans the whole basis and β is empty, so P = I and
 each H has population one within 1e-10 e. For isolated H, Coulomb and
 exchange cancel, leaving the AM1 hydrogen 1s parameter −11.396427 eV
 and zero force (absolute tolerances 1e-10 eV and 1e-10 eV/Å).
+
+The 13-atom aminoalkoxy doublet (28 AOs, 16α and 15β) gives
+−23528.03640 kcal/mol in OpenMOPAC 23.2.5. Its deck adds PULAY to the
+same SCF controls. Without PULAY the C atom at x = 3.756 Å has a z force
+that differs from the refined energy derivative by about 1.82e-5 eV/Å.
+With PULAY all 39 components agree with independently displaced,
+reconverged OpenMOPAC heats within 9.38e-8 eV/Å
+(see `gradient-qualification.json` beside the pins).
+
+For unrestricted calculations both backends cap the requested density
+tolerance at 1e-13. Near stationarity energy errors are quadratic in
+orbital rotations, while force errors remain first order. Resolving the
+projectors more tightly prevents a small energy change from ending the
+iteration while small force components still depend on the SCF history.

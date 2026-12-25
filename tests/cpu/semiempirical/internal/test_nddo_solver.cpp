@@ -338,3 +338,12 @@ TEST(NDDOSolver, ScfDensityIncludesReinforcingSpinChanges) {
     // contribute to the nearest-neighbour bond in the total density.
     EXPECT_GT(solver.density_residual(), 2.0 / 3.0);
 }
+
+TEST(NDDOSolver, SetScfControlsCapsOnlyLooseOpenShellDensityTolerance) {
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.set_scf_controls(200, 1e-10, 1e-12);
+    EXPECT_DOUBLE_EQ(solver.config().density_tol, 1e-13);
+    EXPECT_DOUBLE_EQ(solver.config().energy_tol, 1e-12);
+    solver.set_scf_controls(200, 1e-14, 1e-12);
+    EXPECT_DOUBLE_EQ(solver.config().density_tol, 1e-14);
+}

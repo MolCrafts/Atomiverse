@@ -11,6 +11,6 @@ TESTS=OFF, target mopac. SHA256 digests follow.
 Follow the [live archive replay](../live-23.2.5/README.md) with this directory
 and binary. Copy the resulting AUX and OUT files to outputs/ as *.aux.txt
 and *.out.txt before extraction. Two independent cold runs produced identical
-pins. All 180 displaced calculations kept their spin. The largest absolute
+pins. All 414 displaced calculations kept their spin. The largest absolute
 difference between the native gradient and the refined heat derivative was
 8.90e-7 eV/Å or less.

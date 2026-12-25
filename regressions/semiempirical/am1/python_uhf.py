@@ -76,8 +76,10 @@ def main():
     parser.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     args = parser.parse_args()
     pins = json.loads((ARCHIVE / "uhf-23.2.5/pins.json").read_text())
+    occupations = {"ch2": (4, 2), "ch3": (4, 3), "nh2": (4, 3), "aminoalkoxy": (16, 15)}
+    assert pins.keys() == occupations.keys()
     for name, pin in pins.items():
-        assert (pin["alpha"], pin["beta"]) == (4, 2 if name == "ch2" else 3)
+        assert (pin["alpha"], pin["beta"]) == occupations[name]
         replay(name, pin, 1 + pin["alpha"] - pin["beta"], args.device)
     for n, name in enumerate(("H", "H2"), 1):
         pin = dict(elements=["H"] * n, coordinates_angstrom=[[0, 0, 0], [0.9, 0, 0]][:n])

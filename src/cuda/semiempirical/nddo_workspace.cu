@@ -666,8 +666,11 @@ void NddoWorkspace::check(cudaStream_t stream) {
             electronic_energy(n, p + (spin + 1) * n * n, h, f + spin * n * n,
                               metrics->spin_energy + spin, scratch,
                               scratch_bytes, stream);
-        judge_spins<<<1, 1, 0, stream>>>(metrics, criterion.density_tol,
-                                         criterion.energy_tol);
+        judge_spins<<<1, 1, 0, stream>>>(
+            metrics,
+            std::min(criterion.density_tol,
+                     ATV::semiempirical::internal::kUhfDensityLimit),
+            criterion.energy_tol);
         ATV_CUDA_CHECK(cudaGetLastError());
         // The physical Focks have already contributed to energy. Reuse
         // orbital and trial planes for validated F and FP respectively.

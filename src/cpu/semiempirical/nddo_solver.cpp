@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_geometry.h"
+#include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
 extern "C" {
@@ -100,7 +101,12 @@ void NDDOSolver::set_scf_controls(int max_iter, double density_tol,
         throw std::invalid_argument("NDDO requires a positive iteration budget "
                                     "and positive finite SCF tolerances");
     config_.max_iter = max_iter;
-    config_.density_tol = density_tol;
+    // The stage criterion and physical result must use the same threshold.
+    config_.density_tol =
+        config_.multiplicity > 1
+            ? std::min(density_tol,
+                       ATV::semiempirical::internal::kUhfDensityLimit)
+            : density_tol;
     config_.energy_tol = energy_tol;
 }
 

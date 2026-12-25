@@ -145,6 +145,27 @@ TEST_F(NddoWorkspace, DensityRejectsIncorrectProjectorTrace) {
     EXPECT_EQ(work.host_metrics->failed, 1);
 }
 
+TEST_F(NddoWorkspace, CheckRejectsStationaryEnergyWithUnresolvedSpinDensity) {
+    prepare_hydrogen();
+    sei::NddoMetrics initial{};
+    initial.trial_delta = 1e-11;
+    work.criterion.density_tol = 1e-10;
+    ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.check(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(work.host_metrics->failed, 0);
+    EXPECT_DOUBLE_EQ(work.host_metrics->energy_delta, 0);
+    EXPECT_EQ(work.host_metrics->converged, 0);
+}
+
 TEST_F(NddoWorkspace, CheckRestartsSingularHistoryWithNewestFocks) {
     prepare_hydrogen();
     // Two distinct Focks with identical zero commutators. Keep the density
