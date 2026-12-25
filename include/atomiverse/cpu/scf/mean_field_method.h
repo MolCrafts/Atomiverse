@@ -97,6 +97,7 @@ template <typename Method>
 class MP4;
 template <typename Method>
 class FCI;
+class SelectedCI;
 template <typename Method>
 class CASCI;
 template <typename Method>
@@ -214,6 +215,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class MP4;
     template <typename Method>
     friend class FCI;
+    friend class SelectedCI;
     template <typename Method>
     friend class CASCI;
     template <typename Method>

@@ -4,8 +4,8 @@ Tutorial: [Electron correlation](../tutorial/ch07-correlation.md).
 
 Correlation on a converged HF reference. Each method is its own type
 (`MP2{mf}`, `MP3`, `MP4`, `CC2`, `CCSD` with `ccsd_t`, `CASCI`, `CASSCF`,
-`FCI`, `NEVPT2`), not a member of `MeanFieldMethod`. CCSD and CC2 amplitude
-iterations are `Driver<cc::Phase>`; CASSCF's orbital macro-iteration is
+`FCI`, `SelectedCI`, `NEVPT2`), not a member of `MeanFieldMethod`. CCSD and CC2 amplitude
+iterations are `Driver<cc::Phase>`; CASSCF and selected CI use
 `Driver<mc::Phase>`; the others are single-shot and throw on a
 non-converged reference. Legend: [Roadmap index](index.md).
 
@@ -31,7 +31,8 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | FCI (determinant-driven) | ✓ | ○ | Dense matrix; cap `n_mo > 14` or `N_det > 2000` — oracle tool, not production |
-| Selected / heat-bath CI | ○ | ○ | |
+| Variational selected CI | ◐ | ◐ | CUDA 12.4+ conditional graphs, up to 32 Davidson columns. C++ `SelectedCI{rhf}.run(frame)`, one real closed-shell ground state, up to 56 orbitals. [PySCF 2.15.1 pins](../../regressions/scf/selected-ci/REFERENCE.md) for H₂, H₆ and H₈. No perturbative correction or Python binding. |
+| Heat-bath CI | ○ | ○ | |
 
 CIS excitation energies live under
 [Excited States](excited-states.md) (`TDA<RHF>::run`), not here.

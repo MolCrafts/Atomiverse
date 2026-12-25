@@ -52,6 +52,9 @@
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/selected_ci.cuh"
+#endif
 
 namespace ATV {
 namespace cuda {
@@ -422,7 +425,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, SelectedCI* selected) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -445,7 +448,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
     loop_->populations.reset();
-    if (loop_->analyze && (!retrieve || correlation || !frame.scalars))
+    const bool post_hf = correlation || selected;
+    if (loop_->analyze && (!retrieve || post_hf || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     assemble_(ctx, frame, nuclear_forces, host_current);
     const bool device = loop_->slot.cycle->device_integrals();
@@ -481,6 +485,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "cuda::scf::RHF: SCF did not converge within the iteration budget");
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
+#ifndef ATV_GPU_HIP
+    if (selected)
+        selected->solve_(loop_->slot.cycle->workspace(),
+                         static_cast<cudaStream_t>(ctx.stream));
+#endif
     if (correlation) {
         correlation->evaluate_device_(loop_->slot.cycle->workspace(), ctx,
                                       frame, retrieve);

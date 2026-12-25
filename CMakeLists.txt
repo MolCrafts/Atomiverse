@@ -770,6 +770,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/eom_ccsd_common.cpp
         src/cpu/scf/internal/cc_diis.cpp
         src/cpu/scf/internal/ci_engine.cpp
+        src/cpu/scf/internal/selected_ci.cpp
         src/cpu/scf/internal/external_field.cpp
         src/cpu/scf/internal/level_shift.cpp
         src/cpu/scf/internal/point_charges.cpp
@@ -869,6 +870,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -1363,7 +1365,10 @@ if(ATV_BUILD_CUDA)
     # directory and loads its tool with dlopen.
     target_link_libraries(atomiverse PUBLIC CUDA::cuda_driver CUDA::cublas CUDA::cusolver
         ${CMAKE_DL_LIBS})
-    set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
+    # Resolve the library device code here so client kernels can load without
+    # JIT-compiling the entire engine on a newer GPU.
+    set_target_properties(atomiverse PROPERTIES CUDA_SEPARABLE_COMPILATION ON
+        CUDA_RESOLVE_DEVICE_SYMBOLS ON)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_CUDA)
 elseif(ATV_BUILD_HIP)
     find_package(hip REQUIRED)

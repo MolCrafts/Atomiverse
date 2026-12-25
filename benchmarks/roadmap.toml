@@ -45,6 +45,16 @@ cuda = "implemented"
 reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight-water chain within 1e-6 Ha."
 
 [[capabilities]]
+id = "post-hf.selected-ci.energy"
+chapter = "post-hf.md"
+label = "Variational selected CI"
+scope = "One closed-shell ground state from canonical RHF, STO-3G hydrogen clusters, no perturbative correction."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Public C++ CPU and CUDA runs cover H2, H6 and H8 against PySCF. The scientific benchmark requires a Python participant."
+
+[[capabilities]]
 id = "post-hf.rmp3.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP3 energy"
