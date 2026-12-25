@@ -1,6 +1,7 @@
 /// @file cpu/scf/dftd3.cpp
 /// @brief Frame-native D3(BJ) Potential over the shared molecular/GPW engine.
 #include "atomiverse/cpu/scf/dftd3.h"
+#include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
@@ -11,6 +12,7 @@ namespace ATV::cpu::scf {
 struct D3BJ::Impl {
     gpw::D3MolecularWorkspace workspace;
     D3BJResult result;
+    dispersion::internal::D3Units mounted;
 };
 D3BJ::D3BJ(double s6, double s8, double a1, double a2, double cn_cutoff,
            double pair_cutoff)
@@ -40,7 +42,7 @@ void D3BJ::prepare_(const Frame& frame) {
         (void)frame.span(kAtom_z);
     }
 }
-void D3BJ::evaluate_(const Frame& frame) {
+void D3BJ::evaluate_(const Frame& frame, double to_bohr) {
     auto& ws = impl_->workspace;
     if (ws.z.size() != frame.nlocal())
         throw std::runtime_error(
@@ -52,9 +54,7 @@ void D3BJ::evaluate_(const Frame& frame) {
         for (std::size_t i = 0; i < ws.z.size(); ++i) {
             ws.z[i] =
                 z[i]; // Elemental Z, never the ECP effective nuclear charge.
-            ws.pos[i] = {x[i] * units::kAngstromInBohr,
-                         y[i] * units::kAngstromInBohr,
-                         zz[i] * units::kAngstromInBohr};
+            ws.pos[i] = {x[i] * to_bohr, y[i] * to_bohr, zz[i] * to_bohr};
         }
     }
     ws.evaluate(gpw::d3_molecular_reference(), s6_, s8_, a1_, a2_, cn_cutoff_,
@@ -62,16 +62,16 @@ void D3BJ::evaluate_(const Frame& frame) {
 }
 void D3BJ::publish_(Frame& frame, bool force, bool accumulate) const {
     const auto& result = impl_->result;
-    const double ev = result.energy * units::kHartreeInEv;
     if (accumulate)
-        frame.meta.get(kEnergy) += ev;
+        frame.meta.get(kEnergy) += result.energy * impl_->mounted.from_hartree;
     else
-        frame.meta.set(kEnergy, ev);
+        frame.meta.set(kEnergy, result.energy * units::kHartreeInEv);
     if (!force || !frame.nlocal())
         return;
     const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
                fz = frame.span(kAtom_fz);
-    const double scale = units::kHartreeInEv / units::kBohrInAngstrom;
+    const double scale = accumulate ? impl_->mounted.from_atomic_force
+                                    : units::kHartreePerBohrInEvPerAngstrom;
     for (std::size_t i = 0; i < result.forces.size(); ++i) {
         fx[i] = (accumulate ? fx[i] : 0.0) + result.forces[i][0] * scale;
         fy[i] = (accumulate ? fy[i] : 0.0) + result.forces[i][1] * scale;
@@ -80,7 +80,7 @@ void D3BJ::publish_(Frame& frame, bool force, bool accumulate) const {
 }
 const D3BJResult& D3BJ::run(const Frame& frame) {
     prepare_(frame);
-    evaluate_(frame);
+    evaluate_(frame, units::kAngstromInBohr);
     return impl_->result;
 }
 const D3BJResult& D3BJ::run(Frame& frame) {
@@ -93,12 +93,15 @@ const D3BJResult& D3BJ::forces(Frame& frame) {
     publish_(frame, true, false);
     return impl_->result;
 }
-void D3BJ::build(const BuildContext& ctx) { prepare_(ctx.frame); }
-void D3BJ::invalidate_inputs(InputChange, const BuildContext& ctx) {
+void D3BJ::build(const BuildContext& ctx) {
+    impl_->mounted.prepare(ctx.runtime.units.physical());
     prepare_(ctx.frame);
 }
+void D3BJ::invalidate_inputs(InputChange, const BuildContext& ctx) {
+    build(ctx);
+}
 void D3BJ::launch(const LaunchContext& ctx) {
-    evaluate_(ctx.frame);
+    evaluate_(ctx.frame, impl_->mounted.to_bohr);
     publish_(ctx.frame,
              ctx.forces_requested && ctx.runtime.exec.forces_requested, true);
 }

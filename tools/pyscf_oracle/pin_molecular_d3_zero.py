@@ -1,4 +1,4 @@
-"""Capture the simple-dftd3 backend of PySCF d3zero for isolated XYZ decks."""
+"""Capture the simple-dftd3 backend of PySCF molecular D3 for isolated XYZ decks."""
 
 import argparse
 import json
@@ -8,15 +8,24 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+BJ_PARAMETERS = {
+    "pbe": (1, 0.7875, 0.4289, 4.4407),
+    "wb97m": (1, 0.3908, 0.5660, 3.1280),
+}
 
-def pin(deck, atm=False):
+
+def pin(deck, atm=False, *, damping="zero", functional="pbe"):
+    if damping == "bj" and atm:
+        raise ValueError("BJ pins require ATM disabled")
+    if damping == "zero" and functional != "pbe":
+        raise ValueError("D3(0) pins require PBE")
     rows = deck.read_text().splitlines()
     atoms = int(rows[0])
     command = [
         "s-dftd3",
         str(deck.resolve()),
-        "--zero",
-        "pbe",
+        f"--{damping}",
+        functional,
         "--grad",
         "gradient.txt",
         "--json",
@@ -38,7 +47,12 @@ def pin(deck, atm=False):
     params = result["damping parameters"]
     if (
         result["version"] != "1.7.0"
-        or params["damping"] != "zero"
+        or params["damping"] != ("rational" if damping == "bj" else "zero")
+        or (
+            damping == "bj"
+            and tuple(params[k] for k in ("s6", "s8", "a1", "a2"))
+            != BJ_PARAMETERS[functional]
+        )
         or params["s9"] != int(atm)
         or len(rows[2:]) != atoms
         or len(gradient) != atoms * 3
@@ -60,7 +74,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--damping", choices=("zero", "bj"), default="zero")
+    parser.add_argument("--functional", choices=BJ_PARAMETERS, default="pbe")
     args = parser.parse_args()
-    records = [pin(deck) for deck in sorted(args.inputs.glob("*.xyz"))]
-    records.append(pin(args.inputs / "triangle.xyz", atm=True))
+    decks = sorted(args.inputs.glob("*.xyz"))
+    if args.damping == "bj":
+        decks.append(Path(__file__).parent / "inputs/molecular_d3_bj/pyscf_water.xyz")
+    records = [
+        pin(deck, damping=args.damping, functional=args.functional) for deck in decks
+    ]
+    if args.damping == "zero":
+        records.append(pin(args.inputs / "triangle.xyz", atm=True))
     args.output.write_text("".join(json.dumps(row) + "\n" for row in records))

@@ -149,6 +149,7 @@ TEST(D3BJ, LaunchAccumulatesOnceAndHonorsForceRequest) {
     auto f = frame_for(c);
     D3BJ d3{1, .3908, .5660, 3.1280};
     cpu::Context runtime;
+    runtime.units = units::from_style("metal");
     d3.build({runtime, f});
     f.meta.set(kEnergy, 3.0);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
@@ -192,4 +193,49 @@ TEST(D3BJ, ValidationAndPopulationReuse) {
     EXPECT_EQ(d3.forces(empty).energy, 0);
     EXPECT_EQ(empty.meta.get(kEnergy), 0);
     EXPECT_NO_THROW(d3.run(f));
+}
+
+TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces) {
+    const auto& c = wb97m_d3bj_pins::cases[0];
+    auto f = frame_for(c);
+    for (auto k : {kAtom_x, kAtom_y, kAtom_z})
+        for (std::size_t i = 0; i < f.nlocal(); ++i)
+            f.span(k)[i] *= units::kAngstromInBohr;
+    for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
+        std::fill_n(f.span(k).data(), f.nlocal(), 0.);
+    f.meta.set(kEnergy, 0.);
+    cpu::Context runtime;
+    runtime.units = units::from_style("electron");
+    D3BJ d3{1, .3908, .5660, 3.1280};
+    d3.build({runtime, f});
+    d3.launch({runtime, f, 0, 0, true, false});
+    EXPECT_NEAR(f.meta.get(kEnergy), c.ep, 1e-12);
+    for (std::size_t i = 0; i < f.nlocal(); ++i) {
+        int d = 0;
+        for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+            EXPECT_NEAR(f.span(k)[i], -c.gp[i][d], 1e-9);
+            ++d;
+        }
+    }
+}
+
+TEST(D3BJ, ForcesIncludeCoordinationNeighborsBeyondPairCutoff) {
+    cpu::Frame f(3);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_atomic_number)[i] = 6;
+        f.span(kAtom_x)[i] = (i == 2 ? -4. : 3. * i) * units::kBohrInAngstrom;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    // Only atoms 0 and 1 disperse. Atom 2 changes the C6 of that pair.
+    D3BJ extended{1, .7875, .4289, 4.4407, 5, 3.5};
+    D3BJ truncated{1, .7875, .4289, 4.4407, 3.5, 3.5};
+    const double force = extended.forces(f).forces[2][0];
+    EXPECT_GT(std::abs(force), 1e-9);
+    EXPECT_EQ(truncated.forces(f).forces[2][0], 0);
+    constexpr double h = 1e-5;
+    f.span(kAtom_x)[2] -= h * units::kBohrInAngstrom;
+    const double left = extended.run(f).energy;
+    f.span(kAtom_x)[2] += 2 * h * units::kBohrInAngstrom;
+    const double right = extended.run(f).energy;
+    EXPECT_NEAR(force, (left - right) / (2 * h), 1e-12);
 }

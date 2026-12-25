@@ -15,6 +15,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::D3Zero
 
+::: ATV::cpu::scf::D3BJ
+
 ::: ATV::cpu::scf::UKS
 
 ::: ATV::cpu::scf::SlaterDeterminant

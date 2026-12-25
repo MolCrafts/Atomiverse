@@ -15,7 +15,9 @@ from tools.pyscf_oracle.pin_molecular_d3_zero import pin
 
 def evaluate(row, system, participant, threads):
     """One process invocation per sample, including setup and teardown."""
-    binary = shutil.which("d3_evaluate_cuda" if participant.backend == "cuda" else "d3_evaluate")
+    binary = shutil.which(
+        "d3_evaluate_cuda" if participant.backend == "cuda" else "d3_evaluate"
+    )
     if not binary:
         raise FileNotFoundError("Put the molecular-d3-zero Evaluate client on PATH")
     digest = file_hash(binary)
@@ -23,10 +25,11 @@ def evaluate(row, system, participant, threads):
     for z, xyz in zip(system.atomic_numbers, system.positions_angstrom, strict=True):
         data.append(" ".join(map(str, (z, *xyz))))
     geometry = "\n".join(data) + "\n"
+    args = ["bj"] if row.model["damping"] == "bj" else []
 
     def run():
         output = subprocess.check_output(
-            [binary, "single"],
+            [binary, *args, "single"],
             input=geometry,
             text=True,
             env={**os.environ, "ATV_LOG_LEVEL": "off"},
@@ -61,7 +64,7 @@ def oracle(row, system, participant, threads):
         with tempfile.TemporaryDirectory() as work:
             deck = Path(work) / "water.xyz"
             deck.write_text("\n".join(data) + "\n")
-            record = pin(deck)
+            record = pin(deck, damping=row.model["damping"])
         return {
             "observables": {
                 "energy_hartree": record["energy"],
