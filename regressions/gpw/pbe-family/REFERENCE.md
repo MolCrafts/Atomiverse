@@ -48,6 +48,36 @@ The CP2K PBEsol energy is −1.158385101258297 Ha. An earlier native energy
 just above the gate); with that term included the CPU case agrees to
 6.3e−10 Ha (checked 2026-11-05 on this archive's sources).
 
+### Single-grid Γ RKS derivative check
+
+The FP64 CPU replay used the archived inputs with CP2K 2026.2 (revision
+`9e9476c`) and the public `GpwDft::build`, `forces` and `stress` calls in
+`benchmarks/perf/periodic/periodic_dft.cpp`. The rows below give maximum
+absolute discrepancies against the fresh CP2K output. The original pins
+in `cp2k_rks_pins.h` remain the archived reference.
+
+| Row | Energy (Ha) | Six force components (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | ---: | ---: | ---: |
+| `gpw.h2-rks.pbesol` | 6.30e−10 | 4.54e−10 | 2.34e−9 |
+| `gpw.h2-rks.revpbe` | 6.23e−10 | 1.69e−9 | 2.28e−9 |
+| `gpw.h2-rks.rpbe` | 6.24e−10 | 5.53e−9 | 2.29e−9 |
+
+CP2K builds the energy-weighted density in `qs_energy.F` and evaluates
+ionic derivatives in `qs_force.F::qs_forces`. On CPU, the accepted DIIS
+iterate supplies the energy and effective grid potentials. A final
+unshifted diagonalization of its raw KS matrix supplies the occupied
+orbital c and energy ε. Both derivative paths use P = 2ccᵀ and W = εP.
+The overlap contribution to the force is +Tr(W ∂S/∂R). Each signed force
+component is compared directly because the finite grid breaks continuous
+translation symmetry.
+
+At self-consistency the orbital variation cancels in the first derivative
+of E − Tr(WS). Atomiverse differences this expression at fixed P and W
+with strains ±0.002 and divides by −0.004 times the cell volume. CP2K
+reconverges each strain in `force_env_methods.F::force_env_calc_num_pressure`.
+The CPU solve uses depth-six DIIS, a 100-iteration limit, energy tolerance
+and EPS_DEFAULT of 1e−10, and the default residual tolerance of 1e−5.
+
 ## pbe-family-cp2k-uks — H₃ Γ UKS, PBE / PBEsol / revPBE / RPBE (captured 2026-10-28)
 
 Three H atoms, integer Nα = 2 / Nβ = 1, at the PW H₃ geometry (in Å) in the

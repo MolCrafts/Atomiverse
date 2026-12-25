@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
+#include "atomiverse/cpu/linalg/density.h"
 
 using namespace ATV;
 using namespace ATV::cpu::gpw;
@@ -113,6 +114,23 @@ struct ShadowDensityCase {
 };
 
 } // namespace
+
+TEST(GpwForces, EnergyWeightedGammaUsesOnlyCanonicalOccupiedOrbitals) {
+    // One doubly occupied orbital, as in the tilted H2 PBEsol case.
+    const RealMatrix C = {{0.6, 0.8}, {-0.8, 0.6}};
+    const std::vector<double> eps = {-0.5, 3.0};
+    const auto P = cpu::linalg::build_density_matrix(C, 1, 2, 2.0);
+    const auto W = internal::energy_weighted_gamma(C, eps, 1, 2.0);
+    const auto empty = internal::energy_weighted_gamma(C, {}, 0, 1.0);
+    const RealMatrix expected = {{0.72, -0.96}, {-0.96, 1.28}};
+    for (int i = 0; i < 2; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            EXPECT_NEAR(P(i, j), expected(i, j), 1e-15);
+            EXPECT_NEAR(W(i, j), eps[0] * expected(i, j), 1e-15);
+            EXPECT_EQ(empty(i, j), 0.0);
+        }
+    }
+}
 
 TEST(GpwForces, GpwForcesAtDensityIsRepeatableAcrossThreadCounts) {
     ShadowDensityCase s;

@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
@@ -885,23 +886,6 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
     // −Tr(W S): Pulay contribution to the Lagrangian (constant −Tr(W S0) drops
     // out of the strain FD; only ∂S/∂ε matters).
     return e_kin + e_pp + e_locgrid + e_es + e_xc + e_disp + e_dftu - e_pulay;
-}
-
-/// Energy-weighted density W = Σ_i n_i ε_i c_i c_iᵀ (one spin channel).
-RealMatrix energy_weighted_gamma(const RealMatrix& C,
-                                 const std::vector<double>& eps, int n_occ,
-                                 double occ) {
-    const int nb = static_cast<int>(C.shape(0));
-    RealMatrix W = xt::zeros<double>({nb, nb});
-    for (int i = 0; i < n_occ; ++i) {
-        const double w = occ * eps[static_cast<std::size_t>(i)];
-        for (int mu = 0; mu < nb; ++mu) {
-            const double cmu = w * C(mu, i);
-            for (int nu = 0; nu < nb; ++nu)
-                W(mu, nu) += cmu * C(nu, i);
-        }
-    }
-    return W;
 }
 
 void validate_stress_args(const std::vector<GpwAtom>& atoms, double h,

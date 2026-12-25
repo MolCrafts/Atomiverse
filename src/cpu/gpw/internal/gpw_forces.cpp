@@ -794,22 +794,6 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
     return forces;
 }
 
-/// Energy-weighted density W = Σ_i n_i ε_i c_i c_iᵀ for one spin channel.
-RealMatrix energy_weighted(const RealMatrix& C, const std::vector<double>& eps,
-                           int n_occ, double occ) {
-    const int nb = static_cast<int>(C.shape(0));
-    RealMatrix W = xt::zeros<double>({nb, nb});
-    for (int i = 0; i < n_occ; ++i) {
-        const double w = occ * eps[static_cast<std::size_t>(i)];
-        for (int mu = 0; mu < nb; ++mu) {
-            const double cmu = w * C(mu, i);
-            for (int nu = 0; nu < nb; ++nu)
-                W(mu, nu) += cmu * C(nu, i);
-        }
-    }
-    return W;
-}
-
 // ── k-point RKS / UKS force assembly ───────────────────────────────────────
 
 using Cplx = std::complex<double>;
@@ -1577,6 +1561,23 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 
 } // namespace
 
+/// Energy-weighted density W = Σ_i n_i ε_i c_i c_iᵀ for one spin channel.
+RealMatrix energy_weighted_gamma(const RealMatrix& C,
+                                 const std::vector<double>& eps, int n_occ,
+                                 double occ) {
+    const int nb = static_cast<int>(C.shape(0));
+    RealMatrix W = xt::zeros<double>({nb, nb});
+    for (int i = 0; i < n_occ; ++i) {
+        const double w = occ * eps[static_cast<std::size_t>(i)];
+        for (int mu = 0; mu < nb; ++mu) {
+            const double cmu = w * C(mu, i);
+            for (int nu = 0; nu < nb; ++nu)
+                W(mu, nu) += cmu * C(nu, i);
+        }
+    }
+    return W;
+}
+
 std::vector<std::array<double, 3>>
 gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
                     const GpwResult& scf, const GpwWorkspace& workspace) {
@@ -1595,13 +1596,14 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
 
     if (cfg.is_uks()) {
         // W = Wα + Wβ with occupancy 1 per spin orbital.
-        RealMatrix W = energy_weighted(scf.C, scf.eps, cfg.n_alpha, 1.0);
+        RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, cfg.n_alpha, 1.0);
         if (cfg.n_beta > 0) {
             if (scf.C_beta.size() == 0 || scf.eps_beta.empty()
                 || scf.P_beta.size() == 0)
                 throw std::runtime_error("gpw_forces_from_scf: UKS result "
                                          "missing β orbitals/density");
-            W += energy_weighted(scf.C_beta, scf.eps_beta, cfg.n_beta, 1.0);
+            W += energy_weighted_gamma(scf.C_beta, scf.eps_beta, cfg.n_beta,
+                                       1.0);
         }
         return assemble_gpw_forces(geometry, cfg, scf.P, W, &scf.P_beta,
                                    &scf.volume_ratios, &workspace);
@@ -1610,7 +1612,7 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
     // Closed-shell RKS: W_μν = Σ_i 2 ε_i C_μi C_νi (occupied).
     const int n_occ =
         cfg.n_occ > 0 ? cfg.n_occ : static_cast<int>(scf.eps.size());
-    RealMatrix W = energy_weighted(scf.C, scf.eps, n_occ, 2.0);
+    RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, n_occ, 2.0);
     return assemble_gpw_forces(geometry, cfg, scf.P, W, nullptr,
                                &scf.volume_ratios, &workspace);
 }

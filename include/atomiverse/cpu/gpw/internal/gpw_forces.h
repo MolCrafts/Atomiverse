@@ -49,6 +49,16 @@ namespace cpu {
 namespace gpw {
 namespace internal {
 
+/// @brief Pulay density for Γ forces and stress from the final raw KS solve.
+/// @param C Canonical AO coefficients, one orbital per column.
+/// @param eps Orbital energies [Ha].
+/// @param n_occ Number of occupied columns in this channel.
+/// @param occ Electrons per occupied orbital (2 for RKS, 1 per UKS spin).
+/// @return Energy-weighted AO density [Ha], zero for an empty channel.
+linalg::RealMatrix energy_weighted_gamma(const linalg::RealMatrix& C,
+                                         const std::vector<double>& eps,
+                                         int n_occ, double occ);
+
 /// @brief Analytic GPW forces F_a = -dE/dR_a (one SCF + one gradient pass).
 ///
 /// Runs `GpwDft`, then assembles the Pulay (W·dS), core-Hamiltonian (P·dT,
