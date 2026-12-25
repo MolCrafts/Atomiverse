@@ -109,3 +109,11 @@ TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
             << i;
     }
 }
+
+TEST(DihedralCharmm, LaunchReportsWeightedEndpointsInPairTermLikeCpu) {
+    const std::vector<LJTypeCoeff> rows = {{0, 0, 0.5, 1}, {1, 1, 0.25, 1.2}};
+    atv_test::potentials::expect_bonded_term(
+        cpu::DihedralCharmm({0, 0}, {1, 2}, {0, 0}, {0.5, 1}, rows),
+        cuda::DihedralCharmm({0, 0}, {1, 2}, {0, 0}, {0.5, 1}, rows),
+        kEnergyPair);
+}

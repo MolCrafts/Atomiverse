@@ -34,6 +34,11 @@
 #include <mpi.h>
 #endif
 
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/pair_coul_cut.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
 namespace ATV {
 namespace cpu {
 
@@ -1159,6 +1164,34 @@ void Runtime::step_stage(int slot, BigInt step_idx) {
 // window stack to unwind — `ResolutionState` is three atomics).
 
 void Runtime::build_plan(const Plan<cpu::Component>& plan) {
+#ifdef ATV_HAS_POTENTIALS
+    std::vector<const ATV::internal::Charmm14*> weighted;
+    for (auto* component : plan.components())
+        if (auto* term = dynamic_cast<DihedralCharmm*>(component);
+            term && !term->set_.endpoint_.weight.empty())
+            weighted.push_back(&term->set_.endpoint_);
+    if (!weighted.empty()) {
+        for (auto* component : plan.components()) {
+            if (auto* lj = dynamic_cast<PairLJCut*>(component)) {
+                if (lj->s14_ != 0)
+                    throw std::invalid_argument(
+                        "DihedralCharmm: set ordinary LJ 1-4 scale to zero");
+            } else if (auto* coul = dynamic_cast<PairCoulCut*>(component)) {
+                const double k = coul->coulomb_;
+                if (coul->s14_ != 0
+                    || (k > 0 && k != context_.units.coulomb_constant()))
+                    throw std::invalid_argument(
+                        "DihedralCharmm: exclude ordinary Coulomb 1-4 and use "
+                        "the run Coulomb constant");
+            } else if (dynamic_cast<Pair*>(component)
+                       || component->respa_term() == ATV::md::RespaTerm::pair)
+                throw std::invalid_argument(
+                    "DihedralCharmm: cannot establish 1-4 exclusions for "
+                    + component->name());
+        }
+        DihedralCharmm::check_endpoints(*frame_, weighted);
+    }
+#endif
     BuildContext ctx{context_, *frame_};
     std::vector<cpu::Component*> acquired;
     try {

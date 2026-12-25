@@ -33,6 +33,11 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+#endif
 namespace ATV {
 namespace cuda {
 
@@ -330,6 +335,34 @@ void Backend::build_components() {
 }
 
 void Backend::build_plan(const Plan<Component>& plan) {
+#ifdef ATV_HAS_POTENTIALS
+    std::vector<const ATV::internal::Charmm14*> weighted;
+    for (auto* component : plan.components())
+        if (auto* term = dynamic_cast<DihedralCharmm*>(component);
+            term && !term->set_.endpoint_.weight.empty())
+            weighted.push_back(&term->set_.endpoint_);
+    if (!weighted.empty()) {
+        for (auto* component : plan.components()) {
+            if (auto* lj = dynamic_cast<PairLJCut*>(component)) {
+                if (lj->s14_ != 0)
+                    throw std::invalid_argument(
+                        "DihedralCharmm: set ordinary LJ 1-4 scale to zero");
+            } else if (auto* coul = dynamic_cast<PairCoulCut*>(component)) {
+                const double k = coul->constant_;
+                if (!coul->excludes_14()
+                    || (k > 0 && k != context_.units.coulomb_constant()))
+                    throw std::invalid_argument(
+                        "DihedralCharmm: exclude ordinary Coulomb 1-4 and use "
+                        "the run Coulomb constant");
+            } else if (dynamic_cast<Pair*>(component)
+                       || component->respa_term() == ATV::md::RespaTerm::pair)
+                throw std::invalid_argument(
+                    "DihedralCharmm: cannot establish 1-4 exclusions for "
+                    + component->name());
+        }
+        DihedralCharmm::check_endpoints(frame_, weighted);
+    }
+#endif
     evaluation_.reserve(plan.components().size());
     BuildContext build{context_, frame_};
     DestroyContext destroy{context_, frame_};

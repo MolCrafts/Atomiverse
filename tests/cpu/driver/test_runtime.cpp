@@ -43,6 +43,11 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/pair_coul_cut.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -500,6 +505,49 @@ TEST(Runtime, DestroyPlanDestroysObjectWithItsLastPlan) {
     runtime.destroy_plan(plan);
     EXPECT_EQ(probe.destroys, 1);
 }
+
+#ifdef ATV_HAS_POTENTIALS
+TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership) {
+    cpu::Frame frame(4);
+    frame.rebuild_tag_index(0, 4);
+    for (int i = 0; i < 4; ++i) {
+        frame.span(kAtom_type)[i] = 0;
+        if (i)
+            frame.add_bond(i - 1, i, 0);
+    }
+    frame.add_dihedral(0, 1, 2, 3, 0);
+    cpu::DihedralCharmm half({0}, {1}, {0}, {.5}, {{0, 0, 1, 1}});
+    cpu::DihedralCharmm full({0}, {1}, {0}, {1}, {{0, 0, 1, 1}});
+    auto check = [&](cpu::Component& other) {
+        PlanBuilder<cpu::Component> builder;
+        builder.add({0, 0, &half});
+        builder.add({0, 1, &other});
+        auto plan = builder.build(1);
+        cpu::Runtime runtime;
+        runtime.init();
+        runtime.load(plan);
+        runtime.set_frame(frame);
+        runtime.build_plan(plan);
+        runtime.destroy_plan(plan);
+    };
+    cpu::PairLJCut lj(1, 1, 3);
+    cpu::PairCoulCut coul(3);
+    EXPECT_THROW(check(lj), std::invalid_argument);
+    EXPECT_THROW(check(coul), std::invalid_argument);
+    lj.set_special_bonds(0, 0, 0);
+    EXPECT_THROW(check(lj), std::invalid_argument);
+    frame.build_special_list();
+    EXPECT_NO_THROW(check(lj));
+    EXPECT_THROW(check(full), std::invalid_argument);
+    frame.span(kAtom_type)[3] = 1;
+    EXPECT_THROW(check(lj), std::invalid_argument);
+    frame.span(kAtom_type)[3] = 0;
+    frame.add_dihedral(3, 2, 1, 0, 0);
+    EXPECT_NO_THROW(check(lj));
+    frame.add_bond(0, 2, 0);
+    EXPECT_THROW(check(lj), std::invalid_argument);
+}
+#endif
 
 TEST(Runtime, BuildPlanReleasesEarlierObjectsOnFailure) {
     RuntimeLifecycleProbe first, failing;

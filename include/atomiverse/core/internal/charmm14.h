@@ -1,0 +1,128 @@
+/// @file core/internal/charmm14.h
+/// @brief Cutoff-free CHARMM endpoint terms and setup checks shared by CPU and GPU.
+#pragma once
+
+#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/lj_type_table.h"
+#include <algorithm>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace ATV::internal {
+
+struct LJ14 {
+    double a, b;
+};
+
+struct Charmm14 {
+    std::vector<double> weight;
+    std::vector<LJ14> pairs;
+    int stride = 0;
+
+    Charmm14() = default;
+    Charmm14(size_t types, std::vector<double> weights,
+             const std::vector<LJTypeCoeff>& rows) {
+        if (weights.size() != types)
+            throw std::invalid_argument(
+                "DihedralCharmm: supply one weight per type");
+        bool active = false;
+        for (double w : weights) {
+            if (!(w >= 0 && w <= 1))
+                throw std::invalid_argument(
+                    "DihedralCharmm: weight outside [0,1]");
+            active |= w > 0;
+        }
+        if (!active && rows.empty())
+            return;
+        std::set<std::pair<int, int>> seen;
+        for (const auto& row : rows) {
+            if (row.cutoff
+                || !seen.insert(std::minmax(row.type_i, row.type_j)).second)
+                throw std::invalid_argument(
+                    "DihedralCharmm: supply unique cutoff-free LJ14 rows");
+        }
+        // The unshifted resolver needs a positive scale. Retain only A and B.
+        LJTypeTable table(rows, 1);
+        table.build(0, false);
+        stride = table.n_types();
+        for (const auto& p : table.pairs()) {
+            if (!std::isfinite(p.lj1) || !std::isfinite(p.lj2))
+                throw std::invalid_argument(
+                    "DihedralCharmm: LJ14 coefficient overflow");
+            pairs.push_back({p.cut_lj > 0 ? p.lj3 : -1, p.lj4});
+        }
+        if (active)
+            weight = std::move(weights);
+    }
+};
+
+// Setup only. The ordered dihedral proves a length-three path. A direct
+// edge or a common neighbor rules out a shortest distance of three.
+struct CharmmGraph {
+    std::vector<std::vector<int>> edges;
+    std::map<std::pair<int, int>, double> totals;
+    explicit CharmmGraph(int n) : edges(n) {}
+    void bond(int i, int j) {
+        edges.at(i).push_back(j);
+        edges.at(j).push_back(i);
+    }
+    bool linked(int i, int j) const {
+        const auto& e = edges.at(i);
+        return std::find(e.begin(), e.end(), j) != e.end();
+    }
+    template <class Tag>
+    void check(const Charmm14& params, int t, int i, int j, int k, int l,
+               const int* types, const Tag* tags, const int* counts,
+               const Tag* partners, int width) {
+        double w = params.weight.at(t);
+        if (!w)
+            return;
+        int a = types[i], b = types[l];
+        if (a < 0 || b < 0 || a >= params.stride || b >= params.stride
+            || params.pairs[a * params.stride + b].a < 0)
+            throw std::invalid_argument(
+                "DihedralCharmm: missing LJ14 row for endpoint types");
+        if (i == j || j == k || k == l || i == l || i == k || j == l
+            || !linked(i, j) || !linked(j, k) || !linked(k, l) || linked(i, l)
+            || std::any_of(edges[i].begin(), edges[i].end(),
+                           [&](int n) { return linked(n, l); }))
+            throw std::invalid_argument(
+                "DihedralCharmm: expected a shortest three-bond path");
+        auto shell = [&](int from, int to) {
+            const auto* ns = counts + 3 * from;
+            if (ns[0] < 0 || ns[0] > ns[1] || ns[1] > ns[2] || ns[2] > width)
+                return false;
+            const auto* row = partners + size_t(from) * width;
+            return std::count(row, row + ns[2], tags[to]) == 1
+                   && std::find(row + ns[1], row + ns[2], tags[to])
+                          != row + ns[2];
+        };
+        if (!shell(i, l) || !shell(l, i))
+            throw std::invalid_argument("DihedralCharmm: rebuild both endpoint "
+                                        "shells with build_special_list()");
+        if ((totals[std::minmax(i, l)] += w) > 1)
+            throw std::invalid_argument(
+                "DihedralCharmm: total endpoint weight exceeds one");
+    }
+};
+
+struct Endpoint14 {
+    double energy, dx, dy, dz, fx, fy, fz;
+};
+
+// fill() sets all three minimum-image bonds even for a singular angle.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline Endpoint14 charmm_endpoint(const dihedral_geom::Geometry& g, LJ14 p,
+                                      double w, double qq) {
+    const double x = -(g.b1x + g.b2x + g.b3x), y = -(g.b1y + g.b2y + g.b3y),
+                 z = -(g.b1z + g.b2z + g.b3z);
+    const double u = 1 / (x * x + y * y + z * z), s = u * u * u,
+                 c = qq * sqrt(u);
+    const double f = w * u * (s * (12 * p.a * s - 6 * p.b) + c);
+    return {w * (s * (p.a * s - p.b) + c), x, y, z, x * f, y * f, z * f};
+}
+} // namespace ATV::internal

@@ -165,6 +165,7 @@ class PairLJCut : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class Backend;
     /// Per-type table; empty = the single-ε path.
     std::optional<LJTypeTable> table_;
     /// Device pair records: the typed table, or on the single-type path a

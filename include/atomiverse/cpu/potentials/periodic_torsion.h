@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/charmm14.h"
 #include "atomiverse/core/periodic_torsion.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
@@ -26,6 +27,8 @@
 
 namespace ATV {
 namespace cpu {
+class DihedralCharmm;
+class Runtime;
 
 using ATV::TorsionTerm;
 
@@ -65,6 +68,9 @@ class PeriodicTorsionSet {
   private:
     void rebuild_tuples_(const LaunchContext& ctx);
 
+    friend class ATV::cpu::DihedralCharmm;
+    friend class ATV::cpu::Runtime;
+    ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
 
     Topology topology_;

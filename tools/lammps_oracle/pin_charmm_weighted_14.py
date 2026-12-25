@@ -1,5 +1,6 @@
 """Print weighted CHARMM torsion records from single-rank LAMMPS."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -25,6 +26,9 @@ CASES = (
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--only", choices=("lj", "coul"))
+    only = parser.parse_args().only
     template = DECK.read_text()
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
         version = sim.version()
@@ -35,8 +39,21 @@ if __name__ == "__main__":
                 f"dihedral_coeff {i} {coeff}\ncreate_bonds single/dihedral {i} {order}"
                 for i, (coeff, order) in enumerate(terms, 1)
             )
-            sim.commands_string(
-                template.format(types=len(terms), cross=cross, records=records)
-            )
+            deck = template.format(types=len(terms), cross=cross, records=records)
+            if only == "lj":
+                deck = deck.replace("run 0", "set atom * charge 0\nrun 0")
+            elif only == "coul":
+                lines = deck.splitlines()
+                for index, line in enumerate(lines):
+                    if line.startswith("pair_coeff "):
+                        fields = line.split()
+                        fields[3] = "0"
+                        if len(fields) == 7:
+                            fields[5] = "0"
+                        lines[index] = " ".join(fields)
+                deck = "\n".join(lines)
+            sim.commands_string(deck)
             row = {"case": case, "version": version, "edihed": sim.get_thermo("edihed")}
+            if only:
+                row["case"] += "_" + only
             print(json.dumps({**row, **gather(sim)}, allow_nan=False))

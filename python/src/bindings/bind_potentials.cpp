@@ -627,9 +627,8 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::DihedralCharmmParams>(
         m, "DihedralCharmm",
         "CHARMM periodic torsion V = K(1 + cos(n phi - delta)).\n\n"
-        "This is LAMMPS `dihedral_style charmm` WITHOUT the optional 1-4 "
-        "LJ/Coulomb weight factors — those belong to the pair styles via "
-        "special-bonds weights, not to the torsion. The C++ class also "
+        "Positive weights add cutoff-free LJ14 and Coulomb terms and require "
+        "zero ordinary 1-4 scales. The C++ class also "
         "exposes a stress-skipping performance switch (`set_compute_stress`); "
         "it is not bound and stays at its default, so the torsion always "
         "contributes to the virial.")
@@ -647,7 +646,21 @@ void bind_potentials(nb::module_& m) {
             "entry 0 with n >= 1). "
             "n is the number of minima per full turn, so n = 3 is the "
             "threefold barrier of an sp3-sp3 bond; delta shifts where those "
-            "minima sit.");
+            "minima sit.")
+        .def(
+            "__init__",
+            [](cpu::task::DihedralCharmmParams* p, std::vector<double> K,
+               std::vector<int> n, std::vector<double> delta,
+               std::vector<double> weights, std::vector<LJTypeCoeff> lj14) {
+                if (weights.size() != K.size())
+                    throw std::invalid_argument(
+                        "DihedralCharmm: supply one weight per type");
+                new (p) cpu::task::DihedralCharmmParams{
+                    std::move(K), std::move(n), std::move(delta),
+                    std::move(weights), std::move(lj14)};
+            },
+            nb::arg("K"), nb::arg("n"), nb::arg("delta"), nb::arg("weights"),
+            nb::arg("lj14"));
 
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",

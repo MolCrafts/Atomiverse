@@ -249,7 +249,9 @@ TaskSpec make_md_spec() {
     entries.push_back(MDComponentEntry{
         DihedralCharmmParams{/*K=*/{0.25, 0.6},
                              /*n=*/{1, 3},
-                             /*delta=*/{3.141592653589793, 0.7853981633974483}},
+                             /*delta=*/{3.141592653589793, 0.7853981633974483},
+                             {0.25, 0.75},
+                             {{1, 2, 0.3, 1.2}}},
         std::nullopt});
     // `ImproperHarmonicParams` — K [eV/rad²], χ₀ [rad]. Two-vector shape
     // again, so distinct values in both rows and both vectors.

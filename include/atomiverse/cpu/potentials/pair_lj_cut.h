@@ -189,6 +189,7 @@ class PairLJCut : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class Runtime;
     /// @brief Report the largest per-pair cutoff as this style's cutoff.
     void refresh_cutoff_();
 

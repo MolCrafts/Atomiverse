@@ -8,6 +8,8 @@ struct PairCoulCut::State {
     internal::ClusterTileEngine<internal::CoulombPair<false>> tiles;
 };
 
+bool PairCoulCut::excludes_14() const { return state_->weights.shell[2] == 0; }
+
 PairCoulCut::PairCoulCut(double cutoff)
     : Pair(cutoff), state_(std::make_unique<State>()) {
     if (!(cutoff > 0 && std::isfinite(cutoff)))

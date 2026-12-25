@@ -264,3 +264,31 @@ def test_torsion_rejects_invalid_coefficients(device, potential, message):
     sim = av.Evaluate(device=device, units="lj")
     with pytest.raises(ValueError, match=message):
         sim.set_evaluator(potential)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
+@pytest.mark.parametrize("driver", ["Evaluate", "MD"])
+def test_weighted_charmm(bonded_frame, device, driver):
+    atoms = bonded_frame["atoms"]
+    atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
+    atoms.insert("charge", np.array([1.0, 0.0, 0.0, -1.0]))
+    bonded_frame["atoms"] = atoms
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.arange(3, dtype=np.uint32))
+    bonds.insert("atomj", np.arange(1, 4, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
+    bonded_frame["bonds"] = bonds
+    sim = (
+        av.Evaluate(device=device, units="lj")
+        if driver == "Evaluate"
+        else MD(device=device, units="lj", dt=0.001)
+    )
+    sim.set_evaluator(
+        av.DihedralCharmm([0.0], [1], [0.0], [0.5], [av.LJTypeCoeff(0, 0, 0.0, 1.0)])
+    )
+    if driver == "Evaluate":
+        sim.run(bonded_frame)
+    else:
+        sim.run(bonded_frame, 0)
+    assert bonded_frame.meta["energy_pair"] == pytest.approx(-0.5 / math.sqrt(3))
+    assert bonded_frame.meta["energy_dihedral"] == 0
