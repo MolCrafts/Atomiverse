@@ -561,36 +561,17 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::PairDpdParams>(
         m, "PairDpd",
         "Groot-Warren dissipative particle dynamics (DPD).\n\n"
-        "DPD is a COARSE-GRAINED method: a particle stands for a blob of "
-        "fluid rather than an atom, so the pair force is soft (finite at "
-        "r = 0) and the degrees of freedom that were coarsened away come back "
-        "as a pairwise thermostat. The conservative half is "
-        "F^C = a w(r) rhat with w = 1 - r/r_c, rhat the unit vector along "
-        "r_i - r_j; the energy reported for it is U^C = a r_c w^2 / 2 "
-        "[energy]. "
-        "The thermostat half is a matched dissipative/random pair with "
-        "sigma^2 = 2 gamma k_B T.\n\n"
-        "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, NoseHoover / Langevin / CSVR, and give it the same dt "
-        "the integrator uses (the random force scales as 1/sqrt(dt)). It does "
-        "NOT replace the integrator: VelocityVerlet still advances the "
-        "positions.\n\n"
-        "Single-amplitude only: the C++ class also has a multi-component "
-        "constructor taking a square a_matrix[type_i][type_j], and that one is "
-        "NOT bound here (it has no wire mirror either — it is a dense matrix "
-        "indexed by atomic number, not a list of keyed rows like PairBorn's "
-        "table). One `a` applies to every pair.\n\n"
-        "Two consequences worth knowing before reading a number off a run:\n"
-        "  * the reported stress carries the CONSERVATIVE virial only. The "
-        "dissipative and random forces are thermostat terms with zero mean at "
-        "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
-        "them would put timestep-dependent noise into every pressure without "
-        "changing its average.\n"
-        "  * the random force is REDRAWN every step from the {seed, step, i, "
-        "j} stream, where i and j are atom INDICES. A run is reproducible for "
-        "a given seed, step budget and atom ordering; a single point is not "
-        "reproducible across different steps unless gamma = 0, which switches "
-        "both thermostat terms off and leaves the conservative half alone.")
+        "One amplitude a applies to all pairs. Inside the cutoff, w = 1 - "
+        "r/cutoff. The soft repulsion a w acts along r_i - r_j and contributes "
+        "energy a cutoff w^2 / 2. Stress includes only its conservative "
+        "virial.\n\n"
+        "DPD supplies a pairwise thermostat with sigma^2 = 2 gamma k_B T. "
+        "Use it with an integrator and omit other thermostats. MD uses the "
+        "integrator timestep for the 1/sqrt(dt) noise scale. Single points "
+        "use the constructor dt.\n\n"
+        "The random draw repeats for the same seed, step and sorted global "
+        "atom tags, even after row reordering. Set gamma = 0 to disable "
+        "drag and noise and make the force independent of step.")
         .def(
             "__init__",
             [](cpu::task::PairDpdParams* p, double a, double gamma,
@@ -602,16 +583,9 @@ void bind_potentials(nb::module_& m) {
             nb::arg("a"), nb::arg("gamma"), nb::arg("temperature"),
             nb::arg("cutoff"), nb::arg("dt"),
             nb::arg("seed") = std::uint64_t(1),
-            "Construct with soft repulsion amplitude a [force] — a FORCE, the "
-            "value of F^C at contact, not an energy — dissipative friction "
-            "gamma [energy*time/length^2], thermostat temperature "
-            "[temperature], cutoff r_c [length], "
-            "timestep dt [time], and the random-stream seed "
-            "(dimensionless).\n\n"
-            "gamma = 0 switches BOTH the dissipative and the random term off "
-            "(sigma = sqrt(2 gamma k_B T)), leaving the conservative soft "
-            "repulsion alone — which is the only way to get a reproducible "
-            "single point out of this style.");
+            "Use run units for a [force], gamma [energy*time/length^2], "
+            "temperature [temperature], cutoff [length] and dt [time]. "
+            "The random seed is dimensionless.");
 
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",

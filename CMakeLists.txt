@@ -676,6 +676,9 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/rm1_solver.cu
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
+        endif()
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
@@ -859,6 +862,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
             src/cuda/scf/uhf_scf_cycle.cu
@@ -866,6 +870,10 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
         )
+        if(ATV_BUILD_CUDA)
+            target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        endif()
     endif()
     # Preserve PySCF's separate operations at saturated Becke switches.
     set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY

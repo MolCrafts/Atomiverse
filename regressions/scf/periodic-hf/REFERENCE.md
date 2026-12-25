@@ -1,6 +1,6 @@
 # scf/periodic-hf
 
-One case; every section below is run by `atv_regressions --case scf/periodic-hf` and keeps its own oracle record.
+Archived cases with independent oracle records. The standalone `kuhf.cpp` client links against `atomiverse` without the former registry.
 
 
 ## `periodic-rhf-gamma`
@@ -100,4 +100,75 @@ The same call prints `enuc = -0.6281049380287604` Ha
 ### Not this case
 
 Analytic nuclear forces (`krhf_nuclear_forces`, `kuhf_nuclear_forces`).
-Shells with l > 0 (`krhf_ao_lgt0`). Device KUHF.
+Shells with l > 0 (`krhf_ao_lgt0`).
+
+### KUHF spin populations and electronic energy
+
+PySCF 2.15.1, all-electron H₂/STO-3G, H at (0,0,0) and (0,0,1.4)
+Bohr, cubic lattice of side 4 Bohr, charge 0. FFTDF reported a 31×31×31
+grid, precision 1e−8, lattice cutoff 16.514394305151 Bohr and
+`exxdiv=ewald`. Each mesh starts at Γ and ends at 0.7853981633974483
+Bohr⁻¹ along a or c. Both solvers use a 1e−12 Ha energy threshold.
+PySCF reported `converged True` and `enuc = -0.6281049380287604 Ha`
+for every row.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 2,1,1 --spin 2
+python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 1,1,2 --spin 2
+python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 2,1,1 --spin 0
+```
+
+| PySCF 2.15.1 mesh | spin | E_tot [Ha] | E_elec [Ha] | mo_occ α (Γ, edge) | mo_occ β (Γ, edge) |
+| --- | --- | --- | --- | --- | --- |
+| 2×1×1 | 2 | -0.7658470471886611 | -0.1377421091599006 | 11, 10 | 10, 00 |
+| 1×1×2 | 2 | -1.1939239018247187 | -0.5658189637959582 | 10, 11 | 10, 00 |
+| 2×1×1 | 0 | -1.4471748215213553 | -0.8190698834925949 | 10, 10 | 10, 10 |
+
+Each digit is one orbital occupation in band order. Require convergence,
+exact masks and ≤1e−6 Ha absolute error per energy. The standalone client
+checks the public total, both Frame totals against its conversion to eV
+(≤1e−8 eV) and unchanged values on const input. The CPU internal Fock step records the electronic trace and masks.
+
+Following PySCF `pbc/scf/kuhf.py` (`get_occ`, `get_veff`, `energy_elec`)
+and `pbc/df/fft_jk.py` (`get_j_kpts`, `get_k_kpts`), form
+J from Dα + Dβ and Vσ = J − Kσ. The electronic energy is
+Re Σσ,k Tr[Dσ(k)(H(k) + Vσ(k)/2)] / nk. Retain the occupations used for
+these densities before diagonalizing the next Fock matrices.
+For each ordered k pair, the phase-corrected AO products and shifted
+Coulomb kernel are independent of spin. Contract each transformed block
+with both spin densities before discarding it. This takes nk² × nao²
+forward/inverse transform pairs per Fock build, with O(nao² × ng)
+pair workspace for ng grid points.
+
+### Device replay
+
+Compile `kuhf.cpp` as a CUDA C++20 translation unit linked to `atomiverse`
+with HF and CUDA enabled. This runs each public Frame overload on CPU
+and CUDA in alternation. Require agreement within 1e−9 relative for the
+FP64 total, matching accepted iteration, the PySCF tolerances above for
+both device energies and exact spin masks. A one-step solve must exhaust
+its budget because the initial energy change is infinite.
+
+The static assembly supplies X, H, Bloch AOs and Coulomb tables. For
+q = k₂ − k₁ the device transforms conj(A₁ᵢ) A₂ⱼ exp(−iq·r) in one
+batched 3D FFT over all AO pairs. Scale by the shifted table divided by
+the grid size to normalize cuFFT's inverse. Restore exp(iq·r) while
+contracting with Dσ(k₂) conj(A₂), then project onto A₁ with weight
+volume/(ng nk). J uses the unshifted table and spin-summed density.
+The FFT work scales as O(nk² nao² ng log ng).
+
+For each small X†FσX, cyclic complex Jacobi rotations use the phase
+of the off-diagonal entry and the real two-by-two Jacobi angle. Apply
+the same rotations to the identity to obtain the eigenvectors. Stop
+after at most 32 sweeps and flag a nonfinite result or any remaining
+off-diagonal magnitude above 1e−12 times the larger of one Hartree
+and the maximum original diagonal magnitude. The rotations cost
+O(nk nao³) per sweep. Padding has zero columns in X and is excluded
+from the stable per-spin radix sort. Masking unoccupied columns of XC′
+before the Hermitian product gives C f C† with unit occupations.
+
+A graph captured in setup replays the fixed iteration budget. The
+energy-change criterion freezes the first accepted energy and the
+occupations saved at Fock input. Subsequent launches can reuse scratch
+but cannot change the verdict, masks or solver error. The Driver reduces
+the verdict after retrieval.
