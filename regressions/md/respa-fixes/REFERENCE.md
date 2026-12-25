@@ -106,3 +106,11 @@ distinct setup draw at −1. CUDA production uses the device step even
 when the captured host step is stale. At the zero-temperature endpoint
 the CPU drag is checked analytically and the device result must equal
 that drag encoded and decoded in the active force representation.
+
+The real PPPM/CHARMM deck in `compare_lammps_units` checks eligibility
+per component. A lone Langevin thermostat must run. A post-force
+`FixAddForce` immediately before or after it must still be refused.
+For the original no-hook control, remove only the CPU `FixLangevin`
+override of `supports_respa()` in a private build. The same lone thermostat
+must then throw `std::invalid_argument` identifying `fix_langevin` and
+`run_style respa` before integration.

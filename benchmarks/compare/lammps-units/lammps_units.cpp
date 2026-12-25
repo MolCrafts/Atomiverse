@@ -697,6 +697,35 @@ TEST(LammpsUnitsRespaRules, ThermostatRequiresRespaHooksOnTheRealDeck) {
     }
 }
 
+TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
+    // A supported thermostat must not make the whole post_force slot
+    // eligible. Check both sides of its registration on the same deck.
+    for (int order : {499, 501}) {
+        SCOPED_TRACE(order);
+        try {
+            run_respa_deck(
+                [](cpu::md::MD& md) {
+                    md.set_respa(ATV::md::Respa({4}).set_level(
+                        ATV::md::RespaTerm::dihedral, 2));
+                },
+                [order](cpu::md::MD& md) {
+                    md.set_thermostat(
+                        cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+                    md.on(ATV::md::Phase::post_force)
+                        .add(cpu::md::FixAddForce{1, 0, 0, 1}, order);
+                });
+            FAIL() << "fix without hooks ran under run_style respa";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_NE(std::string(e.what()).find("fix_addforce"),
+                      std::string::npos)
+                << e.what();
+            EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                      std::string::npos)
+                << e.what();
+        }
+    }
+}
+
 TEST(LammpsUnitsRespaRules, LangevinIsRefusedOnEverySubstep) {
     // An explicit phase override bypasses the thermostat's outer-level binding.
     try {
@@ -726,7 +755,7 @@ TEST(LammpsUnitsRespaRules, NVELimitIsRefused) {
         std::invalid_argument);
 }
 
-TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
+TEST(LammpsUnitsRespaRules, AddForceIsRefusedWithAnOuterField) {
     try {
         run_respa_field(cpu::md::VelocityVerlet{2.0}, [](cpu::md::MD& md) {
             md.on(ATV::md::Phase::post_force)
