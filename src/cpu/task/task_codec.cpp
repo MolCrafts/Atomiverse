@@ -360,6 +360,9 @@ void write(Writer& w, const PairCoulCutParams& p) {
 void write(Writer& w, const CoulLongParams& p) {
     w.f64(p.alpha);
     w.f64(p.cutoff);
+    w.f64(p.s12);
+    w.f64(p.s13);
+    w.f64(p.s14);
 }
 // Declaration order: rows, alpha, cutoff, six special weights, the shift
 // byte, r^-4 rows, the tail byte — `read_pair_lj_coul_long` reads the same
@@ -887,7 +890,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     case ComponentId::PairCoulCut:
         return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::CoulLong:
-        return CoulLongParams{r.f64(), r.f64()};
+        return CoulLongParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::KSpacePME:
         return KSpacePmeParams{r.f64(), r.f64(), r.i32()};
     case ComponentId::AM1:

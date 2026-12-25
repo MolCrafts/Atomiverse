@@ -1,5 +1,5 @@
 /// @file cuda/potentials/pair_lj_cut.cu
-/// @brief CUDA PairLJCut — Lennard-Jones 12-6 shifted on the cluster-tile
+/// @brief CUDA PairLJCut — Lennard-Jones 12-6 on the cluster-tile
 ///        engine (`internal/cluster_tile.cuh`, terms `tile::LJ` =
 ///        `potentials::LJKernel` and `tile::TypedLJ`), with LAMMPS-style
 ///        `special_bonds` 1-2/1-3/1-4 exclusions.
@@ -156,12 +156,10 @@ struct PairLJCut::State {
 
 PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
     : Pair(cutoff), epsilon_(epsilon), sigma_(sigma),
-      state_(std::make_unique<State>()) {
-    v_shift_ = kernels::lj_shift(epsilon, sigma, cutoff);
-}
+      state_(std::make_unique<State>()) {}
 
 PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
-    : Pair(cutoff), epsilon_(0.0), sigma_(0.0), v_shift_(0.0),
+    : Pair(cutoff), epsilon_(0.0), sigma_(0.0),
       state_(std::make_unique<State>()) {
     if (coeffs.empty())
         throw std::invalid_argument(
@@ -189,6 +187,16 @@ PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) & {
 
 PairLJCut PairLJCut::set_type_coeff(const LJTypeCoeff& row) && {
     set_type_coeff(row);
+    return std::move(*this);
+}
+
+PairLJCut& PairLJCut::set_energy_shift(bool on) & {
+    energy_shift_ = on;
+    return *this;
+}
+
+PairLJCut PairLJCut::set_energy_shift(bool on) && {
+    energy_shift_ = on;
     return std::move(*this);
 }
 
@@ -272,6 +280,9 @@ void PairLJCut::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "cuda::PairLJCut: fractional special-bond weights and the tail "
             "correction need a single GPU (no ghost rows)");
+    const double v_shift = !table_ && energy_shift_
+                               ? kernels::lj_shift(epsilon_, sigma_, cutoff_)
+                               : 0.0;
     std::vector<int> types;
     if (table_) {
         // LAMMPS init_one over every type the Frame rows carry (owned and,
@@ -296,7 +307,7 @@ void PairLJCut::build(const BuildContext& ctx) {
                     "table");
             max_type = std::max(max_type, t);
         }
-        table_->build(max_type + 1, /*shift=*/true);
+        table_->build(max_type + 1, energy_shift_);
         n_types_ = table_->n_types();
         std::vector<tile::TypedPairCoeff> host(table_->pairs().size());
         for (std::size_t k = 0; k < host.size(); ++k) {
@@ -322,7 +333,7 @@ void PairLJCut::build(const BuildContext& ctx) {
     } else {
         state_->single.build(
             ctx,
-            tile::LJ{{epsilon_, sigma_ * sigma_, cutoff_ * cutoff_, v_shift_}},
+            tile::LJ{{epsilon_, sigma_ * sigma_, cutoff_ * cutoff_, v_shift}},
             /*extra_partials=*/0);
     }
     // LAMMPS init_one tail over the global type counts of this build.
@@ -525,7 +536,7 @@ void PairLJCut::build(const BuildContext& ctx) {
                                            force_t(4.0 * epsilon_ * s6 * s6),
                                            force_t(4.0 * epsilon_ * s6),
                                            force_t(cutoff_ * cutoff_),
-                                           force_t(v_shift_),
+                                           force_t(v_shift),
                                            force_t(0),
                                            force_t(0),
                                            force_t(0),

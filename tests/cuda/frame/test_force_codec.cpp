@@ -11,6 +11,12 @@
 namespace {
 using namespace ATV::cuda;
 
+TEST(ForceCodec, DecodeForceByScalePreservesUnitForceExactly) {
+    ForceWords word{};
+    ASSERT_TRUE(encode_force(1.0, word));
+    EXPECT_EQ((decode_force<double, true>(word)), 1.0);
+}
+
 TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
     for (double x :
          {0., 0.25 * kForceFixedResolution, -0.25 * kForceFixedResolution,

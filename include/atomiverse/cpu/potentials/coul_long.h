@@ -8,7 +8,7 @@
 /// over the neighbor list, where α is the Ewald splitting parameter shared
 /// with the reciprocal-space `KSpaceEwald` / `KSpacePME` component.
 ///
-/// Optional special-bonds scales apply to this real-space loop only
+/// For a special pair inside the cutoff, replace erfc(αr) by erfc(αr) − (1 − s)
 /// (Amber/GAFF: `set_special_bonds(0.0, 0.0, 0.5)`). Reciprocal + self terms
 /// are unchanged (LAMMPS convention).
 #pragma once
@@ -81,7 +81,7 @@ class CoulLong : public cpu::Potential,
     AccReal pair_cutoff() const { return cutoff_; }
 
     /// @brief Real-space special-bonds weights (LAMMPS special_bonds).
-    /// @param s12 1-2 scale (0 = skip pair).
+    /// @param s12 1-2 scale (zero still subtracts the bare interaction).
     /// @param s13 1-3 scale.
     /// @param s14 1-4 scale (Amber/GAFF: 0.5).
     CoulLong& set_special_bonds(double s12, double s13, double s14) &;

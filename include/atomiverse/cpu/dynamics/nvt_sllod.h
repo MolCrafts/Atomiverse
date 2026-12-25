@@ -38,10 +38,12 @@ namespace md {
 /// the peculiar KE and thermostats; `end_of_step` deforms the cell and
 /// decides a box flip when a tilt passes half its box length (`flip yes`).
 /// A decided flip forces the next step to reneighbor; its `pre_exchange`
-/// installs the flipped tilts, flips the image flags and remaps. Owned atoms
-/// are wrapped only at `pre_exchange` (velocity jump except on flips),
-/// i.e. on reneighbor steps (LAMMPS `Domain::pbc` before `Comm::exchange`),
-/// so the Verlet displacement check sees continuous coordinates.
+/// installs the flipped tilts, flips the image flags and remaps.
+/// Ordinary rebuilds wrap with a velocity jump at `pre_exchange`. On a
+/// pending flip, the drift first accounts for crossings deferred during
+/// list reuse in the old basis. Crossings during that drift get only the
+/// position remap in the new basis. Between rebuilds coordinates remain
+/// continuous for the Verlet displacement check.
 ///
 /// The strain clock is an internal counter, snapshotted from the live cell
 /// on the first launch after `build()`. It is not `LaunchContext::step`.

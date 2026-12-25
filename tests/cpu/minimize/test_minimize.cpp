@@ -25,6 +25,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -579,4 +580,40 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalStep) {
         }
         EXPECT_EQ(steps, c.want);
     }
+}
+
+TEST(Minimize, RunRejectsMalformedFixedMaskBeforeEvaluation) {
+    for (auto [dtype, width, value] : {std::tuple{ColDType::Int, 1, -1},
+                                       {ColDType::Int, 1, 2},
+                                       {ColDType::Int, 2, 0},
+                                       {ColDType::Storage, 1, 0}}) {
+        auto f = make_trivial_frame();
+        f.block("atoms").insert("fixed", {dtype, width, ColGroup::Core, 0,
+                                          kColNone, kDynamicFieldId});
+        if (value)
+            f.span(minimizer::kAtomFixed)[0] = value;
+        cpu::minimizer::Minimize opt;
+        opt.set_optimizer(cpu::minimizer::CG{});
+        StubForceEvaluator force;
+        opt.on(minimizer::Phase::force).add_ref(force);
+        opt.build();
+        EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
+    }
+}
+
+TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(40);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[0] = 1;
+    f.span(kAtom_x)[0] = 41;
+    cpu::minimizer::Minimize opt;
+    opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
+    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_optimizer(cpu::minimizer::LBFGS{});
+    opt.build();
+    EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
+    EXPECT_EQ(f.span(kAtom_x)[0], 41);
+    EXPECT_EQ(f.span(kAtom_image)(0, 0), 0);
 }
