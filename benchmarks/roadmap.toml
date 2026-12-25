@@ -316,8 +316,8 @@ chapter = "hartree-fock.md"
 label = "Hcore / MINAO initial guesses"
 scope = "Cartesian all-electron MINAO for H through F where orbital data exist. Compare balanced UHF spin seeds, fractional occupations and traces before SCF."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
+cpu = "implemented"
+cuda = "implemented"
 reason = "Occupied ANO-RCC data cover H through F. Missing auxiliary data trigger a Hcore warning with Z. F lacks a target STO-3G entry. The paired CPU/CUDA replay in regressions/scf/uhf covers twelve STO-3G MINAO cases through O. The explicit O2 Hcore control is CPU-only. Official initial-density rows remain pending."
 
 [[capabilities]]
