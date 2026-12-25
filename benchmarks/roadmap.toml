@@ -446,8 +446,8 @@ chapter = "dft.md"
 label = "Isolated molecular PBE-D4"
 scope = "Energy and Cartesian forces with EEQ and ATM off/on for neutral and charged molecules"
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
+cpu = "implemented"
+cuda = "implemented"
 reason = "The public D4 energy and forces replay in regressions/scf/dispersion uses dftd4 4.3.1 pins. No scientific benchmark row covers this replay."
 
 [[capabilities]]
