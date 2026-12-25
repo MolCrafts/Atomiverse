@@ -205,6 +205,11 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
                 }
             }
             flipped_step = static_cast<int>(step);
+        } else {
+            // Wrap ordinary crossings before testing the pure basis change.
+            launch(sllod, ctx, f, md::Phase::pre_exchange, step);
+            EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+            EXPECT_EQ(f.span(kAtom_image)(3, 1), -1);
         }
         launch(sllod, ctx, f, md::Phase::final_integrate, step);
         launch(sllod, ctx, f, md::Phase::end_of_step, step);
