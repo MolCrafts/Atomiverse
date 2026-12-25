@@ -121,7 +121,8 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
     double dz =
         load_position(z, atoms.z_corr, b) - load_position(z, atoms.z_corr, a);
     box.current().min_image(dx, dy, dz);
-    double r = sqrt(__dmul_rn(dx, dx) + __dmul_rn(dy, dy) + __dmul_rn(dz, dz));
+    // Match CPU DFTB0 rounding before differencing the radial interpolant.
+    double r = sqrt(fma(dz, dz, fma(dx, dx, dy * dy)));
     if (!(r > 1e-12) || !isfinite(r)) {
         if (!lane)
             atomicExch(error, 1);

@@ -1,3 +1,4 @@
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -7,19 +8,7 @@ using ATV::cuda::semiempirical::DFTB0;
 namespace qm = atv_test::semiempirical;
 
 TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
-    for (int count : {1, 6}) {
-        auto water = qm::make_water();
-        cpu::Frame f(count * 3);
-        f.box = cpu::Box::cubic(30);
-        for (int i = 0; i < 3 * count; i++) {
-            f.span(kAtom_atomic_number)[i] =
-                water.span(kAtom_atomic_number)[i % 3];
-            f.span(kAtom_mass)[i] = water.span(kAtom_mass)[i % 3];
-            f.span(kAtom_tag)[i] = i + 1;
-            f.span(kAtom_x)[i] = water.span(kAtom_x)[i % 3];
-            f.span(kAtom_y)[i] = water.span(kAtom_y)[i % 3];
-            f.span(kAtom_z)[i] = 3.1 * (i / 3);
-        }
+    auto compare = [](cpu::Frame& f) {
         // The single-precision Frame has no coordinate correction. Round once
         // before either solve so both methods see the same bond lengths.
         if constexpr (sizeof(ATV::cuda::mixed_t) == sizeof(float))
@@ -34,7 +23,7 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
         EXPECT_NEAR(f.meta.get(kEnergy), ref.meta.get(kEnergy),
                     tol * std::abs(ref.meta.get(kEnergy)));
         EXPECT_EQ(f.meta.get(kEnergyElectronic), method.last_energy());
-        for (int i = 0; i < 3 * count; i++) {
+        for (int i = 0; i < f.nlocal(); i++) {
             auto check = [&](auto key) {
                 double want = ref.span(key)[i];
                 EXPECT_NEAR(f.span(key)[i], want,
@@ -46,7 +35,46 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
             check(kAtom_fy);
             check(kAtom_fz);
         }
+    };
+    for (int count : {1, 6}) {
+        auto water = qm::make_water();
+        cpu::Frame f(count * 3);
+        f.box = cpu::Box::cubic(30);
+        for (int i = 0; i < 3 * count; i++) {
+            f.span(kAtom_atomic_number)[i] =
+                water.span(kAtom_atomic_number)[i % 3];
+            f.span(kAtom_mass)[i] = water.span(kAtom_mass)[i % 3];
+            f.span(kAtom_tag)[i] = i + 1;
+            f.span(kAtom_x)[i] = water.span(kAtom_x)[i % 3];
+            f.span(kAtom_y)[i] = water.span(kAtom_y)[i % 3];
+            f.span(kAtom_z)[i] = 3.1 * (i / 3);
+        }
+        compare(f);
     }
+
+    // One urea from the CHNO comparison. Rounding the N-H distance
+    // differently by one ulp changes the small residual y force on H6.
+    constexpr double scale = units::kBohrInAngstrom / 0.529177249;
+    constexpr int z[] = {6, 8, 7, 7, 1, 1, 1, 1};
+    constexpr double xyz[][3] = {{17, 17, 5},
+                                 {17, 18.23, 5.01},
+                                 {16.072, 16.32, 4.324},
+                                 {17.928, 16.32, 5.726},
+                                 {15.376, 16.83, 3.822},
+                                 {16.072, 15.31, 4.354},
+                                 {18.624, 16.83, 6.278},
+                                 {17.928, 15.31, 5.766}};
+    cpu::Frame urea(8);
+    urea.box = cpu::Box::cubic(80);
+    for (int i = 0; i < urea.nlocal(); ++i) {
+        urea.span(kAtom_atomic_number)[i] = z[i];
+        urea.span(kAtom_mass)[i] = 1;
+        urea.span(kAtom_tag)[i] = i + 1;
+        urea.span(kAtom_x)[i] = scale * xyz[i][0];
+        urea.span(kAtom_y)[i] = scale * xyz[i][1];
+        urea.span(kAtom_z)[i] = scale * xyz[i][2];
+    }
+    compare(urea);
 }
 
 TEST(DFTB0, RunPreservesForcesAndMatchesCpu) {

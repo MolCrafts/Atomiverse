@@ -129,12 +129,14 @@ void DFTB0::Workspace::assemble(const Frame& f) {
     const auto type = f.span(kAtom_atomic_number);
     H0.fill(0.0);
     S.fill(0.0);
+    // Match the CUDA bond norm in both walks. A one-ulp radius change
+    // is amplified by the 1e-5 Å radial difference in MioSkTable.
     auto dist_vec = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = static_cast<double>(x[j] - x[i]);
         dy = static_cast<double>(y[j] - y[i]);
         dz = static_cast<double>(z[j] - z[i]);
         f.box.min_image(dx, dy, dz);
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
+        return std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
     };
 
     for (int a = 0; a < n_at; ++a) {
@@ -267,7 +269,8 @@ void DFTB0::Workspace::analytic_forces(const Frame& f) {
             double dy = static_cast<double>(y[b] - y[a]);
             double dz = static_cast<double>(z[b] - z[a]);
             f.box.min_image(dx, dy, dz);
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double r =
+                std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
             if (r < 1e-12)
                 continue;
             const double dir[3] = {dx / r, dy / r, dz / r};
