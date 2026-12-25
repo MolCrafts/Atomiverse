@@ -23,6 +23,11 @@ HF, PW and GPW enabled. Run `python3 regressions/gpw/d2/check.py /path/to/client
 The client calls the public method's build, run, forces and stress entries,
 checking convergence, energy and virial publication, zero shear and an
 x-only axis mask. Forces are read from the Frame.
+Run with one OpenMP and BLAS thread. The client sets the FFTW planning
+time limit to zero on both backends so independent processes use estimated
+plans. Timed planning can select different transforms across on/off decks,
+introducing roundoff even in the zero-force self-shell difference. CUDA
+stress also uses host transforms for its fixed-density strain probes.
 
 ## Matched inputs and absolute limits
 
@@ -81,8 +86,8 @@ strain probes. GPWEvaluator rejects D2 at build.
 
 Compile the same [client](cpu.cpp) as CUDA C++20 with the CUDA language
 enabled and link to `atomiverse`. The CUDA translation selects
-`ATV::cuda::gpw::GpwDft`. Run `check.py CPU_CLIENT CUDA_CLIENT` to check both against the same
-pins and limits. The paired replay also requires CUDA to match CPU within
+`ATV::cuda::gpw::GpwDft`. Run `check.py CPU_CLIENT CUDA_CLIENT` to check both
+against the same pins and limits. The paired replay also requires CUDA to match CPU within
 1e-9 relative for each dispersion energy and every energy, force and diagonal
 stress difference, including after minus before. A zero CPU component requires
 exact agreement. Grid totals include the electronic baseline and use the absolute

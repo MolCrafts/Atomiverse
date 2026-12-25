@@ -7,6 +7,7 @@
 #endif
 
 #include <cmath>
+#include <fftw3.h>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -61,6 +62,8 @@ void check_public_method(cpu::Frame& frame, Method& method) {
 }
 
 int main() {
+    // Use deterministic FFT plans across independently launched on/off decks.
+    fftw_set_timelimit(0);
     int n;
     double scale, cutoff;
     if (!(std::cin >> n >> scale >> cutoff))
