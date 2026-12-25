@@ -70,6 +70,27 @@ constraint force is one coordinate spacing at 24 divided by the squared
 step and the inverse-mass sum, about 3.3e-13. A virial carries another
 factor of the bond length.
 
+### Independent trajectory check
+
+Start CPU and CUDA from the input deck and let each advance its own state.
+Compare all 606 records by case and step, including the six initial states.
+In particular, retain array index 6 (tag 2 Fz) of `shake-image/npt/83`.
+The FP64 replay gave 8.893708184270696e-05 on CPU and
+8.893708184273991e-05 on CUDA, a relative difference of 3.71e-13 or less.
+The largest relative differences over all records were 1.11e-15 for
+energy, 5.30e-12 for force and 8.77e-15 for virial (rounded up).
+These are replay diagnostics. Apply the componentwise tolerance above
+to the two current trajectories.
+
+LAMMPS 20250722 supplies the six peak bounds, the initial and NVE
+energy and force references, and the image history. Its unconstrained
+run-zero replay checks the reaction at each sampled state separately.
+That subtraction cannot detect divergence between independent trajectories.
+Ignoring periodic images fails the peak check. Disabling both drift
+repairs violates the squared-length criterion in both ensembles.
+
+### Integration order
+
 In LAMMPS stable_22Jul2025, `src/RIGID/fix_shake.cpp` implements
 `FixShake::setup`, `post_force`, `unconstrained_update` and `shake`.
 The dimer quadratic uses the old bond direction and predicts the next
