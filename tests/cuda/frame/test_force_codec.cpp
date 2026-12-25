@@ -74,9 +74,12 @@ TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces) {
     ForceWords positive{}, negative{}, total{};
     ASSERT_TRUE(encode_force(1200001., positive));
     ASSERT_TRUE(encode_force(-1200000., negative));
-    // Integral parts of the exact products with the binary64 scale.
+    // Both scaled products round down. After the whole-tick carry,
+    // their exact positive fractions are 431/2048 and 15/16.
     EXPECT_EQ(positive.coarse, 4972820296173237672LL);
-    EXPECT_EQ(negative.coarse, -4972816152159777539LL);
+    EXPECT_EQ(positive.residual, 431 * kResidualScale / 2048);
+    EXPECT_EQ(negative.coarse, -4972816152159777540LL);
+    EXPECT_EQ(negative.residual, 15 * kResidualScale / 16);
     // Without carrying, each pair leaves 677 whole ticks in the residual.
     for (int i = 0; i < 50000; ++i) {
         ASSERT_TRUE(force_codec::sum_fixed(total, positive, total));
