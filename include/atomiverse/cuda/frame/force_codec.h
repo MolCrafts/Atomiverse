@@ -32,11 +32,18 @@ inline constexpr double kFixedLimit = 9223372036854775808.0;
 /// @brief Residual ticks per coarse tick in FP64.
 inline constexpr long long kResidualScale = 1LL << 24;
 
+namespace force_codec {
+/// @brief Storage representations supported by the force columns.
+template <typename Word>
+concept Storage =
+    std::is_same_v<Word, ForceWords> || std::is_same_v<Word, long long>;
+} // namespace force_codec
+
 /// @brief Encode a force in run units, rejecting nonfinite and out-of-range values.
 /// @param value Force contribution.
 /// @param encoded Receives the fixed-point representation on success.
 /// @return Whether the contribution fits the original coarse range.
-template <typename T, typename Word>
+template <typename T, force_codec::Storage Word>
 ATV_FORCE_HD bool encode_force(T value, Word& encoded) {
     // Use double scaling even for an explicitly float input in a double build.
     // Otherwise a large FP32 product can miss by billions of coarse ticks.
@@ -59,7 +66,7 @@ ATV_FORCE_HD bool encode_force(T value, Word& encoded) {
 /// @brief Decode a fixed-point force after integer cancellation.
 /// @param encoded Accumulated force words.
 /// @return Force in run units.
-template <typename T, typename Word>
+template <typename T, force_codec::Storage Word>
 ATV_FORCE_HD T decode_force(Word encoded) {
     if constexpr (std::is_same_v<Word, ForceWords>) {
         const auto carry = encoded.residual / kResidualScale;

@@ -11,6 +11,16 @@
 namespace {
 using namespace ATV::cuda;
 
+template <typename Word>
+concept Encodable = requires(Word word) { encode_force(1.0, word); };
+
+template <typename Word>
+concept Decodable = requires(Word word) { decode_force<double>(word); };
+
+static_assert(Encodable<ForceWords> && Decodable<ForceWords>);
+static_assert(Encodable<long long> && Decodable<long long>);
+static_assert(!Encodable<int> && !Decodable<int>);
+
 TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
     for (double x :
          {0., 0.25 * kForceFixedResolution, -0.25 * kForceFixedResolution,
