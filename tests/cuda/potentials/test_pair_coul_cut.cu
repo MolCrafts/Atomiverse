@@ -27,8 +27,11 @@ TEST(PairCoulCut, BuildRejectsUnresolvedBonds) {
 
 TEST(PairCoulCut, LaunchScalesChainWithExplicitConstant) {
     auto f = lattice_frame();
-    for (int i = 0; i < 3; ++i)
-        f.add_bond(i, i + 1, 0);
+    // Bend the chain around one lattice face so both 1-3 diagonals
+    // and the 1-4 edge fall inside the cutoff along with the bonds.
+    f.add_bond(0, 1, 0);
+    f.add_bond(1, 5, 0);
+    f.add_bond(5, 4, 0);
     f.build_special_list();
     const auto c = run_cpu(f, cpu::PairCoulCut{kCut}
                                   .set_special_bonds(0, .5, .75)
