@@ -361,6 +361,22 @@ also fail and retain the accepted density. Each backend supplies its own k
 because SCF acceleration changes the trajectory. OpenMOPAC supplies the
 physical observables only.
 
+The CUDA graph solves the lower triangle of F in FP64 with
+`cusolverDnXsyevBatched` (one matrix), forms P′ = 2 Cocc Coccᵀ, reduces
+max|P′−P| over all entries and copies P′ back to the fixed input address.
+It then builds F(P′) and evaluates E = ½ Tr[P′(H + F(P′))] + Enuc.
+This is the same restricted occupied-space projector and energy as the CPU
+method. For n orbitals the dense solve and product cost O(n³) per iteration,
+with O(n²) matrix storage. A device decision rejects failed or nonfinite
+iterations before testing convergence and then exhaustion. Accepted and
+pending densities remain outside the captured buffers.
+
+On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
+37/28/28 (AM1), 38/27/31 (RM1), 36/26/27 (MNDO) and 41/25/29 (PM3).
+The Python comparison uses the absolute CPU twin limits from
+`nddo_mopac_cuda.cuh` of 1e-8 eV for energy, 1e-6 kcal/mol for heat of
+formation, 1e-8 e for each charge and 1e-7 eV/Å per force component.
+
 MOPAC's printed gradient is a fixed-density pair finite difference, not an
 analytic derivative. Its error was qualified using 324 independently
 re-converged MOPAC single points and two Richardson refinements: maximum

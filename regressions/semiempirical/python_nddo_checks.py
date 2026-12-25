@@ -231,8 +231,10 @@ def composition(pin, device, pins):
         print(f"SKIP {device} MD binding not built")
     if hasattr(_cpp, "Minimize") and (device == "cpu" or hasattr(_cpp, "_CudaMinimize")):
         frame, method = frame_for(pin), method_for(pin, device)
+        # CUDA SD scales acceleration, so 0.01 fs² becomes 1e-8 ps² in metal.
+        # LBFGS uses Å²/eV and has no time factor.
         optimizer = (av.LBFGS(alpha0=.01) if device == "cpu" else
-                     av.SteepestDescent(alpha=.01, device=device))
+                     av.SteepestDescent(alpha=1e-8, device=device))
         minimize = av.Minimize(units="metal", device=device)
         minimize.set_optimizer(optimizer)
         minimize.set_evaluator(method)
