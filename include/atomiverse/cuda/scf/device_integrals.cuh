@@ -13,6 +13,15 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 
+struct SCFWorkspace;
+/// @brief Cartesian position operators from normalized device shells.
+/// @param moments Three consecutive symmetric AO matrices [Bohr].
+/// @param ws Live shell and AO maps.
+/// @param offsets Primitive offsets with a final end sentinel [device].
+/// @param stream Execution stream.
+void launch_position_integrals(double* moments, const SCFWorkspace& ws,
+                               const int* offsets, void* stream);
+
 /// @brief Launch fused 1e integral kernel for pure-s shells (1 AO / shell).
 ///
 /// One thread per unique shell pair (i >= j). Fuses overlap, kinetic, and

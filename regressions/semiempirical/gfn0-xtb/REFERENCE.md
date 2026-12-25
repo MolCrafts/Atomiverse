@@ -1,7 +1,92 @@
 # semiempirical/gfn0-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/gfn0-xtb` and keeps its own oracle record.
+## Public GFN0 energy, EEQ charges and analytic forces
 
+The standalone `public.cpp` client links against `atomiverse` with C++20.
+The older sections below describe archived cases from the retired runner.
+To refresh the external pins offline and run the client from the project root
+with xTB 6.8.0 on PATH and XTBPATH pointing to its parameter directory, use
+
+```bash
+cases=(tools/tb_oracle/inputs/xtb/{ch3oh_gfn0,h2o_gfn0_offeq_grad,nh3_gfn0_offeq_grad,formamide_gfn0_offeq_grad,nh4_gfn0_grad})
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 tools/tb_oracle/pin_gfn0.py "${cases[@]}"
+verify_gfn0 "${cases[@]}"
+```
+
+Each directory holds `mol.xyz` in Å and `xtb-6.8.0.pin`. The first two
+lines identify the program, version, case, atom count, charge and energy
+in Eh. Each following atom row preserves XYZ order and gives the element,
+`xtbout.json` partial charge [e] and signed `gradient` triple [Eh/bohr].
+The remaining lines reproduce the command, printed energy breakdown and
+electronic temperature. Occupations printed at 300 K are integer for these
+closed-shell cases.
+
+| xTB 6.8.0 case | Net charge [e] | TOTAL ENERGY [Eh] |
+|---|---:|---:|
+| Methanol | 0 | -7.597234517339 |
+| Water | 0 | -4.366816418333 |
+| Ammonia | 0 | -4.573133309834 |
+| Formamide | 0 | -9.981047570876 |
+| Ammonium | +1 | -3.343754380338 |
+
+In xTB v6.8.0, `src/peeq_module.f90` (`peeq`) calls
+`src/xtb/eeq.f90` (`chargeEquilibration`) after the D4 calculation.
+These constrained charges shift the Hamiltonian and populate `wfn%q`,
+printed by `src/main/json.F90`. The separate D4 charges stay internal.
+The XYZ conversion uses the shared Bohr length, consistent with the
+coordinates printed in the gradient file. The fitted Hamiltonian retains
+its own eV conversion.
+
+The client runs `cpu::Evaluate::run` in metal units, first on displaced
+coordinates and then on the pin geometry, in both energy-only and force
+modes. Absolute limits are 1e-3 eV for total energy, 1e-7 e per charge
+(xTB prints eight decimals) and 1e-4 eV/Å per signed force component,
+including zeros. The archived comparison convention is
+`F = -gradient * 27.211386245988 / 0.52917726`. Charge sums must agree
+within 1e-10 e and net forces within 1e-9 eV/Å per axis. Energy-only calls
+start with zero forces. Disabling force retrieval on the driver preserves
+the input force columns. Disabling forces on the method leaves the driver’s
+zeroed accumulators unchanged. The client also checks the 6.7.1 methanol energy
+and water energy and force pins below. Halving the GFN0 BJ damping
+parameter a2 from 4.6 to 2.3 in a disposable build must break the methanol
+energy or force comparison.
+
+
+### CUDA comparison and algorithm
+
+Compile the same client as CUDA C++20 and link it with the CUDA build of
+`atomiverse`. This enables a second public driver, `cuda::Evaluate`, for
+the same arguments. The comparison uses FP64 and checks both drivers
+against each pin. At the displaced and original coordinates it also checks
+energy, charges and every signed force against CPU with
+\(|x_\text{CUDA}-x_\text{CPU}| \le 10^{-12} + 10^{-9}|x_\text{CPU}|\)
+in eV, e and eV/Å respectively. The absolute term covers numerical zeros.
+The client alternates displaced and original geometries twice. Before each
+call it replaces every input charge with 99 e. It disables forces separately
+on the method and on the CUDA driver, then enables both. The JSON output
+reports maximum absolute differences in energy, charge and force order.
+For timing, use the separate `semiempirical.gfn0-forces.{cpu,cuda}` cases
+with `fresh` or `reuse`. Size counts water molecules (three atoms, eight AOs).
+
+The device uses directed atom pairs. Each row owns the derivative on its
+atom and contributes half the symmetric pair energy. Hamiltonian and D4
+charges solve separate bordered systems \(Jq=x\), each with its own
+charge constraint, pivoted LU factors and response. For a scalar contribution
+\(E(q)\), solving \(J^T\lambda=\partial E/\partial q\) yields the response
+\(\lambda^T(dx-dJ\,q)\) by differentiating the constraint. Symmetry permits
+reusing the same factors. The stationary electrostatic term adds
+\(q^T dJ\,q/2-q^T dx\). This avoids forming the full charge Jacobian.
+
+A warp contracts each AO pair using the CPU Gaussian primitives. Cholesky
+\(S=LL^T\) gives the symmetric problem \(L^{-1}HL^{-T}U=U\varepsilon\)
+and \(C=L^{-T}U\). Up to 32 AOs the solver uses sorted batched Jacobi.
+For larger orders a block applies disjoint Jacobi rotations in round-robin
+order and sorts the diagonal with CUB. Each sweep visits every pair once.
+A second contraction evaluates \(\mathrm{tr}(P\,dH-W\,dS)\) from the
+occupied density and energy-weighted density. The charge and coordination
+derivatives feed the radial contractions. With fixed basis size per atom,
+pair work and storage are quadratic and the dense solves and each Jacobi
+sweep are cubic in atom count.
 
 ## Reference — methanol GFN0-xTB energy vs xtb
 

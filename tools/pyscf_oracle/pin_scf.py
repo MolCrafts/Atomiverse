@@ -77,6 +77,7 @@ O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
 H  0.000000 -0.757200 -0.469200
 """,
+        "he": "He 0 0 0",
         "h2": """
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.740000
@@ -98,6 +99,12 @@ C  0.000000  0.000000  0.000000
 O  0.000000  0.000000  1.210000
 H  0.000000  0.943000 -0.587000
 H  0.000000 -0.943000 -0.587000
+""",
+        "ch2o-tda": """
+C  0  0  0
+O  0  0  1.203
+H  0.9345370953  0 -0.5783091021
+H -0.9345370953  0 -0.5783091021
 """,
         "ch4": """
 C  0.000000  0.000000  0.000000
@@ -206,9 +213,10 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "method",
-        choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
+        choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "fci", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
+    p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
     p.add_argument("--charge", type=int, default=0)
@@ -219,6 +227,14 @@ def main() -> int:
         help="Monkhorst-Pack nx,ny,nz for krhf/kuhf (default 1,1,2 / 2,1,1)",
     )
     p.add_argument("--xc", default="b3lyp")
+    p.add_argument(
+        "--ip-space",
+        type=int,
+        help="Solve this many IP roots before selecting the lowest --nstates",
+    )
+    p.add_argument(
+        "--ncvs", type=int, help="Lowest occupied orbitals retained for CVS-IP-ADC(2)"
+    )
     p.add_argument("--nstates", type=int, default=3)
     p.add_argument(
         "--ncas",
@@ -285,6 +301,16 @@ def main() -> int:
         default="C-PCM",
         help="PySCF solvent method string (default C-PCM)",
     )
+    p.add_argument(
+        "--rks-grid-diagnostics",
+        action="store_true",
+        help="Pin matched level-3 RKS quadrature and LDA point values",
+    )
+    p.add_argument(
+        "--channel", choices=("singlet", "triplet"), help="RHF TDA excitation spin"
+    )
+    p.add_argument("--td-conv-tol", type=float)
+    p.add_argument("--td-max-cycle", type=int)
     args = p.parse_args()
     controls = {
         key: getattr(args, key)
@@ -293,6 +319,18 @@ def main() -> int:
     }
     if controls and args.method != "ump2":
         p.error("UHF reference controls require ump2")
+    if args.rks_grid_diagnostics and args.method != "rks":
+        p.error("--rks-grid-diagnostics requires rks")
+    if args.method != "ip-adc2" and (
+        args.ncvs is not None or args.ip_space is not None
+    ):
+        p.error("--ncvs and --ip-space require ip-adc2")
+    if args.method != "tda" and any(
+        x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
+    ):
+        p.error("--channel and --td-* require tda")
+    if args.method == "tda" and (args.spin or args.nstates < 1):
+        p.error("RHF TDA requires spin zero and a positive root count")
 
     try:
         import pyscf
@@ -948,11 +986,63 @@ def main() -> int:
         out["x2c"] = "sfx2c1e"
         out["xuncontract"] = False
 
+    if args.rks_grid_diagnostics:
+        if dft.libxc.xc_type(mf.xc) != "LDA":
+            p.error("--rks-grid-diagnostics requires an LDA functional")
+        mf.grids.level = 3
+        mf.small_rho_cutoff = 0.0
+        mf.init_guess = "minao"
+        mf.conv_tol_grad = 1e-8
+        mf.max_cycle = 200
+        mf.damp = 0.0
+        mf.diis_space = 8
+        mf.diis_start_cycle = 1
     mf.conv_tol = args.conv_tol
     if m == "ump2":
         mf.set(**controls)
         out.update(controls)
     e = mf.kernel()
+    if args.rks_grid_diagnostics:
+        if not mf.converged:
+            raise RuntimeError("RKS did not converge")
+        import numpy as np
+
+        def integrate(dm):
+            count, exc, vxc = mf._numint.nr_rks(mol, mf.grids, mf.xc, dm)
+            return dict(
+                density=dm.tolist(),
+                ngrid=float(count),
+                exc_ha=float(exc),
+                vxc_ha=vxc.tolist(),
+            )
+
+        rho = np.array([0.0, 1e-16, 1e-15, 1e-14, 1e-10, 0.01, 0.5, 10.0])
+        eps, potential = dft.libxc.eval_xc(mf.xc, rho, deriv=1)[:2]
+        out.update(
+            libxc=dft.libxc.libxc_version(),
+            grid=dict(
+                level=mf.grids.level,
+                points=mf.grids.weights.size,
+                radial=mf.grids.radi_method.__name__,
+                prune=mf.grids.prune.__name__,
+                partition=mf.grids.becke_scheme.__name__,
+                radii_adjust=mf.grids.radii_adjust.__name__,
+                small_rho_cutoff=mf.small_rho_cutoff,
+            ),
+            init_guess=mf.init_guess,
+            conv_tol_grad=mf.conv_tol_grad,
+            max_cycle=mf.max_cycle,
+            damping=mf.damp,
+            diis_space=mf.diis_space,
+            diis_start_cycle=mf.diis_start_cycle,
+            final=integrate(mf.make_rdm1()),
+            minao=integrate(mf.get_init_guess(key="minao")),
+            points=dict(
+                rho_bohr3=rho.tolist(),
+                energy_density=(rho * eps).tolist(),
+                vrho_ha=potential[0].tolist(),
+            ),
+        )
     out["e_tot_ha"] = float(e)
     out["converged"] = bool(mf.converged)
     if args.pcm and hasattr(mf, "with_solvent"):
@@ -1077,13 +1167,49 @@ def main() -> int:
         else:
             td = tdscf.TDA(mf)
         td.nstates = args.nstates
+        if m == "tda":
+            import numpy as np
+
+            if not mf.converged or not np.isfinite(e):
+                raise RuntimeError("Invalid RHF reference")
+            td.singlet = args.channel != "triplet"
+            if args.td_conv_tol is not None:
+                td.conv_tol = args.td_conv_tol
+            if args.td_max_cycle is not None:
+                td.max_cycle = args.td_max_cycle
+            out.update(
+                channel=args.channel or "singlet",
+                nstates=args.nstates,
+                td_conv_tol=td.conv_tol,
+                td_max_cycle=td.max_cycle,
+            )
         td.kernel()
+        if m == "tda":
+            if (
+                len(td.e) != args.nstates
+                or len(td.converged) != args.nstates
+                or not all(td.converged)
+                or not np.isfinite(td.e).all()
+                or np.any(td.e <= 0)
+                or np.any(np.diff(td.e) < 0)
+            ):
+                raise RuntimeError(
+                    f"Invalid TDA roots: {td.e}, converged={td.converged}"
+                )
+            out["transition_dipole_au"] = td.transition_dipole().tolist()
         out["excitation_ha"] = [float(x) for x in td.e]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in td.e]
         if hasattr(td, "converged"):
             out["td_converged"] = [bool(c) for c in td.converged]
         if hasattr(td, "oscillator_strength"):
             out["oscillator_strength"] = [float(x) for x in td.oscillator_strength()]
+        if m == "tda":
+            for key, shape in (
+                ("transition_dipole_au", (args.nstates, 3)),
+                ("oscillator_strength", (args.nstates,)),
+            ):
+                if np.shape(out[key]) != shape or not np.isfinite(out[key]).all():
+                    raise RuntimeError(f"Invalid TDA {key}")
     elif m in ("uhf", "ump2", "sf-tda", "sf-tddft"):
         mf = scf.UHF(mol)
     elif m in ("sf-tda", "sf-tddft"):
@@ -1466,13 +1592,46 @@ def main() -> int:
         out["s1_ev"] = float(e_adc[0]) * _HA_TO_EV
     elif m == "ip-adc2":
         # Strict ADC(2) ionization potentials (1h / 2h1p ISR).
+        import io
+        import re
+
+        import numpy as np
         from pyscf import adc as pyscf_adc
 
         myadc = pyscf_adc.ADC(mf)
         myadc.method = "adc(2)"
         myadc.method_type = "ip"
-        myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, _p, _x = myadc.kernel(nroots=args.nstates)
+        if not mf.converged or not np.isfinite(e):
+            raise RuntimeError("Invalid RHF reference")
+        if args.ncvs is not None:
+            if not 1 <= args.ncvs <= np.count_nonzero(mf.mo_occ):
+                p.error("--ncvs must be between 1 and the occupied orbital count")
+            myadc.ncvs = args.ncvs
+        myadc.conv_tol = myadc.tol_residual = 1e-12
+        # radc.kernel prints per-root convergence but does not return it.
+        myadc.stdout = log = io.StringIO()
+        myadc.verbose = pyscf.lib.logger.INFO
+        roots = args.ip_space if args.ip_space is not None else args.nstates
+        if not 1 <= args.nstates <= roots:
+            p.error("require 1 <= nstates <= IP solve size")
+        e_adc, vectors, _, _ = myadc.kernel(nroots=roots)
+        flags = re.findall(r"conv = (True|False)", log.getvalue())
+        if (
+            len(e_adc) != roots
+            or flags != ["True"] * roots
+            or not np.isfinite(e_adc).all()
+            or not np.isfinite(vectors).all()
+            or not np.isfinite(myadc.e_corr)
+        ):
+            raise RuntimeError(log.getvalue())
+        order = np.argsort(e_adc)[: args.nstates]
+        e_adc = e_adc[order]
+        out.update(
+            ip_space=roots, ncvs=args.ncvs, nstates=args.nstates, adc_converged=True
+        )
+        if args.ncvs:
+            # PySCF normalizes the IP vectors in get_properties.
+            out["core_weights"] = (abs(vectors[: args.ncvs, order]) ** 2).tolist()
         out["e_corr_mp2_ha"] = float(myadc.e_corr)
         out["ip_ha"] = [float(x) for x in e_adc]
         out["ip_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
@@ -1493,6 +1652,56 @@ def main() -> int:
         out["ea0_ha"] = float(e_adc[0])
         out["ea0_ev"] = float(e_adc[0]) * _HA_TO_EV
         out["spec_factor"] = [float(x) for x in p_spec]
+    elif m == "fci":
+        from math import comb
+
+        import numpy as np
+        from pyscf import ao2mo
+        from pyscf.fci import direct_spin1
+
+        if args.spin or not mf.converged:
+            raise ValueError("FCI requires a converged closed-shell RHF reference")
+        coeff = mf.mo_coeff
+        norb = coeff.shape[1]
+        sector = mol.nelec
+        shape = tuple(comb(norb, n) for n in sector)
+        if norb > 14 or shape[0] * shape[1] > 2000:
+            raise ValueError("FCI pin exceeds 14 orbitals or 2000 determinants")
+        h1 = coeff.T @ mf.get_hcore() @ coeff
+        eri = ao2mo.kernel(mol, coeff)
+        solver = direct_spin1.FCISolver(mol)
+        solver.conv_tol = 1e-12
+        solver.conv_tol_residual = 1e-11
+        solver.davidson_only = args.davidson
+        solver.pspace_size = 0 if args.davidson else shape[0] * shape[1]
+        nuclear = mol.energy_nuc()
+        total, ci = solver.kernel(h1, eri, norb, sector, ecore=nuclear)
+        if not solver.converged or ci.shape != shape:
+            raise RuntimeError("FCI failed to converge in the complete sector")
+        packed = direct_spin1.absorb_h1e(h1, eri, norb, sector, 0.5)
+        hc = direct_spin1.contract_2e(packed, ci, norb, sector)
+        norm = np.linalg.norm(ci)
+        residual = np.linalg.norm(hc - (total - nuclear) * ci) / norm
+        traces = [float(dm.trace()) for dm in direct_spin1.make_rdm1s(ci, norb, sector)]
+        if not (
+            residual <= 1e-10
+            and abs(norm - 1) <= 1e-10
+            and np.allclose(traces, sector, atol=1e-10, rtol=0)
+        ):
+            raise RuntimeError(f"Invalid CI state: {norm=}, {residual=}, {traces=}")
+        out.update(
+            norb=norb,
+            sector=sector,
+            shape=ci.shape,
+            dimension=ci.size,
+            norm=float(norm),
+            spin_traces=traces,
+            residual_ha=float(residual),
+            fci_converged=bool(solver.converged),
+            davidson=args.davidson,
+            e_fci_ha=float(total),
+            e_corr_ha=float(total - e),
+        )
     elif m == "casci":
         # Closed-shell CASCI on the RHF reference (PySCF mcscf.CASCI).
         from pyscf import mcscf

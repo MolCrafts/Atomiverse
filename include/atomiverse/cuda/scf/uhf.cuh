@@ -50,6 +50,7 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 namespace ATV::cpu::scf {
@@ -86,6 +87,15 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Nested Evaluate may assemble forces after SCF. Mutable only
     ///        for `with_gradient`. Standalone `forces()` always computes them.
     bool compute_force = true;
+
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    /// @return This method.
+    UHF& with_lowdin(bool enabled = true) &;
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
 
     /// @brief Construct UHF parameters.
     /// @param basis_in Basis set. Device path accepts STO-3G only.

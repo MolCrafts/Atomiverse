@@ -8,8 +8,8 @@
 /// Diagonalizes the effective Hamiltonian H each SCF iteration:
 ///   H * C = C * diag(eig)
 ///
-/// Uses sorted FP64 cuSOLVER batched Jacobi through order 64, and an
-/// explicitly device-controlled cyclic Jacobi kernel for orders 65..215.
+/// Uses sorted FP64 cuSOLVER batched Jacobi through order 32, and an
+/// explicitly device-controlled cyclic Jacobi kernel for orders 33..215.
 /// Both evolving Jacobi matrices use shared memory when device capacity
 /// permits; larger matrices retain the same algorithm in device memory.
 /// Only mapped integer success/failure state is inspected by the host on
@@ -50,6 +50,10 @@ class EigenSolver {
 
     /// @brief Enqueue one solve. Consume both device status words before reuse.
     const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws);
+
+    /// Enqueue on the build stream. The caller owns two device status words.
+    void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status);
+    static constexpr int jacobi_limit = 215;
 
     /// @brief Free cuSOLVER handle and workspace.
     /// @param ctx Destroy context (CUDA stream + device frame).

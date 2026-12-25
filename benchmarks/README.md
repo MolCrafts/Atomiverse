@@ -54,14 +54,14 @@ benchmarks/
 
 ## Framework CLI
 
-The canonical HF campaign is `molci run benchmark-hf`. It builds the native
+The canonical HF campaign is `tools/check.py benchmark-hf`. It builds the native
 extension and MolPy runtime from the same pinned source and uses the existing
 build receipt and independent comparison inventory. Python dependencies come
 from `python/pyproject.toml`; no second benchmark dependency list is maintained.
 Optional GPU oracles count as available only if they actually import and run.
 
 ```bash
-molci run benchmark-hf
+python3 tools/check.py benchmark-hf
 uv run --project python --no-sync python -m benchmarks list
 uv run --project python --no-sync python -m benchmarks catalog
 ```

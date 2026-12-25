@@ -3,7 +3,6 @@
 /// FixAddForce::post_force, with orthorhombic Domain::unmap.
 #include "atomiverse/cuda/dynamics/fix_addforce.cuh"
 
-#include <bit>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -49,10 +48,7 @@ __global__ void addforce_k(Frame::Atoms a, int n, Box box_arg, int type_id,
 } // namespace
 
 std::uint64_t FixAddForce::graph_epoch() const {
-    std::uint64_t h = type_id;
-    for (double value : {Fx, Fy, Fz})
-        h = h * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(value);
-    return h;
+    return revision_.observe(Fx, Fy, Fz, type_id);
 }
 
 void FixAddForce::build(const BuildContext& ctx) {

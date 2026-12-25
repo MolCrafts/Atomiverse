@@ -64,6 +64,12 @@ use; each has a CUDA counterpart under `cuda/` with the same name):
 The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 `cuda::PairLJCut`, `cuda::minimizer::Minimize`, etc. — same API, GPU-resident.
 
+### Solve a static finite-element problem
+
+- [`cpu::fem::StaticProblem`](finite-elements.md) joins the three parts and solves
+- [`cpu::fem::Element`](finite-elements.md), [`WeakForm`](finite-elements.md) and
+  [`LinearSolver`](finite-elements.md) are the interfaces to derive from
+
 ### Run electronic-structure calculations on the CPU
 
 Start with these CPU headers:
@@ -119,6 +125,7 @@ headers:
 
 - [`cuda::scf::RHF`](cuda.md)
 - [`cuda::scf::UHF`](cuda.md)
+- [`cuda::scf::D4`](cuda.md)
 - [`cuda::scf::MP2`](cuda.md)
 - [`cuda::scf::SCFEvaluator`](cuda.md)
 - [`cuda::Evaluate`](cuda.md)
