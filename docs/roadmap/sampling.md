@@ -28,8 +28,8 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Umbrella (Distance / Angle) | ✓ | ○ | `HarmonicBias` |
-| Umbrella (Dihedral) | ◐ | ○ | `HarmonicBias`; no external pin, self-pinned case removed |
+| Umbrella (Distance / Angle) | ✓ | ✓ | `HarmonicBias` with periodic OpenMM energy, force and virial pins |
+| Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags, Cartesian coordinates. `RmsdCV` with `HarmonicBias` through C++ `Evaluate`, OpenMM 8.6.1 pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |

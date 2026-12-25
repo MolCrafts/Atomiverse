@@ -2,12 +2,18 @@
 
 #include <memory>
 
+#include "atomiverse/cpu/bias/collective_variable.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
 namespace ATV::cuda::bias {
+namespace internal {
+struct Record;
+}
 
-/// @brief Harmonic restraint on a tag-selected, aligned Cartesian RMSD.
+/// @brief Harmonic restraint on aligned RMSD, distance, angle or signed dihedral.
+/// All selected tags must be unique and locally owned. The displacement
+/// from the centre is not wrapped across the torsion branch cut.
 class HarmonicBias final : public Potential {
   public:
     /// @brief Take ownership of the reference snapshot.
@@ -16,41 +22,43 @@ class HarmonicBias final : public Potential {
     /// @param center Target RMSD [Å].
     HarmonicBias(std::unique_ptr<cpu::bias::RmsdCV> cv, double k,
                  double center);
+    /// @brief Copy the tagged tuple from a built-in collective variable.
+    /// @param cv Owned CPU DistanceCV, AngleCV or DihedralCV.
+    /// @param k Positive spring constant [energy / CV unit squared].
+    /// @param center Window centre [run length unit or radians].
+    HarmonicBias(std::unique_ptr<cpu::bias::CollectiveVariable> cv, double k,
+                 double center);
 
-    /// @brief Identify this evaluator.
-    /// @return Stable component name.
     std::string name() const override { return "harmonic_bias"; }
-    /// @brief Classify restraint work with other biases.
-    /// @return Modify profiling category.
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
     }
-    /// @brief Resolve selected rows and upload the centered reference.
-    /// @param ctx Device setup context.
-    void build(const BuildContext& ctx) override;
-    /// @brief Queue the fit, energy and requested forces.
-    /// @param ctx Current evaluation context.
-    void launch(const LaunchContext& ctx) override;
-    /// @brief Read diagnostics after the final evaluation.
-    /// @param ctx Synchronized device context.
-    void on_retrieve(const BuildContext& ctx) override;
-    /// @brief Release device storage.
-    /// @param ctx Device teardown context.
-    void destroy(const DestroyContext& ctx) override;
+    bool graph_capturable() const override { return !cv_; }
+    void build(const BuildContext&) override;
+    void invalidate_inputs(InputChange, const BuildContext&) override;
+    void initialize_forces(const LaunchContext& ctx) override {
+        if (!cv_)
+            launch(ctx);
+    }
+    void launch(const LaunchContext&) override;
+    void on_retrieve(const BuildContext&) override;
+    void destroy(const DestroyContext&) override;
 
-    /// @brief Read the last retrieved distance.
-    /// @return Aligned RMSD [Å].
+    /// @brief Last retrieved collective variable.
+    /// @return Distance or RMSD in run length units or angle in radians.
     double last_cv() const { return last_cv_; }
-    /// @brief Read this restraint's energy contribution.
-    /// @return Bias energy [eV in metal units].
+    /// @brief Last retrieved restraint contribution.
+    /// @return Energy in run units.
     double last_bias_energy() const { return last_u_; }
 
   private:
     std::unique_ptr<cpu::bias::RmsdCV> cv_;
-    double k_, center_;
-    double last_cv_ = 0, last_u_ = 0;
     double* data_ = nullptr;
     int* rows_ = nullptr;
+    internal::Record* record_ = nullptr;
+    TagInt tags_[4]{};
+    int count_ = 0;
+    double k_, center_;
+    double last_cv_ = 0, last_u_ = 0;
 };
-
 } // namespace ATV::cuda::bias
