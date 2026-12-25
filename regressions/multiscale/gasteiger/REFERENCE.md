@@ -28,10 +28,11 @@ of each CPU charge, including exact agreement at zero.
 ## Algorithm
 
 Gasteiger and Marsili, [Tetrahedron 36 (1980), 3219–3228](https://doi.org/10.1016/0040-4020(80)80168-2).
-The implementation follows AmberClassic
-[`charge.c`](https://github.com/Amber-MD/AmberClassic/blob/main/src/antechamber/charge.c)
-(`gascharge`, `rgasparm`, `assign`, `gasiter`, `rmscal`). This source describes
-the algorithm. The installed binary produced the pins.
+In the AmberTools 26.0 release sources under `AmberTools/src/antechamber/`,
+`antechamber.c:1303` dispatches `-c gas` to `charge.c:1016` (`gascharge`).
+`atomtype.c:420,2027` handles typing. In `charge.c`, see lines 2–4 for
+the stopping constants, 890 (`rgasparm`), 911 (`assign`), 930 (`rmscal`)
+and 945 (`gasiter`). The installed binary produced the pins.
 
 molpy's GasteigerModel assigns GAS parameters once and starts from the
 tabulated seeds. Each sweep k starting at zero freezes χ = a + bq + cq²
@@ -55,11 +56,16 @@ CUDA builds the adjacency and allocates scratch during setup.
 One block owns the molecule. A stable CSR scatter lists each bond at
 both ends in input order. Each row gathers only its own signed transfer
 from the frozen χ values, so the two visits update different atoms and
-need no atomics. CUB reduces squared changes before the block decides
+need no atomics. For a bond (i, j), the contribution to i is
+`(χ_j − χ_i) × 2^−(k+1) / d_lower`. Reversing the indices preserves
+the divisor and negates the numerator. Ties transfer zero. This gives
+the same two updates as the unordered AmberTools pair traversal. CUB reduces squared changes before the block decides
 whether to stop. Work per sweep and storage are linear in atoms plus
 bonds. Up to 2048 atoms the two FP64 arrays occupy at most 32 KiB of
 shared memory. Larger molecules use global scratch with the same
-block-stride traversal.
+block-stride traversal. When force storage is FP32, the component also
+retains the FP64 result for Frame retrieval, so molecular charge checks
+use the unrounded sum in every precision mode.
 
 Run the device comparison on a CUDA build with
 `python -m regressions.multiscale.gasteiger.check --cuda`.
