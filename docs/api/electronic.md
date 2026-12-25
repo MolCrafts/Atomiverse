@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::NPA
 
+::: ATV::cuda::scf::NPA
+
 ::: ATV::cpu::scf::kNpaPopulation
 
 ::: ATV::cpu::scf::kNpaCharge

@@ -21,7 +21,9 @@
 
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cuda/scf/internal/npa_device.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include <optional>
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -403,7 +405,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, Populations* populations) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -431,6 +433,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (correlation)
         correlation->prepare_device_(loop_->slot.cycle->workspace(), ctx, frame,
                                      accumulate);
+    std::optional<internal::NpaDevice> npa;
+    if (populations) {
+        npa.emplace(internal::SolverContext{ctx.stream, frame, 0});
+        npa->build(basis, host_Z_, loop_->slot.cycle->workspace().n);
+    }
     loop_->slot.cycle->begin(ctx.stream);
 
     ctx.loop.status = &this->status_;
@@ -453,6 +460,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "cuda::scf::RHF: SCF did not converge within the iteration budget");
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
+    if (npa)
+        npa->evaluate(loop_->slot.cycle->workspace(), nullptr);
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
     if (correlation) {
@@ -463,6 +472,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     } else if (retrieve) {
         pull_energy_(ctx, frame);
     }
+    if (npa)
+        *populations = npa->result();
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = device;
@@ -507,10 +518,12 @@ void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->destroy_borrowed_(ctx, frame);
 }
 
-void RHF::run(cpu::Frame& frame) {
+void RHF::run(cpu::Frame& frame) { run_(frame, nullptr); }
+void RHF::run_(cpu::Frame& frame, Populations* populations) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
-        ATV::units::evaluate_in(frame, "electronic",
-                                [&](cpu::Frame& native) { run(native); });
+        ATV::units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            run_(native, populations);
+        });
         return;
     }
     energy_available_ = false;
@@ -518,8 +531,9 @@ void RHF::run(cpu::Frame& frame) {
     try {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, compute_force, /*host_current=*/true);
-        this->teardown_pass(frame, compute_force);
+                    max_iter, compute_force && !populations,
+                    /*host_current=*/true, nullptr, false, populations);
+        this->teardown_pass(frame, !populations && compute_force);
     } catch (...) {
         energy_available_ = false;
         try {

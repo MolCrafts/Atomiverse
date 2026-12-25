@@ -50,7 +50,8 @@ constexpr ShellCounts counts[] = {
 
 // PySCF lo.nao._cart_averge_wt. The Cartesian integral path uses
 // libcint radial normalization, including for d and f.
-const auto& angular_weights(int l) {
+} // namespace
+const RealMatrix& NpaBasis::angular_weights(int l) {
     static const auto weights = [] {
         CartToSph tables;
         std::array<RealMatrix, kMaxLOrbital + 1> result;
@@ -63,6 +64,7 @@ const auto& angular_weights(int l) {
     return weights.at(l);
 }
 
+namespace {
 // Incorporate sqrt(f) into each occupied column once. SF (SF)^T
 // is the spin contribution to SDS, including fractional occupations.
 RealMatrix occupied_overlap(const RealMatrix& s, const SlaterDeterminant& det,
@@ -101,6 +103,14 @@ RealMatrix orthogonalize(const RealMatrix& x, const RealMatrix& s) {
 }
 } // namespace
 
+NpaGroup& NpaBasis::add_group(int atom, int l, int z) {
+    const auto* row = std::lower_bound(
+        std::begin(counts), std::end(counts), z,
+        [](const ShellCounts& r, int value) { return r.last < value; });
+    groups.push_back({atom, l, row->core[l], row->minimal[l], {}});
+    return groups.back();
+}
+
 void NpaBasis::update(const IntegralView& ints) {
     if (ints.has_ecp)
         throw std::invalid_argument("NPA: ECP cores are unsupported");
@@ -115,7 +125,7 @@ void NpaBasis::update(const IntegralView& ints) {
     if (z.empty() || ints.shell_atom.size() != ints.shells.size())
         throw std::invalid_argument("NPA: incomplete shell ownership");
     std::vector<std::array<int, kMaxLOrbital + 1>> index(z.size());
-    std::vector<NpaGroup> next;
+    NpaBasis next;
     int ao = 0;
     for (const auto& b : blocks_from_shells(ints.shells)) {
         const int a = ints.shell_atom.at(b.ao_start);
@@ -126,14 +136,11 @@ void NpaBasis::update(const IntegralView& ints) {
                 "NPA: unsupported element or angular momentum");
         auto& id = index[a][l];
         if (!id) {
-            const auto* row = std::lower_bound(
-                std::begin(counts), std::end(counts), z[a],
-                [](const ShellCounts& r, int value) { return r.last < value; });
-            next.push_back({a, l, row->core[l], row->minimal[l], {}});
-            id = static_cast<int>(next.size());
+            next.add_group(a, l, z[a]);
+            id = static_cast<int>(next.groups.size());
         }
         const int d = ints.spherical() ? 2 * l + 1 : b.n_cart;
-        auto& indices = next[id - 1].radial.emplace_back(d, -1);
+        auto& indices = next.groups[id - 1].radial.emplace_back(d, -1);
         if (ints.spherical())
             std::iota(indices.begin(), indices.end(), ao);
         for (int k = 0; k < b.n_cart; ++k) {
@@ -153,7 +160,7 @@ void NpaBasis::update(const IntegralView& ints) {
     }
     if (ao != ints.n_basis)
         throw std::invalid_argument("NPA: shell dimension mismatch");
-    groups = std::move(next);
+    groups = std::move(next.groups);
     species = std::move(z);
     dimension = ao;
     spherical = ints.spherical();
@@ -276,10 +283,7 @@ void NPA<Method>::run(Frame& frame) {
     if constexpr (std::is_same_v<Method, RHF>)
         if (method_.periodic)
             throw std::invalid_argument("NPA: molecular RHF required");
-    const auto keys = {kNpaPopulation, kNpaCharge, kNpaSpin};
-    for (auto key : keys)
-        if (frame.has(key.block, key.key) && frame.span(key).cols() != 1)
-            throw std::invalid_argument("NPA: output columns must be scalar");
+    internal::NpaBasis::validate_columns(frame);
     method_.run(frame);
     if (!method_.has_result())
         throw std::runtime_error("NPA: reference did not converge");
@@ -287,20 +291,34 @@ void NPA<Method>::run(Frame& frame) {
     basis_.update(ints);
     const auto& det = method_.determinant();
     const auto values = basis_.populations(ints.S, det);
+    using Spin = SlaterDeterminant::Spin;
+    const int polarization =
+        det.n_electrons(Spin::alpha) - det.n_electrons(Spin::beta);
+    internal::NpaBasis::publish(frame, basis_.species, values, ints.n_electrons,
+                                method_.charge, polarization);
+}
+void internal::NpaBasis::validate_columns(Frame& frame) {
+    const auto keys = {kNpaPopulation, kNpaCharge, kNpaSpin};
+    for (auto key : keys)
+        if (frame.has(key.block, key.key) && frame.span(key).cols() != 1)
+            throw std::invalid_argument("NPA: output columns must be scalar");
+}
+void internal::NpaBasis::publish(
+    Frame& frame, const std::vector<int>& species,
+    const std::vector<std::array<double, 2>>& values, int expected, int net,
+    int polarization) {
+    const auto keys = {kNpaPopulation, kNpaCharge, kNpaSpin};
     if (values.size() != size_t(frame.nlocal()))
         throw std::runtime_error("NPA: atom count mismatch");
     double electrons = 0, charge = 0, spin = 0;
     for (size_t i = 0; i < values.size(); ++i) {
         const auto [a, b] = values[i];
         electrons += a + b;
-        charge += basis_.species[i] - (a + b);
+        charge += species[i] - (a + b);
         spin += a - b;
     }
-    using Spin = SlaterDeterminant::Spin;
-    const int polarization =
-        det.n_electrons(Spin::alpha) - det.n_electrons(Spin::beta);
-    if (!(std::abs(electrons - ints.n_electrons) <= 1e-10
-          && std::abs(charge - method_.charge) <= 1e-10
+    if (!(std::abs(electrons - expected) <= 1e-10
+          && std::abs(charge - net) <= 1e-10
           && std::abs(spin - polarization) <= 1e-10))
         throw std::runtime_error("NPA: population conservation failed");
     const auto native = units::PhysicalUnits::from_style("electronic");
@@ -320,7 +338,7 @@ void NPA<Method>::run(Frame& frame) {
     for (size_t i = 0; i < values.size(); ++i) {
         const auto [a, b] = values[i];
         pop[i] = a + b;
-        q[i] = convert(basis_.species[i] - (a + b));
+        q[i] = convert(species[i] - (a + b));
         m[i] = a - b;
     }
 }

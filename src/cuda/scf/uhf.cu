@@ -8,7 +8,9 @@
 
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cuda/scf/internal/npa_device.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
+#include <optional>
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -362,7 +364,7 @@ void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 }
 
 int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                     bool host_current) {
+                     bool host_current, Populations* populations) {
     struct Guard {
         UHF* self;
         cuda::Context& context;
@@ -384,6 +386,11 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     loop_->determinant.reset();
     this->status_.reset();
     assemble_(ctx, frame, host_current);
+    std::optional<internal::NpaDevice> npa;
+    if (populations) {
+        npa.emplace(internal::SolverContext{ctx.stream, frame, 0});
+        npa->build(basis, host_Z_, loop_->slot.cycle->workspace().n);
+    }
     loop_->slot.cycle->begin(ctx.stream);
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -425,12 +432,17 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (!this->converged())
         throw std::runtime_error("cuda::scf::UHF: SCF did not converge within "
                                  + std::to_string(cap) + " iterations");
-    if (compute_force && ctx.exec.forces_requested)
+    if (!populations && compute_force && ctx.exec.forces_requested)
         assemble_forces_(ctx, frame);
+    if (npa)
+        npa->evaluate(loop_->slot.cycle->workspace(),
+                      &loop_->slot.cycle->beta());
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
     if (retrieve)
         pull_energy_(ctx, frame);
+    if (npa)
+        *populations = npa->result();
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = true;
@@ -487,10 +499,12 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
     return loop_->result;
 }
 
-void UHF::run(cpu::Frame& frame) {
+void UHF::run(cpu::Frame& frame) { run_(frame, nullptr); }
+void UHF::run_(cpu::Frame& frame, Populations* populations) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
-        ATV::units::evaluate_in(frame, "electronic",
-                                [&](cpu::Frame& native) { run(native); });
+        ATV::units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            run_(native, populations);
+        });
         return;
     }
     energy_available_ = false;
@@ -513,9 +527,9 @@ void UHF::run(cpu::Frame& frame) {
     try {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*host_current=*/true);
+                    max_iter, /*host_current=*/true, populations);
         const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
-        this->teardown_pass(frame, compute_force && !promoted);
+        this->teardown_pass(frame, !populations && compute_force && !promoted);
         if (promoted)
             frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
                 energy_ha_ * units::kHartreeInEv;

@@ -6,13 +6,23 @@
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
+#ifdef ATV_NPA_CUDA
+#include "atomiverse/cuda/scf/npa.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+namespace backend = ATV::cuda::scf;
+#else
+namespace backend = ATV::cpu::scf;
+#endif
 
 template <class Method>
 void report(const char* id, Method& hf, cpu::Frame frame) {
+#ifndef ATV_NPA_CUDA
     hf.init_guess =
         hf.basis == BasisSet::Def2SVP ? InitGuess::Hcore : InitGuess::MINAO;
-    hf.conv_tol_grad = 1e-8;
-    NPA{hf}.run(frame);
+    hf.conv_tol_grad = 1e-11;
+#endif
+    backend::NPA{hf}.run(frame);
     for (int i = 0; i < frame.nlocal(); ++i) {
         const double p = frame.span(kNpaPopulation)[i],
                      m = frame.span(kNpaSpin)[i];
@@ -37,9 +47,10 @@ int main() {
     water.span(kAtom_z)[1] = water.span(kAtom_z)[2] = -0.4692;
     water.span(kAtom_y)[1] = 0.7572;
     water.span(kAtom_y)[2] = -0.7572;
-    RHF small{BasisSet::STO3G, 0, 1e-12}, polar{BasisSet::Pople631Gs, 0, 1e-12},
+    backend::RHF small{BasisSet::STO3G, 0, 1e-12},
+        polar{BasisSet::Pople631Gs, 0, 1e-12},
         spherical{BasisSet::Def2SVP, 0, 1e-12};
-    UHF radical{BasisSet::STO3G, 5, 4, 0, 1e-12, 200},
+    backend::UHF radical{BasisSet::STO3G, 5, 4, 0, 1e-12, 200},
         cation{BasisSet::STO3G, 5, 4, 1, 1e-12, 200};
     report("water", small, water);
     report("polarized", polar, water);
@@ -51,11 +62,15 @@ int main() {
     water.span(kAtom_z)[1] = -0.58;
     water.span(kAtom_y)[2] = -0.83;
     water.span(kAtom_z)[2] = -0.55;
+#ifndef ATV_NPA_CUDA
     polar.reset_history();
+#endif
     report("asymmetric", polar, water);
     auto permuted = water;
     for (int i = 0; i < 3; ++i)
         permuted.copy_row_from(water, i, (i + 2) % 3);
+#ifndef ATV_NPA_CUDA
     polar.reset_history();
+#endif
     report("permuted", polar, permuted);
 }

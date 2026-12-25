@@ -1,0 +1,25 @@
+#pragma once
+#include "atomiverse/cpu/scf/npa.h"
+
+namespace ATV::cuda::scf {
+class RHF;
+class UHF;
+
+/// @brief Natural atomic populations from a molecular device HF reference.
+template <class Method>
+class NPA {
+    static_assert(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
+
+  public:
+    /// @brief Borrow the HF reference.
+    /// @param method Reference that outlives the property.
+    explicit NPA(Method& method) : method_(method) {}
+    /// @brief Compute populations and spin in electrons and charge in Frame units.
+    /// @param frame Molecular input and output with the CPU NPA column keys.
+    /// @return Nothing. Throws on SCF, rank, partition or trace failure.
+    void run(cpu::Frame& frame);
+
+  private:
+    Method& method_;
+};
+} // namespace ATV::cuda::scf

@@ -34,6 +34,7 @@
 /// @endcode
 #pragma once
 
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -166,10 +167,15 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    template <class>
+    friend class NPA;
+    using Populations = std::vector<std::array<double, 2>>;
+    void run_(cpu::Frame& frame, Populations* populations);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool host_current = false);
+                    bool host_current = false,
+                    Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
     void release_engine_();

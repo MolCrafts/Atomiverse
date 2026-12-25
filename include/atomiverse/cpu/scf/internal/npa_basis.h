@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomiverse/cpu/frame/frame.h"
 #include <array>
 #include <vector>
 
@@ -21,6 +22,12 @@ struct NpaBasis {
     int dimension = 0;
     bool spherical = false;
 
+    static const RealMatrix& angular_weights(int l);
+    NpaGroup& add_group(int atom, int l, int z);
+    static void validate_columns(Frame& frame);
+    static void publish(Frame& frame, const std::vector<int>& species,
+                        const std::vector<std::array<double, 2>>& values,
+                        int electrons, int charge, int polarization);
     void update(const IntegralView& ints);
     // Per-atom alpha and beta electron counts.
     std::vector<std::array<double, 2>>
