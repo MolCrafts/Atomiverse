@@ -14,7 +14,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Löwdin | ✓ | ○ | |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
-| NPA | ◐ | ○ | Molecular RHF water (STO-3G, Cartesian 6-31G*, spherical def2-SVP) and UHF OH and water cation doublets (STO-3G) against PySCF 2.15.1 |
+| NPA | ◐ | ◐ | Molecular RHF water (STO-3G, Cartesian 6-31G*, spherical def2-SVP) and UHF OH and water cation doublets (STO-3G) against PySCF 2.15.1 |
 | Hirshfeld / RESP / Gasteiger | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 

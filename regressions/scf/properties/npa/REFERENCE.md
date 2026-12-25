@@ -10,7 +10,7 @@ Require converged MINAO starts (Hcore for spherical def2-SVP) on the same occupa
 below 1e-12 Ha and orbital gradient (Atomiverse DIIS error) below 1e-8.
 Compare every alpha, beta, total, charge and spin component within 1e-6 e
 as in the parent population case. Require electron, charge and spin sums
-and permutation invariance within 1e-10 e. Future FP64 CUDA comparisons
+and permutation invariance within 1e-10 e. FP64 CUDA comparisons
 require 1e-9 relative to CPU (1e-12 e absolute for analytic zeros).
 CUDA SCF also checks density change and uses sqrt(energy tolerance) for
 its orbital threshold.
@@ -19,7 +19,10 @@ its orbital threshold.
 
 For a standalone comparison configure with HF enabled and
 `-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/scf/properties/npa/client.cmake"`.
-Build the `verify_npa` target and run it from the repository root.
+Build `verify_npa` and, with CUDA enabled, `verify_npa_cuda`. Run both
+from the repository root. The CPU client tightens the gradient threshold
+to 1e-11 for backend comparison. CUDA uses its native HF initial guess
+and the same energy tolerance.
 Its rows give case, zero-based atom, energy in Ha, alpha, beta, total,
 charge and spin in electrons. Match by case and atom to the output below.
 The last geometry cycles the asymmetric water rows to (2, 0, 1).
@@ -53,6 +56,17 @@ for n AOs. Occupied contractions cost O(n² nocc) per spin.
 The pin calls `lo.nao.nao(restore=True)` and passes the NAO projectors to
 `lo.pipek.atomic_pops`. It checks the results against `scf.uhf.make_rdm1`,
 `mulliken_pop` and `mulliken_spin_pop` in the orthonormal NAO basis.
+
+The device calculation uses the same three spaces. It forms SDS from the
+occupied products with cuBLAS. Groups of equal radial order share two
+batched Jacobi solves. If S̄ = U diag(s) Uᵀ, set R = U diag(s⁻¹ᐟ²).
+Diagonalize RᵀP̄R = V diag(ε) Vᵀ. Then RV solves the generalized problem
+because RᵀS̄R = I. Scatter RV in descending ε order with the valence
+weights. Each Gram inverse square root uses the resident SCF eigensolver
+and device column scaling. A CUB block sums the squared projections for
+each atom and spin. Only the spin traces and a status word return to the
+host. The extra radial work is O(Σ r³) for group sizes r. Matrix products
+and storage retain the dense costs above.
 
 ## External output
 

@@ -174,6 +174,8 @@ void NpaDevice::build(const Basis& basis) {
     auto stream = static_cast<cudaStream_t>(ctx_.stream);
     std::vector<NpaBlock> blocks;
     std::vector<double> weights;
+    // Three n-element maps (AO rows, scatter targets, columns by atom),
+    // then the atoms + 1 offsets into the third map.
     std::vector<int> indices(3 * n + atoms_ + 1);
     std::vector<std::vector<int>> owners(atoms_);
     std::vector<int> starts;
@@ -202,8 +204,8 @@ void NpaDevice::build(const Basis& basis) {
     int end = 0;
     for (int i = 0; i < atoms_; ++i) {
         for (int j : owners[i])
-            indices[3 * n + end++] = j;
-        indices[2 * n + i + 1] = end;
+            indices[2 * n + end++] = j;
+        indices[3 * n + i + 1] = end;
     }
     std::vector<int> order(starts.size());
     std::iota(order.begin(), order.end(), 0);
@@ -352,7 +354,7 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
         check(cublasDgemm(blas_, T, N, n, nb, n, &one, q, n, down, n, &zero, p,
                           n));
     populations<<<dim3(atoms_, 2), threads, 0, stream>>>(
-        indices_ + 2 * n, indices_ + 3 * n, s, beta ? p : s, n, na, nb, output_,
+        indices_ + 3 * n, indices_ + 2 * n, s, beta ? p : s, n, na, nb, output_,
         error);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, output_,
