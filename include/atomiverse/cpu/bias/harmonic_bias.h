@@ -14,7 +14,12 @@ namespace ATV {
 namespace cpu {
 namespace bias {
 
-/// @brief Bias evaluator; writes Force only when ctx requests Force capability.
+namespace internal {
+struct Tuple;
+}
+
+/// @brief Harmonic restraint. Built-in distance, angle and dihedral CVs also
+/// contribute the requested virial. The signed torsion displacement is unwrapped.
 class HarmonicBias : public cpu::Bias {
   public:
     /// @param cv Owned CV (must outlive only via ownership here).
@@ -36,7 +41,11 @@ class HarmonicBias : public cpu::Bias {
     std::unique_ptr<CollectiveVariable> cv_;
     double k_;
     double center_;
-    mutable std::vector<double> grad_;
+    std::vector<double> grad_;
+    using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
+                                        bool);
+    Compact compact_ = nullptr;
+    void invalidate_inputs(InputChange, const BuildContext&) override;
     double last_cv_ = 0.0;
     double last_u_ = 0.0;
 };

@@ -920,7 +920,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 
 | Method | Molecular | GPW | CUDA | Notes |
 | ------ | :-------: | :-: | :--: | ----- |
-| D3 zero | ○ | ✓ | ○ | [gpw/d3][gpw-d3]: E, stress and ATM pins; force/ATM sections still include private headers. GPW ATM stress uses the complete energy strain derivative; the standalone internal D3 virial lacks the direct ATM term |
+| D3 zero | ✓ | ✓ | ◐ | Molecular E/F via CPU and CUDA `Evaluate` and `scf::D3Zero`: isolated PBE, two-body only, [simple-dftd3 1.7.0 pins][d3-zero]. [gpw/d3][gpw-d3]: E, stress and ATM pins; force/ATM sections still include private headers. GPW ATM stress uses the complete energy strain derivative; the standalone internal D3 virial lacks the direct ATM term |
 | D3-BJ | ✓ | ✓ | ○ | Molecular E/F: `scf::D3BJ` Potential (simple-dftd3 v1.7.0 reference set, Z = 1..103; composed beside RKS/UKS, no `d3bj` flag), dual-oracle pins in `tools/pyscf_oracle/wb97m_d3bj_cpu.md`, [scf/dispersion][scf-disp]; GPW E: [gpw/d3][gpw-d3]; GPW force/stress sections still include private headers |
 | PW D3 zero / BJ (+ATM) | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/periodic-dispersion][pw-d3], QE 7.6 pins for H and O; other elements are rejected |
 | PW D2 | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/d2-dispersion][pw-d2], QE 7.6 pins for skew H₂O and displaced SiC; Grimme 2006 table for Z = 1..86, any functional (s6 is explicit) |
@@ -1109,6 +1109,7 @@ current performance gap. No new performance qualification is implied here.
 [scf-roks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/roks/REFERENCE.md
 [scf-td]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/tddft/REFERENCE.md
 [scf-disp]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/dispersion/REFERENCE.md
+[d3-zero]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/dispersion/molecular-d3-zero/REFERENCE.md
 [pw-rks]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/rks/REFERENCE.md
 [pw-spin]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/collinear-spin/REFERENCE.md
 [pw-d3]: https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/periodic-dispersion/REFERENCE.md

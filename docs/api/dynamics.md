@@ -1,6 +1,6 @@
 # Molecular dynamics and minimization
 
-The CPU MD and minimization drivers and the components the tutorials mount on them.
+The MD and minimization drivers and the components the tutorials mount on them.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -8,6 +8,10 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::md::MD
 
 ::: ATV::cpu::md::VelocityVerlet
+
+::: ATV::cpu::md::FixFreeze
+
+::: ATV::cuda::md::FixFreeze
 
 ::: ATV::cpu::md::FixAddForce
 
@@ -25,9 +29,27 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::minimizer::kAtomFixed
+
 ::: ATV::cpu::minimizer::LBFGS
 
 ::: ATV::cpu::minimizer::CG
+
+::: ATV::cuda::minimizer::FIRE
+
+## Harmonic RMSD restraint
+
+Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
+The reference tags select the atoms to fit. Supply whole molecules in Cartesian
+coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
+
+Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
+`last_bias_energy()` after `Evaluate::run` returns.
+
+::: ATV::cpu::bias::RmsdCV
+
+::: ATV::cuda::bias::HarmonicBias
 
 ## Multiple timesteps
 

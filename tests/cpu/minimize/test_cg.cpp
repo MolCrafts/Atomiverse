@@ -36,3 +36,11 @@ TEST(CG, LaunchStopsAtOriginWhenLineSearchFails) {
 TEST(CG, LaunchLeavesAcceptedTrialForcesForReuse) {
     opt_test::expect_accepted_trial_forces_reused<cpu::minimizer::CG>();
 }
+
+TEST(CG, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
+    opt_test::expect_projected_step<cpu::minimizer::CG>();
+}
+
+TEST(CG, LaunchRestoresFixedReactionsAfterRejectedTrials) {
+    opt_test::expect_fixed_rollback<cpu::minimizer::CG>();
+}

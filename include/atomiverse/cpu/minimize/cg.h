@@ -33,6 +33,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,7 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/optimizer.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 
 namespace ATV {
@@ -91,6 +93,8 @@ class CG : public cpu::Optimizer {
     }
 
   private:
+    std::optional<int> mobile_;
+    internal::FixedReactions reactions_;
     double alpha0_;
 
     /// @brief `d = -g` over `[0, dim)`; returns the local partial `gᵀg`.
