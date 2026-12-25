@@ -37,7 +37,7 @@ unset CARGO_HOME_OVERRIDE
 export ATV_TEST_TIMEOUT=10 CTEST_J=64
 "${slot[@]}" bash -ec 'mkdir -p "${1%/*}" && mkdir "$1"' _ "$B"
 echo "$E"
-"${slot[@]}" "$R/atv-deps/build.sh" "$PWD" "$B" verify_pairs "" -DATV_BUILD_CUDA=OFF \
+"${slot[@]}" "$R/atv-deps-next/build.sh" "$PWD" "$B" verify_pairs "" -DATV_BUILD_CUDA=OFF \
   -DATV_BUILD_{MD,MC,PATH,VIB,MINIMIZER,SEMIEMPIRICAL,ANALYSIS,IO}=OFF \
   -DCMAKE_PROJECT_Atomiverse_INCLUDE="$S/pairs.cmake" > "$E/build.log" 2>&1
 "${slot[@]}" test -x "$B/verify_pairs"
@@ -118,7 +118,7 @@ label=autodev-verify-wca-cuda-${J##*-}
 tack compute submit --label "$label" --request-key "$label" --project-root "$J" \
   --image harbor.will/personal-lijichen/molq-atomiverse-devbox@sha256:f5721c246b0c523743dc286041dc283ce7bce9a675284d01c26a1edf69e96eae \
   --gpus 1 --cpus 32 --memory-gib 96 --time-limit 7200 \
-  --mount "$PWD:/src" --mount "$J:/job" --mount "$R/atv-deps:/deps" \
+  --mount "$PWD:/src" --mount "$J:/job" --mount "$R/atv-deps-next:/deps" \
   --mount "$R/oracles/lammps:/oracle" --json -- bash /job/run.sh > "$J/job.json"
 ```
 
