@@ -84,12 +84,16 @@ TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
 TEST(RHF, ForcesRejectsUnsupportedEcp) {
     auto frame = make_h2o();
     frame.span(kAtom_atomic_number)[0] = 53;
-    cuda::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVPPD};
-    try {
-        (void)rhf.forces(frame);
-        FAIL() << "expected invalid_argument for def2-ECP device forces";
-    } catch (const std::invalid_argument& e) {
-        EXPECT_NE(std::string(e.what()).find("def2-ECP"), std::string::npos);
+    for (auto basis : {cpu::scf::BasisSet::Def2TZVPPD,
+                       cpu::scf::BasisSet::Def2TZVPPDCartesian}) {
+        cuda::scf::RHF rhf{basis};
+        try {
+            (void)rhf.forces(frame);
+            FAIL() << "expected invalid_argument for def2-ECP device forces";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_NE(std::string(e.what()).find("def2-ECP"),
+                      std::string::npos);
+        }
     }
 }
 

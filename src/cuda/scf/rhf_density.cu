@@ -65,16 +65,24 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemcpyAsync(scf.C_prime, scf.C, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
 
-    cudaMemcpyAsync(d_HplusF_, scf.C, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
     // gemm needs host-side alpha/beta scalars — cublas device pointer mode
     // only applies to result of reductions; alpha/beta stay host for gemm.
     // Temporarily switch to HOST for gemm constants, then back to DEVICE.
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     prec_t one = prec_t(1);
     prec_t zero = prec_t(0);
+    if (scf.hermite) {
+        // A few ulps of lost orthogonality in a deep core orbital can move
+        // the energy by more than the SCF tolerance. One Newton polar step
+        // squares the orthogonality defect without changing the eigenspace.
+        const prec_t half_neg = -0.5, three_halves = 1.5;
+        detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, scf.C, n,
+                     scf.C, n, &zero, d_HplusF_, n);
+        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &half_neg,
+                     scf.C, n, d_HplusF_, n, &three_halves, scf.C_prime, n);
+    }
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n,
-                 d_HplusF_, n, &zero, scf.C, n);
+                 scf.C_prime, n, &zero, scf.C, n);
 
     cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
@@ -92,7 +100,10 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     if (ctx.frame.scalars) {
         if (scf.d_scalar_scratch) {
             cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
-            detail::dot(handle, nn, d_HplusF_, 1, scf.P, 1,
+            // Hermite CDIIS keeps F(P_old) intact. Evaluate the physical
+            // trace at that same density, before the extrapolated update.
+            const auto* density = scf.hermite ? scf.P_old : scf.P;
+            detail::dot(handle, nn, d_HplusF_, 1, density, 1,
                         scf.d_scalar_scratch);
             write_rhf_energy_ev_kernel<<<1, 1, 0, stream>>>(
                 &ctx.frame.scalars->energy, scf.d_scalar_scratch, scf.d_V_nuc,

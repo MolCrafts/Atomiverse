@@ -1197,6 +1197,18 @@ screening or storing a molecular derivative tensor.
 
 For ragged bases, the Fock kernel carries a compensation term across
 the density contraction to retain small contributions from diffuse AOs.
+When adding the core Hamiltonian, TwoSum retains the low part of the
+sum. Both products in F′ = Xᵀ F X carry forward the multiplication and
+addition errors, since the two factors of X can amplify a small AO error.
+With Xᵀ S X = I and P = X P′ Xᵀ, the orthonormal commutator
+F′ P′ − P′ F′ equals Xᵀ(F P S − S P F)X. Mixing F′ directly leaves
+the physical AO F(P) intact for Tr[P(h + F(P))]/2 before the density
+update. One Newton polar step U ← U(3I − UᵀU)/2 on the eigensolver
+output reduces first-order loss of orthogonality to second order before
+forming P′ = 2 Uocc Uoccᵀ. This avoids multiplying norm errors by deep
+core energies. These matrix operations cost O(n³) for n AOs and reuse
+O(n²) setup buffers alongside the O(n⁴) dense J/K contraction.
+
 Before the bordered CDIIS solve, a nonzero Gram matrix B is divided by
 its trace. This scales the objective cᵀBc by a positive constant and
 leaves the constraint Σcᵢ = 1 unchanged. It prevents uniformly small
