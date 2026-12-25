@@ -34,7 +34,7 @@ __global__ void project(Frame::Atoms a, int n, int type, Projection action,
     if (i >= n || a.type[i] != type)
         return;
     if (action == Projection::force || action == Projection::snapshot)
-        a.fx[i] = a.fy[i] = a.fz[i] = 0;
+        a.fx[i] = a.fy[i] = a.fz[i] = fixed_t{};
     if (action == Projection::force)
         return;
     a.vx[i] = a.vy[i] = a.vz[i] = 0;

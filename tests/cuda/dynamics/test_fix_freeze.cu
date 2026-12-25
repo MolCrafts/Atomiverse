@@ -2,6 +2,7 @@
 /// @brief Component projections on reordered device rows.
 #include "atomiverse/cpu/dynamics/fix_freeze.h"
 #include "atomiverse/cuda/dynamics/fix_freeze.cuh"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "cuda/dynamics/noise_helpers.h"
 
 namespace {
@@ -46,7 +47,10 @@ TEST(FixFreeze, InitializeForcesProjectsOnlyWallRows) {
     StreamDeviceInput input(f);
     FixFreeze wall(1);
     wall.build({input.context, input.frame});
-    const ATV::cuda::fixed_t forces[] = {17, 23};
+    ATV::cuda::fixed_t forces[2];
+    // Half a coarse tick exercises the residual word in double precision.
+    ASSERT_TRUE(ATV::cuda::encode_force(17.0 + 0x1p-33, forces[0]));
+    ASSERT_TRUE(ATV::cuda::encode_force(23.0 + 0x1p-33, forces[1]));
     auto& a = input.frame.atoms;
     for (auto axis : {a.fx, a.fy, a.fz})
         ATV_CUDA_CHECK(cudaMemcpyAsync(axis, forces, sizeof(forces),
@@ -58,8 +62,8 @@ TEST(FixFreeze, InitializeForcesProjectsOnlyWallRows) {
         ATV::cuda::fixed_t result[2];
         ATV_CUDA_CHECK(
             cudaMemcpy(result, axis, sizeof(result), cudaMemcpyDeviceToHost));
-        EXPECT_EQ(result[0], 17);
-        EXPECT_EQ(result[1], 0);
+        EXPECT_EQ(result[0], forces[0]);
+        EXPECT_EQ(result[1], ATV::cuda::fixed_t{});
     }
 }
 
