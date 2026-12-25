@@ -22,6 +22,9 @@
 
 namespace ATV {
 namespace cuda {
+namespace minimizer {
+class Minimize;
+}
 
 // ─── Built-in handlers ──────────────────────────────────────────────────────
 //
@@ -81,6 +84,7 @@ class ForceConverged : public Criterion {
     }
 
   private:
+    friend class minimizer::Minimize;
     double ftol_, rms_ftol_, max_dtol_, rms_dtol_, etol_;
 };
 

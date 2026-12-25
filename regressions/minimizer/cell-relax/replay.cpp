@@ -8,6 +8,14 @@
 #include <utility>
 
 #include "atomiverse/core/fixed_atoms.h"
+#ifdef CELL_CUDA
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+namespace backend = ATV::cuda;
+using Neighbors = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
 #include "atomiverse/cpu/minimize/cell_relax.h"
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
@@ -16,8 +24,10 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-using namespace ATV;
 namespace backend = ATV::cpu;
+using Neighbors = ATV::cpu::md::NeighborList<>;
+#endif
+using namespace ATV;
 using namespace backend::minimizer;
 
 namespace {
@@ -62,7 +72,7 @@ void replay(std::string_view name, Cell& cell, int budget,
         lj.set_compute_stress(true);
         lj.set_energy_shift(false);
         opt.set_evaluator(std::move(lj));
-        opt.set_neighbor(backend::md::NeighborList<>{cutoff, 0.3});
+        opt.set_neighbor(Neighbors{cutoff, 0.3});
     } else {
         f.clear_tag_index();
         f.rebuild_tag_index(0, 2);

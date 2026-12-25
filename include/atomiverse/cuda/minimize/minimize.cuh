@@ -52,6 +52,7 @@
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/minimize/cell_relax.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -102,6 +103,7 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
         if (max_iter < 0)
             throw std::invalid_argument(
                 "Minimize iteration budget must be nonnegative");
+        auto* cell = cell_run_(frame);
         const auto mobile =
             cpu::minimizer::internal::mobile_count(frame, false);
         // Keep the immutable mask alive through graph destruction, including
@@ -136,6 +138,23 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
             // it whatever the cadence (`samples_final_step`).
             this->backend_->setup_output(0);
             this->backend_->set_report_step(max_iter - 1);
+            if (cell) {
+                // Replay the same force phases at a frozen terminal geometry.
+                // The device owns the first stop count until retrieval.
+                for (BigInt s = 0; s < max_iter; ++s)
+                    step_once(s);
+                this->backend_->set_report_step(-1);
+                teardown_pass(frame);
+                metrics_ = cell->metrics;
+                status_.converged = cell->converged;
+                if (cell->converged)
+                    for (auto* criterion : criteria_)
+                        if (criterion->contributes_to_convergence()) {
+                            status_.reason = criterion->name();
+                            break;
+                        }
+                return cell->steps;
+            }
             BigInt iters = 0;
             bool stopped = false;
             for (BigInt s = 0; s < max_iter; ++s) {
@@ -220,6 +239,52 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     }
 
   private:
+    internal::CellRun* cell_run_(const cpu::Frame& frame) {
+        internal::CellRun* cell = nullptr;
+        for_each_pending_mut([&](Component& c) {
+            if (auto* iso = dynamic_cast<IsotropicCellRelax*>(&c))
+                cell = &iso->run_;
+            if (auto* aniso = dynamic_cast<AnisotropicCellRelax*>(&c))
+                cell = &aniso->run_;
+            if (auto* joint = dynamic_cast<JointIsotropicRelax*>(&c))
+                cell = &joint->run_;
+        });
+        if (!cell)
+            return nullptr;
+        cpu::minimizer::internal::require_unconstrained_cell(frame);
+        if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()))
+            throw std::invalid_argument(
+                "Cell relaxation requires positive finite volume");
+        using Rule = internal::CellRule;
+        const auto unit =
+            units::for_frame(this->units_, frame).ev_per_cubic_angstrom();
+        cell->rules.clear();
+        for (auto* criterion : criteria_) {
+            if (auto* p = dynamic_cast<PressureConverged*>(criterion))
+                cell->rules.push_back(
+                    {Rule::pressure, p->target_,
+                     units::resolve_style_default(p->tolerance_, 1e-5 * unit)});
+            else if (auto* s = dynamic_cast<StressConverged*>(criterion))
+                cell->rules.push_back(
+                    {Rule::stress,
+                     s->target_,
+                     units::resolve_style_default(s->tolerance_, 1e-4 * unit),
+                     {s->axes_[0], s->axes_[1], s->axes_[2]}});
+            else if (auto* f = dynamic_cast<ForceConverged*>(criterion))
+                cell->rules.push_back({Rule::force,
+                                       f->ftol_,
+                                       f->rms_ftol_,
+                                       {},
+                                       f->max_dtol_,
+                                       f->rms_dtol_,
+                                       f->etol_});
+            else if (!dynamic_cast<StopOnNaN*>(criterion))
+                throw std::invalid_argument(
+                    "Cell relaxation requires device pressure, stress or force "
+                    "criteria");
+        }
+        return cell;
+    }
     std::optional<std::string> optimizer_set_;
 };
 
