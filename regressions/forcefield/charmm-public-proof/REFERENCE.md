@@ -84,16 +84,21 @@ zero derivative (sin π and sin 2π). LAMMPS prints residuals up to
 
 Keep the relative test for atom 2 in `cosine-obtuse`. LAMMPS gives
 Fx = −1.326203116111882e−5 eV/Å. At that magnitude even the nearest
-multiple of the fixed-point force increment (2.4131195750697917e−13 eV/Å)
+multiple of the coarse force increment (2.4131195750697917e−13 eV/Å)
 differs by more than 1e−9 relative. An absolute tolerance for this
 component would hide the loss of precision.
 
-In the FP64 replay, C++ and Python agreed on each backend for all 47
-records. Both CPU clients matched LAMMPS throughout. Both CUDA clients
-matched CPU and LAMMPS for every energy and virial component and all
-forces except this one. They returned −1.3262031006587075e−5 eV/Å,
-a relative error of 1.17e−8 against each reference. Count this as a
-failed force comparison even though the absolute error is below 1e−12.
+The [FP64 force accumulator](../small-force-resolution/REFERENCE.md#force-calculation-and-representation)
+retains 24 additional bits below the coarse increment. With only the
+coarse word, CUDA returned −1.3262031006587075e−5 eV/Å, a relative error
+of 1.17e−8 against CPU. Keeping the residual through cancellation gives
+−1.326203116112056e−5 eV/Å.
+
+C++ and Python agreed exactly on each backend for all 47 FP64 records.
+The largest relative errors for energy, force components and virial
+components, respectively, were 9.03e−15, 1.12e−14 and 6.03e−14 or less
+for CUDA against CPU. Against LAMMPS, both backends stayed below
+5.84e−13, 1.32e−13 and 1.10e−13, respectively.
 
 The negative controls distinguish errors in the energy from errors in
 its derivatives. Removing the OPLS constant or Born shift changes only
