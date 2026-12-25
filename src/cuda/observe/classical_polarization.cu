@@ -1,9 +1,14 @@
 #include "atomiverse/cuda/observe/classical_polarization.cuh"
 
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "internal/polarization.cuh"
 
 namespace ATV::cuda::md {
 namespace internal {
+template class Polarization<PolarizationSample>;
+
+void FreeDevice::operator()(void* ptr) const noexcept { cudaFree(ptr); }
+
 __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg,
                                    Moment* partials) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -32,12 +37,13 @@ __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg,
 
 namespace {
 struct Observe {
+    static constexpr bool require_volume = true;
     __device__ void operator()(internal::PolarizationSample& result,
                                const internal::Moment& mu,
                                double volume) const {
         for (int j = 0; j < 3; ++j) {
             result.mu[j] = mu[j];
-            result.p[j] = volume > 0 ? mu[j] / volume : 0;
+            result.p[j] = mu[j] / volume;
         }
     }
 };

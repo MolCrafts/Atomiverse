@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/observe/classical_polarization.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/observe/classical_polarization.cuh"
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <utility>
 
@@ -53,6 +54,18 @@ TEST(ClassicalPolarization, LaunchMatchesCpuAfterEmptyFrameGrows) {
     moved.destroy({runtime, empty});
     observer.on_retrieve({runtime, device});
     EXPECT_EQ(observer.P(), ref.P());
+    // A valid later sample must not mask a failed device-side deformation.
+    ATV::cuda::Box* resident = nullptr;
+    ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(resident, 0, sizeof(*resident)), cudaSuccess);
+    runtime.host_box.resident = resident;
+    observer.launch({runtime, empty, 0, 0});
+    runtime.host_box.resident = nullptr;
+    observer.launch({runtime, empty, 0, 1});
+    EXPECT_THROW(observer.on_retrieve({runtime, empty}), std::runtime_error);
+    EXPECT_EQ(cudaFree(resident), cudaSuccess);
+    observer.launch({runtime, empty, 0, 2});
+    EXPECT_NO_THROW(observer.on_retrieve({runtime, empty}));
     observer.destroy({runtime, device});
     ATV::cuda::destroy(device);
 }
