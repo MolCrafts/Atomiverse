@@ -685,7 +685,7 @@ void eeq_charges(const std::vector<int>& Z,
 // matrix for charged and neutral interpolation and both weight derivatives.
 struct ReferenceStates {
     std::array<int, kD4MaxElem + 1> offset{};
-    std::array<Multiplicity, kD4MaxElem + 1> multiplicity{};
+    std::vector<internal::D4Basis::Reference> references;
     std::vector<double> coefficients;
     int stride = 0;
 
@@ -694,7 +694,15 @@ struct ReferenceStates {
         for (int z : Z) {
             if (offset[z] >= 0)
                 continue;
-            get_ngw(z, multiplicity[z]);
+            Multiplicity ngw{};
+            get_ngw(z, ngw);
+            const double zeff = kD4Zeff[z], gamma = kD4Hardness[z] * gc;
+            for (int r = 1; r <= nref_of(z); ++r) {
+                const auto key = d4_idx2(r, z);
+                const double q = kD4Clsq[key] + zeff;
+                references.push_back(
+                    {kD4RefCovCn[key], q, zeta(ga, gamma, q, zeff), ngw[r]});
+            }
             offset[z] = stride;
             stride += nref_of(z);
         }
@@ -716,6 +724,10 @@ struct ReferenceStates {
         }
     }
 
+    const internal::D4Basis::Reference& reference(int z, int ir) const {
+        return references[offset[z] + ir - 1];
+    }
+
     double c6(int zi, int zj, int ir, int jr) const {
         return coefficients[(offset[zi] + ir - 1) * stride + offset[zj] + jr
                             - 1];
@@ -725,55 +737,54 @@ struct ReferenceStates {
 void weight_refs(const ReferenceStates& refs, const std::vector<int>& Z,
                  const std::vector<double>& cn, const std::vector<double>& q,
                  double ga, double gc, double wf,
-                 std::vector<std::vector<double>>& gw) {
+                 std::vector<std::vector<double>>& gw,
+                 std::vector<std::vector<double>>* gw0) {
     const int n = static_cast<int>(Z.size());
     int mref = 0;
     for (int zi : Z)
         mref = std::max(mref, nref_of(zi));
     gw.assign(static_cast<std::size_t>(n),
               std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
+    if (gw0)
+        *gw0 = gw;
     constexpr double eps_norm = 1.0e-150;
 
     for (int iat = 0; iat < n; ++iat) {
         const int zi = Z[static_cast<std::size_t>(iat)];
         const int nref = nref_of(zi);
-        const auto& ngw = refs.multiplicity[zi];
         const double zi_eff = kD4Zeff[static_cast<std::size_t>(zi)];
         const double gi = kD4Hardness[static_cast<std::size_t>(zi)] * gc;
         const double cni = cn[static_cast<std::size_t>(iat)];
         const double qi = q[static_cast<std::size_t>(iat)];
 
         double norm = 0.0;
+        double maxcn = 0.0;
         for (int ir = 1; ir <= nref; ++ir) {
-            const double cnr =
-                kD4RefCovCn[static_cast<std::size_t>(d4_idx2(ir, zi))];
-            for (int igw = 1; igw <= ngw[static_cast<std::size_t>(ir)]; ++igw)
-                norm += weight_cn(static_cast<double>(igw) * wf, cni, cnr);
+            const auto& ref = refs.reference(zi, ir);
+            const double cnr = ref.cn;
+            maxcn = std::max(maxcn, cnr);
+            for (int igw = 1; igw <= ref.multiplicity; ++igw) {
+                const double w =
+                    weight_cn(static_cast<double>(igw) * wf, cni, cnr);
+                gw[iat][ir] += w;
+                norm += w;
+            }
         }
         if (std::abs(norm) > eps_norm)
             norm = 1.0 / norm;
         else
             norm = 0.0;
 
-        double maxcn = 0.0;
-        for (int ir = 1; ir <= nref; ++ir)
-            maxcn = std::max(
-                maxcn, kD4RefCovCn[static_cast<std::size_t>(d4_idx2(ir, zi))]);
-
         for (int ir = 1; ir <= nref; ++ir) {
-            const double cnr =
-                kD4RefCovCn[static_cast<std::size_t>(d4_idx2(ir, zi))];
-            double expw = 0.0;
-            for (int igw = 1; igw <= ngw[static_cast<std::size_t>(ir)]; ++igw)
-                expw += weight_cn(static_cast<double>(igw) * wf, cni, cnr);
-            double gwk = expw * norm;
+            const double cnr = refs.reference(zi, ir).cn;
+            double gwk = gw[iat][ir] * norm;
             if (!std::isfinite(gwk) || norm == 0.0) {
                 gwk = (std::abs(maxcn - cnr) < 1.0e-12) ? 1.0 : 0.0;
             }
-            const double qref =
-                kD4Clsq[static_cast<std::size_t>(d4_idx2(ir, zi))];
-            gw[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] =
-                gwk * zeta(ga, gi, qref + zi_eff, qi + zi_eff);
+            gw[iat][ir] =
+                gwk * zeta(ga, gi, refs.reference(zi, ir).charge, qi + zi_eff);
+            if (gw0)
+                (*gw0)[iat][ir] = gwk * refs.reference(zi, ir).neutral;
         }
     }
 }
@@ -1064,7 +1075,7 @@ internal::D4Basis::D4Basis(const std::vector<int>& numbers, double ga,
         require_z(z);
     ReferenceStates refs(numbers, ga, gc);
     coefficients = std::move(refs.coefficients);
-    states.resize(refs.stride);
+    states = std::move(refs.references);
     std::array<int, kD4MaxElem + 1> index;
     index.fill(-1);
     for (int z : numbers) {
@@ -1075,13 +1086,6 @@ internal::D4Basis::D4Basis(const std::vector<int>& numbers, double ga,
                                 kD4EeqEta[z], kD4EeqChi[z], kD4EeqKcn[z],
                                 kD4R4r2[z], zeff, gamma, refs.offset[z],
                                 nref_of(z)});
-            for (int r = 1; r <= nref_of(z); ++r) {
-                const auto key = d4_idx2(r, z);
-                const double q = kD4Clsq[key] + zeff;
-                states[refs.offset[z] + r - 1] = {kD4RefCovCn[key], q,
-                                                  zeta(ga, gamma, q, zeff),
-                                                  refs.multiplicity[z][r]};
-            }
         }
         species.push_back(index[z]);
     }
@@ -1112,18 +1116,16 @@ double dftd4_energy(const std::vector<int>& Z,
 
     const ReferenceStates refs(Z, ga, gc);
     // Two-body: EEQ-charged C6 (dftd4 default).
-    std::vector<std::vector<double>> gw;
-    weight_refs(refs, Z, cn_d, q, ga, gc, wf, gw);
+    std::vector<std::vector<double>> gw, gw0;
+    const bool atm = std::abs(s9) > 1.0e-30;
+    weight_refs(refs, Z, cn_d, q, ga, gc, wf, gw, atm ? &gw0 : nullptr);
     std::vector<std::vector<double>> c6;
     atomic_c6(refs, Z, gw, c6);
     double e =
         disp2(Z, pos_bohr, cell, periodic, c6, s6, s8, a1, a2, disp2_cut);
 
     // ATM three-body: reweight C6 at q = 0 (dftd4 disp.f90).
-    if (std::abs(s9) > 1.0e-30) {
-        std::vector<double> q0(static_cast<std::size_t>(n), 0.0);
-        std::vector<std::vector<double>> gw0;
-        weight_refs(refs, Z, cn_d, q0, ga, gc, wf, gw0);
+    if (atm) {
         std::vector<std::vector<double>> c6_atm;
         atomic_c6(refs, Z, gw0, c6_atm);
         constexpr double kAlpAtm = 16.0;
@@ -1205,7 +1207,6 @@ void dftd4_grad(const std::vector<int>& Z,
     for (int iat = 0; iat < n; ++iat) {
         const int zi = Z[static_cast<std::size_t>(iat)];
         const int nref = nref_of(zi);
-        const auto& ngw = refs.multiplicity[zi];
         const double zi_eff = kD4Zeff[static_cast<std::size_t>(zi)];
         const double gi = kD4Hardness[static_cast<std::size_t>(zi)] * gc;
         const double cni = cn_d[static_cast<std::size_t>(iat)];
@@ -1215,10 +1216,12 @@ void dftd4_grad(const std::vector<int>& Z,
         std::vector<double> dexpw(static_cast<std::size_t>(nref + 1), 0.0);
         double norm_sum = 0.0;
         double dnorm_sum = 0.0;
+        double maxcn = 0.0;
         for (int ir = 1; ir <= nref; ++ir) {
-            const double cnr =
-                kD4RefCovCn[static_cast<std::size_t>(d4_idx2(ir, zi))];
-            for (int igw = 1; igw <= ngw[static_cast<std::size_t>(ir)]; ++igw) {
+            const auto& ref = refs.reference(zi, ir);
+            const double cnr = ref.cn;
+            maxcn = std::max(maxcn, cnr);
+            for (int igw = 1; igw <= ref.multiplicity; ++igw) {
                 const double wloc =
                     weight_cn(static_cast<double>(igw) * wf, cni, cnr);
                 expw[static_cast<std::size_t>(ir)] += wloc;
@@ -1232,14 +1235,8 @@ void dftd4_grad(const std::vector<int>& Z,
         if (std::abs(norm_sum) > eps_norm)
             inv_norm = 1.0 / norm_sum;
 
-        double maxcn = 0.0;
-        for (int ir = 1; ir <= nref; ++ir)
-            maxcn = std::max(
-                maxcn, kD4RefCovCn[static_cast<std::size_t>(d4_idx2(ir, zi))]);
-
         for (int ir = 1; ir <= nref; ++ir) {
-            const double cnr =
-                kD4RefCovCn[static_cast<std::size_t>(d4_idx2(ir, zi))];
+            const double cnr = refs.reference(zi, ir).cn;
             double gwk_ir = expw[static_cast<std::size_t>(ir)] * inv_norm;
             double dgwk_ir = 0.0;
             if (inv_norm != 0.0) {
@@ -1255,9 +1252,7 @@ void dftd4_grad(const std::vector<int>& Z,
                 gwk_ir = (std::abs(maxcn - cnr) < 1.0e-12) ? 1.0 : 0.0;
                 dgwk_ir = 0.0;
             }
-            const double qref =
-                kD4Clsq[static_cast<std::size_t>(d4_idx2(ir, zi))];
-            const double qreff = qref + zi_eff;
+            const double qreff = refs.reference(zi, ir).charge;
             const double qmod = qi + zi_eff;
             const double zval = zeta(ga, gi, qreff, qmod);
             const double dz = dzeta_dqmod(ga, gi, qreff, qmod);
@@ -1409,27 +1404,9 @@ void dftd4_grad(const std::vector<int>& Z,
         std::vector<std::vector<double>> gw0(
             static_cast<std::size_t>(n),
             std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-        std::vector<std::vector<double>> zet0(
-            static_cast<std::size_t>(n),
-            std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
-        for (int iat = 0; iat < n; ++iat) {
-            const int zi = Z[static_cast<std::size_t>(iat)];
-            const int nref = nref_of(zi);
-            const double zi_eff = kD4Zeff[static_cast<std::size_t>(zi)];
-            const double gi = kD4Hardness[static_cast<std::size_t>(zi)] * gc;
-            for (int ir = 1; ir <= nref; ++ir) {
-                const double qref =
-                    kD4Clsq[static_cast<std::size_t>(d4_idx2(ir, zi))];
-                const double z0 = zeta(ga, gi, qref + zi_eff, zi_eff);
-                zet0[static_cast<std::size_t>(iat)]
-                    [static_cast<std::size_t>(ir)] = z0;
-                gw0[static_cast<std::size_t>(iat)]
-                   [static_cast<std::size_t>(ir)] =
-                       gwk[static_cast<std::size_t>(iat)]
-                          [static_cast<std::size_t>(ir)]
-                       * z0;
-            }
-        }
+        for (int i = 0; i < n; ++i)
+            for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
+                gw0[i][ir] = gwk[i][ir] * refs.reference(Z[i], ir).neutral;
 
         std::vector<std::vector<double>> c6a;
         atomic_c6(refs, Z, gw0, c6a);
@@ -1484,8 +1461,7 @@ void dftd4_grad(const std::vector<int>& Z,
                 dEdCN_d4[static_cast<std::size_t>(i)] +=
                     dEdgw0[static_cast<std::size_t>(i)]
                           [static_cast<std::size_t>(ir)]
-                    * zet0[static_cast<std::size_t>(i)]
-                          [static_cast<std::size_t>(ir)]
+                    * refs.reference(Z[i], ir).neutral
                     * dgwk_dcn[static_cast<std::size_t>(i)]
                               [static_cast<std::size_t>(ir)];
         }

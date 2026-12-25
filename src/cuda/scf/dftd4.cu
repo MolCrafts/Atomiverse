@@ -337,9 +337,8 @@ struct D4::Workspace {
     cusolverDnHandle_t solver{};
     View v{};
     std::vector<int> numbers;
-    int device{}, lwork{};
+    int device{};
     double ga{}, gc{};
-    bool atm{};
     double *host{}, *lu_work{};
     int* pivots{};
     size_t bytes{};
@@ -372,14 +371,13 @@ struct D4::Workspace {
                                        cudaMemcpyHostToDevice, stream));
     }
 
-    void setup(const D4& method, const cpu::Frame& frame, int current) {
+    void setup(const D4& method, const int* z, int n, int current, bool atm) {
         device = current;
         ga = method.ga;
         gc = method.gc;
-        atm = fabs(method.s9) >= 1e-30;
-        int n = v.n = static_cast<int>(frame.nlocal()), m = n + 1;
-        auto z = frame.span(kAtom_atomic_number);
-        numbers.assign(z.data(), z.data() + n);
+        v.n = n;
+        const int m = n + 1;
+        numbers.assign(z, z + n);
         Basis basis(numbers, ga, gc);
         v.stride = static_cast<int>(basis.states.size());
         size_t weights_count = 0;
@@ -419,6 +417,7 @@ struct D4::Workspace {
             allocate(v.edge_energy, n * n);
             allocate(v.edge_grad, n * n);
         }
+        int lwork;
         solver_check(
             cusolverDnDgetrf_bufferSize(solver, m, m, v.matrix, m, &lwork));
         allocate(lu_work, lwork);
@@ -440,6 +439,7 @@ struct D4::Workspace {
                                       pivots, v.q, m, v.info + 1));
         weights<<<blocks, threads, 0, stream>>>(v, p);
         pairs<<<n, threads, 0, stream>>>(v, p);
+        const bool atm = p.s9 != 0;
         if (atm) {
             ATV_CUDA_CHECK(cudaMemsetAsync(v.edge_energy, 0,
                                            n * n * sizeof(double), stream));
@@ -478,11 +478,11 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const {
     bool atm = fabs(s9) >= 1e-30;
     if (!workspace_ || workspace_->device != device || workspace_->v.n != n
         || workspace_->ga != ga || workspace_->gc != gc
-        || workspace_->atm != atm
+        || (workspace_->v.neutral != nullptr) != atm
         || !std::equal(workspace_->numbers.begin(), workspace_->numbers.end(),
                        z.data())) {
         auto next = std::make_unique<Workspace>();
-        next->setup(*this, frame, device);
+        next->setup(*this, z.data(), n, device, atm);
         workspace_ = std::move(next);
     }
     auto& w = *workspace_;
