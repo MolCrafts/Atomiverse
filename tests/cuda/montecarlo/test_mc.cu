@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
@@ -136,12 +137,35 @@ TEST(MC, RunRestoresLastCommitAfterRejectedRebuild) {
 }
 
 TEST(MC, RunRejectsInvalidReplayBeforeDispatch) {
+    struct FinalReader final : ATV::cuda::Component {
+        BigInt last = -1;
+        int samples = 0;
+        std::string name() const override { return "final"; }
+        Role role() const override {
+            return role_bit(RoleFlag::FrameImmutable);
+        }
+        int frequency() const override { return 10; }
+        bool samples_final_step() const override { return true; }
+        void launch(const ATV::cuda::LaunchContext& ctx) override {
+            last = ctx.step;
+            ++samples;
+        }
+    } reader;
     cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_x)[i] = 1 + 2 * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 4;
+    }
     Replay replay;
     ATV::cuda::mc::MC chain(0.5, 17);
     chain.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
     chain.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
     chain.set_mover_ref(replay);
+    chain.on(sampling::Phase::end_of_step).add_ref(reader);
     chain.build();
     EXPECT_THROW(chain.run(f, 2), std::invalid_argument);
     replay.sequence[0].row = 2;
@@ -149,6 +173,14 @@ TEST(MC, RunRejectsInvalidReplayBeforeDispatch) {
     replay.sequence[0] = {-1, {}, 1};
     EXPECT_THROW(chain.run(f, 3), std::invalid_argument);
     EXPECT_EQ(chain.attempts(), 0);
+    EXPECT_EQ(reader.samples, 0);
+    replay.sequence[0].uniform = 0;
+    chain.run(f, 3);
+    EXPECT_EQ(reader.samples, 2);
+    EXPECT_EQ(reader.last, 2);
+    chain.run(f, 3);
+    EXPECT_EQ(reader.samples, 3);
+    EXPECT_EQ(reader.last, 5);
 }
 
 TEST(MC, BuildRequiresTranslation) {
@@ -156,5 +188,24 @@ TEST(MC, BuildRequiresTranslation) {
     chain.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
     chain.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
     EXPECT_THROW(chain.build(), std::invalid_argument);
+    chain.set_mover(ATV::cuda::mc::TranslateMove{0.1});
+    ASSERT_NO_THROW(chain.build());
+    EXPECT_THROW(chain.unfix("zero_energy"), std::invalid_argument);
+    chain.on(sampling::Phase::energy).add(ATV::cuda::ZeroForces{}, -999);
+    EXPECT_THROW(chain.build(), std::invalid_argument);
+
+    ATV::cuda::mc::MC late(1, 1);
+    late.set_mover(ATV::cuda::mc::TranslateMove{0.1});
+    late.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
+    late.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
+    EXPECT_THROW(late.unfix("zero_energy"), std::invalid_argument);
+    late.on(sampling::Phase::energy).add(ATV::cuda::ZeroEnergy{}, 1);
+    EXPECT_THROW(late.build(), std::invalid_argument);
+
+    ATV::cuda::mc::MC typed(1, 1);
+    typed.set_mover(ATV::cuda::mc::TranslateMove{0.1});
+    typed.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
+    typed.set_evaluator(ATV::cuda::PairLJCut{{{0, 0, 1, 1, 3.2}}, 3});
+    EXPECT_THROW(typed.build(), std::invalid_argument);
 }
 } // namespace

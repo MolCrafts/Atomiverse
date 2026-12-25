@@ -15,13 +15,10 @@ template class ATV::Driver<ATV::sampling::Phase, ATV::cuda::device_tag>;
 
 namespace ATV::cuda::mc {
 namespace internal {
-struct Counts {
-    BigInt attempts, accepts;
-};
 struct Transaction {
     curandStatePhilox4_32_10_t rng;
     SystemScalars accepted;
-    Counts counts;
+    BigInt accepts;
     const Trial* replay;
     Trial move;
     pos_t position[3], correction[3];
@@ -38,7 +35,7 @@ __global__ void bootstrap(Transaction* tx, std::uint64_t seed, bool initialize,
                           const Trial* replay) {
     if (initialize)
         curand_init(seed, 0, 0, &tx->rng);
-    tx->counts = {};
+    tx->accepts = 0;
     tx->commit = true;
     tx->replay = replay;
 }
@@ -90,8 +87,7 @@ __global__ void metropolis(Transaction* tx, const SystemScalars* trial,
         tx->move.row >= 0
         && (de <= 0
             || (tx->replay ? tx->move.uniform : uniform(tx)) < exp(-de / kt));
-    ++tx->counts.attempts;
-    tx->counts.accepts += tx->commit;
+    tx->accepts += tx->commit;
 }
 
 // Each lane owns one raw force triple. The force fault is deliberately
@@ -160,7 +156,9 @@ MC::~MC() {
 }
 
 void MC::validate_components() const {
-    int moves = 0, lists = 0, pairs = 0, clears = 0;
+    int moves = 0, forces = 0, energy = 0, stress = 0;
+    NeighborList* list = nullptr;
+    const NeighborConsumer* pair = nullptr;
     for (const auto& b : mounted()) {
         auto* c = b.component;
         if (b.phase == slot_of(Phase::end_of_step)
@@ -177,24 +175,33 @@ void MC::validate_components() const {
         if (b.phase != slot_of(Phase::energy))
             throw std::invalid_argument(
                 "MC requires translation and synchronous read-only observers");
-        if (auto* list = dynamic_cast<NeighborList*>(c);
-            list && b.order == -10) {
-            list->set_rebuild_on_request(false);
-            ++lists;
-        } else if (typeid(*c) == typeid(PairLJCut) && b.order == 0) {
-            ++pairs;
-        } else if (typeid(*c) == typeid(ZeroForces)
-                   || typeid(*c) == typeid(ZeroEnergy)
-                   || typeid(*c) == typeid(ZeroStress)) {
-            ++clears;
+        if (auto* provider = dynamic_cast<NeighborList*>(c);
+            provider && !list && b.order == -10) {
+            list = provider;
+        } else if (typeid(*c) == typeid(PairLJCut) && !pair && b.order == 0) {
+            pair = c->as_neighbor_consumer();
+        } else if (b.order < 0 && typeid(*c) == typeid(ZeroForces)) {
+            ++forces;
+        } else if (b.order < 0 && typeid(*c) == typeid(ZeroEnergy)) {
+            ++energy;
+        } else if (b.order < 0 && typeid(*c) == typeid(ZeroStress)) {
+            ++stress;
         } else
             throw std::invalid_argument(
                 "MC supports stateless PairLJCut scoring only");
     }
-    if (moves != 1 || lists != 1 || pairs != 1 || clears != 3
-        || has_criterion())
+    if (forces != 1 || energy != 1 || stress != 1)
+        throw std::invalid_argument(
+            "MC needs one force, energy and stress clear before scoring");
+    if (moves != 1 || !list || !pair || has_criterion())
         throw std::invalid_argument("MC needs one TranslateMove, NeighborList "
                                     "and PairLJCut with a fixed budget");
+    const double required = pair->neighbor_cutoff();
+    if (!std::isfinite(list->cutoff()) || !std::isfinite(required)
+        || required < 0 || list->cutoff() < required)
+        throw std::invalid_argument(
+            "MC NeighborList cutoff must cover PairLJCut without the skin");
+    list->set_rebuild_on_request(false);
 }
 
 BigInt MC::run(cpu::Frame& frame, BigInt budget) {
@@ -222,11 +229,15 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
             throw std::invalid_argument("Invalid replay row or uniform");
     struct Dispatch {
         MC& chain;
+        TranslateMove& move;
         ~Dispatch() {
+            move.transaction_ = nullptr;
+            if (chain.backend_)
+                chain.backend_->set_report_step(-1);
             chain.launching_ = false;
             chain.mutation_lock_ = nullptr;
         }
-    } guard{*this};
+    } guard{*this, move};
     launching_ = true;
     mutation_lock_ = &launching_;
     try {
@@ -256,6 +267,8 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
             if (auto* provider = dynamic_cast<NeighborList*>(op.component))
                 list = provider;
         const bool observe = !plan().slots[end].ops.empty();
+        if (budget > 0)
+            backend_->set_report_step(attempts_ + budget - 1);
         for (BigInt i = 0; i < budget; ++i) {
             const BigInt step = attempts_ + i;
             backend_->execute_phases(step, 0, end);
@@ -270,16 +283,14 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
         }
         ATV_CUDA_CHECK(cudaGetLastError());
         teardown_pass(frame);
-        internal::Counts counts;
-        ATV_CUDA_CHECK(cudaMemcpy(&counts, &transaction_->counts,
-                                  sizeof(counts), cudaMemcpyDeviceToHost));
-        attempts_ += counts.attempts;
-        accepts_ += counts.accepts;
+        BigInt accepts;
+        ATV_CUDA_CHECK(cudaMemcpy(&accepts, &transaction_->accepts,
+                                  sizeof(accepts), cudaMemcpyDeviceToHost));
+        attempts_ += budget;
+        accepts_ += accepts;
         energy_ = frame.meta.get(kEnergy);
-        move.transaction_ = nullptr;
-        return counts.attempts;
+        return budget;
     } catch (...) {
-        move.transaction_ = nullptr;
         built_plugins_.clear();
         if (backend_) {
             try {
