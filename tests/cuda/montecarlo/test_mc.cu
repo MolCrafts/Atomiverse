@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -14,10 +15,34 @@ using Trial = ATV::cuda::mc::internal::Trial;
 struct Replay final : ATV::cuda::mc::TranslateMove {
     Replay() : TranslateMove(0.5) {}
     std::span<const Trial> trials() const override {
-        // Downhill across x, reject the reverse across x, then no proposal.
+        // Empty trial, downhill across x, then reject the reverse crossing.
         static constexpr Trial sequence[] = {
-            {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}, {-1, {}, 0}};
+            {-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
         return sequence;
+    }
+};
+
+// Check the slots published to the final reader, where the trial itself
+// has just triggered a rebuild on the opposite side of the boundary.
+struct SlotReader final : ATV::cuda::Component {
+    const ATV::cuda::PairList* list = nullptr;
+    std::string name() const override { return "slots"; }
+    Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+    void launch(const ATV::cuda::LaunchContext& ctx) override {
+        list = ctx.runtime.md.pair_list;
+    }
+    void on_retrieve(const ATV::cuda::BuildContext&) override {
+        ASSERT_NE(list, nullptr);
+        ASSERT_EQ(list->num_clusters, 1);
+        int rows[ATV::cuda::kOpenmmClusterSize];
+        ATV::cuda::pos_t x[ATV::cuda::kOpenmmClusterSize];
+        ATV_CUDA_CHECK(cudaMemcpy(rows, list->cl_orig_index, sizeof(rows),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(
+            cudaMemcpy(x, list->cl_x, sizeof(x), cudaMemcpyDeviceToHost));
+        auto* row = std::find(std::begin(rows), std::end(rows), 1);
+        ASSERT_NE(row, std::end(rows));
+        EXPECT_EQ(x[row - rows], 0.25);
     }
 };
 
@@ -48,6 +73,7 @@ TEST(MC, RunRestoresLastCommitAfterRejectedRebuild) {
     chain.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
     chain.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
     chain.set_mover(Replay{});
+    chain.on(sampling::Phase::end_of_step).add(SlotReader{});
     chain.build();
     EXPECT_EQ(chain.run(f, 3), 3);
     EXPECT_EQ(chain.attempts(), 3);
