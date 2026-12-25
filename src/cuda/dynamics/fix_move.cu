@@ -72,7 +72,10 @@ void FixMove::set_timestep(double dt) {
     if (!std::isfinite(dt) || dt <= 0)
         throw std::invalid_argument(
             "FixMove: timestep must be finite and positive");
-    dt_ = dt;
+    if (dt_ != dt) {
+        dt_ = dt;
+        ++epoch_;
+    }
 }
 
 void FixMove::build(const BuildContext& ctx) {
@@ -117,6 +120,7 @@ void FixMove::build(const BuildContext& ctx) {
     }
     origins_ = selected;
     index_ = index;
+    ++epoch_; // Captured pointers and the step origin belong to this build.
     start_.reset();
 }
 

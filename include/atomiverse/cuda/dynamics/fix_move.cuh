@@ -41,6 +41,7 @@ class FixMove : public cuda::Component, public cuda::TimestepConsumer {
     bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
     bool graph_capturable() const override { return true; }
+    std::uint64_t graph_epoch() const override { return epoch_; }
     void build(const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -50,6 +51,7 @@ class FixMove : public cuda::Component, public cuda::TimestepConsumer {
     double vx_, vy_, vz_;
     int type_;
     double dt_;
+    std::uint64_t epoch_ = 0;
     std::optional<BigInt> start_;
     thrust::device_vector<internal::MoveOrigin> origins_;
     thrust::device_vector<int> index_;

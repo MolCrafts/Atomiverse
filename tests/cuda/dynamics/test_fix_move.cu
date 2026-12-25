@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -80,11 +81,23 @@ TEST(FixMove, LaunchReplaysDeviceStepAcrossPermutationAndBothFaces) {
     ATV::cuda::md::FixMove move(1, -1, 0, 1, .125);
     auto* consumer = move.as_timestep_consumer();
     EXPECT_THROW(consumer->set_timestep(0), std::invalid_argument);
+    const auto epoch = move.graph_epoch();
     consumer->set_timestep(.5);
+    EXPECT_NE(move.graph_epoch(), epoch);
+    const auto updated = move.graph_epoch();
+    consumer->set_timestep(.5);
+    EXPECT_EQ(move.graph_epoch(), updated);
     move.build({ctx, device});
     const auto post = slot_of(md::Phase::post_force);
     move.initialize_forces({ctx, device, post, 12});
     move.initialize_forces({ctx, device, post, 13});
+    auto reference = host;
+    cpu::Context cpu_ctx;
+    cpu::md::FixMove cpu_move(1, -1, 0, 1, .5);
+    cpu_move.build({cpu_ctx, reference});
+    cpu_move.initialize_forces({cpu_ctx, reference, post, 12});
+    reference.copy_row_from(host, 0, 1);
+    reference.copy_row_from(host, 1, 0);
     std::int64_t tags[] = {host.span(kAtom_tag)[1], host.span(kAtom_tag)[0]};
     ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag, tags, sizeof(tags),
                               cudaMemcpyHostToDevice));
@@ -104,6 +117,22 @@ TEST(FixMove, LaunchReplaysDeviceStepAcrossPermutationAndBothFaces) {
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         ATV::cuda::to_cpu(device, host);
+        cpu_move.launch(
+            {cpu_ctx, reference, slot_of(md::Phase::initial_integrate), s});
+        for (int i = 0; i < 3; ++i) {
+            double x = reference.span(kAtom_x)[i];
+            double y = reference.span(kAtom_y)[i];
+            double z = reference.span(kAtom_z)[i];
+            auto images = reference.span(kAtom_image);
+            reference.box.wrap_into(x, y, z, images.data() + 3 * i);
+            EXPECT_EQ(host.span(kAtom_x)[i], x);
+            EXPECT_EQ(host.span(kAtom_y)[i], y);
+            EXPECT_EQ(host.span(kAtom_z)[i], z);
+            for (int axis = 0; axis < 3; ++axis)
+                EXPECT_EQ(host.span(kAtom_image)(i, axis), images(i, axis));
+            for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+                EXPECT_EQ(host.span(key)[i], reference.span(key)[i]);
+        }
         EXPECT_EQ(host.span(kAtom_x)[0], 4.5 + .5 * (s - 12));
         EXPECT_EQ(host.span(kAtom_x)[1], .25 + .5 * (s - 12));
         EXPECT_EQ(host.span(kAtom_y)[1], 9.75 - .5 * (s - 12));
@@ -112,6 +141,7 @@ TEST(FixMove, LaunchReplaysDeviceStepAcrossPermutationAndBothFaces) {
         EXPECT_EQ(host.span(kAtom_image)(1, 2), -1);
         EXPECT_EQ(host.span(kAtom_x)[2], 6);
     }
+    cpu_move.destroy({cpu_ctx, reference});
     ATV_CUDA_CHECK(cudaGraphExecDestroy(exec));
     ATV_CUDA_CHECK(cudaGraphDestroy(graph));
     move.destroy({ctx, device});
