@@ -107,6 +107,11 @@ TEST(FixOscillatingEfield, LaunchSamplesConstantLimitInRealUnits) {
 
 TEST(FixOscillatingEfield, GraphEpochTracksAllScheduleParameters) {
     FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
+    const auto original = field.graph_epoch();
+    field.Ex0 = -field.Ex0;
+    field.Ey0 = -field.Ey0;
+    EXPECT_NE(field.graph_epoch(), original);
+
     for (auto* p : {&field.Ex0, &field.Ey0, &field.Ez0, &field.period,
                     &field.dt, &field.phase}) {
         const auto before = field.graph_epoch();

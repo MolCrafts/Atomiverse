@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
 namespace ATV {
@@ -11,22 +12,12 @@ namespace cpu {
 namespace md {
 
 void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
-    if (!std::isfinite(period) || period <= 0 || !std::isfinite(dt) || dt <= 0)
-        throw std::invalid_argument(
-            "FixOscillatingEfield: period and dt must be finite and positive");
-    if (!std::isfinite(Ex0) || !std::isfinite(Ey0) || !std::isfinite(Ez0)
-        || !std::isfinite(phase))
-        throw std::invalid_argument(
-            "FixOscillatingEfield: amplitudes and phase must be finite");
-
+    ATV::md::internal::validate_oscillating_field(*this);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    // Verlet increments the driver counter after dispatch. The coordinates
-    // at force and post_force have already advanced, except during setup.
-    const bool advanced = !ctx.runtime.exec.initializing_forces
-                          && (ctx.at(ATV::md::Phase::force)
-                              || ctx.at(ATV::md::Phase::post_force));
+    const bool advanced = ATV::md::internal::field_after_drift(
+        ctx.stage, ctx.runtime.exec.initializing_forces);
     const double oscillation = std::cos(omega_t(ctx.step + advanced));
     last_Ex_ = Ex0 * oscillation;
     last_Ey_ = Ey0 * oscillation;

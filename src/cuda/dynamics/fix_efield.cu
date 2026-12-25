@@ -8,10 +8,12 @@
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_oscillating_efield.cuh"
 
+#include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
 
+#include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -164,23 +166,17 @@ void FixOscillatingEfield::set_timestep(double timestep) {
 }
 
 std::uint64_t FixOscillatingEfield::graph_epoch() const {
+    // Rotate between parameters so two sign changes cannot simply cancel.
     std::uint64_t h = bits_of(Ex0);
     for (double value : {Ey0, Ez0, period, dt, phase})
-        h = h * 0x9E3779B97F4A7C15ull ^ bits_of(value);
+        h = std::rotl(h, 17) * 0x9E3779B97F4A7C15ull ^ bits_of(value);
     return h;
 }
 
 void FixOscillatingEfield::launch(const LaunchContext& ctx) {
-    if (!std::isfinite(period) || period <= 0 || !std::isfinite(dt) || dt <= 0)
-        throw std::invalid_argument(
-            "FixOscillatingEfield: period and dt must be finite and positive");
-    if (!std::isfinite(Ex0) || !std::isfinite(Ey0) || !std::isfinite(Ez0)
-        || !std::isfinite(phase))
-        throw std::invalid_argument(
-            "FixOscillatingEfield: amplitudes and phase must be finite");
-    const bool advanced = !ctx.initializing_forces
-                          && (ctx.at(ATV::md::Phase::force)
-                              || ctx.at(ATV::md::Phase::post_force));
+    ATV::md::internal::validate_oscillating_field(*this);
+    const bool advanced = ATV::md::internal::field_after_drift(
+        ctx.stage, ctx.initializing_forces);
     launch_field(
         ctx, field_units_(Ex0), field_units_(Ey0), field_units_(Ez0),
         Cosine{ctx.initializing_forces ? nullptr : ctx.runtime.device_step,
