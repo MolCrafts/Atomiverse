@@ -15,7 +15,8 @@ namespace {
 using namespace ATV;
 namespace qm = atv_test::semiempirical;
 
-void compare_launch(cpu::Frame& frame, int charge, bool forces) {
+void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
+    const bool forces = method && request;
     // Quantize the input once in single mode so both methods see the
     // same geometry. Mixed mode reconstructs positions from two floats.
     for (int i = 0; i < frame.nlocal(); ++i) {
@@ -33,8 +34,8 @@ void compare_launch(cpu::Frame& frame, int charge, bool forces) {
     cpu_eval.run(reference);
 
     cuda::semiempirical::GFN0 device(charge);
-    device.with_forces = forces;
-    cuda::Evaluate gpu_eval(forces, false);
+    device.with_forces = method;
+    cuda::Evaluate gpu_eval(request, false);
     gpu_eval.set_units("metal");
     gpu_eval.set_evaluator_ref(device);
     gpu_eval.build();
@@ -54,7 +55,7 @@ void compare_launch(cpu::Frame& frame, int charge, bool forces) {
         const double q = reference.span(kAtom_charge)[i];
         EXPECT_NEAR(frame.span(kAtom_charge)[i], q,
                     1.e-12 + qtol * std::abs(q));
-        if (forces) {
+        if (request) {
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
                 const double force = reference.span(key)[i];
                 EXPECT_NEAR(frame.span(key)[i], force,
@@ -67,8 +68,9 @@ void compare_launch(cpu::Frame& frame, int charge, bool forces) {
 TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
     auto water = qm::make_stretched_water();
     water.span(kAtom_z)[1] = 0.125;
-    compare_launch(water, 0, true);
-    compare_launch(water, 2, false);
+    compare_launch(water, 0, true, true);
+    compare_launch(water, 2, false, true);
+    compare_launch(water, 2, true, false);
 
     // HNCO and three distinct waters give 38 AOs, crossing a warp boundary
     // and exercising SRB for unlike C/N/O pairs.
@@ -96,7 +98,7 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
     }
     for (int i = 0; i < 13; ++i)
         cluster.span(kAtom_tag)[i] = i + 1;
-    compare_launch(cluster, 0, true);
+    compare_launch(cluster, 0, true, true);
 }
 
 TEST(GFN0, OnRetrieveReportsCoincidentAtoms) {
@@ -107,6 +109,16 @@ TEST(GFN0, OnRetrieveReportsCoincidentAtoms) {
     evaluator.build();
     qm::expect_throw_has<std::runtime_error>([&] { evaluator.run(frame); },
                                              {"invalid geometry"});
+}
+
+TEST(GFN0, BuildRejectsOddElectronCount) {
+    auto frame = qm::make_stretched_water();
+    cuda::Evaluate evaluator;
+    evaluator.set_units("metal");
+    evaluator.set_evaluator(cuda::semiempirical::GFN0{1});
+    evaluator.build();
+    qm::expect_throw_has<std::runtime_error>([&] { evaluator.run(frame); },
+                                             {"occupation"});
 }
 
 TEST(GFN0, BuildRejectsUnsupportedElement) {

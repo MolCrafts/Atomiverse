@@ -17,7 +17,6 @@
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 
 #ifdef __CUDACC__
-#include <chrono>
 
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
@@ -63,7 +62,14 @@ bool compare(const std::filesystem::path& dir) {
     }
     bool passed = true;
     const double x = f.span(kAtom_x)[0];
-    for (bool forces : {false, true}) {
+    enum class Mode { method_off, driver_off, forces_on };
+    for (auto mode : {Mode::method_off, Mode::forces_on
+#ifdef __CUDACC__
+                      ,
+                      Mode::driver_off
+#endif
+         }) {
+        const bool forces = mode == Mode::forces_on;
         cpu::Evaluate eval;
         eval.set_units("metal");
         cpu::semiempirical::GFN0 method(charge);
@@ -117,33 +123,33 @@ bool compare(const std::filesystem::path& dir) {
                       << " max_dF " << maxf << " ok " << ok << '\n';
             return ok;
         };
+        auto run = [n](auto& driver, cpu::Frame& frame) {
+            auto q = frame.span(kAtom_charge);
+            std::fill_n(q.data(), n, 99.0);
+            driver.run(frame);
+        };
 #ifdef __CUDACC__
         cpu::Frame gpu_frame(f);
-        ATV::cuda::Evaluate gpu;
+        const bool request = mode != Mode::driver_off;
+        ATV::cuda::Evaluate gpu(request, false);
         gpu.set_units("metal");
         ATV::cuda::semiempirical::GFN0 gpu_method(charge);
-        gpu_method.with_forces = forces;
+        gpu_method.with_forces = mode != Mode::method_off;
         gpu.on(evaluate::Phase::evaluate).add(std::move(gpu_method));
         gpu.build();
-
-        // A displaced geometry followed by the external pin, first for warmup
-        // and then for timing. Both drivers and their frames are reused.
-        auto timed = [](auto& driver, cpu::Frame& frame) {
-            const auto start = std::chrono::steady_clock::now();
-            driver.run(frame);
-            const auto elapsed = std::chrono::steady_clock::now() - start;
-            return std::chrono::duration<double, std::milli>(elapsed).count();
-        };
         bool same = true;
-        double cpu_ms[2], gpu_ms[2], displaced = 0, gpu_displaced = 0;
+        double displaced = 0, gpu_displaced = 0;
+        std::array<double, 3> residual{};
         for (int step = 0; step < 4; ++step) {
             const int phase = step % 2;
             gpu_frame.span(kAtom_x)[0] = f.span(kAtom_x)[0] =
                 phase == 0 ? x + 0.05 : x;
-            cpu_ms[phase] = timed(eval, f);
-            gpu_ms[phase] = timed(gpu, gpu_frame);
-            auto check = [&](const char* label, int i, double ref,
+            run(eval, f);
+            run(gpu, gpu_frame);
+            auto check = [&](int field, const char* label, int i, double ref,
                              double value) {
+                residual[field] =
+                    std::max(residual[field], std::abs(value - ref));
                 if (std::abs(value - ref) <= 1e-12 + 1e-9 * std::abs(ref))
                     return;
                 same = false;
@@ -151,17 +157,21 @@ bool compare(const std::filesystem::path& dir) {
                           << ' ' << label << '[' << i << "] CPU " << ref
                           << " CUDA " << value << '\n';
             };
-            check("energy", 0, f.meta.get(kEnergy),
+            check(0, "energy", 0, f.meta.get(kEnergy),
                   gpu_frame.meta.get(kEnergy));
             for (int i = 0; i < n; ++i) {
-                check("charge", i, f.span(kAtom_charge)[i],
+                check(1, "charge", i, f.span(kAtom_charge)[i],
                       gpu_frame.span(kAtom_charge)[i]);
                 int axis = 0;
                 for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-                    check("force", i * 3 + axis++, f.span(key)[i],
+                    check(2, "force", i * 3 + axis++, f.span(key)[i],
                           gpu_frame.span(key)[i]);
             }
             if (phase == 0) {
+                double sum = 0;
+                for (int i = 0; i < n; ++i)
+                    sum += f.span(kAtom_charge)[i];
+                same &= std::abs(sum - charge) <= 1e-10;
                 displaced = f.meta.get(kEnergy);
                 gpu_displaced = gpu_frame.meta.get(kEnergy);
             } else {
@@ -171,15 +181,15 @@ bool compare(const std::filesystem::path& dir) {
         }
         passed &= same;
         std::cout << R"({"case":")" << name << R"(","forces":)" << forces
-                  << R"(,"cpu_ms":[)" << cpu_ms[0] << ',' << cpu_ms[1]
-                  << R"(],"cuda_ms":[)" << gpu_ms[0] << ',' << gpu_ms[1]
+                  << R"(,"driver_forces":)" << request << R"(,"max_abs":[)"
+                  << residual[0] << ',' << residual[1] << ',' << residual[2]
                   << R"(],"ok":)" << (same ? "true" : "false") << "}\n";
 #else
         f.span(kAtom_x)[0] = x + 0.05;
-        eval.run(f);
+        run(eval, f);
         const double displaced = f.meta.get(kEnergy);
         f.span(kAtom_x)[0] = x;
-        eval.run(f);
+        run(eval, f);
         passed &= validate(f, displaced);
 #endif
     }

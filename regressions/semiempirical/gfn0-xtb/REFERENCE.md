@@ -59,8 +59,12 @@ against each pin. At the displaced and original coordinates it also checks
 energy, charges and every signed force against CPU with
 \(|x_\text{CUDA}-x_\text{CPU}| \le 10^{-12} + 10^{-9}|x_\text{CPU}|\)
 in eV, e and eV/Å respectively. The absolute term covers numerical zeros.
-The two timings per driver cover the displaced and original geometries
-after a warmup pair, alternating CPU and CUDA.
+The client alternates displaced and original geometries twice. Before each
+call it replaces every input charge with 99 e. It disables forces separately
+on the method and on the CUDA driver, then enables both. The JSON output
+reports maximum absolute differences in energy, charge and force order.
+For timing, use the separate `semiempirical.gfn0-forces.{cpu,cuda}` cases
+with `fresh` or `reuse`. Size counts water molecules (three atoms, eight AOs).
 
 The device uses directed atom pairs. Each row owns the derivative on its
 atom and contributes half the symmetric pair energy. Hamiltonian and D4
