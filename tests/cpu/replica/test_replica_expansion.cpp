@@ -119,3 +119,39 @@ TEST(LinearInterpolation, CollapseSelectsHighestEnergyImage) {
                 1e-14);
     EXPECT_NEAR(out.meta.get(ATV::kEnergy), 2.5, 1e-14);
 }
+
+TEST(LinearInterpolation, CollapseKeepsFirstEndpointOnTie) {
+    auto initial = two_atoms(0.0, 1.0);
+    cpu::LinearInterpolation expansion{two_atoms(0.0, 5.0), 3};
+    auto images = expansion.expand(initial);
+    images[0].frame.meta.get(kEnergy) = 2.0;
+    images[1].frame.meta.get(kEnergy) = 1.0;
+    images[2].frame.meta.get(kEnergy) = 2.0;
+
+    auto out = two_atoms(0.0, -1.0);
+    expansion.collapse(images, out);
+    EXPECT_EQ(out.span(kAtom_x)[1], 1.0);
+    EXPECT_EQ(out.meta.get(kEnergy), 2.0);
+}
+
+TEST(IdentityReplication, CollapseCopiesFirstGeometryAndMetadataOnly) {
+    auto out = two_atoms(0.0, 1.0);
+    out.span(kAtom_fx)[0] = 7;
+    out.span(kAtom_vx)[0] = 9;
+    cpu::IdentityReplication expansion{{300, 350}};
+    auto images = expansion.expand(out);
+    auto& first = images[0].frame;
+    first.span(kAtom_x)[1] = 3;
+    first.span(kAtom_fx)[0] = 4;
+    first.span(kAtom_vx)[0] = 5;
+    first.box = cpu::Box::cubic(10);
+    first.meta.get(kEnergy) = 1;
+    images[1].frame.meta.get(kEnergy) = 2;
+
+    expansion.collapse(images, out);
+    EXPECT_EQ(out.span(kAtom_x)[1], 3);
+    EXPECT_EQ(out.meta.get(kEnergy), 1);
+    EXPECT_EQ(out.span(kAtom_fx)[0], 7);
+    EXPECT_EQ(out.span(kAtom_vx)[0], 9);
+    EXPECT_EQ(out.box.volume(), 8000);
+}

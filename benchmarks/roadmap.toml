@@ -546,3 +546,13 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "optimization.path.replica_storage"
+chapter = "optimization.md"
+label = "Replica storage and expansion"
+scope = "Independent linear and identity images, harmonic force replay, collective stopping and collapse through PathDriver."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "The CPU analytic case in regressions/path/replica-storage has no benchmark row yet."
