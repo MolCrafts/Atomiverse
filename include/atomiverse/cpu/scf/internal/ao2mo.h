@@ -16,7 +16,13 @@ namespace scf {
 
 namespace internal {
 class ExactJK;
-}
+/// @brief Transform chemist ERIs with an independent coefficient block per index.
+xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
+                                   const xt::xtensor<double, 2>& C0,
+                                   const xt::xtensor<double, 2>& C1,
+                                   const xt::xtensor<double, 2>& C2,
+                                   const xt::xtensor<double, 2>& C3);
+} // namespace internal
 
 /// @brief Transform AO two-electron integrals to the MO (ia|jb) ovov block.
 xt::xtensor<double, 4> ao2mo_ovov(const xt::xtensor<double, 4>& ERI,

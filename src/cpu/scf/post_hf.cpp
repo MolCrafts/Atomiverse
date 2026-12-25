@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/scf/internal/mp3_pack.h"
 #include "atomiverse/cpu/scf/internal/mp4_pack.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
+#include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/methods.h"
 
 namespace ATV {
@@ -73,14 +74,15 @@ void drive_converged(Method& mf, Frame& frame, const SCFInitialGuess* guess,
               "(no fallback)");
 }
 
-/// One plan op per CC amplitude phase. Math is `CcsdSpatialCycle`.
+/// One plan operation per CC amplitude phase.
+template <class Cycle>
 class AmpStage : public cpu::Component {
   public:
     enum class Kind { Update, Mix, Energy, Check };
 
-    AmpStage(std::unique_ptr<CcsdSpatialCycle>* cycle, Kind kind,
-             const char* prefix, const char* who)
-        : cycle_(cycle), kind_(kind), prefix_(prefix), who_(who) {}
+    AmpStage(std::unique_ptr<Cycle>* cycle, Kind kind, const char* prefix,
+             const char* who, double tol = 0)
+        : cycle_(cycle), kind_(kind), prefix_(prefix), who_(who), tol_(tol) {}
 
     std::string name() const override {
         const char* tail = "update";
@@ -106,7 +108,7 @@ class AmpStage : public cpu::Component {
         if (!cycle_ || !*cycle_)
             throw std::runtime_error(std::string(who_)
                                      + ": amplitude cycle is not open");
-        CcsdSpatialCycle& cycle = **cycle_;
+        Cycle& cycle = **cycle_;
         if (kind_ == Kind::Update) {
             cycle.update();
             return;
@@ -125,20 +127,33 @@ class AmpStage : public cpu::Component {
         const double ha = cycle.e_scf + cycle.e_corr;
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->residual = cycle.residual();
+        if constexpr (std::is_same_v<Cycle, internal::UccsdCycle>) {
+            ctx.runtime.loop.metrics->energy_change =
+                cycle.energy_change * units::kHartreeInEv;
+            // A small incoming step need not imply a small residual after
+            // Pulay extrapolation. Check both before the criterion votes.
+            if (cycle.residual() < tol_) {
+                const double incoming = cycle.residual();
+                cycle.update();
+                ctx.runtime.loop.metrics->residual =
+                    std::max(incoming, cycle.residual());
+            }
+        }
     }
 
   private:
-    std::unique_ptr<CcsdSpatialCycle>* cycle_ = nullptr;
+    std::unique_ptr<Cycle>* cycle_ = nullptr;
     Kind kind_ = Kind::Update;
     const char* prefix_ = "ccsd";
     const char* who_ = "cpu::scf::CCSD";
+    double tol_;
 };
 
-/// @brief max|Δt| on `ConvergenceMetrics::residual`. Does not assign
-///        convergence; `verdict` only returns a Verdict.
+/// @brief Judge the amplitude norm and, for UHF, the change in energy.
 class AmplitudeConverged : public cpu::Criterion {
   public:
-    AmplitudeConverged(double tol, const char* name) : tol_(tol), name_(name) {}
+    AmplitudeConverged(double tol, const char* name, bool unrestricted = false)
+        : tol_(tol), name_(name), unrestricted_(unrestricted) {}
 
     std::string name() const override { return name_; }
 
@@ -147,7 +162,9 @@ class AmplitudeConverged : public cpu::Criterion {
     void launch(const cpu::LaunchContext&) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& state) override {
-        if (state.metrics.residual < tol_)
+        if (state.metrics.residual < tol_
+            && (!unrestricted_
+                || state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
@@ -155,6 +172,7 @@ class AmplitudeConverged : public cpu::Criterion {
   private:
     double tol_ = 0.0;
     const char* name_ = "ccsd_amplitude";
+    bool unrestricted_;
 };
 
 /// One plan op per CASSCF macro phase. Math is `CasscfCycle`.
@@ -697,6 +715,9 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
 
 template <typename Method>
 struct CCSD<Method>::Loop {
+    using Cycle = std::conditional_t<std::is_same_v<Method, UHF>,
+                                     internal::UccsdCycle, CcsdSpatialCycle>;
+    using AmpStage = ATV::cpu::scf::AmpStage<Cycle>;
     /// Opens one amplitude cycle and drops it on every exit, including a throw.
     struct Hold {
         Loop* loop = nullptr;
@@ -704,8 +725,8 @@ struct CCSD<Method>::Loop {
         Hold(Loop& loop_in, const internal::IntegralView& ints,
              const SlaterDeterminant& det, double e_scf_ha, bool use_diis)
             : loop(&loop_in) {
-            loop->cycle = std::make_unique<CcsdSpatialCycle>(
-                ints, det, e_scf_ha, use_diis);
+            loop->cycle =
+                std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
         }
 
         ~Hold() {
@@ -717,7 +738,7 @@ struct CCSD<Method>::Loop {
         Hold& operator=(const Hold&) = delete;
     };
 
-    std::unique_ptr<CcsdSpatialCycle> cycle;
+    std::unique_ptr<Cycle> cycle;
     AmpStage update;
     AmpStage mix;
     AmpStage energy;
@@ -728,8 +749,9 @@ struct CCSD<Method>::Loop {
         : update(&cycle, AmpStage::Kind::Update, "ccsd", "cpu::scf::CCSD"),
           mix(&cycle, AmpStage::Kind::Mix, "ccsd", "cpu::scf::CCSD"),
           energy(&cycle, AmpStage::Kind::Energy, "ccsd", "cpu::scf::CCSD"),
-          check(&cycle, AmpStage::Kind::Check, "ccsd", "cpu::scf::CCSD"),
-          criterion(tol_in, "ccsd_amplitude") {}
+          check(&cycle, AmpStage::Kind::Check, "ccsd", "cpu::scf::CCSD",
+                tol_in),
+          criterion(tol_in, "ccsd_amplitude", std::is_same_v<Method, UHF>) {}
 };
 
 template <typename Method>
@@ -737,6 +759,11 @@ CCSD<Method>::CCSD(Method& mf, bool diis_in, int frozen_in, double tol_in,
                    int max_iter_in)
     : diis(diis_in), frozen(frozen_in), tol(tol_in), max_iter(max_iter_in),
       mf_(&mf), loop_(std::make_unique<Loop>(tol_in)) {
+    if constexpr (std::is_same_v<Method, UHF>) {
+        if (frozen != 0 || !std::isfinite(tol) || tol <= 0 || max_iter < 1)
+            throw std::invalid_argument("UCCSD requires frozen=0, positive "
+                                        "finite tol and max_iter >= 1");
+    }
     this->on(ATV::cc::Phase::update).add_ref(loop_->update);
     this->on(ATV::cc::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::cc::Phase::energy).add_ref(loop_->energy);
@@ -790,12 +817,15 @@ template <typename Method>
 CCSDResult CCSD<Method>::finish(Frame& frame, int executed, int cap,
                                 Write write, const PriorEnergy& prior) {
     if (!this->converged()) {
-        throw std::invalid_argument(
-            "ccsd_energy_spatial: amplitudes did not converge in "
-            + std::to_string(cap) + " iterations (tol=" + std::to_string(tol)
-            + ").");
+        throw std::invalid_argument("CCSD: amplitudes did not converge in "
+                                    + std::to_string(cap) + " iterations (tol="
+                                    + std::to_string(tol) + ").");
     }
-    const CcsdSpatialCycle& cycle = *loop_->cycle;
+    auto& cycle = *loop_->cycle;
+    if constexpr (std::is_same_v<Method, UHF>) {
+        l2_ = cycle.l2;
+        maximum_ = cycle.maximum;
+    }
     const double e_corr = cycle.e_corr;
     const double e_scf = cycle.e_scf;
     const int reported = cycle.trivial ? 0 : executed;
@@ -848,10 +878,8 @@ CCSDResult CCSD<Method>::run(Frame& frame) {
                                   [&](Frame& native) { return run(native); });
     Method& mf = *mf_;
     refuse_ks(mf.method_, "CCSD::run");
-    if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "CCSD::run: closed-shell RHF reference only — UHF / ROHF / GHF "
-            "CCSD is not implemented (no fallback). Use RHF.");
+    if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
+        throw std::invalid_argument("CCSD::run: requires RHF or UHF");
     const PriorEnergy prior = capture(frame);
     drive_converged(mf, frame, nullptr, "CCSD::run");
     mf.materialize_eri_();
@@ -933,10 +961,8 @@ int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     }
     Method& mf = *mf_;
     refuse_ks(mf.method_, "CCSD::run");
-    if (mf.spin_ != SpinType::Restricted)
-        throw std::invalid_argument(
-            "CCSD::run: closed-shell RHF reference only — UHF / ROHF / GHF "
-            "CCSD is not implemented (no fallback). Use RHF.");
+    if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
+        throw std::invalid_argument("CCSD::run: requires RHF or UHF");
     const PriorEnergy prior = capture(frame);
     drive_converged(mf, frame, nullptr, "CCSD::run");
     mf.materialize_eri_();
@@ -1040,6 +1066,7 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
 
 template <typename Method>
 struct CC2<Method>::Loop {
+    using AmpStage = ATV::cpu::scf::AmpStage<CcsdSpatialCycle>;
     struct Hold {
         Loop* loop = nullptr;
 

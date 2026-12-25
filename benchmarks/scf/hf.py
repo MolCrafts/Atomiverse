@@ -150,7 +150,7 @@ def _correlation_observables(hf, total, correlation, **components):
     if (not all(math.isfinite(value) for value in values.values())
             or abs(values["energy_hartree"] - values["hf_energy_hartree"]
                    - values["correlation_energy_hartree"]) > 1e-10
-            or abs(values["correlation_energy_hartree"]
+            or components and abs(values["correlation_energy_hartree"]
                    - sum(values[name] for name in components)) > 1e-10):
         raise ScientificFailure("Post-HF energy components are nonfinite or inconsistent")
     return values
@@ -217,7 +217,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if post_hf_cls is not None:
                 correlation = post_hf_cls(solver, frozen=row.model["frozen"])
                 result = correlation.run(frame)
-                if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
+                frozen = correlation.frozen if correlation_method == "UCCSD" else result.frozen
+                if frozen != row.model["frozen"] or getattr(result, "ri", False):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
@@ -239,7 +240,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
-            if correlation_method == "MP2":
+            if correlation_method == "UCCSD":
+                if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
+                    raise NotConverged("Native UCCSD failed the returned-amplitude check")
+                observables = _correlation_observables(hf_energy, result.e_tot, result.e_corr)
+                observables.update(residual_l2=correlation.residual_l2, residual_max=correlation.residual_max)
+            elif correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
                     opposite_spin_energy_hartree=result.e_corr_os, same_spin_energy_hartree=result.e_corr_ss)
@@ -267,7 +273,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation is not None:
-                observed.update(correlation=type(correlation).__name__, frozen=result.frozen,
+                observed.update(correlation=type(correlation).__name__, frozen=frozen,
                                 ri=bool(getattr(result, "ri", False)))
             if participant.backend == "cpu":
                 observed.update({key: getattr(solver, key) for key in ["max_memory_mb", "init_guess", "damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]})
@@ -303,6 +309,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     if cls is None:
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
+    uccsd = importlib.import_module("pyscf.cc.uccsd") if correlation_method == "UCCSD" else None
     mp2 = importlib.import_module("pyscf.mp.mp2") if correlation_method == "MP2" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     if mp3 is not None and (gpu or row.model["frozen"] != 0):
@@ -319,8 +326,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    if mp2 is not None or mp3 is not None:
-        path = Path((mp2 if mp2 is not None else mp3).__file__).resolve()
+    if mp2 or mp3 or uccsd:
+        path = Path((mp2 or mp3 or uccsd).__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
     # Include the integral/JK shared objects, not just the Python module path.
     for file in _shared_libraries(Path(pyscf.__file__).resolve().parent / "lib"):
@@ -381,7 +388,21 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
-            if mp2 is not None:
+            if uccsd is not None:
+                correlation = uccsd.UCCSD(mf, frozen=row.model["frozen"])
+                correlation.conv_tol = 1e-12
+                correlation.conv_tol_normt = 1e-10
+                correlation.max_cycle = 100
+                eris = correlation.ao2mo()
+                corr, t1, t2 = correlation.kernel(eris=eris)
+                delta = correlation.amplitudes_to_vector(*correlation.update_amps(t1, t2, eris))
+                delta -= correlation.amplitudes_to_vector(t1, t2)
+                norm = float(np.linalg.norm(delta))
+                if not correlation.converged or not norm < 1e-10:
+                    raise NotConverged("PySCF UCCSD failed the returned-amplitude check")
+                observables = _correlation_observables(energy, correlation.e_tot, corr)
+                observables.update(residual_l2=norm, residual_max=float(np.max(np.abs(delta))))
+            elif mp2 is not None:
                 correlation = mp2.MP2(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
@@ -424,7 +445,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
             if correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
-                                frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
+                                frozen=correlation.frozen, ri=False, with_t2=uccsd is not None, checkpoint=False)
             elif mp3 is not None:
                 settings.update(correlation=mp3.__name__ + ".rmp3_corrections",
                                 frozen=0, ri=False, checkpoint=False)

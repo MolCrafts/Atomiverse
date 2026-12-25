@@ -439,3 +439,37 @@ class TestScfFailsLoud:
             method.basis = "STO-3G"
         with pytest.raises(AttributeError):
             method.n_alpha = 6
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestUCCSD:
+    def test_run_publishes_triplet_total_and_keeps_reference(self):
+        from atomiverse.scf import UCCSD
+
+        mf = UHF("STO-3G", 9, 7, tol=1e-12)
+        mf.init_guess = "minao"
+        mf.conv_tol_grad = 1e-8
+        method = UCCSD(mf)
+        frame = _o2_frame()
+        first = method.run(frame)
+        assert mf.energy() == pytest.approx(-147.6339467854502, abs=1e-8)
+        assert first.e_corr == pytest.approx(-0.10798953758869409, abs=1e-6)
+        assert first.e_tot == pytest.approx(-147.7419363230389, abs=1e-6)
+        assert first.converged and 1 < first.iterations <= 100
+        assert 0 <= method.residual_max <= method.residual_l2 < 1e-10
+        del mf
+        second = method.run(frame)
+        assert second.e_tot == pytest.approx(first.e_tot, abs=1e-10)
+        assert frame.meta["energy"] == pytest.approx(second.e_tot * _HARTREE_IN_EV, abs=1e-9)
+
+    @pytest.mark.parametrize("scf_cap, cc_cap", [(1, 100), (100, 1)])
+    def test_run_does_not_publish_failed_energy(self, scf_cap, cc_cap):
+        from atomiverse.scf import UCCSD
+
+        mf = UHF("STO-3G", 9, 7, tol=1e-12, max_iter=scf_cap)
+        mf.init_guess = "minao"
+        frame = _o2_frame()
+        frame.meta["energy"] = 42.0
+        with pytest.raises(ValueError, match="did not converge"):
+            UCCSD(mf, max_iter=cc_cap).run(frame)
+        assert frame.meta["energy"] == 42.0
