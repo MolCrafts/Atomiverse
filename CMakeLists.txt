@@ -492,6 +492,20 @@ if(ATV_BUILD_VIB)
     )
 endif()
 
+if(ATV_BUILD_FEM)
+    list(APPEND ATOMIVERSE_SRCS
+        src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/weak_form.cpp
+        src/cpu/finite_element/sparse_matrix.cpp
+        src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/static_problem.cpp
+    )
+    if(ATV_BUILD_MOLPY)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cpu/finite_element/molpy_exchange.cpp)
+    endif()
+endif()
+
 if(ATV_BUILD_MINIMIZER)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/lbfgs.cpp
@@ -1212,20 +1226,21 @@ endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
 
-if(ATV_BUILD_HF)
-    # FindBLAS supplies the library but no CBLAS header usage requirement.
-    # Gaussian CDIIS and density products use the vendor C API.
-    set(_atv_cblas_hints)
-    foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
-        if(IS_ABSOLUTE "${_atv_blas_library}")
-            get_filename_component(_atv_blas_directory "${_atv_blas_library}" DIRECTORY)
-            list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
-        endif()
-    endforeach()
-    find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
-        HINTS ${_atv_cblas_hints} "$ENV{OPENBLAS_ROOT}/include"
-        PATH_SUFFIXES openblas REQUIRED)
-endif()
+# FindBLAS supplies the library but no CBLAS header usage requirement.
+# Gaussian CDIIS and density products use the vendor C API.
+set(_atv_cblas_hints)
+foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
+    if(_atv_blas_library MATCHES "\\.framework$")
+        list(APPEND _atv_cblas_hints
+            "${_atv_blas_library}/Frameworks/vecLib.framework/Headers")
+    elseif(IS_ABSOLUTE "${_atv_blas_library}")
+        get_filename_component(_atv_blas_directory "${_atv_blas_library}" DIRECTORY)
+        list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
+    endif()
+endforeach()
+find_path(ATV_CBLAS_INCLUDE_DIR NAMES cblas.h
+    HINTS ${_atv_cblas_hints} "$ENV{OPENBLAS_ROOT}/include"
+    PATH_SUFFIXES openblas REQUIRED)
 
 # ── The Python extension must not use an OpenMP-flavour BLAS ────────
 #
@@ -1279,10 +1294,7 @@ include(GNUInstallDirs)
 target_include_directories(atomiverse PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-if(ATV_BUILD_HF)
-    target_include_directories(atomiverse PUBLIC
-        $<BUILD_INTERFACE:${ATV_CBLAS_INCLUDE_DIR}>)
-endif()
+target_include_directories(atomiverse PRIVATE ${ATV_CBLAS_INCLUDE_DIR})
 target_compile_features(atomiverse PUBLIC cxx_std_20)
 target_link_libraries(atomiverse PUBLIC xtensor xtensor-blas xsimd spdlog::spdlog
     LAPACK::LAPACK BLAS::BLAS)
@@ -1497,6 +1509,9 @@ if(ATV_BUILD_PYTHON)
     if(ATV_BUILD_VIB)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp)
     endif()
+    if(ATV_BUILD_FEM)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
+    endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
     endif()
@@ -1590,7 +1605,7 @@ if(ATV_BUILD_PYTHON)
     set(_atv_build_info "")
     foreach(_atv_key IN ITEMS
             ATV_BUILD_MD ATV_BUILD_MINIMIZER ATV_BUILD_MC
-            ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_PATH ATV_BUILD_HF
+            ATV_BUILD_EVALUATE ATV_BUILD_VIB ATV_BUILD_FEM ATV_BUILD_PATH ATV_BUILD_HF
             ATV_BUILD_PW ATV_BUILD_GPW ATV_BUILD_SEMIEMPIRICAL
             ATV_BUILD_CUDA ATV_BUILD_HIP ATV_BUILD_KSPACE ATV_BUILD_CLASS2 ATV_BUILD_POTENTIALS
             ATV_BUILD_NEIGHBOR ATV_USE_MPI ATV_REAL_STORAGE ATV_REAL_WORK

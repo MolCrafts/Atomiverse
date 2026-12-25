@@ -35,6 +35,8 @@ namespace (pinned per row in test_namespaces.py):
   beside the MD surface.
 * Vibrational analysis (spec py-vib): ``Hessian`` and ``HessianResult``
   are public top-level names beside the Monte Carlo surface.
+* Static finite elements: ``StaticProblem`` and its elements, weak forms and
+  linear solvers are public top-level names.
 * Geometry optimization (spec py-minimize-full): beside ``LBFGS`` /
   ``ForceConverged`` the surface carries the two other optimizers (``CG``,
   ``FIRE``), the four variable-cell relaxers (``IsotropicCellRelax``,
@@ -201,6 +203,13 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "CudaUHF",
         "Hessian",
         "HessianResult",
+        "StaticProblem",
+        "LinearTetrahedron",
+        "QuadraticTetrahedron",
+        "Elasticity",
+        "Conduction",
+        "ConjugateGradient",
+        "BandCholesky",
         # Force-field catalogue growth (spec py-pair-styles): six pair
         # styles and three bonded styles, all unconditional — they are
         # plain `cpu/potentials/` components with no build flag of their
@@ -366,7 +375,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 121
+        assert len(_CANONICAL_ALL) == 128
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:

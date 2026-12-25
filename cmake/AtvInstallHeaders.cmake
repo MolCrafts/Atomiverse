@@ -26,6 +26,9 @@ function(atv_install_headers target)
     if(NOT ATV_BUILD_VIB)
         list(APPEND excluded "^cpu/vibration/")
     endif()
+    if(NOT ATV_BUILD_FEM)
+        list(APPEND excluded "^cpu/finite_element/")
+    endif()
     if(NOT ATV_BUILD_PATH)
         list(APPEND excluded "^(cpu|cuda)/(path|replica|bias)/")
     endif()
@@ -85,7 +88,7 @@ function(atv_install_headers target)
             "^cpu/minimize/(trajectory_writer|final_geometry)\\.h$")
     endif()
     if(NOT ATV_BUILD_MOLPY)
-        list(APPEND excluded "^(cpu|cuda)/frame/molpy_exchange\\.(h|cuh)$"
+        list(APPEND excluded "^(cpu|cuda)/(frame|finite_element)/molpy_exchange\\.(h|cuh)$"
             "^cpu/task/" "^cpu/multiscale/internal/classical_nonbonded\\.h$"
             "^cpu/potentials/(eam|eam_potential|sw)\\.h$" "^molpy\\.hpp$")
     endif()
