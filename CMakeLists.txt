@@ -844,6 +844,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
             src/cuda/scf/uhf_scf_cycle.cu

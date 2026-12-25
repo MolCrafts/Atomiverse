@@ -27,6 +27,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/delta_scf.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 
@@ -163,6 +164,10 @@ class UhfConverged : public cuda::Criterion {
 
 struct UhfLoopState {
     UhfEngineSlot slot;
+    cpu::scf::MomStyle promotion = cpu::scf::MomStyle::Off;
+    int from = 0, to = 0;
+    cpu::scf::DeltaScfResult result;
+    std::unique_ptr<cpu::scf::SlaterDeterminant> determinant;
     internal::NuclearIdentity identity;
     UhfStage fock;
     UhfStage mix;
@@ -373,6 +378,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_device_sp_ = false;
     last_force_device_ = false;
     energy_available_ = false;
+    loop_->determinant.reset();
     this->status_.reset();
     assemble_(ctx, frame, host_current);
     loop_->slot.cycle->begin(ctx.stream);
@@ -382,6 +388,28 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->metrics_ = ConvergenceMetrics{};
 
     const int cap = budget > 0 ? budget : max_iter;
+    if (loop_->promotion != cpu::scf::MomStyle::Off) {
+        auto& cycle = *loop_->slot.cycle;
+        const auto& ws = cycle.workspace();
+        if (loop_->to >= ws.n)
+            throw std::invalid_argument(
+                "CUDA delta-SCF: virtual index outside basis");
+        internal::DeltaScf delta(ws.n, n_alpha, n_beta, loop_->promotion,
+                                 static_cast<cudaStream_t>(ctx.stream));
+        cycle.delta = &delta;
+        for (int i = 0; i < cap; ++i)
+            step_stages_(ctx, frame, i);
+        cycle.promote(ctx.stream, loop_->from, loop_->to);
+        for (int i = 0; i < cap; ++i)
+            step_stages_(ctx, frame, i);
+        loop_->result = delta.retrieve(ws, loop_->determinant);
+        cycle.delta = nullptr;
+        energy_ha_ = loop_->result.e_excited;
+        iterations_ = loop_->result.iterations;
+        this->status_.converged = loop_->result.converged;
+        energy_available_ = last_device_sp_ = guard.complete = true;
+        return iterations_;
+    }
     int iters = 0;
     for (int i = 0; i < cap; ++i) {
         this->mutable_outer_status().reset();
@@ -420,6 +448,34 @@ void UHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->destroy_borrowed_(ctx, frame);
 }
 
+const cpu::scf::SlaterDeterminant& UHF::determinant() const {
+    if (!energy_available_ || !loop_->determinant)
+        throw std::logic_error("CUDA UHF: no successful delta-SCF determinant");
+    return *loop_->determinant;
+}
+
+cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
+                                        cpu::scf::MomStyle style) {
+    using cpu::scf::MomStyle;
+    energy_available_ = last_device_sp_ = last_force_device_ = false;
+    iterations_ = 0;
+    this->status_.reset();
+    loop_->determinant.reset();
+    if ((style != MomStyle::IMOM && style != MomStyle::MOM) || from < 0
+        || from >= n_alpha || to < n_alpha)
+        throw std::invalid_argument("CUDA delta-SCF requires MOM or IMOM and "
+                                    "an occupied to virtual alpha promotion");
+    struct Reset {
+        MomStyle& style;
+        ~Reset() { style = MomStyle::Off; }
+    } reset{loop_->promotion};
+    loop_->promotion = style;
+    loop_->from = from;
+    loop_->to = to;
+    run(frame);
+    return loop_->result;
+}
+
 void UHF::run(cpu::Frame& frame) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
         ATV::units::evaluate_in(frame, "electronic",
@@ -432,7 +488,11 @@ void UHF::run(cpu::Frame& frame) {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
                     max_iter, /*host_current=*/true);
-        this->teardown_pass(frame, compute_force);
+        const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
+        this->teardown_pass(frame, compute_force && !promoted);
+        if (promoted)
+            frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+                energy_ha_ * units::kHartreeInEv;
     } catch (...) {
         energy_available_ = false;
         // Failed device candidates must never overwrite the host Frame.

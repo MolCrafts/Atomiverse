@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/internal/convergence_check.cuh"
+#include "atomiverse/cuda/scf/internal/delta_scf.cuh"
 #include "atomiverse/cuda/scf/internal/diis_mixer.cuh"
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_density.cuh"
@@ -177,6 +178,14 @@ void UhfScfCycle::begin(void* stream) {
     guess_->seed(workspace_, beta_.P, cu);
 }
 
+void UhfScfCycle::promote(void* stream, int from, int to) {
+    diis_alpha_->reset();
+    diis_beta_->reset();
+    convergence_->reset(stream);
+    delta->promote(static_cast<cublasHandle_t>(density_->handle()), workspace_,
+                   beta_, from, to);
+}
+
 void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
     fock_->step(ctx, workspace_, beta_);
@@ -184,12 +193,16 @@ void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
 
 void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    if (polishing_)
+    if (delta)
+        delta->mix(*diis_alpha_, ctx, workspace_);
+    else if (polishing_)
         diis_alpha_->canonicalize(ctx, workspace_);
     else
         diis_alpha_->step(ctx, workspace_);
     BetaGuard guard(workspace_, beta_);
-    if (polishing_)
+    if (delta)
+        delta->mix(*diis_beta_, ctx, workspace_);
+    else if (polishing_)
         diis_beta_->canonicalize(ctx, workspace_);
     else
         diis_beta_->step(ctx, workspace_);
@@ -197,20 +210,28 @@ void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
 
 void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    eigen_->step(ctx, workspace_);
+    auto solve = [&] {
+        if (delta)
+            delta->diagonalize(*eigen_, ctx, workspace_);
+        else
+            eigen_->step(ctx, workspace_);
+    };
+    solve();
     BetaGuard guard(workspace_, beta_);
-    eigen_->step(ctx, workspace_);
+    solve();
 }
 
 void UhfScfCycle::step_density(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
-    density_->step(ctx, workspace_, beta_);
+    density_->step(ctx, workspace_, beta_, delta);
 }
 
 void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
     convergence_->step_hf(ctx, workspace_, diis_alpha_->error(),
                           diis_beta_->error(), beta_.P, beta_.P_old);
+    if (delta)
+        delta->check(ctx, workspace_, beta_);
 }
 
 bool UhfScfCycle::poll_converged(void* stream, int step) {

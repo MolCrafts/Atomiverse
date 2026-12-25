@@ -378,3 +378,23 @@ for the gap, and ≤ 1e-6 for ⟨S²⟩. For each spin require
 degenerate transverse π pair admits a common change of axes around z.
 Align the first nitrogen's α px/py density eigenvectors and apply that
 same transformation to both atoms and both spins.
+
+For the paired check compile the same client as CUDA C++20 with HF enabled.
+It times alternating public CPU and CUDA calls on the same geometry, requires
+relative agreement within 1e-9 on both totals and the gap, and emits CUDA
+results for the same PySCF comparison above. Both calls include setup and
+retrieval. The first device call can include JIT compilation.
+
+The device calculation shares one integral workspace between two bounded
+UHF schedules. For equal spin counts the identical MINAO spin seeds and
+identical Fock updates preserve the closed-shell ground state. Each
+schedule records the first accepted iteration followed by an accepted
+unshifted physical Fock iteration. Subsequent iterations cannot overwrite
+the saved coefficients, orbital energies, occupations or total. The
+promoted ground-state columns seed both the excited density and B = S R.
+A reduction per orbital scores Bᵀ C, then stable descending radix sorting
+keeps lower MO indices first on ties. Gathering both AO and orthonormal
+columns gives the density and the next level-shift projector without
+permuting the published spectrum. MOM updates B from the gathered columns
+and IMOM keeps the original B. Per spin the projections and density cost
+O(n²k), with O(nk) reduction and gather work and O(n) fixed-width sorting.
