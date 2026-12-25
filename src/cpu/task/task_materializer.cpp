@@ -408,7 +408,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, PairCoulCutParams>)
                     bind(internal::make_pair_coul_cut(p));
                 else if constexpr (std::is_same_v<P, CoulLongParams>)
-                    bind(cpu::CoulLong{p.alpha, p.cutoff});
+                    bind(internal::make_coul_long(p));
                 else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
                     bind(internal::make_pair_lj_cut_coul_long(p));
                 else if constexpr (std::is_same_v<P, KSpacePmeParams>) {
@@ -523,7 +523,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, PairCoulCutParams>)
                 driver.set_evaluator(internal::make_pair_coul_cut(p));
             else if constexpr (std::is_same_v<P, CoulLongParams>)
-                driver.set_evaluator(cpu::CoulLong{p.alpha, p.cutoff});
+                driver.set_evaluator(internal::make_coul_long(p));
             else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
                 driver.set_evaluator(internal::make_pair_lj_cut_coul_long(p));
             else if constexpr (std::is_same_v<P, KSpacePmeParams>) {

@@ -1,7 +1,7 @@
 /// @file cpu/task/internal/potential_builders.h
 /// @brief Typed real-space params -> the components they mirror.
 ///
-/// `PairLJCut`, `PairCoulCut` and `PairLJCutCoulLong` have builders too
+/// `PairLJCut`, `PairCoulCut`, `CoulLong` and `PairLJCutCoulLong` have builders too
 /// (below): several setters construct them and must agree on the table form,
 /// the special-bond weights, the energy shift, the tail and the Coulomb
 /// constant. Of the widened catalogue only ONE style needs a builder: every
@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/potentials/coul_long.h"
 #include "atomiverse/cpu/potentials/pair_born.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -127,16 +128,24 @@ inline cpu::PairLJCut make_pair_lj_cut(const PairLJCutParams& p) {
         .set_tail_correction(p.tail);
 }
 
-/// @brief Build `cpu::PairCoulCut` from its mirror (cutoff, special-bond
-///        weights, Coulomb constant) — same single-factory reason as above.
+/// @brief Restore a truncated Coulomb pair on either backend.
 /// @param p Typed mirror.
 /// @return The configured component.
-inline cpu::PairCoulCut make_pair_coul_cut(const PairCoulCutParams& p) {
-    auto pair =
-        cpu::PairCoulCut{p.cutoff}.set_special_bonds(p.s12, p.s13, p.s14);
+template <class Pair = cpu::PairCoulCut>
+Pair make_pair_coul_cut(const PairCoulCutParams& p) {
+    Pair pair{p.cutoff};
+    pair.set_special_bonds(p.s12, p.s13, p.s14);
     if (p.coulomb > 0.0)
         pair.set_coulomb_constant(p.coulomb);
     return pair;
+}
+
+/// @brief Restore the screened pair and its bare Coulomb corrections.
+/// @param p Ewald split, cutoff and dimensionless shell weights.
+/// @return Real-space evaluator for the matching reciprocal solver.
+template <class Pair = cpu::CoulLong>
+Pair make_coul_long(const CoulLongParams& p) {
+    return Pair{p.alpha, p.cutoff}.set_special_bonds(p.s12, p.s13, p.s14);
 }
 
 /// @brief The `cpu::PairLJCutCoulLong` a `PairLJCutCoulLongParams` mirror

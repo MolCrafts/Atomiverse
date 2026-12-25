@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
 #include <algorithm>
@@ -19,6 +20,7 @@ namespace cpu {
 namespace minimizer {
 
 void FIRE::build(const cpu::BuildContext& ctx) {
+    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
     const int dim = ctx.frame.nlocal() * 3;
     v_.assign(dim, 0.0);
     x_prev_.assign(dim, 0.0);
@@ -37,6 +39,7 @@ void FIRE::build(const cpu::BuildContext& ctx) {
 void FIRE::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
+    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const int dim = n * 3;
 
     StorageReal* __restrict sp_x = f.span(kAtom_x);
@@ -79,16 +82,17 @@ void FIRE::launch(const cpu::LaunchContext& ctx) {
     // ── Convergence check ──────────────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         double sum_f2 = 0, max_f2 = 0;
-        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2);
+        force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
         const bool disp_valid = step_ > 0 && x_prev_valid_;
         double local_max_disp = 0, sum_d2 = 0;
         if (disp_valid)
             displacement_norms_local(sp_x, sp_y, sp_z, x_prev_.data(), n,
-                                     sum_d2, local_max_disp);
+                                     sum_d2, local_max_disp, fixed);
 
-        double sums[3] = {sum_f2, sum_d2, static_cast<double>(n)};
+        double sums[3] = {sum_f2, sum_d2,
+                          static_cast<double>(mobile_.value_or(n))};
         global_sum(ctx, sums, 3);
         double maxs[2] = {local_max_force, local_max_disp};
         global_max(ctx, maxs, 2);
@@ -142,6 +146,8 @@ void FIRE::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements)        \
     schedule(static)
     for (int i = 0; i < n; ++i) {
+        if (fixed && fixed[i])
+            continue;
         x_prev_[i * 3 + 0] = sp_x[i];
         x_prev_[i * 3 + 1] = sp_y[i];
         x_prev_[i * 3 + 2] = sp_z[i];
@@ -154,6 +160,8 @@ void FIRE::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : p_local, v2, f2) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i) {
+        if (fixed && fixed[i])
+            continue;
         p_local += sp_fx[i] * v[i * 3 + 0] + sp_fy[i] * v[i * 3 + 1]
                    + sp_fz[i] * v[i * 3 + 2];
         v2 += v[i * 3 + 0] * v[i * 3 + 0] + v[i * 3 + 1] * v[i * 3 + 1]
@@ -178,6 +186,8 @@ void FIRE::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements)        \
     schedule(static)
             for (int i = 0; i < n; ++i) {
+                if (fixed && fixed[i])
+                    continue;
                 v_[i * 3 + 0] =
                     (1.0 - alpha_) * v_[i * 3 + 0] + scale * sp_fx[i];
                 v_[i * 3 + 1] =
@@ -209,6 +219,8 @@ void FIRE::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for simd if (parallel : n >= kParallelMinElements)        \
     schedule(static)
     for (int i = 0; i < n; ++i) {
+        if (fixed && fixed[i])
+            continue;
         v_[i * 3 + 0] += dt_ * sp_fx[i];
         v_[i * 3 + 1] += dt_ * sp_fy[i];
         v_[i * 3 + 2] += dt_ * sp_fz[i];
