@@ -29,31 +29,38 @@ struct Fit {
     Values q, v, residual;
 };
 
+enum class Policy { Strict, MolecularPotential, MolecularResidualOrParity };
+
 bool compare(const char* label, const Values& values, const Values& reference,
-             bool molecular_potential = false) {
+             Policy policy = Policy::Strict) {
     if (values.size() != reference.size() || values.empty())
         return false;
+    // The absolute floor is 1e-9 times the crossover in Hartree/e.
+    double crossover = 0.;
+    if (policy == Policy::MolecularPotential)
+        crossover = 1.;
+    else if (policy == Policy::MolecularResidualOrParity)
+        crossover = 1e-3;
     double worst = 0, zero = 0;
     size_t index = 0;
     for (size_t i = 0; i < values.size(); ++i) {
         if (!std::isfinite(values[i]) || !std::isfinite(reference[i]))
             return false;
         const double delta = std::abs(values[i] - reference[i]);
-        if (molecular_potential) {
-            const double scaled = delta / std::max(1., std::abs(reference[i]));
-            if (scaled > worst) {
-                index = i;
-                worst = scaled;
-            }
-        } else if (reference[i] == 0)
+        if (policy == Policy::Strict && reference[i] == 0) {
             zero = std::max(zero, delta);
-        else if (delta / std::abs(reference[i]) > worst) {
-            worst = delta / std::abs(reference[i]);
+            continue;
+        }
+        const double scaled =
+            delta / std::max(crossover, std::abs(reference[i]));
+        if (scaled > worst) {
+            worst = scaled;
             index = i;
         }
     }
     std::printf(" %s_%s=%.9g@%zu zero_abs=%.9g", label,
-                molecular_potential ? "scaled" : "rel", worst, index, zero);
+                policy == Policy::Strict ? "rel" : "scaled", worst, index,
+                zero);
     return worst <= 1e-9 && zero <= 1e-12;
 }
 
@@ -144,17 +151,23 @@ bool replay(const Model& model, const char* name, std::size_t count,
         for (size_t a = 0; a < 3; ++a)
             valid &= std::abs(x[a] - expected[a]) <= 1e-3;
         valid &= compare("q", x, pin.q);
-        valid &= compare("V", fit.v, pin.v, molecular);
+        const auto potential_policy =
+            molecular ? Policy::MolecularPotential : Policy::Strict;
+        const auto residual_policy =
+            molecular ? Policy::MolecularResidualOrParity : Policy::Strict;
+        valid &= compare("V", fit.v, pin.v, potential_policy);
         if (!molecular)
             wrong[count / 2] += 1e-6;
         valid &= !compare(molecular ? "reversed_sign" : "single_probe", wrong,
-                          pin.v, molecular);
-        valid &= compare("r", fit.residual, pin.residual);
-        valid &= compare("pinned_r", independent, pin.residual);
+                          pin.v, potential_policy);
+        valid &= compare("r", fit.residual, pin.residual, residual_policy);
+        valid &=
+            compare("pinned_r", independent, pin.residual, residual_policy);
         if (host) {
             valid &= compare("cpu_q", x, host->q);
-            valid &= compare("cpu_V", fit.v, host->v);
-            valid &= compare("cpu_r", fit.residual, host->residual);
+            valid &= compare("cpu_V", fit.v, host->v, residual_policy);
+            valid &=
+                compare("cpu_r", fit.residual, host->residual, residual_policy);
         }
         std::puts("");
         return fit;
@@ -191,6 +204,16 @@ bool replay(const Model& model, const char* name, std::size_t count,
 } // namespace
 
 int main() {
+    constexpr auto policy = Policy::MolecularResidualOrParity;
+    if (!compare("below_floor", {1e-6 + 9e-13}, {1e-6}, policy)
+        || compare("above_floor", {1e-6 + 1.1e-12}, {1e-6}, policy)
+        || !compare("relative_pass", {-2e-3 + 1.9e-12}, {-2e-3}, policy)
+        || compare("relative_fail", {-2e-3 + 2.1e-12}, {-2e-3}, policy)
+        || compare("supplied", {1e-6 + 9e-13}, {1e-6})
+        || !compare("zero", {1e-12}, {0.})
+        || compare("above_zero", {1.1e-12}, {0.}))
+        return 1;
+    std::puts("");
     cpu::Frame frame(3);
     for (int i = 0; i < 3; ++i) {
         frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;

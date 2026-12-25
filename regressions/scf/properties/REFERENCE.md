@@ -253,13 +253,22 @@ potentials omit both AO terms.
 ### Pointwise acceptance
 
 Run `fit_potential` against both records and molecular `fit` only against
-the tight record on each backend. Only for molecular V against tight
-PySCF, require |ΔV| ≤ max(1e-9 |Vref|, 1e-9 Hartree/e) at every probe.
-For supplied V, all charges, both residuals and every CUDA versus CPU
-comparison (including molecular V), require 1e-9 relative for nonzero
-references and 1e-12 absolute for exact zeros. The replay
-also checks Dq − V using pinned V independently of the captured V. It
-prints RMS, maximum magnitude, charge defect and the infinity norm of
+the tight record on each backend. Compare every probe and charge at
+1e-9 relative to the reference. Use the larger of this bound and the
+listed absolute floor where one applies.
+
+| Quantity | Reference | Absolute floor (Hartree/e) |
+| --- | --- | --- |
+| Molecular V | Tight PySCF | 1e-9 |
+| Molecular Dq − V with captured or pinned V | Tight PySCF residual | 1e-12 |
+| Molecular CUDA V and Dq − V with captured V | CPU | 1e-12 |
+| Supplied V and both supplied residuals | Corresponding PySCF record or CPU | None |
+| All fitted charges (e) | Corresponding PySCF record or CPU | None |
+
+Without a floor, exact zeros retain the absolute 1e-12 check in the
+quantity's units. The molecular residual floor accounts for cancellation
+near zero when the converged densities differ in their final digits.
+The replay prints RMS, maximum magnitude, charge defect and the infinity norm of
 Dᵀr + λ1 for r = Dq − V and λ = −mean(Dᵀr) (limit 1e-10 in atomic units).
 Reversing the electronic sign and perturbing one supplied sample by
 1e-6 Hartree/e must each fail the pointwise comparison.
