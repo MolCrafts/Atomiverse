@@ -48,14 +48,14 @@ struct ScreenedException {
     force_t lj_scale, coul_scale;
 };
 
-template <bool Energy, bool Virial, class Repulsion>
+template <bool Energy, bool Virial, class Repulsion, class Coeff>
 __global__ void
 screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
                     const pos_t* y, const pos_t* z, const force_t* q,
-                    const tile::TypedPairCoeff* table, Box box_arg,
-                    force_t alpha, force_t qqrd2e, force_t coul_cut2,
-                    fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault,
-                    acc_t* partial, int partial_stride, int partial_offset) {
+                    const Coeff* table, Box box_arg, force_t alpha,
+                    force_t qqrd2e, force_t coul_cut2, fixed_t* fx, fixed_t* fy,
+                    fixed_t* fz, ForceFault* fault, acc_t* partial,
+                    int partial_stride, int partial_offset) {
     const BoxGeometry<force_t> box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t e = 0, v[6] = {};
@@ -248,10 +248,10 @@ class ScreenedExceptions {
     int blocks() const { return blocks_; }
 
     /// @brief Enqueue the pass into the engine's extra partial slots.
-    template <bool Energy, bool Virial, class Repulsion, class Engine>
+    template <bool Energy, bool Virial, class Repulsion, class Engine,
+              class Coeff>
     void launch(const LaunchContext& ctx, const Engine& engine,
-                const tile::TypedPairCoeff* table, double alpha,
-                force_t coul_cut2) const {
+                const Coeff* table, double alpha, force_t coul_cut2) const {
         if (!count_)
             return;
         auto& f = ctx.frame;

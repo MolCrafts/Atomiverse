@@ -330,7 +330,7 @@ void PairLJPME::build(const BuildContext& ctx) {
         internal::upload_rows(s.coeff, coeff);
         const double lj[] = {1, special_[0], special_[1], special_[2]},
                      unit[] = {1, 1, 1, 1};
-        s.exceptions.build(ctx.frame, types, nt, lj, unit, who);
+        s.exceptions.build(ctx.frame, types, nt, lj, unit, who, false);
         s.tiles.build(ctx, {s.coeff, nt, ctx.frame.atoms.type, alpha_},
                       s.exceptions.blocks());
         s.exceptions.publish(ctx);

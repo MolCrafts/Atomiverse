@@ -56,8 +56,9 @@ ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu"
     double residual = 0;
     for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
         double momentum = 0;
-        for (double v : frame.span(key))
-            momentum += v;
+        const auto v = frame.span(key);
+        for (int i = 0; i < n; ++i)
+            momentum += v[i];
         residual += momentum * momentum;
     }
     s.check_invariant(
