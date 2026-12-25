@@ -18,6 +18,9 @@ namespace internal {
 struct SelectedTag {
     std::int64_t tag;
     int index;
+    __host__ __device__ bool operator<(const SelectedTag& other) const {
+        return tag < other.tag;
+    }
 };
 } // namespace internal
 namespace {
@@ -56,11 +59,8 @@ __global__ void lookup_rows(const std::int64_t* tags, int owned,
     if (!rows[n] || row >= owned)
         return;
     const auto tag = tags[row];
-    const auto it = thrust::lower_bound(
-        thrust::seq, sorted, sorted + n, tag,
-        [] __device__(const internal::SelectedTag& entry, std::int64_t key) {
-            return entry.tag < key;
-        });
+    const auto it = thrust::lower_bound(thrust::seq, sorted, sorted + n,
+                                        internal::SelectedTag{tag, 0});
     if (it != sorted + n && it->tag == tag
         && atomicCAS(rows + it->index, -1, row) != -1)
         atomicExch(rows + n + 1, 1);
@@ -336,8 +336,7 @@ void HarmonicBias::build(const BuildContext& ctx) {
             selected[index] = tag;
             sorted.push_back({tag, index});
         }
-        std::sort(sorted.begin(), sorted.end(),
-                  [](auto a, auto b) { return a.tag < b.tag; });
+        std::sort(sorted.begin(), sorted.end());
         // Last RMSD, last energy, sticky failure flag, then reference and scratch.
         std::vector<double> upload(3 + 3 * n);
         for (std::size_t i = 0; i < n; ++i)
