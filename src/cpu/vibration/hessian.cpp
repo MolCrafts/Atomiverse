@@ -104,10 +104,14 @@ Hessian::Hessian(WithoutAccumulator /*tag*/) {
 }
 
 HessianResult Hessian::run(cpu::Frame& frame) {
-    if (units::has_frame_units(frame)
-        && units::frame_profile(frame) != this->units().name())
-        return units::evaluate_in(frame, this->units().name(),
-                                  [&](Frame& work) { return run(work); });
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("Hessian::run: empty frame");
+
+    // The force passes own all their writes, including the evaluation at R0.
+    // Unit conversion also works on a deep copy, without publishing it back.
+    auto work = units::needs_conversion(frame, this->units().name())
+                    ? units::convert(frame, this->units().name())
+                    : cpu::Frame(frame);
     // Size the shared workspace from the frame before the component loop
     // runs — no allocation happens inside any component launch().
     const int n_atoms = frame.nlocal();
@@ -116,9 +120,9 @@ HessianResult Hessian::run(cpu::Frame& frame) {
     // The 6N-displacement loop: two displacements per Cartesian coordinate. A fixed
     // budget, not a policy — every displacement must complete for the Hessian to be
     // defined, so there is nothing for a criterion to decide and none is polled.
-    const int n_disp = 6 * n_atoms;
-    setup_pass(frame);
-    for (int d = 0; d < n_disp; ++d)
+    const BigInt n_disp = BigInt{6} * n_atoms;
+    setup_pass(work);
+    for (BigInt d = 0; d < n_disp; ++d)
         step_once(d);
     // The finalize pass: Symmetrize, MassWeighting and the diagonalizer run here;
     // DisplaceStep restores the equilibrium geometry.

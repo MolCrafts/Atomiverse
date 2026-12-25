@@ -22,3 +22,7 @@ Rendered from the header comments by the C++ handler of
 ## Harmonic restraints
 
 ::: ATV::cuda::bias::HarmonicBias
+
+## Vibrations
+
+::: ATV::cuda::vib::Hessian

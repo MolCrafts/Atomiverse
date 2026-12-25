@@ -460,7 +460,17 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     // Whole-frame shells are built on the complete bond graph, including
     // 1-4 paths without a dihedral. Shell partners remain tags.
     if (frame.has_bonded()) {
-        const int MS = stride_or_zero(frame, kMaxSpecial);
+        int MS = stride_or_zero(frame, kMaxSpecial);
+        // reserve_topology can allocate shell storage before any graph walk.
+        // Do not publish those empty rows as a resolved special list.
+        if (MS > 0) {
+            const auto counts = frame.span(kAtom_nspecial);
+            for (int row : flat_bond_i)
+                if (counts(row, 0) == 0) {
+                    MS = 0;
+                    break;
+                }
+        }
         d.atoms.maxspecial = MS;
         if (MS > 0 && n > 0) {
             const std::size_t ns_n = static_cast<std::size_t>(cap) * 3;

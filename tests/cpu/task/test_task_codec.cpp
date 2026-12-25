@@ -109,8 +109,9 @@ TaskSpec make_md_spec() {
             false,
             false},
         std::nullopt});
-    entries.push_back(MDComponentEntry{CoulLongParams{0.5833333333333334, 6.0},
-                                       std::nullopt});
+    entries.push_back(MDComponentEntry{
+        CoulLongParams{0.5833333333333334, 6.0, 0.0, 0.25, 0.75},
+        std::nullopt});
     entries.push_back(MDComponentEntry{
         KSpacePmeParams{0.5833333333333334, 0.5, 6}, std::nullopt});
     entries.push_back(MDComponentEntry{
@@ -560,9 +561,8 @@ TEST(TaskCodec, UnpackRejectsComponentOfAnotherTaskKindNamingBoth) {
     // Same rule for the six optimizers added with the full minimize domain:
     // CG is Minimize-only, so an MD payload naming it is refused by NAME,
     // not by a bare "unknown component". One representative is enough — the
-    // six share the `read_md_params` default arm — and CG is the one whose
-    // three-double neighbour on the MD side (`PairCoulCut` is five doubles,
-    // `CoulLong` two) would otherwise decode as plausible numbers.
+    // six share the `read_md_params` default arm — and both standalone Coulomb
+    // entries on the MD side now carry five doubles.
     md_bytes = pack(make_md_spec());
     write_scalar<std::uint16_t>(md_bytes, kFirstComponentIdOffset,
                                 static_cast<std::uint16_t>(ComponentId::CG));

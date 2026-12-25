@@ -50,3 +50,13 @@ TEST(CoulLong, LaunchMatchesCpuEnergyForceAndVirialOnNaClMelt) {
     nacl_parity::expect_energy_force_virial_match_cpu(
         {/*born=*/false, /*coulomb=*/true, /*tail=*/false, /*field=*/0.0});
 }
+
+TEST(CoulLong, LaunchCorrectsBondedEnergyForceAndVirial) {
+    nacl_parity::expect_energy_force_virial_match_cpu(
+        {.born = false, .weighted = true});
+}
+
+TEST(CoulLong, AddCurvatureCorrectsBareHessian) {
+    nacl_parity::expect_curvature_matches_cpu(
+        {.born = false, .weighted = true});
+}

@@ -1,5 +1,5 @@
 /// @file cpu/minimize/cg.h
-/// @brief CG — Polak-Ribière conjugate-gradient Optimizer component.
+/// @brief CG — Nonlinear conjugate-gradient Optimizer component.
 ///
 /// Pluggable alternative to `cpu::minimizer::LBFGS` inside
 /// `cpu::minimizer::Minimize`. Same outer contract: binds
@@ -8,17 +8,9 @@
 /// where a `Criterion` — by default `cpu::ForceConverged` — judges them).
 /// The component measures; it never declares convergence.
 ///
-/// Algorithm (Polak-Ribière+):
-///   d_0 = -g_0
-///   For k ≥ 1:
-///     β = max(0, (g_k · (g_k − g_{k−1})) / (g_{k−1} · g_{k−1}))
-///     d_k = -g_k + β · d_{k−1}
-///   x_{k+1} = x_k + α · d_k
-///
-/// Restart: when β = 0 (numerator non-positive), the direction collapses
-/// back to steepest descent. No explicit periodic restart in this
-/// implementation — the Polak-Ribière+ projection onto non-negative β
-/// already handles ill-conditioned regions.
+/// Start along -g. Subsequent directions use d = -g + β d_prev with
+/// β from ATV::minimizer::CGFormula. Restart along -g after a zero
+/// previous gradient or whenever the proposed direction fails g·d < 0.
 ///
 /// Convergence is not this class's business: `CG` and `LBFGS` publish the
 /// identical `ConvergenceMetrics`, and one `Criterion` (`cpu::ForceConverged`)
@@ -37,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/cg_formula.h"
 #include "atomiverse/core/optimization_record.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
@@ -48,7 +41,7 @@ namespace ATV {
 namespace cpu {
 namespace minimizer {
 
-/// @brief Polak-Ribière conjugate-gradient Optimizer.
+/// @brief Nonlinear conjugate-gradient Optimizer.
 class CG : public cpu::Optimizer {
   public:
     /// @brief Construct CG optimizer.
@@ -56,11 +49,14 @@ class CG : public cpu::Optimizer {
     /// Convergence tolerances are **not** arguments here — they belong to the
     /// `cpu::ForceConverged` criterion (`opt.add_criterion(...)`).
     /// @param alpha0    Step size [Å²/eV] (default 0.01).
-    explicit CG(double alpha0 = 0.01);
+    /// @param formula Direction recurrence (default Polak–Ribière+).
+    explicit CG(double alpha0 = 0.01,
+                ATV::minimizer::CGFormula formula =
+                    ATV::minimizer::CGFormula::PolakRibierePlus);
 
     /// @brief Select the line-search policy used at the `line_search` phase.
     ///
-    /// `StrongWolfe` (default) enforces N&W 3.7a+3.7b along the PR+ direction;
+    /// `StrongWolfe` (default) enforces N&W 3.7a+3.7b along the CG direction;
     /// a small `c2` (0.1) keeps the conjugate direction a descent direction
     /// (N&W §5.2). `Armijo` enforces only sufficient decrease; `Fixed`
     /// reproduces the legacy `x += alpha0 * d` step. Must be called before
@@ -96,6 +92,7 @@ class CG : public cpu::Optimizer {
     std::optional<int> mobile_;
     internal::FixedReactions reactions_;
     double alpha0_;
+    ATV::minimizer::CGFormula formula_;
 
     /// @brief `d = -g` over `[0, dim)`; returns the local partial `gᵀg`.
     static double steepest_descent_(const std::vector<double>& g,
