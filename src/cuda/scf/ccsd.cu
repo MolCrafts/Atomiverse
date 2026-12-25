@@ -35,7 +35,7 @@ struct Tensor {
     }
 };
 struct Orbitals {
-    int n, o, v, na, nb;
+    int n, o, na;
     const double *ca, *cb;
     double* mo[3];
     __device__ bool beta(int p) const {
@@ -67,9 +67,10 @@ struct Cycle {
 };
 __device__ int lane() { return blockDim.x * blockIdx.x + threadIdx.x; }
 __global__ void start(Result* r, const internal::DeltaStatus* s) {
-    r->scf_steps = s->iterations;
+
     r->reference = s->energy / units::kHartreeInEv;
     r->failed = s->failed || !s->iterations || !isfinite(r->reference);
+    r->scf_steps = r->failed ? 0 : s->iterations;
 }
 __global__ void fock(Cycle c, Orbitals u, const double* h) {
     int k = lane(), n = u.n, p = k / (2 * n), q = k % (2 * n);
@@ -120,7 +121,7 @@ __global__ void initialize(Cycle c) {
     if (j >= 0)
         d += c.f(j, j) - c.f(o + b, o + b);
     if (!(d < 0) || !isfinite(d)) {
-        atomicExch(&c.result->failed, 1);
+        atomicExch(&c.result->failed, 3);
         return;
     }
     c.gap[k] = d;
@@ -434,6 +435,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
     thrust::device_vector<double> buffer(count, 0.);
     double* cursor = buffer.data().get();
     auto take = [&](size_t size) {
+        if (size > count - static_cast<size_t>(cursor - buffer.data().get()))
+            throw std::logic_error("UCCSD scratch overflow");
         auto p = cursor;
         cursor += size;
         return p;
@@ -443,9 +446,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
     };
     Orbitals u{n,
                o,
-               v,
                na,
-               nb,
                snapshot.spins_[0].coefficients.data().get(),
                snapshot.spins_[1].coefficients.data().get(),
                {take(n4), take(n4), take(n4)}};
@@ -593,7 +594,10 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
     auto& r = *res.host;
     if (r.failed == 1)
         throw std::runtime_error(
-            "CUDA UCCSD: invalid UHF reference or denominator");
+            "CUDA UCCSD: UHF did not converge or eigensolver failed");
+    if (r.failed == 3)
+        throw std::invalid_argument(
+            "CUDA UCCSD: invalid spin-conserving denominator");
     if (r.failed)
         throw std::runtime_error("CUDA UCCSD: nonfinite increment or energy");
     if (length && !r.steps)

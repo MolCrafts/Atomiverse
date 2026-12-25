@@ -479,7 +479,7 @@ class TestUCCSD:
 class TestCudaUCCSD:
     @pytest.mark.parametrize("na, nb", [(9, 7), (5, 4), (5, 5), (1, 1)])
     def test_run_matches_cpu(self, na, nb):
-        from atomiverse.scf import CudaUCCSD, CudaUHF, UCCSD
+        from atomiverse.scf import UCCSD, CudaUCCSD, CudaUHF
 
         if na == 9:
             frame = _o2_frame()
@@ -510,6 +510,6 @@ class TestCudaUCCSD:
         frame = _o2_frame()
         frame.meta["energy"] = 42.0
         method = CudaUCCSD(CudaUHF("STO-3G", 9, 7, max_iter=scf_cap), max_iter=cc_cap)
-        with pytest.raises((RuntimeError, ValueError), match="invalid UHF reference|did not converge"):
+        with pytest.raises((RuntimeError, ValueError), match="did not converge"):
             method.run(frame)
         assert frame.meta["energy"] == 42.0

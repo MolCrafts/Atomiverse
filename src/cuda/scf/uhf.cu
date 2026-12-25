@@ -535,8 +535,15 @@ void UHF::run(cpu::Frame& frame) {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
                     max_iter, /*host_current=*/true);
-        const bool promoted =
-            loop_->correlation || loop_->promotion != cpu::scf::MomStyle::Off;
+        if (loop_->correlation) {
+            // CC retrieved its pinned scalar packet. No Frame columns or live
+            // SCF scalars belong to the accepted result.
+            this->backend_->destroy_components();
+            this->backend_->shutdown();
+            this->built_plugins_.clear();
+            return;
+        }
+        const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
         this->teardown_pass(frame, compute_force && !promoted);
         if (promoted)
             frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
